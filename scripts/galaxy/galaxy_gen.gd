@@ -26,8 +26,8 @@ const SPACING := 50000.0          # metres between system centres in the world
 const RADIUS := 20000.0           # reference disc radius, metres (each system has s.radius)
 const WORM_CLEAR := 5000.0   # m: a wormhole mouth keeps this clear of worlds, gates and stations (beyond their keep radius)
 const GAP := 12000.0              # metres of empty space between two systems' discs
-const GATE_TILT_MIN := 15.0       # degrees a gate sits out of the system plane (up or down)
-const GATE_TILT_MAX := 25.0
+const GATE_TILT_MIN := 3.0       # degrees a gate sits out of the system plane (up or down)
+const GATE_TILT_MAX := 5.0 
 const JUMP_RADIUS := 18000.0      # jump gates sit this far out
 const PLANE_BAND := 400.0         # "near the plane"
 const NEAR_PLANE_SHARE := 0.6     # share of content inside the band
@@ -1142,8 +1142,10 @@ const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_st
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
 const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emission", "rogue": "nebula_dark", "carbon_star": "dust"}
-const FILL_TUNNEL := 0.06   # tunnel half-width, system radii (fights fit: ~6 km in a 100 km system)
-const FILL_MAX := 14       # most fill clouds (each a ray-marched volume)
+const FILL_TUNNEL := 0.05    # tunnel half-width, system radii (10 km wide in a 100 km system: fights fit)
+const FILL_SEALS := 8      # extra clouds that close gaps the clear way slips through
+const FILL_RATIO := 1.3    # gate to gate: clear way >= this x the straight one (gen check 1.25)
+const FILL_MAX := 18       # most fill clouds (each a ray-marched volume)
 const FILL_CLOUD := 0.36    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
@@ -1503,16 +1505,48 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
 	var R := radius_of(s)
 	var kind: String = FILL_TYPES[s.type]
-	var plaza := maxf(reach * 1.15, inner_orbit(s) * 0.45)   # clear middle round the star
+	# Vision: no plaza. Clear only the star's own hazard and the tunnels.
+	var plaza := reach * 1.15 + 3000.0
 	var W := R * FILL_TUNNEL
+	# Tunnels wind (a spiral arc) from each gate to the hub: the exchange, or
+	# a meeting point off the middle. Gate to gate the clear way is clearly
+	# longer than the straight line through cloud (vision).
+	var hub: Vector3 = s.station if s.has("station") else Vector3.ZERO
+	if not s.has("station"):
+		var ha := rng.randf_range(0.0, TAU)
+		hub = Vector3(cos(ha), 0.0, sin(ha)) * maxf(plaza + W * 2.0, R * 0.3)
 	var segs: Array = []
+	var sgn := 1.0 if rng.randf() < 0.5 else -1.0
 	for g in gates:
-		segs.append([g, Vector3.ZERO])
-	if s.has("station"):
-		var st: Vector3 = s.station
-		segs.append([st, Vector3.ZERO])
-		for g in gates:
-			segs.append([g, st])
+		var g2 := Vector3(g.x, 0.0, g.z)
+		var h2 := Vector3(hub.x, 0.0, hub.z)
+		var ag := atan2(g2.z, g2.x)
+		var ah := atan2(h2.z, h2.x)
+		# Curl away from the nearest other gate, so two tunnels never meet
+		# halfway on the straight line between their gates.
+		var near_d := INF
+		for o in gates:
+			if o != g:
+				var da0 := wrapf(atan2(o.z, o.x) - ag, -PI, PI)
+				if absf(da0) < near_d:
+					near_d = absf(da0)
+					sgn = -signf(da0) if da0 != 0.0 else sgn
+		var bend := deg_to_rad(rng.randf_range(55.0, 80.0)) * sgn
+		var prev: Vector3 = g
+		var steps := 10
+		for k in range(1, steps + 1):
+			var tt := float(k) / float(steps)
+			# Angle sweeps gate -> gate + bend, then eases onto the hub's own.
+			var da := wrapf(ah - (ag + bend), -PI, PI)
+			var a_t := ag + bend * sin(tt * PI * 0.5) + da * tt * tt
+			var r_t := lerpf(g2.length(), h2.length(), tt)
+			var pt := Vector3(cos(a_t), 0.0, sin(a_t)) * r_t
+			if k == steps:
+				pt = hub
+			segs.append([prev, pt])
+			prev = pt
+	s["fill_tunnels"] = segs.map(func(sg): return [sg[0], sg[1]])
+	s["fill_hub"] = hub
 	var cr := R * FILL_CLOUD
 	# Greedy: up to FILL_MAX clouds, each where it covers the most ground
 	# not yet covered (few big volumes: fill rate on Low, vision/perf).
@@ -1525,11 +1559,12 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 			var px := (float(ix) + 0.5) * cell - R
 			var pz := (float(iz) + 0.5) * cell - R
 			var rho0 := sqrt(px * px + pz * pz)
-			want[iz * G + ix] = 1 if (rho0 < R * 0.95 and rho0 > plaza) else 0
+			# The middle counts double (vision: no clear plaza round the star).
+			want[iz * G + ix] = (2 if rho0 < R * 0.45 else 1) if (rho0 < R * 0.95 and rho0 > plaza) else 0
 	var cands: Array = []
 	for k in 360:
 		var a := rng.randf_range(0.0, TAU)
-		var rho := sqrt(rng.randf_range(pow(plaza / R, 2.0), 0.95)) * R
+		var rho := rng.randf_range(plaza / R, 0.95) * R   # even in radius: the middle gets its share of tries
 		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
 		var room := INF
 		for sg in segs:
@@ -1559,8 +1594,8 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 				var dz := (float(iz) + 0.5) * cell - R - q.z
 				for ix in range(x0, x1 + 1):
 					var dx := (float(ix) + 0.5) * cell - R - q.x
-					if want[iz * G + ix] == 1 and dx * dx + dz * dz < rr * rr:
-						gain += 1
+					if dx * dx + dz * dz < rr * rr:
+						gain += want[iz * G + ix]
 			if gain > best_g:
 				best_g = gain
 				best_c = c
@@ -1590,6 +1625,47 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 			keep.append(f)
 	s.features = keep
 	s.features.append_array(lane)
+	# Seal: wherever the clear way gate to gate slips between clouds instead
+	# of keeping to the tunnels, a cloud closes the gap (vision: gate to gate,
+	# the clear way is clearly longer than the line through cloud).
+	var lo_f := reach / R
+	var arr: Array = gates.map(func(g): return (g as Vector3) - (g as Vector3).normalized() * ARRIVE_IN)
+	for it in FILL_SEALS:
+		var worst := INF
+		var wpath: Array = []
+		for i in arr.size():
+			for j in range(i + 1, arr.size()):
+				var pth: Array = []
+				var w := route_len(s, arr[i], arr[j], true, lo_f, 0.012 * R, pth)
+				var wo := route_len(s, arr[i], arr[j], false, lo_f, 0.012 * R)
+				if w != INF and wo > 0.0 and w / wo < worst:
+					worst = w / wo
+					wpath = pth
+		if worst >= FILL_RATIO or wpath.is_empty():
+			break
+		# The path point farthest from every tunnel: the gap to close.
+		var best_q := Vector3.ZERO
+		var best_room := 0.0
+		for q0 in wpath:
+			var q: Vector3 = q0
+			q.y = 0.0
+			var room := INF
+			for sg in segs:
+				room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+			for g in gates:
+				room = minf(room, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+			for h in hubs:
+				room = minf(room, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+			room = minf(room, q.length() - plaza)
+			if room > best_room:
+				best_room = room
+				best_q = q
+		var rs := minf(best_room / 0.9, cr * 0.7)
+		if rs < R * 0.04:
+			break
+		var plug := {"kind": kind, "radius": rs, "pos": best_q, "region": "lane", "shape": "fill", "lobe_seed": hash([rng.seed, "seal", it]) % 1000000007}
+		lane.append(plug)
+		s.features.append(plug)
 	s["lane"] = {"kind": kind, "shape": "fill", "cloud_r": cr, "cover": region_coverage(s), "tunnels": segs.size()}
 
 

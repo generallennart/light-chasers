@@ -13,6 +13,7 @@ const KINDS := ["dust", "nebula_emission", "nebula_dark", "nebula_ion", "ion_sto
 const SOFT := 0.92   # the drawn edge fades out: harm stops a little inside it
 
 static var _cache := {}
+const REGION_TALL := 5.0   # region clouds stand ~3x taller than a free cloud (vision: no hopping over; half-height ~0.85 of width)
 
 
 static func is_cloud(f: Dictionary) -> bool:
@@ -43,6 +44,40 @@ static func _yawed(f: Dictionary, out: Array) -> Array:
 ## [{c: centre (local to f.pos), b: Basis whose columns are the lobe's
 ## semi-axes (rotated), inv: its inverse, wisp: bool}], deterministic.
 static func lobes(f: Dictionary) -> Array:
+	var tall := float(f.get("tall", REGION_TALL if str(f.get("region", "")) == "lane" else 0.0))
+	if tall <= 0.0:
+		return _lobes0(f)
+	# Region clouds stand up (vision: a pilot must not hop over a region):
+	# every lobe stretched in height by `tall`, then pressed back only in
+	# height until it fits the bounding sphere again (width untouched).
+	var tk := hash([_seed(f), snappedf(tall, 0.01)])
+	if _cache.has(tk):
+		return _cache[tk]
+	var r: float = float(f.radius)
+	var out: Array = []
+	for l in _lobes0(f):
+		var c: Vector3 = l.c
+		var b: Basis = l.b
+		c.y *= tall
+		b = Basis(Vector3(b.x.x, b.x.y * tall, b.x.z), Vector3(b.y.x, b.y.y * tall, b.y.z), Vector3(b.z.x, b.z.y * tall, b.z.z))
+		for it in 12:
+			var far := 0.0
+			for sx in [-1.0, 0.0, 1.0]:
+				for sy in [-1.0, 0.0, 1.0]:
+					for sz in [-1.0, 0.0, 1.0]:
+						var u := Vector3(sx, sy, sz)
+						if u != Vector3.ZERO:
+							far = maxf(far, (c + b * u.normalized()).length())
+			if far <= r * 0.98:
+				break
+			c.y *= 0.88
+			b = Basis(Vector3(b.x.x, b.x.y * 0.88, b.x.z), Vector3(b.y.x, b.y.y * 0.88, b.y.z), Vector3(b.z.x, b.z.y * 0.88, b.z.z))
+		out.append({"c": c, "b": b, "inv": b.inverse(), "wisp": l.wisp})
+	_cache[tk] = out
+	return out
+
+
+static func _lobes0(f: Dictionary) -> Array:
 	var key := _seed(f)
 	if _cache.has(key):
 		return _cache[key]

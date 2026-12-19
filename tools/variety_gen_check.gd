@@ -114,6 +114,10 @@ func _init() -> void:
 				cover_stats[s.type if s.homes.is_empty() else "home"] = cv
 				if not s.has("lane"):
 					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1
+				elif str(s.lane.get("shape", "")) == "fill":
+					var why := fill_why(s)
+					if why != "":
+						print("FAIL seed %d %s fill: %s" % [seed, s.type, why]); fails += 1
 			if not s.has("tangle"):
 				var why := _cloud_block(s, reach)
 				if why != "":
@@ -259,6 +263,29 @@ func _init() -> void:
 		print("NOTE cloud over an arrival or cruise line (non-ordinary types): %s" % str(cloud_notes))
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)
+
+
+## Fill types (vision): the clear way is the tunnels; every gate reaches the
+## hub through them, and gate to gate the clear way is clearly longer
+## (>= 1.25x) than the straight line, which crosses cloud.
+static func fill_why(s: Dictionary) -> String:
+	var R := Gen.radius_of(s)
+	var lo := Gen.star_reach(s) / R
+	var gs: Array = []
+	for to in s.jumps:
+		var gp: Vector3 = s.jumps[to]
+		gs.append(gp - gp.normalized() * 850.0)
+	var hub: Vector3 = s.get("fill_hub", Vector3.ZERO)
+	for a in gs:
+		if Gen.route_len(s, a, hub, true, lo, 0.012 * R) == INF:
+			return "a gate has no clear way to the hub"
+	for i in gs.size():
+		for j in range(i + 1, gs.size()):
+			var w: float = Gen.route_len(s, gs[i], gs[j], true, lo, 0.012 * R)
+			var wo: float = Gen.route_len(s, gs[i], gs[j], false, lo, 0.012 * R)
+			if w < wo * 1.25:
+				return "gate to gate the clear way is only %.2fx the open one" % (w / wo)
+	return ""
 
 
 func _cloud_block(s: Dictionary, reach: float) -> String:

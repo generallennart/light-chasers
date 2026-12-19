@@ -737,6 +737,9 @@ func _core_keep_safe(t: int) -> String:
 		var dir: Vector3 = (c.pos - centre).normalized()
 		c.pos = centre + dir * r_sys * 0.9
 		edged = true
+	if not sealed and not sy.has("tangle") and absf(c.pos.y - centre.y) > r_sys * Galaxy.PLANE_H * Galaxy.EDGE_STOP / Galaxy.EDGE_WARN:
+		c.pos.y = centre.y + signf(c.pos.y - centre.y) * r_sys * Galaxy.PLANE_H * 0.7   # and down into the play disc
+		edged = true
 	if not sealed:
 		var clear: Array = galaxy.core_clear_of(sys, c.pos)
 		if clear.is_empty() and edged:

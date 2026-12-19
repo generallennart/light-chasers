@@ -1268,19 +1268,39 @@ func inside(sys: int, pos: Vector3, share := 0.95) -> Vector3:
 	var c := to_world(sys, Vector3.ZERO)
 	var r := Gen.radius_of(system(sys)) * share
 	var rel := pos - c
+	if not system(sys).has("tangle"):
+		var hy := Gen.radius_of(system(sys)) * PLANE_H * 0.8
+		rel.y = clampf(rel.y, -hy, hy)   # and inside the play disc's height
 	return c + rel.limit_length(r)
 
 
 const EDGE_WARN := 1.3
 const EDGE_STOP := 1.6
+## The play space is a thick disc (vision 19 Dec, provisional, one knob): past
+## PLANE_H system radii above or below the plane the pilot gets the same
+## treatment as the rim (told first, then no outward cruise). Region clouds
+## stand taller than this, so nobody hops over a region.
+const PLANE_H := 0.10
+## [k, outward unit, plane?]: k in EDGE units (warn at EDGE_WARN, stop at
+## EDGE_STOP) for whichever limit is nearer: the rim or the plane's height.
 func edge_state(ship: Node) -> Array:
 	var sys := ship_system(ship)
 	var sd := system(sys)
 	if sd.is_empty() or sd.has("tangle"):
-		return [0.0, Vector3.ZERO]
-	var local: Vector3 = ship.global_position - sd.offset
+		return [0.0, Vector3.ZERO, false]
+	return edge_at(sys, ship.global_position)
+
+
+func edge_at(sys: int, pos: Vector3) -> Array:
+	var sd := system(sys)
+	var R := maxf(Gen.radius_of(sd), 1.0)
+	var local: Vector3 = pos - sd.offset
 	var d := local.length()
-	return [d / maxf(Gen.radius_of(sd), 1.0), local / d if d > 1.0 else Vector3.ZERO]
+	var k := d / R
+	var kp := absf(local.y) / (R * PLANE_H) * EDGE_WARN   # EDGE_WARN at PLANE_H
+	if kp > k:
+		return [kp, Vector3(0, signf(local.y), 0), true]
+	return [k, local / d if d > 1.0 else Vector3.ZERO, false]
 
 
 ## Pulse share 0..1 (HUD: "PULSE" when it climbs).
