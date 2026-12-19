@@ -563,10 +563,16 @@ func _draw() -> void:
 	_draw_jobs_and_notices(snap, team)
 
 
+const PRINT_SIZE := 15
+
+
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
-	for j in snap.jobs:
+	var jobs: Array = snap.jobs
+	if "--shot-print" in OS.get_cmdline_user_args():   # dev still: one print under way
+		jobs = jobs + [[team, "Carrier Test", 0, false, 16.0, 38.0, true, 19, false]]
+	for j in jobs:
 		if j[0] != team:
 			continue
 		var label: String
@@ -576,8 +582,16 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 			label = "Printing %s  %d%%  about %ds of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
 			label = "Queued %s: waiting for materials" % j[1]
-		_text(Vector2(Clarity.under_globe_x, py), label, DIM, 13)
-		py += 17
+		# The weight of the other lines about your own side (the Core chip):
+		# a dark plate with your team's stripe, light text (QA r16: small grey
+		# text was weak for the ship you are waiting for).
+		var lw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, PRINT_SIZE).x
+		var plate := Rect2(Clarity.under_globe_x - 6.0, py - PRINT_SIZE - 2.0, lw + 18.0, PRINT_SIZE + 10.0)
+		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.78))
+		draw_rect(Rect2(plate.position, Vector2(4.0, plate.size.y)), Clarity.glow(team))
+		_text(Vector2(Clarity.under_globe_x + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
+		Clarity.add_block(Rect2(global_position + plate.position, plate.size))
+		py += plate.size.y + 4.0
 	# Notices.
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
