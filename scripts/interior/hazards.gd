@@ -221,23 +221,26 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 	return ""
 
 
-## A fire or breach close by but not yet in reach (QA r15: the R row offered
-## "REPAIR the CARGO" a step from the breach the card and arrow named). The
+## A fire or breach on your deck but not yet in reach (QA r15/r16; vision:
+## "while there is a breach on your deck the R row names the breach"). The
 ## urgent job outranks a part repair in the R row: "Hold R: SEAL THE HULL
-## BREACH (step to it first)". "" when none within NEAR_M on your deck, or one is in reach
-## (work_label speaks then).
-const NEAR_M := 6.0
+## BREACH (step to it first)". It gives way only when you are nearer to the
+## other job (other_d, metres) than to the hole AND facing it. "" when none
+## on your deck, or one is in reach (work_label speaks then).
+const FACING_DOT := 0.7   # about 45 degrees either side of your nose
 
-static func near_label(s: Node, local: Vector3) -> String:
+static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := false) -> String:
 	if work_label(s, local) != "":
 		return ""
 	var deck := Interior.tile_of(local).y
 	var best := ""
-	var best_d := NEAR_M
+	var best_d := INF
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
 			if not (t is Vector3i) or t.y != deck:
+				continue
+			if kind == "breaches" and float(d[t]) >= 1.0:
 				continue
 			var c := Interior.tile_center(t)
 			var dist := Vector2(c.x - local.x, c.z - local.z).length()
@@ -245,7 +248,9 @@ static func near_label(s: Node, local: Vector3) -> String:
 			if dist < best_d - (0.01 if kind == "breaches" else 0.0):
 				best_d = dist
 				best = "Hold {fix}: PUT OUT THE FIRE (step to it first)" if kind == "fires" else "Hold {fix}: SEAL THE HULL BREACH (step to it first)"
-	return Keybinds.fmt(best) if best != "" else ""
+	if best == "" or (other_d < best_d and facing_other):
+		return ""
+	return Keybinds.fmt(best)
 
 
 ## Damage per second to a crew member standing at local on ship s.

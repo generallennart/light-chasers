@@ -578,7 +578,7 @@ const EFFECTS := {
 	"ejecta":    {"name": "Eruptions", "line": "Random eruptions throw rocks outward and scatter free material."},
 	"shell":     {"name": "Shock shell", "line": "An expanding shock front tears at hulls it crosses."},
 	"pulsating": {"name": "Pulsation", "line": "The star swells and shrinks on a steady beat: corona and heat band grow by a quarter, then pull back."},
-	"soot":      {"name": "Carbon soot", "line": "Sensors reach 60% everywhere; soot clouds drag."},
+	"soot":      {"name": "Soot clouds", "line": "Sensors reach 60% everywhere; soot clouds drag."},
 	"disc":      {"name": "Dusty disc", "line": "The plane is crowded with dust and rock; above and below it is clear."},
 	"novae":     {"name": "Novae", "line": "Random novae (25 s warning): system-wide heat and radiation, worse than flares. Hide in a planet's shadow."},
 	"lbv":       {"name": "Giant eruptions", "line": "Random eruptions (30 s warning): a heat wall and flying rock through the whole system."},

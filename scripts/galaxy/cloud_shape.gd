@@ -13,6 +13,7 @@ const KINDS := ["dust", "nebula_emission", "nebula_dark", "nebula_ion", "ion_sto
 const SOFT := 0.92   # the drawn edge fades out: harm stops a little inside it
 
 static var _cache := {}
+const REGION_TALL := 5.0   # region clouds stand ~3x taller than a free cloud (vision: no hopping over; half-height ~0.85 of width)
 
 
 static func is_cloud(f: Dictionary) -> bool:
@@ -20,18 +21,68 @@ static func is_cloud(f: Dictionary) -> bool:
 
 
 static func _seed(f: Dictionary) -> int:
+	if f.has("lobe_seed"):
+		# Fair-home copies: one shape for every home, scaled and turned with it.
+		return hash([str(f.kind), int(f.lobe_seed), int(f.radius), snappedf(float(f.get("yaw", 0.0)), 0.0001)])
 	var p: Vector3 = f.get("pos", Vector3.ZERO)
 	return hash([str(f.kind), int(p.x), int(p.y), int(p.z), int(f.radius)])
+
+
+## Turns a lobe list by the feature's yaw (homes are turned after filling).
+static func _yawed(f: Dictionary, out: Array) -> Array:
+	var yaw := float(f.get("yaw", 0.0))
+	if yaw == 0.0:
+		return out
+	var y := Basis(Vector3.UP, yaw)
+	var res: Array = []
+	for l in out:
+		var b: Basis = y * (l.b as Basis)
+		res.append({"c": y * (l.c as Vector3), "b": b, "inv": b.inverse(), "wisp": l.wisp})
+	return res
 
 
 ## [{c: centre (local to f.pos), b: Basis whose columns are the lobe's
 ## semi-axes (rotated), inv: its inverse, wisp: bool}], deterministic.
 static func lobes(f: Dictionary) -> Array:
+	var tall := float(f.get("tall", REGION_TALL if str(f.get("region", "")) == "lane" else 0.0))
+	if tall <= 0.0:
+		return _lobes0(f)
+	# Region clouds stand up (vision: a pilot must not hop over a region):
+	# every lobe stretched in height by `tall`, then pressed back only in
+	# height until it fits the bounding sphere again (width untouched).
+	var tk := hash([_seed(f), snappedf(tall, 0.01)])
+	if _cache.has(tk):
+		return _cache[tk]
+	var r: float = float(f.radius)
+	var out: Array = []
+	for l in _lobes0(f):
+		var c: Vector3 = l.c
+		var b: Basis = l.b
+		c.y *= tall
+		b = Basis(Vector3(b.x.x, b.x.y * tall, b.x.z), Vector3(b.y.x, b.y.y * tall, b.y.z), Vector3(b.z.x, b.z.y * tall, b.z.z))
+		for it in 12:
+			var far := 0.0
+			for sx in [-1.0, 0.0, 1.0]:
+				for sy in [-1.0, 0.0, 1.0]:
+					for sz in [-1.0, 0.0, 1.0]:
+						var u := Vector3(sx, sy, sz)
+						if u != Vector3.ZERO:
+							far = maxf(far, (c + b * u.normalized()).length())
+			if far <= r * 0.98:
+				break
+			c.y *= 0.88
+			b = Basis(Vector3(b.x.x, b.x.y * 0.88, b.x.z), Vector3(b.y.x, b.y.y * 0.88, b.y.z), Vector3(b.z.x, b.z.y * 0.88, b.z.z))
+		out.append({"c": c, "b": b, "inv": b.inverse(), "wisp": l.wisp})
+	_cache[tk] = out
+	return out
+
+
+static func _lobes0(f: Dictionary) -> Array:
 	var key := _seed(f)
 	if _cache.has(key):
 		return _cache[key]
 	var rng := RandomNumberGenerator.new()
-	rng.seed = key
+	rng.seed = int(f.lobe_seed) if f.has("lobe_seed") else key
 	var r: float = float(f.radius)
 	var out: Array = []
 	# Thickness (vision, bigger systems: clouds read flat and edge-on from the
@@ -40,9 +91,9 @@ static func lobes(f: Dictionary) -> Array:
 	# Vision (space-big r4): a nebula's union read as one egg. Each cloud
 	# kind gets its own irregular form (art's four): clumped dust, torn
 	# glowing nebulae, sheet-like dark nebulae, streaked ion clouds/storms.
-	var form: String = FORMS.get(str(f.kind), "")
+	var form: String = str(f.get("form", FORMS.get(str(f.kind), "")))
 	if form != "":
-		out = _form_lobes(rng, r, form)
+		out = _yawed(f, _form_lobes(rng, r, form))
 		_cache[key] = out
 		return out
 	var flat: float = 0.8 if str(f.kind) == "radiation" else (0.55 if str(f.kind) == "storm" else 0.85)
@@ -82,6 +133,7 @@ static func lobes(f: Dictionary) -> Array:
 		var nn := dir.cross(t).normalized()
 		var bb := Basis(t * axes.x, nn * axes.y, dir * axes.z)
 		out.append({"c": c, "b": bb, "inv": bb.inverse(), "wisp": true})
+	out = _yawed(f, out)
 	_cache[key] = out
 	return out
 
@@ -130,6 +182,18 @@ static func _form_lobes(rng: RandomNumberGenerator, r: float, form: String) -> A
 			for k in rng.randi_range(2, 3):
 				var sz := rng.randf_range(0.26, 0.36)
 				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.5, 0.8) * r, Vector3(sz * 1.3, sz * 0.6, sz) * r, PI, false))
+		"arc":
+			# A shed-shell segment (planetary nebula wall): a closed chain of
+			# thick lobes along local x (the shell's tangent, set by yaw), no
+			# bay, so neighbouring segments seal against each other.
+			var nk := 7
+			for k in nk:
+				var x := lerpf(-0.62, 0.62, float(k) / float(nk - 1)) + rng.randf_range(-0.04, 0.04)
+				var c := Vector3(x, rng.randf_range(-0.05, 0.05), rng.randf_range(-0.08, 0.08) + 0.12 * x * x)
+				out.append(_oriented(c * r, Vector3(1, 0, 0).rotated(Vector3.UP, rng.randf_range(-0.2, 0.2)), Vector3(rng.randf_range(0.3, 0.36), rng.randf_range(0.4, 0.46), rng.randf_range(0.56, 0.64)) * r, rng.randf_range(-0.2, 0.2)))
+			for k in 3:
+				var sz := rng.randf_range(0.2, 0.28)
+				out.append(_lobe(rng, Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.2, 0.2), rng.randf_range(-0.4, 0.4)) * r, Vector3(sz * 1.3, sz * 0.8, sz) * r, PI, false))
 		"streaked":
 			# Long thick streaks along one grain, offset across it, of uneven length.
 			var across := grain.cross(Vector3.UP).normalized()

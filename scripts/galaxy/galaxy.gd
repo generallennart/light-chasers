@@ -86,13 +86,46 @@ var _tangle_route_cache: Dictionary = {}      # "<index>_<step>" -> told already
 
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
+	settings = settings.duplicate()
+	var keep := _keeps_last_cool()
+	if keep and not settings.has("avoid_cool"):
+		settings["avoid_cool"] = FileAccess.get_file_as_string(LAST_COOL_FILE).strip_edges() if FileAccess.file_exists(LAST_COOL_FILE) else ""
 	data = Gen.generate(seed_value, settings, players)
+	if keep:
+		_remember_cool()
 	if arena and arena.get("tutorial"):
 		arena.tutorial.shape_galaxy(data)   # Flight School: an Exchange next to home
 	data["settings"] = settings.duplicate()
 	data["players"] = players
 	_init_team_state()
 	_build()
+
+
+## Vision (features-big): never the same standout twice in a row. The host
+## remembers this match's standout and the next galaxy avoids it (settings
+## "avoid_cool", which travels to clients in data.settings so they build the
+## same map). Fixed-seed runs (--seed=, tutorial) stay reproducible.
+const LAST_COOL_FILE := "user://last_cool.txt"
+
+
+func _keeps_last_cool() -> bool:
+	if arena and arena.get("tutorial"):
+		return false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			return false
+	return true
+
+
+func _remember_cool() -> void:
+	var name := ""
+	for sid in data.get("cool", []):
+		name = str(data.systems[int(sid)].get("cool", ""))
+		if name != "":
+			break
+	var f := FileAccess.open(LAST_COOL_FILE, FileAccess.WRITE)
+	if f:
+		f.store_string(name)
 
 
 func _ready() -> void:
@@ -129,7 +162,11 @@ func _init_team_state() -> void:
 				k[s.id] = 1   # you know your own home
 				if s.get("home_scout", false):
 					for n in s.links:
-						k[n] = 1   # rough home help: the neighbours come scouted
+						# Rough home help: the neighbours come scouted (2 = known
+						# from the gift, not visited: whose home it is stays
+						# unknown until someone goes there, vision 19 Dec).
+						if k[n] == 0:
+							k[n] = 2
 		known[t] = k
 		surveyed[t] = sv
 		survey_data[t] = 0
@@ -256,7 +293,28 @@ func outpost_pos(team: int) -> Vector3:
 	return s.offset + s.outposts.get(team, Vector3.ZERO)
 
 
+## The scouting line: names the standout (s.cool) the map hinted at as
+## SOMETHING UNUSUAL (vision 2026-12-18; voice in docs/hud-voice.md).
+static func discovery_line(s: Dictionary) -> String:
+	var tname := str(Gen.TYPES[s.type].name)
+	var line := "Discovered %s: %s" % [s.name, tname]
+	var cool := str(s.get("cool", ""))
+	if cool == "":
+		return line
+	if cool.to_lower() == tname.to_lower():
+		return line   # the type itself is the standout: its name says it
+	return line + " · unusual: " + cool
+
+
 func is_known(team: int, sys: int) -> bool:
+	var k = known.get(team)
+	return k != null and sys < k.size() and k[sys] >= 1
+
+
+## Your team has been there (or it is your home): only then do homes,
+## traders and pirates show on its card and map (vision 19 Dec: no enemy
+## home is named or marked before you go).
+func visited(team: int, sys: int) -> bool:
 	var k = known.get(team)
 	return k != null and sys < k.size() and k[sys] == 1
 
@@ -579,6 +637,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				root.add_child(bl)
 			continue
 		var fnode := PhenomenaArt.feature(f, s.id)
+		if str(f.kind) == "dust" and str(s.type) == "carbon_star":
+			# A carbon star's dust is soot: its own name and effect (one name
+			# on label, plate and map; number from Phenomena.SOOT_SIGHT).
+			for ch in fnode.get_children():
+				if ch is Label3D:
+					ch.text = SOOT_LINE % roundi(Phenomena.SOOT_SIGHT)
 		root.add_child(fnode)
 		if f.has("motion") or f.has("orbit"):
 			_moving_nodes.append([fnode, s.id, fi])
@@ -648,6 +712,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		c.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		c.modulate = Color(0.6, 0.75, 1.0, 0.5)
 		c.position = d[1] * (R + 300.0)
+		c.set_meta("compass", true)   # yields to bodies and their labels (vision 19 Dec)
+		c.set_meta("label_last", true)
 		root.add_child(c)
 
 
@@ -1005,12 +1071,15 @@ func step(delta: float) -> void:
 		present[s.team][sys] = true
 	for team in present:
 		for sys in present[team]:
+			if known[team][sys] == 2:
+				known[team][sys] = 1   # gift-scouted, now visited
+				changed = true
 			if known[team][sys] == 0:
 				known[team][sys] = 1
 				survey_data[team] += SURVEY_VISIT
 				changed = true
 				arena.log_event("system_discovered", {"team": team, "system": system(sys).name, "type": system(sys).type})
-				_announce_team(team, "Discovered %s: %s" % [system(sys).name, Gen.TYPES[system(sys).type].name])
+				_announce_team(team, discovery_line(system(sys)))
 			var before: float = surveyed[team][sys]
 			if before < SURVEY_TIME:
 				surveyed[team][sys] = before + delta
@@ -1069,6 +1138,8 @@ func sensor_range(s: Node) -> float:
 		r *= phenomena.sensor_mult(s.global_position, ship_system(s))
 		if phenomena.nebula_at(s.global_position, ship_system(s)) == "nebula_emission":
 			r = minf(r, Phenomena.EMISSION_SIGHT)
+		elif phenomena.soot_at(s.global_position, ship_system(s)):
+			r = minf(r, Phenomena.SOOT_SIGHT)
 	return maxf(r, NEBULA_SENSOR)
 
 
@@ -1232,19 +1303,39 @@ func inside(sys: int, pos: Vector3, share := 0.95) -> Vector3:
 	var c := to_world(sys, Vector3.ZERO)
 	var r := Gen.radius_of(system(sys)) * share
 	var rel := pos - c
+	if not system(sys).has("tangle"):
+		var hy := Gen.radius_of(system(sys)) * PLANE_H * 0.8
+		rel.y = clampf(rel.y, -hy, hy)   # and inside the play disc's height
 	return c + rel.limit_length(r)
 
 
 const EDGE_WARN := 1.3
 const EDGE_STOP := 1.6
+## The play space is a thick disc (vision 19 Dec, provisional, one knob): past
+## PLANE_H system radii above or below the plane the pilot gets the same
+## treatment as the rim (told first, then no outward cruise). Region clouds
+## stand taller than this, so nobody hops over a region.
+const PLANE_H := 0.10
+## [k, outward unit, plane?]: k in EDGE units (warn at EDGE_WARN, stop at
+## EDGE_STOP) for whichever limit is nearer: the rim or the plane's height.
 func edge_state(ship: Node) -> Array:
 	var sys := ship_system(ship)
 	var sd := system(sys)
 	if sd.is_empty() or sd.has("tangle"):
-		return [0.0, Vector3.ZERO]
-	var local: Vector3 = ship.global_position - sd.offset
+		return [0.0, Vector3.ZERO, false]
+	return edge_at(sys, ship.global_position)
+
+
+func edge_at(sys: int, pos: Vector3) -> Array:
+	var sd := system(sys)
+	var R := maxf(Gen.radius_of(sd), 1.0)
+	var local: Vector3 = pos - sd.offset
 	var d := local.length()
-	return [d / maxf(Gen.radius_of(sd), 1.0), local / d if d > 1.0 else Vector3.ZERO]
+	var k := d / R
+	var kp := absf(local.y) / (R * PLANE_H) * EDGE_WARN   # EDGE_WARN at PLANE_H
+	if kp > k:
+		return [kp, Vector3(0, signf(local.y), 0), true]
+	return [k, local / d if d > 1.0 else Vector3.ZERO, false]
 
 
 ## Pulse share 0..1 (HUD: "PULSE" when it climbs).
@@ -1397,7 +1488,15 @@ func on_jump(ship: Node, to := -1) -> void:
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
 	place(ship, to, arrive)
-	ship.look_at(arrive + inward, Vector3.UP)
+	# Face inward from where place() really put the ship (system-local
+	# coordinates); a gate at the centre or a straight-up lane has no usable
+	# inward/up pair (QA r16: look_at errors on hauler jumps).
+	var face: Vector3 = inward if inward.length() > 0.5 else -ship.global_basis.z
+	if face.length() > 0.5:
+		var up: Vector3 = Vector3.UP if absf(face.normalized().y) < 0.98 else Vector3.FORWARD
+		# A basis, not look_at: far-off system positions are too big for
+		# look_at's "same position" check at a 1 m step.
+		ship.global_basis = Basis.looking_at(face.normalized(), up)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
@@ -1937,7 +2036,10 @@ func _draw_flat_labels() -> void:
 			# sun-shield r3: a dot sat on the travel row's words). A dot under
 			# the HUD is dropped with its leader; a leader that would cross
 			# the HUD is dropped, the dot stays.
-			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12)))
+			# Ship marks count like HUD here (vision r13: a leader ran through
+			# brackets and name plates).
+			var dot_ok: bool = not _label_blocked(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
+				and Rect2(Vector2.ZERO, _flat_ctl.size).grow(-6.0).has_point(b2)   # a dot off screen: the edge tick points instead
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
@@ -1982,13 +2084,29 @@ static func is_compass_letter(t: String) -> bool:
 
 
 ## True when the screen segment a-b passes under a HUD block (sampled).
+## World labels, their leaders and dots keep off HUD blocks, combat marks
+## and the target/card windows (vision 19 Dec: one rule for all panels).
+func _label_blocked(r: Rect2) -> bool:
+	var g := r.grow(4.0)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
+	if Clarity.under_hud(g):
+		return true
+	for c: Rect2 in Clarity.card_windows:
+		if c.intersects(g):
+			return true
+	return false
+
+
 func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 	var n := maxi(1, int(a.distance_to(b) / 6.0))
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
-		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
+		if _label_blocked(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
+
+
+## A carbon star's dust clouds (world label; voice in docs/hud-voice.md).
+const SOOT_LINE := "SOOT CLOUD · slows you, hides ships past %d m"
 
 
 ## Hazard world labels ("NAME · effect") shown at once, nearest first.
@@ -2034,6 +2152,16 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 
 ## Star discs on screen: hazard plates keep off them (vision: METEOR FIELD's
 ## plate lay on the star). Only stars nearer than the far plane count.
+## A compass letter shows only clear of star discs and 18 px from every
+## kept label (vision 19 Dec).
+static func compass_clear(r: Rect2, kept: Array[Rect2], discs: Array[Rect2]) -> bool:
+	var rg := r.grow(18.0)
+	for o in kept + discs:
+		if o.intersects(rg):
+			return false
+	return true
+
+
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
@@ -2067,6 +2195,10 @@ func _hide_space_labels() -> void:
 			n.visible = false
 			n.set_meta("declutter_hidden", true)
 		stack.append_array(n.get_children())
+	for wl in get_tree().get_nodes_in_group("world_labels"):
+		if wl is Label3D and wl.visible:
+			wl.visible = false
+			wl.set_meta("declutter_hidden", true)
 
 
 func _declutter_labels() -> void:
@@ -2105,6 +2237,12 @@ func _declutter_labels() -> void:
 					n.set_meta("label_last", true)   # far systems yield to what is here
 				Clarity.style_world_label(n)   # readable on bright star discs
 			stack.append_array(n.get_children())
+		# World labels made elsewhere (wreck tags): same rules, so a WRECK
+		# never stands over another ship's plate (vision, QA r16 EVA drill).
+		for wl in get_tree().get_nodes_in_group("world_labels"):
+			if wl is Label3D:
+				found.append(wl)
+				Clarity.style_world_label(wl)
 		_label_cache[view_system] = found
 	var vs := get_viewport().get_visible_rect().size
 	var k := vs.y / 900.0
@@ -2123,6 +2261,12 @@ func _declutter_labels() -> void:
 			if l.visible:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
+			continue
+		# The region you are in: the where-you-are plate says it, so its
+		# world labels hide (vision r13; other regions keep theirs).
+		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).
@@ -2203,7 +2347,7 @@ func _declutter_labels() -> void:
 		var clash := true
 		for dv in steps:
 			r = Rect2(r0.position + dv, r0.size)
-			clash = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+			clash = _label_blocked(r) or Clarity.under_marks(r)   # combat marks win
 			# A step that lands on its own dot hides what it names.
 			if it[5] != null and r.grow(4.0).has_point(it[5]):
 				clash = true
@@ -2212,7 +2356,7 @@ func _declutter_labels() -> void:
 				clash = true
 			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 			# show it whole or not at all.
-			if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
+			if not Rect2(Vector2.ZERO, vs).grow(-4.0).encloses(r):   # whole, with a margin
 				clash = true
 			# Hazard plates never on a star's disc (the STAR line names it
 			# from above; it is lifted off its own dot already).
@@ -2226,6 +2370,11 @@ func _declutter_labels() -> void:
 					if o.intersects(r):
 						clash = true
 						break
+			# A compass letter is the least of all: it gives way to any star
+			# disc and keeps a clear gap from every kept label (vision: three
+			# marks on one sun read as clutter).
+			if not clash and it[1].has_meta("compass"):
+				clash = not compass_clear(r, kept, discs)
 			if not clash:
 				if dv != Vector2.ZERO:
 					if it[5] == null:

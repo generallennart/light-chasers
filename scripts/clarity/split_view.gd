@@ -739,7 +739,7 @@ func _draw() -> void:
 				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
 				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
-	if controller.my().get("seat", "") == "helm":
+	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:
 		var reach: float = mine.global_position.distance_to(target.global_position) if target else 150.0
 		var nose: Vector3 = mine.global_position - mine.global_basis.z * reach
 		for i in VIEWS:
@@ -864,17 +864,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
-		if Clarity.under_hud(plate) or not Rect2(Vector2.ZERO, get_viewport_rect().size).encloses(plate):
-			continue
-		var clash := false
-		for c: Rect2 in Clarity.card_windows:
-			if c.intersects(plate):
-				clash = true
-		for q in _names_placed:
-			if q.intersects(plate):
-				clash = true
-				break
-		if clash:
+		if not plate_free(plate) or Clarity.own_ship_rect.intersects(plate):
 			continue
 		_names_placed.append(plate)
 		# Near-black at 0.86: on dark sky it melts into the sky (no clutter),
@@ -980,6 +970,63 @@ func _screen_or_edge(world: Vector3, margin: float) -> Array:
 	return [c + d * t, false]
 
 
+## A name plate may go here: on screen with a margin, 4 px clear of every
+## HUD panel and card window, and of every name placed this frame.
+func plate_free(r: Rect2) -> bool:
+	if not Rect2(Vector2.ZERO, get_viewport_rect().size).grow(-4.0).encloses(r):
+		return false
+	var g := r.grow(4.0)
+	if Clarity.under_hud(g):
+		return false
+	for c: Rect2 in Clarity.card_windows:
+		if c.intersects(g):
+			return false
+	for q in _names_placed:
+		if q.intersects(g):
+			return false
+	return true
+
+
+## [arrow point, label baseline, label placed?] for an off-screen ship: the
+## arrow slides along its edge (then a little inward) until arrow and name
+## are both clear; with no room the arrow stays and the name is dropped
+## (never a pile of text).
+func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named: bool) -> Array:
+	var side := dir.orthogonal()
+	var back := 36.0 if is_t else 24.0
+	var shifts: Array = [0.0]
+	for k in range(1, 10):
+		shifts.append(k * 40.0)
+		shifts.append(-k * 40.0)
+	var bounds := _rects[0].grow(-8.0)
+	for inset in [0.0, 30.0, 60.0]:
+		for sh in shifts:
+			var a: Vector2 = p - dir * inset + side * float(sh)
+			if not bounds.has_point(a):
+				continue
+			var ar := Rect2(a - Vector2(14, 14), Vector2(28, 28))
+			if Clarity.under_hud(ar.grow(2.0)):
+				continue
+			var hit := false
+			for q in _names_placed:
+				if q.intersects(ar):
+					hit = true
+					break
+			if hit:
+				continue
+			if not named:
+				return [a, Vector2.ZERO, false]
+			# The name behind the arrow (toward the middle), else beside it.
+			var behind := a - dir * back - Vector2(tw / 2.0, -6.0)
+			behind.x = clampf(behind.x, _rects[0].position.x + 44.0, _rects[0].end.x - tw - 44.0)
+			for lp: Vector2 in [behind, a + Vector2(20.0, fsz * 0.4), a + Vector2(-20.0 - tw, fsz * 0.4), a + Vector2(-tw / 2.0, -22.0)]:
+				var pr := Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8))
+				if plate_free(pr) and not pr.intersects(ar) and not pr.intersects(Clarity.own_ship_rect):
+					_names_placed.append(ar)   # the arrow is taken ground too
+					return [a, lp, true]
+	return [p, Vector2.ZERO, false]
+
+
 func _edge_arrow(at: Vector2, dir: Vector2, col: Color, size: float) -> void:
 	var o := dir.orthogonal()
 	draw_colored_polygon(PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8]), col)
@@ -1017,7 +1064,16 @@ func _simple_marks(font: Font) -> void:
 	var locked = arena.ships.get(mine.target_id)
 	var shooters: Dictionary = controller._fx.shooters
 	var me_p = _project(0, mine.global_position)
-	for id in arena.ships:
+	# The target names first, then the nearest (QA r16: an attacker's plate
+	# lost its place to a farther ship's): one plate per ship, first come.
+	var order: Array = arena.ships.keys()
+	order.sort_custom(func(a, b):
+		var sa = arena.ships[a]
+		var sb = arena.ships[b]
+		var da: float = -1.0 if sa == locked else sa.global_position.distance_squared_to(mine.global_position)
+		var db: float = -1.0 if sb == locked else sb.global_position.distance_squared_to(mine.global_position)
+		return da < db)
+	for id in order:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
 			continue
@@ -1084,7 +1140,7 @@ func _simple_marks(font: Font) -> void:
 						continue
 					if _rects.size() > 1 and _holders[1].visible and sr.intersects(_rects[1]):
 						continue
-					if Clarity.under_hud(sr) or (own.size.x > 0.0 and own.intersects(sr)):
+					if not plate_free(sr) or (own.size.x > 0.0 and own.intersects(sr)):
 						continue
 					lp = sp
 					placed = true
@@ -1122,16 +1178,24 @@ func _simple_marks(font: Font) -> void:
 			# Off screen: an arrow on the edge pointing at it.
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
-			_edge_arrow(p, dir, col, 22.0 if is_t else 12.0)
 			# Name it too: off screen (and in murk) you cannot look and check.
 			var txt := ("TARGET %s %d m" % [s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
-			if is_t or s.team != mine.team:
-				var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if is_t else 13).x
-				var lp := p - dir * (36.0 if is_t else 24.0) - Vector2(tw / 2.0, -6.0)
-				# Whole on screen, on a plate (vision: read on bright murk too).
-				var fsz := 18 if is_t else 13
-				lp.x = clampf(lp.x, _rects[0].position.x + 44.0, _rects[0].end.x - tw - 44.0)
-				draw_rect(Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8)), Color(0, 0, 0, 0.6))
+			var named: bool = is_t or s.team != mine.team
+			var fsz := 18 if is_t else 13
+			var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+			# Arrow and plate together find a free place (QA r16: two attackers'
+			# names overprinted each other under the weapon bar): along the
+			# edge first, then a little inward. One plate per ship, never on a
+			# panel, a card, your own ship or another name.
+			var spot := edge_spot(p, dir, tw, fsz, is_t, named)
+			p = spot[0]
+			_edge_arrow(p, dir, col, 22.0 if is_t else 12.0)
+			if named and spot[2]:
+				var lp: Vector2 = spot[1]
+				var pr := Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8))
+				_names_placed.append(pr)
+				Clarity.add_mark(pr)
+				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
 				_label(font, lp, txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)

@@ -4,7 +4,7 @@ extends "res://scripts/tutorial/drill_flying.gd"
 ## target with a shield on its front and no guns. Break the shield, see it
 ## come back, hit the hull until parts glow red, smoke and crack, then break
 ## its cockpit. A last card: broken (crew can repair) vs lost (breaks off,
-## rebuilt later). About two minutes (reading pace).
+## rebuilt later). About three minutes (reading pace).
 
 const TARGET := {
 	"name": "Practice target", "category": "Pirates", "size": "S",
@@ -17,6 +17,7 @@ const TARGET := {
 }
 
 var _shield0 := 0.0
+var _tgt_keep := 0   # sheet still: the target, put back after the damage picture
 var _posing := false   # sheet still: parts posed at every damage stage
 var _shield_store := {}
 
@@ -87,7 +88,7 @@ func _side_of(role: String) -> Vector3:
 	return d.global_position + to.cross(Vector3.UP).normalized() * 40.0 - to.normalized() * 20.0
 
 
-## The RED, SMOKE, CRACKS picture: the parts spread over the stages, the
+## The RED, SMOKE, FIRE picture: the parts spread over the stages, the
 ## fires out so the stages read (the cockpit picture keeps its fire).
 func _pose_damage() -> void:
 	_posing = true
@@ -180,17 +181,28 @@ func steps() -> Array:
 		{"id": "shield", "sheet": 0.5, "text": "Its **shield** catches your shots first. Hold {LMB} until the shield breaks.",
 			"enter": _arm_target,
 			# QA r15: the picture shows the bubble itself, close, at a hit.
-			"sheet_pre": func(): sheet_cam(_mark("target"), (_side_of("target") + my_ship().global_position) * 0.5, 50.0); await wait(0.3),
+			"sheet_pre": func(): sheet_cam(_arc_mid(), (_side_of("target") + my_ship().global_position) * 0.5, 40.0); await wait(0.3),
 			"sheet_moment": _shield_hit, "sheet_post": sheet_cam_off,
-			"sheet_out": func(): return [screen_box(_mark("target"), 460.0, 320.0, 0.0)].map(func(b): b["slide"] = true; return b),
+			# QA r16: the ripple sat in a corner: the crop centres on the
+			# shield's own cap (where the shots land), the ship beside it.
+			"sheet_out": func(): return [screen_box(_arc_mid(), 400.0, 280.0, 0.0)].map(func(b): b["slide"] = true; return b),
 			"check": _shield_down,
 			"progress": func(): return 1.0 - _shield_left() / _shield0,
 			"marker": func(): return _mark("target"), "label": "SHIELD",
 			"hint": "The bubble flashes where it's hit. A shield refills from its own battery; with power, a broken one comes back after a few seconds.",
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
-		{"id": "hull", "sheet_out": [{"box": [400, 100, 880, 460]}], "sheet": 1.0, "sheet_keep": ["labels"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
-			"sheet_pre": func(): _pose_damage(); await sheet_cam(_mark("target"), _side_of("target"), 34.0); await wait(1.5),
-			"sheet_post": func(): sheet_cam_off(); _posing = false; _wear_target(),   # the pose raised some parts: back to worn, or BREAK IT dragged on past its limit while the crew patched
+		{"id": "hull", "sheet_out": func(): return [screen_box(_mark("target"), 270.0, 190.0, 0.0)], "sheet": 1.0, "sheet_keep": ["labels"], "sheet_hide": ["aim"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
+			# Vision: on a part that is plainly not the cockpit, no lock
+			# bracket, so it never pairs with THE COCKPIT picture.
+			"sheet_pre": func():
+				_pose_damage()
+				_tgt_keep = my_ship().target_id
+				my_ship().target_id = 0   # no bracket, no TARGET label in this still
+				await sheet_cam(_back_part(), _side_of("target"), 16.0)
+				await wait(1.5),
+			"sheet_post": func():
+				sheet_cam_off(); _posing = false; _wear_target()
+				my_ship().target_id = _tgt_keep,   # the pose raised some parts: back to worn, or BREAK IT dragged on past its limit while the crew patched
 			"sheet_focus": func(): return [[_mark("target"), -1.0]], "sheet_scale": 1.3,
 			"enter": _wear_target,
 			"check": _cracked,
@@ -209,3 +221,37 @@ func steps() -> Array:
 		{"id": "stages", "card": true, "title": "BROKEN OR LOST",
 			"text": "A part at zero is BROKEN: it stops working but stays, and the crew can fix it by hand. Hit it more and it is LOST: it breaks off and leaves a hole. Rebuild it after the fight (costs parts) or dock at your base."},
 	]
+
+
+## The target's part farthest from its cockpit (the damage picture's subject).
+func _back_part() -> Vector3:
+	var d := ship_of("target")
+	if d == null:
+		return Vector3.ZERO
+	var h := first_part(d, "helm")
+	var hp: Vector3 = (part_world(d, h) if h >= 0 else d.global_position)
+	var best: Vector3 = d.global_position
+	var far := -1.0
+	for i in d.types.size():
+		if Defs.family(d.types[i]) in ["shield", "helm"] or d.max_hp[i] <= 0.0:
+			continue
+		var p = part_world(d, i)
+		if p != null and (p as Vector3).distance_to(hp) > far:
+			far = (p as Vector3).distance_to(hp)
+			best = p
+	return best
+
+
+## Between the target and the middle of its shield cap (the side facing you).
+func _arc_mid() -> Variant:
+	var d := ship_of("target")
+	if d == null or d.shield_mods.is_empty():
+		return _mark("target")
+	var best := 0
+	var me := my_ship()
+	for a in d.shield_mods.size():
+		var w: Vector3 = d.global_basis * d.arc_dir(a)
+		if me and w.dot(me.global_position - d.global_position) > (d.global_basis * d.arc_dir(best)).dot(me.global_position - d.global_position):
+			best = a
+	var cap: Vector3 = d.global_transform * (d.cell_pos(d.shield_mods[best]) + d.arc_dir(best) * d.shield_reach(best))
+	return cap * 0.65 + d.global_position * 0.35

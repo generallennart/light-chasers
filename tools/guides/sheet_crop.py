@@ -256,6 +256,17 @@ def boxed(src, f, js, o):
                 w = d.textlength(t, font=FONT)
                 d.text((cx - w / 2, h + 6), t, font=FONT, fill=(220, 228, 240))
         crop = g
+    if "above" in o:
+        # A strip of the same still (the game's prompt line) set above the
+        # picture at the picture's width, so the act and its key read together.
+        a = o["above"]
+        strip = im.crop(tuple(a))
+        if strip.width > crop.width:
+            strip = strip.resize((crop.width, round(strip.height * crop.width / strip.width)), Image.LANCZOS)
+        g = Image.new("RGB", (crop.width, strip.height + 4 + crop.height), (14, 17, 24))
+        g.paste(strip, (0, 0))
+        g.paste(crop, (0, strip.height + 4))
+        crop = g
     avoid = [a for a in js.get("avoid", []) if drawn(im, a)]
     cut = cut_area(x0, y0, x1 - x0, y1 - y0, avoid)
     return crop, hud_sig(fixed(im, js, avoid), (x0, y0, x1, y1)), cut

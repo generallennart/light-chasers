@@ -82,6 +82,12 @@ func _open_breach() -> void:
 	var i := _part_tile("hull")
 	_breach_tile = Vector3i(me.cells[i]) if i >= 0 else Vector3i.ZERO
 	me.breaches = {_breach_tile: 0.0}
+	# One job on screen (QA r16): rock knocks from the earlier steps left a
+	# dented part beside you, and facing it the R row rightly named that
+	# repair instead of the breach this step teaches. Mend the dents.
+	for k in me.hp.size():
+		if me.hp[k] > 0.0 and me.hp[k] < me.max_hp[k] and not me.ghost[k]:
+			me.set_module_hp(k, me.max_hp[k])
 
 
 func _sealed() -> bool:

@@ -2492,6 +2492,50 @@ var _door_v: Dictionary = {}   # door mode: the wall under the cursor, its verdi
 var _door_frac := Vector2.ZERO
 
 
+## Door mode, on opening and on each deck: how many walls take a door here
+## (they are lit), where else they are, or in one line why none fits.
+func _door_summary() -> String:
+	var lay := _layout()
+	var here := 0
+	var hatch_here := 0
+	var per_deck := {}
+	for k: Vector4i in lay.spots:
+		if doors.has(k):
+			continue
+		if Doorways.is_deck_hatch(k):
+			if k.y == layer:
+				hatch_here += 1
+			continue
+		per_deck[k.y] = int(per_deck.get(k.y, 0)) + 1
+		if k.y == layer:
+			here += 1
+	if here > 0 or hatch_here > 0:
+		# One status line (a second line would shift the grid under the cursor).
+		var parts := []
+		if here > 0:
+			parts.append("%s lit yellow take%s a door" % [_count(here, "wall"), "s" if here == 1 else ""])
+		if hatch_here > 0:
+			parts.append("%s a ladder hatch" % _count(hatch_here, "cell"))
+		return "DOORS: %s. Right-click removes." % ", ".join(parts)
+	var other := -999
+	for d in per_deck:
+		if other == -999 or absi(d - layer) < absi(other - layer):
+			other = d
+	if other != -999:
+		return "DOORS: none on this deck. Deck %d has %d: %s." % [other, per_deck[other], "Deck up (E)" if other > layer else "Deck down (Q)"]
+	# None anywhere: say why in one line.
+	var touching := 0
+	for p: Vector3i in lay.at:
+		if not Doorways.open_cell(lay.at, lay.types, p, lay.plan):
+			continue
+		for dv in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+			if Doorways.open_cell(lay.at, lay.types, p + dv, lay.plan):
+				touching += 1
+	if touching > 0:
+		return "DOORS: none needed: every room already opens into the next."
+	return "DOORS: none fit: no two rooms or corridors touch. Join them with corridor."
+
+
 ## Door mode: what the wall under the cursor can take, and if not, why, in
 ## plain words (vision cold run 3: the card never speaks building here, and
 ## a refused click says why). {hatch, ok, has, head, why}
@@ -2888,7 +2932,7 @@ func _build_ui() -> void:
 	_door_box = _check(tbox2, "Doors (D)", door_mode, func(on):
 		door_mode = on
 		_hover_door = null
-		_say("Doors (D): click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
+		_say(_door_summary() if on else "Back to placing parts."))
 	_door_box.tooltip_text = "Doors are built and paid, as in Cosmoteer: crew, air and fire pass between rooms only through a door. Corridor cells join each other freely. Auto doors add them for you."
 	var ub := Button.new()
 	ub.text = "Undo"
@@ -3490,6 +3534,8 @@ func _set_facing(f: String) -> void:
 
 func _set_layer(l: int) -> void:
 	layer = clampi(l, -MAX_BOUNDS.y, MAX_BOUNDS.y)
+	if door_mode:
+		_say(_door_summary())
 	if layer != 0 and not _side_open:
 		_side_open = true   # another deck: the side view opens and stays
 		_relayout.call_deferred()
@@ -4064,6 +4110,7 @@ func _draw_editor_now() -> void:
 		BuilderInterior.draw(_ed, _layout().list, layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors, _analysis(), show_times)
 	else:
 		_draw_doors()
+	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
 	_draw_room_tags()
 	_draw_find()
 	_draw_storage_rooms()
@@ -4428,12 +4475,34 @@ func _draw_doors() -> void:
 	for k: Vector4i in doors:
 		if Doorways.is_deck_hatch(k) and (k.y == layer or k.y == layer - 1):
 			_draw_door_mark(k, DOOR_COLOR, false)
+
+
+
+func _draw_door_spots() -> void:
+	var lay := _layout()
 	if door_mode:
+		# Every wall that takes a door is lit (QA r16: a first-timer never
+		# found one by hovering). Ladder hatch spots show as a faint ladder.
+		# The rest of the deck steps back a little so the lit walls pop.
+		_ed.draw_rect(Rect2(Vector2.ZERO, _ed.size), Color(0, 0, 0, 0.32))
+		var lit := Color("f0e442")   # yellow, not the parts' orange (colourblind-safe)
 		for k in lay.spots:
-			if k.y == layer and not Doorways.is_deck_hatch(k) and not doors.has(k):
-				var ab := Doorways.cells_of(k)
-				var c := (_cell_rect(ab[0]).get_center() + _cell_rect(ab[1]).get_center()) * 0.5
-				_ed.draw_circle(c, maxf(2.0, _ed_cs * 0.07), Color(DOOR_COLOR, 0.45))
+			if doors.has(k):
+				continue
+			if Doorways.is_deck_hatch(k):
+				if k.y == layer:
+					_draw_door_mark(k, lit, true)
+				continue
+			if k.y != layer:
+				continue
+			var ab := Doorways.cells_of(k)
+			var mid := (_cell_rect(ab[0]).get_center() + _cell_rect(ab[1]).get_center()) * 0.5
+			var long := maxf(10.0, _ed_cs * 0.78)
+			var wide := maxf(5.0, _ed_cs * 0.26)
+			var sz := Vector2(wide, long) if k.w == 0 else Vector2(long, wide)
+			var r := Rect2(mid - sz * 0.5, sz)
+			_ed.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.85))
+			_ed.draw_rect(r, lit)
 
 
 func _draw_door_mark(k: Vector4i, c: Color, hover: bool) -> void:
@@ -5487,6 +5556,29 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	_selftest_r16(fails)
+
+
+## QA r16 (vision): Doors mode lights the walls that take a door, or says in
+## one line why none does; NO RESPAWN ABOARD never reads as a bug once a
+## medbay is aboard.
+func _selftest_r16(fails: Array) -> void:
+	var rd: Dictionary = DesignLib.get_design("Ranger").duplicate(true)
+	rd.cells.append(["medbay", 0, 0, 30, "", "", 0, false])
+	for it in DesignLib.check(rd).issues:
+		if it.tag == "NO RESPAWN ABOARD" and not str(it.text).contains("the medbay heals"):
+			fails.append("NO RESPAWN ABOARD with a medbay aboard reads: %s" % it.text)
+	_apply_design(DesignLib.get_design("Ranger"))
+	_set_layer(0)
+	door_mode = true
+	var sm := _door_summary()
+	if not (sm.contains("lit yellow") or sm.contains("Deck ")):
+		fails.append("Doors on Ranger shows no lit wall and no other deck: %s" % sm)
+	_new()
+	sm = _door_summary()
+	if not sm.begins_with("DOORS:") or _fit_status(sm) != sm:
+		fails.append("Doors summary on the starter frame is not one line: %s" % sm)
+	door_mode = false
 
 
 func _selftest_swap(fails: Array) -> void:

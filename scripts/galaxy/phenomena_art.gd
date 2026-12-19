@@ -1,4 +1,16 @@
 class_name PhenomenaArt
+
+## One name per region kind: world label, where-you-are plate and map word
+## all read it (vision: one name for one thing; docs/hud-voice.md table).
+const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "ion_storm": "ION STORM"}
+
+
+## The region's name in this system ("" if the kind has none here): a
+## carbon star's dust is soot.
+static func region_name(kind: String, sys_type: String) -> String:
+	if kind == "dust" and sys_type == "carbon_star":
+		return "SOOT CLOUD"
+	return str(REGION_NAME.get(kind, ""))
 ## Looks for the galaxy's stars, worlds and phenomena (thread "Fill the
 ## galaxy with varied systems"). First pass, built to read clearly; the art
 ## thread owns polishing them. Clarity rules: shape, brightness and pattern
@@ -1139,12 +1151,15 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
 	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
 	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
+	m.set_shader_parameter("rim_lit", float(opts.get("rim", 0.0)))
+	m.set_shader_parameter("shell", 1.0 if f.get("shell", false) else 0.0)
 	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
 	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
 	m.set_shader_parameter("crisp", float(opts.get("crisp", 0.0)))
 	m.set_shader_parameter("noise_tex", cloud_noise())
-	m.set_shader_parameter("steps", [5, 6, 7][clampi(Quality.level, 0, 2)])
+	m.set_shader_parameter("steps", Quality.cloud_steps())
+	m.set_shader_parameter("max_steps", Quality.cloud_max_steps())
 	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
 	m.set_shader_parameter("lc", lcs)
 	m.set_shader_parameter("ix", ixs)
@@ -1155,6 +1170,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	mi.scale = Vector3.ONE * r * 1.03
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_to_group("cloud_volumes")
+	# Main view only: target cards and other small views skip the march (cost).
+	mi.layers = Clarity.LAYER_FAR
 	root.add_child(mi)
 	return root
 
@@ -1171,12 +1188,15 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# its own hue; for deutan/protan eyes it reads light warm, apart from
 			# dust's dark dull brown and ion blue by lightness too (vision r5).
 			n.add_child(cloud(f, Color(0.78, 0.42, 0.4), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0, "lit": 1.0}))
-			n.add_child(NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27)))
-			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
+			var nf := NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27))
+			if f.get("shell", false):
+				nf.tint2 = Color(0.2, 0.3, 0.29, 1.0)   # planetary nebula shell: teal toward the core
+			n.add_child(nf)
+			n.add_child(label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
-			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
+			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0, "rim": 1.0}))
 			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
-			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(label(REGION_NAME["nebula_dark"] + " · hides ships past %d m" % roundi(Phenomena.DARK_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
 			var ion := cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0})
 			n.add_child(ion)
@@ -1184,16 +1204,16 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# inside): shots, hits and target marks stay clearest (vision, regions).
 			_inside_look(ion, 0.26, 0.55)
 			n.add_child(NebulaFog.make_cap(f, Color(0.2, 0.3, 0.6), 0.62))
-			n.add_child(label("ION NEBULA · drains shields", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(label(REGION_NAME["nebula_ion"] + " · drains shields", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust":
 			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
 			n.add_child(cloud(f, Color(0.38, 0.32, 0.26), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01, "dull": 1.0}))
 			# Inside: a tan cast + darker grit sheets (regions are felt, vision r2).
 			n.add_child(NebulaFog.make_cap(f, Color(0.36, 0.28, 0.19), 0.62))
-			n.add_child(label("DUST CLOUD · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
+			n.add_child(label(REGION_NAME["dust"] + " · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
 		"ion_storm":
 			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
-			n.add_child(label("ION STORM · switches parts off", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(label(REGION_NAME["ion_storm"] + " · switches parts off", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
 		"comet":
 			var nucleus := WorldArt.rock(f.radius, int(seed * 10.0), Color(0.85, 0.9, 0.95), false)
 			n.add_child(nucleus)

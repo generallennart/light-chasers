@@ -157,7 +157,7 @@ func steps() -> Array:
 					var me := my_ship()
 					var side: Vector3 = me.global_position + me.global_basis.x * 1000.0
 					await until(func(): aim_step(side); return false, 2.0)},
-		{"id": "cruise", "sheet_out": func(): return _cruise_box(), "sheet": 0.05,
+		{"id": "cruise", "sheet_out": func(): _cruise_ship = _ship_box(); return _cruise_box(), "sheet": 0.05,
 			"sheet_pre": func(): await _row_up(), "sheet_scale": 1.4, "sheet_keep": ["keys"], "sheet_focus": func(): return [Clarity.travel_row_rect, [my_ship().global_position, -60.0]], "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
 			"check": _cruising,
 			"marker": func(): return _gate, "label": "JUMP GATE",
@@ -166,7 +166,7 @@ func steps() -> Array:
 				key(KEY_W, true)
 				key(Keybinds.key("cruise"), true)
 				await until(func(): aim_step(_gate); return _cruising(), 15.0)},
-		{"id": "arrive", "sheet": 0.2, "sheet_keep": ["keys"], "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
+		{"id": "arrive", "sheet": 0.2, "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
 			"check": func(): return _in_range() and not _cruising() and _speed() < 40.0,
 			"progress": func(): return clampf(1.0 - (_to_gate() - 600.0) / 6000.0, 0.0, 1.0),
 			"marker": func(): return _gate, "label": "JUMP GATE",
@@ -179,7 +179,9 @@ func steps() -> Array:
 				await until(func(): return my_ship() and my_ship().cruise_state == 3 and _to_gate() < 8000.0, 600.0)
 				await _row_up(),
 			"sheet_moment": func(): await until(func(): return my_ship() and my_ship().cruise_state == 3, 5.0),
-			"sheet_out": func(): return [_slow_box()],
+			# QA r16: the point sat in the key row's small print. Now the
+			# ship cruising beside the same ship let go, captioned big.
+			"sheet_out": func(): return [{"to": "travel/arrive", "box": _ship_box(), "pair": ["cruise", _cruise_ship], "captions": ["holding SHIFT: cruising", "let go: slowing down"]}],
 			"solve": func():
 				# Cruise while far and on course; let go ~1.6 s of speed out
 				# (cruise bleeds off in ~1.25 v metres; normal speed is slow), fly in, brake at 450 m.
@@ -265,3 +267,14 @@ func _slow_box() -> Dictionary:
 	var x0 := clampf(cx - w * 0.5, 0.0, maxf(0.0, 1280.0 - w))
 	var y0 := clampf(cy - h * 0.5, 0.0, maxf(0.0, 720.0 - h))
 	return {"to": "travel/arrive", "slide": true, "box": [int(x0), int(y0), int(minf(1280.0, x0 + w)), int(minf(720.0, y0 + h))]}
+
+
+var _cruise_ship := [400, 220, 880, 500]
+
+## Own ship and the space round it (its engine flare, the speed streaks).
+func _ship_box() -> Array:
+	var v = tut._screen_px([my_ship().global_position, 1.0])
+	var c := Vector2(640, 360) if v == null else Vector2(v[0], v[1])
+	var x0 := clampf(c.x - 200.0, 0.0, 880.0)
+	var y0 := clampf(c.y - 190.0, 0.0, 440.0)   # bottom 90 px under the ship: the key row stays out
+	return [int(x0), int(y0), int(x0 + 400.0), int(y0 + 280.0)]

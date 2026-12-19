@@ -537,6 +537,15 @@ func _want_frame(r: Rect2, pulse: float) -> void:
 
 
 ## Bouncing arrow over part i (or at the screen edge toward it).
+## How far a floor arrow over screen point p must rise so its whole bounce
+## clears every HUD block (key rows, panels), or -1 when 48 px is not enough.
+static func arrow_lift(p: Vector2) -> float:
+	for up: float in [0.0, 8.0, 16.0, 24.0, 32.0, 40.0, 48.0]:
+		if not Clarity.under_hud(Rect2(p + Vector2(-16, -12.0 - 37.0 - 6.0 - up), Vector2(32, 37.0 + 12.0 + 3.0)).grow(3.0)):
+			return up
+	return -1.0
+
+
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false, spot = null) -> void:
 	var p = _anchor(s, cam, i, 2.6)
 	var wpos: Vector3 = s.global_transform * s.cell_pos(i)
@@ -561,8 +570,15 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	# On screen but under a panel is not on screen: it gets an edge arrow.
 	if inside and via_strict and Clarity.under_hud(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
 		inside = false
+	# A floor arrow never touches a key row or a panel (crew's breach still,
+	# QA r16): it rises (still pointing down at its spot) until its whole
+	# bounce is clear; with no room in 48 px it becomes an edge arrow.
+	var lift := 0.0
 	if inside:
-		var tip: Vector2 = p + Vector2(0, -18.0 + 6.0 * sin(_t * 7.0))
+		lift = arrow_lift(p)
+		inside = lift >= 0.0
+	if inside:
+		var tip: Vector2 = p + Vector2(0, -18.0 - lift + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
 		# Thick dark rim first: it must hold against flames (vision v15).
 		var rim := pts.duplicate()

@@ -73,6 +73,9 @@ static func in_sight(mine: Node, s: Node) -> bool:
 ## (Phenomena sight constants); a ship inside cover is unseen past its own
 ## limit too. fog_phen = the galaxy's Phenomena, or null outside the galaxy.
 static var fog_limit := INF
+## Names on the where-you-are plate (body_warn), e.g. "ION NEBULA": the
+## same name's world labels hide while you are in it (vision r13).
+static var plate_names: Array = []
 static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
@@ -85,6 +88,8 @@ static var travel_row_at := -10.0
 static var own_ship_rect := Rect2()
 ## Training sheet stills (tutorial.gd _sheet_shot): no target window while set.
 static var sheet_bare := false
+## A sheet still without the pilot's nose ring and stick dot (tutorial "sheet_hide": ["aim"]).
+static var sheet_no_aim := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()
