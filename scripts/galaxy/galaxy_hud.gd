@@ -473,6 +473,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		else:
 			draw_circle(c, maxf(4.0, st.kill * scale), Color(t.star, 0.35))
 			draw_circle(c, maxf(3.0, st.r * scale), t.star)
+		# Map words keep off the star discs (SUNS SWING HERE sat on a sun).
+		var dr: float = maxf(4.0, st.kill * scale) + 2.0
+		_ml_used.append(Rect2(c - Vector2(dr, dr), Vector2(dr, dr) * 2.0))
 	if centres.size() > 1 and Gen.star_reach(sys) * scale > 24.0:   # a tight pair reads as one star
 		# Two suns swing round each other: the whole ring they sweep is the
 		# hazard the routes keep out of (drawn = measured, vision).
@@ -502,7 +505,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			draw_circle(pc, maxf(3.0, p[1] * scale), Color(0.45, 0.45, 0.5, 0.6) if solid else Color(0.6, 0.5, 0.35, 0.35))
 			if not solid:
 				draw_arc(pc, maxf(3.0, p[1] * scale), 0, TAU, 24, Color(0.8, 0.65, 0.4, 0.7), 1.0)
-		_draw_features(sys, to_map, scale, now)
+		_draw_features(sys, to_map, scale, now, known)
 	if known:
 		for g in sys.gas:
 			draw_circle(to_map.call(g[0]), maxf(4.0, g[1] * scale), Color(0.48, 0.35, 0.19, 0.25))
@@ -537,7 +540,17 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
 	else:
-		_text_c(centre, "UNKNOWN: visit or scan to reveal", 18, Color(0.7, 0.7, 0.8))
+		# What a crew knows from afar (vision 19 Dec): the star, its heat, the
+		# worlds, the big regions and the gates. Fields, nests, traders, the
+		# Outpost and small or unusual things wait for a visit. The line sits
+		# at the frame's foot, never over the star or a word.
+		var ul := "NOT SCOUTED: visit or scan for ore, nests, traders, finds"
+		# Same row as the footer (rings / M: galaxy map), between them; the S
+		# letter sits just above it.
+		var uy := frame.end.y - 8.0
+		_text_c(Vector2(centre.x, uy), ul, 12, Color(0.8, 0.82, 0.9))
+		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
@@ -949,7 +962,7 @@ func _draw_route_debug(sys: Dictionary, to_map: Callable, scale: float) -> void:
 	_text_c(c0 + Vector2(0, R * scale * 1.12), "cyan %.2f R round the region   yellow %.2f R without it" % [d[2], d[3]], 13, Color(0.9, 0.95, 1.0))
 
 
-func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float) -> void:
+func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
 	if OS.has_environment("MAP_ROUTE"):
@@ -969,6 +982,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float)
 				seen[nm] = true
 				_ml(to_map.call(big.pos), 6, nm.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
+		if not known and str(f.kind) != "companion":
+			continue   # small or unusual things wait for a visit (a companion star is seen from afar)
 		var fd: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 		var c: Vector2 = to_map.call(Gen.feature_pos(f, now))
 		var rr: float = maxf(5.0, float(f.get("radius", 300.0)) * scale)
