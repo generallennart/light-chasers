@@ -982,7 +982,7 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 ## shape the game measures (GalaxyGen.region_coverage's cell test), filled,
 ## so the map shows the region where it counts (vision: drawn = measured).
 const CLOUD_MAP_GRID := 96
-const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
 static func _static_cloud(f: Dictionary) -> bool:
@@ -1009,9 +1009,10 @@ func _cloud_mask(sys: Dictionary) -> Array:
 			var rho := Vector2(p.x, p.z).length()
 			for bf in rings:
 				if rho > float(bf.inner) and rho < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
-					var kb := kinds.find("belt")
+					var bk := "burn" if bf.get("burn", false) else "belt"
+					var kb := kinds.find(bk)
 					if kb < 0:
-						kinds.append("belt")
+						kinds.append(bk)
 						kb = kinds.size() - 1
 					m[iz * G + ix] = kb
 			if m[iz * G + ix] >= 0:
@@ -1223,7 +1224,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 						draw_arc(c, rr, TAU * k / 20.0, TAU * (k + 1) / 20.0, 3, col, 1.0)
 		var name: String = fd.get("name", f.kind)
 		# A belt's map word is its world name (ROCK RING, SHATTERED BELT).
-		if str(f.kind) == "belt":
+		if str(f.kind) in ["belt", "burn_ring"]:
 			name = PhenomenaArt.belt_name(f)
 		if not seen.has(name):
 			seen[name] = true

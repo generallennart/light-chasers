@@ -1309,6 +1309,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= Phenomena.SHELL_BLOWN
 	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
 		m *= BeltField.RING_CRUISE
+	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
+		m *= BeltField.RING_CRUISE
 	return m * env
 
 

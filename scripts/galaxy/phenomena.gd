@@ -571,6 +571,24 @@ static func in_shell_wind(s: Dictionary, local: Vector3) -> bool:
 	return false
 
 
+## Inside a feeding hole's burning ring (variety disc group: the outer
+## accretion disc as the region, openings = infall streams)? Returns the
+## ring feature or {}. Host burn, cruise crawl and the HUD share it.
+static func burn_ring_at(s: Dictionary, local: Vector3) -> Dictionary:
+	for f in s.get("features", []):
+		if f.get("burn", false):
+			var rho := Vector2(local.x, local.z).length()
+			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < BeltField.half_h(f) and BeltField.arc_k(f, local) > 0.0:
+				return f
+	return {}
+
+
+## Burning ring heat (hull damage per second before shields; shields drain
+## first and hold while recharge beats it): crossing off the streams costs,
+## lingering kills (hostile type stays hostile).
+const BURN_RING_DPS := 6.0
+
+
 ## Thrust multiplier from the environment (cold, dust, slow time).
 func thrust_mult(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
@@ -859,6 +877,12 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		if frac > harvest_frac:
 			harvest_frac = frac
 			harvest = st.harvest
+	var br := burn_ring_at(s, local)
+	if not br.is_empty():
+		var rho := Vector2(local.x, local.z).length()
+		var inward := clampf(1.0 - (rho - float(br.inner)) / maxf(float(br.radius) - float(br.inner), 1.0), 0.0, 1.0)
+		_tell_ship_once(ship, "burn_ring", "BURNING DISC", "Hot gas burns you while you stay in it. Fly out through an infall stream, where the disc is clear.")
+		_heat(ship, s.offset, BURN_RING_DPS * (0.6 + 0.8 * inward) * dt, 0.1 + 0.3 * inward, "burned up in a black hole's disc")
 	_touch_prominences(ship, s, dt)
 	# Gas: crush and skim.
 	var st0 := Gen.star_of(s)

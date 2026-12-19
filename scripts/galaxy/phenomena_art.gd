@@ -12,6 +12,8 @@ const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
 static func belt_line(f: Dictionary) -> String:
+	if f.get("burn", false):
+		return "BURNING DISC · burns you, cruise crawls, streams are clear"
 	if f.get("disc_ring", false):
 		return "ROCK RING · boulders, cruise crawls, gaps are faster"
 	if f.has("arcs") or f.has("shards"):

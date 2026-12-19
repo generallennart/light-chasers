@@ -1167,7 +1167,7 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary", "red_giant", "blue_giant"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary", "red_giant", "blue_giant", "blackhole"]
 ## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
@@ -1682,8 +1682,8 @@ static func shell_leak(s: Dictionary) -> Vector3:
 		var rl: float = float(s.lane.ring) * R
 		var w: float = float(s.lane.ring_w) * R
 		var a := _leak(s, hi * 1.02, INF, rl, (hi + rl) * 0.5)
-		if a != Vector3.INF:
-			return a
+		if a != Vector3.INF or str(s.lane.get("kind", "")) == "burn":
+			return a   # a feeding hole has no inner wall
 		return _leak(s, rl - w * 0.3, rl + w * 0.3, lo * 0.98, (lo + rl) * 0.5)
 	return _leak(s, hi * 1.02, INF, lo * 0.98, (lo + hi) * 0.5)
 
@@ -1978,7 +1978,11 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 ## lane a rock belt (solid: cruise drops, boulders) opened only where the
 ## disc's gaps are laid, off the gates' bearings. Gate to gate the short way
 ## crosses the disc; in, out and across are routes through openings.
-const DISC_TYPES := {"protoplanetary": "dust"}
+const DISC_TYPES := {"protoplanetary": "dust", "blackhole": "burn"}
+## Feeding hole (vision disc group): the ring is the burning outer disc, its
+## openings the infall streams, no rock and no inner dust; the companion
+## keeps inside the clear lane (it orbits there, the exchange sits outside it).
+const BURN_COMP_MAX := 0.24  # companion orbit cap, system radii
 const DISC_LANE := 0.05      # ring lane half-width, system radii
 const DISC_BELT_MIN := 0.08  # rock ring width at least this, system radii
 
@@ -1995,7 +1999,19 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 	# The lane right at the nearest orbit places may use (the exchange sits
 	# in it), so the rock ring gets the play ring's width.
 	var rl := maxf(lerpf(lo_b, hi_b, rng.randf_range(0.45, 0.52)), inner_orbit(s) + 1500.0)
+	var burn := kind == "burn"
+	if burn:
+		# The companion orbits inside the lane's inner edge; the hole's drawn
+		# disc follows it (PhenomenaArt.disc_radius_of clamps to its orbit).
+		var comp_out := 0.0
+		for f in s.features:
+			if str(f.kind) == "companion":
+				f.orbit = minf(float(f.orbit), R * BURN_COMP_MAX)
+				comp_out = maxf(comp_out, float(f.orbit) + float(f.radius) * 3.0)
+		rl = maxf(comp_out + WL + 1500.0, R * 0.26)   # a wide burning ring (cover), lane just past the companion
 	rl = minf(rl, hi_b - WL - R * DISC_BELT_MIN)
+	if burn:
+		lo_b = rl - WL
 	var ri := rl - WL   # dust disc's outer edge
 	var b_in := rl + WL # rock ring's inner edge
 	var n_gap := 2 if gates.size() <= 2 else 3
@@ -2014,7 +2030,7 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 				ok = false
 		if ok:
 			out_g.append(a)
-	for tries in 400:
+	for tries in (0 if burn else 400):
 		if in_g.size() >= 2:
 			break
 		var a := rng.randf_range(0.0, TAU)
@@ -2048,6 +2064,9 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			ln = TAU - 2.0 * half_open
 		arcs.append([fposmod(a0, TAU), ln, 0.0])
 	var belt := {"kind": "belt", "pos": Vector3.ZERO, "radius": hi_b, "inner": b_in, "mid": b_mid, "width": hi_b - b_in, "arcs": arcs, "disc_ring": true, "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25}   # stands past the plane limit (vision: no way over)
+	if burn:
+		belt.kind = "burn_ring"   # no boulders: BeltField only takes "belt"
+		belt["burn"] = true
 	# The exchange in the lane, well off every opening.
 	var hub := Vector3(cos(out_g[0] + PI), 0, sin(out_g[0] + PI)) * rl
 	var best_off := -1.0
@@ -2087,7 +2106,7 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			var rho0 := sqrt(px * px + pz * pz)
 			want[iz * G + ix] = 1 if (rho0 > lo_b and rho0 < ri) else 0
 	var cands: Array = []
-	for k in 900:
+	for k in (0 if burn else 900):
 		var a := rng.randf_range(0.0, TAU)
 		var rho := lerpf(lo_b, ri, rng.randf_range(0.25, 0.75))
 		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
@@ -2161,7 +2180,7 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 	s.features.append(belt)
 	s["lane"] = {"kind": kind, "shape": "disc", "band": [lo_b / R, hi_b / R], "gaps": out_g + in_g, "gap_segs": gsegs, "ring": rl / R, "ring_w": WL / R}
 	var pl := 0
-	while lane.size() < SHELL_MAX:
+	while lane.size() < SHELL_MAX and not burn:
 		var lk := shell_leak(s)
 		if lk == Vector3.INF or Vector2(lk.x, lk.z).length() > rl:
 			break   # the rock ring is laid exactly; only the dust gets plugs
@@ -2993,7 +3012,7 @@ static func _cover_mask(s: Dictionary, grid: int, lo_frac := -1.0) -> PackedByte
 				continue
 			m[iz * grid + ix] = 1
 			for f in s.features:
-				if f.kind == "belt" and d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
+				if (f.kind == "belt" or f.get("disc_ring", false)) and d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
 					m[iz * grid + ix] = 2
 					break
 				if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
@@ -3049,7 +3068,7 @@ static func region_coverage(s: Dictionary, grid := 32, lo_frac := -1.0) -> float
 				hit += 1
 				continue
 			for f in s.features:
-				if f.kind == "belt" and d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
+				if (f.kind == "belt" or f.get("disc_ring", false)) and d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
 					hit += 1
 					break
 				if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
