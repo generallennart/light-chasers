@@ -2022,8 +2022,9 @@ func _update_avatars() -> void:
 ## steps of 0.01, so the hold bridges the gaps between steps.
 const WORK_CUE_HOLD := 0.35
 
-static func work_moving(a: Node, act: Dictionary) -> bool:
-	var now := Defs.game_time()
+static func work_moving(a: Node, act: Dictionary, now := -1.0) -> bool:
+	if now < 0.0:
+		now = Defs.game_time()
 	var key := "%s|%s" % [act.get("kind", ""), act.get("label", "")]
 	var f := float(act.get("frac", -1.0))
 	var last: Array = a.get_meta("work_seen", ["", -1.0])
@@ -3942,6 +3943,27 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
+## Lift 2 guard: the repair cue runs only while the job moves forward.
+func _crew_test_work_cue(fails: Array) -> void:
+	var a := Node.new()
+	var job := {"kind": "repair", "label": "REPAIRING THE REACTOR", "frac": 0.5}
+	work_moving(a, job, 10.0)
+	if work_moving(a, job, 10.1):
+		fails.append("repair cue ran while HP stood still (no parts / blocked)")
+	job.frac = 0.52
+	if not work_moving(a, job, 10.2):
+		fails.append("repair cue did not run while HP rose")
+	if not work_moving(a, job, 10.3):
+		fails.append("repair cue dropped between HP steps")
+	if work_moving(a, job, 10.2 + WORK_CUE_HOLD + 0.05):
+		fails.append("repair cue kept running after HP stopped rising (done)")
+	job.frac = 0.6
+	job.label = "REPAIRING THE THRUSTER"
+	if work_moving(a, job, 11.0):
+		fails.append("repair cue carried over to another job")
+	a.free()
+
+
 func _crew_test_power(own: Node, fails: Array) -> void:
 	var inn = own.get("interior")
 	if inn == null or not is_instance_valid(inn):
@@ -4055,6 +4077,7 @@ func _run_crew_test() -> void:
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
+	_crew_test_work_cue(fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
