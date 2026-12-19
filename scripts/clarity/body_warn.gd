@@ -206,8 +206,25 @@ func _dist(m: float) -> String:
 ## ships and labels past the murk are gone).
 var _in_storm := false
 var _in_heat := false
+## The cloud region your own ship sits in (fight effect line on the plate).
+var _region := ""
+var _region_soot := false   # in a carbon star its dust is soot
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
+var _edge_plane := 0   # past the plane's height: +1 above, -1 below (0 = the rim)
+var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
+
+
+## One line per cloud region's fight effect: the cloud's world label words
+## plus a number where it has one (voice: docs/hud-voice.md,
+## numbers from phenomena.gd: ion 20 shield HP/s, dust thrust 0.6 and grit
+## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
+const REGION_LINES := {
+	"nebula_ion": "ION NEBULA · drains shields",
+	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
+	"ion_storm": "ION STORM · switches parts off",
+	"radiation": "RADIATION · cover your crew with shields",
+}
 
 
 func _fog() -> void:
@@ -233,14 +250,40 @@ func _fog() -> void:
 					continue
 				if ms.global_position.distance_to(sp[0]) < float(st.get("heat", 0.0)):
 					_in_heat = true
+	# Inside a region cloud: its fight effect, from your own ship (the fog
+	# line above is about sight, from the camera).
+	_region = ""
+	if ms and ms.alive and not ms.get("stowed"):
+		_region = _region_at(g, ms.global_position, g.ship_system(ms))
+		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 	# System edge (galaxy-variety's rule): say so on the plate and point home.
 	_edge_name = ""
+	_edge_plane = 0
+	_plane_near = ""
 	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
 		var e: Array = g.edge_state(ms)
+		var sid: int = g.ship_system(ms)
+		var plane: bool = e.size() > 2 and e[2]
 		if float(e[0]) > g.EDGE_WARN:
-			var sid: int = g.ship_system(ms)
 			_edge_name = str(g.system(sid).get("name", "the system")).to_upper()
 			_edge_home = g.to_world(sid, Vector3.ZERO)
+			if plane:
+				# The way back is straight down (or up) to the plane, not the star.
+				_edge_plane = 1 if (e[1] as Vector3).y > 0.0 else -1
+				# Aim at the plane one height ahead along the nose's level
+				# heading: a 45 degree dive back, a ring you can fly to.
+				var h := absf(_height(g, sid, ms))
+				var fwd: Vector3 = -ms.global_basis.z
+				fwd.y = 0.0
+				fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.ZERO
+				_edge_home = ms.global_position + fwd * h
+				_edge_home.y = g.to_world(sid, Vector3.ZERO).y
+		elif plane and float(e[0]) > g.EDGE_WARN * NEAR_SHARE:
+			# Nearing it: the height against the limit, before the turn-back line.
+			var h := _height(g, sid, ms)
+			var lim := plane_limit(g, sid)
+			var hs := ("%.1f" % (absf(h) / 1000.0)) if lim >= 1000.0 else str(roundi(absf(h)))
+			_plane_near = "PLANE LIMIT · %s of %s %s" % [hs, _dist(lim), "above" if h > 0.0 else "below"]
 	# From the camera, like art's fog: what the view can see.
 	var cam: Camera3D = Clarity.shot_cam
 	if cam == null or not is_instance_valid(cam):
@@ -257,8 +300,38 @@ func _fog() -> void:
 				Clarity.fog_kind = "DARK NEBULA"
 			"nebula_emission":
 				Clarity.fog_kind = "GLOWING NEBULA"
+		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
+			Clarity.fog_kind = "SOOT CLOUD"
 	if Clarity.fog_kind != "":
 		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
+	# No ship of your own (dead, spectating): the region where the view is.
+	if _region == "" and not (ms and ms.alive):
+		_region = _region_at(g, at, sys)
+		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
+
+
+## From this share of the plane's limit the plate shows the height against it.
+const NEAR_SHARE := 0.75
+
+
+## Height above (+) or below (-) the system's plane.
+static func _height(g, sid: int, ship: Node) -> float:
+	return (ship.global_position - g.system(sid).get("offset", Vector3.ZERO)).y
+
+
+## How far above or below the plane the turn-back line starts (Galaxy.edge_at:
+## the plane's k reaches EDGE_WARN at PLANE_H system radii). One source.
+static func plane_limit(g, sid: int) -> float:
+	return GalaxyGen.radius_of(g.system(sid)) * g.PLANE_H
+
+
+func _region_at(g, pos: Vector3, sys: int) -> String:
+	var rs: Dictionary = g.system(sys)
+	var local: Vector3 = pos - rs.get("offset", Vector3.ZERO)
+	for f in rs.get("features", []):
+		if REGION_LINES.has(str(f.kind)) and CloudShape.inside(f, local - GalaxyGen.feature_pos(f, g.phenomena.clock())):
+			return str(f.kind)
+	return ""
 
 
 ## Past the edge warning: the way back. A ring on the star when it is in
@@ -274,7 +347,7 @@ func _draw_home() -> void:
 	var area := Rect2(Vector2.ZERO, size).grow(-60.0)
 	var behind := cam.is_position_behind(_edge_home)
 	var p := cam.unproject_position(_edge_home)
-	var txt := "STAR · the way back"
+	var txt := "PLANE · the way back" if _edge_plane != 0 else "STAR · the way back"
 	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var tp: Vector2
 	if not behind and area.has_point(p):
@@ -290,7 +363,32 @@ func _draw_home() -> void:
 		var c := area.get_center()
 		var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
 		var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
-		var e := c + dir * minf(tx, ty)
+		var reach := minf(tx, ty)
+		var e := c + dir * reach
+		# Clear of the HUD (key rows, cards) and your own hull (vision rule:
+		# no overlaps): slide along the screen edge first, keeping the
+		# arrow's direction, then step in a little.
+		var side0 := dir.orthogonal()
+		var tries: Array = [0.0]
+		for k in range(1, 12):
+			tries.append(k * 55.0)
+			tries.append(-k * 55.0)
+		var placed := false
+		for inset in [0.0, 40.0, 80.0]:
+			for sl in tries:
+				var cand: Vector2 = c + dir * (reach - inset) + side0 * float(sl)
+				if not area.grow(1.0).has_point(cand):
+					continue
+				var lc0 := cand - dir * (38.0 + absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0)
+				var lr := Rect2(lc0 + Vector2(-tw * 0.5 - 6.0, -11.0), Vector2(tw + 12.0, 22.0))
+				var ar := Rect2(cand - Vector2(16, 16), Vector2(32, 32)).merge(Rect2(cand - dir * 30.0 - Vector2(6, 6), Vector2(12, 12)))
+				if Clarity.under_hud(lr) or Clarity.under_hud(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
+					continue
+				e = cand
+				placed = true
+				break
+			if placed:
+				break
 		var side := dir.orthogonal()
 		# A real arrow (shaft + narrow head) so its direction reads at a
 		# glance; a squat triangle reads as "up" whatever way it points.
@@ -314,8 +412,14 @@ func _draw_home() -> void:
 	Clarity.add_mark(r)
 
 
+## Plate line past the plane's height (up = +1 above, -1 below).
+static func plane_line(up: int) -> String:
+	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
+
+
 func _draw_fog() -> void:
 	if Clarity.map_open or Clarity.walking:
+		Clarity.plate_names = []
 		return
 	# "Where you are" lines share one plate at the top (vision: never two
 	# places speaking about the space around you).
@@ -324,10 +428,23 @@ func _draw_fog() -> void:
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
+	if _region != "":
+		var rl := str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED)))
+		if _region == "dust" and _region_soot:
+			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
+		lines.append(rl)
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
-	if _edge_name != "":
+	if _edge_plane != 0:
+		lines.append(plane_line(_edge_plane))
+	elif _edge_name != "":
 		lines.append("LEAVING %s · nothing out here, turn back to its star" % _edge_name)
+	elif _plane_near != "":
+		lines.append(_plane_near)
+	var names: Array = []
+	for t in lines:
+		names.append(str(t).get_slice(" · ", 0))
+	Clarity.plate_names = names
 	if lines.is_empty():
 		return
 	var f := ThemeDB.fallback_font
@@ -336,24 +453,29 @@ func _draw_fog() -> void:
 	for t in lines:
 		w = maxf(w, f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
 	var lh := fs + 8.0
-	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, size.y * 0.13 - fs - 6.0, w + 24.0, lh * lines.size() + 6.0)
+	# Own form (vision r13: it is about YOU, not a place): the map's white
+	# YOU chip on the left, solid warm-white rules, lines left-aligned, a
+	# fixed spot top centre. World labels never carry the chip.
+	var cw: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
+	var pad := cw + 18.0
+	var bw := w + pad + 12.0
+	var box := Rect2(size.x / 2.0 - bw / 2.0, size.y * 0.13 - fs - 6.0, bw, lh * lines.size() + 6.0)
 	for _i in 10:
 		if not Clarity.under_hud(box):
 			break
 		box.position.y += 30.0
 	Clarity.add_block(box)   # the body line steps below it
-	draw_rect(box, Color(0, 0, 0, 0.62))
-	# Dotted frame: a soft volume, like the map draws nebulae.
-	var x := box.position.x
-	while x < box.end.x:
-		draw_line(Vector2(x, box.position.y), Vector2(minf(x + 4.0, box.end.x), box.position.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
-		draw_line(Vector2(x, box.end.y), Vector2(minf(x + 4.0, box.end.x), box.end.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
-		x += 8.0
+	draw_rect(box, Color(0, 0, 0, 0.72))
+	var you := Color("fffbe8")
+	draw_rect(Rect2(box.position, Vector2(box.size.x, 2.0)), you)
+	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(box.size.x, 2.0)), you)
+	var chip := Rect2(box.position + Vector2(8.0, (box.size.y - 17.0) * 0.5), Vector2(cw, 17.0))
+	draw_rect(chip, you)
+	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("STAR HEAT") else Color(0.92, 0.94, 1.0)
-		draw_string(f, Vector2(size.x / 2.0 - tw / 2.0, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") else Color(0.92, 0.94, 1.0)
+		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw() -> void:

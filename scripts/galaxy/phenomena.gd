@@ -55,6 +55,7 @@ const STRING_CUT := 400.0          # HP to each part on the cut line
 const ANTIMATTER_RESPAWN := 180.0
 const DARK_SIGHT := 300.0          # dark nebula: unseen beyond this
 const EMISSION_SIGHT := 600.0
+const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
 const PUSH_ACCEL := 4.0
@@ -606,7 +607,21 @@ func sight_limit(to: Vector3, in_sys := -1) -> float:
 			return DARK_SIGHT
 		"nebula_emission":
 			return EMISSION_SIGHT
+	if soot_at(to, sys):
+		return SOOT_SIGHT
 	return INF
+
+
+## Inside a carbon star's soot (its dust clouds)?
+func soot_at(pos: Vector3, in_sys := -1) -> bool:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
+	if str(s.get("type", "")) != "carbon_star":
+		return false
+	var local: Vector3 = pos - s.offset
+	for f in s.features:
+		if f.kind == "dust" and CloudShape.is_cloud(f) and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
+			return true
+	return false
 
 
 # --- Host step ----------------------------------------------------------------------

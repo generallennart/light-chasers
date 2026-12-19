@@ -2618,6 +2618,8 @@ func _systems_line(ship: Node, seat: String) -> String:
 			# Two whole lines, never one that wraps mid-thought (QA r10 read
 			# "...slow charge," as cut): how far and how long, then why.
 			var jnote: String = ship.jump_note
+			if jnote.begins_with("LEAVING"):
+				jnote = ""   # on the top plate only (one place)
 			var left := ""
 			var cut := jnote.rfind(", ")
 			if cut >= 0 and jnote.ends_with("s left"):

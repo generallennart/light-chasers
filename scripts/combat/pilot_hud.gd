@@ -364,6 +364,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
 	# Every key row is a HUD block: the bar's pointing plate and world labels
 	# keep off it (QA r13 stills: the plate lay on "MOUSE drag to turn").
+	# Every key row is HUD: world labels keep off it (vision 19 Dec: a nebula
+	# label lay over the bottom key row).
 	Clarity.add_block(back)
 	if big:
 		_row_back = back
@@ -609,7 +611,11 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		# Past the system's edge, nose outward: cruise will not carry you
 		# farther (galaxy-variety's edge rule); say so, greyed (vision).
 		var g = arena.get("galaxy")
-		greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
+		var e: Array = g.edge_state(ship)
+		if e.size() > 2 and e[2]:
+			greys.append([shift, "no cruise: leaving the plane, turn back %s" % ("down" if (e[1] as Vector3).y > 0.0 else "up")])
+		else:
+			greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
 	else:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).

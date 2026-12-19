@@ -743,6 +743,9 @@ func _core_keep_safe(t: int) -> String:
 		var dir: Vector3 = (c.pos - centre).normalized()
 		c.pos = centre + dir * r_sys * 0.9
 		edged = true
+	if not sealed and not sy.has("tangle") and absf(c.pos.y - centre.y) > r_sys * Galaxy.PLANE_H * Galaxy.EDGE_STOP / Galaxy.EDGE_WARN:
+		c.pos.y = centre.y + signf(c.pos.y - centre.y) * r_sys * Galaxy.PLANE_H * 0.7   # and down into the play disc
+		edged = true
 	if not sealed:
 		var clear: Array = galaxy.core_clear_of(sys, c.pos)
 		if clear.is_empty() and edged:
@@ -2569,6 +2572,53 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
+	# Guard (vision 19 Dec): before team 0 leaves home, no card or map
+	# names or marks another team's home; an enemy home's card reads like
+	# any unvisited system ("not scouted" rows).
+	var gh = preload("res://scripts/galaxy/galaxy_hud.gd").new()
+	gh.arena = arena
+	gh.galaxy = galaxy
+	gh.rules = self
+	for sy in galaxy.data.systems:
+		if 0 in sy.homes or galaxy.visited(0, int(sy.id)):
+			continue
+		var txt := ""
+		for l in gh.card_lines(int(sy.id), 0, true):
+			txt += str(l[0]) + "\n"
+		if "home" in txt.to_lower() and ("rough home" in txt or "(enemy home)" in txt or "Home:" in txt):
+			gh.free()
+			return fail.call("card names a home before a visit: %s" % sy.name)
+		if not "Pirates: not scouted" in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
+			gh.free()
+			return fail.call("unvisited card shows traders/pirates: %s" % sy.name)
+	gh.free()
+	# Guard (clarity 19 Dec): past the plane's height the words say the
+	# plane (not the rim) and which way back, and the plate line agrees.
+	var hs: int = galaxy.ship_system(ship)
+	var hsd: Dictionary = galaxy.system(hs)
+	if not hsd.has("tangle"):
+		var Rh: float = GalaxyGen.radius_of(hsd)
+		ship.jump_note = ""
+		for up in [1, -1]:
+			galaxy.place(ship, hs, hsd.offset + Vector3(Rh * 0.3, up * Rh * Galaxy.PLANE_H * 1.4, 0))
+			ShipSystems._step_edge(ship, arena)
+			var want: String = ShipSystems.plane_note(up > 0)
+			if ship.jump_note != want or not ("turn back %s" % ("down" if up > 0 else "up")) in want.to_lower():
+				return fail.call("plane note wrong (%s): '%s'" % ["above" if up > 0 else "below", ship.jump_note])
+			var pl: String = preload("res://scripts/clarity/body_warn.gd").plane_line(up)
+			if not pl.begins_with("LEAVING THE PLANE") or not ("turn back %s" % ("down" if up > 0 else "up")) in pl:
+				return fail.call("plane plate line wrong: " + pl)
+		ship.jump_note = ""
+		if ship.has_meta("edge_block"):
+			ship.remove_meta("edge_block")
+		print("plane words ok")
+	# Guard (vision 19 Dec): world labels keep off the target/card windows.
+	var keep_cards: Array[Rect2] = Clarity.card_windows
+	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
+	var on_card: bool = galaxy._label_blocked(Rect2(1000, 180, 200, 20))
+	Clarity.card_windows = keep_cards
+	if not on_card:
+		return fail.call("world labels may sit on the target window")
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
@@ -2798,6 +2848,117 @@ func take_galaxy_shots(prefix: String) -> void:
 				s.velocity = Vector3.ZERO
 			break
 		await get_tree().create_timer(6.0).timeout
+	var wall := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-wall="):
+			wall = a.trim_prefix("--shot-wall=")   # home | lane
+	if wall != "":
+		# Play camera at a lane region's wall (variety: lanes and home collar
+		# re-shown standing): just off the biggest region cloud, nose on it.
+		# With --shot-limit: the same spot at the plane limit, looking down.
+		for sy in galaxy.data.systems:
+			if not sy.has("lane") or (wall == "home") == sy.homes.is_empty() or str(sy.lane.get("shape", "")) == "fill":
+				continue
+			var lc: Array = sy.features.filter(func(f): return str(f.get("region", "")) == "lane" and not f.get("plug", false))
+			if lc.is_empty():
+				continue
+			lc.sort_custom(func(x, y): return float(x.radius) > float(y.radius))
+			var f0: Dictionary = lc[0]
+			var fp: Vector3 = f0.pos
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				var dirw := Vector3(fp.x, 0, fp.z).normalized()
+				var at: Vector3 = sy.offset + dirw * maxf(Vector3(fp.x, 0, fp.z).length() - float(f0.radius) * 1.05, GalaxyGen.star_reach(sy) * 1.3)
+				var Rs: float = GalaxyGen.radius_of(sy)
+				var lim := 0.0
+				for a in OS.get_cmdline_user_args():
+					if a == "--shot-limit":
+						lim = 0.95
+				at += Vector3(0, Rs * Galaxy.PLANE_H * lim, 0)
+				galaxy.place(s, sy.id, at)
+				s.look_at(sy.offset + fp, Vector3.UP)
+				s.velocity = Vector3.ZERO
+				print("[shot] wall of %s (%s, %s) cloud r %.2f R" % [sy.name, sy.type, wall, float(f0.radius) / Rs])
+			if _hud:
+				_hud.shot_sys = int(sy.id)
+			break
+		await get_tree().create_timer(5.0).timeout
+	if "--shot-tunnel" in OS.get_cmdline_user_args():
+		# Play camera inside a fill system's tunnel (variety: fill pattern).
+		for sy in galaxy.data.systems:
+			if not sy.homes.is_empty() or str(sy.get("lane", {}).get("shape", "")) != "fill" or sy.get("links", []).is_empty():
+				continue
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				var g: Vector3 = sy.jumps[sy.links[0]]
+				var at: Vector3 = sy.offset + g * 0.55
+				var aim: Vector3 = sy.offset
+				var tun: Array = sy.get("fill_tunnels", [])
+				if tun.size() >= 8:
+					# Inside a real tunnel (vision): the segment with cloud on both
+					# sides nearest its middle, looking along it.
+					var Rt: float = GalaxyGen.radius_of(sy)
+					var wt: float = Rt * GalaxyGen.FILL_TUNNEL
+					var fills: Array = sy.features.filter(func(f): return str(f.get("shape", "")) == "fill")
+					var best := -1.0
+					for sg in tun:
+						var a0: Vector3 = sg[0]
+						var b0: Vector3 = sg[1]
+						if a0.distance_to(b0) < wt:
+							continue
+						var u: Vector3 = (b0 - a0).normalized()
+						var side := Vector3(-u.z, 0, u.x)
+						var score := 0.0
+						for fr in [0.35, 0.5, 0.65]:
+							var m: Vector3 = a0.lerp(b0, fr)
+							for sd in [-1.0, 1.0]:
+								for kd in [1.2, 1.6, 2.2]:
+									var pt: Vector3 = m + side * sd * wt * kd
+									for f in fills:
+										if CloudShape.inside(f, pt - (f.pos as Vector3)):
+											score += 1.0 / kd
+											break
+						if score > best:
+							best = score
+							at = sy.offset + a0.lerp(b0, 0.35)
+							aim = sy.offset + b0
+				var lim_at := -1.0
+				for a in OS.get_cmdline_user_args():
+					if a == "--shot-limit":
+						lim_at = 0.95
+					elif a.begins_with("--shot-limit="):
+						lim_at = float(a.trim_prefix("--shot-limit="))   # share of the limit (clarity: 1.3 = past it)
+				if lim_at > 0.0:
+					# At the play disc's height limit, looking along and down the tunnel.
+					var Rs: float = GalaxyGen.radius_of(sy)
+					at += Vector3(0, Rs * Galaxy.PLANE_H * lim_at, 0)
+				galaxy.place(s, sy.id, at)
+				s.look_at(aim, Vector3.UP)
+				if "--shot-limit-up" in OS.get_cmdline_user_args():
+					s.look_at(s.global_position + Vector3(aim.x - at.x, 0, aim.z - at.z).normalized() + Vector3(0, 0.6, 0), Vector3.UP)   # nose outward (clarity: greyed SHIFT)
+				s.velocity = Vector3.ZERO
+				s.set_meta("shot_hold", s.global_position)
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("--shot-tunnel-foe="):
+						# A foe this far ahead along the tunnel, firing at you (vision: a ship
+						# 300 m off must still be seen in a bright cloud).
+						var dfoe := float(a.trim_prefix("--shot-tunnel-foe="))
+						var dirf: Vector3 = (aim - at).normalized()
+						for id in arena.ships:
+							var o = arena.ships[id]
+							if is_instance_valid(o) and o.alive and o.team != s.team and o.cells.size() < 60:
+								galaxy.place(o, sy.id, s.global_position + dirf * dfoe + Vector3(0, 12, 0))
+								o.look_at(s.global_position, Vector3.UP)
+								o.velocity = Vector3.ZERO
+								o.set_meta("shot_hold", o.global_position)
+								break
+				print("[shot] tunnel of %s (%s) at %.2f R" % [sy.name, sy.type, 0.55 * g.length() / GalaxyGen.radius_of(sy)])
+			if _hud:
+				_hud.shot_sys = int(sy.id)
+			break
+		await get_tree().create_timer(5.0).timeout
 	var look := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-centre="):
@@ -2824,6 +2985,8 @@ func take_galaxy_shots(prefix: String) -> void:
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
 				print("[shot] looking at %s from %s (%s)" % [c, s.global_position, sy.type])
+			if _hud:
+				_hud.shot_sys = int(sy.id)   # its system map too
 			# Own camera: the look check must not depend on the chase view.
 			var eye: Vector3 = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
 			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
@@ -2846,6 +3009,16 @@ func take_galaxy_shots(prefix: String) -> void:
 		for info in arena.rock_info:
 			if info.system == hs and info.kind == "rock":
 				info.amount = float(info.max_amount) * 0.2
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-map-sys=") and _hud:
+			for sy in galaxy.data.systems:
+				if str(sy.name) == a.trim_prefix("--shot-map-sys="):
+					_hud.shot_sys = int(sy.id)
+					# --shot-map-visit: as if your team had been there (card after a visit).
+					if "--shot-map-visit" in OS.get_cmdline_user_args():
+						var mt: int = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
+						galaxy.known[mt][int(sy.id)] = 1
+				print("[map] %s homes %s%s" % [sy.name, str(sy.homes), " cool" if sy.has("cool") else ""])
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

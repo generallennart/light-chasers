@@ -1503,6 +1503,9 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 ## System edge (vision, provisional): open space, but told past
 ## Galaxy.EDGE_WARN radii and no outward cruise past EDGE_STOP (inward works).
 const EDGE_NOTE := "LEAVING %s: nothing out here. Turn back toward the star"   # notice voice (clarity)
+const PLANE_NOTE := "LEAVING THE PLANE: nothing %s here. Turn back %s"   # notice voice (clarity), [up/down, down/up]
+static func plane_note(up: bool) -> String:
+	return PLANE_NOTE % (["up", "down"] if up else ["down", "up"])
 static func _step_edge(s: Node, arena: Node) -> void:
 	var g = arena.get("galaxy")
 	if g == null or not g.has_method("edge_state"):
@@ -1511,7 +1514,12 @@ static func _step_edge(s: Node, arena: Node) -> void:
 	var k: float = e[0]
 	var out: Vector3 = e[1]
 	var name: String = str(g.system(g.ship_system(s)).get("name", "the system")).to_upper()
-	var note := EDGE_NOTE % name
+	var plane: bool = e.size() > 2 and e[2]
+	var note := plane_note(out.y > 0.0) if plane else EDGE_NOTE % name
+	# Any other edge note (rim, plane, other side) gives way to this one.
+	for other in [EDGE_NOTE % name, plane_note(true), plane_note(false)]:
+		if other != note and s.jump_note == other:
+			s.jump_note = ""
 	if k > g.EDGE_WARN:
 		if s.jump_note == "" or s.jump_note == note:
 			s.jump_note = note
