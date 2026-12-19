@@ -1975,7 +1975,8 @@ func _draw_flat_labels() -> void:
 			# the HUD is dropped, the dot stays.
 			# Ship marks count like HUD here (vision r13: a leader ran through
 			# brackets and name plates).
-			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12)))
+			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
+				and Rect2(Vector2.ZERO, _flat_ctl.size).grow(-6.0).has_point(b2)   # a dot off screen: the edge tick points instead
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
@@ -2218,7 +2219,7 @@ func _declutter_labels() -> void:
 				clash = true
 			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 			# show it whole or not at all.
-			if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
+			if not Rect2(Vector2.ZERO, vs).grow(-4.0).encloses(r):   # whole, with a margin
 				clash = true
 			# Hazard plates never on a star's disc (the STAR line names it
 			# from above; it is lifted off its own dot already).

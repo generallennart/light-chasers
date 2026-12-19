@@ -316,8 +316,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 			back = Rect2(nsx - 10.0, back.position.y, ntotal - 12.0, back.size.y)
 		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
+	# Every key row is HUD: world labels keep off it (vision 19 Dec: a nebula
+	# label lay over the bottom key row).
+	Clarity.add_block(back)
 	if big:
-		Clarity.add_block(back)
 		_row_back = back
 	for k in items.size():
 		var kw: float = parts[k][0]
