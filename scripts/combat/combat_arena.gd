@@ -3892,6 +3892,42 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 	own.doors = doors0
 	inn._update_spread_warn(3.0)
 
+## Power-return guard (lift 3): a room switched back on rises (not a snap)
+## and is fully lit after the rise; in a fight it goes straight on.
+func _crew_test_power(own: Node, fails: Array) -> void:
+	var inn = own.get("interior")
+	if inn == null or not is_instance_valid(inn):
+		return
+	var part := -1
+	for i in own.types.size():
+		if not Interior.is_structure(own.types[i]) and own.hp[i] > 0.0 and own.is_online(i):
+			part = i
+			break
+	if part < 0:
+		fails.append("power guard: no powered room on the own ship")
+		return
+	var alert0: bool = inn._alert_on
+	inn._alert_on = false
+	inn._track_power(part, true)
+	inn._track_power(part, false)
+	var t: Vector3i = own.cells[part]
+	var r0: float = inn.power_rise(part, t)
+	var b0: float = inn.power_boot(part)
+	inn._clock += 10.0
+	inn._track_power(part, false)
+	var r1: float = inn.power_rise(part, t)
+	if r0 > 0.2 or b0 > 0.0:
+		fails.append("power guard: a room snaps on instead of rising (%.2f, boot %.2f)" % [r0, b0])
+	if r1 < 0.999:
+		fails.append("power guard: a room never finishes coming back on")
+	inn._alert_on = true
+	inn._track_power(part, true)
+	inn._track_power(part, false)
+	if inn.power_rise(part, t) < 0.999:
+		fails.append("power guard: in a fight a room must go straight on")
+	inn._alert_on = alert0
+	inn._power_on_at.erase(part)
+
 
 ## Hatch guard (vision passed r2, 18 Dec): the hatch plate tells the three
 ## states by shape and the air rush stops after VENT_RUSH game seconds.
@@ -3972,6 +4008,7 @@ func _run_crew_test() -> void:
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_fire_creep(own, fails)
+	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
@@ -4764,6 +4801,15 @@ func _take_screenshots(prefix: String) -> void:
 				for k2 in os2.types.size():
 					if Defs.family(os2.types[k2]) == "reactor":
 						os2.damage_module(k2, os2.max_hp[k2] * 5.0, 0.0, self)
+
+		# Dev (power coming back): --power-back-at=N switches every room the
+		# dev --room-state=FAM:off turned off back on at shot N.
+		for a16 in OS.get_cmdline_user_args():
+			if a16.begins_with("--power-back-at=") and i == int(a16.get_slice("=", 1)):
+				for id16 in ships:
+					var in16 = ships[id16].get("interior")
+					if in16 != null and is_instance_valid(in16):
+						in16.dev_off.clear()
 		# Dev (lift 3): --hatch-cycle-at=N = you come in through the first
 		# hatch at shot N (the real crew path); --hatch-open[=N] = it stands
 		# open to space from shot N on (bare --hatch-open: at once, above).
