@@ -779,10 +779,10 @@ func sky_mood_args(sys: int) -> Array:
 func ahead_system(ship: Node, reach: float) -> int:
 	if data.is_empty():
 		return -1
-	var nj := nearest_jump(ship.global_position)
+	var nj := nearest_jump(ship.global_position, ship_system(ship))
 	if int(nj[0]) >= 0 and float(nj[1]) < reach:
 		return int(nj[0])
-	var sys := system_of(ship.global_position)
+	var sys := ship_system(ship)
 	var local: Vector3 = ship.global_position - system(sys).offset
 	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
 	for w in data.get("wormholes", []):
@@ -1958,11 +1958,27 @@ func _draw_flat_labels() -> void:
 		var at: Vector2 = pl[1]
 		var box: Rect2 = pl[2]
 		var fs: int = it[3]
+		# Never over the big notice line, even on the frame it appears
+		# (HUD thread, QA r14: the compass "S" printed over SCOUTING).
+		if Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(box):
+			continue
+		# RULE (vision, QA r15, the second time): a compass letter never sits
+		# over HUD words. It is tested again here, at draw time and with a
+		# margin, against every block known this frame; a letter that would
+		# touch one is not drawn (it is never stepped aside: a moved "W"
+		# would point the wrong way).
+		if is_compass_letter(str(it[0])) and Clarity.under_hud(box.grow(COMPASS_MARGIN)):
+			continue
 		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
 		# enough to hide a leader passing behind.
 		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
 		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
 		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
+
+
+const COMPASS_MARGIN := 8.0
+static func is_compass_letter(t: String) -> bool:
+	return t in ["N", "E", "S", "W"]
 
 
 ## True when the screen segment a-b passes under a HUD block (sampled).
@@ -2037,16 +2053,37 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	return out
 
 
+## Hides every space label of the view system and the sky beacons (3D form).
+func _hide_space_labels() -> void:
+	if view_system >= _roots.size():
+		return
+	var beacons: Node = SkyBeacons.for_scene(arena if arena else get_parent())
+	var stack: Array = [_roots[view_system], beacons]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n == null:
+			continue
+		if n is Label3D and n.visible:
+			n.visible = false
+			n.set_meta("declutter_hidden", true)
+		stack.append_array(n.get_children())
+
+
 func _declutter_labels() -> void:
-	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
+	if view_system >= _roots.size():
 		return
 	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
-	if cam == null or Clarity.map_open or Clarity.walking:   # on foot the view is the rooms, not space
+	if cam == null or Clarity.map_open or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
 		if not _flat_labels.is_empty():
 			_flat_labels = []
 			if _flat_ctl:
 				_flat_ctl.queue_redraw()
+		# No space words over the rooms (QA r15): every 3D label stays hidden
+		# too, also ones made or left visible since the last pass.
+		_hide_space_labels()
+		return
+	if DisplayServer.get_name() == "headless":
 		return
 	# Labels made later (phenomena, finds, dust clouds) join on a rescan
 	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
@@ -2081,6 +2118,11 @@ func _declutter_labels() -> void:
 		if l.has_meta("ring_f"):
 			_place_ring_label(l, cam)
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
+			# Behind you: hidden like the rest (it used to stay visible and
+			# showed up in the room view once you stood up, QA r15).
+			if l.visible:
+				l.visible = false
+				l.set_meta("declutter_hidden", true)
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).

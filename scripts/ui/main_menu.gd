@@ -14,6 +14,7 @@ var _play: Button
 var _bots: OptionButton
 var _scenario: OptionButton
 var _my_ship: OptionButton
+var _bring_box: CheckBox
 var _enemy_ship: OptionButton
 var _duel_row: HBoxContainer
 var _swap: CheckBox
@@ -22,9 +23,16 @@ var _teams: OptionButton
 var _pirates: OptionButton
 var _economy: OptionButton
 var _scenario_row: HBoxContainer
+var _net_note: Label          # what SKIRMISH really does when it joins a network game
+var _host_rows: Array = []    # options the host decides: hidden while a network game is found
 
 
 func _ready() -> void:
+	# Back from a builder test flight: the menu's own mode returns.
+	if Net.settings.has("mode_before_test"):
+		Net.settings.mode = Net.settings["mode_before_test"]
+		Net.settings.erase("mode_before_test")
+	Net.settings.erase("test_flight")
 	_build_ui()
 	Net.games_changed.connect(_refresh_games)
 	Net.session_started.connect(_on_session_started)
@@ -113,7 +121,21 @@ func _build_ui() -> void:
 	_duel_row.add_child(_my_ship)
 	_duel_row.add_child(vs)
 	_duel_row.add_child(_enemy_ship)
+	_host_rows.append_array([vs, _enemy_ship])
 	sk.add_child(_duel_row)
+	# Network Skirmish: you crew the team's ship unless you bring yours.
+	_bring_box = CheckBox.new()
+	_bring_box.text = "Bring my own ship (network game)"
+	_bring_box.tooltip_text = "Joining a game on your network: your pick joins your team's fleet and you fly it.\nOff: you crew your team's ship, and offer yours to the host."
+	_bring_box.button_pressed = Net.bring_own
+	_bring_box.toggled.connect(func(on): Net.bring_own = on; _refresh_fleet())
+	sk.add_child(_bring_box)
+	_net_note = Label.new()
+	_net_note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_net_note.custom_minimum_size = Vector2(200, 0)
+	_net_note.add_theme_color_override("font_color", Color("ffe9a0"))
+	_net_note.visible = false
+	sk.add_child(_net_note)
 	var bots_row := HBoxContainer.new()
 	var bots_label := Label.new()
 	bots_label.text = "Bots:"
@@ -146,7 +168,9 @@ func _build_ui() -> void:
 	_swap.button_pressed = Net.settings.get("swap", false)
 	_swap.toggled.connect(func(on): Net.settings.swap = on; _refresh_fleet())
 	sk.add_child(_swap)
-	sk.add_child(_ff_box())
+	var ffb := _ff_box()
+	sk.add_child(ffb)
+	_host_rows.append_array([bots_row, sc_row, _swap, ffb])
 	_fleet_info = Label.new()
 	_fleet_info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_fleet_info.modulate = Color(1, 1, 1, 0.7)
@@ -766,21 +790,53 @@ func _on_galaxy() -> void:
 	_on_play()
 
 
+## Ship list: your own saved ships first (YOUR SHIPS), then the presets.
+## Your side opens on the ship you saved last in the builder (cold run 4:
+## the picker still showed Ranger, the new ship was item 28 of 28).
 func _ship_picker(key: String) -> OptionButton:
 	var o := OptionButton.new()
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var names := DesignLib.names()
-	for n in names:
-		o.add_item(n)
+	var all := DesignLib.names()
+	var own: Array = all.filter(func(n): return not DesignLib.is_preset(n))
+	var names: Array = []
+	if not own.is_empty():
+		o.add_separator("YOUR SHIPS")
+		for n in own:
+			o.add_item(n, names.size())
+			names.append(n)
+		o.add_separator("PRESETS")
+	for n in all:
+		if DesignLib.is_preset(n):
+			o.add_item(n, names.size())
+			names.append(n)
 	var cur := str(Net.settings.get(key, "Ranger"))
-	o.selected = maxi(0, names.find(cur))
-	Net.settings[key] = names[o.selected]
-	o.item_selected.connect(func(i): Net.settings[key] = names[i]; _refresh_fleet())
+	if key == "my_ship":
+		var cfg := ConfigFile.new()
+		var last := str(cfg.get_value("builder", "last_saved", "")) if cfg.load("user://builder.cfg") == OK else ""
+		if last != "" and last in own and last != _last_offered:
+			cur = last   # once per new save: a later pick in the menu stays
+			_last_offered = last
+	var at := maxi(0, names.find(cur))
+	o.select(o.get_item_index(at))
+	Net.settings[key] = names[at]
+	o.item_selected.connect(func(i): Net.settings[key] = names[o.get_item_id(i)]; _refresh_fleet())
 	return o
 
 
+static var _last_offered := ""
+
+
 func _refresh_fleet() -> void:
-	_duel_row.visible = int(Net.settings.get("scenario", Scenarios.DUEL)) == Scenarios.DUEL
+	# A network game decides fleets, bots and the rest: the card shows only
+	# what this player chooses (their ship, bring it or not) and what happens.
+	var net := not Net.games().is_empty()
+	for c in _host_rows:
+		c.visible = not net
+	_fleet_info.visible = not net
+	_net_note.visible = net
+	var galaxy := net and str(Net.games()[0].get("mode", "test")) == "galaxy"
+	_bring_box.visible = not galaxy   # a galaxy match prints ships at its yard instead
+	_duel_row.visible = (net and not galaxy) or (not net and int(Net.settings.get("scenario", Scenarios.DUEL)) == Scenarios.DUEL)
 	var shown := Net.settings.duplicate()
 	if not shown.has("scenario"):
 		shown.scenario = Scenarios.DUEL
@@ -789,9 +845,22 @@ func _refresh_fleet() -> void:
 		var solo := DesignLib.solo_note(str(Net.settings.get("my_ship", "")))
 		if solo != "":
 			_fleet_info.text += "\n" + solo
+	# The picker never pretends (vision): with a game on the network,
+	# SKIRMISH joins it, and the host's ships are the fleet.
+	if galaxy:
+		_net_note.text = "Galaxy match found: SKIRMISH joins it. Your own ships print at its shipyard (Y)."
+	elif net:
+		var mine := str(Net.settings.get("my_ship", ""))
+		var what := "You bring %s: it joins your team's fleet and you fly it." % mine
+		if not Net.bring_own:
+			what = ("You crew your team's ship. %s is offered to the host, who may pick it for you." % mine) if not DesignLib.is_preset(mine) \
+				else "You crew your team's ship (the host picks the ships). Tick Bring my own ship to fly %s." % mine
+		_net_note.text = "Network game found: SKIRMISH joins it. " + what
 
 
 func _refresh_games(games: Array) -> void:
+	if _fleet_info and _duel_row:
+		_refresh_fleet()
 	for c in _game_list.get_children():
 		c.queue_free()
 	if games.is_empty():
@@ -836,6 +905,7 @@ func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
 		_set_status("Type an address first.")
 		return
 	_apply_name()
+	Net.my_pick = str(Net.settings.get("my_ship", ""))   # the host's settings replace it on join
 	_set_buttons(false)
 	_set_status("Joining %s..." % ip)
 	Net.join(ip, port)
@@ -888,6 +958,8 @@ func _handle_command_line() -> void:
 			_name_edit.text = a.trim_prefix("--name=")
 		elif a == "--galaxy":
 			Net.settings.mode = "galaxy"
+		elif a == "--bring-own":
+			Net.bring_own = true
 		elif a == "--no-ff":
 			Net.settings.friendly_fire = false
 			for o in _ff_boxes:
@@ -970,6 +1042,10 @@ func _handle_command_line() -> void:
 			Net.settings.bots = clampi(int(a.trim_prefix("--bots=")), 0, Net.BOT_MODES.size() - 1)
 			_bots.selected = Net.settings.bots
 	_refresh_fleet()
+	# Dev: the builder cold run walks through the menu itself; the launch
+	# flags (--builder ...) must not send it back.
+	if Net.settings.get("coldrun_menu", false):
+		return
 	for a in args:
 		if a == "--builder" or a.begins_with("--builder="):
 			get_tree().change_scene_to_file.call_deferred(BUILDER)

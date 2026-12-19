@@ -215,11 +215,11 @@ const GLEANER := {
 
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Solo miner: two mining lasers, a collector, four cargo bays, one laser to argue with.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns.",
 	"layers": {
 		1: [
 			". . . . . . . . . ",
-			". . . . Lp. . . . ",
+			". . . . L1. . . . ",
 			". . . . + . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
@@ -625,7 +625,7 @@ const SIEGE_BARGE := {
 const BEACON := {
 	"name": "Beacon", "category": "Behemoth", "size": "L",
 	"note": "Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-6,-1,-3": "left", "-6,-1,2": "back", "-6,1,-4": "front", "-6,1,1": "left", "4,1,-4": "front", "5,-1,-3": "right", "5,-1,2": "back", "5,1,1": "right"},
+	"facings": {"-6,-1,-3": "left", "-6,-1,2": "back", "-6,1,-4": "front", "-8,1,1": "front", "4,1,-4": "front", "5,-1,-3": "right", "5,-1,2": "back", "7,1,1": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . . . . . ",
@@ -636,9 +636,9 @@ const BEACON := {
 			". . + + + . . . . . . . + + + . . ",
 			". . . . . . . # # # . . . . . . . ",
 			". . . . . . . # D # . . . . . . . ",
-			". . v2+ . . . # # # . . . v2+ . . ",
-			". . + + . . . . . . . . . + + . . ",
-			". . + + . . . . . . . . . + + . . ",
+			"v2+ . . . . . # # # . . . . . v2+ ",
+			"+ + . . . . . . . . . . . . . + + ",
+			"+ + . . . . . . . . . . . . . + + ",
 			". . . . . . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . . . . . ",

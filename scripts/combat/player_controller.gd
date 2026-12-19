@@ -60,6 +60,7 @@ var _place_panels: Callable
 var eva_air := 0.0
 var eva_frame := -10
 var eva_home = null
+var eva_home_word := "YOUR HATCH"
 var eva_home_d := 0.0
 var _notice_block := Rect2()
 var _freed_once := false
@@ -301,7 +302,7 @@ func _ready() -> void:
 	# Over a white-hot star the status lines (JUMP CHARGING, CRUISING) must
 	# still read (vision): a dark backing behind the text.
 	vbg = StyleBoxFlat.new()
-	vbg.bg_color = Color(0, 0, 0, 0.7)
+	vbg.bg_color = Color(0.02, 0.03, 0.06, 0.82)   # the weapon bar caption's plate (vision 19 Dec)
 	vbg.content_margin_left = 10
 	vbg.content_margin_right = 10
 	vbg.content_margin_top = 2
@@ -392,10 +393,10 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(640, 0)
 		_volley_label.size = Vector2(640, 0)
 		var lift := 100.0 if (pilot_locked() or acro) else (64.0 if _my().get("seat", "") == "helm" else 20.0)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			lift += 104.0
 		var bottom := vs.y - lift
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# The bar draws its head word ("VOLLEY READY") just above its own
 			# rect: stay clear of it (QA r3: SPACE note sat on that line).
 			bottom = minf(bottom, _volley_bar.global_position.y - 24.0)
@@ -410,7 +411,7 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(w, 0)
 		_volley_label.size = Vector2(w, 0)
 		_volley_label.position = Vector2(x0, vs.y - 20.0 - _volley_label.get_combined_minimum_size().y)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# Above the volley bar, never on top of its lines.
 			_volley_label.custom_minimum_size = Vector2(_volley_bar.size.x, 0)
 			_volley_label.size = Vector2(_volley_bar.size.x, 0)
@@ -422,7 +423,7 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# Above the weapon bar and its head word, never across it (QA
 			# r10: "PILOT LOCKED ON ..." covered the bar in the gun seat).
 			_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -443,23 +444,41 @@ func _place_volley_label() -> void:
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
 		var sr: Rect2 = Clarity.own_ship_rect
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		# own_ship_rect is written with the travel row: while that row is not
+		# drawn (locked on) it is stale and would push the line off for nothing.
+		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 and Clarity.travel_row_on() else Rect2()
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
+		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
+		var tl: Rect2 = Clarity.target_label_rect.grow(3.0) if Engine.get_process_frames() - Clarity.target_frame <= 2 else Rect2()
+		var tb: Rect2 = Clarity.bracket_now().grow(3.0)
 		var hits := func(r: Rect2) -> bool:
-			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r))
+			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r)) \
+				or (tl.size.x > 0.0 and tl.intersects(r)) or (tb.size.x > 6.0 and tb.intersects(r))
 		if hits.call(plate):
 			var tries := []
 			if row.size.x > 0.0:
 				tries.append(row.end.y + 4.0)
 				tries.append(row.position.y - 4.0 - lsz.y)
 			if hull.size.x > 0.0:
+				tries.append(hull.end.y + 8.0)
 				tries.append(hull.position.y - 6.0 - lsz.y)
 				if row.size.x > 0.0:
 					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
-			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible else vs.y
+			# Any free height: down from where it stood first, then up.
+			for st in 12:
+				tries.append(plate.position.y + 26.0 * (st + 1))
+			for st in 16:
+				tries.append(plate.position.y - 26.0 * (st + 1))
+			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible and _volley_bar.shows else vs.y
 			for ty in tries:
 				var cand := Rect2(Vector2(plate.position.x, ty), plate.size)
-				if ty > 8.0 and cand.end.y <= vb_top and not hits.call(cand):
+				var blocked := false
+				for hb: Rect2 in Clarity.hud_blocks:
+					if hb != Clarity.status_block and hb.intersects(cand):
+						blocked = true
+						break
+				if ty > 8.0 and cand.end.y <= vb_top and not blocked and not hits.call(cand):
 					_volley_label.position.y = ty
 					break
 		# Plate cut to the text (a 640 px plate reads as a bar over the ship).
@@ -603,6 +622,28 @@ func _show_notice(text: String) -> void:
 	_notice_tw = create_tween()
 	_notice_tw.tween_interval(4.0)
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
+
+
+const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
+const NO_GUN_REPEAT := 8.0
+var _fire_was := false
+var _no_gun_said := -100.0
+
+
+## The ship has guns, but none belongs to the pilot's seat.
+static func no_pilot_gun(ship: Node) -> bool:
+	var any := false
+	for i in ship.types.size():
+		if Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
+			if ship.seat_of[i] == "helm":
+				return false
+			any = true
+	return any
+
+
+## True when the big notice line shows nothing (a queued line may use it).
+func notice_idle() -> bool:
+	return _notice != null and (_notice.modulate.a <= 0.05 or _notice.text.strip_edges() == "")
 
 
 func my() -> Dictionary:
@@ -981,6 +1022,7 @@ func _process(delta: float) -> void:
 			_last_view_xf = vc.global_transform
 			_last_view_fov = vc.fov
 			_last_ship_id = int(_my().ship)
+			_last_ship_at = Defs.game_time()
 			_last_ship_pos = arena.ships[_my().ship].global_position
 			_last_ship_r = float(arena.ships[_my().ship].radius)
 	var seat_snd: String = _my().get("seat", "")
@@ -1057,6 +1099,17 @@ func _process(delta: float) -> void:
 		var nr := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
 		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
 			_notice.offset_top = hr.end.y + 4.0
+	# Nor across the Tab info lines (clock and system, heading, Core): the
+	# notice steps below them, as world labels do (QA r14: TARGET DESTROYED
+	# and THRUSTERS EMPTY were printed over them).
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.tab_info_frame <= 2 and Clarity.tab_info_rect.size.x > 0.0:
+		var ti: Rect2 = Clarity.tab_info_rect.grow(4.0)
+		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
+		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
+			_notice.offset_top = ti.end.y + 6.0
+	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
+		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
 	_notice.add_theme_stylebox_override("normal", _notice_plate if plate and _notice.text != "" else _notice_none)
@@ -1142,6 +1195,8 @@ func _process(delta: float) -> void:
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
 	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
+	if _dead_since >= 0.0:
+		col_layout = false   # dead: the death lines always sit top left at full size (QA r15, s_85)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
 	# The seat line never lies on the globe (small windows with the ship card
@@ -1229,7 +1284,7 @@ func _update_volley_label() -> void:
 		else:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			lines[0] += "   HOLDING FIRE"
+			lines[0] += "   FIRES WHEN CHARGED" if full < 1.0 else "   FIRING"
 		var simple := Clarity.compact()
 		# Crew-wide strip so the crew can call "fire together".
 		var strip := []
@@ -1308,6 +1363,8 @@ func _physics_process(delta: float) -> void:
 					else "RESPAWNED in the clone bay of %s") % rs.display_name())
 		_dead_since = -1.0
 		dead_watch = null
+	if me.get("seat", "") != "helm":
+		_forget_target = true   # away from the helm, a bot may pick targets there
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -1321,7 +1378,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var seat: String = me.seat
 	var input := {}
-	if _headless:
+	if _headless and not dev_pilot:
 		input = dev_input   # dev tools (perf_probe) fly a headless run
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
@@ -1360,6 +1417,14 @@ func _physics_process(delta: float) -> void:
 	# G: nothing shoots by itself. Holding the fire button while seated fires
 	# each volley the moment it is ready (_autofire is only the dev shot tool).
 	var holding := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	# A pilot whose ship has guns, none of them the pilot's: the fire button
+	# must not do nothing silently (builder cold run 3, vision). Said on the
+	# press, in the builder's CHECKS words, at most once every few seconds.
+	var fire_dev: bool = "--shot-fire-press" in OS.get_cmdline_user_args()
+	if seat == "helm" and ((holding and not _fire_was and no_pilot_gun(ship) and Defs.game_time() - _no_gun_said > NO_GUN_REPEAT) or (fire_dev and Defs.game_time() - _no_gun_said > 3.0)):
+		_no_gun_said = Defs.game_time()
+		_show_notice(NO_PILOT_GUN_LINE)
+	_fire_was = holding
 	if (holding or _autofire.get(seat, false)) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
@@ -1585,7 +1650,39 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	eva_frame = Engine.get_process_frames()
 	eva_home = home[0].pos if (not home.is_empty() and way.is_empty()) else null   # in reach: the USE line says it
 	eva_home_d = ((home[0].pos as Vector3) - at).length() if not home.is_empty() else 0.0
+	eva_home_word = "YOUR HATCH"
+	if home.is_empty() and way.is_empty():
+		# No hatch of yours within sight: the view still points to your own
+		# ship, at any distance (vision r14: a ship that drifted 2.6 km off
+		# left the spacewalker with nothing to fly to).
+		var osys: int = arena.my_outside_system()
+		var best: Node = null
+		for sid in arena.ships:
+			var hs2 = arena.ships[sid]
+			if not hs2.alive or hs2.team != me.get("team", -1):
+				continue
+			if arena.get("galaxy") != null and osys >= 0 and int(hs2.system) != osys:
+				continue
+			var base2: bool = hs2.design.get("base", false)
+			if best == null or (int(base2) < int(best.design.get("base", false))) \
+					or (base2 == bool(best.design.get("base", false)) and hs2.global_position.distance_squared_to(at) < best.global_position.distance_squared_to(at)):
+				best = hs2
+		if best != null:
+			eva_home = best.global_position
+			eva_home_d = best.global_position.distance_to(at)
+			eva_home_word = "YOUR SHIP"
 	_hud.text = "\n".join(lines)
+
+
+## A ship named with its side, for the death lines: "pirate Shuttle
+## Mosquito", "RED Corvette Ranger", "ally Shuttle Dart" (vision r14).
+func _side_name(ship: Node, me: Dictionary) -> String:
+	if ship == null:
+		return ""
+	var side := "pirate" if int(ship.team) >= 4 else str(Clarity.TEAM_NAMES[int(ship.team) % 4])
+	if int(ship.team) == int(me.get("team", -1)):
+		side = "ally"
+	return "%s %s" % [side, ship.display_name()]
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
@@ -1807,6 +1904,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var hz: String = Hazards.work_label(ship, _walk_pos, ext) if friendly else ""
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
+	if hz == "" and friendly and not key_down(Keybinds.key("fix")):
+		# A fire or breach a step away outranks a part repair here (QA r15);
+		# while R is held the row says what R is really doing.
+		hz = Hazards.near_label(ship, _walk_pos)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if friendly:
@@ -2069,7 +2170,14 @@ func _walk_camera_place() -> void:
 	var x: Transform3D = Smooth.xf(inside)
 	_camera.global_position = x * _walk_cam_at[1]
 	var fwd: Vector3 = x.basis.orthonormalized() * _walk_cam_at[2]
-	_camera.look_at(_camera.global_position + fwd, x.basis.y.normalized())
+	# Set the basis from the direction itself, never via look_at(position +
+	# fwd): far out (galaxy coordinates in the 100 km range) the one metre
+	# added is lost in float precision and look_at fails ("origin and target
+	# are in the same position", QA r14: 114 errors).
+	var up: Vector3 = x.basis.y.normalized()
+	if fwd.length_squared() < 1e-8 or absf(fwd.normalized().dot(up)) > 0.999:
+		return
+	_camera.global_basis = Basis.looking_at(fwd.normalized(), up)
 
 
 ## With Smooth on the camera moves every drawn frame (in _process) on the
@@ -2110,6 +2218,7 @@ var _dead_clock := 0.0   # game seconds spent dead/spectating (physics ticks)
 var _last_view_xf := Transform3D()
 var _last_view_fov := 70.0
 var _last_ship_id := 0
+var _last_ship_at := -100.0   # game time you last sat in it (a pod or suit death is not its breakup)
 var _dead_hold := false
 var _last_ship_pos := Vector3.ZERO
 var _last_ship_r := 10.0
@@ -2164,7 +2273,10 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_since = now
 		_watch_i = 0
 		# Your ship went (not only you): hold on its breakup first.
-		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive)
+		# Only when you were in it as it went: after a death in a boarding pod
+		# or a suit the hold showed empty space under one small line (QA r15).
+		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive) \
+			and Defs.game_time() - _last_ship_at < DEAD_HOLD_FRESH
 		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
 		# it lay across the death banner (QA r10).
@@ -2182,12 +2294,14 @@ func _update_dead_view(me: Dictionary) -> void:
 		if not Smooth.on:
 			_dead_camera_place()
 		_kc_hide()
-		_hud.text = "YOUR SHIP WAS DESTROYED"
+		# The same place and size as every death line (top left), and the
+		# next thing that happens, so the 3 s are never one stray line.
+		_hud.text = "YOUR SHIP WAS DESTROYED\n" + _respawn_line(me, wait, false)
 		return
 	if _kc_play(now):
 		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
 		var cause: String = str(me.get("cause", ""))
-		label = "KILLCAM%s   (click: skip)" % (("   killed by " + killer.display_name()) if killer else (("   " + cause) if cause != "" else ""))
+		label = "KILLCAM%s   (click: skip)" % (("   killed by " + _side_name(killer, me)) if killer else (("   " + cause) if cause != "" else ""))
 	var team_ships := []
 	for id in arena.ships:
 		var s = arena.ships[id]
@@ -2201,7 +2315,10 @@ func _update_dead_view(me: Dictionary) -> void:
 	if not team_ships.is_empty():
 		watch = team_ships[posmod(_watch_i, team_ships.size())]
 		if label == "":
-			label = "WATCHING  %s   (Q / E: other ally)" % watch.display_name()
+			# Whose ship it is, said first (QA r14: killed by a pirate
+			# "Shuttle Mosquito", then "WATCHING Shuttle Mosquito" read as
+			# watching your killer).
+			label = "WATCHING ally: %s   (Q / E: other ally)" % watch.display_name()
 	dead_watch = watch
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
 	if not Smooth.on:
@@ -2217,7 +2334,7 @@ func _update_dead_view(me: Dictionary) -> void:
 			home = hs
 			break
 	var ship_lives: bool = home != null
-	var how := "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+	var how := _respawn_how(false, null)
 	var head := "YOUR SHIP WAS DESTROYED"
 	if ship_lives:
 		var cause: String = str(me.get("cause", ""))
@@ -2233,8 +2350,25 @@ func _update_dead_view(me: Dictionary) -> void:
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
 
 
+const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
+
+
+func _respawn_how(_ship_lives: bool, _home) -> String:
+	return "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+
+
+func _respawn_line(_me: Dictionary, wait: float, ship_lives: bool) -> String:
+	return (_respawn_how(ship_lives, null) % ceili(wait)) if wait > 0.0 else "Waiting for a free seat..."
+
+
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
 var dev_input := {}
+## Dev: a headless guard flies the real pilot input (lock, hold, fire button)
+## instead of dev_input (duel_open_test's passive and lock-fire checks).
+var dev_pilot := false
+## The ship's remembered target is not offered to the next RMB lock (set on
+## letting go and when you take a helm; vision 19 Dec lock-pick ruling).
+var _forget_target := true
 
 
 ## The dead / spectator / pod camera, set each tick by _update_dead_view
@@ -2285,8 +2419,10 @@ func _kc_record(delta: float) -> void:
 	if _kc_clock < 1.0 / KC_FPS:
 		return
 	_kc_clock = 0.0
-	if not Clarity.fighting:
-		_kc_frames.clear()   # only fights are worth replaying
+	if not Clarity.fighting or Clarity.walking:
+		# Only fights are worth replaying, and only what you saw of space: a
+		# death just after stepping out must not replay the rooms (QA r15).
+		_kc_frames.clear()
 		_kc_armed = false
 		return
 	# A small 3D-only view of the same world: the replay must not carry the
@@ -2390,10 +2526,12 @@ func _kc_play(now: float) -> bool:
 		_kc_tex.set_image(_kc_frames[k])
 	_kc_rect.texture = _kc_tex
 	_kc_rect.visible = true
+	Clarity.replay_on = true
 	return true
 
 
 func _kc_hide() -> void:
+	Clarity.replay_on = false
 	if _kc_rect:
 		_kc_rect.visible = false
 
@@ -2620,6 +2758,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_pilot_ship = ship.ship_id
 		_set_heading_from(ship)
 		_lock_on = false
+		_forget_target = true   # a target a bot chose at this helm is not yours
 		_face_raw = Vector3.ZERO
 	if _lock_on and not ship.lock_ok(arena):
 		_lock_on = false
@@ -2739,15 +2878,24 @@ func _pilot_toggle_lock() -> void:
 		return
 	if pilot_locked():
 		_lock_on = false
+		_forget_target = true   # letting go: the next lock starts from the nose
 		_set_heading_from(ship)
 		return
-	if not ship.lock_ok(arena):
-		var pick := _pilot_pick(ship)
-		if pick == 0:
-			_show_notice("No enemy to lock on to")
-			return
+	# Vision 19 Dec: RMB locks what the nose points at. A remembered target
+	# (one the crew chose) counts only when no enemy is in front, and never
+	# one a bot chose at the helm or one you let go of (_forget_target).
+	var pick := _pilot_pick(ship, true)
+	if pick == 0 and ship.lock_ok(arena) and not _forget_target:
+		pick = ship.target_id
+	if pick == 0:
+		pick = _pilot_pick(ship)
+	if pick == 0:
+		_show_notice("No enemy to lock on to")
+		return
+	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])
 		ship.target_id = pick  # show it at once; the host confirms
+	_forget_target = false
 	_lock_on = true
 	_face_raw = Vector3.ZERO
 	spot = Vector3.ZERO
@@ -2775,7 +2923,7 @@ func _pilot_next_target() -> void:
 
 
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
-func _pilot_pick(ship: Node) -> int:
+func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
 	var best := 0
 	var best_score := -INF
@@ -2784,7 +2932,12 @@ func _pilot_pick(ship: Node) -> int:
 		if s.team == ship.team or not s.alive or not s.visible or not arena.same_system(s, ship):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
-		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
+		if front_only and to.dot(fwd) <= 0.0:
+			continue
+		# What the nose points at (vision 19 Dec): the angle decides, distance
+		# only breaks near-ties (~1 deg weighs like 100 m).
+		var ang := rad_to_deg(acos(clampf(to.normalized().dot(fwd), -1.0, 1.0)))
+		var score: float = -ang - to.length() / 100.0
 		if score > best_score:
 			best_score = score
 			best = id
@@ -3038,7 +3191,10 @@ func _publish_hud_blocks() -> void:
 			vy = vr.end.y - vh
 		elif _volley_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER:
 			vy = vr.position.y + (vr.size.y - vh) / 2.0
-		out.append(Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0))
+		Clarity.status_block = Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0)
+		out.append(Clarity.status_block)
+	else:
+		Clarity.status_block = Rect2()
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.

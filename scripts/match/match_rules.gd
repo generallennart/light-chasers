@@ -443,6 +443,11 @@ func _bot_flies(s: Node) -> bool:
 		return false   # pirates.gd flies them
 	if arena.economy and FarmBot.wants(s, arena.economy):
 		return false   # farmers fly their own trips (farm_bot.gd)
+	# QA r14: a crew member out on a spacewalk is not "aboard", so the galaxy
+	# bot took the helm and cruised/jumped away (200 km in 60 s). While any
+	# of its crew is outside the arena's spacewalk hold flies it instead.
+	if arena.has_method("crew_outside") and arena.crew_outside(s.ship_id):
+		return false
 	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 
@@ -702,7 +707,8 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	if moved != "":
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
-	_announce_all("CORE", "%s Core is loose: %s" % [Clarity.TEAM_NAMES[t % 4], why])
+	# One colon, "loose" once (vision, QA r15): "CORE: BLUE Core knocked loose (its carrier was destroyed)".
+	_announce_all("CORE", "%s Core knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
 
 ## G's Core rule (2026-12-16, G's decision, not a knob): no hazard ever
@@ -1821,6 +1827,25 @@ func run_cruise_test() -> void:
 		return fail.call("a running cruise stopped when a fight began under a held key")
 	ship.set_meta("last_fire", -100.0)
 	await run.call(0.0, 1.0, 1.0)
+	# QA r14 guard: a Shift held from a fight into calm space must not stay a
+	# boost with no reason (409 reasonless boost frames, cruise never came).
+	ship.remove_meta("fight_until")
+	ship.set_meta("last_fire", Defs.game_time())
+	ship.set_meta("test_helm", helm.call(true))
+	for k in 10:
+		await get_tree().physics_frame
+	if not ship.shift_boost:
+		return fail.call("Shift held in a fight did not boost")
+	ship.set_meta("last_fire", -100.0)
+	ship.remove_meta("fight_until")
+	for k in 40:
+		ship.set_meta("test_helm", helm.call(true))
+		await get_tree().physics_frame
+		if ship.shift_boost and ShipSystems._fight_why(ship, arena).strip_edges() == "" and float(ship.get_meta("fight_until", -1.0)) <= Defs.game_time():
+			return fail.call("a held Shift kept boosting after the fight ended (no reason)")
+	print("cruise: a held boost ends with the fight")
+	ship.set_meta("test_helm", helm.call(false))
+	await run.call(0.0, 1.0, 1.0)
 	var npc = null
 	for id in arena.ships:
 		var o = arena.ships[id]
@@ -2551,7 +2576,36 @@ func run_galaxy_test() -> void:
 		if not galaxy.no_entry(l):
 			to = l
 			break
+	# Guard (QA r15): on foot (or under the killcam replay) no space label
+	# shows in 3D over the rooms, even one left visible earlier.
+	var probe := Label3D.new()
+	probe.text = "PROBE · test"
+	galaxy._roots[galaxy.view_system].add_child(probe)
+	for flag in ["walking", "replay_on"]:
+		probe.visible = true
+		if flag == "walking":
+			Clarity.walking = true
+		else:
+			Clarity.replay_on = true
+		galaxy._declutter_labels()
+		Clarity.walking = false
+		Clarity.replay_on = false
+		if probe.visible:
+			probe.queue_free()
+			return fail.call("space label shown while " + flag)
+	probe.queue_free()
+	# Guard (QA r14): a stale "Fly to a jump point" note follows the ship's
+	# real distance, and clears at the gate.
+	galaxy.place(ship, here, galaxy.jump_point(here, to) + Vector3(0, 0, galaxy.JUMP_RANGE + 3000.0))
+	ship.jump_note = "Fly to a jump point (nowhere, 999.9 km)"
+	ShipSystems.refresh_jump_note(ship, arena)
+	var nj0: Array = galaxy.nearest_jump(ship.global_position, here)
+	if ship.jump_note != "Fly to a jump point (%s, %.1f km)" % [galaxy.system(nj0[0]).name, nj0[1] / 1000.0]:
+		return fail.call("jump note not live: " + ship.jump_note)
 	galaxy.place(ship, here, galaxy.jump_point(here, to) + Vector3(50, 0, 0))
+	ShipSystems.refresh_jump_note(ship, arena)
+	if ship.jump_note != "":
+		return fail.call("jump note kept at the gate: " + ship.jump_note)
 	ship.velocity = Vector3.ZERO
 	var why: String = galaxy.jump_allowed(ship)
 	if why != "":

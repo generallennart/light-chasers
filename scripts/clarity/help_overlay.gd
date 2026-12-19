@@ -42,6 +42,14 @@ func _role() -> String:
 
 ## [keys, label, pictogram] per job. Left column = moving, right = doing.
 func _entries(role: String) -> Array:
+	var cols := _entries_base(role)
+	# Matches with a shipyard: its key, found again any time (cold run 4).
+	if arena and arena.get("economy") != null and role in ["pilot", "walk"] and cols[1] is Array:
+		cols[1].append(["Y", "SHIPYARD: print your saved ships, join a ship", "pod"])
+	return cols
+
+
+func _entries_base(role: String) -> Array:
 	var sx: String = controller._strafe_keys()
 	match role:
 		"pilot":

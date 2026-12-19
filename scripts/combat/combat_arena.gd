@@ -145,6 +145,7 @@ func _ready() -> void:
 			for t in 2:
 				for k in fleets[t].size():
 					_spawn_ship(t, fleets[t][k], k)
+			_spawned_once = true
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
@@ -156,11 +157,17 @@ func _ready() -> void:
 				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
+	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
 	if _smoke:
 		_run_smoke_test()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_take_screenshots(a.trim_prefix("--shot="))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--carry-test="):
+			var ct: Node = load("res://scripts/dev/carry_test.gd").new()
+			ct.arena = self
+			add_child(ct)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
 			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
@@ -271,6 +278,10 @@ func _ready() -> void:
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
 		add_child(bc)
+	if "--duel-open-test" in OS.get_cmdline_user_args():
+		var dt: Node = load("res://scripts/dev/duel_open_test.gd").new()
+		dt.arena = self
+		add_child(dt)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -362,7 +373,7 @@ func _watch_frame_rate() -> void:
 
 # --- Ships --------------------------------------------------------------------
 
-func _spawn_ship(team: int, design: String, slot: int) -> void:
+func _spawn_ship(team: int, design: String, slot: int) -> int:
 	var d := DesignLib.get_design(design)
 	# Side by side, spaced by the biggest ship of the fleet.
 	var n: int = fleets[team].size()
@@ -375,15 +386,88 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 		# Dev flag --start-gap=M (weapons sims): fleets exactly M metres apart.
 		pos = TEAM_SPAWNS[team].normalized() * sg * 0.5 + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
 	else:
-		# Fights open a few ship lengths apart (vision 2026-12-10, knob
-		# "duel_half_gap", m from the centre): ships read as ships, not dots.
-		# 35 = ~70 m, where BotBrain.preferred_range holds corvettes (vision
-		# r4: 2-2.5 lengths). Fleets of several keep room for their spacing.
-		var half: float = float(Net.settings.get("duel_half_gap", 35.0))
-		if n > 1:
-			half = maxf(half, gap * 0.6)
-		pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
-	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+		# Fair start (vision 2026-12-19, replaces the 70 m "duel_half_gap"
+		# opening): the fleets face each other beyond every weapon, tractor
+		# and boarding reach aboard, the longest + Defs.DUEL_GAP_EXTRA, never
+		# under Defs.DUEL_MIN_GAP. Nobody is hit before they can act.
+		pos.z = signf(TEAM_SPAWNS[team].z) * duel_gap() * 0.5
+	if _spawned_once:
+		pos = clear_spawn(team, d, pos)   # a rebuilt ship never pops up in an enemy's reach
+	return spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+
+
+var _spawned_once := false   # set once the opening fleets are placed
+
+
+## Metres between the two fleets at a duel/test-fight start (see Defs).
+func duel_gap() -> float:
+	var tf := first_flight_gap()
+	if tf > 0.0:
+		return tf
+	var reach := 0.0
+	for t in fleets.size():
+		for dn in fleets[t]:
+			reach = maxf(reach, Defs.design_reach(DesignLib.get_design(dn)))
+	var gap := maxf(Defs.DUEL_MIN_GAP, reach + Defs.DUEL_GAP_EXTRA)
+	gap = minf(gap, Clarity.SIGHT_RADIUS - Defs.DUEL_SIGHT_MARGIN)   # the enemy is in sight from the start
+	return maxf(gap, reach + Defs.SPAWN_CLEAR_MARGIN)               # ...but never inside anyone's reach
+
+
+## Builder test flight, "holds still": the target starts inside your own
+## shortest gun reach (Defs.TEST_FLIGHT_REACH_FRAC), so the first flight is
+## aiming, not half a minute of travel. 0 when it does not apply.
+func first_flight_gap() -> float:
+	if not Net.settings.get("test_flight", false) or int(Net.settings.get("bots", 1)) != Net.BOTS_DUMMIES:
+		return 0.0
+	var reach := INF
+	for c in DesignLib.get_design(str(Net.settings.get("my_ship", ""))).get("cells", []):
+		var t := str(c[0])
+		if DesignLib.is_weapon(t) and Defs.part_reach(t) > 0.0:
+			reach = minf(reach, Defs.part_reach(t))
+	return 0.0 if reach == INF else reach * Defs.TEST_FLIGHT_REACH_FRAC
+
+
+## The longest reach of a live ship's working-or-not parts (cached per layout).
+static func ship_reach(o: Node) -> float:
+	var key: int = o.types.size()
+	if int(o.get_meta("reach_key", -1)) == key:
+		return float(o.get_meta("reach", 0.0))
+	var r := 0.0
+	for i in o.types.size():
+		if not o.ghost[i]:
+			r = maxf(r, Defs.part_reach(o.types[i]))
+	o.set_meta("reach_key", key)
+	o.set_meta("reach", r)
+	return r
+
+
+## Vision 2026-12-19: nothing spawns inside an enemy's weapon or tractor
+## reach, nor with an enemy inside its own. Moves pos straight away from the
+## ship it is too close to until it is clear (same system only). Haulers,
+## finds and teamless ships neither count nor get moved.
+func clear_spawn(team: int, data: Dictionary, pos: Vector3, sys := -1) -> Vector3:
+	if team < 0 or team == Haulers.TRADER_TEAM or team == Finds.TEAM:
+		return pos
+	var mine := Defs.design_reach(data)
+	for _pass in 12:
+		var moved := false
+		for id in ships:
+			var o = ships[id]
+			if not is_instance_valid(o) or not o.alive or o.team == team or o.team < 0 or o.team == Haulers.TRADER_TEAM or o.team == Finds.TEAM:
+				continue
+			if sys >= 0 and int(o.system) != sys:
+				continue
+			var need: float = maxf(ship_reach(o), mine) + Defs.SPAWN_CLEAR_MARGIN
+			var away: Vector3 = pos - o.global_position
+			if away.length() >= need:
+				continue
+			if away.length() < 1.0:
+				away = Vector3(1, 0, 0)
+			pos = o.global_position + away.normalized() * (need + 1.0)
+			moved = true
+		if not moved:
+			break
+	return pos
 
 
 ## Dev/look checks: --start-gap=M starts the two fleets M metres apart
@@ -633,7 +717,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -733,7 +817,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		pass
 	elif economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
-	elif not match_rules and not tutorial:
+	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
@@ -766,6 +850,8 @@ func _add_crew(peer: int) -> void:
 
 
 func _remove_crew(peer: int) -> void:
+	_drop_brought(peer)
+	offers.erase(peer)
 	crew.erase(peer)
 	_sync_crew.rpc(crew)
 
@@ -919,6 +1005,11 @@ func request_seat(ship_id: int, seat: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _sync_crew(data: Dictionary) -> void:
 	crew = data
+	# A client offers its own ship once the host has it as crew (net review:
+	# a timer could fire before a slow load got its crew entry).
+	if not _pick_sent and not multiplayer.is_server() and crew.has(multiplayer.get_unique_id()):
+		_pick_sent = true
+		_send_my_pick()
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -2284,7 +2375,15 @@ func _physics_process(delta: float) -> void:
 					# QA r13: this comes before the autopilot (a pilot who stood
 					# up mid-travel left "hold movement" on, and the ship drifted
 					# 80 m from the suit in 15 s) and holds with humans aboard too.
-					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
+					# QA r14 (vision): no cruise and no jump either; a charge
+					# under way is called off.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
+					if s.jump_charge > 0.0:
+						s.jump_charge = 0.0
+						s.jump_note = "JUMP CANCELLED"
+						s.set_meta("note_cancel_t", _time)
+						s.remove_meta("lone_warn")
+						s.remove_meta("jump_emergency")
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
@@ -2380,6 +2479,106 @@ func cycle_cp_mode() -> void:
 	var s = ships[c.ship]
 	s.cp_mode = (s.cp_mode + 1) % Defs.CP_MODES.size()
 	log_event("cp_mode", {"ship": s.display_name(), "mode": Defs.CP_MODES[s.cp_mode].name})
+
+
+# --- Players' own ships in a Skirmish (vision 2026-12-19, cold run 4) --------
+## Default: everyone crews the team's ships. A player may offer their own
+## saved ship (the host picks it from the Esc menu) or bring it ("Bring my
+## own ship" in the menu): then it joins their team's fleet with them as pilot.
+
+var offers := {}   # host: peer -> [design name here, player name]
+var brought := {}  # host: peer -> {team, slot, key}: one brought ship per player
+var _left := {}    # host: "team:slot" of brought ships whose builder left: never rebuilt
+var _pick_sent := false
+
+
+func _slot_left(team: int, slot: int) -> bool:
+	return _left.has("%d:%d" % [team, slot])
+
+
+## Host: a player who brought a ship left. The ship flies on (bots take the
+## helm where bots are allowed) until it is destroyed; it is not rebuilt.
+func _drop_brought(peer: int) -> void:
+	if not brought.has(peer):
+		return
+	var b: Dictionary = brought[peer]
+	brought.erase(peer)
+	_left["%d:%d" % [b.team, b.slot]] = true
+	for r in _rebuild_queue.duplicate():
+		if r.team == b.team and r.slot == b.slot:
+			_rebuild_queue.erase(r)
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	for p in crew:
+		if p != peer:
+			notify_peer(p, "%s left: their %s flies on, but it is not rebuilt." % [who, b.key])
+
+
+## Client, once in a Skirmish: what it picked before joining.
+func _send_my_pick() -> void:
+	if multiplayer.is_server() or match_rules or Net.my_pick == "" or not DesignLib.has(Net.my_pick):
+		return
+	if DesignLib.is_preset(Net.my_pick) and not Net.bring_own:
+		return   # the host has every preset: nothing to offer
+	offer_ship.rpc_id(1, DesignLib.to_code(DesignLib.get_design(Net.my_pick)), Net.bring_own)
+
+
+@rpc("any_peer", "reliable")
+func offer_ship(code: String, own: bool) -> void:
+	if not multiplayer.is_server() or match_rules:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if not crew.has(peer):
+		return
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var got: Array = DesignLib.from_code_checked(code)
+	var d: Dictionary = got[0]
+	if d.is_empty():
+		var why := str(got[1])
+		last_offer_refused = "The host can't use your ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
+		notify_peer(peer, last_offer_refused)
+		return
+	if brought.has(peer):
+		notify_peer(peer, "You already brought %s: one ship each." % brought[peer].key)
+		return
+	var key := DesignLib.take_remote(d, who)
+	if own:
+		bring_ship(peer, key)
+	else:
+		offers[peer] = [key, who]
+		notify_peer(peer, "You offered %s. You crew the team's ship until the host picks it." % key)
+		notify_peer(1, "%s offers %s for their team. Esc menu: Use %s." % [who, key, key])
+
+
+var last_offer_refused := ""   # guard tests
+
+
+## Host: a player's ship joins their team's fleet, with them as its pilot.
+func bring_ship(peer: int, key: String) -> int:
+	if not crew.has(peer) or not DesignLib.has(key):
+		return -1
+	if brought.has(peer):
+		notify_peer(peer, "You already brought %s: one ship each." % brought[peer].key)
+		return -1
+	var team: int = crew[peer].team
+	while fleets.size() <= team:
+		fleets.append([])
+	fleets[team].append(key)
+	var slot: int = fleets[team].size() - 1
+	var id := _spawn_ship(team, key, slot)
+	crew[peer]["home"] = slot
+	brought[peer] = {"team": team, "slot": slot, "key": key}
+	_seat_brought.call_deferred(peer, id)
+	offers.erase(peer)
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	for p in crew:
+		notify_peer(p, "%s brought %s: they fly it." % [who, key] if p != peer else "Your %s is in the match: you fly it." % key)
+	return id
+
+
+func _seat_brought(peer: int, id: int) -> void:
+	if crew.has(peer) and ships.has(id):
+		_put_in_seat(peer, id, "helm")
+		_sync_crew.rpc(crew)   # the player's own screen must follow (carry guard)
 
 
 ## A short line on one player's screen (controller notice).
@@ -3288,7 +3487,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
-		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke)
+		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon)
 	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
@@ -3954,6 +4153,35 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
+## QA r15 guard: a breach a step away (not in reach) outranks a part repair
+## in the R row; in reach the progress row speaks; none far away.
+func _crew_test_near_hazard(own: Node, fails: Array) -> void:
+	var saved_b: Dictionary = own.breaches
+	var saved_f: Dictionary = own.fires
+	own.fires = {}
+	var t0: Vector3i = Vector3i(-999, 0, 0)
+	var t2: Vector3i
+	for t: Vector3i in Interior.tiles(own):
+		var far := t + Vector3i(2, 0, 0)
+		if Interior.walkable(own, t) and Interior.walkable(own, far):
+			t0 = t
+			t2 = far
+			break
+	if t0.x != -999:
+		var here := Interior.tile_center(t0)
+		own.breaches = {t2: 0.3}
+		if not Hazards.near_label(own, here).contains("SEAL THE HULL BREACH"):
+			fails.append("R row: a breach two tiles away did not outrank the part repair")
+		own.breaches = {t0: 0.3}
+		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
+			fails.append("R row: a breach in reach must show its progress row, not the step-to-it row")
+		own.breaches = {t0 + Vector3i(40, 0, 0): 0.3}
+		if Hazards.near_label(own, here) != "":
+			fails.append("R row: a far breach took over the R row")
+	own.breaches = saved_b
+	own.fires = saved_f
+
+
 ## Lift 2 guard: the repair cue runs only while the job moves forward.
 func _crew_test_work_cue(fails: Array) -> void:
 	var a := Node.new()
@@ -4092,6 +4320,7 @@ func _run_crew_test() -> void:
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_work_cue(fails)
+	_crew_test_near_hazard(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
@@ -4773,6 +5002,75 @@ func _run_crew_test() -> void:
 	var sb_src: String = FileAccess.get_file_as_string("res://scripts/clarity/ship_bar.gd")
 	if not sb_src.contains("var loud := st >= 2\n") or not sb_src.contains("\"NO STATION\" if _seat_lost(s, seat)"):
 		fails.append("ship bar: a fully LOST row must be loud, and a bot without a station says NO STATION")
+	# Guard (HUD thread, QA r14): beyond every gun's reach the weapon bar is
+	# never ready and says OUT OF RANGE; the spacewalk view names your ship
+	# when no hatch is near; notices step below the Tab info lines.
+	var vb14: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	if not vb14.contains("and not far") or not vb14.contains("OUT OF RANGE: %d m, reach %d m"):
+		fails.append("weapon bar: a target beyond reach must read OUT OF RANGE, never ready")
+	var pc14: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not pc14.contains("eva_home_word = \"YOUR SHIP\"") or not pc14.contains("Clarity.tab_info_rect.grow"):
+		fails.append("HUD: the spacewalk must point to YOUR SHIP at any distance, and notices must step below the Tab info lines")
+	# Guard (HUD thread, vision 19 Dec): 1280x720 is the smallest layout. The
+	# window cannot go below it, and a smaller picture is that layout scaled.
+	var net19: String = FileAccess.get_file_as_string("res://scripts/net/net.gd")
+	if Net.MIN_UI != Vector2i(1280, 720) or not net19.contains("root.min_size = MIN_UI") or not net19.contains("sz.x / float(MIN_UI.x)"):
+		fails.append("window: nothing is laid out below 1280x720 (minimum window size, smaller pictures scale down whole)")
+	# Guard (HUD thread, vision 19 Dec, a first test flight): a held fire
+	# button never reads HOLDING FIRE; a ship that cannot jump shows no SPACE
+	# line until the key is pressed; the lock keeps the same five keys in place.
+	var vb19: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	var ph19: String = FileAccess.get_file_as_string("res://scripts/combat/pilot_hud.gd")
+	if vb19.contains("+= \"    HOLDING FIRE\"") or not vb19.contains("FIRES WHEN CHARGED"):
+		fails.append("weapon bar: a held fire button says FIRES WHEN CHARGED, never HOLDING FIRE")
+	if not ph19.contains("elif now - _space_flash < 4.0:"):
+		fails.append("pilot keys: no SPACE line on a ship that cannot jump, until the key is pressed")
+	if not ph19.contains("Clarity.under_hud_row(r, _row_back)") or not ph19.contains("cx = _fly_cx(cx, y)"):
+		fails.append("pilot keys: the travel row is placed first (the status line steps clear of it), and the bottom row starts clear of the ship bar")
+	var pc19: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not vb19.contains("var shows := false") or not pc19.contains("_volley_bar.visible and _volley_bar.shows"):
+		fails.append("status line: on a seat without guns it takes the weapon bar's place (bottom centre), not a place above an empty bar")
+	# Guard (weapons, cold run 2): a volley's misses are reported a full
+	# flight after firing; they join the line their hits opened ("4/6 HIT",
+	# never "4/4 HIT" then "0/2 HIT"), and never a later volley's line.
+	var fx19 = load("res://scripts/clarity/clarity_fx.gd")
+	var lw19 := ""
+	for wn in Defs.WEAPONS:
+		if Defs.WEAPONS[wn].has("range") and not Defs.WEAPONS[wn].has("homing"):
+			lw19 = wn
+			break
+	var fly19: float = fx19.miss_delay(lw19)
+	# fired at t=0, hits land at 0.4..0.5 s, the miss is reported at fly19.
+	if lw19 == "" or not fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19, lw19):
+		fails.append("LAST VOLLEY: a miss reported after its volley's hits must join that volley's line")
+	if lw19 != "" and fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19 + 4.0, lw19):
+		fails.append("LAST VOLLEY: a miss from a later volley must not join an old line")
+	# Guard (HUD thread, QA r15 + builder cold run 3).
+	var gs15: String = FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd")
+	var gx15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd")
+	var gh15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy_hud.gd")
+	var pc15: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not gs15.contains("Clarity.add_block(to_global_rect(back))") or not gx15.contains("is_compass_letter(str(it[0])) and Clarity.under_hud(box.grow(COMPASS_MARGIN))") \
+			or not Galaxy.is_compass_letter("W") or Galaxy.is_compass_letter("STAR"):
+		fails.append("compass: a compass letter is never drawn over HUD words (the gun key row is a HUD block)")
+	if gh15.contains("_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text") or not gh15.contains("ctl.notice_idle()"):
+		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
+	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
+		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
+	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
+		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
+	# Guard (HUD thread, vision 19 Dec): a Core goal is written for the person
+	# reading it. CARRY when your own ship has it (mark on your Outpost),
+	# ESCORT only when a teammate's ship has it.
+	var ob19: String = FileAccess.get_file_as_string("res://scripts/galaxy/objectives.gd")
+	if not ob19.contains("if cs and cs == me:") or not ob19.contains("CARRY YOUR CORE home to your Outpost") or not ob19.contains("CARRY THE %s CORE to your Outpost") \
+			or ob19.count("\"YOUR OUTPOST\"") < 2 or not gh15.contains("g0.get(\"mark\"") or ob19.contains(", RAID,") or ob19.count("\"YOUR CORE\"") < 5:
+		fails.append("Core goals: your own carry reads CARRY ... with the mark on YOUR OUTPOST, never ESCORT (carried by your own ship)")
+	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
+		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
+	var ph19s = load("res://scripts/combat/pilot_hud.gd")
+	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
+		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -4935,6 +5233,8 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				if controller and "--shot-lock" in OS.get_cmdline_user_args():
+					controller._lock_on = true   # dev still: the pilot's lock key row
 				# --shot-backdrop=star|nebula: a bright wall far behind your
 				# target (do white marks hold against a bright sky?).
 				for bd in OS.get_cmdline_user_args():

@@ -128,8 +128,19 @@ func begin() -> void:
 	b._rebuild()
 	b._refresh_info_now()
 	visible = true
-	b._say("Build School: build \"My first ship\" from a cockpit and a corridor.")
+	_say_opening()
 	_go(0)
+
+
+## The lesson's own status line, said after the builder's open has written its
+## "new ship" line, so the status never describes a ship that is not there.
+func _say_opening() -> void:
+	for f in 2:
+		await get_tree().process_frame
+	if lesson == "fix":
+		b._say("Fix this ship: a Ranger back from a fight, with its damage marked.")
+	else:
+		b._say("Build School: build \"My first ship\" from a cockpit and a corridor.")
 
 
 func stop() -> void:
@@ -154,6 +165,10 @@ func _go(i: int) -> void:
 	var st: Dictionary = steps[i]
 	if st.has("enter"):
 		st.enter.call()
+	elif lesson == "fix":
+		# The card's height changes per step and with it the grid: keep the
+		# whole ship centred and clear of the key legend at the grid's foot.
+		_pan_later(b.cells.keys())
 	_head.text = "%s   %d / %d" % ["FIX THIS SHIP" if lesson == "fix" else "BUILD SCHOOL", i + 1, steps.size()]
 	_text.text = st.text
 	if i > 0:
@@ -541,7 +556,7 @@ func _pan_to(spots: Array) -> void:
 		mid += b._view_xy(q)
 	mid /= spots.size()
 	# Centre them in the part of the grid the card leaves free.
-	b._ed_pan = -mid * b._ed_cs + Vector2(0, card_bottom() * 0.5)
+	b._ed_pan = -mid * b._ed_cs + Vector2(0, (card_bottom() - 66.0) * 0.5)   # 66: legend foot, as _ed_fit
 	b._ed.queue_redraw()
 
 

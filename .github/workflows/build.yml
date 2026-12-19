@@ -52,6 +52,12 @@ jobs:
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 
+      - name: LAN own ships (a client's saved ship prints in a galaxy, is offered and brought in a Skirmish; host and client both PASS)
+        run: timeout 900 tools/carry_lan.sh godot
+
+      - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
+        run: timeout 60 godot --headless --path . -- --announce-test
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
@@ -72,17 +78,35 @@ jobs:
       - name: Weapons test in a galaxy (cross-system missiles come out of the far gate)
         run: timeout 300 godot --headless --path . -- --offline --spectate --weapons-test --galaxy --seed=3
 
+      - name: Duel opening test (fleets start beyond every reach, in sight; no harm or hold in the first 3 s)
+        run: timeout 200 godot --headless --path . -- --offline --my-ship=Ranger --enemy-ship=Vanguard --duel-open-test
+
+      - name: Lock and fire (a Shuttle locks a still target inside reach, holds fire, the first volley hits)
+        run: timeout 200 godot --headless --path . -- --offline --bots=3 --my-ship=Sparrow --enemy-ship=Ranger --duel-open-test --duel-lock-fire
+
+      - name: Lock pick (RMB locks the enemy under the nose, never a bot's remembered target)
+        run: timeout 200 godot --headless --path . -- --offline --bots=3 --my-ship=Ranger --enemy-ship=Ranger --duel-open-test --duel-lock-pick
+
       - name: Shake test (camera shake only through one gate, never from fires, off switch works)
         run: timeout 150 godot --headless --path . -- --offline --shake-test
 
       - name: EVA guard test (bots never fly a ship away while its own crew is outside)
         run: timeout 200 godot --headless --path . -- --offline --bots=1 --scenario=1 --eva-guard-test
 
+      - name: EVA guard test, galaxy (QA r14 - the galaxy bot never cruises or jumps away from a spacewalk)
+        run: timeout 300 godot --headless --path . -- --offline --galaxy --seed=21 --bots=1 --eva-guard-test
+
       - name: Settings test (Settings page, Esc menu, loading cover never traps the player)
         run: timeout 150 godot --headless --path . -- --settings-test
 
       - name: Design audit (every preset passes the builder checks; no gun faces or fires into its own hull)
         run: timeout 150 godot --headless --path . -- --offline --spectate --design-audit
+
+      - name: Preset duel audit (every offered preset lands harm or its effect on a moving mirror within 20 s)
+        run: timeout 600 godot --headless --path . -- --offline --spectate --duel-open-test --first-shot-matrix --fsm-mirrors --fsm-secs=20 --fsm-batch=40
+
+      - name: Preset duel audit, passive opponent (a bot reaches a player who locks on and holds within 30 s)
+        run: timeout 600 godot --headless --path . -- --offline --spectate --duel-open-test --first-shot-matrix --fsm-mirrors --fsm-passive --fsm-secs=30 --fsm-batch=40
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3

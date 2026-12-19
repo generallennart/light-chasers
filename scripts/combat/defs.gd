@@ -551,6 +551,52 @@ const REBUILD_CALM_SECS := 20.0
 ## Game time in seconds (vision 18 Dec: no game rule runs on the wall clock;
 ## a slow frame or a recording must not shorten a fight's calm). Counts
 ## physics steps, so it follows Engine.time_scale and --fixed-fps.
+## Fair starts (vision 2026-12-19, QA r13: an idle Ranger was tractored
+## 0.18 s after the cover lifted). Duels and test fights open with the fleets
+## the longest weapon/tractor/boarding reach aboard + DUEL_GAP_EXTRA apart,
+## never under DUEL_MIN_GAP. In matches nothing spawns within an enemy's
+## reach (or with an enemy in its own) plus SPAWN_CLEAR_MARGIN.
+const DUEL_GAP_EXTRA := 100.0   # vision 12-19 r2: longest reach + this (was 1.5x: a minute of nothing)
+const DUEL_MIN_GAP := 400.0
+## Builder test flight against a target that holds still (vision 2026-12-19,
+## cold run 1): it starts inside your own guns, at this share of your
+## shortest gun's reach. Real fights keep the fair start above.
+const TEST_FLIGHT_REACH_FRAC := 0.8
+## Builder SLOW tip: a ship slower than this (m/s top speed) is told so,
+## with its number (vision cold run 3, 2026-12-19). Knob.
+const SLOW_TIP_SPEED := 8.0
+const SPAWN_CLEAR_MARGIN := 60.0
+## ...but the enemy stays in sight at the start: never past
+## Clarity.SIGHT_RADIUS minus this (ships beyond it are hidden, G 12-08),
+## as long as that is still beyond every reach + SPAWN_CLEAR_MARGIN.
+const DUEL_SIGHT_MARGIN := 100.0
+
+
+## How far one part reaches another ship (m): gun range, tractor, hook,
+## teleporter, dock spike. 0 = it does not.
+static func part_reach(t: String) -> float:
+	if not MODULES.has(t):
+		return 0.0
+	var m: Dictionary = MODULES[t]
+	var r := 0.0
+	if m.has("weapon") and WEAPONS.has(m.weapon):
+		r = float(WEAPONS[m.weapon].get("range", 0.0))
+	for k in ["teleport", "spike"]:
+		if m.has(k):
+			r = maxf(r, float(m[k].get("range", 0.0)))
+	if family(t) == "hook":
+		r = maxf(r, HOOK_RANGE)
+	return r
+
+
+## The longest reach of a design (cells as DesignLib.normalize gives them).
+static func design_reach(d: Dictionary) -> float:
+	var r := 0.0
+	for c in d.get("cells", []):
+		r = maxf(r, part_reach(str(c[0])))
+	return r
+
+
 static func game_time() -> float:
 	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
 
@@ -615,3 +661,13 @@ const ANGULAR_DAMPING := 3.0
 ## and the farthest range a lock holds.
 const PILOT_SPEED_FRAC := 1.0
 const LOCK_MAX_RANGE := 900.0
+## A locked ship holding its range lets a closing enemy come in (it matches
+## the enemy's sideways and retreating motion, never its approach) beyond its
+## own reach or when the pilot set no distance (CombatShip.hold_yields).
+## Vision 19 Dec (QA r14): a bot that chose the fight reaches a holding player.
+const LOCK_HOLD_YIELDS := true
+## A bot that chose a fight makes first contact (harm or effect) within this
+## many seconds of the duel start, even on a passive or holding player
+## (vision 19 Dec knob, the Ranger vs Vanguard guard; the passive preset
+## audit runs with --fsm-secs=30: the bot crosses the whole gap alone).
+const FIRST_CONTACT_SECS := 25.0
