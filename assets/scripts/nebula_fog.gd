@@ -32,7 +32,13 @@ uniform float glow = 1.0;
 uniform float scale = 200.0;   // bank size, m
 uniform float layer = 0.0;
 uniform float cap = 0.34;      // region wisps: max luminance
-uniform float murk_cap = 0.5;  // sight-limit banks and wall: max luminance
+uniform float murk_cap = 0.5;
+// Live shots (head -> tail) and ships within sight, as directions from the
+// camera: the murk goes dark in a narrow band round them, so a shot or a
+// hit reads as strongly on bright rose as on dust (vision regions r3).
+uniform int seg_n = 0;
+uniform vec4 seg_a[24];   // xyz head (rel. camera), w angular radius
+uniform vec4 seg_b[24];   // xyz tail (rel. camera), w how dark (0..1)  // sight-limit banks and wall: max luminance
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float vn(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
@@ -76,6 +82,17 @@ void fragment() {
 		ALBEDO *= min(1.0, murk_cap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
 		ALPHA = alpha;
 	}
+	float dk = 0.0;
+	for (int i = 0; i < 24; i++) {
+		if (i >= seg_n) break;
+		vec3 a = normalize(seg_a[i].xyz);
+		vec3 ab = normalize(seg_b[i].xyz) - a;
+		float t = clamp(dot(dir - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+		float ang = length(dir - (a + ab * t));
+		float rr = seg_a[i].w;
+		dk = max(dk, (1.0 - smoothstep(rr, rr * 2.4, ang)) * seg_b[i].w);
+	}
+	ALBEDO *= 1.0 - dk;
 }
 """
 var glow := 1.0           # emission nebula glows; dark nebula 0.2
@@ -117,6 +134,8 @@ static func make_cap(f: Dictionary, col: Color, cast_amount: float) -> NebulaFog
 const REGION_SHELLS := [[700.0, 0.2], [1300.0, 0.26], [2100.0, 0.3], [3300.0, 0.34]]
 var cast := 0.0
 var k_reg := 0.0
+var _arena: WeakRef = null
+var _prev_pos: Dictionary = {}
 
 
 ## The shell shader (shared; FxWarm draws it once behind the loading screen,
@@ -190,6 +209,58 @@ func _add_shell(radius: float, a: float, kind: float, sc: float) -> void:
 	_shells.append([mi, m, a])
 
 
+## Live shots and ships within sight -> shell uniforms (dark band behind them).
+func _feed_shots(cam: Camera3D, dt: float) -> void:
+	if _arena == null or _arena.get_ref() == null:
+		var ar := get_tree().root.find_child("CombatArena", true, false)
+		if ar == null:
+			return
+		_arena = weakref(ar)
+	var ar = _arena.get_ref()
+	var cp: Vector3 = cam.global_position
+	var segs: Array = []   # [dist, head rel, tail rel, radius]
+	var seen := {}
+	var nodes: Dictionary = ar.get("_proj_nodes") if ar.get("_proj_nodes") != null else {}
+	for id in nodes:
+		var m = nodes[id]
+		if m == null or not is_instance_valid(m) or int(m.get_meta("team", 0)) < 0:
+			continue
+		var pos: Vector3 = (m as Node3D).global_position
+		var prev: Vector3 = _prev_pos.get(id, pos)
+		seen[id] = pos
+		var d := pos.distance_to(cp)
+		if d > sight or d < 1.0:
+			continue
+		var tail: Vector3 = pos - (pos - prev) * (0.32 / maxf(dt, 1e-3)) if prev != pos else pos
+		segs.append([d, pos - cp, tail - cp, maxf(0.011, 1.6 / d), 1.0])
+	_prev_pos = seen
+	var ships: Dictionary = ar.get("ships") if ar.get("ships") != null else {}
+	for sid in ships:
+		var sh = ships[sid]
+		if sh == null or not is_instance_valid(sh) or not sh.alive:
+			continue
+		var d2: float = (sh as Node3D).global_position.distance_to(cp)
+		if d2 > sight or d2 < 1.0:
+			continue
+		var rel: Vector3 = (sh as Node3D).global_position - cp
+		segs.append([d2 * 0.5, rel, rel, float(sh.radius) * 0.8 / d2, 0.5])
+	segs.sort_custom(func(x, y): return x[0] < y[0])
+	var a := PackedVector4Array()
+	var b := PackedVector4Array()
+	for i in mini(segs.size(), 24):
+		var sg: Array = segs[i]
+		a.append(Vector4(sg[1].x, sg[1].y, sg[1].z, sg[3]))
+		b.append(Vector4(sg[2].x, sg[2].y, sg[2].z, sg[4]))
+	while a.size() < 24:
+		a.append(Vector4(0, 0, 1, 0))
+		b.append(Vector4(0, 0, 1, 0))
+	for sh2 in _shells:
+		var mat: ShaderMaterial = sh2[1]
+		mat.set_shader_parameter("seg_n", mini(segs.size(), 24))
+		mat.set_shader_parameter("seg_a", a)
+		mat.set_shader_parameter("seg_b", b)
+
+
 func _camera() -> Camera3D:
 	var mv: Dictionary = PhenomenaArt.main_view(self)
 	if mv.get("cam") != null:
@@ -248,6 +319,9 @@ func _process(dt: float) -> void:
 	for v in _vols:
 		if is_instance_valid(v):
 			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k_reg)
+			# Inside: the cloud draws before the fog shells (they lie over it), and
+			# both before shots, so a shot is never painted over (vision regions r3).
+			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 else 0.0
 	# Shells round the camera: everything past the sight limit is murk,
 	# also additive things (stars, glows) that ignore depth fog.
 	for sh in _shells:
@@ -256,6 +330,8 @@ func _process(dt: float) -> void:
 		if mi.visible:
 			mi.global_position = cam.global_position
 			(sh[1] as ShaderMaterial).set_shader_parameter("alpha", float(sh[2]) * smoothstep(0.0, 1.0, k))
+	if sight > 0.0 and glow >= 1.0 and k > 0.0:
+		_feed_shots(cam, dt)
 	if k <= 0.0 and _owner != self:
 		return
 	var env := _env(self)
