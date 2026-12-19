@@ -302,7 +302,7 @@ func _ready() -> void:
 	# Over a white-hot star the status lines (JUMP CHARGING, CRUISING) must
 	# still read (vision): a dark backing behind the text.
 	vbg = StyleBoxFlat.new()
-	vbg.bg_color = Color(0, 0, 0, 0.7)
+	vbg.bg_color = Color(0.02, 0.03, 0.06, 0.82)   # the weapon bar caption's plate (vision 19 Dec)
 	vbg.content_margin_left = 10
 	vbg.content_margin_right = 10
 	vbg.content_margin_top = 2
