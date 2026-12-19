@@ -188,6 +188,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--galaxy-shot=") and match_rules:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
+	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_dust_guard()
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
