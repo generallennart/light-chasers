@@ -40,6 +40,9 @@ uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radi
 // pale muted teal (hot inner gas, smoother), the outer face rose; dark streaks
 // run radially from the core; a thin pale lip on the cloud edges (gaps).
 uniform float shell = 0.0;
+// Wolf-Rayet wind shell: structure combed outward from the star (streaks along
+// the radial) and drifting slowly outward, so the gas shows the push.
+uniform float wind = 0.0;
 uniform vec3 shell_teal = vec3(0.5, 0.74, 0.69);
 uniform int steps = 8;
 uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
@@ -105,11 +108,19 @@ float lobes_at(vec3 c, float t, float ta[MAX_LOBES], float tb[MAX_LOBES], out ve
 }
 
 float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, out float haze) {
-	vec3 p = c * ns * (1.0 + 0.25 * crisp) + vec3(seed, seed * 0.61, seed * 0.37) + vec3(TIME * speed);
+	vec3 cw = c;
+	vec3 rdw = vec3(0.0);
+	if (wind > 0.0) {
+		rdw = normalize(c - star_obj);
+		float along = dot(c - star_obj, rdw);
+		cw = c - rdw * along * 0.93 * wind - rdw * TIME * speed * 6.0 * wind;
+	}
+	vec3 p = cw * ns * (1.0 + 0.25 * crisp) + vec3(seed, seed * 0.61, seed * 0.37) + vec3(TIME * speed) * (1.0 - wind);
 	if (form > 2.5) p *= vec3(0.45, 1.3, 1.3);                       // streaked
 	vec4 lo = tn(p * 0.5 + 3.1);
 	vec3 w = lo.rgb - 0.5;
-	vec3 pw = p + w * 1.6;
+	// Wind: no warp along the push, or it would knot the streaks back up.
+	vec3 pw = p + (w - rdw * dot(w, rdw)) * 1.6;
 	float n1 = tn(pw).r;
 	vec4 mid = tn(pw * 2.1 + 5.0);
 	float n2 = mid.g;
@@ -291,10 +302,16 @@ void fragment() {
 	// Depth inside the cap (vision): near lit walls get dark lanes, never
 	// brighter knots. One extra fetch per pixel at the march's mean depth:
 	// thin ridged lines where the noise crosses its middle, two sizes.
-	float lane_w = max(lit, dull);
-	if (lane_w > 0.0 && far_k < 1.0) {
+	float lane_w = max(max(lit, dull), wind);
+	if (lane_w > 0.0 && (far_k < 1.0 || wind > 0.0)) {
 		vec3 lp = ro + rd * (tacc / max(acc, 1e-3));
 		float lw_k = 1.0;
+		if (wind > 0.0) {
+			// Wind: the lanes combed outward too (thin dark streaks along the push).
+			vec3 rw = normalize(lp - star_obj);
+			lp -= rw * dot(lp - star_obj, rw) * 0.93;
+			lp *= 2.2;
+		}
 		if (shell > 0.0) {
 			// Shell: lanes stretched along the core's direction = radial streaks
 			// (broad and dark, never thin bright lines); the teal inner face smoother.
@@ -304,7 +321,7 @@ void fragment() {
 		}
 		vec4 ln = tn(lp * ns * 0.9 + seed * 0.7);
 		float lane = smoothstep(0.0, 0.22, abs(ln.r - 0.5) * 2.0) * mix(0.55, 1.0, smoothstep(0.0, 0.3, abs(ln.b - 0.5) * 2.0));
-		alb *= mix(1.0, mix(mix(0.5, 0.32, dull), 1.0, lane), lane_w * lw_k * (1.0 - far_k) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
+		alb *= mix(1.0, mix(mix(mix(0.5, 0.32, dull), 0.38, wind), 1.0, lane), lane_w * lw_k * max(1.0 - far_k, 0.6 * wind) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
 	}
 	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
