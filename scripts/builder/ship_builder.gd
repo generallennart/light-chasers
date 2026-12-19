@@ -111,13 +111,19 @@ func _pin_held() -> void:
 	var keep_say: String = _status.tooltip_text if _status else ""
 	var keep_txt: String = _status.text if _status else ""
 	_set_tool("laser_m" if Defs.MODULES.has("laser_m") else "laser")
+	var mid_say: String = _status.tooltip_text if _status else ""
 	await get_tree().process_frame
 	var h := _held_box.get_combined_minimum_size().y
+	# Someone (a lesson's opening line) spoke during the wait: keep theirs.
+	var newer: String = _status.tooltip_text if _status and _status.tooltip_text != mid_say else ""
 	_set_tool(keep_tool)
 	_set_category(keep_cat)
 	if _status:
-		_status.text = keep_txt
-		_status.tooltip_text = keep_say
+		if newer != "":
+			_say(newer)
+		else:
+			_status.text = keep_txt
+			_status.tooltip_text = keep_say
 	_pin_h = h + 4.0
 	_held_box.custom_minimum_size.y = _pin_h
 	_pin_busy = false
@@ -2399,7 +2405,7 @@ func _build_ui() -> void:
 		b.custom_minimum_size = Vector2(44, 0)
 		b.add_theme_color_override("font_color", SEAT_COLORS[s])
 		b.add_theme_color_override("font_pressed_color", SEAT_COLORS[s])
-		b.tooltip_text = DesignLib.SEAT_NAMES[s] + (" (fires straight ahead)" if s == "helm" else " (aims freely)")
+		b.tooltip_text = DesignLib.SEAT_NAMES[s] + (" (fires straight ahead)\nPilot guns scatter more the bigger the ship. Big ships want gunner seats." if s == "helm" else " (aims freely)")
 		b.pressed.connect(_set_seat.bind(s))
 		srow.add_child(b)
 		_seat_buttons[s] = b
@@ -2468,7 +2474,7 @@ func _build_ui() -> void:
 	_door_box = _check(tbox2, "Doors (D)", door_mode, func(on):
 		door_mode = on
 		_hover_door = null
-		_say("Door tool: click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
+		_say("Doors (D): click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
 	_door_box.tooltip_text = "Doors are built and paid, as in Cosmoteer: crew, air and fire pass between rooms only through a door. Corridor cells join each other freely. Auto doors add them for you."
 	var ub := Button.new()
 	ub.text = "Undo"
@@ -3042,7 +3048,7 @@ func _set_seat(s: String, pick := true) -> void:
 		return
 	if not DesignLib.is_weapon(tool):
 		_set_tool("laser")
-	_say("New weapons go to: " + DesignLib.SEAT_NAMES[s])
+	_say("New weapons go to: " + DesignLib.SEAT_NAMES[s] + (". Big ships want gunner seats." if s == "helm" else "."))
 
 
 func _set_facing(f: String) -> void:
@@ -3678,7 +3684,7 @@ func _draw_editor_now() -> void:
 		_guide.draw_grid(ed)
 	_first_steps_bottom = _draw_first_steps(ed, font)
 	# Key legend.
-	var legend := ("DOOR TOOL: left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else "Left-click place   Right-click remove   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it")
+	var legend := ("DOORS (D): left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else "Left-click place   Right-click remove   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it")
 	# Wrapped at the key groups so narrow screens never cut a word.
 	var lines := [""]
 	for part in legend.split("   "):

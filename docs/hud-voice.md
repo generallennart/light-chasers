@@ -121,3 +121,8 @@ A number is said once: while R is held the bar over your head shows the percent 
 - QA r13 (vision's rulings): loudest first on a bar row: FIRE / BREACH (whole row filled), then LOST (heavy frame, black icon cell, the icon under a white X; never a wrench, no hand can fix it), then BROKEN, then NO x / LOW x. A lost station carries no BOT tag; its bot's chip reads `BOT  NO STATION`.
 - Weapon bar: a gun with nothing loaded is never called ready. Its tile goes dark with `CHEAP ROCKETS  NO MISSILES` (or `NO SHELLS`, `NO BATTERY`) and the head line speaks only for the guns that can fire. With nothing loaded at the whole seat the head says `NO MISSILES: carry missiles from a storage room`, `NO BATTERY: fetch a battery at the REACTOR`, or `NOTHING LOADED AT THIS SEAT` when kinds are mixed. `CHARGING` stops at 99 %; at 100 it reads READY.
 - Every pilot key row and the on-foot title plate are HUD blocks: the big notice line starts beside the title plate, never under it.
+
+## Builder (ship_builder, Build School)
+- Who fires a gun: picking P says `New weapons go to: PILOT. Big ships want gunner seats.` (one status line); the P button's tooltip says it in full: `Pilot guns scatter more the bigger the ship. Big ships want gunner seats.` Gunner seats say `New weapons go to: GUNNER 1.`
+- The status line under the grid is one line, never a line about a ship that is not there: a lesson's opening line replaces the builder's "new ship" line.
+- Door mode is `Doors (D)` everywhere (button, status, grid legend `DOORS (D): ...`).
