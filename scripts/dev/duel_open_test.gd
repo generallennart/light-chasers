@@ -368,6 +368,19 @@ func _lock_pick(a: Node, b: Node) -> void:
 	ctl._pilot_toggle_lock()
 	await get_tree().physics_frame
 	_check(a.target_id == b.ship_id, "a remembered target never beats the enemy under the nose (got %s)" % _name_of(a.target_id))
+	# The nose decides, not nearness: a near enemy 30 deg off loses to a far
+	# one 8 deg off (Flight School: buoy vs pirate).
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	var fwd: Vector3 = -a.global_basis.z
+	var far_pos: Vector3 = a.global_position + fwd.rotated(Vector3.UP, deg_to_rad(8.0)) * 600.0
+	var near_pos: Vector3 = a.global_position + fwd.rotated(Vector3.UP, deg_to_rad(-30.0)) * 150.0
+	b.global_position = far_pos
+	c.global_position = near_pos
+	await get_tree().physics_frame
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	_check(a.target_id == b.ship_id, "the enemy nearest the nose wins over a nearer one further off it (got %s)" % _name_of(a.target_id))
 	# T still cycles.
 	ctl._pilot_next_target()
 	await get_tree().physics_frame

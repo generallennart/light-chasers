@@ -2934,7 +2934,10 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:
 			continue
-		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
+		# What the nose points at (vision 19 Dec): the angle decides, distance
+		# only breaks near-ties (~1 deg weighs like 100 m).
+		var ang := rad_to_deg(acos(clampf(to.normalized().dot(fwd), -1.0, 1.0)))
+		var score: float = -ang - to.length() / 100.0
 		if score > best_score:
 			best_score = score
 			best = id
