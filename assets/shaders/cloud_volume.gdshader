@@ -28,6 +28,11 @@ uniform float dull = 0.0;
 uniform float inside_k = 0.0;   // camera inside this cloud (NebulaFog), 0..1
 // Inside a cloud with no sight limit (ion regions): the cloud steps back so
 // ships, shots and marks stay the clearest things on screen (vision, regions).
+// Dark clouds with no star to light them (starless void): a faint silver
+// rim on their outer layers, as if back-lit by the galaxy, so their walls
+// read against black space and a tunnel between them can be flown by sight.
+uniform float rim_lit = 0.0;
+uniform vec3 rim_col = vec3(0.34, 0.37, 0.44);
 uniform float inside_cap = 0.7;    // max luminance of a step while inside
 uniform float inside_alpha = 1.0;  // cover while inside
 uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
@@ -130,6 +135,7 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 }
 
 float h1(float x) { return fract(sin(x * 91.7) * 43758.5453); }
+float n_rim(vec3 q) { return tn(q * ns * 0.7 + seed * 0.3).a; }
 
 void fragment() {
 	vec3 ro = cam_obj;
@@ -223,6 +229,10 @@ void fragment() {
 			// as strongly as an ion or glowing one, in grey too (vision regions r2):
 			// light, not more cover. Up close it stays a dark, dull body.
 			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * 2.4 * rim * rim;
+		}
+		if (rim_lit > 0.0) {
+			float edge = smoothstep(0.62, 0.97, rq + (n_rim(q) - 0.5) * 0.3) * (1.0 - smoothstep(0.98, 1.14, rq));
+			c = mix(c, rim_col * (0.7 + 0.6 * knot), edge * rim_lit);
 		}
 		// Brightest cores capped inside: HUD text with dark outlines never sits on
 		// near-white (clarity).
