@@ -1071,7 +1071,16 @@ static func check(d: Dictionary) -> Dictionary:
 		if bat > 0:
 			var vol := int(floor(bat / Supply.PILOT_VOLLEY_COST))
 			add.call("pilot_battery", ADVICE, "PILOT GUNS", "Your pilot guns fire from the cockpit's battery: %d volleys, then someone carries a fresh battery from the %s. Flying alone, that someone is you." % [vol, src])
+	# Every gun a gunner's: LMB at the helm fires nothing (cold run 3).
+	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
+	if not real_guns.is_empty() and pilot_guns.is_empty():
+		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "No gun is the pilot's: bots or crewmates fire these. LMB fires only pilot guns.")
 	var s := stats(d)
+	# Slow for its size, with the number (cold run 3: a corvette on one
+	# thruster crawled at 5 m/s and nothing said so).
+	var pushers := cells.filter(func(c): return has_nozzle(c[0]) and not (c.size() > 7 and c[7]))
+	if not pushers.is_empty() and float(s.top_speed) < Defs.SLOW_TIP_SPEED:
+		add.call("slow", ADVICE, "SLOW", "%d m/s. %s for a ship this size: add thrusters at the back." % [roundi(s.top_speed), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
 	if s.cp_cost > s.cp_supply:
 		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a cockpit (10)." % [s.cp_cost, s.cp_supply])
 	issues.sort_custom(func(a, b): return a.sev > b.sev)
