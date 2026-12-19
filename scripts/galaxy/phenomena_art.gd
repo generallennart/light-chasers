@@ -1216,8 +1216,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# nursery), not teal (planetary shell), never brown (dust).
 			var wc := cloud(f, Color(0.86, 0.6, 0.34), 0.34, {"seed": seed, "noise_scale": 5.0, "speed": 0.01, "lit": 0.55, "crisp": 0.6, "wind": 1.0})
 			n.add_child(wc)
-			_inside_look(wc, 0.4, 0.6)
-			n.add_child(NebulaFog.make_cap(f, Color(0.42, 0.3, 0.17), 0.55))
+			_inside_look(wc, 0.3, 0.6)
+			# Thick wind gas: a sight wall like the glowing nebula (Phenomena.WIND_SIGHT,
+			# vision: also what keeps it cheap: clouds behind the wall are skipped).
+			var wf := NebulaFog.make(f, 600.0, Color(0.42, 0.3, 0.17))
+			wf.murk = 0.27
+			n.add_child(wf)
 			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
 		"dust":
 			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
