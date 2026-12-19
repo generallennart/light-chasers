@@ -2636,6 +2636,11 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# Guard (vision 19 Dec): compass letters give way to star discs and labels.
+	var no_k: Array[Rect2] = []
+	var disc: Array[Rect2] = [Rect2(600, 250, 100, 100)]
+	if Galaxy.compass_clear(Rect2(640, 280, 12, 16), no_k, disc) or not Galaxy.compass_clear(Rect2(100, 100, 12, 16), no_k, disc):
+		return fail.call("compass letters do not yield to a star disc")
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
