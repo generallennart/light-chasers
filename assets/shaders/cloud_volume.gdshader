@@ -260,6 +260,18 @@ void fragment() {
 		float f = step(0.93, h1(floor(TIME * 7.0) + seed));
 		col += vec3(0.75, 0.85, 1.0) * f * flicker * kacc * (1.0 - 0.85 * inside_k);
 	}
-	ALBEDO = col / max(acc, 1e-3);
+	vec3 alb = col / max(acc, 1e-3);
+	// Total cap (vision, nursery fill white-out): blend_mix never adds, so a
+	// stack of clouds is never brighter than its brightest layer. Holding each
+	// layer's luminance (hue kept, no channel past 1) caps the whole screen:
+	// near clouds that fill the view stay off white, ships and plates read on
+	// them; far clouds (gates, map) keep most of their glow.
+	float alum = dot(alb, vec3(0.3, 0.59, 0.11));
+	// Soft shoulder, not a flat clamp: bright knots stay brighter than their
+	// strands, so the structure still reads at the cap.
+	float acap = mix(0.7, 0.95, far_k);
+	alb *= acap * (1.0 - exp(-alum / acap)) / max(alum, 1e-3);
+	alb /= max(1.0, max(alb.r, max(alb.g, alb.b)));
+	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
 }
