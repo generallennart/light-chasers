@@ -496,6 +496,22 @@ var _fitted := false
 
 
 func _process(delta: float) -> void:
+	if _ed:
+		var ob := _badge_under(_ed.get_local_mouse_position()) if _ed.get_global_rect().has_point(get_viewport().get_mouse_position()) else -1
+		if ob != _on_badge:
+			_on_badge = ob
+			_ed_dirty = true
+		var hand := _on_badge >= 0 or (_fs_close.has_point(_ed.get_local_mouse_position()) and _first_steps_left() > 0)
+		_ed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hand else Control.CURSOR_ARROW
+	if _check_hi_t > 0.0:
+		_check_hi_t -= delta
+		if _check_hi_t <= 0.0:
+			_fill_checks()
+	_place_checks_glow()
+	_place_flight_hint()
+	if not bool(_cfg_get_cached("first_steps_done")) and _fs_picked and _placed_by_hand >= 1 and not _issues.any(func(x): return x.sev == DesignLib.STOP):
+		_fs_finish()   # all three ticked: the card goes for good
+		_ed_dirty = true
 	if _parts_more and _pscroll:
 		if _parts_more.get_parent() == null:
 			_ui.add_child(_parts_more)
@@ -1726,12 +1742,6 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 		_place(p)
 		if _first_steps_left() > 0:
 			_placed_by_hand += 1
-			if _placed_by_hand >= FIRST_STEPS_PLACES:
-				_cfg_set("first_steps_done", true)
-				# Shared first-time store (tutorial thread's FirstTime), loaded by
-				# path so the builder runs before that file lands too.
-				if ResourceLoader.exists("res://scripts/ui/first_time.gd"):
-					load("res://scripts/ui/first_time.gd").mark("build")
 	else:
 		if not _owner.has(p):
 			return
@@ -2030,6 +2040,7 @@ func _key(event: InputEventKey) -> void:
 		var parts: Array = _cat_parts(_cat)
 		var idx: int = 9 if k == KEY_0 else k - KEY_1
 		if idx < parts.size():
+			_fs_picked = true
 			_set_tool(parts[idx])
 	elif k == KEY_BRACKETLEFT:
 		_set_category((_cat - 1 + _categories().size()) % _categories().size())
@@ -2700,6 +2711,7 @@ func _build_ui() -> void:
 	# CHECKS sit above PAINT: they matter more and must show without
 	# scrolling on a 1366x768 laptop (QA round 4).
 	var checks_title := _title(rbox, "CHECKS")
+	_checks_title = checks_title
 	_checks = RichTextLabel.new()
 	_checks.fit_content = true
 	_checks.bbcode_enabled = true
@@ -2797,6 +2809,9 @@ func _build_ui() -> void:
 	_mode_pick = OptionButton.new()
 	for m in ["fights back", "holds still", "flies, never shoots"]:
 		_mode_pick.add_item(m)
+	# First flight: the target holds still; later, the last choice.
+	_mode_pick.select(int(_cfg_get("test_mode", 0)) if bool(_cfg_get("flown_once", false)) else 1)
+	_mode_pick.item_selected.connect(func(i): _cfg_set("test_mode", i))
 	bbox.add_child(_mode_pick)
 	var tb := Button.new()
 	tb.text = "  TEST FLIGHT  (T)  "
@@ -2919,7 +2934,7 @@ func _set_category(i: int) -> void:
 		b.toggle_mode = true
 		b.custom_minimum_size = Vector2(150, 40)
 		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
-		b.pressed.connect(_set_tool.bind(t))
+		b.pressed.connect(func(): _fs_picked = true; _set_tool(t))
 		b.focus_mode = Control.FOCUS_NONE
 		b.button_pressed = t == tool
 		var row := HBoxContainer.new()
@@ -3475,6 +3490,11 @@ func _editor_input(event: InputEvent) -> void:
 			if _hover_door != null:
 				_snapshot()
 				_toggle_door(b == MOUSE_BUTTON_LEFT)
+		elif b == MOUSE_BUTTON_LEFT and _fs_close.has_point(event.position) and _first_steps_left() > 0:
+			_cfg_set("first_steps_done", true)   # closed by hand: stays closed
+			_ed_dirty = true
+		elif b == MOUSE_BUTTON_LEFT and _badge_under(event.position) >= 0:
+			_show_in_checks(_badge_under(event.position))
 		elif b == MOUSE_BUTTON_LEFT and _hover_ok:
 			_ed_drag = 1
 			_snapshot()
@@ -3651,7 +3671,7 @@ func _draw_editor_now() -> void:
 		if _hover_door != null:
 			for k in _door_sym(_hover_door):
 				_draw_door_mark(k, Color(OK_COLOR, 0.9) if not doors.has(k) else Color(BAD_COLOR, 0.9), true)
-	elif _hover_ok:
+	elif _hover_ok and _on_badge < 0:   # over a mark: no part ghost, the click shows the mark
 		var sz := DesignLib.footprint(tool, rot)
 		var f := facing if _faces(tool) else ""
 		var gun_reach := 3.0
@@ -3686,7 +3706,9 @@ func _draw_editor_now() -> void:
 		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
 	_draw_front_plate()
-	if _hover_ok:
+	if _on_badge >= 0:
+		_mark_card(ed, font, _on_badge)
+	elif _hover_ok:
 		_cursor_card(ed, font)
 	if _guide:
 		_guide.draw_grid(ed)
@@ -4007,6 +4029,11 @@ static func _hue(t: String) -> Color:
 func _open_glance() -> void:
 	if is_instance_valid(_glance):
 		return
+	# Learn brings START HERE back (closed by hand or done).
+	if bool(_cfg_get_cached("first_steps_done")) and not "--shot" in str(OS.get_cmdline_user_args()):
+		_cfg_set("first_steps_done", false)
+		_fs_picked = false
+		_placed_by_hand = 0
 	_glance = BuildGlance.open(self)
 	_glance.play_school.connect(func(): _start_guide())
 	_glance.play_fix.connect(func(): _start_guide("fix"))
@@ -4501,6 +4528,9 @@ func _test(anyway := false) -> void:
 	Net.settings.enemy_ship = _enemy_pick.get_item_text(_enemy_pick.selected)
 	Net.settings.swap = false
 	Net.settings.bots = [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected]
+	if not (_guide and _guide.active()):
+		_cfg_set("flown_once", true)
+		_cfg_set("test_mode", _mode_pick.selected)
 	Net.settings.builder_design = design_name
 	Net.session_started.connect(func(): LoadingScreen.go(get_tree(), ARENA), CONNECT_ONE_SHOT)
 	Net.start_offline()
@@ -4591,7 +4621,15 @@ func _screenshot(path: String) -> void:
 		if a.begins_with("--click-cell="):
 			# Dev shots: place the held part as a click would.
 			var cx := a.trim_prefix("--click-cell=").split(",")
-			_place(Vector3i(int(cx[0]), int(cx[1]), int(cx[2])))
+			_fs_picked = true
+			_paint_at(Vector3i(int(cx[0]), int(cx[1]), int(cx[2])), true)
+			_refresh_info_now()
+		if a.begins_with("--show-mark="):
+			for n in 3:
+				await get_tree().process_frame
+			_show_in_checks(int(a.trim_prefix("--show-mark=")) - 1)
+			for n in 3:
+				await get_tree().process_frame
 		if a.begins_with("--hover-cell="):
 			var xyz := a.trim_prefix("--hover-cell=").split(",")
 			for i in 3:
@@ -5091,6 +5129,7 @@ func _symbol_rects() -> Array[Rect2]:
 
 
 func _draw_issues() -> void:
+	_badge_hits.clear()
 	var font := ThemeDB.fallback_font
 	var cs := _ed_cs
 	var tags := []                    # drawn after every badge (below)
@@ -5172,6 +5211,7 @@ func _draw_issues() -> void:
 					break
 				bc.x += side * maxf(cs, br * 2.0 + 10.0)
 			_badge(bc, stop, i + 1, br)
+			_badge_hits.append([Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0).grow(3.0), i])
 			if cs >= 12.0 and not labelled:
 				labelled = true
 				tags.append({"bc": bc, "br": br, "side": side, "tag": it.tag, "col": col.lightened(0.25)})
@@ -5291,6 +5331,7 @@ func _exit_tree() -> void:
 
 
 func _cfg_set(k: String, v) -> void:
+	_cfg_cache[k] = v
 	var cf := ConfigFile.new()
 	cf.load(BuildGuide.SEEN_FILE)
 	cf.set_value("builder", k, v)
@@ -5298,9 +5339,30 @@ func _cfg_set(k: String, v) -> void:
 
 
 func _first_steps_left() -> int:
-	if bool(_cfg_get("first_steps_done", false)):
+	if bool(_cfg_get_cached("first_steps_done")):
 		return 0
-	return maxi(0, FIRST_STEPS_PLACES - _placed_by_hand)
+	return 3 - _fs_step()
+
+
+## START HERE: the first step not ticked yet (3 = all ticked). Picked a part,
+## placed one by hand, nothing must be fixed (vision 2026-12-19).
+func _fs_step() -> int:
+	if bool(_cfg_get_cached("first_steps_done")):
+		return 3
+	if not _fs_picked:
+		return 0
+	if _placed_by_hand < 1:
+		return 1
+	if _issues.any(func(x): return x.sev == DesignLib.STOP):
+		return 2
+	return 3
+
+
+func _fs_finish() -> void:
+	_cfg_set("first_steps_done", true)
+	# Shared first-time store (tutorial thread's FirstTime), loaded by path.
+	if ResourceLoader.exists("res://scripts/ui/first_time.gd"):
+		load("res://scripts/ui/first_time.gd").mark("build")
 
 
 ## Drawn at the top of the grid while Build School is not running.
@@ -5310,8 +5372,9 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	var lines := [
 		["1", "Pick a part on the left."],
 		["2", "Click the grid to place it. Right-click removes it."],
-		["3", "Clear the orange marks (Fix, in CHECKS), then TEST FLIGHT."],
+		["3", "Click Fix by each orange line in CHECKS (right), then TEST FLIGHT."],
 	]
+	var at := _fs_step()
 	var w := minf(520.0, ed.size.x - 40.0)
 	var h := 30.0 + lines.size() * 20.0
 	var r := Rect2((ed.size.x - w) * 0.5, 8.0, w, h)
@@ -5319,11 +5382,21 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	ed.draw_rect(r, Color("f0e442"), false, 2.0)
 	ed.draw_string(font, r.position + Vector2(10, 18), "START HERE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0e442"))
 	ed.draw_string(font, r.position + Vector2(100, 18), "or press Learn (top) for a guided first ship", HORIZONTAL_ALIGNMENT_LEFT, w - 110.0, 12, Color(0.7, 0.78, 0.9))
+	# Close: the card stays closed (Learn brings help back).
+	_fs_close = Rect2(r.end.x - 26.0, r.position.y + 4.0, 20.0, 18.0)
+	ed.draw_string(font, _fs_close.position + Vector2(5, 14), "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.7, 0.78, 0.9))
 	for i in lines.size():
 		var y := r.position.y + 38.0 + i * 20.0
-		ed.draw_circle(Vector2(r.position.x + 18.0, y - 5.0), 8.0, Color("f0e442"))
-		ed.draw_string(font, Vector2(r.position.x + 14.0, y), lines[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK)
-		ed.draw_string(font, Vector2(r.position.x + 34.0, y), lines[i][1], HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, 13, Color(0.9, 0.93, 0.98))
+		var c := Vector2(r.position.x + 18.0, y - 5.0)
+		var done := i < at
+		if done:
+			# Ticked: a check mark in a hollow ring, the line dimmed.
+			ed.draw_arc(c, 8.0, 0.0, TAU, 20, OK_COLOR, 2.0)
+			ed.draw_polyline(PackedVector2Array([c + Vector2(-4, 0), c + Vector2(-1, 3), c + Vector2(4, -3)]), OK_COLOR, 2.0)
+		else:
+			ed.draw_circle(c, 8.0, Color("f0e442"))
+			ed.draw_string(font, Vector2(r.position.x + 14.0, y), lines[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK)
+		ed.draw_string(font, Vector2(r.position.x + 34.0, y), lines[i][1], HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, 13, Color(0.6, 0.66, 0.75) if done else Color(0.9, 0.93, 0.98))
 	return r.end.y
 
 
@@ -5363,7 +5436,117 @@ static func _merge_twins(list: Array) -> Array:
 
 
 var _tips_open := false
+var _badge_hits: Array = []        # [Rect2, issue index] drawn this frame
+var _on_badge := -1                # issue whose grid mark is under the mouse
+var _check_hi := -1                # CHECKS line lit after a mark click
+var _check_hi_t := 0.0
+var _checks_title: Label
+var _checks_glow: Panel            # START HERE step 3: outline on CHECKS
+var _fs_picked := false            # START HERE ticks
+var _fs_close := Rect2()
+var _flight_hint: Label
 var _key_force := "--key-open" in OS.get_cmdline_user_args()   # dev shots
+
+
+## The card over a grid mark: what the click does, then the problem.
+func _mark_card(ed: Control, font: Font, i: int) -> void:
+	var it: Dictionary = _issues[i]
+	var lines := [["CLICK: show this in CHECKS", OK_COLOR.lightened(0.25), 15],
+		["%d %s: %s" % [_issue_number(i), it.tag, it.text], ERR if it.sev == DesignLib.STOP else WARN, 13]]
+	var tw := minf(300.0, ed.size.x - 40.0)
+	var th := 10.0
+	for l in lines:
+		th += font.get_multiline_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, tw, l[2]).y + 3.0
+	var at := ed.get_local_mouse_position() + Vector2(18, 12)
+	at.x = clampf(at.x, 4.0, ed.size.x - tw - 18.0)
+	at.y = clampf(at.y, 4.0, ed.size.y - 66.0 - th)
+	var box := Rect2(at, Vector2(tw + 14.0, th))
+	ed.draw_rect(box, Color(0.03, 0.05, 0.08, 0.95))
+	ed.draw_rect(box, Color(0.45, 0.65, 1.0, 0.7), false, 1.5)
+	var y := at.y + 5.0
+	for l in lines:
+		var h := font.get_multiline_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, tw, l[2]).y
+		ed.draw_multiline_string(font, Vector2(at.x + 7.0, y + l[2]), l[0], HORIZONTAL_ALIGNMENT_LEFT, tw, l[2], -1, l[1])
+		y += h + 3.0
+
+
+## START HERE step 3 open: a steady yellow outline round the CHECKS block.
+func _place_checks_glow() -> void:
+	if _checks_title == null or _checks == null:
+		return
+	if _checks_glow == null:
+		_checks_glow = Panel.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0, 0, 0, 0)
+		sb.border_color = Color("f0e442")
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(4)
+		_checks_glow.add_theme_stylebox_override("panel", sb)
+		_checks_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ui.add_child(_checks_glow)
+	var on: bool = _fs_step() == 2 and _checks.is_visible_in_tree()
+	_checks_glow.visible = on
+	if on:
+		var r := _checks_title.get_global_rect().merge(_checks.get_global_rect()).grow(4.0)
+		if _rscroll:
+			r = r.intersection(_rscroll.get_global_rect())
+		_checks_glow.global_position = r.position
+		_checks_glow.size = r.size
+
+
+## First flight: one short line above the selector until the player has flown.
+func _place_flight_hint() -> void:
+	if _mode_pick == null:
+		return
+	if _flight_hint == null:
+		_flight_hint = Label.new()
+		_flight_hint.text = "First flight: the target holds still. Change it here."
+		_flight_hint.add_theme_font_size_override("font_size", 12)
+		_flight_hint.add_theme_color_override("font_color", Color("f0e442"))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.03, 0.05, 0.08, 0.95)
+		sb.border_color = Color("f0e442")
+		sb.set_border_width_all(1)
+		sb.content_margin_left = 6
+		sb.content_margin_right = 6
+		_flight_hint.add_theme_stylebox_override("normal", sb)
+		_flight_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ui.add_child(_flight_hint)
+	var on: bool = not bool(_cfg_get_cached("flown_once")) and not (_guide and _guide.active())
+	_flight_hint.visible = on
+	if on:
+		var r := _mode_pick.get_global_rect()
+		var w := _flight_hint.get_combined_minimum_size().x
+		_flight_hint.global_position = Vector2(minf(r.position.x, get_viewport().get_visible_rect().size.x - w - 6.0), r.position.y - 24.0)
+
+
+var _cfg_cache := {}
+func _cfg_get_cached(k: String):
+	if not _cfg_cache.has(k):
+		_cfg_cache[k] = _cfg_get(k, false)
+	return _cfg_cache[k]
+
+
+func _badge_under(pos: Vector2) -> int:
+	for h in _badge_hits:
+		if (h[0] as Rect2).has_point(pos):
+			return int(h[1])
+	return -1
+
+
+## A grid mark was clicked: its CHECKS line lights for a moment (one soft
+## glow, no flashing), the view goes to the spot.
+func _show_in_checks(i: int) -> void:
+	if i < 0 or i >= _issues.size():
+		return
+	if _issues[i].sev != DesignLib.STOP:
+		_tips_open = true
+	_check_hi = i
+	_check_hi_t = 1.8
+	_fill_checks()
+	_goto_issue(i)
+	if _rscroll and _checks:
+		_rscroll.ensure_control_visible(_checks)
 
 
 func _fill_checks() -> void:
@@ -5388,6 +5571,9 @@ func _fill_checks() -> void:
 			break
 		shown += 1
 		var stop: bool = it.sev == DesignLib.STOP
+		var lit := i == _check_hi and _check_hi_t > 0.0
+		if lit:
+			_checks.push_bgcolor(Color(0.94, 0.89, 0.26, 0.22))
 		_checks.add_image(_shape_texture(stop), 15, 15)
 		_checks.push_meta("go:%d" % i)
 		_checks.push_color(ERR if stop else WARN)
@@ -5417,6 +5603,8 @@ func _fill_checks() -> void:
 		if not it.cells.is_empty():
 			_checks.push_color(Color(0.6, 0.66, 0.75))
 			_checks.add_text("  (show)" if it.fix.is_empty() else "")
+			_checks.pop()
+		if lit:
 			_checks.pop()
 		_checks.add_text("\n")
 	if tips > 0:
