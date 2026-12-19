@@ -999,6 +999,49 @@ func phase_gunner(secs: float) -> void:
 	qa("phase", {"name": "gunner", "seat": gun_seat, "secs": roundi(now_s() - t0), "volleys": volleys})
 
 
+## Every AT A GLANCE sheet the way a player reaches it in a match: Esc, the
+## sheet list, a real mouse click on each row, a still, Esc back to the list.
+func glance_all() -> void:
+	await wait(3.0)
+	tap(KEY_ESCAPE)
+	await wait(1.0)
+	var gm: Node = null
+	for n in get_tree().root.find_children("GameMenu", "", true, false):
+		gm = n
+	if gm == null:
+		issue("no GameMenu in the match")
+		return
+	await shot("esc_menu")
+	gm._open_list()
+	await wait(1.0)
+	await shot("sheet_list")
+	var rows: Array = []
+	for b in gm._list.find_children("*", "Button", true, false):
+		if b.name != "Back":
+			rows.append(b)
+	qa("glance_rows", {"n": rows.size(), "titles": rows.map(func(b): return b.text)})
+	for b in rows:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		var c: Vector2 = b.get_global_rect().get_center()
+		Input.warp_mouse(c)
+		var mv := InputEventMouseMotion.new()
+		mv.position = c
+		Input.parse_input_event(mv)
+		Input.flush_buffered_events()
+		await frames(2)
+		await click_here(MOUSE_BUTTON_LEFT)
+		Input.flush_buffered_events()
+		await wait(1.5)
+		var open := get_tree().get_nodes_in_group("glance_sheet").size()
+		qa("glance_open", {"row": b.text, "open": open})
+		await shot("sheet_" + str(b.text).to_lower().replace(" ", "_").left(24))
+		tap(KEY_ESCAPE)
+		await wait(1.0)
+		if not gm._list.visible:
+			gm._open_list()
+			await wait(0.5)
+
+
 func _run() -> void:
 	await wait(2.0)
 	_t0 = Time.get_ticks_msec()
@@ -1019,6 +1062,11 @@ func _run() -> void:
 		return
 	var start_ship: String = ship().display_name()
 	qa("start", {"ship": start_ship, "seat": me().get("seat", ""), "secs": qa_secs})
+	if "--qa-glance" in OS.get_cmdline_user_args():
+		await glance_all()
+		print("QA DONE {\"glance\": true}")
+		get_tree().quit(0)
+		return
 	if "--qa-idle" in OS.get_cmdline_user_args():
 		# Sit at the helm, lock the enemy (right click only), never click to
 		# fire or skip: the death, killcam and breakup run untouched.
