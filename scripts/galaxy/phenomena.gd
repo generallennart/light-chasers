@@ -58,7 +58,8 @@ const EMISSION_SIGHT := 600.0
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
-const SHELL_WIND := 6.0            # m/s^2 outward inside a Wolf-Rayet's dust shell (beats a drifting ship, thrust wins)
+const SHELL_WIND_SHARE := 0.45     # Wolf-Rayet dust shell: outward push = this share of the ship's own thrust (in ~half speed, out ~1.5x)
+const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
 const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
@@ -702,7 +703,12 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		if s.get("lane", {}).get("shape", "") == "shell":
 			for f in s.features:
 				if f.get("shell", false) and CloudShape.inside(f, local - (f.pos as Vector3)):
-					ship.velocity += Vector3(local.x, 0.0, local.z).normalized() * SHELL_WIND * delta
+					# A share of the ship's own thrust (vision: never a locked door):
+					# every hull still flies in at about half speed; a hull with no
+					# thrust (wreck, Core carrier adrift) drifts slowly out to the
+					# shell's outer edge and stops there.
+					var acc_w: float = float(ship.get("fwd_accel")) * SHELL_WIND_SHARE if ship.get("fwd_accel") != null else 0.0
+					ship.velocity += Vector3(local.x, 0.0, local.z).normalized() * maxf(acc_w, SHELL_WIND_DRIFT) * delta
 					break
 	# Gravity (G: every star, world and moon pulls). Parked spares at a base
 	# are anchored and do not drift.

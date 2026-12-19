@@ -2828,6 +2828,71 @@ func _npc_travel_check() -> String:
 	return ""
 
 
+## --wind-cross (variety, vision: a Wolf-Rayet shell must not be a locked
+## door): my ship starts just outside the shell on a wall bearing (no gap),
+## nose on the core, full forward thrust without cruise; logs its distance,
+## inward speed and whether it is in the shell, then prints the crossing
+## time (or STUCK after 240 s). --wind-out flies outward instead.
+func run_wind_cross() -> void:
+	await get_tree().create_timer(6.0).timeout
+	var sy: Dictionary = {}
+	for x in galaxy.data.systems:
+		if x.homes.is_empty() and x.has("lane") and str(x.lane.get("shape", "")) == "shell":
+			sy = x
+			break
+	if sy.is_empty():
+		print("WIND no shell system")
+		get_tree().quit(1)
+		return
+	var R: float = GalaxyGen.radius_of(sy)
+	var lo: float = float(sy.lane.band[0]) * R
+	var hi: float = float(sy.lane.band[1]) * R
+	var out := "--wind-out" in OS.get_cmdline_user_args()
+	# A wall bearing: halfway between the two first gaps.
+	var g0: float = float(sy.lane.gaps[0])
+	var g1: float = float(sy.lane.gaps[1])
+	var a := g0 + wrapf(g1 - g0, 0.0, TAU) * 0.5
+	var u := Vector3(cos(a), 0.0, sin(a))
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	var ctl = arena.get_node("Controller")
+	var start: Vector3 = u * ((lo * 0.92) if out else (hi * 1.04))
+	galaxy.place(s, sy.id, sy.offset + start)
+	s.velocity = Vector3.ZERO
+	var head: Vector3 = u if out else -u
+	s.look_at(s.global_position + head, Vector3.UP)
+	print("WIND %s %s band %.0f-%.0f m, start %.0f m, ship %s cells %d" % [sy.name, sy.type, lo, hi, start.length(), s.design_name, s.total_cells])
+	var t0 := clock
+	var was_in := false
+	var t_in := -1.0
+	var next_log := 0.0
+	while clock - t0 < 240.0:
+		ctl.dev_input = {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0, "cruise": "--wind-cruise" in OS.get_cmdline_user_args()}
+		await get_tree().physics_frame
+		var loc: Vector3 = s.global_position - sy.offset
+		var rho := Vector2(loc.x, loc.z).length()
+		var radial: float = (s.velocity as Vector3).dot(Vector3(loc.x, 0, loc.z).normalized())
+		var inside := false
+		for f in sy.features:
+			if f.get("shell", false) and CloudShape.inside(f, loc - (f.pos as Vector3)):
+				inside = true
+				break
+		if inside and not was_in:
+			t_in = clock - t0
+		was_in = was_in or inside
+		if clock - t0 >= next_log:
+			next_log += 20.0
+			print("WIND t %5.0f s  rho %7.0f m  radial %6.1f m/s  in shell %s  thrust accel %.2f m/s2" % [clock - t0, rho, radial, str(inside), float(s.fwd_accel)])
+		if (not out and rho < lo * 0.95) or (out and rho > hi * 1.03):
+			print("WIND CROSSED in %.0f s (%.0f s inside the shell)" % [clock - t0, clock - t0 - maxf(t_in, 0.0)])
+			ctl.dev_input = {}
+			get_tree().quit(0)
+			return
+	print("WIND END after 240 s at %.0f m" % (s.global_position - sy.offset).length())
+	ctl.dev_input = {}
+	get_tree().quit(1)
+
+
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
 func take_galaxy_shots(prefix: String) -> void:
 	await get_tree().create_timer(6.0).timeout

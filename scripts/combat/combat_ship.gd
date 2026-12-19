@@ -176,6 +176,7 @@ var cruise := false                     # synced: cruise boost is on (state 2)
 ## True while every human aboard is still under the loading cover (host sets
 ## it, synced): cannot be hit, flown or fired. HUD: "LOADING IN" line.
 var loading_in := false
+var fwd_accel := 0.0   # this tick's thrust acceleration (m/s^2, after dust/ion slows): Wolf-Rayet shell wind scales with it
 var cruise_state := 0
 var cruise_cap := -1.0                  # host: <0 = no excess noted yet
 var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
@@ -939,6 +940,7 @@ func simulate(delta: float, arena: Node) -> void:
 			thrust += e[1]
 	var smult: float = ShipSystems.speed_mult(self, arena)
 	var accel := thrust / mass * 6.0 * smult
+	fwd_accel = accel
 	# Cosmoteer: each thruster pushes one way. Forward acceleration comes from
 	# the thrusters pushing forward; other directions from theirs, never less
 	# than Defs.RCS_FLOOR of forward (manoeuvring jets).
