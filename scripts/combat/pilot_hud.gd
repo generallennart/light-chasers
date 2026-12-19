@@ -566,12 +566,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).
 		var cw := "cruise (fast travel)"
-		if ship.cruise:
+		if ship.cruise_state == 3:
+			cw = "cruise off, slowing down"   # (first: cruise can still read on while it bleeds off)
+		elif ship.cruise:
 			cw = "CRUISING"
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
-		elif ship.cruise_state == 3:
-			cw = "cruise off, slowing down"
 		whites.append([shift, cw])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now

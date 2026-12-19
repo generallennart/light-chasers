@@ -5,7 +5,7 @@ extends "res://scripts/tutorial/act_fight.gd"
 ## with the mouse, fire, then it starts to move: T locks it and shows where
 ## to lead, hold RMB to zoom, Z swaps gun view and target window, and when it
 ## goes behind the hull or out of the turret's arc the sight says so.
-## About three minutes.
+## About one minute (reading pace).
 
 const SHIP := "Ranger"
 const SEAT := "gun1"

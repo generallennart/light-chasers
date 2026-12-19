@@ -231,6 +231,12 @@ def boxed(src, f, js, o):
     crop = im.crop((x0, y0, x1, y1))
     if "ring" in o:
         ring_at(ImageDraw.Draw(crop), o["ring"][0] - x0, o["ring"][1] - y0, o["ring"][2])
+    if "mark" in o:
+        # One row ringed: a rounded box round it (a table row is wide).
+        m = o["mark"]
+        d = ImageDraw.Draw(crop)
+        for wd, col in ((8, PLATE), (3, RING)):
+            d.rounded_rectangle((m[0] - x0, m[1] - y0, m[2] - x0, m[3] - y0), radius=10, outline=col, width=wd)
     if "pair" in o:
         # [left still's step id, its box]: left half from that still.
         lf, lb = o["pair"]

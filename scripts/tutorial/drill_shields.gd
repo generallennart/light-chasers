@@ -4,7 +4,7 @@ extends "res://scripts/tutorial/drill_flying.gd"
 ## target with a shield on its front and no guns. Break the shield, see it
 ## come back, hit the hull until parts glow red, smoke and crack, then break
 ## its cockpit. A last card: broken (crew can repair) vs lost (breaks off,
-## rebuilt later). About three minutes.
+## rebuilt later). About two minutes (reading pace).
 
 const TARGET := {
 	"name": "Practice target", "category": "Pirates", "size": "S",
@@ -66,16 +66,39 @@ func _wear_target() -> void:
 				d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.34))
 
 
-## The RED, SMOKE, CRACKS picture: the parts spread over the stages.
+## The SHIELDS picture: close on the target from your side, taken the
+## frame a shot lands on the bubble (its flash shows where it is).
+func _shield_hit() -> void:
+	var d := ship_of("target")
+	if d == null:
+		return
+	var hp0: float = d.shield_hp
+	await until(func(): return d.shield_hp < hp0 - 0.5, 12.0)
+
+
+## A point beside the target, square to the line from you: the damage
+## picture looks at it side-on, the cockpit picture from your seat.
+func _side_of(role: String) -> Vector3:
+	var d := ship_of(role)
+	var me := my_ship()
+	if d == null or me == null:
+		return Vector3.ZERO
+	var to: Vector3 = d.global_position - me.global_position
+	return d.global_position + to.cross(Vector3.UP).normalized() * 40.0 - to.normalized() * 20.0
+
+
+## The RED, SMOKE, CRACKS picture: the parts spread over the stages, the
+## fires out so the stages read (the cockpit picture keeps its fire).
 func _pose_damage() -> void:
 	_posing = true
 	var d := ship_of("target")
 	if d == null:
 		return
+	d.fires = {}
 	var k := 0
 	for i in d.types.size():
 		if Defs.family(d.types[i]) != "shield" and d.max_hp[i] > 0.0:
-			d.set_module_hp.rpc(i, d.max_hp[i] * [0.62, 0.42, 0.2, 0.5, 0.12][k % 5])
+			d.set_module_hp.rpc(i, d.max_hp[i] * [0.7, 0.5, 0.26, 0.6, 0.4][k % 5])
 			k += 1
 
 
@@ -98,6 +121,8 @@ func before_simulate(s: Node) -> void:
 	if tut.free_play:
 		return
 	var d := ship_of("target")
+	if s == d and _posing:
+		s.fires = {}   # the damage-stages picture: red, smoke, cracks, no fire
 	if s == d:
 		# A practice target waits where it is (a bot-flown drift once rammed
 		# us mid-lesson: guns lost, BREAK IT failed).
@@ -152,16 +177,19 @@ func steps() -> Array:
 			"check": func(): return _locked_on("target"),
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"solve": func(): await wait(0.8); await _lock_solve("target")},
-		{"id": "shield", "sheet": 1.5, "sheet_keep": ["window"], "text": "Its **shield** catches your shots first. Hold {LMB} until the shield breaks.",
+		{"id": "shield", "sheet": 0.5, "text": "Its **shield** catches your shots first. Hold {LMB} until the shield breaks.",
 			"enter": _arm_target,
-			"sheet_focus": func(): return [[_card(), -1.0]],
+			# QA r15: the picture shows the bubble itself, close, at a hit.
+			"sheet_pre": func(): sheet_cam(_mark("target"), (_side_of("target") + my_ship().global_position) * 0.5, 50.0); await wait(0.3),
+			"sheet_moment": _shield_hit, "sheet_post": sheet_cam_off,
+			"sheet_out": func(): return [screen_box(_mark("target"), 460.0, 320.0, 0.0)].map(func(b): b["slide"] = true; return b),
 			"check": _shield_down,
 			"progress": func(): return 1.0 - _shield_left() / _shield0,
 			"marker": func(): return _mark("target"), "label": "SHIELD",
 			"hint": "The bubble flashes where it's hit. A shield refills from its own battery; with power, a broken one comes back after a few seconds.",
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
 		{"id": "hull", "sheet_out": [{"box": [400, 100, 880, 460]}], "sheet": 1.0, "sheet_keep": ["labels"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
-			"sheet_pre": func(): _pose_damage(); await sheet_cam(_mark("target"), my_ship().global_position, 30.0); await wait(0.6),
+			"sheet_pre": func(): _pose_damage(); await sheet_cam(_mark("target"), _side_of("target"), 34.0); await wait(1.5),
 			"sheet_post": func(): sheet_cam_off(); _posing = false; _wear_target(),   # the pose raised some parts: back to worn, or BREAK IT dragged on past its limit while the crew patched
 			"sheet_focus": func(): return [[_mark("target"), -1.0]], "sheet_scale": 1.3,
 			"enter": _wear_target,
