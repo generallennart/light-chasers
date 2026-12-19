@@ -98,6 +98,11 @@ func before_simulate(s: Node) -> void:
 	if tut.free_play:
 		return
 	var d := ship_of("target")
+	if s == d:
+		# A practice target waits where it is (a bot-flown drift once rammed
+		# us mid-lesson: guns lost, BREAK IT failed).
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
 	if s == d and _shield0 > 0.0:
 		# Its battery only ever goes down: what the shield spends is gone.
 		for i in s.types.size():
@@ -157,7 +162,7 @@ func steps() -> Array:
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
 		{"id": "hull", "sheet_out": [{"box": [400, 100, 880, 460]}], "sheet": 1.0, "sheet_keep": ["labels"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
 			"sheet_pre": func(): _pose_damage(); await sheet_cam(_mark("target"), my_ship().global_position, 30.0); await wait(0.6),
-			"sheet_post": func(): sheet_cam_off(); _posing = false,
+			"sheet_post": func(): sheet_cam_off(); _posing = false; _wear_target(),   # the pose raised some parts: back to worn, or BREAK IT dragged on past its limit while the crew patched
 			"sheet_focus": func(): return [[_mark("target"), -1.0]], "sheet_scale": 1.3,
 			"enter": _wear_target,
 			"check": _cracked,

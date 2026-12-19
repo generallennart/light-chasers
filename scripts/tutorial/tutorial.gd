@@ -121,7 +121,7 @@ const COURSES := [
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
 				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
 				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage.", "scanners"],
-				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too. The only arrow in the game.", "core"],
+				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too.", "core"],
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
 		"blurb": "Take a job at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
@@ -637,7 +637,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 		var f := FileAccess.open(base + ".json", FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out,
-				"scale": float(st.get("sheet_scale", 1.0)), "avoid": avoid}.merged({"out": _sheet_out(st)} if st.has("sheet_out") else {})))
+				"scale": float(st.get("sheet_scale", 1.0)), "avoid": avoid, "fixed": _fixed_rects()}.merged({"out": _sheet_out(st)} if st.has("sheet_out") else {})))
 	if st.has("sheet_post"):
 		(st.sheet_post as Callable).call()
 
@@ -647,6 +647,22 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 func _sheet_out(st: Dictionary) -> Array:
 	var o = st.sheet_out
 	return (o as Callable).call() if o is Callable else o
+
+
+## The screen-fixed HUD (panels, windows, key rows) as [x, y, w, h]: the
+## sheet's HUD signature. Marks that follow ships move with the picture's
+## subject and would flag every rebuild (vision: no crying wolf).
+func _fixed_rects() -> Array:
+	var out := []
+	var rs: Array[Rect2] = []
+	rs.append_array(Clarity.hud_blocks)
+	rs.append_array(Clarity.card_windows)
+	rs.append_array(Clarity._extra)
+	for r in rs:
+		var a := [r.position.x, r.position.y, r.size.x, r.size.y]
+		if r.size.x > 2.0 and r.size.y > 2.0 and not out.has(a):
+			out.append(a)
+	return out
 
 
 ## Every HUD element on screen as [x, y, w, h]: the crop tool holds each
