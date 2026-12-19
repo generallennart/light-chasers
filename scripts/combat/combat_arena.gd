@@ -4175,9 +4175,18 @@ func _crew_test_near_hazard(own: Node, fails: Array) -> void:
 		own.breaches = {t0: 0.3}
 		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
 			fails.append("R row: a breach in reach must show its progress row, not the step-to-it row")
+		# Vision R16: anywhere on your deck the breach names the row ...
 		own.breaches = {t0 + Vector3i(40, 0, 0): 0.3}
+		if not Hazards.near_label(own, here, 2.0, false).contains("SEAL"):
+			fails.append("R row: a breach on your deck lost the row to a job you are not facing")
+		# ... unless you are nearer to another job and facing it.
+		if Hazards.near_label(own, here, 2.0, true) != "":
+			fails.append("R row: the breach kept the row while you faced a nearer job")
+		if not Hazards.near_label(own, here, 999.0, true).contains("SEAL"):
+			fails.append("R row: a farther job you face took the row from the breach")
+		own.breaches = {t0 + Vector3i(0, 9, 0): 0.3}
 		if Hazards.near_label(own, here) != "":
-			fails.append("R row: a far breach took over the R row")
+			fails.append("R row: a breach on another deck took over the R row")
 	own.breaches = saved_b
 	own.fires = saved_f
 

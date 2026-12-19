@@ -1905,9 +1905,19 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
 	if hz == "" and friendly and not key_down(Keybinds.key("fix")):
-		# A fire or breach a step away outranks a part repair here (QA r15);
+		# A fire or breach on your deck outranks a part repair here (QA r15/16);
 		# while R is held the row says what R is really doing.
-		hz = Hazards.near_label(ship, _walk_pos)
+		# Vision R16: any fire or breach on your deck names the R row; a part
+		# job wins only when you are nearer to it than to the hole AND face it.
+		var other_d := INF
+		var facing := false
+		if target >= 0:
+			var pt: Vector3 = Interior.near_cell_point(ship, target, _walk_pos)
+			var to := pt - _walk_pos
+			other_d = Vector2(to.x, to.z).length()
+			var nose := Vector3(-sin(_face_yaw), 0, -cos(_face_yaw))
+			facing = other_d < 0.5 or nose.dot(Vector3(to.x, 0, to.z).normalized()) > Hazards.FACING_DOT
+		hz = Hazards.near_label(ship, _walk_pos, other_d, facing)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if friendly:
