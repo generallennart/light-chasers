@@ -287,7 +287,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					# Never in a prominence's reach or the star's glare (vision): from the nearest orbit out.
 					var r0 := maxf(4000.0, inner_orbit(s))
 					s["station"] = _free_point(s, srng, r0, maxf(12000.0 * _k(s), r0 + 8000.0), 800.0, 1.0)
-				if SHELL_TYPES.has(s.type) and not GIANT_HEAT.has(s.type) and Vector2(s.station.x, s.station.z).length() > radius_of(s) * 0.3:
+				if SHELL_TYPES.has(s.type) and not is_giant(s.type) and Vector2(s.station.x, s.station.z).length() > radius_of(s) * 0.3:
 					# Shell types: the exchange sits inside the shell (vision: what
 					# players want lies on both sides of it).
 					var r1 := maxf(4000.0, inner_orbit(s))
@@ -675,6 +675,8 @@ static func star_reach(s: Dictionary) -> float:
 	var reach := maxf(st.heat, st.kill)
 	if st.kind == "gas":
 		reach = st.r * 1.25
+	if GIANT_RAD.has(str(s.get("type", ""))):
+		reach = maxf(reach, radius_of(s) * float(GIANT_RAD[str(s.type)]))
 	return reach + st.binary
 
 
@@ -1165,7 +1167,7 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary", "red_giant"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary", "red_giant", "blue_giant"]
 ## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
@@ -1544,11 +1546,28 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 ## core (exchange inside, gates outside), crossed only through a few gaps set
 ## away from the gates' own bearings (vision: a shell matters only if what
 ## players want lies on both sides; the gaps make going in a choice of route).
-const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust", "cataclysmic": "nebula_ion", "red_giant": "dust"}
+const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust", "cataclysmic": "nebula_ion", "red_giant": "dust", "blue_giant": "nebula_emission"}
 ## Giants (vision 19 Dec, option B): heat band out to this share of the
 ## system radius; it counts as region cover, and the shell (shed dust arcs)
 ## stands outside it with the exchange outside the shell.
 const GIANT_HEAT := {"red_giant": 0.45}
+## Blue giant (option B): its radiation zone (shields drain, then crew) out
+## to this share of the radius is the dominant region; emission rim outside.
+const GIANT_RAD := {"blue_giant": 0.42}
+
+
+static func is_giant(t: String) -> bool:
+	return GIANT_HEAT.has(t) or GIANT_RAD.has(t)
+
+
+## The giant's own central zone radius (heat or radiation), 0 if none.
+static func giant_zone(s: Dictionary) -> float:
+	var t := str(s.get("type", ""))
+	if GIANT_RAD.has(t):
+		return radius_of(s) * float(GIANT_RAD[t])
+	if GIANT_HEAT.has(t):
+		return float(star_of(s).heat)
+	return 0.0
 const SHELL_MAX := 11        # volumes (vision's fill cap)
 const SHELL_PLUGS := 2       # of them kept for closing leaks in the wall
 const SHELL_GAP := 0.06      # gap half-width, system radii
@@ -1600,7 +1619,7 @@ static func shell_score(s: Dictionary) -> float:
 		if wo > 0.0:
 			best = maxf(best, w / wo)
 	var cov: float = float(s.lane.cover)
-	if not GIANT_HEAT.has(str(s.type)) and shell_leak(s) != Vector3.INF:
+	if not is_giant(str(s.type)) and shell_leak(s) != Vector3.INF:
 		return minf(0.5, minf(best / 1.2, cov / SHELL_COVER_MIN))   # the wall leaks off the gaps
 	# A giant's shed shell is broken (vision's table): breaks are real, drawn
 	# at true size; it still makes every gate's way in a detour.
@@ -1783,7 +1802,7 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 	var gate_r := INF
 	for g in gates:
 		gate_r = minf(gate_r, Vector2(g.x, g.z).length())
-	var giant := GIANT_HEAT.has(s.type)
+	var giant := is_giant(s.type)
 	var lo_b := maxf(maxf(reach * 1.15 + 3000.0, st_r + 2500.0 + R * 0.04), R * (rng.randf_range(0.32, 0.38) if gates.size() <= 2 else rng.randf_range(0.29, 0.34)))
 	var hi_b := gate_r - (ARRIVE_IN + ARRIVE_CLEAR + 400.0) - R * 0.04
 	if giant:
@@ -3013,11 +3032,10 @@ static func region_coverage(s: Dictionary, grid := 32, lo_frac := -1.0) -> float
 	var R := radius_of(s)
 	var lo := inner_orbit(s) if lo_frac < 0.0 else R * lo_frac
 	var heat_r := 0.0
-	if GIANT_HEAT.has(str(s.get("type", ""))):
-		var stg := star_of(s)
-		heat_r = float(stg.heat)
+	if is_giant(str(s.get("type", ""))):
+		heat_r = giant_zone(s)
 		if lo_frac < 0.0:
-			lo = float(stg.kill)   # the heat band is play (harvest behind a shield arc)
+			lo = float(star_of(s).kill)   # the giant's zone is play (harvest behind a shield arc)
 	var n := 0
 	var hit := 0
 	for ix in grid:

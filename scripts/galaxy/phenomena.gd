@@ -892,7 +892,19 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			if ship.shield_arc_hp[a] > 0.0:
 				ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + BOSON_POWER * dt)
 		ship.set_meta("boson_power", float(ship.get_meta("boson_power", 0.0)) + dt)
-	if "radiation" in t.effects and local.length() < RADIATION_RANGE * Space.of(str(s.type)):
+	if "radiation" in t.effects and Gen.GIANT_RAD.has(str(s.type)):
+		# Blue giant (vision 19 Dec, option B): the radiation zone is the
+		# system's region, graded: shields drain faster toward the star,
+		# and with shields down the crew takes it.
+		var rz := Gen.giant_zone(s)
+		var dd0 := Vector2(local.x, local.z).length()
+		if dd0 < rz:
+			var kz: float = float(Gen.star_of(s).kill)
+			var fz := clampf(1.0 - (dd0 - kz) / maxf(rz - kz, 1.0), 0.0, 1.0)
+			_drain_shields(ship, RADIATION_SHIELD * (0.5 + 3.5 * fz * fz) * dt)
+			if ship.shield_hp <= 0.0:
+				_hurt_crew(ship, RADIATION_CREW * (0.3 + fz) * dt, "radiation")
+	elif "radiation" in t.effects and local.length() < RADIATION_RANGE * Space.of(str(s.type)):
 		_drain_shields(ship, RADIATION_SHIELD * dt)
 	if "hot_radiation" in t.effects:
 		_drain_shields(ship, HOT_RADIATION * dt)
