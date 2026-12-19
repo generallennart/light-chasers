@@ -1221,6 +1221,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# vision: also what keeps it cheap: clouds behind the wall are skipped).
 			var wf := NebulaFog.make(f, Phenomena.WIND_SIGHT, Color(0.42, 0.3, 0.17))
 			wf.murk = 0.27
+			wf.wind = true
 			n.add_child(wf)
 			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
 		"dust":
