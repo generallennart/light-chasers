@@ -2852,6 +2852,29 @@ func take_galaxy_shots(prefix: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-wall="):
 			wall = a.trim_prefix("--shot-wall=")   # home | lane
+	var from_gate := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-gate="):
+			from_gate = a.trim_prefix("--shot-gate=")   # NAME: arrive by the gate to system NAME, look at the core
+	if from_gate != "":
+		for sy in galaxy.data.systems:
+			if not sy.homes.is_empty() or not sy.has("lane") or str(sy.lane.get("shape", "")) != "shell":
+				continue
+			for to in sy.jumps:
+				if str(galaxy.data.systems[int(to)].name) != from_gate:
+					continue
+				var gp: Vector3 = sy.jumps[to]
+				var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+				var s = arena.ships.get(me.get("ship", 0))
+				if s:
+					galaxy.place(s, sy.id, sy.offset + gp - gp.normalized() * GalaxyGen.ARRIVE_IN)
+					s.look_at(sy.offset, Vector3.UP)
+					s.velocity = Vector3.ZERO
+					print("[shot] arrival from gate %s in %s" % [from_gate, sy.name])
+				if _hud:
+					_hud.shot_sys = int(sy.id)
+			break
+		await get_tree().create_timer(5.0).timeout
 	if wall != "":
 		# Play camera at a lane region's wall (variety: lanes and home collar
 		# re-shown standing): just off the biggest region cloud, nose on it.

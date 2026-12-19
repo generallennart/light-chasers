@@ -1836,6 +1836,12 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 	for f in s.features:
 		var swallowed := false
 		if CloudShape.is_cloud(f) and f.has("pos") and str(f.kind) != "ion_storm":
+			# The shell owns its band (vision: a stray cloud beside a gap
+			# would plug or widen a way in): any other static cloud reaching
+			# into the band goes.
+			var frho := Vector2(f.pos.x, f.pos.z).length()
+			if not f.has("orbit") and not f.has("motion") and frho + float(f.radius) > lo_b and frho - float(f.radius) < hi_b:
+				swallowed = true
 			for c in lane:
 				if (f.pos as Vector3).distance_to(c.pos) < float(c.radius):
 					swallowed = true
