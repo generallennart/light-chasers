@@ -80,7 +80,7 @@ const COURSES := [
 		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or lost.",
 		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, lost. Next: SPACE AND HAZARDS.",
 		"acts": [{"id": "drill_shields", "title": "SHIELDS AND DAMAGE", "script": "res://scripts/tutorial/drill_shields.gd"}],
-		"length": "2 min",
+		"length": "3 min",
 		"sheet": {"sub": "how ships take hits, and how to read the damage",
 			"cards": [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
@@ -590,10 +590,19 @@ func _autoplay() -> void:
 			fails.append("end/ship on fire")
 		elif str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
 			me.fires = {me.cells[0]: 1.0}   # what the star's heat does
+			var hit := -1
+			for i in me.types.size():
+				if not me.ghost[i] and me.max_hp[i] > 0.0:
+					hit = i
+					break
+			if hit >= 0:
+				me.set_module_hp(hit, me.max_hp[hit] * 0.5)   # what a rock does
 			await get_tree().create_timer(0.5).timeout
 			if not me.fires.is_empty():
 				fails.append("end/fire relit under the done panel")
-		print("[tutorial] end state: fires %d" % me.fires.size())
+			if hit >= 0 and me.hp[hit] < me.max_hp[hit]:
+				fails.append("end/damage under the done panel")
+		print("[tutorial] end state: fires %d, hurt parts %d" % [me.fires.size(), range(me.types.size()).filter(func(i): return not me.ghost[i] and me.max_hp[i] > 0.0 and me.hp[i] < me.max_hp[i]).size()])
 	if reading and not course.is_empty():
 		var gt := Defs.game_time() - _gt0
 		print("[tutorial] READING PACE %s: %.0f s game time = %d min (rounded up); the list says %s" % [str(course.get("id", "")), gt, ceili(gt / 60.0), str(course.get("length", "?"))])

@@ -4,7 +4,7 @@ extends "res://scripts/tutorial/drill_flying.gd"
 ## target with a shield on its front and no guns. Break the shield, see it
 ## come back, hit the hull until parts glow red, smoke and crack, then break
 ## its cockpit. A last card: broken (crew can repair) vs lost (breaks off,
-## rebuilt later). About two minutes (reading pace).
+## rebuilt later). About three minutes (reading pace).
 
 const TARGET := {
 	"name": "Practice target", "category": "Pirates", "size": "S",
@@ -181,9 +181,11 @@ func steps() -> Array:
 		{"id": "shield", "sheet": 0.5, "text": "Its **shield** catches your shots first. Hold {LMB} until the shield breaks.",
 			"enter": _arm_target,
 			# QA r15: the picture shows the bubble itself, close, at a hit.
-			"sheet_pre": func(): sheet_cam(_mark("target"), (_side_of("target") + my_ship().global_position) * 0.5, 50.0); await wait(0.3),
+			"sheet_pre": func(): sheet_cam(_arc_mid(), (_side_of("target") + my_ship().global_position) * 0.5, 40.0); await wait(0.3),
 			"sheet_moment": _shield_hit, "sheet_post": sheet_cam_off,
-			"sheet_out": func(): return [screen_box(_mark("target"), 460.0, 320.0, 0.0)].map(func(b): b["slide"] = true; return b),
+			# QA r16: the ripple sat in a corner: the crop centres on the
+			# shield's own cap (where the shots land), the ship beside it.
+			"sheet_out": func(): return [screen_box(_arc_mid(), 400.0, 280.0, 0.0)].map(func(b): b["slide"] = true; return b),
 			"check": _shield_down,
 			"progress": func(): return 1.0 - _shield_left() / _shield0,
 			"marker": func(): return _mark("target"), "label": "SHIELD",
@@ -238,3 +240,18 @@ func _back_part() -> Vector3:
 			far = (p as Vector3).distance_to(hp)
 			best = p
 	return best
+
+
+## Between the target and the middle of its shield cap (the side facing you).
+func _arc_mid() -> Variant:
+	var d := ship_of("target")
+	if d == null or d.shield_mods.is_empty():
+		return _mark("target")
+	var best := 0
+	var me := my_ship()
+	for a in d.shield_mods.size():
+		var w: Vector3 = d.global_basis * d.arc_dir(a)
+		if me and w.dot(me.global_position - d.global_position) > (d.global_basis * d.arc_dir(best)).dot(me.global_position - d.global_position):
+			best = a
+	var cap: Vector3 = d.global_transform * (d.cell_pos(d.shield_mods[best]) + d.arc_dir(best) * d.shield_reach(best))
+	return cap * 0.65 + d.global_position * 0.35
