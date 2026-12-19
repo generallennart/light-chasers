@@ -488,6 +488,10 @@ func _ready() -> void:
 			interior_view = true
 		elif a == "--builder-selftest":
 			_selftest()
+		elif a == "--builder-coldrun":
+			var cr: Node = load("res://scripts/builder/cold_run.gd").new()
+			cr.set_meta("builder", self)
+			get_tree().root.add_child.call_deferred(cr)
 		elif a == "--builder-bench":
 			_bench()
 
@@ -1302,6 +1306,11 @@ func _cursor_card(ed: Control, font: Font) -> void:
 				rows.append(["Over open space: allowed, it only has to touch the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
 			elif under < sz.x * sz.z:
 				rows.append(["Partly over open space: allowed.", Color(1, 1, 1, 0.8), 13, ""])
+		if why == "" and _touches_ship(_hover, sz) and not _same_here(_hover, sz):
+			var bx := _boxed_after(_hover, sz, f)
+			if bx != "":
+				rows[0] = ["CLICK: place %s, BOXED IN after" % nm, WARN, 15, "warn"]
+				rows.append([bx, Color(1, 1, 1, 0.85), 13, ""])
 		if DesignLib.has_nozzle(tool):
 			var pw := push_word([tool, _hover.x, _hover.y, _hover.z, "", f, rot, false])
 			rows.append([("Auto picked: pushes the ship %s" if f == "" else "Pushes the ship %s") % pw, Color(1, 1, 1, 0.92), 13, ""])
@@ -1325,7 +1334,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			txt += ", ghost"
 		elif _auto.has(ho):
 			txt += " (auto skin)"
-		# What sits here, by name only: what a part does is YOU HOLD's job.
+		# What sits here, by name only: what a part does is IN YOUR HAND's job.
 		rows.append([txt, Color(1, 1, 1, 0.92), 13, ""])
 		if _auto.has(ho) and not he[4]:
 			rows.append(["Grey skin wraps the ship by itself: build over it freely.", Color(0.8, 0.84, 0.9), 13, ""])
@@ -1468,6 +1477,7 @@ func _place(p: Vector3i) -> void:
 		s = _zone_for(p)
 	var placed := 0
 	var swapped := []
+	var open_before := _skin_open_cells.duplicate()
 	for k in _sym(p, sz, f):
 		# Mirror copies obey the same rule: a refused copy is left out (the
 		# card said so), it never swaps out a part of another kind.
@@ -1479,7 +1489,11 @@ func _place(p: Vector3i) -> void:
 			swapped.append(k[0])
 		placed += 1
 	_reskin()
-	if tool != "hull" and tool != "armor":
+	var newly := _skin_open_cells.keys().filter(func(q): return not open_before.has(q)).size()
+	if newly > 0 and tool != "hull" and tool != "armor":
+		_say("%s %s%s.%s Skin opened into a corridor to reach it." % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool),
+			(" Mirror copy too." if placed > 1 else "")])
+	elif tool != "hull" and tool != "armor":
 		_say("%s %s%s on deck %d%s.%s" % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool), layer,
 			(" and %d mirror cop%s" % [placed - 1, "y" if placed == 2 else "ies"]) if placed > 1 else "",
 			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""])
@@ -1790,7 +1804,182 @@ func _reskin_cells() -> void:
 		cells[q] = [add[q], "", "", 0, false]
 		_auto[q] = true
 	_rebuild_owner()
+	_open_skin()
 
+
+## Before the click (vision 2026-12-19 (a)): would this part end up where
+## no crew can walk (hand-placed armour, a dead end)? The auto skin opens by
+## itself, so only what it cannot fix warns. "" when fine. Cached per spot.
+var _bx_key := ""
+var _bx_val := ""
+
+
+func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
+	if not Doorways.walkable_type(tool) or Defs.family(tool) in ["hull", "armor"] or _owner.is_empty():
+		return ""
+	var k := "%s|%s|%s|%d|%d" % [p, tool, f, rot, _rev]
+	if k == _bx_key:
+		return _bx_val
+	_bx_key = k
+	_bx_val = ""
+	var mine := {}
+	for q in DesignLib.covered([tool, p.x, p.y, p.z, "", f, rot]):
+		mine[q] = true
+	# Try it for real on a copy: place, lay the skin (which opens what it
+	# can), see if crew can walk to it; then put everything back.
+	var keep := [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), _skin_opened, _skin_open_cells.duplicate(), _rev]
+	var gone = _swap_at(p, sz)
+	if gone != null:
+		cells.erase(gone)
+	_rebuild_owner()
+	var st := seat if DesignLib.is_weapon(tool) else ""
+	for sk in _sym(p, sz, f):   # the mirror copies go in too, as a click would
+		if sk[0] != p and (not _fits(sk[0], sz) or _exhaust_conflict(sk[0], tool, sk[1], rot, _swap_at(sk[0], sz)) != ""):
+			continue
+		var g2 = _swap_at(sk[0], sz)
+		if g2 != null:
+			cells.erase(g2)
+		_rebuild_owner()
+		_clear_auto_under(sk[0], sz)
+		cells[sk[0]] = [tool, st, sk[1], rot, false]
+		_rebuild_owner()
+	_reskin_cells()
+	var list := _skin_list()
+	var me: int = list[1].find(p)
+	var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+	var boxed := me >= 0 and me in sealed
+	var by_hand := false
+	if boxed:
+		for q in mine:
+			for dv in _FLAT4:
+				var n: Vector3i = q + dv
+				if _owner.has(n) and not _auto.has(_owner[n]) and Defs.family(cells[_owner[n]][0]) == "armor":
+					by_hand = true
+	cells = keep[0]
+	_auto = keep[1]
+	_suppressed = keep[2]
+	_skin_opened = keep[3]
+	_skin_open_cells = keep[4]
+	_rebuild_owner()
+	_rev = keep[5]   # nothing really changed: caches stay valid
+	if boxed:
+		_bx_val = ("Your armour walls it off: crew can't get through armour." if by_hand else "No door can join it to a room or corridor here.")
+	return _bx_val
+
+
+## THE SKIN NEVER BOXES IN (vision 2026-12-19, cold run 1): an auto-skin
+## cell between a room or system and the walkable ship turns corridor in the
+## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
+var _skin_opened := 0   # skin cells opened into corridor by the last reskin
+var _skin_open_cells := {}
+
+
+func _open_skin() -> void:
+	_skin_opened = 0
+	_skin_open_cells = {}
+	if _auto.is_empty():
+		return
+	var tried := {}
+	for round in 16:
+		var list := _skin_list()
+		var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+		var target := -1
+		for i in sealed:
+			var fam := Defs.family(list[0][i][0])
+			if fam != "hull" and fam != "armor" and not tried.has(list[1][i]):
+				target = i
+				break
+		if target < 0:
+			return
+		var anchor: Vector3i = list[1][target]
+		tried[anchor] = true
+		# Shortest walk first: corridors of 1, then 2, then 3 skin or gap
+		# cells from the part toward the ship; keep the first that joins.
+		var mine := {}
+		for q in DesignLib.covered(list[0][target]):
+			mine[q] = true
+		var paths := []
+		var seen := {}
+		for q in mine:
+			for dv in _FLAT4:
+				var n: Vector3i = q + dv
+				if not mine.has(n) and _skin_free(n) and not seen.has(n):
+					seen[n] = true
+					paths.append([n])
+		var done := false
+		var depth := 1
+		while not paths.is_empty() and depth <= 3 and not done:
+			var next := []
+			for path in paths:
+				if _try_corridor(path, anchor):
+					done = true
+					break
+				if depth < 3:
+					var last: Vector3i = path[-1]
+					for dv in _FLAT4:
+						var n2: Vector3i = last + dv
+						if not mine.has(n2) and _skin_free(n2) and not seen.has(n2):
+							seen[n2] = true
+							next.append(path + [n2])
+			paths = next.slice(0, 40)
+			depth += 1
+
+
+const _FLAT4 := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+
+
+## A cell the skin may open: auto skin armour, or an open gap next to the
+## ship (never exhaust lanes or a hand-placed part).
+func _skin_free(c: Vector3i) -> bool:
+	if not _in_bounds(c):
+		return false
+	if _owner.has(c):
+		var a: Vector3i = _owner[c]
+		return _auto.has(a) and cells.has(a) and cells[a][0] == "armor"
+	for a in cells:
+		var e: Array = cells[a]
+		if DesignLib.has_nozzle(e[0]) and a.y == c.y:
+			if c in DesignLib.exhaust_cells(_entry(a, e)):
+				return false
+	return false if _suppressed.has(c) else true
+
+
+## Lay the path as auto corridor; keep it if the part at anchor is reachable
+## then, else put the cells back. True when kept.
+func _try_corridor(path: Array, anchor: Vector3i) -> bool:
+	var was := {}
+	for c in path:
+		was[c] = cells.get(c)
+		cells[c] = ["hull", "", "", 0, false]
+		_auto[c] = true
+	_rebuild_owner()
+	var list := _skin_list()
+	var idx: int = list[1].find(anchor)
+	var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+	if idx >= 0 and not (idx in sealed):
+		for c in path:
+			_skin_open_cells[c] = true
+			_skin_opened += 1
+		return true
+	for c in path:
+		if was[c] == null:
+			cells.erase(c)
+			_auto.erase(c)
+		else:
+			cells[c] = was[c]
+	_rebuild_owner()
+	return false
+
+
+## [entries, anchors] of the ship, in a fixed order.
+func _skin_list() -> Array:
+	var keys := cells.keys()
+	keys.sort_custom(func(a, b): return a.y < b.y or (a.y == b.y and (a.z < b.z or (a.z == b.z and a.x < b.x))))
+	var list := []
+	for p in keys:
+		var e: Array = cells[p]
+		list.append([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
+	return [list, keys]
 
 ## On load: armour that hugs a built part counts as skin, so the auto skin
 ## follows when you move things around.
@@ -2505,7 +2694,7 @@ func _build_ui() -> void:
 	_parts_more.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_parts_more.visible = false
 	lbox = held   # seat and facing rows below go into the pinned part
-	_title(held, "YOU HOLD")
+	_title(held, "IN YOUR HAND")
 	var card := HBoxContainer.new()
 	held.add_child(card)
 	_tool_icon = TextureRect.new()
@@ -3425,7 +3614,7 @@ func _refresh_info_now() -> void:
 	if _about:
 		_about.text = note.strip_edges()
 		_about.visible = _about.text != ""
-	_issues = _merge_twins(ck.issues)
+	_issues = _merge_twins(_name_skin(ck.issues))
 	_musts = DesignLib.must_haves(d.cells, _issues)
 	if _focus_issue >= _issues.size():
 		_focus_issue = -1
@@ -3535,7 +3724,7 @@ func _ed_fit() -> void:
 		hi = Vector2(maxf(hi.x, v.x + FIT_RING), maxf(hi.y, v.y + FIT_RING))
 	var span := hi - lo + Vector2.ONE
 	# Room at the top for a guide card (Build School or START HERE).
-	var top := maxf(_hover_y(), 132.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)
+	var top := maxf(_hover_y(), 132.0 + 34.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)   # + FRONT under the card
 	# And at the foot for the key hints, where the cursor card docks.
 	var foot := 66.0
 	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top - foot) / span.y), 6.0, 56.0)
@@ -3696,8 +3885,9 @@ func _draw_editor_now() -> void:
 	if mirror_fb:
 		ed.draw_line(Vector2(0, o.y), Vector2(ed.size.x, o.y), Color(OK_COLOR, 0.35), 2.0)
 	var font := ThemeDB.fallback_font
-	ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.7))
-	ed.draw_colored_polygon(PackedVector2Array([Vector2(o.x, 28), Vector2(o.x - 7, 38), Vector2(o.x + 7, 38)]), Color(0.95, 0.9, 0.5, 0.7))
+	var ft := _front_top()
+	ed.draw_string(font, Vector2(o.x - 30, ft + 14.0), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.7))
+	ed.draw_colored_polygon(PackedVector2Array([Vector2(o.x, ft + 20.0), Vector2(o.x - 7, ft + 30.0), Vector2(o.x + 7, ft + 30.0)]), Color(0.95, 0.9, 0.5, 0.7))
 
 	# Ghosts of the neighbour decks, so decks line up. The deck toward the
 	# crew deck (below when you build up, above when you build down) is the
@@ -3885,15 +4075,16 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
 		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
-		["skin", "grey: auto skin, build over it"],
+		["skin", "grey hatched: auto skin, build over it"],
+		["plate", "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["stop", "must fix: hatched"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
-		rows.remove_at(3)
-	var kw := 232.0
+		rows.remove_at(4)
+	var kw := 266.0
 	var kh := 12.0 + rows.size() * 21.0
 	# Never over the ship or its marks (QA builder-learn #5): top right, else
 	# top left, else a small KEY tab that opens while the mouse is on it.
@@ -3905,8 +4096,9 @@ func _draw_editor_now() -> void:
 	ship = ship.grow_individual(24, 34, 70, 10)   # mark labels sit above-right
 	var spots := [Rect2(ed.size.x - kw - 14.0, 8, kw, kh), Rect2(8, 8, kw, kh)]
 	var key_r := Rect2()
+	var front := _front_rect().grow(4.0)
 	for r: Rect2 in spots:
-		if ship.size == Vector2.ZERO or not r.intersects(ship):
+		if (ship.size == Vector2.ZERO or not r.intersects(ship)) and not r.intersects(front):
 			key_r = r
 			break
 	if key_r.size == Vector2.ZERO:
@@ -3933,9 +4125,9 @@ func _draw_editor_now() -> void:
 				ed.draw_dashed_line(Vector2(kx, y + 4), Vector2(kx + 22, y + 4), above_col, 2.5, 4.0)
 				ed.draw_dashed_line(Vector2(kx, y + 10), Vector2(kx + 22, y + 10), above_col, 2.5, 4.0)
 			"skin":
-				ed.draw_rect(sw, Color(0.38, 0.43, 0.51))
-				_hatch(sw, Color(0.2, 0.23, 0.29, 0.6))
-				ed.draw_rect(sw, Color(0.62, 0.68, 0.76, 0.6), false, 1.0)
+				_draw_plate(sw, 1.0, false)
+			"plate":
+				_draw_plate(sw, 1.0, true)
 			"walk":
 				ed.draw_line(Vector2(kx, y + 7), Vector2(kx + 22, y + 7), BuilderInterior.ROUTE_COL, 3.0)
 				ed.draw_circle(Vector2(kx + 22, y + 7), 3.5, BuilderInterior.STATION_COL)
@@ -4423,6 +4615,24 @@ func _icon_rect(r: Rect2) -> Rect2:
 	return Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side))
 
 
+## Armour on the grid. Auto skin = grey hatched tile, thin edge. Armour the
+## player placed = brighter plate, thick edge and a bolt in each corner, so
+## the two read apart by shape, not only shade (vision 2026-12-19).
+func _draw_plate(r: Rect2, alpha: float, hand: bool) -> void:
+	var ed := _ed
+	if not hand:
+		ed.draw_rect(r, Color(0.38, 0.43, 0.51, alpha))
+		_hatch(r, Color(0.2, 0.23, 0.29, 0.6 * alpha))
+		ed.draw_rect(r, Color(0.62, 0.68, 0.76, 0.6 * alpha), false, 1.0)
+		return
+	ed.draw_rect(r, Color(0.56, 0.6, 0.67, alpha))
+	ed.draw_rect(r, Color(0.86, 0.9, 0.95, 0.9 * alpha), false, 2.0)
+	var b := maxf(1.5, minf(r.size.x, r.size.y) * 0.09)
+	var ins := b + 2.5
+	for cn: Vector2 in [r.position + Vector2(ins, ins), Vector2(r.end.x - ins, r.position.y + ins), r.end - Vector2(ins, ins), Vector2(r.position.x + ins, r.end.y - ins)]:
+		ed.draw_circle(cn, b, Color(0.12, 0.14, 0.18, alpha))
+
+
 ## One part in the grid. Hull = dark corridor floor, armour = bright hatched
 ## plate (reads apart at a glance), systems = their model's icon on a tile in
 ## the part colour, weapons tagged with the seat that fires them.
@@ -4451,9 +4661,7 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 			pts.append(pts[0])
 			ed.draw_polyline(pts, Color(0.62, 0.68, 0.76, 0.8 * alpha), 1.5)
 		"armor":
-			ed.draw_rect(r, Color(0.44, 0.49, 0.57, alpha) if not is_auto else Color(0.38, 0.43, 0.51, alpha))
-			_hatch(r, Color(0.2, 0.23, 0.29, 0.6 * alpha))
-			ed.draw_rect(r, Color(0.62, 0.68, 0.76, 0.6 * alpha), false, 1.0)
+			_draw_plate(r, alpha, not is_auto)
 		_:
 			ed.draw_rect(r, Color(col.darkened(0.62), alpha))
 			ed.draw_rect(r, Color(col.lightened(0.1), 0.85 * alpha), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.0)
@@ -4638,18 +4846,30 @@ func _new() -> void:
 	_suppressed.clear()
 	doors.clear()
 	_door_off.clear()
+	# Symmetric about the mirror line (vision 2026-12-19: with Mirror on both
+	# sides must behave the same from the first click). A 2x2 reactor can't
+	# sit on a cell-centred mirror line, so the frame runs on a power core:
+	# cockpit, power core, thruster 1x2 behind, all on x = 0.
 	cells[Vector3i(0, 0, -1)] = ["helm", "", "", 0, false]
-	# Reactor 2x2 (x -1..0, z 0..1), thruster 1x2 behind it (z 2..3).
-	cells[Vector3i(-1, 0, 0)] = ["reactor", "", "", 0, false]
-	cells[Vector3i(0, 0, 2)] = ["thruster", "", "", 0, false]
+	cells[Vector3i(0, 0, 0)] = ["core_s", "", "", 0, false]
+	cells[Vector3i(0, 0, 1)] = ["thruster", "", "", 0, false]
 	_rebuild_owner()
 	_reskin()
+	# And its hatch (vision (d)): a new player's first sight is all ticks,
+	# not a fault they did not cause.
+	# On the mirror line too: at the bow, in front of the cockpit.
+	var hs = Vector3i(0, 0, -2)
+	if hs != null:
+		cells[hs] = ["hatch", "", "", 0, false]
+		_auto.erase(hs)
+		_rebuild_owner()
+		_reskin()
 	design_name = "My ship"
 	note = ""
 	_name_edit.text = design_name
 	_unsaved_pick()
 	_set_layer(0)
-	_say("New ship: a cockpit, a reactor and a thruster. Build around them; the skin follows.")
+	_say("New ship: a cockpit, a power core, a thruster and a hatch. Build around them; the skin follows.")
 
 
 func _save() -> bool:
@@ -4704,12 +4924,18 @@ func _test(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
-		_issues = _merge_twins(ck.issues)
+		_issues = _merge_twins(_name_skin(ck.issues))
 		_ask_fly(stops)
 		return
 	if not _save():
 		return
 	Net.settings.scenario = Scenarios.DUEL
+	# A test flight is a duel, never a galaxy match, whatever the menu last
+	# played (cold run 2026-12-19: it launched a galaxy match in a Dart).
+	if not Net.settings.has("mode_before_test"):
+		Net.settings["mode_before_test"] = str(Net.settings.get("mode", "galaxy"))
+	Net.settings.mode = "test"
+	Net.settings["test_flight"] = true
 	Net.settings.my_ship = design_name
 	Net.settings.enemy_ship = _enemy_pick.get_item_text(_enemy_pick.selected)
 	Net.settings.swap = false
@@ -4725,6 +4951,16 @@ func _test(anyway := false) -> void:
 var _fly_dlg: ConfirmationDialog
 
 
+## What a problem is about, in a name: the part on its first marked cell.
+func _issue_what(it: Dictionary) -> String:
+	for c in it.get("cells", []):
+		if c is Vector3i and _owner.has(c) and not _auto.has(_owner[c]):
+			var t: String = cells[_owner[c]][0]
+			if Defs.family(t) != "hull":
+				return _pname(t)
+	return ""
+
+
 func _ask_fly(stops: Array) -> void:
 	if _fly_dlg == null:
 		_fly_dlg = ConfirmationDialog.new()
@@ -4735,12 +4971,14 @@ func _ask_fly(stops: Array) -> void:
 		_fly_dlg.confirmed.connect(func(): _test(true))
 		_fly_dlg.canceled.connect(func(): if not _issues.is_empty(): _goto_issue(0))
 		add_child(_fly_dlg)
+	# Names only, one line each (vision 2026-12-19 (e)): the long lines are
+	# in CHECKS, Show me goes there.
 	var lines := []
-	for it in stops.slice(0, 5):
-		lines.append("%d  %s: %s" % [_issues.find(it) + 1, it.tag, it.text])
-	if stops.size() > 5:
-		lines.append("... and %d more" % (stops.size() - 5))
-	_fly_dlg.dialog_text = "\n\n".join(lines)
+	for it in stops.slice(0, 6):
+		lines.append("%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag))
+	if stops.size() > 6:
+		lines.append("... and %d more" % (stops.size() - 6))
+	_fly_dlg.dialog_text = "\n".join(lines) + "\n\nShow me: go to the first one.   Fly anyway: test it as it is."
 	_fly_dlg.dialog_autowrap = true
 	_fly_dlg.min_size = Vector2i(560, 0)
 	_fly_dlg.popup_centered()
@@ -4791,6 +5029,19 @@ func _screenshot(path: String) -> void:
 	# Only show a cursor ghost when the shot asks for one (--mouse=): a
 	# default ghost beside the hull read as a detached part (QA round 4).
 	for a in OS.get_cmdline_user_args():
+		if a == "--hand-skin":
+			# Dev shots: the skin as armour placed by hand (auto skin off).
+			for q in _auto.keys():
+				if cells.has(q) and cells[q][0] != "armor":
+					cells.erase(q)
+			_auto.clear()
+			auto_skin = false
+			_rebuild_owner()
+			_rebuild()
+	for a in OS.get_cmdline_user_args():
+		if a == "--ask-fly":
+			# Dev shots: press TEST FLIGHT (the problems dialog when there are any).
+			(func(): await get_tree().process_frame; _refresh_info_now(); _test()).call_deferred()
 		if a == "--fix-stops":
 			# Dev shots: press Fix on every must-fix line that has one.
 			for n in 6:
@@ -5020,6 +5271,7 @@ func _selftest() -> void:
 	ship2.free()
 	ship3.free()
 	await _selftest_decks(fails)
+	_selftest_twins(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
@@ -5028,6 +5280,45 @@ func _selftest() -> void:
 ## ONE RULE FOR EVERY CELL: a click (mirror on) never takes out a part of
 ## another kind, a same-kind click swaps, and undo brings the old part back
 ## exactly. Fails if the rule is removed.
+## Armour placed by hand that boxes in a mirrored pair: one "BOXED IN x2"
+## line, its one Fix mends both, and the line names the player's armour.
+func _selftest_twins(fails: Array) -> void:
+	_new()
+	mirror = true
+	mirror_fb = false
+	_set_layer(0)
+	for q in _auto.keys():
+		if cells.has(q) and cells[q][0] != "armor":
+			cells.erase(q)
+	_auto.clear()
+	auto_skin = false
+	_rebuild_owner()
+	_set_tool("laser")
+	_place(Vector3i(2, 0, -1))
+	_refresh_info_now()
+	var hit := -1
+	for i in _issues.size():
+		if _issues[i].kind == "sealed":
+			if hit >= 0:
+				fails.append("twin BOXED IN lines were not merged")
+			hit = i
+	if hit < 0:
+		fails.append("hand armour round a mirrored laser pair gave no BOXED IN")
+	else:
+		var it: Dictionary = _issues[hit]
+		if int(it.get("count", 1)) != 2:
+			fails.append("BOXED IN twin count is %s, want 2" % it.get("count", 1))
+		if not str(it.text).contains("armour you placed") or not str(it.text).begins_with("Laser S"):
+			fails.append("BOXED IN line does not name the player's armour: " + str(it.text))
+		_fix_issue(hit)
+		_refresh_info_now()
+		for j in _issues:
+			if j.kind == "sealed":
+				fails.append("one Fix did not mend both BOXED IN parts: " + str(j.text))
+				break
+	auto_skin = true
+
+
 func _selftest_swap(fails: Array) -> void:
 	_apply_design(DesignLib.get_design("Ranger"))
 	_set_layer(0)
@@ -5057,6 +5348,53 @@ func _selftest_swap(fails: Array) -> void:
 					bad += 1
 					break
 			_do_undo()
+	# THE SKIN NEVER BOXES IN: any system placed against the auto skin of
+	# the starter frame or of three presets is never BOXED IN.
+	var boxed := 0
+	for dn in ["", "Ranger", "Sparrow", "Lancer"]:
+		if dn == "":
+			_new()
+		else:
+			_apply_design(DesignLib.get_design(dn))
+		_set_layer(0)
+		var skin: Array = _auto.keys().filter(func(q): return q.y == 0 and cells[q][0] == "armor")
+		for t in ["laser", "thruster_s", "cargo", "medbay", "shield"]:
+			if not Defs.MODULES.has(t) and t != "cargo":
+				continue
+			_set_tool(t)
+			var tries := 0
+			for q in skin:
+				if tries >= 6:
+					break
+				var out: Vector3i = q
+				for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+					if not _owner.has(q + dv):
+						out = q + dv
+				if out == q:
+					continue
+				var sz := DesignLib.footprint(t, rot)
+				if _why_not(out, sz, facing if _faces(t) else "") != "" or not _touches_ship(out, sz):
+					continue
+				tries += 1
+				_hover = out
+				var warned := _boxed_after(out, sz, facing if _faces(t) else "") != ""
+				_snapshot()
+				_place(out)
+				var ck := DesignLib.check(_design())
+				# Only auto skin opens by itself; a preset's own drawn armour
+				# keeps BOXED IN, but then it must come with its Fix.
+				for it in ck.issues:
+					# Never a surprise: if it ends up BOXED IN, the card said
+					# so before the click (or it comes with its Fix).
+					if it.kind == "sealed" and not warned and (dn == "" or it.fix.is_empty()):
+						if boxed < 3:
+							var nb := []
+							for dv in _FLAT4:
+								nb.append("%s:%s%s" % [out + dv, cells[_owner[out + dv]][0] if _owner.has(out + dv) else "-", "(auto)" if _owner.has(out + dv) and _auto.has(_owner[out + dv]) else ""])
+							fails.append("%s against the skin of %s at %s came out BOXED IN%s: %s | auto_skin %s, nb %s" % [t, dn if dn != "" else "the new frame", out, "" if it.fix.is_empty() else " (has Fix)", it.text, auto_skin, nb])
+						boxed += 1
+						break
+				_do_undo()
 	# A same-kind click swaps, and undo restores the old part exactly.
 	var gun := Vector3i.ZERO
 	var found := false
@@ -5230,6 +5568,20 @@ func _selftest_doors(fails: Array) -> void:
 func _selftest_checks(fails: Array) -> void:
 	_new()
 	_refresh_info_now()
+	# The cold-open frame: symmetric, with its hatch, nothing to fix.
+	if _issues.any(func(it): return it.sev == DesignLib.STOP):
+		fails.append("a new ship opens with a fault: %s" % [_issues.map(func(it): return it.kind)])
+	for a in cells:
+		if not _auto.has(a) and a.x != 0:
+			fails.append("a new ship is not on the mirror line: %s at %s" % [cells[a][0], a])
+	# Take the hatch away: NO HATCH with a Fix.
+	for a in cells.keys():
+		if cells[a][0] == "hatch":
+			cells.erase(a)
+	_rebuild_owner()
+	_reskin()
+	_rebuild()
+	_refresh_info_now()
 	var hi := _issues.map(func(it): return it.kind).find("no_hatch")
 	if hi < 0 or _issues[hi].fix.is_empty():
 		fails.append("a new ship shows no 'no hatch' mark with a fix: %s" % [_issues.map(func(it): return it.kind)])
@@ -5344,8 +5696,17 @@ func _badge(c: Vector2, stop: bool, num: int, r: float) -> void:
 func _draw_front_plate() -> void:
 	var o := _ed_origin()
 	var font := ThemeDB.fallback_font
-	_ed.draw_rect(Rect2(o.x - 26.0, 9.0, 52.0, 17.0), Color(0.03, 0.05, 0.08, 0.85))
-	_ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.85))
+	var ft := _front_top()
+	_ed.draw_rect(Rect2(o.x - 26.0, ft + 1.0, 52.0, 17.0), Color(0.03, 0.05, 0.08, 0.85))
+	_ed.draw_string(font, Vector2(o.x - 30, ft + 14.0), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.85))
+
+
+## Top of the FRONT label: the grid's top edge, or just under START HERE
+## while it shows (vision 2026-12-19: a first-timer needs FRONT most then).
+func _front_top() -> float:
+	if _first_steps_left() > 0 and _first_steps_bottom > 0.0 and not (_guide and _guide.active()):
+		return _first_steps_bottom + 4.0
+	return 8.0
 
 
 ## THE EDGE OFFER (vision 2026-12-19): the grid never moves by itself while
@@ -5376,7 +5737,7 @@ func _draw_fit_offer(ed: Control, font: Font) -> void:
 ## Where the FRONT label and its arrow sit on the grid.
 func _front_rect() -> Rect2:
 	var o := _ed_origin()
-	return Rect2(o.x - 30.0, 8.0, 60.0, 32.0)
+	return Rect2(o.x - 30.0, _front_top(), 60.0, 32.0)
 
 
 ## The room and door symbols on the deck being edited: tags keep off them.
@@ -5700,21 +6061,62 @@ func _issue_at(p: Vector3i) -> int:
 
 ## The CHECKS list: badge shape + number + two words, the sentence, and a
 ## Fix link where one click solves it. Click a line to see the spot.
-## Identical faults (same kind and words, no Fix of their own), such as a
-## mirrored pair, become one line "TAG x2" whose marks cover both parts: a
-## repeat in the list reads as a mistake (vision 2026-12-19).
+## Identical faults (same kind and words), such as a mirrored pair, become
+## one line "TAG x2" whose marks cover both parts and whose one Fix mends
+## both: a repeat in the list reads as a mistake (vision 2026-12-19).
+## BOXED IN behind the AUTO skin (it could not open, or auto skin is off):
+## the line names the skin, not "armour you placed".
+func _name_skin(list: Array) -> Array:
+	for it in list:
+		if it.kind != "sealed" or not it.fix.has("part"):
+			continue
+		# The builder's own part name ("Laser S"), as the tiles and card say.
+		if not it.cells.is_empty() and _owner.has(it.cells[0]):
+			var pt: String = cells[_owner[it.cells[0]]][0]
+			var dn: String = DesignLib._plain(pt)
+			if dn != "" and str(it.text).begins_with(dn + " is "):
+				it.text = _pname(pt) + str(it.text).substr(dn.length())
+		var all_auto := true
+		for q in [it.fix.at] + it.fix.get("also", []):
+			if not (_owner.has(q) and _auto.has(_owner[q])):
+				all_auto = false
+		if all_auto:
+			it.text = str(it.text).replace("is behind armour you placed:", "is behind the grey auto skin, which could not open a way:")
+	return list
+
+
 static func _merge_twins(list: Array) -> Array:
 	var out: Array = []
 	var at := {}
 	for it in list:
-		var key := "%s|%s|%s|%d" % [it.kind, it.tag, it.text, it.sev]
-		if it.fix.is_empty() and at.has(key):
+		var fk := ""
+		if it.fix.has("part"):
+			fk = "part:" + str(it.fix.part)
+		elif it.fix.has("doors"):
+			fk = "doors"
+		elif not it.fix.is_empty():
+			fk = "other"
+		var key := "%s|%s|%s|%d|%s" % [it.kind, it.tag, it.text, it.sev, fk]
+		if fk != "other" and at.has(key):
 			var m: Dictionary = out[at[key]]
 			m.cells = m.cells + it.cells
 			m["count"] = int(m.get("count", 1)) + 1
+			# One Fix mends every twin: their spots join the first one's.
+			if fk == "doors":
+				var ds: Array = m.fix.doors.duplicate()
+				for d in it.fix.doors:
+					if not d in ds:
+						ds.append(d)
+				m.fix["doors"] = ds
+			elif fk != "":
+				var also: Array = m.fix.get("also", []).duplicate()
+				for q in [it.fix.at] + it.fix.get("also", []):
+					if q != m.fix.at and not q in also:
+						also.append(q)
+				m.fix["also"] = also
 			continue
-		var c: Dictionary = it.duplicate()
-		if c.fix.is_empty():
+		var c: Dictionary = it.duplicate(true)
+		if fk != "other":
 			at[key] = out.size()
 		out.append(c)
 	return out
@@ -5840,10 +6242,9 @@ func _show_in_checks(i: int) -> void:
 func _fill_checks() -> void:
 	_checks.clear()
 	var shown := 0
-	# While anything must be fixed, advice folds to one "N tips" line, so the
-	# must-fix lines stand alone (vision 2026-12-19). Nothing to fix: in full.
-	var must := _issues.any(func(x): return x.sev == DesignLib.STOP)
-	var fold := must and not _tips_open
+	# Advice folds to one "N tips" line until opened, so must-fix lines stand
+	# alone and a fresh frame reads as all ticks (vision 2026-12-19 (d)).
+	var fold := not _tips_open
 	var tips := 0
 	for i in _issues.size():
 		var it: Dictionary = _issues[i]
@@ -5907,7 +6308,7 @@ func _fill_checks() -> void:
 		_checks.add_text("  (click to open)\n")
 		_checks.pop()
 		_checks.pop()
-	elif must and _tips_open:
+	elif _tips_open and _issues.any(func(x): return x.sev != DesignLib.STOP and x.kind != "cp"):
 		_checks.push_meta("tips:0")
 		_checks.push_color(Color(0.6, 0.66, 0.75))
 		_checks.add_text("(fold the tips)\n")

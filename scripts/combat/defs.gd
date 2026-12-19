@@ -558,6 +558,10 @@ const REBUILD_CALM_SECS := 20.0
 ## reach (or with an enemy in its own) plus SPAWN_CLEAR_MARGIN.
 const DUEL_GAP_EXTRA := 100.0   # vision 12-19 r2: longest reach + this (was 1.5x: a minute of nothing)
 const DUEL_MIN_GAP := 400.0
+## Builder test flight against a target that holds still (vision 2026-12-19,
+## cold run 1): it starts inside your own guns, at this share of your
+## shortest gun's reach. Real fights keep the fair start above.
+const TEST_FLIGHT_REACH_FRAC := 0.8
 const SPAWN_CLEAR_MARGIN := 60.0
 ## ...but the enemy stays in sight at the start: never past
 ## Clarity.SIGHT_RADIUS minus this (ships beyond it are hidden, G 12-08),

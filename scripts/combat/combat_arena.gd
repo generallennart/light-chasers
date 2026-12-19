@@ -390,6 +390,9 @@ var _spawned_once := false   # set once the opening fleets are placed
 
 ## Metres between the two fleets at a duel/test-fight start (see Defs).
 func duel_gap() -> float:
+	var tf := first_flight_gap()
+	if tf > 0.0:
+		return tf
 	var reach := 0.0
 	for t in fleets.size():
 		for dn in fleets[t]:
@@ -397,6 +400,20 @@ func duel_gap() -> float:
 	var gap := maxf(Defs.DUEL_MIN_GAP, reach + Defs.DUEL_GAP_EXTRA)
 	gap = minf(gap, Clarity.SIGHT_RADIUS - Defs.DUEL_SIGHT_MARGIN)   # the enemy is in sight from the start
 	return maxf(gap, reach + Defs.SPAWN_CLEAR_MARGIN)               # ...but never inside anyone's reach
+
+
+## Builder test flight, "holds still": the target starts inside your own
+## shortest gun reach (Defs.TEST_FLIGHT_REACH_FRAC), so the first flight is
+## aiming, not half a minute of travel. 0 when it does not apply.
+func first_flight_gap() -> float:
+	if not Net.settings.get("test_flight", false) or int(Net.settings.get("bots", 1)) != Net.BOTS_DUMMIES:
+		return 0.0
+	var reach := INF
+	for c in DesignLib.get_design(str(Net.settings.get("my_ship", ""))).get("cells", []):
+		var t := str(c[0])
+		if DesignLib.is_weapon(t) and Defs.part_reach(t) > 0.0:
+			reach = minf(reach, Defs.part_reach(t))
+	return 0.0 if reach == INF else reach * Defs.TEST_FLIGHT_REACH_FRAC
 
 
 ## The longest reach of a live ship's working-or-not parts (cached per layout).
