@@ -4756,6 +4756,15 @@ func _run_crew_test() -> void:
 		own.interior._update_near_labels()
 	else:
 		print("[crew-test] no interior built: Tab room name guard skipped")
+	# Guard (HUD thread, QA r13): a gun with an empty magazine is never
+	# called ready, and a fully lost row is drawn loud. Both are read from
+	# the scripts' own rules so the guard fails if a rule is removed.
+	var vb_src: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	if not vb_src.contains("not can_fire.is_empty()") or not vb_src.contains("mini(99,"):
+		fails.append("weapon bar: READY must ignore guns with nothing loaded, and CHARGING must stop at 99%")
+	var sb_src: String = FileAccess.get_file_as_string("res://scripts/clarity/ship_bar.gd")
+	if not sb_src.contains("var loud := st >= 2\n") or not sb_src.contains("\"NO STATION\" if _seat_lost(s, seat)"):
+		fails.append("ship bar: a fully LOST row must be loud, and a bot without a station says NO STATION")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)

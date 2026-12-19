@@ -220,6 +220,14 @@ func _draw_compass(vs: Vector2) -> void:
 	var cx := _cx(vs) if split else vs.x * 0.5
 	var x0 := cx - w * 0.5
 	var y0 := 6.0
+	# Never half under the top-left status plate (spacewalk lines reach the
+	# middle of a 1280 screen; QA r13: "a stray grey box"): it steps right.
+	var hudl = arena.controller.get("_hud") if arena.controller != null else null
+	if hudl != null and hudl.is_visible_in_tree() and hudl.modulate.a > 0.05 and str(hudl.text).strip_edges() != "":
+		var hr: Rect2 = hudl.get_global_rect()
+		if hr.position.y < y0 + 26.0 and hr.end.x + 12.0 > x0:
+			x0 = hr.end.x + 12.0
+			cx = x0 + w * 0.5
 	if split:
 		# The sensor globe already shows N/E/S/W and your heading there;
 		# the strip would only crowd the top of your ship view.
