@@ -4846,6 +4846,11 @@ func _run_crew_test() -> void:
 	var pc14: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
 	if not pc14.contains("eva_home_word = \"YOUR SHIP\"") or not pc14.contains("Clarity.tab_info_rect.grow"):
 		fails.append("HUD: the spacewalk must point to YOUR SHIP at any distance, and notices must step below the Tab info lines")
+	# Guard (HUD thread, vision 19 Dec): 1280x720 is the smallest layout. The
+	# window cannot go below it, and a smaller picture is that layout scaled.
+	var net19: String = FileAccess.get_file_as_string("res://scripts/net/net.gd")
+	if Net.MIN_UI != Vector2i(1280, 720) or not net19.contains("root.min_size = MIN_UI") or not net19.contains("sz.x / float(MIN_UI.x)"):
+		fails.append("window: nothing is laid out below 1280x720 (minimum window size, smaller pictures scale down whole)")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
