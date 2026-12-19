@@ -214,7 +214,7 @@ func _process(delta: float) -> void:
 	var me: Dictionary = controller.my()
 	_pick_cards()
 	target = cards[0] if not cards.is_empty() else null
-	_layout(cards.size())
+	_layout(0 if Clarity.sheet_bare else cards.size())
 	# Perf: when our views cover the whole screen the main 3D view behind
 	# them is never seen; rendering it anyway cost a full extra frame.
 	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)

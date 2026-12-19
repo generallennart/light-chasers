@@ -56,6 +56,76 @@ def xy(p):
     return [(p[0], p[1])]
 
 
+def extent(p):
+    """The screen box a callout needs: [x0, y0, x1, y1]."""
+    if isinstance(p, dict):
+        xs = [q[0] for q in p["path"]]
+        ys = [q[1] for q in p["path"]]
+        return [min(xs) - 14, min(ys) - 14, max(xs) + 14, max(ys) + 14]
+    if len(p) >= 5:
+        return [p[0] - p[3] / 2 - 6, p[1] - p[4] / 2 - 6, p[0] + p[3] / 2 + 6, p[1] + p[4] / 2 + 6]
+    r = abs(p[2]) if len(p) >= 3 and p[2] != 0 else 20
+    return [p[0] - r - 8, p[1] - r - 8, p[0] + r + 8, p[1] + r + 8]
+
+
+def drawn(im, a):
+    """A recorded HUD rect that shows anything at all (a hidden row can leave
+    a stale record): some bright pixels inside it."""
+    W, H = im.size
+    box = (max(0, int(a[0])), max(0, int(a[1])), min(W, int(a[0] + a[2])), min(H, int(a[1] + a[3])))
+    if box[2] - box[0] < 2 or box[3] - box[1] < 2:
+        return False
+    g = im.crop(box).convert("L")
+    hist = g.histogram()
+    bright = sum(hist[150:])
+    return bright > 0.01 * (box[2] - box[0]) * (box[3] - box[1])
+
+
+def cut_area(x0, y0, cw, ch, avoid):
+    """HUD elements the crop would cut through (partly inside): their
+    inside area. 0 = every element is whole or out (vision: no cut text)."""
+    total = 0
+    for a in avoid:
+        ax0, ay0, ax1, ay1 = a[0], a[1], a[0] + a[2], a[1] + a[3]
+        ix = min(ax1, x0 + cw) - max(ax0, x0)
+        iy = min(ay1, y0 + ch) - max(ay0, y0)
+        if ix <= 0 or iy <= 0:
+            continue
+        if ax0 >= x0 and ay0 >= y0 and ax1 <= x0 + cw and ay1 <= y0 + ch:
+            continue
+        total += ix * iy
+    return total
+
+
+def place(pts, avoid, W, H, cw, ch):
+    """The crop holding every callout, cutting the fewest HUD elements,
+    nearest the callouts' centre; it may grow up to 1.4x to stop a cut."""
+    if not pts:
+        return int((W - cw) / 2), int((H - ch) / 2), cw, ch, 0
+    ex = [extent(p) for p in pts]
+    bx0 = min(e[0] for e in ex); by0 = min(e[1] for e in ex)
+    bx1 = max(e[2] for e in ex); by1 = max(e[3] for e in ex)
+    cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
+    best = None
+    for grow in (1.0, 1.1, 1.2, 1.3, 1.4):
+        w, h = round(cw * grow), round(ch * grow)
+        if w > W or h > H:
+            break
+        xs = range(int(max(0, bx1 - w)), int(min(W - w, bx0)) + 1, 4) if bx1 - bx0 <= w else [int(min(max(cx - w / 2, 0), W - w))]
+        ys = range(int(max(0, by1 - h)), int(min(H - h, by0)) + 1, 4) if by1 - by0 <= h else [int(min(max(cy - h / 2, 0), H - h))]
+        for x in xs:
+            for y in ys:
+                c = cut_area(x, y, w, h, avoid)
+                d = abs(x + w / 2 - cx) + abs(y + h / 2 - cy)
+                key = (c, grow, d)
+                if best is None or key < best[0]:
+                    best = (key, x, y, w, h)
+        if best and best[0][0] == 0:
+            break
+    (c, _, _), x, y, w, h = best
+    return x, y, w, h, int(c)
+
+
 def main(src, dst):
     os.makedirs(dst, exist_ok=True)
     for f in sorted(os.listdir(src)):
@@ -75,20 +145,8 @@ def main(src, dst):
         out_h = round(out_w * 9 / 16)
         cw = round(out_w * scale)
         ch = round(out_h * scale)
-        if pts:
-            first = xy(pts[0])
-            cx = sum(q[0] for q in first) / len(first)
-            cy = sum(q[1] for q in first) / len(first)
-            # Keep every ring inside when they fit, else centre on the first.
-            allq = [q for p in pts for q in xy(p)]
-            xs = [q[0] for q in allq]
-            ys = [q[1] for q in allq]
-            if max(xs) - min(xs) < cw * 0.8 and max(ys) - min(ys) < ch * 0.8:
-                cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
-        else:
-            cx, cy = W / 2, H / 2
-        x0 = int(min(max(cx - cw / 2, 0), W - cw))
-        y0 = int(min(max(cy - ch / 2, 0), H - ch))
+        avoid = [a for a in js.get("avoid", []) if drawn(im, a)]
+        x0, y0, cw, ch, cut = place(pts, avoid, W, H, cw, ch)
         crop = im.crop((x0, y0, x0 + cw, y0 + ch))
         d = ImageDraw.Draw(crop)
         for p in pts[:2]:
@@ -99,7 +157,8 @@ def main(src, dst):
         if scale != 1.0:
             crop = crop.resize((out_w, out_h), Image.LANCZOS)
         crop.save(os.path.join(dst, f), optimize=True)
-        print("sheet picture %s: crop %dx%d at %d,%d, %d ring(s)" % (f, cw, ch, x0, y0, min(len(pts), 2)))
+        print("sheet picture %s: crop %dx%d at %d,%d, %d ring(s)%s" % (f, cw, ch, x0, y0, min(len(pts), 2),
+              "" if cut == 0 else "  CUTS HUD (%d px2): check it" % cut))
 
 
 if __name__ == "__main__":

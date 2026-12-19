@@ -579,10 +579,38 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 		print("[tutorial] sheet shot missed: %s" % st.get("id", "?"))
 		return
 	hud.visible = false
-	await RenderingServer.frame_post_draw
+	# Key rows and prompts step aside unless the picture is about them
+	# (vision: no cut text, so what is not the subject is not drawn).
+	# "sheet_keep": any of keys, volley, window, labels.
+	var keep: Array = st.get("sheet_keep", [])
+	var ctl = lessons[0].ctl() if not lessons.is_empty() else null
+	var hide: Array = []
+	if not keep.has("volley") and ctl:
+		hide.append(ctl.get("_volley_bar"))
+		hide.append(ctl.get("_volley_label"))
+	var gal = arena.get("galaxy") if arena else null
+	if not keep.has("labels") and gal:
+		hide.append(gal.get("_flat_ctl"))
+	Clarity.sheet_bare = not keep.has("window")
+	for k in 5:
+		if not keep.has("keys"):
+			Clarity.dialog_up()
+		for n in hide:
+			if n is CanvasItem and is_instance_valid(n):
+				(n as CanvasItem).modulate.a = 0.0
+				(n as CanvasItem).self_modulate.a = 0.0   # owners reset modulate each frame
+		await get_tree().process_frame
+	if not keep.has("keys"):
+		Clarity.dialog_up()
 	await RenderingServer.frame_post_draw
 	var base := "%s/%s" % [sheet_shots, st.get("id", "step")]
 	get_viewport().get_texture().get_image().save_png(base + ".png")
+	var avoid := _hud_rects()
+	for n in hide:
+		if n is CanvasItem and is_instance_valid(n):
+			(n as CanvasItem).modulate.a = 1.0
+			(n as CanvasItem).self_modulate.a = 1.0
+	Clarity.sheet_bare = false
 	hud.visible = true
 	# What the picture is about (vision: crop tight on it, ring it): the
 	# step's "sheet_focus" gives points; the first is the crop centre, each
@@ -597,7 +625,42 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 		var f := FileAccess.open(base + ".json", FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out,
-				"scale": float(st.get("sheet_scale", 1.0))}))
+				"scale": float(st.get("sheet_scale", 1.0)), "avoid": avoid}))
+
+
+## Every HUD element on screen as [x, y, w, h]: the crop tool holds each
+## one whole or leaves it out (vision 19 Dec: never a cut word).
+func _hud_rects() -> Array:
+	var vs := get_viewport().get_visible_rect().size
+	var screen := Rect2(Vector2.ZERO, vs)
+	var rs: Array[Rect2] = []
+	rs.append_array(Clarity.hud_blocks)
+	rs.append_array(Clarity.card_windows)
+	rs.append_array(Clarity._marks)
+	rs.append_array(Clarity._marks_prev)
+	rs.append_array(Clarity._extra)
+	rs.append_array(Clarity._extra_prev)
+	rs.append(Clarity.target_label_rect)
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n == hud:
+			continue
+		if n is CanvasItem and not (n as CanvasItem).visible:
+			continue
+		if n is CanvasItem and minf((n as CanvasItem).modulate.a, (n as CanvasItem).self_modulate.a) < 0.05:
+			continue
+		if n is Label or n is RichTextLabel or n is PanelContainer or n is Button:
+			var r: Rect2 = (n as Control).get_global_rect()
+			if r.get_area() < vs.x * vs.y * 0.3:
+				rs.append(r)
+		for c in n.get_children():
+			stack.append(c)
+	var out := []
+	for r in rs:
+		if r.size.x > 2.0 and r.size.y > 2.0 and screen.intersects(r):
+			out.append([r.position.x, r.position.y, r.size.x, r.size.y])
+	return out
 
 
 ## A sheet focus point in screen pixels [x, y, radius] (or [x, y, 0, w, h]
