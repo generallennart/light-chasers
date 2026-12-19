@@ -377,7 +377,7 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	else:
 		# Fair start (vision 2026-12-19, replaces the 70 m "duel_half_gap"
 		# opening): the fleets face each other beyond every weapon, tractor
-		# and boarding reach aboard, Defs.DUEL_GAP_MULT x the longest, never
+		# and boarding reach aboard, the longest + Defs.DUEL_GAP_EXTRA, never
 		# under Defs.DUEL_MIN_GAP. Nobody is hit before they can act.
 		pos.z = signf(TEAM_SPAWNS[team].z) * duel_gap() * 0.5
 	if _spawned_once:
@@ -394,7 +394,7 @@ func duel_gap() -> float:
 	for t in fleets.size():
 		for dn in fleets[t]:
 			reach = maxf(reach, Defs.design_reach(DesignLib.get_design(dn)))
-	var gap := maxf(Defs.DUEL_MIN_GAP, reach * Defs.DUEL_GAP_MULT)
+	var gap := maxf(Defs.DUEL_MIN_GAP, reach + Defs.DUEL_GAP_EXTRA)
 	gap = minf(gap, Clarity.SIGHT_RADIUS - Defs.DUEL_SIGHT_MARGIN)   # the enemy is in sight from the start
 	return maxf(gap, reach + Defs.SPAWN_CLEAR_MARGIN)               # ...but never inside anyone's reach
 

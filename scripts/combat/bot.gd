@@ -4,6 +4,29 @@ class_name BotBrain
 
 const AIM_ERROR := 0.035
 const ENGAGE_RANGE := 480.0
+## Vision 12-19 r2 (provisional): bots open fire at the seat's own gun range
+## (capped at sight) instead of ENGAGE_RANGE, so a duel that starts just
+## outside reach opens in ~10-20 s even for slow frigates.
+## --bot-engage-480 brings back the old fixed 480 m.
+static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_args()
+
+
+## How far this seat's guns shoot (m); ENGAGE_RANGE unless fire_at_reach.
+static func engage_range(ship: Node, seat: String) -> float:
+	if not fire_at_reach:
+		return ENGAGE_RANGE
+	var key := "bot_rng_" + seat
+	if ship.has_meta(key):
+		return float(ship.get_meta(key))
+	var r := 0.0
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat:
+			var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
+			if w != "" and w != "tractor" and Defs.WEAPONS.has(w):
+				r = maxf(r, float(Defs.WEAPONS[w].get("range", 0.0)))
+	r = ENGAGE_RANGE if r <= 0.0 else minf(r, Clarity.SIGHT_RADIUS)
+	ship.set_meta(key, r)
+	return r
 ## Where bots like to fight (vision 2026-12-10: 150-200 m, ships read as
 ## ships). Inside the band they hold; outside it they close or open calmly.
 ## Vision 2026-12-10 (provisional): measured in ship LENGTHS, so a corvette
@@ -20,6 +43,10 @@ const ORBIT_DODGE := 1.0
 const DODGE_TIME := 1.6
 ## Bots boost to close a gap past this many preferred ranges.
 const BOOST_GAP := 1.6
+## Far from the fight (vision 12-19): past this many preferred distances a
+## bot points its nose at the target and burns straight in (boost if fitted),
+## then drops to its normal approach. Never cruise inside a fight.
+const FAR_CLOSE_MULT := 2.0
 ## Flight School pirates stand this far off (fewer hits on a new player).
 const TUTORIAL_RANGE := 80.0
 ## How fast bot stick inputs follow what they want (1/s): a competent pilot
@@ -131,6 +158,19 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				turn.x = -0.5 if rel.y > 0.0 else 0.5
 				move.z = 0.3
 				break
+		var far_in: bool = dist > pref * FAR_CLOSE_MULT
+		if far_in:
+			# Nose on, full burn (the main thrusters push forward).
+			turn = Vector3(clampf(local.y * 2.0, -1, 1), clampf(-local.x * 2.0, -1, 1), 0.0)
+			if local.z > 0.0:
+				turn.y = 1.0 if local.x <= 0.0 else -1.0
+			move = Vector3(0.0, 0.0, -1.0 if local.z < -0.8 else -0.3)
+			for rk in arena.rocks_near(ship.global_position, int(ship.system)):
+				var rel2: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
+				if rel2.z < 0.0 and rel2.z > -90.0 and Vector2(rel2.x, rel2.y).length() < rk[1] + ship.radius + 6.0:
+					turn.y = -1.0 if rel2.x < 0.0 else 1.0
+					turn.x = -0.5 if rel2.y > 0.0 else 0.5
+					break
 		# Ease the sticks: no snaps, no jitter.
 		var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
 		var pm: Vector3 = ship.get_meta("bot_move", move)
@@ -141,8 +181,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		ship.set_meta("bot_turn", turn)
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
-		var boost := dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
+		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < engage_range(ship, seat) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -153,7 +193,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
+	return {"aim": aim, "volley": _volley(ship, seat, dist < engage_range(ship, seat) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns

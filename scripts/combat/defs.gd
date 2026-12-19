@@ -553,10 +553,10 @@ const REBUILD_CALM_SECS := 20.0
 ## physics steps, so it follows Engine.time_scale and --fixed-fps.
 ## Fair starts (vision 2026-12-19, QA r13: an idle Ranger was tractored
 ## 0.18 s after the cover lifted). Duels and test fights open with the fleets
-## DUEL_GAP_MULT x the longest weapon/tractor/boarding reach aboard apart,
+## the longest weapon/tractor/boarding reach aboard + DUEL_GAP_EXTRA apart,
 ## never under DUEL_MIN_GAP. In matches nothing spawns within an enemy's
 ## reach (or with an enemy in its own) plus SPAWN_CLEAR_MARGIN.
-const DUEL_GAP_MULT := 1.5
+const DUEL_GAP_EXTRA := 100.0   # vision 12-19 r2: longest reach + this (was 1.5x: a minute of nothing)
 const DUEL_MIN_GAP := 400.0
 const SPAWN_CLEAR_MARGIN := 60.0
 ## ...but the enemy stays in sight at the start: never past
