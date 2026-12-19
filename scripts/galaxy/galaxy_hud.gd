@@ -469,7 +469,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		else:
 			draw_circle(c, maxf(4.0, st.kill * scale), Color(t.star, 0.35))
 			draw_circle(c, maxf(3.0, st.r * scale), t.star)
-	if centres.size() > 1 and Gen.star_reach(sys) > 0.0:
+	if centres.size() > 1 and Gen.star_reach(sys) * scale > 24.0:   # a tight pair reads as one star
 		# Two suns swing round each other: the whole ring they sweep is the
 		# hazard the routes keep out of (drawn = measured, vision).
 		var sr := Gen.star_reach(sys) * scale
