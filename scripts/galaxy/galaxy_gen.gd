@@ -1156,8 +1156,11 @@ const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emissi
 const FILL_TUNNEL := 0.05    # tunnel half-width, system radii (10 km wide in a 100 km system: fights fit)
 const FILL_SEALS := 8      # extra clouds that close gaps the clear way slips through
 const FILL_RATIO := 1.3    # gate to gate: clear way >= this x the straight one (gen check 1.25)
-const FILL_MAX := 18       # most fill clouds (each a ray-marched volume)
-const FILL_CLOUD := 0.36    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
+const FILL_RATIO_MIN := 1.25  # a layout under this (best gate pair) is re-rolled
+const FILL_MAX := 11       # greedy fill clouds (each a ray-marched volume)
+const FILL_TOTAL := 14     # fill + seals: never more volumes than this (vision: Low perf, same for every player)
+const FILL_TRIES := 5      # re-rolls when a layout misses the gate-pair or hub rule
+const FILL_CLOUD := 0.46    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
 const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
@@ -1516,6 +1519,48 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 ## the middle, gate to exchange and exchange to the middle, so every straight
 ## cruise line the map promises stays open and the tunnels read as the gaps.
 static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
+	# Re-roll a layout that misses the rule (vision: mended by the generator,
+	# never waved through); keep the best if every try misses.
+	var feats0: Array = s.features.duplicate()
+	var best_score := -1.0
+	var best_state: Array = []
+	for t in FILL_TRIES:
+		s.features = feats0.duplicate()
+		_fill_try(s, gates, hubs, reach, rng)
+		var sc := _fill_score(s, gates, reach)
+		if sc > best_score:
+			best_score = sc
+			best_state = [s.features, s.fill_tunnels, s.fill_hub, s.lane]
+		if sc >= FILL_RATIO_MIN:
+			return
+	s.features = best_state[0]
+	s["fill_tunnels"] = best_state[1]
+	s["fill_hub"] = best_state[2]
+	s["lane"] = best_state[3]
+
+
+## Best gate pair's clear-way ratio; 0 when a gate cannot reach the hub.
+static func _fill_score(s: Dictionary, gates: Array, reach: float) -> float:
+	var R := radius_of(s)
+	var lo := reach / R
+	var arr: Array = gates.map(func(g): return (g as Vector3) - (g as Vector3).normalized() * ARRIVE_IN)
+	var hub: Vector3 = s.get("fill_hub", Vector3.ZERO)
+	for a in arr:
+		if route_len(s, a, hub, true, lo, 0.012 * R) == INF:
+			return 0.0
+	if arr.size() < 2:
+		return 9.0
+	var best := 0.0
+	for i in arr.size():
+		for j in range(i + 1, arr.size()):
+			var w := route_len(s, arr[i], arr[j], true, lo, 0.012 * R)
+			var wo := route_len(s, arr[i], arr[j], false, lo, 0.012 * R)
+			if w != INF and wo > 0.0:
+				best = maxf(best, w / wo)
+	return best
+
+
+static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
 	var R := radius_of(s)
 	var kind: String = FILL_TYPES[s.type]
 	# Vision: no plaza. Clear only the star's own hazard and the tunnels.
@@ -1657,7 +1702,7 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 	# the clear way is clearly longer than the line through cloud).
 	var lo_f := reach / R
 	var arr: Array = gates.map(func(g): return (g as Vector3) - (g as Vector3).normalized() * ARRIVE_IN)
-	for it in FILL_SEALS:
+	for it in mini(FILL_SEALS, FILL_TOTAL - lane.size()):
 		var worst := INF
 		var wpath: Array = []
 		for i in arr.size():

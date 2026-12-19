@@ -2819,6 +2819,20 @@ func take_galaxy_shots(prefix: String) -> void:
 					s.look_at(s.global_position + Vector3(aim.x - at.x, 0, aim.z - at.z).normalized() + Vector3(0, 0.6, 0), Vector3.UP)   # nose outward (clarity: greyed SHIFT)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("--shot-tunnel-foe="):
+						# A foe this far ahead along the tunnel, firing at you (vision: a ship
+						# 300 m off must still be seen in a bright cloud).
+						var dfoe := float(a.trim_prefix("--shot-tunnel-foe="))
+						var dirf: Vector3 = (aim - at).normalized()
+						for id in arena.ships:
+							var o = arena.ships[id]
+							if is_instance_valid(o) and o.alive and o.team != s.team and o.cells.size() < 60:
+								galaxy.place(o, sy.id, s.global_position + dirf * dfoe + Vector3(0, 12, 0))
+								o.look_at(s.global_position, Vector3.UP)
+								o.velocity = Vector3.ZERO
+								o.set_meta("shot_hold", o.global_position)
+								break
 				print("[shot] tunnel of %s (%s) at %.2f R" % [sy.name, sy.type, 0.55 * g.length() / GalaxyGen.radius_of(sy)])
 			if _hud:
 				_hud.shot_sys = int(sy.id)
