@@ -24,6 +24,7 @@ const DRONE_SPEED := 14.0   # m/s sideways once it moves (the drill moves it)
 var _moving := false
 var _drift := Vector3.ZERO
 var _z0 := false
+var _aside := false   # sheet still: the gun turned past its arc
 
 
 ## Your own Ranger by the Exchange, you at its cannon (gun1). The Gleaner
@@ -118,6 +119,17 @@ func _aim_at(p: Vector3) -> void:
 	var s := my_ship()
 	if c == null or s == null:
 		return
+	if _aside:
+		# The AIM picture: the gun swung hard aside, so the sight shows its
+		# dashed edge and OUT OF ARC (never sitting on the drone's label).
+		if c._cursor_aims():
+			var vs := get_viewport().get_visible_rect().size
+			get_viewport().warp_mouse(Vector2(vs.x * 0.93, vs.y * 0.5))
+		else:
+			var ld: Vector3 = (s.global_basis.inverse() * (p - _turret())).normalized()
+			c._aim_yaw = atan2(-ld.x, -ld.z) - 2.0
+			c._aim_pitch = 0.0
+		return
 	if c._cursor_aims():
 		# No mouse capture (a free cursor, or xvfb in tests): the gun aims
 		# where the cursor points, so put the cursor on the target.
@@ -154,12 +166,29 @@ func _fire_until(cond: Callable, aim: Callable, limit: float) -> void:
 
 
 func steps() -> Array:
+	return _steps_all().filter(func(st): return not st.get("sheet_only", false) or tut.sheet_shots != "")
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "GUNNERY",
 			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
-		{"id": "aim", "sheet": 0.2, "sheet_focus": func(): return [[_drone_at(), 40.0]], "text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
-			"enter": _spawn_drone,
-			"check": func(): return _on_drone() < 0.06,
+		{"id": "aim", "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
+			"sheet_post": func():
+				_aside = false
+				# back toward the drone: a gun POV swung past its arc can leave
+				# the drone behind the camera, where the cursor can't find it
+				var c := ctl()
+				if c and c._cursor_aims():
+					var vs := get_viewport().get_visible_rect().size
+					get_viewport().warp_mouse(Vector2(vs.x * 0.07, vs.y * 0.5))
+				elif c:
+					var s := my_ship()
+					var ld: Vector3 = (s.global_basis.inverse() * (_drone_at() - _turret())).normalized()
+					c._aim_yaw = atan2(-ld.x, -ld.z),
+			"text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
+			"enter": func(): _spawn_drone(); _aside = tut.sheet_shots != "",
+			"check": func(): return not _aside and _on_drone() < 0.06,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The dashed edge is how far the turret can turn.",
 			"solve": func(): await until(func(): _aim_at(ship_of("drone").global_position); return _on_drone() < 0.03, 20.0)},
@@ -178,14 +207,20 @@ func steps() -> Array:
 					await tap(KEY_T)
 					if await until(_target_locked, 2.0):
 						break},
-		{"id": "zoom", "sheet": 0.8, "sheet_focus": func(): return [[_drone_at(), 50.0]], "text": "Hold {RMB} to zoom in.",
-			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
-			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
-		{"id": "view", "sheet": 0.2, "text": "{Z} swaps the gun view and the target window. Try it.",
-			"enter": func(): _z0 = Clarity.gun_pov,
+		{"id": "zoom", "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
+			"sheet_pre": func(): await beat_pre(); await wait(1.2), "sheet_post": beat_post,
+			"text": "Hold {RMB} to zoom in.",
+			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (tut.sheet_shots == "" or _beat_go),
+			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await beat(); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
+		{"id": "view", "sheet": 0.1, "sheet_keep": ["window"], "enter": func(): _z0 = Clarity.gun_pov; beat_arm(),
+			"sheet_pre": beat_pre, "sheet_post": beat_post,
+			"text": "{Z} swaps the gun view and the target window. Try it.",
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
-			"solve": func(): await tap(KEY_Z)},
+			"solve": func(): await beat(); await tap(KEY_Z)},
+		{"id": "view2", "sheet_only": true, "sheet": 1.5, "sheet_keep": ["window"], "text": "",
+			"check": func(): return tut._t_step > 2.5,
+			"solve": func(): await until(func(): return tut._t_step > 2.5, 10.0)},
 		{"id": "kill", "sheet": 2.0, "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),

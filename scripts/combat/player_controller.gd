@@ -1838,8 +1838,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var at: String = str(use.get("do", "")) + "@" + (Defs.family(ship.types[m]) if m >= 0 and m < ship.types.size() else "")
 		if str(use.get("do", "")) in q or at in q:
 			use = {}
+	var on_hatch: bool = friendly and use.is_empty() and _on_own_hatch()
 	if not use.is_empty():
 		lines.append(use.text)
+	elif on_hatch:
+		# The door prompt read here before, but {use} on a hatch takes you
+		# outside (AT A GLANCE review: the picture must show what E does).
+		lines.append("{use}: step outside (airlock, no air lost)")
 	if hz != "":
 		lines.append(hz)
 	elif target >= 0:
@@ -1869,7 +1874,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 else []
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKDOWN · your crew pass, boarders must break it")

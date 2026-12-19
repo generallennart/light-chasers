@@ -124,13 +124,24 @@ func steps() -> Array:
 			"enter": _place_wreck,
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "hatch", "sheet": 0.6, "text": "Walk to the **hatch** and press {USE}: you step outside.",
-			"sheet_focus": func(): return [[part_world(my_ship(), _hatch_part()), 30.0]],
+		{"id": "hatch", "sheet": 0.1, "sheet_keep": ["keys"], "enter": beat_arm,
+			"sheet_pre": func():
+				await beat_pre()
+				# Close over the hatch, the crewman low in the frame, right
+				# above the prompt row (vision: hatch + prompt, near real size).
+				var h: Vector3 = part_world(my_ship(), _hatch_part())
+				var d: Vector3 = my_ship().global_position - h
+				d.y = 0.0
+				d = d.normalized() if d.length() > 0.1 else Vector3.BACK
+				await sheet_cam(h - d * 1.9, h + d * 10.0, 6.0),
+			"sheet_post": func(): sheet_cam_off(); beat_post(),
+			"text": "Walk to the **hatch** and press {USE}: you step outside.",
 			"check": _outside,
 			"marker": func(): return part_world(my_ship(), _hatch_part()), "label": "HATCH",
 			"hint": "Hatches are the ship's airlocks: going out through one lets no air out.",
 			"solve": func():
 				await walk_to(my_ship(), _hatch_part(), 25.0)
+				await beat()
 				await tap(Keybinds.key("use"))
 				await until(_outside, 5.0),
 			"limit": 50.0},
