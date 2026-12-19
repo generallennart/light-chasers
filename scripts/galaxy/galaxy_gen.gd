@@ -1143,6 +1143,7 @@ const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_st
 ## home of these types takes the fair lane like every other home).
 const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emission", "rogue": "nebula_dark", "carbon_star": "dust"}
 const FILL_TUNNEL := 0.06   # tunnel half-width, system radii (fights fit: ~6 km in a 100 km system)
+const FILL_MAX := 14       # most fill clouds (each a ray-marched volume)
 const FILL_CLOUD := 0.36    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
@@ -1513,32 +1514,69 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 		for g in gates:
 			segs.append([g, st])
 	var cr := R * FILL_CLOUD
-	var stp := cr * 1.3
-	var n := int(ceil(R / stp)) + 1
-	var a0 := rng.randf_range(0.0, TAU)
+	# Greedy: up to FILL_MAX clouds, each where it covers the most ground
+	# not yet covered (few big volumes: fill rate on Low, vision/perf).
+	var G := 40
+	var cell := R * 2.0 / float(G)
+	var want := PackedByteArray()
+	want.resize(G * G)
+	for iz in G:
+		for ix in G:
+			var px := (float(ix) + 0.5) * cell - R
+			var pz := (float(iz) + 0.5) * cell - R
+			var rho0 := sqrt(px * px + pz * pz)
+			want[iz * G + ix] = 1 if (rho0 < R * 0.95 and rho0 > plaza) else 0
+	var cands: Array = []
+	for k in 360:
+		var a := rng.randf_range(0.0, TAU)
+		var rho := sqrt(rng.randf_range(pow(plaza / R, 2.0), 0.95)) * R
+		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
+		var room := INF
+		for sg in segs:
+			room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+		for h in hubs:
+			room = minf(room, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+		for g in gates:
+			room = minf(room, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+		room = minf(room, rho - plaza)
+		var r := minf(cr * rng.randf_range(0.85, 1.15), room / 0.9)   # lobes reach ~0.9 r
+		r = minf(r, (R - rho) / 0.3)
+		if r >= R * 0.08:
+			cands.append([q, r])
 	var lane: Array = []
-	for j in range(-n, n + 1):
-		for i in range(-n, n + 1):
-			var q := Vector3((float(i) + 0.5 * float(absi(j) % 2)) * stp, 0.0, float(j) * stp * 0.866)
-			q = q.rotated(Vector3.UP, a0) + Vector3(rng.randf_range(-0.2, 0.2), 0.0, rng.randf_range(-0.2, 0.2)) * stp
-			var rho := Vector2(q.x, q.z).length()
-			if rho > R * 0.97 or rho < plaza:
-				continue
-			var r := cr * rng.randf_range(0.85, 1.15)
-			var room := INF
-			for sg in segs:
-				room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
-			for h in hubs:
-				room = minf(room, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
-			for g in gates:
-				room = minf(room, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
-			room = minf(room, rho - plaza)
-			r = minf(r, room / 0.9)          # lobes reach ~0.9 r
-			r = minf(r, (R - rho) / 0.3)
-			if r < R * 0.07:
-				continue
-			q.y = rng.randf_range(-0.05, 0.05) * r
-			lane.append({"kind": kind, "radius": r, "pos": q, "region": "lane", "shape": "fill", "lobe_seed": hash([rng.seed, i, j]) % 1000000007})
+	for n in FILL_MAX:
+		var best_g := 0
+		var best_c: Array = []
+		for c in cands:
+			var q: Vector3 = c[0]
+			var rr: float = float(c[1]) * 0.8
+			var gain := 0
+			var x0 := clampi(int((q.x - rr + R) / cell), 0, G - 1)
+			var x1 := clampi(int((q.x + rr + R) / cell), 0, G - 1)
+			var z0 := clampi(int((q.z - rr + R) / cell), 0, G - 1)
+			var z1 := clampi(int((q.z + rr + R) / cell), 0, G - 1)
+			for iz in range(z0, z1 + 1):
+				var dz := (float(iz) + 0.5) * cell - R - q.z
+				for ix in range(x0, x1 + 1):
+					var dx := (float(ix) + 0.5) * cell - R - q.x
+					if want[iz * G + ix] == 1 and dx * dx + dz * dz < rr * rr:
+						gain += 1
+			if gain > best_g:
+				best_g = gain
+				best_c = c
+		if best_g < 6:
+			break
+		var q2: Vector3 = best_c[0]
+		var r2: float = best_c[1]
+		var rr2 := r2 * 0.8
+		for iz in G:
+			for ix in G:
+				var dx := (float(ix) + 0.5) * cell - R - q2.x
+				var dz := (float(iz) + 0.5) * cell - R - q2.z
+				if dx * dx + dz * dz < rr2 * rr2:
+					want[iz * G + ix] = 0
+		q2.y = rng.randf_range(-0.05, 0.05) * r2
+		lane.append({"kind": kind, "radius": r2, "pos": q2, "region": "lane", "shape": "fill", "lobe_seed": hash([rng.seed, n]) % 1000000007})
 	# The fill replaces the type's own scattered clouds of the same sort.
 	var keep: Array = []
 	for f in s.features:
