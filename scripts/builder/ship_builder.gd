@@ -4489,20 +4489,34 @@ func _draw_door_spots() -> void:
 		for k in lay.spots:
 			if doors.has(k):
 				continue
+			if Doorways.is_deck_hatch(k) and k.y != layer:
+				continue
+			if not Doorways.is_deck_hatch(k) and k.y != layer:
+				continue
+			var r := _door_lit_rect(k)
 			if Doorways.is_deck_hatch(k):
-				if k.y == layer:
-					_draw_door_mark(k, lit, true)
-				continue
-			if k.y != layer:
-				continue
-			var ab := Doorways.cells_of(k)
-			var mid := (_cell_rect(ab[0]).get_center() + _cell_rect(ab[1]).get_center()) * 0.5
-			var long := maxf(10.0, _ed_cs * 0.78)
-			var wide := maxf(5.0, _ed_cs * 0.26)
-			var sz := Vector2(wide, long) if k.w == 0 else Vector2(long, wide)
-			var r := Rect2(mid - sz * 0.5, sz)
-			_ed.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.85))
-			_ed.draw_rect(r, lit)
+				# A whole lit cell outline: "this cell takes a ladder hatch up".
+				var th := maxf(3.0, _ed_cs * 0.14)
+				_ed.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.85), false, th + 3.0)
+				_ed.draw_rect(r, lit, false, th)
+				_draw_door_mark(k, lit, true)
+			else:
+				_ed.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.85))
+				_ed.draw_rect(r, lit)
+
+
+## Door mode: the lit shape for a door spot. A wall = the WHOLE shared edge
+## (QA r17: dots of ~6 px did not answer "where can a door go"); a ladder
+## hatch spot = its cell.
+func _door_lit_rect(k: Vector4i) -> Rect2:
+	var ab := Doorways.cells_of(k)
+	if Doorways.is_deck_hatch(k):
+		return _cell_rect(ab[0]).grow(-maxf(2.0, _ed_cs * 0.08))
+	var mid := (_cell_rect(ab[0]).get_center() + _cell_rect(ab[1]).get_center()) * 0.5
+	var long := _ed_cs
+	var wide := maxf(4.0, _ed_cs * 0.22)
+	var sz := Vector2(wide, long) if k.w == 0 else Vector2(long, wide)
+	return Rect2(mid - sz * 0.5, sz)
 
 
 func _draw_door_mark(k: Vector4i, c: Color, hover: bool) -> void:
@@ -5574,6 +5588,13 @@ func _selftest_r16(fails: Array) -> void:
 	var sm := _door_summary()
 	if not (sm.contains("lit yellow") or sm.contains("Deck ")):
 		fails.append("Doors on Ranger shows no lit wall and no other deck: %s" % sm)
+	# QA r17: a lit wall is the whole edge, never a small dot.
+	for k: Vector4i in _layout().spots:
+		var lr := _door_lit_rect(k)
+		var big := maxf(lr.size.x, lr.size.y)
+		if big < _ed_cs * 0.8 or minf(lr.size.x, lr.size.y) < 4.0:
+			fails.append("door spot lit as a %s px mark at cell size %.0f px: light the whole wall" % [lr.size, _ed_cs])
+			break
 	_new()
 	sm = _door_summary()
 	if not sm.begins_with("DOORS:") or _fit_status(sm) != sm:
