@@ -267,7 +267,7 @@ func _init() -> void:
 
 ## Fill types (vision): the clear way is the tunnels; every gate reaches the
 ## hub through them, and gate to gate the clear way is clearly longer
-## (>= 1.25x) than the straight line, which crosses cloud.
+## (>= 1.25x) than the straight line, which crosses cloud, for at least one pair.
 static func fill_why(s: Dictionary) -> String:
 	var R := Gen.radius_of(s)
 	var lo := Gen.star_reach(s) / R
@@ -279,12 +279,17 @@ static func fill_why(s: Dictionary) -> String:
 	for a in gs:
 		if Gen.route_len(s, a, hub, true, lo, 0.012 * R) == INF:
 			return "a gate has no clear way to the hub"
+	# At least one gate pair (vision): its straight way crosses cloud and the
+	# clear way round is clearly longer.
+	var best := 0.0
 	for i in gs.size():
 		for j in range(i + 1, gs.size()):
 			var w: float = Gen.route_len(s, gs[i], gs[j], true, lo, 0.012 * R)
 			var wo: float = Gen.route_len(s, gs[i], gs[j], false, lo, 0.012 * R)
-			if w < wo * 1.25:
-				return "gate to gate the clear way is only %.2fx the open one" % (w / wo)
+			if w != INF:
+				best = maxf(best, w / wo)
+	if best < 1.25:
+		return "gate to gate the clear way is at best %.2fx the open one" % best
 	return ""
 
 

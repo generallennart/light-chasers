@@ -1059,6 +1059,10 @@ static func _clear_arrivals(s: Dictionary) -> void:
 			continue
 		if f.has("motion"):
 			continue
+		if f.has("region") and _on_arrival_shape(f, spots):
+			push_warning("region cloud on an arrival spot in %s (laid clear of gates; left in place)" % s.name)
+		if f.has("region"):
+			continue   # a region is laid clear of the gates by its builder; turning it breaks its routes
 		var p0: Vector3 = f.pos
 		if not _on_arrival(p0, r, spots):
 			continue
@@ -1078,6 +1082,13 @@ static func _clear_arrivals(s: Dictionary) -> void:
 			f.pos = np if ok else p0
 			if ok:
 				break
+
+
+static func _on_arrival_shape(f: Dictionary, spots: Array) -> bool:
+	for sp in spots:
+		if CloudShape.inside(f, (sp as Vector3) - (f.pos as Vector3)):
+			return true
+	return false
 
 
 static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
@@ -1302,6 +1313,8 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 		_home_fill(s, rng, own_gates, hubs, 0.03, d_copy)
 	if OS.has_environment("REGION_DEBUG"):
 		print("HOME %s after fill cover %.2f detour %.3f build %s" % [name, float(s.lane.cover), _home_detour(s, own_gates, Basis()), str(tp.info.get("detours", []))])
+		var _ls: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+		print("HOMEL %s n %d %s" % [name, _ls.size(), " ".join(_ls.map(func(f): return "%.2f@%.2f/%.2f" % [f.radius / radius_of(s), Vector2(f.pos.x, f.pos.z).length() / radius_of(s), atan2(f.pos.z, f.pos.x)]))])
 
 
 static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tries := 180) -> Dictionary:
@@ -1511,8 +1524,12 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 	# Tunnels wind (a spiral arc) from each gate to the hub: the exchange, or
 	# a meeting point off the middle. Gate to gate the clear way is clearly
 	# longer than the straight line through cloud (vision).
-	var hub: Vector3 = s.station if s.has("station") else Vector3.ZERO
-	if not s.has("station"):
+	# The exchange is the meeting point when it sits in the inner disc; one far
+	# out gets a short spur from the nearest tunnel instead (a hub near the
+	# rim turns every tunnel into a rim road).
+	var far_station: bool = s.has("station") and Vector2(s.station.x, s.station.z).length() > R * 0.45
+	var hub: Vector3 = s.station if s.has("station") and not far_station else Vector3.ZERO
+	if not s.has("station") or far_station:
 		var ha := rng.randf_range(0.0, TAU)
 		hub = Vector3(cos(ha), 0.0, sin(ha)) * maxf(plaza + W * 2.0, R * 0.3)
 	var segs: Array = []
@@ -1545,6 +1562,16 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 				pt = hub
 			segs.append([prev, pt])
 			prev = pt
+	if far_station:
+		var st: Vector3 = s.station
+		var best_p: Vector3 = hub
+		var best_d := INF
+		for sg in segs:
+			var d := Vector2(st.x - sg[1].x, st.z - sg[1].z).length()
+			if d < best_d:
+				best_d = d
+				best_p = sg[1]
+		segs.append([st, best_p])
 	s["fill_tunnels"] = segs.map(func(sg): return [sg[0], sg[1]])
 	s["fill_hub"] = hub
 	var cr := R * FILL_CLOUD

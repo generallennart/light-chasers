@@ -2777,8 +2777,18 @@ func take_galaxy_shots(prefix: String) -> void:
 			if s:
 				var g: Vector3 = sy.jumps[sy.links[0]]
 				var at: Vector3 = sy.offset + g * 0.55
+				var aim: Vector3 = sy.offset
+				var tun: Array = sy.get("fill_tunnels", [])
+				if tun.size() >= 8:
+					# Midway along the first gate's tunnel, looking along it.
+					at = sy.offset + (tun[3][1] as Vector3)
+					aim = sy.offset + (tun[6][1] as Vector3)
+				if "--shot-limit" in OS.get_cmdline_user_args():
+					# At the play disc's height limit, looking along and down the tunnel.
+					var Rs: float = GalaxyGen.radius_of(sy)
+					at += Vector3(0, Rs * Galaxy.PLANE_H * 0.95, 0)
 				galaxy.place(s, sy.id, at)
-				s.look_at(sy.offset, Vector3.UP)
+				s.look_at(aim, Vector3.UP)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
 				print("[shot] tunnel of %s (%s) at %.2f R" % [sy.name, sy.type, 0.55 * g.length() / GalaxyGen.radius_of(sy)])
