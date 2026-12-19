@@ -2833,7 +2833,7 @@ func take_galaxy_shots(prefix: String) -> void:
 	if "--shot-tunnel" in OS.get_cmdline_user_args():
 		# Play camera inside a fill system's tunnel (variety: fill pattern).
 		for sy in galaxy.data.systems:
-			if not sy.homes.is_empty() or str(sy.get("lane", {}).get("shape", "")) != "fill" or sy.get("links", []).is_empty():
+			if not sy.homes.is_empty() or not (str(sy.get("lane", {}).get("shape", "")) in ["fill", "shell"]) or sy.get("links", []).is_empty():
 				continue
 			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 			var s = arena.ships.get(me.get("ship", 0))
@@ -2842,7 +2842,7 @@ func take_galaxy_shots(prefix: String) -> void:
 				var at: Vector3 = sy.offset + g * 0.55
 				var aim: Vector3 = sy.offset
 				var tun: Array = sy.get("fill_tunnels", [])
-				if tun.size() >= 8:
+				if tun.size() >= 8 or str(sy.lane.shape) == "shell":
 					# Inside a real tunnel (vision): the segment with cloud on both
 					# sides nearest its middle, looking along it.
 					var Rt: float = GalaxyGen.radius_of(sy)

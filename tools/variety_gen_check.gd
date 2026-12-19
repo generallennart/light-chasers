@@ -114,6 +114,13 @@ func _init() -> void:
 				cover_stats[s.type if s.homes.is_empty() else "home"] = cv
 				if not s.has("lane"):
 					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1
+				elif str(s.lane.get("shape", "")) == "shell":
+					var sc: float = Gen.shell_score(s)
+					if sc < 0.95:
+						print("FAIL seed %d %s shell: score %.2f (gate to inside through a gap, detour >= 1.2x, cover)" % [seed, s.type, sc]); fails += 1
+					var st_sh: Vector3 = s.get("station", Vector3.ZERO)
+					if s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
+						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
 				elif str(s.lane.get("shape", "")) == "fill":
 					var why := fill_why(s)
 					if why != "":
