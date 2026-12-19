@@ -922,7 +922,7 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 				_drain_shields(ship, 20.0 * dt)
 		"dust":
 			# Wolf-Rayet shell (vision 19 Dec): no grit, the wind is its effect.
-			if not f.get("shell", false) and CloudShape.inside(f, local - fp) and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
+			if not (f.get("shell", false) and "wind" in ST.T[s.type].effects) and CloudShape.inside(f, local - fp) and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
 				ship.set_meta("last_harm", "was sandblasted by dust at %d m/s" % roundi(ship.velocity.length()))
 				_hit_facing(ship, ship.global_position + ship.velocity, 1, (ship.velocity.length() - GRIT_SPEED) * 0.8)
 		"radiation", "radiation_belt":
