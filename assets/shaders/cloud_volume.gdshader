@@ -28,10 +28,16 @@ uniform float dull = 0.0;
 uniform float inside_k = 0.0;   // camera inside this cloud (NebulaFog), 0..1
 // Inside a cloud with no sight limit (ion regions): the cloud steps back so
 // ships, shots and marks stay the clearest things on screen (vision, regions).
+// Dark clouds with no star to light them (starless void): a faint silver
+// rim on their outer layers, as if back-lit by the galaxy, so their walls
+// read against black space and a tunnel between them can be flown by sight.
+uniform float rim_lit = 0.0;
+uniform vec3 rim_col = vec3(0.34, 0.37, 0.44);
 uniform float inside_cap = 0.7;    // max luminance of a step while inside
 uniform float inside_alpha = 1.0;  // cover while inside
 uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
 uniform int steps = 8;
+uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
 uniform float ns = 3.4;                  // noise scale in cloud radii
 uniform int lobe_n = 1;
 uniform vec3 lc[12];                     // lobe centres / cloud radius
@@ -120,6 +126,10 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 	knot = smoothstep(0.62, 0.8, lo.a) * base;
 	// Haze: holds out to SOFT (0.92), then frays unevenly.
 	float hz = 1.0 - smoothstep(0.7, 1.0, rq + (w.x - w.z) * 0.4 - (n3 - 0.5) * 0.2);
+	// Dust is drawn out to its measured rim (CloudShape.SOFT 0.92: grit and drag
+	// reach that far): the noise may fray the veil only past it, never leave an
+	// invisible band you are already inside (vision regions).
+	if (dull > 0.0) hz = max(hz, 0.7 * (1.0 - smoothstep(0.88, 0.97, rq)));
 	// Dark lanes cut the veil too (vision r3: no cotton), never to nothing,
 	// so the region still reads out to its edge.
 	float lanes = smoothstep(0.34, 0.62, n1 * 0.6 + n3 * 0.4);
@@ -130,6 +140,7 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 }
 
 float h1(float x) { return fract(sin(x * 91.7) * 43758.5453); }
+float n_rim(vec3 q) { return tn(q * ns * 0.7 + seed * 0.3).a; }
 
 void fragment() {
 	vec3 ro = cam_obj;
@@ -177,7 +188,10 @@ void fragment() {
 	// same cost; more steps = no visible step dither (vision r4: no dot print).
 	float cdist = length(ro);
 	float far_k = smoothstep(1.4, 3.2, cdist);
-	int n = int(clamp(float(steps) * max(cdist, 1.0) * 0.6, float(steps), 10.0));
+	int n = int(clamp(float(steps) * max(cdist, 1.0) * 0.6, float(steps), float(max(max_steps, steps))));
+	// Low (max_steps == steps): far clouds (gates, arrival) take fewer steps
+	// still; their soft far look hides it, and a fill system shows 20 of them.
+	if (max_steps <= steps && cdist > 1.6) n = max(2, steps / 2);
 	float dt = (t1 - t0) / float(n);
 	// Jitter from the ray direction (white, not a screen-space lattice): no
 	// regular dot pattern, and it stays put on the cloud as the view turns.
@@ -189,6 +203,7 @@ void fragment() {
 	float jamp = mix(0.35, 0.1, far_k);
 	float acc = 0.0;
 	float kacc = 0.0;
+	float tacc = 0.0;
 	vec3 col = vec3(0.0);
 	for (int i = 0; i < 16; i++) {
 		if (i >= n) break;
@@ -224,6 +239,10 @@ void fragment() {
 			// light, not more cover. Up close it stays a dark, dull body.
 			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * 2.4 * rim * rim;
 		}
+		if (rim_lit > 0.0) {
+			float edge = smoothstep(0.62, 0.97, rq + (n_rim(q) - 0.5) * 0.3) * (1.0 - smoothstep(0.98, 1.14, rq));
+			c = mix(c, rim_col * (0.7 + 0.6 * knot), edge * rim_lit);
+		}
 		// Brightest cores capped inside: HUD text with dark outlines never sits on
 		// near-white (clarity).
 		// Cap by LUMINANCE, not by the brightest channel: rose cores stay
@@ -234,6 +253,7 @@ void fragment() {
 		c *= mix(1.0, min(1.0, inside_cap / max(lum, 1e-3)), inside_k);
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
+		tacc += (1.0 - acc) * a * tq;
 		acc += (1.0 - acc) * a;
 		if (acc > 0.97) break;
 	}
@@ -242,6 +262,26 @@ void fragment() {
 		float f = step(0.93, h1(floor(TIME * 7.0) + seed));
 		col += vec3(0.75, 0.85, 1.0) * f * flicker * kacc * (1.0 - 0.85 * inside_k);
 	}
-	ALBEDO = col / max(acc, 1e-3);
+	vec3 alb = col / max(acc, 1e-3);
+	// Total cap (vision, nursery fill white-out): blend_mix never adds, so a
+	// stack of clouds is never brighter than its brightest layer. Holding each
+	// layer's luminance (hue kept, no channel past 1) caps the whole screen:
+	// near clouds that fill the view stay off white, ships and plates read on
+	// them; far clouds (gates, map) keep most of their glow.
+	float alum = dot(alb, vec3(0.3, 0.59, 0.11));
+	// Soft shoulder, not a flat clamp: bright knots stay brighter than their
+	// strands, so the structure still reads at the cap.
+	float acap = mix(0.7, 0.95, far_k);
+	alb *= acap * (1.0 - exp(-alum / acap)) / max(alum, 1e-3);
+	alb /= max(1.0, max(alb.r, max(alb.g, alb.b)));
+	// Depth inside the cap (vision): near lit walls get dark lanes, never
+	// brighter knots. One extra fetch per pixel at the march's mean depth:
+	// thin ridged lines where the noise crosses its middle, two sizes.
+	if (lit > 0.0 && far_k < 1.0) {
+		vec4 ln = tn((ro + rd * (tacc / max(acc, 1e-3))) * ns * 0.9 + seed * 0.7);
+		float lane = smoothstep(0.0, 0.22, abs(ln.r - 0.5) * 2.0) * mix(0.55, 1.0, smoothstep(0.0, 0.3, abs(ln.b - 0.5) * 2.0));
+		alb *= mix(1.0, mix(0.5, 1.0, lane), lit * (1.0 - far_k) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
+	}
+	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
 }

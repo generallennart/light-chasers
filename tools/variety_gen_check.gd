@@ -7,6 +7,7 @@ const ST := preload("res://scripts/galaxy/system_types.gd")
 
 func _init() -> void:
 	var fails := 0
+	var gen_ms: Array = []
 	var counts := {}
 	var feats := {}
 	var worm := 0
@@ -20,30 +21,43 @@ func _init() -> void:
 		if seed < ST.T.size():
 			var k: String = ST.T.keys()[seed]
 			settings["system_types"] = [k, k, k, k, k]
+		var _t0 := Time.get_ticks_msec()
 		var g := Gen.generate(seed, settings, 6)
+		gen_ms.append(Time.get_ticks_msec() - _t0)
+		if seed % 20 == 0:
+			print("PROGRESS seed %d fails %d" % [seed, fails])
 		if g.systems.size() >= 3 and g.get("cool", []).is_empty():
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
 		# Vision (fair homes): same obstacle, equal clear route first gate -> Outpost.
 		var hl: Array = []
-		var lof := 0.0   # the biggest star keep-out among the homes, same for all (home types may differ: G)
-		for hs in g.systems:
-			if not hs.homes.is_empty():
-				lof = maxf(lof, Gen.inner_orbit(hs) * 0.6 / Gen.radius_of(hs))
 		for hs in g.systems:
 			if not hs.homes.is_empty() and hs.has("lane") and not hs.get("links", []).is_empty():
+				var lof := float(hs.get("_home_lo", 0.0))   # each home's own real hazard (vision: no measure closes a gap the pilot sees open)
 				var g0: Vector3 = hs.jumps[hs.links[0]]
 				var op: Vector3 = hs.outposts[hs.homes[0]] if hs.has("outposts") and hs.outposts.has(hs.homes[0]) else Vector3.ZERO
+				# Measure in the aligned frame (the grid walk is axis-aligned).
+				var un := Basis(Vector3.UP, float(hs.get("_turn", 0.0))).inverse()
+				var al: Dictionary = hs.duplicate()
+				al.features = hs.features.map(func(f):
+					var c: Dictionary = f.duplicate()
+					if c.has("pos"):
+						c.pos = un * (c.pos as Vector3)
+					return c)
+				g0 = un * g0
+				op = un * op
 				var arr: Vector3 = g0 - g0.normalized() * 850.0
 				# The region's own cost: clear route with it minus without it (the
 				# star's keep-out differs by home type, which G allows).
-				hl.append([hs, (Gen.route_len(hs, arr, op, true, lof, 0.012 * Gen.radius_of(hs)) - Gen.route_len(hs, arr, op, false, lof, 0.012 * Gen.radius_of(hs))) / Gen.radius_of(hs)])
+				hl.append([hs, (Gen.route_len(al, arr, op, true, lof, 0.012 * Gen.radius_of(hs)) - Gen.route_len(al, arr, op, false, lof, 0.012 * Gen.radius_of(hs))) / Gen.radius_of(hs)])
 		if hl.size() >= 2:
 			var mn := 1e9
 			var mx := 0.0
 			for h in hl:
 				mn = minf(mn, h[1]); mx = maxf(mx, h[1])
 			home_ratio.append(mx - mn)
-			if mx - mn > 0.15 or mx == INF:
+			if mn < 0.15:
+				print("FAIL seed %d home region costs the approach nothing (%.2f R)" % [seed, mn]); fails += 1
+			if mx - mn > 0.10 or mx == INF:   # grid walk noise ~0.03 R
 				print("FAIL seed %d home routes differ: %s" % [seed, str(hl.map(func(h): return "%s %s %.2f R" % [h[0].name, h[0].lane.shape, h[1]]))]); fails += 1
 		var cool_t: String = g.systems[g.cool[0]].cool if not g.get("cool", []).is_empty() else ""
 		cool_count[cool_t] = int(cool_count.get(cool_t, 0)) + 1
@@ -89,17 +103,21 @@ func _init() -> void:
 				var arr := _arrival_block(s)
 				if arr != "":
 					print("FAIL seed %d %s %s" % [seed, s.type, arr]); fails += 1
-			if s.type in Gen.DOMINANT_TYPES:
-				var cov := Gen.region_coverage(s, 48)
-				var cv: Array = cover_stats.get(s.type, [0, 0.0, 1.0, 0, {}])
+			if s.type in Gen.DOMINANT_TYPES or (not s.homes.is_empty() and not s.has("tangle")):
+				var cov := Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)) if not s.homes.is_empty() else -1.0)   # homes: the shared play ring
+				var cv: Array = cover_stats.get(s.type if s.homes.is_empty() else "home", [0, 0.0, 1.0, 0, {}])
 				cv[0] += 1; cv[1] += cov; cv[2] = minf(cv[2], cov); cv[3] += 1 if s.has("lane") else 0
 				if s.has("lane"):
 					cv[4][s.lane.shape] = int(cv[4].get(s.lane.shape, 0)) + 1
 				if cov < 0.4:
-					print("FAIL seed %d %s region covers only %.0f%% (%s; vision: >= 40)" % [seed, s.name, cov * 100.0, s.lane.get("shape", "") if s.has("lane") else "-"]); fails += 1
-				cover_stats[s.type] = cv
+					print("FAIL seed %d %s%s region covers only %.0f%% (%s; vision: >= 40)" % [seed, s.name, " (home)" if not s.homes.is_empty() else "", cov * 100.0, s.lane.get("shape", "") if s.has("lane") else "-"]); fails += 1
+				cover_stats[s.type if s.homes.is_empty() else "home"] = cv
 				if not s.has("lane"):
 					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1
+				elif str(s.lane.get("shape", "")) == "fill":
+					var why := fill_why(s)
+					if why != "":
+						print("FAIL seed %d %s fill: %s" % [seed, s.type, why]); fails += 1
 			if not s.has("tangle"):
 				var why := _cloud_block(s, reach)
 				if why != "":
@@ -236,6 +254,8 @@ func _init() -> void:
 		home_ratio.sort()
 		print("HOMES %d galaxies, extra route the region costs, spread between homes (system radii): median %.3f, worst %.3f" % [home_ratio.size(), home_ratio[home_ratio.size() / 2], home_ratio[-1]])
 	print("COOL first standouts over 200 galaxies: %s" % str(cool_count))
+	gen_ms.sort()
+	print("GEN TIME per galaxy (ms): median %d, 95%% %d, worst %d" % [gen_ms[gen_ms.size() / 2], gen_ms[int(gen_ms.size() * 0.95)], gen_ms[-1]])
 	for t in cover_stats:
 		var cv: Array = cover_stats[t]
 		print("COVERAGE %s: %d systems, lane in %d, regions cover %.0f%% of the play disc on average (least %.0f%%), shapes %s" % [t, cv[0], cv[3], 100.0 * cv[1] / cv[0], 100.0 * cv[2], str(cv[4])])
@@ -243,6 +263,36 @@ func _init() -> void:
 		print("NOTE cloud over an arrival or cruise line (non-ordinary types): %s" % str(cloud_notes))
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)
+
+
+## Fill types (vision): the clear way is the tunnels; every gate reaches the
+## hub through them, and gate to gate the clear way is clearly longer
+## (>= 1.25x) than the straight line, which crosses cloud, for at least one pair.
+static func fill_why(s: Dictionary) -> String:
+	var R := Gen.radius_of(s)
+	var lo := Gen.star_reach(s) / R
+	var gs: Array = []
+	for to in s.jumps:
+		var gp: Vector3 = s.jumps[to]
+		gs.append(gp - gp.normalized() * 850.0)
+	var hub: Vector3 = s.get("fill_hub", Vector3.ZERO)
+	for a in gs:
+		if Gen.route_len(s, a, hub, true, lo, 0.012 * R) == INF:
+			return "a gate has no clear way to the hub"
+	# At least one gate pair (vision): its straight way crosses cloud and the
+	# clear way round is clearly longer.
+	var best := 0.0
+	for i in gs.size():
+		for j in range(i + 1, gs.size()):
+			var w: float = Gen.route_len(s, gs[i], gs[j], true, lo, 0.012 * R)
+			var wo: float = Gen.route_len(s, gs[i], gs[j], false, lo, 0.012 * R)
+			if w != INF:
+				best = maxf(best, w / wo)
+	if best < 1.25:
+		return "gate to gate the clear way is at best %.2fx the open one" % best
+	if float(s.get("lane", {}).get("cover", 1.0)) < Gen.FILL_COVER_MIN:
+		return "cover %.2f under %.2f" % [float(s.lane.cover), Gen.FILL_COVER_MIN]
+	return ""
 
 
 func _cloud_block(s: Dictionary, reach: float) -> String:

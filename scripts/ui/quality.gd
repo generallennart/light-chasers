@@ -48,6 +48,24 @@ static func set_level(l: int) -> void:
 			_viewports.erase(w)
 		else:
 			_apply(vp)
+	# Cloud volumes take their march steps from the level (they were fixed at
+	# build time, so a change in the menu did nothing to them).
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree:
+		for c in tree.get_nodes_in_group("cloud_volumes"):
+			var mi := c as MeshInstance3D
+			if mi and mi.material_override is ShaderMaterial:
+				(mi.material_override as ShaderMaterial).set_shader_parameter("steps", cloud_steps())
+				(mi.material_override as ShaderMaterial).set_shader_parameter("max_steps", cloud_max_steps())
+
+
+## Ray-march steps of a cloud volume, and the most a far cloud may take.
+static func cloud_steps() -> int:
+	return [4, 6, 7][clampi(level, 0, 2)]
+
+
+static func cloud_max_steps() -> int:
+	return [4, 10, 10][clampi(level, 0, 2)]
 
 
 static func get_level() -> int:

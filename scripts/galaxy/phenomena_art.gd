@@ -1139,12 +1139,14 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
 	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
 	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
+	m.set_shader_parameter("rim_lit", float(opts.get("rim", 0.0)))
 	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
 	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
 	m.set_shader_parameter("crisp", float(opts.get("crisp", 0.0)))
 	m.set_shader_parameter("noise_tex", cloud_noise())
-	m.set_shader_parameter("steps", [5, 6, 7][clampi(Quality.level, 0, 2)])
+	m.set_shader_parameter("steps", Quality.cloud_steps())
+	m.set_shader_parameter("max_steps", Quality.cloud_max_steps())
 	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
 	m.set_shader_parameter("lc", lcs)
 	m.set_shader_parameter("ix", ixs)
@@ -1155,6 +1157,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	mi.scale = Vector3.ONE * r * 1.03
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_to_group("cloud_volumes")
+	# Main view only: target cards and other small views skip the march (cost).
+	mi.layers = Clarity.LAYER_FAR
 	root.add_child(mi)
 	return root
 
@@ -1172,11 +1176,11 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# dust's dark dull brown and ion blue by lightness too (vision r5).
 			n.add_child(cloud(f, Color(0.78, 0.42, 0.4), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0, "lit": 1.0}))
 			n.add_child(NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27)))
-			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
+			n.add_child(label("GLOWING NEBULA · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
-			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
+			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0, "rim": 1.0}))
 			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
-			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(label("DARK NEBULA · hides ships past %d m" % roundi(Phenomena.DARK_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
 			var ion := cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0})
 			n.add_child(ion)

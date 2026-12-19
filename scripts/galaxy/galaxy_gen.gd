@@ -26,8 +26,8 @@ const SPACING := 50000.0          # metres between system centres in the world
 const RADIUS := 20000.0           # reference disc radius, metres (each system has s.radius)
 const WORM_CLEAR := 5000.0   # m: a wormhole mouth keeps this clear of worlds, gates and stations (beyond their keep radius)
 const GAP := 12000.0              # metres of empty space between two systems' discs
-const GATE_TILT_MIN := 15.0       # degrees a gate sits out of the system plane (up or down)
-const GATE_TILT_MAX := 25.0
+const GATE_TILT_MIN := 3.0       # degrees a gate sits out of the system plane (up or down)
+const GATE_TILT_MAX := 5.0 
 const JUMP_RADIUS := 18000.0      # jump gates sit this far out
 const PLANE_BAND := 400.0         # "near the plane"
 const NEAR_PLANE_SHARE := 0.6     # share of content inside the band
@@ -214,23 +214,31 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if not s.homes.is_empty():
 			frac = maxf(frac, outpost_r(s) / radius_of(s))
-	var home_gates: Array = []   # every home's gates in the aligned frame, system radii
+	var home_sets: Array = []   # per home: its own gates (aligned frame, first gate first), play ring
+	var home_ios: Array = []
 	var rmin := INF
 	for s in g.systems:
 		if not s.homes.is_empty():
 			rmin = minf(rmin, radius_of(s))
+			s["_home_lo"] = star_reach(s) / radius_of(s)   # this home's own real hazard (heat, horizon, binary), as drawn on its map; vision: a measure must not close a gap the pilot sees open
+			home_ios.append(inner_orbit(s) / radius_of(s))
 	for s in g.systems:
 		if not s.homes.is_empty():
 			s["home_outpost_frac"] = frac
 			if not s.get("links", []).is_empty() and s.get("jumps", {}).has(s.links[0]):
 				var g0: Vector3 = s.jumps[s.links[0]]
 				var un := Basis(Vector3.UP, HOME_GATE_ANGLE - atan2(g0.z, g0.x)).inverse()
-				for to in s.jumps:
-					home_gates.append(un * (s.jumps[to] as Vector3) / radius_of(s))
+				var gs: Array = []
+				for to in s.links:
+					if s.jumps.has(to):
+						gs.append(un * (s.jumps[to] as Vector3) / radius_of(s))
+				home_sets.append({"name": str(s.name), "gates": gs, "io": inner_orbit(s) / radius_of(s), "lo": float(s._home_lo), "R": radius_of(s)})
 	for s in g.systems:
 		if not s.homes.is_empty():
-			s["_home_gates"] = home_gates   # the shared region keeps clear of all of them
 			s["_home_rmin"] = rmin
+			s["_home_ios"] = home_ios
+			s["_home_sets"] = home_sets
+			s["_home_io"] = home_ios.max() if not home_ios.is_empty() else inner_orbit(s) / radius_of(s)   # shared play ring: cover is judged there in every home
 	# Content. Home template generated once and turned for each home.
 	for s in g.systems:
 		var srng := RandomNumberGenerator.new()
@@ -303,6 +311,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		var mrng := RandomNumberGenerator.new()
 		mrng.seed = hash([seed_value, s.id, "storms"])
 		_make_storms(s, mrng, settings)
+		if not s.homes.is_empty():
+			s["storms"] = []   # fair homes: no meteor field in one home and not another
 	# Rare wormholes (G: "I will demand rare wormholes").
 	var wrng := RandomNumberGenerator.new()
 	wrng.seed = hash([seed_value, "wormholes"])
@@ -789,6 +799,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if home and s.type in BELT_TYPES and not s.has("tangle"):
 		_clouds_by_gates(s, unturn, reach)
 	if home and not s.has("tangle"):
+		# Vision (fair homes): the template region is a home's only region:
+		# no other clouds, ion storms or belts that one team's home has and
+		# another's lacks.
+		s.features = s.features.filter(func(f): return not (CloudShape.is_cloud(f) or str(f.kind) in ["ion_storm", "belt"]))
 		_dominant_region(s, unturn, reach, hash([int(s.get("_gseed", 0)), "home_region", str(settings)]))
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
@@ -1045,6 +1059,10 @@ static func _clear_arrivals(s: Dictionary) -> void:
 			continue
 		if f.has("motion"):
 			continue
+		if f.has("region") and _on_arrival_shape(f, spots):
+			push_warning("region cloud on an arrival spot in %s (laid clear of gates; left in place)" % s.name)
+		if f.has("region"):
+			continue   # a region is laid clear of the gates by its builder; turning it breaks its routes
 		var p0: Vector3 = f.pos
 		if not _on_arrival(p0, r, spots):
 			continue
@@ -1064,6 +1082,13 @@ static func _clear_arrivals(s: Dictionary) -> void:
 			f.pos = np if ok else p0
 			if ok:
 				break
+
+
+static func _on_arrival_shape(f: Dictionary, spots: Array) -> bool:
+	for sp in spots:
+		if CloudShape.inside(f, (sp as Vector3) - (f.pos as Vector3)):
+			return true
+	return false
 
 
 static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
@@ -1123,9 +1148,25 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star"]
+## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
+## every gate to the middle (and the exchange). Homes never get the fill (a
+## home of these types takes the fair lane like every other home).
+const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emission", "rogue": "nebula_dark", "carbon_star": "dust"}
+const FILL_TUNNEL := 0.05    # tunnel half-width, system radii (10 km wide in a 100 km system: fights fit)
+const FILL_SEALS := 8      # extra clouds that close gaps the clear way slips through
+const FILL_RATIO := 1.3    # gate to gate: clear way >= this x the straight one (gen check 1.25)
+const FILL_RATIO_MIN := 1.25  # a layout under this (best gate pair) is re-rolled
+const FILL_MAX := 10       # greedy fill clouds (each a ray-marched volume)
+const FILL_TOTAL := 11     # fill + seals: never more volumes than this (vision: 11, Low perf, same for every player)
+const FILL_COVER_MIN := 0.55  # vision: a fill is mostly cloud, never under this
+const FILL_BRANCH := true   # 3rd+ gate tunnel joins an earlier one (tried for cover: no gain)
+const FILL_TRIES := 10      # re-rolls when a layout misses the gate-pair or hub rule
+const FILL_CLOUD := 0.6    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
+const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
+const HOME_DETOUR_MIN := 0.2   # system radii: a home region always costs the approach at least this
 const HOME_GATE_ANGLE := 2.4   # rad: where every home's first gate sits, seen from its centre (Outpost at angle 0)
 const LANE_SHAPES := {"arc": 1.0, "wedge": 1.0, "band": 1.0, "half": 0.7, "spiral": 1.0}
 const LANE_KINDS := {"dust": 0.35, "nebula_emission": 0.35, "nebula_dark": 0.15, "nebula_ion": 0.15}
@@ -1147,38 +1188,14 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 		hubs.append(Vector3(outpost_r(s), 0, 0))
 		hubs.append(Vector3(-outpost_r(s), 0, 0))
 	var R0 := radius_of(s)
-	var tkey := str(seed)
 	if seed != -1:
-		for hg in s.get("_home_gates", []):
-			gates.append(hg * R0)
-	if seed != -1 and _home_template.has(tkey):
-		# Fair homes: the first home's region, scaled to this home's size.
-		var tp: Dictionary = _home_template[tkey]
-		var k: float = R0 / float(tp.R)
-		var lane: Array = []
-		for c in tp.lane:
-			var p: Vector3 = c.pos * k
-			var r: float = float(c.radius) * k
-			# No drops: the template kept clear of every home's gates and
-			# Outposts with margins sized for the smallest home.
-			lane.append({"kind": c.kind, "radius": r, "pos": p, "region": "lane", "shape": c.shape})
-		var keep: Array = []
-		for f in s.features:
-			var swallowed := false
-			if CloudShape.is_cloud(f) and f.has("pos") and str(f.kind) != "ion_storm":
-				for c in lane:
-					if (f.pos as Vector3).distance_to(c.pos) < float(c.radius):
-						swallowed = true
-			if not swallowed:
-				keep.append(f)
-		s.features = keep
-		s.features.append_array(lane)
-		s["lane"] = (tp.info as Dictionary).duplicate()
-		s.lane["cover"] = region_coverage(s)
+		_home_region(s, gates, hubs, reach, seed)
 		return
-	var mg := 1.0   # clearance scale: a home template must keep its margins in the smallest home too
-	if seed != -1:
-		mg = maxf(1.0, R0 / float(s.get("_home_rmin", R0)))
+	if FILL_TYPES.has(s.type):
+		_fill_type_region(s, gates, hubs, reach, rng)
+		return
+	var gclear := 4000.0
+	var mg := 1.0
 	var kind := _pick_weighted(rng, LANE_KINDS)
 	var lo := maxf(reach, inner_orbit(s) * 0.6)
 	# Vision: no two maps alike, so the region's SHAPE varies by seed.
@@ -1186,7 +1203,7 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 	var best_cov := -1.0
 	var best: Array = []
 	var before: Array = s.features.duplicate()
-	for attempt in 40:
+	for attempt in (40 if seed == -1 else 160):
 		if attempt > 0 and attempt % 8 == 0 and best_cov < LANE_MIN:
 			shape = LANE_SHAPES.keys()[(LANE_SHAPES.keys().find(shape) + 1) % LANE_SHAPES.size()]   # this shape won't fit here: next one
 		var cr := R * rng.randf_range(0.26, 0.32) * (1.0 + 0.12 * float((attempt % 8) / 3))
@@ -1205,8 +1222,8 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 						push += d.normalized() * (r + 2600.0 * mg - d.length())
 				for g in gates:
 					var d2 := Vector3(p.x - g.x, 0, p.z - g.z)
-					if d2.length() < r + 4000.0 * mg:
-						push += d2.normalized() * (r + 4100.0 * mg - d2.length())
+					if d2.length() < r + gclear * mg:
+						push += d2.normalized() * (r + (gclear + 100.0) * mg - d2.length())
 				if push == Vector3.ZERO:
 					break
 				p += push
@@ -1218,11 +1235,11 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 				if Vector2(p.x - h.x, p.z - h.z).length() < r + 2500.0 * mg:
 					ok = false
 			for g in gates:
-				if Vector2(p.x - g.x, p.z - g.z).length() < r + 4000.0 * mg:
+				if Vector2(p.x - g.x, p.z - g.z).length() < r + gclear * mg:
 					ok = false
 			if ok:
 				p.y = rng.randf_range(-0.05, 0.05) * cr
-				lane.append({"kind": kind, "radius": r, "pos": p, "region": "lane", "shape": shape})
+				lane.append({"kind": kind, "radius": r, "pos": p, "region": "lane", "shape": shape, "lobe_seed": hash([rng.seed, attempt, lane.size()]) % 1000000007})
 		if lane.size() < 3 or not _routes_clear(lane, gates, hubs, R, lo):
 			continue
 		var keep: Array = []
@@ -1246,10 +1263,702 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 	if not best.is_empty():
 		s.features = best[0]
 		s["lane"] = best[1]
-		if seed != -1:
-			if _home_template.size() > 16:
-				_home_template.clear()
-			_home_template[tkey] = {"R": R0, "lane": s.features.filter(func(f): return f.get("region", "") == "lane").map(func(f): return f.duplicate()), "info": best[1].duplicate()}   # copies: the home's own get turned later
+		if float(best[1].cover) < LANE_COVER:
+			_fill_region(s, rng, gates, hubs, lo, mg, gclear, seed)
+
+
+## Fair homes (vision), built for all homes at once by the first home to
+## be generated: every try draws ONE shape (kind, shape, size, puffs, the
+## same random numbers) and lays it into every home, each pushed clear of its
+## own gates only. Every home's first gate sits at the same spot and its
+## Outpost too, so the clouds on that approach are the same in all homes. A
+## try counts only when every home covers >= LANE_COVER of its play ring,
+## keeps every route clear, its first-gate detour is >= HOME_DETOUR_MIN and
+## all detours lie within HOME_DETOUR_TOL of each other. The later homes take
+## their own laid-out copy. All in the aligned frame, system radii.
+static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: float, seed: int) -> void:
+	var tkey := str(seed)
+	var R0 := radius_of(s)
+	var name := str(s.name)
+	if not _home_template.has(tkey) or not (_home_template[tkey].lanes as Dictionary).has(name):
+		var built := _home_build(s, hubs, reach, seed)
+		for again in 3:
+			# A crowded set of homes where no try reached the cover: roll the
+			# whole region again (other kind, shape and numbers).
+			if built.lanes.is_empty() or float(built.info.get("cover", 0.0)) >= 0.36:   # the fill adds up to ~0.1
+				break
+			var b2 := _home_build(s, hubs, reach, hash([seed, "again", again]))
+			if not b2.lanes.is_empty() and float(b2.info.get("cover", 0.0)) > float(built.info.get("cover", 0.0)):
+				built = b2
+		_home_template[tkey] = built
+		if _home_template.size() > 16:
+			var keep: Dictionary = _home_template[tkey]
+			_home_template.clear()
+			_home_template[tkey] = keep
+	var tp: Dictionary = _home_template[tkey]
+	var lane: Array = []
+	for c in (tp.lanes as Dictionary).get(name, []):
+		lane.append({"kind": c.kind, "radius": float(c.radius) * R0, "pos": (c.pos as Vector3) * R0, "region": "lane", "shape": c.shape, "lobe_seed": c.lobe_seed, "plug": c.get("plug", false)})
+	if lane.is_empty():
+		return
+	s.features.append_array(lane)
+	s["lane"] = (tp.info as Dictionary).duplicate()
+	s.lane["cover"] = region_coverage(s, 48, float(s.get("_home_io", -1.0)))
+	if OS.has_environment("REGION_DEBUG"):
+		print("HOME %s %s cover %.2f detour %.3f (try %s)" % [name, str(s.lane.shape), float(s.lane.cover), _home_detour(s, own_gates, Basis()), str(tp.info.get("try", -1))])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed, name])
+	var d_copy := _home_detour(s, own_gates, Basis())
+	_home_fill(s, rng, own_gates, hubs, HOME_FILL_TOL, d_copy)
+	# Still short (crowded home): a second pass may move this home's detour a
+	# little more, only when the copies started out within 0.03 R of each
+	# other (gen check limit 0.10 R between homes).
+	var dl: Array = tp.info.get("detours", [])
+	if float(s.lane.cover) < LANE_COVER - 0.02 and not dl.is_empty() and dl.max() - dl.min() <= 0.03:
+		_home_fill(s, rng, own_gates, hubs, 0.03, d_copy)
+	if OS.has_environment("REGION_DEBUG"):
+		print("HOME %s after fill cover %.2f detour %.3f build %s" % [name, float(s.lane.cover), _home_detour(s, own_gates, Basis()), str(tp.info.get("detours", []))])
+		var _ls: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+		print("HOMEL %s n %d %s" % [name, _ls.size(), " ".join(_ls.map(func(f): return "%.2f@%.2f/%.2f" % [f.radius / radius_of(s), Vector2(f.pos.x, f.pos.z).length() / radius_of(s), atan2(f.pos.z, f.pos.x)]))])
+
+
+static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tries := 180) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var R := radius_of(s)
+	var sets: Array = s.get("_home_sets", [])
+	if sets.is_empty():
+		var own: Array = []
+		for to in s.get("links", []):
+			if s.get("jumps", {}).has(to):
+				own.append(Basis() * (s.jumps[to] as Vector3) / R)
+		sets = [{"name": str(s.name), "gates": own, "io": inner_orbit(s) / R}]
+	var mg := maxf(1.0, R / float(s.get("_home_rmin", R)))
+	var gclear := (ARRIVE_IN + ARRIVE_CLEAR + 400.0) * mg
+	var io_max := 0.0
+	for hset in sets:
+		io_max = maxf(io_max, float(hset.io))
+	var lo := maxf(maxf(reach, inner_orbit(s) * 0.6), io_max * R * 0.6)
+	var kind := _pick_weighted(rng, LANE_KINDS)
+	var shape := _pick_weighted(rng, LANE_SHAPES)
+	var before: Array = s.features.duplicate()
+	var hz := float(sets[0].get("lo", s.get("_home_lo", 0.0))) * R
+	var g00: Vector3 = (sets[0].gates[0] as Vector3) * R if not (sets[0].gates as Array).is_empty() else Vector3(-R, 0, 0)
+	var arr0: Vector3 = g00 - g00.normalized() * ARRIVE_IN
+	var op0 := Vector3(outpost_r(s), 0, 0)
+	var best_score := -INF
+	var best := {}
+	for attempt in tries:
+		if attempt > 0 and attempt % 12 == 0 and best_score < 0.0:
+			shape = LANE_SHAPES.keys()[(LANE_SHAPES.keys().find(shape) + 1) % LANE_SHAPES.size()]
+		var aseed := rng.randi()
+		# Crowded homes (big inner orbit, many gates) get bigger clouds as
+		# the tries of one shape go on.
+		var grow := 1.15 + 0.14 * float((attempt % 12) / 3)
+		# Turn the shape so it lies across the first gate's approach (same
+		# turn for every home; their first gates and Outposts coincide).
+		var turn := 0.0
+		var g0s: Array = (sets[0].gates as Array).map(func(v): return (v as Vector3) * R)
+		# Cheap screen first (cover hardly depends on the turn): a try whose
+		# clouds can't cover the ring is not worth the 16 route walks.
+		var sub_q := RandomNumberGenerator.new()
+		sub_q.seed = aseed
+		if _cover_quick(_lay_lane(sub_q, shape, kind, R, lo, g0s, hubs, gclear, mg, aseed, 0.0, grow), R, io_max * R, 28) < 0.30:
+			if OS.has_environment("REGION_DEBUG2"):
+				print("TRY %d %s screened out" % [attempt, shape])
+			continue
+		var best_t := INF
+		var order: Array = range(16)
+		var trng := RandomNumberGenerator.new()
+		trng.seed = aseed
+		for i in range(15, 0, -1):
+			var j := trng.randi_range(0, i)
+			var tmp: int = order[i]
+			order[i] = order[j]
+			order[j] = tmp
+		for k in order:
+			var tr := TAU * float(k) / 16.0
+			var sub0 := RandomNumberGenerator.new()
+			sub0.seed = aseed
+			var l0 := _lay_lane(sub0, shape, kind, R, lo, g0s, hubs, gclear, mg, aseed, tr, grow)
+			l0.append_array(_home_plug(R, lo, hz, arr0, op0, kind, shape, aseed))
+			if l0.size() < 3 or g0s.is_empty():
+				continue
+			s.features = before.duplicate()
+			s.features.append_array(l0)
+			var d0 := _home_detour(s, g0s, Basis(), hz / R)
+			s.features = before
+			# Any detour inside [HOME_DETOUR_MIN, 1.5] is fine (the way round
+			# may be the long way: vision); nearest the window otherwise.
+			var miss := maxf(0.0, HOME_DETOUR_MIN + 0.05 - d0) + maxf(0.0, d0 - 1.4)
+			if miss < best_t and _routes_clear(l0, g0s, hubs, R, lo):
+				best_t = miss
+				turn = tr
+				if miss == 0.0:
+					break   # first good turn (random order) will do
+		var lanes := {}
+		var covs: Array = []
+		var dets: Array = []
+		var ok := true
+		for hset in sets:
+			var gates: Array = (hset.gates as Array).map(func(v): return (v as Vector3) * R)
+			var sub := RandomNumberGenerator.new()
+			sub.seed = aseed
+			var lane := _lay_lane(sub, shape, kind, R, lo, gates, hubs, gclear, mg, aseed, turn, grow)
+			var hz_h := float(hset.get("lo", hz / R)) * R   # each home's own hazard: its plug and its measure
+			lane.append_array(_home_plug(R, lo, hz_h, arr0, op0, kind, shape, aseed))
+			if lane.size() < 3 or gates.is_empty() or not _routes_clear_at(lane, gates, hubs, R, lo, float(hset.get("R", R))):
+				ok = false
+				break
+			s.features = before.duplicate()
+			s.features.append_array(lane)
+			covs.append(_cover_quick(lane, R, io_max * R, 28))
+			dets.append(_home_detour(s, gates, Basis(), hz_h / R))
+			lanes[str(hset.name)] = lane
+		s.features = before
+		if not ok:
+			continue
+		var cmin: float = covs.min()
+		var dmin: float = dets.min()
+		var dmax: float = dets.max()
+		# Score: fairness first (the fill can raise cover later, never fix a
+		# detour), then the cost of the approach, then cover.
+		var score := 0.0
+		score -= maxf(0.0, (dmax - dmin) - HOME_DETOUR_TOL) * 10.0
+		score -= maxf(0.0, HOME_DETOUR_MIN - dmin) * 4.0
+		score -= maxf(0.0, dmax - 1.5) * 4.0
+		score -= maxf(0.0, 0.34 - cmin)   # each home's own fill tops up the rest
+		if OS.has_environment("REGION_DEBUG2"):
+			print("TRY %d %s quick %s det %s score %.3f" % [attempt, shape, str(covs.map(func(c): return snappedf(c, 0.01))), str(dets.map(func(d): return snappedf(d, 0.01))), score])
+		if score >= 0.0:
+			# Passed on the quick measure: now the real one (drawn shapes, the
+			# gen check's grid) for every home; the fill can add only a little.
+			for hset in sets:
+				s.features = before.duplicate()
+				s.features.append_array(lanes[str(hset.name)])
+				cmin = minf(cmin, region_coverage(s, 48, io_max))
+			s.features = before
+			score -= maxf(0.0, LANE_MIN + 0.01 - cmin)
+			if OS.has_environment("REGION_DEBUG2"):
+				print("REAL %d cover %.3f" % [attempt, cmin])
+		if score > best_score:
+			best_score = score
+			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "lo": lo / R}}
+		if score >= 0.0:
+			break
+	if best.is_empty():
+		return {"lanes": {}, "info": {}}
+	# Last resort for crowded homes: swell every home's clouds by the same
+	# share while every route stays clear and the detours stay equal.
+	for step in 5:
+		var cm := INF
+		for hset in sets:
+			s.features = before.duplicate()
+			s.features.append_array(best.lanes[str(hset.name)])
+			cm = minf(cm, region_coverage(s, 48, io_max))
+		s.features = before
+		if cm >= LANE_COVER - 0.02:
+			break
+		var grown := {}
+		var dets2: Array = []
+		var fine := true
+		for hset in sets:
+			var gates: Array = (hset.gates as Array).map(func(v): return (v as Vector3) * R)
+			var gl: Array = (best.lanes[str(hset.name)] as Array).map(func(c):
+				var c2: Dictionary = c.duplicate()
+				c2.radius = float(c.radius) * 1.07
+				return c2)
+			if not _routes_clear_at(gl, gates, hubs, R, lo, float(hset.get("R", R))):
+				fine = false
+				break
+			s.features = before.duplicate()
+			s.features.append_array(gl)
+			dets2.append(_home_detour(s, gates, Basis(), float(hset.get("lo", hz / R))))
+			grown[str(hset.name)] = gl
+		s.features = before
+		if not fine or dets2.max() - dets2.min() > HOME_DETOUR_TOL or dets2.min() < HOME_DETOUR_MIN or dets2.max() > 1.5:
+			break
+		best.lanes = grown
+		best.info.detours = dets2
+	# The real cover of the pick (the re-roll above compares it).
+	var creal := INF
+	for hset in sets:
+		s.features = before.duplicate()
+		s.features.append_array(best.lanes[str(hset.name)])
+		creal = minf(creal, region_coverage(s, 48, io_max))
+	s.features = before
+	best.info.cover = creal
+	# Store in system radii: homes differ in size.
+	var out := {}
+	for nm in best.lanes:
+		out[nm] = (best.lanes[nm] as Array).map(func(c): return {"kind": c.kind, "radius": float(c.radius) / R, "pos": (c.pos as Vector3) / R, "shape": c.shape, "lobe_seed": c.lobe_seed, "plug": c.get("plug", false)})
+	return {"lanes": out, "info": best.info}
+
+
+## Homes: a dust collar round the star, from its real hazard out to the
+## region's inner edge, so the region's cost is not dodged by cutting past
+## a small star (every home has the middle closed at the same radius, by
+## real clouds: drawn = measured, vision). Empty if the hazard already
+## reaches the region's edge.
+static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vector3, kind: String, shape: String, aseed: int) -> Array:
+	if lo - hz < R * 0.04:
+		return []
+	var cr := (lo + hz) * 0.5
+	var pr := minf((lo - hz) * 0.5 * 1.4, (cr - hz * 1.02) / 0.9)
+	pr = maxf(pr, R * 0.03)
+	# Lobes reach ~0.9 r: space the clouds so their edges overlap.
+	var n := maxi(3, ceili(TAU * cr / (pr * 0.9)))
+	var out: Array = []
+	var a0 := float(hash([aseed, "collar"]) % 1000) / 1000.0 * TAU
+	for k in n:
+		var a := a0 + TAU * float(k) / float(n)
+		out.append({"kind": kind, "radius": pr, "pos": Vector3(cos(a), 0.0, sin(a)) * cr, "region": "lane", "shape": shape, "lobe_seed": hash([aseed, "plug", k]) % 1000000007, "plug": true})
+	return out
+
+
+## Fill types: clouds on a jittered hex grid over the play disc, each shrunk
+## (or dropped) so it keeps clear of the tunnels: straight from every gate to
+## the middle, gate to exchange and exchange to the middle, so every straight
+## cruise line the map promises stays open and the tunnels read as the gaps.
+static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
+	# Re-roll a layout that misses the rule (vision: mended by the generator,
+	# never waved through); keep the best if every try misses.
+	var feats0: Array = s.features.duplicate()
+	var best_score := -1.0
+	var best_state: Array = []
+	for t in FILL_TRIES:
+		s.features = feats0.duplicate()
+		_fill_try(s, gates, hubs, reach, rng)
+		var sc := _fill_score(s, gates, reach)
+		if OS.has_environment("FILL_DEBUG"):
+			print("FILLTRY %s %s try %d score %.2f cover %.2f clouds %d" % [s.name, s.type, t, sc, float(s.lane.cover), s.features.filter(func(f): return str(f.get("shape", "")) == "fill").size()])
+		if float(s.lane.cover) < FILL_COVER_MIN:
+			sc = minf(sc, FILL_RATIO_MIN - 0.01 + float(s.lane.cover) * 0.01)   # a thin fill is a miss too (kept only if every try is)
+		if sc > best_score:
+			best_score = sc
+			best_state = [s.features, s.fill_tunnels, s.fill_hub, s.lane]
+		if sc >= FILL_RATIO_MIN:
+			return
+	s.features = best_state[0]
+	s["fill_tunnels"] = best_state[1]
+	s["fill_hub"] = best_state[2]
+	s["lane"] = best_state[3]
+
+
+## Best gate pair's clear-way ratio; 0 when a gate cannot reach the hub.
+static func _fill_score(s: Dictionary, gates: Array, reach: float) -> float:
+	var R := radius_of(s)
+	var lo := reach / R
+	var arr: Array = gates.map(func(g): return (g as Vector3) - (g as Vector3).normalized() * ARRIVE_IN)
+	var hub: Vector3 = s.get("fill_hub", Vector3.ZERO)
+	for a in arr:
+		if route_len(s, a, hub, true, lo, 0.012 * R) == INF:
+			return 0.0
+	if arr.size() < 2:
+		return 9.0
+	var best := 0.0
+	for i in arr.size():
+		for j in range(i + 1, arr.size()):
+			var w := route_len(s, arr[i], arr[j], true, lo, 0.012 * R)
+			var wo := route_len(s, arr[i], arr[j], false, lo, 0.012 * R)
+			if w != INF and wo > 0.0:
+				best = maxf(best, w / wo)
+	return best
+
+
+static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
+	var R := radius_of(s)
+	var kind: String = FILL_TYPES[s.type]
+	# Vision: no plaza. Clear only the star's own hazard and the tunnels.
+	var plaza := reach * 1.15 + 3000.0
+	var W := R * FILL_TUNNEL
+	# Tunnels wind (a spiral arc) from each gate to the hub: the exchange, or
+	# a meeting point off the middle. Gate to gate the clear way is clearly
+	# longer than the straight line through cloud (vision).
+	# The exchange is the meeting point when it sits in the inner disc; one far
+	# out gets a short spur from the nearest tunnel instead (a hub near the
+	# rim turns every tunnel into a rim road).
+	var far_station: bool = s.has("station") and Vector2(s.station.x, s.station.z).length() > R * 0.45
+	var hub: Vector3 = s.station if s.has("station") and not far_station else Vector3.ZERO
+	if not s.has("station") or far_station:
+		var ha := rng.randf_range(0.0, TAU)
+		hub = Vector3(cos(ha), 0.0, sin(ha)) * maxf(plaza + W * 2.0, R * 0.3)
+	var segs: Array = []
+	var sgn := 1.0 if rng.randf() < 0.5 else -1.0
+	var gi := -1
+	for g in gates:
+		gi += 1
+		var first_seg := segs.size()
+		var g2 := Vector3(g.x, 0.0, g.z)
+		var h2 := Vector3(hub.x, 0.0, hub.z)
+		var ag := atan2(g2.z, g2.x)
+		var ah := atan2(h2.z, h2.x)
+		# Curl away from the nearest other gate, so two tunnels never meet
+		# halfway on the straight line between their gates.
+		var near_d := INF
+		for o in gates:
+			if o != g:
+				var da0 := wrapf(atan2(o.z, o.x) - ag, -PI, PI)
+				if absf(da0) < near_d:
+					near_d = absf(da0)
+					sgn = -signf(da0) if da0 != 0.0 else sgn
+		var bend := deg_to_rad(rng.randf_range(55.0, 80.0)) * sgn
+		var prev: Vector3 = g
+		var steps := 10
+		for k in range(1, steps + 1):
+			var tt := float(k) / float(steps)
+			# Angle sweeps gate -> gate + bend, then eases onto the hub's own.
+			var da := wrapf(ah - (ag + bend), -PI, PI)
+			var a_t := ag + bend * sin(tt * PI * 0.5) + da * tt * tt
+			var r_t := lerpf(g2.length(), h2.length(), tt)
+			var pt := Vector3(cos(a_t), 0.0, sin(a_t)) * r_t
+			if k == steps:
+				pt = hub
+			# A third gate on (small systems drown in tunnels): its tunnel joins
+			# the nearest earlier one once it comes near it, as a branch.
+			if FILL_BRANCH and gi >= 2 and k >= 3 and k < steps:
+				var jd := INF
+				var jp := Vector3.ZERO
+				for si in first_seg:
+					var sa: Vector3 = segs[si][0]
+					var sb: Vector3 = segs[si][1]
+					var ab := sb - sa
+					var tq := clampf((pt - sa).dot(ab) / maxf(ab.length_squared(), 1.0), 0.0, 1.0)
+					var q := sa + ab * tq
+					var dq := Vector2(pt.x - q.x, pt.z - q.z).length()
+					if dq < jd:
+						jd = dq
+						jp = q
+				if jd < W * 4.0:
+					segs.append([prev, pt])
+					segs.append([pt, jp])
+					break
+			segs.append([prev, pt])
+			prev = pt
+	if far_station:
+		var st: Vector3 = s.station
+		var best_p: Vector3 = hub
+		var best_d := INF
+		for sg in segs:
+			var d := Vector2(st.x - sg[1].x, st.z - sg[1].z).length()
+			if d < best_d:
+				best_d = d
+				best_p = sg[1]
+		segs.append([st, best_p])
+	s["fill_tunnels"] = segs.map(func(sg): return [sg[0], sg[1]])
+	s["fill_hub"] = hub
+	var cr := R * FILL_CLOUD
+	# Greedy: up to FILL_MAX clouds, each where it covers the most ground
+	# not yet covered (few big volumes: fill rate on Low, vision/perf).
+	var G := 40
+	var cell := R * 2.0 / float(G)
+	var want := PackedByteArray()
+	want.resize(G * G)
+	for iz in G:
+		for ix in G:
+			var px := (float(ix) + 0.5) * cell - R
+			var pz := (float(iz) + 0.5) * cell - R
+			var rho0 := sqrt(px * px + pz * pz)
+			# The middle counts double (vision: no clear plaza round the star).
+			want[iz * G + ix] = (3 if rho0 < R * 0.45 else 2) if (rho0 < R * 0.95 and rho0 > plaza) else 0
+	var cands: Array = []
+	for k in 900:
+		var a := rng.randf_range(0.0, TAU)
+		var rho := rng.randf_range(plaza / R, 0.95) * R   # even in radius: the middle gets its share of tries
+		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
+		var room := INF   # tunnels
+		for sg in segs:
+			room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+		var room_o := INF   # hubs, gates, plaza: kept as a whole disc
+		for h in hubs:
+			room_o = minf(room_o, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+		for g in gates:
+			room_o = minf(room_o, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+		room_o = minf(room_o, rho - plaza)
+		# Start big (lobes leave gaps round the edge) and shrink until the
+		# drawn lobes keep the tunnels clear (vision: cover back to ~2/3).
+		var r := minf(cr * rng.randf_range(0.85, 1.15), minf(room / 0.45, room_o / 0.9))
+		r = minf(r, (R - rho) / 0.3)
+		var ls := hash([rng.seed, "fill", k]) % 1000000007
+		var ok := false
+		while r >= R * 0.08:
+			if room >= r * 0.9 or _fill_clear_of({"kind": kind, "radius": r, "pos": q, "region": "lane", "shape": "fill", "lobe_seed": ls}, segs, W):
+				ok = true
+				break
+			r *= 0.88
+		if ok:
+			cands.append([q, r, ls])
+	var lane: Array = []
+	for n in FILL_MAX:
+		var best_g := 0
+		var best_c: Array = []
+		for c in cands:
+			var q: Vector3 = c[0]
+			var rr: float = float(c[1]) * 0.8
+			var gain := 0
+			var x0 := clampi(int((q.x - rr + R) / cell), 0, G - 1)
+			var x1 := clampi(int((q.x + rr + R) / cell), 0, G - 1)
+			var z0 := clampi(int((q.z - rr + R) / cell), 0, G - 1)
+			var z1 := clampi(int((q.z + rr + R) / cell), 0, G - 1)
+			for iz in range(z0, z1 + 1):
+				var dz := (float(iz) + 0.5) * cell - R - q.z
+				for ix in range(x0, x1 + 1):
+					var dx := (float(ix) + 0.5) * cell - R - q.x
+					if dx * dx + dz * dz < rr * rr:
+						gain += want[iz * G + ix]
+			if gain > best_g:
+				best_g = gain
+				best_c = c
+		if best_g < 12:
+			break
+		var q2: Vector3 = best_c[0]
+		var r2: float = best_c[1]
+		var rr2 := r2 * 0.8
+		for iz in G:
+			for ix in G:
+				var dx := (float(ix) + 0.5) * cell - R - q2.x
+				var dz := (float(iz) + 0.5) * cell - R - q2.z
+				if dx * dx + dz * dz < rr2 * rr2:
+					want[iz * G + ix] = 0
+		q2.y = rng.randf_range(-0.05, 0.05) * r2
+		lane.append({"kind": kind, "radius": r2, "pos": q2, "region": "lane", "shape": "fill", "lobe_seed": best_c[2]})
+	# The fill replaces the type's own scattered clouds of the same sort.
+	var keep: Array = []
+	for f in s.features:
+		var swallowed := false
+		if CloudShape.is_cloud(f) and f.has("pos") and str(f.kind) != "ion_storm":
+			for c in lane:
+				if (f.pos as Vector3).distance_to(c.pos) < float(c.radius):
+					swallowed = true
+					break
+		if not swallowed:
+			keep.append(f)
+	s.features = keep
+	s.features.append_array(lane)
+	# Seal: wherever the clear way gate to gate slips between clouds instead
+	# of keeping to the tunnels, a cloud closes the gap (vision: gate to gate,
+	# the clear way is clearly longer than the line through cloud).
+	var lo_f := reach / R
+	var arr: Array = gates.map(func(g): return (g as Vector3) - (g as Vector3).normalized() * ARRIVE_IN)
+	for it in mini(FILL_SEALS, FILL_TOTAL - lane.size()):
+		var worst := INF
+		var wpath: Array = []
+		for i in arr.size():
+			for j in range(i + 1, arr.size()):
+				var pth: Array = []
+				var w := route_len(s, arr[i], arr[j], true, lo_f, 0.012 * R, pth)
+				var wo := route_len(s, arr[i], arr[j], false, lo_f, 0.012 * R)
+				if w != INF and wo > 0.0 and w / wo < worst:
+					worst = w / wo
+					wpath = pth
+		if worst >= FILL_RATIO or wpath.is_empty():
+			break
+		# The path point farthest from every tunnel: the gap to close.
+		var best_q := Vector3.ZERO
+		var best_room := 0.0
+		for q0 in wpath:
+			var q: Vector3 = q0
+			q.y = 0.0
+			var room := INF
+			for sg in segs:
+				room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+			for g in gates:
+				room = minf(room, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+			for h in hubs:
+				room = minf(room, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+			room = minf(room, q.length() - plaza)
+			if room > best_room:
+				best_room = room
+				best_q = q
+		var rs := minf(best_room / 0.9, cr * 0.7)
+		if rs < R * 0.04:
+			break
+		var plug := {"kind": kind, "radius": rs, "pos": best_q, "region": "lane", "shape": "fill", "lobe_seed": hash([rng.seed, "seal", it]) % 1000000007}
+		lane.append(plug)
+		s.features.append(plug)
+	s["lane"] = {"kind": kind, "shape": "fill", "cloud_r": cr, "cover": region_coverage(s), "tunnels": segs.size()}
+
+
+## One region laid out for one home: shape centres from rng, each cloud
+## pushed clear of the hubs and of these gates (never dropped unless it
+## would leave the play ring or still touch one).
+static func _lay_lane(rng: RandomNumberGenerator, shape: String, kind: String, R: float, lo: float, gates: Array, hubs: Array, gclear: float, mg: float, aseed: int, turn := 0.0, grow := 1.0) -> Array:
+	var cr := R * rng.randf_range(0.26, 0.36) * grow
+	var centres := _shape_centres(shape, rng, R, lo, cr).map(func(v): return (v as Vector3).rotated(Vector3.UP, turn))
+	var lane: Array = []
+	var i := 0
+	for p0 in centres:
+		i += 1
+		var p: Vector3 = p0
+		var r := cr * rng.randf_range(0.85, 1.15)
+		var py := rng.randf_range(-0.05, 0.05) * cr
+		for k in 6:
+			var push := Vector3.ZERO
+			for h in hubs:
+				var d := Vector3(p.x - h.x, 0, p.z - h.z)
+				if d.length() < r + 2500.0 * mg:
+					push += d.normalized() * (r + 2600.0 * mg - d.length())
+			for g in gates:
+				var d2 := Vector3(p.x - g.x, 0, p.z - g.z)
+				if d2.length() < r + gclear:
+					push += d2.normalized() * (r + gclear + 100.0 * mg - d2.length())
+			if push == Vector3.ZERO:
+				break
+			p += push
+		var rho := Vector2(p.x, p.z).length()
+		if rho + r * 0.3 > R or rho - r * 0.6 < lo:
+			continue
+		var bad := false
+		for h in hubs:
+			if Vector2(p.x - h.x, p.z - h.z).length() < r + 2500.0 * mg:
+				bad = true
+		for g in gates:
+			if Vector2(p.x - g.x, p.z - g.z).length() < r + gclear:
+				bad = true
+		if not bad:
+			p.y = py
+			lane.append({"kind": kind, "radius": r, "pos": p, "region": "lane", "shape": shape, "lobe_seed": hash([aseed, i]) % 1000000007})
+	return lane
+
+
+## A home's region detour: first gate's arrival -> its Outpost, clear route
+## with the region minus without it, in system radii (the star keep-out is
+## the home's own real hazard, s._home_lo, or lo_f when given).
+static var _wo_cache := {}
+static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given := -1.0) -> float:
+	if gates.is_empty():
+		return 0.0
+	var R := radius_of(s)
+	var g0: Vector3 = gates[0]
+	var arr: Vector3 = g0 - g0.normalized() * ARRIVE_IN
+	var op := Vector3(outpost_r(s), 0, 0)
+	var lo_f := lo_given if lo_given >= 0.0 else float(s.get("_home_lo", inner_orbit(s) * 0.6 / R))
+	var w := route_len(s, arr, op, true, lo_f, 0.012 * R)
+	var ck := "%.0f|%.0f|%.0f|%.4f|%.0f" % [arr.x, arr.z, op.x, lo_f, R]
+	if not _wo_cache.has(ck):
+		if _wo_cache.size() > 256:
+			_wo_cache.clear()
+		_wo_cache[ck] = route_len(s, arr, op, false, lo_f, 0.012 * R)   # the empty route never changes
+	var wo: float = _wo_cache[ck]
+	return 9.0 if w == INF or wo == INF else (w - wo) / R
+
+
+## A home's own top-up (vision: every home >= 40 %). The shared copy keeps
+## clear of EVERY home's gates, which leaves gaps where only other teams
+## have a gate; each home fills its own gaps, but only with clouds that keep
+## its first gate's detour where the copy put it (within HOME_FILL_TOL) and
+## every route clear, so no team gains or loses a way in.
+const HOME_FILL_TOL := 0.015
+static func _home_fill(s: Dictionary, rng: RandomNumberGenerator, gates: Array, hubs: Array, tol := HOME_FILL_TOL, d_ref := NAN) -> void:
+	var R := radius_of(s)
+	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+	if lane.is_empty() or gates.is_empty():
+		return
+	var cov := region_coverage(s, 48, float(s.get("_home_io", -1.0)))
+	if cov >= LANE_COVER + 0.01:
+		s.lane["cover"] = cov
+		return
+	var proto: Dictionary = lane[0]
+	var lo := maxf(inner_orbit(s) * 0.6, float(s.lane.get("lo", 0.0)) * R)   # the build's inner edge (the star collar sits inside it)
+	var gclear := ARRIVE_IN + ARRIVE_CLEAR + 400.0
+	var d0 := _home_detour(s, gates, Basis()) if is_nan(d_ref) else d_ref
+	var frng := RandomNumberGenerator.new()
+	frng.seed = hash([rng.seed, str(s.name), "home_fill", tol])
+	var G := 48
+	for add in 24:
+		if cov >= LANE_COVER + 0.01:
+			break
+		var mask := _cover_mask(s, G, float(s.get("_home_io", -1.0)))
+		var cands: Array = []
+		for k in 70:
+			var r := float(proto.radius) * frng.randf_range(0.4, 1.0)
+			var rr := frng.randf_range(maxf(lo, inner_orbit(s)) + r * 0.5, R * 0.92 - r * 0.5)
+			var a := frng.randf_range(0.0, TAU)
+			var p := Vector3(cos(a) * rr, frng.randf_range(-0.05, 0.05) * r, sin(a) * rr)
+			var ok := true
+			for h in hubs:
+				if Vector2(p.x - h.x, p.z - h.z).length() < r + 2500.0:
+					ok = false
+			for g in gates:
+				if Vector2(p.x - g.x, p.z - g.z).length() < r + gclear:
+					ok = false
+			if not ok:
+				continue
+			var f := {"kind": proto.kind, "radius": r, "pos": p, "region": "lane", "shape": proto.shape, "lobe_seed": hash([frng.seed, add, k]) % 1000000007}
+			# New ground it would cover: ring cells inside 0.85 r not yet covered.
+			var gain := 0
+			for iz in G:
+				for ix in G:
+					if mask[iz * G + ix] != 1:
+						continue
+					var dx := ((ix + 0.5) / float(G) * 2.0 - 1.0) * R - p.x
+					var dz := ((iz + 0.5) / float(G) * 2.0 - 1.0) * R - p.z
+					if dx * dx + dz * dz < r * r * 0.72:
+						gain += 1
+			if gain >= 3:
+				cands.append([gain, f])
+		cands.sort_custom(func(x, y): return x[0] > y[0])
+		var took := false
+		for cand in cands.slice(0, 12):
+			s.features.append(cand[1])
+			var all_lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+			if _routes_clear(all_lane, gates, hubs, R, lo) and absf(_home_detour(s, gates, Basis()) - d0) <= tol:
+				var c := region_coverage(s, 48, float(s.get("_home_io", -1.0)))
+				if c > cov + 0.005:
+					cov = c
+					took = true
+					break
+			s.features.pop_back()
+		if not took:
+			break
+	s.lane["cover"] = cov
+
+
+## Tops a region up to LANE_COVER: adds one cloud at a time where it covers
+## the most new ground, clear of gates and hubs, keeping the clear routes
+## (and, in homes, the equal detour).
+static func _fill_region(s: Dictionary, rng: RandomNumberGenerator, gates: Array, hubs: Array, lo: float, mg: float, gclear: float, seed: int) -> void:
+	var R := radius_of(s)
+	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+	if lane.is_empty():
+		return
+	var proto: Dictionary = lane[0]
+	var cov := region_coverage(s)
+	for add in 8:
+		if cov >= LANE_COVER:
+			break
+		var best_f: Dictionary = {}
+		var best_c := cov
+		for k in 20:
+			var rr := rng.randf_range(lo + float(proto.radius) * 0.7, R * 0.9 - float(proto.radius) * 0.5)
+			var a := rng.randf_range(0.0, TAU)
+			var p := Vector3(cos(a) * rr, rng.randf_range(-0.05, 0.05) * float(proto.radius), sin(a) * rr)
+			var r := float(proto.radius) * rng.randf_range(0.85, 1.1)
+			var ok := true
+			for h in hubs:
+				if Vector2(p.x - h.x, p.z - h.z).length() < r + 2500.0 * mg:
+					ok = false
+			for g in gates:
+				if Vector2(p.x - g.x, p.z - g.z).length() < r + gclear * mg:
+					ok = false
+			if not ok:
+				continue
+			var f := {"kind": proto.kind, "radius": r, "pos": p, "region": "lane", "shape": proto.shape, "lobe_seed": hash([rng.seed, "fill", add, k]) % 1000000007}
+			s.features.append(f)
+			var c := region_coverage(s)
+			s.features.pop_back()
+			if c > best_c + 0.01:
+				best_c = c
+				best_f = f
+		if best_f.is_empty():
+			break
+		s.features.append(best_f)
+		var all_lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+		if not _routes_clear(all_lane, gates, hubs, R, lo):
+			s.features.pop_back()
+			continue
+		cov = best_c
+	s.lane["cover"] = cov
 
 
 ## Cloud centres for a dominant region shape (system-local, plane y 0).
@@ -1306,40 +2015,104 @@ static func _shape_centres(shape: String, rng: RandomNumberGenerator, R: float, 
 
 ## Every gate can reach every hub without entering a region cloud (grid walk
 ## on the plane, 1.5 km clear of each cloud's drawn edge).
+## _routes_clear for a home whose radius is Rh (the copy is scaled to it:
+## the clearances in metres must hold there too).
+static func _routes_clear_at(lane: Array, gates: Array, hubs: Array, R: float, lo: float, Rh: float) -> bool:
+	if absf(Rh - R) < 1.0:
+		return _routes_clear(lane, gates, hubs, R, lo)
+	var k := Rh / R
+	var l2: Array = lane.map(func(c):
+		var c2: Dictionary = c.duplicate()
+		c2.radius = float(c.radius) * k
+		c2.pos = (c.pos as Vector3) * k
+		return c2)
+	return _routes_clear(l2, gates.map(func(g): return (g as Vector3) * k), hubs.map(func(h): return (h as Vector3) * k), Rh, lo * k)
+
+
+static var _rc_ring := {}
 static func _routes_clear(lane: Array, gates: Array, hubs: Array, R: float, lo: float) -> bool:
 	var N := 40
 	var cell := R * 2.2 / float(N)
-	var blocked := {}
-	for ix in N:
+	var o0 := R * 1.1
+	var rk := "%.0f|%.0f" % [R, lo]
+	if not _rc_ring.has(rk):
+		if _rc_ring.size() > 64:
+			_rc_ring.clear()
+		var ring := PackedByteArray()
+		ring.resize(N * N)
 		for iz in N:
-			var p := Vector3((float(ix) + 0.5) * cell - R * 1.1, 0, (float(iz) + 0.5) * cell - R * 1.1)
-			var rho := Vector2(p.x, p.z).length()
-			if rho > R * 1.08 or rho < lo:
-				blocked[Vector2i(ix, iz)] = true
-				continue
-			for c in lane:
-				if Vector2(p.x - c.pos.x, p.z - c.pos.z).length() < float(c.radius) * 0.9 + 1500.0:
-					blocked[Vector2i(ix, iz)] = true
-					break
-	var to_cell := func(v: Vector3) -> Vector2i:
-		return Vector2i(clampi(int((v.x + R * 1.1) / cell), 0, N - 1), clampi(int((v.z + R * 1.1) / cell), 0, N - 1))
-	for g in gates:
-		var start: Vector2i = to_cell.call(g)
-		var seen := {start: true}
-		var todo: Array = [start]
+			for ix in N:
+				var px := (float(ix) + 0.5) * cell - o0
+				var pz := (float(iz) + 0.5) * cell - o0
+				var rho := sqrt(px * px + pz * pz)
+				ring[iz * N + ix] = 0 if (rho > R * 1.08 or rho < lo) else 1
+		_rc_ring[rk] = ring
+	var free: PackedByteArray = (_rc_ring[rk] as PackedByteArray).duplicate()
+	for c in lane:
+		var fx: float = c.pos.x
+		var fz: float = c.pos.z
+		var rr: float = float(c.radius) * 0.9 + 1500.0
+		var x0 := clampi(int((fx - rr + o0) / cell) - 1, 0, N - 1)
+		var x1 := clampi(int((fx + rr + o0) / cell) + 1, 0, N - 1)
+		var z0 := clampi(int((fz - rr + o0) / cell) - 1, 0, N - 1)
+		var z1 := clampi(int((fz + rr + o0) / cell) + 1, 0, N - 1)
+		for iz in range(z0, z1 + 1):
+			var dz := (float(iz) + 0.5) * cell - o0 - fz
+			for ix in range(x0, x1 + 1):
+				var dx := (float(ix) + 0.5) * cell - o0 - fx
+				if dx * dx + dz * dz < rr * rr:
+					free[iz * N + ix] = 0
+	# One labelling of the free cells (4-neighbour components) serves every
+	# gate: a gate reaches what its own cell or its free neighbours touch.
+	var comp := PackedInt32Array()
+	comp.resize(N * N)
+	comp.fill(-1)
+	var ncomp := 0
+	var todo := PackedInt32Array()
+	for i0 in N * N:
+		if free[i0] == 0 or comp[i0] != -1:
+			continue
+		comp[i0] = ncomp
+		todo.resize(0)
+		todo.append(i0)
 		while not todo.is_empty():
-			var c: Vector2i = todo.pop_back()
-			for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var nx: Vector2i = c + dv
-				if nx.x < 0 or nx.y < 0 or nx.x >= N or nx.y >= N or seen.has(nx) or blocked.has(nx):
-					continue
-				seen[nx] = true
-				todo.append(nx)
+			var c: int = todo[todo.size() - 1]
+			todo.resize(todo.size() - 1)
+			var cx := c % N
+			if cx + 1 < N and free[c + 1] == 1 and comp[c + 1] == -1:
+				comp[c + 1] = ncomp
+				todo.append(c + 1)
+			if cx > 0 and free[c - 1] == 1 and comp[c - 1] == -1:
+				comp[c - 1] = ncomp
+				todo.append(c - 1)
+			if c + N < N * N and free[c + N] == 1 and comp[c + N] == -1:
+				comp[c + N] = ncomp
+				todo.append(c + N)
+			if c - N >= 0 and free[c - N] == 1 and comp[c - N] == -1:
+				comp[c - N] = ncomp
+				todo.append(c - N)
+		ncomp += 1
+	var DX := [0, 1, -1, 0, 0]
+	var DZ := [0, 0, 0, 1, -1]
+	for g in gates:
+		var sx := clampi(int((g.x + o0) / cell), 0, N - 1)
+		var sz := clampi(int((g.z + o0) / cell), 0, N - 1)
+		var mine := {}
+		for k in 5:
+			var nx: int = sx + DX[k]
+			var nz: int = sz + DZ[k]
+			if nx >= 0 and nz >= 0 and nx < N and nz < N and comp[nz * N + nx] >= 0:
+				mine[comp[nz * N + nx]] = true
 		for h in hubs:
-			var hc: Vector2i = to_cell.call(h)
-			var reached := seen.has(hc)
-			for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				reached = reached or seen.has(hc + dv)
+			var hx := clampi(int((h.x + o0) / cell), 0, N - 1)
+			var hz := clampi(int((h.z + o0) / cell), 0, N - 1)
+			var reached := hx == sx and hz == sz
+			for k in 5:
+				var nx: int = hx + DX[k]
+				var nz: int = hz + DZ[k]
+				if nx >= 0 and nz >= 0 and nx < N and nz < N:
+					if (nx == sx and nz == sz) or mine.has(comp[nz * N + nx]):
+						reached = true
 			if not reached:
 				return false
 	return true
@@ -1347,52 +2120,233 @@ static func _routes_clear(lane: Array, gates: Array, hubs: Array, R: float, lo: 
 
 ## Length (m) of the shortest clear way from a to b round the region clouds
 ## (grid walk, 8 neighbours); INF when there is none.
-static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true, lo_frac := -1.0, clear := 1500.0) -> float:
+static var _ring_cache := {}
+## Fill clouds stamp their real footprint at plane height (their drawn
+## lobes, not a 0.9 r disc): the fill's clouds reach right up to the
+## tunnels, and the measure must see the tunnel the pilot sees (vision:
+## drawn = measured). A cell is shut if the cloud covers its centre or a
+## point `clear` + a third of a cell off it.
+static func _stamp_lobes(f: Dictionary, free: PackedByteArray, N: int, cell: float, o0: float, clear: float) -> void:
+	var fp: Vector3 = f.pos
+	var rr: float = float(f.radius) + clear
+	var x0 := clampi(int((fp.x - rr + o0) / cell) - 1, 0, N - 1)
+	var x1 := clampi(int((fp.x + rr + o0) / cell) + 1, 0, N - 1)
+	var z0 := clampi(int((fp.z - rr + o0) / cell) - 1, 0, N - 1)
+	var z1 := clampi(int((fp.z + rr + o0) / cell) + 1, 0, N - 1)
+	var e := clear + cell * 0.35
+	var offs := [Vector3.ZERO, Vector3(e, 0, 0), Vector3(-e, 0, 0), Vector3(0, 0, e), Vector3(0, 0, -e)]
+	for iz in range(z0, z1 + 1):
+		for ix in range(x0, x1 + 1):
+			var i := iz * N + ix
+			if free[i] == 0:
+				continue
+			var rel := Vector3((float(ix) + 0.5) * cell - o0 - fp.x, 0.0, (float(iz) + 0.5) * cell - o0 - fp.z)
+			if rel.length() > rr:
+				continue
+			for o in offs:
+				if CloudShape.inside(f, rel + o):
+					free[i] = 0
+					break
+
+
+## True when the cloud's drawn lobes (plane height) keep `w` clear of every
+## tunnel segment: points along each segment's centre line and both edges.
+static func _fill_clear_of(f: Dictionary, segs: Array, w: float) -> bool:
+	var fp: Vector3 = f.pos
+	var r: float = float(f.radius)
+	for sg in segs:
+		var a: Vector3 = sg[0]
+		var b: Vector3 = sg[1]
+		a.y = 0.0
+		b.y = 0.0
+		if _seg_dist(a, b, Vector3(fp.x, 0.0, fp.z)) > r + w:
+			continue
+		var d := b - a
+		var L := d.length()
+		if L < 1.0:
+			continue
+		var u := d / L
+		var side := Vector3(-u.z, 0.0, u.x) * w
+		var n := maxi(2, int(L / (w * 0.5)))
+		for k in n + 1:
+			var p := a + d * (float(k) / float(n))
+			for q in [p, p + side, p - side]:
+				var rel: Vector3 = q - fp
+				rel.y = 0.0
+				if rel.length() < r and CloudShape.inside(f, rel):
+					return false
+	return true
+
+
+static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true, lo_frac := -1.0, clear := 1500.0, path_out = null) -> float:
 	var R := radius_of(s)
 	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane") if with_region else []
 	var N := 48
 	var cell := R * 2.2 / float(N)
+	# The grid is shifted by an odd share of a cell: Outposts (0.55 R) and
+	# other round positions would otherwise sit on cell borders and snap to
+	# either side from one home to the next (float noise).
+	var o0 := R * 1.1 + cell * 0.37
 	var lo := inner_orbit(s) * 0.6 if lo_frac < 0.0 else R * lo_frac
-	var key := func(v: Vector3) -> Vector2i:
-		return Vector2i(clampi(int((v.x + R * 1.1) / cell), 0, N - 1), clampi(int((v.z + R * 1.1) / cell), 0, N - 1))
-	var free := func(c: Vector2i) -> bool:
-		var p := Vector3((float(c.x) + 0.5) * cell - R * 1.1, 0, (float(c.y) + 0.5) * cell - R * 1.1)
-		var rho := Vector2(p.x, p.z).length()
-		if rho > R * 1.08 or rho < lo:
-			return false
-		for f in lane:
-			if Vector2(p.x - f.pos.x, p.z - f.pos.z).length() < float(f.radius) * 0.9 + clear:
-				return false
-		return true
-	var start: Vector2i = key.call(a)
-	var goal: Vector2i = key.call(b)
-	var dist := {start: 0.0}
-	var todo: Array = [start]
-	while not todo.is_empty():
-		var bi := 0
-		for i in todo.size():
-			if dist[todo[i]] < dist[todo[bi]]:
-				bi = i
-		var c: Vector2i = todo[bi]
-		todo.remove_at(bi)
-		if c == goal or (c - goal).length_squared() <= 2:
-			return float(dist[c]) * cell
-		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
-			var nx: Vector2i = c + dv
-			if nx.x < 0 or nx.y < 0 or nx.x >= N or nx.y >= N:
+	# Free cells, once: ring first, then each cloud stamps its own cells.
+	var rk := "%.1f|%.1f" % [R, lo]
+	if not _ring_cache.has(rk):
+		var ring := PackedByteArray()
+		ring.resize(N * N)
+		for iz in N:
+			for ix in N:
+				var px := (float(ix) + 0.5) * cell - o0
+				var pz := (float(iz) + 0.5) * cell - o0
+				var rho := sqrt(px * px + pz * pz)
+				ring[iz * N + ix] = 0 if (rho > R * 1.08 or rho < lo) else 1
+		if _ring_cache.size() > 64:
+			_ring_cache.clear()
+		_ring_cache[rk] = ring
+	var free: PackedByteArray = (_ring_cache[rk] as PackedByteArray).duplicate()
+	for f in lane:
+		var fx: float = f.pos.x
+		var fz: float = f.pos.z
+		if str(f.get("shape", "")) == "fill":
+			_stamp_lobes(f, free, N, cell, o0, clear)
+			continue
+		var rr: float = float(f.radius) * 0.9 + clear
+		var x0 := clampi(int((fx - rr + o0) / cell) - 1, 0, N - 1)
+		var x1 := clampi(int((fx + rr + o0) / cell) + 1, 0, N - 1)
+		var z0 := clampi(int((fz - rr + o0) / cell) - 1, 0, N - 1)
+		var z1 := clampi(int((fz + rr + o0) / cell) + 1, 0, N - 1)
+		for iz in range(z0, z1 + 1):
+			var dz := (float(iz) + 0.5) * cell - o0 - fz
+			for ix in range(x0, x1 + 1):
+				var dx := (float(ix) + 0.5) * cell - o0 - fx
+				if dx * dx + dz * dz < rr * rr:
+					free[iz * N + ix] = 0
+	var sx := clampi(int((a.x + o0) / cell), 0, N - 1)
+	var sz := clampi(int((a.z + o0) / cell), 0, N - 1)
+	var gx := clampi(int((b.x + o0) / cell), 0, N - 1)
+	var gz := clampi(int((b.z + o0) / cell), 0, N - 1)
+	var start := sz * N + sx
+	var goal := gz * N + gx
+	free[goal] = 1
+	# Dijkstra with a bucket queue (steps 10 straight, 14 diagonal).
+	var dist := PackedInt32Array()
+	dist.resize(N * N)
+	dist.fill(1 << 30)
+	var prev := PackedInt32Array()
+	prev.resize(N * N)
+	prev.fill(-1)
+	dist[start] = 0
+	# A* (octile distance to the goal cell: never over the true cost).
+	var hfn := func(i: int) -> int:
+		var ddx := absi(i % N - gx)
+		var ddz := absi(i / N - gz)
+		return 10 * maxi(ddx, ddz) + 4 * mini(ddx, ddz)
+	var buckets: Array = []
+	var f0: int = hfn.call(start)
+	while buckets.size() <= f0:
+		buckets.append(PackedInt32Array())
+	buckets[f0] = PackedInt32Array([start])
+	var cur := f0
+	var left := 1
+	var DX := [1, -1, 0, 0, 1, -1, 1, -1]
+	var DZ := [0, 0, 1, -1, 1, 1, -1, -1]
+	while left > 0:
+		while cur >= buckets.size() or (buckets[cur] as PackedInt32Array).is_empty():
+			cur += 1
+		var bk: PackedInt32Array = buckets[cur]
+		var c: int = bk[bk.size() - 1]
+		bk.resize(bk.size() - 1)
+		buckets[cur] = bk
+		left -= 1
+		var gc: int = dist[c]
+		var cx := c % N
+		var cz := c / N
+		var hc := 10 * maxi(absi(cx - gx), absi(cz - gz)) + 4 * mini(absi(cx - gx), absi(cz - gz))
+		if gc + hc < cur:
+			continue   # stale entry
+		if (cx - gx) * (cx - gx) + (cz - gz) * (cz - gz) <= 2:
+			if path_out is Array:
+				var at := c
+				while at != -1:
+					(path_out as Array).push_front(Vector3((float(at % N) + 0.5) * cell - o0, 0, (float(at / N) + 0.5) * cell - o0))
+					at = prev[at]
+			return float(gc) / 10.0 * cell
+		for k in 8:
+			var nx: int = cx + DX[k]
+			var nz: int = cz + DZ[k]
+			if nx < 0 or nz < 0 or nx >= N or nz >= N:
 				continue
-			var nd: float = float(dist[c]) + (1.414 if dv.x != 0 and dv.y != 0 else 1.0)
-			if (not dist.has(nx) or nd < float(dist[nx])) and (nx == goal or free.call(nx)):
-				dist[nx] = nd
-				todo.append(nx)
+			var ni := nz * N + nx
+			if free[ni] == 0:
+				continue
+			var nd: int = gc + (14 if k >= 4 else 10)
+			if dist[ni] <= nd:
+				continue
+			dist[ni] = nd
+			prev[ni] = c
+			var fi: int = nd + 10 * maxi(absi(nx - gx), absi(nz - gz)) + 4 * mini(absi(nx - gx), absi(nz - gz))
+			while buckets.size() <= fi:
+				buckets.append(PackedInt32Array())
+			var nb: PackedInt32Array = buckets[fi]
+			nb.append(ni)
+			buckets[fi] = nb
+			left += 1
 	return INF
 
 
 ## Share of the play disc (inner orbit .. system radius, seen from above)
 ## inside a cloud region or a belt band.
-static func region_coverage(s: Dictionary, grid := 32) -> float:
+## region_coverage's cells as a mask (1 = in the play ring, 2 = covered).
+static func _cover_mask(s: Dictionary, grid: int, lo_frac := -1.0) -> PackedByteArray:
 	var R := radius_of(s)
-	var lo := inner_orbit(s)
+	var lo := inner_orbit(s) if lo_frac < 0.0 else R * lo_frac
+	var m := PackedByteArray()
+	m.resize(grid * grid)
+	for ix in grid:
+		for iz in grid:
+			var p := Vector3((ix + 0.5) / float(grid) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(grid) * 2.0 - 1.0) * R
+			var d := Vector2(p.x, p.z).length()
+			if d > R or d < lo:
+				continue
+			m[iz * grid + ix] = 1
+			for f in s.features:
+				if f.kind == "belt" and d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
+					m[iz * grid + ix] = 2
+					break
+				if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+					var q: Vector3 = p
+					q.y = (f.pos as Vector3).y
+					if CloudShape.inside(f, q - (f.pos as Vector3)):
+						m[iz * grid + ix] = 2
+						break
+	return m
+
+
+## Fast stand-in for region_coverage (lane clouds as discs of 0.85 r) for
+## screening many tries; the real measure decides afterwards.
+static func _cover_quick(lane: Array, R: float, lo: float, grid: int) -> float:
+	var n := 0
+	var hit := 0
+	for ix in grid:
+		for iz in grid:
+			var px := ((ix + 0.5) / float(grid) * 2.0 - 1.0) * R
+			var pz := ((iz + 0.5) / float(grid) * 2.0 - 1.0) * R
+			var d := sqrt(px * px + pz * pz)
+			if d > R or d < lo:
+				continue
+			n += 1
+			for f in lane:
+				var dx: float = px - f.pos.x
+				var dz: float = pz - f.pos.z
+				var rr: float = float(f.radius) * 0.72
+				if dx * dx + dz * dz < rr * rr:
+					hit += 1
+					break
+	return float(hit) / maxf(n, 1)
+
+
+static func region_coverage(s: Dictionary, grid := 32, lo_frac := -1.0) -> float:
+	var R := radius_of(s)
+	var lo := inner_orbit(s) if lo_frac < 0.0 else R * lo_frac
 	var n := 0
 	var hit := 0
 	for ix in grid:
@@ -1836,6 +2790,8 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 		k[0] = b * k[0]
 	for f in s.features:
 		f.pos = b * f.pos
+		if f.has("lobe_seed"):
+			f.yaw = float(f.get("yaw", 0.0)) + a   # its puffs turn with the home
 		if f.has("phase"):
 			f.phase -= a
 		if f.has("motion"):
