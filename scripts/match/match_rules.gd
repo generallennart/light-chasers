@@ -2636,6 +2636,10 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# One arrow per thing: a pointer published is found by a second marker.
+	Clarity.add_pointer(Vector3(10, 0, 0), Rect2(100, 100, 40, 40))
+	if Clarity.pointer_at(Vector3(11, 0, 0)).size.x <= 0.0 or Clarity.pointer_at(Vector3(40, 0, 0)).size.x > 0.0:
+		return fail.call("Clarity.pointer_at does not find the arrow already pointing there")
 	# On a spacewalk the home ship's edge arrow gives way to YOUR HATCH (QA r16).
 	var MK = preload("res://scripts/combat/markers.gd")
 	if not MK.hatch_covers(true, 8.0, 10.0, true) or MK.hatch_covers(true, 8.0, 10.0, false):

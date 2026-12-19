@@ -403,6 +403,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
 		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
 		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
+		Clarity.add_pointer(w, Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)).merge(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))))
 		return
 	# Off screen (or under a panel): an arrow on a ring round the centre,
 	# stepping inward until arrow and words stand free.
@@ -438,5 +439,6 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	var taken := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).merge(Rect2(tp + Vector2(-4, -15), Vector2(lw + 8.0, 20.0))).grow(4.0)
 	_edge_used.append(taken)
 	Clarity.add_mark(taken)
+	Clarity.add_pointer(w, taken)   # the tutor's marker for the hatch uses this arrow
 	_hatch_arrow_frame = Engine.get_process_frames()
 
