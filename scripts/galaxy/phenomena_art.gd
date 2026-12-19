@@ -1172,11 +1172,11 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# dust's dark dull brown and ion blue by lightness too (vision r5).
 			n.add_child(cloud(f, Color(0.78, 0.42, 0.4), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0, "lit": 1.0}))
 			n.add_child(NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27)))
-			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
+			n.add_child(label("GLOWING NEBULA · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
 			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
 			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
-			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(label("DARK NEBULA · hides ships past %d m" % roundi(Phenomena.DARK_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
 			var ion := cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0})
 			n.add_child(ion)

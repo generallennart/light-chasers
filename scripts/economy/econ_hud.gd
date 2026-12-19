@@ -503,6 +503,7 @@ func _draw() -> void:
 		_draw_jobs_and_notices(snap, team)
 		return
 	draw_rect(Rect2(x - 12, 4, 430, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
+	Clarity.add_block(Rect2(x - 12, 4, 430, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	_row(x, y, "TEAM STORE", ref, raw)
 	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
