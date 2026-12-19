@@ -1241,7 +1241,7 @@ func _update_volley_label() -> void:
 		else:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			lines[0] += "   HOLDING FIRE"
+			lines[0] += "   FIRES WHEN CHARGED" if full < 1.0 else "   FIRING"
 		var simple := Clarity.compact()
 		# Crew-wide strip so the crew can call "fire together".
 		var strip := []

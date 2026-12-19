@@ -4846,6 +4846,18 @@ func _run_crew_test() -> void:
 	var pc14: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
 	if not pc14.contains("eva_home_word = \"YOUR SHIP\"") or not pc14.contains("Clarity.tab_info_rect.grow"):
 		fails.append("HUD: the spacewalk must point to YOUR SHIP at any distance, and notices must step below the Tab info lines")
+	# Guard (HUD thread, vision 19 Dec, a first test flight): a held fire
+	# button never reads HOLDING FIRE; a ship that cannot jump shows no SPACE
+	# line until the key is pressed; the lock keeps the same five keys in place.
+	var vb19: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	var ph19: String = FileAccess.get_file_as_string("res://scripts/combat/pilot_hud.gd")
+	if vb19.contains("+= \"    HOLDING FIRE\"") or not vb19.contains("FIRES WHEN CHARGED"):
+		fails.append("weapon bar: a held fire button says FIRES WHEN CHARGED, never HOLDING FIRE")
+	if not ph19.contains("elif now - _space_flash < 4.0:"):
+		fails.append("pilot keys: no SPACE line on a ship that cannot jump, until the key is pressed")
+	var ph19s = load("res://scripts/combat/pilot_hud.gd")
+	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
+		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -5008,6 +5020,8 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				if controller and "--shot-lock" in OS.get_cmdline_user_args():
+					controller._lock_on = true   # dev still: the pilot's lock key row
 				# --shot-backdrop=star|nebula: a bright wall far behind your
 				# target (do white marks hold against a bright sky?).
 				for bd in OS.get_cmdline_user_args():
