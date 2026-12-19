@@ -332,6 +332,11 @@ func _watch_frame_rate() -> void:
 		if not test and (Quality.low() or _time < 20.0 and multiplayer.is_server()):
 			slow[0] = 0
 			return
+		# Not while a lesson card is up (QA r15: it lay over the card in
+		# drills); said once free play starts if it is still slow.
+		if not test and tutorial != null and is_instance_valid(tutorial) and not bool(tutorial.get("free_play")):
+			slow[0] = mini(slow[0], 5)
+			return
 		slow[0] = slow[0] + 1 if Engine.get_frames_per_second() < 28 or test else 0
 		if slow[0] < 6:
 			return

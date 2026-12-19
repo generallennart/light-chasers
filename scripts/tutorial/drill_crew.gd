@@ -3,7 +3,7 @@ extends "res://scripts/tutorial/act_fight.gd"
 ## Aboard a Ranger (two decks; the Gleaner has one): stand up, mend a broken
 ## thruster, put out a fire, seal a hull breach, climb a ladder, peek at the
 ## deck below, man the cannon. Trouble starts one job at a time, so each
-## job reads alone. About four minutes.
+## job reads alone. About two minutes (reading pace).
 
 const SHIP := "Ranger"
 
