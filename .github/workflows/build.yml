@@ -42,6 +42,13 @@ jobs:
           timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=0 --tutorial-stop=2 | tee /tmp/t0.log; grep -q "AUTOPLAY PASS" /tmp/t0.log
           timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=2 --tutorial-stop=5 | tee /tmp/t2.log; grep -q "AUTOPLAY PASS" /tmp/t2.log
 
+      - name: Label guards (attacker plates clear of bars; yard notice is a HUD block) (xvfb)
+        run: |
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --lab-enemy-count=2 --enemy-ship=Mosquito --my-ship=Dart --bots=3 --shot-plates-under --label-guard --burst=3 --shot-gap=2 --shot=/tmp/lg/p | tee /tmp/lg1.log
+          grep -q "LABEL GUARD PASS" /tmp/lg1.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,nebula,nebula,nebula --pirates=0 --shot-tunnel --shot-notice --label-guard --galaxy-shot=/tmp/lg/n | tee /tmp/lg2.log
+          grep -q "NOTICE GUARD PASS" /tmp/lg2.log
+
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
         run: |
           for n in 1 10; do
