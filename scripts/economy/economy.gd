@@ -688,6 +688,42 @@ func _plan(team: int, d: Dictionary) -> Dictionary:
 	return {"ghosts": ghosts, "pay": pay, "ok": ok}
 
 
+## Client or host: ask the team's yard to print a design (every PRINT button
+## goes through here).
+## A ship of your own (not a preset) travels as its ship code, so a host
+## that does not have the file can print it (cold run 4, LAN).
+var last_refused := ""   # the last ship code the host refused, and why (guard test)
+
+
+func ask_print(design_name: String) -> void:
+	if DesignLib.is_preset(design_name) or not DesignLib.has(design_name):
+		request_print.rpc_id(1, design_name)
+	else:
+		request_print_code.rpc_id(1, DesignLib.to_code(DesignLib.get_design(design_name)))
+
+
+## Host: a player's own ship, as a ship code. Checked as the builder checks
+## a ship; a refused one is answered with the reason, never dropped silently.
+@rpc("any_peer", "call_local", "reliable")
+func request_print_code(code: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	var got: Array = DesignLib.from_code_checked(code)
+	var d: Dictionary = got[0]
+	if d.is_empty():
+		var why := str(got[1])
+		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
+		_tell(peer, last_refused)
+		return
+	order_print(c.team, DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer))), peer)
+
+
 @rpc("any_peer", "call_local", "reliable")
 func request_print(design_name: String) -> void:
 	if not multiplayer.is_server():
@@ -696,7 +732,10 @@ func request_print(design_name: String) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null or not DesignLib.has(design_name):
+	if c == null:
+		return
+	if not DesignLib.has(design_name):
+		_tell(peer, "The yard can't print %s: the host does not have that ship." % design_name)
 		return
 	order_print(c.team, design_name, peer)
 
@@ -892,6 +931,14 @@ func _finish(j: Dictionary) -> void:
 		arena._put_in_seat(j.peer, id, "helm")
 		c.dead = 0.0
 		arena._sync_crew.rpc(arena.crew)
+	# One notice says where it is and how to board it (cold run 4: the only
+	# way was a row in the yard's bottom list). The big centre notice: the
+	# yard's small job lines were missed in the LAN clip.
+	if c != null and not j.free:
+		if c.get("ship", -1) == id:
+			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
+		else:
+			arena.notify_peer(j.peer, "%s printed at your base. Board it: Y, then Join %s as PILOT." % [j.design, j.design])
 
 
 func _crowded(at: Vector3, r: float, sys := -1) -> bool:

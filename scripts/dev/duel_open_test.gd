@@ -85,6 +85,9 @@ func _ready() -> void:
 	_check(held == "", "no tractor or hook hold in the first 3 s" + ("" if held == "" else " (" + held + ")"))
 	# --duel-lock-fire (vision 19 Dec, builder cold run 2): a first-timer locks
 	# a still target inside reach and holds fire; the first volley must hit.
+	if "--duel-lock-pick" in OS.get_cmdline_user_args():
+		await _lock_pick(a, b)
+		return
 	if "--duel-lock-fire" in OS.get_cmdline_user_args():
 		await _lock_fire(a, b)
 		return
@@ -333,3 +336,59 @@ func _lock_fire(a: Node, b: Node) -> void:
 	_check(first >= 0.0 and first <= 8.0, "lock on a still target inside reach, hold fire: the first volley hits (within 8 s)")
 	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(0 if _fails == 0 else 1)
+
+
+## --duel-lock-pick (vision 19 Dec, Flight School lock fault): RMB locks what
+## the nose points at, never a target a bot chose at the helm or one let go.
+func _lock_pick(a: Node, b: Node) -> void:
+	var ctl = arena.controller
+	# A second enemy off to the side; the "bot at the helm" picked it.
+	var side: Vector3 = a.global_basis.x * 350.0
+	var cid: int = arena.spawn_design(b.team, "Ranger", a.global_position + side, 0.0, 0)
+	for k in 3:
+		await get_tree().physics_frame
+	var c = arena.ships.get(cid)
+	ctl.dev_pilot = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	a.target_id = cid   # remembered from the bot's turn at the helm
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	_check(ctl.pilot_locked() and a.target_id == b.ship_id, "sitting down, nose on A: RMB locks A, not the bot's target B (got %s)" % _name_of(a.target_id))
+	ctl._pilot_toggle_lock()   # let go
+	await get_tree().physics_frame
+	ctl._pilot_toggle_lock()   # and again
+	await get_tree().physics_frame
+	_check(ctl.pilot_locked() and a.target_id == b.ship_id, "RMB, RMB: locks what the nose points at again (got %s)" % _name_of(a.target_id))
+	# A crew-chosen target behind the nose does not beat the enemy in front.
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	a.target_id = cid
+	ctl.set("_forget_target", false)
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	_check(a.target_id == b.ship_id, "a remembered target never beats the enemy under the nose (got %s)" % _name_of(a.target_id))
+	# The nose decides, not nearness: a near enemy 30 deg off loses to a far
+	# one 8 deg off (Flight School: buoy vs pirate).
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	var fwd: Vector3 = -a.global_basis.z
+	var far_pos: Vector3 = a.global_position + fwd.rotated(Vector3.UP, deg_to_rad(8.0)) * 600.0
+	var near_pos: Vector3 = a.global_position + fwd.rotated(Vector3.UP, deg_to_rad(-30.0)) * 150.0
+	b.global_position = far_pos
+	c.global_position = near_pos
+	await get_tree().physics_frame
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	_check(a.target_id == b.ship_id, "the enemy nearest the nose wins over a nearer one further off it (got %s)" % _name_of(a.target_id))
+	# T still cycles.
+	ctl._pilot_next_target()
+	await get_tree().physics_frame
+	_check(a.target_id == cid, "T cycles to the other enemy (got %s)" % _name_of(a.target_id))
+	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+	get_tree().quit(0 if _fails == 0 else 1)
+
+
+func _name_of(id: int) -> String:
+	var s = arena.ships.get(id)
+	return "%s #%d" % [s.display_name(), id] if s else "none"

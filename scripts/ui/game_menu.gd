@@ -167,8 +167,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		open()
 
 
+var _offer_btns: Array = []
+
+
 func open() -> void:
 	_panel.visible = true
+	_fill_offers()
 	var c := GlanceSheet.course_by_id(_my_sheet())
 	_glance_btn.text = "At a glance: %s" % str(c.get("title", "THE MATCH")) if not c.is_empty() else "At a glance"
 	_glance_btn.visible = not c.is_empty()
@@ -195,3 +199,25 @@ func open_settings() -> void:
 func _leave() -> void:
 	get_tree().root.get_node("Net").leave()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+## Host, Skirmish on a network: ships players offered for their team (cold
+## run 4). One button each: that player flies it, on their team.
+func _fill_offers() -> void:
+	for b in _offer_btns:
+		b.queue_free()
+	_offer_btns.clear()
+	var ar := get_parent()
+	if ar == null or not ("offers" in ar) or not multiplayer.is_server():
+		return
+	var box: Node = _panel.get_child(0)
+	for peer in ar.offers:
+		var o: Array = ar.offers[peer]
+		var btn := Button.new()
+		btn.text = "Use %s: %s flies it for their team" % [o[0], o[1]]
+		btn.custom_minimum_size = Vector2(300, 40)
+		var pp: int = peer
+		btn.pressed.connect(func(): ar.bring_ship(pp, str(ar.offers[pp][0]) if ar.offers.has(pp) else ""); close())
+		box.add_child(btn)
+		box.move_child(btn, 1)
+		_offer_btns.append(btn)
