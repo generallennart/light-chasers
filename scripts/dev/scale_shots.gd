@@ -122,6 +122,15 @@ func _run() -> void:
 	var inward: Vector3 = (c - jp).normalized()
 	var p1: Vector3 = jp + inward * 850.0
 	var a := await _spawn("Lancer", p1)
+	if "--lane-probe" in OS.get_cmdline_user_args():
+		print("SCALE LANE %s" % (str(sy.lane.kind) if sy.has("lane") else "none"))
+		get_tree().quit(0)
+		return
+	if "--lane-only" in OS.get_cmdline_user_args():
+		var bl := await _spawn("Lancer", p1 + Vector3(400, 0, 0), 2)
+		await _lane_shots(a, bl, sy, c, false)
+		get_tree().quit(0)
+		return
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--scale-clip="):
 			var hs: Array = galaxy.phenomena.holes(sy)
@@ -261,40 +270,7 @@ func _run() -> void:
 	var p3: Vector3 = c + side * (float(st.heat) * 1.8 + 2000.0)
 	var b := await _spawn("Lancer", p3 - side * 400.0, 2)
 	await _shot("duel", p3 + side * 110.0 + Vector3(0, 30, 0), c, [[a, p3, c], [b, p3 - side * 400.0, p3]])
-	# 4. Dominant region (G 2026-12-18): the system from above, and a fight inside the lane.
-	if sy.has("lane"):
-		var R: float = GalaxyGen.radius_of(sy)
-		print("SCALE SHOTS lane: %s %s, cover %.0f%% of the play disc" % [str(sy.lane.kind), str(sy.lane.get("shape", "")), 100.0 * float(sy.lane.cover)])
-		_cam.far = maxf(_cam.far, R * 4.0)
-		await _shot("map", c + Vector3(0, R * 0.95, R * 0.75), c, [], 40)
-		var lc: Array = sy.features.filter(func(f): return f.get("region", "") == "lane")
-		var mid_c: Dictionary = lc[lc.size() / 2]
-		var p4: Vector3 = sy.offset + (mid_c.pos as Vector3)
-		var t4: Vector3 = (mid_c.pos as Vector3).normalized().cross(Vector3.UP)
-		await _shot("lane_fight", p4 - t4 * 140.0 + Vector3(0, 35, 0), p4 + t4 * 400.0, [[a, p4, p4 + t4 * 400.0], [b, p4 + t4 * 400.0, p4]], 40)
-		# The same fight with shots in the air and hits landing (vision: inside a
-		# region shots, hits and target marks must stay the clearest things).
-		var keep4 := [[a, p4, p4 + t4 * 400.0], [b, p4 + t4 * 400.0, p4]]
-		# side on, both ships and the shots between them in view
-		var side4: Vector3 = p4 + t4 * 200.0 + (mid_c.pos as Vector3).normalized() * -230.0 + Vector3(0, 90, 0)
-		for k in 90:
-			for e in keep4:
-				_hold(e[0], e[1], e[2])
-			_cam.global_position = side4
-			_cam.look_at(p4 + t4 * 200.0, Vector3.UP)
-			for pair in [[a, b], [b, a]]:
-				var sh = pair[0]
-				var tgt = pair[1]
-				if sh == null or tgt == null or not is_instance_valid(sh) or not is_instance_valid(tgt):
-					continue
-				var dir: Vector3 = (tgt.global_position - sh.global_position).normalized()
-				var wn: String = "laser" if k % 12 < 9 else "cannon"
-				if k % 3 == 0:
-					var wd: Dictionary = Defs.WEAPONS[wn]
-					var jit := Vector3(randf_range(-6, 6), randf_range(-3, 3), randf_range(-6, 6))
-					arena.fire(sh, wn, sh.global_position + dir * 14.0 + jit * 0.3, dir * Clarity.speed(wd) + jit * 0.2)
-			await get_tree().process_frame
-		await _shot("lane_fire", side4, p4 + t4 * 200.0, keep4, 2)
+	await _lane_shots(a, b, sy, c)
 	get_tree().quit(0)
 
 
@@ -831,3 +807,62 @@ func _belt_label_shot(galaxy) -> void:
 			await _shot("belt_label", spot + Vector3(w * 1.2, w * 0.5, w * 0.9), spot, [], 60)
 			return
 	print("SCALE BELT LABEL none in this galaxy")
+
+
+## 4. Dominant region (G 2026-12-18): the system from above, a fight inside the
+## lane (then with shots in the air), and leaving the region at its edge.
+func _lane_shots(a: Node, b: Node, sy: Dictionary, c: Vector3, with_map := true) -> void:
+	if not sy.has("lane"):
+		return
+	var R: float = GalaxyGen.radius_of(sy)
+	print("SCALE SHOTS lane: %s %s, cover %.0f%% of the play disc" % [str(sy.lane.kind), str(sy.lane.get("shape", "")), 100.0 * float(sy.lane.cover)])
+	_cam.far = maxf(_cam.far, R * 4.0)
+	if with_map:
+		await _shot("map", c + Vector3(0, R * 0.95, R * 0.75), c, [], 40)
+	var lc: Array = sy.features.filter(func(f): return f.get("region", "") == "lane")
+	var mid_c: Dictionary = lc[lc.size() / 2]
+	var p4: Vector3 = sy.offset + (mid_c.pos as Vector3)
+	var t4: Vector3 = (mid_c.pos as Vector3).normalized().cross(Vector3.UP)
+	await _shot("lane_fight", p4 - t4 * 140.0 + Vector3(0, 35, 0), p4 + t4 * 400.0, [[a, p4, p4 + t4 * 400.0], [b, p4 + t4 * 400.0, p4]], 40)
+	# The same fight with shots in the air and hits landing (vision: inside a
+	# region shots, hits and target marks must stay the clearest things).
+	var keep4 := [[a, p4, p4 + t4 * 400.0], [b, p4 + t4 * 400.0, p4]]
+	# side on, both ships and the shots between them in view
+	var side4: Vector3 = p4 + t4 * 200.0 + (mid_c.pos as Vector3).normalized() * -230.0 + Vector3(0, 90, 0)
+	for k in 90:
+		for e in keep4:
+			_hold(e[0], e[1], e[2])
+		_cam.global_position = side4
+		_cam.look_at(p4 + t4 * 200.0, Vector3.UP)
+		for pair in [[a, b], [b, a]]:
+			var sh = pair[0]
+			var tgt = pair[1]
+			if sh == null or tgt == null or not is_instance_valid(sh) or not is_instance_valid(tgt):
+				continue
+			var dir: Vector3 = (tgt.global_position - sh.global_position).normalized()
+			var wn: String = "laser" if k % 12 < 9 else "cannon"
+			if k % 3 == 0:
+				var wd: Dictionary = Defs.WEAPONS[wn]
+				var jit := Vector3(randf_range(-6, 6), randf_range(-3, 3), randf_range(-6, 6))
+				arena.fire(sh, wn, sh.global_position + dir * 14.0 + jit * 0.3, dir * Clarity.speed(wd) + jit * 0.2)
+		await get_tree().process_frame
+	await _shot("lane_fire", side4, p4 + t4 * 200.0, keep4, 2)
+	# Leaving at the edge: walk out from the cloud's middle (away from the star)
+	# until the region thins to its edge; camera behind a ship flying out.
+	var dout: Vector3 = (mid_c.pos as Vector3).normalized()   # outward, star behind
+	var pe: Vector3 = p4
+	for i in 400:
+		var q: Vector3 = pe + dout * 200.0
+		var dep := 0.0
+		for f in lc:
+			dep = maxf(dep, CloudShape.depth(f, q - sy.offset - (f.pos as Vector3)))
+		pe = q
+		if dep < 0.12:
+			break
+	# camera just inside (the region thinning round it), ship heading out
+	var cam_e: Vector3 = pe - dout * 120.0 + Vector3(0, 40, 0)
+	await _shot("lane_edge", cam_e, pe + dout * 900.0, [[a, pe + dout * 120.0, pe + dout * 600.0], [b, pe + dout * 420.0, pe]], 70)
+	# Just out, looking back: the region's edge as a wall behind the ship.
+	var po: Vector3 = pe + dout * 900.0
+	var back: Vector3 = (-dout + t4 * 0.7).normalized()
+	await _shot("lane_edge_out", po - back * 200.0 + Vector3(0, 50, 0), po + back * 1500.0, [[a, po + back * 120.0, po + dout * 600.0], [b, po + back * 380.0, po]], 70)
