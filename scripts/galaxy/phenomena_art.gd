@@ -2105,7 +2105,78 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	# read from the gate; BeltBoulders skips them up close.
 	if not (f.get("shards", []) as Array).is_empty():
 		n.add_child(_belt_shards(f.shards, seed))
+	if f.get("disc_ring", false):
+		n.add_child(_ring_walls(f, seed))
 	return n
+
+
+const RING_WALL := preload("res://assets/shaders/ring_wall.gdshader")
+## Protoplanetary rock ring (vision): the band is a WALL. Its inner and outer
+## faces as packed rock (opaque, depth-tested) to BeltField.half_h, open only
+## at the openings (arcs), with rock end faces at each opening.
+static func _ring_walls(f: Dictionary, seed: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RingWalls"
+	var inner := float(f.inner)
+	var outer := float(f.radius)
+	var hh := BeltField.half_h(f)
+	var arcs: Array = f.get("arcs", [])
+	var av := PackedVector4Array()
+	for a in arcs:
+		av.append(Vector4(float(a[0]), float(a[1]), 0.0, 0.0))
+	while av.size() < 8:
+		av.append(Vector4.ZERO)
+	var mk := func(face: float, cap: float) -> ShaderMaterial:
+		var m := ShaderMaterial.new()
+		m.shader = RING_WALL
+		m.set_shader_parameter("inner", inner)
+		m.set_shader_parameter("outer", outer)
+		m.set_shader_parameter("half_h", hh)
+		m.set_shader_parameter("seed", float(seed % 1000) * 0.017)
+		m.set_shader_parameter("face", face)
+		m.set_shader_parameter("cap", cap)
+		m.set_shader_parameter("arc_n", mini(arcs.size(), 8))
+		m.set_shader_parameter("arc_data", av)
+		m.set_shader_parameter("octaves", 2 if Quality.low() else 3)
+		return m
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.0
+	cyl.bottom_radius = 1.0
+	cyl.height = 2.0
+	cyl.cap_top = false
+	cyl.cap_bottom = false
+	cyl.radial_segments = 160 if Quality.low() else 320
+	cyl.rings = 1
+	for face in [0.0, 1.0]:
+		var mi := MeshInstance3D.new()
+		mi.name = "RingFace%d" % int(face)
+		mi.mesh = cyl
+		mi.material_override = mk.call(face, 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.custom_aabb = AABB(Vector3(-outer, -hh, -outer), Vector3(outer * 2.0, hh * 2.0, outer * 2.0))
+		mi.layers = Clarity.LAYER_FAR
+		root.add_child(mi)
+	if not arcs.is_empty():
+		# end faces: one radial quad at each opening edge, inner to outer
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for a in arcs:
+			for ang in [float(a[0]), float(a[0]) + float(a[1])]:
+				var d := Vector3(cos(ang), 0.0, sin(ang))
+				var p0 := d * inner + Vector3(0, -hh, 0)
+				var p1 := d * outer + Vector3(0, -hh, 0)
+				var p2 := d * outer + Vector3(0, hh, 0)
+				var p3 := d * inner + Vector3(0, hh, 0)
+				for v in [p0, p1, p2, p0, p2, p3]:
+					st.add_vertex(v)
+		var ci := MeshInstance3D.new()
+		ci.name = "RingEnds"
+		ci.mesh = st.commit()
+		ci.material_override = mk.call(0.0, 1.0)
+		ci.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ci.layers = Clarity.LAYER_FAR
+		root.add_child(ci)
+	return root
 
 
 ## The shattered belt's shards: jagged rock meshes fitted inside their bodies,
