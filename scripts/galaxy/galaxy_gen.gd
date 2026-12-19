@@ -1157,10 +1157,10 @@ const FILL_TUNNEL := 0.05    # tunnel half-width, system radii (10 km wide in a 
 const FILL_SEALS := 8      # extra clouds that close gaps the clear way slips through
 const FILL_RATIO := 1.3    # gate to gate: clear way >= this x the straight one (gen check 1.25)
 const FILL_RATIO_MIN := 1.25  # a layout under this (best gate pair) is re-rolled
-const FILL_MAX := 11       # greedy fill clouds (each a ray-marched volume)
+const FILL_MAX := 14       # greedy fill clouds (each a ray-marched volume)
 const FILL_TOTAL := 14     # fill + seals: never more volumes than this (vision: Low perf, same for every player)
 const FILL_TRIES := 5      # re-rolls when a layout misses the gate-pair or hub rule
-const FILL_CLOUD := 0.46    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
+const FILL_CLOUD := 0.6    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
 const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
@@ -1638,18 +1638,28 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 		var a := rng.randf_range(0.0, TAU)
 		var rho := rng.randf_range(plaza / R, 0.95) * R   # even in radius: the middle gets its share of tries
 		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
-		var room := INF
+		var room := INF   # tunnels
 		for sg in segs:
 			room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+		var room_o := INF   # hubs, gates, plaza: kept as a whole disc
 		for h in hubs:
-			room = minf(room, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+			room_o = minf(room_o, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
 		for g in gates:
-			room = minf(room, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
-		room = minf(room, rho - plaza)
-		var r := minf(cr * rng.randf_range(0.85, 1.15), room / 0.9)   # lobes reach ~0.9 r
+			room_o = minf(room_o, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+		room_o = minf(room_o, rho - plaza)
+		# Start big (lobes leave gaps round the edge) and shrink until the
+		# drawn lobes keep the tunnels clear (vision: cover back to ~2/3).
+		var r := minf(cr * rng.randf_range(0.85, 1.15), minf(room / 0.45, room_o / 0.9))
 		r = minf(r, (R - rho) / 0.3)
-		if r >= R * 0.08:
-			cands.append([q, r])
+		var ls := hash([rng.seed, "fill", k]) % 1000000007
+		var ok := false
+		while r >= R * 0.08:
+			if room >= r * 0.9 or _fill_clear_of({"kind": kind, "radius": r, "pos": q, "region": "lane", "shape": "fill", "lobe_seed": ls}, segs, W):
+				ok = true
+				break
+			r *= 0.88
+		if ok:
+			cands.append([q, r, ls])
 	var lane: Array = []
 	for n in FILL_MAX:
 		var best_g := 0
@@ -1683,7 +1693,7 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 				if dx * dx + dz * dz < rr2 * rr2:
 					want[iz * G + ix] = 0
 		q2.y = rng.randf_range(-0.05, 0.05) * r2
-		lane.append({"kind": kind, "radius": r2, "pos": q2, "region": "lane", "shape": "fill", "lobe_seed": hash([rng.seed, n]) % 1000000007})
+		lane.append({"kind": kind, "radius": r2, "pos": q2, "region": "lane", "shape": "fill", "lobe_seed": best_c[2]})
 	# The fill replaces the type's own scattered clouds of the same sort.
 	var keep: Array = []
 	for f in s.features:
@@ -2083,6 +2093,63 @@ static func _routes_clear(lane: Array, gates: Array, hubs: Array, R: float, lo: 
 ## Length (m) of the shortest clear way from a to b round the region clouds
 ## (grid walk, 8 neighbours); INF when there is none.
 static var _ring_cache := {}
+## Fill clouds stamp their real footprint at plane height (their drawn
+## lobes, not a 0.9 r disc): the fill's clouds reach right up to the
+## tunnels, and the measure must see the tunnel the pilot sees (vision:
+## drawn = measured). A cell is shut if the cloud covers its centre or a
+## point `clear` + a third of a cell off it.
+static func _stamp_lobes(f: Dictionary, free: PackedByteArray, N: int, cell: float, o0: float, clear: float) -> void:
+	var fp: Vector3 = f.pos
+	var rr: float = float(f.radius) + clear
+	var x0 := clampi(int((fp.x - rr + o0) / cell) - 1, 0, N - 1)
+	var x1 := clampi(int((fp.x + rr + o0) / cell) + 1, 0, N - 1)
+	var z0 := clampi(int((fp.z - rr + o0) / cell) - 1, 0, N - 1)
+	var z1 := clampi(int((fp.z + rr + o0) / cell) + 1, 0, N - 1)
+	var e := clear + cell * 0.35
+	var offs := [Vector3.ZERO, Vector3(e, 0, 0), Vector3(-e, 0, 0), Vector3(0, 0, e), Vector3(0, 0, -e)]
+	for iz in range(z0, z1 + 1):
+		for ix in range(x0, x1 + 1):
+			var i := iz * N + ix
+			if free[i] == 0:
+				continue
+			var rel := Vector3((float(ix) + 0.5) * cell - o0 - fp.x, 0.0, (float(iz) + 0.5) * cell - o0 - fp.z)
+			if rel.length() > rr:
+				continue
+			for o in offs:
+				if CloudShape.inside(f, rel + o):
+					free[i] = 0
+					break
+
+
+## True when the cloud's drawn lobes (plane height) keep `w` clear of every
+## tunnel segment: points along each segment's centre line and both edges.
+static func _fill_clear_of(f: Dictionary, segs: Array, w: float) -> bool:
+	var fp: Vector3 = f.pos
+	var r: float = float(f.radius)
+	for sg in segs:
+		var a: Vector3 = sg[0]
+		var b: Vector3 = sg[1]
+		a.y = 0.0
+		b.y = 0.0
+		if _seg_dist(a, b, Vector3(fp.x, 0.0, fp.z)) > r + w:
+			continue
+		var d := b - a
+		var L := d.length()
+		if L < 1.0:
+			continue
+		var u := d / L
+		var side := Vector3(-u.z, 0.0, u.x) * w
+		var n := maxi(2, int(L / (w * 0.5)))
+		for k in n + 1:
+			var p := a + d * (float(k) / float(n))
+			for q in [p, p + side, p - side]:
+				var rel: Vector3 = q - fp
+				rel.y = 0.0
+				if rel.length() < r and CloudShape.inside(f, rel):
+					return false
+	return true
+
+
 static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true, lo_frac := -1.0, clear := 1500.0, path_out = null) -> float:
 	var R := radius_of(s)
 	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane") if with_region else []
@@ -2111,6 +2178,9 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 	for f in lane:
 		var fx: float = f.pos.x
 		var fz: float = f.pos.z
+		if str(f.get("shape", "")) == "fill":
+			_stamp_lobes(f, free, N, cell, o0, clear)
+			continue
 		var rr: float = float(f.radius) * 0.9 + clear
 		var x0 := clampi(int((fx - rr + o0) / cell) - 1, 0, N - 1)
 		var x1 := clampi(int((fx + rr + o0) / cell) + 1, 0, N - 1)

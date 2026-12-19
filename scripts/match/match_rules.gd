@@ -2807,9 +2807,33 @@ func take_galaxy_shots(prefix: String) -> void:
 				var aim: Vector3 = sy.offset
 				var tun: Array = sy.get("fill_tunnels", [])
 				if tun.size() >= 8:
-					# Midway along the first gate's tunnel, looking along it.
-					at = sy.offset + (tun[3][1] as Vector3)
-					aim = sy.offset + (tun[6][1] as Vector3)
+					# Inside a real tunnel (vision): the segment with cloud on both
+					# sides nearest its middle, looking along it.
+					var Rt: float = GalaxyGen.radius_of(sy)
+					var wt: float = Rt * GalaxyGen.FILL_TUNNEL
+					var fills: Array = sy.features.filter(func(f): return str(f.get("shape", "")) == "fill")
+					var best := -1.0
+					for sg in tun:
+						var a0: Vector3 = sg[0]
+						var b0: Vector3 = sg[1]
+						if a0.distance_to(b0) < wt:
+							continue
+						var u: Vector3 = (b0 - a0).normalized()
+						var side := Vector3(-u.z, 0, u.x)
+						var score := 0.0
+						for fr in [0.35, 0.5, 0.65]:
+							var m: Vector3 = a0.lerp(b0, fr)
+							for sd in [-1.0, 1.0]:
+								for kd in [1.2, 1.6, 2.2]:
+									var pt: Vector3 = m + side * sd * wt * kd
+									for f in fills:
+										if CloudShape.inside(f, pt - (f.pos as Vector3)):
+											score += 1.0 / kd
+											break
+						if score > best:
+							best = score
+							at = sy.offset + a0.lerp(b0, 0.35)
+							aim = sy.offset + b0
 				var lim_at := -1.0
 				for a in OS.get_cmdline_user_args():
 					if a == "--shot-limit":
