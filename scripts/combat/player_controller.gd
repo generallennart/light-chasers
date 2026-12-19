@@ -2069,7 +2069,14 @@ func _walk_camera_place() -> void:
 	var x: Transform3D = Smooth.xf(inside)
 	_camera.global_position = x * _walk_cam_at[1]
 	var fwd: Vector3 = x.basis.orthonormalized() * _walk_cam_at[2]
-	_camera.look_at(_camera.global_position + fwd, x.basis.y.normalized())
+	# Set the basis from the direction itself, never via look_at(position +
+	# fwd): far out (galaxy coordinates in the 100 km range) the one metre
+	# added is lost in float precision and look_at fails ("origin and target
+	# are in the same position", QA r14: 114 errors).
+	var up: Vector3 = x.basis.y.normalized()
+	if fwd.length_squared() < 1e-8 or absf(fwd.normalized().dot(up)) > 0.999:
+		return
+	_camera.global_basis = Basis.looking_at(fwd.normalized(), up)
 
 
 ## With Smooth on the camera moves every drawn frame (in _process) on the
