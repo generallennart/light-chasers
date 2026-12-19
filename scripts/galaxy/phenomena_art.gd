@@ -1140,6 +1140,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
 	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
 	m.set_shader_parameter("rim_lit", float(opts.get("rim", 0.0)))
+	m.set_shader_parameter("shell", 1.0 if f.get("shell", false) else 0.0)
 	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
 	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
@@ -1175,7 +1176,10 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# its own hue; for deutan/protan eyes it reads light warm, apart from
 			# dust's dark dull brown and ion blue by lightness too (vision r5).
 			n.add_child(cloud(f, Color(0.78, 0.42, 0.4), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0, "lit": 1.0}))
-			n.add_child(NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27)))
+			var nf := NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27))
+			if f.get("shell", false):
+				nf.tint2 = Color(0.2, 0.3, 0.29, 1.0)   # planetary nebula shell: teal toward the core
+			n.add_child(nf)
 			n.add_child(label("GLOWING NEBULA · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
 			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0, "rim": 1.0}))
