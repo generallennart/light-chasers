@@ -154,6 +154,13 @@ func time_until(cond: Callable, limit: float) -> float:
 # --- Scenarios --------------------------------------------------------------------
 
 func _run() -> void:
+	# The loading cover pauses the match (loading_screen._hold_match) until it lifts:
+	# act only once the match runs, or clicks land on the cover.
+	# The cover may come up a few frames after the match starts: wait for it to go.
+	var t0 := Time.get_ticks_msec()
+	while (get_tree().paused or LoadingScreen.active != null) and Time.get_ticks_msec() - t0 < 120000:
+		await get_tree().process_frame
+	print("[playtest] loading cover off")
 	await wait(2.0)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await wait(0.5)
