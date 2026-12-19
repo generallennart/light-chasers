@@ -208,6 +208,7 @@ var _in_storm := false
 var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
+var _region_soot := false   # in a carbon star its dust is soot
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
 
@@ -252,6 +253,7 @@ func _fog() -> void:
 	_region = ""
 	if ms and ms.alive and not ms.get("stowed"):
 		_region = _region_at(g, ms.global_position, g.ship_system(ms))
+		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 	# System edge (galaxy-variety's rule): say so on the plate and point home.
 	_edge_name = ""
 	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
@@ -276,11 +278,14 @@ func _fog() -> void:
 				Clarity.fog_kind = "DARK NEBULA"
 			"nebula_emission":
 				Clarity.fog_kind = "GLOWING NEBULA"
+		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
+			Clarity.fog_kind = "SOOT CLOUD"
 	if Clarity.fog_kind != "":
 		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
 	# No ship of your own (dead, spectating): the region where the view is.
 	if _region == "" and not (ms and ms.alive):
 		_region = _region_at(g, at, sys)
+		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
 
 
 func _region_at(g, pos: Vector3, sys: int) -> String:
@@ -357,7 +362,10 @@ func _draw_fog() -> void:
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _region != "":
-		lines.append(str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED))))
+		var rl := str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED)))
+		if _region == "dust" and _region_soot:
+			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
+		lines.append(rl)
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_name != "":

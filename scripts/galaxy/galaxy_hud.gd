@@ -1019,7 +1019,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 					if _static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
 						big = g2
 				seen[nm] = true
-				_ml(to_map.call(big.pos), 6, nm.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9))
+				var word: String = "SOOT CLOUD" if str(f.kind) == "dust" and str(sys.type) == "carbon_star" else nm.to_upper()
+				_ml(to_map.call(big.pos), 6, word, 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
 		if not known and str(f.kind) != "companion":
 			continue   # small or unusual things wait for a visit (a companion star is seen from afar)

@@ -604,6 +604,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				root.add_child(bl)
 			continue
 		var fnode := PhenomenaArt.feature(f, s.id)
+		if str(f.kind) == "dust" and str(s.type) == "carbon_star":
+			# A carbon star's dust is soot: its own name and effect (one name
+			# on label, plate and map; number from Phenomena.SOOT_SIGHT).
+			for ch in fnode.get_children():
+				if ch is Label3D:
+					ch.text = SOOT_LINE % roundi(Phenomena.SOOT_SIGHT)
 		root.add_child(fnode)
 		if f.has("motion") or f.has("orbit"):
 			_moving_nodes.append([fnode, s.id, fi])
@@ -2005,6 +2011,10 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
+
+
+## A carbon star's dust clouds (world label; voice in docs/hud-voice.md).
+const SOOT_LINE := "SOOT CLOUD · slows you, hides ships past %d m"
 
 
 ## Hazard world labels ("NAME · effect") shown at once, nearest first.

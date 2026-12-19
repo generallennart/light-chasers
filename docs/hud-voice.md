@@ -82,7 +82,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 |---|---|---|---|
 | emission | `GLOWING NEBULA · hides ships past {N} m` (plate: `GLOWING NEBULA · you see only {N} m`) | GLOWING NEBULA | Phenomena.EMISSION_SIGHT |
 | dark | `DARK NEBULA · hides ships past {N} m` (plate: `DARK NEBULA · you see only {N} m`) | DARK NEBULA | Phenomena.DARK_SIGHT |
-| soot (carbon star) | `SOOT CLOUD · slows you, blinds sensors` (plate adds `past {N} m` once soot cuts sight) | SOOT CLOUD | soot sight constant (variety) |
+| soot (carbon star's dust) | `SOOT CLOUD · slows you, hides ships past {N} m` (plate: `SOOT CLOUD · you see only {N} m` + `SOOT CLOUD · slows you, grit hurts above 40 m/s`) | SOOT CLOUD | Phenomena.SOOT_SIGHT |
 | dust | `DUST CLOUD · slows you, grit hurts` (plate: `... grit hurts above {N} m/s`) | DUST CLOUD | Phenomena.GRIT_SPEED |
 | wind shell (Wolf-Rayet) | `STELLAR WIND · pushes you outward` | STELLAR WIND | push strength (variety) |
 | protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | - |
