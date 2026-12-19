@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # LAN guard (QA r16, vision): when the host ends the game the client's menu
-# says "The host ended the game."; when the host vanishes (killed) it says
-# "Lost connection to the host.". Usage: tools/host_leave_lan.sh [godot]
+# shows the notice "The host ended the game." in view; when the host vanishes
+# (killed) it shows "Lost connection to the host." within 10 s. It says
+# The ended client runs under xvfb at 1280x720 (the notice must be in that
+# view); the lost client runs headless for honest timing (HOST NOT RESPONDING
+# within 4.5 s, back in the menu by 20 s). Usage: tools/host_leave_lan.sh [godot]
 set -uo pipefail
 GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,7 +12,7 @@ FAIL=0
 "$GODOT" --headless --path "$ROOT" -- --host --name=HostBot --host-leave-test=host > /tmp/lc_hl_host.log 2>&1 &
 HOST=$!
 sleep 2
-timeout 150 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --host-leave-test=ended > /tmp/lc_hl_client.log 2>&1 || FAIL=1
+timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --rendering-driver opengl3 --path "$ROOT" --resolution 1280x720 -- --play --name=ClientBot --host-leave-test=ended > /tmp/lc_hl_client.log 2>&1 || FAIL=1
 wait $HOST
 grep -h "HOSTLEAVE" /tmp/lc_hl_host.log /tmp/lc_hl_client.log
 # Host killed: no goodbye, the client times out.
@@ -18,7 +21,7 @@ HOST=$!
 sleep 2
 timeout 150 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --host-leave-test=lost > /tmp/lc_hl_client2.log 2>&1 &
 CLIENT=$!
-sleep 15
+for i in $(seq 1 300); do grep -q "HOSTLEAVE client joined" /tmp/lc_hl_client2.log 2>/dev/null && break; sleep 0.2; done
 kill -9 $HOST 2>/dev/null
 wait $CLIENT || FAIL=1
 grep -h "HOSTLEAVE" /tmp/lc_hl_client2.log
