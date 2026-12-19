@@ -2203,6 +2203,10 @@ func _hide_space_labels() -> void:
 		stack.append_array(n.get_children())
 
 
+## Sideways gap a hazard line keeps from labels on its row (px).
+const SAME_ROW_GAP := 56.0
+
+
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
 		return
@@ -2306,6 +2310,7 @@ func _declutter_labels() -> void:
 		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
+	var kept_lines: Array = []   # [tip, dot] of every kept leader
 	var flat: Array = []
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
@@ -2341,6 +2346,7 @@ func _declutter_labels() -> void:
 						steps.append(Vector2(r0.size.x * fx, r0.size.y * 1.1 * kk))
 		var r: Rect2 = r0
 		var clash := true
+		var plain_dv = null   # first spot whose only fault is its leader
 		for dv in steps:
 			r = Rect2(r0.position + dv, r0.size)
 			clash = _label_blocked(r) or Clarity.under_marks(r)   # combat marks win
@@ -2362,8 +2368,12 @@ func _declutter_labels() -> void:
 						clash = true
 						break
 			if not clash:
+				# Two lines side by side on one row read as one sentence
+				# (vision, shell arrival: "HEAT BAND ... STAR ..."): a hazard
+				# line keeps a wide gap sideways from every kept label.
+				var rk: Rect2 = r.grow_individual(SAME_ROW_GAP, 0.0, SAME_ROW_GAP, 0.0) if hazard else r
 				for o in kept:
-					if o.intersects(r):
+					if o.intersects(rk):
 						clash = true
 						break
 			# A compass letter is the least of all: it gives way to any star
@@ -2371,17 +2381,38 @@ func _declutter_labels() -> void:
 			# marks on one sun read as clutter).
 			if not clash and it[1].has_meta("compass"):
 				clash = not compass_clear(r, kept, discs)
+			# Leaders keep clear of other labels both ways (vision, shell
+			# arrival: HEAT BAND's leader ran along STAR's plate onto a dot
+			# beside it and the two read as one line).
+			if not clash and _touches_leaders(r, kept_lines):
+				clash = true
+			if not clash:
+				var lead = it[5] if it[5] != null else (it[3] if dv != Vector2.ZERO else null)
+				if lead != null and _leader_crosses(r, lead, kept):
+					if plain_dv == null:
+						plain_dv = dv
+					clash = true
 			if not clash:
 				if dv != Vector2.ZERO:
 					if it[5] == null:
 						it[5] = it[3]   # leader back to where it belongs
 					it[3] = it[3] + dv
 				break
+		# Only its leader would touch another label: show it at that spot
+		# WITHOUT leader and dot (a hazard line never vanishes; a plain
+		# label beside the thing still reads).
+		if clash and plain_dv != null:
+			r = Rect2(r0.position + plain_dv, r0.size)
+			it[3] = it[3] + plain_dv
+			it[5] = null
+			clash = false
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
 		it[1].set_meta("declutter_hidden", true)
 		if not clash:
 			kept.append(r)
+			if it[5] != null:
+				kept_lines.append([_leader_tip(r, it[5]), it[5]])
 			if kind != "":
 				kinds[kind] = true
 				hazards_shown += 1
@@ -2390,6 +2421,72 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## Guard: labels drawn this frame whose leader or dot touches ANOTHER
+## label's box (same box math as _draw_flat_labels). Texts of the faults.
+func leader_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var boxes: Array = []
+	for it in _flat_labels:
+		var fs: int = it[3]
+		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
+		boxes.append(Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3)))
+	var bad: Array = []
+	for i in _flat_labels.size():
+		var dot = _flat_labels[i][4]
+		if dot == null:
+			continue
+		var tip := _leader_tip(boxes[i], dot)
+		for j in boxes.size():
+			if j == i:
+				continue
+			var o: Rect2 = boxes[j]
+			if o.grow(2.0).has_point(dot) or (tip.distance_to(dot) > 10.0 and _seg_hits_rect(tip, dot, o.grow(2.0))):
+				bad.append("%s -> %s" % [str(_flat_labels[i][0]).get_slice(" · ", 0), str(_flat_labels[j][0]).get_slice(" · ", 0)])
+	return bad
+
+
+## Where a label's leader leaves its plate (same rule as _draw_flat_labels).
+static func _leader_tip(r: Rect2, dot: Vector2) -> Vector2:
+	return Vector2(clampf(dot.x, r.position.x, r.end.x), r.end.y if dot.y > r.end.y else r.position.y)
+
+
+## Does a segment come within the rect (edges or inside)?
+static func _seg_hits_rect(a: Vector2, b: Vector2, r: Rect2) -> bool:
+	if r.has_point(a) or r.has_point(b):
+		return true
+	var c := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for i in 4:
+		if Geometry2D.segment_intersects_segment(a, b, c[i], c[(i + 1) % 4]) != null:
+			return true
+	return false
+
+
+## A label at `r` whose leader runs to `dot`: does the leader or its dot
+## touch a kept label (6 px clear; a leader shorter than the draw's 10 px
+## is not drawn)?
+static func _leader_crosses(r: Rect2, dot: Vector2, kept: Array[Rect2]) -> bool:
+	var tip := _leader_tip(r, dot)
+	var drawn := tip.distance_to(dot) > 10.0 and not r.has_point(dot)
+	for o in kept:
+		if o.grow(8.0).has_point(dot):
+			return true
+		if drawn and _seg_hits_rect(tip, dot, o.grow(6.0)):
+			return true
+	return false
+
+
+## A new label at `r` sits on a kept label's leader or dot.
+static func _touches_leaders(r: Rect2, lines: Array) -> bool:
+	var g := r.grow(6.0)
+	for ln in lines:
+		if g.grow(2.0).has_point(ln[1]):
+			return true
+		if (ln[0] as Vector2).distance_to(ln[1]) > 10.0 and _seg_hits_rect(ln[0], ln[1], g):
+			return true
+	return false
+
 
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to

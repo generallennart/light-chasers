@@ -3167,4 +3167,9 @@ func take_galaxy_shots(prefix: String) -> void:
 				var nr: Array = arena.economy.view.hud._notice_rects
 				ok = not nr.is_empty() and Clarity.under_hud(nr[0])
 			print("NOTICE GUARD %s" % ("PASS" if ok else "FAIL: the yard notice is not a HUD block"))
+		if mode == 0 and "--leader-guard" in OS.get_cmdline_user_args():
+			# Windowed guard (variety's shell arrival, clarity): no world
+			# label's leader or dot touches another label.
+			var bad: Array = galaxy.leader_faults()
+			print("LEADER GUARD %s (%d labels)" % ["PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad), galaxy._flat_labels.size()])
 	get_tree().quit(0)
