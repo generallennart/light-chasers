@@ -374,6 +374,8 @@ func _run() -> void:
 			await _skyjump(int(a.trim_prefix("--perf-skyjump=")))
 		if a.begins_with("--perf-cruise="):
 			await _cruisetest(float(a.trim_prefix("--perf-cruise=")))
+		if a == "--perf-lane":
+			await _lanetest()
 	var base := await _measure(win)
 	_say(_fmt("BASELINE", base))
 	if ablate:
@@ -687,3 +689,103 @@ func _skyjump(wait: int) -> void:
 		mx = maxf(mx, x[0])
 	_say("skyjump: view system now %d" % g.view_system)
 	_say("skyjump: arrived; worst frame in the next 4 s %.0f ms" % mx)
+
+
+## --perf-lane (variety ask 18 Dec): jump into the neighbouring "common"
+## system, then frame cost Low/High at: arrival looking in, inside a lane
+## cloud looking along the lane, outside looking through it, cruising along
+## it, and a fight inside it. LANE_AT="x,y,z" (system-local) names the cloud
+## centre on a build without lanes (baseline).
+func _lanetest() -> void:
+	var g = arena.galaxy
+	var ctl = arena.get_node("Controller")
+	var me: Dictionary = ctl.my()
+	var sh = arena.ships.get(me.get("ship", 0))
+	var from: int = g.ship_system(sh)
+	var to := -1
+	for l in g.system(from).links:
+		if str(g.system(l).type) == (OS.get_environment("LANE_TYPE") if OS.has_environment("LANE_TYPE") else "common"):
+			to = l
+	if to < 0:
+		_say("lanetest: no common neighbour of %d" % from)
+		return
+	sh.global_position = g.jump_point(from, to)
+	g.on_jump(sh, to)
+	var sy: Dictionary = g.system(to)
+	var c: Vector3 = sy.offset
+	await _wait(3.0)
+	var cc: Vector3
+	var cr := 0.0
+	if sy.has("lane"):
+		var lc: Array = sy.features.filter(func(f): return f.get("region", "") == "lane")
+		var mid: Dictionary = lc[lc.size() / 2]
+		cc = mid.pos
+		cr = float(mid.radius)
+		_say("lanetest lane %s: %d clouds, cloud_r %.0f, rr %.0f, cover %.0f%%; mid cloud at %s r %.0f" % [str(sy.lane.kind), lc.size(), float(sy.lane.get("cloud_r", 0.0)), float(sy.lane.get("rr", 0.0)), 100.0 * float(sy.lane.get("cover", 0.0)), str(cc), cr])
+	else:
+		var p := OS.get_environment("LANE_AT").split(",")
+		cc = Vector3(float(p[0]), float(p[1]), float(p[2]))
+		cr = float(OS.get_environment("LANE_R"))
+		_say("lanetest: no lane (baseline); same spots, cloud at %s r %.0f" % [str(cc), cr])
+	var cw: Vector3 = c + cc
+	var tan: Vector3 = cc.normalized().cross(Vector3.UP)
+	var arrive: Vector3 = sh.global_position
+	var spots := [
+		["arrive", arrive, c],
+		["inside", cw - tan * 0.3 * cr + Vector3(0, 30, 0), cw + tan * cr],
+		["outside", cw + cc.normalized() * cr * 1.4 + Vector3(0, 200, 0), cw],
+	]
+	for spot in spots:
+		get_tree().paused = false
+		for i in 20:
+			g.place(sh, to, spot[1])
+			sh.velocity = Vector3.ZERO
+			sh.ang_velocity = Vector3.ZERO
+			sh.look_at(spot[2], Vector3.UP)
+			await get_tree().process_frame
+		get_tree().paused = true
+		for lv in ([Quality.LOW] if OS.has_environment("LANE_LOW_ONLY") else [Quality.LOW, Quality.HIGH]):
+			Quality.set_level(lv)
+			await _wait(1.5)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_lane_%s%d.png" % [spot[0], lv])
+			_say(_fmt("LANE %s %s" % [spot[0], Quality.NAMES[lv]], await _measure(win)))
+	get_tree().paused = false
+	# Cruise along the lane (starts at the cloud's back edge, nose along it).
+	for lv in ([Quality.LOW] if OS.has_environment("LANE_LOW_ONLY") else [Quality.LOW, Quality.HIGH]):
+		Quality.set_level(lv)
+		g.place(sh, to, cw - tan * cr * 0.9)
+		sh.velocity = Vector3.ZERO
+		sh.ang_velocity = Vector3.ZERO
+		sh.look_at(cw + tan * cr, Vector3.UP)
+		ctl.dev_input = {"pilot": 1, "lock": false, "heading": tan, "move": Vector3(0, 0, -1), "volley": 0, "cruise": true}
+		await _wait(2.0)
+		var m := await _measure(win)
+		_say(_fmt("LANE cruise %s (%.0f m/s, %.0f m from cloud centre)" % [Quality.NAMES[lv], sh.velocity.length(), sh.global_position.distance_to(cw)], m))
+		ctl.dev_input = {}
+	# A fight inside the cloud: the enemy bots brought in 180 m off.
+	var foes: Array = []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if is_instance_valid(o) and o.alive and o.team != sh.team:
+			foes.append(o)
+	var k := 0
+	for o in foes.slice(0, 3):
+		g.place(o, to, cw + tan * (180.0 + 60.0 * k) + Vector3(0, 20 * k, 0))
+		o.velocity = Vector3.ZERO
+		k += 1
+	g.place(sh, to, cw)
+	sh.velocity = Vector3.ZERO
+	sh.look_at(cw + tan * 200.0, Vector3.UP)
+	_say("lanetest fight: %d foes brought in" % k)
+	for lv in ([Quality.LOW] if OS.has_environment("LANE_LOW_ONLY") else [Quality.LOW, Quality.HIGH]):
+		Quality.set_level(lv)
+		await _wait(1.0)
+		var m := await _measure(win)
+		var near := 0
+		for o in foes:
+			if is_instance_valid(o) and o.alive and int(o.system) == to and o.global_position.distance_to(sh.global_position) < 1500.0:
+				near += 1
+		_say(_fmt("LANE fight %s (%d foes within 1.5 km, %.0f m from cloud centre)" % [Quality.NAMES[lv], near, sh.global_position.distance_to(cw)], m))
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_lane_fight.png")
