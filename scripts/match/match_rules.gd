@@ -1801,7 +1801,7 @@ func run_cruise_test() -> void:
 	# while held; a neutral NPC miner near you is no fight.
 	ship.velocity = Vector3.ZERO
 	await run.call(0.0, 1.0, 2.0)
-	ship.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	ship.set_meta("last_fire", Defs.game_time())
 	await run.call(2.0, 0.0, 2.0)
 	if ship.cruise:
 		return fail.call("cruise started inside a fight")
@@ -1814,7 +1814,7 @@ func run_cruise_test() -> void:
 	ship.set_meta("test_helm", helm.call(true))
 	for k in 30:
 		await get_tree().physics_frame
-	ship.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	ship.set_meta("last_fire", Defs.game_time())
 	for k in 20:
 		await get_tree().physics_frame
 	if not ship.cruise:
