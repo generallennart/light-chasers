@@ -144,17 +144,17 @@ func _run() -> void:
 	await _wait(1.0)
 	_log("cold open: START HERE, Pod, %s" % DesignLib.class_of(b._design().cells))
 	await _wait(2.5)   # reads START HERE
-	_log("reads START HERE (3 lines) and CHECKS: 1 NO HATCH")
+	_log("reads START HERE (3 lines) and CHECKS: %s" % _issue_tags())
 	# A gun: Weapons, Laser S, beside the cockpit (mirror gives two).
 	await _press("Weapons")
 	await _wait(0.6)
 	await _tile("laser")
 	_log("picked Laser S; reads YOU HOLD")
 	await _wait(1.6)
-	await _move(_cell(Vector3i(1, 0, -3)))
+	await _move(_cell(Vector3i(1, 0, -2)))
 	await _wait(1.2)
 	_log("hovers beside the cockpit: card says '%s'" % _card_hint())
-	await _click(_cell(Vector3i(1, 0, -3)))
+	await _click(_cell(Vector3i(1, 0, -2)))
 	await _wait(0.8)
 	_log("placed: status '%s'" % _status())
 	# Side thrusters so it strafes (the tips said NO STRAFE).
@@ -162,7 +162,7 @@ func _run() -> void:
 	await _wait(0.6)
 	await _tile("thruster_s")
 	await _wait(1.2)
-	var spot := Vector3i(-2, 0, 1)
+	var spot := Vector3i(-1, 0, 0)
 	await _move(_cell(spot))
 	await _wait(1.0)
 	_log("hovers small thruster at the flank: '%s'" % _card_hint())
@@ -244,12 +244,15 @@ func _fly() -> void:
 	lmb.pressed = true
 	lmb.position = Vector2(640, 360)
 	Input.parse_input_event(lmb)
-	_log("holds LMB: fires, keeps W held to close in")
-	for i in 22:
+	_log("holds LMB: fires")
+	for i in 16:
 		await _wait(1.0)
 		var ar = get_tree().current_scene
-		if ar and ar.has_method("get") and i % 5 == 0:
-			_log("closing in")
+		if ar and i == 3:
+			w = w.duplicate()
+			w.pressed = false
+			Input.parse_input_event(w)
+			_log("lets go of W")
 	lmb = lmb.duplicate()
 	lmb.pressed = false
 	Input.parse_input_event(lmb)

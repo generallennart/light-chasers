@@ -1058,6 +1058,19 @@ static func check(d: Dictionary) -> Dictionary:
 					(" (" + what + ")") if what != "" else "",
 					("Fix adds the %s of the shortest walk." % ("door" if wanted.size() == 1 else "%d doors" % wanted.size())) if not wanted.is_empty() else "Press D and click a wall to build one."],
 					shut, {"doors": wanted} if not wanted.is_empty() else {})
+	# Pilot guns and the cockpit battery (vision 2026-12-19 (f), cold run 1:
+	# LOW BATTERY 35 s into a first flight came out of the blue).
+	var pilot_guns := cells.filter(func(c): return is_weapon(c[0]) and str(c[4]) == "helm" and not (c.size() > 7 and c[7]))
+	if not pilot_guns.is_empty():
+		var bat := 0
+		var src := "reactor"
+		for c in cells:
+			bat = maxi(bat, int(Defs.MODULES[c[0]].get("battery", 0)) if int(Defs.MODULES[c[0]].get("cp_supply", 0)) > 0 else 0)
+			if str(c[0]).begins_with("core"):
+				src = "power core"
+		if bat > 0:
+			var vol := int(floor(bat / Supply.PILOT_VOLLEY_COST))
+			add.call("pilot_battery", ADVICE, "PILOT GUNS", "Your pilot guns fire from the cockpit's battery: %d volleys, then someone carries a fresh battery from the %s. Flying alone, that someone is you." % [vol, src])
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
 		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a cockpit (10)." % [s.cp_cost, s.cp_supply])

@@ -4094,8 +4094,9 @@ func _draw_editor_now() -> void:
 	ship = ship.grow_individual(24, 34, 70, 10)   # mark labels sit above-right
 	var spots := [Rect2(ed.size.x - kw - 14.0, 8, kw, kh), Rect2(8, 8, kw, kh)]
 	var key_r := Rect2()
+	var front := _front_rect().grow(4.0)
 	for r: Rect2 in spots:
-		if ship.size == Vector2.ZERO or not r.intersects(ship):
+		if (ship.size == Vector2.ZERO or not r.intersects(ship)) and not r.intersects(front):
 			key_r = r
 			break
 	if key_r.size == Vector2.ZERO:
@@ -4916,6 +4917,7 @@ func _test(anyway := false) -> void:
 	if not Net.settings.has("mode_before_test"):
 		Net.settings["mode_before_test"] = str(Net.settings.get("mode", "galaxy"))
 	Net.settings.mode = "test"
+	Net.settings["test_flight"] = true
 	Net.settings.my_ship = design_name
 	Net.settings.enemy_ship = _enemy_pick.get_item_text(_enemy_pick.selected)
 	Net.settings.swap = false
@@ -4931,6 +4933,16 @@ func _test(anyway := false) -> void:
 var _fly_dlg: ConfirmationDialog
 
 
+## What a problem is about, in a name: the part on its first marked cell.
+func _issue_what(it: Dictionary) -> String:
+	for c in it.get("cells", []):
+		if c is Vector3i and _owner.has(c) and not _auto.has(_owner[c]):
+			var t: String = cells[_owner[c]][0]
+			if Defs.family(t) != "hull":
+				return _pname(t)
+	return ""
+
+
 func _ask_fly(stops: Array) -> void:
 	if _fly_dlg == null:
 		_fly_dlg = ConfirmationDialog.new()
@@ -4941,12 +4953,14 @@ func _ask_fly(stops: Array) -> void:
 		_fly_dlg.confirmed.connect(func(): _test(true))
 		_fly_dlg.canceled.connect(func(): if not _issues.is_empty(): _goto_issue(0))
 		add_child(_fly_dlg)
+	# Names only, one line each (vision 2026-12-19 (e)): the long lines are
+	# in CHECKS, Show me goes there.
 	var lines := []
-	for it in stops.slice(0, 5):
-		lines.append("%d  %s: %s" % [_issues.find(it) + 1, it.tag, it.text])
-	if stops.size() > 5:
-		lines.append("... and %d more" % (stops.size() - 5))
-	_fly_dlg.dialog_text = "\n\n".join(lines)
+	for it in stops.slice(0, 6):
+		lines.append("%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag))
+	if stops.size() > 6:
+		lines.append("... and %d more" % (stops.size() - 6))
+	_fly_dlg.dialog_text = "\n".join(lines) + "\n\nShow me: go to the first one.   Fly anyway: test it as it is."
 	_fly_dlg.dialog_autowrap = true
 	_fly_dlg.min_size = Vector2i(560, 0)
 	_fly_dlg.popup_centered()
@@ -4997,6 +5011,19 @@ func _screenshot(path: String) -> void:
 	# Only show a cursor ghost when the shot asks for one (--mouse=): a
 	# default ghost beside the hull read as a detached part (QA round 4).
 	for a in OS.get_cmdline_user_args():
+		if a == "--hand-skin":
+			# Dev shots: the skin as armour placed by hand (auto skin off).
+			for q in _auto.keys():
+				if cells.has(q) and cells[q][0] != "armor":
+					cells.erase(q)
+			_auto.clear()
+			auto_skin = false
+			_rebuild_owner()
+			_rebuild()
+	for a in OS.get_cmdline_user_args():
+		if a == "--ask-fly":
+			# Dev shots: press TEST FLIGHT (the problems dialog when there are any).
+			(func(): await get_tree().process_frame; _refresh_info_now(); _test()).call_deferred()
 		if a == "--fix-stops":
 			# Dev shots: press Fix on every must-fix line that has one.
 			for n in 6:

@@ -29,6 +29,7 @@ func _ready() -> void:
 	if Net.settings.has("mode_before_test"):
 		Net.settings.mode = Net.settings["mode_before_test"]
 		Net.settings.erase("mode_before_test")
+	Net.settings.erase("test_flight")
 	_build_ui()
 	Net.games_changed.connect(_refresh_games)
 	Net.session_started.connect(_on_session_started)
