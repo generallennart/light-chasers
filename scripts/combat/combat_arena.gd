@@ -1968,10 +1968,15 @@ func _update_avatars() -> void:
 		var socket := "carry"
 		var amount := -1.0
 		var job: String = str(act.get("kind", "")) if fixing else ""
+		var working := false
 		if show == "repair_tool":
 			# Hands-on (rooms-alive r2): into the panel at a part, low over
 			# a breach; the plain tool pose otherwise (fire without a bottle).
-			pose = work_pose(job)
+			# Lift 2 (vision: only real work shows): at a part the hands move
+			# and the tip sparks only while its HP really rises; no parts,
+			# done or blocked = the tool held still.
+			working = job != "repair" or work_moving(a, act)
+			pose = work_pose(job) if working else "idle"
 			socket = "hand_r"
 		elif show == "extinguisher":
 			pose = "spray" if fixing else pose
@@ -2006,8 +2011,51 @@ func _update_avatars() -> void:
 			a.set_meta("socket", socket)
 			a.set_meta("held_node", prop)
 		RoomArt.crew_pose(body, pose, spd, now, amount)
+		_tool_sparks(prop if show == "repair_tool" else null, working and job == "repair")
 		# Basic scanners show rooms, not people.
 		a.visible = inside.detail >= 2
+
+
+## Lift 2: does the job in `act` really move forward? True while its
+## progress (act.frac: part HP share, or sabotage share) rose within the last
+## WORK_CUE_HOLD game seconds for the same job. Remote crew report frac in
+## steps of 0.01, so the hold bridges the gaps between steps.
+const WORK_CUE_HOLD := 0.35
+
+static func work_moving(a: Node, act: Dictionary) -> bool:
+	var now := Defs.game_time()
+	var key := "%s|%s" % [act.get("kind", ""), act.get("label", "")]
+	var f := float(act.get("frac", -1.0))
+	var last: Array = a.get_meta("work_seen", ["", -1.0])
+	if str(last[0]) != key:
+		a.set_meta("work_moved", -99.0)
+	elif f > float(last[1]) + 0.00001:
+		a.set_meta("work_moved", now)
+	a.set_meta("work_seen", [key, f])
+	return now - float(a.get_meta("work_moved", -99.0)) < WORK_CUE_HOLD
+
+
+## Pale flecks at the repair tool's tip while the work moves (made once per
+## tool, emitting toggled only on change).
+func _tool_sparks(prop: Node3D, on: bool) -> void:
+	if prop == null:
+		return
+	var sp: CPUParticles3D = prop.get_meta("work_sparks") if prop.has_meta("work_sparks") else null
+	if sp == null:
+		if not on:
+			return
+		sp = RoomArt.work_sparks()
+		var box := CrewProps._aabb(prop, Transform3D())
+		# The grip is the prop's origin: the tip is the far end of its
+		# longest side.
+		var ax := box.get_longest_axis_index()
+		var tip := box.get_center()
+		tip[ax] = box.end[ax] if absf(box.end[ax]) >= absf(box.position[ax]) else box.position[ax]
+		sp.position = tip
+		prop.add_child(sp)
+		prop.set_meta("work_sparks", sp)
+	if sp.emitting != on:
+		sp.emitting = on
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -4905,10 +4953,17 @@ func _take_screenshots(prefix: String) -> void:
 						if a6.begins_with("--shot-doom="):
 							for k6 in sh.types.size():
 								if Defs.family(sh.types[k6]) == a6.trim_prefix("--shot-doom="):
-									sh.set_module_hp(k6, 0.0)
+									# --doom-hp=F: worn to F of max instead of broken
+									# (lift 2 clip: the repair finishes on screen).
+									var hp6 := 0.0
+									for a14 in OS.get_cmdline_user_args():
+										if a14.begins_with("--doom-hp="):
+											hp6 = sh.max_hp[k6] * float(a14.trim_prefix("--doom-hp="))
+									sh.set_module_hp(k6, hp6)
 									if sh.ruin_shown.size() != sh.types.size():
 										sh.ruin_shown.resize(sh.types.size())
-									sh.ruin_shown[k6] = 3
+									if hp6 <= 0.0:
+										sh.ruin_shown[k6] = 3
 									# Stand beside it so the shot shows it.
 									if controller:
 										var near6: Vector3i = sh.cells_of(k6)[0]
@@ -4918,7 +4973,11 @@ func _take_screenshots(prefix: String) -> void:
 												break
 										var at6 := Interior.tile_center(near6)
 										controller.teleport(at6)
-										var to6 := Interior.tile_center(sh.cells_of(k6)[0]) - at6
+										var mid6 := Vector3.ZERO
+										for c6 in sh.cells_of(k6):
+											mid6 += Interior.tile_center(Vector3i(c6))
+										mid6 /= float(sh.cells_of(k6).size())
+										var to6 := mid6 - at6
 										controller._face_yaw = atan2(-to6.x, -to6.z)
 										if _dev_work == "repair":
 											controller.bot_keys[Keybinds.key("fix")] = true   # really hold R
