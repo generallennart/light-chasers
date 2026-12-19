@@ -1958,6 +1958,10 @@ func _draw_flat_labels() -> void:
 		var at: Vector2 = pl[1]
 		var box: Rect2 = pl[2]
 		var fs: int = it[3]
+		# Never over the big notice line, even on the frame it appears
+		# (HUD thread, QA r14: the compass "S" printed over SCOUTING).
+		if Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(box):
+			continue
 		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
 		# enough to hide a leader passing behind.
 		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))

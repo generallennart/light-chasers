@@ -4837,6 +4837,15 @@ func _run_crew_test() -> void:
 	var sb_src: String = FileAccess.get_file_as_string("res://scripts/clarity/ship_bar.gd")
 	if not sb_src.contains("var loud := st >= 2\n") or not sb_src.contains("\"NO STATION\" if _seat_lost(s, seat)"):
 		fails.append("ship bar: a fully LOST row must be loud, and a bot without a station says NO STATION")
+	# Guard (HUD thread, QA r14): beyond every gun's reach the weapon bar is
+	# never ready and says OUT OF RANGE; the spacewalk view names your ship
+	# when no hatch is near; notices step below the Tab info lines.
+	var vb14: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	if not vb14.contains("and not far") or not vb14.contains("OUT OF RANGE: %d m, reach %d m"):
+		fails.append("weapon bar: a target beyond reach must read OUT OF RANGE, never ready")
+	var pc14: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not pc14.contains("eva_home_word = \"YOUR SHIP\"") or not pc14.contains("Clarity.tab_info_rect.grow"):
+		fails.append("HUD: the spacewalk must point to YOUR SHIP at any distance, and notices must step below the Tab info lines")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
