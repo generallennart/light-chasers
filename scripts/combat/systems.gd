@@ -1500,6 +1500,76 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 	s.cruise = st == 2
 
 
+## Dust (QA R17, vision provisional): cruise never carries a ship into grit.
+## Dust ahead within the brake distance drops the cruise and brakes to just
+## under grit speed; inside dust a cruise will not start. Hand flight above
+## Phenomena.GRIT_SPEED stays possible and hurts (grit builds over seconds).
+## Returns true when the cruise key must count as let go.
+const DUST_NOTE := "CRUISE STOPPED: dust ahead, grit hurts above %d m/s"   # notice voice (clarity)
+const DUST_SAFE := 36.0           # brake target, m/s (under Phenomena.GRIT_SPEED)
+const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~1.3 s
+const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
+const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
+const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
+static func dust_note() -> String:
+	return DUST_NOTE % int(Phenomena.GRIT_SPEED)
+static func dust_ahead(g, s: Node, t: float) -> int:
+	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
+	var sys: Dictionary = g.system(g.ship_system(s))
+	var local: Vector3 = s.global_position - sys.offset
+	if Phenomena.grit_at(sys, local, t):
+		return 2
+	var spd: float = s.velocity.length()
+	# Slow (about to start a cruise): look along the nose, since a cruise
+	# from rest reaches hundreds of m/s within DUST_LOOK_MIN.
+	var dir: Vector3 = s.velocity / spd if spd > 5.0 else -s.global_basis.z
+	var look: float = maxf(spd * DUST_LOOK, DUST_LOOK_MIN) + spd / DUST_BRAKE
+	var n := clampi(int(look / 400.0), 4, 24)
+	for i in range(1, n + 1):
+		if Phenomena.grit_at(sys, local + dir * look * i / n, t):
+			return 1
+	return 0
+static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("ship_system"):
+		return false
+	var t: float = g.phenomena.clock() if g.get("phenomena") else 0.0
+	var moving: bool = s.cruise_state in [1, 2] or s.has_meta("dust_brake")
+	if not held and not moving:
+		if s.jump_note == dust_note():
+			s.jump_note = ""
+		return false
+	var d := dust_ahead(g, s, t)
+	var now: float = arena._time
+	if d != 0:
+		s.set_meta("dust_seen", now)
+	elif now - float(s.get_meta("dust_seen", -100.0)) > DUST_HOLD:
+		# Clear for DUST_HOLD s (turned away, or past it): cruise may go again.
+		s.remove_meta("dust_brake")
+		if s.jump_note == dust_note() and not held:
+			s.jump_note = ""
+		return false
+	if s.cruise_state == 2:
+		s.cruise_state = 3
+		s.cruise = false
+		s.cruise_cap = -1.0
+		s.set_meta("pulse_t", 0.0)
+		s.set_meta("dust_brake", true)
+		if arena.has_method("log_event"):
+			arena.log_event("dust_stop", {"ship": s.display_name()})
+	elif s.cruise_state == 1:
+		s.cruise_state = 0   # a charge toward dust never completes
+	if s.has_meta("dust_brake"):
+		var spd: float = s.velocity.length()
+		if spd > DUST_SAFE:
+			s.velocity *= maxf(DUST_SAFE / spd, exp(-DUST_BRAKE * delta))
+		elif d == 0:
+			s.remove_meta("dust_brake")
+	if s.jump_note == "" or s.jump_note == dust_note() or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
+		s.jump_note = dust_note()
+	return true
+
+
 ## System edge (vision, provisional): open space, but told past
 ## Galaxy.EDGE_WARN radii and no outward cruise past EDGE_STOP (inward works).
 const EDGE_NOTE := "LEAVING %s: nothing out here. Turn back toward the star"   # notice voice (clarity)
@@ -1573,6 +1643,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	_step_edge(s, arena)
 	if held and s.has_meta("edge_block"):
 		held = false   # past the edge: cruise will not carry you further out
+	if _step_dust(s, arena, held, delta):
+		held = false   # dust ahead or around: cruise drops out / will not start
 	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
 	if s.jump_charge <= 0.0 and s.jump_kind != 0:
 		s.jump_kind = 0   # cancelled, lost or jumped (sound)

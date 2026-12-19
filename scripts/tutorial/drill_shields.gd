@@ -103,6 +103,87 @@ func _pose_damage() -> void:
 			k += 1
 
 
+## THE COCKPIT picture: every part whole, no fire, no smoke.
+var _hp_keep: Array = []
+func _pose_clean() -> void:
+	_posing = true
+	var d := ship_of("target")
+	if d == null:
+		return
+	_hp_keep = Array(d.hp).duplicate()
+	d.fires = {}
+	for i in d.types.size():
+		if Defs.family(d.types[i]) != "shield" and d.max_hp[i] > 0.0:
+			d.set_module_hp.rpc(i, d.max_hp[i])
+
+
+## The shield cap facing you: its index, centre and size.
+func _cap() -> int:
+	var d := ship_of("target")
+	var me := my_ship()
+	if d == null or d.shield_mods.is_empty():
+		return -1
+	var best := 0
+	for a in d.shield_mods.size():
+		if me and (d.global_basis * d.arc_dir(a)).dot(me.global_position - d.global_position) > (d.global_basis * d.arc_dir(best)).dot(me.global_position - d.global_position):
+			best = a
+	return best
+
+
+func _cap_reach() -> float:
+	var d := ship_of("target")
+	var a := _cap()
+	return 14.0 if a < 0 else maxf(8.0, d.shield_reach(a))
+
+
+## Between the shield part and its cap's rim: the bubble's middle.
+func _cap_mid() -> Variant:
+	var d := ship_of("target")
+	var a := _cap()
+	if a < 0:
+		return _mark("target")
+	# The bubble is a sphere round the shield part (its cap faces you).
+	return d.global_transform * d.cell_pos(d.shield_mods[a])
+
+
+## The SHIELDS crop: the whole cap (points on its rim and front, as the
+## view sees them) and the ship it guards, at least 380 x 280.
+func _bubble_box() -> Dictionary:
+	var d := ship_of("target")
+	var a := _cap()
+	if d == null or a < 0:
+		return screen_box(_mark("target"), 420.0, 300.0)
+	var c: Vector3 = d.global_transform * d.cell_pos(d.shield_mods[a])
+	var dir: Vector3 = (d.global_basis * d.arc_dir(a)).normalized()
+	var reach: float = d.shield_reach(a)
+	var side := dir.cross(Vector3.UP)
+	if side.length() < 0.1:
+		side = dir.cross(Vector3.RIGHT)
+	side = side.normalized()
+	var up := side.cross(dir).normalized()
+	var half := deg_to_rad(d.shield_half(a))
+	var pts: Array = [d.global_position, c + dir * reach]
+	for k in 12:
+		var ang := TAU * k / 12.0
+		var off := (side * cos(ang) + up * sin(ang)) * sin(half)
+		pts.append(c + (dir * cos(half) + off).normalized() * reach)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for q in pts:
+		var v = tut._screen_px([q, 1.0])
+		if v != null:
+			lo = lo.min(Vector2(v[0], v[1]))
+			hi = hi.max(Vector2(v[0], v[1]))
+	if lo.x == INF:
+		return screen_box(_mark("target"), 420.0, 300.0)
+	var r := Rect2(lo, hi - lo).grow(24.0)
+	var w := maxf(380.0, maxf(r.size.x, r.size.y * 1.35))
+	var h := maxf(280.0, w / 1.35)
+	var b := screen_box(r.get_center(), w, h)
+	b["slide"] = true
+	return b
+
+
 func _cracked() -> bool:
 	if _posing:
 		return false
@@ -181,11 +262,19 @@ func steps() -> Array:
 		{"id": "shield", "sheet": 0.5, "text": "Its **shield** catches your shots first. Hold {LMB} until the shield breaks.",
 			"enter": _arm_target,
 			# QA r15: the picture shows the bubble itself, close, at a hit.
-			"sheet_pre": func(): sheet_cam(_arc_mid(), (_side_of("target") + my_ship().global_position) * 0.5, 40.0); await wait(0.3),
-			"sheet_moment": _shield_hit, "sheet_post": sheet_cam_off,
-			# QA r16: the ripple sat in a corner: the crop centres on the
-			# shield's own cap (where the shots land), the ship beside it.
-			"sheet_out": func(): return [screen_box(_arc_mid(), 400.0, 280.0, 0.0)].map(func(b): b["slide"] = true; return b),
+			# QA r17: the whole bubble in the frame (camera back by its size),
+			# and no TARGET plate over the hexes (lock bracket off for the still).
+			"sheet_pre": func(): sheet_cam(_cap_mid(), (_side_of("target") + my_ship().global_position) * 0.5, _cap_reach() * 3.6); await wait(0.3),
+			"sheet_moment": func():
+				await _shield_hit()
+				_tgt_keep = my_ship().target_id
+				my_ship().target_id = 0
+				await frames(2),
+			"sheet_post": func():
+				sheet_cam_off()
+				if _tgt_keep != 0: my_ship().target_id = _tgt_keep,
+			"sheet_hide": ["aim", "marks"],
+			"sheet_out": func(): return [_bubble_box()],
 			"check": _shield_down,
 			"progress": func(): return 1.0 - _shield_left() / _shield0,
 			"marker": func(): return _mark("target"), "label": "SHIELD",
@@ -209,10 +298,24 @@ func steps() -> Array:
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"hint": "Cracked parts are close to breaking. Your own ship shows its damage the same way.",
 			"solve": func(): await _fire_at_target(_cracked, 60.0), "limit": 80.0},
-		{"id": "break", "sheet_out": [{"box": [380, 100, 845, 460], "ring": [640, 362, 34]}], "sheet": 1.0, "text": "Break its **cockpit**: a ship is out when its cockpit or its power core breaks.",
+		# QA r17: THE COCKPIT read like RED, SMOKE, FIRE (a burning ship).
+		# Now the whole ship whole and clean, no bracket, its cockpit ringed.
+		{"id": "break", "sheet_out": func(): return [screen_box(_part_mark("target"), 420.0, 300.0, 40.0)].map(func(b): b["slide"] = true; return b),
+			"sheet": 1.0, "sheet_hide": ["aim", "marks"], "text": "Break its **cockpit**: a ship is out when its cockpit or its power core breaks.",
 			"enter": func(): _aim_at_part("target", "helm"),
-			"sheet_pre": func(): await sheet_cam(_mark("target"), my_ship().global_position, 30.0),
-			"sheet_post": sheet_cam_off,
+			"sheet_pre": func():
+				_pose_clean()
+				_tgt_keep = my_ship().target_id
+				my_ship().target_id = 0
+				await sheet_cam(_mark("target"), _side_of("target").lerp(my_ship().global_position, 0.5), 15.0)
+				await wait(1.2),
+			"sheet_post": func():
+				sheet_cam_off(); _posing = false
+				var d := ship_of("target")
+				if d:   # back to the hurt it had: BREAK IT stays as quick as without the picture
+					for i in mini(_hp_keep.size(), d.hp.size()):
+						d.set_module_hp.rpc(i, _hp_keep[i])
+				if _tgt_keep != 0: my_ship().target_id = _tgt_keep,
 			"sheet_focus": func(): return [[_part_mark("target"), 30.0], [_mark("target"), -1.0]], "sheet_scale": 1.3,
 			"check": func(): return _dead("target"),
 			"progress": func(): return 1.0 - _health("target"),

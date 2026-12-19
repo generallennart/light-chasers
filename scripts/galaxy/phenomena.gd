@@ -35,6 +35,12 @@ const ATMO := 1.06                 # atmosphere shell (x radius): drag, no pulse
 # Features
 const DUST_THRUST := 0.6
 const GRIT_SPEED := 40.0
+## Grit (QA R17 + vision): flying fast in dust hurts, but it builds over
+## seconds (GRIT_BUILD to full) and never kills a ship in a moment; cruise
+## drops out at a dust edge (ShipSystems._step_dust), so Shift alone never kills.
+const GRIT_BUILD := 6.0            # s inside above GRIT_SPEED to full grit
+const GRIT_DPS := 24.0             # HP/s at full grit per 100 m/s over GRIT_SPEED
+const GRIT_RESET := 1.5            # s out of grit and the build starts over
 const ION_STORM_GAP := 3.0         # seconds between strikes on a 12 m ship
 const RADIATION_CREW := 3.0        # crew HP/s in rooms with no shield up
 const STRANGE_ROT := 6.0           # HP/s on a strange part, at least...
@@ -556,6 +562,24 @@ func string_boost(ship: Node) -> float:
 	return 1.0
 
 
+## Does this dust cloud grind hulls (grit)? A stellar wind's shell does not.
+static func grit_cloud(s: Dictionary, f: Dictionary) -> bool:
+	return str(f.kind) == "dust" and not (f.get("shell", false) and "wind" in ST.T.get(str(s.type), {}).get("effects", []))
+
+
+## Inside grit dust at a system-local point? Host cruise and the HUD share it.
+static func grit_at(s: Dictionary, local: Vector3, t: float) -> bool:
+	for f in s.get("features", []):
+		if not f.has("radius") or not grit_cloud(s, f):
+			continue
+		var rel: Vector3 = local - Gen.feature_pos(f, t)
+		if rel.length() > float(f.radius) * 2.5:
+			continue
+		if CloudShape.inside(f, rel):
+			return true
+	return false
+
+
 ## Thrust multiplier from the environment (cold, dust, slow time).
 func thrust_mult(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
@@ -889,9 +913,21 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 			if CloudShape.inside(f, local - fp):
 				_drain_shields(ship, 20.0 * dt)
 		"dust":
-			if CloudShape.inside(f, local - fp) and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
-				ship.set_meta("last_harm", "was sandblasted by dust at %d m/s" % roundi(ship.velocity.length()))
-				_hit_facing(ship, ship.global_position + ship.velocity, 1, (ship.velocity.length() - GRIT_SPEED) * 0.8)
+			var v: float = ship.velocity.length()
+			if v > GRIT_SPEED and grit_cloud(s, f) and CloudShape.inside(f, local - fp):
+				var now := clock()
+				if float(ship.get_meta("grit_now", -1.0)) == now:
+					return   # one grit step per tick, however many clouds overlap
+				var gt: float = float(ship.get_meta("grit_t", 0.0))
+				if now - float(ship.get_meta("grit_now", -100.0)) > GRIT_RESET:
+					gt = 0.0
+				gt = minf(gt + dt, GRIT_BUILD)
+				ship.set_meta("grit_t", gt)
+				ship.set_meta("grit_now", now)
+				var k := gt / GRIT_BUILD
+				var dmg := GRIT_DPS * (v - GRIT_SPEED) / 100.0 * k * k * dt
+				ship.set_meta("last_harm", "was sandblasted by dust at %d m/s" % roundi(v))
+				_hit_facing(ship, ship.global_position + ship.velocity, 3, dmg / 3.0)
 		"radiation", "radiation_belt":
 			var inside: bool = CloudShape.belt_inside(f, local - fp) if f.kind == "radiation_belt" else CloudShape.inside(f, local - fp)
 			if inside:

@@ -90,6 +90,8 @@ static var own_ship_rect := Rect2()
 static var sheet_bare := false
 ## A sheet still without the pilot's nose ring and stick dot (tutorial "sheet_hide": ["aim"]).
 static var sheet_no_aim := false
+## Dev sheet stills (training): no ship brackets or name plates.
+static var sheet_no_marks := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()
@@ -172,6 +174,38 @@ static var misses: Array = []
 static var _marks: Array[Rect2] = []
 static var _marks_prev: Array[Rect2] = []   # last frame's: whoever draws first still sees them
 static var _marks_frame := -10
+
+
+## Arrows already pointing at a thing this frame (crew_overlay floor arrows,
+## the suit's YOUR HATCH arrow): [world point, screen rect of arrow + words].
+## Another marker for the same thing uses the one there (one arrow per
+## thing): pointer_at(world, metres) gives its rect, or an empty Rect2.
+static var _pointers: Array = []
+static var _pointers_prev: Array = []
+static var _pointers_frame := -10
+
+
+static func add_pointer(world: Vector3, r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _pointers_frame:
+		_pointers_prev = _pointers if f - _pointers_frame == 1 else []
+		_pointers = []
+		_pointers_frame = f
+	_pointers.append([world, r])
+
+
+static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
+	var age := Engine.get_process_frames() - _pointers_frame
+	var lists: Array = []
+	if age <= 1:
+		lists.append(_pointers)
+	if age <= 2:
+		lists.append(_pointers_prev)
+	for l in lists:
+		for e in l:
+			if (e[0] as Vector3).distance_to(world) <= metres:
+				return e[1]
+	return Rect2()
 
 
 static func add_mark(r: Rect2) -> void:

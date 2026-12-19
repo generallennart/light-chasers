@@ -593,6 +593,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		# Name tags over seated figures give way to this prompt (vision r3).
 		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
 		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
+		Clarity.add_pointer(wpos, Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))   # one arrow per thing
 	else:
 		var w: Vector3 = wpos
 		var sp := cam.unproject_position(w)
@@ -636,6 +637,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		# The arrow's own box is taken first: no word (its own included, when
 		# it steps aside) is ever drawn under an arrow (vision, fire-spread r1).
 		_placed.append(Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0))
+		Clarity.add_pointer(wpos, Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0).merge(Rect2(at - d * back + Vector2(-lw * 0.5 - 4.0, -12.0), Vector2(lw + 8.0, 22.0))))
 		_label(at - d * back + Vector2(0, 5), word, 14, WANT, 3, false, func():
 			draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
