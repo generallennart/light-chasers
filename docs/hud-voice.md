@@ -88,7 +88,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | dark | `DARK NEBULA · hides ships past {N} m` (plate: `DARK NEBULA · you see only {N} m`) | DARK NEBULA | Phenomena.DARK_SIGHT |
 | soot (carbon star's dust) | `SOOT CLOUD · slows you, hides ships past {N} m` (plate: `SOOT CLOUD · you see only {N} m` + `SOOT CLOUD · slows you, grit hurts above 40 m/s`) | SOOT CLOUD | Phenomena.SOOT_SIGHT |
 | dust | `DUST CLOUD · slows you, grit hurts` (plate: `... grit hurts above {N} m/s`) | DUST CLOUD | Phenomena.GRIT_SPEED |
-| wind shell (Wolf-Rayet) | `STELLAR WIND · pushes you outward` | STELLAR WIND | push strength (variety) |
+| wind shell (Wolf-Rayet dust shell) | `STELLAR WIND · pushes you outward, slows you` (plate the same) | STELLAR WIND | Phenomena.SHELL_WIND (no number shown: m/s² reads as jargon) |
 | protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | - |
 | ion (nova shell, ablation tail) | `ION NEBULA · drains shields` / `ION TAIL · drains shields` | ION NEBULA / ION TAIL | 20 shield HP/s (phenomena _feature_tick) |
 | heat band / envelope | `HEAT BAND · burns you, can be harvested` (Cepheid: `HEAT BAND · grows and shrinks`); plate: `STAR HEAT · hull burns, facing shields hold it` | HEAT BAND | star heat radius |

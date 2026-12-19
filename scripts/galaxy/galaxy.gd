@@ -643,6 +643,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			for ch in fnode.get_children():
 				if ch is Label3D:
 					ch.text = SOOT_LINE % roundi(Phenomena.SOOT_SIGHT)
+		elif str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
+			# The Wolf-Rayet's dust shell blows you outward (Phenomena.SHELL_WIND):
+			# its own name on label, plate and map.
+			for ch in fnode.get_children():
+				if ch is Label3D:
+					ch.text = PhenomenaArt.WIND_LINE
 		root.add_child(fnode)
 		if f.has("motion") or f.has("orbit"):
 			_moving_nodes.append([fnode, s.id, fi])
