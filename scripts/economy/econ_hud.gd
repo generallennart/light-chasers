@@ -4,7 +4,8 @@ extends Control
 
 var view: Node
 var _font: Font
-var _notices: Array = []           # [text, until]
+var _notices: Array = []           # [text, until] in _clock seconds
+var _clock := 0.0                  # game time: a notice lasts as long in a recorded clip as in play
 var _panel: PanelContainer
 var _list: VBoxContainer
 var _panel_clock := 0.0
@@ -49,7 +50,7 @@ func _yard_hint_once() -> void:
 	var own := DesignLib.names().filter(func(n): return not DesignLib.is_preset(n))
 	if own.is_empty():
 		return
-	notice("Your saved ships print at the shipyard: Y (also in F1).")
+	econ().arena.notify_peer(multiplayer.get_unique_id(), "Your saved ships print at the shipyard: Y (also in F1).")
 	FirstTime.mark("yard_saved")
 
 
@@ -134,7 +135,7 @@ func _me() -> Dictionary:
 
 
 func notice(text: String) -> void:
-	_notices.append([text, Time.get_ticks_msec() / 1000.0 + 4.0])
+	_notices.append([text, _clock + 4.0])
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -161,6 +162,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	_clock += delta
 	queue_redraw()
 	# Big panels over the view (shipyard, trade): the HUD keeps its header clear.
 	var modal := Rect2()
@@ -577,7 +579,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		_text(Vector2(Clarity.under_globe_x, py), label, DIM, 13)
 		py += 17
 	# Notices.
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
 	var ny := get_viewport_rect().size.y * 0.3
 	for n in _notices:

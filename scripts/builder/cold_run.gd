@@ -567,23 +567,28 @@ func _run_match() -> void:
 		_log("network games: %s" % [Net.games().map(func(g): return "%s (%s)" % [g.name, g.get("mode", "?")])])
 		await _wait(2.0)
 	var pick: OptionButton = menu._my_ship
-	_log("Skirmish picker shows '%s' (row %d of %d, separators included)" % [pick.get_item_text(pick.selected), pick.selected + 1, pick.item_count])
-	await _click(pick.get_global_rect().get_center())
-	if not pick.get_popup().visible:
-		pick.show_popup()   # the scripted click does not open it; a real one does
-	await _wait(2.0)
-	var pop := pick.get_popup()
-	_log("opened the picker: popup visible %s, %d items" % [pop.visible, pop.item_count])
-	await _wait(1.5)
-	pop.hide()
-	# The picker has YOUR SHIPS / PRESETS separators: find Hornet by text.
-	for i in pick.item_count:
-		if pick.get_item_text(i) == "Hornet" and pick.selected != i:
-			pick.select(i)
-			pick.item_selected.emit(i)
-	await _wait(1.0)
-	_log("picked Hornet: picker '%s', fleet note '%s'" % [pick.get_item_text(pick.selected), (menu._net_note.text if menu._net_note.visible else str(menu._fleet_info.text).replace("\n", " / "))])
-	await _wait(1.5)
+	if _lan == "galaxy":
+		# A galaxy host: the picker hides; the note says where own ships go.
+		_log("galaxy game found: picker shown %s; note '%s'" % [pick.is_visible_in_tree(), menu._net_note.text])
+		await _wait(4.0)
+	else:
+		_log("Skirmish picker shows '%s' (row %d of %d, separators included)" % [pick.get_item_text(pick.selected), pick.selected + 1, pick.item_count])
+		await _click(pick.get_global_rect().get_center())
+		if not pick.get_popup().visible:
+			pick.show_popup()   # the scripted click does not open it; a real one does
+		await _wait(2.0)
+		var pop := pick.get_popup()
+		_log("opened the picker: popup visible %s, %d items" % [pop.visible, pop.item_count])
+		await _wait(1.5)
+		pop.hide()
+		# The picker has YOUR SHIPS / PRESETS separators: find Hornet by text.
+		for i in pick.item_count:
+			if pick.get_item_text(i) == "Hornet" and pick.selected != i:
+				pick.select(i)
+				pick.item_selected.emit(i)
+		await _wait(1.0)
+		_log("picked Hornet: picker '%s', fleet note '%s'" % [pick.get_item_text(pick.selected), (menu._net_note.text if menu._net_note.visible else str(menu._fleet_info.text).replace("\n", " / "))])
+		await _wait(1.5)
 	if _lan == "own":
 		await _click(menu._bring_box.get_global_rect().get_center())
 		if not menu._bring_box.button_pressed:
@@ -684,6 +689,9 @@ func _yard_part() -> void:
 				await _wait(2.0)
 				y.econ().ask_print("Hornet")
 				_log("presses PRINT on Hornet")
+				await _wait(3.0)
+				await _key(KEY_Y)   # closes the yard to watch for the ship
+				_log("closes the yard (Y)")
 				for k in 14:
 					await _wait(5.0)
 					var ships := ""
@@ -697,6 +705,6 @@ func _yard_part() -> void:
 						break
 	if not yv:
 		_log("!! Y opened no shipyard (%d panels)" % yards.size())
-	await _wait(3.0)
+	await _wait(8.0)   # the print notice says where the ship is and how to board it
 	_log("end")
 	get_tree().quit(0)

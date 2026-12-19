@@ -932,12 +932,13 @@ func _finish(j: Dictionary) -> void:
 		c.dead = 0.0
 		arena._sync_crew.rpc(arena.crew)
 	# One notice says where it is and how to board it (cold run 4: the only
-	# way was a row in the yard's bottom list).
+	# way was a row in the yard's bottom list). The big centre notice: the
+	# yard's small job lines were missed in the LAN clip.
 	if c != null and not j.free:
 		if c.get("ship", -1) == id:
-			_tell(j.peer, "%s printed at your base: you fly it now." % j.design)
+			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
 		else:
-			_tell(j.peer, "%s printed at your base. Board it: Y, then Join %s as PILOT." % [j.design, j.design])
+			arena.notify_peer(j.peer, "%s printed at your base. Board it: Y, then Join %s as PILOT." % [j.design, j.design])
 
 
 func _crowded(at: Vector3, r: float, sys := -1) -> bool:
