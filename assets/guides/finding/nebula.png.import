@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bpwfy5248at2h"
-path="res://.godot/imported/zoom.png-a7e291a3447b4e642fcd7e13d5890a22.ctex"
+uid="uid://dm6vt8nop7ccy"
+path="res://.godot/imported/nebula.png-46fb9c53e69c3a93bb8f4368f3569c7b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/gunnery/zoom.png"
-dest_files=["res://.godot/imported/zoom.png-a7e291a3447b4e642fcd7e13d5890a22.ctex"]
+source_file="res://assets/guides/finding/nebula.png"
+dest_files=["res://.godot/imported/nebula.png-46fb9c53e69c3a93bb8f4368f3569c7b.ctex"]
 
 [params]
 

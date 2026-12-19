@@ -124,13 +124,14 @@ func steps() -> Array:
 			"enter": _place_wreck,
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "hatch", "sheet": 0.6, "text": "Walk to the **hatch** and press {USE}: you step outside.",
-			"sheet_focus": func(): return [[part_world(my_ship(), _hatch_part()), 30.0]],
+		{"id": "hatch", "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm,
+			"text": "Walk to the **hatch** and press {USE}: you step outside.",
 			"check": _outside,
 			"marker": func(): return part_world(my_ship(), _hatch_part()), "label": "HATCH",
 			"hint": "Hatches are the ship's airlocks: going out through one lets no air out.",
 			"solve": func():
 				await walk_to(my_ship(), _hatch_part(), 25.0)
+				await beat()
 				await tap(Keybinds.key("use"))
 				await until(_outside, 5.0),
 			"limit": 50.0},
