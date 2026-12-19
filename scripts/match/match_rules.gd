@@ -2994,6 +2994,18 @@ func run_dust_guard() -> void:
 			var inp := {"pilot": 1, "lock": false, "heading": to_g.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": not hand}
 			ctl.dev_input = inp
 			await get_tree().physics_frame
+			if shot_near and not shot_done and s.velocity.length() < 60.0 and clock - t0 > 1.0:
+				# Still: the cruise has dropped out in front of the dust.
+				shot_done = true
+				for w in 10:
+					ctl.dev_input = inp
+					await get_tree().physics_frame
+				await RenderingServer.frame_post_draw
+				for x in args:
+					if x.begins_with("--dust-guard-shot="):
+						get_viewport().get_texture().get_image().save_png(x.trim_prefix("--dust-guard-shot="))
+						print("DUST still saved")
+				break
 			var b: bool = s.has_meta("dust_brake")
 			if b and not last_brake:
 				stops += 1
