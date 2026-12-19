@@ -1088,6 +1088,14 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		span = maxf(span, absf(s.ly.x))
 		span = maxf(span, absf(s.ly.y))
 	var scale := size * 0.40 / span
+	# Every system's words (name, type, tl;dr, SOMETHING UNUSUAL: ~95 px
+	# under its disc) end above the footer, and its marks (homes, YOU) stay
+	# under the title (vision 19 Dec: Vetiril's tl;dr ran into the footer).
+	for s0 in galaxy.data.systems:
+		if s0.ly.y < 0.0:
+			scale = minf(scale, (size * 0.5 - 98.0) / -float(s0.ly.y))
+		elif s0.ly.y > 0.0:
+			scale = minf(scale, (size * 0.5 - 50.0) / float(s0.ly.y))
 	var pos := func(s: Dictionary) -> Vector2:
 		return centre + Vector2(s.ly.x, -s.ly.y) * scale
 	for l in galaxy.data.lanes:
