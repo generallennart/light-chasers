@@ -51,6 +51,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Breach label: `HULL BREACH: hold R  43%`; progress `Hold R: SEAL THE HULL BREACH (43% done)`
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`
 - Lockdown door: `LOCKDOWN · your crew pass, boarders must break it` then `[E] open this door`
+- Standing on your own hatch: `[E] step outside (airlock, no air lost)` replaces the door line (E takes you out there, not through the door).
 - Enemy ship: `Hold R: BREAK THIS DOOR`, `You are boarding: sabotage (hold R), shoot crew (click). There is no way back.`
 
 ## Stations and alerts

@@ -83,7 +83,7 @@ const COURSES := [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
 				["RED, SMOKE, CRACKS", "Hurt parts glow red, then smoke, then crack. Cracked means close to breaking.", "hull"],
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
-				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base.", "hull"],
+				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
 			]}},
 	{"id": "hazards", "title": "SPACE AND HAZARDS", "prefix": 4,
 		"blurb": "Read a hazard's label, fly slowly through a cloud, approach a star until it warns you, and get away.",
@@ -94,6 +94,7 @@ const COURSES := [
 			"cards": [
 				["LABELS", "Every hazard has a label: NAME · what it does. Hazard labels always show, even in a crowd.", "label"],
 				["CLOUDS", "Dust slows you and its grit hurts at speed; nebulae blind you. Inside, cruise won't build up: go in slowly.", "out"],
+				["METEOR FIELDS", "A field throws rocks across its whole area: light ships die there. Shields and point defence stop them; go round, or go in shielded.", "meteor"],
 				["STARS", "The plate at the top warns CAUTION, then DANGER, and counts the distance. Stars burn close and kill on touch.", "away"],
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
@@ -103,7 +104,7 @@ const COURSES := [
 		"length": "3 min",
 		"sheet": {"sub": "going outside, and getting into other ships",
 			"cards": [
-				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost."],
+				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} {ladder_down}. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
@@ -118,9 +119,9 @@ const COURSES := [
 				["THE GLOBE", "Top left: you're the white dart. Ahead is the far side, behind the near side. Spiky = enemy, ball = friend.", "globe"],
 				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you, in this system.", "sysmap"],
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
-				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide."],
+				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
 				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage."],
-				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too. The only arrow in the game."],
+				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too. The only arrow in the game.", "core"],
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
 		"blurb": "Take a job at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
@@ -133,7 +134,7 @@ const COURSES := [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
 				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
-				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out."],
+				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. {Y} closes it.", "trade"],
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
@@ -146,7 +147,7 @@ const COURSES := [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off.", "vault"],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off."],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
 			]}},
@@ -161,7 +162,7 @@ const COURSES := [
 				["FIRE", "Click {LMB}, or hold it to fire each volley as soon as it's charged. The bar shows the charge.", "fire"],
 				["LEAD", "{T} locks the nearest enemy and marks where to aim: shells take time to fly.", "lock"],
 				["ZOOM", "Hold {RMB} to zoom in on far targets.", "zoom"],
-				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close)."],
+				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close).", "view"],
 				["BREAK IT", "Hold {LMB} with the crosshair on the lead mark until the drone breaks apart.", "kill"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
@@ -174,9 +175,9 @@ const COURSES := [
 				["BROKEN", "A BROKEN part stops working. Walk to it and hold {fix} until the bar is full.", "broken"],
 				["FIRE", "Fire burns the parts and crew in its room. Hold {fix} in it; an extinguisher ({use} at the red cabinet) is three times faster.", "fire"],
 				["HULL BREACH", "A breach lets the air out. Hold {fix} at the hole to seal it.", "breach"],
-				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down."],
+				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down.", "ladder"],
 				["PEEK", "Hold {peek_deck} or {peek_up} to see the deck below or above without climbing.", "peek"],
-				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up."],
+				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up.", "man"],
 			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
@@ -578,6 +579,15 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	if act != a or step_i != i or DisplayServer.get_name() == "headless":
 		print("[tutorial] sheet shot missed: %s" % st.get("id", "?"))
 		return
+	# "sheet_pre": set the scene up for the still (a gun turned past its
+	# arc, a key held); "sheet_post" puts it back.
+	if st.has("sheet_pre"):
+		await (st.sheet_pre as Callable).call()
+		if act != a or step_i != i:
+			print("[tutorial] sheet shot missed: %s" % st.get("id", "?"))
+			if st.has("sheet_post"):
+				(st.sheet_post as Callable).call()
+			return
 	hud.visible = false
 	# Key rows and prompts step aside unless the picture is about them
 	# (vision: no cut text, so what is not the subject is not drawn).
@@ -628,6 +638,8 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 		if f:
 			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out,
 				"scale": float(st.get("sheet_scale", 1.0)), "avoid": avoid}))
+	if st.has("sheet_post"):
+		(st.sheet_post as Callable).call()
 
 
 ## Every HUD element on screen as [x, y, w, h]: the crop tool holds each

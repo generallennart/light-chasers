@@ -56,6 +56,15 @@ func _vault_pos() -> Variant:
 	return r.vault_world(b) if r and b else null
 
 
+## The vault part itself (sheet still: the camera looks at it).
+func _vault_part() -> Variant:
+	var b := _outpost()
+	if b == null:
+		return null
+	var i: int = b.types.find("vault")
+	return part_world(b, i) if i >= 0 else _vault_pos()
+
+
 func _to_outpost() -> float:
 	var p = _outpost_pos()
 	return my_ship().global_position.distance_to(p) if p != null else 0.0
@@ -128,7 +137,12 @@ func steps() -> Array:
 			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15 and tut._t_step > 4.0, 25.0)},
 		{"id": "loose", "sheet": 1.5, "enter": _knock_loose,
 			"text": "Your Core was knocked **loose**, somewhere behind you! Find its marker and fly into it to take it aboard.",
-			"sheet_focus": func(): return [[hud_rect("_globe"), -1.0]],
+			"sheet_keep": ["labels"],
+			"sheet_pre": func():
+				var c: Vector3 = _core_pos()
+				var side: Vector3 = (c - my_ship().global_position).cross(Vector3.UP).normalized()
+				await sheet_cam(c + side * 4.0, my_ship().global_position, 13.0),
+			"sheet_post": sheet_cam_off,
 			"check": _carrying,
 			"hint": "A loose Core shows on every map, for every team. Whoever touches it first takes it.",
 			"solve": func():
@@ -166,7 +180,9 @@ func steps() -> Array:
 		{"id": "vault", "sheet": 2.5, "enter": _core_home,
 			"solve": func(): await until(func(): aim_step(_vault_pos()); return tut._t_step > 4.5, 10.0),
 			"text": "Home: your Core is back in the **vault**. An enemy Outpost has one just like it.",
-			"sheet_focus": func(): return [[_vault_pos(), 40.0]],
+			"sheet_keep": ["labels"],
+			"sheet_pre": func(): await sheet_cam(_vault_part(), my_ship().global_position, 34.0),
+			"sheet_post": sheet_cam_off,
 			"marker": _vault_pos, "label": "VAULT",
 			"check": func(): return true, "min_time": 4.0},
 		# Re-check "a boarder holding {FIX} at it" against the capture rules

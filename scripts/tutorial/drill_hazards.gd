@@ -180,11 +180,94 @@ func _fly_to(p: Variant, cond: Callable, limit: float, speed_cap := INF) -> void
 	key(KEY_W, false)
 
 
+## Sheet stills only (never in play): the ship parked outside a meteor
+## field and an asteroid belt of the home system, facing it, so the AT A
+## GLANCE sheet shows each with its label. Null when the system has none.
+func _storm_spot() -> Variant:
+	var st: Array = _sys().get("storms", [])
+	if st.is_empty():
+		return null
+	var f: Dictionary = st[0]
+	var c: Vector3 = _gal().to_world(tut.home_sys, f.pos)
+	var out: Vector3 = c - _star_c
+	out.y = 0.0
+	out = out.normalized().rotated(Vector3.UP, 0.6)
+	return [c + out * float(f.radius) * 1.25 + Vector3.UP * float(f.radius) * 0.12, c]
+
+
+func _belt_spot() -> Variant:
+	for f in _sys().features:
+		if str(f.kind) != "belt":
+			continue
+		var star: Vector3 = _gal().to_world(tut.home_sys, f.pos)
+		for k in 24:
+			var a := TAU * k / 24.0
+			var dir := Vector3(cos(a), 0.0, sin(a))
+			if BeltField.arc_k(f, dir * float(f.mid)) < 0.6:
+				continue
+			var on: Vector3 = star + dir * float(f.mid)
+			return [on + dir * (float(f.width) * 0.5 + 900.0) + Vector3.UP * 220.0, on]
+	return null
+
+
+## Inside the system's first nebula (its biggest lobe), for the finding
+## sheet's NEBULAE picture.
+func _nebula_spot() -> Variant:
+	for f in _sys().features:
+		if not str(f.kind).begins_with("nebula"):
+			continue
+		var c: Vector3 = _gal().to_world(tut.home_sys, Gen.feature_pos(f, _gal().phenomena.clock()))
+		var big := 0.0
+		var mid := c
+		for l in CloudShape.lobes(f):
+			var b: Basis = l.b
+			var size: float = b.x.length() * b.y.length() * b.z.length()
+			if not l.wisp and size > big:
+				big = size
+				mid = c + l.c
+		return [mid, mid + (mid - _star_c).normalized().rotated(Vector3.UP, 1.2) * 500.0]
+	return null
+
+
+var _posed := false
+
+
+func _pose_at(spot: Variant) -> void:
+	_posed = false
+	var s := my_ship()
+	if spot == null or s == null:
+		_posed = true
+		return
+	place(s, spot[0])
+	s.velocity = Vector3.ZERO
+	var d: Vector3 = spot[1] - spot[0]
+	s.rotation = Vector3(0.0, atan2(-d.x, -d.z), 0.0)
+	await wait(4.0)
+	_posed = true
+
+
+func _sheet_only() -> Array:
+	if tut.sheet_shots == "":
+		return []
+	var out := []
+	for sp in [["meteor", _storm_spot], ["belt", _belt_spot], ["nebula", _nebula_spot]]:
+		var f: Callable = sp[1]
+		out.append({"id": sp[0], "sheet": 3.0, "sheet_keep": ["labels", "notice"], "text": "",
+			"enter": func(): _pose_at(f.call()),
+			"check": func(): return _posed,
+			"solve": func(): await until(func(): return _posed, 30.0), "limit": 40.0})
+	return out
+
+
 func steps() -> Array:
+	return _steps_play() + _sheet_only()
+
+
+func _steps_play() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "SPACE AND HAZARDS",
 			"text": "Space isn't empty: clouds slow and blind you, belts and fields throw rocks, stars burn. Every hazard has a label that says what it does. Your parts can't break in this drill."},
-		{"id": "label", "sheet": 1.5, "text": "Turn to the cloud and read its label: **NAME · what it does**.",
+		{"id": "label", "sheet": 1.5, "sheet_keep": ["labels"], "text": "Turn to the cloud and read its label: **NAME · what it does**.",
 			"sheet_focus": func(): return [[_cloud_aim(), -1.0]],
 			"check": func(): return _cloud_aim() == null or _nose_to(_cloud_aim()) < 0.2,
 			"marker": func(): return _cloud_aim(), "label": "",
