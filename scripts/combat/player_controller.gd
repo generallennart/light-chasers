@@ -1351,7 +1351,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var seat: String = me.seat
 	var input := {}
-	if _headless:
+	if _headless and not dev_pilot:
 		input = dev_input   # dev tools (perf_probe) fly a headless run
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
@@ -2307,6 +2307,9 @@ func _update_dead_view(me: Dictionary) -> void:
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
 var dev_input := {}
+## Dev: a headless guard flies the real pilot input (lock, hold, fire button)
+## instead of dev_input (duel_open_test's passive and lock-fire checks).
+var dev_pilot := false
 
 
 ## The dead / spectator / pod camera, set each tick by _update_dead_view

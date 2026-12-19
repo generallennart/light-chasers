@@ -83,12 +83,21 @@ func _ready() -> void:
 			hurt = true
 	_check(not hurt, "no damage to either ship in the first 3 s")
 	_check(held == "", "no tractor or hook hold in the first 3 s" + ("" if held == "" else " (" + held + ")"))
+	# --duel-lock-fire (vision 19 Dec, builder cold run 2): a first-timer locks
+	# a still target inside reach and holds fire; the first volley must hit.
+	if "--duel-lock-fire" in OS.get_cmdline_user_args():
+		await _lock_fire(a, b)
+		return
 	# Passive opponent (vision 19 Dec, QA r14): the player locks on and holds,
 	# touching nothing. A bot that chose the fight must still reach them:
 	# first contact within Defs.FIRST_CONTACT_SECS of the start.
 	var ctl0 = arena.controller
 	if ctl0 != null and ctl0.has_method("_pilot_toggle_lock") and not "--duel-open-no-lock" in OS.get_cmdline_user_args():
-		ctl0._pilot_toggle_lock()
+		ctl0.dev_pilot = true   # headless: fly the real lock input, not dev_input
+		await get_tree().physics_frame
+		await get_tree().physics_frame   # the first pilot tick resets the lock
+		if not ctl0.pilot_locked():
+			ctl0._pilot_toggle_lock()
 		var contact := -1.0
 		var hp_a: float = _harm(a)
 		var hp_b: float = _harm(b)
@@ -292,3 +301,35 @@ func _matrix(spec: String) -> void:
 		get_tree().quit(0 if _fails == 0 else 1)
 		return
 	get_tree().quit(0)
+
+
+func _lock_fire(a: Node, b: Node) -> void:
+	var ctl = arena.controller
+	# Bring the target inside reach and hold it still (a test dummy).
+	var reach: float = a.weapon_reach()
+	var d0: float = minf(reach * 0.4, 200.0)
+	b.global_position = a.global_position + (b.global_position - a.global_position).normalized() * d0
+	for k in 3:
+		await get_tree().physics_frame
+	ctl.dev_pilot = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame   # the first pilot tick resets the lock
+	if not ctl.pilot_locked():
+		ctl._pilot_toggle_lock()
+	var t1: float = Defs.game_time()
+	var harm0: float = _harm(b)
+	ctl._autofire["helm"] = true   # the fire button held down
+	var first := -1.0
+	var nose := 0.0
+	while Defs.game_time() - t1 < 12.0 and is_instance_valid(b):
+		await get_tree().physics_frame
+		var to_b: Vector3 = (b.global_position - a.global_position).normalized()
+		nose = rad_to_deg(acos(clampf((-a.global_basis.z).dot(to_b), -1.0, 1.0)))
+		if _harm(b) < harm0 - 0.5:
+			first = Defs.game_time() - t1
+			break
+	ctl._autofire["helm"] = false
+	print("[lock-fire] %s on a still %s at %d m: lock line %s, nose %.1f deg off, first hit %s" % [a.display_name(), b.display_name(), int(d0), ctl.stance_face_name(), nose, ("%.1f s" % first) if first >= 0.0 else "none"])
+	_check(first >= 0.0 and first <= 8.0, "lock on a still target inside reach, hold fire: the first volley hits (within 8 s)")
+	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+	get_tree().quit(0 if _fails == 0 else 1)
