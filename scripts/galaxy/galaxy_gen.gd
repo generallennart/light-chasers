@@ -1538,8 +1538,8 @@ const SHELL_MAX := 11        # volumes (vision's fill cap)
 const SHELL_PLUGS := 2       # of them kept for closing leaks in the wall
 const SHELL_GAP := 0.06      # gap half-width, system radii
 const SHELL_GAP_OFF := 0.6   # gaps at least this far (radians) from any gate's bearing
-const SHELL_COVER_MIN := 0.42   # gen check fails under 0.40 (vision: 40-60% where play happens)
-const SHELL_TRIES := 8
+const SHELL_COVER_MIN := 0.40   # same as the gen check (vision: 40-60% where play happens)
+const SHELL_TRIES := 12
 
 static func _shell_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
 	var feats0: Array = s.features.duplicate()
@@ -1735,7 +1735,7 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 	var gate_r := INF
 	for g in gates:
 		gate_r = minf(gate_r, Vector2(g.x, g.z).length())
-	var lo_b := maxf(maxf(reach * 1.15 + 3000.0, st_r + 2500.0 + R * 0.04), R * rng.randf_range(0.32, 0.38))
+	var lo_b := maxf(maxf(reach * 1.15 + 3000.0, st_r + 2500.0 + R * 0.04), R * (rng.randf_range(0.32, 0.38) if gates.size() <= 2 else rng.randf_range(0.29, 0.34)))
 	var hi_b := gate_r - (ARRIVE_IN + ARRIVE_CLEAR + 400.0) - R * 0.04
 	var W := R * SHELL_GAP
 	# Gaps: 2 (3 with 3+ gates), each well off every gate's bearing.
@@ -1877,7 +1877,7 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 		lane.append(plug)
 		s.features.append(plug)
 		pl += 1
-	s["lane"] = {"kind": kind, "shape": "shell", "cloud_r": half, "cover": region_coverage(s), "clouds": lane.size(), "band": [snappedf(lo_b / R, 0.01), snappedf(hi_b / R, 0.01)], "gaps": gaps}
+	s["lane"] = {"kind": kind, "shape": "shell", "cloud_r": half, "cover": region_coverage(s, 48), "clouds": lane.size(), "band": [snappedf(lo_b / R, 0.01), snappedf(hi_b / R, 0.01)], "gaps": gaps}
 
 
 static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
