@@ -100,7 +100,13 @@ var glow := 1.0           # emission nebula glows; dark nebula 0.2
 static var _owner: NebulaFog = null
 static var _saved: Dictionary = {}
 static var _env_ref: WeakRef = null
+# Inside a sight-limited nebula, once the wall is fully up (alpha 1 at the
+# sight limit) every cloud volume is hidden behind it (their march starts past
+# the 1.2 km clear pocket anyway): skip them all (Low perf, fill regions).
+static var _walled_until := -1
+static var _clouds_hidden := false
 static var _region_in: Dictionary = {}   # region key -> [frame, prev max inside, max inside]
+static var _wall_k := [0, 0.0, 0.0]   # [frame, last frame's max sight-fog k, this frame's max]
 
 
 static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
@@ -182,6 +188,15 @@ func _ready() -> void:
 		_shells.append([mi, m, float(sh[1])])
 
 
+func _hide_walled_clouds() -> void:
+	var hide := Engine.get_process_frames() <= _walled_until
+	if hide == _clouds_hidden:
+		return
+	_clouds_hidden = hide
+	for c in get_tree().get_nodes_in_group("cloud_volumes"):
+		(c as Node3D).visible = not hide
+
+
 func _add_shell(radius: float, a: float, kind: float, sc: float) -> void:
 	var mi := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -247,7 +262,7 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 	segs.sort_custom(func(x, y): return x[0] < y[0])
 	var a := PackedVector4Array()
 	var b := PackedVector4Array()
-	for i in mini(segs.size(), 24):
+	for i in mini(segs.size(), 12):
 		var sg: Array = segs[i]
 		a.append(Vector4(sg[1].x, sg[1].y, sg[1].z, sg[3]))
 		b.append(Vector4(sg[2].x, sg[2].y, sg[2].z, sg[4]))
@@ -256,7 +271,7 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 		b.append(Vector4(0, 0, 1, 0))
 	for sh2 in _shells:
 		var mat: ShaderMaterial = sh2[1]
-		mat.set_shader_parameter("seg_n", mini(segs.size(), 24))
+		mat.set_shader_parameter("seg_n", mini(segs.size(), 12))
 		mat.set_shader_parameter("seg_a", a)
 		mat.set_shader_parameter("seg_b", b)
 
@@ -309,6 +324,18 @@ func _process(dt: float) -> void:
 		e[2] = maxf(float(e[2]), want)
 		_region_in[rkey] = e
 		want = maxf(want, float(e[1]))
+	if sight > 0.0 and k >= 0.999:
+		_walled_until = Engine.get_process_frames() + 2
+	_hide_walled_clouds()
+	if sight > 0.0:
+		# Overlapping nebulas hand the wall over: crossing from one into the next
+		# keeps the fog up (no thin-then-thick dip, and the clouds stay hidden).
+		var fr2 := Engine.get_process_frames()
+		if int(_wall_k[0]) != fr2:
+			_wall_k = [fr2, float(_wall_k[2]), 0.0]
+		_wall_k[2] = maxf(float(_wall_k[2]), k)
+		if want >= 1.0:
+			k = maxf(k, float(_wall_k[1]))
 	if sight <= 0.0:
 		k = move_toward(k, own, dt / EASE)
 		k_reg = move_toward(k_reg, want, dt / EASE)

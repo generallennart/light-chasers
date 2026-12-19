@@ -1145,7 +1145,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("form", float(opts.get("form", form)))
 	m.set_shader_parameter("crisp", float(opts.get("crisp", 0.0)))
 	m.set_shader_parameter("noise_tex", cloud_noise())
-	m.set_shader_parameter("steps", [5, 6, 7][clampi(Quality.level, 0, 2)])
+	m.set_shader_parameter("steps", Quality.cloud_steps())
+	m.set_shader_parameter("max_steps", Quality.cloud_max_steps())
 	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
 	m.set_shader_parameter("lc", lcs)
 	m.set_shader_parameter("ix", ixs)
@@ -1156,6 +1157,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	mi.scale = Vector3.ONE * r * 1.03
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_to_group("cloud_volumes")
+	# Main view only: target cards and other small views skip the march (cost).
+	mi.layers = Clarity.LAYER_FAR
 	root.add_child(mi)
 	return root
 

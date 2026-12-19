@@ -37,6 +37,7 @@ uniform float inside_cap = 0.7;    // max luminance of a step while inside
 uniform float inside_alpha = 1.0;  // cover while inside
 uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
 uniform int steps = 8;
+uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
 uniform float ns = 3.4;                  // noise scale in cloud radii
 uniform int lobe_n = 1;
 uniform vec3 lc[12];                     // lobe centres / cloud radius
@@ -187,7 +188,10 @@ void fragment() {
 	// same cost; more steps = no visible step dither (vision r4: no dot print).
 	float cdist = length(ro);
 	float far_k = smoothstep(1.4, 3.2, cdist);
-	int n = int(clamp(float(steps) * max(cdist, 1.0) * 0.6, float(steps), 10.0));
+	int n = int(clamp(float(steps) * max(cdist, 1.0) * 0.6, float(steps), float(max(max_steps, steps))));
+	// Low (max_steps == steps): far clouds (gates, arrival) take fewer steps
+	// still; their soft far look hides it, and a fill system shows 20 of them.
+	if (max_steps <= steps && cdist > 1.6) n = max(2, steps / 2);
 	float dt = (t1 - t0) / float(n);
 	// Jitter from the ray direction (white, not a screen-space lattice): no
 	// regular dot pattern, and it stays put on the cloud as the view turns.
@@ -256,6 +260,18 @@ void fragment() {
 		float f = step(0.93, h1(floor(TIME * 7.0) + seed));
 		col += vec3(0.75, 0.85, 1.0) * f * flicker * kacc * (1.0 - 0.85 * inside_k);
 	}
-	ALBEDO = col / max(acc, 1e-3);
+	vec3 alb = col / max(acc, 1e-3);
+	// Total cap (vision, nursery fill white-out): blend_mix never adds, so a
+	// stack of clouds is never brighter than its brightest layer. Holding each
+	// layer's luminance (hue kept, no channel past 1) caps the whole screen:
+	// near clouds that fill the view stay off white, ships and plates read on
+	// them; far clouds (gates, map) keep most of their glow.
+	float alum = dot(alb, vec3(0.3, 0.59, 0.11));
+	// Soft shoulder, not a flat clamp: bright knots stay brighter than their
+	// strands, so the structure still reads at the cap.
+	float acap = mix(0.7, 0.95, far_k);
+	alb *= acap * (1.0 - exp(-alum / acap)) / max(alum, 1e-3);
+	alb /= max(1.0, max(alb.r, max(alb.g, alb.b)));
+	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
 }
