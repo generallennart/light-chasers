@@ -151,6 +151,7 @@ static func make_cap(f: Dictionary, col: Color, cast_amount: float) -> NebulaFog
 # Region wisp sheets: [radius m, alpha]
 const REGION_SHELLS := [[700.0, 0.2], [1300.0, 0.26], [2100.0, 0.3], [3300.0, 0.34]]
 var cast := 0.0
+var murk := 0.5   # murk_cap: banks and wall never lighter (wind: 0.34, yellow marks keep 3:1)
 var tint2 := Color(0, 0, 0, 0)   # a = 0: one tone; else the core-facing murk tint
 var k_reg := 0.0
 var _arena: WeakRef = null
@@ -188,6 +189,7 @@ func _ready() -> void:
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("kind", float(sh[2]))
 		m.set_shader_parameter("glow", glow)
+		m.set_shader_parameter("murk_cap", murk)
 		m.set_shader_parameter("scale", sight * 0.24)
 		m.set_shader_parameter("layer", float(_shells.size()))
 		mi.material_override = m
