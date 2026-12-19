@@ -31,6 +31,14 @@ uniform float kind = 0.0;      // 0 bank, 1 wall
 uniform float glow = 1.0;
 uniform float scale = 200.0;   // bank size, m
 uniform float layer = 0.0;
+uniform float cap = 0.34;      // region wisps: max luminance
+uniform float murk_cap = 0.5;
+// Live shots (head -> tail) and ships within sight, as directions from the
+// camera: the murk goes dark in a narrow band round them, so a shot or a
+// hit reads as strongly on bright rose as on dust (vision regions r3).
+uniform int seg_n = 0;
+uniform vec4 seg_a[24];   // xyz head (rel. camera), w angular radius
+uniform vec4 seg_b[24];   // xyz tail (rel. camera), w how dark (0..1)  // sight-limit banks and wall: max luminance
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float vn(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
@@ -46,21 +54,45 @@ void fragment() {
 	float w = vn(p * 0.5 + 2.0);
 	float n = fbm(p + (w - 0.5) * 1.5);
 	float r = 1.0 - abs(2.0 * vn(p * 1.7 + 9.0) - 1.0);       // ridges
-	if (kind < 0.5) {
+	if (kind > 1.5) {
+		// Region wisps (no sight limit: ion / dust regions): slow large sheets a
+		// little lighter and darker than the cast, held under cap so a shot or
+		// a mark always stays brighter (vision regions r2).
+		float band = smoothstep(0.42, 0.72, n + r * 0.12);
+		float dark = smoothstep(0.42, 0.22, n);
+		vec3 c = tint * mix(0.5, 1.45, band);
+		float lum = dot(c, vec3(0.3, 0.59, 0.11));
+		ALBEDO = c * min(1.0, cap / max(lum, 1e-3));
+		ALPHA = alpha * max(band * 0.85, dark * 0.6);
+	} else if (kind < 0.5) {
 		// Banks: thin glowing sheets and strands with clear gaps; dense
 		// cores glow brightest (brightness = density).
 		float b = smoothstep(0.5, 0.7, n + r * 0.16);
 		float strand = pow(r, 6.0) * smoothstep(0.35, 0.55, n);
 		float core = smoothstep(0.64, 0.82, n + r * 0.1);
 		ALBEDO = tint * (1.1 + (1.9 * core + 1.0 * strand) * (0.4 + glow)) + vec3(0.25, 0.2, 0.18) * glow * core;
+		// never brighter than a shot (vision regions r2: shots stay the top)
+		ALBEDO *= min(1.0, murk_cap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
 		ALPHA = alpha * max(b * (0.5 + 0.5 * core), strand * 0.7);
 	} else {
 		// Wall: glowing banks and darker (not black) lanes, never one flat fill.
 		float lane = smoothstep(0.28, 0.46, n);
 		float lit = smoothstep(0.52, 0.8, n + r * 0.15);
 		ALBEDO = tint * mix(mix(0.55, 0.78, glow), 0.95 + 1.4 * glow * lit, lane);
+		ALBEDO *= min(1.0, murk_cap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
 		ALPHA = alpha;
 	}
+	float dk = 0.0;
+	for (int i = 0; i < 24; i++) {
+		if (i >= seg_n) break;
+		vec3 a = normalize(seg_a[i].xyz);
+		vec3 ab = normalize(seg_b[i].xyz) - a;
+		float t = clamp(dot(dir - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+		float ang = length(dir - (a + ab * t));
+		float rr = seg_a[i].w;
+		dk = max(dk, (1.0 - smoothstep(rr, rr * 2.4, ang)) * seg_b[i].w);
+	}
+	ALBEDO *= 1.0 - dk;
 }
 """
 var glow := 1.0           # emission nebula glows; dark nebula 0.2
@@ -81,14 +113,29 @@ static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
 	return n
 
 
-## Inside-only restraint for clouds you can see through (ion regions): no fog,
-## no shells, only the cloud's inside_k (its cap and cover while inside).
-static func make_cap(f: Dictionary) -> NebulaFog:
+## Region mode, for clouds you can see through (ion, dust regions): no sight
+## limit. Inside, the cloud itself steps back (inside_k: its cap and cover) and
+## the region shows by HUE and STRUCTURE instead of light: a cast of its own
+## colour over everything past ~450 m (depth fog, never on a near ship) and slow
+## wisp sheets from 700 m out, capped under shots and marks. Both follow how
+## deep you are (CloudShape.depth), so the edge is felt from inside as the
+## cast thins (vision regions r2).
+static func make_cap(f: Dictionary, col: Color, cast_amount: float) -> NebulaFog:
 	var n := NebulaFog.new()
 	n.name = "CloudInside"
 	n.feature = f
 	n.sight = 0.0
+	n.tint = col
+	n.cast = cast_amount
 	return n
+
+
+# Region wisp sheets: [radius m, alpha]
+const REGION_SHELLS := [[700.0, 0.2], [1300.0, 0.26], [2100.0, 0.3], [3300.0, 0.34]]
+var cast := 0.0
+var k_reg := 0.0
+var _arena: WeakRef = null
+var _prev_pos: Dictionary = {}
 
 
 ## The shell shader (shared; FxWarm draws it once behind the loading screen,
@@ -103,9 +150,11 @@ static func shell_shader() -> Shader:
 
 func _ready() -> void:
 	process_priority = 1000   # after the cameras move
-	if sight <= 0.0:
-		return
 	shell_shader()
+	if sight <= 0.0:
+		for sh in REGION_SHELLS:
+			_add_shell(float(sh[0]), float(sh[1]), 2.0, 650.0)
+		return
 	for sh in SHELLS:
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -116,7 +165,7 @@ func _ready() -> void:
 		mi.mesh = sm
 		var m := ShaderMaterial.new()
 		m.shader = _shell_shader
-		m.render_priority = 120
+		m.render_priority = 0
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("kind", float(sh[2]))
 		m.set_shader_parameter("glow", glow)
@@ -128,8 +177,88 @@ func _ready() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
 		mi.top_level = true
+		mi.sorting_offset = -1.0e7   # drawn FIRST: shots, trails and glows nearer than a bank draw over it (vision regions r2)
 		add_child(mi)
 		_shells.append([mi, m, float(sh[1])])
+
+
+func _add_shell(radius: float, a: float, kind: float, sc: float) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 32
+	sm.rings = 16
+	mi.mesh = sm
+	var m := ShaderMaterial.new()
+	m.shader = _shell_shader
+	m.render_priority = 0
+	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	m.set_shader_parameter("kind", kind)
+	m.set_shader_parameter("glow", glow)
+	m.set_shader_parameter("scale", sc)
+	m.set_shader_parameter("layer", float(_shells.size()))
+	mi.material_override = m
+	mi.scale = Vector3.ONE * radius
+	mi.layers = Clarity.LAYER_FAR
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	mi.top_level = true
+	mi.sorting_offset = -1.0e7
+	add_child(mi)
+	_shells.append([mi, m, a])
+
+
+## Live shots and ships within sight -> shell uniforms (dark band behind them).
+func _feed_shots(cam: Camera3D, dt: float) -> void:
+	if _arena == null or _arena.get_ref() == null:
+		var ar := get_tree().root.find_child("CombatArena", true, false)
+		if ar == null:
+			return
+		_arena = weakref(ar)
+	var ar = _arena.get_ref()
+	var cp: Vector3 = cam.global_position
+	var segs: Array = []   # [dist, head rel, tail rel, radius]
+	var seen := {}
+	var nodes: Dictionary = ar.get("_proj_nodes") if ar.get("_proj_nodes") != null else {}
+	for id in nodes:
+		var m = nodes[id]
+		if m == null or not is_instance_valid(m) or int(m.get_meta("team", 0)) < 0:
+			continue
+		var pos: Vector3 = (m as Node3D).global_position
+		var prev: Vector3 = _prev_pos.get(id, pos)
+		seen[id] = pos
+		var d := pos.distance_to(cp)
+		if d > sight or d < 1.0:
+			continue
+		var tail: Vector3 = pos - (pos - prev) * (0.32 / maxf(dt, 1e-3)) if prev != pos else pos
+		segs.append([d, pos - cp, tail - cp, maxf(0.011, 1.6 / d), 1.0])
+	_prev_pos = seen
+	var ships: Dictionary = ar.get("ships") if ar.get("ships") != null else {}
+	for sid in ships:
+		var sh = ships[sid]
+		if sh == null or not is_instance_valid(sh) or not sh.alive:
+			continue
+		var d2: float = (sh as Node3D).global_position.distance_to(cp)
+		if d2 > sight or d2 < 1.0:
+			continue
+		var rel: Vector3 = (sh as Node3D).global_position - cp
+		segs.append([d2 * 0.5, rel, rel, float(sh.radius) * 0.8 / d2, 0.5])
+	segs.sort_custom(func(x, y): return x[0] < y[0])
+	var a := PackedVector4Array()
+	var b := PackedVector4Array()
+	for i in mini(segs.size(), 24):
+		var sg: Array = segs[i]
+		a.append(Vector4(sg[1].x, sg[1].y, sg[1].z, sg[3]))
+		b.append(Vector4(sg[2].x, sg[2].y, sg[2].z, sg[4]))
+	while a.size() < 24:
+		a.append(Vector4(0, 0, 1, 0))
+		b.append(Vector4(0, 0, 1, 0))
+	for sh2 in _shells:
+		var mat: ShaderMaterial = sh2[1]
+		mat.set_shader_parameter("seg_n", mini(segs.size(), 24))
+		mat.set_shader_parameter("seg_a", a)
+		mat.set_shader_parameter("seg_b", b)
 
 
 func _camera() -> Camera3D:
@@ -156,8 +285,14 @@ func _process(dt: float) -> void:
 		return
 	# Stacked systems share coordinates: only the shown system's nebula may
 	# fog the view (a hidden one would otherwise "contain" your camera too).
-	var inside := parent.is_visible_in_tree() and CloudShape.inside(feature, cam.global_position - parent.global_position)
-	var want := 1.0 if inside else 0.0
+	var want := 0.0
+	if parent.is_visible_in_tree():
+		if sight <= 0.0:
+			# Region mode: how deep you are, so the edge is felt from inside.
+			want = smoothstep(0.0, 0.3, CloudShape.depth(feature, cam.global_position - parent.global_position))
+		else:
+			want = 1.0 if CloudShape.inside(feature, cam.global_position - parent.global_position) else 0.0
+	var own := want
 	# A region (many clouds of one kind, region "lane") steps back as ONE: inside
 	# any of its clouds, all of them are restrained (else the next cloud along
 	# the lane fills the view at full glow).
@@ -171,24 +306,32 @@ func _process(dt: float) -> void:
 		e[2] = maxf(float(e[2]), want)
 		_region_in[rkey] = e
 		want = maxf(want, float(e[1]))
-	k = move_toward(k, want, dt / EASE)
+	if sight <= 0.0:
+		k = move_toward(k, own, dt / EASE)
+		k_reg = move_toward(k_reg, want, dt / EASE)
+	else:
+		k = move_toward(k, want, dt / EASE)
+		k_reg = k
 	# The cloud caps its brightest cores only while you are inside it.
 	for c in get_tree().get_nodes_in_group("cloud_volumes") if _vols.is_empty() else []:
 		if parent.is_ancestor_of(c):
 			_vols.append(c)
 	for v in _vols:
 		if is_instance_valid(v):
-			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k)
-	if sight <= 0.0:
-		return
+			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k_reg)
+			# Inside: the cloud draws before the fog shells (they lie over it), and
+			# both before shots, so a shot is never painted over (vision regions r3).
+			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 else 0.0
 	# Shells round the camera: everything past the sight limit is murk,
 	# also additive things (stars, glows) that ignore depth fog.
 	for sh in _shells:
 		var mi: MeshInstance3D = sh[0]
-		mi.visible = k > 0.0
+		mi.visible = k > 0.0 and (sight > 0.0 or _owner == self)
 		if mi.visible:
 			mi.global_position = cam.global_position
 			(sh[1] as ShaderMaterial).set_shader_parameter("alpha", float(sh[2]) * smoothstep(0.0, 1.0, k))
+	if sight > 0.0 and glow >= 1.0 and k > 0.0:
+		_feed_shots(cam, dt)
 	if k <= 0.0 and _owner != self:
 		return
 	var env := _env(self)
@@ -214,6 +357,19 @@ func _process(dt: float) -> void:
 		_owner = null
 		return
 	var e := smoothstep(0.0, 1.0, k)
+	if sight <= 0.0:
+		# Region cast: nothing within ~450 m is touched (ships in a fight stay
+		# clear); past it everything, sky included, takes the region's hue.
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_light_color = tint
+		env.fog_light_energy = 1.0
+		env.fog_density = cast * e
+		env.fog_sky_affect = 0.9 * e
+		env.fog_depth_begin = 450.0
+		env.fog_depth_end = lerpf(60000.0, 5000.0, e)
+		env.fog_depth_curve = 1.4
+		return
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = tint * 1.1
