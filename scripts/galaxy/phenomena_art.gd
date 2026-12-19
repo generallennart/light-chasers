@@ -13,7 +13,7 @@ const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
 static func belt_line(f: Dictionary) -> String:
 	if f.get("disc_ring", false):
-		return "ROCK RING · solid, fly through the gaps"
+		return "ROCK RING · boulders, cruise crawls, gaps are faster"
 	if f.has("arcs") or f.has("shards"):
 		# "dense ferrite": the most pockets of any type (30-40) and ferrite
 		# 8 of its 9 material shares (system_types "shattered").
