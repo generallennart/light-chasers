@@ -86,15 +86,16 @@ func _host_leave_test(role: String) -> void:
 	if role == "host":
 		while players.size() < 2 and Time.get_ticks_msec() - t0 < 60000:
 			await get_tree().create_timer(0.5).timeout
-		await get_tree().create_timer(12.0).timeout
+		await get_tree().create_timer(25.0).timeout
 		print("HOSTLEAVE host: leaving with %d players" % players.size())
 		leave()
-		await get_tree().create_timer(2.0).timeout
+		await get_tree().create_timer(9.0).timeout
 		get_tree().quit(0)
 		return
 	var want := HOST_ENDED if role == "ended" else LOST_HOST
 	var was_in := false
-	# The host goes at a known moment: 5 s after the join (ended), or the
+	# The host goes at a known moment: 25 s after the join, once a slow
+	# (xvfb) client is past its load (ended), or the
 	# script kills it as soon as this prints "joined" (lost).
 	var gone_at := 0
 	var quiet_at := 0
@@ -102,7 +103,7 @@ func _host_leave_test(role: String) -> void:
 		await get_tree().create_timer(0.5).timeout
 		if not was_in and players.size() >= 2:
 			was_in = true
-			gone_at = Time.get_ticks_msec() + (12000 if role == "ended" else 0)
+			gone_at = Time.get_ticks_msec() + (25000 if role == "ended" else 0)
 			print("HOSTLEAVE client joined at %d ms" % Time.get_ticks_msec())
 		if quiet_at == 0 and _quiet_label and _quiet_label.is_visible_in_tree():
 			quiet_at = Time.get_ticks_msec()
@@ -239,6 +240,9 @@ func _step_heartbeat(delta: float) -> void:
 		_fail(LOST_HOST)
 		q = 0.0
 	var show := q >= HOST_QUIET_SECS
+	if show and (_quiet_label == null or not _quiet_label.visible) and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--host-leave-test=")):
+		var ep := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		print("HOSTLEAVE client quiet: status %d, server peer state %s" % [multiplayer.multiplayer_peer.get_connection_status(), str(ep.get_peer(1).get_state()) if ep and ep.get_peer(1) else "none"])
 	if show and _quiet_label == null:
 		var layer := CanvasLayer.new()
 		layer.layer = 120
@@ -259,24 +263,71 @@ func _step_heartbeat(delta: float) -> void:
 			_quiet_label.position = Vector2(0, vw.y * 0.18)
 
 
+## Where the HOST NOT RESPONDING words are right now (empty when hidden), so
+## HUD lines step off them.
+func quiet_rect() -> Rect2:
+	if _quiet_label == null or not _quiet_label.visible:
+		return Rect2()
+	var f: Font = _quiet_label.get_theme_font("font")
+	var w := 0.0
+	for ln in _quiet_label.text.split("\n"):
+		w = maxf(w, f.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x)
+	var r := _quiet_label.get_global_rect()
+	return Rect2(r.position.x + (r.size.x - w) / 2.0 - 8.0, r.position.y, w + 16.0, 80.0)
+
+
 ## Host window closed: close the session properly so clients hear "The host
 ## ended the game." at once instead of waiting out the silence.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and multiplayer.multiplayer_peer and multiplayer.is_server() and is_online():
-		multiplayer.multiplayer_peer.close()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server():
+		var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		for p in multiplayer.get_peers():
+			if mp.get_peer(p):
+				mp.get_peer(p).peer_disconnect()
+		for i in 10:   # the app is closing: service the goodbye for 0.5 s
+			mp.poll()
+			OS.delay_msec(50)
+		mp.close()
 
 
 func leave() -> void:
 	settings_received = false
 	_last_beat = 0
-	if multiplayer.multiplayer_peer:
-		multiplayer.multiplayer_peer.close()
-	multiplayer.multiplayer_peer = null
+	var old := multiplayer.multiplayer_peer
+	if old is ENetMultiplayerPeer and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
+		# Host: a reliable goodbye to each client (retried, unlike close()'s
+		# one-shot packet that a busy client can miss), serviced until each has it (at most 8 s),
+		# then closed. Clients read "The host ended the game." (QA r17).
+		for p in multiplayer.get_peers():
+			var ep: ENetPacketPeer = (old as ENetMultiplayerPeer).get_peer(p)
+			if ep:
+				ep.peer_disconnect()   # reliable, sent ahead of queued state (not "later")
+		multiplayer.multiplayer_peer = null
+		_service_then_close(old)
+	else:
+		if old:
+			old.close()
+		multiplayer.multiplayer_peer = null
 	_announcer = null
 	_stop_announcing()
 	players.clear()
 	start_listening()
 	players_changed.emit()
+
+
+func _service_then_close(old: MultiplayerPeer) -> void:
+	var host := (old as ENetMultiplayerPeer).host
+	for i in 80:   # until every friend has the goodbye, at most 8 s
+		await get_tree().create_timer(0.1, true, false, true).timeout
+		old.poll()
+		if host == null or host.get_peers().all(func(ep): return ep.get_state() == ENetPacketPeer.STATE_DISCONNECTED):
+			break
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--host-leave-test=")):
+		var st := []
+		for ep in (host.get_peers() if host else []):
+			st.append(ep.get_state())
+		print("HOSTLEAVE host peers after goodbye: %s" % str(st))
+	old.close()
 
 
 func is_online() -> bool:
