@@ -1137,7 +1137,13 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star"]
+## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
+## every gate to the middle (and the exchange). Homes never get the fill (a
+## home of these types takes the fair lane like every other home).
+const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emission", "rogue": "nebula_dark", "carbon_star": "dust"}
+const FILL_TUNNEL := 0.06   # tunnel half-width, system radii (fights fit: ~6 km in a 100 km system)
+const FILL_CLOUD := 0.27    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
 const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
@@ -1165,6 +1171,9 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 	var R0 := radius_of(s)
 	if seed != -1:
 		_home_region(s, gates, hubs, reach, seed)
+		return
+	if FILL_TYPES.has(s.type):
+		_fill_type_region(s, gates, hubs, reach, rng)
 		return
 	var gclear := 4000.0
 	var mg := 1.0
@@ -1484,6 +1493,66 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 		var a := a0 + TAU * float(k) / float(n)
 		out.append({"kind": kind, "radius": pr, "pos": Vector3(cos(a), 0.0, sin(a)) * cr, "region": "lane", "shape": shape, "lobe_seed": hash([aseed, "plug", k]) % 1000000007, "plug": true})
 	return out
+
+
+## Fill types: clouds on a jittered hex grid over the play disc, each shrunk
+## (or dropped) so it keeps clear of the tunnels: straight from every gate to
+## the middle, gate to exchange and exchange to the middle, so every straight
+## cruise line the map promises stays open and the tunnels read as the gaps.
+static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
+	var R := radius_of(s)
+	var kind: String = FILL_TYPES[s.type]
+	var plaza := maxf(reach * 1.15, inner_orbit(s) * 0.45)   # clear middle round the star
+	var W := R * FILL_TUNNEL
+	var segs: Array = []
+	for g in gates:
+		segs.append([g, Vector3.ZERO])
+	if s.has("station"):
+		var st: Vector3 = s.station
+		segs.append([st, Vector3.ZERO])
+		for g in gates:
+			segs.append([g, st])
+	var cr := R * FILL_CLOUD
+	var stp := cr * 1.3
+	var n := int(ceil(R / stp)) + 1
+	var a0 := rng.randf_range(0.0, TAU)
+	var lane: Array = []
+	for j in range(-n, n + 1):
+		for i in range(-n, n + 1):
+			var q := Vector3((float(i) + 0.5 * float(absi(j) % 2)) * stp, 0.0, float(j) * stp * 0.866)
+			q = q.rotated(Vector3.UP, a0) + Vector3(rng.randf_range(-0.2, 0.2), 0.0, rng.randf_range(-0.2, 0.2)) * stp
+			var rho := Vector2(q.x, q.z).length()
+			if rho > R * 0.97 or rho < plaza:
+				continue
+			var r := cr * rng.randf_range(0.85, 1.15)
+			var room := INF
+			for sg in segs:
+				room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+			for h in hubs:
+				room = minf(room, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+			for g in gates:
+				room = minf(room, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+			room = minf(room, rho - plaza)
+			r = minf(r, room / 0.9)          # lobes reach ~0.9 r
+			r = minf(r, (R - rho) / 0.3)
+			if r < R * 0.07:
+				continue
+			q.y = rng.randf_range(-0.05, 0.05) * r
+			lane.append({"kind": kind, "radius": r, "pos": q, "region": "lane", "shape": "fill", "lobe_seed": hash([rng.seed, i, j]) % 1000000007})
+	# The fill replaces the type's own scattered clouds of the same sort.
+	var keep: Array = []
+	for f in s.features:
+		var swallowed := false
+		if CloudShape.is_cloud(f) and f.has("pos") and str(f.kind) != "ion_storm":
+			for c in lane:
+				if (f.pos as Vector3).distance_to(c.pos) < float(c.radius):
+					swallowed = true
+					break
+		if not swallowed:
+			keep.append(f)
+	s.features = keep
+	s.features.append_array(lane)
+	s["lane"] = {"kind": kind, "shape": "fill", "cloud_r": cr, "cover": region_coverage(s), "tunnels": segs.size()}
 
 
 ## One region laid out for one home: shape centres from rng, each cloud

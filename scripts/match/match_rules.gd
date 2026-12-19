@@ -2764,6 +2764,25 @@ func take_galaxy_shots(prefix: String) -> void:
 				s.velocity = Vector3.ZERO
 			break
 		await get_tree().create_timer(6.0).timeout
+	if "--shot-tunnel" in OS.get_cmdline_user_args():
+		# Play camera inside a fill system's tunnel (variety: fill pattern).
+		for sy in galaxy.data.systems:
+			if not sy.homes.is_empty() or str(sy.get("lane", {}).get("shape", "")) != "fill" or sy.get("links", []).is_empty():
+				continue
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				var g: Vector3 = sy.jumps[sy.links[0]]
+				var at: Vector3 = sy.offset + g * 0.55
+				galaxy.place(s, sy.id, at)
+				s.look_at(sy.offset, Vector3.UP)
+				s.velocity = Vector3.ZERO
+				s.set_meta("shot_hold", s.global_position)
+				print("[shot] tunnel of %s (%s) at %.2f R" % [sy.name, sy.type, 0.55 * g.length() / GalaxyGen.radius_of(sy)])
+			if _hud:
+				_hud.shot_sys = int(sy.id)
+			break
+		await get_tree().create_timer(5.0).timeout
 	var look := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-centre="):
@@ -2790,6 +2809,8 @@ func take_galaxy_shots(prefix: String) -> void:
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
 				print("[shot] looking at %s from %s (%s)" % [c, s.global_position, sy.type])
+			if _hud:
+				_hud.shot_sys = int(sy.id)   # its system map too
 			# Own camera: the look check must not depend on the chase view.
 			var eye: Vector3 = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
 			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)

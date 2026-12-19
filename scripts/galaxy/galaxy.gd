@@ -1097,6 +1097,8 @@ func sensor_range(s: Node) -> float:
 		r *= phenomena.sensor_mult(s.global_position, ship_system(s))
 		if phenomena.nebula_at(s.global_position, ship_system(s)) == "nebula_emission":
 			r = minf(r, Phenomena.EMISSION_SIGHT)
+		elif phenomena.soot_at(s.global_position, ship_system(s)):
+			r = minf(r, Phenomena.SOOT_SIGHT)
 	return maxf(r, NEBULA_SENSOR)
 
 
