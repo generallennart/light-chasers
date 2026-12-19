@@ -7,6 +7,7 @@ const ST := preload("res://scripts/galaxy/system_types.gd")
 
 func _init() -> void:
 	var fails := 0
+	var gen_ms: Array = []
 	var counts := {}
 	var feats := {}
 	var worm := 0
@@ -20,7 +21,11 @@ func _init() -> void:
 		if seed < ST.T.size():
 			var k: String = ST.T.keys()[seed]
 			settings["system_types"] = [k, k, k, k, k]
+		var _t0 := Time.get_ticks_msec()
 		var g := Gen.generate(seed, settings, 6)
+		gen_ms.append(Time.get_ticks_msec() - _t0)
+		if seed % 20 == 0:
+			print("PROGRESS seed %d fails %d" % [seed, fails])
 		if g.systems.size() >= 3 and g.get("cool", []).is_empty():
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
 		# Vision (fair homes): same obstacle, equal clear route first gate -> Outpost.
@@ -102,7 +107,7 @@ func _init() -> void:
 				if arr != "":
 					print("FAIL seed %d %s %s" % [seed, s.type, arr]); fails += 1
 			if s.type in Gen.DOMINANT_TYPES or (not s.homes.is_empty() and not s.has("tangle")):
-				var cov := Gen.region_coverage(s, 48)
+				var cov := Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)) if not s.homes.is_empty() else -1.0)   # homes: the shared play ring
 				var cv: Array = cover_stats.get(s.type if s.homes.is_empty() else "home", [0, 0.0, 1.0, 0, {}])
 				cv[0] += 1; cv[1] += cov; cv[2] = minf(cv[2], cov); cv[3] += 1 if s.has("lane") else 0
 				if s.has("lane"):
@@ -248,6 +253,8 @@ func _init() -> void:
 		home_ratio.sort()
 		print("HOMES %d galaxies, extra route the region costs, spread between homes (system radii): median %.3f, worst %.3f" % [home_ratio.size(), home_ratio[home_ratio.size() / 2], home_ratio[-1]])
 	print("COOL first standouts over 200 galaxies: %s" % str(cool_count))
+	gen_ms.sort()
+	print("GEN TIME per galaxy (ms): median %d, 95%% %d, worst %d" % [gen_ms[gen_ms.size() / 2], gen_ms[int(gen_ms.size() * 0.95)], gen_ms[-1]])
 	for t in cover_stats:
 		var cv: Array = cover_stats[t]
 		print("COVERAGE %s: %d systems, lane in %d, regions cover %.0f%% of the play disc on average (least %.0f%%), shapes %s" % [t, cv[0], cv[3], 100.0 * cv[1] / cv[0], 100.0 * cv[2], str(cv[4])])
