@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://chan45437finb"
-path="res://.godot/imported/vault.png-6a9ac7b317dd67704f9e9af61bfe8bc8.ctex"
+uid="uid://c8ocpd6vwn88p"
+path="res://.godot/imported/zoom.png-a7e291a3447b4e642fcd7e13d5890a22.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/match/vault.png"
-dest_files=["res://.godot/imported/vault.png-6a9ac7b317dd67704f9e9af61bfe8bc8.ctex"]
+source_file="res://assets/guides/gunnery/zoom.png"
+dest_files=["res://.godot/imported/zoom.png-a7e291a3447b4e642fcd7e13d5890a22.ctex"]
 
 [params]
 
