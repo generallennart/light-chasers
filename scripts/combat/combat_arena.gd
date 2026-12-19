@@ -3369,7 +3369,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
-		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke)
+		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon)
 	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
@@ -4882,6 +4882,21 @@ func _run_crew_test() -> void:
 	var pc19: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
 	if not vb19.contains("var shows := false") or not pc19.contains("_volley_bar.visible and _volley_bar.shows"):
 		fails.append("status line: on a seat without guns it takes the weapon bar's place (bottom centre), not a place above an empty bar")
+	# Guard (weapons, cold run 2): a volley's misses are reported a full
+	# flight after firing; they join the line their hits opened ("4/6 HIT",
+	# never "4/4 HIT" then "0/2 HIT"), and never a later volley's line.
+	var fx19 = load("res://scripts/clarity/clarity_fx.gd")
+	var lw19 := ""
+	for wn in Defs.WEAPONS:
+		if Defs.WEAPONS[wn].has("range") and not Defs.WEAPONS[wn].has("homing"):
+			lw19 = wn
+			break
+	var fly19: float = fx19.miss_delay(lw19)
+	# fired at t=0, hits land at 0.4..0.5 s, the miss is reported at fly19.
+	if lw19 == "" or not fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19, lw19):
+		fails.append("LAST VOLLEY: a miss reported after its volley's hits must join that volley's line")
+	if lw19 != "" and fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19 + 4.0, lw19):
+		fails.append("LAST VOLLEY: a miss from a later volley must not join an old line")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
