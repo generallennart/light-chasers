@@ -296,7 +296,9 @@ void fragment() {
 	float alum = dot(alb, vec3(0.3, 0.59, 0.11));
 	// Soft shoulder, not a flat clamp: bright knots stay brighter than their
 	// strands, so the structure still reads at the cap.
-	float acap = mix(0.7, 0.95, far_k);
+	// Wind shells sit lower (vision): yellow team marks, yellow key prompts and
+	// amber hazard text keep >= 3:1 against the lightest of the amber wall.
+	float acap = mix(mix(0.7, 0.95, far_k), 0.34, wind);
 	alb *= acap * (1.0 - exp(-alum / acap)) / max(alum, 1e-3);
 	alb /= max(1.0, max(alb.r, max(alb.g, alb.b)));
 	// Depth inside the cap (vision): near lit walls get dark lanes, never
