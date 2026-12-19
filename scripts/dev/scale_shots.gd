@@ -270,6 +270,29 @@ func _run() -> void:
 		var p4: Vector3 = sy.offset + (mid_c.pos as Vector3)
 		var t4: Vector3 = (mid_c.pos as Vector3).normalized().cross(Vector3.UP)
 		await _shot("lane_fight", p4 - t4 * 140.0 + Vector3(0, 35, 0), p4 + t4 * 400.0, [[a, p4, p4 + t4 * 400.0], [b, p4 + t4 * 400.0, p4]], 40)
+		# The same fight with shots in the air and hits landing (vision: inside a
+		# region shots, hits and target marks must stay the clearest things).
+		var keep4 := [[a, p4, p4 + t4 * 400.0], [b, p4 + t4 * 400.0, p4]]
+		# side on, both ships and the shots between them in view
+		var side4: Vector3 = p4 + t4 * 200.0 + (mid_c.pos as Vector3).normalized() * -230.0 + Vector3(0, 90, 0)
+		for k in 90:
+			for e in keep4:
+				_hold(e[0], e[1], e[2])
+			_cam.global_position = side4
+			_cam.look_at(p4 + t4 * 200.0, Vector3.UP)
+			for pair in [[a, b], [b, a]]:
+				var sh = pair[0]
+				var tgt = pair[1]
+				if sh == null or tgt == null or not is_instance_valid(sh) or not is_instance_valid(tgt):
+					continue
+				var dir: Vector3 = (tgt.global_position - sh.global_position).normalized()
+				var wn: String = "laser" if k % 12 < 9 else "cannon"
+				if k % 3 == 0:
+					var wd: Dictionary = Defs.WEAPONS[wn]
+					var jit := Vector3(randf_range(-6, 6), randf_range(-3, 3), randf_range(-6, 6))
+					arena.fire(sh, wn, sh.global_position + dir * 14.0 + jit * 0.3, dir * Clarity.speed(wd) + jit * 0.2)
+			await get_tree().process_frame
+		await _shot("lane_fire", side4, p4 + t4 * 200.0, keep4, 2)
 	get_tree().quit(0)
 
 

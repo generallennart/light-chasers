@@ -68,6 +68,7 @@ var glow := 1.0           # emission nebula glows; dark nebula 0.2
 static var _owner: NebulaFog = null
 static var _saved: Dictionary = {}
 static var _env_ref: WeakRef = null
+static var _region_in: Dictionary = {}   # region key -> [frame, prev max inside, max inside]
 
 
 static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
@@ -77,6 +78,16 @@ static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
 	n.sight = sight_m
 	n.tint = col
 	n.glow = 1.0 if sight_m >= 500.0 else 0.2
+	return n
+
+
+## Inside-only restraint for clouds you can see through (ion regions): no fog,
+## no shells, only the cloud's inside_k (its cap and cover while inside).
+static func make_cap(f: Dictionary) -> NebulaFog:
+	var n := NebulaFog.new()
+	n.name = "CloudInside"
+	n.feature = f
+	n.sight = 0.0
 	return n
 
 
@@ -92,6 +103,8 @@ static func shell_shader() -> Shader:
 
 func _ready() -> void:
 	process_priority = 1000   # after the cameras move
+	if sight <= 0.0:
+		return
 	shell_shader()
 	for sh in SHELLS:
 		var mi := MeshInstance3D.new()
@@ -145,6 +158,19 @@ func _process(dt: float) -> void:
 	# fog the view (a hidden one would otherwise "contain" your camera too).
 	var inside := parent.is_visible_in_tree() and CloudShape.inside(feature, cam.global_position - parent.global_position)
 	var want := 1.0 if inside else 0.0
+	# A region (many clouds of one kind, region "lane") steps back as ONE: inside
+	# any of its clouds, all of them are restrained (else the next cloud along
+	# the lane fills the view at full glow).
+	var rkey := ""
+	if sight <= 0.0 and str(feature.get("region", "")) != "":
+		rkey = "%d:%s" % [parent.get_parent().get_instance_id() if parent.get_parent() else 0, str(feature.get("kind", ""))]
+		var fr := Engine.get_process_frames()
+		var e: Array = _region_in.get(rkey, [0, 0.0, 0.0])
+		if int(e[0]) != fr:
+			e = [fr, float(e[2]), 0.0]   # [frame, last frame's max, this frame's max]
+		e[2] = maxf(float(e[2]), want)
+		_region_in[rkey] = e
+		want = maxf(want, float(e[1]))
 	k = move_toward(k, want, dt / EASE)
 	# The cloud caps its brightest cores only while you are inside it.
 	for c in get_tree().get_nodes_in_group("cloud_volumes") if _vols.is_empty() else []:
@@ -153,6 +179,8 @@ func _process(dt: float) -> void:
 	for v in _vols:
 		if is_instance_valid(v):
 			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k)
+	if sight <= 0.0:
+		return
 	# Shells round the camera: everything past the sight limit is murk,
 	# also additive things (stars, glows) that ignore depth fog.
 	for sh in _shells:
