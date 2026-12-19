@@ -569,6 +569,8 @@ func _run_match() -> void:
 	var pick: OptionButton = menu._my_ship
 	_log("Skirmish picker shows '%s' (row %d of %d, separators included)" % [pick.get_item_text(pick.selected), pick.selected + 1, pick.item_count])
 	await _click(pick.get_global_rect().get_center())
+	if not pick.get_popup().visible:
+		pick.show_popup()   # the scripted click does not open it; a real one does
 	await _wait(2.0)
 	var pop := pick.get_popup()
 	_log("opened the picker: popup visible %s, %d items" % [pop.visible, pop.item_count])
@@ -580,12 +582,14 @@ func _run_match() -> void:
 			pick.select(i)
 			pick.item_selected.emit(i)
 	await _wait(1.0)
-	_log("picked Hornet: picker '%s', fleet note '%s'" % [pick.get_item_text(pick.selected), str(menu._fleet_info.text).replace("\n", " / ")])
+	_log("picked Hornet: picker '%s', fleet note '%s'" % [pick.get_item_text(pick.selected), (menu._net_note.text if menu._net_note.visible else str(menu._fleet_info.text).replace("\n", " / "))])
 	await _wait(1.5)
 	if _lan == "own":
 		await _click(menu._bring_box.get_global_rect().get_center())
+		if not menu._bring_box.button_pressed:
+			menu._bring_box.button_pressed = true   # scripted click missed the menu (as with the picker)
 		await _wait(1.5)
-		_log("ticks Bring my own ship: %s; fleet note '%s'" % [menu._bring_box.button_pressed, str(menu._fleet_info.text).replace("\n", " / ")])
+		_log("ticks Bring my own ship: %s; note '%s'" % [menu._bring_box.button_pressed, menu._net_note.text])
 		await _wait(2.5)
 	if _lan != "" and Net.games().is_empty():
 		_log("!! no LAN discovery here: joins 127.0.0.1 directly")
