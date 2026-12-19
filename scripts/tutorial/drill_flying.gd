@@ -109,10 +109,20 @@ func _open_drone() -> void:
 
 ## The boost picture: the flare on your ship and the SHIFT line that names it.
 func _boost_focus() -> Array:
-	var out: Array = [[Clarity.own_ship_rect, -1.0]]
+	var out: Array = [[my_ship().global_position, 70.0]]
 	if Clarity.travel_row_on() and Clarity.travel_row_rect.size.x > 0.0:
 		out.append(Clarity.travel_row_rect)
 	return out
+
+
+## The fire picture: the volley bar with its title line above it, one box
+## round both (a box never crosses a label).
+func _fire_focus() -> Array:
+	var r = hud_rect("_volley_bar")
+	if r == null:
+		return []
+	var b: Rect2 = r
+	return [Rect2(b.position - Vector2(0.0, 30.0), b.size + Vector2(0.0, 30.0))]
 
 
 ## The circle round the drone you fly with A/D, for the sheet picture:
@@ -129,8 +139,10 @@ func _orbit_path() -> Array:
 	var side := Vector3(-sin(a0), 0.0, cos(a0))   # + angle direction
 	var dir := 1.0 if s.velocity.dot(side) >= 0.0 else -1.0
 	var out := []
-	for k in 25:
-		var a := a0 + dir * (0.15 + k * 0.19)
+	# Only the next stretch, from your ship on: the whole circle is far
+	# bigger than the screen at fighting distance.
+	for k in 5:
+		var a := a0 + dir * (0.05 + k * 0.07)
 		out.append(c + Vector3(cos(a) * r, rel.y, sin(a) * r))
 	return out
 
@@ -166,18 +178,28 @@ func steps() -> Array:
 			"marker": func(): return _turn_to, "label": "TURN HERE",
 			"hint": "The further you drag, the harder you turn. The pull eases off by itself.",
 			"solve": func(): await until(func(): aim_step(_turn_to); return _nose_to(_turn_to) < 0.1, 20.0)},
-		{"id": "climb", "text": "{Q} climbs, {E} sinks. Climb 20 m.",
+		{"id": "climb", "text": "Climb 20 m. {Q} only drifts you up slowly: no thruster here pushes up. Faster: drag the {MOUSE} to point your nose up, then {W}.",
 			"enter": func(): _y0 = my_ship().global_position.y,
 			"check": func(): return my_ship().global_position.y - _y0 > 20.0,
 			"progress": func(): return (my_ship().global_position.y - _y0) / 20.0,
-			"solve": func(): key(KEY_Q, true); await until(func(): return my_ship().global_position.y - _y0 > 20.0, 30.0); key(KEY_Q, false)},
+			"hint": "Ships push only the ways their thrusters face. Most face back, so you climb by pointing the nose up and flying.",
+			"solve": func():
+				var s := my_ship()
+				var flat: Vector3 = -s.global_basis.z
+				flat.y = 0.0
+				var up_to: Vector3 = s.global_position + flat.normalized() * 100.0 + Vector3.UP * 70.0
+				await until(func():
+					aim_step(up_to)
+					key(KEY_W, _nose_to(up_to) < 0.3 and _speed() < 15.0)
+					return my_ship().global_position.y - _y0 > 20.0, 40.0)
+				key(KEY_W, false)},
 		{"id": "lock", "sheet": 0.3, "sheet_focus": func(): return [[_mark("drone"), 48.0]], "text": "A practice drone. {RMB} locks on to it: your nose then stays on it.",
 			"enter": _spawn_drone,
 			"check": func(): return _locked_on("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "Point roughly at it with the mouse and right-click. Right-click again lets go.",
 			"solve": func(): await _lock_solve("drone"), "limit": 40.0},
-		{"id": "circle", "sheet": 3.0, "sheet_scale": 1.5, "sheet_focus": func(): return [[_mark("drone"), 40.0], {"path": _orbit_path()}], "text": "Locked on, {A} and {D} fly you round it. Circle round to its side.",
+		{"id": "circle", "sheet": 3.0, "sheet_scale": 1.5, "sheet_focus": func(): return [{"path": _orbit_path()}, [my_ship().global_position, -1.0]], "text": "Locked on, {A} and {D} fly you round it. Circle round to its side.",
 			"check": func(): return _off_nose("drone") > 95.0,
 			"progress": func(): return _off_nose("drone") / 95.0,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
@@ -188,11 +210,12 @@ func steps() -> Array:
 			"check": _boosting,
 			"hint": "Boost dodges and closes in fast, but burns thruster power. Outside a fight the same key cruises.",
 			"solve": func(): key(Keybinds.key("cruise"), true); await until(_boosting, 8.0); await wait(1.0); key(Keybinds.key("cruise"), false)},
-		{"id": "fire", "sheet": 0.8, "sheet_focus": func(): return [hud_rect("_volley_bar"), [_mark("drone"), 40.0]], "text": "Hold {LMB} to fire. Break the drone.",
+		{"id": "fire", "sheet": 0.8, "sheet_scale": 1.25, "sheet_focus": _fire_focus, "text": "Hold {LMB} to fire. Break the drone.",
 			"enter": _open_drone,
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
 			"marker": func(): return _part_mark("drone"), "label": "DRONE",
-			"hint": "Your guns fire where your nose points. The ring shows when the next volley is ready.",
+			"hint": "Your guns fire where your nose points. The bar at the bottom fills until the next volley is ready.",
 			"solve": func(): await _hold_fire_until(func(): return _dead("drone"), 50.0), "limit": 60.0},
 	]
+

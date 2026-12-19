@@ -3,7 +3,7 @@ extends "res://scripts/tutorial/drill_flying.gd"
 ## In your Gleaner, out in open space (drill_flying's start): a practice
 ## target with a shield on its front and no guns. Break the shield, see it
 ## come back, hit the hull until parts glow red, smoke and crack, then break
-## its cockpit. A last card: broken (crew can repair) vs gone (breaks off,
+## its cockpit. A last card: broken (crew can repair) vs lost (breaks off,
 ## rebuilt later). About three minutes.
 
 const TARGET := {
@@ -153,6 +153,6 @@ func steps() -> Array:
 			"progress": func(): return 1.0 - _health("target"),
 			"marker": func(): return _part_mark("target"), "label": "COCKPIT",
 			"solve": func(): await _fire_at_target(func(): return _dead("target"), 80.0), "limit": 100.0},
-		{"id": "stages", "card": true, "title": "BROKEN OR GONE",
-			"text": "A part at zero is BROKEN: it stops working but stays, and the crew can fix it by hand. Hit it more and it is GONE: it breaks off and leaves a hole, rebuilt with materials once the fight is over."},
+		{"id": "stages", "card": true, "title": "BROKEN OR LOST",
+			"text": "A part at zero is BROKEN: it stops working but stays, and the crew can fix it by hand. Hit it more and it is LOST: it breaks off and leaves a hole. Rebuild it after the fight (costs parts) or dock at your base."},
 	]

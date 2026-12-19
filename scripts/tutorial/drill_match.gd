@@ -95,6 +95,21 @@ func _core_home() -> void:
 		r._core_home(_team(), b)
 
 
+## Your team's bot ships hold still while you practise: they fetch a loose
+## Core themselves and would carry yours home before you reach it.
+func seat_input(s: Node, seat: String) -> bool:
+	var me := my_ship()
+	if tut.free_play or me == null or s == me or s.team != me.team or s.design.get("base", false):
+		return false
+	# The match's bot strategy picks goals of its own (fetch a loose Core):
+	# keep it guarding where it is.
+	var r := _rules()
+	if r and r.get("_bot_state") != null:
+		r._bot_state[s.ship_id] = {"goal": "guard", "at": r.clock + 5.0, "dest": s.global_position, "sys": arena.galaxy.ship_system(s) if arena.galaxy else 0}
+	s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO} if seat == "helm" else {}
+	return true
+
+
 ## Skipped or left early: the Core still goes home once the drill is over.
 func tick(_delta: float) -> void:
 	if _dropped and tut.free_play:
@@ -120,7 +135,11 @@ func steps() -> Array:
 				await until(func():
 					var p = _core_pos()
 					if p != null:
-						aim_step(p)
+						# Straight behind, the stick has no side to turn to.
+						if _nose_to(p) > 2.4:
+							aim_step(my_ship().global_position + my_ship().global_basis.x * 200.0)
+						else:
+							aim_step(p)
 						key(KEY_W, _speed() < 25.0 or my_ship().global_position.distance_to(p) > 120.0)
 					return _carrying(), 90.0)
 				key(KEY_W, false),
