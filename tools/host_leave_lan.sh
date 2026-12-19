@@ -12,14 +12,14 @@ FAIL=0
 "$GODOT" --headless --path "$ROOT" -- --host --name=HostBot --host-leave-test=host > /tmp/lc_hl_host.log 2>&1 &
 HOST=$!
 sleep 2
-timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --rendering-driver opengl3 --path "$ROOT" --resolution 1280x720 -- --play --name=ClientBot --host-leave-test=ended > /tmp/lc_hl_client.log 2>&1 || FAIL=1
+timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --rendering-driver opengl3 --path "$ROOT" --resolution 1280x720 -- --join=127.0.0.1 --name=ClientBot --host-leave-test=ended > /tmp/lc_hl_client.log 2>&1 || FAIL=1
 wait $HOST
 grep -h "HOSTLEAVE" /tmp/lc_hl_host.log /tmp/lc_hl_client.log
 # Host killed: no goodbye, the client times out.
 "$GODOT" --headless --path "$ROOT" -- --host --name=HostBot > /tmp/lc_hl_host2.log 2>&1 &
 HOST=$!
 sleep 2
-timeout 150 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --host-leave-test=lost > /tmp/lc_hl_client2.log 2>&1 &
+timeout 150 "$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --host-leave-test=lost > /tmp/lc_hl_client2.log 2>&1 &
 CLIENT=$!
 for i in $(seq 1 300); do grep -q "HOSTLEAVE client joined" /tmp/lc_hl_client2.log 2>/dev/null && break; sleep 0.2; done
 kill -9 $HOST 2>/dev/null
