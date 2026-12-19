@@ -534,6 +534,13 @@ func _draw_marker() -> void:
 		# Never hide the marker under the instruction card.
 		var top := _card.position.y + _card.size.y + 70.0
 		inner = Rect2(inner.position.x, maxf(inner.position.y, top), inner.size.x, inner.end.y - maxf(inner.position.y, top))
+	# One arrow per thing (clarity): when a HUD arrow (crew's FIRE/BREACH,
+	# the suit's YOUR HATCH, their edge arrows) already points at it, draw no
+	# triangle or arrow; only the step word, beside that arrow, clear of it.
+	var held := Clarity.pointer_at(p)
+	if held.size != Vector2.ZERO:
+		_word_by(held)
+		return
 	var on_screen := not behind and inner.size.y > 0.0 and inner.has_point(s)
 	# A thing hidden behind a HUD window (the target window, top right) gets
 	# its ring just outside that window, with a pointer towards it.
@@ -667,18 +674,55 @@ func _draw_marker() -> void:
 const LIFT_STEP := 8.0
 const LIFT_MAX := 96.0
 
+## The step word next to another HUD arrow's rect `at`. A bare name (one
+## word: BREACH, HATCH) is that arrow's own thing: say nothing then.
+func _word_by(at: Rect2) -> void:
+	_mark_at(Rect2(), Rect2(), false)
+	if _label == "" or not _label.strip_edges().contains(" "):
+		return
+	var f := get_theme_default_font()
+	var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var c := at.get_center()
+	var tries := [Vector2(c.x - tw * 0.5, at.end.y + 22.0), Vector2(c.x - tw * 0.5, at.position.y - 8.0),
+		Vector2(at.end.x + 10.0, c.y + 6.0), Vector2(at.position.x - tw - 10.0, c.y + 6.0)]
+	var lp: Vector2 = tries[0]
+	var found := false
+	for t in tries:
+		var wr := Rect2((t as Vector2) - Vector2(4, 18), Vector2(tw + 8, 24))
+		if not wr.grow(3.0).intersects(at) and not _blocked(wr, Rect2()) and get_viewport_rect().encloses(wr):
+			lp = t
+			found = true
+			break
+	if not found:
+		var base := Vector2(c.x - tw * 0.5, at.position.y - 8.0)
+		lp = base - Vector2(0, _free_lift(Rect2(base - Vector2(4, 18), Vector2(tw + 8, 24)), Rect2()))
+	var box := Rect2(lp - Vector2(4, 18), Vector2(tw + 8, 24))
+	Clarity.add_block(box)
+	_mark_at(box, box, false)
+	_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(0, 0, 0, 0.85))
+	_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
+
+
 ## Guard (autoplay): where the marker's triangle/arrow was last drawn.
 var _mark_rect := Rect2()
 var _mark_skip := Rect2()
 var _mark_frame := -10
-func _mark_at(r: Rect2, skip: Rect2) -> void:
+var _mark_arrow := false
+func _mark_at(r: Rect2, skip: Rect2, arrow := true) -> void:
+	_mark_arrow = arrow
 	_mark_rect = r
 	_mark_skip = skip
 	_mark_frame = Engine.get_process_frames()
 
+## True when the marker drew its own arrow although a HUD arrow already
+## points at the same thing (two arrows for one thing).
+func marker_doubled() -> bool:
+	return Engine.get_process_frames() - _mark_frame <= 2 and _mark_arrow and _where is Vector3 \
+		and Clarity.pointer_at(_where).size != Vector2.ZERO
+
 ## True when the marker drawn this frame sits on a key row / HUD block.
 func marker_on_hud() -> bool:
-	return Engine.get_process_frames() - _mark_frame <= 2 and _blocked(_mark_rect, _mark_skip)
+	return Engine.get_process_frames() - _mark_frame <= 2 and _mark_rect.size != Vector2.ZERO and _blocked(_mark_rect, _mark_skip)
 
 func _blocked(r: Rect2, skip: Rect2) -> bool:
 	var g := r.grow(3.0)

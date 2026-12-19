@@ -563,6 +563,10 @@ func _autoplay() -> void:
 			print("[tutorial] marker on HUD at %s %s" % [acts[a].id, st.get("id", "?")])
 			if str(course.get("id", "")) == "crew":
 				fails.append("%s/%s marker on HUD" % [acts[a].id, st.get("id", "?")])
+		if hud and hud.has_method("marker_doubled") and hud.marker_doubled():
+			print("[tutorial] two arrows at %s %s" % [acts[a].id, st.get("id", "?")])
+			if str(course.get("id", "")) in ["crew", "eva"]:
+				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
 		if sheet_shots != "" and st.has("sheet"):
 			_sheet_shot(a, i, st)
