@@ -867,6 +867,9 @@ func _finish(j: Dictionary) -> void:
 	var sys := -1
 	if yard and "galaxy" in arena and arena.galaxy != null:
 		sys = arena.galaxy.ship_system(yard)
+	# A camped yard: the print appears clear of the campers' reach (vision 12-19).
+	if arena.has_method("clear_spawn"):
+		at = arena.clear_spawn(j.team, data, at, sys)
 	var id: int = arena.spawn_design(j.team, j.design, at, yaw, 0, data, sys)
 	var s = arena.ships.get(id)
 	if s == null:

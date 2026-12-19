@@ -125,6 +125,8 @@ func _spawn_world() -> void:
 
 func _spawn(sys: int, pos: Vector3, mode: String) -> int:
 	var design: String = SHIPS[randi() % SHIPS.size()]
+	# Never inside a player's reach, nor with a player inside its own (vision 12-19).
+	pos = arena.clear_spawn(PIRATE_TEAM, DesignLib.get_design(design), pos, sys)
 	var id: int = arena.spawn_ship_at(PIRATE_TEAM, design, {}, pos, randf() * TAU, sys)
 	_info[id] = {"mode": mode, "home": pos, "dest": pos, "system": sys}
 	return id
