@@ -2272,13 +2272,16 @@ func _physics_process(delta: float) -> void:
 			if not seat_taken(id, seat):
 				if tutorial and tutorial.seat_input(s, seat):
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif seat == "helm" and crew_outside(id):
+					# Vision 18 Dec (provisional, for G): while any of the ship's
+					# own crew is out on a spacewalk, an empty helm never flies it
+					# away; it brakes to a stop and holds. Other seats work on.
+					# QA r13: this comes before the autopilot (a pilot who stood
+					# up mid-travel left "hold movement" on, and the ship drifted
+					# 80 m from the suit in 15 s) and holds with humans aboard too.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
-				elif seat == "helm" and crew_outside(id) and not _has_human(id):
-					# Vision 18 Dec (provisional, for G): while any of the ship's
-					# own crew is out on a spacewalk, bots never fly it away;
-					# the helm brakes to a stop and holds. Other seats work on.
-					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
@@ -3946,6 +3949,31 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
+## QA r13 guard: a bot whose station is LOST leaves the ship bar's crew rows.
+func _crew_test_lost_bot_row(own: Node, fails: Array) -> void:
+	var gun := ""
+	for i in own.types.size():
+		if Defs.MODULES.get(own.types[i], {}).has("weapon") and str(own.seat_of[i]).begins_with("gun"):
+			gun = own.seat_of[i]
+			break
+	if gun == "":
+		return
+	var bar: Control = load("res://scripts/clarity/ship_bar.gd").new()
+	bar._ship = own
+	var saved = own.ghost.duplicate()   # (PackedByteArray: copy out, set back)
+	if bar._seat_lost(own, gun):
+		fails.append("ship bar: a whole station counts as lost")
+	var g = own.ghost.duplicate()
+	for i in own.types.size():
+		if bar._group_key(i) == gun:
+			g[i] = 1
+	own.ghost = g
+	if not bar._seat_lost(own, gun):
+		fails.append("ship bar: a LOST station still has its BOT crew row")
+	own.ghost = saved
+	bar.free()
+
+
 ## Lift 2 guard: the repair cue runs only while the job moves forward.
 func _crew_test_work_cue(fails: Array) -> void:
 	var a := Node.new()
@@ -4084,6 +4112,7 @@ func _run_crew_test() -> void:
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_work_cue(fails)
+	_crew_test_lost_bot_row(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
