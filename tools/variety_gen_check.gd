@@ -30,12 +30,9 @@ func _init() -> void:
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
 		# Vision (fair homes): same obstacle, equal clear route first gate -> Outpost.
 		var hl: Array = []
-		var lof := 0.0   # the biggest star keep-out among the homes, same for all (home types may differ: G)
-		for hs in g.systems:
-			if not hs.homes.is_empty():
-				lof = maxf(lof, Gen.inner_orbit(hs) * 0.6 / Gen.radius_of(hs))
 		for hs in g.systems:
 			if not hs.homes.is_empty() and hs.has("lane") and not hs.get("links", []).is_empty():
+				var lof := float(hs.get("_home_lo", 0.0))   # each home's own real hazard (vision: no measure closes a gap the pilot sees open)
 				var g0: Vector3 = hs.jumps[hs.links[0]]
 				var op: Vector3 = hs.outposts[hs.homes[0]] if hs.has("outposts") and hs.outposts.has(hs.homes[0]) else Vector3.ZERO
 				# Measure in the aligned frame (the grid walk is axis-aligned).

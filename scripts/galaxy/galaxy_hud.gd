@@ -15,6 +15,7 @@ var arena: Node
 var galaxy: Node
 var rules: Node
 var map_mode := 0                 # 0 off, 1 system map, 2 galaxy map
+var shot_sys := -1                # dev (--shot-map-sys=NAME): system map of another system
 var _end: Control
 var _font: Font
 var _notice_until := 0.0
@@ -85,7 +86,7 @@ func _draw() -> void:
 	if map_mode == 0 and split and split.visible and split.idle_rect.size.x > 0.0:
 		_draw_system_map(vs, galaxy.view_system, split.idle_rect)
 	if map_mode == 1:
-		_draw_system_map(vs, galaxy.view_system)
+		_draw_system_map(vs, galaxy.view_system if shot_sys < 0 else shot_sys)
 	elif map_mode == 2:
 		_draw_galaxy_map(vs)
 
@@ -458,16 +459,25 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		var st: Dictionary = sp[1]
 		var c: Vector2 = to_map.call(sp[0] - sys.offset)
 		if st.heat > st.kill and st.kind != "gas":
-			draw_circle(c, st.heat * scale, Color(t.star, 0.08))
-			for k in 36:
-				if k % 2 == 0:
-					draw_arc(c, st.heat * scale, TAU * k / 36.0, TAU * (k + 1) / 36.0, 3, Color(t.star, 0.6), 1.0)
+			# The heat band at its true size, filled like the cloud regions
+			# (vision: a hazard reads on the map as plainly as the dust).
+			draw_circle(c, st.heat * scale, Color(t.star, 0.22))
+			draw_arc(c, st.heat * scale, 0, TAU, 64, Color(t.star, 0.85), 1.5, true)
 		if st.kind == "hole":
 			draw_arc(c, maxf(3.0, st.kill * scale), 0, TAU, 32, Color(0.95, 0.95, 1.0, 0.8), 1.5)
 			draw_circle(c, maxf(3.0, st.r * scale), Color.BLACK)
 		else:
 			draw_circle(c, maxf(4.0, st.kill * scale), Color(t.star, 0.35))
 			draw_circle(c, maxf(3.0, st.r * scale), t.star)
+	if centres.size() > 1 and Gen.star_reach(sys) > 0.0:
+		# Two suns swing round each other: the whole ring they sweep is the
+		# hazard the routes keep out of (drawn = measured, vision).
+		var sr := Gen.star_reach(sys) * scale
+		draw_circle(centre, sr, Color(t.star, 0.12))
+		for k in 48:
+			if k % 2 == 0:
+				draw_arc(centre, sr, TAU * k / 48.0, TAU * (k + 1) / 48.0, 4, Color(t.star, 0.85), 1.5, true)
+		_ml(centre + Vector2(0, sr * 0.7), 4.0, "SUNS SWING HERE", 12, Color(t.star, 0.85))
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))
@@ -896,9 +906,50 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 				draw_line(lines[li], lines[li + 1], Color(col, 0.85), 1.5, true)
 
 
+## Dev (MAP_ROUTE=1): the measured clear route first gate -> Outpost and
+## the star keep-out the measure uses, drawn on a home's system map.
+var _route_dbg := {}
+func _draw_route_debug(sys: Dictionary, to_map: Callable, scale: float) -> void:
+	if sys.homes.is_empty() or not sys.has("lane") or sys.get("links", []).is_empty():
+		return
+	var R := Gen.radius_of(sys)
+	if not _route_dbg.has(int(sys.id)):
+		var turn := Basis(Vector3.UP, float(sys.get("_turn", 0.0)))
+		var al: Dictionary = sys.duplicate()
+		al.features = sys.features.map(func(f):
+			var c: Dictionary = f.duplicate()
+			if c.has("pos"):
+				c.pos = turn.inverse() * (c.pos as Vector3)
+			return c)
+		var g0: Vector3 = turn.inverse() * (sys.jumps[sys.links[0]] as Vector3)
+		var op: Vector3 = turn.inverse() * (sys.outposts[sys.homes[0]] as Vector3)
+		var arr: Vector3 = g0 - g0.normalized() * 850.0
+		var lo_f := float(sys.get("_home_lo", 0.0))
+		var pw: Array = []
+		var pwo: Array = []
+		var w: float = Gen.route_len(al, arr, op, true, lo_f, 0.012 * R, pw)
+		var wo: float = Gen.route_len(al, arr, op, false, lo_f, 0.012 * R, pwo)
+		_route_dbg[int(sys.id)] = [pw.map(func(v): return turn * v), pwo.map(func(v): return turn * v), w / R, wo / R, lo_f]
+	var d: Array = _route_dbg[int(sys.id)]
+	for pair in [[d[1], Color(1, 0.9, 0.2)], [d[0], Color(0.2, 1, 1)]]:
+		var pts := PackedVector2Array()
+		for v in pair[0]:
+			pts.append(to_map.call(v))
+		if pts.size() >= 2:
+			draw_polyline(pts, pair[1], 2.0, true)
+	var c0: Vector2 = to_map.call(Vector3.ZERO)
+	for k in 36:
+		if k % 2 == 0:
+			draw_arc(c0, float(d[4]) * R * scale, TAU * k / 36.0, TAU * (k + 1) / 36.0, 4, Color(1, 0.35, 0.3), 1.5)
+	_ml(c0 + Vector2(0, float(d[4]) * R * scale), 4, "MEASURE KEEP-OUT", 11, Color(1, 0.5, 0.45))
+	_text_c(c0 + Vector2(0, R * scale * 1.12), "cyan %.2f R round the region   yellow %.2f R without it" % [d[2], d[3]], 13, Color(0.9, 0.95, 1.0))
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
+	if OS.has_environment("MAP_ROUTE"):
+		_draw_route_debug(sys, to_map, scale)
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue

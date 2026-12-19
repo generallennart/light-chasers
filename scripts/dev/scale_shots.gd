@@ -59,10 +59,7 @@ func _map_overlay(galaxy, hs: Dictionary) -> void:
 		if c.has("pos"):
 			c.pos = turn.inverse() * (c.pos as Vector3)
 		return c)
-	var lof := 0.0
-	for s2 in galaxy.data.systems:
-		if not s2.homes.is_empty():
-			lof = maxf(lof, GalaxyGen.inner_orbit(s2) * 0.6 / GalaxyGen.radius_of(s2))
+	var lof := float(hs.get("_home_lo", 0.0))   # this home's own real hazard
 	var g0: Vector3 = turn.inverse() * (hs.jumps[hs.links[0]] as Vector3)
 	var op: Vector3 = turn.inverse() * (hs.outposts[hs.homes[0]] as Vector3)
 	var arr: Vector3 = g0 - g0.normalized() * 850.0

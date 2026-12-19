@@ -2792,6 +2792,11 @@ func take_galaxy_shots(prefix: String) -> void:
 		for info in arena.rock_info:
 			if info.system == hs and info.kind == "rock":
 				info.amount = float(info.max_amount) * 0.2
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-map-sys=") and _hud:
+			for sy in galaxy.data.systems:
+				if str(sy.name) == a.trim_prefix("--shot-map-sys="):
+					_hud.shot_sys = int(sy.id)
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode
