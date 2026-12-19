@@ -182,7 +182,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				move.z = 0.3
 				break
 		var far_in: bool = dist > pref * FAR_CLOSE_MULT
-		# Broadside scope (vision 19 Dec, prototype behind --bot-broadside):
+		# Broadside close (vision 19 Dec):
 		# once a side's guns reach, close in showing that side instead of the
 		# nose, thrusting toward the target in the ship's own frame.
 		var reach_side := _reach_side(ship, target, dist) if far_in and broadside_in_reach else Vector3.ZERO
@@ -292,7 +292,8 @@ static func _best_side(ship: Node) -> Vector3:
 	return best
 
 
-static var broadside_in_reach: bool = "--bot-broadside" in OS.get_cmdline_user_args()
+## Vision 19 Dec: on by default; --bot-no-broadside = the old nose-on close.
+static var broadside_in_reach: bool = not "--bot-no-broadside" in OS.get_cmdline_user_args()
 
 
 ## The side (ship-local, level) with the most firepower whose guns reach
