@@ -2591,6 +2591,23 @@ func run_galaxy_test() -> void:
 		if not "Pirates: not scouted" in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
 			gh.free()
 			return fail.call("unvisited card shows traders/pirates: %s" % sy.name)
+	# Guard (vision 19 Dec): a region's map word is its world word, and its
+	# map label stands on a drawn cell of that region.
+	for sy in galaxy.data.systems:
+		for f in sy.features:
+			if gh._static_cloud(f) and PhenomenaArt.REGION_NAME.has(str(f.kind)):
+				var a: Vector3 = gh._region_anchor(sy, str(f.kind), f.pos)
+				var mk: Array = gh._cloud_mask(sy)
+				var G: int = gh.CLOUD_MAP_GRID
+				var R: float = GalaxyGen.radius_of(sy)
+				var ix := clampi(int((a.x / (R * 1.1) + 1.0) * 0.5 * G), 0, G - 1)
+				var iz := clampi(int((a.z / (R * 1.1) + 1.0) * 0.5 * G), 0, G - 1)
+				if (mk[0] as PackedInt32Array)[iz * G + ix] != (mk[1] as Array).find(str(f.kind)):
+					gh.free()
+					return fail.call("map label of %s in %s is off its region" % [f.kind, sy.name])
+	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD":
+		gh.free()
+		return fail.call("region names differ between map and world")
 	gh.free()
 	# Guard (clarity 19 Dec): past the plane's height the words say the
 	# plane (not the rim) and which way back, and the plate line agrees.
