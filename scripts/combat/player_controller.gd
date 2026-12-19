@@ -1363,6 +1363,8 @@ func _physics_process(delta: float) -> void:
 					else "RESPAWNED in the clone bay of %s") % rs.display_name())
 		_dead_since = -1.0
 		dead_watch = null
+	if me.get("seat", "") != "helm":
+		_forget_target = true   # away from the helm, a bot may pick targets there
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -2364,6 +2366,9 @@ var dev_input := {}
 ## Dev: a headless guard flies the real pilot input (lock, hold, fire button)
 ## instead of dev_input (duel_open_test's passive and lock-fire checks).
 var dev_pilot := false
+## The ship's remembered target is not offered to the next RMB lock (set on
+## letting go and when you take a helm; vision 19 Dec lock-pick ruling).
+var _forget_target := true
 
 
 ## The dead / spectator / pod camera, set each tick by _update_dead_view
@@ -2753,6 +2758,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_pilot_ship = ship.ship_id
 		_set_heading_from(ship)
 		_lock_on = false
+		_forget_target = true   # a target a bot chose at this helm is not yours
 		_face_raw = Vector3.ZERO
 	if _lock_on and not ship.lock_ok(arena):
 		_lock_on = false
@@ -2872,15 +2878,24 @@ func _pilot_toggle_lock() -> void:
 		return
 	if pilot_locked():
 		_lock_on = false
+		_forget_target = true   # letting go: the next lock starts from the nose
 		_set_heading_from(ship)
 		return
-	if not ship.lock_ok(arena):
-		var pick := _pilot_pick(ship)
-		if pick == 0:
-			_show_notice("No enemy to lock on to")
-			return
+	# Vision 19 Dec: RMB locks what the nose points at. A remembered target
+	# (one the crew chose) counts only when no enemy is in front, and never
+	# one a bot chose at the helm or one you let go of (_forget_target).
+	var pick := _pilot_pick(ship, true)
+	if pick == 0 and ship.lock_ok(arena) and not _forget_target:
+		pick = ship.target_id
+	if pick == 0:
+		pick = _pilot_pick(ship)
+	if pick == 0:
+		_show_notice("No enemy to lock on to")
+		return
+	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])
 		ship.target_id = pick  # show it at once; the host confirms
+	_forget_target = false
 	_lock_on = true
 	_face_raw = Vector3.ZERO
 	spot = Vector3.ZERO
@@ -2908,7 +2923,7 @@ func _pilot_next_target() -> void:
 
 
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
-func _pilot_pick(ship: Node) -> int:
+func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
 	var best := 0
 	var best_score := -INF
@@ -2917,6 +2932,8 @@ func _pilot_pick(ship: Node) -> int:
 		if s.team == ship.team or not s.alive or not s.visible or not arena.same_system(s, ship):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
+		if front_only and to.dot(fwd) <= 0.0:
+			continue
 		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
 		if score > best_score:
 			best_score = score
