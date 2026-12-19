@@ -5064,7 +5064,7 @@ func _run_crew_test() -> void:
 	# ESCORT only when a teammate's ship has it.
 	var ob19: String = FileAccess.get_file_as_string("res://scripts/galaxy/objectives.gd")
 	if not ob19.contains("if cs and cs == me:") or not ob19.contains("CARRY YOUR CORE home to your Outpost") or not ob19.contains("CARRY THE %s CORE to your Outpost") \
-			or ob19.count("\"YOUR OUTPOST\"") < 2 or not gh15.contains("g0.get(\"mark\""):
+			or ob19.count("\"YOUR OUTPOST\"") < 2 or not gh15.contains("g0.get(\"mark\"") or ob19.contains(", RAID,") or ob19.count("\"YOUR CORE\"") < 5:
 		fails.append("Core goals: your own carry reads CARRY ... with the mark on YOUR OUTPOST, never ESCORT (carried by your own ship)")
 	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
 		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
