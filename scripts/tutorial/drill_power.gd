@@ -3,7 +3,7 @@ extends "res://scripts/tutorial/act_fight.gd"
 ## Aboard a Ranger: fire the pilot lasers until the cockpit's battery is
 ## empty, stand up, take a battery at the reactor and plug it into the
 ## cockpit, then carry shells from storage to the cannon. Nothing refills by
-## itself (G 2026-12-09): the crew carries it. About four minutes.
+## itself (G 2026-12-09): the crew carries it. About two minutes (reading pace).
 
 const SHIP := "Ranger"
 ## Flight School keeps cockpit and thruster batteries above half; this drill

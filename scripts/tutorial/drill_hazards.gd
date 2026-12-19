@@ -3,7 +3,7 @@ extends "res://scripts/tutorial/drill_flying.gd"
 ## playtest went wrong here). In your Gleaner, home system: read a hazard's
 ## label, fly slowly into a dust cloud and out again, then toward the star
 ## until the warning plate calls CAUTION, and away. Your parts can't break
-## (drill floor). About four minutes.
+## (drill floor). About five minutes (reading pace).
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const CloudShape := preload("res://scripts/galaxy/cloud_shape.gd")
@@ -163,8 +163,13 @@ func _put_out() -> void:
 
 ## The star's heat can relight a fire after the clear: keep them out while
 ## the closing cards read, hand the ship back as it is in free play.
+## QA r15: a slower player sat near the star after the cards and the heat
+## relit CARGO under the "Drill done" panel: fires stay out until that panel
+## is closed (the drill hands the ship back whole and the fire out).
 func tick(_delta: float) -> void:
-	if not _calm or tut == null or tut.free_play:
+	if not _calm or tut == null:
+		return
+	if tut.free_play and not (tut.hud and tut.hud._done_panel and tut.hud._done_panel.visible):
 		return
 	var s := my_ship()
 	if s and not s.fires.is_empty():

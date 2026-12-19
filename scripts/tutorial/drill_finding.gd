@@ -67,5 +67,5 @@ func steps() -> Array:
 			"check": func(): return _maps() == 0,
 			"solve": func(): await _press_map_until(0)},
 		{"id": "more", "card": true, "title": "WHAT HIDES, AND WHAT'S SHOWN",
-			"text": "Nebulae hide: inside one you see only a little way, and ships fade out. A scanner part lets you see inside ships close by: their rooms, crew and damage. And if your Core is ever lost, a marker shows where it is: the only arrow in the game."},
+			"text": "Nebulae hide: inside one you see only a little way, and ships fade out. A scanner part lets you see inside ships close by: their rooms, crew and damage. And if your Core is ever lost, a marker shows where it is, through gates too."},
 	]
