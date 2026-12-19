@@ -73,6 +73,36 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - The standout system (galaxy_gen s.cool, at least one per 3+ systems): galaxy map line `SOMETHING UNUSUAL` (yellow, under its tl;dr) until your team has been there; then the scouting notice names it: `Discovered Vasni: Yellow dwarf · unusual: rogue planet` (when the type itself is the standout, its name says it: `Discovered Lony: Colliding-wind binary`). Never named before you go.
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr`
 
+## Dominant regions (one line per kind; specs/dominant-regions-per-type.md)
+Each region kind has ONE world label (outside it, `NAME · effect`), the SAME words on the where-you-are plate while you are in it (plus its number when the effect has one, numbers read from the code constant, never typed), and ONE map legend word (the NAME part, capitals). A kind's name never changes between label, plate, map and system card. `{N}` = the constant named in brackets; a line whose effect is not built yet waits for it and is checked against the code before vision sees the pattern.
+
+| Kind | World label = plate line | Map word | Number from |
+|---|---|---|---|
+| emission | `GLOWING NEBULA · hides ships past {N} m` (plate: `GLOWING NEBULA · you see only {N} m`) | GLOWING NEBULA | Phenomena.EMISSION_SIGHT |
+| dark | `DARK NEBULA · hides ships past {N} m` (plate: `DARK NEBULA · you see only {N} m`) | DARK NEBULA | Phenomena.DARK_SIGHT |
+| soot (carbon star) | `SOOT CLOUD · slows you, blinds sensors` (plate adds `past {N} m` once soot cuts sight) | SOOT CLOUD | soot sight constant (variety) |
+| dust | `DUST CLOUD · slows you, grit hurts` (plate: `... grit hurts above {N} m/s`) | DUST CLOUD | Phenomena.GRIT_SPEED |
+| wind shell (Wolf-Rayet) | `STELLAR WIND · pushes you outward` | STELLAR WIND | push strength (variety) |
+| protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | - |
+| ion (nova shell, ablation tail) | `ION NEBULA · drains shields` / `ION TAIL · drains shields` | ION NEBULA / ION TAIL | 20 shield HP/s (phenomena _feature_tick) |
+| heat band / envelope | `HEAT BAND · burns you, can be harvested` (Cepheid: `HEAT BAND · grows and shrinks`); plate: `STAR HEAT · hull burns, facing shields hold it` | HEAT BAND | star heat radius |
+| radiation zone | `RADIATION · cover your crew with shields` | RADIATION | - |
+| pull zone | `PULL ZONE · drags you in, no jumps` | PULL ZONE | - |
+| solid belt | `ASTEROID BELT · mining fields, crowded flying` | ASTEROID BELT | - |
+| debris ring | `DEBRIS RING · boulders, crowded flying` | DEBRIS RING | - |
+| shards | `SHATTERED BELT · dense ferrite, tight lanes` | SHATTERED BELT | - |
+| pulsar beams | `PULSAR BEAM · sweeps round, hits hard` | PULSAR BEAM | - |
+| flare reach | `FLARE REACH · flares hit shields` | FLARE REACH | - |
+| magnetar field | `MAGNETAR FIELD · switches parts off` | MAGNETAR FIELD | - |
+| ion storm | `ION STORM · switches parts off` | ION STORM | - |
+| strangelet haze | `STRANGELETS · convert unshielded parts` | STRANGELETS | - |
+| ejecta fan (white hole) | `EJECTA · pushes you out, boulders` | EJECTA | - |
+| eaten-world streams | `DEBRIS STREAM · boulders, pulls inward` | DEBRIS STREAM | - |
+| jet lobes | `JET · burns, keep out of its line` | JET | - |
+- The yellow-star lane names its own kind (one of the above), never a generic "cloud".
+- Moving regions: the map draws a pale outline of their full reach (or an arrow along the sweep) with the same word; the word never moves with the sweep.
+- Differences that must read (vision): DUST CLOUD (grit at speed), SOOT CLOUD (blind), STELLAR WIND (push), DUST DISC (rocks). Same verb means the same rule everywhere: "slows you" = thrust cut, "drains shields" = steady shield loss, "switches parts off" = parts stop until repaired or the field passes.
+
 ## Ship bar (ship_bar, bottom left, only the ship you are aboard)
 - Headers: `CREW ABOARD`, then the ship's name (`ENEMY SHIP  NAME` in the enemy colour when boarding). Air once, on the systems line: `AIR 43%`.
 - Crew chip: name, then `ROOM` or `ROOM · job`. Tags: `YOU`, initials, `BOARDER` (dashed frame). Bots: small chips `BOT  GUN 1`, more than four fold to `BOTS  5 at their stations`.
