@@ -5182,6 +5182,44 @@ func _take_screenshots(prefix: String) -> void:
 						if s15.door_set.has(k15):
 							dd15[k15] = Interior.DOOR_OPEN if fd_open else Interior.DOOR_CLOSED
 				s15.doors = dd15
+		if "--shot-plates-under" in OS.get_cmdline_user_args():
+			# QA r16 repro (clarity): two enemies parked where the view puts
+			# them right under the weapon bar, side by side.
+			var cam16: Camera3D = controller._split._cams[0] if controller and controller._split_on() else get_viewport().get_camera_3d()
+			var me16 := multiplayer.get_unique_id()
+			if cam16 and crew.has(me16) and ships.has(crew[me16].ship):
+				var own16: Node3D = ships[crew[me16].ship]
+				var depth16: float = cam16.global_position.distance_to(own16.global_position) + 90.0
+				var k16 := 0
+				for id16 in ships:
+					var e16 = ships[id16]
+					if e16.team == own16.team or not e16.alive or k16 >= 2:
+						continue
+					var vs16 := get_viewport().get_visible_rect().size
+					e16.global_position = cam16.project_position(Vector2(vs16.x * 0.42 + k16 * 46.0, vs16.y * 1.12), depth16)   # just below the screen
+					e16.velocity = Vector3.ZERO
+					e16.set_meta("shot_hold", e16.global_position)
+					k16 += 1
+		if i == count - 1 and "--label-guard" in OS.get_cmdline_user_args():
+			# Windowed guard (QA r16, clarity): every name plate this frame is
+			# whole, apart from the others and clear of every HUD panel; the
+			# economy notice is a HUD block.
+			var bad16 := ""
+			var names16: Array = controller._split._names_placed if controller and controller._split else []
+			for a16i in names16.size():
+				var ra: Rect2 = names16[a16i]
+				if Clarity.under_hud(ra):
+					bad16 = "name plate %s under a HUD panel" % ra
+				for b16i in range(a16i + 1, names16.size()):
+					if ra.intersects(names16[b16i]):
+						bad16 = "name plates %s and %s overlap" % [ra, names16[b16i]]
+			if "--shot-plates-under" in OS.get_cmdline_user_args() and names16.size() < 3:
+				bad16 = "an attacker was left unnamed (%d plates/arrows)" % names16.size()
+			if "--shot-notice" in OS.get_cmdline_user_args() and economy and economy.view and economy.view.hud:
+				var nr: Array = economy.view.hud._notice_rects
+				if nr.is_empty() or not Clarity.under_hud(nr[0]):
+					bad16 = "the yard notice is not a HUD block"
+			print("LABEL GUARD %s" % ("PASS" if bad16 == "" else "FAIL: " + bad16))
 		if i == 1 and "--shot-ship-dies" in OS.get_cmdline_user_args():
 			# Death view test (vision r12): your own ship is destroyed (its
 			# reactor goes), so the view holds on the breakup first.

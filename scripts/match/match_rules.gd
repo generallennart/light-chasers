@@ -2636,6 +2636,12 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# ...and keep a gap: 2 px from a panel is still too close (QA r16).
+	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
+	var near_card: bool = galaxy._label_blocked(Rect2(700, 100, 198, 20))
+	Clarity.card_windows = keep_cards
+	if not near_card:
+		return fail.call("world labels may touch a panel's edge")
 	# Guard (vision 19 Dec): compass letters give way to star discs and labels.
 	var no_k: Array[Rect2] = []
 	var disc: Array[Rect2] = [Rect2(600, 250, 100, 100)]
@@ -3070,4 +3076,12 @@ func take_galaxy_shots(prefix: String) -> void:
 		await get_tree().create_timer(1.0).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s-%d.png" % [prefix, mode])
+		if mode == 0 and "--label-guard" in OS.get_cmdline_user_args() and "--shot-notice" in OS.get_cmdline_user_args():
+			# Windowed guard (QA r16, clarity): the yard's notice is a HUD
+			# block, so world labels step clear of it.
+			var ok := false
+			if arena.economy and arena.economy.view and arena.economy.view.hud:
+				var nr: Array = arena.economy.view.hud._notice_rects
+				ok = not nr.is_empty() and Clarity.under_hud(nr[0])
+			print("NOTICE GUARD %s" % ("PASS" if ok else "FAIL: the yard notice is not a HUD block"))
 	get_tree().quit(0)

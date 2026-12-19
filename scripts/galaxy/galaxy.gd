@@ -2087,10 +2087,11 @@ static func is_compass_letter(t: String) -> bool:
 ## World labels, their leaders and dots keep off HUD blocks, combat marks
 ## and the target/card windows (vision 19 Dec: one rule for all panels).
 func _label_blocked(r: Rect2) -> bool:
-	if Clarity.under_hud(r):
+	var g := r.grow(4.0)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
+	if Clarity.under_hud(g):
 		return true
 	for c: Rect2 in Clarity.card_windows:
-		if c.intersects(r):
+		if c.intersects(g):
 			return true
 	return false
 
