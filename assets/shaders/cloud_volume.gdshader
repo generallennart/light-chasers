@@ -36,6 +36,11 @@ uniform vec3 rim_col = vec3(0.34, 0.37, 0.44);
 uniform float inside_cap = 0.7;    // max luminance of a step while inside
 uniform float inside_alpha = 1.0;  // cover while inside
 uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
+// Planetary nebula shell (vision, provisional): the face toward the core is
+// pale muted teal (hot inner gas, smoother), the outer face rose; dark streaks
+// run radially from the core; a thin pale lip on the cloud edges (gaps).
+uniform float shell = 0.0;
+uniform vec3 shell_teal = vec3(0.5, 0.74, 0.69);
 uniform int steps = 8;
 uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
 uniform float ns = 3.4;                  // noise scale in cloud radii
@@ -229,6 +234,15 @@ void fragment() {
 		// Lit gas: hot cores run toward white (emission), never dust's flat brown.
 		// Lit cores run toward pale rose (saturated, not white).
 		c += vec3(1.0, 0.82, 0.78) * lit * knot * d * 0.6;
+		if (shell > 0.0) {
+			float side = smoothstep(-0.45, 0.5, dot(q, normalize(star_obj)));
+			vec3 lw3 = vec3(0.3, 0.59, 0.11);
+			vec3 ct = shell_teal * (dot(c, lw3) * 0.92 / dot(shell_teal, lw3));
+			c = mix(c, ct, side * shell);
+			// Lip: the cloud's own edge (what borders a gap) a little paler, thin.
+			float lip = smoothstep(0.78, 0.93, rq) * (1.0 - smoothstep(0.95, 1.08, rq));
+			c = mix(c, vec3(0.86, 0.8, 0.78) * max(dot(c, lw3) * 1.35, 0.3), lip * 0.8 * shell);
+		}
 		// Dust: a dark body that blocks the stars, lit only on its rim toward
 		// the star (vision r6: seen from arrival, never glowing).
 		if (dull > 0.0) {
@@ -279,9 +293,18 @@ void fragment() {
 	// thin ridged lines where the noise crosses its middle, two sizes.
 	float lane_w = max(lit, dull);
 	if (lane_w > 0.0 && far_k < 1.0) {
-		vec4 ln = tn((ro + rd * (tacc / max(acc, 1e-3))) * ns * 0.9 + seed * 0.7);
+		vec3 lp = ro + rd * (tacc / max(acc, 1e-3));
+		float lw_k = 1.0;
+		if (shell > 0.0) {
+			// Shell: lanes stretched along the core's direction = radial streaks
+			// (broad and dark, never thin bright lines); the teal inner face smoother.
+			vec3 rr = normalize(lp - star_obj);
+			lp -= rr * dot(lp - star_obj, rr) * 0.88 * shell;
+			lw_k = 1.0 - 0.25 * smoothstep(-0.45, 0.5, dot(lp, normalize(star_obj))) * shell;
+		}
+		vec4 ln = tn(lp * ns * 0.9 + seed * 0.7);
 		float lane = smoothstep(0.0, 0.22, abs(ln.r - 0.5) * 2.0) * mix(0.55, 1.0, smoothstep(0.0, 0.3, abs(ln.b - 0.5) * 2.0));
-		alb *= mix(1.0, mix(mix(0.5, 0.32, dull), 1.0, lane), lane_w * (1.0 - far_k) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
+		alb *= mix(1.0, mix(mix(0.5, 0.32, dull), 1.0, lane), lane_w * lw_k * (1.0 - far_k) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
 	}
 	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);

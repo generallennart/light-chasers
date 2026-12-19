@@ -430,7 +430,9 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 	var q: Vector3 = lc + dd * e * 0.25
 	var b1 := await _spawn("Lancer", q + fwd * 400.0, 2)
 	var b2 := await _spawn("Lancer", q + fwd * 800.0 + side * 80.0, 2)
-	var b0 := await _spawn("Lancer", q + fwd * 140.0 - side * 70.0, 2)
+	# --inside-ally: the near Lancer flies for your team (vision: own-team marks
+	# against the cloud's colour).
+	var b0 := await _spawn("Lancer", q + fwd * 140.0 - side * 70.0, 0 if "--inside-ally" in OS.get_cmdline_user_args() else 2)
 	var keep := [[a, q, q + fwd * 1000.0], [b0, q + fwd * 140.0 - side * 70.0, q], [b1, q + fwd * 400.0, q], [b2, q + fwd * 800.0 + side * 80.0, q]]
 	await _shot("inside_deep", q - fwd * 60.0 + Vector3(0, 15, 0), q + fwd * 600.0, keep)
 	# Deep inside: the game's own pilot camera and HUD (marks project from
