@@ -561,7 +561,11 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		# Past the system's edge, nose outward: cruise will not carry you
 		# farther (galaxy-variety's edge rule); say so, greyed (vision).
 		var g = arena.get("galaxy")
-		greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
+		var e: Array = g.edge_state(ship)
+		if e.size() > 2 and e[2]:
+			greys.append([shift, "no cruise: leaving the plane, turn back %s" % ("down" if (e[1] as Vector3).y > 0.0 else "up")])
+		else:
+			greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
 	else:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).

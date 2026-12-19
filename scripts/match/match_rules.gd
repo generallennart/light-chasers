@@ -2567,6 +2567,26 @@ func run_galaxy_test() -> void:
 			gh.free()
 			return fail.call("unvisited card shows traders/pirates: %s" % sy.name)
 	gh.free()
+	# Guard (clarity 19 Dec): past the plane's height the words say the
+	# plane (not the rim) and which way back, and the plate line agrees.
+	var hs: int = galaxy.ship_system(ship)
+	var hsd: Dictionary = galaxy.system(hs)
+	if not hsd.has("tangle"):
+		var Rh: float = GalaxyGen.radius_of(hsd)
+		ship.jump_note = ""
+		for up in [1, -1]:
+			galaxy.place(ship, hs, hsd.offset + Vector3(Rh * 0.3, up * Rh * Galaxy.PLANE_H * 1.4, 0))
+			ShipSystems._step_edge(ship, arena)
+			var want: String = ShipSystems.plane_note(up > 0)
+			if ship.jump_note != want or not ("turn back %s" % ("down" if up > 0 else "up")) in want.to_lower():
+				return fail.call("plane note wrong (%s): '%s'" % ["above" if up > 0 else "below", ship.jump_note])
+			var pl: String = preload("res://scripts/clarity/body_warn.gd").plane_line(up)
+			if not pl.begins_with("LEAVING THE PLANE") or not ("turn back %s" % ("down" if up > 0 else "up")) in pl:
+				return fail.call("plane plate line wrong: " + pl)
+		ship.jump_note = ""
+		if ship.has_meta("edge_block"):
+			ship.remove_meta("edge_block")
+		print("plane words ok")
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
@@ -2783,10 +2803,16 @@ func take_galaxy_shots(prefix: String) -> void:
 					# Midway along the first gate's tunnel, looking along it.
 					at = sy.offset + (tun[3][1] as Vector3)
 					aim = sy.offset + (tun[6][1] as Vector3)
-				if "--shot-limit" in OS.get_cmdline_user_args():
+				var lim_at := -1.0
+				for a in OS.get_cmdline_user_args():
+					if a == "--shot-limit":
+						lim_at = 0.95
+					elif a.begins_with("--shot-limit="):
+						lim_at = float(a.trim_prefix("--shot-limit="))   # share of the limit (clarity: 1.3 = past it)
+				if lim_at > 0.0:
 					# At the play disc's height limit, looking along and down the tunnel.
 					var Rs: float = GalaxyGen.radius_of(sy)
-					at += Vector3(0, Rs * Galaxy.PLANE_H * 0.95, 0)
+					at += Vector3(0, Rs * Galaxy.PLANE_H * lim_at, 0)
 				galaxy.place(s, sy.id, at)
 				s.look_at(aim, Vector3.UP)
 				s.velocity = Vector3.ZERO

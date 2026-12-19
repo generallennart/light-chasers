@@ -248,6 +248,10 @@ func _draw_compass(vs: Vector2) -> void:
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
+		# Nearing the plane's limit: the height against it (vision 19 Dec).
+		var lim: float = GalaxyGen.radius_of(galaxy.system(galaxy.ship_system(s))) * galaxy.PLANE_H
+		if not galaxy.system(galaxy.ship_system(s)).has("tangle") and absf(local.y) > lim * 0.75:
+			height += " of %d m" % roundi(lim)
 	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]

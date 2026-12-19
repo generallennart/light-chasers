@@ -211,6 +211,8 @@ var _region := ""
 var _region_soot := false   # in a carbon star its dust is soot
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
+var _edge_plane := 0   # past the plane's height: +1 above, -1 below (0 = the rim)
+var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
 
 
 ## One line per cloud region's fight effect: the cloud's world label words
@@ -256,12 +258,32 @@ func _fog() -> void:
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 	# System edge (galaxy-variety's rule): say so on the plate and point home.
 	_edge_name = ""
+	_edge_plane = 0
+	_plane_near = ""
 	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
 		var e: Array = g.edge_state(ms)
+		var sid: int = g.ship_system(ms)
+		var plane: bool = e.size() > 2 and e[2]
 		if float(e[0]) > g.EDGE_WARN:
-			var sid: int = g.ship_system(ms)
 			_edge_name = str(g.system(sid).get("name", "the system")).to_upper()
 			_edge_home = g.to_world(sid, Vector3.ZERO)
+			if plane:
+				# The way back is straight down (or up) to the plane, not the star.
+				_edge_plane = 1 if (e[1] as Vector3).y > 0.0 else -1
+				# Aim at the plane one height ahead along the nose's level
+				# heading: a 45 degree dive back, a ring you can fly to.
+				var h := absf(_height(g, sid, ms))
+				var fwd: Vector3 = -ms.global_basis.z
+				fwd.y = 0.0
+				fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.ZERO
+				_edge_home = ms.global_position + fwd * h
+				_edge_home.y = g.to_world(sid, Vector3.ZERO).y
+		elif plane and float(e[0]) > g.EDGE_WARN * NEAR_SHARE:
+			# Nearing it: the height against the limit, before the turn-back line.
+			var h := _height(g, sid, ms)
+			var lim := plane_limit(g, sid)
+			var hs := ("%.1f" % (absf(h) / 1000.0)) if lim >= 1000.0 else str(roundi(absf(h)))
+			_plane_near = "PLANE LIMIT · %s of %s %s" % [hs, _dist(lim), "above" if h > 0.0 else "below"]
 	# From the camera, like art's fog: what the view can see.
 	var cam: Camera3D = Clarity.shot_cam
 	if cam == null or not is_instance_valid(cam):
@@ -288,6 +310,21 @@ func _fog() -> void:
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
 
 
+## From this share of the plane's limit the plate shows the height against it.
+const NEAR_SHARE := 0.75
+
+
+## Height above (+) or below (-) the system's plane.
+static func _height(g, sid: int, ship: Node) -> float:
+	return (ship.global_position - g.system(sid).get("offset", Vector3.ZERO)).y
+
+
+## How far above or below the plane the turn-back line starts (Galaxy.edge_at:
+## the plane's k reaches EDGE_WARN at PLANE_H system radii). One source.
+static func plane_limit(g, sid: int) -> float:
+	return GalaxyGen.radius_of(g.system(sid)) * g.PLANE_H
+
+
 func _region_at(g, pos: Vector3, sys: int) -> String:
 	var rs: Dictionary = g.system(sys)
 	var local: Vector3 = pos - rs.get("offset", Vector3.ZERO)
@@ -310,7 +347,7 @@ func _draw_home() -> void:
 	var area := Rect2(Vector2.ZERO, size).grow(-60.0)
 	var behind := cam.is_position_behind(_edge_home)
 	var p := cam.unproject_position(_edge_home)
-	var txt := "STAR · the way back"
+	var txt := "PLANE · the way back" if _edge_plane != 0 else "STAR · the way back"
 	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var tp: Vector2
 	if not behind and area.has_point(p):
@@ -326,7 +363,32 @@ func _draw_home() -> void:
 		var c := area.get_center()
 		var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
 		var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
-		var e := c + dir * minf(tx, ty)
+		var reach := minf(tx, ty)
+		var e := c + dir * reach
+		# Clear of the HUD (key rows, cards) and your own hull (vision rule:
+		# no overlaps): slide along the screen edge first, keeping the
+		# arrow's direction, then step in a little.
+		var side0 := dir.orthogonal()
+		var tries: Array = [0.0]
+		for k in range(1, 12):
+			tries.append(k * 55.0)
+			tries.append(-k * 55.0)
+		var placed := false
+		for inset in [0.0, 40.0, 80.0]:
+			for sl in tries:
+				var cand: Vector2 = c + dir * (reach - inset) + side0 * float(sl)
+				if not area.grow(1.0).has_point(cand):
+					continue
+				var lc0 := cand - dir * (38.0 + absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0)
+				var lr := Rect2(lc0 + Vector2(-tw * 0.5 - 6.0, -11.0), Vector2(tw + 12.0, 22.0))
+				var ar := Rect2(cand - Vector2(16, 16), Vector2(32, 32)).merge(Rect2(cand - dir * 30.0 - Vector2(6, 6), Vector2(12, 12)))
+				if Clarity.under_hud(lr) or Clarity.under_hud(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
+					continue
+				e = cand
+				placed = true
+				break
+			if placed:
+				break
 		var side := dir.orthogonal()
 		# A real arrow (shaft + narrow head) so its direction reads at a
 		# glance; a squat triangle reads as "up" whatever way it points.
@@ -350,6 +412,11 @@ func _draw_home() -> void:
 	Clarity.add_mark(r)
 
 
+## Plate line past the plane's height (up = +1 above, -1 below).
+static func plane_line(up: int) -> String:
+	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
+
+
 func _draw_fog() -> void:
 	if Clarity.map_open or Clarity.walking:
 		Clarity.plate_names = []
@@ -368,8 +435,12 @@ func _draw_fog() -> void:
 		lines.append(rl)
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
-	if _edge_name != "":
+	if _edge_plane != 0:
+		lines.append(plane_line(_edge_plane))
+	elif _edge_name != "":
 		lines.append("LEAVING %s · nothing out here, turn back to its star" % _edge_name)
+	elif _plane_near != "":
+		lines.append(_plane_near)
 	var names: Array = []
 	for t in lines:
 		names.append(str(t).get_slice(" · ", 0))
@@ -403,7 +474,7 @@ func _draw_fog() -> void:
 	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("STAR HEAT") else Color(0.92, 0.94, 1.0)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
