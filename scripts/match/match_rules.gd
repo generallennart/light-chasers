@@ -2949,7 +2949,7 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	var wi := 0
 	while clock - t0 < 1800.0:
 		if not is_instance_valid(s) or not s.alive:
-			print("RING SHIP LOST after %.0f s (%.0f s in the ring)" % [clock - t0, t_band])
+			print("RING SHIP LOST after %.0f s (%.0f s in the ring): %s" % [clock - t0, t_band, str(s.get_meta("last_harm", "?")) if is_instance_valid(s) else "?"])
 			get_tree().quit(0)
 			return
 		var loc: Vector3 = s.global_position - sy.offset
@@ -2966,7 +2966,7 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 		else:
 			ctl.dev_input = inp
 		await get_tree().physics_frame
-		if galaxy.belts and galaxy.belts.in_band(int(sy.id), loc):
+		if (galaxy.belts and galaxy.belts.in_band(int(sy.id), loc)) or not Phenomena.burn_ring_at(sy, loc).is_empty():
 			t_band += get_physics_process_delta_time()
 		if clock - t0 >= next_log:
 			next_log += 20.0

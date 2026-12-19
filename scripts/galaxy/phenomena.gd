@@ -610,7 +610,8 @@ static func burn_ring_at(s: Dictionary, local: Vector3) -> Dictionary:
 ## Burning ring heat (hull damage per second before shields; shields drain
 ## first and hold while recharge beats it): crossing off the streams costs,
 ## lingering kills (hostile type stays hostile).
-const BURN_RING_DPS := 6.0
+const BURN_RING_DPS := 1.5
+const BURN_CRUISE := 0.35   # cruise share inside the burning disc (crossing ~2x the stream route)
 
 
 ## Thrust multiplier from the environment (cold, dust, slow time).
@@ -906,7 +907,7 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		var rho := Vector2(local.x, local.z).length()
 		var inward := clampf(1.0 - (rho - float(br.inner)) / maxf(float(br.radius) - float(br.inner), 1.0), 0.0, 1.0)
 		_tell_ship_once(ship, "burn_ring", "BURNING DISC", "Hot gas burns you while you stay in it. Fly out through an infall stream, where the disc is clear.")
-		_heat(ship, s.offset, BURN_RING_DPS * (0.6 + 0.8 * inward) * dt, 0.1 + 0.3 * inward, "burned up in a black hole's disc")
+		_burn_even(ship, s.offset, BURN_RING_DPS * (0.6 + 0.8 * inward) * dt, "burned up in a black hole's disc")
 	_touch_prominences(ship, s, dt)
 	# Gas: crush and skim.
 	var st0 := Gen.star_of(s)
@@ -1075,6 +1076,32 @@ func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned
 	for i in hit:
 		if randf() < HEAT_FIRE_CHANCE * frac and not Interior.is_structure(ship.types[i]):
 			Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
+
+
+## Hot gas all round (burning disc): shields facing the hole drain first,
+## then every part loses the same SHARE of its health, so a ship wears
+## down evenly instead of losing its reactor first. amount = total HP.
+func _burn_even(ship: Node, from: Vector3, amount: float, why: String) -> void:
+	var to_ship: Vector3 = ship.global_position - from
+	var src: Vector3 = ship.global_position - to_ship.normalized() * (ship.radius * 2.0 + 30.0)
+	var arc: int = ship.shield_arc_for(src, 0.0) if ship.has_method("shield_arc_for") else -1
+	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
+		amount = ship.drain_shield(amount, arc)
+		if amount <= 0.0:
+			return
+	ship.set_meta("last_harm", why)
+	ship.set_meta("heat_t", arena._time)
+	var tot := 0.0
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not ship.ghost[i]:
+			tot += float(ship.max_hp[i])
+	if tot <= 0.0:
+		return
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not ship.ghost[i]:
+			ship.damage_module(i, amount * float(ship.max_hp[i]) / tot, 0.0, arena)
+			if not ship.alive:
+				return
 
 
 func _crush(ship: Node, amount: float) -> void:

@@ -1275,7 +1275,7 @@ func cruise_mult(ship: Node) -> float:
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
-	elif _in_cloud_region(ship) and not _blown_out(ship):
+	elif (_in_cloud_region(ship) and not _blown_out(ship)) or not Phenomena.burn_ring_at(system(ship_system(ship)), ship.global_position - system(ship_system(ship)).offset).is_empty():
 		# G 2026-12-18 + vision: regions make up the map and cost travel; in a
 		# cloud the pulse drops to plain cruise (go round, or cut through slowly).
 		pt = minf(pt, PULSE_SPOOL)
@@ -1310,7 +1310,7 @@ func cruise_mult(ship: Node) -> float:
 	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
 		m *= BeltField.RING_CRUISE
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
-		m *= BeltField.RING_CRUISE
+		m *= Phenomena.BURN_CRUISE
 	return m * env
 
 
