@@ -1143,7 +1143,7 @@ const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_st
 ## home of these types takes the fair lane like every other home).
 const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emission", "rogue": "nebula_dark", "carbon_star": "dust"}
 const FILL_TUNNEL := 0.06   # tunnel half-width, system radii (fights fit: ~6 km in a 100 km system)
-const FILL_CLOUD := 0.27    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
+const FILL_CLOUD := 0.36    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
 const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
