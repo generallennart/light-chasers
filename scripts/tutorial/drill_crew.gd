@@ -3,7 +3,7 @@ extends "res://scripts/tutorial/act_fight.gd"
 ## Aboard a Ranger (two decks; the Gleaner has one): stand up, mend a broken
 ## thruster, put out a fire, seal a hull breach, climb a ladder, peek at the
 ## deck below, man the cannon. Trouble starts one job at a time, so each
-## job reads alone. About four minutes.
+## job reads alone. About two minutes (reading pace).
 
 const SHIP := "Ranger"
 
@@ -119,42 +119,44 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "CREW AND REPAIRS",
 			"text": "Ships break, burn and leak. The crew walks in and fixes them. One job at a time here; nothing can hurt you."},
-		{"id": "stand", "text": "{man} stands you up from the cockpit.",
+		{"id": "stand", "text": "{MAN} stands you up from the cockpit.",
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "broken", "sheet": 1.0, "text": "A thruster is **BROKEN**. Walk to it ({W}{A}{S}{D}) and hold {FIX}.",
+		{"id": "broken", "sheet": 1.0, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "A thruster is **BROKEN**. Walk to it ({W}{A}{S}{D}) and hold {FIX}.",
 			"enter": _break_thruster,
 			"check": _thr_fixed,
 			"progress": func(): return my_ship().hp[_thr] / my_ship().max_hp[_thr] if _thr >= 0 else 0.0,
 			"marker": func(): return part_world(my_ship(), _thr) if _thr >= 0 else null, "label": "BROKEN",
 			"hint": "Broken parts stop working but stay in place: hold {FIX} beside them until the bar is full.",
 			"solve": func(): await _hold_fix_at(_thr, _thr_fixed, 30.0), "limit": 60.0},
-		{"id": "fire", "sheet": 1.5, "text": "**FIRE** in the storage room. Walk in and hold {FIX} to beat it out.",
+		{"id": "fire", "sheet": 1.5, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "**FIRE** in the storage room. Walk in and hold {FIX} to beat it out.",
 			"enter": _light_fire,
 			"check": _fire_out,
 			"marker": func(): return _tile_world(_fire_tile) if not _fire_out() else null, "label": "FIRE",
 			"hint": "Fire burns the parts in its room and whoever stands in it. An extinguisher ({USE} at its red cabinet) puts it out three times faster.",
 			"solve": func(): await _hold_fix_at(_tile_part(_fire_tile), _fire_out, 30.0), "limit": 60.0},
-		{"id": "breach", "sheet": 1.5, "text": "A **HULL BREACH**: air leaks out. Hold {FIX} at the hole to seal it.",
+		{"id": "breach", "sheet": 1.5, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "A **HULL BREACH**: air leaks out. Hold {FIX} at the hole to seal it.",
 			"enter": _open_breach,
 			"check": _sealed,
 			"marker": func(): return _tile_world(_breach_tile) if not _sealed() else null, "label": "BREACH",
 			"hint": "A room without air hurts the crew in it. Seal breaches first in a fight.",
 			"solve": func(): await _hold_fix_at(_tile_part(_breach_tile), _sealed, 30.0), "limit": 60.0},
-		{"id": "ladder", "sheet": 1.0, "text": "The cannon is on the deck above. Walk to the ladder and press {UP} to climb.",
+		{"id": "ladder", "sheet_out": [{"box": [360, 150, 900, 712]}], "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post,
+			"enter": func(): beat_arm(); ladder_beat = true, "text": "The cannon is on the deck above. Walk to the ladder and press {UP} to climb.",
 			"check": func(): return _deck() >= 1,
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
 			"hint": "{DOWN} climbs back down. The deck stack on the left shows where you are.",
-			"solve": func(): await walk_to(my_ship(), first_part(my_ship(), "cannon"), 25.0), "limit": 40.0},
-		{"id": "peek", "sheet": 0.8, "text": "Hold {PEEK} to see the deck below without climbing down.",
+			"solve": func(): await walk_to(my_ship(), first_part(my_ship(), "cannon"), 60.0), "limit": 80.0},
+		{"id": "peek", "sheet": 0.8, "sheet_scale": 1.75, "sheet_focus": func(): return [[Rect2(16.0, 300.0, 436.0, 405.0), -1.0]], "text": "Hold {PEEK} to see the deck below without climbing down.",
 			"check": func(): return Input.is_physical_key_pressed(Keybinds.key("peek_deck")),
 			"hint": "Hold {PEEK_UP} for the deck above.",
 			"solve": func(): key(Keybinds.key("peek_deck"), true); await wait(1.5); key(Keybinds.key("peek_deck"), false)},
-		{"id": "man", "sheet": 0.2, "text": "Stand at the cannon and press {MAN} to man it.",
+		{"id": "man", "sheet_out": [{"box": [430, 250, 870, 705]}], "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm, "text": "Stand at the cannon and press {MAN} to man it.",
 			"check": func(): return seated("gun1"),
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
 			"solve": func():
 				await walk_to(my_ship(), first_part(my_ship(), "cannon"), 10.0)
+				await beat()
 				await tap(Keybinds.key("man"))
 				await until(func(): return seated("gun1"), 5.0)},
 	]

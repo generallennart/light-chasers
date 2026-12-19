@@ -211,8 +211,10 @@ func _hold_fire_until(cond: Callable, limit: float) -> void:
 	await until(func(): return cond.call() or ctl()._volley > v0, 4.0)
 	if not cond.call() and ctl()._volley == v0:
 		_log_centre("no volley 4 s after pressing fire")
-	if not cond.call() and ctl()._volley == v0 and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		print("[tutorial] (autoplay: no mouse capture on this display, holding fire through the controller)")
+	# No volley although ready: the held button didn't register (no mouse
+	# capture on this display, or a release and press in one frame).
+	if not cond.call() and ctl()._volley == v0:
+		print("[tutorial] (autoplay: the held button fired nothing, holding fire through the controller)")
 		ctl()._autofire["helm"] = true
 	await until(cond, limit)
 	ctl()._autofire.erase("helm")

@@ -427,8 +427,11 @@ func _collect() -> void:
 	_bots = []
 	if not foreign and arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s):
 		for seat in s.seats():
+			# A bot whose station is lost says NO STATION, not its lost room
+			# (vision r13; "BOT CONTROL" stood beside "Its bot has no
+			# station until it is rebuilt").
 			if Clarity.seat_player(arena, s.ship_id, seat) == "":
-				_bots.append({"peer": 0, "name": "BOT", "you": false, "hp": 1.0, "where": _seat_room(seat), "tile": Interior.seat_tile(s, seat),
+				_bots.append({"peer": 0, "name": "BOT", "you": false, "hp": 1.0, "where": "NO STATION" if _seat_lost(s, seat) else _seat_room(seat), "tile": Interior.seat_tile(s, seat),
 					"job": _seat_job(seat), "kind": "", "bot": true, "foe": false, "seat": seat, "carry": 0})
 	_crew.sort_custom(func(a, b):
 		if a.you != b.you:
@@ -475,6 +478,17 @@ func _state(g: Dictionary) -> int:
 		if f >= 0.0 and f < 0.6:
 			return 1
 	return 0
+
+
+## Every part of that seat broke off: nothing left to stand at.
+func _seat_lost(s: Node, seat: String) -> bool:
+	var any := false
+	for i in s.types.size():
+		if s.seat_of[i] == seat:
+			any = true
+			if not (s.ghost[i] and s.part_gone(i)):
+				return false
+	return any
 
 
 ## Why a working part is switched off, in a word or two.
@@ -539,6 +553,8 @@ func _is_core(g: Dictionary) -> bool:
 func _row_tag(g: Dictionary) -> String:
 	if g.you:
 		return "YOU"
+	if g.parts.size() > 0 and g.gone == g.parts.size():
+		return ""   # a lost station has nobody at it (its bot chip says NO STATION)
 	if g.by == "bot":
 		return "BOT"
 	if g.by != "":
@@ -553,8 +569,8 @@ func _badge(g: Dictionary) -> String:
 		3:
 			return "crack"
 		5:
-			return "wrench"
-	return "wrench" if (g.broken > 0 or g.gone > 0) else ""
+			return ""
+	return "wrench" if g.broken > 0 else ""   # LOST alone keeps its icon under a white X: no hand can fix it
 
 
 ## Width a named row needs so that nothing on it is cut.
@@ -863,7 +879,7 @@ func _draw() -> void:
 		if str(r[1]) == "sys":
 			var g: Dictionary = _sys[r[2]]
 			var age: float = now - float(_since.get(g.key, -100.0))
-			if age < 1.4 and int(g.state) >= 2 and int(g.state) != 5:
+			if age < 1.4 and int(g.state) >= 2:
 				var fa := 1.0 - age / 1.4
 				var ease := fa * fa
 				var rr: Rect2 = r[0]
@@ -926,14 +942,16 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var col := OK if live >= 0.6 else _ramp(live)
 	if dead:
 		col = Color(0.6, 0.6, 0.65)
-	var loud := st >= 2 and st != 5
+	# A row lost outright is the worst state and reads at least as loud as
+	# LOST 1/2 (QA r13: the grey LOST chip looked calmest).
+	var loud := st >= 2
 	# Urgency reads by fill and shape, not hue alone (QA r11, vision):
 	# 3 = fire / breach: the whole row filled, thick frame;
 	# 2 = broken: thick frame and a filled icon cell;
 	# 1 = empty, off, sun heat: a thin dashed frame, no fill.
 	var urg := 0
 	if loud:
-		urg = 3 if st >= 3 else (2 if (g.broken > 0 or g.gone > 0) else 1)
+		urg = 3 if (st == 3 or st == 4) else (2 if (g.broken > 0 or g.gone > 0) else 1)
 	if urg == 3:
 		draw_rect(r, Color(0.64, 0.25, 0.0, 0.97))
 	else:
@@ -941,6 +959,13 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if loud:
 		if urg == 3:
 			draw_rect(r.grow(1.0), Color(Color("ffb070"), 0.8 + 0.2 * pulse), false, 3.5)
+		elif urg == 2 and str(g.word) == "LOST":
+			# LOST: louder than BROKEN and a shape of its own (vision r13):
+			# a heavier frame, and the icon cell black with a white X (the
+			# health ramp's "dead" mark), so it is never BROKEN in grey.
+			var cell := Rect2(r.position, Vector2(30.0, r.size.y))
+			draw_rect(cell, Color(0, 0, 0, 1.0))
+			draw_rect(r.grow(1.5), Color(BAD.lightened(0.15), 0.85 + 0.15 * pulse), false, 4.0)
 		elif urg == 2:
 			draw_rect(Rect2(r.position, Vector2(30.0, r.size.y)), Color(0.42, 0.16, 0.0, 0.96))
 			draw_rect(r.grow(1.0), Color(BAD, 0.75 + 0.25 * pulse), false, 2.5)
@@ -970,9 +995,9 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			# Switched off: hatched, like the ship card.
 			for o in [5.0, 11.0, 17.0]:
 				draw_line(ir.position + Vector2(o - 5.0, 22.0), ir.position + Vector2(o + 5.0, 0.0), Color(0.8, 0.82, 0.88, 0.85), 1.5)
-		if dead:
-			draw_line(ir.position + Vector2(2, 2), ir.end - Vector2(2, 2), Color.WHITE, 2.0)
-			draw_line(Vector2(ir.position.x + 2, ir.end.y - 2), Vector2(ir.end.x - 2, ir.position.y + 2), Color.WHITE, 2.0)
+		if dead or str(g.word) == "LOST":
+			draw_line(ir.position + Vector2(2, 2), ir.end - Vector2(2, 2), Color.WHITE, 3.0)
+			draw_line(Vector2(ir.position.x + 2, ir.end.y - 2), Vector2(ir.end.x - 2, ir.position.y + 2), Color.WHITE, 3.0)
 	var tag := _row_tag(g)
 	var none := tag == "NO ONE"
 	var line2_right := r.end.x - 5.0

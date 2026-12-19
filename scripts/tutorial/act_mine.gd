@@ -182,18 +182,18 @@ func steps() -> Array:
 			"marker": rock_pos, "label": "FERRITE ROCK",
 			"hint": "The nose follows the mouse. W pushes you forward, S backward, Q and E up and down.",
 			"solve": _solve_fly, "limit": 30.0},
-		{"id": "stop", "sheet": 0.8, "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
+		{"id": "stop", "sheet_out": func(): return [screen_box(_mid_rock(), 500.0, 320.0, 0.0, "mining/stop")], "sheet": 0.8, "sheet_keep": ["labels"], "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
 			"check": func(): return _speed() < STOP_SPEED and _rock_gap() < 115.0,
 			"progress": func(): return clampf(1.0 - (_speed() - STOP_SPEED) / 60.0, 0.0, 1.0),
 			"marker": rock_pos, "label": "FERRITE ROCK",
 			"hint": "Stop within about 100 m of the rock: the mining laser reaches 150 m.",
 			"solve": _solve_stop, "limit": 30.0},
-		{"id": "laser", "sheet": 1.0, "text": "Point your nose at the rock and switch the **mining laser** on: {N}.",
+		{"id": "laser", "sheet_out": func(): return [screen_box(rock_pos(), 300.0, 200.0, 0.0, "mining/laser")], "sheet": 1.0, "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Point your nose at the rock and switch the **mining laser** on: {N}.",
 			"check": _cutting,
 			"marker": rock_pos, "label": "POINT HERE",
 			"hint": "The laser reaches 150 m. Steer the nose at the rock; N switches the laser on and off.",
 			"solve": _solve_laser},
-		{"id": "collect", "sheet": 2.0, "text": "Loose **ore** floats free and your collector pulls it into the hold. Get %d." % int(ORE_NEEDED),
+		{"id": "collect", "sheet": 2.0, "sheet_focus": func(): return [[my_ship().global_position, 60.0], [rock_pos(), -60.0]], "text": "Loose **ore** floats free and your collector pulls it into the hold. Get %d." % int(ORE_NEEDED),
 			"check": func(): return ore() >= ORE_NEEDED,
 			"progress": func(): return ore() / ORE_NEEDED,
 			"marker": rock_pos, "label": "KEEP THE NOSE ON IT",
@@ -268,3 +268,9 @@ func _solve_collect() -> void:
 		print("[tutorial] (collect: hold %s, beams %s, rock %d, farm_rock %s, damaged %s, fires %s)" % [
 			Storage.current.view(s.ship_id) if Storage.current else {}, ec.beams if ec else [], _rock, s.get_meta("farm_rock", -1), low, s.fires])
 	await until(func(): aim_step(rock_pos()); return ore() >= ORE_NEEDED, 130.0)
+
+
+## Halfway between own ship and the rock (screen centre if no rock).
+func _mid_rock() -> Variant:
+	var r = rock_pos()
+	return (r + my_ship().global_position) * 0.5 if r != null else null

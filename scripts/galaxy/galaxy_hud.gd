@@ -97,18 +97,74 @@ var _goals: Array = []
 var _goal_clock := 0.0
 var _last_main := ""
 var _banner_until := 0.0
+const GOAL_MARGIN := 8.0      # goal words keep this far from panels, like labels do
+var _banner_text := ""        # a new main goal waiting for the notice line to be free
+const BANNER_WAIT := 10.0     # s it may wait; after that it is old news (the Core chip still says the state)
+
+
+## Dev stills (--shot-core=carry-own|carry-enemy|escort-own|escort-enemy|thief):
+## the goal line and mark for one carry case, without playing a match to it.
+var _shot_core := ""
+var _shot_core_read := false
+var _shot_rules_node: ShotRules = null
+class ShotRules extends Node:
+	var winner := -2
+	var out := {}
+	var cores := {}
+	var real: Node
+	func home_base(team: int) -> Node:
+		return real.home_base(team)
+
+
+func _shot_rules() -> ShotRules:
+	if _shot_rules_node == null:
+		_shot_rules_node = ShotRules.new()
+		add_child(_shot_rules_node)
+	var sr := _shot_rules_node
+	sr.real = rules
+	sr.cores = {}
+	var team := _my_team()
+	var me := _my_ship()
+	var mate: Node = null
+	var foe: Node = null
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s == me:
+			continue
+		if s.team == team and (mate == null or not rules.is_base(s)):
+			mate = s
+		elif s.team != team and foe == null:
+			foe = s
+	var other := -1
+	for t in rules.cores:
+		sr.cores[t] = (rules.cores[t] as Dictionary).duplicate()
+		if int(t) != team and other < 0:
+			other = int(t)
+	var who: Node = me if _shot_core.begins_with("carry") else (foe if _shot_core == "thief" else mate)
+	var which: int = other if _shot_core.ends_with("enemy") else team
+	if who != null and sr.cores.has(which):
+		sr.cores[which].state = "carried"
+		sr.cores[which].carrier = who.ship_id
+		sr.cores[which].pos = who.global_position
+	return sr
 
 
 func _draw_goals(vs: Vector2) -> void:
+	if not _shot_core_read:
+		_shot_core_read = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--shot-core="):
+				_shot_core = a.trim_prefix("--shot-core=")
 	if not Net.settings.get("objectives", true):
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now >= _goal_clock:
 		_goal_clock = now + 0.5
-		_goals = Objectives.compute(arena, galaxy, rules, _my_team(), _my_ship())
+		_goals = Objectives.compute(arena, galaxy, _shot_rules() if _shot_core != "" else rules, _my_team(), _my_ship())
 		var main_text: String = _goals[0].text if not _goals.is_empty() else ""
 		if main_text.get_slice(":", 0) != _last_main.get_slice(":", 0):
-			_banner_until = now + 4.0 if main_text != "" else 0.0
+			_banner_until = now + BANNER_WAIT if main_text != "" else 0.0
+			_banner_text = main_text
 		_last_main = main_text
 	if _goals.is_empty():
 		return
@@ -116,9 +172,20 @@ func _draw_goals(vs: Vector2) -> void:
 	# hud-g1); this adds only a short banner when the cue changes and the
 	# marker in space.
 	var g0: Dictionary = _goals[0]
-	# New main goal: a short banner in the middle.
-	if now < _banner_until and map_mode == 0:
-		_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text, 22, g0.col)
+	# New main goal: said once, in the ONE place for big news (the notice
+	# line), and only when that line is free. It used to be its own bare
+	# banner, printed across the match's own Core notice (QA r15, The Match
+	# drill: "RETAKE YOUR CORE..." over "CORE: BLUE Core is loose..."). Now
+	# the news reads first, then what to do about it; never both at once.
+	if _shot_core != "" and arena.controller != null and arena.controller.notice_idle():
+		arena.controller._show_notice(g0.text)   # dev still: keep the goal words up
+	if _banner_text != "" and map_mode == 0:
+		var ctl = arena.controller
+		if now >= _banner_until or ctl == null:
+			_banner_text = ""
+		elif ctl.notice_idle():
+			ctl._show_notice(_banner_text)
+			_banner_text = ""
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
@@ -128,9 +195,9 @@ func _draw_goals(vs: Vector2) -> void:
 			# (its position here means nothing in this system).
 			var path: Array = galaxy.route(here, there)
 			if not path.is_empty():
-				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [g0.kind.to_upper(), galaxy.system(path[0]).name], g0.col)
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col)
 		else:
-			_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
+			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col)
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
@@ -187,21 +254,34 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var c := area.get_center()
 	var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
 	var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
-	var e := c + dir * minf(tx, ty)
+	var e0 := c + dir * minf(tx, ty)
 	var side := dir.orthogonal()
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	# The arrow and its words are ONE piece (vision, QA r15: the words had
+	# stepped above the weapon bar while the arrow stayed under its corner).
+	# Together they step inward, away from the edge, until the whole piece
+	# keeps the panel margin.
+	var step := Vector2(0, -1.0 if dir.y > 0.0 else 1.0) if absf(dir.y) >= absf(dir.x) else Vector2(-signf(dir.x), 0)
+	var e := e0
+	var tp := Vector2.ZERO
+	var tr := Rect2()
+	for st in 12:
+		e = e0 + step * 24.0 * st
+		# Words inside the screen, clear of the arrow, on a plate (vision, Core
+		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
+		tp = e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
+		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
+		tr = Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
+		if not Clarity.under_hud(piece.grow(GOAL_MARGIN)):
+			break
 	var tri := PackedVector2Array([e + dir * 14.0, e - dir * 8.0 + side * 10.0, e - dir * 8.0 - side * 10.0])
 	draw_colored_polygon(tri, col)
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
-	# Words inside the screen, clear of the arrow, on a plate (vision, Core
-	# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var tp := e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
-	tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
-	var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_text_c(tp, text, 14, col)
-	Clarity.add_mark(tr)
+	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 
 
 # --- Compass and status --------------------------------------------------------
@@ -221,6 +301,14 @@ func _draw_compass(vs: Vector2) -> void:
 	var cx := _cx(vs) if split else vs.x * 0.5
 	var x0 := cx - w * 0.5
 	var y0 := 6.0
+	# Never half under the top-left status plate (spacewalk lines reach the
+	# middle of a 1280 screen; QA r13: "a stray grey box"): it steps right.
+	var hudl = arena.controller.get("_hud") if arena.controller != null else null
+	if hudl != null and hudl.is_visible_in_tree() and hudl.modulate.a > 0.05 and str(hudl.text).strip_edges() != "":
+		var hr: Rect2 = hudl.get_global_rect()
+		if hr.position.y < y0 + 26.0 and hr.end.x + 12.0 > x0:
+			x0 = hr.end.x + 12.0
+			cx = x0 + w * 0.5
 	if split:
 		# The sensor globe already shows N/E/S/W and your heading there;
 		# the strip would only crowd the top of your ship view.
@@ -273,6 +361,14 @@ func _draw_status(vs: Vector2) -> void:
 	if Clarity.informed:
 		_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
 		y = y0 + 42.0
+		# The Tab info lines (this one and the heading line under it) as one
+		# rect: the big notice steps below them (QA r14).
+		var iw: float = maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 380.0)
+		Clarity.tab_info_rect = Rect2(global_position + Vector2(Clarity.under_globe_x - 4.0, y0 - 16.0), Vector2(iw + 8.0, 66.0))
+		Clarity.tab_info_frame = Engine.get_process_frames()
+		# And a HUD block, so world labels step clear of the clock line and
+		# the Core line too (stills: HEAT BAND lay over "Survey Data").
+		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, 66.0)))
 	for t in rules.cores:
 		var c: Dictionary = rules.cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]

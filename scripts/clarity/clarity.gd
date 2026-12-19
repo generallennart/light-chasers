@@ -86,6 +86,23 @@ static var lost_fade := 1.6
 static var travel_row_at := -10.0
 ## Your own ship's box on screen while piloting (world labels keep off it).
 static var own_ship_rect := Rect2()
+## Training sheet stills (tutorial.gd _sheet_shot): no target window while set.
+static var sheet_bare := false
+## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
+## notice line, which must not slide under it (QA r13).
+static var top_plate := Rect2()
+## The big notice line as laid out this frame (set by the player controller
+## the moment it places it), so a world label never prints over a notice on
+## the frame it appears (QA r14: compass "S" over SCOUTING).
+static var notice_rect := Rect2()
+static var notice_frame := -10
+static func notice_now() -> Rect2:
+	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
+## The Tab info lines under the globe (clock and system, heading, Core
+## lines) this frame: notices step below them (QA r14).
+static var tab_info_rect := Rect2()
+static var tab_info_frame := -10
+static var top_plate_frame := -10
 static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
 static var travel_row_frame := -10
 
@@ -321,6 +338,17 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 			return true
 	return _in_extra(r, skip)
 
+## The helm status line's block (also in hud_blocks). The pilot's travel row
+## does NOT step away from it: the row is placed first (under your ship) and
+## the status line then finds a place clear of the row. With each stepping
+## away from the other they swapped places every frame (gunless Bomber).
+static var status_block := Rect2()
+static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
+	for b in hud_blocks:
+		if b != status_block and b.intersects(r):
+			return true
+	return _in_extra(r, skip)
+
 
 ## Gun view: can any gun of your seat fire where you point right now?
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
@@ -425,6 +453,9 @@ static func range_to(p: Vector3, cam: Node3D = null) -> float:
 
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## True while the killcam replay covers the screen: the live space labels
+## belong to another camera, so they hide (QA r15).
+static var replay_on := false
 ## Your head tag on foot (BURNING / LOW AIR / NO AIR plate and health bar),
 ## as drawn last frame by crew_overlay: room trouble badges keep off it.
 static var head_rect := Rect2()

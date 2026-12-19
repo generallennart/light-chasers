@@ -887,7 +887,7 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 ## it cruises. A fight = an enemy ship (not a hauler) within FIGHT_RANGE, or
 ## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Defs.game_time()
 	# Only harm from a real foe counts: a rock bump, a fire aboard, a
 	# meteor field or a sun is no fight (tutorial: a scraped asteroid
 	# latched Shift to boost for the whole trip to the Exchange).
@@ -906,7 +906,7 @@ static func in_fight(s: Node, arena: Node) -> bool:
 ## A shot, beam, ram or boarder from a team we can fight lands on s.
 static func mark_foe_hit(s: Node, team: int) -> void:
 	if is_instance_valid(s) and team != s.team and team >= 0 and team != Haulers.TRADER_TEAM and team != Finds.TEAM:
-		s.set_meta("foe_hit_t", Time.get_ticks_msec() / 1000.0)
+		s.set_meta("foe_hit_t", Defs.game_time())
 		s.set_meta("foe_hit_team", team)
 		s.set_meta("foe_hit_n", int(s.get_meta("foe_hit_n", 0)) + 1)
 
@@ -1402,6 +1402,16 @@ static func _drive_hp(s: Node) -> float:
 	return t
 
 
+## "Fly to a jump point (X, N km)" is set when Space is pressed far from a
+## gate: keep its gate and distance live until it no longer applies (QA r14:
+## it still said 201.5 km with the gate 4.4 km ahead; one value, one source).
+static func refresh_jump_note(s: Node, arena: Node) -> void:
+	if not str(s.jump_note).begins_with("Fly to a jump point") or not arena.has_method("jump_allowed"):
+		return
+	var why: String = arena.jump_allowed(s)
+	s.jump_note = why if why.begins_with("Fly to a jump point") else ""
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():
@@ -1426,7 +1436,7 @@ static func can_jump_size(s: Node) -> String:
 ## 3 s) says so, plus FIGHT_LINGER s so the line does not flicker.
 const FIGHT_LINGER := 2.0
 static func _fight_why(s: Node, arena: Node) -> String:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Defs.game_time()
 	var out := ""
 	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY: out += "foe_hit "
 	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY: out += "last_fire "
@@ -1436,6 +1446,8 @@ static func _fight_why(s: Node, arena: Node) -> String:
 			out += "near:%s/t%d " % [o.display_name(), o.team]
 	var g = arena.get("galaxy")
 	if g and g.in_fight(s): out += "galaxy "
+	if out == "" and now < float(s.get_meta("fight_until", -1.0)):
+		out = "linger %.1fs " % (float(s.get_meta("fight_until", -1.0)) - now)   # FIGHT_LINGER after a cause
 	return out
 
 
@@ -1443,7 +1455,7 @@ static func shift_fight(s: Node, arena: Node) -> bool:
 	var g = arena.get("galaxy")
 	if g == null:
 		return true
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Defs.game_time()
 	if in_fight(s, arena) or (g.has_method("in_fight") and g.in_fight(s)):
 		s.set_meta("fight_until", now + FIGHT_LINGER)
 	return now < float(s.get_meta("fight_until", -1.0))
@@ -1456,6 +1468,11 @@ static func shift_fight(s: Node, arena: Node) -> bool:
 ## press made outside a fight.
 static func shift_boosts(s: Node, arena: Node, held: bool) -> bool:
 	if held and s.get_meta("shift_was_held", false):
+		# A held boost ends with the fight (QA r14: a Shift held from a fight
+		# into calm space boosted for 150 s and cruise never came; bots hold
+		# their cruise input the same way). A held cruise stays a cruise.
+		if s.shift_boost and not shift_fight(s, arena):
+			return false
 		return s.shift_boost
 	s.set_meta("shift_was_held", held)
 	return shift_fight(s, arena) if (Defs.CRUISE_FIGHT_LOCK or arena.get("galaxy") == null) else false
@@ -1552,6 +1569,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+	refresh_jump_note(s, arena)
 	_step_edge(s, arena)
 	if held and s.has_meta("edge_block"):
 		held = false   # past the edge: cruise will not carry you further out

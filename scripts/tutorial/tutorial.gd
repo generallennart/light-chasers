@@ -29,24 +29,31 @@ const ACTS := [
 ## skip_to_here sets the world up: your Gleaner, seated, laser built), then
 ## its own drill acts. Net.settings.tutorial = 1 + course index (0 = Flight
 ## School). Aspects agreed with vision 2026-12-18.
+## The one respawn sentence every lesson uses (vision: it changes when the
+## respawn stations / medbay are built; keep it only here).
+const RESPAWN_LINE := "Shot down? You come back at your base or a ship."
+
+## "length": game minutes a first read takes, rounded up, measured by the
+## reading-pace autoplay (--tutorial-autoplay --tutorial-reading prints it;
+## QA r15: the list must not promise less than a drill takes).
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
 		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire and boost.",
-		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL (cruise and jumps) or GUNNERY.",
+		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL.",
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
-				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. {Q} {E} up / down.", "turn"],
+				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
 				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go.", "lock"],
 				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
 				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
-				["FIRE", "Hold {LMB}: your guns fire where your nose points. The ring shows when the next volley is ready.", "fire"],
+				["FIRE", "Click {LMB}: your guns fire where your nose points; hold it to keep firing. The bar at the bottom fills until the next volley is ready.", "fire"],
 			]}},
 	{"id": "travel", "title": "TRAVEL", "prefix": 4,
 		"blurb": "Cruise across a system, slow down at a jump gate, jump to the next system, start and cancel an emergency jump.",
-		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump.",
+		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump. Next: POWER AND SUPPLY.",
 		"acts": [{"id": "drill_travel", "title": "TRAVEL", "script": "res://scripts/tutorial/drill_travel.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "getting across a system and on to the next",
@@ -60,7 +67,7 @@ const COURSES := [
 		"blurb": "Run a battery flat, fetch a new one from the reactor, plug it in, carry shells from storage to the cannon.",
 		"done": "You can keep a ship fed: batteries from the reactor, shells from storage. Next: SHIELDS AND DAMAGE.",
 		"acts": [{"id": "drill_power", "title": "POWER AND SUPPLY", "script": "res://scripts/tutorial/drill_power.gd"}],
-		"length": "4 min",
+		"length": "2 min",
 		"sheet": {"sub": "batteries, magazines and who carries them",
 			"cards": [
 				["BATTERY BARS", "Every gun, shield and thruster has its own battery: each block is one shot. Nothing refills by itself.", "drain"],
@@ -70,37 +77,38 @@ const COURSES := [
 				["LOAD", "Carry them to the gun and hold {use} to load its magazine.", "load"],
 			]}},
 	{"id": "shields", "title": "SHIELDS AND DAMAGE", "prefix": 4,
-		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or gone.",
-		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, gone. Next: GUNNERY.",
+		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or lost.",
+		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, lost. Next: SPACE AND HAZARDS.",
 		"acts": [{"id": "drill_shields", "title": "SHIELDS AND DAMAGE", "script": "res://scripts/tutorial/drill_shields.gd"}],
-		"length": "3 min",
+		"length": "2 min",
 		"sheet": {"sub": "how ships take hits, and how to read the damage",
 			"cards": [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
 				["RED, SMOKE, CRACKS", "Hurt parts glow red, then smoke, then crack. Cracked means close to breaking.", "hull"],
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
-				["BROKEN OR GONE", "BROKEN: stops working, stays, the crew fixes it with {fix}. GONE: breaks off, a hole, rebuilt with materials after the fight.", "hull"],
+				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
 			]}},
 	{"id": "hazards", "title": "SPACE AND HAZARDS", "prefix": 4,
 		"blurb": "Read a hazard's label, fly slowly through a cloud, approach a star until it warns you, and get away.",
 		"done": "You can read space: labels, clouds, the star warning. Next: BOARDING AND EVA.",
 		"acts": [{"id": "drill_hazards", "title": "SPACE AND HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
-		"length": "4 min",
+		"length": "5 min",
 		"sheet": {"sub": "what's out there, and how the game tells you",
 			"cards": [
 				["LABELS", "Every hazard has a label: NAME · what it does. Hazard labels always show, even in a crowd.", "label"],
 				["CLOUDS", "Dust slows you and its grit hurts at speed; nebulae blind you. Inside, cruise won't build up: go in slowly.", "out"],
+				["METEOR FIELDS", "A field throws rocks across its whole area: light ships die there. Shields and point defence stop them; go round, or go in shielded.", "meteor"],
 				["STARS", "The plate at the top warns CAUTION, then DANGER, and counts the distance. Stars burn close and kill on touch.", "away"],
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
 		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
 		"done": "You can go outside, gather scrap and get back in. Next: FINDING THINGS.",
 		"acts": [{"id": "drill_eva", "title": "BOARDING AND EVA", "script": "res://scripts/tutorial/drill_eva.gd"}],
-		"length": "3 min",
+		"length": "2 min",
 		"sheet": {"sub": "going outside, and getting into other ships",
 			"cards": [
 				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
-				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} {ladder_down}. 90 s of air, and one shot kills.", "fly"],
+				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
 			]}},
@@ -114,43 +122,43 @@ const COURSES := [
 				["THE GLOBE", "Top left: you're the white dart. Ahead is the far side, behind the near side. Spiky = enemy, ball = friend.", "globe"],
 				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you, in this system.", "sysmap"],
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
-				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide."],
-				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage."],
-				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too. The only arrow in the game."],
+				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
+				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage.", "scanners"],
+				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too.", "core"],
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
 		"blurb": "Take a job at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
 		"done": "You can earn: mine, carry, dock, sell and buy. Next: THE MATCH.",
 		"acts": [{"id": "mine", "title": "THE JOB", "script": "res://scripts/tutorial/act_mine.gd"},
 			{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"}],
-		"length": "5 min",
+		"length": "4 min",
 		"sheet": {"sub": "earning materials and money",
 			"cards": [
-				["THE ROCK", "Fly close and stop. Rocks with ore show what they hold on their label.", "stop"],
+				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
 				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
-				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "open"],
+				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. {Y} closes it.", "trade"],
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
 		"blurb": "Your Outpost, the Core in its vault, and how a team goes out. Carry your own Core home.",
 		"done": "You know what a match is about: keep your Core, take theirs. Next: GUNNERY.",
 		"acts": [{"id": "drill_match", "title": "THE MATCH", "script": "res://scripts/tutorial/drill_match.gd"}],
-		"length": "3 min",
+		"length": "5 min",
 		"sheet": {"sub": "what you play for",
 			"cards": [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off.", "vault"],
-				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. Shot down? You come back at your base or a ship."],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off."],
+				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
 			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
 		"done": "You can aim a turret, fire, lock a target and lead it. Next: CREW AND REPAIRS.",
 		"acts": [{"id": "drill_gunnery", "title": "GUNNERY", "script": "res://scripts/tutorial/drill_gunnery.gd"}],
-		"length": "3 min",
+		"length": "1 min",
 		"sheet": {"sub": "manning a gun station: everything the gunner does",
 			"cards": [
 				["AIM", "Move the {MOUSE}: the gun turns with it. The dashed edge is as far as it turns; past it the sight says OUT OF ARC and which way the pilot should turn.", "aim"],
@@ -162,9 +170,9 @@ const COURSES := [
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
-		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: GUNNERY.",
+		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: BUILDING.",
 		"acts": [{"id": "drill_crew", "title": "CREW AND REPAIRS", "script": "res://scripts/tutorial/drill_crew.gd"}],
-		"length": "4 min",
+		"length": "2 min",
 		"sheet": {"sub": "walking your ship and keeping it running",
 			"cards": [
 				["BROKEN", "A BROKEN part stops working. Walk to it and hold {fix} until the bar is full.", "broken"],
@@ -206,6 +214,13 @@ var steps: Array = []
 var step_i := -1
 var hud: Control
 var autoplay := false
+## --tutorial-reading (vision, QA r15): the autoplay reads every card and step
+## line at a first-timer's pace before acting, and prints the drill's time in
+## game minutes, rounded up: the number the TRAINING list promises.
+var reading := false
+const READ_WPS := 2.5        # words a second, a first read of a game card
+const READ_MIN := 3.0        # seconds: even a short line gets a look
+const READ_ACT := 2.0        # seconds to find the key and start doing it
 ## --tutorial-clumsy: autoplay first does what a first-timer might (runs to
 ## the fire and beats it out bare-handed before the card asks), the guard
 ## test for G's v0.15 "can't extinguish the fire sometimes".
@@ -264,6 +279,8 @@ func configure(settings: Dictionary) -> void:
 			autoplay = true
 		elif a == "--tutorial-clumsy":
 			clumsy = true
+		elif a == "--tutorial-reading":
+			reading = true
 		elif a.begins_with("--tutorial-shots="):
 			shots = a.trim_prefix("--tutorial-shots=")
 		elif a.begins_with("--sheet-shots="):
@@ -378,6 +395,7 @@ func _begin() -> void:
 	# Let the arena seat the player and build its HUD first.
 	await get_tree().create_timer(0.8).timeout
 	_t0 = Time.get_ticks_msec() / 1000.0
+	_gt0 = Defs.game_time()
 	if _start_act > 0:
 		for k in _start_act:
 			if k > 0:
@@ -543,6 +561,8 @@ func _autoplay() -> void:
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
 		if sheet_shots != "" and st.has("sheet"):
 			_sheet_shot(a, i, st)
+		if reading:
+			await _read_pause(st)
 		if st.get("card", false):
 			card_continue()
 		elif st.has("solve"):
@@ -562,9 +582,43 @@ func _autoplay() -> void:
 			print("[tutorial] ok %s %s (%.1f s after solve)" % [acts[a].id, st.get("id", "?"), t])
 	await get_tree().create_timer(1.0).timeout
 	await _shot("9_free_play")
+	# Vision (QA r15): a drill hands the ship back with every fire out.
+	# Guard: a fire lit under the done panel must be gone a moment later.
+	var me = lessons[0].my_ship() if not lessons.is_empty() else null
+	if not course.is_empty() and me and is_instance_valid(me):
+		if not me.fires.is_empty():
+			fails.append("end/ship on fire")
+		elif str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
+			me.fires = {me.cells[0]: 1.0}   # what the star's heat does
+			await get_tree().create_timer(0.5).timeout
+			if not me.fires.is_empty():
+				fails.append("end/fire relit under the done panel")
+		print("[tutorial] end state: fires %d" % me.fires.size())
+	if reading and not course.is_empty():
+		var gt := Defs.game_time() - _gt0
+		print("[tutorial] READING PACE %s: %.0f s game time = %d min (rounded up); the list says %s" % [str(course.get("id", "")), gt, ceili(gt / 60.0), str(course.get("length", "?"))])
 	print("[tutorial] AUTOPLAY %s in %.0f s: %s" % ["PASS" if fails.is_empty() else "FAIL",
 		Time.get_ticks_msec() / 1000.0 - _t0, ", ".join(fails)])
 	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+var _gt0 := 0.0
+
+
+## Reading pace: the step's words at READ_WPS (cards and lines), plus a beat
+## to act; counted in game time, like the drill's own clock.
+func _read_pause(st: Dictionary) -> void:
+	var words: int = (str(st.get("title", "")) + " " + str(st.get("text", ""))).split(" ", false).size()
+	var secs := maxf(READ_MIN, words / READ_WPS) + (0.0 if st.get("card", false) else READ_ACT)
+	# A reader's hands rest: keys held by the last step are let go (a cruise
+	# held through a long card overshot the station by kilometres).
+	if not lessons.is_empty():
+		var l = lessons[0]
+		for k in [KEY_W, KEY_S, Keybinds.key("cruise")]:
+			l.key(k, false)
+	var end := Defs.game_time() + secs
+	while Defs.game_time() < end:
+		await get_tree().physics_frame
 
 
 ## A clean still for the step's sheet picture: the tutor card is hidden for
@@ -574,17 +628,66 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	if act != a or step_i != i or DisplayServer.get_name() == "headless":
 		print("[tutorial] sheet shot missed: %s" % st.get("id", "?"))
 		return
+	# "sheet_pre": set the scene up for the still (a gun turned past its
+	# arc, a key held); "sheet_post" puts it back.
+	if st.has("sheet_pre"):
+		await (st.sheet_pre as Callable).call()
+		if act != a or step_i != i:
+			print("[tutorial] sheet shot missed: %s" % st.get("id", "?"))
+			if st.has("sheet_post"):
+				(st.sheet_post as Callable).call()
+			return
 	hud.visible = false
-	await RenderingServer.frame_post_draw
+	# Key rows and prompts step aside unless the picture is about them
+	# (vision: no cut text, so what is not the subject is not drawn).
+	# "sheet_keep": any of keys, volley, window, labels, notice.
+	var keep: Array = st.get("sheet_keep", [])
+	var ctl = lessons[0].ctl() if not lessons.is_empty() else null
+	var hide: Array = []
+	if not keep.has("volley") and ctl:
+		hide.append(ctl.get("_volley_bar"))
+		hide.append(ctl.get("_volley_label"))
+	if not keep.has("notice") and ctl:
+		hide.append(ctl.get("_notice"))
+	var gal = arena.get("galaxy") if arena else null
+	if not keep.has("labels") and gal:
+		hide.append(gal.get("_flat_ctl"))
+	Clarity.sheet_bare = not keep.has("window")
+	for k in 5:
+		if not keep.has("keys"):
+			Clarity.dialog_up()
+		for n in hide:
+			if n is CanvasItem and is_instance_valid(n):
+				(n as CanvasItem).modulate.a = 0.0
+				(n as CanvasItem).self_modulate.a = 0.0   # owners reset modulate each frame
+		await get_tree().process_frame
+	if not keep.has("keys"):
+		Clarity.dialog_up()
+	# "sheet_moment": awaited with the screen already bare, right before the
+	# still (a hit flash lasts a few frames: the shield picture waits here).
+	if st.has("sheet_moment"):
+		await (st.sheet_moment as Callable).call()
+		if not keep.has("keys"):
+			Clarity.dialog_up()
+		for n in hide:
+			if n is CanvasItem and is_instance_valid(n):
+				(n as CanvasItem).modulate.a = 0.0
+				(n as CanvasItem).self_modulate.a = 0.0
 	await RenderingServer.frame_post_draw
 	var base := "%s/%s" % [sheet_shots, st.get("id", "step")]
 	get_viewport().get_texture().get_image().save_png(base + ".png")
+	var avoid := _hud_rects()
+	for n in hide:
+		if n is CanvasItem and is_instance_valid(n):
+			(n as CanvasItem).modulate.a = 1.0
+			(n as CanvasItem).self_modulate.a = 1.0
+	Clarity.sheet_bare = false
 	hud.visible = true
 	# What the picture is about (vision: crop tight on it, ring it): the
 	# step's "sheet_focus" gives points; the first is the crop centre, each
 	# one gets a callout ring. tools/guides/sheet_shots.sh reads the json.
-	if st.has("sheet_focus"):
-		var pts: Array = (st.sheet_focus as Callable).call()
+	if st.has("sheet_focus") or st.has("sheet_out"):
+		var pts: Array = (st.sheet_focus as Callable).call() if st.has("sheet_focus") else []
 		var out := []
 		for p in pts:
 			var px = _screen_px(p)
@@ -592,13 +695,86 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 				out.append(px)
 		var f := FileAccess.open(base + ".json", FileAccess.WRITE)
 		if f:
-			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out}))
+			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out,
+				"scale": float(st.get("sheet_scale", 1.0)), "avoid": avoid, "fixed": _fixed_rects()}.merged({"out": _sheet_out(st)} if st.has("sheet_out") else {})))
+	if st.has("sheet_post"):
+		(st.sheet_post as Callable).call()
+
+
+## "sheet_out" is a list of picture boxes, or a Callable that returns one
+## at shot time (a box that follows a live HUD rect, such as the travel row).
+func _sheet_out(st: Dictionary) -> Array:
+	var o = st.sheet_out
+	return (o as Callable).call() if o is Callable else o
+
+
+## The screen-fixed HUD (panels, windows, key rows) as [x, y, w, h]: the
+## sheet's HUD signature. Marks that follow ships move with the picture's
+## subject and would flag every rebuild (vision: no crying wolf).
+func _fixed_rects() -> Array:
+	var out := []
+	var rs: Array[Rect2] = []
+	rs.append_array(Clarity.hud_blocks)
+	rs.append_array(Clarity.card_windows)
+	rs.append_array(Clarity._extra)
+	for r in rs:
+		var a := [r.position.x, r.position.y, r.size.x, r.size.y]
+		if r.size.x > 2.0 and r.size.y > 2.0 and not out.has(a):
+			out.append(a)
+	return out
+
+
+## Every HUD element on screen as [x, y, w, h]: the crop tool holds each
+## one whole or leaves it out (vision 19 Dec: never a cut word).
+func _hud_rects() -> Array:
+	var vs := get_viewport().get_visible_rect().size
+	var screen := Rect2(Vector2.ZERO, vs)
+	var rs: Array[Rect2] = []
+	rs.append_array(Clarity.hud_blocks)
+	rs.append_array(Clarity.card_windows)
+	rs.append_array(Clarity._marks)
+	rs.append_array(Clarity._marks_prev)
+	rs.append_array(Clarity._extra)
+	rs.append_array(Clarity._extra_prev)
+	rs.append(Clarity.target_label_rect)
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n == hud:
+			continue
+		if n is CanvasItem and not (n as CanvasItem).visible:
+			continue
+		if n is CanvasItem and minf((n as CanvasItem).modulate.a, (n as CanvasItem).self_modulate.a) < 0.05:
+			continue
+		if n is Label or n is RichTextLabel or n is PanelContainer or n is Button:
+			var r: Rect2 = (n as Control).get_global_rect()
+			if r.get_area() < vs.x * vs.y * 0.3:
+				rs.append(r)
+		for c in n.get_children():
+			stack.append(c)
+	var out := []
+	var card := Clarity.top_card   # the tutor card: hidden in the still
+	for r in rs:
+		if card.size.x > 0.0 and r.is_equal_approx(card):
+			continue
+		if r.size.x > 2.0 and r.size.y > 2.0 and screen.intersects(r):
+			out.append([r.position.x, r.position.y, r.size.x, r.size.y])
+	return out
 
 
 ## A sheet focus point in screen pixels [x, y, radius] (or [x, y, 0, w, h]
 ## for a box): a world Vector3 (radius 30), a screen Vector2 in pixels or in fractions (<= 1), a Rect2
 ## (its centre, radius from its size), or [point, radius].
 func _screen_px(p: Variant) -> Variant:
+	# {"path": [Vector3, ...]}: a drawn path (an orbit round a target), as
+	# screen points; the crop tool draws it dashed with an arrow at its end.
+	if p is Dictionary and (p as Dictionary).has("path"):
+		var line := []
+		for q in p.path:
+			var v = _screen_px([q, 1.0])
+			if v != null:
+				line.append([v[0], v[1]])
+		return {"path": line} if line.size() >= 2 else null
 	var r := 30.0
 	if p is Array and (p as Array).size() == 2:
 		r = float(p[1])

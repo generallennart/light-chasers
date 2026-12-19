@@ -598,6 +598,12 @@ static func arc_report(arena_node: Node) -> void:
 		var want: String = {"Shuttle": "S", "Corvette": "M"}.get(cls, "L")
 		if str(d.get("size", "")) != want:
 			problems.append("size tag %s but class %s (want %s)" % [d.get("size", ""), cls, want])
+		# Builder tips a preset shows on open (info only; SLOW / NO PILOT GUN).
+		var tips := []
+		for it in DesignLib.check(d).issues:
+			if it.tag in ["SLOW", "NO PILOT GUN"]:
+				tips.append(it.tag)
+		print("AUDIT %-14s speed %4.1f m/s  tips %s" % [name, DesignLib.stats(d).top_speed, tips])
 		print("AUDIT %-14s CP %2d/%2d (pilot alone %2d, crew %d)" % [name, cp_cost, cp_full, cp_solo, crew_n])
 		print("AUDIT %-14s guns %2d  mean arc clear %3d%%  %s" % [name, n, roundi(100.0 * cover_sum / maxf(1.0, n)),
 			"OK" if problems.is_empty() else "FAIL: " + "; ".join(problems)])
@@ -656,7 +662,7 @@ func _boost_checks() -> void:
 	_check(ShipSystems.boost_blocked(b, arena) != "", "no boost while cruising")
 	b.cruise = false
 	# Cruise can't start in a fight; a running cruise keeps going while held.
-	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	b.set_meta("last_fire", Defs.game_time())
 	b.inputs["helm"] = {"cruise": true}
 	await _frames(3)
 	_check(not b.cruise, "cruise can't be started inside a fight")
@@ -668,7 +674,7 @@ func _boost_checks() -> void:
 	b.set_meta("last_fire", -100.0)
 	b.shift_boost = false
 	b.set_meta("shift_was_held", true)
-	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	b.set_meta("last_fire", Defs.game_time())
 	_check(not ShipSystems.shift_boosts(b, arena, true), "a held Shift keeps cruising when a fight starts (no silent swap)")
 	ShipSystems.shift_boosts(b, arena, false)
 	_check(ShipSystems.shift_boosts(b, arena, true), "the next Shift press in a fight boosts")

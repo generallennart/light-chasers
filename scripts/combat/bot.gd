@@ -4,6 +4,48 @@ class_name BotBrain
 
 const AIM_ERROR := 0.035
 const ENGAGE_RANGE := 480.0
+## Vision 12-19 r2 (provisional): bots open fire at the seat's own gun range
+## (capped at sight) instead of ENGAGE_RANGE, so a duel that starts just
+## outside reach opens in ~10-20 s even for slow frigates.
+## --bot-engage-480 brings back the old fixed 480 m.
+const FIRE_FLIGHT_MAX := 7.5        # homing shots: seconds of flight at most
+const FIRE_FLIGHT_UNGUIDED := 4.0   # unguided shots: a target dodges a long lob
+const SLOW_SHOT_SPEED := 100.0      # unguided shots slower than this are lobs...
+const FIRE_FLIGHT_LOB := 1.2        # ...thrown only from this close (s of flight)
+static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_args()
+
+
+## How far this seat's guns shoot (m); ENGAGE_RANGE unless fire_at_reach.
+## A target barely moving can't dodge: against it every gun fires from its
+## full range (vision 19 Dec, QA r14: a holding player is reached in ~20 s).
+const STILL_SPEED := 3.0
+
+
+static func engage_range(ship: Node, seat: String, target: Node = null) -> float:
+	if not fire_at_reach:
+		return ENGAGE_RANGE
+	var still: bool = target != null and "velocity" in target and target.velocity.length() < STILL_SPEED
+	var key := "bot_rng_" + seat + ("_still" if still else "")
+	if ship.has_meta(key):
+		return float(ship.get_meta(key))
+	var r := 0.0
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat:
+			var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
+			if w != "" and w != "tractor" and Defs.WEAPONS.has(w):
+				# Slow-shot margin (vision 12-19 r3): only as far as the shot
+				# gets in FIRE_FLIGHT_MAX s, so a volley fired can arrive
+				# (bombs lobbed from 700 m are eaten by point defence).
+				var wd: Dictionary = Defs.WEAPONS[w]
+				var fly: float = FIRE_FLIGHT_MAX if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
+				if not wd.has("homing") and Clarity.speed(wd) < SLOW_SHOT_SPEED:
+					fly = FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
+				if still and Clarity.speed(wd) >= SLOW_SHOT_SPEED:
+					fly = INF
+				r = maxf(r, minf(float(wd.get("range", 0.0)), Clarity.speed(wd) * fly))
+	r = ENGAGE_RANGE if r <= 0.0 else minf(r, Clarity.SIGHT_RADIUS)
+	ship.set_meta(key, r)
+	return r
 ## Where bots like to fight (vision 2026-12-10: 150-200 m, ships read as
 ## ships). Inside the band they hold; outside it they close or open calmly.
 ## Vision 2026-12-10 (provisional): measured in ship LENGTHS, so a corvette
@@ -20,6 +62,10 @@ const ORBIT_DODGE := 1.0
 const DODGE_TIME := 1.6
 ## Bots boost to close a gap past this many preferred ranges.
 const BOOST_GAP := 1.6
+## Far from the fight (vision 12-19): past this many preferred distances a
+## bot points its nose at the target and burns straight in (boost if fitted),
+## then drops to its normal approach. Never cruise inside a fight.
+const FAR_CLOSE_MULT := 2.0
 ## Flight School pirates stand this far off (fewer hits on a new player).
 const TUTORIAL_RANGE := 80.0
 ## How fast bot stick inputs follow what they want (1/s): a competent pilot
@@ -62,6 +108,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_module = -1
 	if target == null:
 		return {}
+	# Dev: a stand-in for a passive player who locked on and holds, touching
+	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
+	if ship.has_meta("dev_hold_lock"):
+		return {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO} if seat == "helm" else {}
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
 	if seat == "helm" and not arena._has_human(ship.ship_id):
@@ -131,6 +181,30 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				turn.x = -0.5 if rel.y > 0.0 else 0.5
 				move.z = 0.3
 				break
+		var far_in: bool = dist > pref * FAR_CLOSE_MULT
+		# Broadside close (vision 19 Dec):
+		# once a side's guns reach, close in showing that side instead of the
+		# nose, thrusting toward the target in the ship's own frame.
+		var reach_side := _reach_side(ship, target, dist) if far_in and broadside_in_reach else Vector3.ZERO
+		if far_in and reach_side != Vector3.ZERO and reach_side != Vector3(0, 0, -1):
+			var face2: Vector3 = Basis(Vector3.UP, atan2(-reach_side.x, -reach_side.z)).inverse() * local
+			turn = Vector3(clampf(face2.y * 1.6, -1, 1), clampf(-face2.x * 1.6, -1, 1), 0.0)
+			if face2.z > 0.0:
+				turn.y = 1.0 if face2.x <= 0.0 else -1.0
+			move = flat
+			far_in = false   # boost below still closes a long gap (BOOST_GAP)
+		if far_in:
+			# Nose on, full burn (the main thrusters push forward).
+			turn = Vector3(clampf(local.y * 2.0, -1, 1), clampf(-local.x * 2.0, -1, 1), 0.0)
+			if local.z > 0.0:
+				turn.y = 1.0 if local.x <= 0.0 else -1.0
+			move = Vector3(0.0, 0.0, -1.0 if local.z < -0.8 else -0.3)
+			for rk in arena.rocks_near(ship.global_position, int(ship.system)):
+				var rel2: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
+				if rel2.z < 0.0 and rel2.z > -90.0 and Vector2(rel2.x, rel2.y).length() < rk[1] + ship.radius + 6.0:
+					turn.y = -1.0 if rel2.x < 0.0 else 1.0
+					turn.x = -0.5 if rel2.y > 0.0 else 0.5
+					break
 		# Ease the sticks: no snaps, no jitter.
 		var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
 		var pm: Vector3 = ship.get_meta("bot_move", move)
@@ -141,8 +215,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		ship.set_meta("bot_turn", turn)
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
-		var boost := dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
+		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -153,7 +227,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
+	return {"aim": aim, "volley": _volley(ship, seat, dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns
@@ -215,6 +289,40 @@ static func _best_side(ship: Node) -> Vector3:
 			best = k
 	ship.set_meta(key, best)
 	ship.set_meta(key + "_f", Engine.get_physics_frames())
+	return best
+
+
+## Vision 19 Dec: on by default; --bot-no-broadside = the old nose-on close.
+static var broadside_in_reach: bool = not "--bot-no-broadside" in OS.get_cmdline_user_args()
+
+
+## The side (ship-local, level) with the most firepower whose guns reach
+## dist; ZERO when nothing reaches yet.
+static func _reach_side(ship: Node, target: Node, dist: float) -> Vector3:
+	var score := {}
+	for i in ship.types.size():
+		var md: Dictionary = Defs.MODULES[ship.types[i]]
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or not Defs.WEAPONS.has(md.weapon):
+			continue
+		var w: Dictionary = Defs.WEAPONS[md.weapon]
+		if w.has("kind"):
+			continue   # tractors and beams are not the opening shot
+		var f: Vector3 = Gunnery.gun_dir(ship, i)
+		if absf(f.y) > 0.5:
+			continue
+		var fly: float = FIRE_FLIGHT_MAX if w.has("homing") else FIRE_FLIGHT_UNGUIDED
+		if target != null and "velocity" in target and target.velocity.length() < STILL_SPEED:
+			fly = INF
+		if minf(float(w.get("range", 0.0)), Clarity.speed(w) * fly) < dist:
+			continue
+		var k := Vector3(roundf(f.x), 0.0, roundf(f.z))
+		score[k] = score.get(k, 0.0) + float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+	var best := Vector3.ZERO
+	var bv := 0.0
+	for k in score:
+		if score[k] > bv * (1.0 if best != Vector3(0, 0, -1) else SIDE_STICKY):
+			bv = score[k]
+			best = k
 	return best
 
 

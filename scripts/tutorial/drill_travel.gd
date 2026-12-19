@@ -147,8 +147,18 @@ func steps() -> Array:
 			"enter": _ensure_gate,
 			"check": func(): return _nose_off(_gate) < 0.12,
 			"marker": func(): return _gate, "label": "JUMP GATE",
-			"solve": func(): await until(func(): aim_step(_gate); return _nose_off(_gate) < 0.08, 20.0)},
-		{"id": "cruise", "sheet": 0.8, "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
+			"solve": func():
+				for attempt in 3:
+					if await until(func(): aim_step(_gate); return _nose_off(_gate) < 0.08, 20.0):
+						return
+					# The stick can rest where it reads "on course" while the
+					# nose sits still (seen after a long pause at the card):
+					# swing aside first, then come round to the gate.
+					var me := my_ship()
+					var side: Vector3 = me.global_position + me.global_basis.x * 1000.0
+					await until(func(): aim_step(side); return false, 2.0)},
+		{"id": "cruise", "sheet_out": func(): return _cruise_box(), "sheet": 0.05,
+			"sheet_pre": func(): await _row_up(), "sheet_scale": 1.4, "sheet_keep": ["keys"], "sheet_focus": func(): return [Clarity.travel_row_rect, [my_ship().global_position, -60.0]], "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
 			"check": _cruising,
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"hint": "Cruise takes a moment to build up. It turns wide, so point first. It won't start in a fight.",
@@ -156,11 +166,20 @@ func steps() -> Array:
 				key(KEY_W, true)
 				key(Keybinds.key("cruise"), true)
 				await until(func(): aim_step(_gate); return _cruising(), 15.0)},
-		{"id": "arrive", "sheet": 2.0, "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
+		{"id": "arrive", "sheet": 0.2, "sheet_keep": ["keys"], "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
 			"check": func(): return _in_range() and not _cruising() and _speed() < 40.0,
 			"progress": func(): return clampf(1.0 - (_to_gate() - 600.0) / 6000.0, 0.0, 1.0),
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"hint": "Cruise ends a few seconds after you let go. Brake with {S}.",
+			# QA r15: the picture shows slowing down: shot while cruise bleeds
+			# off after the key is let go (the row reads "cruise off, slowing down").
+			"sheet_pre": func():
+				# The last let-go, near the gate (an off-course let-go is
+				# followed by a new cruise).
+				await until(func(): return my_ship() and my_ship().cruise_state == 3 and _to_gate() < 8000.0, 600.0)
+				await _row_up(),
+			"sheet_moment": func(): await until(func(): return my_ship() and my_ship().cruise_state == 3, 5.0),
+			"sheet_out": func(): return [_slow_box()],
 			"solve": func():
 				# Cruise while far and on course; let go ~1.6 s of speed out
 				# (cruise bleeds off in ~1.25 v metres; normal speed is slow), fly in, brake at 450 m.
@@ -175,7 +194,7 @@ func steps() -> Array:
 				await until(func(): aim_step(_gate); return _speed() < 20.0, 20.0)
 				key(KEY_S, false),
 			"limit": 240.0},
-		{"id": "jump", "sheet": 2.0, "text": "Tap {JUMP} to jump through the gate. It charges a few seconds.",
+		{"id": "jump", "sheet": 2.0, "sheet_keep": ["volley"], "sheet_focus": func(): return [[_gate, 70.0], [hud_rect("_volley_label"), -1.0]], "text": "Tap {JUMP} to jump through the gate. It charges a few seconds.",
 			"check": func(): return _sys() >= 0 and _sys() != _from_sys,
 			"progress": func(): return float(my_ship().jump_charge) if my_ship() else 0.0,
 			"marker": func(): return _gate, "label": "JUMP GATE",
@@ -201,10 +220,48 @@ func steps() -> Array:
 				await until(func(): return _charging(2), 8.0)
 				key(Keybinds.key("jump"), false),
 			"limit": 20.0},
-		{"id": "cancel", "sheet": 0.4, "text": "Tap {JUMP} again to cancel it: you stay here.",
+		{"id": "cancel", "sheet": 0.4, "sheet_keep": ["keys", "volley"], "sheet_focus": func(): return [hud_rect("_volley_label"), [Clarity.travel_row_rect, -1.0]], "text": "Tap {JUMP} again to cancel it: you stay here.",
 			"check": func(): return not _charging(2) and int(my_ship().jump_kind) == 0,
 			"solve": func():
 				await wait(1.5)
 				await tap(Keybinds.key("jump"))
 				await until(func(): return int(my_ship().jump_kind) == 0, 6.0)},
 	]
+
+
+## The cruise picture: own ship and the travel row under it (vision: the key
+## row whole). The row is placed per frame, so the box follows it.
+func _cruise_box() -> Array:
+	var r: Rect2 = Clarity.travel_row_rect
+	if r.size.x < 1.0:
+		return [{"box": [250, 300, 1010, 560]}]
+	var w := maxf(760.0, r.size.x + 60.0)
+	var x0 := clampf(r.get_center().x - w * 0.5, 0.0, maxf(0.0, 1280.0 - w))
+	var y1 := clampf(r.end.y + 24.0, 260.0, 720.0)
+	var h := w * 260.0 / 760.0
+	return [{"box": [int(x0), int(maxf(0.0, y1 - h)), int(minf(1280.0, x0 + w)), int(y1)]}]
+
+
+## Wait (up to 3 s) until the travel row is on screen for the still.
+func _row_up() -> void:
+	for i in 180:
+		if Clarity.travel_row_on() and Clarity.travel_row_rect.size.x > 1.0:
+			return
+		await tut.get_tree().process_frame
+
+
+## The SLOW DOWN picture: own ship and the travel row reading "cruise off,
+## slowing down", whole.
+func _slow_box() -> Dictionary:
+	var r: Rect2 = Clarity.travel_row_rect
+	var v = tut._screen_px([my_ship().global_position, 1.0])
+	if r.size.x < 1.0 or v == null:
+		return {"to": "travel/arrive", "box": [250, 220, 1010, 560]}
+	var area := r.expand(Vector2(v[0], v[1]) + Vector2(0, -90)).expand(Vector2(v[0], v[1]) + Vector2(0, 60)).grow(24.0)
+	var w := maxf(area.size.x, 760.0)
+	var h := maxf(area.size.y, w * 9.0 / 32.0)
+	var cx := area.get_center().x
+	var cy := area.get_center().y
+	var x0 := clampf(cx - w * 0.5, 0.0, maxf(0.0, 1280.0 - w))
+	var y0 := clampf(cy - h * 0.5, 0.0, maxf(0.0, 720.0 - h))
+	return {"to": "travel/arrive", "slide": true, "box": [int(x0), int(y0), int(minf(1280.0, x0 + w)), int(minf(720.0, y0 + h))]}

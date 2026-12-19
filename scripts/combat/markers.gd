@@ -363,7 +363,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	if controller.eva_home == null:
 		return
 	var w: Vector3 = controller.eva_home
-	var label := "YOUR HATCH  %d m" % roundi(controller.eva_home_d)
+	var label := "%s  %s" % [controller.eva_home_word, ("%d m" % roundi(controller.eva_home_d)) if controller.eva_home_d < 2000.0 else ("%.1f km" % (controller.eva_home_d / 1000.0))]
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var inner := Rect2(Vector2(60, 60), size - Vector2(120, 120))
 	var behind := cam.is_position_behind(w)

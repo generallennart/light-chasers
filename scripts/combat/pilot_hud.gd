@@ -139,13 +139,29 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
+	var tcx := cx   # the travel row keeps the screen's centre (under your ship)
+	cx = _fly_cx(cx, y)
 	if controller.pilot_locked():
 		if Defs.PREFERRED_SPOT:
 			_draw_spot(ship, v)
 		# Locked on: the ship holds the current distance until you fly.
 		var hr: float = ship.hold_range if ship.hold_range > 0.0 else 0.0
-		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["", "HOLDING %d m" % roundi(hr)]], Color("f0e442"))
-		_keycaps(cx, y, [["A D  Q E", "fly around it"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		# Which hold (vision 19 Dec): a ship that backs off by itself says so.
+		var tt = arena.ships.get(ship.target_id) if arena else null
+		var dd: float = ship.global_position.distance_to(tt.global_position) if tt else hr
+		var how := "LETS IT CLOSE IN" if ship.hold_yields(dd) else "BACKS OFF IF IT CLOSES"
+		# Vision 19 Dec (builder's cold run: the lock swapped the whole row for
+		# a second key set mid-flight): the same keys stay in the same places,
+		# only the words that changed are marked; the two extras (H side, R
+		# nose) show on Tab and in F1 help. Above it: one state line.
+		var yel := Color("f0e442")
+		var state := [["", "LOCKED ON: HOLDING %d m, %s" % [roundi(hr), how]]]
+		if Clarity.informed:
+			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
+		_keycaps(cx, y - 34.0, state, yel)
+		var ha := 0.8 * Clarity.hint_alpha()
+		var mark := Color(yel, ha)
+		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
@@ -154,8 +170,8 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_draw_travel_keys(ship, cx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
-		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
+		_keycaps(cx, y, FLY_ROW, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()), false, LOCK_ROW)
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
@@ -212,7 +228,29 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 
 
 ## A row of key caps with labels, centred on cx: [key, label] pairs.
-func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> void:
+## The pilot's bottom key row, free and locked on: the same five keys in the
+## same five places (each slot as wide as the longer of its two wordings).
+const FLY_ROW := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]]
+const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RMB", "let go"]]
+
+
+## Centre for the bottom key row and its state line: the screen's centre,
+## or right of it when the row would run under a left panel (vision 19 Dec:
+## at 1280x720 the MOUSE cap was cut by the ship bar).
+func _fly_cx(cx: float, y: float) -> float:
+	var total := 0.0
+	var a: Array = _row_parts(FLY_ROW, 14)[0]
+	var b: Array = _row_parts(LOCK_ROW, 14)[0]
+	for k in a.size():
+		total += a[k][0] + 6.0 + maxf(a[k][1], b[k][1]) + 22.0
+	var left_end := 0.0
+	for bk: Rect2 in Clarity.hud_blocks:
+		if bk.position.x < 60.0 and bk.end.x < get_viewport_rect().size.x * 0.5 and bk.position.y < y + 8.0 and bk.end.y > y - 24.0:
+			left_end = maxf(left_end, bk.end.x)
+	return maxf(cx, left_end + 22.0 + total / 2.0)
+
+
+func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like := []) -> void:
 	if Clarity.dialog_open():
 		return
 	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
@@ -222,6 +260,13 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 	var pt: Array = _row_parts(items, fs)
 	var parts: Array = pt[0]
 	var total: float = pt[1]
+	if like.size() == items.size():
+		# Slots shared with another wording of the same row: keys hold still.
+		var lp2: Array = _row_parts(like, fs)[0]
+		total = 0.0
+		for k in parts.size():
+			parts[k][1] = maxf(parts[k][1], lp2[k][1])
+			total += parts[k][0] + 6.0 + parts[k][1] + 22.0
 	var x := cx - total / 2.0
 	# Every key row gets a dark backing, so it reads over a white-hot star
 	# too (the travel row is also a size up: G found SHIFT/SPACE the most
@@ -316,6 +361,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 			back = Rect2(nsx - 10.0, back.position.y, ntotal - 12.0, back.size.y)
 		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
+	# Every key row is a HUD block: the bar's pointing plate and world labels
+	# keep off it (QA r13 stills: the plate lay on "MOUSE drag to turn").
 	# Every key row is HUD: world labels keep off it (vision 19 Dec: a nebula
 	# label lay over the bottom key row).
 	Clarity.add_block(back)
@@ -426,7 +473,7 @@ var _row_last_t := -10.0
 
 
 func _row_free(r: Rect2) -> bool:
-	if Clarity.under_hud_but(r, _row_back):
+	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:
 		if c.intersects(r):
@@ -507,6 +554,8 @@ var _jump_why := ""
 var _jump_at := -10.0
 
 var _shift_flash := -10.0
+var _space_flash := -10.0
+var _force_space := "--shot-space" in OS.get_cmdline_user_args()   # dev still: SPACE just pressed
 var _row_back := Rect2()   # the travel row's own block last frame
 var _ejump_why := ""
 
@@ -519,7 +568,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	# reason, placed just UNDER your ship on screen and above the status
 	# line / volley bar. Without a ship rect it rises above the HUD blocks.
 	for i in 6:   # lowest slot: clear of the status line / volley bar
-		if not Clarity.under_hud_but(Rect2(cx - 300.0, y - 30.0, 600.0, 46.0), _row_back):
+		if not Clarity.under_hud_row(Rect2(cx - 300.0, y - 30.0, 600.0, 46.0), _row_back):
 			break
 		y -= 30.0
 	var sr = _ship_rect(ship, v) if not v.is_empty() else null
@@ -570,23 +619,28 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).
 		var cw := "cruise (fast travel)"
-		if ship.cruise:
+		if ship.cruise_state == 3:
+			cw = "cruise off, slowing down"   # (first: cruise can still read on while it bleeds off)
+		elif ship.cruise:
 			cw = "CRUISING"
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
-		elif ship.cruise_state == 3:
-			cw = "cruise off, slowing down"
 		whites.append([shift, cw])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now
+	if Input.is_physical_key_pressed(Keybinds.key("jump")) or _force_space:
+		_space_flash = now
 	if arena.get("galaxy") == null:
 		# Skirmish / Test Lab: SPACE hops the ship out of the fight.
 		var size_why: String = ShipSystems.can_jump_size(ship)
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif size_why == "":
-			whites.append([space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])
-		else:
+			whites.append([space, "jump clear of the fight (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # vision r14: says what the key is for
+		elif now - _space_flash < 4.0:
+			# This ship cannot jump at all (no drive, or too big for it): no
+			# line about a thing the player does not have (vision 19 Dec, a
+			# first test flight); the reason shows when the key is pressed.
 			greys.append([space, "no jump: " + _no_jump_words(size_why)])
 	else:
 		if now - _jump_at > 0.5:
@@ -601,7 +655,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif _jump_why == "":
 			# At a gate the normal jump is the only SPACE line (vision: never
 			# two equal-looking choices); it names where it goes.
-			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
+			var nj: Array = arena.galaxy.nearest_jump(ship.global_position, arena.galaxy.ship_system(ship))
 			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
 			if nj[0] >= 0 and arena.galaxy.no_entry(nj[0]):
 				# Works, but kills you: the key's own words say so, in the danger

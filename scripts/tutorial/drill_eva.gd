@@ -2,7 +2,7 @@ extends "res://scripts/tutorial/drill_crew.gd"
 ## TRAINING: BOARDING AND EVA (G 2026-12-18, aspect list with vision).
 ## Aboard a Ranger (drill_crew's start): stand up, out through the hatch,
 ## fly the suit to a small wreck, gather scrap, back in by the hatch. A last
-## card: the same works on enemy ships. About three minutes.
+## card: the same works on enemy ships. About two minutes (reading pace).
 
 const WRECK_OFF := 30.0   # m from the hatch
 const WRECK_R := 5.0
@@ -124,29 +124,44 @@ func steps() -> Array:
 			"enter": _place_wreck,
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "hatch", "sheet": 0.6, "text": "Walk to the **hatch** and press {USE}: you step outside.",
-			"sheet_focus": func(): return [[part_world(my_ship(), _hatch_part()), 30.0]],
+		{"id": "hatch", "sheet_out": [{"box": [390, 468, 880, 712], "ring": [610, 566, 62]}], "sheet": 0.1, "sheet_keep": ["keys"], "enter": beat_arm,
+			"sheet_pre": func():
+				await beat_pre()
+				# Close over the hatch, the crewman low in the frame, right
+				# above the prompt row (vision: hatch + prompt, near real size).
+				var h: Vector3 = part_world(my_ship(), _hatch_part())
+				var d: Vector3 = my_ship().global_position - h
+				d.y = 0.0
+				d = d.normalized() if d.length() > 0.1 else Vector3.BACK
+				await sheet_cam(h - d * 1.9, h + d * 10.0, 6.0),
+			"sheet_post": func(): sheet_cam_off(); beat_post(),
+			"text": "Walk to the **hatch** and press {USE}: you step outside.",
 			"check": _outside,
 			"marker": func(): return part_world(my_ship(), _hatch_part()), "label": "HATCH",
 			"hint": "Hatches are the ship's airlocks: going out through one lets no air out.",
 			"solve": func():
 				await walk_to(my_ship(), _hatch_part(), 25.0)
+				await beat()
 				await tap(Keybinds.key("use"))
 				await until(_outside, 5.0),
 			"limit": 50.0},
-		{"id": "fly", "sheet": 2.0, "text": "The suit flies where you look: {W}{A}{S}{D}, {UP} and {DOWN}. Fly to the **wreck**.",
+		{"id": "fly", "sheet_out": [{"box": [427, 188, 854, 428]}], "sheet": 2.0, "text": "The suit flies where you look: {W}{A}{S}{D}, {UP} and {DOWN}. Fly to the **wreck**.",
 			"sheet_focus": func(): return [[_wreck_at(), 40.0]],
 			"check": _near_wreck,
 			"marker": func(): return _wreck_at(), "label": "WRECK",
 			"hint": "Watch the AIR bar: 90 s, then you choke. Never go out near a fight.",
 			"solve": func(): await _suit_to(_wreck_at(), _near_wreck, 60.0), "limit": 80.0},
-		{"id": "scrap", "sheet": 1.0, "sheet_focus": func(): return [[Vector2(0.17, 0.12), -1.0]], "text": "Hold {USE} by the wreck: scrap goes into your hands.",
+		{"id": "scrap", "sheet": 0.2, "text": "Hold {USE} by the wreck: scrap goes into your hands.",
 			"check": _holding_scrap,
 			"marker": func(): return _wreck_at(), "label": "WRECK",
 			"hint": "Wrecks hold materials: carry them home to rebuild and build.",
+			# QA r15: the picture shows the act (suit at the wreck, hands
+			# on it), not the HUD line.
+			"sheet_pre": _scrap_pose, "sheet_post": sheet_cam_off,
+			"sheet_out": func(): return [screen_box(_suit_pos(), 460.0, 320.0, 0.0)].map(func(b): b["slide"] = true; return b),
 			"solve": _solve_scrap, "limit": 40.0},
 		{"id": "back", "sheet": 2.0, "text": "Fly back to the hatch and press {USE} to get in.",
-			"sheet_focus": func(): return [[_hatch_out(), 30.0]],
+			"sheet_focus": func(): return [[_hatch_out(), -50.0]],
 			"check": _back_in,
 			"marker": func(): return _hatch_out(), "label": "HATCH",
 			"solve": func():
@@ -157,3 +172,16 @@ func steps() -> Array:
 		{"id": "board", "card": true, "title": "BOARDING",
 			"text": "Enemy ships work the same way: a hole lets you straight in, a hatch takes 10 s to force and everyone sees you coming. Inside, hold {FIX} to sabotage and click to shoot their crew. There is no way back."},
 	]
+
+
+## The SCRAP still: once the suit is at the wreck with {USE} held, a close
+## view from beside it.
+func _scrap_pose() -> void:
+	await until(func(): return _near_wreck() and Input.is_physical_key_pressed(Keybinds.key("use")), 25.0)
+	var p = _suit_pos()
+	if p == null:
+		return
+	var w := _wreck_at()
+	var side: Vector3 = (p as Vector3) + ((p as Vector3) - w).cross(Vector3.UP).normalized() * 10.0
+	sheet_cam(((p as Vector3) + w) * 0.5, side, 9.0)
+	await wait(0.3)

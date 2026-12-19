@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bgpcfflw6bqx0"
-path="res://.godot/imported/star.png-399a7330e0a2ee2207d0ad57f8b31391.ctex"
+uid="uid://dm6vt8nop7ccy"
+path="res://.godot/imported/nebula.png-46fb9c53e69c3a93bb8f4368f3569c7b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/hazards/star.png"
-dest_files=["res://.godot/imported/star.png-399a7330e0a2ee2207d0ad57f8b31391.ctex"]
+source_file="res://assets/guides/finding/nebula.png"
+dest_files=["res://.godot/imported/nebula.png-46fb9c53e69c3a93bb8f4368f3569c7b.ctex"]
 
 [params]
 

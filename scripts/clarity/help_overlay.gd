@@ -42,6 +42,14 @@ func _role() -> String:
 
 ## [keys, label, pictogram] per job. Left column = moving, right = doing.
 func _entries(role: String) -> Array:
+	var cols := _entries_base(role)
+	# Matches with a shipyard: its key, found again any time (cold run 4).
+	if arena and arena.get("economy") != null and role in ["pilot", "walk"] and cols[1] is Array:
+		cols[1].append(["Y", "SHIPYARD: print your saved ships, join a ship", "pod"])
+	return cols
+
+
+func _entries_base(role: String) -> Array:
 	var sx: String = controller._strafe_keys()
 	match role:
 		"pilot":
@@ -124,6 +132,15 @@ func _draw() -> void:
 	_column(cols[0], 24.0, vs, false, TITLES.get(role, "HELP"))
 	_column(cols[1], vs.x - 24.0, vs, true, "F1 closes this help")
 	_callouts(vs, role)
+	# The picture sheet for this job (vision 19 Dec: sheets open from F1).
+	var gc := GlanceSheet.course_by_id(str(GlanceSheet.ROLE_SHEET.get(role, "match")))
+	if not gc.is_empty():
+		var line := "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
+		var tw := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var r := Rect2(vs.x / 2.0 - tw / 2.0 - 14.0, 14.0, tw + 28.0, 34.0)
+		draw_rect(r, PANEL)
+		draw_rect(r, Color(ACCENT, 0.6), false, 1.5)
+		_text(Vector2(vs.x / 2.0, 37.0), line, 16, ACCENT, true)
 	# Options strip at the very bottom.
 	var opt := "F2 view: %s    F3 damage fx    F4 trails    F5 incoming    F6 panel size    F8 globe    F9 globe north-up" % \
 		Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0)

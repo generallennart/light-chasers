@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://chan45437finb"
-path="res://.godot/imported/vault.png-6a9ac7b317dd67704f9e9af61bfe8bc8.ctex"
+uid="uid://u234wshr418v"
+path="res://.godot/imported/scanners.png-386f68edc0fed688e0bfa95931695caa.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/match/vault.png"
-dest_files=["res://.godot/imported/vault.png-6a9ac7b317dd67704f9e9af61bfe8bc8.ctex"]
+source_file="res://assets/guides/finding/scanners.png"
+dest_files=["res://.godot/imported/scanners.png-386f68edc0fed688e0bfa95931695caa.ctex"]
 
 [params]
 

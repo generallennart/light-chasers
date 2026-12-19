@@ -2,11 +2,15 @@ extends Node
 ## --eva-guard-test (vision 18 Dec): a lone human goes out on a spacewalk for
 ## 60 s of game time with an enemy about; the bots aboard must not fly the
 ## ship away. PASS = the ship stays within MAX_DRIFT m of where it was when
-## the human left. Run: --offline --bots=1 --scenario=1 --eva-guard-test
-## (add --eva-guard-off to see the drift without the guard).
+## the human left (it starts moving at 8 m/s (QA saw ~4) under the autopilot the pilot
+## left on, QA r13; braking from that takes a few metres). Run: --offline --bots=1 --scenario=1 --eva-guard-test
+## (add --eva-guard-off to see the drift without the guard). QA r14 case,
+## a galaxy match where the galaxy bot navigates a ship nobody is aboard:
+## --offline --galaxy --seed=21 --bots=1 --eva-guard-test
 
 const SECS := 60.0
-const MAX_DRIFT := 50.0
+const MAX_DRIFT := 120.0   # braking from travel speed (galaxy run ~45 m)
+const MAX_LATE := 5.0      # after that it holds: at most this in the last half
 const WATCHDOG_MS := 150000
 
 var arena: Node
@@ -33,6 +37,10 @@ func _ready() -> void:
 		if arena.ships[id].team != own.team:
 			away = (own.global_position - arena.ships[id].global_position).normalized()
 			break
+	# QA r13: the pilot stood up mid-travel and left the autopilot holding
+	# that movement; the walk starts with the ship still moving that way.
+	own.autopilot = {"auto": 1, "hold_vel": -away * 8.0}
+	own.velocity = -away * 8.0
 	var out_at: Vector3 = own.global_position + away * 400.0
 	arena.eva_start(me, out_at, Vector3.ZERO, own)
 	if off:
@@ -41,6 +49,10 @@ func _ready() -> void:
 	var t0: float = arena._time
 	var far := 0.0
 	var braked := false
+	var p_half := Vector3.ZERO
+	var late := 0.0
+	var jumped := false
+	var cruised := false
 	var wall := Time.get_ticks_msec()
 	while arena._time - t0 < SECS:
 		await get_tree().process_frame
@@ -61,14 +73,26 @@ func _ready() -> void:
 		arena.evas[me].vel = Vector3.ZERO
 		arena.crew[me].hp = Defs.CREW_HP
 		far = maxf(far, own.global_position.distance_to(p0))
+		if arena._time - t0 < SECS * 0.5:
+			p_half = own.global_position
+		else:
+			late = maxf(late, own.global_position.distance_to(p_half))
 		braked = braked or own.inputs.get("helm", {}).has("hold_vel")
+		if arena._time - t0 > 3.0:
+			# (the first seconds may finish a cruise bleed; after that none)
+			jumped = jumped or own.jump_charge > 0.0
+			cruised = cruised or own.cruise
 	Engine.time_scale = 1.0
-	print("EVA GUARD: ship moved at most %.1f m in %.0f s (guard %s)" % [far, SECS, "OFF" if off else "on"])
+	print("EVA GUARD: ship moved at most %.1f m in %.0f s, %.1f m in the last half (guard %s)" % [far, SECS, late, "OFF" if off else "on"])
 	var fails := []
 	if not off and far > MAX_DRIFT:
 		fails.append("the bots flew the ship %.0f m away while its crew was outside" % far)
+	if not off and late > MAX_LATE:
+		fails.append("the ship kept moving (%.0f m in the last %.0f s) while its crew was outside" % [late, SECS * 0.5])
 	if not off and not braked:
 		fails.append("helm never held position while its crew was outside")
+	if not off and (jumped or cruised):
+		fails.append("the ship cruised or charged a jump while its crew was outside")
 	_done(fails)
 
 
