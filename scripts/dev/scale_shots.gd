@@ -49,6 +49,102 @@ func _shot(name: String, from: Vector3, at: Vector3, keep: Array, frames := 30) 
 	print("SCALE SHOT %s_%s.png" % [prefix, name])
 
 
+func _map_overlay(galaxy, hs: Dictionary) -> void:
+	var R: float = GalaxyGen.radius_of(hs)
+	galaxy.set_meta("view_sys", int(hs.id))
+	var turn := Basis(Vector3.UP, float(hs.get("_turn", 0.0)))
+	var al: Dictionary = hs.duplicate()
+	al.features = hs.features.map(func(f):
+		var c: Dictionary = f.duplicate()
+		if c.has("pos"):
+			c.pos = turn.inverse() * (c.pos as Vector3)
+		return c)
+	var lof := 0.0
+	for s2 in galaxy.data.systems:
+		if not s2.homes.is_empty():
+			lof = maxf(lof, GalaxyGen.inner_orbit(s2) * 0.6 / GalaxyGen.radius_of(s2))
+	var g0: Vector3 = turn.inverse() * (hs.jumps[hs.links[0]] as Vector3)
+	var op: Vector3 = turn.inverse() * (hs.outposts[hs.homes[0]] as Vector3)
+	var arr: Vector3 = g0 - g0.normalized() * 850.0
+	var pw: Array = []
+	var pwo: Array = []
+	var w: float = GalaxyGen.route_len(al, arr, op, true, lof, 0.012 * R, pw)
+	var wo: float = GalaxyGen.route_len(al, arr, op, false, lof, 0.012 * R, pwo)
+	var cells: Array = []
+	var lo: float = GalaxyGen.inner_orbit(hs)
+	var grid := 48
+	for ix in grid:
+		for iz in grid:
+			var p := Vector3((ix + 0.5) / float(grid) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(grid) * 2.0 - 1.0) * R
+			var d := Vector2(p.x, p.z).length()
+			if d > R or d < lo:
+				continue
+			for f in hs.features:
+				if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+					var q: Vector3 = p
+					q.y = (f.pos as Vector3).y
+					if CloudShape.inside(f, q - (f.pos as Vector3)):
+						cells.append(p)
+						break
+	var to_world := func(v: Vector3) -> Vector3: return hs.offset + turn * v
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	var ctl := Control.new()
+	ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ctl)
+	add_child(layer)
+	var redraw := func(): ctl.queue_redraw()
+	get_tree().process_frame.connect(redraw)
+	var font := ThemeDB.fallback_font
+	var cover: float = GalaxyGen.region_coverage(hs, 48)
+	var det := (w - wo) / R
+	ctl.draw.connect(func():
+		if _cam == null:
+			return
+		for p in cells:
+			var sp: Vector2 = _cam.unproject_position(to_world.call(p))
+			ctl.draw_rect(Rect2(sp - Vector2(2, 2), Vector2(4, 4)), Color(1, 0, 1, 0.75))
+		for pair in [[pwo, Color(1, 0.9, 0.2), 3.0], [pw, Color(0.2, 1, 1), 3.0]]:
+			var pts := PackedVector2Array()
+			for v in pair[0]:
+				pts.append(_cam.unproject_position(to_world.call(v)))
+			if pts.size() >= 2:
+				ctl.draw_polyline(pts, pair[1], pair[2])
+		var a: Vector2 = _cam.unproject_position(to_world.call(Vector3(arr.x, 0, arr.z)))
+		var o: Vector2 = _cam.unproject_position(to_world.call(op))
+		ctl.draw_circle(a, 7, Color(0.2, 1, 0.3))
+		ctl.draw_circle(o, 7, Color(1, 0.4, 0.2))
+		var lines := ["%s (home, %s %s)" % [hs.name, str(hs.lane.kind), str(hs.lane.get("shape", ""))],
+			"measured region cover %.0f%% of the play disc (magenta = measured cells)" % (cover * 100.0),
+			"cyan: clear route gate arrival -> Outpost round the region  %.2f R (%.1f km)" % [w / R, w / 1000.0],
+			"yellow: same route with no region  %.2f R (%.1f km)" % [wo / R, wo / 1000.0],
+			"region detour %.2f R   (green dot = arrival, orange dot = Outpost)" % det]
+		for i in lines.size():
+			ctl.draw_string(font, Vector2(24, 40 + i * 30), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1)))
+	_cam = Camera3D.new()
+	_cam.far = Space.FAR
+	_cam.fov = 85.0
+	arena.add_child(_cam)
+	_cam.current = true
+	Clarity.shot_cam = _cam
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if n == layer:
+			continue
+		for c in n.get_children():
+			if c is CanvasItem and not c is SubViewportContainer and c.find_children("*", "SubViewport", true, false).is_empty():
+				c.visible = false
+	for sh in arena.ships.values():
+		if sh is Node3D:
+			sh.visible = false
+	print("SCALE MAP %s cover %.2f with %.3f R without %.3f R detour %.3f R" % [hs.name, cover, w / R, wo / R, det])
+	await _shot("home_%s" % str(hs.name), hs.offset + Vector3(0, R * 1.3, R * 0.01), hs.offset, [], 40)
+	get_tree().process_frame.disconnect(redraw)
+	layer.queue_free()
+	_cam.queue_free()
+	_cam = null
+
+
 func _run() -> void:
 	for k in 60:
 		await get_tree().process_frame
@@ -71,6 +167,15 @@ func _run() -> void:
 		arena.add_child(_cam)
 		_cam.current = true
 		Clarity.shot_cam = _cam
+		if OS.has_environment("MAP_OVERLAY"):
+			# Vision (drawn = real = measured): every home from straight above,
+			# the measured region cells in a debug colour, both clear routes
+			# first gate -> Outpost and their lengths written on the still.
+			for hs in galaxy.data.systems:
+				if not hs.homes.is_empty() and hs.has("lane"):
+					await _map_overlay(galaxy, hs)
+			get_tree().quit(0)
+			return
 		await _shot("map", sm.offset + Vector3(0, Rm * 0.95, Rm * 0.75), sm.offset, [], 40)
 		get_tree().quit(0)
 		return

@@ -53,7 +53,9 @@ func _init() -> void:
 			for h in hl:
 				mn = minf(mn, h[1]); mx = maxf(mx, h[1])
 			home_ratio.append(mx - mn)
-			if mx - mn > 0.15 or mx == INF:
+			if mn < 0.15:
+				print("FAIL seed %d home region costs the approach nothing (%.2f R)" % [seed, mn]); fails += 1
+			if mx - mn > 0.10 or mx == INF:   # grid walk noise ~0.03 R
 				print("FAIL seed %d home routes differ: %s" % [seed, str(hl.map(func(h): return "%s %s %.2f R" % [h[0].name, h[0].lane.shape, h[1]]))]); fails += 1
 		var cool_t: String = g.systems[g.cool[0]].cool if not g.get("cool", []).is_empty() else ""
 		cool_count[cool_t] = int(cool_count.get(cool_t, 0)) + 1
@@ -99,15 +101,15 @@ func _init() -> void:
 				var arr := _arrival_block(s)
 				if arr != "":
 					print("FAIL seed %d %s %s" % [seed, s.type, arr]); fails += 1
-			if s.type in Gen.DOMINANT_TYPES:
+			if s.type in Gen.DOMINANT_TYPES or (not s.homes.is_empty() and not s.has("tangle")):
 				var cov := Gen.region_coverage(s, 48)
-				var cv: Array = cover_stats.get(s.type, [0, 0.0, 1.0, 0, {}])
+				var cv: Array = cover_stats.get(s.type if s.homes.is_empty() else "home", [0, 0.0, 1.0, 0, {}])
 				cv[0] += 1; cv[1] += cov; cv[2] = minf(cv[2], cov); cv[3] += 1 if s.has("lane") else 0
 				if s.has("lane"):
 					cv[4][s.lane.shape] = int(cv[4].get(s.lane.shape, 0)) + 1
 				if cov < 0.4:
 					print("FAIL seed %d %s%s region covers only %.0f%% (%s; vision: >= 40)" % [seed, s.name, " (home)" if not s.homes.is_empty() else "", cov * 100.0, s.lane.get("shape", "") if s.has("lane") else "-"]); fails += 1
-				cover_stats[s.type] = cv
+				cover_stats[s.type if s.homes.is_empty() else "home"] = cv
 				if not s.has("lane"):
 					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1
 			if not s.has("tangle"):
