@@ -105,7 +105,7 @@ const COURSES := [
 		"sheet": {"sub": "going outside, and getting into other ships",
 			"cards": [
 				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
-				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} {ladder_down}. 90 s of air, and one shot kills.", "fly"],
+				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
 			]}},
