@@ -88,6 +88,17 @@ static var sheet_bare := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()
+## The big notice line as laid out this frame (set by the player controller
+## the moment it places it), so a world label never prints over a notice on
+## the frame it appears (QA r14: compass "S" over SCOUTING).
+static var notice_rect := Rect2()
+static var notice_frame := -10
+static func notice_now() -> Rect2:
+	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
+## The Tab info lines under the globe (clock and system, heading, Core
+## lines) this frame: notices step below them (QA r14).
+static var tab_info_rect := Rect2()
+static var tab_info_frame := -10
 static var top_plate_frame := -10
 static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
 static var travel_row_frame := -10

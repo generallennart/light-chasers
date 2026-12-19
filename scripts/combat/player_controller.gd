@@ -60,6 +60,7 @@ var _place_panels: Callable
 var eva_air := 0.0
 var eva_frame := -10
 var eva_home = null
+var eva_home_word := "YOUR HATCH"
 var eva_home_d := 0.0
 var _notice_block := Rect2()
 var _freed_once := false
@@ -1057,6 +1058,17 @@ func _process(delta: float) -> void:
 		var nr := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
 		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
 			_notice.offset_top = hr.end.y + 4.0
+	# Nor across the Tab info lines (clock and system, heading, Core): the
+	# notice steps below them, as world labels do (QA r14: TARGET DESTROYED
+	# and THRUSTERS EMPTY were printed over them).
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.tab_info_frame <= 2 and Clarity.tab_info_rect.size.x > 0.0:
+		var ti: Rect2 = Clarity.tab_info_rect.grow(4.0)
+		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
+		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
+			_notice.offset_top = ti.end.y + 6.0
+	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
+		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
 	_notice.add_theme_stylebox_override("normal", _notice_plate if plate and _notice.text != "" else _notice_none)
@@ -1585,7 +1597,39 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	eva_frame = Engine.get_process_frames()
 	eva_home = home[0].pos if (not home.is_empty() and way.is_empty()) else null   # in reach: the USE line says it
 	eva_home_d = ((home[0].pos as Vector3) - at).length() if not home.is_empty() else 0.0
+	eva_home_word = "YOUR HATCH"
+	if home.is_empty() and way.is_empty():
+		# No hatch of yours within sight: the view still points to your own
+		# ship, at any distance (vision r14: a ship that drifted 2.6 km off
+		# left the spacewalker with nothing to fly to).
+		var osys: int = arena.my_outside_system()
+		var best: Node = null
+		for sid in arena.ships:
+			var hs2 = arena.ships[sid]
+			if not hs2.alive or hs2.team != me.get("team", -1):
+				continue
+			if arena.get("galaxy") != null and osys >= 0 and int(hs2.system) != osys:
+				continue
+			var base2: bool = hs2.design.get("base", false)
+			if best == null or (int(base2) < int(best.design.get("base", false))) \
+					or (base2 == bool(best.design.get("base", false)) and hs2.global_position.distance_squared_to(at) < best.global_position.distance_squared_to(at)):
+				best = hs2
+		if best != null:
+			eva_home = best.global_position
+			eva_home_d = best.global_position.distance_to(at)
+			eva_home_word = "YOUR SHIP"
 	_hud.text = "\n".join(lines)
+
+
+## A ship named with its side, for the death lines: "pirate Shuttle
+## Mosquito", "RED Corvette Ranger", "ally Shuttle Dart" (vision r14).
+func _side_name(ship: Node, me: Dictionary) -> String:
+	if ship == null:
+		return ""
+	var side := "pirate" if int(ship.team) >= 4 else str(Clarity.TEAM_NAMES[int(ship.team) % 4])
+	if int(ship.team) == int(me.get("team", -1)):
+		side = "ally"
+	return "%s %s" % [side, ship.display_name()]
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
@@ -2187,7 +2231,7 @@ func _update_dead_view(me: Dictionary) -> void:
 	if _kc_play(now):
 		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
 		var cause: String = str(me.get("cause", ""))
-		label = "KILLCAM%s   (click: skip)" % (("   killed by " + killer.display_name()) if killer else (("   " + cause) if cause != "" else ""))
+		label = "KILLCAM%s   (click: skip)" % (("   killed by " + _side_name(killer, me)) if killer else (("   " + cause) if cause != "" else ""))
 	var team_ships := []
 	for id in arena.ships:
 		var s = arena.ships[id]
@@ -2201,7 +2245,10 @@ func _update_dead_view(me: Dictionary) -> void:
 	if not team_ships.is_empty():
 		watch = team_ships[posmod(_watch_i, team_ships.size())]
 		if label == "":
-			label = "WATCHING  %s   (Q / E: other ally)" % watch.display_name()
+			# Whose ship it is, said first (QA r14: killed by a pirate
+			# "Shuttle Mosquito", then "WATCHING Shuttle Mosquito" read as
+			# watching your killer).
+			label = "WATCHING ally: %s   (Q / E: other ally)" % watch.display_name()
 	dead_watch = watch
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
 	if not Smooth.on:
