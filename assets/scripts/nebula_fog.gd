@@ -102,7 +102,9 @@ void fragment() {
 		float rr = seg_a[i].w;
 		dk = max(dk, (1.0 - smoothstep(rr, rr * 2.4, ang)) * seg_b[i].w);
 	}
-	ALBEDO *= 1.0 - dk;
+	// Teal side scaled down after the cap (keeps its banks and gaps): own-team
+	// cyan marks hold >= 3:1 against its lightest murk (vision).
+	ALBEDO *= (1.0 - dk) * (1.0 - 0.3 * tw);
 }
 """
 var glow := 1.0           # emission nebula glows; dark nebula 0.2
