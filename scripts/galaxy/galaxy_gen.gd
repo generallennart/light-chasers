@@ -1154,7 +1154,7 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic"]
 ## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
@@ -1533,7 +1533,7 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 ## core (exchange inside, gates outside), crossed only through a few gaps set
 ## away from the gates' own bearings (vision: a shell matters only if what
 ## players want lies on both sides; the gaps make going in a choice of route).
-const SHELL_TYPES := {"planetary_nebula": "nebula_emission"}
+const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust", "cataclysmic": "nebula_ion"}
 const SHELL_MAX := 11        # volumes (vision's fill cap)
 const SHELL_PLUGS := 2       # of them kept for closing leaks in the wall
 const SHELL_GAP := 0.06      # gap half-width, system radii

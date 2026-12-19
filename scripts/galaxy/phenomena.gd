@@ -58,6 +58,7 @@ const EMISSION_SIGHT := 600.0
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
+const SHELL_WIND := 6.0            # m/s^2 outward inside a Wolf-Rayet's dust shell (beats a drifting ship, thrust wins)
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
 const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
@@ -696,6 +697,13 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 * Space.of(str(s.type)) / d, 0.2, 2.0) * delta
 	if "wind" in t.effects and d > 1.0:
 		ship.velocity += local.normalized() * WIND_ACCEL * clampf((14000.0 - d) / 10000.0, 0.15, 1.0) * delta
+		# Wolf-Rayet shell (vision: its own felt effect): inside the wind-blown
+		# dust shell the wind is caught in the dust and shoves you outward.
+		if s.get("lane", {}).get("shape", "") == "shell":
+			for f in s.features:
+				if f.get("shell", false) and CloudShape.inside(f, local - (f.pos as Vector3)):
+					ship.velocity += Vector3(local.x, 0.0, local.z).normalized() * SHELL_WIND * delta
+					break
 	# Gravity (G: every star, world and moon pulls). Parked spares at a base
 	# are anchored and do not drift.
 	if not _anchored(ship):
