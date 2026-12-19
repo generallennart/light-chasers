@@ -157,8 +157,8 @@ func steps() -> Array:
 			"hint": "Wrecks hold materials: carry them home to rebuild and build.",
 			# QA r15: the picture shows the act (suit at the wreck, hands
 			# on it), not the HUD line.
-			"sheet_pre": _scrap_pose, "sheet_post": sheet_cam_off,
-			"sheet_out": func(): return [screen_box(_suit_pos(), 300.0, 210.0, 0.0)].map(func(b): b["slide"] = true; return b),
+			"sheet_pre": _scrap_pose, "sheet_moment": _scrap_moment, "sheet_post": sheet_cam_off,
+			"sheet_out": _scrap_box,
 			"solve": _solve_scrap, "limit": 40.0},
 		{"id": "back", "sheet": 2.0, "text": "Fly back to the hatch and press {USE} to get in.",
 			"sheet_focus": func(): return [[_hatch_out(), -50.0]],
@@ -181,12 +181,39 @@ func _scrap_pose() -> void:
 	var p = _suit_pos()
 	if p == null:
 		return
-	var w := _wreck_at()
-	var side: Vector3 = (p as Vector3) + ((p as Vector3) - w).cross(Vector3.UP).normalized() * 10.0
+	# Vision: the wreck lit and readable as ship parts, so the star sits
+	# behind the camera.
+	var at: Vector3 = ((p as Vector3) + _wreck_at()) * 0.5
+	var g = arena.get("galaxy")
+	var st: Array = g.phenomena.stars(g.system(tut.home_sys)) if g else []
+	if not st.is_empty():
+		var sun: Vector3 = g.to_world(tut.home_sys, st[0][0])
+		sheet_cam(at, at + (sun - at).normalized() * 10.0, 9.0)
 	await wait(0.3)
+
+
+## The SCRAP still waits for the load to show on the suit (vision: the act,
+## with something in hand, not an empty suit beside a block).
+func _scrap_moment() -> void:
+	await until(_holding_scrap, 20.0)
+	await wait(0.2)
 
 
 ## Halfway between the suit and the wreck: the SCRAP picture's centre.
 func _scrap_mid() -> Variant:
 	var p = _suit_pos()
 	return (p as Vector3) * 0.7 + _wreck_at() * 0.3 if p != null else null
+
+
+## SCRAP picture: the suit at the lit wreck, with the game's own "hold E:
+## gather scrap (carrying ...)" line from the same still set above it.
+func _scrap_box() -> Array:
+	var b := screen_box(_scrap_mid(), 360.0, 250.0, 0.0)
+	b["slide"] = true
+	for n in tut.get_tree().root.find_children("*", "Label", true, false):
+		var l := n as Label
+		if l.is_visible_in_tree() and l.text.contains("gather scrap"):
+			var r: Rect2 = l.get_global_rect()
+			b["above"] = [int(r.position.x - 6.0), int(r.position.y - 4.0), int(r.end.x + 6.0), int(r.end.y + 4.0)]
+			break
+	return [b]

@@ -85,6 +85,8 @@ static var travel_row_at := -10.0
 static var own_ship_rect := Rect2()
 ## Training sheet stills (tutorial.gd _sheet_shot): no target window while set.
 static var sheet_bare := false
+## A sheet still without the pilot's nose ring and stick dot (tutorial "sheet_hide": ["aim"]).
+static var sheet_no_aim := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()

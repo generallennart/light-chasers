@@ -88,7 +88,7 @@ func _side_of(role: String) -> Vector3:
 	return d.global_position + to.cross(Vector3.UP).normalized() * 40.0 - to.normalized() * 20.0
 
 
-## The RED, SMOKE, CRACKS picture: the parts spread over the stages, the
+## The RED, SMOKE, FIRE picture: the parts spread over the stages, the
 ## fires out so the stages read (the cockpit picture keeps its fire).
 func _pose_damage() -> void:
 	_posing = true
@@ -189,7 +189,7 @@ func steps() -> Array:
 			"marker": func(): return _mark("target"), "label": "SHIELD",
 			"hint": "The bubble flashes where it's hit. A shield refills from its own battery; with power, a broken one comes back after a few seconds.",
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
-		{"id": "hull", "sheet_out": func(): return [screen_box(_mark("target"), 270.0, 190.0, 0.0)], "sheet": 1.0, "sheet_keep": ["labels"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
+		{"id": "hull", "sheet_out": func(): return [screen_box(_mark("target"), 270.0, 190.0, 0.0)], "sheet": 1.0, "sheet_keep": ["labels"], "sheet_hide": ["aim"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
 			# Vision: on a part that is plainly not the cockpit, no lock
 			# bracket, so it never pairs with THE COCKPIT picture.
 			"sheet_pre": func():

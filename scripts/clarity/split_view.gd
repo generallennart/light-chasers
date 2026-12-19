@@ -739,7 +739,7 @@ func _draw() -> void:
 				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
 				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
-	if controller.my().get("seat", "") == "helm":
+	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:
 		var reach: float = mine.global_position.distance_to(target.global_position) if target else 150.0
 		var nose: Vector3 = mine.global_position - mine.global_basis.z * reach
 		for i in VIEWS:
