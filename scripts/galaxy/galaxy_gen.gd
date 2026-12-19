@@ -1294,7 +1294,7 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 		print("HOME %s after fill cover %.2f detour %.3f build %s" % [name, float(s.lane.cover), _home_detour(s, own_gates, Basis()), str(tp.info.get("detours", []))])
 
 
-static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int) -> Dictionary:
+static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tries := 180) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var R := radius_of(s)
@@ -1316,7 +1316,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int) -> 
 	var before: Array = s.features.duplicate()
 	var best_score := -INF
 	var best := {}
-	for attempt in 180:
+	for attempt in tries:
 		if attempt > 0 and attempt % 12 == 0 and best_score < 0.0:
 			shape = LANE_SHAPES.keys()[(LANE_SHAPES.keys().find(shape) + 1) % LANE_SHAPES.size()]
 		var aseed := rng.randi()

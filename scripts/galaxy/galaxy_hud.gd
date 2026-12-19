@@ -799,10 +799,120 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 
 
 ## Features on the system map: outline + name, so they read without colour.
+## Static clouds (nebulae, dust; the dominant region) are drawn as the
+## shape the game measures (GalaxyGen.region_coverage's cell test), filled,
+## so the map shows the region where it counts (vision: drawn = measured).
+const CLOUD_MAP_GRID := 96
+const CLOUD_MAP_COL := {"dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
+
+static func _static_cloud(f: Dictionary) -> bool:
+	return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt" and str(f.kind) != "ion_storm"
+
+
+func _cloud_mask(sys: Dictionary) -> Array:
+	var key := int(sys.id)
+	if _cloud_masks.has(key):
+		return _cloud_masks[key]
+	var G := CLOUD_MAP_GRID
+	var R := Gen.radius_of(sys)
+	var kinds: Array = []
+	var m := PackedInt32Array()
+	m.resize(G * G)
+	m.fill(-1)
+	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
+	for iz in G:
+		for ix in G:
+			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
+			for f in fs:
+				var q: Vector3 = p
+				q.y = (f.pos as Vector3).y
+				if CloudShape.inside(f, q - (f.pos as Vector3)):
+					var k := kinds.find(str(f.kind))
+					if k < 0:
+						kinds.append(str(f.kind))
+						k = kinds.size() - 1
+					m[iz * G + ix] = k
+					break
+	_cloud_masks[key] = [m, kinds]
+	return _cloud_masks[key]
+
+
+func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
+	var mk: Array = _cloud_mask(sys)
+	var m: PackedInt32Array = mk[0]
+	var kinds: Array = mk[1]
+	if kinds.is_empty():
+		return
+	var G := CLOUD_MAP_GRID
+	var R := Gen.radius_of(sys)
+	var step := 2.2 * R / float(G)
+	var o: Vector2 = to_map.call(Vector3(-1.1 * R, 0, -1.1 * R))
+	var ox: Vector2 = to_map.call(Vector3(-1.1 * R + step, 0, -1.1 * R)) - o
+	var oz: Vector2 = to_map.call(Vector3(-1.1 * R, 0, -1.1 * R + step)) - o
+	# Marching squares over the cell centres: smooth filled shape + outline.
+	var P := func(fx: float, fz: float) -> Vector2: return o + ox * (fx + 0.5) + oz * (fz + 0.5)
+	for iz in G - 1:
+		for ix in G - 1:
+			var v := [m[iz * G + ix], m[iz * G + ix + 1], m[(iz + 1) * G + ix + 1], m[(iz + 1) * G + ix]]
+			var code := 0
+			var k := -1
+			for c in 4:
+				if v[c] >= 0:
+					code |= 1 << c
+					k = v[c]
+			if code == 0:
+				continue
+			var col: Color = CLOUD_MAP_COL.get(kinds[k], Color(0.8, 0.8, 0.9))
+			var x := float(ix)
+			var z := float(iz)
+			var c0: Vector2 = P.call(x, z)
+			var c1: Vector2 = P.call(x + 1, z)
+			var c2: Vector2 = P.call(x + 1, z + 1)
+			var c3: Vector2 = P.call(x, z + 1)
+			var e0: Vector2 = P.call(x + 0.5, z)       # top
+			var e1: Vector2 = P.call(x + 1, z + 0.5)   # right
+			var e2: Vector2 = P.call(x + 0.5, z + 1)   # bottom
+			var e3: Vector2 = P.call(x, z + 0.5)       # left
+			if code == 15:
+				draw_colored_polygon(PackedVector2Array([c0, c1, c2, c3]), Color(col, 0.3))
+				continue
+			# Corners inside, walking round the square with edge points between.
+			var corners := [c0, c1, c2, c3]
+			var edges := [e0, e1, e2, e3]   # edge i lies between corner i and i+1
+			var poly := PackedVector2Array()
+			var lines: Array = []
+			for c in 4:
+				var inside: bool = (code >> c) & 1 == 1
+				var nxt: bool = (code >> ((c + 1) % 4)) & 1 == 1
+				if inside:
+					poly.append(corners[c])
+				if inside != nxt:
+					poly.append(edges[c])
+					lines.append(edges[c])
+			if poly.size() >= 3:
+				draw_colored_polygon(poly, Color(col, 0.3))
+			for li in range(0, lines.size() - 1, 2):
+				draw_line(lines[li], lines[li + 1], Color(col, 0.85), 1.5, true)
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float) -> void:
 	var seen := {}
+	_draw_cloud_regions(sys, to_map)
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
+			continue
+		if _static_cloud(f):
+			# Drawn as its measured shape above; one label per kind, at the biggest.
+			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
+			var nm: String = fd0.get("name", f.kind)
+			if not seen.has(nm):
+				var big: Dictionary = f
+				for g2 in sys.features:
+					if _static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
+						big = g2
+				seen[nm] = true
+				_ml(to_map.call(big.pos), 6, nm.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
 		var fd: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 		var c: Vector2 = to_map.call(Gen.feature_pos(f, now))

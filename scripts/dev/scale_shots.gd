@@ -71,7 +71,7 @@ func _map_overlay(galaxy, hs: Dictionary) -> void:
 	var w: float = GalaxyGen.route_len(al, arr, op, true, lof, 0.012 * R, pw)
 	var wo: float = GalaxyGen.route_len(al, arr, op, false, lof, 0.012 * R, pwo)
 	var cells: Array = []
-	var lo: float = GalaxyGen.inner_orbit(hs)
+	var lo: float = float(hs.get("_home_io", GalaxyGen.inner_orbit(hs) / R)) * R   # the ring the check measures
 	var grid := 48
 	for ix in grid:
 		for iz in grid:
@@ -97,13 +97,13 @@ func _map_overlay(galaxy, hs: Dictionary) -> void:
 	var redraw := func(): ctl.queue_redraw()
 	get_tree().process_frame.connect(redraw)
 	var font := ThemeDB.fallback_font
-	var cover: float = GalaxyGen.region_coverage(hs, 48)
+	var cover: float = GalaxyGen.region_coverage(hs, 48, float(hs.get("_home_io", -1.0)))
 	var det := (w - wo) / R
 	ctl.draw.connect(func():
 		if _cam == null:
 			return
 		for p in cells:
-			var sp: Vector2 = _cam.unproject_position(to_world.call(p))
+			var sp: Vector2 = _cam.unproject_position(hs.offset + p)
 			ctl.draw_rect(Rect2(sp - Vector2(2, 2), Vector2(4, 4)), Color(1, 0, 1, 0.75))
 		for pair in [[pwo, Color(1, 0.9, 0.2), 3.0], [pw, Color(0.2, 1, 1), 3.0]]:
 			var pts := PackedVector2Array()
@@ -111,6 +111,17 @@ func _map_overlay(galaxy, hs: Dictionary) -> void:
 				pts.append(_cam.unproject_position(to_world.call(v)))
 			if pts.size() >= 2:
 				ctl.draw_polyline(pts, pair[1], pair[2])
+		if OS.has_environment("MAP_FEATS"):
+			var fi := 0
+			for f in hs.features:
+				fi += 1
+				if f.get("region", "") != "lane":
+					continue
+				var lp: Vector3 = turn.inverse() * (f.pos as Vector3)
+				var cpt: Vector2 = _cam.unproject_position(to_world.call(Vector3(lp.x, 0, lp.z)))
+				var ept: Vector2 = _cam.unproject_position(to_world.call(Vector3(lp.x + float(f.radius), 0, lp.z)))
+				ctl.draw_arc(cpt, cpt.distance_to(ept), 0, TAU, 48, Color(0.3, 1, 0.3, 0.6), 1.5)
+				ctl.draw_string(font, cpt, str(fi), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.3, 1, 0.3))
 		var a: Vector2 = _cam.unproject_position(to_world.call(Vector3(arr.x, 0, arr.z)))
 		var o: Vector2 = _cam.unproject_position(to_world.call(op))
 		ctl.draw_circle(a, 7, Color(0.2, 1, 0.3))
