@@ -277,10 +277,11 @@ void fragment() {
 	// Depth inside the cap (vision): near lit walls get dark lanes, never
 	// brighter knots. One extra fetch per pixel at the march's mean depth:
 	// thin ridged lines where the noise crosses its middle, two sizes.
-	if (lit > 0.0 && far_k < 1.0) {
+	float lane_w = max(lit, dull);
+	if (lane_w > 0.0 && far_k < 1.0) {
 		vec4 ln = tn((ro + rd * (tacc / max(acc, 1e-3))) * ns * 0.9 + seed * 0.7);
 		float lane = smoothstep(0.0, 0.22, abs(ln.r - 0.5) * 2.0) * mix(0.55, 1.0, smoothstep(0.0, 0.3, abs(ln.b - 0.5) * 2.0));
-		alb *= mix(1.0, mix(0.5, 1.0, lane), lit * (1.0 - far_k) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
+		alb *= mix(1.0, mix(mix(0.5, 0.32, dull), 1.0, lane), lane_w * (1.0 - far_k) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
 	}
 	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
