@@ -20,8 +20,24 @@ static func is_cloud(f: Dictionary) -> bool:
 
 
 static func _seed(f: Dictionary) -> int:
+	if f.has("lobe_seed"):
+		# Fair-home copies: one shape for every home, scaled and turned with it.
+		return hash([str(f.kind), int(f.lobe_seed), int(f.radius), snappedf(float(f.get("yaw", 0.0)), 0.0001)])
 	var p: Vector3 = f.get("pos", Vector3.ZERO)
 	return hash([str(f.kind), int(p.x), int(p.y), int(p.z), int(f.radius)])
+
+
+## Turns a lobe list by the feature's yaw (homes are turned after filling).
+static func _yawed(f: Dictionary, out: Array) -> Array:
+	var yaw := float(f.get("yaw", 0.0))
+	if yaw == 0.0:
+		return out
+	var y := Basis(Vector3.UP, yaw)
+	var res: Array = []
+	for l in out:
+		var b: Basis = y * (l.b as Basis)
+		res.append({"c": y * (l.c as Vector3), "b": b, "inv": b.inverse(), "wisp": l.wisp})
+	return res
 
 
 ## [{c: centre (local to f.pos), b: Basis whose columns are the lobe's
@@ -31,7 +47,7 @@ static func lobes(f: Dictionary) -> Array:
 	if _cache.has(key):
 		return _cache[key]
 	var rng := RandomNumberGenerator.new()
-	rng.seed = key
+	rng.seed = int(f.lobe_seed) if f.has("lobe_seed") else key
 	var r: float = float(f.radius)
 	var out: Array = []
 	# Thickness (vision, bigger systems: clouds read flat and edge-on from the
@@ -42,7 +58,7 @@ static func lobes(f: Dictionary) -> Array:
 	# glowing nebulae, sheet-like dark nebulae, streaked ion clouds/storms.
 	var form: String = FORMS.get(str(f.kind), "")
 	if form != "":
-		out = _form_lobes(rng, r, form)
+		out = _yawed(f, _form_lobes(rng, r, form))
 		_cache[key] = out
 		return out
 	var flat: float = 0.8 if str(f.kind) == "radiation" else (0.55 if str(f.kind) == "storm" else 0.85)
@@ -82,6 +98,7 @@ static func lobes(f: Dictionary) -> Array:
 		var nn := dir.cross(t).normalized()
 		var bb := Basis(t * axes.x, nn * axes.y, dir * axes.z)
 		out.append({"c": c, "b": bb, "inv": bb.inverse(), "wisp": true})
+	out = _yawed(f, out)
 	_cache[key] = out
 	return out
 

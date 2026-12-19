@@ -33,10 +33,20 @@ func _init() -> void:
 			if not hs.homes.is_empty() and hs.has("lane") and not hs.get("links", []).is_empty():
 				var g0: Vector3 = hs.jumps[hs.links[0]]
 				var op: Vector3 = hs.outposts[hs.homes[0]] if hs.has("outposts") and hs.outposts.has(hs.homes[0]) else Vector3.ZERO
+				# Measure in the aligned frame (the grid walk is axis-aligned).
+				var un := Basis(Vector3.UP, float(hs.get("_turn", 0.0))).inverse()
+				var al: Dictionary = hs.duplicate()
+				al.features = hs.features.map(func(f):
+					var c: Dictionary = f.duplicate()
+					if c.has("pos"):
+						c.pos = un * (c.pos as Vector3)
+					return c)
+				g0 = un * g0
+				op = un * op
 				var arr: Vector3 = g0 - g0.normalized() * 850.0
 				# The region's own cost: clear route with it minus without it (the
 				# star's keep-out differs by home type, which G allows).
-				hl.append([hs, (Gen.route_len(hs, arr, op, true, lof, 0.012 * Gen.radius_of(hs)) - Gen.route_len(hs, arr, op, false, lof, 0.012 * Gen.radius_of(hs))) / Gen.radius_of(hs)])
+				hl.append([hs, (Gen.route_len(al, arr, op, true, lof, 0.012 * Gen.radius_of(hs)) - Gen.route_len(al, arr, op, false, lof, 0.012 * Gen.radius_of(hs))) / Gen.radius_of(hs)])
 		if hl.size() >= 2:
 			var mn := 1e9
 			var mx := 0.0
@@ -96,7 +106,7 @@ func _init() -> void:
 				if s.has("lane"):
 					cv[4][s.lane.shape] = int(cv[4].get(s.lane.shape, 0)) + 1
 				if cov < 0.4:
-					print("FAIL seed %d %s region covers only %.0f%% (%s; vision: >= 40)" % [seed, s.name, cov * 100.0, s.lane.get("shape", "") if s.has("lane") else "-"]); fails += 1
+					print("FAIL seed %d %s%s region covers only %.0f%% (%s; vision: >= 40)" % [seed, s.name, " (home)" if not s.homes.is_empty() else "", cov * 100.0, s.lane.get("shape", "") if s.has("lane") else "-"]); fails += 1
 				cover_stats[s.type] = cv
 				if not s.has("lane"):
 					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1

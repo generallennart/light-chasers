@@ -215,10 +215,15 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if not s.homes.is_empty():
 			frac = maxf(frac, outpost_r(s) / radius_of(s))
 	var home_gates: Array = []   # every home's gates in the aligned frame, system radii
+	var home_first: Array = []   # each home's first gate (aligned frame, system radii)
+	var home_lo := 0.0
+	var home_ios: Array = []
 	var rmin := INF
 	for s in g.systems:
 		if not s.homes.is_empty():
 			rmin = minf(rmin, radius_of(s))
+			home_lo = maxf(home_lo, inner_orbit(s) * 0.6 / radius_of(s))
+			home_ios.append(inner_orbit(s) / radius_of(s))
 	for s in g.systems:
 		if not s.homes.is_empty():
 			s["home_outpost_frac"] = frac
@@ -227,10 +232,14 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				var un := Basis(Vector3.UP, HOME_GATE_ANGLE - atan2(g0.z, g0.x)).inverse()
 				for to in s.jumps:
 					home_gates.append(un * (s.jumps[to] as Vector3) / radius_of(s))
+				home_first.append(un * g0 / radius_of(s))
 	for s in g.systems:
 		if not s.homes.is_empty():
 			s["_home_gates"] = home_gates   # the shared region keeps clear of all of them
 			s["_home_rmin"] = rmin
+			s["_home_first"] = home_first
+			s["_home_lo"] = home_lo
+			s["_home_ios"] = home_ios
 	# Content. Home template generated once and turned for each home.
 	for s in g.systems:
 		var srng := RandomNumberGenerator.new()
@@ -303,6 +312,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		var mrng := RandomNumberGenerator.new()
 		mrng.seed = hash([seed_value, s.id, "storms"])
 		_make_storms(s, mrng, settings)
+		if not s.homes.is_empty():
+			s["storms"] = []   # fair homes: no meteor field in one home and not another
 	# Rare wormholes (G: "I will demand rare wormholes").
 	var wrng := RandomNumberGenerator.new()
 	wrng.seed = hash([seed_value, "wormholes"])
@@ -789,6 +800,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if home and s.type in BELT_TYPES and not s.has("tangle"):
 		_clouds_by_gates(s, unturn, reach)
 	if home and not s.has("tangle"):
+		# Vision (fair homes): the template region is a home's only region:
+		# no other clouds, ion storms or belts that one team's home has and
+		# another's lacks.
+		s.features = s.features.filter(func(f): return not (CloudShape.is_cloud(f) or str(f.kind) in ["ion_storm", "belt"]))
 		_dominant_region(s, unturn, reach, hash([int(s.get("_gseed", 0)), "home_region", str(settings)]))
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
@@ -1161,7 +1176,7 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 			var r: float = float(c.radius) * k
 			# No drops: the template kept clear of every home's gates and
 			# Outposts with margins sized for the smallest home.
-			lane.append({"kind": c.kind, "radius": r, "pos": p, "region": "lane", "shape": c.shape})
+			lane.append({"kind": c.kind, "radius": r, "pos": p, "region": "lane", "shape": c.shape, "lobe_seed": c.lobe_seed})
 		var keep: Array = []
 		for f in s.features:
 			var swallowed := false
@@ -1176,17 +1191,25 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 		s["lane"] = (tp.info as Dictionary).duplicate()
 		s.lane["cover"] = region_coverage(s)
 		return
+	# Gate margin: arrivals sit 850 m in and need ARRIVE_CLEAR round them;
+	# homes carry every team's gates, so they keep just that much.
+	var gclear := 4000.0 if seed == -1 else ARRIVE_IN + ARRIVE_CLEAR + 400.0
 	var mg := 1.0   # clearance scale: a home template must keep its margins in the smallest home too
 	if seed != -1:
 		mg = maxf(1.0, R0 / float(s.get("_home_rmin", R0)))
 	var kind := _pick_weighted(rng, LANE_KINDS)
 	var lo := maxf(reach, inner_orbit(s) * 0.6)
+	if seed != -1:
+		var io_max := 0.0
+		for io in s.get("_home_ios", []):
+			io_max = maxf(io_max, float(io))
+		lo = maxf(lo, io_max * R0 * 0.9)   # shared region lies in every home's play ring
 	# Vision: no two maps alike, so the region's SHAPE varies by seed.
 	var shape := _pick_weighted(rng, LANE_SHAPES)
 	var best_cov := -1.0
 	var best: Array = []
 	var before: Array = s.features.duplicate()
-	for attempt in 40:
+	for attempt in (40 if seed == -1 else 160):
 		if attempt > 0 and attempt % 8 == 0 and best_cov < LANE_MIN:
 			shape = LANE_SHAPES.keys()[(LANE_SHAPES.keys().find(shape) + 1) % LANE_SHAPES.size()]   # this shape won't fit here: next one
 		var cr := R * rng.randf_range(0.26, 0.32) * (1.0 + 0.12 * float((attempt % 8) / 3))
@@ -1205,8 +1228,8 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 						push += d.normalized() * (r + 2600.0 * mg - d.length())
 				for g in gates:
 					var d2 := Vector3(p.x - g.x, 0, p.z - g.z)
-					if d2.length() < r + 4000.0 * mg:
-						push += d2.normalized() * (r + 4100.0 * mg - d2.length())
+					if d2.length() < r + gclear * mg:
+						push += d2.normalized() * (r + (gclear + 100.0) * mg - d2.length())
 				if push == Vector3.ZERO:
 					break
 				p += push
@@ -1218,11 +1241,11 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 				if Vector2(p.x - h.x, p.z - h.z).length() < r + 2500.0 * mg:
 					ok = false
 			for g in gates:
-				if Vector2(p.x - g.x, p.z - g.z).length() < r + 4000.0 * mg:
+				if Vector2(p.x - g.x, p.z - g.z).length() < r + gclear * mg:
 					ok = false
 			if ok:
 				p.y = rng.randf_range(-0.05, 0.05) * cr
-				lane.append({"kind": kind, "radius": r, "pos": p, "region": "lane", "shape": shape})
+				lane.append({"kind": kind, "radius": r, "pos": p, "region": "lane", "shape": shape, "lobe_seed": hash([rng.seed, attempt, lane.size()]) % 1000000007})
 		if lane.size() < 3 or not _routes_clear(lane, gates, hubs, R, lo):
 			continue
 		var keep: Array = []
@@ -1237,19 +1260,114 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 		s.features = keep
 		s.features.append_array(lane)
 		var cov := region_coverage(s)
+		if seed != -1:
+			for io in s.get("_home_ios", []):
+				cov = minf(cov, region_coverage(s, 32, float(io)))   # every home's copy must reach the cover
+		if seed != -1 and s.has("_home_first") and cov >= LANE_MIN:
+			# Fair homes: the region's own detour must match for every home's
+			# first gate (the copies sit in this same frame).
+			var op := Vector3(outpost_r(s), 0, 0)
+			var dmin := INF
+			var dmax := 0.0
+			for hf in s._home_first:
+				var a: Vector3 = hf * R0
+				a -= a.normalized() * 850.0
+				var lo_f: float = float(s._home_lo)
+				var d: float = route_len(s, a, op, true, lo_f, 0.012 * R0) - route_len(s, a, op, false, lo_f, 0.012 * R0)
+				dmin = minf(dmin, d)
+				dmax = maxf(dmax, d)
+			if dmax - dmin > 0.08 * R0 or dmax == INF:
+				cov -= 1.0   # only if nothing fair turns up
 		if cov > best_cov:
 			best_cov = cov
 			best = [s.features.duplicate(), {"kind": kind, "shape": shape, "cloud_r": cr, "cover": cov}]
 		s.features = before
-		if cov >= LANE_COVER:
+		if cov >= LANE_COVER or (seed != -1 and cov >= LANE_MIN + 0.03):
 			break
 	if not best.is_empty():
 		s.features = best[0]
 		s["lane"] = best[1]
+		if float(best[1].cover) < LANE_COVER:
+			_fill_region(s, rng, gates, hubs, lo, mg, gclear, seed)
 		if seed != -1:
 			if _home_template.size() > 16:
 				_home_template.clear()
 			_home_template[tkey] = {"R": R0, "lane": s.features.filter(func(f): return f.get("region", "") == "lane").map(func(f): return f.duplicate()), "info": best[1].duplicate()}   # copies: the home's own get turned later
+
+
+## Region cover the way the template judges it: the smallest over every
+## home's play ring (homes) or this system's own.
+static func _cover_for(s: Dictionary, seed: int) -> float:
+	var cov := region_coverage(s)
+	if seed != -1:
+		for io in s.get("_home_ios", []):
+			cov = minf(cov, region_coverage(s, 32, float(io)))
+	return cov
+
+
+## Homes: every home's first gate pays the same detour (system radii).
+static func _homes_fair(s: Dictionary) -> bool:
+	if not s.has("_home_first"):
+		return true
+	var R0 := radius_of(s)
+	var op := Vector3(outpost_r(s), 0, 0)
+	var dmin := INF
+	var dmax := 0.0
+	for hf in s._home_first:
+		var a: Vector3 = hf * R0
+		a -= a.normalized() * 850.0
+		var lo_f: float = float(s._home_lo)
+		var d: float = route_len(s, a, op, true, lo_f, 0.012 * R0) - route_len(s, a, op, false, lo_f, 0.012 * R0)
+		dmin = minf(dmin, d)
+		dmax = maxf(dmax, d)
+	return dmax - dmin <= 0.08 * R0 and dmax < INF
+
+
+## Tops a region up to LANE_COVER: adds one cloud at a time where it covers
+## the most new ground, clear of gates and hubs, keeping the clear routes
+## (and, in homes, the equal detour).
+static func _fill_region(s: Dictionary, rng: RandomNumberGenerator, gates: Array, hubs: Array, lo: float, mg: float, gclear: float, seed: int) -> void:
+	var R := radius_of(s)
+	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+	if lane.is_empty():
+		return
+	var proto: Dictionary = lane[0]
+	var cov := _cover_for(s, seed)
+	for add in 8:
+		if cov >= LANE_COVER:
+			break
+		var best_f: Dictionary = {}
+		var best_c := cov
+		for k in 20:
+			var rr := rng.randf_range(lo + float(proto.radius) * 0.7, R * 0.9 - float(proto.radius) * 0.5)
+			var a := rng.randf_range(0.0, TAU)
+			var p := Vector3(cos(a) * rr, rng.randf_range(-0.05, 0.05) * float(proto.radius), sin(a) * rr)
+			var r := float(proto.radius) * rng.randf_range(0.85, 1.1)
+			var ok := true
+			for h in hubs:
+				if Vector2(p.x - h.x, p.z - h.z).length() < r + 2500.0 * mg:
+					ok = false
+			for g in gates:
+				if Vector2(p.x - g.x, p.z - g.z).length() < r + gclear * mg:
+					ok = false
+			if not ok:
+				continue
+			var f := {"kind": proto.kind, "radius": r, "pos": p, "region": "lane", "shape": proto.shape, "lobe_seed": hash([rng.seed, "fill", add, k]) % 1000000007}
+			s.features.append(f)
+			var c := _cover_for(s, seed)
+			s.features.pop_back()
+			if c > best_c + 0.01:
+				best_c = c
+				best_f = f
+		if best_f.is_empty():
+			break
+		s.features.append(best_f)
+		var all_lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
+		if not _routes_clear(all_lane, gates, hubs, R, lo) or (seed != -1 and not _homes_fair(s)):
+			s.features.pop_back()
+			continue
+		cov = best_c
+	s.lane["cover"] = cov
 
 
 ## Cloud centres for a dominant region shape (system-local, plane y 0).
@@ -1366,33 +1484,47 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 		return true
 	var start: Vector2i = key.call(a)
 	var goal: Vector2i = key.call(b)
-	var dist := {start: 0.0}
-	var todo: Array = [start]
-	while not todo.is_empty():
-		var bi := 0
-		for i in todo.size():
-			if dist[todo[i]] < dist[todo[bi]]:
-				bi = i
-		var c: Vector2i = todo[bi]
-		todo.remove_at(bi)
+	# Dijkstra with a bucket queue (steps 10 straight, 14 diagonal).
+	var dist := {start: 0}
+	var buckets := {0: [start]}
+	var cur := 0
+	var left := 1
+	var free_memo := {}
+	while left > 0:
+		while not buckets.has(cur) or (buckets[cur] as Array).is_empty():
+			buckets.erase(cur)
+			cur += 1
+		var c: Vector2i = (buckets[cur] as Array).pop_back()
+		left -= 1
+		if int(dist[c]) < cur:
+			continue
 		if c == goal or (c - goal).length_squared() <= 2:
-			return float(dist[c]) * cell
+			return float(cur) / 10.0 * cell
 		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
 			var nx: Vector2i = c + dv
 			if nx.x < 0 or nx.y < 0 or nx.x >= N or nx.y >= N:
 				continue
-			var nd: float = float(dist[c]) + (1.414 if dv.x != 0 and dv.y != 0 else 1.0)
-			if (not dist.has(nx) or nd < float(dist[nx])) and (nx == goal or free.call(nx)):
-				dist[nx] = nd
-				todo.append(nx)
+			var nd: int = cur + (14 if dv.x != 0 and dv.y != 0 else 10)
+			if dist.has(nx) and int(dist[nx]) <= nd:
+				continue
+			if nx != goal:
+				if not free_memo.has(nx):
+					free_memo[nx] = free.call(nx)
+				if not free_memo[nx]:
+					continue
+			dist[nx] = nd
+			if not buckets.has(nd):
+				buckets[nd] = []
+			(buckets[nd] as Array).append(nx)
+			left += 1
 	return INF
 
 
 ## Share of the play disc (inner orbit .. system radius, seen from above)
 ## inside a cloud region or a belt band.
-static func region_coverage(s: Dictionary, grid := 32) -> float:
+static func region_coverage(s: Dictionary, grid := 32, lo_frac := -1.0) -> float:
 	var R := radius_of(s)
-	var lo := inner_orbit(s)
+	var lo := inner_orbit(s) if lo_frac < 0.0 else R * lo_frac
 	var n := 0
 	var hit := 0
 	for ix in grid:
@@ -1836,6 +1968,8 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 		k[0] = b * k[0]
 	for f in s.features:
 		f.pos = b * f.pos
+		if f.has("lobe_seed"):
+			f.yaw = float(f.get("yaw", 0.0)) + a   # its puffs turn with the home
 		if f.has("phase"):
 			f.phase -= a
 		if f.has("motion"):
