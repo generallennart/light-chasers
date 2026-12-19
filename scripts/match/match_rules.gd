@@ -2636,6 +2636,10 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# On a spacewalk the home ship's edge arrow gives way to YOUR HATCH (QA r16).
+	var MK = preload("res://scripts/combat/markers.gd")
+	if not MK.hatch_covers(true, 8.0, 10.0, true) or MK.hatch_covers(true, 8.0, 10.0, false):
+		return fail.call("the home ship's edge arrow piles on YOUR HATCH")
 	# A wreck's tag sits on the wreck and is placed by the declutter (QA r16).
 	var wt: Label3D = preload("res://scripts/economy/econ_view.gd").wreck_tag(5.0)
 	var wt_ok: bool = wt.is_in_group("world_labels") and wt.position.y <= 5.0 * 0.3

@@ -13,6 +13,7 @@ var controller: Node
 var _hit_until := 0.0
 var _hit_kind := 0
 var _edge_used: Array[Rect2] = []
+var _hatch_arrow_frame := -1   # the suit's YOUR HATCH arrow drew this frame
 var _seen := {}   # ship id -> last time its mark showed (lost in murk fades, vision)
 
 
@@ -97,6 +98,10 @@ func _draw() -> void:
 			_mark(cam, s.global_position, col, "LOST IN %s" % where, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), false, font, false, s.team == my_team)
 			continue
 		# Short labels for everyone, full numbers for the locked target.
+		# On a spacewalk, the ship your hatch is on is already pointed at by
+		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
+		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
+			continue
 		var label := "%s %dm" % [s.design.name, roundi(shown)]
 		if id == locked:
 			label = "TARGET %s  %dm" % [s.design.name, roundi(shown)]
@@ -196,6 +201,16 @@ func _draw() -> void:
 ## friendly: rounded corners + hollow edge arrow; hostile: square corners +
 ## solid arrow. Shape, not only colour, tells them apart (pirate teal and
 ## friendly blue both read pale grey with deutan/protan vision).
+## The YOUR HATCH arrow stands for the ship the hatch is on while both
+## point off screen (one arrow per thing).
+static func hatch_covers(arrow_on: bool, hatch_dist: float, radius: float, off_screen: bool) -> bool:
+	return arrow_on and off_screen and hatch_dist < radius * 1.6 + 6.0
+
+
+func _off_screen(cam: Camera3D, world: Vector3) -> bool:
+	return cam.is_position_behind(world) or not Rect2(Vector2.ZERO, size).grow(-24).has_point(cam.unproject_position(world))
+
+
 func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false, friendly := false, health := -1.0) -> void:
 	var rect := Rect2(Vector2.ZERO, size).grow(-24)
 	var behind := cam.is_position_behind(world)
@@ -219,7 +234,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		# r4: the locked target sat behind the ship bar): it steps in toward
 		# the middle until it is in the clear.
 		for _s in 40:
-			if not Clarity.under_hud(Rect2(e - Vector2(12, 12), Vector2(24, 24))):
+			var eb := Rect2(e - Vector2(12, 12), Vector2(24, 24))
+			var used := false
+			for u in _edge_used:
+				used = used or u.intersects(eb)
+			if not Clarity.under_hud(eb) and not used:
 				break
 			e -= dir * 12.0
 		var side := dir.orthogonal() * 7.0
@@ -414,4 +433,10 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 		tp = Vector2(at.x - 22.0 - lw if d.x > 0.0 else at.x + 22.0, at.y + 5.0)
 	draw_string_outline(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
 	draw_string(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
+	# Taken ground: other edge arrows and their names keep off it, and the
+	# ship it points into gets no second arrow (QA r16 EVA pile-up).
+	var taken := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).merge(Rect2(tp + Vector2(-4, -15), Vector2(lw + 8.0, 20.0))).grow(4.0)
+	_edge_used.append(taken)
+	Clarity.add_mark(taken)
+	_hatch_arrow_frame = Engine.get_process_frames()
 
