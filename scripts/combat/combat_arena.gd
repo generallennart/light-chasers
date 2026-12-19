@@ -955,6 +955,7 @@ func _kill(peer: int) -> void:
 	if storage:
 		storage.drop_hands(peer)   # what they carried is lost
 	crew[peer].dead = Defs.RESPAWN_TIME
+	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
 	crew[peer].ship = 0
 	crew[peer].seat = ""
 	crew[peer].walk = 0
@@ -5089,6 +5090,23 @@ func _run_crew_test() -> void:
 	var eh16: String = FileAccess.get_file_as_string("res://scripts/economy/econ_hud.gd")
 	if eh16.contains("label, DIM, 13)") or not eh16.contains("PRINT_SIZE + 10.0"):
 		fails.append("print line: on a plate at the weight of the other own-side lines, not small grey text")
+	# Guard (HUD thread, QA r17).
+	if pcs16.death_cause("was sandblasted by dust at 410 m/s") != "sandblasted by dust at 410 m/s" \
+			or pcs16.death_cause("Laser S from Dart", "pirate Dart") != "killed by pirate Dart" \
+			or pcs16.death_cause("Laser S from Dart") != "killed by Dart" \
+			or pcs16.death_cause("", "enemy Wasp") != "killed by enemy Wasp" \
+			or pcs16.death_head(false, "burned up near a star") != "YOUR SHIP WAS DESTROYED: burned up near a star" \
+			or pc15.count("death_head(") < 4:
+		fails.append("death screen: the head line always names the cause on record (hazard or killer)")
+	if pcs16.incoming_shown(true, "INCOMING  2 Laser S   0.0 s") != "" or not pc15.contains("incoming_shown(_dead_since >= 0.0"):
+		fails.append("death screen: no INCOMING line at a ship that is gone")
+	var win17 := Rect2(880, 60, 380, 240)
+	var ip17: Vector2 = pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, [win17])
+	var ip17b: Vector2 = pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, [Rect2(300, 130, 680, 80)])
+	if Rect2(ip17, Vector2(520, 40)).intersects(win17) or ip17b.y < 210.0 \
+			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
+			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
+		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
@@ -5366,6 +5384,13 @@ func _take_screenshots(prefix: String) -> void:
 						controller._aim_yaw = atan2(-an.x, -an.z)
 						controller._aim_pitch = asin(clampf(an.y, -1.0, 1.0))
 					_launch(me, crew[me], ps, pb, aim.normalized())
+				elif "--shot-dead=hazard" in OS.get_cmdline_user_args():
+					# Dev still: our ship dies to a hazard, cause on record.
+					var hs = ships[crew[me].ship]
+					hs.set_meta("last_harm", "was sandblasted by dust at 412 m/s")
+					for hi in hs.hp.size():
+						hs.hp[hi] = 0.0
+					hs._check_destroyed(self)
 				elif "--shot-dead" in OS.get_cmdline_user_args():
 					# Death view test: the nearest enemy "killed" us.
 					var foe := _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)

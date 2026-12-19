@@ -259,6 +259,19 @@ func _step_heartbeat(delta: float) -> void:
 			_quiet_label.position = Vector2(0, vw.y * 0.18)
 
 
+## Where the HOST NOT RESPONDING words are right now (empty when hidden), so
+## HUD lines step off them.
+func quiet_rect() -> Rect2:
+	if _quiet_label == null or not _quiet_label.visible:
+		return Rect2()
+	var f: Font = _quiet_label.get_theme_font("font")
+	var w := 0.0
+	for ln in _quiet_label.text.split("\n"):
+		w = maxf(w, f.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x)
+	var r := _quiet_label.get_global_rect()
+	return Rect2(r.position.x + (r.size.x - w) / 2.0 - 8.0, r.position.y, w + 16.0, 80.0)
+
+
 ## Host window closed: close the session properly so clients hear "The host
 ## ended the game." at once instead of waiting out the silence.
 func _notification(what: int) -> void:
