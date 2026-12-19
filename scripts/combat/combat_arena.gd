@@ -3949,31 +3949,6 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
-## QA r13 guard: a bot whose station is LOST leaves the ship bar's crew rows.
-func _crew_test_lost_bot_row(own: Node, fails: Array) -> void:
-	var gun := ""
-	for i in own.types.size():
-		if Defs.MODULES.get(own.types[i], {}).has("weapon") and str(own.seat_of[i]).begins_with("gun"):
-			gun = own.seat_of[i]
-			break
-	if gun == "":
-		return
-	var bar: Control = load("res://scripts/clarity/ship_bar.gd").new()
-	bar._ship = own
-	var saved = own.ghost.duplicate()   # (PackedByteArray: copy out, set back)
-	if bar._seat_lost(own, gun):
-		fails.append("ship bar: a whole station counts as lost")
-	var g = own.ghost.duplicate()
-	for i in own.types.size():
-		if bar._group_key(i) == gun:
-			g[i] = 1
-	own.ghost = g
-	if not bar._seat_lost(own, gun):
-		fails.append("ship bar: a LOST station still has its BOT crew row")
-	own.ghost = saved
-	bar.free()
-
-
 ## Lift 2 guard: the repair cue runs only while the job moves forward.
 func _crew_test_work_cue(fails: Array) -> void:
 	var a := Node.new()
@@ -4112,7 +4087,6 @@ func _run_crew_test() -> void:
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_work_cue(fails)
-	_crew_test_lost_bot_row(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.

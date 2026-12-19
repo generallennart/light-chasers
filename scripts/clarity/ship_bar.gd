@@ -427,7 +427,7 @@ func _collect() -> void:
 	_bots = []
 	if not foreign and arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s):
 		for seat in s.seats():
-			if Clarity.seat_player(arena, s.ship_id, seat) == "" and not _seat_lost(s, seat):
+			if Clarity.seat_player(arena, s.ship_id, seat) == "":
 				_bots.append({"peer": 0, "name": "BOT", "you": false, "hp": 1.0, "where": _seat_room(seat), "tile": Interior.seat_tile(s, seat),
 					"job": _seat_job(seat), "kind": "", "bot": true, "foe": false, "seat": seat, "carry": 0})
 	_crew.sort_custom(func(a, b):
@@ -438,20 +438,6 @@ func _collect() -> void:
 		if a.bot != b.bot:
 			return b.bot
 		return str(a.name) < str(b.name))
-
-
-## Every part of this seat's station is LOST (QA r13: the crew row said
-## "BOT · CONTROL" while the card said "Its bot has no station"): its bot
-## leaves the crew rows until the station is rebuilt.
-func _seat_lost(s: Node, seat: String) -> bool:
-	var n := 0
-	for i in s.types.size():
-		if _group_key(i) != seat:
-			continue
-		if not s.ghost[i]:
-			return false
-		n += 1
-	return n > 0
 
 
 func _seat_room(seat: String) -> String:
