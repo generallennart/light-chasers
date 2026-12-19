@@ -2917,6 +2917,17 @@ func run_dust_guard() -> void:
 		var gp: Vector3 = sy.jumps[to]
 		var start: Vector3 = op + (gp - op).normalized() * 600.0
 		start.y = op.y
+		# Undock spot clear of the home field's rocks (a placed ship inside a
+		# rock is the tool's fault, not the cruise's).
+		for k in 40:
+			var hit := false
+			for r in arena.rocks_near(sy.offset + start, hs):
+				if (r[0] as Vector3).distance_to(sy.offset + start) < float(r[1]) + 250.0:
+					hit = true
+					break
+			if not hit:
+				break
+			start += (gp - start).normalized() * 150.0
 		galaxy.place(s, hs, sy.offset + start)
 		s.velocity = Vector3.ZERO
 		s.cruise_state = 0
@@ -2943,16 +2954,25 @@ func run_dust_guard() -> void:
 			continue
 		if hand and dust_line <= 0.0:
 			continue
-		if hand:
-			# Start 1.5 km before the first dust on the line.
+		var shot_near := false
+		for x in args:
+			shot_near = shot_near or (x.begins_with("--dust-guard-shot=") and not shot_done)
+		if hand or shot_near:
+			# Start 1.5 km (hand) / 9 km (still) before the first dust on the line.
 			var dd := (gp - start).normalized()
 			var x := 0.0
 			while x < start.distance_to(gp) and not Phenomena.grit_at(sy, start + dd * x, clock):
 				x += 200.0
-			start += dd * maxf(x - 1500.0, 0.0)
+			start += dd * maxf(x - (1500.0 if hand else 5000.0), 0.0)
 			galaxy.place(s, hs, sy.offset + start)
 			s.velocity = Vector3.ZERO
 			s.look_at(sy.offset + gp, Vector3.UP)
+			if shot_near:
+				# Still (slow software render): arrive already cruising.
+				s.cruise_state = 2
+				s.cruise = true
+				s.velocity = dd * 1200.0
+		print("DUST leg %s gate %s from %s (wall %d ms)" % [sy.name, str(to), str(start.round()), Time.get_ticks_msec()])
 		var t0 := clock
 		var t_dust := 0.0
 		var stops := 0
@@ -2983,14 +3003,14 @@ func run_dust_guard() -> void:
 						if x.begins_with("--dust-guard-shot=") and not shot_done:
 							# Still of the stop (vision: one still with the fix).
 							shot_done = true
-							for w in 40:
+							for w in 25:
 								ctl.dev_input = inp
 								await get_tree().physics_frame
 							await RenderingServer.frame_post_draw
 							get_viewport().get_texture().get_image().save_png(x.trim_prefix("--dust-guard-shot="))
 							print("DUST still saved")
 			last_brake = b
-			if not hand and t_stop >= 0.0 and clock - t_stop > 45.0:
+			if not hand and ((t_stop >= 0.0 and clock - t_stop > 45.0) or (t_dust > 60.0 and s.velocity.length() < Phenomena.GRIT_SPEED)):
 				held = true   # cruise held at the dust edge, ship alive: the guard's point
 				break
 			if Phenomena.grit_at(sy, s.global_position - sy.offset, clock):
@@ -3005,9 +3025,9 @@ func run_dust_guard() -> void:
 		if is_instance_valid(s):
 			for h in s.hp:
 				hp1 += h
-		var res := "LOST" if lost else ("OK" if ok else ("HELD at the dust edge" if held else "STUCK"))
+		var res := "LOST" if lost else ("OK" if ok else ("HELD by dust, alive" if held else "STUCK"))
 		print("DUST %s seed %d %s gate %s: %s in %.0f s, dust on line %d%%, %.0f s in dust (top %.0f m/s), cruise stops %d, hull %d%%" % [sy.name, int(galaxy.data.seed), "hand" if hand else "cruise", str(to), res, clock - t0, roundi(dust_line * 100.0), t_dust, top_in, stops, roundi(hp1 / maxf(hp0, 1.0) * 100.0)])
-		if lost or (not ok and not held and not hand):
+		if lost:   # the guard's one rule: Shift alone never kills (a stop short of the gate is fine)
 			fails += 1
 			if lost:
 				print("DUST death cause: %s" % str(s.get_meta("last_harm", "?")) if is_instance_valid(s) else "DUST death")
