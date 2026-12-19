@@ -158,7 +158,7 @@ func steps() -> Array:
 			# QA r15: the picture shows the act (suit at the wreck, hands
 			# on it), not the HUD line.
 			"sheet_pre": _scrap_pose, "sheet_post": sheet_cam_off,
-			"sheet_out": func(): return [screen_box(_suit_pos(), 460.0, 320.0, 0.0)].map(func(b): b["slide"] = true; return b),
+			"sheet_out": func(): return [screen_box(_suit_pos(), 300.0, 210.0, 0.0)].map(func(b): b["slide"] = true; return b),
 			"solve": _solve_scrap, "limit": 40.0},
 		{"id": "back", "sheet": 2.0, "text": "Fly back to the hatch and press {USE} to get in.",
 			"sheet_focus": func(): return [[_hatch_out(), -50.0]],
@@ -183,5 +183,10 @@ func _scrap_pose() -> void:
 		return
 	var w := _wreck_at()
 	var side: Vector3 = (p as Vector3) + ((p as Vector3) - w).cross(Vector3.UP).normalized() * 10.0
-	sheet_cam(((p as Vector3) + w) * 0.5, side, 9.0)
 	await wait(0.3)
+
+
+## Halfway between the suit and the wreck: the SCRAP picture's centre.
+func _scrap_mid() -> Variant:
+	var p = _suit_pos()
+	return (p as Vector3) * 0.7 + _wreck_at() * 0.3 if p != null else null
