@@ -178,6 +178,12 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			var v := rng.randf_range(-1.0, 1.0)
 			var el := deg_to_rad(GATE_TILT_MIN + (GATE_TILT_MAX - GATE_TILT_MIN) * absf(v)) * signf(v if v != 0.0 else 1.0)
 			s.jumps[to] = Vector3(d.x * cos(el), sin(el), -d.y * cos(el)) * JUMP_RADIUS * _k(s)
+	# Disc group (vision): its gates stand >= DISC_GATE_SEP apart round the
+	# star, so each gate meets its own stretch of ring (they still face
+	# their neighbour roughly, as on the galaxy map).
+	for s in g.systems:
+		if (DISC_TYPES.has(str(s.type)) or is_giant(str(s.type))) and s.links.size() >= 2 and s.get("homes", []).is_empty():
+			_spread_gates(s)
 	# Merchants (Exchanges): by the type's trader odds, never in a home. The
 	# lobby's old "merchants" count, when set, still picks exactly that many.
 	var merchants := int(settings.get("merchants", -1))
@@ -1167,7 +1173,7 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary", "red_giant", "blue_giant", "blackhole"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary", "red_giant", "blue_giant", "blackhole", "binary_bh", "tzo"]
 ## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
@@ -1550,7 +1556,7 @@ const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust
 ## Giants (vision 19 Dec, option B): heat band out to this share of the
 ## system radius; it counts as region cover, and the shell (shed dust arcs)
 ## stands outside it with the exchange outside the shell.
-const GIANT_HEAT := {"red_giant": 0.45}
+const GIANT_HEAT := {"red_giant": 0.45, "tzo": 0.38}
 ## Blue giant (option B): its radiation zone (shields drain, then crew) out
 ## to this share of the radius is the dominant region; emission rim outside.
 const GIANT_RAD := {"blue_giant": 0.42}
@@ -1682,7 +1688,7 @@ static func shell_leak(s: Dictionary) -> Vector3:
 		var rl: float = float(s.lane.ring) * R
 		var w: float = float(s.lane.ring_w) * R
 		var a := _leak(s, hi * 1.02, INF, rl, (hi + rl) * 0.5)
-		if a != Vector3.INF or str(s.lane.get("kind", "")) == "burn":
+		if a != Vector3.INF or str(s.lane.get("kind", "")) in ["burn", "rock"]:
 			return a   # a feeding hole has no inner wall
 		return _leak(s, rl - w * 0.3, rl + w * 0.3, lo * 0.98, (lo + rl) * 0.5)
 	return _leak(s, hi * 1.02, INF, lo * 0.98, (lo + hi) * 0.5)
@@ -1978,7 +1984,34 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 ## lane a rock belt (solid: cruise drops, boulders) opened only where the
 ## disc's gaps are laid, off the gates' bearings. Gate to gate the short way
 ## crosses the disc; in, out and across are routes through openings.
-const DISC_TYPES := {"protoplanetary": "dust", "blackhole": "burn"}
+const DISC_GATE_SEP := deg_to_rad(100.0)
+static func _spread_gates(s: Dictionary) -> void:
+	var ids: Array = s.links.filter(func(t): return s.jumps.has(t))
+	var n := ids.size()
+	var sep := minf(DISC_GATE_SEP, TAU / n * 0.92)
+	var ang: Array = ids.map(func(t): return atan2((s.jumps[t] as Vector3).z, (s.jumps[t] as Vector3).x))
+	for it in 60:
+		var moved := false
+		for i in n:
+			for j in range(i + 1, n):
+				var d := angle_difference(float(ang[i]), float(ang[j]))   # j - i
+				if absf(d) < sep:
+					var push := (sep - absf(d)) * 0.5 + 0.001
+					var sg := signf(d) if d != 0.0 else 1.0
+					ang[i] = float(ang[i]) - sg * push
+					ang[j] = float(ang[j]) + sg * push
+					moved = true
+		if not moved:
+			break
+	for i in n:
+		var g: Vector3 = s.jumps[ids[i]]
+		var h := Vector2(g.x, g.z).length()
+		s.jumps[ids[i]] = Vector3(cos(float(ang[i])) * h, g.y, sin(float(ang[i])) * h)
+
+
+const DISC_TYPES := {"protoplanetary": "dust", "blackhole": "burn", "binary_bh": "rock", "tzo": "rock"}
+## Binary hole (vision disc group): the two turning wells are the centre,
+## a rock ring (no inner dust) round them is the region.
 ## Feeding hole (vision disc group): the ring is the burning outer disc, its
 ## openings the infall streams, no rock and no inner dust; the companion
 ## keeps inside the clear lane (it orbits there, the exchange sits outside it).
@@ -2009,8 +2042,11 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 				f.orbit = minf(float(f.orbit), R * BURN_COMP_MAX)
 				comp_out = maxf(comp_out, float(f.orbit) + float(f.radius) * 3.0)
 		rl = maxf(comp_out + WL + 1500.0, R * 0.26)   # a wide burning ring (cover), lane just past the companion
+	var ring_only := burn or kind == "rock"
+	if kind == "rock":
+		rl = maxf(maxf(reach * 1.15 + 3000.0 + WL, R * 0.26), inner_orbit(s) + 1500.0)   # a wide rock ring round the centre (cover), lane where places may sit
 	rl = minf(rl, hi_b - WL - R * DISC_BELT_MIN)
-	if burn:
+	if ring_only:
 		lo_b = rl - WL
 	var ri := rl - WL   # dust disc's outer edge
 	var b_in := rl + WL # rock ring's inner edge
@@ -2030,7 +2066,7 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 				ok = false
 		if ok:
 			out_g.append(a)
-	for tries in (0 if burn else 400):
+	for tries in (0 if ring_only else 400):
 		if in_g.size() >= 2:
 			break
 		var a := rng.randf_range(0.0, TAU)
@@ -2106,7 +2142,7 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			var rho0 := sqrt(px * px + pz * pz)
 			want[iz * G + ix] = 1 if (rho0 > lo_b and rho0 < ri) else 0
 	var cands: Array = []
-	for k in (0 if burn else 900):
+	for k in (0 if ring_only else 900):
 		var a := rng.randf_range(0.0, TAU)
 		var rho := lerpf(lo_b, ri, rng.randf_range(0.25, 0.75))
 		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
@@ -2180,7 +2216,7 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 	s.features.append(belt)
 	s["lane"] = {"kind": kind, "shape": "disc", "band": [lo_b / R, hi_b / R], "gaps": out_g + in_g, "gap_segs": gsegs, "ring": rl / R, "ring_w": WL / R}
 	var pl := 0
-	while lane.size() < SHELL_MAX and not burn:
+	while lane.size() < SHELL_MAX and not ring_only:
 		var lk := shell_leak(s)
 		if lk == Vector3.INF or Vector2(lk.x, lk.z).length() > rl:
 			break   # the rock ring is laid exactly; only the dust gets plugs

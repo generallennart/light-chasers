@@ -130,6 +130,15 @@ func _init() -> void:
 							print("FAIL seed %d %s shell: giant's exchange not outside the shell" % [seed, s.type]); fails += 1
 					elif s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
 						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
+				if s.has("lane") and s.homes.is_empty() and (Gen.DISC_TYPES.has(s.type) or Gen.is_giant(s.type)):
+					# Disc group (vision): gates >= 100 deg apart round the star.
+					var gb: Array = s.jumps.values().map(func(v): return atan2((v as Vector3).z, (v as Vector3).x))
+					for i in gb.size():
+						for j in range(i + 1, gb.size()):
+							if absf(angle_difference(float(gb[i]), float(gb[j]))) < minf(deg_to_rad(99.0), TAU / gb.size() * 0.9):
+								print("FAIL seed %d %s gates only %d deg apart" % [seed, s.type, roundi(rad_to_deg(absf(angle_difference(float(gb[i]), float(gb[j])))))]); fails += 1
+				if not s.has("lane"):
+					pass
 				elif str(s.lane.get("shape", "")) == "disc":
 					var scd: float = Gen.shell_score(s)
 					if scd < 0.95:
