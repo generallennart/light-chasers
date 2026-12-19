@@ -145,6 +145,7 @@ func _ready() -> void:
 			for t in 2:
 				for k in fleets[t].size():
 					_spawn_ship(t, fleets[t][k], k)
+			_spawned_once = true
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
@@ -271,6 +272,10 @@ func _ready() -> void:
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
 		add_child(bc)
+	if "--duel-open-test" in OS.get_cmdline_user_args():
+		var dt: Node = load("res://scripts/dev/duel_open_test.gd").new()
+		dt.arena = self
+		add_child(dt)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -370,15 +375,71 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 		# Dev flag --start-gap=M (weapons sims): fleets exactly M metres apart.
 		pos = TEAM_SPAWNS[team].normalized() * sg * 0.5 + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
 	else:
-		# Fights open a few ship lengths apart (vision 2026-12-10, knob
-		# "duel_half_gap", m from the centre): ships read as ships, not dots.
-		# 35 = ~70 m, where BotBrain.preferred_range holds corvettes (vision
-		# r4: 2-2.5 lengths). Fleets of several keep room for their spacing.
-		var half: float = float(Net.settings.get("duel_half_gap", 35.0))
-		if n > 1:
-			half = maxf(half, gap * 0.6)
-		pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
+		# Fair start (vision 2026-12-19, replaces the 70 m "duel_half_gap"
+		# opening): the fleets face each other beyond every weapon, tractor
+		# and boarding reach aboard, Defs.DUEL_GAP_MULT x the longest, never
+		# under Defs.DUEL_MIN_GAP. Nobody is hit before they can act.
+		pos.z = signf(TEAM_SPAWNS[team].z) * duel_gap() * 0.5
+	if _spawned_once:
+		pos = clear_spawn(team, d, pos)   # a rebuilt ship never pops up in an enemy's reach
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+
+
+var _spawned_once := false   # set once the opening fleets are placed
+
+
+## Metres between the two fleets at a duel/test-fight start (see Defs).
+func duel_gap() -> float:
+	var reach := 0.0
+	for t in fleets.size():
+		for dn in fleets[t]:
+			reach = maxf(reach, Defs.design_reach(DesignLib.get_design(dn)))
+	var gap := maxf(Defs.DUEL_MIN_GAP, reach * Defs.DUEL_GAP_MULT)
+	gap = minf(gap, Clarity.SIGHT_RADIUS - Defs.DUEL_SIGHT_MARGIN)   # the enemy is in sight from the start
+	return maxf(gap, reach + Defs.SPAWN_CLEAR_MARGIN)               # ...but never inside anyone's reach
+
+
+## The longest reach of a live ship's working-or-not parts (cached per layout).
+static func ship_reach(o: Node) -> float:
+	var key: int = o.types.size()
+	if int(o.get_meta("reach_key", -1)) == key:
+		return float(o.get_meta("reach", 0.0))
+	var r := 0.0
+	for i in o.types.size():
+		if not o.ghost[i]:
+			r = maxf(r, Defs.part_reach(o.types[i]))
+	o.set_meta("reach_key", key)
+	o.set_meta("reach", r)
+	return r
+
+
+## Vision 2026-12-19: nothing spawns inside an enemy's weapon or tractor
+## reach, nor with an enemy inside its own. Moves pos straight away from the
+## ship it is too close to until it is clear (same system only). Haulers,
+## finds and teamless ships neither count nor get moved.
+func clear_spawn(team: int, data: Dictionary, pos: Vector3, sys := -1) -> Vector3:
+	if team < 0 or team == Haulers.TRADER_TEAM or team == Finds.TEAM:
+		return pos
+	var mine := Defs.design_reach(data)
+	for _pass in 12:
+		var moved := false
+		for id in ships:
+			var o = ships[id]
+			if not is_instance_valid(o) or not o.alive or o.team == team or o.team < 0 or o.team == Haulers.TRADER_TEAM or o.team == Finds.TEAM:
+				continue
+			if sys >= 0 and int(o.system) != sys:
+				continue
+			var need: float = maxf(ship_reach(o), mine) + Defs.SPAWN_CLEAR_MARGIN
+			var away: Vector3 = pos - o.global_position
+			if away.length() >= need:
+				continue
+			if away.length() < 1.0:
+				away = Vector3(1, 0, 0)
+			pos = o.global_position + away.normalized() * (need + 1.0)
+			moved = true
+		if not moved:
+			break
+	return pos
 
 
 ## Dev/look checks: --start-gap=M starts the two fleets M metres apart
@@ -628,7 +689,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
