@@ -102,7 +102,7 @@ void fragment() {
 		vec3 ax = normalize(cross(sd, abs(sd.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 		vec3 ay = cross(sd, ax);
 		float ph = atan(dot(dir, ay), dot(dir, ax));
-		float flow = th * 1.6 - TIME * 0.05 - layer * 2.3;    // moves away from the star
+		float flow = th * 1.6 - TIME * 0.1 - layer * 2.3;    // moves away from the star
 		float sA = vn(vec3(cos(ph) * 7.0, sin(ph) * 7.0, flow + layer * 9.1));
 		float sB = vn(vec3(cos(ph) * 17.0, sin(ph) * 17.0, flow * 1.4 + 4.0 + layer * 5.3));
 		float streak = smoothstep(0.3, 0.6, sA * 0.6 + sB * 0.4);
