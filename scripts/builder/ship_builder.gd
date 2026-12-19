@@ -5148,51 +5148,98 @@ func _draw_issues() -> void:
 				tags.append({"bc": bc, "br": br, "side": side, "tag": it.tag, "col": col.lightened(0.25)})
 			blocks.append(Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0))
 	# Tags last, so no badge covers one and none prints over another.
-	# Mirror twins share a tag: the badge number is enough for the second.
 	# One tag per kind (mirror twins share it: the badge numbers say how many).
-	# Pass 1 places every tag that fits where it is; pass 2 tries one line
-	# below, then above. Tags keep off the key legend at the grid's foot.
+	# The tag a lesson step is about is placed first, so it gets the best spot.
+	# Each tag tries its badge's side (from the midline) then the other side,
+	# on the badge's line, then a line below or above; a spot is taken only if
+	# it is clear and nearer its own badge than any other (vision 2026-12-19).
+	# Tags keep off the key legend, the FRONT label and room/door symbols.
 	var fs := 12
 	var drawn := {}
-	var later := []
+	var badges: Array[Vector2] = []
+	for r: Rect2 in blocks:
+		badges.append(r.get_center())
 	blocks.append(Rect2(0, _ed.size.y - 66.0, _ed.size.x, 66.0))
-	# Tags also keep off the FRONT label and every room and door symbol.
 	blocks.append(_front_rect())
 	blocks.append_array(_symbol_rects())
-	for pass_n in 2:
-		for tg in (tags if pass_n == 0 else later):
-			if drawn.has(tg.tag):
-				continue
-			var tw := font.get_string_size(tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var spot = null
-			# Beside the badge on its outward side first, then the inner side;
-			# pass 2 also a line below or above.
-			var xs := [tg.side, -tg.side]
-			for dy in ([0.0] if pass_n == 0 else [fs + 4.0, -(fs + 4.0)]):
-				for sx in xs:
-					var x0: float = tg.bc.x + tg.br + 8.0 if sx > 0.0 else tg.bc.x - tg.br - 8.0 - tw
-					var tr := Rect2(Vector2(x0, tg.bc.y + fs * 0.38 + dy - fs), Vector2(tw, fs + 3))
-					if not blocks.any(func(o): return o.intersects(tr)):
+	var hull: Array[Rect2] = []
+	for q: Vector3i in _owner:
+		if q.y == layer:
+			hull.append(_cell_rect(q).grow(-1.0))
+	var step_text := ""
+	if _guide != null and _guide.active():
+		step_text = str(_guide._text.text)
+	var order := tags.duplicate()
+	order.sort_custom(func(x, y): return step_text.contains(x.tag) and not step_text.contains(y.tag))
+	for tg in order:
+		if drawn.has(tg.tag):
+			continue
+		var tw := font.get_string_size(tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var own_side: float = -1.0 if tg.bc.x < mid_x - 1.0 else 1.0
+		if absf(tg.bc.x - mid_x) < _ed_cs:
+			# On the midline: away from the nearest other badge.
+			var best := INF
+			for c: Vector2 in badges:
+				var d := c.distance_to(tg.bc)
+				if d > 1.0 and d < best:
+					best = d
+					own_side = 1.0 if c.x < tg.bc.x else -1.0
+		var spot = null
+		var moved := false
+		var ln := fs + 4.0
+		# Strict first: the tag is nearer its own badge than any other.
+		# Then, in a crowded spot: with a leader, kept 16 px clear of every
+		# other badge, and the leader passing no other badge.
+		for lvl in 4:
+			var strict := lvl % 2 == 0
+			var off_ship := lvl < 2   # 0 strict off the hull, 1 leader off the hull, then on it
+			for dy in [0.0, -ln, ln, -2.0 * ln, 2.0 * ln, -3.0 * ln, 3.0 * ln]:
+				for sx in [own_side, -own_side]:
+					for slide in [0.0, 12.0, 24.0, 40.0, 60.0, 80.0, 100.0]:
+						var x0: float = tg.bc.x + tg.br + 8.0 + slide if sx > 0.0 else tg.bc.x - tg.br - 8.0 - tw - slide
+						var tr := Rect2(Vector2(x0, tg.bc.y + fs * 0.38 + dy - fs), Vector2(tw, fs + 3))
+						if blocks.any(func(o): return o.intersects(tr)):
+							continue
+						if off_ship and hull.any(func(o): return o.intersects(tr)):
+							continue
+						var near_own := _rect_dist(tr, tg.bc)
+						var others := badges.filter(func(c): return c.distance_to(tg.bc) > 1.0)
+						if strict:
+							if others.any(func(c): return _rect_dist(tr, c) < near_own):
+								continue
+						else:
+							if others.any(func(c): return _rect_dist(tr, c) < 16.0):
+								continue
+							var near := Vector2(clampf(tg.bc.x, tr.position.x, tr.end.x), clampf(tg.bc.y, tr.position.y, tr.end.y))
+							if others.any(func(c): return Geometry2D.get_closest_point_to_segment(c, tg.bc, near).distance_to(c) < tg.br + 2.0):
+								continue
 						spot = tr
+						moved = dy != 0.0 or slide > 0.0 or not strict
+						break
+					if spot != null:
 						break
 				if spot != null:
 					break
-			if spot == null:
-				if pass_n == 0:
-					later.append(tg)
-				continue
-			blocks.append(spot)
-			drawn[tg.tag] = true
-			var tp: Vector2 = spot.position + Vector2(0, fs)
-			if pass_n == 1 or absf(spot.get_center().y - tg.bc.y) > fs:
-				# Moved off its badge's line: a short leader says whose it is.
-				var sr: Rect2 = spot
-				var near := Vector2(clampf(tg.bc.x, sr.position.x, sr.end.x), clampf(tg.bc.y, sr.position.y, sr.end.y))
-				var from: Vector2 = tg.bc + (near - tg.bc).normalized() * (tg.br + 1.0)
-				_ed.draw_line(from, near, Color(0, 0, 0, 0.9), 3.5)
-				_ed.draw_line(from, near, tg.col, 1.5)
-			_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
-			_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
+			if spot != null:
+				break
+		if spot == null:
+			continue
+		blocks.append(spot)
+		drawn[tg.tag] = true
+		var tp: Vector2 = spot.position + Vector2(0, fs)
+		if moved:
+			# Off its badge's line: a short leader says whose it is.
+			var sr: Rect2 = spot
+			var near := Vector2(clampf(tg.bc.x, sr.position.x, sr.end.x), clampf(tg.bc.y, sr.position.y, sr.end.y))
+			var from: Vector2 = tg.bc + (near - tg.bc).normalized() * (tg.br + 1.0)
+			_ed.draw_line(from, near, Color(0, 0, 0, 0.9), 3.5)
+			_ed.draw_line(from, near, tg.col, 1.5)
+		_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
+		_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
+
+
+static func _rect_dist(r: Rect2, p: Vector2) -> float:
+	return p.distance_to(Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y)))
 
 
 ## First steps: a small card over the grid that says what to do first,
