@@ -1394,6 +1394,7 @@ func eva_exit() -> void:
 	# E held while coming in must not throw you straight back out.
 	if _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
+	c["hatch_at"] = [s.ship_id, k, _time]   # interiors show the airlock cycle
 	eva_start(peer, Eva.hatch_outside(s, k), s.velocity, s)
 
 
@@ -1438,6 +1439,8 @@ func eva_enter_as(peer: int) -> void:
 	var land := Interior.tile_center(w.tile)
 	if not Interior.can_stand(w.ship, land):
 		land = Interior.open_spot(w.ship, w.tile, land)
+	if w.hatch and w.ship.team == e.team:
+		crew[peer]["hatch_at"] = [w.ship.ship_id, w.key, _time]   # airlock cycle in
 	_put_on_foot(peer, w.ship.ship_id, land)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if w.ship.team != e.team:
@@ -1965,13 +1968,21 @@ func _update_avatars() -> void:
 		var socket := "carry"
 		var amount := -1.0
 		var job: String = str(act.get("kind", "")) if fixing else ""
+		var working := false
 		if show == "repair_tool":
 			# Hands-on (rooms-alive r2): into the panel at a part, low over
 			# a breach; the plain tool pose otherwise (fire without a bottle).
-			pose = work_pose(job)
+			# Lift 2 (vision: only real work shows): the hands move (and at
+			# a part the tip sparks) only while the job really moves forward:
+			# HP rising, the fire shrinking, the patch closing. No parts,
+			# done, blocked or a fire growing faster = the tool held still.
+			working = work_moving(a, act)
+			pose = work_pose(job) if working else "idle"
 			socket = "hand_r"
 		elif show == "extinguisher":
-			pose = "spray" if fixing else pose
+			# Spraying only while the fire really shrinks (same rule).
+			working = fixing and work_moving(a, act)
+			pose = "spray" if working else pose
 			socket = "carry" if fixing else "hand_r"
 		elif plugging:
 			pose = "plug"
@@ -2003,8 +2014,52 @@ func _update_avatars() -> void:
 			a.set_meta("socket", socket)
 			a.set_meta("held_node", prop)
 		RoomArt.crew_pose(body, pose, spd, now, amount)
+		_tool_sparks(prop if show == "repair_tool" else null, working and job == "repair")
 		# Basic scanners show rooms, not people.
 		a.visible = inside.detail >= 2
+
+
+## Lift 2: does the job in `act` really move forward? True while its
+## progress (act.frac: part HP share, or sabotage share) rose within the last
+## WORK_CUE_HOLD game seconds for the same job. Remote crew report frac in
+## steps of 0.01, so the hold bridges the gaps between steps.
+const WORK_CUE_HOLD := 0.35
+
+static func work_moving(a: Node, act: Dictionary, now := -1.0) -> bool:
+	if now < 0.0:
+		now = Defs.game_time()
+	var key := "%s|%s" % [act.get("kind", ""), act.get("label", "")]
+	var f := float(act.get("frac", -1.0))
+	var last: Array = a.get_meta("work_seen", ["", -1.0])
+	if str(last[0]) != key:
+		a.set_meta("work_moved", -99.0)
+	elif f > float(last[1]) + 0.00001:
+		a.set_meta("work_moved", now)
+	a.set_meta("work_seen", [key, f])
+	return now - float(a.get_meta("work_moved", -99.0)) < WORK_CUE_HOLD
+
+
+## Pale flecks at the repair tool's tip while the work moves (made once per
+## tool, emitting toggled only on change).
+func _tool_sparks(prop: Node3D, on: bool) -> void:
+	if prop == null:
+		return
+	var sp: CPUParticles3D = prop.get_meta("work_sparks") if prop.has_meta("work_sparks") else null
+	if sp == null:
+		if not on:
+			return
+		sp = RoomArt.work_sparks()
+		var box := CrewProps._aabb(prop, Transform3D())
+		# The grip is the prop's origin: the tip is the far end of its
+		# longest side.
+		var ax := box.get_longest_axis_index()
+		var tip := box.get_center()
+		tip[ax] = box.end[ax] if absf(box.end[ax]) >= absf(box.position[ax]) else box.position[ax]
+		sp.position = tip
+		prop.add_child(sp)
+		prop.set_meta("work_sparks", sp)
+	if sp.emitting != on:
+		sp.emitting = on
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -3193,7 +3248,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			var part: String = Clarity.part_name(s.types[module]).to_upper() if s and module >= 0 else "HULL"
-			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
+			var gone: bool = s != null and module >= 0 and s.part_gone(module)   # LOST = blown off, BROKEN = at zero (vision)
+			text = ("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
 			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
@@ -3853,11 +3909,168 @@ func _crew_test_scars(own: Node, fails: Array) -> void:
 		fails.append("scar guard: repair leaves %d scars" % left)
 
 
+## Fire-spread guard (lift 1): the creep shows exactly where the real spread
+## rule can carry fire through an open door, and goes when the door shuts.
+func _crew_test_fire_creep(own: Node, fails: Array) -> void:
+	var inn = own.get("interior")
+	if inn == null or not is_instance_valid(inn) or own.door_set.is_empty():
+		fails.append("fire creep guard: own ship has no interior doors")
+		return
+	var k: Vector4i = own.door_set.keys()[0]
+	var tt: Array = Interior.door_tiles(k)
+	var a: Vector3i = tt[0]
+	var fires0: Dictionary = own.fires
+	var doors0: Dictionary = own.doors
+	var f: Dictionary = {}
+	f[a] = 1.0
+	own.fires = f
+	var dd: Dictionary = doors0.duplicate()
+	dd[k] = Interior.DOOR_OPEN
+	own.doors = dd
+	inn._update_spread_warn(1.0)
+	if Interior.fire_jumps(own).is_empty() or inn._creep.is_empty():
+		fails.append("fire creep guard: no creep at an open door next to a fire")
+	dd = dd.duplicate()
+	dd[k] = Interior.DOOR_CLOSED
+	own.doors = dd
+	inn._update_spread_warn(2.0)
+	for pr in Interior.fire_jumps(own):
+		if Interior.door_key(pr[0], pr[1]) == k:
+			fails.append("fire creep guard: the spread rule says fire passes a shut door")
+	for key in inn._creep:
+		if str(key) == "%s>%s" % [a, tt[1]]:
+			fails.append("fire creep guard: the creep stays after the door shuts")
+	own.fires = fires0
+	own.doors = doors0
+	inn._update_spread_warn(3.0)
+
+## Power-return guard (lift 3): a room switched back on rises (not a snap)
+## and is fully lit after the rise; in a fight it goes straight on.
+## Lift 2 guard: the repair cue runs only while the job moves forward.
+func _crew_test_work_cue(fails: Array) -> void:
+	var a := Node.new()
+	var job := {"kind": "repair", "label": "REPAIRING THE REACTOR", "frac": 0.5}
+	work_moving(a, job, 10.0)
+	if work_moving(a, job, 10.1):
+		fails.append("repair cue ran while HP stood still (no parts / blocked)")
+	job.frac = 0.52
+	if not work_moving(a, job, 10.2):
+		fails.append("repair cue did not run while HP rose")
+	if not work_moving(a, job, 10.3):
+		fails.append("repair cue dropped between HP steps")
+	if work_moving(a, job, 10.2 + WORK_CUE_HOLD + 0.05):
+		fails.append("repair cue kept running after HP stopped rising (done)")
+	job.frac = 0.6
+	job.label = "REPAIRING THE THRUSTER"
+	if work_moving(a, job, 11.0):
+		fails.append("repair cue carried over to another job")
+	a.free()
+	# Repaired = no scars, at the same share where R stops offering the job.
+	if Interior.scar_count(Interior.REPAIRED_FRAC) != 0 or Interior.scar_count(Interior.REPAIRED_FRAC - 0.01) == 0:
+		fails.append("scars and the R job disagree on when a part is repaired")
+
+
+func _crew_test_power(own: Node, fails: Array) -> void:
+	var inn = own.get("interior")
+	if inn == null or not is_instance_valid(inn):
+		return
+	var part := -1
+	for i in own.types.size():
+		if not Interior.is_structure(own.types[i]) and own.hp[i] > 0.0 and own.is_online(i):
+			part = i
+			break
+	if part < 0:
+		fails.append("power guard: no powered room on the own ship")
+		return
+	var alert0: bool = inn._alert_on
+	inn._alert_on = false
+	inn._track_power(part, true)
+	inn._track_power(part, false)
+	var t: Vector3i = own.cells[part]
+	var r0: float = inn.power_rise(part, t)
+	var b0: float = inn.power_boot(part)
+	inn._clock += 10.0
+	inn._track_power(part, false)
+	var r1: float = inn.power_rise(part, t)
+	if r0 > 0.2 or b0 > 0.0:
+		fails.append("power guard: a room snaps on instead of rising (%.2f, boot %.2f)" % [r0, b0])
+	if r1 < 0.999:
+		fails.append("power guard: a room never finishes coming back on")
+	inn._alert_on = true
+	inn._track_power(part, true)
+	inn._track_power(part, false)
+	if inn.power_rise(part, t) < 0.999:
+		fails.append("power guard: in a fight a room must go straight on")
+	inn._alert_on = alert0
+	inn._power_on_at.erase(part)
+
+
+## Hatch guard (vision passed r2, 18 Dec): the hatch plate tells the three
+## states by shape and the air rush stops after VENT_RUSH game seconds.
+func _crew_test_hatch(fails: Array) -> void:
+	for id in ships:
+		var s = ships[id]
+		var inn = s.get("interior")
+		if inn == null or not is_instance_valid(inn):
+			continue
+		var hk = null
+		for k: Vector4i in Interior.door_edges(s):
+			if Interior.is_hatch(k) and Interior.walkable(s, Vector3i(k.x, k.y, k.z)):
+				hk = k
+				break
+		if hk == null:
+			continue
+		var doors0: Dictionary = s.doors
+		var dd: Dictionary = doors0.duplicate()
+		dd[hk] = Interior.DOOR_CLOSED
+		s.doors = dd
+		inn._update_vents(100.0, true)
+		var fx: Dictionary = inn._hatch_fx.get(hk, {})
+		if fx.is_empty():
+			fails.append("hatch guard: %s's hatch has no plate" % s.display_name())
+			s.doors = doors0
+			return
+		var slab: Node3D = fx.slab
+		var space: Node3D = fx.space
+		if not slab.visible or space.visible or absf(slab.position.x) > 0.01:
+			fails.append("hatch guard: a closed hatch does not show a solid slab")
+		fx.cycle_at = 100.0
+		inn._update_vents(100.0 + ShipInterior.HATCH_CYCLE * 0.5, true)
+		if slab.position.x > -0.2 or not (fx.sweep as Node3D).visible:
+			fails.append("hatch guard: a cycling hatch's slab does not slide")
+		dd = dd.duplicate()
+		dd[hk] = Interior.DOOR_OPEN
+		s.doors = dd
+		inn._update_vents(110.0, true)
+		var flow = fx.flow
+		if slab.visible or not space.visible:
+			fails.append("hatch guard: an open hatch does not show the cut-out to space")
+		if flow == null or not flow.emitting:
+			fails.append("hatch guard: an opened hatch does not vent the room")
+		inn._update_vents(110.0 + ShipInterior.VENT_RUSH + 0.5, true)
+		if flow != null and flow.emitting:
+			fails.append("hatch guard: venting does not stop after %d s" % int(ShipInterior.VENT_RUSH))
+		s.doors = doors0
+		inn._update_vents(200.0, true)
+		return
+	fails.append("hatch guard: no ship with a hatch to check")
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var fails := []
+	# Death view guard (vision r12): own ship's breakup held first, then the
+	# killcam, then allies, all on game seconds (the clock is physics delta).
+	var PC = load("res://scripts/combat/player_controller.gd")
+	if PC.dead_phase(1.0, true) != "hold" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, true) != "replay" \
+			or PC.dead_phase(PC.BREAKUP_HOLD + PC.KC_SECONDS + 0.1, true) != "watch" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, false) != "watch":
+		fails.append("death view phases wrong (hold, replay, watch)")
+	var pc_src: String = PC.source_code
+	var dv := pc_src.substr(pc_src.find("func _update_dead_view"), 1600)
+	if "Time.get_ticks" in dv.substr(0, dv.find("_kc_start")):
+		fails.append("death view clock runs on wall time")
 	var own = ships[_sorted_ship_ids()[0]]
 	var enemy = null
 	for id in ships:
@@ -3869,6 +4082,10 @@ func _run_crew_test() -> void:
 	_crew_test_light(own, fails)
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
+	_crew_test_hatch(fails)
+	_crew_test_work_cue(fails)
+	_crew_test_fire_creep(own, fails)
+	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
@@ -4468,7 +4685,7 @@ func _run_crew_test() -> void:
 		own.ghost[lost_i] = 1
 		own.lost[lost_i] = 1
 		own.set_module_hp(lost_i, 0.0)
-		own.last_hit = Time.get_ticks_msec() / 1000.0
+		own.last_hit = Defs.game_time()
 		own.assign_control()
 		own.heal_module(lost_i, 1000.0)
 		if own.hp[lost_i] > 0.0:
@@ -4482,6 +4699,13 @@ func _run_crew_test() -> void:
 		own.ghost[lost_i] = 0
 		own.lost[lost_i] = 0
 		own.set_module_hp(lost_i, own.max_hp[lost_i])
+		# Calm runs on GAME time (vision 18 Dec: no rule on the wall clock).
+		own.last_hit = Defs.game_time() - 5.0
+		own.assign_control()
+		if absf(own.battle_left - (Defs.REBUILD_CALM_SECS - 5.0)) > 0.5:
+			fails.append("calm timer is not on game time (%.1f s left, expected %.1f)" % [own.battle_left, Defs.REBUILD_CALM_SECS - 5.0])
+		own.last_hit = -100.0
+		own.assign_control()
 	# G: an extra player is never a downside: with every seat taken they
 	# still come aboard on foot.
 	var was_seat: String = crew[1].seat
@@ -4512,6 +4736,26 @@ func _run_crew_test() -> void:
 					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
 		ships.erase(lid)
 		ls.queue_free()
+	# Guard (HUD thread): on Tab the room names are flat words drawn by
+	# crew_overlay from interior.near_flat, and no world-size room label
+	# shows (vision batch 3; lost once in a merge).
+	if own.interior != null:
+		var was_tab: bool = Clarity.informed
+		Clarity.informed = true
+		own.interior._update_near_labels()
+		Clarity.informed = was_tab
+		if not ("near_flat" in own.interior):
+			fails.append("Tab room names: interior.near_flat is missing (flat room names lost)")
+		else:
+			if own.interior.near_flat.is_empty() and own.interior._viewer_local() != null:
+				fails.append("Tab room names: no flat room name near the player on Tab")
+			for e in own.interior._near_labels:
+				if is_instance_valid(e[0]) and e[0].visible:
+					fails.append("Tab room names: a world-size room label shows on Tab")
+					break
+		own.interior._update_near_labels()
+	else:
+		print("[crew-test] no interior built: Tab room name guard skipped")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -4522,6 +4766,20 @@ func _run_crew_test() -> void:
 
 ## Dev aid: saves screenshots of a running game so changes can be looked at
 ## without a person at the screen. --shot=prefix  (writes prefix_1.png ...)
+## Dev (lift 3): the ship's first hatch. PEER >= 0: that crew member just came
+## through it (airlock cycle); -1: it stands open to space.
+func _dev_hatch(sh: Node, peer: int) -> void:
+	for kh: Vector4i in Interior.door_edges(sh):
+		if Interior.is_hatch(kh) and Interior.walkable(sh, Vector3i(kh.x, kh.y, kh.z)):
+			if peer >= 0:
+				crew[peer]["hatch_at"] = [sh.ship_id, kh, _time]
+			else:
+				var dd: Dictionary = sh.doors.duplicate()
+				dd[kh] = Interior.DOOR_OPEN
+				sh.doors = dd
+			return
+
+
 func _take_screenshots(prefix: String) -> void:
 	# Optional: --view=N (Clarity view), --seat=gun1, --mouse=x,y, --f=F3F4 toggles.
 	for a in OS.get_cmdline_user_args():
@@ -4593,6 +4851,59 @@ func _take_screenshots(prefix: String) -> void:
 				# --hits-repair: the third beat repairs it fully (scars must clear).
 				if "--hits-repair" in OS.get_cmdline_user_args() and i == 6:
 					hs.set_module_hp(hk, hs.max_hp[hk])
+		# Dev (fire spread warning): --fire-doors-open opens every door next to a
+		# fire from shot 1; --fire-doors-shut=N shuts them again at shot N.
+		for a15 in OS.get_cmdline_user_args():
+			var fd_open := a15 == "--fire-doors-open" and i == 1
+			var fd_shut := a15.begins_with("--fire-doors-shut=") and i == int(a15.get_slice("=", 1))
+			if not (fd_open or fd_shut):
+				continue
+			for id15 in ships:
+				var s15: Node = ships[id15]
+				var dd15: Dictionary = s15.doors.duplicate()
+				for t15: Vector3i in s15.fires.keys():
+					for d15: Vector3i in Interior.FLAT:
+						var k15: Vector4i = Interior.door_key(t15, t15 + d15)
+						if s15.door_set.has(k15):
+							dd15[k15] = Interior.DOOR_OPEN if fd_open else Interior.DOOR_CLOSED
+				s15.doors = dd15
+		if i == 1 and "--shot-ship-dies" in OS.get_cmdline_user_args():
+			# Death view test (vision r12): your own ship is destroyed (its
+			# reactor goes), so the view holds on the breakup first.
+			var me2 := multiplayer.get_unique_id()
+			if crew.has(me2) and ships.has(crew[me2].ship):
+				var os2 = ships[crew[me2].ship]
+				if controller and controller._fx:
+					controller._fx.last_shooter = _nearest_enemy(crew[me2].team, os2.global_position)
+				for k2 in os2.types.size():
+					if Defs.family(os2.types[k2]) == "reactor":
+						os2.damage_module(k2, os2.max_hp[k2] * 5.0, 0.0, self)
+
+		# Dev (power coming back): --power-back-at=N switches every room the
+		# dev --room-state=FAM:off turned off back on at shot N.
+		for a16 in OS.get_cmdline_user_args():
+			if a16.begins_with("--power-back-at=") and i == int(a16.get_slice("=", 1)):
+				for id16 in ships:
+					var in16 = ships[id16].get("interior")
+					if in16 != null and is_instance_valid(in16):
+						in16.dev_off.clear()
+		# Dev (lift 3): --hatch-cycle-at=N = you come in through the first
+		# hatch at shot N (the real crew path); --hatch-open[=N] = it stands
+		# open to space from shot N on (bare --hatch-open: at once, above).
+		for a14 in OS.get_cmdline_user_args():
+			if not (a14.begins_with("--hatch-cycle-at=") or a14.begins_with("--hatch-open=")):
+				continue
+			var me14 := multiplayer.get_unique_id()
+			var id14 = crew[me14].get("ship", 0) if crew.has(me14) else 0
+			if not ships.has(id14) and not ships.is_empty():
+				id14 = _sorted_ship_ids()[0]   # on foot before the crew entry names a ship
+			if not ships.has(id14) or not crew.has(me14):
+				continue
+			var sh14: Node = ships[id14]
+			if a14.begins_with("--hatch-cycle-at=") and i == int(a14.get_slice("=", 1)):
+				_dev_hatch(sh14, me14)
+			if a14.begins_with("--hatch-open=") and i == int(a14.get_slice("=", 1)):
+				_dev_hatch(sh14, -1)
 		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
 			# Killcam test: die after the fight has been running a while.
 			var me1 := multiplayer.get_unique_id()
@@ -4648,6 +4959,22 @@ func _take_screenshots(prefix: String) -> void:
 							if k % 11 == 3 and ds.has_method("part_gone"):
 								ds.ghost[k] = 1   # destroyed: a hole (weapons' impact branch)
 								ds._mark_lost(k)
+				# --shot-lost=FAMILY: every part of that family on your ship is
+				# lost (a hole); --shot-empty=FAMILY: their stores are empty
+				# (HUD stills of the LOST and NO MISSILES words).
+				for larg in OS.get_cmdline_user_args():
+					if larg.begins_with("--shot-lost=") or larg.begins_with("--shot-empty="):
+						var lme = ships[crew[me].ship]
+						for k in lme.types.size():
+							if Defs.family(lme.types[k]) != larg.get_slice("=", 1):
+								continue
+							if larg.begins_with("--shot-empty="):
+								if k < lme.store.size():
+									lme.store[k] = 0.0
+							else:
+								lme.set_module_hp(k, 0.0)
+								lme.ghost[k] = 1
+								lme._mark_lost(k)
 				if "--shot-scan" in OS.get_cmdline_user_args():
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
@@ -4748,6 +5075,14 @@ func _take_screenshots(prefix: String) -> void:
 										# step back from it (rooms-alive viewports review).
 										# --stand-shift=X,Z: metres off that spot (clips of a
 										# seated crewmate, so you don't stand in front of them).
+										# --stand-hatch: in front of the ship's first hatch (lift 3 review).
+										if "--stand-hatch" in OS.get_cmdline_user_args():
+											for kh: Vector4i in Interior.door_edges(sh):
+												if Interior.is_hatch(kh) and Interior.walkable(sh, Vector3i(kh.x, kh.y, kh.z)):
+													var dh := Vector3(Interior.hatch_dir(kh))
+													# in the next room in, looking at the hatch: the floor gauge stays in view
+													at10 = Interior.tile_center(Interior.nearest_walkable(sh, Vector3i(kh.x, kh.y, kh.z) - Vector3i(dh))) - Vector3(0, 0, 0)
+													break
 										if "--stand-window" in OS.get_cmdline_user_args():
 											var wf10: Array = Interior.window_faces(sh)
 											if not wf10.is_empty():
@@ -4768,10 +5103,17 @@ func _take_screenshots(prefix: String) -> void:
 						if a6.begins_with("--shot-doom="):
 							for k6 in sh.types.size():
 								if Defs.family(sh.types[k6]) == a6.trim_prefix("--shot-doom="):
-									sh.set_module_hp(k6, 0.0)
+									# --doom-hp=F: worn to F of max instead of broken
+									# (lift 2 clip: the repair finishes on screen).
+									var hp6 := 0.0
+									for a14 in OS.get_cmdline_user_args():
+										if a14.begins_with("--doom-hp="):
+											hp6 = sh.max_hp[k6] * float(a14.trim_prefix("--doom-hp="))
+									sh.set_module_hp(k6, hp6)
 									if sh.ruin_shown.size() != sh.types.size():
 										sh.ruin_shown.resize(sh.types.size())
-									sh.ruin_shown[k6] = 3
+									if hp6 <= 0.0:
+										sh.ruin_shown[k6] = 3
 									# Stand beside it so the shot shows it.
 									if controller:
 										var near6: Vector3i = sh.cells_of(k6)[0]
@@ -4781,7 +5123,11 @@ func _take_screenshots(prefix: String) -> void:
 												break
 										var at6 := Interior.tile_center(near6)
 										controller.teleport(at6)
-										var to6 := Interior.tile_center(sh.cells_of(k6)[0]) - at6
+										var mid6 := Vector3.ZERO
+										for c6 in sh.cells_of(k6):
+											mid6 += Interior.tile_center(Vector3i(c6))
+										mid6 /= float(sh.cells_of(k6).size())
+										var to6 := mid6 - at6
 										controller._face_yaw = atan2(-to6.x, -to6.z)
 										if _dev_work == "repair":
 											controller.bot_keys[Keybinds.key("fix")] = true   # really hold R
@@ -4902,6 +5248,8 @@ func _take_screenshots(prefix: String) -> void:
 								var tc := Interior.tile_center(sh.cells[k])
 								var po: Vector3 = sh.interior.push_out(tc)
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
+						if arg == "--hatch-open":
+							_dev_hatch(sh, -1)
 						if arg.begins_with("--fight-damage=") and not sh.has_meta("dev_fight"):
 							# Dev (scars roll-out): the ship after a real fight. "all0" =
 							# every room broken (cost check), else a seed: rooms hurt at random.
@@ -4934,6 +5282,11 @@ func _take_screenshots(prefix: String) -> void:
 										ShipSystems.ion(sh, k, 120.0)
 									"fire":
 										sh.fires[sh.cells[k]] = 1.0
+									"fireall":
+										# every tile of the room burns (roll-out sheet: all its doors)
+										for t in lay:
+											if k in (lay[t] as Array):
+												sh.fires[t] = 1.0
 									"breach":
 										sh.breaches[sh.cells[k]] = 0.15
 									"air", "air0":

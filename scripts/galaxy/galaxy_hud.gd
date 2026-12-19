@@ -249,7 +249,11 @@ func _draw_compass(vs: Vector2) -> void:
 		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
 	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
 		return   # focused HUD: heading numbers only on Tab
-	_text_l(Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
+	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
+	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
+	_text_l(hp, hl, 13, Color(0.75, 0.85, 1.0, 0.9))
+	# World labels step clear of it (QA r13: STAR/HEAT BAND overprinted it).
+	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
 
 
 func _draw_status(vs: Vector2) -> void:
