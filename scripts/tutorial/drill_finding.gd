@@ -22,6 +22,14 @@ func _globe_rect() -> Variant:
 	return hud_rect("_globe")
 
 
+## The globe whole, a ring on you (the white dart) in its middle.
+func _globe_focus() -> Array:
+	var g = _globe_rect()
+	if g == null:
+		return []
+	return [[g, -1.0], [(g as Rect2).get_center(), 22.0]]
+
+
 ## The stranger: the practice drone, well behind you, out of sight.
 func _spawn_far() -> void:
 	var p := _clear_spot(900.0, PI * 0.8)
@@ -44,7 +52,7 @@ func steps() -> Array:
 			"text": "Space is big and dark. The globe shows what's near you, the maps show the rest, and labels name what you see. There are no quest arrows: you find things by looking."},
 		{"id": "globe", "sheet": 1.5, "enter": _spawn_far,
 			"text": "Top left, the globe: you're the white dart. Something is **behind** you. Turn until it's on the far side of the globe: ahead.",
-			"sheet_focus": func(): return [[_globe_rect(), -1], _globe_rect()],
+			"sheet_focus": _globe_focus,
 			"check": func(): return _nose_to(_mark("drone")) < 0.3,
 			"hint": "Ahead is the far side of the globe, behind is the near side. Spiky orange = enemy, ball = friend.",
 			"solve": func(): await until(func(): aim_step(_mark("drone")); return _nose_to(_mark("drone")) < 0.2, 30.0),

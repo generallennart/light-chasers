@@ -81,6 +81,26 @@ def drawn(im, a):
     return bright > 0.01 * (box[2] - box[0]) * (box[3] - box[1])
 
 
+def crosses(cx, cy, r, a):
+    """The ring's line runs through the rect a (a label under the ring)."""
+    nx = min(max(cx, a[0]), a[0] + a[2]); ny = min(max(cy, a[1]), a[1] + a[3])
+    near = math.hypot(cx - nx, cy - ny)
+    far = max(math.hypot(cx - x, cy - y) for x in (a[0], a[0] + a[2]) for y in (a[1], a[1] + a[3]))
+    return near < r + 4 and far > r - 4
+
+
+def fit_ring(p, avoid):
+    """Vision: a callout never lies over a label. Shrink a ring until it
+    clears every label (down to 45 %); None = leave the ring out."""
+    if isinstance(p, dict) or len(p) < 3 or p[2] <= 0 or len(p) >= 5:
+        return p
+    for k in (1.0, 0.85, 0.7, 0.55, 0.45):
+        r = p[2] * k
+        if not any(crosses(p[0], p[1], r, a) for a in avoid):
+            return [p[0], p[1], r]
+    return None
+
+
 def cut_area(x0, y0, cw, ch, avoid):
     """HUD elements the crop would cut through (partly inside): their
     inside area. 0 = every element is whole or out (vision: no cut text)."""
@@ -122,6 +142,8 @@ def place(pts, avoid, W, H, cw, ch):
                     best = (key, x, y, w, h)
         if best and best[0][0] == 0:
             break
+    if best is None:   # the crop is bigger than the frame: whole frame
+        return 0, 0, min(cw, W), min(ch, H), 0
     (c, _, _), x, y, w, h = best
     return x, y, w, h, int(c)
 
@@ -150,6 +172,10 @@ def main(src, dst):
         crop = im.crop((x0, y0, x0 + cw, y0 + ch))
         d = ImageDraw.Draw(crop)
         for p in pts[:2]:
+            p = fit_ring(p, avoid)
+            if p is None:
+                print("  ring left out (it would lie over a label):", f)
+                continue
             if isinstance(p, dict):
                 path(d, p, x0, y0)
             else:

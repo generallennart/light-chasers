@@ -55,6 +55,11 @@ func before_simulate(s: Node) -> void:
 		s.velocity = s.velocity.move_toward(Vector3.ZERO, 2.0)   # nobody flies: hold still
 
 
+func _drone_at() -> Variant:
+	var d := ship_of("drone")
+	return d.global_position if d else null
+
+
 func _turret() -> Vector3:
 	var s := my_ship()
 	var i := first_part(s, "cannon") if s else -1
@@ -152,18 +157,18 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "GUNNERY",
 			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
-		{"id": "aim", "sheet": 0.2, "text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
+		{"id": "aim", "sheet": 0.2, "sheet_focus": func(): return [[_drone_at(), 40.0]], "text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
 			"enter": _spawn_drone,
 			"check": func(): return _on_drone() < 0.06,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The dashed edge is how far the turret can turn.",
 			"solve": func(): await until(func(): _aim_at(ship_of("drone").global_position); return _on_drone() < 0.03, 20.0)},
-		{"id": "fire", "sheet": 1.5, "text": "Click {LMB} to fire. Hit the drone.",
+		{"id": "fire", "sheet": 1.5, "sheet_keep": ["volley"], "sheet_focus": func(): return [Rect2(474.0, 592.0, 332.0, 112.0)], "text": "Click {LMB} to fire. Hit the drone.",
 			"check": func(): return _health("drone") < 0.97,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The bar at the bottom fills while the gun charges: it fires when full.",
 			"solve": func(): await _fire_until(func(): return _health("drone") < 0.97, func(): return ship_of("drone").global_position, 20.0)},
-		{"id": "lock", "sheet": 0.2, "text": "Now it moves. {T} locks the nearest enemy and marks where to lead; {T} again picks the next one.",
+		{"id": "lock", "sheet": 0.2, "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Now it moves. {T} locks the nearest enemy and marks where to lead; {T} again picks the next one.",
 			"enter": func(): _start_moving(); my_ship().target_id = 0,
 			"check": _target_locked,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
@@ -173,7 +178,7 @@ func steps() -> Array:
 					await tap(KEY_T)
 					if await until(_target_locked, 2.0):
 						break},
-		{"id": "zoom", "sheet": 0.8, "text": "Hold {RMB} to zoom in.",
+		{"id": "zoom", "sheet": 0.8, "sheet_focus": func(): return [[_drone_at(), 50.0]], "text": "Hold {RMB} to zoom in.",
 			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
 			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
 		{"id": "view", "sheet": 0.2, "text": "{Z} swaps the gun view and the target window. Try it.",
@@ -181,7 +186,7 @@ func steps() -> Array:
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
 			"solve": func(): await tap(KEY_Z)},
-		{"id": "kill", "sheet": 2.0, "text": "Lead it and break the drone.",
+		{"id": "kill", "sheet": 2.0, "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",

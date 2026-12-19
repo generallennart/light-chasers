@@ -128,7 +128,7 @@ func steps() -> Array:
 			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15 and tut._t_step > 4.0, 25.0)},
 		{"id": "loose", "sheet": 1.5, "enter": _knock_loose,
 			"text": "Your Core was knocked **loose**, somewhere behind you! Find its marker and fly into it to take it aboard.",
-			"sheet_focus": func(): return [[_core_pos(), 40.0]],
+			"sheet_focus": func(): return [[hud_rect("_globe"), -1.0]],
 			"check": _carrying,
 			"hint": "A loose Core shows on every map, for every team. Whoever touches it first takes it.",
 			"solve": func():

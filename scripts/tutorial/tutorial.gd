@@ -103,7 +103,7 @@ const COURSES := [
 		"length": "3 min",
 		"sheet": {"sub": "going outside, and getting into other ships",
 			"cards": [
-				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
+				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost."],
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} {ladder_down}. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
@@ -130,10 +130,10 @@ const COURSES := [
 		"length": "5 min",
 		"sheet": {"sub": "earning materials and money",
 			"cards": [
-				["THE ROCK", "Fly close and stop. Rocks with ore show what they hold on their label.", "stop"],
+				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
 				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
-				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "open"],
+				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out."],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. {Y} closes it.", "trade"],
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
@@ -161,7 +161,7 @@ const COURSES := [
 				["FIRE", "Click {LMB}, or hold it to fire each volley as soon as it's charged. The bar shows the charge.", "fire"],
 				["LEAD", "{T} locks the nearest enemy and marks where to aim: shells take time to fly.", "lock"],
 				["ZOOM", "Hold {RMB} to zoom in on far targets.", "zoom"],
-				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close).", "view"],
+				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close)."],
 				["BREAK IT", "Hold {LMB} with the crosshair on the lead mark until the drone breaks apart.", "kill"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
@@ -174,9 +174,9 @@ const COURSES := [
 				["BROKEN", "A BROKEN part stops working. Walk to it and hold {fix} until the bar is full.", "broken"],
 				["FIRE", "Fire burns the parts and crew in its room. Hold {fix} in it; an extinguisher ({use} at the red cabinet) is three times faster.", "fire"],
 				["HULL BREACH", "A breach lets the air out. Hold {fix} at the hole to seal it.", "breach"],
-				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down.", "ladder"],
+				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down."],
 				["PEEK", "Hold {peek_deck} or {peek_up} to see the deck below or above without climbing.", "peek"],
-				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up.", "man"],
+				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up."],
 			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
@@ -581,13 +581,15 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	hud.visible = false
 	# Key rows and prompts step aside unless the picture is about them
 	# (vision: no cut text, so what is not the subject is not drawn).
-	# "sheet_keep": any of keys, volley, window, labels.
+	# "sheet_keep": any of keys, volley, window, labels, notice.
 	var keep: Array = st.get("sheet_keep", [])
 	var ctl = lessons[0].ctl() if not lessons.is_empty() else null
 	var hide: Array = []
 	if not keep.has("volley") and ctl:
 		hide.append(ctl.get("_volley_bar"))
 		hide.append(ctl.get("_volley_label"))
+	if not keep.has("notice") and ctl:
+		hide.append(ctl.get("_notice"))
 	var gal = arena.get("galaxy") if arena else null
 	if not keep.has("labels") and gal:
 		hide.append(gal.get("_flat_ctl"))
@@ -657,7 +659,10 @@ func _hud_rects() -> Array:
 		for c in n.get_children():
 			stack.append(c)
 	var out := []
+	var card := Clarity.top_card   # the tutor card: hidden in the still
 	for r in rs:
+		if card.size.x > 0.0 and r.is_equal_approx(card):
+			continue
 		if r.size.x > 2.0 and r.size.y > 2.0 and screen.intersects(r):
 			out.append([r.position.x, r.position.y, r.size.x, r.size.y])
 	return out
