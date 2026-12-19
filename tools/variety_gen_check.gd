@@ -16,9 +16,14 @@ func _init() -> void:
 	var cover_stats := {}
 	var cool_count := {}
 	var home_ratio: Array = []
-	for seed in 200:
+	var n_seeds := int(OS.get_environment("GEN_SEEDS")) if OS.has_environment("GEN_SEEDS") else 200
+	for seed in n_seeds:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
-		if seed < ST.T.size():
+		if OS.has_environment("GEN_TYPE"):
+			# Quick check of one type (dev): every non-home system that type.
+			var kt := OS.get_environment("GEN_TYPE")
+			settings["system_types"] = [kt, kt, kt, kt, kt]
+		elif seed < ST.T.size():
 			var k: String = ST.T.keys()[seed]
 			settings["system_types"] = [k, k, k, k, k]
 		var _t0 := Time.get_ticks_msec()
@@ -121,6 +126,13 @@ func _init() -> void:
 					var st_sh: Vector3 = s.get("station", Vector3.ZERO)
 					if s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
 						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
+				elif str(s.lane.get("shape", "")) == "disc":
+					var scd: float = Gen.shell_score(s)
+					if scd < 0.95:
+						print("FAIL seed %d %s disc: score %.2f (gate to the ring lane through a gap, detour >= 1.2x, cover, no leak)" % [seed, s.type, scd]); fails += 1
+					var st_d: Vector3 = s.get("station", Vector3.ZERO)
+					if s.has("station") and absf(Vector2(st_d.x, st_d.z).length() / Gen.radius_of(s) - float(s.lane.ring)) > float(s.lane.ring_w):
+						print("FAIL seed %d %s disc: exchange not in the ring lane" % [seed, s.type]); fails += 1
 				elif str(s.lane.get("shape", "")) == "fill":
 					var why := fill_why(s)
 					if why != "":
@@ -177,6 +189,11 @@ func _init() -> void:
 	print("features: ", feats)
 	print("home types: ", homes)
 	print("galaxies with a wormhole: %d / 200" % worm)
+	if OS.has_environment("GEN_TYPE"):
+		print("cover: ", cover_stats)
+		print("GEN CHECK %s: %d fails" % [OS.get_environment("GEN_TYPE"), fails])
+		quit(1 if fails > 0 else 0)
+		return
 	# avoid_cool guard (integration): the next match never marks the last
 	# match's standout again, and still has one.
 	var avoid_bad := 0

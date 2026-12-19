@@ -974,7 +974,7 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 ## shape the game measures (GalaxyGen.region_coverage's cell test), filled,
 ## so the map shows the region where it counts (vision: drawn = measured).
 const CLOUD_MAP_GRID := 96
-const CLOUD_MAP_COL := {"dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
 static func _static_cloud(f: Dictionary) -> bool:
@@ -992,9 +992,22 @@ func _cloud_mask(sys: Dictionary) -> Array:
 	m.resize(G * G)
 	m.fill(-1)
 	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
+	# A disc's rock ring (variety disc pattern) is a region too: filled at
+	# its true band, openings left clear (drawn = measured).
+	var rings: Array = sys.features.filter(func(f): return f.get("disc_ring", false))
 	for iz in G:
 		for ix in G:
 			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
+			var rho := Vector2(p.x, p.z).length()
+			for bf in rings:
+				if rho > float(bf.inner) and rho < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
+					var kb := kinds.find("belt")
+					if kb < 0:
+						kinds.append("belt")
+						kb = kinds.size() - 1
+					m[iz * G + ix] = kb
+			if m[iz * G + ix] >= 0:
+				continue
 			for f in fs:
 				var q: Vector3 = p
 				q.y = (f.pos as Vector3).y

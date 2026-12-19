@@ -1154,7 +1154,7 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary"]
 ## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
@@ -1200,7 +1200,7 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 	if FILL_TYPES.has(s.type):
 		_fill_type_region(s, gates, hubs, reach, rng)
 		return
-	if SHELL_TYPES.has(s.type):
+	if SHELL_TYPES.has(s.type) or DISC_TYPES.has(s.type):
 		_shell_type_region(s, gates, hubs, reach, rng)
 		return
 	var gclear := 4000.0
@@ -1547,19 +1547,24 @@ static func _shell_type_region(s: Dictionary, gates: Array, hubs: Array, reach: 
 	var best_state: Array = []
 	for t in SHELL_TRIES:
 		s.features = feats0.duplicate()
-		_shell_try(s, gates, hubs, reach, rng)
+		if DISC_TYPES.has(s.type):
+			_disc_try(s, gates, hubs.duplicate(), reach, rng)
+		else:
+			_shell_try(s, gates, hubs, reach, rng)
 		var sc := shell_score(s)
 		if OS.has_environment("FILL_DEBUG"):
 			print("SHELLTRY %s try %d score %.2f cover %.2f clouds %d band %s gaps %s seed %d" % [s.name, t, sc, float(s.lane.cover), int(s.lane.clouds), str(s.lane.band), str(s.lane.gaps.map(func(a): return int(rad_to_deg(a)))), s.get("seed", -1)])
 		if sc > best_score:
 			best_score = sc
-			best_state = [s.features, s.lane, s.get("fill_tunnels", []), s.get("fill_hub", Vector3.ZERO)]
+			best_state = [s.features, s.lane, s.get("fill_tunnels", []), s.get("fill_hub", Vector3.ZERO), s.get("station", null)]
 		if sc >= 1.0:
 			break
 	s.features = best_state[0]
 	s["lane"] = best_state[1]
 	s["fill_tunnels"] = best_state[2]
 	s["fill_hub"] = best_state[3]
+	if best_state[4] != null:
+		s["station"] = best_state[4]
 
 
 ## 1.0 or more when the shell does its job: every gate reaches the inside
@@ -1633,11 +1638,29 @@ static func shell_thickness(s: Dictionary) -> Array:
 const SHELL_LEAK_N := 160
 static func shell_leak(s: Dictionary) -> Vector3:
 	var R := radius_of(s)
+	var lo: float = float(s.lane.band[0]) * R
+	var hi: float = float(s.lane.band[1]) * R
+	if str(s.lane.get("shape", "")) == "disc":
+		# Disc: the outer ring must hold from outside to the ring lane, the
+		# inner ring from the ring lane to the middle.
+		var rl: float = float(s.lane.ring) * R
+		var w: float = float(s.lane.ring_w) * R
+		var a := _leak(s, hi * 1.02, INF, rl, (hi + rl) * 0.5)
+		if a != Vector3.INF:
+			return a
+		return _leak(s, rl - w * 0.3, rl + w * 0.3, lo * 0.98, (lo + rl) * 0.5)
+	return _leak(s, hi * 1.02, INF, lo * 0.98, (lo + hi) * 0.5)
+
+
+## Flood from free cells with start_lo < rho < start_hi to rho < to_r, with
+## cloud and the gap corridors shut; the leak's cell nearest mid, or INF.
+static func _leak(s: Dictionary, start_lo: float, start_hi: float, to_r: float, mid: float) -> Vector3:
+	var R := radius_of(s)
 	var N := SHELL_LEAK_N
 	var cell := 2.0 * R / float(N)
 	var lo: float = float(s.lane.band[0]) * R
 	var hi: float = float(s.lane.band[1]) * R
-	var mid := (lo + hi) * 0.5
+	var gsegs: Array = s.lane.get("gap_segs", [])
 	var lane: Array = s.features.filter(func(f): return CloudShape.is_cloud(f) and str(f.get("region", "")) == "lane")
 	var free := PackedByteArray()
 	free.resize(N * N)
@@ -1646,7 +1669,11 @@ static func shell_leak(s: Dictionary) -> Vector3:
 			var p := Vector3((float(ix) + 0.5) * cell - R, 0.0, (float(iz) + 0.5) * cell - R)
 			var rho := Vector2(p.x, p.z).length()
 			var fr := 1 if rho < R else 0
-			if fr == 1 and rho > lo * 0.9 and rho < hi * 1.1:
+			if fr == 1 and not gsegs.is_empty():
+				for sg in gsegs:
+					if _seg_dist(sg[0], sg[1], p) < R * (SHELL_GAP + 0.02):
+						fr = 0
+			elif fr == 1 and rho > lo * 0.9 and rho < hi * 1.1:
 				for ga in s.lane.gaps:
 					var u := Vector3(cos(float(ga)), 0.0, sin(float(ga)))
 					if p.dot(u) > 0.0 and absf(p.dot(Vector3(-u.z, 0.0, u.x))) < R * (SHELL_GAP + 0.02):
@@ -1674,6 +1701,9 @@ static func shell_leak(s: Dictionary) -> Vector3:
 					if ((l.inv as Basis) * (rel - (l.c as Vector3))).length() < CloudShape.SOFT:
 						free[i] = 0
 						break
+	for f in s.features:
+		if f.get("disc_ring", false):
+			_stamp_belt(f, free, N, cell, R, 0.0)
 	# BFS from every free cell outside the band.
 	var prev := PackedInt32Array()
 	prev.resize(N * N)
@@ -1683,7 +1713,8 @@ static func shell_leak(s: Dictionary) -> Vector3:
 		if free[i] == 1:
 			var px := (float(i % N) + 0.5) * cell - R
 			var pz := (float(i / N) + 0.5) * cell - R
-			if sqrt(px * px + pz * pz) > hi * 1.02:
+			var r0 := sqrt(px * px + pz * pz)
+			if r0 > start_lo and r0 < start_hi:
 				prev[i] = -1
 				queue.append(i)
 	var head := 0
@@ -1694,7 +1725,7 @@ static func shell_leak(s: Dictionary) -> Vector3:
 		var cz := c / N
 		var px := (float(cx) + 0.5) * cell - R
 		var pz := (float(cz) + 0.5) * cell - R
-		if sqrt(px * px + pz * pz) < lo * 0.98:
+		if sqrt(px * px + pz * pz) < to_r and prev[c] != -1:
 			# Walk back to the cell nearest the band's middle.
 			var best := Vector3.INF
 			var bd := INF
@@ -1878,6 +1909,222 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 		s.features.append(plug)
 		pl += 1
 	s["lane"] = {"kind": kind, "shape": "shell", "cloud_r": half, "cover": region_coverage(s, 48), "clouds": lane.size(), "band": [snappedf(lo_b / R, 0.01), snappedf(hi_b / R, 0.01)], "gaps": gaps}
+
+
+## Disc types (vision group "disc"): a young star's disc as rings, as in
+## HL Tauri. Middle: a thick dust disc round the star with two gaps. Outside
+## it a clear ring lane (a planet's gap) where the exchange sits. Outside the
+## lane a rock belt (solid: cruise drops, boulders) opened only where the
+## disc's gaps are laid, off the gates' bearings. Gate to gate the short way
+## crosses the disc; in, out and across are routes through openings.
+const DISC_TYPES := {"protoplanetary": "dust"}
+const DISC_LANE := 0.05      # ring lane half-width, system radii
+const DISC_BELT_MIN := 0.08  # rock ring width at least this, system radii
+
+static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
+	var R := radius_of(s)
+	var kind: String = DISC_TYPES[s.type]
+	var gate_r := INF
+	for g in gates:
+		gate_r = minf(gate_r, Vector2(g.x, g.z).length())
+	var lo_b := maxf(reach * 1.15 + 3000.0, R * rng.randf_range(0.12, 0.16))
+	var hi_b := gate_r - (ARRIVE_IN + ARRIVE_CLEAR + 400.0) - R * 0.04
+	var W := R * SHELL_GAP
+	var WL := R * DISC_LANE
+	# The lane right at the nearest orbit places may use (the exchange sits
+	# in it), so the rock ring gets the play ring's width.
+	var rl := maxf(lerpf(lo_b, hi_b, rng.randf_range(0.45, 0.52)), inner_orbit(s) + 1500.0)
+	rl = minf(rl, hi_b - WL - R * DISC_BELT_MIN)
+	var ri := rl - WL   # dust disc's outer edge
+	var b_in := rl + WL # rock ring's inner edge
+	var n_gap := 2 if gates.size() <= 2 else 3
+	var out_g: Array = []
+	var in_g: Array = []
+	for tries in 400:
+		if out_g.size() >= n_gap:
+			break
+		var a := rng.randf_range(0.0, TAU)
+		var ok := true
+		for g in gates:
+			if absf(wrapf(a - atan2(g.z, g.x), -PI, PI)) < SHELL_GAP_OFF:
+				ok = false
+		for b in out_g:
+			if absf(wrapf(a - b, -PI, PI)) < TAU / float(n_gap) * 0.6:
+				ok = false
+		if ok:
+			out_g.append(a)
+	for tries in 400:
+		if in_g.size() >= 2:
+			break
+		var a := rng.randf_range(0.0, TAU)
+		var ok := true
+		for b in out_g:
+			if absf(wrapf(a - b, -PI, PI)) < 0.9:
+				ok = false
+		for b in in_g:
+			if absf(wrapf(a - b, -PI, PI)) < PI * 0.6:
+				ok = false
+		if ok:
+			in_g.append(a)
+	var gsegs: Array = []
+	for a in out_g:
+		var u := Vector3(cos(a), 0.0, sin(a))
+		gsegs.append([u * rl, u * (hi_b + R * 0.08)])
+	for a in in_g:
+		var u := Vector3(cos(a), 0.0, sin(a))
+		gsegs.append([u * (lo_b - R * 0.08), u * rl])
+	# The rock ring: one belt, its arcs leaving the openings.
+	var b_mid := (b_in + hi_b) * 0.5
+	var half_open := W / b_mid
+	var sorted_g := out_g.duplicate()
+	sorted_g.sort()
+	var arcs: Array = []
+	for k in sorted_g.size():
+		var a0: float = float(sorted_g[k]) + half_open
+		var a1: float = float(sorted_g[(k + 1) % sorted_g.size()]) - half_open
+		var ln := fposmod(a1 - a0, TAU)
+		if sorted_g.size() == 1:
+			ln = TAU - 2.0 * half_open
+		arcs.append([fposmod(a0, TAU), ln, 0.0])
+	var belt := {"kind": "belt", "pos": Vector3.ZERO, "radius": hi_b, "inner": b_in, "mid": b_mid, "width": hi_b - b_in, "arcs": arcs, "disc_ring": true}
+	# The exchange in the lane, well off every opening.
+	var hub := Vector3(cos(out_g[0] + PI), 0, sin(out_g[0] + PI)) * rl
+	var best_off := -1.0
+	for k in 72:
+		var a := TAU * k / 72.0
+		var off := INF
+		for b in out_g + in_g:
+			off = minf(off, absf(wrapf(a - b, -PI, PI)))
+		if off > best_off:
+			best_off = off
+			hub = Vector3(cos(a), 0, sin(a)) * rl
+	if s.has("station"):
+		var old_st: Vector3 = s.station
+		for hi_i in hubs.size():
+			if (hubs[hi_i] as Vector3).distance_to(old_st) < 1.0:
+				hubs[hi_i] = hub
+		s["station"] = hub
+		s.erase("station_planet")
+	s["fill_tunnels"] = gsegs.map(func(sg): return [sg[0], sg[1]])
+	s["fill_hub"] = hub
+	# Lane edge as a chain (dust keeps clear of the lane).
+	var ring: Array = []
+	var nr := 64
+	for k in nr:
+		var a0 := TAU * k / nr
+		var a1 := TAU * (k + 1) / nr
+		ring.append([Vector3(cos(a0), 0, sin(a0)) * rl, Vector3(cos(a1), 0, sin(a1)) * rl])
+	var segs: Array = gsegs + ring
+	var G := 40
+	var cell := R * 2.0 / float(G)
+	var want := PackedByteArray()
+	want.resize(G * G)
+	for iz in G:
+		for ix in G:
+			var px := (float(ix) + 0.5) * cell - R
+			var pz := (float(iz) + 0.5) * cell - R
+			var rho0 := sqrt(px * px + pz * pz)
+			want[iz * G + ix] = 1 if (rho0 > lo_b and rho0 < ri) else 0
+	var cands: Array = []
+	for k in 900:
+		var a := rng.randf_range(0.0, TAU)
+		var rho := lerpf(lo_b, ri, rng.randf_range(0.25, 0.75))
+		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
+		var room := INF
+		for sg in segs:
+			room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+		var room_o := INF
+		for h in hubs:
+			room_o = minf(room_o, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+		room_o = minf(room_o, rho - (reach * 1.15 + 3000.0))
+		var r := minf((ri - lo_b) * rng.randf_range(0.6, 0.8), minf(room / 0.45, room_o / 0.9))
+		var ls := hash([rng.seed, "disc", k]) % 1000000007
+		var okc := false
+		while r >= R * 0.05:
+			if room >= r * 0.9 or _fill_clear_of(_shell_cloud(kind, r, q, ls), segs, W):
+				okc = true
+				break
+			r *= 0.88
+		if okc:
+			cands.append([q, r, ls])
+	var lane: Array = []
+	for n in SHELL_MAX - SHELL_PLUGS:
+		var best_g := 0
+		var best_c: Array = []
+		for c in cands:
+			var q: Vector3 = c[0]
+			var rr: float = float(c[1]) * 0.8
+			var gain := 0
+			var x0 := clampi(int((q.x - rr + R) / cell), 0, G - 1)
+			var x1 := clampi(int((q.x + rr + R) / cell), 0, G - 1)
+			var z0 := clampi(int((q.z - rr + R) / cell), 0, G - 1)
+			var z1 := clampi(int((q.z + rr + R) / cell), 0, G - 1)
+			for iz in range(z0, z1 + 1):
+				var dz := (float(iz) + 0.5) * cell - R - q.z
+				for ix in range(x0, x1 + 1):
+					var dx := (float(ix) + 0.5) * cell - R - q.x
+					if dx * dx + dz * dz < rr * rr:
+						gain += want[iz * G + ix]
+			if gain > best_g:
+				best_g = gain
+				best_c = c
+		if best_g < 2:
+			break
+		var q2: Vector3 = best_c[0]
+		var rr2: float = float(best_c[1]) * 0.8
+		for iz in G:
+			for ix in G:
+				var dx := (float(ix) + 0.5) * cell - R - q2.x
+				var dz := (float(iz) + 0.5) * cell - R - q2.z
+				if dx * dx + dz * dz < rr2 * rr2:
+					want[iz * G + ix] = 0
+		q2.y = rng.randf_range(-0.05, 0.05) * float(best_c[1])
+		var cl := _shell_cloud(kind, best_c[1], q2, best_c[2])
+		cl.erase("shell")
+		cl["disc"] = true
+		lane.append(cl)
+	# The disc owns its band: other static clouds and belts in it go.
+	var keep: Array = []
+	for f in s.features:
+		var swallowed := false
+		if str(f.kind) == "belt":
+			swallowed = true
+		elif CloudShape.is_cloud(f) and f.has("pos") and str(f.kind) != "ion_storm":
+			var frho := Vector2(f.pos.x, f.pos.z).length()
+			if not f.has("orbit") and not f.has("motion") and frho - float(f.radius) < hi_b:
+				swallowed = true
+		if not swallowed:
+			keep.append(f)
+	s.features = keep
+	s.features.append_array(lane)
+	s.features.append(belt)
+	s["lane"] = {"kind": kind, "shape": "disc", "band": [lo_b / R, hi_b / R], "gaps": out_g + in_g, "gap_segs": gsegs, "ring": rl / R, "ring_w": WL / R}
+	var pl := 0
+	while lane.size() < SHELL_MAX:
+		var lk := shell_leak(s)
+		if lk == Vector3.INF or Vector2(lk.x, lk.z).length() > rl:
+			break   # the rock ring is laid exactly; only the dust gets plugs
+		var room := INF
+		for sg in segs:
+			room = minf(room, _seg_dist(sg[0], sg[1], lk) - W)
+		var room_o := INF
+		for h in hubs:
+			room_o = minf(room_o, Vector2(lk.x - h.x, lk.z - h.z).length() - 2500.0)
+		var r := minf((ri - lo_b) * 0.5, minf(room / 0.45, room_o / 0.9))
+		var ls := hash([rng.seed, "discplug", pl]) % 1000000007
+		while r >= R * 0.03:
+			if room >= r * 0.9 or _fill_clear_of(_shell_cloud(kind, r, lk, ls), segs, W):
+				break
+			r *= 0.88
+		if r < R * 0.03:
+			break
+		var plug := _shell_cloud(kind, r, lk, ls)
+		plug.erase("shell")
+		plug["disc"] = true
+		lane.append(plug)
+		s.features.append(plug)
+		pl += 1
+	s["lane"] = {"kind": kind, "shape": "disc", "cloud_r": (ri - lo_b) * 0.5, "cover": region_coverage(s, 48), "clouds": lane.size(), "band": [snappedf(lo_b / R, 0.01), snappedf(hi_b / R, 0.01)], "gaps": out_g + in_g, "gap_segs": gsegs, "ring": rl / R, "ring_w": WL / R}
 
 
 static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
@@ -2538,9 +2785,22 @@ static func _fill_clear_of(f: Dictionary, segs: Array, w: float) -> bool:
 	return true
 
 
+## A disc's rock ring blocks its cells (openings stay free).
+static func _stamp_belt(f: Dictionary, free: PackedByteArray, N: int, cell: float, o0: float, clear: float) -> void:
+	for iz in N:
+		for ix in N:
+			var i := iz * N + ix
+			if free[i] == 0:
+				continue
+			var p := Vector3((float(ix) + 0.5) * cell - o0, 0.0, (float(iz) + 0.5) * cell - o0)
+			var rho := Vector2(p.x, p.z).length()
+			if rho > float(f.inner) - clear and rho < float(f.radius) + clear and BeltField.arc_k(f, p, clear) > 0.5:
+				free[i] = 0
+
+
 static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true, lo_frac := -1.0, clear := 1500.0, path_out = null) -> float:
 	var R := radius_of(s)
-	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane") if with_region else []
+	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane" or f.get("disc_ring", false)) if with_region else []
 	var N := 48
 	var cell := R * 2.2 / float(N)
 	# The grid is shifted by an odd share of a cell: Outposts (0.55 R) and
@@ -2568,6 +2828,9 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 		var fz: float = f.pos.z
 		if str(f.get("shape", "")) == "fill":
 			_stamp_lobes(f, free, N, cell, o0, clear)
+			continue
+		if f.get("disc_ring", false):
+			_stamp_belt(f, free, N, cell, o0, clear)
 			continue
 		var rr: float = float(f.radius) * 0.9 + clear
 		var x0 := clampi(int((fx - rr + o0) / cell) - 1, 0, N - 1)
