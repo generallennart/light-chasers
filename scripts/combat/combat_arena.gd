@@ -4939,6 +4939,8 @@ func _run_crew_test() -> void:
 		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
 	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
 		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
+	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
+		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
 	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
 		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
