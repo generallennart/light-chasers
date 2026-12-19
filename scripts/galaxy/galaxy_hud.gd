@@ -199,29 +199,34 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var c := area.get_center()
 	var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
 	var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
-	var e := c + dir * minf(tx, ty)
+	var e0 := c + dir * minf(tx, ty)
 	var side := dir.orthogonal()
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	# The arrow and its words are ONE piece (vision, QA r15: the words had
+	# stepped above the weapon bar while the arrow stayed under its corner).
+	# Together they step inward, away from the edge, until the whole piece
+	# keeps the panel margin.
+	var step := Vector2(0, -1.0 if dir.y > 0.0 else 1.0) if absf(dir.y) >= absf(dir.x) else Vector2(-signf(dir.x), 0)
+	var e := e0
+	var tp := Vector2.ZERO
+	var tr := Rect2()
+	for st in 12:
+		e = e0 + step * 24.0 * st
+		# Words inside the screen, clear of the arrow, on a plate (vision, Core
+		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
+		tp = e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
+		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
+		tr = Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
+		if not Clarity.under_hud(piece.grow(GOAL_MARGIN)):
+			break
 	var tri := PackedVector2Array([e + dir * 14.0, e - dir * 8.0 + side * 10.0, e - dir * 8.0 - side * 10.0])
 	draw_colored_polygon(tri, col)
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
-	# Words inside the screen, clear of the arrow, on a plate (vision, Core
-	# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var tp := e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
-	tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
-	var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
-	# Never on a panel (QA r15 still: "CORE 420 m" lay on the weapon bar's
-	# right end): the words step inward, away from the edge the arrow is on.
-	var inward := -1.0 if dir.y > 0.0 else 1.0
-	for st in 10:
-		if not Clarity.under_hud(tr.grow(GOAL_MARGIN)):
-			break
-		tp.y += 24.0 * inward
-		tr.position.y += 24.0 * inward
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_text_c(tp, text, 14, col)
-	Clarity.add_mark(tr)
+	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 
 
 # --- Compass and status --------------------------------------------------------
