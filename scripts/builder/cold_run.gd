@@ -393,8 +393,28 @@ func _run_big() -> void:
 		await _wait(1.5)
 		_log("hovers the medbay's front edge: door spot %s" % (b._hover_door != null))
 		await _click(a.lerp(n, 0.5))
-		await _wait(1.0)
+		await _wait(1.5)
 		_log("clicked: status '%s'" % _status())
+		# Tries another wall of the medbay, as a player would.
+		var sz := DesignLib.footprint("medbay", 0)
+		var found := false
+		for dx in sz.x:
+			for dz in sz.z:
+				var c := med + Vector3i(dx, 0, dz)
+				for fr: Vector2 in [Vector2(-0.4, 0), Vector2(0.4, 0), Vector2(0, -0.4), Vector2(0, 0.4)]:
+					var v: Dictionary = b._door_verdict(c, fr)
+					if found or not v.ok or v.has:
+						continue
+					found = true
+					var pt: Vector2 = _cell(c) + fr * b._ed_cs
+					await _move(pt)
+					await _wait(1.5)
+					_log("hovers another medbay wall: card '%s'" % v.head)
+					await _click(pt)
+					await _wait(1.0)
+					_log("clicked: status '%s'" % _status())
+		if not found:
+			_log("no other medbay wall takes a door")
 	await _press("Doors")
 	await _wait(1.0)
 	# CHECKS: Fix what offers a Fix (up to three).
