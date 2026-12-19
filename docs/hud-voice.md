@@ -97,6 +97,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | solid belt | `ASTEROID BELT · mining fields, crowded flying` | ASTEROID BELT | - |
 | debris ring | `DEBRIS RING · boulders, crowded flying` | DEBRIS RING | - |
 | shards | `SHATTERED BELT · dense ferrite, tight lanes` | SHATTERED BELT | - |
+| disc rock ring (protoplanetary outer ring, disc_ring) | `ROCK RING · solid, fly through the gaps` | ROCK RING | PhenomenaArt.belt_line (one source for label + map) |
 | pulsar beams | `PULSAR BEAM · sweeps round, hits hard` | PULSAR BEAM | - |
 | flare reach | `FLARE REACH · flares hit shields` | FLARE REACH | - |
 | magnetar field | `MAGNETAR FIELD · switches parts off` | MAGNETAR FIELD | - |

@@ -3219,4 +3219,18 @@ func take_galaxy_shots(prefix: String) -> void:
 			# label's leader or dot touches another label.
 			var bad: Array = galaxy.leader_faults()
 			print("LEADER GUARD %s (%d labels)" % ["PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad), galaxy._flat_labels.size()])
+			# A disc's rock ring is named ROCK RING on its world label (one
+			# source, PhenomenaArt.belt_line; it read SHATTERED BELT before).
+			var rings := 0
+			var ring_ok := 0
+			for sy in galaxy.data.systems:
+				for f in sy.features:
+					if f.get("disc_ring", false):
+						rings += 1
+						for n in galaxy.find_children("*", "Label3D", true, false):
+							if n.get_meta("ring_f", {}) == f and str(n.text).begins_with("ROCK RING"):
+								ring_ok += 1
+								break
+			if rings > 0:
+				print("RING WORDS %s (%d of %d rock rings)" % ["PASS" if ring_ok == rings else "FAIL", ring_ok, rings])
 	get_tree().quit(0)

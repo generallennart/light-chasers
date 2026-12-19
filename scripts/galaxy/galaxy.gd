@@ -624,10 +624,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
 				# A shattered belt (broken arcs, shards) says so: name plus what
 				# it does to you, from the system's own tl;dr (vision, art r1).
-				var shattered: bool = f.has("arcs") or f.has("shards")
-				# "dense ferrite": the most pockets of any type (30-40) and ferrite
-				# 8 of its 9 material shares (system_types "shattered").
-				var btxt := "SHATTERED BELT · dense ferrite, tight lanes" if shattered else "ASTEROID BELT · mining fields, crowded flying"
+				# A disc's ring is ROCK RING (PhenomenaArt.belt_line, one source).
+				var btxt := PhenomenaArt.belt_line(f)
 				var bl := PhenomenaArt.label(btxt, Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
 				# The declutter moves it each frame to the band where you look,
 				# on an arc (never a gap), with a leader down to the rocks.

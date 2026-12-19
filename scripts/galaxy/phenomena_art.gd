@@ -8,6 +8,21 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
+## A belt's one name and its world line (label, map word; vision: one name
+## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
+## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
+static func belt_line(f: Dictionary) -> String:
+	if f.get("disc_ring", false):
+		return "ROCK RING · solid, fly through the gaps"
+	if f.has("arcs") or f.has("shards"):
+		# "dense ferrite": the most pockets of any type (30-40) and ferrite
+		# 8 of its 9 material shares (system_types "shattered").
+		return "SHATTERED BELT · dense ferrite, tight lanes"
+	return "ASTEROID BELT · mining fields, crowded flying"
+
+
+static func belt_name(f: Dictionary) -> String:
+	return belt_line(f).get_slice(" · ", 0)
 static func region_name(kind: String, sys_type: String, shell := false) -> String:
 	if kind == "dust" and sys_type == "carbon_star":
 		return "SOOT CLOUD"

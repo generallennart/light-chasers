@@ -1214,6 +1214,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 					if k % 2 == 0:
 						draw_arc(c, rr, TAU * k / 20.0, TAU * (k + 1) / 20.0, 3, col, 1.0)
 		var name: String = fd.get("name", f.kind)
+		# A belt's map word is its world name (ROCK RING, SHATTERED BELT).
+		if str(f.kind) == "belt":
+			name = PhenomenaArt.belt_name(f)
 		if not seen.has(name):
 			seen[name] = true
 			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9))
