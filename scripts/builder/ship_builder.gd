@@ -2722,6 +2722,16 @@ func _build_ui() -> void:
 	_checks.add_theme_font_size_override("bold_font_size", 13)
 	_checks.meta_underlined = false
 	_checks.meta_clicked.connect(_on_check_meta)
+	# Inner padding, so the START HERE outline round CHECKS never touches a word.
+	var pad := StyleBoxEmpty.new()
+	pad.content_margin_left = 8
+	pad.content_margin_right = 8
+	pad.content_margin_bottom = 4
+	_checks.add_theme_stylebox_override("normal", pad)
+	var tpad := StyleBoxEmpty.new()
+	tpad.content_margin_left = 8
+	tpad.content_margin_top = 4
+	checks_title.add_theme_stylebox_override("normal", tpad)
 	_checks.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_must = Control.new()
 	_must.custom_minimum_size = Vector2(300, 22)
@@ -3393,7 +3403,7 @@ func _ed_fit() -> void:
 		hi = Vector2(maxf(hi.x, v.x + 2), maxf(hi.y, v.y + 2))
 	var span := hi - lo + Vector2.ONE
 	# Room at the top for a guide card (Build School or START HERE).
-	var top := maxf(_hover_y(), 112.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)
+	var top := maxf(_hover_y(), 132.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)
 	# And at the foot for the key hints, where the cursor card docks.
 	var foot := 66.0
 	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top - foot) / span.y), 6.0, 56.0)
@@ -5372,11 +5382,17 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	var lines := [
 		["1", "Pick a part on the left."],
 		["2", "Click the grid to place it. Right-click removes it."],
-		["3", "Click Fix by each orange line in CHECKS (right), then TEST FLIGHT."],
+		["3", "Clear the orange lines in CHECKS (right): Fix where offered. Then TEST\u00a0FLIGHT."],
 	]
 	var at := _fs_step()
 	var w := minf(520.0, ed.size.x - 40.0)
-	var h := 30.0 + lines.size() * 20.0
+	# A long step wraps to a second line rather than being cut.
+	var lh: Array[float] = []
+	var h := 30.0
+	for l in lines:
+		var n := ceilf(font.get_multiline_string_size(l[1], HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, 13).y / font.get_height(13) - 0.01)
+		lh.append(maxf(1.0, n) * 17.0 + 3.0)
+		h += lh[-1]
 	var r := Rect2((ed.size.x - w) * 0.5, 8.0, w, h)
 	ed.draw_rect(r, Color(0.035, 0.05, 0.085, 0.94))
 	ed.draw_rect(r, Color("f0e442"), false, 2.0)
@@ -5385,8 +5401,10 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	# Close: the card stays closed (Learn brings help back).
 	_fs_close = Rect2(r.end.x - 26.0, r.position.y + 4.0, 20.0, 18.0)
 	ed.draw_string(font, _fs_close.position + Vector2(5, 14), "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.7, 0.78, 0.9))
+	var y := r.position.y + 38.0
 	for i in lines.size():
-		var y := r.position.y + 38.0 + i * 20.0
+		if i > 0:
+			y += lh[i - 1]
 		var c := Vector2(r.position.x + 18.0, y - 5.0)
 		var done := i < at
 		if done:
@@ -5396,7 +5414,7 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 		else:
 			ed.draw_circle(c, 8.0, Color("f0e442"))
 			ed.draw_string(font, Vector2(r.position.x + 14.0, y), lines[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK)
-		ed.draw_string(font, Vector2(r.position.x + 34.0, y), lines[i][1], HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, 13, Color(0.6, 0.66, 0.75) if done else Color(0.9, 0.93, 0.98))
+		ed.draw_multiline_string(font, Vector2(r.position.x + 34.0, y), lines[i][1], HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, 13, -1, Color(0.6, 0.66, 0.75) if done else Color(0.9, 0.93, 0.98))
 	return r.end.y
 
 
@@ -5487,7 +5505,8 @@ func _place_checks_glow() -> void:
 	var on: bool = _fs_step() == 2 and _checks.is_visible_in_tree()
 	_checks_glow.visible = on
 	if on:
-		var r := _checks_title.get_global_rect().merge(_checks.get_global_rect()).grow(4.0)
+		# Same inner padding as the START HERE card: clear of every word.
+		var r := _checks_title.get_global_rect().merge(_checks.get_global_rect()).grow_individual(0.0, 4.0, 0.0, 4.0)
 		if _rscroll:
 			r = r.intersection(_rscroll.get_global_rect())
 		_checks_glow.global_position = r.position
@@ -5702,14 +5721,14 @@ func _fix_issue(i: int) -> void:
 ## needs (shape, not colour, tells which).
 func _draw_musts() -> void:
 	var font := ThemeDB.fallback_font
-	var x := 0.0
+	var x := 8.0   # inner padding, as the CHECKS text
 	var y := 0.0
 	var h := 22.0
 	var fs := 12
 	for m in _musts:
 		var w := font.get_string_size(m[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 30.0
-		if x + w > _must.size.x and x > 0.0:
-			x = 0.0
+		if x + w > _must.size.x - 8.0 and x > 8.0:
+			x = 8.0
 			y += h + 4.0
 		var r := Rect2(x, y, w, h)
 		var ok: bool = m[1]
