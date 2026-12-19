@@ -1821,6 +1821,25 @@ func run_cruise_test() -> void:
 		return fail.call("a running cruise stopped when a fight began under a held key")
 	ship.set_meta("last_fire", -100.0)
 	await run.call(0.0, 1.0, 1.0)
+	# QA r14 guard: a Shift held from a fight into calm space must not stay a
+	# boost with no reason (409 reasonless boost frames, cruise never came).
+	ship.remove_meta("fight_until")
+	ship.set_meta("last_fire", Defs.game_time())
+	ship.set_meta("test_helm", helm.call(true))
+	for k in 10:
+		await get_tree().physics_frame
+	if not ship.shift_boost:
+		return fail.call("Shift held in a fight did not boost")
+	ship.set_meta("last_fire", -100.0)
+	ship.remove_meta("fight_until")
+	for k in 40:
+		ship.set_meta("test_helm", helm.call(true))
+		await get_tree().physics_frame
+		if ship.shift_boost and ShipSystems._fight_why(ship, arena).strip_edges() == "" and float(ship.get_meta("fight_until", -1.0)) <= Defs.game_time():
+			return fail.call("a held Shift kept boosting after the fight ended (no reason)")
+	print("cruise: a held boost ends with the fight")
+	ship.set_meta("test_helm", helm.call(false))
+	await run.call(0.0, 1.0, 1.0)
 	var npc = null
 	for id in arena.ships:
 		var o = arena.ships[id]

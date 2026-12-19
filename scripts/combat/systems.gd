@@ -1456,6 +1456,11 @@ static func shift_fight(s: Node, arena: Node) -> bool:
 ## press made outside a fight.
 static func shift_boosts(s: Node, arena: Node, held: bool) -> bool:
 	if held and s.get_meta("shift_was_held", false):
+		# A held boost ends with the fight (QA r14: a Shift held from a fight
+		# into calm space boosted for 150 s and cruise never came; bots hold
+		# their cruise input the same way). A held cruise stays a cruise.
+		if s.shift_boost and not shift_fight(s, arena):
+			return false
 		return s.shift_boost
 	s.set_meta("shift_was_held", held)
 	return shift_fight(s, arena) if (Defs.CRUISE_FIGHT_LOCK or arena.get("galaxy") == null) else false
