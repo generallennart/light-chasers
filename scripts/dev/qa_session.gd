@@ -791,7 +791,7 @@ func plan_route(from: Vector3, to: Vector3) -> Array:
 	var sid: int = gx.system_of(from)
 	var sy: Dictionary = gx.system(sid)
 	var dust := _dust_dicts(sy)
-	if dust.is_empty() or not _line_dusty(from, to):
+	if _raw_dust or dust.is_empty() or not _line_dusty(from, to):
 		return [to]
 	var R: float = GalaxyGen.radius_of(sy) * 1.15
 	var cell := 2.0 * R / NAV_N
@@ -883,7 +883,12 @@ func nav_to(p: Vector3) -> Vector3:
 	return _plan[0] if not _plan.is_empty() else p
 
 
+var _raw_dust := "--qa-raw-dust" in OS.get_cmdline_user_args()   # let the game's own cruise stop act
+
+
 func dust_guard() -> bool:
+	if _raw_dust:
+		return false
 	var s = ship()
 	if s == null:
 		return false
@@ -995,7 +1000,7 @@ func phase_travel(secs: float) -> void:
 			continue
 		# Hold Shift to cruise while far from the jump point (v0.15: Shift
 		# cruises, Space only jumps).
-		var want_cruise: bool = d > maxf(1500.0, ship().velocity.length() * 8.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < 30.0
+		var want_cruise: bool = d > maxf(3000.0, ship().velocity.length() * 16.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < 30.0
 		if ship().jump_charge > 0.0 and not (at_gate and d_jp < gx.JUMP_RANGE):
 			qa("unwanted_jump_charge", {"here": here, "to": r[0], "charge": snappedf(ship().jump_charge, 0.01)})
 			await tap(KEY_SPACE)
@@ -1309,7 +1314,7 @@ func cruise_toward(p: Vector3) -> float:
 	var d := steer_to(wp)
 	if dust_guard():
 		return d
-	var want: bool = ship().global_position.distance_to(p) > maxf(3000.0, ship().velocity.length() * 8.0) \
+	var want: bool = ship().global_position.distance_to(p) > maxf(3000.0, ship().velocity.length() * 16.0) \
 		and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < 30.0
 	if want != _cruising:
 		_cruising = want
@@ -1323,6 +1328,56 @@ func cruise_off() -> void:
 	if _cruising:
 		_cruising = false
 		key(KEY_SHIFT, false)
+
+
+## Test-lab shortcut (the "rich" lab: bank and fast prints): print a real
+## ship at the yard, then take its helm like the yard's "Join X as PILOT".
+func core_ship(name: String) -> void:
+	var eco = arena.economy
+	if eco == null:
+		return
+	Net.settings.econ_bank = 1000000
+	var my_team: int = me().get("team", 0)
+	var b = _base_of(my_team)
+	# The design's whole bill, as a rich lab team would have it in its bays.
+	var bill := {}
+	for c in DesignLib.get_design(name).cells:
+		EconDefs.add_to(bill, eco._part_cost_full(c[0]), 1)
+	for m in bill:
+		eco.team_store(my_team, m, float(bill[m]) * 1.1)
+	qa("core_ship", {"bill": bill, "have": eco.team_refined(my_team)})
+	eco.request_print(name)
+	qa("core_ship", {"print": name})
+	var t0 := now_s()
+	var id := -1
+	while now_s() - t0 < 400.0 and id < 0:
+		await wait(1.0)
+		if int(now_s() - t0) % 10 == 0:
+			# Bays are small: top the bill up as the frame uses it.
+			for m in bill:
+				if float(eco.team_refined(my_team).get(m, 0.0)) < float(bill[m]) * 0.2:
+					eco.team_store(my_team, m, float(bill[m]) * 0.5)
+		if int(now_s() - t0) % 20 == 0:
+			var js: Array = eco.prints.filter(func(j): return j.team == my_team)
+			qa("core_ship_wait", {"prints": js.map(func(j): return [j.design, j.started, snappedf(j.left, 1.0), j.next]),
+				"have": eco.team_refined(my_team), "next_cost": js[0].costs[js[0].next] if not js.is_empty() and js[0].next < js[0].costs.size() else {}})
+		for k in arena.ships:
+			var s = arena.ships[k]
+			if s and s.alive and s.team == my_team and str(s.design.get("name", "")) == name:
+				id = k
+	if id < 0:
+		qa("core_ship", {"note": "print never finished"})
+		return
+	await wait(3.0)
+	arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(2.0)
+	var bots := []
+	for p in arena.crew:
+		if arena.crew[p].get("ship", -1) == id:
+			bots.append([p, arena.crew[p].get("seat", "")])
+	qa("core_ship", {"ship": name, "id": id, "secs": roundi(now_s() - t0), "crew": bots, "me": me().get("seat", "")})
+	await shot("core_ship")
 
 
 func s_full() -> bool:
@@ -1405,6 +1460,9 @@ func _run() -> void:
 		get_tree().quit(0)
 		return
 	if "--qa-core" in OS.get_cmdline_user_args():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--qa-core-ship="):
+				await core_ship(a.trim_prefix("--qa-core-ship="))
 		while now_s() < qa_secs:
 			if not alive_on_ship() or ship() == null:
 				stats.deaths += 1
