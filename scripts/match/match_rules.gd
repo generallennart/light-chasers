@@ -2815,6 +2815,8 @@ func take_galaxy_shots(prefix: String) -> void:
 					at += Vector3(0, Rs * Galaxy.PLANE_H * lim_at, 0)
 				galaxy.place(s, sy.id, at)
 				s.look_at(aim, Vector3.UP)
+				if "--shot-limit-up" in OS.get_cmdline_user_args():
+					s.look_at(s.global_position + Vector3(aim.x - at.x, 0, aim.z - at.z).normalized() + Vector3(0, 0.6, 0), Vector3.UP)   # nose outward (clarity: greyed SHIFT)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
 				print("[shot] tunnel of %s (%s) at %.2f R" % [sy.name, sy.type, 0.55 * g.length() / GalaxyGen.radius_of(sy)])
