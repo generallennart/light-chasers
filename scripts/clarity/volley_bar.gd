@@ -56,7 +56,14 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## False while the bar draws nothing (a seat without guns): the status line
+## then takes the bar's place, so a gunless ship's action line ("HOLD K:
+## detonate") sits where every other ship has its weapons (vision 19 Dec).
+var shows := false
+
+
 func _draw() -> void:
+	shows = false
 	var ship := _ship()
 	if ship == null:
 		return
@@ -68,6 +75,7 @@ func _draw() -> void:
 			guns.append(i)
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar
+	shows = true
 	var full: float = ship.seat_full_charge(seat)
 	# Which guns can actually fire at the target right now (weapons thread:
 	# firing arcs, own parts in the way).

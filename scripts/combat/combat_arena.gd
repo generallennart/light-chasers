@@ -4862,6 +4862,9 @@ func _run_crew_test() -> void:
 		fails.append("pilot keys: no SPACE line on a ship that cannot jump, until the key is pressed")
 	if not ph19.contains("Clarity.under_hud_row(r, _row_back)") or not ph19.contains("cx = _fly_cx(cx, y)"):
 		fails.append("pilot keys: the travel row is placed first (the status line steps clear of it), and the bottom row starts clear of the ship bar")
+	var pc19: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not vb19.contains("var shows := false") or not pc19.contains("_volley_bar.visible and _volley_bar.shows"):
+		fails.append("status line: on a seat without guns it takes the weapon bar's place (bottom centre), not a place above an empty bar")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")

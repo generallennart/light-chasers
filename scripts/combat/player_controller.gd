@@ -393,10 +393,10 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(640, 0)
 		_volley_label.size = Vector2(640, 0)
 		var lift := 100.0 if (pilot_locked() or acro) else (64.0 if _my().get("seat", "") == "helm" else 20.0)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			lift += 104.0
 		var bottom := vs.y - lift
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# The bar draws its head word ("VOLLEY READY") just above its own
 			# rect: stay clear of it (QA r3: SPACE note sat on that line).
 			bottom = minf(bottom, _volley_bar.global_position.y - 24.0)
@@ -411,7 +411,7 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(w, 0)
 		_volley_label.size = Vector2(w, 0)
 		_volley_label.position = Vector2(x0, vs.y - 20.0 - _volley_label.get_combined_minimum_size().y)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# Above the volley bar, never on top of its lines.
 			_volley_label.custom_minimum_size = Vector2(_volley_bar.size.x, 0)
 			_volley_label.size = Vector2(_volley_bar.size.x, 0)
@@ -423,7 +423,7 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# Above the weapon bar and its head word, never across it (QA
 			# r10: "PILOT LOCKED ON ..." covered the bar in the gun seat).
 			_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -444,7 +444,9 @@ func _place_volley_label() -> void:
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
 		var sr: Rect2 = Clarity.own_ship_rect
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		# own_ship_rect is written with the travel row: while that row is not
+		# drawn (locked on) it is stale and would push the line off for nothing.
+		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 and Clarity.travel_row_on() else Rect2()
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
 		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
@@ -468,7 +470,7 @@ func _place_volley_label() -> void:
 				tries.append(plate.position.y + 26.0 * (st + 1))
 			for st in 16:
 				tries.append(plate.position.y - 26.0 * (st + 1))
-			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible else vs.y
+			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible and _volley_bar.shows else vs.y
 			for ty in tries:
 				var cand := Rect2(Vector2(plate.position.x, ty), plate.size)
 				var blocked := false
