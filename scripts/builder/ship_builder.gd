@@ -1352,6 +1352,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 	# are (they hide meanwhile; they are in KEY too). Vision 2026-12-18.
 	var bottom := ed.size.y - 66.0
 	var solid: Array[Rect2] = [keep.grow(4.0)]
+	if _first_steps_left() > 0 and _first_steps_bottom > 0.0:
+		solid.append(Rect2(0, 0, ed.size.x, _first_steps_bottom + 4.0))   # START HERE stays readable
 	# Off deck 0 the deck below shows through, shaded: that is what you build
 	# on, so the card keeps off it too (vision cold run 2026-12-18).
 	var under := _base_deck() if layer != 0 else layer
@@ -2015,6 +2017,25 @@ func _deck_span() -> Vector2i:
 	return Vector2i(maxi(lo - 1, -MAX_BOUNDS.y), mini(hi + 1, MAX_BOUNDS.y))
 
 
+## SIDE VIEW FOLD (vision 2026-12-19): while the ship has one deck the side
+## strip is a one-line header and its height goes to the grid. It opens on a
+## click, by itself once a second deck has a part or you go to another deck,
+## and never folds again by itself until New or Load (a deck visit or a
+## click keeps it open).
+const SIDE_FOLD_H := 30.0
+var _side_open := false
+
+
+func _side_folded() -> bool:
+	if _side_open or layer != 0 or (_guide != null and _guide.active()):
+		return false
+	for p in _owner:
+		if p.y != 0 and not _auto.has(_owner[p]):
+			_side_open = true   # a second deck has a part: stays open
+			return false
+	return true
+
+
 func _side_geom() -> Dictionary:
 	var span := _deck_span()
 	var z0 := -4
@@ -2037,6 +2058,10 @@ func _draw_side() -> void:
 	var font := ThemeDB.fallback_font
 	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.02, 0.03, 0.05, 0.97))
 	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.45, 0.65, 1.0, 0.8), false, 2.0)
+	if _side_folded():
+		sd.draw_string(font, Vector2(10, 20), "SIDE VIEW", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
+		sd.draw_string(font, Vector2(96, 20), "one deck so far  ·  E: build on the deck above  ·  click to open", HORIZONTAL_ALIGNMENT_LEFT, sd.size.x - 106.0, 13, Color(0.85, 0.9, 1.0, 0.8))
+		return
 	sd.draw_string(font, Vector2(10, 21), "SIDE VIEW  (click a deck)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
 	sd.draw_string(font, Vector2(250, 21), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5, 0.95))
 	# What each (deck, column) holds, seen from the side: the most important part wins.
@@ -2098,6 +2123,10 @@ func _side_input(event: InputEvent) -> void:
 		_set_layer(layer - 1)
 		return
 	if b != MOUSE_BUTTON_LEFT:
+		return
+	if _side_folded():
+		_side_open = true
+		_relayout()
 		return
 	var g := _side_geom()
 	var pos: Vector2 = event.position
@@ -3177,6 +3206,9 @@ func _set_facing(f: String) -> void:
 
 func _set_layer(l: int) -> void:
 	layer = clampi(l, -MAX_BOUNDS.y, MAX_BOUNDS.y)
+	if layer != 0 and not _side_open:
+		_side_open = true   # another deck: the side view opens and stays
+		_relayout.call_deferred()
 	_layer_label.text = "Deck %d%s" % [layer, "  (crew)" if layer == 0 else ""]
 	if _deck_title:
 		_deck_title.text = " " + _deck_label(layer)
@@ -3202,6 +3234,8 @@ func _set_paint(key: String, v: int) -> void:
 
 ## Side strip height for the decks it shows.
 func _side_height() -> float:
+	if _side_folded():
+		return SIDE_FOLD_H
 	var g := _side_geom()
 	var h: float = g.top + g.rows * _side_row + 8.0
 	# A lesson card in the side view's place gets the room it needs.
@@ -4574,6 +4608,7 @@ func _apply_design(d: Dictionary) -> void:
 
 func _load(n: String) -> void:
 	var d := DesignLib.get_design(n)
+	_side_open = false
 	_apply_design(d)
 	_undo.clear()
 	_redo.clear()
@@ -4596,6 +4631,7 @@ func _unsaved_pick() -> void:
 
 func _new() -> void:
 	_snapshot()
+	_side_open = false
 	cells.clear()
 	_auto.clear()
 	_suppressed.clear()
@@ -5049,6 +5085,17 @@ func _selftest_decks(fails: Array) -> void:
 	_set_layer(0)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# One-deck ship: the side view is a folded header; a click opens it.
+	if not _side_folded() or absf(_side.size.y - SIDE_FOLD_H) > 1.0:
+		fails.append("side view not folded for a one-deck ship (h %.0f)" % _side.size.y)
+	var ev0 := InputEventMouseButton.new()
+	ev0.button_index = MOUSE_BUTTON_LEFT
+	ev0.pressed = true
+	ev0.position = Vector2(120, 15)
+	_side_input(ev0)
+	await get_tree().process_frame
+	if _side_folded():
+		fails.append("a click on the folded side view did not open it")
 	var g := _side_geom()
 	var row_y: float = g.top + (g.hi - 1) * _side_row + _side_row * 0.5
 	var ev := InputEventMouseButton.new()
