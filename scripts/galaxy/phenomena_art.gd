@@ -2006,7 +2006,8 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var tint: Vector3 = [Vector3(0.74, 0.64, 0.52), Vector3(0.7, 0.6, 0.5), Vector3(0.78, 0.64, 0.48)][rng.randi() % 3]
 	var pm := PlaneMesh.new()
 	pm.size = Vector2.ONE * outer * 2.1
-	var layers := [0.0] if Quality.low() else [-1.0, 0.0, 1.0]
+	var ring: bool = f.get("disc_ring", false)
+	var layers := ([] if ring else [0.0]) if Quality.low() else ([] if ring else [-1.0, 0.0, 1.0])
 	for ly in layers:
 		var mi := MeshInstance3D.new()
 		mi.mesh = pm
@@ -2031,7 +2032,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(mi)
 	# Far rocks: specks in clumps round the ring.
-	var count := 700 if Quality.low() else 2200
+	var count := 0 if ring else (700 if Quality.low() else 2200)
 	var q := QuadMesh.new()
 	q.size = Vector2(1, 1)
 	var mm := MultiMesh.new()
@@ -2107,7 +2108,12 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	# read from the gate; BeltBoulders skips them up close.
 	if not (f.get("shards", []) as Array).is_empty():
 		n.add_child(_belt_shards(f.shards, seed))
+	if ring:
+		# Rock ring (vision r2): separate rocks past the real ones, with dust
+		# that closes the view some km in; no flat band or painted specks.
+		n.add_child(RingField.make(f, seed))
 	return n
+
 
 
 ## The shattered belt's shards: jagged rock meshes fitted inside their bodies,
