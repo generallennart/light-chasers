@@ -1155,7 +1155,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
 	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
 	m.set_shader_parameter("rim_lit", float(opts.get("rim", 0.0)))
-	m.set_shader_parameter("shell", 1.0 if f.get("shell", false) else 0.0)
+	m.set_shader_parameter("shell", 1.0 if f.get("shell", false) and str(f.kind) == "nebula_emission" else 0.0)
+	m.set_shader_parameter("wind", float(opts.get("wind", 0.0)))
 	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
 	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
@@ -1208,6 +1209,16 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			_inside_look(ion, 0.26, 0.55)
 			n.add_child(NebulaFog.make_cap(f, Color(0.2, 0.3, 0.6), 0.62))
 			n.add_child(label(REGION_NAME["nebula_ion"] + " · drains shields", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+		"dust" when f.get("shell", false):
+			# Wolf-Rayet wind shell (only WR systems have dust shells): hot amber
+			# gas lit by the star's glare, combed into streaks blown outward and
+			# drifting out. Lighter than any dust (reads in grey), not rose (the
+			# nursery), not teal (planetary shell), never brown (dust).
+			var wc := cloud(f, Color(0.86, 0.6, 0.34), 0.34, {"seed": seed, "noise_scale": 5.0, "speed": 0.01, "lit": 0.55, "crisp": 0.6, "wind": 1.0})
+			n.add_child(wc)
+			_inside_look(wc, 0.4, 0.6)
+			n.add_child(NebulaFog.make_cap(f, Color(0.42, 0.3, 0.17), 0.55))
+			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
 		"dust":
 			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
 			n.add_child(cloud(f, Color(0.38, 0.32, 0.26), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01, "dull": 1.0}))

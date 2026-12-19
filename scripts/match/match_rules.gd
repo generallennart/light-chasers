@@ -360,6 +360,11 @@ func vault_world(s: Node) -> Vector3:
 
 ## Called by the arena for every ship before control and flight.
 func before_simulate(s: Node, delta: float) -> void:
+	if s.has_meta("dev_helm"):
+		# Dev tools (--wind-cross --wind-design): a crewed preset flown by script.
+		s.helm_manned = true
+		s.crew_aboard = maxi(s.crew_aboard, 4)
+		s.inputs["helm"] = s.get_meta("dev_helm")
 	if is_base(s):
 		# Base staff: the command room is always manned (2 NPC hands), and
 		# its guns fire on their own. Bases never steer.
@@ -2862,7 +2867,11 @@ func _npc_travel_check() -> String:
 ## inward speed and whether it is in the shell, then prints the crossing
 ## time (or STUCK after 240 s). --wind-out flies outward instead.
 func run_wind_cross() -> void:
+	# Wolf-Rayet shell crossing times (vision): cruise held, straight through
+	# the wall vs round to a gap. --wind-out = from inside to outside.
+	# --wind-gap = the gap route. --wind-design=NAME = fly that preset.
 	await get_tree().create_timer(6.0).timeout
+	var args := OS.get_cmdline_user_args()
 	var sy: Dictionary = {}
 	for x in galaxy.data.systems:
 		if x.homes.is_empty() and x.has("lane") and str(x.lane.get("shape", "")) == "shell":
@@ -2875,67 +2884,105 @@ func run_wind_cross() -> void:
 	var R: float = GalaxyGen.radius_of(sy)
 	var lo: float = float(sy.lane.band[0]) * R
 	var hi: float = float(sy.lane.band[1]) * R
-	var out := "--wind-out" in OS.get_cmdline_user_args()
+	var out := "--wind-out" in args
+	var via_gap := "--wind-gap" in args
+	var cruise := not ("--wind-no-cruise" in args)
 	# A wall bearing: halfway between the two first gaps.
 	var g0: float = float(sy.lane.gaps[0])
 	var g1: float = float(sy.lane.gaps[1])
 	var a := g0 + wrapf(g1 - g0, 0.0, TAU) * 0.5
 	var u := Vector3(cos(a), 0.0, sin(a))
+	# Wall extent along this bearing.
+	var w_out := 0.0
+	var w_in := INF
+	var rr := hi * 1.3
+	while rr > lo * 0.6:
+		var p := u * rr
+		for f in sy.features:
+			if f.get("shell", false) and CloudShape.inside(f, p - (f.pos as Vector3)):
+				w_out = maxf(w_out, rr)
+				w_in = minf(w_in, rr)
+				break
+		rr -= 50.0
+	var r_out := w_out + 3000.0
+	var r_in := w_in - 3000.0
+	print("WIND wall along bearing: %.0f-%.0f m (%.1f km thick)" % [w_out, w_in, (w_out - w_in) / 1000.0])
+	# Nearest gap bearing to the wall bearing.
+	var g := g0
+	for gg in sy.lane.gaps:
+		if absf(angle_difference(a, float(gg))) < absf(angle_difference(a, g)):
+			g = float(gg)
+	var wps: Array = []   # waypoints (system-local)
+	var r_arc := minf(r_in, lo * 0.85) if out else maxf(r_out, hi * 1.12)
+	if via_gap:
+		var n := int(ceil(absf(angle_difference(a, g)) / 0.12))
+		for k in range(1, n + 1):
+			var b2 := a + angle_difference(a, g) * k / n
+			wps.append(Vector3(cos(b2), 0, sin(b2)) * r_arc)
+		var gu := Vector3(cos(g), 0, sin(g))
+		wps.append(gu * (r_out if out else r_in))
+	else:
+		wps.append(u * (r_out if out else r_in))
+	var start: Vector3 = u * r_arc
 	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 	var s = arena.ships.get(me.get("ship", 0))
 	var ctl = arena.get_node("Controller")
-	var start: Vector3 = u * ((lo * 0.92) if out else (hi * 1.04))
+	var direct := false
+	for x in args:
+		if x.begins_with("--wind-design="):
+			var id: int = arena.spawn_ship_at(0, x.trim_prefix("--wind-design="), {}, sy.offset + start, 0.0, int(sy.id))
+			await get_tree().physics_frame
+			await get_tree().physics_frame
+			s = arena.ships.get(id)
+			s.helm_manned = true
+			s.crew_aboard = maxi(s.crew_aboard, 4)
+			s.assign_control()
+			direct = true
 	galaxy.place(s, sy.id, sy.offset + start)
 	s.velocity = Vector3.ZERO
-	var head: Vector3 = u if out else -u
-	s.look_at(s.global_position + head, Vector3.UP)
-	print("WIND %s %s band %.0f-%.0f m, start %.0f m, ship %s cells %d" % [sy.name, sy.type, lo, hi, start.length(), s.design_name, s.total_cells])
-	# Wall thickness along this bearing (dust runs inside shell clouds).
-	var runs: Array = []
-	var run_a := -1.0
-	var rr := hi * 1.15
-	while rr > lo * 0.8:
-		var p := u * rr
-		var ins := false
-		for f in sy.features:
-			if f.get("shell", false) and CloudShape.inside(f, p - (f.pos as Vector3)):
-				ins = true
-				break
-		if ins and run_a < 0.0:
-			run_a = rr
-		elif not ins and run_a >= 0.0:
-			runs.append("%.0f-%.0f m (%.1f km)" % [run_a, rr, (run_a - rr) / 1000.0])
-			run_a = -1.0
-		rr -= 50.0
-	print("WIND wall along bearing: ", runs)
+	s.look_at(sy.offset + (wps[0] as Vector3), Vector3.UP)
+	print("WIND %s %s band %.0f-%.0f m, %s %s, ship %s cells %d, cruise %s" % [sy.name, sy.type, lo, hi, "out" if out else "in", "via gap" if via_gap else "straight", s.design_name, s.total_cells, str(cruise)])
 	var t0 := clock
-	var was_in := false
 	var t_in := -1.0
+	var t_wall := 0.0
 	var next_log := 0.0
-	while clock - t0 < 240.0:
-		ctl.dev_input = {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0, "cruise": "--wind-cruise" in OS.get_cmdline_user_args()}
-		await get_tree().physics_frame
+	var wi := 0
+	var path := 0.0
+	var last: Vector3 = s.global_position
+	while clock - t0 < 1800.0:
+		if not is_instance_valid(s) or not s.alive:
+			print("WIND SHIP LOST after %.0f s" % (clock - t0))
+			get_tree().quit(1)
+			return
 		var loc: Vector3 = s.global_position - sy.offset
-		var rho := Vector2(loc.x, loc.z).length()
-		var radial: float = (s.velocity as Vector3).dot(Vector3(loc.x, 0, loc.z).normalized())
-		var inside := false
-		for f in sy.features:
-			if f.get("shell", false) and CloudShape.inside(f, loc - (f.pos as Vector3)):
-				inside = true
-				break
-		if inside and not was_in:
-			t_in = clock - t0
-		was_in = was_in or inside
+		var wp: Vector3 = wps[wi]
+		var to: Vector3 = wp - loc
+		to.y = 0.0
+		var v: float = s.velocity.length()
+		if wi < wps.size() - 1 and to.length() < maxf(2500.0, v * 2.0):
+			wi += 1
+			continue
+		var head: Vector3 = to.normalized()
+		var inp := {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise}
+		if direct:
+			s.set_meta("dev_helm", inp)
+		else:
+			ctl.dev_input = inp
+		await get_tree().physics_frame
+		path += s.global_position.distance_to(last)
+		last = s.global_position
+		var inside := Phenomena.in_shell_wind(sy, loc)
+		if inside:
+			t_wall += get_physics_process_delta_time()
 		if clock - t0 >= next_log:
 			next_log += 20.0
-			print("WIND t %5.0f s  rho %7.0f m  radial %6.1f m/s  in shell %s  thrust accel %.2f m/s2" % [clock - t0, rho, radial, str(inside), float(s.fwd_accel)])
-		if (not out and rho < lo * 0.95) or (out and rho > hi * 1.03):
-			print("WIND CROSSED in %.0f s (%.0f s inside the shell)" % [clock - t0, clock - t0 - maxf(t_in, 0.0)])
-			ctl.dev_input = {}
+			var rho := Vector2(loc.x, loc.z).length()
+			print("WIND t %5.0f s  rho %7.0f m  speed %6.0f m/s  in wall %s  wp %d/%d  acc %.2f manned %s pilot %s" % [clock - t0, rho, v, str(inside), wi + 1, wps.size(), float(s.fwd_accel), str(s.helm_manned), str(s.get("pilot_id"))])
+		if wi == wps.size() - 1 and to.length() < 1500.0:
+			print("WIND DONE %s %s in %.0f s (%.0f s in the wall, path %.1f km) ship %s" % ["out" if out else "in", "via gap" if via_gap else "straight", clock - t0, t_wall, path / 1000.0, s.design_name])
 			get_tree().quit(0)
 			return
-	print("WIND END after 240 s at %.0f m" % (s.global_position - sy.offset).length())
-	ctl.dev_input = {}
+	print("WIND END after 1800 s")
 	get_tree().quit(1)
 
 

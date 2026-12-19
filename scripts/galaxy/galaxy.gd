@@ -1146,6 +1146,8 @@ func sensor_range(s: Node) -> float:
 			r = minf(r, Phenomena.EMISSION_SIGHT)
 		elif phenomena.soot_at(s.global_position, ship_system(s)):
 			r = minf(r, Phenomena.SOOT_SIGHT)
+		elif phenomena.wind_at(s.global_position, ship_system(s)):
+			r = minf(r, Phenomena.WIND_SIGHT)
 	return maxf(r, NEBULA_SENSOR)
 
 
@@ -1244,6 +1246,14 @@ func _in_cloud_region(ship: Node) -> bool:
 	return false
 
 
+## Cruising outward through a Wolf-Rayet shell (vision 19 Dec: hard to push
+## in, easy to be blown out): the wind carries you, the pulse keeps climbing.
+func _blown_out(ship: Node) -> bool:
+	var sy: Dictionary = system(ship_system(ship))
+	var local: Vector3 = ship.global_position - sy.offset
+	return Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) > 0.0
+
+
 func cruise_mult(ship: Node) -> float:
 	var env := phenomena.thrust_mult(ship) if phenomena else 1.0
 	if not ship.get("cruise"):
@@ -1267,7 +1277,7 @@ func cruise_mult(ship: Node) -> float:
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
-	elif _in_cloud_region(ship):
+	elif _in_cloud_region(ship) and not _blown_out(ship):
 		# G 2026-12-18 + vision: regions make up the map and cost travel; in a
 		# cloud the pulse drops to plain cruise (go round, or cut through slowly).
 		pt = minf(pt, PULSE_SPOOL)
@@ -1297,6 +1307,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	if _blown_out(ship):
+		m *= Phenomena.SHELL_BLOWN
 	return m * env
 
 
