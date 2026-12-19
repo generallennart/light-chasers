@@ -780,7 +780,7 @@ func _lanetest() -> void:
 	_say("lanetest fight: %d foes brought in" % k)
 	for lv in ([Quality.LOW] if OS.has_environment("LANE_LOW_ONLY") else [Quality.LOW, Quality.HIGH]):
 		Quality.set_level(lv)
-		await _wait(1.0)
+		await _wait(3.0)   # steady state: fog eased in (1.5 s)
 		var m := await _measure(win)
 		var near := 0
 		for o in foes:

@@ -189,6 +189,9 @@ void fragment() {
 	float cdist = length(ro);
 	float far_k = smoothstep(1.4, 3.2, cdist);
 	int n = int(clamp(float(steps) * max(cdist, 1.0) * 0.6, float(steps), float(max(max_steps, steps))));
+	// Low (max_steps == steps): far clouds (gates, arrival) take fewer steps
+	// still; their soft far look hides it, and a fill system shows 20 of them.
+	if (max_steps <= steps && cdist > 1.6) n = max(2, steps / 2);
 	float dt = (t1 - t0) / float(n);
 	// Jitter from the ray direction (white, not a screen-space lattice): no
 	// regular dot pattern, and it stays put on the cloud as the view turns.

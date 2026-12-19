@@ -106,6 +106,7 @@ static var _env_ref: WeakRef = null
 static var _walled_until := -1
 static var _clouds_hidden := false
 static var _region_in: Dictionary = {}   # region key -> [frame, prev max inside, max inside]
+static var _wall_k := [0, 0.0, 0.0]   # [frame, last frame's max sight-fog k, this frame's max]
 
 
 static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
@@ -326,6 +327,15 @@ func _process(dt: float) -> void:
 	if sight > 0.0 and k >= 0.999:
 		_walled_until = Engine.get_process_frames() + 2
 	_hide_walled_clouds()
+	if sight > 0.0:
+		# Overlapping nebulas hand the wall over: crossing from one into the next
+		# keeps the fog up (no thin-then-thick dip, and the clouds stay hidden).
+		var fr2 := Engine.get_process_frames()
+		if int(_wall_k[0]) != fr2:
+			_wall_k = [fr2, float(_wall_k[2]), 0.0]
+		_wall_k[2] = maxf(float(_wall_k[2]), k)
+		if want >= 1.0:
+			k = maxf(k, float(_wall_k[1]))
 	if sight <= 0.0:
 		k = move_toward(k, own, dt / EASE)
 		k_reg = move_toward(k_reg, want, dt / EASE)
