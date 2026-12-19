@@ -55,10 +55,12 @@ const STRING_CUT := 400.0          # HP to each part on the cut line
 const ANTIMATTER_RESPAWN := 180.0
 const DARK_SIGHT := 300.0          # dark nebula: unseen beyond this
 const EMISSION_SIGHT := 600.0
+const WIND_SIGHT := 600.0            # Wolf-Rayet shell gas (vision 19 Dec): unseen beyond this; art draws the fog wall here too
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
-const SHELL_WIND_SHARE := 0.45     # Wolf-Rayet dust shell: outward push = this share of the ship's own thrust (in ~half speed, out ~1.5x)
+const SHELL_WIND_SHARE := 0.65     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out)
+const SHELL_BLOWN := 2.0           # cruising outward in a WR shell: the wind carries you (out through the wall beats the gap route)
 const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
@@ -622,7 +624,15 @@ func sight_limit(to: Vector3, in_sys := -1) -> float:
 			return EMISSION_SIGHT
 	if soot_at(to, sys):
 		return SOOT_SIGHT
+	if wind_at(to, sys):
+		return WIND_SIGHT
 	return INF
+
+
+## Inside a Wolf-Rayet shell's wind gas (sight limit, sensor cap)?
+func wind_at(pos: Vector3, in_sys := -1) -> bool:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
+	return in_shell_wind(s, pos - s.offset)
 
 
 ## Inside a carbon star's soot (its dust clouds)?
@@ -911,7 +921,8 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 			if CloudShape.inside(f, local - fp):
 				_drain_shields(ship, 20.0 * dt)
 		"dust":
-			if CloudShape.inside(f, local - fp) and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
+			# Wolf-Rayet shell (vision 19 Dec): no grit, the wind is its effect.
+			if not f.get("shell", false) and CloudShape.inside(f, local - fp) and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
 				ship.set_meta("last_harm", "was sandblasted by dust at %d m/s" % roundi(ship.velocity.length()))
 				_hit_facing(ship, ship.global_position + ship.velocity, 1, (ship.velocity.length() - GRIT_SPEED) * 0.8)
 		"radiation", "radiation_belt":
