@@ -76,11 +76,24 @@ func _ready() -> void:
 		if arg.begins_with("--duel-open-watch="):
 			var until: float = Defs.game_time() + float(arg.trim_prefix("--duel-open-watch="))
 			var next := 0.0
+			var warned := false
+			var arrowed := false
 			while Defs.game_time() < until and is_instance_valid(a) and is_instance_valid(b) and a.alive and b.alive:
 				await get_tree().physics_frame
+				# Vision 12-19 r3: INCOMING and the hit arrow fire for a long shot
+				# exactly as for a close one (player's view, not --spectate).
+				var ctl = arena.controller
+				if ctl != null and ctl.get("_fx") != null:
+					var txt: String = ctl._fx.incoming_text()
+					if txt != "" and not warned:
+						warned = true
+						print("[duel-open] t %.1f INCOMING shown at %d m: %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), txt])
+				if Clarity.got_hit > 0.0 and not arrowed:
+					arrowed = true
+					print("[duel-open] t %.1f hit arrow shown at %d m (dir %s)" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), str(Clarity.got_hit_dir.snapped(Vector3.ONE * 0.01))])
 				if Defs.game_time() >= next:
 					next = Defs.game_time() + 2.0
-					print("[duel-open] t %.0f gap %d m  speed A %.1f B %.1f  B helm %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), a.velocity.length(), b.velocity.length(), str(b.inputs.get("helm", {}).get("move", "-"))])
+					print("[duel-open] t %.0f gap %d m  speed A %.1f B %.1f  B helm %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), a.velocity.length(), b.velocity.length(), str(b.inputs.get("helm", {}).get("move", "-"))] + "  vol A %s B %s" % [a.get_meta("bot_volley_helm", -1), b.get_meta("bot_volley_helm", -1)])
 	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(0 if _fails == 0 else 1)
 
@@ -147,9 +160,27 @@ func _matrix(spec: String) -> void:
 			r.sa = arena.ships.get(r.a)
 			r.sb = arena.ships.get(r.b)
 			r.hp = [_hp(r.sa) + float(r.sa.shield_hp), _hp(r.sb) + float(r.sb.shield_hp)]
+			r.pref = BotBrain.preferred_range(r.sa, r.sb)
 		var t0: float = Defs.game_time()
+		var dist_mode: bool = "--fsm-dist" in OS.get_cmdline_user_args()
+		var next_d := 0.0
 		while Defs.game_time() - t0 < secs:
 			await get_tree().physics_frame
+			if dist_mode and Defs.game_time() - t0 >= next_d:
+				next_d += 0.5
+				var now_t: float = Defs.game_time() - t0
+				for r in run:
+					# 30-60 s into the fight (from the first harm).
+					if r.t < 0.0 or now_t < r.t + 30.0 or now_t > r.t + 60.0:
+						continue
+					if is_instance_valid(r.sa) and is_instance_valid(r.sb) and r.sa.alive and r.sb.alive:
+						# A runner opening the range is the flee rule, not a settled duel.
+						if BotBrain.is_fleeing(r.sa, arena) or BotBrain.is_fleeing(r.sb, arena):
+							r.fled = true
+							continue
+						if not r.has("ds"):
+							r.ds = []
+						r.ds.append(r.sa.global_position.distance_to(r.sb.global_position))
 			var left := 0
 			for r in run:
 				if r.t >= 0.0:
@@ -160,12 +191,23 @@ func _matrix(spec: String) -> void:
 					continue
 				if _hp(r.sa) + float(r.sa.shield_hp) < r.hp[0] - 0.5 or _hp(r.sb) + float(r.sb.shield_hp) < r.hp[1] - 0.5:
 					r.t = Defs.game_time() - t0
-			if left == 0:
+			if left == 0 and not dist_mode:
 				break
 		for r in run:
 			var tt: float = r.t if r.t >= 0.0 else 999.0
 			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), "  EARLY (<3 s)" if tt < 3.0 else ""])
 			slowest.append([tt, "%s vs %s" % r.pair])
+			if dist_mode:
+				var ds: Array = r.get("ds", [])
+				ds.sort()
+				var pref: float = r.pref
+				var med: float = ds[ds.size() / 2] if not ds.is_empty() else -1.0
+				var okd: bool = med >= 0.0 and med <= pref * 1.5
+				if med < 0.0:
+					okd = true   # one died before 30 s: the fight closed
+				if not okd:
+					_fails += 1
+				print("FSD %-14s vs %-14s median gap 30-60 s into the fight %s, preferred %d m: %s" % [r.pair[0], r.pair[1], ("%d m" % int(med)) if med >= 0.0 else "(over)", int(pref), ("ok" if okd else "FAIL") + ("  (a runner fled)" if r.get("fled", false) else "")])
 			for sid in [r.a, r.b]:
 				var sh = arena.ships.get(sid)
 				if sh != null and is_instance_valid(sh):
@@ -175,4 +217,8 @@ func _matrix(spec: String) -> void:
 		k += batch
 	slowest.sort_custom(func(x, y): return x[0] > y[0])
 	print("FSM SLOWEST " + str(slowest.slice(0, 8)))
+	if "--fsm-dist" in OS.get_cmdline_user_args():
+		print("FIGHT DISTANCE GUARD %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+		get_tree().quit(0 if _fails == 0 else 1)
+		return
 	get_tree().quit(0)

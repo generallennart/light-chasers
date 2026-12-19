@@ -8,6 +8,10 @@ const ENGAGE_RANGE := 480.0
 ## (capped at sight) instead of ENGAGE_RANGE, so a duel that starts just
 ## outside reach opens in ~10-20 s even for slow frigates.
 ## --bot-engage-480 brings back the old fixed 480 m.
+const FIRE_FLIGHT_MAX := 7.5        # homing shots: seconds of flight at most
+const FIRE_FLIGHT_UNGUIDED := 4.0   # unguided shots: a target dodges a long lob
+const SLOW_SHOT_SPEED := 100.0      # unguided shots slower than this are lobs...
+const FIRE_FLIGHT_LOB := 1.2        # ...thrown only from this close (s of flight)
 static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_args()
 
 
@@ -23,7 +27,14 @@ static func engage_range(ship: Node, seat: String) -> float:
 		if ship.seat_of[i] == seat:
 			var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
 			if w != "" and w != "tractor" and Defs.WEAPONS.has(w):
-				r = maxf(r, float(Defs.WEAPONS[w].get("range", 0.0)))
+				# Slow-shot margin (vision 12-19 r3): only as far as the shot
+				# gets in FIRE_FLIGHT_MAX s, so a volley fired can arrive
+				# (bombs lobbed from 700 m are eaten by point defence).
+				var wd: Dictionary = Defs.WEAPONS[w]
+				var fly: float = FIRE_FLIGHT_MAX if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
+				if not wd.has("homing") and Clarity.speed(wd) < SLOW_SHOT_SPEED:
+					fly = FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
+				r = maxf(r, minf(float(wd.get("range", 0.0)), Clarity.speed(wd) * fly))
 	r = ENGAGE_RANGE if r <= 0.0 else minf(r, Clarity.SIGHT_RADIUS)
 	ship.set_meta(key, r)
 	return r
