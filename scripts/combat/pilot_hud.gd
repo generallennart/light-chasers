@@ -456,6 +456,19 @@ func _arc_rect(ship: Node, a: int, v: Array):
 	return out
 
 
+static var shot_dust_stop := "--shot-dust-stop" in OS.get_cmdline_user_args()   # dev still: the row as at a dust stop
+## The SHIFT row's dust words ("" when no dust matters): inside dust a
+## cruise will not start (QA R17, vision); at a dust edge the cruise dropped
+## out, and the reason sits on the SHIFT key's own row where the pilot looks
+## (clarity, R17 fix: it read "cruise off, slowing down"). Guards call it.
+static func dust_words(ship: Node, inside: bool) -> String:
+	if inside:
+		return "no cruise in dust: grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
+	if ship.jump_note == ShipSystems.dust_note() or shot_dust_stop:
+		return "cruise stopped: dust ahead, grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
+	return ""
+
+
 ## Same test as systems._step_dust (inside), from synced positions.
 func _in_dust(ship: Node) -> bool:
 	var g = arena.get("galaxy")
@@ -563,6 +576,8 @@ func _draw_mouse_trace(c: Vector2) -> void:
 var _jump_why := ""
 var _jump_at := -10.0
 
+## The SHIFT entry's words this frame (guards read it).
+static var shift_words := ""
 var _shift_flash := -10.0
 var _space_flash := -10.0
 var _force_space := "--shot-space" in OS.get_cmdline_user_args()   # dev still: SPACE just pressed
@@ -616,9 +631,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			greys.append([shift, bwhy.substr(0, 52)])
 	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
 		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
-	elif _in_dust(ship):
-		# Inside dust a cruise will not start (QA R17, vision): say so, greyed.
-		greys.append([shift, "no cruise in dust: grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)])
+	elif dust_words(ship, _in_dust(ship)) != "":
+		greys.append([shift, dust_words(ship, _in_dust(ship))])
 	elif _edge_blocked(ship):
 		# Past the system's edge, nose outward: cruise will not carry you
 		# farther (galaxy-variety's edge rule); say so, greyed (vision).
@@ -639,6 +653,10 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
 		whites.append([shift, cw])
+	shift_words = ""
+	for e in whites + greys:
+		if e[0] == shift:
+			shift_words = str(e[1])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now
 	if Input.is_physical_key_pressed(Keybinds.key("jump")) or _force_space:
