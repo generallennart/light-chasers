@@ -226,6 +226,8 @@ func _draw_compass(vs: Vector2) -> void:
 		w = 0.0
 	if w > 0.0:
 		draw_rect(Rect2(x0, y0, w, 26), Color(0, 0, 0, 0.35))
+		# World labels (nebula, hazards) step clear of the strip.
+		Clarity.add_block(Rect2(x0, y0, w, 30))
 	for deg in range(-180, 541, 15):
 		if w <= 0.0:
 			break
@@ -893,6 +895,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		_text_c(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
 			_text_c(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
+		# The standout is hinted, never named, until someone of yours goes
+		# there (the scouting line names it).
+		if s.has("cool") and not known:
+			_text_c(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if known:

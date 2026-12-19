@@ -32,6 +32,8 @@ func _process(_delta: float) -> void:
 
 ## Ship names placed this frame: plates never pile up.
 var _names_placed: Array[Rect2] = []
+## Every ship bracket on screen this frame (names keep off other brackets).
+var _brackets: Array[Rect2] = []
 var _names_frame := -1
 
 func _draw() -> void:
@@ -51,10 +53,24 @@ func _draw() -> void:
 	var t_now := Time.get_ticks_msec() / 1000.0
 	var tgt_seen := false
 
+	# Nearest names place first and win (vision r13): the rest step to a free
+	# spot or drop to the bracket alone. Every bracket on screen is taken
+	# ground for the other ships' names.
+	var order: Array = []
+	_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
-			continue   # (the ally you watch after death is the view itself)
+			continue
+		var dd: float = cam.global_position.distance_to(s.global_position)
+		order.append([-1.0 if id == locked else dd, id])
+		if not cam.is_position_behind(s.global_position):
+			var rr: float = maxf(10.0, 900.0 * s.radius / maxf(dd, 1.0))
+			_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
+	order.sort_custom(func(a, b): return a[0] < b[0])
+	for o in order:
+		var id: int = o[1]
+		var s = arena.ships[id]
 		# Sight radius (G): ships beyond it are not there for you, also
 		# when you float outside (QA r5: 35-75 km markers piled up).
 		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
@@ -296,9 +312,14 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			if q.intersects(plate):
 				taken = true
 				break
+		var own := Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)
+		for b: Rect2 in _brackets:
+			if not taken and b.intersects(plate) and not (b.position.distance_to(own.position) < 1.0 and absf(b.size.x - own.size.x) < 1.0):
+				taken = true
 		if taken:
 			continue
 		_names_placed.append(plate)
+		Clarity.add_mark(plate)   # world labels and their leaders keep off it
 		# Every name stands on a plate (an edge alone is weak over a star or a
 		# bright cloud), near-black so it melts into dark sky; the target stands
 		# out by white, bracket and the word TARGET (vision r11b).

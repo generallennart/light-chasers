@@ -256,6 +256,19 @@ func outpost_pos(team: int) -> Vector3:
 	return s.offset + s.outposts.get(team, Vector3.ZERO)
 
 
+## The scouting line: names the standout (s.cool) the map hinted at as
+## SOMETHING UNUSUAL (vision 2026-12-18; voice in docs/hud-voice.md).
+static func discovery_line(s: Dictionary) -> String:
+	var tname := str(Gen.TYPES[s.type].name)
+	var line := "Discovered %s: %s" % [s.name, tname]
+	var cool := str(s.get("cool", ""))
+	if cool == "":
+		return line
+	if cool.to_lower() == tname.to_lower():
+		return line   # the type itself is the standout: its name says it
+	return line + " · unusual: " + cool
+
+
 func is_known(team: int, sys: int) -> bool:
 	var k = known.get(team)
 	return k != null and sys < k.size() and k[sys] == 1
@@ -1003,7 +1016,7 @@ func step(delta: float) -> void:
 				survey_data[team] += SURVEY_VISIT
 				changed = true
 				arena.log_event("system_discovered", {"team": team, "system": system(sys).name, "type": system(sys).type})
-				_announce_team(team, "Discovered %s: %s" % [system(sys).name, Gen.TYPES[system(sys).type].name])
+				_announce_team(team, discovery_line(system(sys)))
 			var before: float = surveyed[team][sys]
 			if before < SURVEY_TIME:
 				surveyed[team][sys] = before + delta
@@ -1930,7 +1943,9 @@ func _draw_flat_labels() -> void:
 			# sun-shield r3: a dot sat on the travel row's words). A dot under
 			# the HUD is dropped with its leader; a leader that would cross
 			# the HUD is dropped, the dot stays.
-			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12)))
+			# Ship marks count like HUD here (vision r13: a leader ran through
+			# brackets and name plates).
+			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12)))
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
@@ -1963,7 +1978,7 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 	var n := maxi(1, int(a.distance_to(b) / 6.0))
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
-		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
+		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
 
@@ -2014,6 +2029,12 @@ func _declutter_labels() -> void:
 			l.visible = true
 			l.remove_meta("declutter_hidden")
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
+			continue
+		# The region you are in: the where-you-are plate says it, so its
+		# world labels hide (vision r13; other regions keep theirs).
+		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).

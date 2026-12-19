@@ -206,8 +206,22 @@ func _dist(m: float) -> String:
 ## ships and labels past the murk are gone).
 var _in_storm := false
 var _in_heat := false
+## The cloud region your own ship sits in (fight effect line on the plate).
+var _region := ""
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
+
+
+## One line per cloud region's fight effect: the cloud's world label words
+## plus a number where it has one (voice: docs/hud-voice.md,
+## numbers from phenomena.gd: ion 20 shield HP/s, dust thrust 0.6 and grit
+## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
+const REGION_LINES := {
+	"nebula_ion": "ION NEBULA · drains shields",
+	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
+	"ion_storm": "ION STORM · switches parts off",
+	"radiation": "RADIATION · cover your crew with shields",
+}
 
 
 func _fog() -> void:
@@ -233,6 +247,11 @@ func _fog() -> void:
 					continue
 				if ms.global_position.distance_to(sp[0]) < float(st.get("heat", 0.0)):
 					_in_heat = true
+	# Inside a region cloud: its fight effect, from your own ship (the fog
+	# line above is about sight, from the camera).
+	_region = ""
+	if ms and ms.alive and not ms.get("stowed"):
+		_region = _region_at(g, ms.global_position, g.ship_system(ms))
 	# System edge (galaxy-variety's rule): say so on the plate and point home.
 	_edge_name = ""
 	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
@@ -259,6 +278,18 @@ func _fog() -> void:
 				Clarity.fog_kind = "GLOWING NEBULA"
 	if Clarity.fog_kind != "":
 		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
+	# No ship of your own (dead, spectating): the region where the view is.
+	if _region == "" and not (ms and ms.alive):
+		_region = _region_at(g, at, sys)
+
+
+func _region_at(g, pos: Vector3, sys: int) -> String:
+	var rs: Dictionary = g.system(sys)
+	var local: Vector3 = pos - rs.get("offset", Vector3.ZERO)
+	for f in rs.get("features", []):
+		if REGION_LINES.has(str(f.kind)) and CloudShape.inside(f, local - GalaxyGen.feature_pos(f, g.phenomena.clock())):
+			return str(f.kind)
+	return ""
 
 
 ## Past the edge warning: the way back. A ring on the star when it is in
@@ -316,6 +347,7 @@ func _draw_home() -> void:
 
 func _draw_fog() -> void:
 	if Clarity.map_open or Clarity.walking:
+		Clarity.plate_names = []
 		return
 	# "Where you are" lines share one plate at the top (vision: never two
 	# places speaking about the space around you).
@@ -324,10 +356,16 @@ func _draw_fog() -> void:
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
+	if _region != "":
+		lines.append(str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED))))
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_name != "":
 		lines.append("LEAVING %s · nothing out here, turn back to its star" % _edge_name)
+	var names: Array = []
+	for t in lines:
+		names.append(str(t).get_slice(" · ", 0))
+	Clarity.plate_names = names
 	if lines.is_empty():
 		return
 	var f := ThemeDB.fallback_font
@@ -336,24 +374,29 @@ func _draw_fog() -> void:
 	for t in lines:
 		w = maxf(w, f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
 	var lh := fs + 8.0
-	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, size.y * 0.13 - fs - 6.0, w + 24.0, lh * lines.size() + 6.0)
+	# Own form (vision r13: it is about YOU, not a place): the map's white
+	# YOU chip on the left, solid warm-white rules, lines left-aligned, a
+	# fixed spot top centre. World labels never carry the chip.
+	var cw: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
+	var pad := cw + 18.0
+	var bw := w + pad + 12.0
+	var box := Rect2(size.x / 2.0 - bw / 2.0, size.y * 0.13 - fs - 6.0, bw, lh * lines.size() + 6.0)
 	for _i in 10:
 		if not Clarity.under_hud(box):
 			break
 		box.position.y += 30.0
 	Clarity.add_block(box)   # the body line steps below it
-	draw_rect(box, Color(0, 0, 0, 0.62))
-	# Dotted frame: a soft volume, like the map draws nebulae.
-	var x := box.position.x
-	while x < box.end.x:
-		draw_line(Vector2(x, box.position.y), Vector2(minf(x + 4.0, box.end.x), box.position.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
-		draw_line(Vector2(x, box.end.y), Vector2(minf(x + 4.0, box.end.x), box.end.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
-		x += 8.0
+	draw_rect(box, Color(0, 0, 0, 0.72))
+	var you := Color("fffbe8")
+	draw_rect(Rect2(box.position, Vector2(box.size.x, 2.0)), you)
+	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(box.size.x, 2.0)), you)
+	var chip := Rect2(box.position + Vector2(8.0, (box.size.y - 17.0) * 0.5), Vector2(cw, 17.0))
+	draw_rect(chip, you)
+	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("STAR HEAT") else Color(0.92, 0.94, 1.0)
-		draw_string(f, Vector2(size.x / 2.0 - tw / 2.0, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw() -> void:

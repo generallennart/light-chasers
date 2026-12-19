@@ -14,6 +14,7 @@ func _init() -> void:
 	var cloud_notes := {}
 	var cover_stats := {}
 	var cool_count := {}
+	var home_ratio: Array = []
 	for seed in 200:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
 		if seed < ST.T.size():
@@ -22,6 +23,28 @@ func _init() -> void:
 		var g := Gen.generate(seed, settings, 6)
 		if g.systems.size() >= 3 and g.get("cool", []).is_empty():
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
+		# Vision (fair homes): same obstacle, equal clear route first gate -> Outpost.
+		var hl: Array = []
+		var lof := 0.0   # the biggest star keep-out among the homes, same for all (home types may differ: G)
+		for hs in g.systems:
+			if not hs.homes.is_empty():
+				lof = maxf(lof, Gen.inner_orbit(hs) * 0.6 / Gen.radius_of(hs))
+		for hs in g.systems:
+			if not hs.homes.is_empty() and hs.has("lane") and not hs.get("links", []).is_empty():
+				var g0: Vector3 = hs.jumps[hs.links[0]]
+				var op: Vector3 = hs.outposts[hs.homes[0]] if hs.has("outposts") and hs.outposts.has(hs.homes[0]) else Vector3.ZERO
+				var arr: Vector3 = g0 - g0.normalized() * 850.0
+				# The region's own cost: clear route with it minus without it (the
+				# star's keep-out differs by home type, which G allows).
+				hl.append([hs, (Gen.route_len(hs, arr, op, true, lof, 0.012 * Gen.radius_of(hs)) - Gen.route_len(hs, arr, op, false, lof, 0.012 * Gen.radius_of(hs))) / Gen.radius_of(hs)])
+		if hl.size() >= 2:
+			var mn := 1e9
+			var mx := 0.0
+			for h in hl:
+				mn = minf(mn, h[1]); mx = maxf(mx, h[1])
+			home_ratio.append(mx - mn)
+			if mx - mn > 0.15 or mx == INF:
+				print("FAIL seed %d home routes differ: %s" % [seed, str(hl.map(func(h): return "%s %s %.2f R" % [h[0].name, h[0].lane.shape, h[1]]))]); fails += 1
 		var cool_t: String = g.systems[g.cool[0]].cool if not g.get("cool", []).is_empty() else ""
 		cool_count[cool_t] = int(cool_count.get(cool_t, 0)) + 1
 		if not g.wormholes.is_empty():
@@ -209,6 +232,9 @@ func _init() -> void:
 		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
 	for k in sizes:
 		print("SIZE %-14s %s" % [k, sizes[k]])
+	if not home_ratio.is_empty():
+		home_ratio.sort()
+		print("HOMES %d galaxies, extra route the region costs, spread between homes (system radii): median %.3f, worst %.3f" % [home_ratio.size(), home_ratio[home_ratio.size() / 2], home_ratio[-1]])
 	print("COOL first standouts over 200 galaxies: %s" % str(cool_count))
 	for t in cover_stats:
 		var cv: Array = cover_stats[t]
