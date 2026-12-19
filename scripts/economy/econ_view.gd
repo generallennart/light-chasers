@@ -301,15 +301,31 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 			pl.position = at + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5)) * ShipScript.CELL
 			pl.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)
 			root.add_child(pl)
+	var tag := wreck_tag(radius)
+	root.add_child(tag)
+	# In a galaxy match the declutter shows it (flat, placed) from its next
+	# rescan; until then it waits hidden, never raw over another ship.
+	var gx = econ.arena.get("galaxy") if econ and econ.get("arena") else null
+	if gx and gx.get("_label_scan_t") != null:
+		tag.visible = false
+		tag.set_meta("declutter_hidden", true)
+		gx._label_scan_t = -10.0
+	_wreck_nodes[id] = root
+
+
+## The wreck's name tag: on the wreck itself (QA r16: high above it, it
+## stood over your own ship next to it), a world label the galaxy declutter
+## places clear of ship plates and the HUD like any other.
+static func wreck_tag(radius: float) -> Label3D:
 	var tag := Label3D.new()
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
+	tag.position = Vector3(0, radius * 0.25, 0)
 	tag.font_size = 48
 	tag.modulate = Color("d8d4c8", 0.8)
 	tag.name = "Tag"
 	tag.text = "WRECK"
-	root.add_child(tag)
-	_wreck_nodes[id] = root
+	tag.add_to_group("world_labels")   # galaxy declutter places it (clarity)
+	return tag
 
 
 const SCRAP_MACHINES := ["thruster", "reactor", "cannon", "laser", "rocket", "shield", "pd", "scanner"]
