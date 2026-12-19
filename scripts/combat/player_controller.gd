@@ -616,6 +616,17 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
+	if GlanceSheet.any_open(get_tree()):
+		return   # an AT A GLANCE sheet is up: it takes its own keys
+	if _show_help and event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+		# F1 help -> the AT A GLANCE sheet for what you are doing.
+		get_viewport().set_input_as_handled()
+		_show_help = false
+		var g := GlanceSheet.open_in_match(arena, GlanceSheet.id_for(self))
+		if g:
+			g.closed.connect(func(): Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+		return
 	if _tab_freed and event is InputEventMouseButton:
 		return   # pointing at the ship bar: a click never fires, locks or takes the mouse back
 	if Defs.PREFERRED_SPOT and event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":

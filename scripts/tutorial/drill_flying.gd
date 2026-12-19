@@ -210,7 +210,7 @@ func steps() -> Array:
 			"check": _boosting,
 			"hint": "Boost dodges and closes in fast, but burns thruster power. Outside a fight the same key cruises.",
 			"solve": func(): key(Keybinds.key("cruise"), true); await until(_boosting, 8.0); await wait(1.0); key(Keybinds.key("cruise"), false)},
-		{"id": "fire", "sheet": 0.8, "sheet_scale": 1.25, "sheet_focus": _fire_focus, "text": "Hold {LMB} to fire. Break the drone.",
+		{"id": "fire", "sheet": 0.8, "sheet_scale": 1.25, "sheet_focus": _fire_focus, "text": "Click {LMB} to fire, or hold it to keep firing. Break the drone.",
 			"enter": _open_drone,
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),

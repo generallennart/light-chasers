@@ -35,6 +35,52 @@ static func open(parent: Node, c: Dictionary, with_play := true) -> GlanceSheet:
 	return g
 
 
+## In a match (vision 19 Dec): the sheets open from the Esc menu and from
+## F1 help, on the sheet for what you are doing. No Play button there.
+const ROLE_SHEET := {"pilot": "flying", "pilot_lock": "flying", "gunner": "gunnery",
+	"walk": "crew", "board": "eva", "none": "match"}
+
+
+static func courses() -> Array:
+	return load("res://scripts/tutorial/tutorial.gd").COURSES
+
+
+static func course_by_id(id: String) -> Dictionary:
+	for c in courses():
+		if str(c.get("id", "")) == id:
+			return c
+	return {}
+
+
+## The sheet for your job right now (the F1 help's own job reading).
+static func id_for(controller: Node) -> String:
+	var ho = controller.get("_help_overlay") if controller else null
+	var role: String = ho._role() if ho and ho.has_method("_role") else "none"
+	return str(ROLE_SHEET.get(role, "match"))
+
+
+static func any_open(tree: SceneTree) -> bool:
+	return not tree.get_nodes_in_group("glance_sheet").is_empty()
+
+
+## Opens one sheet over a running match; `closed` fires when it goes.
+## The builder rows open the builder's own sheet (BuildGlance).
+static func open_in_match(parent: Node, id: String) -> Node:
+	var c := course_by_id(id)
+	var g: Node = null
+	if c.has("builder"):
+		var path := "res://scripts/builder/build_glance.gd"
+		if ResourceLoader.exists(path):
+			g = load(path).open(parent, false)
+	elif not c.is_empty():
+		g = open(parent, c, false)
+	if g == null:
+		return null
+	g.add_to_group("glance_sheet")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	return g
+
+
 ## {cruise} -> SHIFT, {W} -> W, both as yellow caps ("HOLD" stays a word).
 static func caps(t: String) -> String:
 	for a in Keybinds.ACTIONS:
@@ -154,7 +200,7 @@ func _card(i: int, c: Array) -> Control:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE, KEY_F1]:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ESCAPE, KEY_F1]:
 		get_viewport().set_input_as_handled()
 		_close()
 
