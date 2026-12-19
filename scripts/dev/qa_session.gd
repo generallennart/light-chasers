@@ -748,6 +748,165 @@ func tab_point_worst() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 var _steer_t := 0.0
 
+## Dust grit hurts above 40 m/s (Phenomena.GRIT_SPEED): a player who has
+## died to it once slows down before a dust cloud. True while it holds the
+## ship below grit speed (Shift and W released, S braking).
+var _dust_slow := false
+
+
+func _dust_at(p: Vector3) -> bool:
+	var gx = arena.galaxy
+	if gx == null or gx.phenomena == null:
+		return false
+	var sy: Dictionary = gx.system(gx.system_of(p))
+	var local: Vector3 = p - sy.offset
+	for f in sy.features:
+		if str(f.get("kind", "")) == "dust" and f.has("pos"):
+			if CloudShape.inside(f, local - GalaxyGen.feature_pos(f, gx.phenomena.clock())):
+				return true
+	return false
+
+
+## Route round dust (a player looks at the map and flies round the cloud):
+## a coarse grid A* over the system plane at the ship's height. Cells in
+## dust (one cell of margin) or near the star are closed.
+var _plan: Array = []
+var _plan_key := ""
+const NAV_N := 56
+
+
+func _dust_dicts(sy: Dictionary) -> Array:
+	return sy.features.filter(func(f): return str(f.get("kind", "")) == "dust" and f.has("pos"))
+
+
+func _line_dusty(a: Vector3, b: Vector3) -> bool:
+	for i in 48:
+		if _dust_at(a.lerp(b, float(i) / 47.0)):
+			return true
+	return false
+
+
+func plan_route(from: Vector3, to: Vector3) -> Array:
+	var gx = arena.galaxy
+	var sid: int = gx.system_of(from)
+	var sy: Dictionary = gx.system(sid)
+	var dust := _dust_dicts(sy)
+	if dust.is_empty() or not _line_dusty(from, to):
+		return [to]
+	var R: float = GalaxyGen.radius_of(sy) * 1.15
+	var cell := 2.0 * R / NAV_N
+	var y: float = (from - sy.offset).y
+	var clk: float = gx.phenomena.clock()
+	var closed := PackedByteArray()
+	closed.resize(NAV_N * NAV_N)
+	for f in dust:
+		var fp: Vector3 = GalaxyGen.feature_pos(f, clk)
+		var reach: float = float(f.get("radius", 0.0)) * 2.5 + cell
+		for j in NAV_N:
+			for i in NAV_N:
+				var c := Vector3(-R + (i + 0.5) * cell, y, -R + (j + 0.5) * cell)
+				if closed[j * NAV_N + i] == 1 or (reach > 0.0 and Vector2(c.x - fp.x, c.z - fp.z).length() > reach):
+					continue
+				for o in [Vector3.ZERO, Vector3(cell * 0.6, 0, 0), Vector3(-cell * 0.6, 0, 0), Vector3(0, 0, cell * 0.6), Vector3(0, 0, -cell * 0.6)]:
+					if CloudShape.inside(f, c + o - fp):
+						closed[j * NAV_N + i] = 1
+						break
+	for j in NAV_N:
+		for i in NAV_N:
+			var c := Vector2(-R + (i + 0.5) * cell, -R + (j + 0.5) * cell)
+			if c.length() < 0.22 * R / 1.15:
+				closed[j * NAV_N + i] = 1
+	var lf: Vector3 = from - sy.offset
+	var lt: Vector3 = to - sy.offset
+	var si := Vector2i(clampi(int((lf.x + R) / cell), 0, NAV_N - 1), clampi(int((lf.z + R) / cell), 0, NAV_N - 1))
+	var gi := Vector2i(clampi(int((lt.x + R) / cell), 0, NAV_N - 1), clampi(int((lt.z + R) / cell), 0, NAV_N - 1))
+	closed[si.y * NAV_N + si.x] = 0
+	closed[gi.y * NAV_N + gi.x] = 0
+	# Dijkstra on 8 neighbours (small grid).
+	var dist := {si: 0.0}
+	var prev := {}
+	var open := [si]
+	while not open.is_empty():
+		var bi := 0
+		for k in open.size():
+			if dist[open[k]] < dist[open[bi]]:
+				bi = k
+		var u: Vector2i = open[bi]
+		open.remove_at(bi)
+		if u == gi:
+			break
+		for dv in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1), Vector2i(1,1), Vector2i(1,-1), Vector2i(-1,1), Vector2i(-1,-1)]:
+			var v: Vector2i = u + dv
+			if v.x < 0 or v.y < 0 or v.x >= NAV_N or v.y >= NAV_N or closed[v.y * NAV_N + v.x] == 1:
+				continue
+			var nd: float = dist[u] + Vector2(dv).length()
+			if nd < dist.get(v, INF):
+				if not dist.has(v):
+					open.append(v)
+				dist[v] = nd
+				prev[v] = u
+	if not dist.has(gi):
+		qa("nav", {"note": "no way round the dust", "sys": sid})
+		return [to]
+	var cells := [gi]
+	while cells[0] != si:
+		cells.push_front(prev[cells[0]])
+	var pts := []
+	var last_dir := Vector2i.ZERO
+	for k in range(1, cells.size()):
+		var dv: Vector2i = cells[k] - cells[k - 1]
+		if dv != last_dir and k > 1:
+			var c: Vector2i = cells[k - 1]
+			pts.append(sy.offset + Vector3(-R + (c.x + 0.5) * cell, y, -R + (c.y + 0.5) * cell))
+		last_dir = dv
+	pts.append(to)
+	var detour := 0.0
+	var a := from
+	for q in pts:
+		detour += a.distance_to(q)
+		a = q
+	qa("nav", {"sys": sid, "waypoints": pts.size(), "straight_km": snappedf(from.distance_to(to) / 1000.0, 0.1), "route_km": snappedf(detour / 1000.0, 0.1)})
+	return pts
+
+
+## Next point to steer at on the way to p (round dust when needed).
+func nav_to(p: Vector3) -> Vector3:
+	var s = ship()
+	if s == null:
+		return p
+	var key_s := "%d:%d:%d" % [arena.galaxy.system_of(s.global_position), roundi(p.x / 500.0), roundi(p.z / 500.0)]
+	if key_s != _plan_key:
+		_plan_key = key_s
+		_plan = plan_route(s.global_position, p)
+	while _plan.size() > 1 and s.global_position.distance_to(_plan[0]) < maxf(2500.0, s.velocity.length() * 3.0):
+		_plan.pop_front()
+	return _plan[0] if not _plan.is_empty() else p
+
+
+func dust_guard() -> bool:
+	var s = ship()
+	if s == null:
+		return false
+	var v: Vector3 = s.velocity
+	var ahead: Vector3 = s.global_position + v * 4.0
+	var risk: bool = _dust_at(s.global_position) or (v.length() > 30.0 and _dust_at(ahead))
+	if risk != _dust_slow:
+		_dust_slow = risk
+		qa("dust_slow", {"on": risk, "speed": roundi(v.length())})
+		if not risk:
+			key(KEY_S, false)
+			key(KEY_W, true)
+	if not risk:
+		return false
+	if _cruising:
+		_cruising = false
+		key(KEY_SHIFT, false)
+	var fast: bool = v.length() > 32.0
+	key(KEY_W, not fast)
+	key(KEY_S, fast)
+	return true
+
+
 
 func phase_travel(secs: float) -> void:
 	var gx = arena.galaxy
@@ -766,22 +925,22 @@ func phase_travel(secs: float) -> void:
 		await click(MOUSE_BUTTON_RIGHT)
 	var t0 := now_s()
 	var my_team: int = me().get("team", 0)
-	var goal := -1
+	var goal := goal_override
 	var here0: int = gx.system_of(ship().global_position)
 	_visited[here0] = true
-	for t in 4:
+	for t in (4 if goal < 0 else 0):
 		if t != my_team and gx.has_method("home_system"):
 			var h: int = gx.home_system(t)
 			if h >= 0 and h != here0 and not _visited.has(h):
 				goal = h
 				break
 	# Seen the enemy home already: tour systems we have not visited yet.
-	if goal < 0:
+	if goal < 0 and goal_override < 0:
 		for i in gx.system_count():
 			if not _visited.has(i) and not gx.route(here0, i).is_empty():
 				goal = i
 				break
-	if goal < 0:
+	if goal < 0 and goal_override < 0:
 		_visited.clear()
 		_visited[here0] = true
 		for i in gx.system_count():
@@ -827,11 +986,17 @@ func phase_travel(secs: float) -> void:
 				break
 			key(KEY_W, true)
 			continue
-		var d := steer_to(jp)
+		var wp := nav_to(jp)
+		var d := steer_to(wp)
+		var d_jp: float = ship().global_position.distance_to(jp)
+		if dust_guard():
+			await get_tree().physics_frame
+			await tick("travel_dust")
+			continue
 		# Hold Shift to cruise while far from the jump point (v0.15: Shift
 		# cruises, Space only jumps).
-		var want_cruise: bool = d > maxf(1500.0, ship().velocity.length() * 8.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))) < 30.0
-		if ship().jump_charge > 0.0 and not (at_gate and d < gx.JUMP_RANGE):
+		var want_cruise: bool = d > maxf(1500.0, ship().velocity.length() * 8.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < 30.0
+		if ship().jump_charge > 0.0 and not (at_gate and d_jp < gx.JUMP_RANGE):
 			qa("unwanted_jump_charge", {"here": here, "to": r[0], "charge": snappedf(ship().jump_charge, 0.01)})
 			await tap(KEY_SPACE)
 		if want_cruise != _cruising:
@@ -844,7 +1009,7 @@ func phase_travel(secs: float) -> void:
 				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
 				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
 				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "stick": [snappedf(ctl().stick.x, 0.01), snappedf(ctl().stick.y, 0.01)], "edge_block": ship().has_meta("edge_block"), "mouse": Input.mouse_mode})
-		if at_gate and gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
+		if at_gate and gx.jump_allowed(ship()) == "" and d_jp < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
 				key(KEY_SHIFT, false)
@@ -1003,6 +1168,167 @@ func phase_gunner(secs: float) -> void:
 
 ## Every AT A GLANCE sheet the way a player reaches it in a match: Esc, the
 ## sheet list, a real mouse click on each row, a still, Esc back to the list.
+## --qa-core (vision R17): play a match to a Core capture attempt. Fly to
+## the enemy home, attack its Outpost until the vault breaks and the Core
+## drops loose, fly into the Core to take it aboard, then fly it home.
+var goal_override := -1
+var _core_last := ""
+
+
+func _base_of(team: int) -> Node:
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if b.alive and b.team == team and MatchRules.is_base(b):
+			return b
+	return null
+
+
+func phase_core(secs: float) -> void:
+	var gx = arena.galaxy
+	var mr = arena.get("match_rules")
+	if gx == null or mr == null:
+		return
+	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	var my_team: int = me().get("team", 0)
+	var et := -1
+	for t in mr.cores:
+		if int(t) != my_team and not mr.out.has(t):
+			et = int(t)
+			break
+	if et < 0:
+		qa("core", {"note": "no enemy core"})
+		return
+	var t0 := now_s()
+	var fired := 0
+	var last_log := -99.0
+	travel_only = true
+	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
+		var c: Dictionary = mr.cores[et]
+		var st := str(c.state)
+		if st == "carried" and int(c.get("carrier", 0)) == ship().ship_id:
+			st = "carried_by_me"
+		if st != _core_last:
+			_core_last = st
+			qa("core_state", {"state": st, "sys": c.get("sys", -1), "countdown": roundi(float(c.get("countdown", 0.0)))})
+			await shot("core_" + st)
+		var here: int = gx.system_of(ship().global_position)
+		match st:
+			"home", "captured":
+				var b = arena.ships.get(c.base)
+				if b == null:
+					await wait(1.0)
+					continue
+				var bsys: int = gx.ship_system(b)
+				if here != bsys:
+					goal_override = bsys
+					await phase_travel(minf(120.0, secs - (now_s() - t0)))
+					goal_override = -1
+					if not alive_on_ship() or ship() == null:
+						return
+					key(KEY_W, false)
+					continue
+				var d: float = ship().global_position.distance_to(b.global_position) - b.radius
+				var aim: float = rad_to_deg((-ship().global_basis.z).angle_to(b.global_position - ship().global_position))
+				if not ctl().pilot_locked() and aim < 8.0 and d < 900.0:
+					await click(MOUSE_BUTTON_RIGHT)
+					qa("core_lock", {"locked": ctl().pilot_locked(), "target": target().display_name() if target() else "", "d": roundi(d)})
+				if d > 3000.0:
+					if ctl().pilot_locked():
+						await click(MOUSE_BUTTON_RIGHT)
+					cruise_toward(b.global_position)
+					if now_s() - last_log > 10.0:
+						last_log = now_s()
+						qa("core_approach", {"d": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": _cruising})
+					await get_tree().physics_frame
+					await tick("core")
+					continue
+				cruise_off()
+				if not ctl().pilot_locked():
+					steer_to(b.global_position)
+				key(KEY_W, d > 350.0)
+				key(KEY_S, d < 150.0)
+				if s_full() and aim < 12.0 and d < 700.0:
+					await click(MOUSE_BUTTON_LEFT)
+					fired += 1
+				if now_s() - last_log > 10.0:
+					last_log = now_s()
+					var v: int = mr.vault_index(b)
+					qa("core_attack", {"d": roundi(d), "aim": roundi(aim), "fired": fired, "base_hp": snappedf(b.hull_fraction() if b.has_method("hull_fraction") else -1.0, 0.01),
+						"vault_hp": snappedf(b.hp[v], 1.0) if v >= 0 else -1, "locked": ctl().pilot_locked(), "ship_hp": snappedf(ship().hull_fraction() if ship().has_method("hull_fraction") else -1.0, 0.01)})
+			"dropped":
+				if ctl().pilot_locked():
+					await click(MOUSE_BUTTON_RIGHT)
+				var cs: int = int(c.get("sys", -1))
+				if here != cs:
+					goal_override = cs
+					await phase_travel(minf(120.0, secs - (now_s() - t0)))
+					goal_override = -1
+					continue
+				var d2: float = ship().global_position.distance_to(c.pos)
+				if d2 > 3000.0:
+					cruise_toward(c.pos)
+					await get_tree().physics_frame
+					await tick("core")
+					continue
+				cruise_off()
+				d2 = steer_to(c.pos)
+				key(KEY_W, d2 > 60.0)
+				key(KEY_S, d2 < 40.0 and ship().velocity.length() > 20.0)
+				if now_s() - last_log > 10.0:
+					last_log = now_s()
+					qa("core_chase", {"d": roundi(d2), "speed": roundi(ship().velocity.length())})
+			"carried_by_me":
+				key(KEY_S, false)
+				var home: int = gx.home_system(my_team)
+				if here != home:
+					goal_override = home
+					await phase_travel(minf(120.0, secs - (now_s() - t0)))
+					goal_override = -1
+					continue
+				var ob = _base_of(my_team)
+				if ob == null:
+					break
+				var d3 := cruise_toward(ob.global_position)
+				if now_s() - last_log > 10.0:
+					last_log = now_s()
+					qa("core_home", {"d": roundi(d3 - ob.radius), "speed": roundi(ship().velocity.length())})
+			_:
+				await wait(1.0)
+		await get_tree().physics_frame
+		await tick("core")
+	key(KEY_W, false)
+	key(KEY_S, false)
+	travel_only = false
+	qa("phase", {"name": "core", "secs": roundi(now_s() - t0), "fired": fired, "state": _core_last})
+
+
+## Far legs inside a system: steer by the route, cruise when lined up.
+func cruise_toward(p: Vector3) -> float:
+	var wp := nav_to(p)
+	var d := steer_to(wp)
+	if dust_guard():
+		return d
+	var want: bool = ship().global_position.distance_to(p) > maxf(3000.0, ship().velocity.length() * 8.0) \
+		and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < 30.0
+	if want != _cruising:
+		_cruising = want
+		key(KEY_SHIFT, want)
+	key(KEY_S, false)
+	key(KEY_W, true)
+	return d
+
+
+func cruise_off() -> void:
+	if _cruising:
+		_cruising = false
+		key(KEY_SHIFT, false)
+
+
+func s_full() -> bool:
+	return ship() != null and ship().seat_full_charge("helm") >= 1.0
+
+
 func glance_all() -> void:
 	await wait(3.0)
 	tap(KEY_ESCAPE)
@@ -1076,6 +1402,21 @@ func _run() -> void:
 		while now_s() < qa_secs:
 			await get_tree().physics_frame
 		print("QA DONE {\"idle\": true}")
+		get_tree().quit(0)
+		return
+	if "--qa-core" in OS.get_cmdline_user_args():
+		while now_s() < qa_secs:
+			if not alive_on_ship() or ship() == null:
+				stats.deaths += 1
+				qa("dead", {"core": _core_last})
+				await shot("dead")
+				if not await wait_respawn(150.0):
+					break
+				continue
+			await phase_core(qa_secs - now_s())
+			if _core_last == "captured":
+				break
+		print("QA DONE ", JSON.stringify({"core": _core_last, "deaths": stats.deaths, "secs": roundi(now_s())}))
 		get_tree().quit(0)
 		return
 	var my_kills_before := 0
