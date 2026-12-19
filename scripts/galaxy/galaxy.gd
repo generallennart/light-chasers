@@ -634,6 +634,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 					bl.set_meta("namesake", true)
 				root.add_child(bl)
 			continue
+		if f.kind == "burn_ring" and DisplayServer.get_name() != "headless":
+			# A feeding hole's burning disc names itself like a belt does
+			# (vision: every hazard has its world line), hung over the band
+			# where you look, on an arc, never over an infall stream.
+			var rl := PhenomenaArt.label(PhenomenaArt.belt_line(f), Vector3(float(f.get("mid", f.radius)), float(f.get("width", 0.0)) * 0.15, 0), Color(1.0, 0.72, 0.5))
+			rl.set_meta("ring_f", f)
+			root.add_child(rl)
 		var fnode := PhenomenaArt.feature(f, s.id)
 		if str(f.kind) == "dust" and str(s.type) == "carbon_star":
 			# A carbon star's dust is soot: its own name and effect (one name

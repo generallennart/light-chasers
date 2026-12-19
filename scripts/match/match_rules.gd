@@ -3467,6 +3467,18 @@ func take_galaxy_shots(prefix: String) -> void:
 						lim_at = 0.95
 					elif a.begins_with("--shot-limit="):
 						lim_at = float(a.trim_prefix("--shot-limit="))   # share of the limit (clarity: 1.3 = past it)
+				if "--shot-burn-ring" in OS.get_cmdline_user_args():
+					# Clarity still: inside a feeding hole's burning disc (plate line).
+					for bf in sy.features:
+						if bf.get("burn", false):
+							var rho: float = (float(bf.inner) + float(bf.radius)) * 0.5
+							for k in 72:
+								var lp := Vector3(cos(TAU * k / 72.0), 0.0, sin(TAU * k / 72.0)) * rho
+								if not Phenomena.burn_ring_at(sy, lp).is_empty():
+									at = sy.offset + lp
+									aim = sy.offset
+									break
+							break
 				if lim_at > 0.0:
 					# At the play disc's height limit, looking along and down the tunnel.
 					var Rs: float = GalaxyGen.radius_of(sy)
@@ -3584,9 +3596,12 @@ func take_galaxy_shots(prefix: String) -> void:
 					if f.get("disc_ring", false):
 						rings += 1
 						for n in galaxy.find_children("*", "Label3D", true, false):
-							if n.get_meta("ring_f", {}) == f and str(n.text).begins_with("ROCK RING"):
+							if n.get_meta("ring_f", {}) == f and str(n.text).begins_with(PhenomenaArt.belt_name(f)) and PhenomenaArt.belt_name(f) in ["ROCK RING", "BURNING DISC"]:
 								ring_ok += 1
 								break
+			if "--shot-burn-ring" in OS.get_cmdline_user_args():
+				# Inside a feeding hole's burning disc the plate says so (clarity).
+				print("BURN PLATE %s (plate %s)" % ["PASS" if "BURNING DISC" in Clarity.plate_names else "FAIL", str(Clarity.plate_names)])
 			if rings > 0:
-				print("RING WORDS %s (%d of %d rock rings)" % ["PASS" if ring_ok == rings else "FAIL", ring_ok, rings])
+				print("RING WORDS %s (%d of %d disc rings)" % ["PASS" if ring_ok == rings else "FAIL", ring_ok, rings])
 	get_tree().quit(0)

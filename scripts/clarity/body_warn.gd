@@ -208,6 +208,7 @@ var _in_storm := false
 var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
+var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
 ## host's own check): chevrons beside your ship show which way it shoves you.
@@ -260,8 +261,15 @@ func _fog() -> void:
 	# Inside a region cloud: its fight effect, from your own ship (the fog
 	# line above is about sight, from the camera).
 	_region = ""
+	_burn_line = ""
 	if ms and ms.alive and not ms.get("stowed"):
 		_region = _region_at(g, ms.global_position, g.ship_system(ms))
+		# A feeding hole's burning disc (variety disc group): its world line
+		# on the plate while you are in it (one source, belt_line).
+		var bs: Dictionary = g.system(g.ship_system(ms))
+		var bf: Dictionary = Phenomena.burn_ring_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
+		if not bf.is_empty():
+			_burn_line = PhenomenaArt.belt_line(bf)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 	wind_push = false
 	_wind_ship = null
@@ -539,6 +547,8 @@ func _draw_fog() -> void:
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		lines.append(rl)
+	if _burn_line != "":
+		lines.append(_burn_line)
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_plane != 0:

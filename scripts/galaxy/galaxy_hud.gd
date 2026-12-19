@@ -589,7 +589,10 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		for k in 48:
 			if k % 2 == 0:
 				draw_arc(centre, sr, TAU * k / 48.0, TAU * (k + 1) / 48.0, 4, Color(t.star, 0.85), 1.5, true)
-		_ml(centre + Vector2(0, sr * 0.7), 4.0, "SUNS SWING HERE", 12, Color(t.star, 0.85))
+		# Words with a pilot meaning (vision): two holes turning drag their
+		# pull round, so the safe side keeps moving.
+		var holes := centres.all(func(cp): return str((cp[1] as Dictionary).get("kind", "")) == "hole")
+		_ml(centre + Vector2(0, sr * 0.7), 4.0, binary_word(holes), 12, Color(t.star, 0.85))
 	if Gen.GIANT_RAD.has(str(sys.type)):
 		# A blue giant's radiation zone at its true size (the region).
 		var rz := Gen.giant_zone(sys) * scale
@@ -982,6 +985,11 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 ## shape the game measures (GalaxyGen.region_coverage's cell test), filled,
 ## so the map shows the region where it counts (vision: drawn = measured).
 const CLOUD_MAP_GRID := 96
+## The swept ring of a binary centre, on the system map (one source).
+static func binary_word(holes: bool) -> String:
+	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
+
+
 const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
