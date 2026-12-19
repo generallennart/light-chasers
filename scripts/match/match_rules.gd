@@ -3201,15 +3201,26 @@ func take_galaxy_shots(prefix: String) -> void:
 					look = Vector3(cos(aw), 0, sin(aw)) * float(ring.radius)
 				"open":   # outside the ring at an opening, looking in through it
 					var u := Vector3(cos(g0), 0, sin(g0))
-					at = u * (float(ring.radius) + 2500.0) + Vector3(0, 150, 0)
+					var back := 2500.0
+					for a2 in OS.get_cmdline_user_args():
+						if a2.begins_with("--shot-ring-back="):
+							back = float(a2.trim_prefix("--shot-ring-back="))   # art: see rock on both sides
+					at = u * (float(ring.radius) + back) + Vector3(0, 150, 0)
 					look = u * rl
 				"outside":   # outside the ring off the openings, nose on its outer face
 					at = Vector3(cos(aw), 0, sin(aw)) * (float(ring.radius) + 2500.0)
 					look = Vector3(cos(aw), 0, sin(aw)) * rl
+				"face", "face_fly":   # 400 m off the outer face, looking along it (art: depth check)
+					var u := Vector3(cos(aw), 0, sin(aw))
+					var tg := u.cross(Vector3.UP)
+					at = u * (float(ring.radius) + 400.0) + Vector3(0, 60, 0)
+					look = at + tg * 1000.0 - u * 700.0
 			if s:
 				galaxy.place(s, sy.id, sy.offset + at)
 				s.look_at(sy.offset + look, Vector3.UP)
 				s.velocity = Vector3.ZERO
+				if ring_view == "face_fly":   # drift along the face (clip)
+					s.velocity = -s.global_transform.basis.z * 90.0
 				print("[shot] rock ring %s in %s (ring %.0f-%.0f m, lane %.0f m)" % [ring_view, sy.name, float(ring.inner), float(ring.radius), rl])
 			if _hud:
 				_hud.shot_sys = int(sy.id)
