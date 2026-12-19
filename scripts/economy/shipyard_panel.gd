@@ -60,6 +60,14 @@ func _default_pick() -> void:
 	var me := _me()
 	if me.is_empty():
 		return
+	# Your own ships first (vision, cold run 4): the last one you saved.
+	var own := _designs("Your designs")
+	if not own.is_empty():
+		var cfg := ConfigFile.new()
+		var last := str(cfg.get_value("builder", "last_saved", "")) if cfg.load("user://builder.cfg") == OK else ""
+		category = "Your designs"
+		selected = last if last in own else own[0]
+		return
 	var team: int = me.team
 	var best := ""
 	var best_key := Vector2(INF, INF)
@@ -107,6 +115,15 @@ static func jump_note(d: Dictionary, galaxy := true) -> String:
 	if d.cells.size() > reach:   # one entry per part, as ShipSystems.can_jump_size counts
 		return "JUMP DRIVE TOO SMALL: can't leave this system"
 	return ""
+
+
+## The jump drive the yard adds to this design in a galaxy match ("" = none).
+static func jump_fit(d: Dictionary) -> String:
+	var fitted := MatchRules.with_jump_drive(d)
+	if fitted.cells.size() == d.cells.size():
+		return ""
+	var kind: String = fitted.cells[fitted.cells.size() - 1][0]
+	return "Jump drive L" if kind == "jump_l" else "Jump drive S"
 
 
 ## Warning lines for a card/detail: what this ship cannot do.
@@ -282,6 +299,10 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		var short: bool = have.get(m, 0.0) + 0.5 < cost.get(m, 0.0)
 		cx += 18 + _t(Vector2(cx + 18, y + 7), "%d" % int(cost.get(m, 0.0)), WARN if short else TEXT, 14) + 14
 	y += 22
+	# The yard fits a jump drive to a design without one (galaxy matches):
+	# say so before the click, and that it is free (cold run 4).
+	if _galaxy() and jump_fit(d) != "":
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "+ %s fitted by the yard, free: it can leave the system." % jump_fit(d), r.size.x - 24, ACCENT, 12) + 4
 	for m in lacks(d, _galaxy()):
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
@@ -306,7 +327,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, 25), label, TEXT if can else DIM, fs)
 	if can:
 		var nn := selected
-		_hits.append([b, func(): econ().request_print.rpc_id(1, nn)])
+		_hits.append([b, func(): econ().ask_print(nn)])
 
 
 func _draw_take(r: Rect2, me: Dictionary) -> void:

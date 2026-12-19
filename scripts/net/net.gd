@@ -34,6 +34,11 @@ signal settings_changed(note: String)
 ## Clients: true once the host's settings arrived (the arena waits for them
 ## to know whether to build a galaxy match or a test fight).
 var settings_received := false
+## Skirmish on a network (vision 2026-12-19): the ship this player picked
+## before joining (the host's settings replace settings.my_ship on join), and
+## whether they bring it as a ship of their own ("Bring my own ship").
+var my_pick := ""
+var bring_own := false
 
 var _listener := PacketPeerUDP.new()
 var _announcer: PacketPeerUDP
@@ -204,6 +209,7 @@ func _announce() -> void:
 		"port": GAME_PORT,
 		"players": players.size(),
 		"bots": settings.bots,
+		"mode": str(settings.get("mode", "test")),   # the menu says what SKIRMISH really joins
 	})
 	_announcer.set_dest_address("255.255.255.255", DISCOVERY_PORT)
 	_announcer.put_packet(msg.to_utf8_buffer())
@@ -226,6 +232,7 @@ func _poll_discovery() -> void:
 			"port": int(msg.get("port", GAME_PORT)),
 			"name": str(msg.get("name", "Game")),
 			"players": int(msg.get("players", 0)),
+			"mode": str(msg.get("mode", "test")),
 			"seen": now,
 		}
 	for key in _games.keys():

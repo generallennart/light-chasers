@@ -3579,24 +3579,25 @@ func _count(n: int, one: String, many := "") -> String:
 	return "%d %s" % [n, one if n == 1 else (many if many != "" else one + "s")]
 
 
-func _say(t: String) -> void:
+func _say(t: String, two_lines := false) -> void:
 	_ed_dirty = true
 	if _status:
 		_status.tooltip_text = t
-		_status.text = _fit_status(t)
+		_status.text = _fit_status(t, two_lines)
 		_relayout()
 
 
 ## The status line is one line: as many whole sentences as fit (the full
 ## message stays in its tooltip). A first sentence too long for one line
 ## still shows whole, on two.
-func _fit_status(t: String) -> String:
+func _fit_status(t: String, two_lines := false) -> String:
 	var vs := get_viewport().get_visible_rect().size
 	var right_w := maxf(400.0, (_right_panel.get_combined_minimum_size().x + 20.0) if _right_panel else 400.0)
 	var sw := vs.x - 350.0 - right_w - 20.0
 	var font := ThemeDB.fallback_font
-	if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x <= sw:
-		return t
+	var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	if tw <= sw or (two_lines and tw <= sw * 1.8):
+		return t   # two_lines: a line that says where to go next keeps both sentences (Save)
 	var out := ""
 	var first: String = t.get_slice(". ", 0)
 	if font.get_string_size(first, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > sw:
@@ -4984,7 +4985,9 @@ func _save() -> bool:
 	if d.name == "" or d.name == "Unnamed":
 		_say("Give the ship a name first.")
 		return false
+	var copied := ""
 	if DesignLib.is_preset(d.name):
+		copied = d.name
 		d.name = d.name + " mk2"
 		design_name = d.name
 		_name_edit.text = d.name
@@ -4994,7 +4997,13 @@ func _save() -> bool:
 		return false
 	_refresh_lists()
 	_load_pick.selected = DesignLib.names().find(d.name)
-	_say("Saved %s (presets are never overwritten; a copy gets \"mk2\")." % d.name)
+	# Where the ship can be used now (cold run 4); the preset line only when
+	# a copy was really made.
+	var use := "Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match."
+	if copied != "":
+		_say("Saved as %s (presets never change). Fly it from SKIRMISH or a galaxy shipyard (Y)." % d.name, true)
+	else:
+		_say("Saved %s. %s" % [d.name, use], true)
 	_cfg_set("last_saved", d.name)
 	return true
 
@@ -5440,6 +5449,11 @@ func _selftest_twins(fails: Array) -> void:
 ## gunner-only ship gets NO PILOT GUN, a crawler gets SLOW with its number.
 func _selftest_run3(fails: Array) -> void:
 	_new()
+	# Cold run 4 (LAN clip): the Save line lost its second sentence to the
+	# one-line status. It keeps where to fly the ship.
+	_say("Saved Hornet Mark Two. Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match.", true)
+	if not _status.text.contains("SKIRMISH"):
+		fails.append("save line lost where to fly the ship: '%s'" % _status.text)
 	var no := _door_verdict(Vector3i(0, 0, -1), Vector2(0.45, 0.0))
 	if no.ok or not str(no.why).contains("armour"):
 		fails.append("door verdict on the cockpit's armour side: %s" % [no])

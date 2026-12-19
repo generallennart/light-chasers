@@ -5,6 +5,8 @@ extends Node
 ## Run: xvfb-run ... godot --write-movie X.avi --fixed-fps 30 --path . --
 ##   --builder --builder-coldrun   (fresh builder.cfg: "[builder] guided=true")
 ## Prints COLDRUN lines: game time + what the player does or reads.
+## --coldrun-match: cold run 4, from Save to flying that ship in a match
+## (Skirmish picker, then the Galaxy match shipyard).
 ## --coldrun-big: cold run 3, a first-timer who wants a bigger ship (second
 ## deck, shield, gunner gun, medbay, Doors once, a target that fights back).
 
@@ -145,6 +147,12 @@ func _run() -> void:
 	b = get_meta("builder")
 	if "--coldrun-big" in OS.get_cmdline_user_args():
 		await _run_big()
+		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--coldrun-lan="):
+			_lan = a.trim_prefix("--coldrun-lan=")   # offer | own | galaxy
+	if "--coldrun-match" in OS.get_cmdline_user_args() or _lan != "":
+		await _run_match()
 		return
 	await _wait(1.0)
 	_log("cold open: START HERE, Pod, %s" % DesignLib.class_of(b._design().cells))
@@ -479,3 +487,224 @@ func _nan_scan(n: Node) -> void:
 				print("NAN ship types ", sh.types)
 	for c in n.get_children():
 		_nan_scan(c)
+
+
+func _type(text: String) -> void:
+	for ch in text:
+		var e := InputEventKey.new()
+		e.unicode = ch.unicode_at(0)
+		e.keycode = OS.find_keycode_from_string(ch.to_upper()) if ch != " " else KEY_SPACE
+		e.pressed = true
+		get_viewport().push_input(e)
+		await _wait(0.09)
+		var e2: InputEventKey = e.duplicate()
+		e2.pressed = false
+		get_viewport().push_input(e2)
+
+
+func _scene() -> String:
+	return get_tree().current_scene.scene_file_path if get_tree().current_scene else "?"
+
+
+func _wait_scene(part: String, limit := 25.0) -> bool:
+	var t := 0.0
+	while t < limit and not _scene().contains(part):
+		await _wait(0.25)
+		t += 0.25
+	return _scene().contains(part)
+
+
+func _find_type(root: Node, cls: String) -> Array:
+	var out := []
+	if root.get_script() and str(root.get_script().resource_path).contains(cls):
+		out.append(root)
+	for c in root.get_children():
+		out.append_array(_find_type(c, cls))
+	return out
+
+
+## --coldrun-lan=offer|own|galaxy: cold run 4 on LAN, as the friend who
+## joins another PC's game (vision 19 Dec). A host runs beside it
+## (tools/coldrun_lan.sh); the run ends once the ship flies / is printed.
+var _lan := ""
+
+
+func _run_match() -> void:
+	await _wait(1.0)
+	_log("cold open (match): builds a quick ship, wants to fly it with friends")
+	await _press("Weapons")
+	await _wait(0.5)
+	await _tile("laser")
+	await _wait(0.8)
+	await _click(_cell(Vector3i(1, 0, -2)))
+	await _wait(0.8)
+	_log("placed: status '%s'" % _status())
+	# Names it.
+	var ne: LineEdit = b._name_edit
+	await _click(ne.get_global_rect().get_center())
+	await _wait(0.4)
+	ne.select_all()
+	await _type("Hornet")
+	await _wait(0.6)
+	_log("typed a name: field '%s'" % ne.text)
+	await _press("Save")
+	await _wait(1.5)
+	_log("pressed Save: status '%s'" % _status())
+	await _wait(1.5)
+	Net.settings["coldrun_menu"] = true
+	await _press("Menu")
+	_log("pressed Menu")
+	await _wait_scene("menu")
+	await _wait(2.5)
+	_log("main menu (%s): looks for the ship" % _scene())
+	var menu := get_tree().current_scene
+	if _lan != "":
+		menu._name_edit.text = "Dana"   # the friend's name, as the host sees it
+		var gt := 0.0
+		while Net.games().is_empty() and gt < 20.0:
+			await _wait(0.5)
+			gt += 0.5
+		_log("network games: %s" % [Net.games().map(func(g): return "%s (%s)" % [g.name, g.get("mode", "?")])])
+		await _wait(2.0)
+	var pick: OptionButton = menu._my_ship
+	if _lan == "galaxy":
+		# A galaxy host: the picker hides; the note says where own ships go.
+		_log("galaxy game found: picker shown %s; note '%s'" % [pick.is_visible_in_tree(), menu._net_note.text])
+		await _wait(4.0)
+	else:
+		_log("Skirmish picker shows '%s' (row %d of %d, separators included)" % [pick.get_item_text(pick.selected), pick.selected + 1, pick.item_count])
+		await _click(pick.get_global_rect().get_center())
+		if not pick.get_popup().visible:
+			pick.show_popup()   # the scripted click does not open it; a real one does
+		await _wait(2.0)
+		var pop := pick.get_popup()
+		_log("opened the picker: popup visible %s, %d items" % [pop.visible, pop.item_count])
+		await _wait(1.5)
+		pop.hide()
+		# The picker has YOUR SHIPS / PRESETS separators: find Hornet by text.
+		for i in pick.item_count:
+			if pick.get_item_text(i) == "Hornet" and pick.selected != i:
+				pick.select(i)
+				pick.item_selected.emit(i)
+		await _wait(1.0)
+		_log("picked Hornet: picker '%s', fleet note '%s'" % [pick.get_item_text(pick.selected), (menu._net_note.text if menu._net_note.visible else str(menu._fleet_info.text).replace("\n", " / "))])
+		await _wait(1.5)
+	if _lan == "own":
+		await _click(menu._bring_box.get_global_rect().get_center())
+		if not menu._bring_box.button_pressed:
+			menu._bring_box.button_pressed = true   # scripted click missed the menu (as with the picker)
+		await _wait(1.5)
+		_log("ticks Bring my own ship: %s; note '%s'" % [menu._bring_box.button_pressed, menu._net_note.text])
+		await _wait(2.5)
+	if _lan != "" and Net.games().is_empty():
+		_log("!! no LAN discovery here: joins 127.0.0.1 directly")
+		menu._start_join("127.0.0.1")
+	else:
+		await _press("SKIRMISH")
+		_log("pressed SKIRMISH")
+	var ok := await _wait_scene("combat_arena", 30.0)
+	await _wait(3.0)
+	if _lan == "galaxy":
+		await _wait(3.0)
+		await _yard_part()
+		return
+	if _lan != "":
+		var me := multiplayer.get_unique_id()
+		var lt := 0.0
+		var said := ""
+		while lt < 60.0:
+			var arl = get_tree().current_scene
+			var c = arl.crew.get(me) if "crew" in arl else null
+			var at: String = str(arl.ships[c.ship].design.get("name", "")) if c != null and arl.ships.has(c.ship) and arl.ships[c.ship] else ""
+			if at != said:
+				_log("aboard: %s, seat %s" % [at, c.seat if c != null else "-"])
+				said = at
+			if at.begins_with("Hornet") and c.seat == "helm":
+				break
+			await _wait(0.5)
+			lt += 0.5
+		await _wait(2.0)
+		await _fly()
+		_log("end")
+		get_tree().quit(0)
+		return
+	var ar := get_tree().current_scene
+	var mine := ""
+	if ok and "ships" in ar:
+		for id in ar.ships:
+			var sh = ar.ships[id]
+			if sh and sh.team == 0:
+				mine = "%s (%s)" % [sh.display_name(), sh.design.get("name", "?")]
+	_log("in the skirmish: my ship %s" % mine)
+	await _fly()
+	# Then the galaxy: Esc, back to the menu, GALAXY MATCH, the shipyard (Y).
+	_log("leaves for the galaxy match")
+	await _key(KEY_ESCAPE)
+	await _wait(1.5)
+	Net.settings["coldrun_menu"] = true
+	await _press("Leave match")
+	await _wait_scene("menu")
+	await _wait(2.0)
+	await _press("GALAXY MATCH")
+	_log("pressed GALAXY MATCH")
+	await _wait_scene("combat_arena", 40.0)
+	await _wait(6.0)
+	ar = get_tree().current_scene
+	mine = ""
+	if "ships" in ar:
+		for id in ar.ships:
+			var sh = ar.ships[id]
+			if sh and sh.team == 0 and not sh.design.get("name", "") in ["Outpost"]:
+				mine += "%s (%s) " % [sh.display_name(), sh.design.get("name", "?")]
+	_log("in the galaxy: team ships %s" % mine)
+	await _yard_part()
+
+
+func _yard_part() -> void:
+	var me := multiplayer.get_unique_id()
+	var team := 0
+	var arg = get_tree().current_scene
+	if "crew" in arg and arg.crew.has(me):
+		team = int(arg.crew[me].team)
+	await _wait(2.0)
+	await _key(KEY_Y)
+	await _wait(2.0)
+	var yards := _find_type(get_tree().root, "shipyard_panel")
+	var yv := false
+	for y in yards:
+		if y.visible:
+			yv = true
+			_log("shipyard open on '%s' / '%s'" % [y.category, y.selected])
+			await _wait(2.0)
+			var l: Array = y._designs("Your designs")
+			_log("Your designs: %s" % [l])
+			if "Hornet" in l:
+				if y.category != "Your designs" or y.selected != "Hornet":
+					_log("!! yard did not open on Hornet: picks it")
+					y.category = "Your designs"
+					y.selected = "Hornet"
+					y.queue_redraw()
+				await _wait(3.0)
+				_log("Hornet in the yard: lacks %s; jump note '%s'" % [y.lacks(DesignLib.get_design("Hornet")), y.jump_note(DesignLib.get_design("Hornet"))])
+				await _wait(2.0)
+				y.econ().ask_print("Hornet")
+				_log("presses PRINT on Hornet")
+				await _wait(3.0)
+				await _key(KEY_Y)   # closes the yard to watch for the ship
+				_log("closes the yard (Y)")
+				for k in 14:
+					await _wait(5.0)
+					var ships := ""
+					var arn := get_tree().current_scene
+					for id in arn.ships:
+						var sh = arn.ships[id]
+						if sh and sh.team == team and str(sh.design.get("name", "")).begins_with("Hornet"):
+							ships += "%s " % sh.display_name()
+					_log("%2d s after PRINT: Hornet afloat: '%s'" % [(k + 1) * 5, ships])
+					if ships != "":
+						break
+	if not yv:
+		_log("!! Y opened no shipyard (%d panels)" % yards.size())
+	await _wait(8.0)   # the print notice says where the ship is and how to board it
+	_log("end")
+	get_tree().quit(0)
