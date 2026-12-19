@@ -479,7 +479,6 @@ const DART := {
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
 	"note": "Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, thin sides. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-4,0,-2": "front", "3,0,-2": "front"},
 	"layers": {
 		0: [
 			". . TbLp^fLpTb. . ",
