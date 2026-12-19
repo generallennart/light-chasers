@@ -213,6 +213,8 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 
 ## A row of key caps with labels, centred on cx: [key, label] pairs.
 func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> void:
+	if Clarity.dialog_open():
+		return
 	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
@@ -300,6 +302,18 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 						break
 				if placed:
 					break
+		if not placed:
+			# No free place at all: still never cut by the ship bar (QA r11:
+			# "HOLD SHIFT" lost its left end). The narrowest form, pushed
+			# clear of the left panels.
+			var np: Array = _row_parts(wrapped, fs)
+			var ntotal: float = np[1]
+			var nsx: float = clampf(cx - ntotal / 2.0, minf(left_end + 22.0, vw - 8.0 - ntotal), maxf(left_end + 22.0, vw - 8.0 - ntotal))
+			items = wrapped
+			parts = np[0]
+			total = ntotal
+			x = nsx
+			back = Rect2(nsx - 10.0, back.position.y, ntotal - 12.0, back.size.y)
 		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
 	if big:
@@ -598,7 +612,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
 				# Flight School: no emergency jumps; SPACE only says what it is for.
-				greys.append([space, "jumps between systems, at a jump gate"])
+				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)

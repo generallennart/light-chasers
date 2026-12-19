@@ -173,6 +173,9 @@ var jump_kind := 0                      # synced: what is charging (sound): 0 no
 var cruise := false                     # synced: cruise boost is on (state 2)
 ## synced: 0 off, 1 charging (key held, no boost yet), 2 on, 3 cooling
 ## (released: speed above normal top bleeds off). systems.gd _step_cruise.
+## True while every human aboard is still under the loading cover (host sets
+## it, synced): cannot be hit, flown or fired. HUD: "LOADING IN" line.
+var loading_in := false
 var cruise_state := 0
 var cruise_cap := -1.0                  # host: <0 = no excess noted yet
 var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
@@ -209,7 +212,7 @@ var array_mod := -1                     # synced: its aperture
 var array_heat := 0.0                   # synced 0..100
 var array_locked := false               # synced: overheated until vented
 var array_end := Vector3.ZERO           # synced: where the array beam ends
-var last_hit := -100.0                  # host: arena time of the last hit taken
+var last_hit := -100.0                  # host: game time (Defs.game_time) of the last hit taken
 var last_fired := -100.0                # host: when this ship last fired a weapon
 ## Seconds until the ship counts as out of battle (synced; 0 = calm). G
 ## 2026-12-10: "you can't repair lost parts mid battle".
@@ -659,7 +662,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":system"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1103,7 +1106,7 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		Supply.use(self, i)
-		last_fired = Time.get_ticks_msec() / 1000.0
+		last_fired = Defs.game_time()
 		for b in int(w.burst):
 			_queued.append([b * w.burst_gap, i, dir])
 	# Fire queued burst shots.
@@ -1667,7 +1670,7 @@ static func cp_group(type: String) -> String:
 ## Host: switch systems on in the pilot's priority order until the budget
 ## runs out. Broken parts cost nothing (Cosmoteer).
 func assign_control() -> void:
-	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Time.get_ticks_msec() / 1000.0 - maxf(last_hit, last_fired)))
+	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - maxf(last_hit, last_fired)))
 	if helm_manned:
 		helm_empty_for = 0.0
 	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
@@ -1839,7 +1842,7 @@ func damage_module(i: int, amount: float, splash: float, arena: Node) -> void:
 func damage_shield(amount: float, arc := -1) -> void:
 	if arc < 0:
 		arc = 0
-	if arc >= shield_arc_hp.size():
+	if arc >= shield_arc_hp.size() or has_meta("covered"):
 		return
 	var was: float = shield_arc_hp[arc]
 	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
@@ -1848,7 +1851,7 @@ func damage_shield(amount: float, arc := -1) -> void:
 	# while it reboots, then regrows from nothing (vision 2026-12-09).
 	if was > 0.0 and shield_arc_hp[arc] <= 0.0:
 		_arc_delay[arc] = maxf(_arc_delay[arc], Defs.SHIELD_REBOOT_TIME)
-	last_hit = Time.get_ticks_msec() / 1000.0
+	last_hit = Defs.game_time()
 	shield_hp = 0.0
 	for v in shield_arc_hp:
 		shield_hp += v
@@ -2024,12 +2027,12 @@ func _shield_hit() -> void:
 
 
 func _hurt(i: int, amount: float, arena: Node) -> void:
-	if ghost[i]:
-		return
+	if ghost[i] or has_meta("covered"):
+		return   # covered: a crew member is still under the loading cover (nobody is shot under it)
 	if hp[i] <= 0.0:
 		_ruin(i, amount, arena)
 		return
-	last_hit = Time.get_ticks_msec() / 1000.0
+	last_hit = Defs.game_time()
 	ShipSystems.on_part_hit(self, i, amount, arena)
 	if hp[i] <= 0.0:
 		return   # the hit blew its beam array

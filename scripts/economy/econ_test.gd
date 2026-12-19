@@ -219,6 +219,19 @@ func _trade_test() -> void:
 		var rp := m.sell_price(0, "strange_matter")
 		var rpay := m.sell(s, "strange_matter", 1)
 		_check(m.buy_price(0, "strange_matter") == 0.0 and rpay > 100.0 and absf(rpay - rp) < 0.5, "rare matter sells high (%d Scrip for 1 strange matter) and is never for sale" % int(rpay))
+		# LOST label check: can_rebuild reads the hold without paying.
+		var ai: int = s.types.find("armor")
+		if ai < 0:
+			ai = 0
+		for k in Storage.current.store(s.ship_id).keys():
+			Storage.current.take(s, k, 1e9)
+		var acost := EconDefs.part_cost(s.types[ai])
+		var no_parts: bool = not econ.can_rebuild(s, ai)
+		var one: String = acost.keys()[0]
+		if acost.size() == 1:
+			Storage.current.put(s, one, float(acost[one]))
+		var has_parts: bool = acost.size() > 1 or econ.can_rebuild(s, ai)
+		_check(no_parts and has_parts and (acost.size() > 1 or Storage.current.count(s, one) == float(acost[one])), "can_rebuild: empty hold = not enough parts, recipe in hold = yes, nothing paid")
 		# Contracts: force a delivery contract and fill it.
 		st.quests.clear()
 		var q := {"id": 999, "kind": "deliver", "item": want, "n": 20.0, "reward": 100.0, "until": econ.time + 300.0, "text": "test delivery"}

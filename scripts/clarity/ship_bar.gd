@@ -63,9 +63,12 @@ var _clock := 0.0
 var _scale := 1.0
 var _base := Vector2(320, 100)
 var _tip_rect := Rect2()
+var _tip_last := Rect2()
+var _tipc: Control   # draws the pointing plate above every panel
 var _foot := ""
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
 var _words: Dictionary = {}
+var _nbroke: Dictionary = {}
 ## Dev screenshots: --bar-hover=sys:2 or crew:0 points at a chip without a mouse.
 var _fake := ""
 var _tab_test := ""
@@ -81,6 +84,11 @@ var _clip_step := 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tipc = Control.new()
+	_tipc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tipc.z_index = 60
+	_tipc.draw.connect(_draw_tip)
+	add_child(_tipc)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bar-hover="):
 			_fake = a.trim_prefix("--bar-hover=")
@@ -287,7 +295,8 @@ func _collect() -> void:
 			var kind: String = SupplyBars._systems.call("supply_kind", s, i)
 			if kind != "":
 				var v: Vector2i = SupplyBars._systems.call("shots_left", s, i)
-				g.supply.append([v.x if frac > 0.0 else -1, v.y])
+				var ak: String = Supply.ammo_kind(t)
+				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("missiles" if ak == "rocket" else "shells")])
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
@@ -330,8 +339,22 @@ func _collect() -> void:
 	if loose.fires + loose.breaches > 0:
 		_sys.append(loose)
 	# Air as a chip of its own when the ship has no O2 room to carry it.
+	# Thin air in a room people work in (crew's words: LOW AIR under 30 %,
+	# NO AIR under 5 %; the same as the room chip and the head tag).
+	var thin := {}   # part -> lowest air % over its tiles
+	if not foreign:
+		var tmap: Dictionary = Interior.tiles(s)
+		for t in s.air:
+			var a: float = float(s.air[t])
+			if a < 30.0:
+				for i in tmap.get(t, []):
+					thin[i] = minf(float(thin.get(i, 100.0)), a)
 	for g in _sys:
 		g["low"] = SupplyBars.row_low(g.supply) if not g.supply.is_empty() else 0
+		g["air"] = 100.0
+		if g.has("seat"):
+			for i in g.parts:
+				g["air"] = minf(float(g.air), float(thin.get(i, 100.0)))
 		g["state"] = _state(g)
 		g["word"] = _trouble_word(g)
 		# Star heat on a shield arc (weapons' sun shield; clarity's words):
@@ -349,9 +372,14 @@ func _collect() -> void:
 					g["sun"] = 4
 				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge", "SUN HEAT down"][g.sun]
 				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
-		if str(_words.get(g.key, "")) != str(g.word):
-			_words[g.key] = g.word
-			if g.word != "":
+		# A new trouble pulses its row once: a new word, or one more part
+		# broken under the same word (QA r11: a hit must catch the eye).
+		var nb: int = int(g.broken) + int(g.gone)
+		var worse: bool = g.word != "" and (str(_words.get(g.key, "")) != str(g.word) or nb > int(_nbroke.get(g.key, 0)))
+		_words[g.key] = g.word
+		_nbroke[g.key] = nb
+		if worse:
+			if true:
 				_since[g.key] = Time.get_ticks_msec() / 1000.0
 	# Crew aboard: your team's bodies, bots in seats, boarders you can see.
 	_crew = []
@@ -439,7 +467,9 @@ func _state(g: Dictionary) -> int:
 		return 3
 	if g.broken > 0 or g.gone > 0 or g.low == 2:
 		return 2
-	if g.off > 0 or g.low == 1:
+	if float(g.get("air", 100.0)) < 5.0:
+		return 2
+	if g.off > 0 or g.low == 1 or float(g.get("air", 100.0)) < 30.0:
 		return 1
 	for f in g.pips:
 		if f >= 0.0 and f < 0.6:
@@ -462,18 +492,28 @@ func _trouble_word(g: Dictionary) -> String:
 	var n: int = g.parts.size()
 	match int(g.state):
 		5:
-			return "GONE"
+			return "LOST"
 		4:
 			return "FIRE"
 		3:
 			return "BREACH"
-	if g.broken > 0 or g.gone > 0:
-		return "BROKEN"
+	if g.broken > 0:
+		return "BROKEN"   # fixable by hand right now: it leads
+	if g.gone > 0:
+		return "LOST"
+	if float(g.get("air", 100.0)) < 5.0:
+		return "NO AIR"
 	if g.low == 2:
-		return "EMPTY"
+		return _empty_word(g)
+	if float(g.get("air", 100.0)) < 30.0:
+		return "LOW AIR"
 	if g.off > 0 and g.off == n - g.broken - g.gone:
 		return g.why
 	if g.low == 1:
+		# LOW what (vision r12): the same noun as the NO ... word.
+		for p in g.supply:
+			if p[0] > 0 and p[1] > 1 and p[0] <= maxi(1, p[1] / 5):
+				return "LOW " + str(p[2]).to_upper()
 		return "LOW"
 	return ""
 
@@ -679,7 +719,20 @@ func _foot_line() -> String:
 		low = maxi(low, int(g.low))
 	if low > 0:
 		var ready = _ship.get("reactor_store")
-		out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""])
+		var batt := false
+		var rounds := ""
+		for g in _sys:
+			if int(g.low) > 0:
+				for p in g.supply:
+					if p[0] >= 0 and p[0] * 5 <= maxi(p[1], 5):
+						if str(p[2]) == "battery":
+							batt = true
+						elif rounds == "":
+							rounds = str(p[2])
+		if batt or rounds == "":
+			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""])
+		else:
+			out.append("Carry %s from a storage room" % rounds)
 	return "\n".join(out)
 
 
@@ -761,6 +814,7 @@ func _icon(name: String, r: Rect2, col: Color) -> void:
 
 
 func _draw() -> void:
+	_tipc.queue_redraw()
 	if _ship == null:
 		return
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
@@ -803,6 +857,18 @@ func _draw() -> void:
 				_draw_bot(r[0], "BOTS", "%d at their stations" % _bots.size(), hot)
 			_:
 				_draw_sys(r[0], _sys[r[2]], hot, pulse, foreign)
+	# A new trouble: one soft pulse of its row, once (a pale ring that opens
+	# and fades over the neighbours; small and slow, it passes the flash check).
+	for r in _rects:
+		if str(r[1]) == "sys":
+			var g: Dictionary = _sys[r[2]]
+			var age: float = now - float(_since.get(g.key, -100.0))
+			if age < 1.4 and int(g.state) >= 2 and int(g.state) != 5:
+				var fa := 1.0 - age / 1.4
+				var ease := fa * fa
+				var rr: Rect2 = r[0]
+				draw_rect(rr.grow(2.0 + 9.0 * (1.0 - fa)), Color(1, 1, 1, 0.75 * ease), false, 2.0 + 3.0 * fa)
+				draw_rect(rr, Color(1, 1, 1, 0.16 * ease))
 	if _foot != "":
 		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
 		var fl := _foot.split("\n")
@@ -811,9 +877,6 @@ func _draw() -> void:
 	if not _keys.is_empty():
 		_draw_keys()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	_tip_rect = Rect2()
-	if _hover_kind != "":
-		_draw_tip()
 
 
 func _draw_bot(r: Rect2, tag: String, words: String, hot: bool) -> void:
@@ -864,18 +927,25 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if dead:
 		col = Color(0.6, 0.6, 0.65)
 	var loud := st >= 2 and st != 5
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
+	# Urgency reads by fill and shape, not hue alone (QA r11, vision):
+	# 3 = fire / breach: the whole row filled, thick frame;
+	# 2 = broken: thick frame and a filled icon cell;
+	# 1 = empty, off, sun heat: a thin dashed frame, no fill.
+	var urg := 0
 	if loud:
-		# Trouble: a bright frame that breathes, so the eye lands here first.
-		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
-		# Fresh trouble flashes the whole row for a moment (seen from the corner of the eye).
-		var age: float = Time.get_ticks_msec() / 1000.0 - float(_since.get(g.key, -100.0))
-		if age < 1.2:
-			# A flash round the row, not a pale fill over its words (vision
-			# r4: "SUN: ARC DOWN" was orange on grey mid-flash).
-			var fa := 1.0 - age / 1.2
-			draw_rect(r.grow(3.0 + 3.0 * fa), Color(1, 1, 1, 0.9 * fa), false, 3.0)
-			draw_rect(r, Color(1, 1, 1, 0.1 * fa))
+		urg = 3 if st >= 3 else (2 if (g.broken > 0 or g.gone > 0) else 1)
+	if urg == 3:
+		draw_rect(r, Color(0.64, 0.25, 0.0, 0.97))
+	else:
+		draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
+	if loud:
+		if urg == 3:
+			draw_rect(r.grow(1.0), Color(Color("ffb070"), 0.8 + 0.2 * pulse), false, 3.5)
+		elif urg == 2:
+			draw_rect(Rect2(r.position, Vector2(30.0, r.size.y)), Color(0.42, 0.16, 0.0, 0.96))
+			draw_rect(r.grow(1.0), Color(BAD, 0.75 + 0.25 * pulse), false, 2.5)
+		else:
+			_dashed(r.grow(1.0), Color(WARN, 0.85))
 	elif g.you:
 		draw_rect(r, PALE, false, 1.5)
 	else:
@@ -921,11 +991,13 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var hx := tx
 	if g.word != "":
 		# Trouble, always in this spot and this form: FIRE, BREACH, BROKEN,
-		# GONE, EMPTY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
+		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
 		var word: String = g.word
 		if word == "BROKEN" and n > 1:
-			word = "BROKEN %d/%d" % [g.broken + g.gone, n]
-		var wc := BAD.lightened(0.35) if st >= 4 else WARN
+			word = "BROKEN %d/%d" % [g.broken, n]
+		elif word == "LOST" and n > 1 and g.gone < n:
+			word = "LOST %d/%d" % [g.gone, n]
+		var wc := Color.WHITE if st >= 3 else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
 			# in the row's own voice (the row never grows); the whole
@@ -1073,6 +1145,32 @@ func _deck_word(t) -> String:
 	return "DECK %d of %d" % [t.y - r.x + 1, r.y - r.x + 1]
 
 
+## What is empty, by name (vision r12: "EMPTY must say what is empty"):
+## NO MISSILES, NO SHELLS, NO BATTERY; with "1/6" when only some of the
+## row's stores of that kind are out. The plate says the same words.
+func _empty_word(g: Dictionary) -> String:
+	for what: String in ["missiles", "shells", "battery"]:
+		var c := _supply_count(g, what)
+		if c[2] > 0:
+			var w: String = "NO " + str(what).to_upper()
+			return w if c[2] == c[3] else "%s %d/%d" % [w, c[2], c[3]]
+	return "EMPTY"
+
+
+## [shots left, shots the stores hold, stores empty, stores] of one kind.
+func _supply_count(g: Dictionary, what: String) -> Array:
+	var out := [0, 0, 0, 0]
+	for p in g.supply:
+		if str(p[2]) != what or p[0] < 0 or p[1] <= 0:
+			continue
+		out[0] += p[0]
+		out[1] += p[1]
+		out[3] += 1
+		if p[0] == 0:
+			out[2] += 1
+	return out
+
+
 func _sys_lines(g: Dictionary) -> Array:
 	var out := []   # [text, colour]
 	var n: int = g.parts.size()
@@ -1092,6 +1190,11 @@ func _sys_lines(g: Dictionary) -> Array:
 	if g.has("seat"):
 		if g.you:
 			out.append(["You are at this station", PALE])
+		elif n > 0 and g.gone == n:
+			# Nothing left to stand at (QA r12: a lost room said "a bot is
+			# at this station").
+			if g.by != "":
+				out.append(["Its bot has no station until it is rebuilt" if g.by == "bot" else "%s has no station here now" % g.by, Color(1, 1, 1, 0.8)])
 		elif g.by == "bot":
 			out.append(["A bot is at this station", Color(1, 1, 1, 0.8)])
 		elif g.by != "":
@@ -1100,7 +1203,19 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append([Keybinds.fmt("NO ONE here: walk to it, {man} to man it"), WARN])
 	var fix := Keybinds.fmt("{fix}").to_upper()
 	if g.gone > 0:
-		out.append(["%d of %d DESTROYED: rebuild at a yard" % [g.gone, n] if n > 1 else "DESTROYED: rebuild at a yard", BAD.lightened(0.3)])
+		# Vision's one rebuild line (18 Dec): the same words as the prompt at
+		# the hole, with its calm countdown while the fight still counts.
+		var fixk := Keybinds.fmt("{fix}").to_upper()
+		var calm: float = float(_ship.get("battle_left")) if _ship.get("battle_left") != null else 0.0
+		var how: String = ("rebuild after the fight (calm in %d s)" % ceili(calm)) if calm > 0.0 else ("hold %s to rebuild after the fight (costs parts), or dock at your base" % fixk)
+		# Economy's read-only check: the hold (or the base, when docked) can
+		# pay the recipe of every lost part of this row.
+		if Economy.current != null and Economy.current.has_method("can_rebuild"):
+			for i in g.parts:
+				if _ship.part_gone(i) and not Economy.current.can_rebuild(_ship, i):
+					how = "not enough parts to rebuild"
+					break
+		out.append([("%d of %d LOST: %s" % [g.gone, n, how]) if n > 1 else "LOST: " + how, BAD.lightened(0.3)])
 	if g.fires > 0:
 		out.append(["FIRE: go there, hold %s" % fix, BAD.lightened(0.3)])
 	if g.breaches > 0:
@@ -1124,18 +1239,22 @@ func _sys_lines(g: Dictionary) -> Array:
 		for f in g.pips:
 			worst = minf(worst, maxf(f, 0.0))
 		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d%%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
-	if not g.supply.is_empty():
-		var left := 0
-		var cap := 0
-		for p in g.supply:
-			left += maxi(p[0], 0)
-			cap += p[1]
-		var what := "Batteries" if g.kind == "energy" else "Ammunition"
-		var src := SupplyBars.source_name(_ship)
-		if left <= 0:
-			out.append(["%s EMPTY: fetch a battery at the %s" % [what, src], BAD.lightened(0.3)])
+	# One line per kind of store, in the row's own words: what the chip says
+	# (NO MISSILES, LOW) is what the plate says.
+	var src := SupplyBars.source_name(_ship)
+	for what: String in ["battery", "missiles", "shells"]:
+		var c := _supply_count(g, what)
+		if c[3] == 0:
+			continue
+		var fetch: String = ("fetch a battery at the %s" % src) if what == "battery" else ("carry %s from a storage room" % what)
+		var noun: String = "Batteries" if what == "battery" else what.capitalize()
+		if c[2] == c[3]:
+			out.append(["NO %s: %s" % [what.to_upper(), fetch], BAD.lightened(0.3)])
+		elif c[2] > 0:
+			out.append(["NO %s in %d of %d (%d shots left): %s" % [what.to_upper(), c[2], c[3], c[0], fetch], BAD.lightened(0.3)])
 		else:
-			out.append(["%s: %d of %d shots%s" % [what, left, cap, (", low: fetch a battery at the %s" % src) if g.low > 0 else ""], WARN if g.low > 0 else Color(1, 1, 1, 0.8)])
+			var low: bool = g.low > 0 and c[0] * 3 <= c[1]
+			out.append(["%s: %d of %d shots%s" % [noun, c[0], c[1], (", low: " + fetch) if low else ""], WARN if low else Color(1, 1, 1, 0.8)])
 	return out
 
 
@@ -1160,6 +1279,9 @@ func _crew_lines(e: Dictionary) -> Array:
 
 
 func _draw_tip() -> void:
+	_tip_rect = Rect2()
+	if _ship == null or _hover_kind == "" or not visible:
+		return
 	var f := ThemeDB.fallback_font
 	var title := ""
 	var lines: Array = []
@@ -1187,19 +1309,63 @@ func _draw_tip() -> void:
 		w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x)
 	var lh := ls + 5.0
 	var sz := Vector2(w + 20.0, ts + 12.0 + lines.size() * lh + 6.0)
-	# Beside the bar, level with the chip, kept on screen: the bar and the
-	# ship card above it stay readable while you point.
+	# Beside the bar, level with the chip, kept on screen. Never under or
+	# over another panel (vision r12): where the weapon bar or anything else
+	# stands there, the plate steps up to the first free spot. It is drawn by
+	# a child above every panel of the layer, on a solid ground, so even
+	# with no free spot it is whole and readable.
 	var vs := get_viewport().get_visible_rect().size
 	var p := Vector2(size.x + 8.0, chip.position.y * _scale + (chip.size.y * _scale - sz.y) * 0.5)
 	p.y = clampf(p.y, 8.0 - position.y, size.y - sz.y)
 	p.x = minf(p.x, vs.x - position.x - sz.x - 8.0)
+	var y0 := p.y
+	# The plate's spot, in vision's order (r12): never cut and never under a
+	# panel; never over the target's bracket or its TARGET line; then, if
+	# possible, not over your own ship. When both cannot be had it covers
+	# your own ship, not the target.
+	var hard: Array[Rect2] = []
+	var soft: Array[Rect2] = []
+	var me: Dictionary = controller.my()
+	if me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.own_ship_rect.size.x > 0.0:
+		soft.append(Clarity.own_ship_rect)
+	if Clarity.bracket_now().size.x > 0.0:
+		hard.append(Clarity.bracket_now().grow(4.0))
+	if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.target_label_rect.size.x > 0.0:
+		hard.append(Clarity.target_label_rect)
+	var found := false
+	for pass_i in 3:
+		var keep: Array[Rect2] = []
+		if pass_i <= 1:
+			keep.append_array(hard)
+		if pass_i == 0:
+			keep.append_array(soft)
+		if pass_i > 0 and keep.size() == (hard.size() + soft.size() if pass_i == 1 else -1):
+			continue   # nothing dropped since the last pass
+		p.y = y0
+		while p.y >= 8.0 - position.y:
+			var rr := Rect2(p + position, sz).grow(3.0)
+			var hit := Clarity.under_hud_but(rr, _tip_last)
+			if not hit:
+				for k in keep:
+					if k.intersects(rr):
+						hit = true
+			if not hit:
+				found = true
+				break
+			p.y -= 8.0
+		if found:
+			break
+	if not found:
+		p.y = y0
 	var box := Rect2(p, sz)
 	_tip_rect = Rect2(box.position + position, box.size)
-	draw_rect(box, Color(0.02, 0.03, 0.06, 0.95))
-	draw_rect(box, PALE, false, 1.5)
-	draw_string(f, p + Vector2(10, ts + 5.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, PALE)
+	_tip_last = _tip_rect
+	var c := _tipc
+	c.draw_rect(box, Color(0.02, 0.03, 0.06, 1.0))
+	c.draw_rect(box, PALE, false, 1.5)
+	c.draw_string(f, p + Vector2(10, ts + 5.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, PALE)
 	var y := p.y + ts + 10.0 + ls
 	for l in lines:
-		draw_string(f, Vector2(p.x + 10.0, y), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls, l[1])
+		c.draw_string(f, Vector2(p.x + 10.0, y), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls, l[1])
 		y += lh
 	Clarity.add_block(_tip_rect)

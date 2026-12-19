@@ -963,6 +963,15 @@ func _process(delta: float) -> void:
 	_gun_turn(delta)
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
 		_kc_record(delta)
+	if _my().get("seat", "") != "" and arena.ships.has(_my().get("ship", 0)):
+		# Where you looked from, for the breakup hold after a death.
+		var vc: Camera3D = _split._cams[0] if (_split and _split_on() and not _split._cams.is_empty()) else get_viewport().get_camera_3d()
+		if vc:
+			_last_view_xf = vc.global_transform
+			_last_view_fov = vc.fov
+			_last_ship_id = int(_my().ship)
+			_last_ship_pos = arena.ships[_my().ship].global_position
+			_last_ship_r = float(arena.ships[_my().ship].radius)
 	var seat_snd: String = _my().get("seat", "")
 	if seat_snd != _seat_sound and _notice and _notice.text != "":
 		for pre in SEAT_NOTICES:
@@ -992,7 +1001,12 @@ func _process(delta: float) -> void:
 	var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
 	var lo := 16.0
 	var hi := nvs.x - 16.0
-	for b: Rect2 in Clarity.hud_blocks + Clarity.card_windows:
+	var nblocks: Array[Rect2] = Clarity.hud_blocks + Clarity.card_windows
+	# The gun seat's target window too (QA r11: a long notice ran out over
+	# it and covered "YOU 141 m").
+	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
+		nblocks.append(_target_view.get_global_rect())
+	for b: Rect2 in nblocks:
 		if b == _notice_block:
 			continue   # its own plate: it pushed itself from side to side
 		if b.intersects(band) and b.size.x < nvs.x * 0.6:
@@ -1084,6 +1098,8 @@ func _process(delta: float) -> void:
 		_globe.position = Vector2(12, 12 + Clarity.top_reserved)
 	else:
 		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
+	# The ship card takes the globe's place while asked for on a big ship.
+	_globe.modulate.a = 1.0 - (own_panel.over_globe() if own_panel != null else 0.0)
 	if (_split_on() or (Clarity.gun_pov and Clarity.at_gun)) and _globe.visible:
 		Clarity.under_globe = _globe.position.y + _globe.size.y + 10.0
 		Clarity.under_globe_x = 20.0
@@ -1285,6 +1301,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null or me.get("seat", "") == "":
+		_dead_clock += delta   # game time, never the wall clock (vision r12)
 		_update_dead_view(me)
 		return
 	var seat: String = me.seat
@@ -1808,8 +1825,17 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var doom: float = ship.part_doom(target) if ship.has_method("part_doom") else 0.0
 		if friendly and ship.part_gone(target) and ship.battle_left > 0.0:
 			# G: lost parts are not rebuilt mid battle.
-			lines.append("The %s is LOST: rebuild it after the battle (calm in %d s)" % [Interior.part_name(ship.types[target]), ceili(ship.battle_left)])
-		else: lines.append("Hold {fix}: %s the %s (%d%%)%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0)),
+			# One rule, one wording (vision 18 Dec rebuild-line ruling).
+			lines.append("%s LOST: rebuild after the fight (calm in %d s)" % [Interior.part_name(ship.types[target]).to_upper(), ceili(ship.battle_left)])
+		elif friendly and ship.part_gone(target) and Economy.current and not Economy.current.can_rebuild(ship, target):
+			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
+		elif friendly and ship.part_gone(target):
+			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
+		else:
+			# One value, said once (QA r11: 2% over the head, 1% here): while
+			# the key is held the bar over your head carries the number.
+			var pct := "" if key_down(Keybinds.key("fix")) else " (%d%%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
+			lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  Hold {peek_deck}/{peek_up} deck below/above  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
@@ -2053,6 +2079,13 @@ func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 var _pod_steer_t := 0.0
 ## Death view: when it started (-1 = alive), which team ship you watch.
 var _dead_since := -1.0
+var _dead_clock := 0.0   # game seconds spent dead/spectating (physics ticks)
+var _last_view_xf := Transform3D()
+var _last_view_fov := 70.0
+var _last_ship_id := 0
+var _dead_hold := false
+var _last_ship_pos := Vector3.ZERO
+var _last_ship_r := 10.0
 ## Killcam (G Q32): the last 3 s of the screen, recorded small while you are
 ## in a fight, played back when you die. Clarity.knob_killcam turns it off.
 const KC_SECONDS := 3.0
@@ -2075,6 +2108,9 @@ var _watch_i := 0
 func _update_dead_view(me: Dictionary) -> void:
 	if _headless:
 		return
+	# Nothing is incoming at a ship that is gone (QA r11: a stale line).
+	if _incoming:
+		_incoming.text = ""
 	var pod: Node3D = arena.pod_node(multiplayer.get_unique_id())
 	if pod and me.has("pod"):
 		# Riding a boarding pod: look where you want it to go; it turns that
@@ -2094,11 +2130,15 @@ func _update_dead_view(me: Dictionary) -> void:
 	# Death (G 2026-12-09, Q32): a killcam replays the last 3 s of how you
 	# died; when it ends or you click, you watch allies from their point of
 	# view and Q/E jump between them.
-	var now := Time.get_ticks_msec() / 1000.0
+	# Game time (vision r12: no game rule on the wall clock). Phases:
+	# HOLD on your own ship's breakup, then the killcam, then allies.
+	var now := _dead_clock
 	if _dead_since < 0.0:
 		_dead_since = now
 		_watch_i = 0
-		_kc_start(now)
+		# Your ship went (not only you): hold on its breakup first.
+		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive)
+		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
 		# it lay across the death banner (QA r10).
 		if _notice:
@@ -2107,6 +2147,16 @@ func _update_dead_view(me: Dictionary) -> void:
 	var wait: float = me.get("dead", 0.0)
 	var watch: Node = null
 	var label := ""
+	if _dead_hold and dead_phase(now - _dead_since, _kc_at >= 0.0) == "hold" and _hud:
+		# The camera stays where it was, on your own ship, while it breaks
+		# up (vision r12); only then the replay and your allies.
+		dead_watch = null
+		_dead_cam_at = ["hold", weakref(null), Vector3.ZERO, Engine.get_physics_frames()]
+		if not Smooth.on:
+			_dead_camera_place()
+		_kc_hide()
+		_hud.text = "YOUR SHIP WAS DESTROYED"
+		return
 	if _kc_play(now):
 		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
 		var cause: String = str(me.get("cause", ""))
@@ -2184,6 +2234,16 @@ func _dead_camera_place() -> void:
 		_camera.global_position = _camera.global_position.lerp(want, clampf(get_process_delta_time() * 6.0, 0.0, 1.0)) \
 			if _camera.global_position.distance_to(want) < r * 6.0 + 60.0 else want
 		_camera.look_at(node.global_position + fwd * (r * 6.0 + 60.0), up)
+	elif kind == "hold":
+		# Exactly the view you had when your ship died: you watch it break up.
+		# From the side you looked from, close: the hull fills the middle.
+		_camera.current = true
+		var from: Vector3 = _last_view_xf.origin - _last_ship_pos
+		if from.length() < 1.0:
+			from = Vector3(0, 0.4, 1)
+		_camera.global_position = _last_ship_pos + from.normalized() * (_last_ship_r * 1.5 + 6.0)
+		_camera.look_at(_last_ship_pos, _last_view_xf.basis.y)
+		_camera.fov = _last_view_fov
 	elif kind == "orbit":
 		var t := Time.get_ticks_msec() / 6000.0
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
@@ -2236,6 +2296,21 @@ func _kc_record(delta: float) -> void:
 		_kc_frames.pop_front()
 
 
+## Seconds the camera stays on your own ship as it breaks up, before the
+## killcam (vision r12, QA clip-death-no-clicks).
+const BREAKUP_HOLD := 3.0
+
+
+## Which part of the death view runs `t` game seconds after death:
+## "hold" (own ship breaking up), "replay" (killcam) or "watch" (allies).
+static func dead_phase(t: float, has_replay: bool) -> String:
+	if t < BREAKUP_HOLD:
+		return "hold"
+	if has_replay and t < BREAKUP_HOLD + KC_SECONDS:
+		return "replay"
+	return "watch"
+
+
 func _kc_start(now: float) -> void:
 	_kc_skip = false
 	_kc_at = now if not _kc_frames.is_empty() else -1.0
@@ -2245,6 +2320,9 @@ func _kc_start(now: float) -> void:
 func _kc_play(now: float) -> bool:
 	if _kc_at < 0.0:
 		_kc_hide()
+		return false
+	if now < _kc_at:
+		_kc_hide()   # not started yet (breakup hold)
 		return false
 	var k := int((now - _kc_at) * KC_FPS)
 	if _kc_skip or k >= _kc_frames.size():
@@ -2410,7 +2488,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
-		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
+		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			var nc: int = ship.count_alive("charge")
@@ -2910,6 +2988,13 @@ func _publish_hud_blocks() -> void:
 		var th := nf.get_height(nfs) * lines.size()
 		_notice_block = Rect2(nr.position.x + (nr.size.x - tw) / 2.0 - 12.0, nr.position.y - 6.0, tw + 24.0, th + 12.0)
 		out.append(_notice_block)
+	# The red INCOMING line: the target's name and other marks step off it
+	# (QA r11: it touched the TARGET line).
+	if _incoming and _incoming.is_visible_in_tree() and _incoming.text != "":
+		var inf: Font = _incoming.get_theme_font("font")
+		var iw: float = inf.get_string_size(_incoming.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		var ir := _incoming.get_global_rect()
+		out.append(Rect2(ir.position.x + (ir.size.x - iw) / 2.0 - 8.0, ir.position.y - 2.0, iw + 16.0, 40.0))
 	# The helm status lines (jump charging, cruise, "SPACE: fly to a jump
 	# point"): the pilot's SHIFT/SPACE key row moves up out of them.
 	if _volley_label and _volley_label.is_visible_in_tree() and _volley_label.text.strip_edges() != "":

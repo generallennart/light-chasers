@@ -252,6 +252,16 @@ static func pointed(ship_id: int) -> bool:
 	return point_ship == ship_id and Engine.get_process_frames() - point_frame <= 2
 
 
+## A dialog stands in the middle of the screen (drill done, lesson menu):
+## key rows and prompts step aside while it shows (QA r11: pieces of the key
+## row stuck out at its sides). Its owner calls dialog_up() every frame.
+static var _dialog_frame := -10
+static func dialog_up() -> void:
+	_dialog_frame = Engine.get_process_frames()
+static func dialog_open() -> bool:
+	return Engine.get_process_frames() - _dialog_frame <= 2
+
+
 static func card_rect() -> Rect2:
 	return top_card if Engine.get_process_frames() - top_card_frame <= 2 else Rect2()
 
@@ -377,6 +387,19 @@ static var stick_ring_frame := -10
 static var fighting := false
 ## Marker health bars always, or only on Tab (vision default: Tab only).
 static var knob_health_always := false
+## The locked target's "TARGET name N m" line as drawn last frame (split
+## view): other marks on the same thing say it once, never twice (vision).
+static var target_label_rect := Rect2()
+static var target_at := Vector2.INF
+static var target_frame := -10
+static var target_text := ""
+
+
+## True when the TARGET line was drawn in the last two frames.
+static func target_label_on() -> bool:
+	return Engine.get_process_frames() - target_frame <= 2
+
+
 ## The ship you are on, seated or walking (set by the player controller).
 static var me_ship: Node3D = null
 
@@ -395,6 +418,16 @@ static func range_to(p: Vector3, cam: Node3D = null) -> float:
 
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## Your head tag on foot (BURNING / LOW AIR / NO AIR plate and health bar),
+## as drawn last frame by crew_overlay: room trouble badges keep off it.
+static var head_rect := Rect2()
+static var head_frame := -10
+
+
+static func head_tag_on() -> bool:
+	return Engine.get_process_frames() - head_frame <= 2
+
+
 ## G 2026-12-09: focused HUD by default; while Tab is held the extra info
 ## (store, cargo, fuel, system, clock, sensor keys) shows small in corners.
 static var informed := false

@@ -411,6 +411,13 @@ func _process(delta: float) -> void:
 		var r1: Rect2 = ctl._split.half_rect(1)
 		if r1.size.x > 0.0 and r1.position.y < 220.0 and r1.position.x > left:
 			right = minf(right, r1.position.x - 12.0)
+	# The gun seat's target window (top right) stays readable too (QA r11:
+	# the Gunnery card covered its title).
+	var tp = ctl.get("_target_view") if ctl else null
+	if tp and is_instance_valid(tp) and (tp as Control).is_visible_in_tree() and (tp as Control).modulate.a > 0.05:
+		var tr: Rect2 = (tp as Control).get_global_rect()
+		if tr.position.y < 220.0 and tr.position.x > left:
+			right = minf(right, tr.position.x - 12.0)
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)
@@ -459,6 +466,8 @@ func _process(delta: float) -> void:
 	_why.position = (vp - _why.size) * 0.5 - Vector2(0, 60)
 	_menu.reset_size()
 	_menu.position = (vp - _menu.size) * 0.5
+	if _done_panel.visible or _menu.visible:
+		Clarity.dialog_up()   # key rows and prompts step aside
 	_done_panel.reset_size()
 	_done_panel.position = (vp - _done_panel.size) * 0.5
 	_ring.queue_redraw()
@@ -553,8 +562,23 @@ func _draw_marker() -> void:
 		var tip := s + Vector2(0, -r - 8.0 - 6.0 * pulse)
 		# Ship labels from the HUD keep clear of the ring and its words.
 		Clarity.add_block(Rect2(s - Vector2(maxf(r, 70.0), r + 34.0), Vector2(maxf(r, 70.0) * 2.0, r * 2.0 + 90.0)))
-		_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -16), tip + Vector2(11, -16)]), C_LOOK)
-		if _label != "":
+		# The marked thing is also the locked target: its TARGET line already
+		# names it with the distance, so say it once (vision, QA r11), and the
+		# triangle never sits on that line's letters: it points up from below.
+		var tl_on := Clarity.target_label_on()
+		var on_target := tl_on and Clarity.target_at.distance_to(s) < r + 40.0
+		var tri_box := Rect2(tip - Vector2(12, 17), Vector2(24, 18))
+		var under := 0.0
+		if tl_on and Clarity.target_label_rect.intersects(tri_box):
+			tip = s + Vector2(0, r + 8.0 + 6.0 * pulse)
+			_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, 16), tip + Vector2(11, 16)]), C_LOOK)
+			under = 22.0
+		else:
+			_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -16), tip + Vector2(11, -16)]), C_LOOK)
+		r += under
+		# A step word ("KEEP THE NOSE ON IT") stays; the thing's own name does not.
+		var same_name := on_target and _label != "" and Clarity.target_text.to_lower().contains(_label.to_lower())
+		if _label != "" and not same_name:
 			var f := get_theme_default_font()
 			var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 			var lp := s + Vector2(-tw * 0.5, r + 26.0)
@@ -562,7 +586,7 @@ func _draw_marker() -> void:
 			_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
 		# Same number as TARGET and HOLDING: from your ship, not the camera.
 		var dist := Clarity.range_to(p, cam)
-		if dist > 60.0:
+		if dist > 60.0 and not on_target:
 			var dt := "%d m" % roundi(dist)
 			var f2 := get_theme_default_font()
 			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x

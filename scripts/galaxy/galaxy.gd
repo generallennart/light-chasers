@@ -564,7 +564,18 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				root.add_child(belt)
 				if belts:
 					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
-				var bl := PhenomenaArt.label("ASTEROID BELT · mining fields, crowded flying", Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
+				# A shattered belt (broken arcs, shards) says so: name plus what
+				# it does to you, from the system's own tl;dr (vision, art r1).
+				var shattered: bool = f.has("arcs") or f.has("shards")
+				# "dense ferrite": the most pockets of any type (30-40) and ferrite
+				# 8 of its 9 material shares (system_types "shattered").
+				var btxt := "SHATTERED BELT · dense ferrite, tight lanes" if shattered else "ASTEROID BELT · mining fields, crowded flying"
+				var bl := PhenomenaArt.label(btxt, Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
+				# The declutter moves it each frame to the band where you look,
+				# on an arc (never a gap), with a leader down to the rocks.
+				bl.set_meta("ring_f", f)
+				if NAMESAKE.get(str(s.type), "") == "belt":
+					bl.set_meta("namesake", true)
 				root.add_child(bl)
 			continue
 		var fnode := PhenomenaArt.feature(f, s.id)
@@ -1951,6 +1962,64 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 
 ## Hazard world labels ("NAME · effect") shown at once, nearest first.
 const HAZARD_LINES_MAX := 3
+## The feature a system type is named after keeps one of those slots
+## (vision: a shattered belt system showed STAR, HEAT BAND, METEOR FIELD
+## and no belt).
+const NAMESAKE := {"shattered": "belt"}
+
+
+## A ring label (belt) hangs over the band where the view looks: the
+## band point nearest a spot ahead of the camera, on an arc not a gap.
+func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
+	var f: Dictionary = l.get_meta("ring_f")
+	var par: Node3D = l.get_parent() as Node3D
+	if par == null:
+		return
+	var mid: float = float(f.mid)
+	var w: float = float(f.width)
+	var fwd: Vector3 = -cam.global_basis.z
+	# The nearest band point inside the middle of the view (within ~28
+	# degrees of where you look), on an arc; none: the nearest in view.
+	var best := INF
+	var best_on := Vector3.INF
+	for k in 360:
+		var a := TAU * float(k) / 360.0
+		var on := Vector3(cos(a) * mid, 0.0, sin(a) * mid)
+		var g: Vector3 = par.to_global(on + Vector3(0, w * 0.15, 0))
+		var to: Vector3 = g - cam.global_position
+		var dist := to.length()
+		var cosv := to.dot(fwd) / maxf(dist, 1.0)
+		if cosv < 0.6:
+			continue
+		var score := dist * (1.0 if cosv > 0.88 else 3.0) * (1.0 if BeltField.arc_k(f, on) >= 0.5 else 10.0)
+		if score < best:
+			best = score
+			best_on = on
+	if best_on == Vector3.INF:
+		return
+	l.position = best_on + Vector3(0, w * 0.15, 0)
+	l.set_meta("body_local", best_on)
+
+
+## Star discs on screen: hazard plates keep off them (vision: METEOR FIELD's
+## plate lay on the star). Only stars nearer than the far plane count.
+func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if phenomena == null or view_system >= data.systems.size():
+		return out
+	for st in phenomena.stars(data.systems[view_system]):
+		var c: Vector3 = st[0]
+		if cam.is_position_behind(c):
+			continue
+		var p0 = split._project(0, c) if split else cam.unproject_position(c)
+		if p0 == null:
+			continue
+		var d: float = maxf(cam.global_position.distance_to(c), 1.0)
+		var px: float = cam.get_viewport().get_visible_rect().size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
+		var rr: float = float(st[1].r) * px / d * 1.08   # disc plus its rim glow
+		if rr > 6.0 and rr < 2000.0:
+			out.append(Rect2(p0 - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
+	return out
 
 
 func _declutter_labels() -> void:
@@ -1994,6 +2063,8 @@ func _declutter_labels() -> void:
 		if l.has_meta("declutter_hidden"):
 			l.visible = true
 			l.remove_meta("declutter_hidden")
+		if l.has_meta("ring_f"):
+			_place_ring_label(l, cam)
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
@@ -2035,12 +2106,13 @@ func _declutter_labels() -> void:
 		if bp != null and rr.grow(4.0).has_point(bp):
 			var lift: float = rr.end.y + 10.0 - (bp as Vector2).y
 			p.y -= lift
-		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
 	var flat: Array = []
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
+	var discs := _star_discs(cam, split)
 	_flat_layer()
 	for it in items:
 		var r0: Rect2 = it[2]
@@ -2085,6 +2157,13 @@ func _declutter_labels() -> void:
 			# show it whole or not at all.
 			if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
 				clash = true
+			# Hazard plates never on a star's disc (the STAR line names it
+			# from above; it is lifted off its own dot already).
+			if hazard and not clash and not str(it[1].text).begins_with("STAR"):
+				for dr: Rect2 in discs:
+					if dr.intersects(r):
+						clash = true
+						break
 			if not clash:
 				for o in kept:
 					if o.intersects(r):
