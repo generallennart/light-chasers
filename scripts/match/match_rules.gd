@@ -2576,6 +2576,24 @@ func run_galaxy_test() -> void:
 		if not galaxy.no_entry(l):
 			to = l
 			break
+	# Guard (QA r15): on foot (or under the killcam replay) no space label
+	# shows in 3D over the rooms, even one left visible earlier.
+	var probe := Label3D.new()
+	probe.text = "PROBE · test"
+	galaxy._roots[galaxy.view_system].add_child(probe)
+	for flag in ["walking", "replay_on"]:
+		probe.visible = true
+		if flag == "walking":
+			Clarity.walking = true
+		else:
+			Clarity.replay_on = true
+		galaxy._declutter_labels()
+		Clarity.walking = false
+		Clarity.replay_on = false
+		if probe.visible:
+			probe.queue_free()
+			return fail.call("space label shown while " + flag)
+	probe.queue_free()
 	# Guard (QA r14): a stale "Fly to a jump point" note follows the ship's
 	# real distance, and clears at the gate.
 	galaxy.place(ship, here, galaxy.jump_point(here, to) + Vector3(0, 0, galaxy.JUMP_RANGE + 3000.0))

@@ -1974,9 +1974,14 @@ func arc_dir(a: int) -> Vector3:
 	var f: String = facing_of[shield_mods[a]] if shield_mods[a] < facing_of.size() else ""
 	if DesignLib.FACING_DIRS.has(f):
 		return DesignLib.FACING_DIRS[f]
+	# Unset = outward along the main axis, as the builder draws its arc
+	# (DesignLib.arc_dir_of): a diagonal here disagreed with the builder and
+	# gave the part model an infinite stretch (cold run 3, 2026-12-19).
 	var c := cell_pos(shield_mods[a]) / CELL
 	c.y = 0.0
-	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
+	if c.length() < 0.1:
+		return Vector3.FORWARD
+	return Vector3(signf(c.x), 0, 0) if absf(c.x) > absf(c.z) else Vector3(0, 0, signf(c.z))
 
 
 ## Shields are physical (Cosmoteer): generator a projects a spherical cap of

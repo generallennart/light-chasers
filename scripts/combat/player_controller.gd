@@ -1902,6 +1902,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var hz: String = Hazards.work_label(ship, _walk_pos, ext) if friendly else ""
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
+	if hz == "" and friendly and not key_down(Keybinds.key("fix")):
+		# A fire or breach a step away outranks a part repair here (QA r15);
+		# while R is held the row says what R is really doing.
+		hz = Hazards.near_label(ship, _walk_pos)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if friendly:
@@ -2410,8 +2414,10 @@ func _kc_record(delta: float) -> void:
 	if _kc_clock < 1.0 / KC_FPS:
 		return
 	_kc_clock = 0.0
-	if not Clarity.fighting:
-		_kc_frames.clear()   # only fights are worth replaying
+	if not Clarity.fighting or Clarity.walking:
+		# Only fights are worth replaying, and only what you saw of space: a
+		# death just after stepping out must not replay the rooms (QA r15).
+		_kc_frames.clear()
 		_kc_armed = false
 		return
 	# A small 3D-only view of the same world: the replay must not carry the
@@ -2515,10 +2521,12 @@ func _kc_play(now: float) -> bool:
 		_kc_tex.set_image(_kc_frames[k])
 	_kc_rect.texture = _kc_tex
 	_kc_rect.visible = true
+	Clarity.replay_on = true
 	return true
 
 
 func _kc_hide() -> void:
+	Clarity.replay_on = false
 	if _kc_rect:
 		_kc_rect.visible = false
 
