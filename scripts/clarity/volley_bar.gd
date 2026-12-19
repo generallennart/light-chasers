@@ -271,6 +271,8 @@ func _draw() -> void:
 			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
 	var note: String = controller._fx.volley_text()
+	if "--shot-volley-wrap" in OS.get_cmdline_user_args():   # dev still: a line too long for the bar
+		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
 		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
 	elif note == "" and ship.offline_summary() != "":
@@ -286,6 +288,7 @@ func _draw() -> void:
 		note = what + "\n" + note.substr(cut + 1).replace("   (P: what stays on)", "  ·  P: choose what stays on")
 	if note != "":
 		var room: float = W if W < W_MAX else W + 200.0
+		note = wrap_items(_font, note, room, 13)
 		var nw := 0.0
 		for ln in note.split("\n"):
 			nw = maxf(nw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
@@ -295,3 +298,24 @@ func _draw() -> void:
 		draw_multiline_string_outline(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, Color(1.0, 0.93, 0.6))
 		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74), Vector2(nw, 40)))
+
+
+## Wraps a line made of items joined by three spaces ("LAST VOLLEY  2/2 HIT
+## COCKPIT LOST   POWER CORE LOST") between items only, so no name is cut in
+## two (QA r16: "POWER" ended one line and "CORE LOST" began the next). Lines
+## that already hold a line break are left as they are.
+static func wrap_items(font: Font, text: String, room: float, size: int) -> String:
+	if text.contains("\n") or font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= room:
+		return text
+	var lines: Array = []
+	var cur := ""
+	for it in text.split("   ", false):
+		var tryl: String = it if cur == "" else cur + "   " + it
+		if cur != "" and font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > room:
+			lines.append(cur)
+			cur = it
+		else:
+			cur = tryl
+	if cur != "":
+		lines.append(cur)
+	return "\n".join(lines)

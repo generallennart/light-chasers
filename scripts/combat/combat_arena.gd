@@ -4177,9 +4177,18 @@ func _crew_test_near_hazard(own: Node, fails: Array) -> void:
 		own.breaches = {t0: 0.3}
 		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
 			fails.append("R row: a breach in reach must show its progress row, not the step-to-it row")
+		# Vision R16: anywhere on your deck the breach names the row ...
 		own.breaches = {t0 + Vector3i(40, 0, 0): 0.3}
+		if not Hazards.near_label(own, here, 2.0, false).contains("SEAL"):
+			fails.append("R row: a breach on your deck lost the row to a job you are not facing")
+		# ... unless you are nearer to another job and facing it.
+		if Hazards.near_label(own, here, 2.0, true) != "":
+			fails.append("R row: the breach kept the row while you faced a nearer job")
+		if not Hazards.near_label(own, here, 999.0, true).contains("SEAL"):
+			fails.append("R row: a farther job you face took the row from the breach")
+		own.breaches = {t0 + Vector3i(0, 9, 0): 0.3}
 		if Hazards.near_label(own, here) != "":
-			fails.append("R row: a far breach took over the R row")
+			fails.append("R row: a breach on another deck took over the R row")
 	own.breaches = saved_b
 	own.fires = saved_f
 
@@ -5070,6 +5079,18 @@ func _run_crew_test() -> void:
 		fails.append("Core goals: your own carry reads CARRY ... with the mark on YOUR OUTPOST, never ESCORT (carried by your own ship)")
 	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
 		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
+	# Guard (HUD thread, QA r16).
+	var pcs16 = load("res://scripts/combat/player_controller.gd")
+	if pcs16.spawn_line(false, "Pilot", "Shuttle Dart") != "YOU ARE: PILOT of Shuttle Dart" or not pcs16.spawn_line(true, "Pilot", "X").begins_with("BACK IN THE FIGHT") \
+			or not pc15.contains("_show_notice(spawn_line(_was_dead,"):
+		fails.append("spawn line: a first seat says YOU ARE: ..., BACK IN THE FIGHT only after a death")
+	var vbs16 = load("res://scripts/clarity/volley_bar.gd")
+	var w16: String = vbs16.wrap_items(ThemeDB.fallback_font, "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST", 330.0, 13)
+	if not w16.contains("\n") or w16.contains("POWER\n") or not w16.contains("POWER CORE LOST"):
+		fails.append("LAST VOLLEY: a wrapped line must break between items, never inside a name")
+	var eh16: String = FileAccess.get_file_as_string("res://scripts/economy/econ_hud.gd")
+	if eh16.contains("label, DIM, 13)") or not eh16.contains("PRINT_SIZE + 10.0"):
+		fails.append("print line: on a plate at the weight of the other own-side lines, not small grey text")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
@@ -5184,6 +5205,44 @@ func _take_screenshots(prefix: String) -> void:
 						if s15.door_set.has(k15):
 							dd15[k15] = Interior.DOOR_OPEN if fd_open else Interior.DOOR_CLOSED
 				s15.doors = dd15
+		if "--shot-plates-under" in OS.get_cmdline_user_args():
+			# QA r16 repro (clarity): two enemies parked where the view puts
+			# them right under the weapon bar, side by side.
+			var cam16: Camera3D = controller._split._cams[0] if controller and controller._split_on() else get_viewport().get_camera_3d()
+			var me16 := multiplayer.get_unique_id()
+			if cam16 and crew.has(me16) and ships.has(crew[me16].ship):
+				var own16: Node3D = ships[crew[me16].ship]
+				var depth16: float = cam16.global_position.distance_to(own16.global_position) + 90.0
+				var k16 := 0
+				for id16 in ships:
+					var e16 = ships[id16]
+					if e16.team == own16.team or not e16.alive or k16 >= 2:
+						continue
+					var vs16 := get_viewport().get_visible_rect().size
+					e16.global_position = cam16.project_position(Vector2(vs16.x * 0.42 + k16 * 46.0, vs16.y * 1.12), depth16)   # just below the screen
+					e16.velocity = Vector3.ZERO
+					e16.set_meta("shot_hold", e16.global_position)
+					k16 += 1
+		if i == count - 1 and "--label-guard" in OS.get_cmdline_user_args():
+			# Windowed guard (QA r16, clarity): every name plate this frame is
+			# whole, apart from the others and clear of every HUD panel; the
+			# economy notice is a HUD block.
+			var bad16 := ""
+			var names16: Array = controller._split._names_placed if controller and controller._split else []
+			for a16i in names16.size():
+				var ra: Rect2 = names16[a16i]
+				if Clarity.under_hud(ra):
+					bad16 = "name plate %s under a HUD panel" % ra
+				for b16i in range(a16i + 1, names16.size()):
+					if ra.intersects(names16[b16i]):
+						bad16 = "name plates %s and %s overlap" % [ra, names16[b16i]]
+			if "--shot-plates-under" in OS.get_cmdline_user_args() and names16.size() < 3:
+				bad16 = "an attacker was left unnamed (%d plates/arrows)" % names16.size()
+			if "--shot-notice" in OS.get_cmdline_user_args() and economy and economy.view and economy.view.hud:
+				var nr: Array = economy.view.hud._notice_rects
+				if nr.is_empty() or not Clarity.under_hud(nr[0]):
+					bad16 = "the yard notice is not a HUD block"
+			print("LABEL GUARD %s" % ("PASS" if bad16 == "" else "FAIL: " + bad16))
 		if i == 1 and "--shot-ship-dies" in OS.get_cmdline_user_args():
 			# Death view test (vision r12): your own ship is destroyed (its
 			# reactor goes), so the view holds on the breakup first.

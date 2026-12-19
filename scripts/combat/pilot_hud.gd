@@ -167,7 +167,8 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# where the guns fire. Where the mouse steers is only a dot with a thin
 		# line pulling the ring toward it.
 		var np0 = _project(v, ship.global_position - ship.global_basis.z * 400.0)
-		_draw_stick(np0 if np0 != null else rect.get_center())
+		if not Clarity.sheet_no_aim:
+			_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
 		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line

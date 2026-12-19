@@ -643,6 +643,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			for ch in fnode.get_children():
 				if ch is Label3D:
 					ch.text = SOOT_LINE % roundi(Phenomena.SOOT_SIGHT)
+		elif str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
+			# The Wolf-Rayet's dust shell blows you outward (Phenomena.SHELL_WIND):
+			# its own name on label, plate and map.
+			for ch in fnode.get_children():
+				if ch is Label3D:
+					ch.text = PhenomenaArt.WIND_LINE
 		root.add_child(fnode)
 		if f.has("motion") or f.has("orbit"):
 			_moving_nodes.append([fnode, s.id, fi])
@@ -712,6 +718,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		c.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		c.modulate = Color(0.6, 0.75, 1.0, 0.5)
 		c.position = d[1] * (R + 300.0)
+		c.set_meta("compass", true)   # yields to bodies and their labels (vision 19 Dec)
+		c.set_meta("label_last", true)
 		root.add_child(c)
 
 
@@ -1486,7 +1494,15 @@ func on_jump(ship: Node, to := -1) -> void:
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
 	place(ship, to, arrive)
-	ship.look_at(arrive + inward, Vector3.UP)
+	# Face inward from where place() really put the ship (system-local
+	# coordinates); a gate at the centre or a straight-up lane has no usable
+	# inward/up pair (QA r16: look_at errors on hauler jumps).
+	var face: Vector3 = inward if inward.length() > 0.5 else -ship.global_basis.z
+	if face.length() > 0.5:
+		var up: Vector3 = Vector3.UP if absf(face.normalized().y) < 0.98 else Vector3.FORWARD
+		# A basis, not look_at: far-off system positions are too big for
+		# look_at's "same position" check at a 1 m step.
+		ship.global_basis = Basis.looking_at(face.normalized(), up)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
@@ -2077,10 +2093,11 @@ static func is_compass_letter(t: String) -> bool:
 ## World labels, their leaders and dots keep off HUD blocks, combat marks
 ## and the target/card windows (vision 19 Dec: one rule for all panels).
 func _label_blocked(r: Rect2) -> bool:
-	if Clarity.under_hud(r):
+	var g := r.grow(4.0)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
+	if Clarity.under_hud(g):
 		return true
 	for c: Rect2 in Clarity.card_windows:
-		if c.intersects(r):
+		if c.intersects(g):
 			return true
 	return false
 
@@ -2141,6 +2158,16 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 
 ## Star discs on screen: hazard plates keep off them (vision: METEOR FIELD's
 ## plate lay on the star). Only stars nearer than the far plane count.
+## A compass letter shows only clear of star discs and 18 px from every
+## kept label (vision 19 Dec).
+static func compass_clear(r: Rect2, kept: Array[Rect2], discs: Array[Rect2]) -> bool:
+	var rg := r.grow(18.0)
+	for o in kept + discs:
+		if o.intersects(rg):
+			return false
+	return true
+
+
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
@@ -2339,6 +2366,11 @@ func _declutter_labels() -> void:
 					if o.intersects(r):
 						clash = true
 						break
+			# A compass letter is the least of all: it gives way to any star
+			# disc and keeps a clear gap from every kept label (vision: three
+			# marks on one sun read as clutter).
+			if not clash and it[1].has_meta("compass"):
+				clash = not compass_clear(r, kept, discs)
 			if not clash:
 				if dv != Vector2.ZERO:
 					if it[5] == null:

@@ -17,6 +17,7 @@ const TARGET := {
 }
 
 var _shield0 := 0.0
+var _tgt_keep := 0   # sheet still: the target, put back after the damage picture
 var _posing := false   # sheet still: parts posed at every damage stage
 var _shield_store := {}
 
@@ -87,7 +88,7 @@ func _side_of(role: String) -> Vector3:
 	return d.global_position + to.cross(Vector3.UP).normalized() * 40.0 - to.normalized() * 20.0
 
 
-## The RED, SMOKE, CRACKS picture: the parts spread over the stages, the
+## The RED, SMOKE, FIRE picture: the parts spread over the stages, the
 ## fires out so the stages read (the cockpit picture keeps its fire).
 func _pose_damage() -> void:
 	_posing = true
@@ -188,9 +189,18 @@ func steps() -> Array:
 			"marker": func(): return _mark("target"), "label": "SHIELD",
 			"hint": "The bubble flashes where it's hit. A shield refills from its own battery; with power, a broken one comes back after a few seconds.",
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
-		{"id": "hull", "sheet_out": [{"box": [400, 100, 880, 460]}], "sheet": 1.0, "sheet_keep": ["labels"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
-			"sheet_pre": func(): _pose_damage(); await sheet_cam(_mark("target"), _side_of("target"), 34.0); await wait(1.5),
-			"sheet_post": func(): sheet_cam_off(); _posing = false; _wear_target(),   # the pose raised some parts: back to worn, or BREAK IT dragged on past its limit while the crew patched
+		{"id": "hull", "sheet_out": func(): return [screen_box(_mark("target"), 270.0, 190.0, 0.0)], "sheet": 1.0, "sheet_keep": ["labels"], "sheet_hide": ["aim"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
+			# Vision: on a part that is plainly not the cockpit, no lock
+			# bracket, so it never pairs with THE COCKPIT picture.
+			"sheet_pre": func():
+				_pose_damage()
+				_tgt_keep = my_ship().target_id
+				my_ship().target_id = 0   # no bracket, no TARGET label in this still
+				await sheet_cam(_back_part(), _side_of("target"), 16.0)
+				await wait(1.5),
+			"sheet_post": func():
+				sheet_cam_off(); _posing = false; _wear_target()
+				my_ship().target_id = _tgt_keep,   # the pose raised some parts: back to worn, or BREAK IT dragged on past its limit while the crew patched
 			"sheet_focus": func(): return [[_mark("target"), -1.0]], "sheet_scale": 1.3,
 			"enter": _wear_target,
 			"check": _cracked,
@@ -209,3 +219,22 @@ func steps() -> Array:
 		{"id": "stages", "card": true, "title": "BROKEN OR LOST",
 			"text": "A part at zero is BROKEN: it stops working but stays, and the crew can fix it by hand. Hit it more and it is LOST: it breaks off and leaves a hole. Rebuild it after the fight (costs parts) or dock at your base."},
 	]
+
+
+## The target's part farthest from its cockpit (the damage picture's subject).
+func _back_part() -> Vector3:
+	var d := ship_of("target")
+	if d == null:
+		return Vector3.ZERO
+	var h := first_part(d, "helm")
+	var hp: Vector3 = (part_world(d, h) if h >= 0 else d.global_position)
+	var best: Vector3 = d.global_position
+	var far := -1.0
+	for i in d.types.size():
+		if Defs.family(d.types[i]) in ["shield", "helm"] or d.max_hp[i] <= 0.0:
+			continue
+		var p = part_world(d, i)
+		if p != null and (p as Vector3).distance_to(hp) > far:
+			far = (p as Vector3).distance_to(hp)
+			best = p
+	return best

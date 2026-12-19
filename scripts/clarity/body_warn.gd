@@ -209,6 +209,7 @@ var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
 var _region_soot := false   # in a carbon star its dust is soot
+var _region_wind := false   # a Wolf-Rayet's dust shell: its wind pushes you out
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
 var _edge_plane := 0   # past the plane's height: +1 above, -1 below (0 = the rim)
@@ -297,9 +298,9 @@ func _fog() -> void:
 	else:
 		match g.phenomena.nebula_at(at, sys):
 			"nebula_dark":
-				Clarity.fog_kind = "DARK NEBULA"
+				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_dark"]
 			"nebula_emission":
-				Clarity.fog_kind = "GLOWING NEBULA"
+				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_emission"]
 		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
 			Clarity.fog_kind = "SOOT CLOUD"
 	if Clarity.fog_kind != "":
@@ -330,7 +331,9 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 	var local: Vector3 = pos - rs.get("offset", Vector3.ZERO)
 	for f in rs.get("features", []):
 		if REGION_LINES.has(str(f.kind)) and CloudShape.inside(f, local - GalaxyGen.feature_pos(f, g.phenomena.clock())):
+			_region_wind = PhenomenaArt.region_name(str(f.kind), str(rs.get("type", "")), f.get("shell", false)) == "STELLAR WIND"
 			return str(f.kind)
+	_region_wind = false
 	return ""
 
 
@@ -430,7 +433,9 @@ func _draw_fog() -> void:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _region != "":
 		var rl := str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED)))
-		if _region == "dust" and _region_soot:
+		if _region == "dust" and _region_wind:
+			rl = PhenomenaArt.WIND_LINE   # one line, same as its world label
+		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		lines.append(rl)
 	if _in_storm:

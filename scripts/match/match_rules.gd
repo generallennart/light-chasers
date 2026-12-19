@@ -2591,6 +2591,23 @@ func run_galaxy_test() -> void:
 		if not "Pirates: not scouted" in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
 			gh.free()
 			return fail.call("unvisited card shows traders/pirates: %s" % sy.name)
+	# Guard (vision 19 Dec): a region's map word is its world word, and its
+	# map label stands on a drawn cell of that region.
+	for sy in galaxy.data.systems:
+		for f in sy.features:
+			if gh._static_cloud(f) and PhenomenaArt.REGION_NAME.has(str(f.kind)):
+				var a: Vector3 = gh._region_anchor(sy, str(f.kind), f.pos)
+				var mk: Array = gh._cloud_mask(sy)
+				var G: int = gh.CLOUD_MAP_GRID
+				var R: float = GalaxyGen.radius_of(sy)
+				var ix := clampi(int((a.x / (R * 1.1) + 1.0) * 0.5 * G), 0, G - 1)
+				var iz := clampi(int((a.z / (R * 1.1) + 1.0) * 0.5 * G), 0, G - 1)
+				if (mk[0] as PackedInt32Array)[iz * G + ix] != (mk[1] as Array).find(str(f.kind)):
+					gh.free()
+					return fail.call("map label of %s in %s is off its region" % [f.kind, sy.name])
+	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
+		gh.free()
+		return fail.call("region names differ between map and world")
 	gh.free()
 	# Guard (clarity 19 Dec): past the plane's height the words say the
 	# plane (not the rim) and which way back, and the plate line agrees.
@@ -2619,6 +2636,17 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# ...and keep a gap: 2 px from a panel is still too close (QA r16).
+	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
+	var near_card: bool = galaxy._label_blocked(Rect2(700, 100, 198, 20))
+	Clarity.card_windows = keep_cards
+	if not near_card:
+		return fail.call("world labels may touch a panel's edge")
+	# Guard (vision 19 Dec): compass letters give way to star discs and labels.
+	var no_k: Array[Rect2] = []
+	var disc: Array[Rect2] = [Rect2(600, 250, 100, 100)]
+	if Galaxy.compass_clear(Rect2(640, 280, 12, 16), no_k, disc) or not Galaxy.compass_clear(Rect2(100, 100, 12, 16), no_k, disc):
+		return fail.call("compass letters do not yield to a star disc")
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
@@ -3113,4 +3141,12 @@ func take_galaxy_shots(prefix: String) -> void:
 		await get_tree().create_timer(1.0).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s-%d.png" % [prefix, mode])
+		if mode == 0 and "--label-guard" in OS.get_cmdline_user_args() and "--shot-notice" in OS.get_cmdline_user_args():
+			# Windowed guard (QA r16, clarity): the yard's notice is a HUD
+			# block, so world labels step clear of it.
+			var ok := false
+			if arena.economy and arena.economy.view and arena.economy.view.hud:
+				var nr: Array = arena.economy.view.hud._notice_rects
+				ok = not nr.is_empty() and Clarity.under_hud(nr[0])
+			print("NOTICE GUARD %s" % ("PASS" if ok else "FAIL: the yard notice is not a HUD block"))
 	get_tree().quit(0)
