@@ -2041,16 +2041,37 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	return out
 
 
+## Hides every space label of the view system and the sky beacons (3D form).
+func _hide_space_labels() -> void:
+	if view_system >= _roots.size():
+		return
+	var beacons: Node = SkyBeacons.for_scene(arena if arena else get_parent())
+	var stack: Array = [_roots[view_system], beacons]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n == null:
+			continue
+		if n is Label3D and n.visible:
+			n.visible = false
+			n.set_meta("declutter_hidden", true)
+		stack.append_array(n.get_children())
+
+
 func _declutter_labels() -> void:
-	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
+	if view_system >= _roots.size():
 		return
 	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
-	if cam == null or Clarity.map_open or Clarity.walking:   # on foot the view is the rooms, not space
+	if cam == null or Clarity.map_open or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
 		if not _flat_labels.is_empty():
 			_flat_labels = []
 			if _flat_ctl:
 				_flat_ctl.queue_redraw()
+		# No space words over the rooms (QA r15): every 3D label stays hidden
+		# too, also ones made or left visible since the last pass.
+		_hide_space_labels()
+		return
+	if DisplayServer.get_name() == "headless":
 		return
 	# Labels made later (phenomena, finds, dust clouds) join on a rescan
 	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
@@ -2085,6 +2106,11 @@ func _declutter_labels() -> void:
 		if l.has_meta("ring_f"):
 			_place_ring_label(l, cam)
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
+			# Behind you: hidden like the rest (it used to stay visible and
+			# showed up in the room view once you stood up, QA r15).
+			if l.visible:
+				l.visible = false
+				l.set_meta("declutter_hidden", true)
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).

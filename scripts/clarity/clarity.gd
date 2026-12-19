@@ -450,6 +450,9 @@ static func range_to(p: Vector3, cam: Node3D = null) -> float:
 
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## True while the killcam replay covers the screen: the live space labels
+## belong to another camera, so they hide (QA r15).
+static var replay_on := false
 ## Your head tag on foot (BURNING / LOW AIR / NO AIR plate and health bar),
 ## as drawn last frame by crew_overlay: room trouble badges keep off it.
 static var head_rect := Rect2()
