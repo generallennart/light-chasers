@@ -1157,9 +1157,11 @@ const FILL_TUNNEL := 0.05    # tunnel half-width, system radii (10 km wide in a 
 const FILL_SEALS := 8      # extra clouds that close gaps the clear way slips through
 const FILL_RATIO := 1.3    # gate to gate: clear way >= this x the straight one (gen check 1.25)
 const FILL_RATIO_MIN := 1.25  # a layout under this (best gate pair) is re-rolled
-const FILL_MAX := 14       # greedy fill clouds (each a ray-marched volume)
-const FILL_TOTAL := 14     # fill + seals: never more volumes than this (vision: Low perf, same for every player)
-const FILL_TRIES := 5      # re-rolls when a layout misses the gate-pair or hub rule
+const FILL_MAX := 10       # greedy fill clouds (each a ray-marched volume)
+const FILL_TOTAL := 11     # fill + seals: never more volumes than this (vision: 11, Low perf, same for every player)
+const FILL_COVER_MIN := 0.55  # vision: a fill is mostly cloud, never under this
+const FILL_BRANCH := true   # 3rd+ gate tunnel joins an earlier one (tried for cover: no gain)
+const FILL_TRIES := 10      # re-rolls when a layout misses the gate-pair or hub rule
 const FILL_CLOUD := 0.6    # fill cloud radius, system radii (big and few: overlapping volumes cost fill rate)
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
@@ -1528,6 +1530,10 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 		s.features = feats0.duplicate()
 		_fill_try(s, gates, hubs, reach, rng)
 		var sc := _fill_score(s, gates, reach)
+		if OS.has_environment("FILL_DEBUG"):
+			print("FILLTRY %s %s try %d score %.2f cover %.2f clouds %d" % [s.name, s.type, t, sc, float(s.lane.cover), s.features.filter(func(f): return str(f.get("shape", "")) == "fill").size()])
+		if float(s.lane.cover) < FILL_COVER_MIN:
+			sc = minf(sc, FILL_RATIO_MIN - 0.01 + float(s.lane.cover) * 0.01)   # a thin fill is a miss too (kept only if every try is)
 		if sc > best_score:
 			best_score = sc
 			best_state = [s.features, s.fill_tunnels, s.fill_hub, s.lane]
@@ -1579,7 +1585,10 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 		hub = Vector3(cos(ha), 0.0, sin(ha)) * maxf(plaza + W * 2.0, R * 0.3)
 	var segs: Array = []
 	var sgn := 1.0 if rng.randf() < 0.5 else -1.0
+	var gi := -1
 	for g in gates:
+		gi += 1
+		var first_seg := segs.size()
 		var g2 := Vector3(g.x, 0.0, g.z)
 		var h2 := Vector3(hub.x, 0.0, hub.z)
 		var ag := atan2(g2.z, g2.x)
@@ -1605,6 +1614,25 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			var pt := Vector3(cos(a_t), 0.0, sin(a_t)) * r_t
 			if k == steps:
 				pt = hub
+			# A third gate on (small systems drown in tunnels): its tunnel joins
+			# the nearest earlier one once it comes near it, as a branch.
+			if FILL_BRANCH and gi >= 2 and k >= 3 and k < steps:
+				var jd := INF
+				var jp := Vector3.ZERO
+				for si in first_seg:
+					var sa: Vector3 = segs[si][0]
+					var sb: Vector3 = segs[si][1]
+					var ab := sb - sa
+					var tq := clampf((pt - sa).dot(ab) / maxf(ab.length_squared(), 1.0), 0.0, 1.0)
+					var q := sa + ab * tq
+					var dq := Vector2(pt.x - q.x, pt.z - q.z).length()
+					if dq < jd:
+						jd = dq
+						jp = q
+				if jd < W * 4.0:
+					segs.append([prev, pt])
+					segs.append([pt, jp])
+					break
 			segs.append([prev, pt])
 			prev = pt
 	if far_station:
@@ -1632,9 +1660,9 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			var pz := (float(iz) + 0.5) * cell - R
 			var rho0 := sqrt(px * px + pz * pz)
 			# The middle counts double (vision: no clear plaza round the star).
-			want[iz * G + ix] = (2 if rho0 < R * 0.45 else 1) if (rho0 < R * 0.95 and rho0 > plaza) else 0
+			want[iz * G + ix] = (3 if rho0 < R * 0.45 else 2) if (rho0 < R * 0.95 and rho0 > plaza) else 0
 	var cands: Array = []
-	for k in 360:
+	for k in 900:
 		var a := rng.randf_range(0.0, TAU)
 		var rho := rng.randf_range(plaza / R, 0.95) * R   # even in radius: the middle gets its share of tries
 		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
@@ -1681,7 +1709,7 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			if gain > best_g:
 				best_g = gain
 				best_c = c
-		if best_g < 6:
+		if best_g < 12:
 			break
 		var q2: Vector3 = best_c[0]
 		var r2: float = best_c[1]

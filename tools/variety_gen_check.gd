@@ -290,6 +290,8 @@ static func fill_why(s: Dictionary) -> String:
 				best = maxf(best, w / wo)
 	if best < 1.25:
 		return "gate to gate the clear way is at best %.2fx the open one" % best
+	if float(s.get("lane", {}).get("cover", 1.0)) < Gen.FILL_COVER_MIN:
+		return "cover %.2f under %.2f" % [float(s.lane.cover), Gen.FILL_COVER_MIN]
 	return ""
 
 

@@ -2794,6 +2794,42 @@ func take_galaxy_shots(prefix: String) -> void:
 				s.velocity = Vector3.ZERO
 			break
 		await get_tree().create_timer(6.0).timeout
+	var wall := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-wall="):
+			wall = a.trim_prefix("--shot-wall=")   # home | lane
+	if wall != "":
+		# Play camera at a lane region's wall (variety: lanes and home collar
+		# re-shown standing): just off the biggest region cloud, nose on it.
+		# With --shot-limit: the same spot at the plane limit, looking down.
+		for sy in galaxy.data.systems:
+			if not sy.has("lane") or (wall == "home") == sy.homes.is_empty() or str(sy.lane.get("shape", "")) == "fill":
+				continue
+			var lc: Array = sy.features.filter(func(f): return str(f.get("region", "")) == "lane" and not f.get("plug", false))
+			if lc.is_empty():
+				continue
+			lc.sort_custom(func(x, y): return float(x.radius) > float(y.radius))
+			var f0: Dictionary = lc[0]
+			var fp: Vector3 = f0.pos
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				var dirw := Vector3(fp.x, 0, fp.z).normalized()
+				var at: Vector3 = sy.offset + dirw * maxf(Vector3(fp.x, 0, fp.z).length() - float(f0.radius) * 1.05, GalaxyGen.star_reach(sy) * 1.3)
+				var Rs: float = GalaxyGen.radius_of(sy)
+				var lim := 0.0
+				for a in OS.get_cmdline_user_args():
+					if a == "--shot-limit":
+						lim = 0.95
+				at += Vector3(0, Rs * Galaxy.PLANE_H * lim, 0)
+				galaxy.place(s, sy.id, at)
+				s.look_at(sy.offset + fp, Vector3.UP)
+				s.velocity = Vector3.ZERO
+				print("[shot] wall of %s (%s, %s) cloud r %.2f R" % [sy.name, sy.type, wall, float(f0.radius) / Rs])
+			if _hud:
+				_hud.shot_sys = int(sy.id)
+			break
+		await get_tree().create_timer(5.0).timeout
 	if "--shot-tunnel" in OS.get_cmdline_user_args():
 		# Play camera inside a fill system's tunnel (variety: fill pattern).
 		for sy in galaxy.data.systems:
