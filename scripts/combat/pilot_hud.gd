@@ -144,7 +144,11 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 			_draw_spot(ship, v)
 		# Locked on: the ship holds the current distance until you fly.
 		var hr: float = ship.hold_range if ship.hold_range > 0.0 else 0.0
-		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["", "HOLDING %d m" % roundi(hr)]], Color("f0e442"))
+		# Which hold (vision 19 Dec): a ship that backs off by itself says so.
+		var tt = arena.ships.get(ship.target_id) if arena else null
+		var dd: float = ship.global_position.distance_to(tt.global_position) if tt else hr
+		var how := "LETS IT CLOSE IN" if ship.hold_yields(dd) else "BACKS OFF IF IT CLOSES"
+		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["", "HOLDING %d m, %s" % [roundi(hr), how]]], Color("f0e442"))
 		_keycaps(cx, y, [["A D  Q E", "fly around it"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is

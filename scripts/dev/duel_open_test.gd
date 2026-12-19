@@ -83,6 +83,36 @@ func _ready() -> void:
 			hurt = true
 	_check(not hurt, "no damage to either ship in the first 3 s")
 	_check(held == "", "no tractor or hook hold in the first 3 s" + ("" if held == "" else " (" + held + ")"))
+	# Passive opponent (vision 19 Dec, QA r14): the player locks on and holds,
+	# touching nothing. A bot that chose the fight must still reach them:
+	# first contact within Defs.FIRST_CONTACT_SECS of the start.
+	var ctl0 = arena.controller
+	if ctl0 != null and ctl0.has_method("_pilot_toggle_lock") and not "--duel-open-no-lock" in OS.get_cmdline_user_args():
+		ctl0._pilot_toggle_lock()
+		var contact := -1.0
+		var hp_a: float = _harm(a)
+		var hp_b: float = _harm(b)
+		while Defs.game_time() - t0 < Defs.FIRST_CONTACT_SECS + 15.0 and is_instance_valid(a) and is_instance_valid(b):
+			await get_tree().physics_frame
+			if _harm(a) < hp_a - 0.5 or _harm(b) < hp_b - 0.5:
+				contact = Defs.game_time() - t0
+				break
+		var locked: bool = ctl0.pilot_locked()
+		print("[duel-open] passive player (locked %s): first contact %s, gap then %d m" % [str(locked), ("%.1f s" % contact) if contact >= 0.0 else "none", int(a.global_position.distance_to(b.global_position)) if is_instance_valid(a) and is_instance_valid(b) else -1])
+		_check(locked, "the player's lock held through the wait")
+		# The narrowed hold rule (vision 19 Dec): yields beyond own reach or
+		# with no distance set; a distance set by hand inside reach is kept.
+		if is_instance_valid(a):
+			var rch: float = a.weapon_reach()
+			var keep: bool = a.hold_set
+			a.hold_set = false
+			var y1: bool = a.hold_yields(rch * 0.5)
+			a.hold_set = true
+			var y2: bool = a.hold_yields(rch * 0.5)
+			var y3: bool = a.hold_yields(rch + 50.0)
+			a.hold_set = keep
+			_check(y1 and not y2 and y3, "lock hold: no distance set yields (%s), a set distance inside reach holds (%s), beyond reach yields (%s)" % [str(y1), str(not y2), str(y3)])
+		_check(contact >= 0.0 and contact <= Defs.FIRST_CONTACT_SECS, "first contact on a locked, holding player within %d s" % int(Defs.FIRST_CONTACT_SECS))
 	# --duel-open-watch=SECS: then report the gap each second (do they close?).
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--duel-open-watch="):
@@ -105,7 +135,7 @@ func _ready() -> void:
 					print("[duel-open] t %.1f hit arrow shown at %d m (dir %s)" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), str(Clarity.got_hit_dir.snapped(Vector3.ONE * 0.01))])
 				if Defs.game_time() >= next:
 					next = Defs.game_time() + 2.0
-					print("[duel-open] t %.0f gap %d m  speed A %.1f B %.1f  B helm %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), a.velocity.length(), b.velocity.length(), str(b.inputs.get("helm", {}).get("move", "-"))] + "  vol A %s B %s" % [a.get_meta("bot_volley_helm", -1), b.get_meta("bot_volley_helm", -1)])
+					print("[duel-open] t %.0f gap %d m  speed A %.1f B %.1f  B helm %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), a.velocity.length(), b.velocity.length(), str(b.inputs.get("helm", {}).get("move", "-"))] + "  vol A %s B %s  B guns %s" % [a.get_meta("bot_volley_helm", -1), b.get_meta("bot_volley_helm", -1), str([b.get_meta("bot_volley_gun1", -1), b.get_meta("bot_volley_gun2", -1), b.get_meta("bot_volley_gun3", -1)])])
 	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(0 if _fails == 0 else 1)
 
@@ -139,6 +169,9 @@ func _matrix(spec: String) -> void:
 		names = Array(spec.split(","))
 	var pairs: Array = []
 	var mirrors: bool = "--fsm-mirrors" in OS.get_cmdline_user_args()
+	# --fsm-passive: side B locks on and holds like an idle player (vision 19 Dec);
+	# the limit is then Defs.FIRST_CONTACT_SECS unless --fsm-secs is given.
+	var passive: bool = "--fsm-passive" in OS.get_cmdline_user_args()
 	for i in names.size():
 		for j in range(i, names.size()):
 			if not mirrors or i == j:
@@ -185,6 +218,8 @@ func _matrix(spec: String) -> void:
 		for r in run:
 			r.sa = arena.ships.get(r.a)
 			r.sb = arena.ships.get(r.b)
+			if passive and r.sb != null:
+				r.sb.set_meta("dev_hold_lock", true)   # B: a player who locks on and holds
 			r.hp = [_harm(r.sa), _harm(r.sb)]
 			r.pref = BotBrain.preferred_range(r.sa, r.sb)
 		var t0: float = Defs.game_time()
@@ -249,7 +284,7 @@ func _matrix(spec: String) -> void:
 		# Preset duel audit (vision 12-19): every offered preset lands harm
 		# (or its effect) on its own mirror inside --fsm-secs (20 s).
 		var bad: Array = slowest.filter(func(e): return e[0] > secs)
-		print("PRESET DUEL AUDIT %s" % ("PASS (%d presets)" % slowest.size() if bad.is_empty() else "FAIL: " + str(bad)))
+		print("PRESET DUEL AUDIT%s %s" % [" (passive mirror)" if passive else "", ("PASS (%d presets)" % slowest.size()) if bad.is_empty() else "FAIL: " + str(bad)])
 		get_tree().quit(0 if bad.is_empty() else 1)
 		return
 	if "--fsm-dist" in OS.get_cmdline_user_args():

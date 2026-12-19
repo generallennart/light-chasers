@@ -16,10 +16,16 @@ static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_a
 
 
 ## How far this seat's guns shoot (m); ENGAGE_RANGE unless fire_at_reach.
-static func engage_range(ship: Node, seat: String) -> float:
+## A target barely moving can't dodge: against it every gun fires from its
+## full range (vision 19 Dec, QA r14: a holding player is reached in ~20 s).
+const STILL_SPEED := 3.0
+
+
+static func engage_range(ship: Node, seat: String, target: Node = null) -> float:
 	if not fire_at_reach:
 		return ENGAGE_RANGE
-	var key := "bot_rng_" + seat
+	var still: bool = target != null and "velocity" in target and target.velocity.length() < STILL_SPEED
+	var key := "bot_rng_" + seat + ("_still" if still else "")
 	if ship.has_meta(key):
 		return float(ship.get_meta(key))
 	var r := 0.0
@@ -34,6 +40,8 @@ static func engage_range(ship: Node, seat: String) -> float:
 				var fly: float = FIRE_FLIGHT_MAX if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
 				if not wd.has("homing") and Clarity.speed(wd) < SLOW_SHOT_SPEED:
 					fly = FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
+				if still and Clarity.speed(wd) >= SLOW_SHOT_SPEED:
+					fly = INF
 				r = maxf(r, minf(float(wd.get("range", 0.0)), Clarity.speed(wd) * fly))
 	r = ENGAGE_RANGE if r <= 0.0 else minf(r, Clarity.SIGHT_RADIUS)
 	ship.set_meta(key, r)
@@ -100,6 +108,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_module = -1
 	if target == null:
 		return {}
+	# Dev: a stand-in for a passive player who locked on and holds, touching
+	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
+	if ship.has_meta("dev_hold_lock"):
+		return {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO} if seat == "helm" else {}
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
 	if seat == "helm" and not arena._has_human(ship.ship_id):
@@ -193,7 +205,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < engage_range(ship, seat) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -204,7 +216,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, dist < engage_range(ship, seat) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
+	return {"aim": aim, "volley": _volley(ship, seat, dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns

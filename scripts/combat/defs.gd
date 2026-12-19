@@ -654,3 +654,13 @@ const ANGULAR_DAMPING := 3.0
 ## and the farthest range a lock holds.
 const PILOT_SPEED_FRAC := 1.0
 const LOCK_MAX_RANGE := 900.0
+## A locked ship holding its range lets a closing enemy come in (it matches
+## the enemy's sideways and retreating motion, never its approach) beyond its
+## own reach or when the pilot set no distance (CombatShip.hold_yields).
+## Vision 19 Dec (QA r14): a bot that chose the fight reaches a holding player.
+const LOCK_HOLD_YIELDS := true
+## A bot that chose a fight makes first contact (harm or effect) within this
+## many seconds of the duel start, even on a passive or holding player
+## (vision 19 Dec knob, the Ranger vs Vanguard guard; the passive preset
+## audit runs with --fsm-secs=30: the bot crosses the whole gap alone).
+const FIRST_CONTACT_SECS := 25.0
