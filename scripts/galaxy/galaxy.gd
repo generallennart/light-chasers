@@ -712,6 +712,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		c.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		c.modulate = Color(0.6, 0.75, 1.0, 0.5)
 		c.position = d[1] * (R + 300.0)
+		c.set_meta("compass", true)   # yields to bodies and their labels (vision 19 Dec)
+		c.set_meta("label_last", true)
 		root.add_child(c)
 
 
@@ -2085,10 +2087,11 @@ static func is_compass_letter(t: String) -> bool:
 ## World labels, their leaders and dots keep off HUD blocks, combat marks
 ## and the target/card windows (vision 19 Dec: one rule for all panels).
 func _label_blocked(r: Rect2) -> bool:
-	if Clarity.under_hud(r):
+	var g := r.grow(4.0)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
+	if Clarity.under_hud(g):
 		return true
 	for c: Rect2 in Clarity.card_windows:
-		if c.intersects(r):
+		if c.intersects(g):
 			return true
 	return false
 
@@ -2149,6 +2152,16 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 
 ## Star discs on screen: hazard plates keep off them (vision: METEOR FIELD's
 ## plate lay on the star). Only stars nearer than the far plane count.
+## A compass letter shows only clear of star discs and 18 px from every
+## kept label (vision 19 Dec).
+static func compass_clear(r: Rect2, kept: Array[Rect2], discs: Array[Rect2]) -> bool:
+	var rg := r.grow(18.0)
+	for o in kept + discs:
+		if o.intersects(rg):
+			return false
+	return true
+
+
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
@@ -2347,6 +2360,11 @@ func _declutter_labels() -> void:
 					if o.intersects(r):
 						clash = true
 						break
+			# A compass letter is the least of all: it gives way to any star
+			# disc and keeps a clear gap from every kept label (vision: three
+			# marks on one sun read as clutter).
+			if not clash and it[1].has_meta("compass"):
+				clash = not compass_clear(r, kept, discs)
 			if not clash:
 				if dv != Vector2.ZERO:
 					if it[5] == null:

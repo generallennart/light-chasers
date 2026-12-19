@@ -5,6 +5,7 @@ extends Control
 var view: Node
 var _font: Font
 var _notices: Array = []           # [text, until] in _clock seconds
+var _notice_rects: Array = []      # last frame's plates (their own blocks)
 var _clock := 0.0                  # game time: a notice lasts as long in a recorded clip as in play
 var _panel: PanelContainer
 var _list: VBoxContainer
@@ -20,6 +21,9 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
+	if "--shot-notice" in OS.get_cmdline_user_args():
+		# QA r16 repro (clarity): the yard's refusal over a crowded view.
+		_notices.append(["The yard can't print this ship. NO COCKPIT: nobody can fly it. Add a Cockpit (Command tab).", 1.0e6])
 	_build_panel()
 	_yard = load("res://scripts/economy/shipyard_panel.gd").new()
 	_yard.hud = self
@@ -596,10 +600,40 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
 	var ny := get_viewport_rect().size.y * 0.3
-	for n in _notices:
-		var tw := _font.get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		_text(Vector2(get_viewport_rect().size.x * 0.5 - tw * 0.5, ny), n[0], WARN, 18)
-		ny += 24
+	var rects: Array = []
+	var vw := get_viewport_rect().size.x
+	for ni in _notices.size():
+		var n: Array = _notices[ni]
+		# Wider than half the screen: two whole lines at its first sentence
+		# end (never cut mid-thought), so it fits between the globe and the
+		# target window.
+		var lines: Array = [str(n[0])]
+		var cut := str(n[0]).find(". ")
+		if _font.get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x > vw * 0.5 and cut > 0:
+			lines = [str(n[0]).substr(0, cut + 1), str(n[0]).substr(cut + 2)]
+		var tw := 0.0
+		for l in lines:
+			tw = maxf(tw, _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x)
+		# On a plate cut to the text, stepping below other HUD lines, and a
+		# HUD block so world labels step clear of it (QA r16: the yard's
+		# refusal printed over STAR and LAVA WORLD).
+		var x := vw * 0.5 - tw * 0.5
+		var box := Rect2(global_position + Vector2(x - 8.0, ny - 19.0), Vector2(tw + 16.0, 24.0 * lines.size() + 2.0))
+		var mine: Rect2 = _notice_rects[ni] if ni < _notice_rects.size() else Rect2()
+		for _i in 12:
+			if not Clarity.under_hud_but(box, mine):
+				break
+			box.position.y += 28.0
+		ny = box.position.y - global_position.y + 19.0
+		draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.82))
+		for l in lines:
+			var lw := _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+			_text(Vector2(vw * 0.5 - lw * 0.5, ny), l, WARN, 18)
+			ny += 24
+		Clarity.add_block(box)
+		rects.append(box)
+		ny += 6
+	_notice_rects = rects
 
 
 # --- Shipyard panel ------------------------------------------------------------------

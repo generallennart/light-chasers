@@ -407,11 +407,13 @@ func _draw_status(vs: Vector2) -> void:
 			var trial: String = (line_t + " " + w).strip_edges()
 			if line_t != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
 				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+				Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 				y += 18
 				line_t = w
 			else:
 				line_t = trial
 		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
@@ -496,6 +498,9 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
 	var top := p.y - float(size) - 2.0
 	draw_rect(Rect2(p.x - 6.0, top, w + 18.0, h), Color(0.02, 0.03, 0.06, 0.78))
 	draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
+	# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
+	# touched "BLUE CORE is loose").
+	Clarity.add_block(Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0, h)))
 	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
 	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
 	return h + 4.0
