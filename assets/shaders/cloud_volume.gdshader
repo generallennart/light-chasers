@@ -125,6 +125,10 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 	knot = smoothstep(0.62, 0.8, lo.a) * base;
 	// Haze: holds out to SOFT (0.92), then frays unevenly.
 	float hz = 1.0 - smoothstep(0.7, 1.0, rq + (w.x - w.z) * 0.4 - (n3 - 0.5) * 0.2);
+	// Dust is drawn out to its measured rim (CloudShape.SOFT 0.92: grit and drag
+	// reach that far): the noise may fray the veil only past it, never leave an
+	// invisible band you are already inside (vision regions).
+	if (dull > 0.0) hz = max(hz, 0.7 * (1.0 - smoothstep(0.88, 0.97, rq)));
 	// Dark lanes cut the veil too (vision r3: no cotton), never to nothing,
 	// so the region still reads out to its edge.
 	float lanes = smoothstep(0.34, 0.62, n1 * 0.6 + n3 * 0.4);

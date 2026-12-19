@@ -289,7 +289,10 @@ func _process(dt: float) -> void:
 	if parent.is_visible_in_tree():
 		if sight <= 0.0:
 			# Region mode: how deep you are, so the edge is felt from inside.
-			want = smoothstep(0.0, 0.3, CloudShape.depth(feature, cam.global_position - parent.global_position))
+			# Inside at all = a clear cast at once (the rim is real: drag, grit,
+			# drain start there), deepening further in.
+			var dep := CloudShape.depth(feature, cam.global_position - parent.global_position)
+			want = 0.0 if dep <= 0.0 else 0.45 + 0.55 * smoothstep(0.0, 0.3, dep)
 		else:
 			want = 1.0 if CloudShape.inside(feature, cam.global_position - parent.global_position) else 0.0
 	var own := want
