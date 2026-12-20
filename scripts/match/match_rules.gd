@@ -3315,7 +3315,7 @@ func take_galaxy_shots(prefix: String) -> void:
 			from_gate = a.trim_prefix("--shot-gate=")   # NAME: arrive by the gate to system NAME, look at the core
 	if from_gate != "":
 		for sy in galaxy.data.systems:
-			if not sy.homes.is_empty() or not sy.has("lane") or str(sy.lane.get("shape", "")) != "shell":
+			if not sy.homes.is_empty() or not sy.has("lane") or not str(sy.lane.get("shape", "")) in ["shell", "disc"]:
 				continue
 			for to in sy.jumps:
 				if str(galaxy.data.systems[int(to)].name) != from_gate:
@@ -3483,6 +3483,8 @@ func take_galaxy_shots(prefix: String) -> void:
 					# At the play disc's height limit, looking along and down the tunnel.
 					var Rs: float = GalaxyGen.radius_of(sy)
 					at += Vector3(0, Rs * Galaxy.PLANE_H * lim_at, 0)
+				if "--shot-tunnel-in" in OS.get_cmdline_user_args():
+					aim = sy.offset   # through the gap at the centre (giant/shell world views)
 				galaxy.place(s, sy.id, at)
 				s.look_at(aim, Vector3.UP)
 				if "--shot-limit-up" in OS.get_cmdline_user_args():
@@ -3516,20 +3518,24 @@ func take_galaxy_shots(prefix: String) -> void:
 		# Look at the first non-home system's centre from DIST metres (variety looks).
 		# Optional ",feature" looks at the first feature of that kind instead.
 		var parts := look.split(",")
-		var dist := float(parts[0])
+		var dist := float(parts[0].trim_suffix("R"))
 		for sy in galaxy.data.systems:
 			if not sy.homes.is_empty():
 				continue
+			if parts[0].ends_with("R"):
+				dist *= GalaxyGen.radius_of(sy)   # "0.6R": a share of the system radius
 			var c: Vector3 = sy.offset
 			if parts.size() > 1:
 				for f in sy.features:
 					if f.kind == parts[1]:
 						c = sy.offset + GalaxyGen.feature_pos(f, clock)
 						break
+			# Stay inside the play disc (vision views: no LEAVING THE PLANE note).
+			var up_c: float = minf(dist * 0.35, GalaxyGen.radius_of(sy) * Galaxy.PLANE_H * 0.7)
 			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 			var s = arena.ships.get(me.get("ship", 0))
 			if s:
-				galaxy.place(s, sy.id, c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75))
+				galaxy.place(s, sy.id, c + Vector3(dist * 0.6, up_c, dist * 0.75))
 				s.look_at(c, Vector3.UP)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
@@ -3537,7 +3543,7 @@ func take_galaxy_shots(prefix: String) -> void:
 			if _hud:
 				_hud.shot_sys = int(sy.id)   # its system map too
 			# Own camera: the look check must not depend on the chase view.
-			var eye: Vector3 = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
+			var eye: Vector3 = c + Vector3(dist * 0.6, up_c, dist * 0.75)
 			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
 			# Override whatever camera draws, right before each frame is drawn.
 			RenderingServer.frame_pre_draw.connect(func():
