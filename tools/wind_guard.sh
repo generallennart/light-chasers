@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Wolf-Rayet shell crossing guard (vision 19 Dec): a Dart cruising straight
+# in through the wall takes 2-3.5x the gap route; straight out is never
+# slower than the gap route. Four headless runs in parallel (~6 min).
+# Usage: tools/wind_guard.sh [godot] [design]
+GODOT=${1:-godot}
+DESIGN=${2:-}
+D=""; [ -n "$DESIGN" ] && D="--wind-design=$DESIGN"
+B="--offline --galaxy --seed=5 --system-types=,wolf_rayet,wolf_rayet,wolf_rayet --pirates=0 --no-bot-teams --wind-cross $D"
+T=$(mktemp -d)
+for v in in in_gap out out_gap; do
+	F=""; [[ $v == out* ]] && F="--wind-out"; [[ $v == *gap ]] && F="$F --wind-gap"
+	timeout 1500 "$GODOT" --headless --path . -- $B $F > "$T/$v.log" 2>&1 &
+done
+wait
+t() { grep -h "WIND DONE" "$T/$1.log" | sed -E 's/.* in ([0-9]+) s .*/\1/'; }
+IN=$(t in); ING=$(t in_gap); OUT=$(t out); OUTG=$(t out_gap)
+echo "WIND GUARD times: in $IN s (gap $ING s), out $OUT s (gap $OUTG s)"
+if [ -z "$IN" ] || [ -z "$ING" ] || [ -z "$OUT" ] || [ -z "$OUTG" ]; then
+	echo "WIND GUARD FAIL: a run did not finish"; grep -h "WIND\|ERROR" "$T"/*.log | tail -20; exit 1
+fi
+python3 - "$IN" "$ING" "$OUT" "$OUTG" <<'P'
+import sys
+i, ig, o, og = map(float, sys.argv[1:])
+r = i / ig
+ok = 2.0 <= r <= 3.5 and o <= og
+print("WIND GUARD %s: in/gap %.2f (2-3.5), out %.0f <= gap %.0f" % ("PASS" if ok else "FAIL", r, o, og))
+sys.exit(0 if ok else 1)
+P

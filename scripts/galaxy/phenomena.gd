@@ -61,9 +61,13 @@ const STRING_CUT := 400.0          # HP to each part on the cut line
 const ANTIMATTER_RESPAWN := 180.0
 const DARK_SIGHT := 300.0          # dark nebula: unseen beyond this
 const EMISSION_SIGHT := 600.0
+const WIND_SIGHT := 600.0            # Wolf-Rayet shell gas (vision 19 Dec): unseen beyond this; art draws the fog wall here too
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
+const SHELL_WIND_SHARE := 0.65     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out)
+const SHELL_BLOWN := 2.0           # cruising outward in a WR shell: the wind carries you (out through the wall beats the gap route)
+const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
 const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
@@ -562,6 +566,17 @@ func string_boost(ship: Node) -> float:
 	return 1.0
 
 
+## Inside a Wolf-Rayet dust shell, where the stellar wind shoves outward
+## (system-local position)? Host physics and the HUD's drift cue (clarity) share it.
+static func in_shell_wind(s: Dictionary, local: Vector3) -> bool:
+	if s.get("lane", {}).get("shape", "") != "shell" or not ("wind" in ST.T.get(str(s.type), {}).get("effects", [])):
+		return false
+	for f in s.features:
+		if f.get("shell", false) and CloudShape.inside(f, local - (f.pos as Vector3)):
+			return true
+	return false
+
+
 ## Does this dust cloud grind hulls (grit)? A stellar wind's shell does not.
 static func grit_cloud(s: Dictionary, f: Dictionary) -> bool:
 	return str(f.kind) == "dust" and not (f.get("shell", false) and "wind" in ST.T.get(str(s.type), {}).get("effects", []))
@@ -578,6 +593,25 @@ static func grit_at(s: Dictionary, local: Vector3, t: float) -> bool:
 		if CloudShape.inside(f, rel):
 			return true
 	return false
+
+
+## Inside a feeding hole's burning ring (variety disc group: the outer
+## accretion disc as the region, openings = infall streams)? Returns the
+## ring feature or {}. Host burn, cruise crawl and the HUD share it.
+static func burn_ring_at(s: Dictionary, local: Vector3) -> Dictionary:
+	for f in s.get("features", []):
+		if f.get("burn", false):
+			var rho := Vector2(local.x, local.z).length()
+			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < BeltField.half_h(f) and BeltField.arc_k(f, local) > 0.0:
+				return f
+	return {}
+
+
+## Burning ring heat (hull damage per second before shields; shields drain
+## first and hold while recharge beats it): crossing off the streams costs,
+## lingering kills (hostile type stays hostile).
+const BURN_RING_DPS := 1.5
+const BURN_CRUISE := 0.35   # cruise share inside the burning disc (crossing ~2x the stream route)
 
 
 ## Thrust multiplier from the environment (cold, dust, slow time).
@@ -633,7 +667,15 @@ func sight_limit(to: Vector3, in_sys := -1) -> float:
 			return EMISSION_SIGHT
 	if soot_at(to, sys):
 		return SOOT_SIGHT
+	if wind_at(to, sys):
+		return WIND_SIGHT
 	return INF
+
+
+## Inside a Wolf-Rayet shell's wind gas (sight limit, sensor cap)?
+func wind_at(pos: Vector3, in_sys := -1) -> bool:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
+	return in_shell_wind(s, pos - s.offset)
 
 
 ## Inside a carbon star's soot (its dust clouds)?
@@ -720,6 +762,15 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 * Space.of(str(s.type)) / d, 0.2, 2.0) * delta
 	if "wind" in t.effects and d > 1.0:
 		ship.velocity += local.normalized() * WIND_ACCEL * clampf((14000.0 - d) / 10000.0, 0.15, 1.0) * delta
+		# Wolf-Rayet shell (vision: its own felt effect): inside the wind-blown
+		# dust shell the wind is caught in the dust and shoves you outward.
+		if in_shell_wind(s, local):
+			# A share of the ship's own thrust (vision: never a locked door):
+			# every hull still flies in at about half speed; a hull with no
+			# thrust (wreck, Core carrier adrift) drifts slowly out to the
+			# shell's outer edge and stops there.
+			var acc_w: float = float(ship.get("fwd_accel")) * SHELL_WIND_SHARE if ship.get("fwd_accel") != null else 0.0
+			ship.velocity += Vector3(local.x, 0.0, local.z).normalized() * maxf(acc_w, SHELL_WIND_DRIFT) * delta
 	# Gravity (G: every star, world and moon pulls). Parked spares at a base
 	# are anchored and do not drift.
 	if not _anchored(ship):
@@ -851,6 +902,12 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		if frac > harvest_frac:
 			harvest_frac = frac
 			harvest = st.harvest
+	var br := burn_ring_at(s, local)
+	if not br.is_empty():
+		var rho := Vector2(local.x, local.z).length()
+		var inward := clampf(1.0 - (rho - float(br.inner)) / maxf(float(br.radius) - float(br.inner), 1.0), 0.0, 1.0)
+		_tell_ship_once(ship, "burn_ring", "BURNING DISC", "Hot gas burns you while you stay in it. Fly out through an infall stream, where the disc is clear.")
+		_burn_even(ship, s.offset, BURN_RING_DPS * (0.6 + 0.8 * inward) * dt, "burned up in a black hole's disc")
 	_touch_prominences(ship, s, dt)
 	# Gas: crush and skim.
 	var st0 := Gen.star_of(s)
@@ -884,7 +941,19 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			if ship.shield_arc_hp[a] > 0.0:
 				ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + BOSON_POWER * dt)
 		ship.set_meta("boson_power", float(ship.get_meta("boson_power", 0.0)) + dt)
-	if "radiation" in t.effects and local.length() < RADIATION_RANGE * Space.of(str(s.type)):
+	if "radiation" in t.effects and Gen.GIANT_RAD.has(str(s.type)):
+		# Blue giant (vision 19 Dec, option B): the radiation zone is the
+		# system's region, graded: shields drain faster toward the star,
+		# and with shields down the crew takes it.
+		var rz := Gen.giant_zone(s)
+		var dd0 := Vector2(local.x, local.z).length()
+		if dd0 < rz:
+			var kz: float = float(Gen.star_of(s).kill)
+			var fz := clampf(1.0 - (dd0 - kz) / maxf(rz - kz, 1.0), 0.0, 1.0)
+			_drain_shields(ship, RADIATION_SHIELD * (0.5 + 3.5 * fz * fz) * dt)
+			if ship.shield_hp <= 0.0:
+				_hurt_crew(ship, RADIATION_CREW * (0.3 + fz) * dt, "radiation")
+	elif "radiation" in t.effects and local.length() < RADIATION_RANGE * Space.of(str(s.type)):
 		_drain_shields(ship, RADIATION_SHIELD * dt)
 	if "hot_radiation" in t.effects:
 		_drain_shields(ship, HOT_RADIATION * dt)
@@ -1007,6 +1076,32 @@ func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned
 	for i in hit:
 		if randf() < HEAT_FIRE_CHANCE * frac and not Interior.is_structure(ship.types[i]):
 			Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
+
+
+## Hot gas all round (burning disc): shields facing the hole drain first,
+## then every part loses the same SHARE of its health, so a ship wears
+## down evenly instead of losing its reactor first. amount = total HP.
+func _burn_even(ship: Node, from: Vector3, amount: float, why: String) -> void:
+	var to_ship: Vector3 = ship.global_position - from
+	var src: Vector3 = ship.global_position - to_ship.normalized() * (ship.radius * 2.0 + 30.0)
+	var arc: int = ship.shield_arc_for(src, 0.0) if ship.has_method("shield_arc_for") else -1
+	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
+		amount = ship.drain_shield(amount, arc)
+		if amount <= 0.0:
+			return
+	ship.set_meta("last_harm", why)
+	ship.set_meta("heat_t", arena._time)
+	var tot := 0.0
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not ship.ghost[i]:
+			tot += float(ship.max_hp[i])
+	if tot <= 0.0:
+		return
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not ship.ghost[i]:
+			ship.damage_module(i, amount * float(ship.max_hp[i]) / tot, 0.0, arena)
+			if not ship.alive:
+				return
 
 
 func _crush(ship: Node, amount: float) -> void:

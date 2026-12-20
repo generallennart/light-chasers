@@ -32,6 +32,14 @@ static func make(f: BeltField, sys_id: int) -> BeltBoulders:
 func _ready() -> void:
 	WorldArt._load_rocks()
 	var mat := WorldArt.rock_material(TINT)
+	for bf in field._belts.get(sys, []):
+		if (bf as Dictionary).get("disc_ring", false):
+			# Rock ring: the dust all round lights the dark sides a little
+			# (same as the far field's rocks), so a backlit rock is a rock.
+			mat = mat.duplicate()
+			mat.emission_enabled = true
+			mat.emission = Color(0.075, 0.068, 0.06)
+			break
 	for v in VARIANTS:
 		var mesh: Mesh = WorldArt._rock_meshes[v][0]
 		# Fit inside the body: scale by the farthest vertex, not the box.

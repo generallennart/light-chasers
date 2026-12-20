@@ -6,10 +6,30 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 
 
 ## The region's name in this system ("" if the kind has none here): a
-## carbon star's dust is soot.
-static func region_name(kind: String, sys_type: String) -> String:
+## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
+## A belt's one name and its world line (label, map word; vision: one name
+## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
+## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
+static func belt_line(f: Dictionary) -> String:
+	if f.get("burn", false):
+		return "BURNING DISC · burns you, cruise crawls, streams are clear"
+	if f.get("disc_ring", false):
+		return "ROCK RING · boulders, cruise crawls, gaps are faster"
+	if f.has("arcs") or f.has("shards"):
+		# "dense ferrite": the most pockets of any type (30-40) and ferrite
+		# 8 of its 9 material shares (system_types "shattered").
+		return "SHATTERED BELT · dense ferrite, tight lanes"
+	return "ASTEROID BELT · mining fields, crowded flying"
+
+
+static func belt_name(f: Dictionary) -> String:
+	return belt_line(f).get_slice(" · ", 0)
+static func region_name(kind: String, sys_type: String, shell := false) -> String:
 	if kind == "dust" and sys_type == "carbon_star":
 		return "SOOT CLOUD"
+	if kind == "dust" and shell and sys_type == "wolf_rayet":
+		return "STELLAR WIND"   # the dust shell's wind pushes you out (Phenomena.SHELL_WIND)
 	return str(REGION_NAME.get(kind, ""))
 ## Looks for the galaxy's stars, worlds and phenomena (thread "Fill the
 ## galaxy with varied systems"). First pass, built to read clearly; the art
@@ -1152,7 +1172,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
 	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
 	m.set_shader_parameter("rim_lit", float(opts.get("rim", 0.0)))
-	m.set_shader_parameter("shell", 1.0 if f.get("shell", false) else 0.0)
+	m.set_shader_parameter("shell", 1.0 if f.get("shell", false) and str(f.kind) == "nebula_emission" else 0.0)
+	m.set_shader_parameter("wind", float(opts.get("wind", 0.0)))
 	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
 	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
@@ -1205,6 +1226,21 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			_inside_look(ion, 0.26, 0.55)
 			n.add_child(NebulaFog.make_cap(f, Color(0.2, 0.3, 0.6), 0.62))
 			n.add_child(label(REGION_NAME["nebula_ion"] + " · drains shields", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+		"dust" when f.get("shell", false) and not f.get("shed", false):
+			# Wolf-Rayet wind shell (only WR systems have dust shells): hot amber
+			# gas lit by the star's glare, combed into streaks blown outward and
+			# drifting out. Lighter than any dust (reads in grey), not rose (the
+			# nursery), not teal (planetary shell), never brown (dust).
+			var wc := cloud(f, Color(0.86, 0.6, 0.34), 0.34, {"seed": seed, "noise_scale": 5.0, "speed": 0.01, "lit": 0.55, "crisp": 0.6, "wind": 1.0})
+			n.add_child(wc)
+			_inside_look(wc, 0.3, 0.6)
+			# Thick wind gas: a sight wall like the glowing nebula (Phenomena.WIND_SIGHT,
+			# vision: also what keeps it cheap: clouds behind the wall are skipped).
+			var wf := NebulaFog.make(f, Phenomena.WIND_SIGHT, Color(0.42, 0.3, 0.17))
+			wf.murk = 0.27
+			wf.wind = true
+			n.add_child(wf)
+			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
 		"dust":
 			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
 			n.add_child(cloud(f, Color(0.38, 0.32, 0.26), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01, "dull": 1.0}))
@@ -1970,7 +2006,8 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var tint: Vector3 = [Vector3(0.74, 0.64, 0.52), Vector3(0.7, 0.6, 0.5), Vector3(0.78, 0.64, 0.48)][rng.randi() % 3]
 	var pm := PlaneMesh.new()
 	pm.size = Vector2.ONE * outer * 2.1
-	var layers := [0.0] if Quality.low() else [-1.0, 0.0, 1.0]
+	var ring: bool = f.get("disc_ring", false)
+	var layers := ([] if ring else [0.0]) if Quality.low() else ([] if ring else [-1.0, 0.0, 1.0])
 	for ly in layers:
 		var mi := MeshInstance3D.new()
 		mi.mesh = pm
@@ -1995,7 +2032,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(mi)
 	# Far rocks: specks in clumps round the ring.
-	var count := 700 if Quality.low() else 2200
+	var count := 0 if ring else (700 if Quality.low() else 2200)
 	var q := QuadMesh.new()
 	q.size = Vector2(1, 1)
 	var mm := MultiMesh.new()
@@ -2071,7 +2108,12 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	# read from the gate; BeltBoulders skips them up close.
 	if not (f.get("shards", []) as Array).is_empty():
 		n.add_child(_belt_shards(f.shards, seed))
+	if ring:
+		# Rock ring (vision r2): separate rocks past the real ones, with dust
+		# that closes the view some km in; no flat band or painted specks.
+		n.add_child(RingField.make(f, seed))
 	return n
+
 
 
 ## The shattered belt's shards: jagged rock meshes fitted inside their bodies,

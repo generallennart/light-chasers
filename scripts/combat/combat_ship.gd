@@ -176,6 +176,7 @@ var cruise := false                     # synced: cruise boost is on (state 2)
 ## True while every human aboard is still under the loading cover (host sets
 ## it, synced): cannot be hit, flown or fired. HUD: "LOADING IN" line.
 var loading_in := false
+var fwd_accel := 0.0   # this tick's thrust acceleration (m/s^2, after dust/ion slows): Wolf-Rayet shell wind scales with it
 var cruise_state := 0
 var cruise_cap := -1.0                  # host: <0 = no excess noted yet
 var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
@@ -951,6 +952,7 @@ func simulate(delta: float, arena: Node) -> void:
 		_acc_dir[di] = maxf(by_dir.get(di, 0.0), fwd * Defs.RCS_FLOOR) * scale
 	if Defs.DIRECTIONAL_THRUST:
 		accel = fwd * scale if fwd > 0.0 else Defs.DRIFT_ACCEL
+	fwd_accel = accel
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
