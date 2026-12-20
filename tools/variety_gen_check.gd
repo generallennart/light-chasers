@@ -128,6 +128,11 @@ func _init() -> void:
 					if Gen.is_giant(s.type):
 						if s.has("station") and Vector2(st_sh.x, st_sh.z).length() <= float(s.lane.band[1]) * Gen.radius_of(s):
 							print("FAIL seed %d %s shell: giant's exchange not outside the shell" % [seed, s.type]); fails += 1
+						# Vision: a giant's shell is shed DUST (its own word), never drawn as the Wolf-Rayet wind.
+						for fs in s.features:
+							if fs.get("shell", false) and not fs.get("shed", false):
+								print("FAIL seed %d %s shell: giant shell cloud not marked shed (would wear the stellar wind look)" % [seed, s.type]); fails += 1
+								break
 					elif s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
 						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
 				if s.has("lane") and s.homes.is_empty() and (Gen.DISC_TYPES.has(s.type) or Gen.is_giant(s.type)):

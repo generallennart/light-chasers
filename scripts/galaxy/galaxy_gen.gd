@@ -1610,6 +1610,12 @@ static func _shell_type_region(s: Dictionary, gates: Array, hubs: Array, reach: 
 	s["fill_hub"] = best_state[3]
 	if best_state[4] != null:
 		s["station"] = best_state[4]
+	# A giant's shell is the dust it shed (vision: one thing, one word: DUST
+	# CLOUD on map, label and plate), never the Wolf-Rayet wind look.
+	if is_giant(str(s.type)):
+		for f in s.features:
+			if f.get("shell", false):
+				f["shed"] = true
 
 
 ## 1.0 or more when the shell does its job: every gate reaches the inside
