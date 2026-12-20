@@ -1369,6 +1369,16 @@ func core_ship(name: String) -> void:
 		qa("core_ship", {"note": "print never finished"})
 		return
 	await wait(3.0)
+	var old_s = ship()
+	if old_s != null and Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--lab-start=")):
+		# Lab start: the printed ship joins the starter where the lab put it
+		# (a rich team that brought its frigate along), so the run skips the home leg.
+		var ns = arena.ships[id]
+		ns.system = old_s.system
+		ns.global_position = old_s.global_position + old_s.global_basis.x * 120.0
+		ns.global_basis = old_s.global_basis
+		ns.velocity = Vector3.ZERO
+		qa("core_ship_moved", {"sys": ns.system})
 	arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await wait(2.0)
