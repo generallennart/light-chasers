@@ -648,6 +648,13 @@ static func star_of(s: Dictionary) -> Dictionary:
 		var need := float(b.r) * Space.INNER_ORBIT + float(b.get("binary", 0.0))
 		sc = minf(sc, maxf(1.0, Space.INNER_SHARE * radius_of(s) / maxf(need, 1.0)))
 	var r := float(b.r) * sc
+	if GIANT_BODY.has(str(s.type)) and s.get("homes", []).is_empty():
+		# Vision 20 Dec: giants must LOOK giant (the star fills the sky on
+		# approach), not the same 0.07 R ball as any sun. Homes keep a plain star.
+		var rg := radius_of(s) * float(GIANT_BODY[str(s.type)])
+		if rg > r:
+			sc *= rg / r
+			r = rg
 	# Surface gravity (G: every big body pulls). Stars ~8 m/s^2 at the
 	# surface, giants less, compact stars far more (but they are tiny).
 	var g := float(b.get("g", {"star": 8.0, "gas": 6.0, "white_hole": 0.0, "hole": 0.0}.get(str(b.kind), 0.0)))
@@ -1560,6 +1567,10 @@ const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust
 ## system radius; it counts as region cover, and the shell (shed dust arcs)
 ## stands outside it with the exchange outside the shell.
 const GIANT_HEAT := {"red_giant": 0.45, "tzo": 0.38}
+## Giant bodies (vision 20 Dec "giants do not look giant"): the star's own
+## radius as a share of the system radius (any sun is ~0.07 R). Kept well
+## inside the heat/radiation zone so that zone still has depth.
+const GIANT_BODY := {"red_giant": 0.22, "tzo": 0.18, "blue_giant": 0.15}
 ## Blue giant (option B): its radiation zone (shields drain, then crew) out
 ## to this share of the radius is the dominant region; emission rim outside.
 const GIANT_RAD := {"blue_giant": 0.42}
