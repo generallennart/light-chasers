@@ -1315,7 +1315,11 @@ func cruise_mult(ship: Node) -> float:
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
 	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
-		m *= BeltField.RING_CRUISE
+		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
+		# a share of plain cruise, but a big system's pulse climbs with its
+		# size, so the crawl grows with the system past the protoplanetary
+		# size (BeltField.RING_CRAWL_REF): straight costs about the same ratio.
+		m *= BeltField.RING_CRUISE * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
 	return m * env
