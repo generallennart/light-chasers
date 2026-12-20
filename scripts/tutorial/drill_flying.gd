@@ -48,7 +48,11 @@ func skip_to_here() -> void:
 	pass
 
 
+var _drone_at = null   # last place the drone was (the FIRE picture: it may be wreckage by then)
+
 func before_simulate(s: Node) -> void:
+	if s == ship_of("drone"):
+		_drone_at = s.global_position
 	if s != my_ship() or tut.free_play:
 		return
 	# Nothing of yours breaks or runs dry while you practise.
@@ -144,6 +148,26 @@ func _fire_focus() -> Array:
 
 ## The circle round the drone you fly with A/D, for the sheet picture:
 ## from your ship onward in the way you are moving, about 3/4 of a turn.
+## FIRE picture (QA r18: a bar box alone read as small print): the
+## volley bar with its CHARGING line, and above it, at the
+## same width, the drone your shots are breaking.
+func _fire_out() -> Array:
+	var r = hud_rect("_volley_bar")
+	if r == null:
+		return []
+	var b: Rect2 = r
+	var w := b.size.x + 16.0
+	# Wide and low (about 2:1, the sheet's card shape) so the words stay big:
+	# the CHARGING line and the bar; the drone in a strip above.
+	var out := {"box": [int(b.position.x - 8.0), int(b.position.y - 30.0), int(b.end.x + 8.0), int(minf(b.end.y + 8.0, b.position.y + 54.0))]}   # the bar control runs on down to LAST VOLLEY: stop under the bar
+	if _drone_at != null:
+		var top: Array = screen_box(_drone_at, w, 150.0).box
+		# Never a cut globe (top left, ~250 px): slide right of it.
+		var dx := maxi(0, 258 - int(top[0])) if int(top[1]) < 258 else 0
+		out["above"] = [int(top[0]) + dx, top[1], int(top[2]) + dx, top[3]]
+	return [out]
+
+
 func _orbit_path() -> Array:
 	var d := ship_of("drone")
 	var s := my_ship()
@@ -227,7 +251,7 @@ func steps() -> Array:
 			"check": _boosting,
 			"hint": "Boost dodges and closes in fast, but burns thruster power. Outside a fight the same key cruises.",
 			"solve": func(): key(Keybinds.key("cruise"), true); await until(_boosting, 8.0); await wait(1.0); key(Keybinds.key("cruise"), false)},
-		{"id": "fire", "sheet": 0.8, "sheet_scale": 1.25, "sheet_keep": ["volley"], "sheet_focus": _fire_focus, "text": "Click {LMB} to fire, or hold it to keep firing. Break the drone.",
+		{"id": "fire", "sheet": 0.8, "sheet_keep": ["volley"], "sheet_out": _fire_out, "text": "Click {LMB} to fire, or hold it to keep firing. Break the drone.",
 			"enter": _open_drone,
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),

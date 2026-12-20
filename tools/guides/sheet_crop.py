@@ -247,14 +247,17 @@ def boxed(src, f, js, o):
         if crop.height != h:
             crop = crop.resize((round(crop.width * h / crop.height), h), Image.LANCZOS)
         cap = o.get("captions")
-        g = Image.new("RGB", (left.width + 6 + crop.width, h + (32 if cap else 0)), (14, 17, 24))
+        # "caption_size": a bigger caption reads at the sheet's card size.
+        cs = int(o.get("caption_size", 18))
+        cf = FONT if cs == 18 else ImageFont.truetype(FONT.path, cs)
+        g = Image.new("RGB", (left.width + 6 + crop.width, h + (cs + 14 if cap else 0)), (14, 17, 24))
         g.paste(left, (0, 0))
         g.paste(crop, (left.width + 6, 0))
         if cap:
             d = ImageDraw.Draw(g)
             for cx, t in ((left.width / 2, cap[0]), (left.width + 6 + crop.width / 2, cap[1])):
-                w = d.textlength(t, font=FONT)
-                d.text((cx - w / 2, h + 6), t, font=FONT, fill=(220, 228, 240))
+                w = d.textlength(t, font=cf)
+                d.text((cx - w / 2, h + 6), t, font=cf, fill=(220, 228, 240))
         crop = g
     if "above" in o:
         # A strip of the same still (the game's prompt line) set above the

@@ -211,7 +211,8 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "GUNNERY",
 			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
-		{"id": "aim", "sheet_out": [{"box": [430, 300, 850, 440]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
+		# QA r18: AIM tight on the X and its words, so they read big.
+		{"id": "aim", "sheet_out": [{"box": [505, 350, 775, 422]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
 			"sheet_post": func():
 				_aside = false
 				# back toward the drone: a gun POV swung past its arc can leave
@@ -256,7 +257,7 @@ func _steps_all() -> Array:
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
 			"solve": func(): await beat(); await tap(KEY_Z)},
-		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [744, 0, 1280, 720], "pair": ["view", [420, 250, 860, 520]], "height": 270}], "sheet_only": true, "sheet": 0.5, "sheet_keep": ["window"], "text": "",
+		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [860, 250, 1280, 480], "pair": ["view", [520, 330, 760, 460]], "height": 230, "captions": ["gun view", "target window"], "caption_size": 26}], "sheet_only": true, "sheet": 0.5, "sheet_keep": ["window"], "text": "",
 			# The still waits for the target window to be fully up (a still
 			# taken while it fades in left the HUD flag flickering).
 			"sheet_pre": func():
