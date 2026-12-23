@@ -284,7 +284,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var t: String = it[1]
 			var b := t.find(" (")
 			var n: Array = it.duplicate()
-			n[1] = t.left(b) if b > 0 else t
+			n[1] = CLEAR_SHORT if t.ends_with(CLEAR_TAIL) else (t.left(b) if b > 0 else t)
 			short.append(n)
 		var wrapped := []
 		for it in short:
@@ -471,10 +471,17 @@ static var shot_dust_stop := "--shot-dust-stop" in OS.get_cmdline_user_args()   
 ## cruise will not start (QA R17, vision); at a dust edge the cruise dropped
 ## out, and the reason sits on the SHIFT key's own row where the pilot looks
 ## (clarity, R17 fix: it read "cruise off, slowing down"). Guards call it.
+## The dust stop while the CLEAR WAY arrow is up, and the row's short form
+## (HUD: narrow rows; under ROW_ONE_LINE so it never wraps).
+const CLEAR_LONG := "cruise stopped: dust ahead, follow CLEAR WAY"
+const CLEAR_TAIL := ", follow CLEAR WAY"
+const CLEAR_SHORT := "stopped: follow CLEAR WAY"
 static func dust_words(ship: Node, inside: bool) -> String:
 	if inside:
 		return "no cruise in dust: grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
-	if ship.jump_note == ShipSystems.dust_note() or shot_dust_stop:
+	if (ShipSystems.is_dust_note(ship.jump_note) and ship.cruise_state != 2) or shot_dust_stop:
+		if ClearWay.active:
+			return CLEAR_LONG.replace("dust", ClearWay.kind)
 		return "cruise stopped: dust ahead, grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
 	return ""
 

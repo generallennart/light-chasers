@@ -243,6 +243,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
 			_text_c(tp, text, 14, col)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
+			Clarity.goal_rect_frame = Engine.get_process_frames()
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -282,6 +284,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_text_c(tp, text, 14, col)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+	Clarity.goal_rect = Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
+	Clarity.goal_rect_frame = Engine.get_process_frames()
 
 
 # --- Compass and status --------------------------------------------------------
@@ -667,6 +671,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_text_c(Vector2(centre.x, uy), ul, 12, Color(0.8, 0.82, 0.9))
 		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
+	if area.size.x <= 0.0:
+		_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
@@ -677,6 +683,61 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	_ml_flush()
 
+
+
+## CLEAR WAY on your system's map (vision 23 Dec, HUD's rules): a warm
+## dashed line round the region that holds the cruise, small arrowheads
+## showing which way, a ring where it leads. Under every label; it stops
+## short of YOU, the star discs and the footer row. Jump routes are not
+## drawn here and the goal has no line, so nothing else is dashed + arrowed.
+func _draw_clear_way(sys_id: int, sys: Dictionary, to_map: Callable, scale: float, frame: Rect2, centres: Array) -> void:
+	if not ClearWay.active or ClearWay.sys_id != sys_id or ClearWay.path.size() < 2:
+		return
+	var pts: Array = []
+	for w: Vector3 in ClearWay.path:
+		pts.append(to_map.call(w - (sys.offset as Vector3)))
+	var inner := Rect2(frame.position + Vector2(4, 28), frame.size - Vector2(8, 56))
+	var discs: Array = []
+	for sp in centres:
+		var st: Dictionary = sp[1]
+		discs.append([to_map.call(sp[0] - sys.offset), maxf(4.0, float(st.kill) * scale) + 4.0])
+	var ok := func(q: Vector2) -> bool:
+		if not inner.has_point(q) or q.distance_to(pts[0]) < 16.0:
+			return false
+		for d in discs:
+			if q.distance_to(d[0]) < float(d[1]):
+				return false
+		return true
+	var run := 0.0
+	var arrow := 34.0
+	for i in range(1, pts.size()):
+		var a: Vector2 = pts[i - 1]
+		var b: Vector2 = pts[i]
+		var L := a.distance_to(b)
+		if L < 0.5:
+			continue
+		var dir := (b - a) / L
+		var x := 0.0
+		while x < L:
+			var x1 := minf(x + 2.0, L)
+			var q := a + dir * (x + x1) * 0.5
+			if fmod(run + x, 12.0) < 7.0 and ok.call(q):
+				draw_line(a + dir * x, a + dir * x1, Color(0, 0, 0, 0.8), 5.0)
+				draw_line(a + dir * x, a + dir * x1, ClearWay.COL, 2.5)
+			if run + x >= arrow:
+				arrow += 60.0
+				if ok.call(q):
+					var sd := dir.orthogonal()
+					var tri := PackedVector2Array([q + dir * 7.0, q - dir * 5.0 + sd * 5.5, q - dir * 5.0 - sd * 5.5])
+					draw_colored_polygon(tri, ClearWay.COL)
+					tri.append(tri[0])
+					draw_polyline(tri, Color(0, 0, 0, 0.85), 1.5)
+			x = x1
+		run += L
+	var e: Vector2 = pts[pts.size() - 1]
+	if ClearWay.goal_kind == "out" and ok.call(e):
+		draw_arc(e, 7.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 4.0)
+		draw_arc(e, 7.0, 0, TAU, 20, ClearWay.COL, 2.0)
 
 
 ## Ore left per pocket of a system: pocket index -> [left, total].

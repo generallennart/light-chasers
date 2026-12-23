@@ -3142,6 +3142,7 @@ func run_dust_guard() -> void:
 						legs.append([sy0, ga - ga.normalized() * 850.0, ls[j]])
 	var fails := 0
 	var shot_done := false
+	var way_done := false
 	for leg in legs:
 		var sy: Dictionary = leg[0]
 		var hs: int = int(sy.id)
@@ -3251,6 +3252,15 @@ func run_dust_guard() -> void:
 					# Clarity guard: at the stop the SHIFT row names the dust.
 					var dwd: String = preload("res://scripts/combat/pilot_hud.gd").dust_words(s, Phenomena.grit_at(sy, s.global_position - sy.offset, clock))
 					print("DUST LINE GUARD %s: '%s'" % ["PASS" if "dust" in dwd else "FAIL", dwd])
+					if not way_done and not hand:
+						way_done = true
+						if not await _clear_way_guard(s, sy, hs, ctl):
+							fails += 1
+						if "--clear-way-only" in args:
+							print("DUST DONE fails %d (CLEAR WAY only)" % fails)
+							get_tree().quit(1 if fails > 0 else 0)
+							return
+						break
 				if t_stop < 0.0:
 					t_stop = clock
 					for x in args:
@@ -3295,6 +3305,145 @@ func run_dust_guard() -> void:
 				s.hp[i] = s.max_hp[i] if "max_hp" in s else s.hp[i]
 	print("DUST DONE fails %d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## CLEAR WAY at a real dust stop: the arrow is up, it stands on a spot free
+## of grit, its plate names the region the stop line names, and flying where
+## it points (cruise key held, like a new player) gets the ship cruising.
+func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
+	var note: String = s.jump_note
+	# Headless builds no HUD, so the guard steps the arrow itself there.
+	var bare := DisplayServer.get_name() == "headless"
+	for w in 200:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		if bare:
+			ClearWay.update(arena, s, _hud)
+		if ClearWay.active:
+			break
+	if not ClearWay.active:
+		print("CLEAR WAY GUARD FAIL: no arrow at the stop ('%s'), me %s, fight %s, why %s" % [note, ctl.my(), ShipSystems.in_fight(s, arena), ClearWay.why(galaxy, s)])
+		return false
+	var word: String = ClearWay.NAME.get(ClearWay.kind, "?")
+	var free: bool = not Phenomena.grit_at(sy, ClearWay.point - sy.offset, clock)
+	var same: bool = note.contains(word) and ClearWay.plate().contains(word)
+	var through := ClearWay.share_blocked(galaxy)   # first try: a straight line, 60 % dust
+	var first: float = ClearWay.point.distance_to(s.global_position)
+	print("CLEAR WAY plate '%s', goal %s, point %.1f km off, %d route points, %.0f%% of the way in a region" % [ClearWay.plate(), ClearWay.goal_kind, first / 1000.0, ClearWay.path.size(), through * 100.0])
+	var t0 := clock
+	var cruised := 0.0
+	var from: Vector3 = s.global_position
+	var aim: Vector3 = ClearWay.point
+	var target: Vector3 = ClearWay.goal
+	var hull0: float = maxf(Array(s.hp).reduce(func(x, y): return x + y, 0.0), 1.0)
+	# The whole way with --clear-way-only; 60 s of it in the many-seed guard.
+	var full := "--clear-way-only" in OS.get_cmdline_user_args()
+	s.set_meta("tutorial_safe", true)   # a nova on the way is not the route's fault
+	var best := 0.0        # longest cruise, s
+	var grit := 0.0
+	var stops := 0
+	var was := true
+	var there := false
+	while clock - t0 < (900.0 if full else 60.0) and is_instance_valid(s) and s.alive:
+		if bare:
+			ClearWay.update(arena, s, _hud)
+		if ClearWay.active:
+			aim = ClearWay.point
+		elif s.global_position.distance_to(aim) < 1500.0:
+			aim = target   # round the corner: the player looks for the goal again
+		ctl.dev_input = {"pilot": 1, "lock": false, "heading": (aim - s.global_position).normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": true}
+		await get_tree().physics_frame
+		cruised = cruised + get_physics_process_delta_time() if s.cruise_state == 2 else 0.0
+		best = maxf(best, cruised)
+		if s.has_meta("dust_brake") and not was:
+			stops += 1
+		was = s.has_meta("dust_brake")
+		if Phenomena.grit_at(sy, s.global_position - sy.offset, clock):
+			grit += get_physics_process_delta_time()
+		if "--clear-way-only" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 1800 == 0:
+			print("CLEAR WAY .. %.0f s, %.0f m/s, cruise %d, aim %.1f km, goal %.1f km, up %s, at %.2f R, hull %d%%, shadow '%s' harm '%s'" % [clock - t0, s.velocity.length(), s.cruise_state, s.global_position.distance_to(aim) / 1000.0, s.global_position.distance_to(target) / 1000.0, ClearWay.active, (s.global_position - sy.offset).length() / GalaxyGen.radius_of(sy), roundi(100.0 * Array(s.hp).reduce(func(x, y): return x + y, 0.0) / hull0), galaxy.phenomena.shadow_why(s.global_position, hs), str(s.get_meta("last_harm", ""))])
+		if s.global_position.distance_to(target) < 3000.0:
+			there = true
+			break
+	cruised = best
+	if is_instance_valid(s):
+		s.remove_meta("tutorial_safe")
+	if is_instance_valid(s) and not s.alive:
+		print("CLEAR WAY ship lost: %s" % str(s.get_meta("last_harm", "?")))
+	print("CLEAR WAY flown: %s after %.0f s, %.0f s in grit, %d more stops, %.1f km left" % ["there" if there else ("on the way" if not full else "NOT there"), clock - t0, grit, stops, s.global_position.distance_to(target) / 1000.0 if is_instance_valid(s) else -1.0])
+	var ok: bool = free and same and cruised >= 5.0 and through < 0.02 and (there or not full) and grit < 1.0
+	print("CLEAR WAY GUARD %s: point free %s, plate '%s' and stop '%s' name '%s' %s, cruising again after %.0f s, %.1f km flown" % ["PASS" if ok else "FAIL", free, ClearWay.plate(), note, word, same, clock - t0, s.global_position.distance_to(from) / 1000.0 if is_instance_valid(s) else 0.0])
+	return ok
+
+
+## --shot-clear-way=dust|ring|disc|wind[,out][,turn]: the CLEAR WAY arrow at
+## a region of that kind (clarity stills): nose on a gate behind it, or with
+## "out" where no gate lies ahead; "turn" looks away so the edge arrow shows.
+func _shot_clear_way(what: String) -> void:
+	var opts := what.split(",")
+	var k: String = opts[0]
+	var out := "out" in opts
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null:
+		return
+	for sy in galaxy.data.systems:
+		var sid: int = int(sy.id)
+		var R := GalaxyGen.radius_of(sy)
+		var spot := Vector3.INF
+		var aim := Vector3.ZERO
+		for ring in [0.75, 0.6, 0.45, 0.3, 0.2]:
+			for i in 48:
+				var p: Vector3 = Vector3(cos(TAU * i / 48.0), 0, sin(TAU * i / 48.0)) * R * float(ring)
+				var inside: bool = ClearWay.blocked(galaxy, k, sy, sid, p, clock)
+				if inside == (k in ["dust", "soot"]):
+					continue   # stopped in front of dust; crawling inside the others
+				var aims: Array = []
+				if out:
+					for j in 16:
+						aims.append(p + Vector3(cos(TAU * j / 16.0), 0, sin(TAU * j / 16.0)) * R * 0.5)
+				else:
+					for to in sy.get("links", []):
+						if sy.jumps.has(to):
+							aims.append(sy.jumps[to])
+				for q: Vector3 in aims:
+					var d: Vector3 = (q - p) * Vector3(1, 0, 1)
+					if d.length() < R * 0.25:
+						continue
+					d = d.normalized()
+					if k in ["dust", "soot"] and (not ClearWay.blocked(galaxy, k, sy, sid, p + d * 1800.0, clock) or not ClearWay.blocked(galaxy, k, sy, sid, p + d * 4000.0, clock)):
+						continue
+					if out:
+						var gate := false
+						for to in sy.get("links", []):
+							if sy.jumps.has(to) and d.dot((((sy.jumps[to] as Vector3) - p) * Vector3(1, 0, 1)).normalized()) > ClearWay.GATE_COS - 0.05:
+								gate = true
+						if gate:
+							continue
+					spot = p
+					aim = p + d * 10000.0
+					break
+				if spot != Vector3.INF:
+					break
+			if spot != Vector3.INF:
+				break
+		if spot == Vector3.INF:
+			continue
+		if "turn" in opts:
+			aim = spot + (aim - spot).rotated(Vector3.UP, PI * 0.8)
+		galaxy.place(s, sid, sy.offset + spot)
+		s.look_at(sy.offset + aim, Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		ClearWay.shot = k
+		if k in ["dust", "soot"]:
+			preload("res://scripts/combat/pilot_hud.gd").shot_dust_stop = true
+		if _hud:
+			_hud.shot_sys = sid
+		await get_tree().create_timer(5.0).timeout
+		print("[shot] clear way %.0f%% in a region, %s in %s (%s): '%s' %s, goal %s, crawl line '%s'" % [ClearWay.share_blocked(galaxy) * 100.0, k, sy.name, sy.type, ClearWay.plate(), "up" if ClearWay.active else "MISSING", ClearWay.goal_kind, ClearWay.crawl_line()])
+		return
+	print("[shot] clear way: no %s region in this galaxy" % k)
 
 
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
@@ -3586,6 +3735,9 @@ func take_galaxy_shots(prefix: String) -> void:
 						var mt: int = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
 						galaxy.known[mt][int(sy.id)] = 1
 				print("[map] %s homes %s%s" % [sy.name, str(sy.homes), " cool" if sy.has("cool") else ""])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-clear-way="):
+			await _shot_clear_way(a.trim_prefix("--shot-clear-way="))
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

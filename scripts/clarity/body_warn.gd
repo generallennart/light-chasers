@@ -40,6 +40,7 @@ func _process(delta: float) -> void:
 		_scan = 0.2
 		_w = _pick()
 		_fog()
+	_clear_way()
 	queue_redraw()
 
 
@@ -369,23 +370,62 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 func _draw_home() -> void:
 	if _edge_name == "" or Clarity.map_open or Clarity.walking:
 		return
+	_way_mark(_edge_home, "PLANE · the way back" if _edge_plane != 0 else "STAR · the way back")
+
+
+## The pilot's own ship while CLEAR WAY may show: at the helm, alive, not in
+## a fight.
+func _clear_way() -> void:
+	var me: Dictionary = controller.my()
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null or not s.alive or me.get("seat", "") != "helm" or float(me.get("dead", 0.0)) > 0.0 or ShipSystems.in_fight(s, arena):
+		ClearWay.clear()
+		return
+	var mr = arena.get("match_rules")
+	ClearWay.update(arena, s, mr.get("_hud") if mr else null)
+
+
+## CLEAR WAY: the way round what holds the cruise (see clear_way.gd).
+var clear_rect := Rect2()   # last drawn piece (guards)
+func _draw_clear() -> void:
+	clear_rect = Rect2()
+	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "":
+		return
+	clear_rect = _way_mark(ClearWay.point, ClearWay.plate(), true)
+
+
+## A way mark: a ring on the spot in view, else an arrow on the screen edge
+## toward it, its words on a plate. off_goal: keep 8 px off the main goal's
+## piece (HUD's rule: the goal has priority), sliding to the centre side.
+const GOAL_GAP := 8.0
+func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
+	var goal := Rect2()
+	if off_goal and Engine.get_process_frames() - Clarity.goal_rect_frame <= 2:
+		goal = Clarity.goal_rect.grow(GOAL_GAP)
 	var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
 	if cam == null:
-		return
+		return Rect2()
 	var f := ThemeDB.fallback_font
 	var col := Color("f0c080")
 	var area := Rect2(Vector2.ZERO, size).grow(-60.0)
-	var behind := cam.is_position_behind(_edge_home)
-	var p := cam.unproject_position(_edge_home)
-	var txt := "PLANE · the way back" if _edge_plane != 0 else "STAR · the way back"
+	var behind := cam.is_position_behind(at)
+	var p := cam.unproject_position(at)
 	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var tp: Vector2
+	var mark := Rect2()
 	if not behind and area.has_point(p):
 		draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 		draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
 		tp = p + Vector2(-tw * 0.5, 40.0)
+		mark = Rect2(p - Vector2(20, 20), Vector2(40, 40))
+		if goal.has_area() and goal.intersects(Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))):
+			# Words above the ring, or past the goal's piece on the centre side.
+			tp.y = p.y - 28.0
+			if goal.intersects(Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))):
+				tp.y = p.y + 40.0
+				tp.x = goal.end.x + 6.0 if p.x < size.x * 0.5 else goal.position.x - tw - 6.0
 	else:
-		var local: Vector3 = cam.global_transform.affine_inverse() * _edge_home
+		var local: Vector3 = cam.global_transform.affine_inverse() * at
 		var dir := Vector2(local.x, -local.y)
 		if dir.length() < 0.001:
 			dir = Vector2(0, 1)
@@ -400,9 +440,15 @@ func _draw_home() -> void:
 		# arrow's direction, then step in a little.
 		var side0 := dir.orthogonal()
 		var tries: Array = [0.0]
-		for k in range(1, 12):
-			tries.append(k * 55.0)
-			tries.append(-k * 55.0)
+		var step := 55.0
+		if goal.has_area():
+			# Same edge as the goal: slide toward the middle of the screen.
+			step = 24.0
+			if (goal.get_center() - c).dot(side0) > 0.0:
+				side0 = -side0
+		for k in range(1, 12 if step > 30.0 else 26):
+			tries.append(k * step)
+			tries.append(-k * step)
 		var placed := false
 		for inset in [0.0, 40.0, 80.0]:
 			for sl in tries:
@@ -413,6 +459,8 @@ func _draw_home() -> void:
 				var lr := Rect2(lc0 + Vector2(-tw * 0.5 - 6.0, -11.0), Vector2(tw + 12.0, 22.0))
 				var ar := Rect2(cand - Vector2(16, 16), Vector2(32, 32)).merge(Rect2(cand - dir * 30.0 - Vector2(6, 6), Vector2(12, 12)))
 				if Clarity.under_hud(lr) or Clarity.under_hud(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
+					continue
+				if goal.has_area() and (goal.intersects(lr) or goal.intersects(ar)):
 					continue
 				e = cand
 				placed = true
@@ -434,12 +482,14 @@ func _draw_home() -> void:
 		var half := absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0
 		var lc := e - dir * (8.0 + half)
 		tp = lc + Vector2(-tw * 0.5, 5.0)
+		mark = Rect2(e, Vector2.ZERO).expand(e + dir * 44.0).grow(10.0)
 	tp.x = clampf(tp.x, 8.0, size.x - tw - 8.0)
 	var r := Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))
 	draw_rect(r, Color(0, 0, 0, 0.7))
 	draw_rect(r, Color(col, 0.55), false, 1.0)
 	draw_string(f, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
 	Clarity.add_mark(r)
+	return r.merge(mark) if mark.has_area() else r
 
 
 ## The stellar wind's push, on your ship (variety: inside a Wolf-Rayet shell
@@ -597,6 +647,7 @@ func _draw_fog() -> void:
 func _draw() -> void:
 	_draw_fog()
 	_draw_home()
+	_draw_clear()
 	_draw_wind()
 	if _w.is_empty() or Clarity.map_open:
 		return

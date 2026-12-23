@@ -2775,10 +2775,13 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(jn if row_on else "CRUISING   " + jn)
 			elif not row_on:
 				out.append("CRUISING")
+			# Held to a crawl (rock ring, burning disc, wind): why, and the way.
+			if ClearWay.crawl_line() != "":
+				out.append(ClearWay.crawl_line())
 		elif ship.cruise_state == 1:
 			if not Clarity.travel_row_on():
 				out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
-		elif ship.jump_note == ShipSystems.dust_note():
+		elif ShipSystems.is_dust_note(ship.jump_note):
 			# Dust stop: the travel row's SHIFT entry says it; here only while
 			# the row is hidden (locked on), in notice voice. Never "SPACE:".
 			if not Clarity.travel_row_on():

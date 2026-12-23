@@ -220,6 +220,12 @@ static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
 	return Rect2()
 
 
+## The main goal's piece on screen (diamond or edge arrow + words), from
+## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
+static var goal_rect := Rect2()
+static var goal_rect_frame := -10
+
+
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _marks_frame:
