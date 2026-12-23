@@ -194,7 +194,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 			if w == "":
 				continue
 			waits = true
-			var it := [FLY_ROW[slot[0]][0] if slot[0] >= 0 else "Z X", "let go of %s to steer" % w, Color("f0e442")]
+			var it := [FLY_ROW[slot[0]][0] if slot[0] >= 0 else "Z X", "let go of %s to steer" % w, Clarity.TARGET, true]
 			if slot[0] >= 0:
 				row[slot[0]] = it
 			else:
@@ -415,7 +415,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		if kw > 0.0:   # an empty key = a plain status word, no cap
 			draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
 			var kc: Color = items[k][2] if items[k].size() > 2 else col
-			draw_rect(r, Color(kc, 0.9 * fa), false, 1.5)
+			draw_rect(r, Color(kc, 0.9 * fa), false, 3.5 if items[k].size() > 3 else 1.5)   # heavy frame: this key waits for you
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)

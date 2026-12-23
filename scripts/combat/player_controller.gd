@@ -3231,7 +3231,8 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 ##   ships span LOCK_SPAN of the width and you see which tile your shot hit.
 ##   Used while your own ship stays readable there, and always through the
 ##   distance bots fight at (BotBrain.preferred_range) plus a margin.
-## _tele is the blend: 0 = free/far view, 1 = pair view. Provisional knobs.
+## _tele: 0 = free/far view, 1 = pair view. Provisional knobs. Every change of
+## view is one glide (_glide), limited by how fast it turns.
 var _tele := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
@@ -3248,7 +3249,6 @@ const PAIR_FIGHT := 1.35   # x BotBrain.preferred_range: inside this a fight is 
 const PAIR_FIGHT_IN := 0.07    # holds down to these smaller shares (a shuttle against a frigate)
 const PAIR_FIGHT_OUT := 0.06
 const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
-const PAIR_GLIDE := 1.0    # 1/s: the change between the views takes this long
 var _pair := false         # locked on in the pair view
 var _pair_hold := false    # ... with the ship that holds us in the frame
 var _pair_t := 0.0         # s until the view may switch again
@@ -3260,7 +3260,7 @@ func pilot_fov(base: float) -> float:
 
 
 func _view_fov(base: float) -> float:
-	return lerpf(base, _lock_fov, smoothstep(0.0, 1.0, _tele))
+	return _lock_fov if _tele > 0.0 else base
 
 
 ## The ship hooking or tractoring ours, or null.
@@ -3379,7 +3379,7 @@ func _lock_frame(ship: Node, t: Node, delta: float) -> void:
 func _pair_cam(v: Dictionary, delta: float) -> void:
 	var want: Transform3D = v.xf
 	var k := clampf(delta * 5.0, 0.0, 1.0)
-	if _tele <= 0.0:
+	if _tele <= 0.0 or _chase_snap:
 		_lock_xf = want
 		_lock_fov = v.fov
 	else:
@@ -3399,46 +3399,51 @@ var _kill_r := 10.0
 var _framed_id := 0
 var _look_at = null   # where the locked target (or its fresh wreck) is, or null
 
-## The way back from the wreck (vision 23 Dec: 9.4 % of the screen jumped as
-## rocks swept past): limited by how fast it TURNS, not by a fixed second.
+## Every change of view (locking on, close view <-> far view, letting go, the
+## way back from a wreck) is limited by how fast it TURNS, not by a fixed second
+## (vision 23 Dec: up to 9 % of the screen jumped as rocks swept past).
 ## Knobs; tools/flash_check.py on --playtest=kill_cam decides.
-const BACK_TURN := 40.0         # deg/s with hands off
-const BACK_TURN_STEER := 60.0   # ... when you steer or lock again: you need to see ahead
+const BACK_TURN := 40.0         # deg/s, also when you lock on
+const BACK_TURN_STEER := 60.0   # ... when you steer: you need to see ahead
 const BACK_EASE := 80.0         # deg/s2 it picks up speed with
 const BACK_MIN := 1.0           # s at least, for the change of place and lens
 var _back := false
 var _back_steer := false
-var _back_k := 0.0       # 0 = the wreck view as it was, 1 = there
+var _back_k := 0.0       # 0 = the view as it was, 1 = there
 var _back_all := 0.0     # deg to turn in all
 var _back_speed := 0.0
-var _back_fov := 70.0    # the wreck view's lens ...
+var _back_fov := 70.0    # the old view's lens ...
+var _back_tele := 0.0
+var _back_want := Quaternion.IDENTITY   # last frame's goal
 var _back_at := Vector3.ZERO   # ... and where it had your ship on screen
-var _chase_snap := false       # the free view under it starts at its goal, not from the wreck
+var _chase_snap := false       # the new view starts at its goal at once: the glide does the easing
 var _out_rot := Quaternion.IDENTITY   # last frame's camera
 var _out_at := Vector3.ZERO
 var _out_fov := 70.0
-var _out_ship := Quaternion.IDENTITY
 var _out_frame := -10
 
 
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var f0 := 70.0 if _split_on() else 75.0
-	if Engine.get_process_frames() - _out_frame > 2:
-		_back = false       # back at the helm: nothing to come back from
+	var fresh := Engine.get_process_frames() - _out_frame > 2
+	if fresh:
 		_kill_hold = 0.0
-	var own_q: Quaternion = Smooth.xf(ship).basis.get_rotation_quaternion()
 	var want := _cam_want(ship, delta)
+	if fresh:
+		_back = false       # just back at the helm: nothing to come from
 	var own := Smooth.pos(ship)
 	var rot := want.basis.get_rotation_quaternion()
 	var at := _on_screen(want, _view_fov(f0), own)
 	if _back:
 		var left := rad_to_deg(_out_rot.angle_to(rot))
-		var turning := rad_to_deg(_out_ship.angle_to(own_q)) / maxf(delta, 0.001) if not pilot_locked() else 0.0   # you turn your ship: keep up with it
+		# The goal turns too (you steer, or circle the target): keep up with it.
+		var turning := rad_to_deg(_back_want.angle_to(rot)) / maxf(delta, 0.001) if _back_all > 0.0 else 0.0
+		_back_want = rot
 		var top := BACK_TURN_STEER if _back_steer else BACK_TURN
 		var go := minf(minf(top, left * 3.0 + 4.0) + turning, maxf(top, turning + 20.0))
 		_back_speed = minf(_back_speed + BACK_EASE * delta, go)
 		var step := minf(_back_speed * delta, left)
-		_back_all = maxf(_back_all, left)
+		_back_all = maxf(_back_all, maxf(left, 0.001))
 		if left > 0.001:
 			rot = _out_rot.slerp(rot, step / left).normalized()
 		left -= step
@@ -3449,25 +3454,35 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	_out_rot = rot
 	_out_at = at
 	_out_fov = pilot_fov(f0)
-	_out_ship = own_q
 	_out_frame = Engine.get_process_frames()
 	return _place_cam(Basis(rot), at, _out_fov, own)
 
 
-## The wreck view is over: start the way back from what is on screen now.
-func _leave_wreck() -> void:
-	_kill_hold = 0.0
-	_pair = false
-	_pair_id = 0
-	_tele = 0.0
-	_chase_snap = true
+## A new view: glide there from what is on screen now.
+func _glide() -> void:
+	_back_tele = pair_blend()
+	_back_fov = _out_fov
+	_back_at = _out_at
+	if not _back:
+		_back_speed = 0.0
 	_back = true
 	_back_steer = false
 	_back_k = 0.0
 	_back_all = 0.0
-	_back_speed = 0.0
-	_back_fov = _out_fov
-	_back_at = _out_at
+	_chase_snap = true
+
+
+## The wreck view is over.
+func _leave_wreck() -> void:
+	_kill_hold = 0.0
+	_pair = false
+	_pair_id = 0
+	_glide()
+
+
+## 0 = free/far view, 1 = pair view, in between on the way.
+func pair_blend() -> float:
+	return lerpf(_back_tele, _tele, smoothstep(0.0, 1.0, _back_k)) if _back else _tele
 
 
 ## An enemy other than the one that just died has a shot on its way to you.
@@ -3485,7 +3500,8 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 	if pilot_locked() and t != null and t.alive:
 		if _kill_hold > 0.0:
 			_leave_wreck()
-		_back_steer = true   # (only read on the way back)
+		elif _framed_id != t.ship_id:
+			_glide()
 		_framed_id = t.ship_id
 		_kill_at = Smooth.pos(t)
 		_kill_r = float(t.radius)
@@ -3498,6 +3514,8 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 			if was == null or not was.alive:
 				_kill_hold = KILL_HOLD   # it died while locked: hold on the wreck
 				_note_held_keys()
+			else:
+				_glide()   # let go of it, or out of sight
 			_framed_id = 0
 		if _kill_hold > 0.0:
 			_kill_hold -= delta
@@ -3512,21 +3530,15 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 		else:
 			_pair = false
 			_pair_id = 0
-	_tele = move_toward(_tele, 1.0 if _pair and not acro else 0.0, delta * PAIR_GLIDE)
+	var tele := 1.0 if _pair and not acro else 0.0
+	if tele != _tele:
+		_glide()
+		_tele = tele
+	var snap := _chase_snap
 	var base := _chase_cam(ship, delta)
-	_far_lift = lerpf(_far_lift, _bar_overlap(ship, base) if _look_at != null else 0.0, clampf(delta * 4.0, 0.0, 1.0))
+	_far_lift = lerpf(_far_lift, _bar_overlap(ship, base) if _look_at != null else 0.0, clampf(delta * 4.0, 0.0, 1.0) if not snap else 1.0)
 	base.origin -= base.basis.y * _far_lift
-	if _tele <= 0.0:
-		return base
-	# Glide between the views by where your ship is ON SCREEN and how big, not
-	# by the camera's place: a straight camera path swung it out of the picture.
-	var k := smoothstep(0.0, 1.0, _tele)
-	var own := Smooth.pos(ship)
-	var f0 := 70.0 if _split_on() else 75.0
-	var a := _on_screen(base, f0, own)
-	var b := _on_screen(_lock_xf, _lock_fov, own)
-	var at := a.lerp(b, k)
-	return _place_cam(base.basis.orthonormalized().slerp(_lock_xf.basis.orthonormalized(), k), at, _view_fov(f0), own)
+	return _lock_xf if _tele > 0.0 else base
 
 
 ## The camera with this turn and lens that sees `own` at `at` (_on_screen).

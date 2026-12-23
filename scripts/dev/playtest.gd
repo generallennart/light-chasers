@@ -56,6 +56,14 @@ func tap(k: Key) -> void:
 	key(k, false)
 
 
+func _mouse_button(button: MouseButton, down: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = down
+	e.position = get_viewport().get_visible_rect().size / 2.0
+	return e
+
+
 func click(button: MouseButton) -> void:
 	var e := InputEventMouseButton.new()
 	e.button_index = button
@@ -1300,7 +1308,7 @@ func kill_cam() -> void:
 			await click(MOUSE_BUTTON_RIGHT)
 		_pin = {"foe": foes.pop_front(), "at": spot[0], "dir": spot[1], "dist": 600.0 if "--kill-far" in args else 75.0,
 			"yaw": 0.0}
-		await wait(1.0)
+		await wait(2.0)
 		if not await _kill_case(how):
 			bad += 1
 	print("KILL CAM %s" % ("PASS" if bad == 0 else "FAIL (%d)" % bad))
@@ -1311,9 +1319,46 @@ func _kill_case(how: String) -> bool:
 	arena.controller._call("lock_target", [ship().ship_id, foe.ship_id])
 	await click(MOUSE_BUTTON_RIGHT)   # nose on it: the click locks what the nose points at
 	await wait(0.3)
-	_pin.yaw = PI * 0.6 if "--kill-side" in OS.get_cmdline_user_args() else 0.0
-	await wait(1.7)
 	var why := []
+	var yaw := PI * 0.6 if "--kill-side" in OS.get_cmdline_user_args() else 0.0
+	# The change of view as you lock on is as calm as the way back.
+	var lock_worst := 0.0
+	var lt := 0.0
+	var ldt := get_process_delta_time()
+	var lcam: Camera3D = ctl()._split._cams[0]
+	var lq := lcam.global_basis.get_rotation_quaternion()
+	# The guns do not wait for the camera: a click half a second into the
+	# swing fires at the locked ship (close cases; far is out of reach).
+	var near: bool = not "--kill-far" in OS.get_cmdline_user_args()
+	var pressed := false
+	var swinging := false
+	var shot_after := -1.0
+	var old := arena._proj_nodes.keys()
+	while lt < 3.0 or (lt < 8.0 and ctl().get("_back") == true):
+		await get_tree().process_frame
+		lt += ldt
+		if near and lt > 0.2 and not pressed:
+			pressed = true
+			swinging = ctl().get("_back") == true
+			old = arena._proj_nodes.keys()
+			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, true))
+		if pressed and lt > 0.8:
+			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, false))
+		if pressed and shot_after < 0.0:
+			for id in arena._proj_nodes:
+				if not old.has(id) and int(arena._proj_nodes[id].get_meta("owner", 0)) == ship().ship_id:
+					shot_after = lt - 0.2
+		_pin.yaw = yaw * clampf(lt / 2.0, 0.0, 1.0)
+		var lq2 := lcam.global_basis.get_rotation_quaternion()
+		lock_worst = maxf(lock_worst, rad_to_deg(lq.angle_to(lq2)) / maxf(ldt, 0.001))
+		lq = lq2
+		ldt = get_process_delta_time()
+	if near and ctl().has_method("pair_blend") and not swinging:
+		why.append("no camera swing to fire in")
+	if near and (shot_after < 0.0 or shot_after > 0.6):
+		why.append("the guns waited for the camera")
+	if lock_worst > 44.0:
+		why.append("the camera turns too fast as you lock on")
 	if not ctl().pilot_locked() or target() != foe:
 		why.append("not locked on the right ship")
 	if not "--no-key" in OS.get_cmdline_user_args():
@@ -1378,7 +1423,7 @@ func _kill_case(how: String) -> bool:
 			said = said or (ctl().has_method("waiting_keys") and ctl().waiting_keys(["move_left", "move_right"]) == "D")
 		worst = maxf(worst, w)
 		sec = maxf(sec, w)
-		var top := (40.0 if how in ["rest", "fire"] else 60.0)
+		var top := (60.0 if how == "steer" else 40.0)
 		turns.pop_front()
 		turns.append(by / maxf(dt, 0.001))
 		over = maxf(over, w - maxf(top + 2.0, turns.max() + 22.0))
@@ -1404,7 +1449,7 @@ func _kill_case(how: String) -> bool:
 		why.append("the way back never ends")
 	if cut > 0:
 		why.append("your ship cut off in %d frames" % cut)
-	report(how, {"worst_deg_s": roundi(worst), "over": snappedf(over, 0.1), "deg_s_per_half_s": line, "left_wreck_s": snappedf(left_at, 0.1), "held_key_turned_deg": roundi(held_turn), "ship_turned_deg": roundi(turned), "bad": why})
+	report(how, {"lock_deg_s": roundi(lock_worst), "shot_after_s": snappedf(shot_after, 0.01), "worst_deg_s": roundi(worst), "over": snappedf(over, 0.1), "deg_s_per_half_s": line, "left_wreck_s": snappedf(left_at, 0.1), "held_key_turned_deg": roundi(held_turn), "ship_turned_deg": roundi(turned), "bad": why})
 	return why.is_empty()
 
 
