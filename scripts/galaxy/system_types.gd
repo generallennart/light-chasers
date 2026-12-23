@@ -415,7 +415,7 @@ const META := {
 }
 const RARITY_WEIGHT := {"common": 10.0, "uncommon": 5.0, "rare": 2.0, "very_rare": 0.7, "legendary": 0.25, "never": 0.0}
 const RARITY_WORD := {"common": "Common", "uncommon": "Uncommon", "rare": "Rare", "very_rare": "Very rare", "legendary": "Legendary", "never": "Only made in a match"}
-const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "PLAYABLE", "VERY DANGEROUS", "LETHAL"]
+const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "RISKY", "VERY DANGEROUS", "LETHAL"]
 
 
 ## Start help for teams whose home is a rougher system (G, 2026-12-10):
