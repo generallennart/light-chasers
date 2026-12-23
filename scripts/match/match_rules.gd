@@ -4831,6 +4831,28 @@ func _shot_clear_way(what: String) -> void:
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
 func take_galaxy_shots(prefix: String) -> void:
 	await get_tree().create_timer(6.0).timeout
+	if "--shot-finds" in OS.get_cmdline_user_args() and arena.economy:
+		# The map of the first system with finds, one of each kind on it.
+		for sy in galaxy.data.systems:
+			if sy.finds.is_empty():
+				continue
+			var f0: Dictionary = sy.finds[0]
+			for k in 3:
+				var f := f0.duplicate()
+				f.kind = ["derelict", "cache", "half_ship"][k]
+				f.pos = f0.pos.rotated(Vector3.UP, k * 0.7)
+				if k == 0:
+					sy.finds = []
+				sy.finds.append(f)
+			for t in galaxy.known:
+				galaxy.known[t][sy.id] = 1
+			_hud.shot_sys = int(sy.id)
+			_hud.map_mode = 1
+			break
+		await get_tree().create_timer(4.0).timeout
+		get_viewport().get_texture().get_image().save_png(prefix + "_finds.png")
+		get_tree().quit(0)
+		return
 	if "--shot-storm" in OS.get_cmdline_user_args():
 		# Look at a meteor field from just outside it (or from inside).
 		for sy in galaxy.data.systems:

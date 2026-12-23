@@ -488,14 +488,14 @@ var map_only: Array = []      # [screen size, system(, where YOU are)]: only thi
 
 ## Labels wait until every marker of the map is drawn (and known as taken),
 ## then take their places: a name never lies on a marker either.
-func _ml(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
-	_ml_q.append([anchor, off, t, size, col, must])
+func _ml(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, low := false) -> void:
+	_ml_q.append([anchor, off, t, size, col, must, low])
 
 
 ## A gate's name goes first: it is where you steer, so it keeps the place by
 ## its ring and every other name steps round it (vision, 23 Dec).
 func _ml_gate(anchor: Vector2, off: float, t: String, size: int, col: Color) -> void:
-	_ml_q.insert(_ml_first, [anchor, off, t, size, col, true])
+	_ml_q.insert(_ml_first, [anchor, off, t, size, col, true, false])
 	_ml_first += 1
 
 
@@ -504,13 +504,13 @@ func _ml_flush() -> void:
 		# A gate's name may cross a belt (it stays by its ring), and a region's
 		# own word lies on it (off < 0); every other name keeps off.
 		var e: Array = _ml_q[k]
-		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0)
+		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0, e[6])
 	_ml_q.clear()
 	_ml_first = 0
 
 
-func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false) -> void:
-	var c := _ml_spot(anchor, off, t, size, must, off_belt)
+func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false, low := false) -> void:
+	var c := _ml_spot(anchor, off, t, size, must, off_belt, low)
 	if c != Vector2.INF:
 		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0])
 		_text_l(c, t, size, col)
@@ -535,9 +535,11 @@ func _on_belt(r: Rect2) -> float:
 ## Where a map word goes (and takes its room): the first free place round its
 ## anchor and inside the map, else INF, or for a `must` word a step farther
 ## out, then the place that covers least.
-func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false) -> Vector2:
+func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false, low := false) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var cands: Array = []
+	# low: a ring's word goes under it first, where it reads as the ring's own
+	# (beside it PLASMA STORM lay on a nebula, under that one's name).
+	var cands: Array = [anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0)] if low else []
 	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
 		var o: float = off + far
 		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
@@ -758,7 +760,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
 			_ml(c, rr + 4, "METEOR FIELD", 12, mc)
 			if rr < 60.0:   # a small field is a mark: no name runs into it
-				_ml_used.append(Rect2(c - Vector2(rr, rr) * 0.85, Vector2(rr, rr) * 1.7))
+				_ml_used.append(Rect2(c - Vector2(rr + 4, rr + 4), Vector2(rr + 4, rr + 4) * 2.0))
 		if sys.has("tangle"):
 			# Hollows only: where throats lead cannot be drawn on a flat map.
 			for h in sys.tangle.hollows:
@@ -775,6 +777,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
+		_draw_finds(sys_id, to_map)
 	else:
 		# What a crew knows from afar (vision 19 Dec): the star, its heat, the
 		# worlds, the big regions and the gates. Fields, nests, traders, the
@@ -860,6 +863,52 @@ func _draw_clear_way(sys_id: int, sys: Dictionary, to_map: Callable, scale: floa
 	if ClearWay.goal_kind == "out" and ok.call(e):
 		draw_arc(e, 7.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 4.0)
 		draw_arc(e, 7.0, 0, TAU, 20, ClearWay.COL, 2.0)
+
+
+## Finds still there (economy's list), only in systems your team has scouted:
+## shape by kind and always its word (vision 23 Dec; DERELICT, never WRECK: a
+## wreck is a hull you can take).
+const FIND_WORDS := {"derelict": "DERELICT", "cache": "CACHE", "half_ship": "ABANDONED SHIP"}
+const FIND_COL := Color("f2ead2")
+
+## A team that only heard of the system from home (known 2) sees none: a mark
+## there would tell it that somebody else has been.
+static func finds_for(k: Array, sys_id: int, list: Array) -> Array:
+	if sys_id >= k.size() or int(k[sys_id]) != 1:
+		return []
+	return list.filter(func(f): return int(f[2]) == sys_id and FIND_WORDS.has(f[0]))
+
+
+func _draw_finds(sys_id: int, to_map: Callable) -> void:
+	if arena.get("economy") == null or arena.economy.view == null:
+		return
+	for f in finds_for(galaxy.known.get(_my_team(), []), sys_id, arena.economy.view.snap.get("finds", [])):
+		var local: Vector3 = galaxy.local_of(f[1])
+		var p: Vector2 = to_map.call(local)
+		_find_mark(p, f[0])
+		_height_tick(p, local.y, FIND_COL)
+		_ml_used.append(Rect2(p - Vector2(10, 9), Vector2(20, 18)))
+		_ml(p, 11, FIND_WORDS[f[0]], 12, FIND_COL)
+
+
+func _find_mark(p: Vector2, kind: String) -> void:
+	var dark := Color(0.02, 0.03, 0.06, 0.9)
+	match kind:
+		"cache":   # three small crates
+			for o in [Vector2(-5, 4), Vector2(5, 4), Vector2(0, -5)]:
+				draw_rect(Rect2(p + o - Vector2(4.5, 4.5), Vector2(9, 9)), dark)
+				draw_rect(Rect2(p + o - Vector2(3.5, 3.5), Vector2(7, 7)), FIND_COL)
+		"half_ship":   # a ship's outline, nobody in it
+			var pts := PackedVector2Array([p + Vector2(0, -10), p + Vector2(7, 7), p + Vector2(-7, 7), p + Vector2(0, -10)])
+			draw_polyline(pts, dark, 5.0)
+			draw_polyline(pts, FIND_COL, 2.0)
+		_:   # a hull broken in two
+			for part in [[Vector2(-9, 5), Vector2(-6, -5), Vector2(1, -7), Vector2(-2, 0), Vector2(-1, 6)], [Vector2(3, 6), Vector2(2, 0), Vector2(5, -6), Vector2(9, -2), Vector2(9, 5)]]:
+				var pp := PackedVector2Array(part.map(func(v): return p + v * 1.35))
+				var edge := pp.duplicate()
+				edge.append(pp[0])
+				draw_polyline(edge, dark, 3.0)
+				draw_colored_polygon(pp, FIND_COL)
 
 
 ## Ore left per pocket of a system: pocket index -> [left, total].
@@ -1212,8 +1261,24 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	return lines
 
 
+## A line a little too long for one row breaks into two even ones, never with
+## one word alone on the second (vision 23 Dec).
+func _two_even(t: String, w: float, size: int) -> String:
+	var width := func(x: String) -> float: return _font.get_string_size(x, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var all: float = width.call(t)
+	if t.contains("\n") or all <= w or all > w * 1.9:
+		return t
+	var words := t.split(" ")
+	for k in range(1, words.size()):
+		var a := " ".join(words.slice(0, k))
+		if width.call(a) >= all * 0.5:
+			return a.strip_edges() + "\n" + " ".join(words.slice(k)).strip_edges() if width.call(a) <= w else t
+	return t
+
+
 func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Color) -> void:
 	# Measure (wrapped) and draw.
+	lines = lines.map(func(l): return [_two_even(str(l[0]), w - 20.0, l[1]), l[1], l[2]])
 	var h := 12.0
 	var heights: Array = []
 	for l in lines:
@@ -1223,6 +1288,7 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 	h = minf(h, vs.y - at.y - 10.0)
 	draw_rect(Rect2(at, Vector2(w, h)), Color(0.02, 0.03, 0.06, 0.92))
 	draw_rect(Rect2(at, Vector2(4, h)), gc)
+	_ml_used.append(Rect2(at, Vector2(w, h)))   # map words keep off the card
 	var y := at.y + 8.0
 	for i in lines.size():
 		var l: Array = lines[i]
@@ -1568,7 +1634,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			name = PhenomenaArt.belt_name(f)
 		if not seen.has(name):
 			seen[name] = true
-			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9))
+			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9), true, true)
 	# Wormholes, when open.
 	var ws: Array = galaxy.data.get("wormholes", [])
 	for w in ws:
