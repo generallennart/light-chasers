@@ -281,6 +281,8 @@ func _draw() -> void:
 			head = ah
 	elif cuts.size() == guns.size() and why.is_empty() and not far and ShipSystems.halberd_word(cuts[guns[0]]) != "" and (ready or head.begins_with("CHARGING")):
 		head = ("READY   " if ready else head + "   ") + ShipSystems.halberd_word(cuts[guns[0]])
+	if ship.wind.size() > 5 and int(ship.wind[5]) in guns:
+		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	if not why.is_empty() and not far and dazed <= 0.0 and not can_fire.is_empty():
