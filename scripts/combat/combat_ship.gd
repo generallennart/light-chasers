@@ -122,10 +122,12 @@ var air: Dictionary = {}
 var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
-## Doors shut by a control-room lockdown {Vector4i: true}: the same rules as
-## any shut door (crew pass, enemies break it), only drawn with a bolt so
-## everyone sees the lockdown. Synced inside door_bytes (+3).
+## LOCKED doors {Vector4i: true}: shut and bolted, by hand or by a lockdown.
+## Boarders need Defs.LOCK_BREAK for one, its own crew wait Defs.LOCK_PASS.
+## Drawn with a bolt exactly while it holds. Synced inside door_bytes (+3).
 var locked_doors: Dictionary = {}
+## Damage boarders did to shut doors {Vector4i: [percent, being broken now]}.
+var door_work: Dictionary = {}
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -753,7 +755,7 @@ var net_quat: Quaternion:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck"]:
 		cfg.add_property(NodePath("." + p))
@@ -1910,7 +1912,7 @@ func _unpack_doors() -> void:
 	locked_doors = lk
 
 
-## True when door k is shut by a lockdown (drawn with a bolt).
+## True when door k is LOCKED (drawn with a bolt).
 func door_locked(k: Vector4i) -> bool:
 	return locked_doors.has(k) and doors.get(k, 0) == 1
 

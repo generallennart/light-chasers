@@ -52,6 +52,7 @@ static func stays(arena: Node, s: Node) -> bool:
 
 static func start(arena: Node, s: Node) -> void:
 	s.wreck = MELT
+	s.locked_doors = {}   # nobody's ship keeps nobody out
 	s.set_meta("wreck_born", arena._time)
 	s.velocity = s.velocity.limit_length(DRIFT)
 	s.shield_hp = 0.0

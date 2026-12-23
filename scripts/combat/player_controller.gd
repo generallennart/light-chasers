@@ -794,8 +794,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			# Nothing to use here but a door in reach: USE works the door
 			# (G 20:07: Q mans stations now).
 			_carry_miss("door")
-			var ws = arena.ships.get(_my().walk)
-			_call("toggle_door", [ws.ship_id, Interior.nearest_door(ws, _walk_pos, 2.2)[0]])
+			# Tap: open or close (on letting go). Held: lock or unlock.
+			_door_key = Interior.nearest_door(arena.ships[_my().walk], _walk_pos, 2.2)[0]
+			_door_held = 0.0
 		else:
 			_use_first = true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
@@ -1493,8 +1494,75 @@ func _physics_process(delta: float) -> void:
 	_update_view(ship, seat)
 
 
+var _door_key: Variant = null   # door the use key went down at
+var _door_held := 0.0
+var _pass_key: Variant = null   # LOCKED door you are pushing against
+var _pass_t := 0.0
+var _pass_idle := 0.0
+
+
+const DOOR_TAP := 0.35
+
+
+## The door key: a tap works the door, held it locks or unlocks.
+func _step_door_key(ship: Node, delta: float) -> void:
+	if _door_key == null:
+		return
+	var mid := Interior.door_mid(_door_key)
+	if not ship.doors.has(_door_key) or Vector2(mid.x - _walk_pos.x, mid.z - _walk_pos.z).length() > 2.2:
+		_door_key = null
+	elif not key_down(Keybinds.key("use")):
+		if _door_held <= DOOR_TAP:
+			_call("toggle_door", [ship.ship_id, _door_key])
+		_door_key = null
+	else:
+		_door_held += delta
+		if _door_held >= Defs.LOCK_HOLD and _can_lock(ship, _door_key):
+			_call("lock_door", [ship.ship_id, _door_key, not ship.door_locked(_door_key)])
+			_door_key = null
+
+
+func _can_lock(ship: Node, k: Vector4i) -> bool:
+	return ship.wreck < 0.0 and ship.team == _my().get("team", -1) and not Interior.is_hatch(k) and ship.doors.get(k, 0) != Interior.DOOR_BROKEN
+
+
+## [door, 0..1, unlocking] for the ring at a door: the key held, or a LOCKED
+## door letting you through. [] when neither.
+func door_ring(ship: Node) -> Array:
+	if _pass_key != null and _pass_t > 0.0:
+		return [_pass_key, _pass_t / Defs.LOCK_PASS]
+	if _door_key != null and _door_held > DOOR_TAP and _can_lock(ship, _door_key):
+		return [_door_key, _door_held / Defs.LOCK_HOLD]
+	return []
+
+
+## Your own LOCKED door holds you Defs.LOCK_PASS, then lets you through and
+## bolts again behind you. No key press.
+func _through_lock(ship: Node, from: Vector3, to: Vector3, delta: float) -> Vector3:
+	var a := Interior.tile_of(from)
+	var b := Interior.tile_of(to)
+	if a == b or a.y != b.y or not ship.door_locked(Interior.door_key(a, b)):
+		_pass_idle += delta
+		if _pass_idle > 0.3:
+			_pass_key = null
+			_pass_t = 0.0
+		return to
+	var k := Interior.door_key(a, b)
+	if _pass_key != k:
+		_pass_key = k
+		_pass_t = 0.0
+	_pass_idle = 0.0
+	_pass_t += delta
+	if _pass_t < Defs.LOCK_PASS:
+		return from
+	_pass_key = null
+	_pass_t = 0.0
+	return to
+
+
 func _walk(ship: Node, delta: float) -> void:
 	_first_time_marks(delta)
+	_step_door_key(ship, delta)
 	if _walk_ship != ship.ship_id:
 		_walk_ship = ship.ship_id
 		var known = arena.avatar_pos.get(multiplayer.get_unique_id())
@@ -1509,11 +1577,13 @@ func _walk(ship: Node, delta: float) -> void:
 		# so strafing does not slide a figure sideways; idle keeps its facing.
 		if move.length() > 0.1:
 			_face_yaw = lerp_angle(_face_yaw, atan2(-move.x, -move.z), clampf(delta * 12.0, 0.0, 1.0))
+		var was_at := _walk_pos
 		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Interior.walk_speed(ship, _walk_pos) * delta, Hulk.ours(ship, int(_my().get("team", -1))))
 		if ship.interior and ship.interior.has_method("push_out"):
 			var out: Vector3 = ship.interior.push_out(_walk_pos)
 			if Interior.can_stand(ship, out):
 				_walk_pos = out   # (never stuck: if out is off the deck, walk through)
+		_walk_pos = _through_lock(ship, was_at, _walk_pos, delta)
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
 	# Standing on a cell that was just destroyed: the host decides (you fly
 	# out or die), so do not slide to safety here.
@@ -1873,6 +1943,15 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 		for d in [Vector3i.ZERO] + Interior.FLAT:
 			if ship.breaches.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
 				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach", "tile": t + d}
+	# A door in reach takes R before the part does (arena._work_door).
+	var near: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
+	if not near.is_empty():
+		var hurt: float = float(ship.door_work.get(near[0], [0, false])[0]) / 100.0
+		if ship.doors.get(near[0], 0) == Interior.DOOR_CLOSED:
+			if not friendly:
+				return {"frac": hurt, "label": "BREAKING THE LOCKED DOOR" if ship.door_locked(near[0]) else "BREAKING THE DOOR", "kind": "repair"}
+			if hurt > 0.0 and ship.team == me.get("team", -1) and not ship.door_work[near[0]][1]:
+				return {"frac": 1.0 - hurt, "label": "MENDING THE DOOR", "kind": "repair"}
 	if target >= 0:
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
@@ -2091,14 +2170,14 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
-			lines.append("LOCKDOWN · your crew pass, boarders must break it")
-			lines.append("{door}: open this door")
+			lines.append("LOCKED · you pass in %d s, boarders need %d s" % [roundi(Defs.LOCK_PASS), roundi(Defs.LOCK_BREAK)])
+			lines.append("Hold {door}: UNLOCK")
 		elif brief:
 			if not door.is_empty():
-				lines.append("{door}: %s this door" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))
+				lines.append("{door}: %s this door%s" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 		else:
 			if not door.is_empty():
-				lines.append("{door}: %s this door (closed doors stop boarders, fire and air)" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))
+				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 	else:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
@@ -2109,7 +2188,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		elif not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
 			# R breaks the door first (arena.work order), so it is the only R line.
 			lines = lines.filter(func(l): return not fix_line.call(l))
-			lines.append("Hold {fix}: BREAK THIS DOOR")
+			if ship.door_locked(door[0]):
+				lines.append("Hold {fix}: BREAK THIS LOCKED DOOR (%d s)" % ceili(Defs.LOCK_BREAK * (1.0 - float(ship.door_work.get(door[0], [0, false])[0]) / 100.0)))
+			else:
+				lines.append("Hold {fix}: BREAK THIS DOOR (%d s)" % roundi(Defs.DOOR_HP / Defs.SABOTAGE_RATE))
 		var est: String = arena.nearest_free_seat(ship, _walk_pos)
 		if est == "helm" and ship.team != Finds.TEAM:
 			# Capture route B (vision wording): the cockpit of an enemy ship.

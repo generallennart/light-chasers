@@ -95,6 +95,7 @@ func _draw() -> void:
 		Clarity.head_rect = Rect2(hp2 - Vector2(40, 60), Vector2(80, 110))
 		Clarity.head_frame = Engine.get_process_frames()
 	_action_bar(s, cam)
+	_door_rings(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	if s.team != me.get("team", -1):
@@ -799,6 +800,34 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 
 
 ## Over your head: the bar of what you are holding a key for.
+## Rings at doors on your deck: a boarder breaking one (both sides see how
+## long it holds), your own LOCKED door letting you through, the lock key held.
+func _door_rings(s: Node, cam: Camera3D) -> void:
+	var deck: int = Interior.tile_of(controller._walk_pos).y
+	var mine: Array = controller.door_ring(s)
+	if not mine.is_empty():
+		_ring(s, cam, mine[0], mine[1], EDGE, "")
+	for k: Vector4i in s.door_work:
+		var w: Array = s.door_work[k]
+		if w[1] and k.y == deck:
+			var f: float = float(w[0]) / 100.0
+			var secs: float = Defs.LOCK_BREAK if s.door_locked(k) else Defs.DOOR_HP / Defs.SABOTAGE_RATE
+			_ring(s, cam, k, f, Color("d55e00"), "BREAKS IN %d s" % ceili(secs * (1.0 - f)))
+
+
+func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: String) -> void:
+	var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + Vector3(0, 1.3, 0))
+	if cam.is_position_behind(w):
+		return
+	var p := cam.unproject_position(w)
+	draw_circle(p, 19.0, DIM)
+	draw_arc(p, 14.0, 0.0, TAU, 32, Color(1, 1, 1, 0.25), 5.0, true)
+	draw_arc(p, 14.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(f, 0.0, 1.0), 32, col, 5.0, true)
+	_placed.append(Rect2(p - Vector2(20, 20), Vector2(40, 40)))
+	if words != "":
+		_label(p + Vector2(0, -24.0), words, 16, Color.WHITE, 5)
+
+
 func _action_bar(s: Node, cam: Camera3D) -> void:
 	if action.is_empty():
 		return

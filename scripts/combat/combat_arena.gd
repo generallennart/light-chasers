@@ -1805,7 +1805,9 @@ func shoot_crew(target: int) -> void:
 
 
 var _crew_sync_clock := 0.0
-var _door_hp: Dictionary = {}   # [ship_id, Vector4i] -> hp (host)
+var _door_hurt: Dictionary = {}   # [ship_id, Vector4i] -> 0..1 broken (host)
+var _door_hit: Dictionary = {}    # same key -> when a boarder last worked it (host)
+var _door_told: Dictionary = {}   # same key -> its owners were told
 var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
 
 
@@ -1819,11 +1821,27 @@ func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
 	var state: int = s.doors.get(k, Interior.DOOR_OPEN)
 	var key := [s.ship_id, k]
 	if not Hulk.ours(s, c.team) and state == Interior.DOOR_CLOSED:
-		_door_hp[key] = _door_hp.get(key, Defs.DOOR_HP) - Defs.SABOTAGE_RATE * delta
-		if _door_hp[key] <= 0.0:
-			_door_hp.erase(key)
+		var locked: bool = s.door_locked(k)
+		if locked and not _door_told.has(key):
+			_door_told[key] = true
+			_warn_team(s.team, "BOARDERS AT THE %s DOOR" % _behind_door(s, k, local), "through in %d s" % ceili(Defs.LOCK_BREAK * (1.0 - _door_hurt.get(key, 0.0))))
+		_door_hurt[key] = _door_hurt.get(key, 0.0) + delta / (Defs.LOCK_BREAK if locked else Defs.DOOR_HP / Defs.SABOTAGE_RATE)
+		_door_hit[key] = _time
+		if _door_hurt[key] >= 1.0:
 			_set_door(s, k, Interior.DOOR_BROKEN)
-			log_event("door_broken", {"ship": s.display_name()})
+			_door_hurt.erase(key)
+			_door_hit.erase(key)
+			_door_told.erase(key)
+			log_event("door_broken", {"ship": s.display_name(), "locked": locked})
+		_show_door_work(s, k)
+		return true
+	if s.team == c.team and state == Interior.DOOR_CLOSED and _door_hurt.has(key) and not door_attacked(s, k):
+		# Never while a boarder is at it: that would be an endless hold.
+		_door_hurt[key] -= delta / Defs.DOOR_FIX_TIME
+		if _door_hurt[key] <= 0.0:
+			_door_hurt.erase(key)
+			_door_told.erase(key)
+		_show_door_work(s, k)
 		return true
 	if Hulk.ours(s, c.team) and state == Interior.DOOR_BROKEN:
 		_door_fix[key] = _door_fix.get(key, 0.0) + delta / Defs.DOOR_FIX_TIME
@@ -1832,6 +1850,65 @@ func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
 			_set_door(s, k, Interior.DOOR_CLOSED)
 		return true
 	return false
+
+
+## Is a boarder breaking door k right now?
+func door_attacked(s: Node, k: Vector4i) -> bool:
+	return _time - float(_door_hit.get([s.ship_id, k], -9.0)) < 0.5
+
+
+## The room a boarder at `local` gets into through door k.
+func _behind_door(s: Node, k: Vector4i, local: Vector3) -> String:
+	var ts: Array = Interior.door_tiles(k)
+	var t: Vector3i = ts[1] if Interior.tile_center(ts[0]).distance_to(local) < Interior.tile_center(ts[1]).distance_to(local) else ts[0]
+	var on: Array = Interior.tiles(s).get(t, [])
+	return Interior.part_name(s.types[on[0]]).to_upper() if not on.is_empty() else "NEXT"
+
+
+## What everyone sees of door k's damage; sent in steps of 2 %.
+func _show_door_work(s: Node, k: Vector4i) -> void:
+	var key := [s.ship_id, k]
+	var now: Array = [int(_door_hurt.get(key, 0.0) * 50.0) * 2, door_attacked(s, k)]
+	if s.door_work.get(k, [0, false]) == now:
+		return
+	var d: Dictionary = s.door_work.duplicate()
+	if now == [0, false]:
+		d.erase(k)
+	else:
+		d[k] = now
+	s.door_work = d
+
+
+## Host, every tick: a boarder who let go is no longer breaking it.
+func _step_door_work() -> void:
+	for key in _door_hit.keys():
+		var s = ships.get(key[0])
+		if s == null or not door_attacked(s, key[1]):
+			_door_hit.erase(key)
+			if s != null:
+				_show_door_work(s, key[1])
+
+
+## Lock (shut and bolt) or unlock (shut) door k: at the door or from the
+## control room. Not while a boarder is breaking it.
+@rpc("any_peer", "reliable")
+func lock_door(ship_id: int, k: Vector4i, on: bool) -> void:
+	if not multiplayer.is_server():
+		return
+	var c = crew.get(_sender())
+	var s = ships.get(ship_id)
+	if c == null or s == null or s.team != c.team or s.wreck >= 0.0 or not s.doors.has(k) or Interior.is_hatch(k) or s.doors[k] == Interior.DOOR_BROKEN:
+		return
+	if not _may_work_door(_sender(), s, k):
+		return
+	if on and door_attacked(s, k):
+		notify_peer(_sender(), "BOARDERS ARE BREAKING THIS DOOR: shoot them, it cannot be locked now")
+		return
+	_set_door(s, k, Interior.DOOR_CLOSED)
+	if on:
+		var lk: Dictionary = s.locked_doors.duplicate()
+		lk[k] = true
+		s.locked_doors = lk
 
 
 func _set_door(s: Node, k: Vector4i, state: int) -> void:
@@ -1852,6 +1929,11 @@ func toggle_door(ship_id: int, k: Vector4i) -> void:
 		return
 	if not _may_work_door(_sender(), s, k):
 		return
+	if s.door_locked(k) and c.get("seat", "") != "control":
+		return   # at the door a lock is held open, not tapped
+	if c.get("seat", "") == "control" and s.doors[k] == Interior.DOOR_CLOSED and not s.door_locked(k) and not Interior.is_hatch(k):
+		lock_door(ship_id, k, true)   # the panel goes round: closed, LOCKED, open
+		return
 	_set_door(s, k, Interior.DOOR_OPEN if s.doors[k] == Interior.DOOR_CLOSED else Interior.DOOR_CLOSED)
 
 
@@ -1871,7 +1953,7 @@ func _may_work_door(peer: int, s: Node, k) -> bool:
 	return Interior.tile_of(at).y == (k as Vector4i).y and Vector2(mid.x - at.x, mid.z - at.z).length() <= Interior.REACH
 
 
-## Lockdown: closes every door, or opens them all if they are all closed
+## Lockdown: LOCKS every door, or opens them all if they are all locked
 ## already. Door control is the defenders' edge (FTL), but only from a
 ## manned control room (G answer 28).
 @rpc("any_peer", "reliable")
@@ -1882,22 +1964,22 @@ func lockdown(ship_id: int) -> void:
 	var s = ships.get(ship_id)
 	if c == null or s == null or s.team != c.team or not _may_work_door(_sender(), s, null):
 		return
-	var all_closed := true
+	var all_locked := true
 	for k in s.doors:
-		if s.doors[k] == Interior.DOOR_OPEN and not Interior.is_hatch(k):
-			all_closed = false
+		if s.doors[k] != Interior.DOOR_BROKEN and not s.door_locked(k) and not Interior.is_hatch(k):
+			all_locked = false
 	var d: Dictionary = s.doors.duplicate()
 	for k in d:
 		if d[k] != Interior.DOOR_BROKEN:
 			# Outer hatches only ever get shut by a lockdown, never opened.
-			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED)
+			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_locked else Interior.DOOR_CLOSED)
 	s.doors = d
-	# The look of a lockdown (vision 2026-12-16: no rule change, a bolt on
-	# every door it shut). Lifting it clears the bolts.
+	# Outer hatches have no lock (forcing one takes as long anyway), and a
+	# door boarders are breaking stays as it is.
 	var lk := {}
-	if not all_closed:
+	if not all_locked:
 		for k in d:
-			if d[k] == Interior.DOOR_CLOSED:
+			if d[k] == Interior.DOOR_CLOSED and not Interior.is_hatch(k) and (s.door_locked(k) or not door_attacked(s, k)):
 				lk[k] = true
 	s.locked_doors = lk
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
@@ -3012,6 +3094,7 @@ func _physics_process(delta: float) -> void:
 	_hurt_crew_inside(delta)
 	Eva.step(self, delta)
 	_step_captures(delta)
+	_step_door_work()
 	_step_drones(delta)
 	for id in ships:
 		_step_drone_returns(ships[id], delta)
@@ -4966,6 +5049,120 @@ func _crew_test_wreck_doors(fails: Array, w: Node) -> void:
 	controller._walk_pos = was[1]
 
 
+## LOCKED doors: how long a boarder needs, how long the own crew waits, who
+## may lock, and that a bolt is drawn exactly where a lock holds.
+func _crew_test_locks(fails: Array, s: Node) -> void:
+	var team: int = s.team
+	var mine: int = crew[1].team
+	var k := Vector4i()
+	var at := Vector3.ZERO
+	var over := Vector3.ZERO
+	for d: Vector4i in Interior.door_edges(s):
+		if Interior.is_hatch(d) or s.doors[d] == Interior.DOOR_BROKEN:
+			continue
+		var ts: Array = Interior.door_tiles(d)
+		at = Interior.tile_center(ts[0])
+		over = Interior.tile_center(ts[1])
+		var spot := Interior.door_mid(d) + (at - over).normalized() * 0.5
+		spot.y = at.y
+		if Interior.can_stand(s, at) and Interior.can_stand(s, over) and Interior.nearest_door(s, spot, 1.6) == [d]:
+			k = d
+			at = spot
+			break
+	var hatch = null
+	for d in Interior.door_edges(s):
+		if Interior.is_hatch(d):
+			hatch = d
+	# seconds of R until the door gives; -1 if it never does
+	var break_it := func() -> float:
+		for i in 60 * 14:
+			_time += 1.0 / 60.0
+			work(s.ship_id, -1, 1.0 / 60.0)
+			_step_door_work()
+			if s.doors[k] == Interior.DOOR_BROKEN:
+				return i / 60.0
+		return -1.0
+	var t0 := _time
+	_put_on_foot(1, s.ship_id, at)
+	_set_door(s, k, Interior.DOOR_CLOSED)
+	s.team = mine
+	lock_door(s.ship_id, k, true)
+	if not s.door_locked(k):
+		fails.append("lock: holding the door key does not lock it")
+	toggle_door(s.ship_id, k)
+	if not s.door_locked(k):
+		fails.append("lock: a tap opened a locked door")
+	if hatch != null:
+		_put_on_foot(1, s.ship_id, Interior.tile_center(Vector3i(hatch.x, hatch.y, hatch.z)))
+		lock_door(s.ship_id, hatch, true)
+		if s.door_locked(hatch):
+			fails.append("lock: an outer hatch took a lock")
+		_put_on_foot(1, s.ship_id, at)
+	# Own crew: stopped a second, then through, the bolt still shut.
+	controller._walk_ship = s.ship_id
+	controller._walk_pos = at
+	controller._walk_yaw = 0.0
+	controller.bot_drive = true
+	controller.bot_move = Vector2(over.x - at.x, over.z - at.z).normalized()
+	var secs := -1.0
+	var start := Interior.tile_of(at)
+	for i in 60 * 4:
+		controller._walk(s, 1.0 / 60.0)
+		if Interior.tile_of(controller._walk_pos) != start:
+			secs = i / 60.0
+			break
+	controller.bot_drive = false
+	controller.bot_move = Vector2.ZERO
+	if secs < Defs.LOCK_PASS or secs > Defs.LOCK_PASS + 0.6 or not s.door_locked(k):
+		fails.append("lock: own crew passed after %.1f s, still locked %s" % [secs, s.door_locked(k)])
+	avatar_pos[1] = [s.ship_id, at, 0.0, ""]
+	# A boarder: may not lock or open; needs 10 s, 3.3 s for a plain door.
+	s.team = 1 - mine
+	lock_door(s.ship_id, k, false)
+	toggle_door(s.ship_id, k)
+	if not s.door_locked(k):
+		fails.append("lock: a boarder undid it")
+	for i in 60 * 5:
+		_time += 1.0 / 60.0
+		work(s.ship_id, -1, 1.0 / 60.0)
+	if absf(float(s.door_work.get(k, [0, false])[0]) - 50.0) > 3.0 or not s.door_work[k][1]:
+		fails.append("lock: after 5 of 10 s its damage reads %s" % [s.door_work.get(k)])
+	# Nobody mends it or locks it anew while he is at it.
+	s.team = mine
+	work(s.ship_id, -1, 0.1)
+	if float(_door_hurt.get([s.ship_id, k], 0.0)) < 0.49:
+		fails.append("lock: mended while a boarder breaks it")
+	_time += 1.0
+	_step_door_work()
+	if s.door_work[k][1]:
+		fails.append("lock: still reads as being broken after he let go")
+	for i in 60 * 3:
+		work(s.ship_id, -1, 1.0 / 60.0)
+	if s.door_work.has(k) or not s.door_locked(k):
+		fails.append("lock: its crew cannot mend it (%s)" % [s.door_work.get(k)])
+	s.team = 1 - mine
+	var took: float = break_it.call()
+	if absf(took - Defs.LOCK_BREAK) > 0.3:
+		fails.append("lock: a LOCKED door gave after %.1f s" % took)
+	_set_door(s, k, Interior.DOOR_CLOSED)
+	took = break_it.call()
+	if absf(took - Defs.DOOR_HP / Defs.SABOTAGE_RATE) > 0.3:
+		fails.append("lock: a shut door gave after %.1f s" % took)
+	# What a client unpacks is what the host holds.
+	_set_door(s, k, Interior.DOOR_CLOSED)
+	s.locked_doors = {k: true}
+	s.pack_interior()
+	var had: Dictionary = s.locked_doors.duplicate()
+	s._unpack_doors()
+	if s.locked_doors != had or not s.door_locked(k):
+		fails.append("lock: host and client disagree which doors are locked")
+	s.locked_doors = {}
+	s.team = team
+	_time = t0
+	avatar_pos.erase(1)
+	crew[1].walk = 0
+
+
 ## Every preset, its cockpit shot away: from its hatch or the hole you can walk
 ## to a spot where the reactor, and one where the lost cockpit, is in reach.
 func _crew_test_wreck_reach(fails: Array, kill: Callable) -> void:
@@ -5221,6 +5418,12 @@ func _crew_test_wrecks(fails: Array) -> void:
 	for o in many:
 		if o.wreck >= 0.0:
 			Hulk.scrap(self, o)
+	var lid: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": lid, "team": 1, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": 0, "pos": Vector3(0, 2300, 0), "yaw": 0.0})
+	_crew_test_locks(fails, ships[lid])
+	ships[lid].queue_free()
+	ships.erase(lid)
 	var t: Node = kill.call("Ranger", Defs.BRAINS, 600.0)
 	_crew_test_take_wreck(fails, t)
 	Hulk.scrap(self, t)
@@ -6500,9 +6703,11 @@ func _run_crew_test() -> void:
 			_put_in_seat(1, own.ship_id, "control")
 			if not own.control_manned("doors"):
 				fails.append("a manned control room does not run doors")
-			toggle_door(own.ship_id, dk)
-			if own.doors[dk] == st0:
-				fails.append("the control room seat could not work a door")
+			for want in ["locked", "open", "shut"] if st0 == Interior.DOOR_CLOSED else []:
+				toggle_door(own.ship_id, dk)   # the panel goes round
+				var got: String = "locked" if own.door_locked(dk) else ("open" if own.doors[dk] == Interior.DOOR_OPEN else "shut")
+				if got != want:
+					fails.append("the control room's click made the door %s, not %s" % [got, want])
 			lockdown(own.ship_id)
 			own.types[ci] = was_t
 		own.doors[dk] = st0
