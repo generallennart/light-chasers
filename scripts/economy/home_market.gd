@@ -1,0 +1,202 @@
+class_name HomeMarket
+extends RefCounted
+## Money by itself, and more for everyone who is home (G, 23 Dec 2026: "Each
+## team has a passive generation and you can sell stuff for it or buy stuff
+## with it (with limits and always at quite a loss). You passively generate
+## more when not out and about."). Plan: specs/passive-money-plan.md.
+##
+## Replaces the material trickle (EconDefs.BASE_INCOME_PER_MIN): a team with a
+## working dock earns Scrip, plus some for each person at home. Its base trades
+## Ferrite and Volatiles for Scrip at a loss, a limited amount per minute; an
+## Exchange (merchants.gd) is always the better price.
+##
+## Off unless Net.settings.passive_money or --passive-money, and only in
+## matches with Exchanges (the Scrip purse lives in Merchants).
+## Host-authoritative; clients read the snapshot ("home").
+
+const TEAM_PER_MIN := 110.0     # Scrip per team
+const HOME_PER_MIN := 35.0      # Scrip per person at home
+const HOME_AFTER := 10.0        # seconds at home before it counts
+const BUY_AT := 1.5             # the base charges 150 % of value...
+const SELL_AT := 0.5            # ...and pays 50 %
+const FLOW_PER_MIN := 120.0     # value the market takes in and hands out per minute, each way
+const FLOW_MAX := 600.0         # ...and saves up at most
+const GOODS := ["ferrite", "volatiles"]
+const STEP := 50.0              # units per click
+
+var econ: Node
+var home_for := {}              # peer -> seconds at home so far
+var can_sell := {}              # team -> value the market can still hand out
+var can_take := {}              # team -> value it can still take in
+var extra_home := 0             # soak only: this many more people at home in every team
+var _greeted := {}              # peer -> true
+
+
+static func switched_on() -> bool:
+	return bool(Net.settings.get("passive_money", false)) or "--passive-money" in OS.get_cmdline_user_args()
+
+
+func _init(the_econ: Node) -> void:
+	econ = the_econ
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--soak-home="):
+			extra_home = int(a.trim_prefix("--soak-home="))
+
+
+static func price(kind: String, buy: bool) -> float:
+	return float(EconDefs.MATERIALS[kind].value) * (BUY_AT if buy else SELL_AT)
+
+
+## The base that earns and trades: the team's first one with a working dock.
+func base_of(team: int) -> Node:
+	for b in econ.team_bases(team):
+		if b.count_alive("dock") > 0:
+			return b
+	return null
+
+
+## Home = on foot in your base, sitting or walking in a ship docked at it, or
+## waiting to wake up. Nothing in a fight counts. What you do there makes no
+## difference (designing earns the same).
+func is_home(peer: int) -> bool:
+	var c: Dictionary = econ.arena.crew.get(peer, {})
+	if c.is_empty():
+		return false
+	var b := base_of(c.team)
+	if b == null or b.battle_left > 0.0:
+		return false
+	if float(c.get("dead", 0.0)) > 0.0:
+		return true
+	var id := int(c.get("ship", 0)) if int(c.get("ship", 0)) != 0 else int(c.get("walk", 0))
+	var s = econ.arena.ships.get(id)
+	if s == null or not s.alive or s.team != c.team or bool(c.get("eva", false)):
+		return false
+	if econ.is_base(s):
+		return s.battle_left <= 0.0
+	return s.battle_left <= 0.0 and econ.docked_base(s) != null
+
+
+## Peers of a team that earn right now.
+func at_home(team: int) -> Array:
+	var out := []
+	for p in home_for:
+		if home_for[p] >= HOME_AFTER and int(econ.arena.crew.get(p, {}).get("team", -1)) == team:
+			out.append(p)
+	out.sort()
+	return out
+
+
+func per_min(team: int) -> float:
+	return TEAM_PER_MIN + HOME_PER_MIN * (at_home(team).size() + extra_home) if base_of(team) != null else 0.0
+
+
+func step(delta: float) -> void:
+	for p in home_for.keys():
+		if not econ.arena.crew.has(p):
+			home_for.erase(p)
+	for p in econ.arena.crew:
+		if not is_home(p):
+			home_for.erase(p)
+			continue
+		home_for[p] = float(home_for.get(p, 0.0)) + delta
+		if home_for[p] >= HOME_AFTER and not _greeted.has(p):
+			_greeted[p] = true
+			econ._tell(p, "HOME: you earn %d Scrip a minute for your team" % int(HOME_PER_MIN))
+	for t in econ.players_seen.size():
+		can_sell[t] = minf(FLOW_MAX, left_to_buy(t) + FLOW_PER_MIN / 60.0 * delta)
+		can_take[t] = minf(FLOW_MAX, left_to_sell(t) + FLOW_PER_MIN / 60.0 * delta)
+		var got := per_min(t) / 60.0 * delta
+		if got > 0.0:
+			econ.merchants.add_scrip(t, got)
+			econ._count(t, "home_scrip", got)
+			if econ.team_bots_on and TeamBot._is_bot_team(econ.arena, t):
+				_bot_buy(t)
+
+
+func left_to_buy(team: int) -> float:
+	return float(can_sell.get(team, FLOW_MAX))
+
+
+func left_to_sell(team: int) -> float:
+	return float(can_take.get(team, FLOW_MAX))
+
+
+## Buys up to n units into the base, as far as Scrip, the market and the room
+## allow. Returns units bought.
+func buy(team: int, kind: String, n: float) -> float:
+	var b := base_of(team)
+	if b == null or not kind in GOODS or not n > 0.0:
+		return 0.0
+	var worth: float = EconDefs.MATERIALS[kind].value
+	n = minf(n, minf(econ.merchants.team_scrip(team) / price(kind, true), left_to_buy(team) / worth))
+	n = floorf(minf(n, econ.store().room_for(b, kind)) + 0.001)
+	if n <= 0.0:
+		return 0.0
+	var got: float = econ.store().put(b, kind, n)
+	econ.merchants.add_scrip(team, -got * price(kind, true))
+	can_sell[team] = left_to_buy(team) - got * worth
+	econ._count(team, "home_bought", got * worth)
+	return got
+
+
+## Sells up to n units out of the team's bases. Returns Scrip earned.
+func sell(team: int, kind: String, n: float) -> float:
+	if base_of(team) == null or not kind in GOODS or not n > 0.0:
+		return 0.0
+	var worth: float = EconDefs.MATERIALS[kind].value
+	n = floorf(minf(n, left_to_sell(team) / worth) + 0.001)
+	var got := 0.0
+	for b in econ.team_bases(team):
+		if got < n:
+			got += econ.store().take(b, kind, n - got)
+	var pay := got * price(kind, false)
+	econ.merchants.add_scrip(team, pay)
+	can_take[team] = left_to_sell(team) - got * worth
+	econ._count(team, "home_sold", got * worth)
+	return pay
+
+
+## What the store lacks for a cost, and what that costs here:
+## {units: {kind: n}, value, scrip}.
+static func rest_of(have: Dictionary, cost: Dictionary) -> Dictionary:
+	var out := {"units": {}, "value": 0.0, "scrip": 0.0}
+	for m in cost:
+		var n := ceilf(float(cost[m]) - float(have.get(m, 0.0)) - 0.001)
+		if n > 0.0 and m in GOODS:
+			out.units[m] = n
+			out.value += n * float(EconDefs.MATERIALS[m].value)
+			out.scrip += n * price(m, true)
+	return out
+
+
+## BUY THE REST: everything a ship still needs, or as much as can be had.
+## Returns the value bought.
+func buy_rest(team: int, design: String) -> float:
+	var rest := rest_of(econ.team_refined(team), econ.quote(team, design).cost)
+	var got := 0.0
+	for m in rest.units:
+		got += buy(team, m, rest.units[m]) * float(EconDefs.MATERIALS[m].value)
+	return got
+
+
+## A team of bots spends its Scrip as it comes, on what its store is shorter
+## of; the split is that of the starting bank. (Its Exchange trade evens out
+## the rest, TeamBot._balance_stock.)
+func _bot_buy(team: int) -> void:
+	if econ.merchants.team_scrip(team) < 60.0:
+		return
+	var have: Dictionary = econ.team_refined(team)
+	var f: float = have.get("ferrite", 0.0) / EconDefs.START_FERRITE_SHARE
+	var v: float = have.get("volatiles", 0.0) * EconDefs.MATERIALS.volatiles.value / (1.0 - EconDefs.START_FERRITE_SHARE)
+	var first := "ferrite" if f <= v else "volatiles"
+	if buy(team, first, 20.0) <= 0.0:
+		buy(team, "volatiles" if first == "ferrite" else "ferrite", 20.0)
+
+
+## For the economy snapshot: per team [Scrip a minute from the base, peers at
+## home, value the market can still sell, value it can still take].
+func snapshot() -> Dictionary:
+	var out := {}
+	for t in econ.players_seen.size():
+		out[t] = [TEAM_PER_MIN if base_of(t) != null else 0.0, at_home(t), floorf(left_to_buy(t)), floorf(left_to_sell(t))]
+	return out
