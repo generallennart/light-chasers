@@ -1637,10 +1637,11 @@ func show_end() -> void:
 	box.add_child(sub)
 	var grid := GridContainer.new()
 	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 24)   # the longest name never touches its number
 	box.add_child(grid)
 	for h in ["Team", "Ships lost", "Value lost", "Cores taken", "Cores delivered", "Survey Data"]:
 		var l := Label.new()
-		l.text = h + "   "
+		l.text = h
 		grid.add_child(l)
 	for t in rules.teams:
 		var st: Dictionary = rules.stats.get(t, {})
@@ -1660,10 +1661,12 @@ func show_end() -> void:
 		Net.leave()
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	box.add_child(leave)
-	over.add_child(_end)
-	_end.set_anchors_preset(Control.PRESET_CENTER)
-	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
+	var middle := CenterContainer.new()   # a longer row ("out: ...") widens the board evenly
+	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	over.add_child(middle)
 	_end.custom_minimum_size = Vector2(600, 0)
+	middle.add_child(_end)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
