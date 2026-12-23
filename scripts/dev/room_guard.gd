@@ -217,6 +217,8 @@ func _skills() -> String:
 	await _tab(true)
 	await _snap("skill_tab")
 	var all: Array = bar.skills_drawn.get(DANA, [])
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the"):
+		return "Tab cuts a name to '%s'" % bar.names_drawn.get(DANA, "")
 	await _tab(false)
 	if all != [["fix", 1], ["fight", 3], ["carry", 3]]:
 		return "Tab shows %s" % [all]

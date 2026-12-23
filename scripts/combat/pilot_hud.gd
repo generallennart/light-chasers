@@ -149,7 +149,9 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
 	var tcx := cx   # the travel row keeps the screen's centre (under your ship)
+	var was := _miner
 	_miner = _miner_of(ship)
+	_say_full(was, rect)
 	cx = _fly_cx(cx, y)
 	if not _miner.is_empty():
 		var nw: float = _row_parts([MINER_WIDE], 14)[1]
@@ -255,6 +257,10 @@ const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D
 const MINER_WIDE := ["N", "mining laser off"]
 var _miner := []          # [on, hold full], empty without a mining laser
 var full_plate := Rect2() # guard: where HOLD FULL stands
+const FULL_SAID := 3.0    # s it also stands at the centre when the hold fills (vision)
+const FULL_AGAIN := 30.0  # not again sooner: a square may come free and fill at once
+var _full_at := -100.0
+var full_centre := Rect2()
 
 
 func _miner_of(ship: Node) -> Array:
@@ -281,13 +287,36 @@ func _draw_miner(cx: float, y: float) -> void:
 	var r := Rect2(x, y - 55.0, w, 25.0)
 	draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
 	draw_rect(r, PLATE_PALE)
-	var b := Rect2(r.position + Vector2(7.0, 6.0), Vector2(13, 13))   # a crate
-	draw_rect(b, Color.BLACK, false, 2.0)
-	draw_line(b.position, b.end, Color.BLACK, 1.5)
-	draw_line(Vector2(b.end.x, b.position.y), Vector2(b.position.x, b.end.y), Color.BLACK, 1.5)
+	_crate(Rect2(r.position + Vector2(7.0, 6.0), Vector2(13, 13)), 2.0)
 	draw_string(_font, Vector2(x + 26.0, r.position.y + 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
 	Clarity.add_mark(r)
 	full_plate = r
+
+
+func _say_full(was: Array, view: Rect2) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if was.size() == 2 and not was[1] and _miner.size() == 2 and _miner[1] and now - _full_at > FULL_AGAIN:
+		_full_at = now
+	full_centre = Rect2()
+	if now - _full_at > FULL_SAID or _miner.size() < 2 or not _miner[1] or Clarity.dialog_open():
+		return
+	var w := 52.0 + _font.get_string_size("HOLD FULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 16.0
+	var r := Rect2(view.get_center().x - w / 2.0, controller.INCOMING_Y, w, 42.0)
+	for i in 4:   # what attacks you keeps the place
+		if not Clarity.under_hud(r):
+			break
+		r.position.y += 44.0
+	draw_rect(r, PLATE_PALE)
+	_crate(Rect2(r.position + Vector2(16.0, 10.0), Vector2(22, 22)), 3.0)
+	draw_string(_font, r.position + Vector2(52.0, 30.0), "HOLD FULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.BLACK)
+	Clarity.add_mark(r)
+	full_centre = r
+
+
+func _crate(b: Rect2, w: float) -> void:
+	draw_rect(b, Color.BLACK, false, w)
+	draw_line(b.position, b.end, Color.BLACK, w * 0.75)
+	draw_line(Vector2(b.end.x, b.position.y), Vector2(b.position.x, b.end.y), Color.BLACK, w * 0.75)
 
 
 ## Width of the fly row with every key it has now.
