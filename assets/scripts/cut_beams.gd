@@ -4,6 +4,7 @@ class_name CutBeams
 
 const BEAM := preload("res://assets/shaders/beam.gdshader")
 const SHEET := preload("res://assets/shaders/beam_sheet.gdshader")
+const TETHER := preload("res://assets/shaders/tether.gdshader")
 const BLADE_WIDTH := 0.5     # m
 const TRAIL := 1.0          # share of the sweep the flat of the blade spans
 const FAR := AABB(Vector3.ONE * -4000.0, Vector3.ONE * 8000.0)
@@ -21,6 +22,27 @@ static func ribbon(col: Color, width: float, steady: bool, min_px := 3.0) -> Mes
 	mi.material_override.set_shader_parameter("steady", 1.0 if steady else 0.0)
 	mi.material_override.set_shader_parameter("min_px", min_px)
 	return mi
+
+
+## The tractor's line of arrowheads (tether.gdshader), placed with `aim`.
+static func tether(col: Color) -> MeshInstance3D:
+	if _strip == null:
+		_strip = _grid(3)
+	return _node(_strip, TETHER, col)
+
+
+## Metres from head to head: about two and a half widths as THIS eye sees them,
+## at any distance and also when it looks along the line. In steps of two, so
+## that they do not creep while you fly.
+static func tether_cell(cam: Camera3D, from: Vector3, to: Vector3) -> float:
+	if cam == null:
+		return 4.0
+	var mid := (from + to) * 0.5
+	var off := mid - cam.global_position
+	var px := off.length() / 360.0 * tan(deg_to_rad(cam.fov) * 0.5)
+	var wide := clampf(0.7, 12.0 * px, 16.0 * px)
+	var side := sqrt(maxf(1.0 - pow(off.normalized().dot((to - from).normalized()), 2.0), 0.01))
+	return 2.5 * pow(2.0, roundf(log(maxf(wide / side, 0.1)) / log(2.0)))
 
 
 static func aim(mi: MeshInstance3D, from: Vector3, to: Vector3) -> void:
