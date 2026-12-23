@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "drones", "drones_watch": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "drones": "drone_mend", "drones_watch": "drone_watch", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
