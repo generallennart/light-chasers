@@ -195,7 +195,7 @@ const COURSES := [
 		"blurb": "The guns that stop a ship instead of breaking it, and what stops each of them.",
 		"sheet": {"sub": "guns that don't break a ship but stop it from working",
 			"cards": [
-				["ION PULSER", "Takes one layer off a shield, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a strong shield. Point defence can't."],
+				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
 				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
 				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
 				["FIRE BOMBS", "A sure fire in the room it hits, straight through any shield. It burns on until the crew puts it out.", "fire", "STOPS THEM: point defence, or a Bomb ward."],
