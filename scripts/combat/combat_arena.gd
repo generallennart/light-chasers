@@ -4999,6 +4999,17 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 	w.wreck = 0.0
 	w.hp[brain] = w.max_hp[brain] * 0.4
 	blocked.call("a cockpit at 40 %", "rebuild the " + Clarity.brain_word(w))
+	# From every spot aboard, line and arrow lead there (deck and all).
+	var overlay := load("res://scripts/interior/crew_overlay.gd")
+	for tl in Interior.tiles(w):
+		if not Interior.walkable(w, tl):
+			continue
+		var at: Vector3 = Interior.tile_center(tl)
+		var job: Array = overlay.wreck_job(w, at)
+		var off: bool = tl.y != w.cells[brain].y
+		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("deck" in job[1]) != off)) or ("deck" in Hulk.take_line(w, mine, at)) != off:
+			fails.append("wreck take: from %s the way to the cockpit reads %s, '%s'" % [tl, job, Hulk.take_line(w, mine, at)])
+			break
 	# R beside it mends the cockpit, not whatever is worse next to it.
 	for i in w.types.size():
 		if i != brain:
@@ -5019,7 +5030,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 			kept.append(i)
 			w.hp[i] = 0.0
 	if w.health_fraction() < Hulk.HULL_LINE:
-		blocked.call("a hull under the line", "mend the hull")
+		blocked.call("a hull under the line", "mend any part")
 	else:
 		fails.append("wreck take: the guard's hull is not under the line")
 	for i in kept:

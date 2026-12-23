@@ -80,7 +80,11 @@ func _draw() -> void:
 		return
 	_q.clear()
 	_placed.clear()
-	if s.team == me.get("team", -1):
+	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
+		_edge_used.clear()
+		if not me.has("capture"):
+			_wreck_arrow(s, cam)
+	elif s.team == me.get("team", -1):
 		_systems(s, cam, me)
 		_fire_spread(s, cam)
 	# Your head on screen, every frame: a room's flame / crack badge never
@@ -421,22 +425,67 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 		var word := "%s: hold %s" % [kind, fix]
 		if deck != my_deck:
 			word = "%s: deck %d, %s" % [kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
-		var via = null
-		if deck != my_deck:
-			# The arrow shows the way: the nearest ladder going there.
-			var dir := 1 if deck > my_deck else -1
-			var best_d := INF
-			for t: Vector3i in layout:
-				if t.y == my_deck and Interior.has_ladder(s, t, dir):
-					var ld: float = Interior.tile_center(t).distance_to(here)
-					if ld < best_d:
-						best_d = ld
-						via = t
+		var via = _ladder_to(s, deck)
 		# Fire and breach: the arrow points at the burning tile or the hole
 		# itself, not the room's machine (vision: it pointed ~200 px off).
 		_arrow_to(s, cam, i, word, pulse, via, true, found[i][3] if kind != "BROKEN" else null)
 		n += 1
 	return n
+
+
+## The nearest ladder on your deck that leads toward `deck`, null on it.
+func _ladder_to(s: Node, deck: int) -> Variant:
+	var here: Vector3 = controller._walk_pos
+	var my_deck: int = Interior.tile_of(here).y
+	if deck == my_deck:
+		return null
+	var via = null
+	var best_d := INF
+	for t: Vector3i in Interior.tiles(s):
+		if t.y == my_deck and Interior.has_ladder(s, t, 1 if deck > my_deck else -1):
+			var ld: float = Interior.tile_center(t).distance_to(here)
+			if ld < best_d:
+				best_d = ld
+				via = t
+	return via
+
+
+## Aboard a wreck: one arrow to the one thing the TO TAKE IT line names (the
+## hot reactor before it), none once it is in reach.
+func _wreck_arrow(s: Node, cam: Camera3D) -> void:
+	var j := wreck_job(s, controller._walk_pos)
+	if not j.is_empty():
+		_arrow_to(s, cam, j[0], Keybinds.fmt(j[1]), 1.0, _ladder_to(s, s.cells[j[0]].y), true)
+
+
+## [part, words] or [].
+static func wreck_job(s: Node, here: Vector3) -> Array:
+	var i := -1
+	var word := ""
+	var n := Hulk.needs(s, here)
+	if n.is_empty():
+		i = Hulk.brain(s)
+		word = "COCKPIT: press {man}".replace("COCKPIT", Clarity.brain_word(s))
+	elif n[0] == "hot":
+		for k in s.types.size():
+			if Defs.family(s.types[k]) == "reactor" and s.hp[k] > 0.0:
+				i = k
+		word = "REACTOR: hold {use}"
+	elif n[1] >= 0:
+		i = n[1]
+		word = ("THRUSTER" if n[0] == "thruster" else Clarity.brain_word(s)) + ": hold {fix}"
+	elif Interior.work_target(s, here, true) < 0:   # the hull: any part, the nearest
+		var best_d := INF
+		for k in s.types.size():
+			var d: float = Interior.tile_center(s.cells[k]).distance_to(here)
+			if not s.ghost[k] and s.hp[k] < s.max_hp[k] * Interior.REPAIRED_FRAC and d < best_d:
+				best_d = d
+				i = k
+		word = "MEND: hold {fix}"
+	if i < 0 or Interior.in_reach(s, here, i):
+		return []
+	var away := Hulk.where(s, i, here)
+	return [i, word if away == "" else word.get_slice(":", 0) + ":" + away.replace(" (", " ").replace(")", "")]
 
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:

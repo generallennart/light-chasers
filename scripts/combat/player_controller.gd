@@ -2016,7 +2016,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if hulk:
 		# Aboard a wreck: the one thing between you and the ship (Hulk.needs).
-		var tl := Hulk.take_line(ship, int(me.team))
+		var tl := Hulk.take_line(ship, int(me.team), _walk_pos)
 		if tl != "" and not me.has("capture"):
 			var at_helm: bool = arena.nearest_free_seat(ship, _walk_pos) == "helm"
 			lines.append("{man}: take the %s (%d s)" % [ship.display_name(), roundi(Defs.CAPTURE_HOLD)] if at_helm and Hulk.needs(ship).is_empty() else tl)

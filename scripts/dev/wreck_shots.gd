@@ -177,6 +177,20 @@ func _take(stills: bool) -> void:
 			brain = i
 		elif Defs.family(_foe.types[i]) == "thruster":
 			thr.append(i)
+	if stills:   # from the far end and from the other deck: line and arrow lead you
+		var far := Vector3.ZERO
+		for deck_off in [0, 1]:
+			var best_d := 0.0
+			for t in ShipInterior.tiles(_foe):
+				var c: Vector3 = ShipInterior.tile_center(t)
+				var there: bool = t.y == _foe.cells[brain].y
+				if there == (deck_off == 0) and ShipInterior.can_stand(_foe, c) and c.distance_to(ShipInterior.tile_center(_foe.cells[brain])) > best_d:
+					best_d = c.distance_to(ShipInterior.tile_center(_foe.cells[brain]))
+					far = c
+			arena._put_on_foot(1, _foe.ship_id, far)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(7.0)
+			await _still("58_far_end" if deck_off == 0 else "59_other_deck")
 	arena._put_on_foot(1, _foe.ship_id, _doorway(brain))
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(7.0 if stills else 3.0)   # the kill's news is gone
@@ -200,12 +214,19 @@ func _take(stills: bool) -> void:
 		if i != brain and not i in thr and Defs.family(_foe.types[i]) != "reactor":
 			kept[i] = _foe.hp[i]
 			_foe.set_module_hp.rpc(i, 0.0)
+			if not stills:
+				await _wait(0.15)   # one after the other: no jump in the film
 	await _wait(1.5)
 	await still.call("63_the_hull_missing")
 	for i in kept:
 		_foe.set_module_hp.rpc(i, kept[i])
-	arena._put_on_foot(1, _foe.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm")))
-	arena._sync_crew.rpc(arena.crew)
+		if not stills:
+			await _wait(0.15)
+	# Walk in from the doorway, slowly for the film.
+	var to: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
+	while arena.controller._walk_pos.distance_to(to) > 0.1:
+		arena.controller._walk_pos = arena.controller._walk_pos.move_toward(to, (3.0 if stills else 0.5) * get_physics_process_delta_time())
+		await get_tree().physics_frame
 	await _wait(1.5)
 	await still.call("64_ready")
 	arena.request_sit()

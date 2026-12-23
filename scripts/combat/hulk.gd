@@ -99,19 +99,23 @@ static func mend_rate(s: Node, team: int) -> float:
 
 
 ## The first thing between you and this wreck: [] = take it; else [what, the
-## part to work on or -1]. what: hot, cockpit, thruster, hull.
-static func needs(s: Node) -> Array:
+## part to work on or -1]. what: hot, cockpit, thruster, hull. Of equally broken
+## ones the nearest to `near` (interior metres), if given.
+static func needs(s: Node, near = null) -> Array:
 	if s.wreck > 0.0:
 		return ["hot", -1]
 	for want in [["cockpit", Defs.BRAINS], ["thruster", ["thruster"]]]:
 		var best := -1
 		var best_f := -1.0
+		var best_d := INF
 		for i in s.types.size():
 			if Defs.family(s.types[i]) in want[1]:
 				var f: float = 0.0 if s.ghost[i] else s.hp[i] / maxf(s.max_hp[i], 1.0)
-				if f > best_f:
+				var d: float = 0.0 if near == null else ShipInterior.tile_center(s.cells[i]).distance_to(near)
+				if f > best_f or (f == best_f and d < best_d):
 					best = i
 					best_f = f
+					best_d = d
 		if best >= 0 and best_f < WORKS:
 			return [want[0], best]
 	if s.health_fraction() < HULL_LINE:
@@ -121,14 +125,14 @@ static func needs(s: Node) -> Array:
 
 ## One line, only the first thing missing. "" while the reactor runs hot (the
 ## plate says that) and for a ship.
-static func take_line(s: Node, team: int) -> String:
+static func take_line(s: Node, team: int, near = null) -> String:
 	if not is_wreck(s) or s.wreck > 0.0:
 		return ""
-	var n := needs(s)
+	var n := needs(s, near)
 	if n.is_empty():
-		return "READY TO TAKE: go to the %s, press {man}" % Clarity.brain_word(s)
+		return "READY TO TAKE: go to the %s, press {man}%s" % [Clarity.brain_word(s), where(s, brain(s), near)]
 	if n[0] == "hull":
-		return "TO TAKE IT: mend the hull, %d%% of %d%%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
+		return "TO TAKE IT: mend any part, hull %d%% of %d%%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
 	var part: String = "the " + Clarity.brain_word(s) if n[0] == "cockpit" else "a THRUSTER"
 	var i: int = n[1]
 	if s.ghost[i] and Economy.current and not Economy.current.can_rebuild(s, i, team):
@@ -139,7 +143,23 @@ static func take_line(s: Node, team: int) -> String:
 		return "TO TAKE IT: %s needs %s" % [part, ", ".join(bill)]
 	if s.part_gone(i) and s.battle_left > 0.0:
 		return "TO TAKE IT: rebuild %s after the fight (calm in %d s)" % [part, ceili(s.battle_left)]
-	return "TO TAKE IT: rebuild " + part
+	return "TO TAKE IT: rebuild %s%s" % [part, where(s, i, near)]
+
+
+static func brain(s: Node) -> int:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			return i
+	return -1
+
+
+## " (deck 2, up)" when part i is not on the deck of `near`.
+static func where(s: Node, i: int, near) -> String:
+	if near == null or i < 0:
+		return ""
+	var from: int = ShipInterior.tile_of(near).y
+	var to: int = s.cells[i].y
+	return "" if to == from else " (deck %d, %s)" % [to - ShipInterior.deck_range(s).x + 1, "up" if to > from else "down"]
 
 
 ## Host: the hold at the cockpit is done. It is a living ship again, with no
