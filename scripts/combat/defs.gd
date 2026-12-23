@@ -604,8 +604,9 @@ const DUEL_MIN_GAP := 400.0
 ## shortest gun's reach. Real fights keep the fair start above.
 const TEST_FLIGHT_REACH_FRAC := 0.8
 ## Builder SLOW tip: a ship slower than this (m/s top speed) is told so,
-## with its number (vision cold run 3, 2026-12-19). Knob.
-const SLOW_TIP_SPEED := 8.0
+## with its number (vision cold run 3, 2026-12-19). Forward top speed; set so
+## the slowest third of our own ships hears it (vision 24 Dec). Knob.
+const SLOW_TIP_SPEED := 6.75
 const SPAWN_CLEAR_MARGIN := 60.0
 ## ...but the enemy stays in sight at the start: never past
 ## Clarity.SIGHT_RADIUS minus this (ships beyond it are hidden, G 12-08),
