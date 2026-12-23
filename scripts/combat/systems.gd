@@ -707,13 +707,19 @@ static func _step_wind(s: Node, delta: float, arena: Node) -> void:
 		if now.is_empty() or s._wind_t[i] < now[0]:
 			var plan := halberd_plan(s, i, dir, arena)
 			var t = plan.ship
-			var off: Vector3 = dir * (t.radius if t else 0.0)   # before the hull, not inside it
-			now = [snappedf(s._wind_t[i], 0.05), plan.muzzle, plan.a - off, plan.b - off, t.ship_id if t else 0, i]
+			now = [snappedf(s._wind_t[i], 0.05), plan.muzzle, plan.a, plan.b, t.ship_id if t else 0, i]
 	if now != s.wind:
 		s.wind = now
 
 
 const HALBERD_STEPS := 14     # rays across the sweep
+
+
+## Step k of the blade over ship t: [from, to]. The cut and the mark shown before
+## it (WindLine) both ask here, so nothing is cut where no mark lay (vision).
+static func halberd_ray(t: Node, a: Vector3, b: Vector3, dir: Vector3, k: int) -> Array:
+	var p := a.lerp(b, float(k) / HALBERD_STEPS)
+	return [p - dir * (t.radius + 2.0), p + dir * (t.radius + 2.0)]
 
 
 ## Where a Halberd shot from gun i along dir would cut, and how many shield
@@ -786,11 +792,9 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		if not blocked:
 			var done := {}
 			for k in n + 1:
-				var p: Vector3 = a.lerp(b, float(k) / n)
-				var from: Vector3 = p - dir * (t.radius + 2.0)
-				var to: Vector3 = p + dir * (t.radius + 2.0)
-				var met = t.hull_entry(from, to)
-				var m: int = t.raycast_module(from, to) if met != null else -1
+				var way := halberd_ray(t, a, b, dir, k)
+				var met = t.hull_entry(way[0], way[1])
+				var m: int = t.raycast_module(way[0], way[1]) if met != null else -1
 				hull.append(t.to_local(met) if met != null else Vector3.INF)
 				parts.append(m)
 				if m >= 0 and not done.has(m):
