@@ -589,6 +589,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var beam := PhenomenaArt.pulsar_beams(R, TAU * PULSAR_WARN / PULSAR_PERIOD)
 		root.add_child(beam)
 		_pulsar_nodes[s.id] = beam
+	# Beams that sweep name themselves (vision 23 Dec: what kills has a name).
+	if DisplayServer.get_name() != "headless":
+		if s.type == "pulsar":
+			_sweep_label(root, s, SweepWarn.PULSAR_LINE, 0, Color(0.85, 0.92, 1.0))
+		elif "jets" in SystemTypes.T[s.type].effects:
+			for k in 2:
+				_sweep_label(root, s, SweepWarn.JET_LINE, k, Color(1.0, 0.72, 0.5))
 	# Worlds: real surfaces (art), the gameplay kind picks the look.
 	for p in s.planets:
 		var to_star: Vector3 = -(p[0] as Vector3).normalized() if (p[0] as Vector3).length() > 1.0 else Vector3.UP
@@ -2157,6 +2164,47 @@ const NAMESAKE := {"shattered": "belt"}
 
 ## A ring label (belt) hangs over the band where the view looks: the
 ## band point nearest a spot ahead of the camera, on an arc not a gap.
+func _sweep_label(root: Node3D, s: Dictionary, text: String, k: int, col: Color) -> void:
+	var l := PhenomenaArt.label(text, Vector3(0, 100, 0), col)
+	l.set_meta("sweep_k", k)
+	l.set_meta("sweep_s", s)
+	l.set_meta("label_first", true)   # a killer outranks every other hazard line
+	root.add_child(l)
+
+
+## A sweeping beam's label rides the beam, over its piece nearest the middle
+## of your view.
+func _place_sweep_label(l: Label3D, cam: Camera3D) -> void:
+	var s: Dictionary = l.get_meta("sweep_s")
+	var par: Node3D = l.get_parent() as Node3D
+	if par == null or phenomena == null:
+		return
+	var R: float = Gen.radius_of(s)
+	var fwd: Vector3 = -cam.global_basis.z
+	var best := INF
+	var on := Vector3.INF
+	for i in range(1, 46):
+		var fr := i / 50.0
+		var p: Vector3
+		if s.type == "pulsar":
+			var a := TAU * fmod(phenomena.clock() / PULSAR_PERIOD, 1.0)
+			p = Vector3(cos(a), 0, sin(a)) * R * fr
+		else:
+			p = PhenomenaArt.jet_dir_at(s, phenomena.clock(), fr, int(l.get_meta("sweep_k"))) * R * fr
+		var to: Vector3 = par.to_global(p) - cam.global_position
+		var cosv := to.normalized().dot(fwd)
+		var score := to.length() * (1.0 if cosv > 0.82 else 6.0)
+		if cosv > 0.6 and score < best:
+			best = score
+			on = p
+	if on == Vector3.INF:
+		# Not in view: behind the camera, where the pass below drops it.
+		l.position = par.to_local(cam.global_position + cam.global_basis.z * 100.0)
+		return
+	l.position = on + Vector3(0, best * 0.02, 0)
+	l.set_meta("body_local", on)
+
+
 func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 	var f: Dictionary = l.get_meta("ring_f")
 	var par: Node3D = l.get_parent() as Node3D
@@ -2333,6 +2381,8 @@ func _declutter_labels() -> void:
 			l.remove_meta("declutter_hidden")
 		if l.has_meta("ring_f"):
 			_place_ring_label(l, cam)
+		elif l.has_meta("sweep_k"):
+			_place_sweep_label(l, cam)
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			# Behind you: hidden like the rest (it used to stay visible and
 			# showed up in the room view once you stood up, QA r15).

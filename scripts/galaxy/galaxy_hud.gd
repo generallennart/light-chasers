@@ -616,14 +616,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))
-	# Jets sweep: draw them where they point now.
-	if ph and "jets" in t.effects:
-		for k in 2:
-			var pts := PackedVector2Array([centre])
-			for n in range(1, 11):
-				var fr := n / 10.0
-				pts.append(to_map.call(ph.jet_dirs(sys, fr)[k] * R * fr))
-			draw_polyline(pts, Color(0.85, 0.9, 1.0, 0.7), 2.0)
+	_draw_sweeps(sys, to_map, centre, R * scale, ph)
 	if true:   # worlds and phenomena are visible from the start (G); pockets need scouting
 		for p in sys.planets:
 			if p.size() >= 5 and Gen.planet_consumed(p, now):
@@ -1056,6 +1049,60 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 ## shape the game measures (GalaxyGen.region_coverage's cell test), filled,
 ## so the map shows the region where it counts (vision: drawn = measured).
 const CLOUD_MAP_GRID := 96
+const SWEEP_COL := Color(0.85, 0.9, 1.0)
+
+
+## Beams that sweep the system: their whole path as a pale region with a
+## dashed edge, the beam where it is now, and arrowheads showing which way it
+## goes (vision 23 Dec). A jet seen from above fills a wedge on each side; a
+## ship near the plane is hit at the wedge's edges, one higher up inside it.
+func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, ph) -> void:
+	if ph == null:
+		return
+	var R: float = Gen.radius_of(sys)
+	if "jets" in SystemTypes.T[sys.type].effects:
+		for k in 2:
+			var ends := PackedVector2Array()   # the far end all the way round its cone
+			for n in 48:
+				ends.append(to_map.call(PhenomenaArt.jet_dir_at(sys, Phenomena.JET_PERIOD * n / 48.0, 1.0, k) * R))
+			ends.append(centre)
+			var hull := Geometry2D.convex_hull(ends)
+			draw_colored_polygon(hull, Color(SWEEP_COL, 0.12))
+			for i in hull.size() - 1:
+				draw_dashed_line(hull[i], hull[i + 1], Color(SWEEP_COL, 0.8), 1.5, 6.0)
+			var pts := PackedVector2Array([centre])
+			for n in range(1, 11):
+				var fr := n / 10.0
+				pts.append(to_map.call(ph.jet_dirs(sys, fr)[k] * R * fr))
+			draw_polyline(pts, Color(SWEEP_COL, 0.95), 3.0)
+			var tip: Vector2 = pts[8]
+			_sweep_head(tip, to_map.call(PhenomenaArt.jet_dir_at(sys, ph.clock() + 6.0, 0.8, k) * R * 0.8))
+			_ml(tip, 8.0, SweepWarn.NAME.jet, 12, Color(SWEEP_COL, 0.95), true)
+	elif sys.type == "pulsar":
+		var a: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
+		var at := func(ang: float, fr: float) -> Vector2: return to_map.call(Vector3(cos(ang), 0, sin(ang)) * R * fr)
+		draw_circle(centre, r, Color(SWEEP_COL, 0.06))
+		draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 3.0)
+		# Where it will be in the next 10 s: the arc ahead of it.
+		var arc := PackedVector2Array()
+		for n in 13:
+			arc.append(at.call(a + TAU * 10.0 / Phenomena.PULSAR_PERIOD * n / 12.0, 0.8))
+		draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
+		_sweep_head(arc[11], arc[12], 0.0)
+		_ml(at.call(a, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
+
+
+## A small arrowhead `off` px beside a point, pointing the way it moves.
+func _sweep_head(from: Vector2, to: Vector2, off := 9.0) -> void:
+	var d := to - from
+	if d.length() < 0.5:
+		return
+	d = d.normalized()
+	var p := from + d * off
+	var n := d.orthogonal()
+	draw_colored_polygon(PackedVector2Array([p + d * 9.0, p + n * 5.0, p - n * 5.0]), SWEEP_COL)
+
+
 ## The swept ring of a binary centre, on the system map (one source).
 static func binary_word(holes: bool) -> String:
 	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"

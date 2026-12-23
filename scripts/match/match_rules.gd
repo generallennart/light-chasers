@@ -2627,6 +2627,10 @@ func run_galaxy_test() -> void:
 			return fail.call("the map's YOU chip touches a name (%d)" % k)
 	gh._ml_used.clear()
 	print("map YOU chip ok")
+	var sw := sweep_guard()
+	if sw != "":
+		gh.free()
+		return fail.call(sw)
 	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")
@@ -3421,6 +3425,104 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 	return ok
 
 
+## Guard (vision 23 Dec): a sweeping beam is announced before it kills. At ten
+## places in the swept path the warning names the moment the rule's own beam
+## arrives, a ship that then turns and flies out the way the arrow points is not
+## touched, and one flying across is warned too. "" = fine.
+func sweep_guard() -> String:
+	var ahead_max := 0.0
+	for e in [[30.0, 1.0], [45.0, 3.0], [12.0, 20.0]]:   # radius, push m/s^2
+		var rad: float = e[0]
+		var acc: float = e[1]
+		for t in ["microquasar", "pulsar"]:
+			var sy: Dictionary = {"id": 2, "type": t, "size": 1.0, "offset": Vector3.ZERO, "features": [], "planets": [], "links": [], "jumps": {}}
+			var R := GalaxyGen.radius_of(sy)
+			for n in 10:
+				var clk := 37.0 * n
+				var d := R * (0.1 + 0.08 * n)
+				var edge: float = Phenomena.JET_RADIUS + rad if t == "microquasar" else SweepWarn.PULSAR_H
+				var off := edge * lerpf(-0.9, 0.9, n / 9.0)
+				var p: Vector3
+				if t == "microquasar":
+					p = PhenomenaArt.jet_dir_at(sy, 11.0 * n + 5.0, d / R, n % 2) * d
+					p += (SweepWarn.jet_look(sy, n % 2, p, clk, edge)[2] as Vector3) * off
+				else:
+					p = Vector3(cos(n * 1.7) * d, off, sin(n * 1.7) * d)
+				var on := func(q: Vector3, c: float) -> bool:   # the rule itself
+					if t == "pulsar":
+						var a := TAU * fmod(c / Phenomena.PULSAR_PERIOD, 1.0)
+						var b := Vector2(cos(a), sin(a))
+						var fl := Vector2(q.x, q.z)
+						return absf(q.y) < 200.0 and absf(b.x * fl.y - b.y * fl.x) < 40.0 and b.dot(fl) > 0.0
+					for k in 2:
+						var jd := PhenomenaArt.jet_dir_at(sy, c, q.length() / R, k)
+						if q.dot(jd) > 0.0 and (q - jd * q.dot(jd)).length() < Phenomena.JET_RADIUS + rad:
+							return true
+					return false
+				var dt := 0.01
+				var real := 0.0
+				while real < 160.0 and not on.call(p, clk + real):
+					real += dt
+				var h := SweepWarn.next_hit(sy, p, Vector3.ZERO, rad, clk, 160.0)
+				if h.is_empty() or absf(float(h.eta) - real) > 1.0:
+					return "sweep warning: %s at %.0f km comes in %.1f s, warned for %s" % [t, d / 1000.0, real, h.get("eta", "never")]
+				var ahead := SweepWarn.ahead_for(edge, acc)
+				ahead_max = maxf(ahead_max, ahead)
+				if real < ahead:
+					continue   # already closer than the warning when the test starts
+				# Reads it, turns, flies out; the beam must miss.
+				var t0 := real - ahead
+				var way: Vector3 = (h.out as Vector3) * (1.0 if float(h.off) >= 0.0 else -1.0)
+				var u := 0.0
+				while u < ahead + 3.0:   # (turn rate 1 rad/s)
+					var fl := maxf(u - SweepWarn.REACT * 0.8 - SweepWarn.TURN - 0.5, 0.0)
+					var vt := Defs.PILOT_SPEED_FRAC * acc / Defs.DAMPING
+					var up := minf(fl, vt / acc)
+					var q := p + way * (0.5 * acc * up * up + vt * (fl - up))
+					if on.call(q, clk + t0 + u):
+						return "sweep warning: %s at %.0f km still hits a ship (%.0f m/s2) that follows the arrow for %.0f s" % [t, d / 1000.0, acc, ahead]
+					u += 0.02
+				# Flying into the path so that both arrive together.
+				var v := way.cross(Vector3.UP).normalized() * 30.0 + way * 40.0
+				var h2 := SweepWarn.next_hit(sy, p - v * real, v, rad, clk, real + 5.0)
+				if h2.is_empty() or absf(float(h2.eta) - real) > 2.0:
+					return "sweep warning: %s misses a ship flying into the path (%.1f s, warned %s)" % [t, real, h2.get("eta", "never")]
+	print("sweep warning ok (up to %.0f s ahead)" % ahead_max)
+	return ""
+
+
+## --shot-sweep=SECONDS[,flat]: your ship in a sweeping beam's path, that many
+## seconds before it arrives (jet: microquasar, else the pulsar); the beam
+## keeps coming, the stills are take_galaxy_shots's.
+func _shot_sweep(what: String) -> void:
+	var secs := float(what.get_slice(",", 0))
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null:
+		return
+	for sy in galaxy.data.systems:
+		if not str(sy.type) in ["microquasar", "pulsar"]:
+			continue
+		var R := GalaxyGen.radius_of(sy)
+		var jet: bool = sy.type == "microquasar"
+		var fr := 0.12 if jet else 0.2
+		var arrive := clock + 5.0 + secs   # the still is taken 5 s from now
+		var spot: Vector3 = PhenomenaArt.jet_dir_at(sy, arrive, fr, 0) * R * fr if jet else Vector3(cos(TAU * fmod(arrive / Phenomena.PULSAR_PERIOD, 1.0)), 0, sin(TAU * fmod(arrive / Phenomena.PULSAR_PERIOD, 1.0))) * R * fr
+		if "sheath" in what:
+			spot += (SweepWarn.jet_look(sy, 0, spot, clock, 0.0)[2] as Vector3) * 250.0
+		galaxy.place(s, int(sy.id), sy.offset + spot)
+		# Nose along the path's edge, so the beam comes in from the side.
+		s.look_at(sy.offset + spot * (0.2 if not "away" in what else 2.0), Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		if _hud:
+			_hud.shot_sys = int(sy.id)
+		await get_tree().create_timer(5.0).timeout
+		print("[shot] sweep in %s (%s): '%s' in %.1f s, line '%s', push %s, alive %s" % [sy.name, sy.type, SweepWarn.plate() if SweepWarn.active else "MISSING", SweepWarn.eta, SweepWarn.line(), SweepWarn.power(s), s.alive])
+		return
+	print("[shot] sweep: no microquasar or pulsar in this galaxy")
+
+
 ## --shot-clear-way=dust|ring|disc|wind[,out][,turn]: the CLEAR WAY arrow at
 ## a region of that kind (clarity stills): nose on a gate behind it, or with
 ## "out" where no gate lies ahead; "turn" looks away so the edge arrow shows.
@@ -3801,6 +3903,8 @@ func take_galaxy_shots(prefix: String) -> void:
 				await get_tree().create_timer(2.0).timeout
 				break
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-sweep="):
+			await _shot_sweep(a.trim_prefix("--shot-sweep="))
 		if a.begins_with("--shot-clear-way="):
 			await _shot_clear_way(a.trim_prefix("--shot-clear-way="))
 		if a.begins_with("--shot-rad-zone") and galaxy:
