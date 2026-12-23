@@ -2099,8 +2099,10 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	var ours := Hulk.ours(s, c.team)
 	if ours and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
-	# A live charge at hand comes before the door beside it: a boarder has 5 s.
-	if s.team != c.team and module >= 0 and module < s.cells.size() and s.types[module] == "charge" and s.hp[module] > 0.0 and Interior.in_reach(s, local, module):
+	# A boarder at a charge defuses it, also beside a locked door: the HUD names
+	# that job first, and the clock runs (QA r21: R broke the door instead).
+	if s.team != c.team and module >= 0 and module < s.cells.size() and s.types[module] == "charge" and s.hp[module] > 0.0 \
+			and Interior.in_reach(s, local, module):
 		ShipSystems.defuse(s, module, delta, self)
 		return
 	if _work_door(c, s, local, delta):
