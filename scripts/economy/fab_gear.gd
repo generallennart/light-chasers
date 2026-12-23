@@ -25,7 +25,7 @@ const SEED := "strange_seed"
 ## Hit points a plate adds, as a share of the block's own.
 const PLATE_HP := 1.0
 ## Share of a dense shell's damage that a bare armour block takes.
-const DENSE_HOLE := 0.35
+const DENSE_HOLE := 0.2
 ## Most a dense shell takes from one room behind armour, as a share of its full
 ## health (QA round 23: aimed by a person, one shell ended a whole Ranger).
 const DENSE_ROOM := 0.5
