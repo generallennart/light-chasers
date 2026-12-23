@@ -559,8 +559,11 @@ func _strange_look() -> void:
 				await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("%s/strange_%03d_%04d.png" % [out, int(d), ms])
 		arena.strange_clouds.clear()
-		RenderingServer.frame_pre_draw.disconnect(aim)
-		cam.queue_free()
+		if ds != args.get("--looks-dist", "70,300").split(",")[-1]:   # the last one holds: no cut at a film's end
+			RenderingServer.frame_pre_draw.disconnect(aim)
+			cam.queue_free()
+			for n in get_tree().root.find_children("StrangeHaze*", "", true, false):
+				n.queue_free()
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

@@ -3,6 +3,7 @@ shader_type spatial;
 // smaller than a dot, so the space reads as full of something from far away.
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
 uniform float amount = 0.0;
+uniform vec3 tint : source_color = vec3(0.68, 0.50, 1.0);
 varying float lit;
 void vertex() {
 	float s = INSTANCE_CUSTOM.x;
@@ -16,4 +17,4 @@ void vertex() {
 	lit = (0.35 + 0.65 * pow(abs(sin(a)), 3.0)) * smoothstep(3.0, 12.0, dist);
 	NORMAL = vec3(0, 0, 1);
 }
-void fragment() { if (lit < 0.05) discard; ALBEDO = vec3(0.80, 0.78, 0.90) * lit; }
+void fragment() { if (lit < 0.05) discard; ALBEDO = tint * lit; }

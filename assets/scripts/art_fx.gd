@@ -525,9 +525,13 @@ static func _strange_when(u: float) -> float:
 	return pow(u, 1.0 / 1.5)
 
 
-## What stays where the ship was: a thin haze full of pale crystal dust, as wide
-## as the rule that hurts you (`r`) and for as long (`life`). It comes only
-## after the silence (`wait`).
+## The violet of strange matter, for the zone, its label and its ring on the globe.
+const STRANGE_TINT := Color(0.68, 0.50, 1.0)
+
+
+## What stays where the ship was: crystal dust in a thin haze, and round it a net
+## of cracks exactly where the rule starts to hurt you (`r`), for as long as it
+## does (`life`). It comes only after the silence (`wait`).
 static func strange_haze(parent: Node, at: Vector3, r: float, life: float, wait: float) -> void:
 	if _headless() or parent == null:
 		return
@@ -544,6 +548,17 @@ static func strange_haze(parent: Node, at: Vector3, r: float, life: float, wait:
 	var haze := ShaderMaterial.new()
 	haze.shader = preload("res://assets/shaders/strange_haze.gdshader")
 	ball.material_override = haze
+	var edge := MeshInstance3D.new()
+	var shell := SphereMesh.new()
+	shell.radius = 1.0
+	shell.height = 2.0
+	shell.radial_segments = 96
+	shell.rings = 48
+	edge.mesh = shell
+	edge.scale = Vector3.ONE * r
+	var rim := ShaderMaterial.new()
+	rim.shader = preload("res://assets/shaders/strange_edge.gdshader")
+	edge.material_override = rim
 	var dust := MultiMeshInstance3D.new()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -560,12 +575,15 @@ static func strange_haze(parent: Node, at: Vector3, r: float, life: float, wait:
 	var fleck := ShaderMaterial.new()
 	fleck.shader = preload("res://assets/shaders/strange_fleck.gdshader")
 	dust.material_override = fleck
-	for n: GeometryInstance3D in [ball, dust]:
+	for n: GeometryInstance3D in [ball, dust, edge]:
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(n)
 	var show := func(a: float) -> void:
 		haze.set_shader_parameter("amount", a * 0.17)
 		fleck.set_shader_parameter("amount", a)
+		rim.set_shader_parameter("amount", a)
+	for m: ShaderMaterial in [haze, fleck, rim]:
+		m.set_shader_parameter("tint", STRANGE_TINT)
 	show.call(0.0)
 	var tw := root.create_tween()
 	tw.tween_interval(wait)
