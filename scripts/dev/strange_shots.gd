@@ -38,6 +38,10 @@ func _expect(what: String, ok: bool) -> void:
 		_bad.append("%s (plate %s)" % [what, Clarity.plate_names])
 
 
+func _ringed() -> bool:
+	return arena.controller._globe != null and arena.controller._globe._zones.any(func(m: Node3D) -> bool: return m.visible)
+
+
 ## Its name stands in the world: among the galaxy's labels, or body_warn's in a duel.
 func _named() -> bool:
 	if arena.galaxy:
@@ -68,13 +72,27 @@ func _go() -> void:
 	_expect("150 s zone after 6 s", z.world_line().ends_with("150 s left"))
 	_expect("no plate outside", not StrangeZone.NAME in Clarity.plate_names)
 	_expect("harm waits for the words", absf(float(arena.strange_clouds[-1].get("from", 0.0)) - float(arena.strange_clouds[-1].until) + z.life - z.wait) < 0.01)
-	_expect("ring on the globe", arena.controller._globe != null and arena.controller._globe._zones.any(func(m: Node3D) -> bool: return m.visible))
+	_expect("ring on the globe", _ringed())
 	_expect("named in the world at 300 m", _named())
 	await _still("300m")
 	_put(c + Vector3(500, 120, 860), c, sys)
 	await _wait(2.0)
 	_expect("named in the world at 1 km", _named())
 	await _still("1000m")
+	_put(c + Vector3(0, 100, 2300), c, sys)
+	await _wait(1.0)
+	_expect("silent past 2 km", not _named() and not _ringed())
+	_put(c + Vector3(0, 100, 1700), c, sys)
+	await _wait(1.0)
+	_expect("named and ringed at 1.7 km", _named() and _ringed())
+	if arena.galaxy:
+		# Systems share their numbers: the same spot in another one is empty.
+		for sy in arena.galaxy.data.systems:
+			if int(sy.id) != sys:
+				_put(c + Vector3(120, 40, 280), c, int(sy.id))
+				await _wait(2.0)
+				_expect("not there in another system", not z.is_visible_in_tree() and not _named() and not _ringed() and StrangeZone.line_at(_s) == "")
+				break
 	_put(c + Vector3(20, 5, 60), c, sys)
 	await _wait(2.0)
 	_expect("plate inside", StrangeZone.NAME in Clarity.plate_names)

@@ -157,6 +157,8 @@ func _ready() -> void:
 				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
+	else:
+		_ask_strange_clouds.rpc_id(1)   # joined late: what already hangs in space
 	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
 	if _smoke:
 		_run_smoke_test()
@@ -188,6 +190,11 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-labels=") and match_rules:
 			match_rules.take_label_shots(a.trim_prefix("--shot-labels="))
+		if a.begins_with("--strange-lan="):
+			var sl: Node = load("res://scripts/dev/strange_lan.gd").new()
+			sl.arena = self
+			sl.role = a.trim_prefix("--strange-lan=")
+			add_child(sl)
 		if a.begins_with("--strange-shots="):
 			var ss: Node = load("res://scripts/dev/strange_shots.gd").new()
 			ss.arena = self
@@ -3025,7 +3032,18 @@ func add_strange_cloud(at: Vector3, sys := -1) -> void:
 	# It hurts nobody before the dust shows (vision 23 Dec): the same moment
 	# as in _strange_cloud_fx.
 	strange_clouds.append({"pos": at, "from": _time + STRANGE_SEEN, "until": _time + Defs.STRANGE_CLOUD_TIME, "sys": sys})
-	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME, sys)
+	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME, sys, 0.0)
+
+
+## Someone who joins while such a zone is there must see what can hurt them
+## (vision 23 Dec): their game asks once its arena stands.
+@rpc("any_peer", "reliable")
+func _ask_strange_clouds() -> void:
+	if not multiplayer.is_server():
+		return
+	for c in strange_clouds:
+		var age: float = _time - (float(c.until) - Defs.STRANGE_CLOUD_TIME)
+		_strange_cloud_fx.rpc_id(multiplayer.get_remote_sender_id(), c.pos, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME, int(c.sys), age)
 
 
 func _step_strange_clouds(delta: float) -> void:
@@ -3055,11 +3073,13 @@ func _step_strange_clouds(delta: float) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _strange_cloud_fx(at: Vector3, r: float, life: float, sys: int) -> void:
-	var zone := StrangeZone.make(_fx_root, at, r, life, STRANGE_SEEN, sys)   # its words come with the dust too
+func _strange_cloud_fx(at: Vector3, r: float, life: float, sys: int, age: float) -> void:
+	if StrangeZone.has_one(self, at, sys):
+		return   # asked for just as it was made
+	var zone := StrangeZone.make(_fx_root, at, r, life, STRANGE_SEEN, sys, age)   # its words come with the dust too
 	if DisplayServer.get_name() == "headless":
 		return
-	ArtFx.strange_haze(zone, at, r, life, STRANGE_SEEN)   # seen in its own system only
+	ArtFx.strange_haze(zone, at, r, life - age, maxf(STRANGE_SEEN - age, 0.0))   # seen in its own system only
 
 
 ## Salvage chunks still drifting after breaking off (host): keeps

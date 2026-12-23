@@ -113,6 +113,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 900 tools/carry_lan.sh godot
 
+      - name: LAN late joiner (sees a strange warhead's zone that is already there)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 tools/strange_lan.sh godot
+
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 400 tools/host_leave_lan.sh godot

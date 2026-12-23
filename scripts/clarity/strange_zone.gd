@@ -17,13 +17,14 @@ var age := 0.0
 var label: Label3D
 
 
-static func make(parent: Node, at: Vector3, r: float, life_s: float, wait_s: float, sys_id: int) -> StrangeZone:
+static func make(parent: Node, at: Vector3, r: float, life_s: float, wait_s: float, sys_id: int, age_s := 0.0) -> StrangeZone:
 	var z := StrangeZone.new()
 	z.name = "StrangeZone"
 	z.radius = r
 	z.life = life_s
 	z.wait = wait_s
 	z.sys = sys_id
+	z.age = age_s
 	z.add_to_group("strange_zones")
 	parent.add_child(z)
 	z.global_position = at
@@ -34,6 +35,11 @@ static func make(parent: Node, at: Vector3, r: float, life_s: float, wait_s: flo
 	z.add_child(z.label)
 	z._process(0.0)
 	return z
+
+
+static func has_one(n: Node, at: Vector3, sys_id: int) -> bool:
+	return n.get_tree().get_nodes_in_group("strange_zones").any(func(z: StrangeZone) -> bool:
+		return z.sys == sys_id and z.global_position.distance_to(at) < 0.5 and not z.is_queued_for_deletion())
 
 
 func speaks() -> bool:
