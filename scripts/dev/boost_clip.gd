@@ -368,7 +368,10 @@ func _wave1_clip() -> void:
 			if Defs.MODULES[own.types[i]].has("weapon"):
 				Sfx.weapon(own.types[i], own.to_global(own.cell_pos(i)), 2.0)
 		await _phase("volley (level reference)", {}, 1.5)
+		var only := Array(OS.get_cmdline_user_args()).filter(func(a): return a.begins_with("--wave1-only="))
 		for w in ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"]:
+			if only and not w in only[0].get_slice("=", 1).split(","):
+				continue
 			_ship.shield_hp = 0.0
 			for a in _ship.shield_arc_hp.size():
 				_ship.shield_arc_hp[a] = 0.0
