@@ -13,9 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [ce187b98a9dde40a52d31d1b68010ad14a713362]
-        fight: ["Ranger*dense6:Ranger", "Vanguard*dense6:Vanguard", "Vanguard*dense12:Vanguard"]
-        part: [1, 2, 3, 4]
+        ref: [bdf99f7613858526d8a710a7ca31039ad176eb38]
+        fight: ["Ranger*dense6:Ranger", "Vanguard*dense6:Vanguard", "Vanguard:Vanguard"]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
