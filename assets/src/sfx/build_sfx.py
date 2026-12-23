@@ -703,7 +703,7 @@ far("take_drop", 1, -14.9)
 out("flight_low_loop", [[L(F("q", 243763), start=3.0, dur=6.4, pitch=0.9, hp=130, lp=1000)]], loop=True, peak=-6.0, tilt=(0.5, 0.4))
 out("flight_high_loop", [[L(F("q", 778358), start=3.0, dur=6.0, pitch=0.8, hp=200, lp=4500)]], loop=True, peak=-6.0, tilt=(0.4, 0.5))
 # The ship at rest around you, at your seat and (fuller) on foot: a ferry's engine heard from the stairs above it.
-out("ship_hum_loop", [[L(F("q", 74915), start=6.0, dur=12.4, pitch=0.75, hp=120, lp=1600, notch=(247.0, 296.0, 399.0, 797.0))]], loop=True, peak=-6.0, tilt=(0.5, 0.3))
+out("ship_hum_loop", [[L(F("q", 74915), start=6.0, dur=12.4, pitch=0.75, hp=120, lp=1600, notch=(198.0, 247.0, 296.0, 399.0, 645.0, 706.0, 797.0, 2231.0, 3198.0, 6396.0))]], loop=True, peak=-6.0, tilt=(0.5, 0.3))
 # A wreck's reactor running hot: a generator's drone with its electric buzz on top. The game swells it with the light
 # and raises its pitch over the last minute (combat_arena._hulk_hum).
 out("hulk_hum_loop", [[L(F("pt", 536509), start=20.0, dur=6.0, pitch=1.2, hp=200, lp=3000, sat=6, notch=(656.0, 240.0, 120.0)), L(F("e", 675760), start=4.0, dur=6.0, pitch=0.35, gain=-6, hp=250, lp=2500, sat=4)]], loop=True, peak=-4.0, tilt=(0.4, 0.5))
