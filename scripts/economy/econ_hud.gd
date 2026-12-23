@@ -308,7 +308,7 @@ func _process(delta: float) -> void:
 func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 	var scrip: float = float(view.snap.get("merchants", {}).get("scrip", {}).get(me.team, 0.0))
 	_list.add_child(_wrap_label(str(st[0]).to_upper(), Color("e8e4d8"), 20))
-	_list.add_child(_wrap_label("Your team: %d Scrip.   Y or Esc closes." % int(scrip), Color("d8d4c8")))
+	_list.add_child(_wrap_label("Your team: %s Scrip.   Y or Esc closes." % Items.num(scrip), Color("d8d4c8")))
 	_list.add_child(_wrap_label("Selling takes goods out of THIS ship's storage. Bought goods go into it, so fly them home to use them. This Exchange pays extra for %s and sells %s cheap." % [Items.label(st[2]), Items.label(st[3])], DIM, 13))
 	_list.add_child(_wrap_label("Ore is raw, as mined: it sells for less. Refine it at your Outpost (dock and unload) to get full-value Ferrite or Volatiles.", DIM, 13))
 	var held: Dictionary = Storage.current.view(s.ship_id) if Storage.current else {}
@@ -335,7 +335,7 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		name.text = Items.label(kind).capitalize() if Items.label(kind) == Items.label(kind).to_lower() else Items.label(kind)
 		name.custom_minimum_size = Vector2(150, 0)
 		grid.add_child(name)
-		for txt in ["%d" % int(have), "%.2f" % sp, ("%.2f" % bp) if bp > 0.0 else "not sold"]:
+		for txt in [Items.num(have), "%.2f" % sp, ("%.2f" % bp) if bp > 0.0 else "not sold"]:
 			var c := Label.new()
 			c.text = txt
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -364,7 +364,7 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 			prog = "   ·   your team: %d" % int(q[5].get(me.team, 0))
 		elif q[1] == "survey":
 			prog = "   ·   your team: %d / %d s" % [int(q[5].get(me.team, 0.0)), int(Merchants.SURVEY_TIME)]
-		_list.add_child(_wrap_label("%s   ·   %d Scrip   ·   %d:%02d left%s%s" % [q[2], int(q[3]), int(left) / 60, int(left) % 60, prog,
+		_list.add_child(_wrap_label("%s   ·   %s Scrip   ·   %d:%02d left%s%s" % [q[2], Items.num(q[3]), int(left) / 60, int(left) % 60, prog,
 			"   ·   dock here with the goods to turn in" if q[1] == "deliver" else ""]))
 	var next_q: float = float(st[7]) if st.size() > 7 else -1.0
 	if next_q >= 0.0:
@@ -677,7 +677,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 	x += _text(Vector2(x, y), label, DIM, 14) + 10
 	for m in EconDefs.SLICE:
 		_icon(Vector2(x + 7, y - 5), m, 13)
-		x += 18 + _text(Vector2(x + 18, y), "%d" % int(ref.get(m, 0.0)))
+		x += 18 + _text(Vector2(x + 18, y), Items.num(ref.get(m, 0.0)))
 		x += 14
 	var any_raw := false
 	for m in EconDefs.SLICE:
@@ -688,7 +688,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 		for m in EconDefs.SLICE:
 			if raw.get(m, 0.0) >= 1.0:
 				_icon(Vector2(x + 6, y - 5), m, 11, true)
-				x += 16 + _text(Vector2(x + 16, y), "%d" % int(raw[m]), DIM, 14) + 10
+				x += 16 + _text(Vector2(x + 16, y), Items.num(raw[m]), DIM, 14) + 10
 	return x
 
 
@@ -888,7 +888,7 @@ static func income_words(team_rate: float, home: Array, each: float, w: float, f
 
 ## The coin says it in play; holding Tab adds the word the yard uses.
 static func scrip_text(scrip: float, tab: bool) -> String:
-	return "%d Scrip" % int(scrip) if tab else "%d" % int(scrip)
+	return "%s Scrip" % Items.num(scrip) if tab else Items.num(scrip)
 
 
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:

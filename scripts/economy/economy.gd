@@ -857,7 +857,7 @@ func quote_design(team: int, d: Dictionary) -> Dictionary:
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
-	return {"value": value, "time": EconDefs.print_time(value), "cost": cost,
+	return {"have": team_refined(team), "value": value, "time": EconDefs.print_time(value), "cost": cost,
 		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
@@ -1132,10 +1132,14 @@ func _step_prints(delta: float) -> void:
 			continue
 		busy[j.team] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
+		j.short = ""
 		while j.next < j.order.size():
 			var c: Dictionary = j.costs[j.next]
 			var v := EconDefs.value_of(c)
-			if j.work < v or not team_can_pay(j.team, c):
+			if j.work < v:
+				break
+			if not team_can_pay(j.team, c):
+				j.short = _short_of(j.team, c)
 				break
 			team_pay(j.team, c)
 			j.work -= v
@@ -1150,6 +1154,18 @@ func _step_prints(delta: float) -> void:
 			j.ghosts = j.order.slice(j.next)
 			prints.erase(j)
 			_finish(j)
+
+
+## The material a print waits for: the one most of the part is short of.
+func _short_of(team: int, c: Dictionary) -> String:
+	var have := team_refined(team)
+	var worst := ""
+	var gap := 0.0
+	for m in c:
+		if float(c[m]) - float(have.get(m, 0.0)) > gap:
+			gap = float(c[m]) - float(have.get(m, 0.0))
+			worst = m
+	return worst
 
 
 func _next_value(j: Dictionary) -> float:
@@ -1697,10 +1713,10 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		return
 	if buy:
 		var got: float = merchants.buy(s, kind, n)
-		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
 	else:
 		var pay: float = merchants.sell(s, kind, n)
-		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 ## Trade at your own base (home_market.gd): n units of a kind, or with
@@ -1722,10 +1738,10 @@ func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void
 		_tell(peer, ("Bought %d value of materials" % int(got)) if got > 0.0 else "Not enough Scrip or storage room")
 	elif buy:
 		var got := home.buy(c.team, kind, n)
-		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
 	else:
 		var pay := home.sell(c.team, kind, n)
-		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 func _tell(peer: int, text: String) -> void:
@@ -1828,7 +1844,8 @@ func _snapshot() -> Dictionary:
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
-			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0)])
+			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate()])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]

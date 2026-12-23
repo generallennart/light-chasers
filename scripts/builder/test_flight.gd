@@ -65,7 +65,12 @@ static func way_back(layer: CanvasLayer) -> void:
 		if loose > 0:
 			var l := "%d PART%s LEFT BEHIND: not attached" % [loose, "" if loose == 1 else "S"]
 			var wl := f.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			c.draw_rect(Rect2((c.size.x - wl) * 0.5 - 8.0, 36, wl + 16.0, 22), Color(0.02, 0.035, 0.07, 0.85))
-			c.draw_string(f, Vector2((c.size.x - wl) * 0.5, 52), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("f0e442")))
+			# Pale with the warning sign: yellow is a team's colour in a match.
+			var lx := (c.size.x - wl) * 0.5 + 11.0
+			c.draw_rect(Rect2(lx - 30.0, 36, wl + 38.0, 22), Color(0.02, 0.035, 0.07, 0.85))
+			var tri := Vector2(lx - 14.0, 47.0)
+			c.draw_colored_polygon(PackedVector2Array([tri + Vector2(0, -8), tri + Vector2(8, 7), tri + Vector2(-8, 7)]), Color("e8e4d8"))
+			c.draw_string(f, tri + Vector2(-2, 6), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK)
+			c.draw_string(f, Vector2(lx, 52), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("e8e4d8")))
 	layer.add_child(c)
 	c.resized.connect(c.queue_redraw)
