@@ -729,6 +729,7 @@ func _draw() -> void:
 		for c in cards.size():
 			if _rects[c + 1].size.x > 0.0:
 				_card(c, font)
+	_sensed(font)
 	_shooters(font)
 	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
 		var c := idle_rect.get_center()
@@ -801,6 +802,37 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([tri + Vector2(0, -11), tri + Vector2(10, 8), tri + Vector2(-10, 8)]), Color(1, 1, 1, pulse))
 		draw_string(font, tri + Vector2(-2, 6), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
 		_label(font, tri + Vector2(16, 6), txt, Color(1, 1, 1, pulse), 17)
+
+
+## The Slug's sight (Skill.sensed): the ROOM an enemy is in, as a body in a
+## round smudge, on ships you can see and in every view that shows them big
+## enough. Rough on purpose: the room's middle, every 2 s, no name.
+func _sensed(font: Font) -> void:
+	if not arena.get("sensed"):
+		return
+	var col := Color("ff7a5c")
+	for id in arena.sensed:
+		var s = arena.ships.get(id)
+		if s == null or not s.alive or not s.visible or (s != mine and not Clarity.fog_sees(mine.global_position, s)):
+			continue
+		for i in VIEWS:
+			if _rects[i].size.x <= 0.0 or _tile_px(i, s) < 2.0:
+				continue
+			for part: int in arena.sensed[id]:
+				if part >= s.types.size():
+					continue
+				var p = _project(i, s.global_transform * s.cell_pos(part))
+				if p == null or not _rects[i].has_point(p):
+					continue
+				var r := clampf(_tile_px(i, s) * Unit.CELL, 12.0, 34.0)
+				draw_circle(p, r, Color(0.05, 0.02, 0.02, 0.55))
+				draw_circle(p, r, Color(col, 0.25))
+				draw_arc(p, r, 0, TAU, 32, col, 1.5)
+				draw_circle(p - Vector2(0, r * 0.32), r * 0.24, col)
+				draw_circle(p + Vector2(0, r * 0.3), r * 0.36, col)
+				var n: int = arena.sensed[id][part]
+				if n > 1:
+					_label(font, p + Vector2(r + 3, 5), "%d" % n, Color.WHITE, 15)
 
 
 func _tile_px(i: int, ship: Node) -> float:

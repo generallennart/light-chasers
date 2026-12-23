@@ -130,6 +130,41 @@ static func step_races(arena: Node) -> void:
 		arena.ships[id].air_eaters = drain.get(id, {})
 
 
+const SENSE_SECS := 2.0
+
+
+## The Slug's sight, for whoever is aboard the same ship as one: {ship id:
+## {part: people}}, the ROOM each enemy is in, never the spot or the name.
+## Every peer works it out from what it already has; fog is the drawer's job.
+static func sensed(arena: Node, peer: int) -> Dictionary:
+	var out := {}
+	var me = arena.crew.get(peer)
+	if me == null:
+		return out
+	var here := _aboard(me)
+	var slug := false
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		slug = slug or (here != 0 and c.team == me.team and race(c).has("sense") and _aboard(c) == here and float(c.get("dead", 0.0)) <= 0.0)
+	if not slug:
+		return out
+	for p in arena.crew:
+		if arena.crew[p].team == me.team:
+			continue
+		var w := at(arena, p)
+		if w.is_empty() or not arena.ships.has(w[0]):
+			continue
+		var parts: Array = ShipInterior.tiles(arena.ships[w[0]]).get(w[1], [])
+		if not parts.is_empty():
+			var on: Dictionary = out.get_or_add(w[0], {})
+			on[parts[0]] = int(on.get(parts[0], 0)) + 1
+	return out
+
+
+static func _aboard(c: Dictionary) -> int:
+	return int(c.walk) if int(c.get("walk", 0)) != 0 else int(c.get("ship", 0))
+
+
 ## A Zoltan dies: whoever of the others stands close is hurt, the ship and
 ## friends are not. Called before the dead one's place is forgotten.
 static func burst(arena: Node, peer: int) -> void:

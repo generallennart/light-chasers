@@ -811,6 +811,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
 		# Doors from anywhere only from a manned control room (G answer 28).
 		_call("lockdown", [_my().get("ship", 0)])
+	elif _is_key(event, "race") and _my().get("walk", 0) != 0 and Skill.race(_my()).has("seal"):
+		if arena.seal_wait > 0.0:
+			arena._tile_notice("CRYSTAL", "you can close a room again in %d s" % ceili(arena.seal_wait))
+		else:
+			_call("close_room", [])
 	elif (_is_key(event, "ladder_up") or _is_key(event, "ladder_down")) and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
@@ -2192,6 +2197,15 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
 			else: lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
+	# A Crystal's closed room, from either side; and the Crystal's own key.
+	var sealed: int = RoomSeal.near(ship, _walk_pos)
+	var seal_line := ""
+	if sealed >= 0:
+		var inside: bool = ship.sealed.get(Interior.tile_of(_walk_pos), -1) == sealed
+		seal_line = "CLOSED · nobody gets in for %d s%s" % [ceili(ship.seal_left.get(sealed, 0.0)), ", you can leave" if inside else ""]
+		lines.append(seal_line)
+	elif Skill.race(me).has("seal") and arena.seal_wait <= 0.0 and RoomSeal.room_at(ship, Interior.tile_of(_walk_pos)) >= 0:
+		lines.append("{race}: close this room for %d s, nobody gets in" % roundi(RoomSeal.SECS))
 	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  Hold {peek_deck}/{peek_up} deck below/above  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false
@@ -2202,7 +2216,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch else []
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and seal_line == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKED · you pass in %d s, boarders need %d s" % [roundi(Defs.LOCK_PASS), roundi(Defs.LOCK_BREAK)])

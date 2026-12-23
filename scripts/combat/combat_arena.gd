@@ -304,6 +304,10 @@ func _ready() -> void:
 		var rs: Node = load("res://scripts/dev/respawn_shots.gd").new()
 		rs.arena = self
 		add_child(rs)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--race-shots=")):
+		var lk: Node = load("res://scripts/dev/race_shots.gd").new()
+		lk.arena = self
+		add_child(lk)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--lock-shots=")):
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
@@ -1704,7 +1708,7 @@ func nearest_free_seat(s: Node, local: Vector3) -> String:
 func avatar_state(ship_id: int, local: Vector3, yaw: float, job := "") -> void:
 	var peer := _sender()
 	if crew.has(peer) and crew[peer].walk == ship_id:
-		if multiplayer.is_server() and _stopped_by_lock(peer, ship_id, local):
+		if multiplayer.is_server() and (_stopped_by_seal(peer, ship_id, local) or _stopped_by_lock(peer, ship_id, local)):
 			return
 		avatar_pos[peer] = [ship_id, local, yaw, job]
 
@@ -1754,6 +1758,60 @@ func _lock_opens(k: Vector4i) -> void:
 
 
 ## Host: does this step go through a LOCKED door of their own without the wait?
+func _stopped_by_seal(peer: int, ship_id: int, local: Vector3) -> bool:
+	var was: Array = avatar_pos.get(peer, [0, Vector3.ZERO])
+	var s = ships.get(ship_id)
+	if s == null or was[0] != ship_id or not RoomSeal.stops(s, Interior.tile_of(was[1]), Interior.tile_of(local)):
+		return false
+	_place_avatar.rpc(peer, ship_id, was[1])
+	return true
+
+
+## Crystal (RoomSeal): close the room this player stands in.
+@rpc("any_peer", "reliable")
+func close_room() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or not Skill.race(c).has("seal") or c.walk == 0 or not avatar_pos.has(peer) or _time < float(_seal_ready.get(peer, 0.0)):
+		return
+	var s = ships.get(c.walk)
+	var part := RoomSeal.room_at(s, Interior.tile_of(avatar_pos[peer][1])) if s else -1
+	if part < 0:
+		_tile_notice_to(peer, "NO ROOM HERE", "stand in a room, a corridor cannot be closed")
+		return
+	_seal_ready[peer] = _time + RoomSeal.COOL
+	log_event("room_closed", {"peer": peer, "ship": s.display_name(), "type": s.types[part]})
+	_seal_room.rpc(s.ship_id, part, peer)
+
+
+var _seal_ready: Dictionary = {}   # host: peer -> when they can again
+var sensed: Dictionary = {}        # Skill.sensed, the Slug's sight (this player)
+var _sense_in := 0.0
+var seal_wait := 0.0               # this player's own seconds until they can again
+
+
+@rpc("authority", "call_local", "reliable")
+func _seal_room(ship_id: int, part: int, peer: int) -> void:
+	if ships.has(ship_id):
+		RoomSeal.start(ships[ship_id], part)
+	if peer == multiplayer.get_unique_id():
+		seal_wait = RoomSeal.COOL
+
+
+## Every peer.
+func _step_seals(delta: float) -> void:
+	_sense_in -= delta
+	if _sense_in <= 0.0:
+		_sense_in = Skill.SENSE_SECS
+		sensed = Skill.sensed(self, multiplayer.get_unique_id())
+	seal_wait = maxf(0.0, seal_wait - delta)
+	for id in ships:
+		if not ships[id].seal_left.is_empty():
+			RoomSeal.step(ships[id], delta)
+
+
 func _stopped_by_lock(peer: int, ship_id: int, local: Vector3) -> bool:
 	var was: Array = avatar_pos.get(peer, [0, Vector3.ZERO])
 	var s = ships.get(ship_id)
@@ -2312,6 +2370,9 @@ func eva_enter_as(peer: int) -> void:
 	if ways.is_empty():
 		return
 	var w: Dictionary = ways[0]
+	if w.ship.sealed.has(w.tile):
+		_tile_notice_to(peer, "CLOSED", "crystal fills the way in for %d s" % ceili(w.ship.seal_left.get(w.ship.sealed[w.tile], 0.0)))
+		return
 	if not Hulk.ours(w.ship, e.team) and w.hatch and not e.has("forcing"):
 		# G 2026-12-10: boarding by an enemy hatch takes a long, visible
 		# forced entry; you cannot fight back meanwhile. Defenders are told
@@ -2731,6 +2792,7 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	if p.has("cell"):
 		# It lands in the room it struck.
 		tile = Interior.nearest_walkable(t, Vector3i(p.cell))
+	tile = RoomSeal.beside(t, tile)
 	var b: Dictionary = t.breaches.duplicate()
 	b[tile] = 0.0
 	t.breaches = b
@@ -3252,6 +3314,7 @@ func _physics_process(delta: float) -> void:
 		Scrap.step(self, delta)
 	_ship_alerts()
 	_boost_sounds()
+	_step_seals(delta)
 	_update_avatars()
 	_update_eva_nodes()
 	if DisplayServer.get_name() != "headless":
@@ -5966,6 +6029,27 @@ func _crew_test_races(fails: Array) -> void:
 		if s.stun.has(seat) == (r == "slug"):
 			fails.append("race: a stun on a %s at the %s: %s" % [r, seat, s.stun])
 	s.stun = {}
+	# Slug: its ship knows the room of an enemy aboard another ship, not more.
+	var far: Node = null
+	for id in ships:
+		if ships[id].team != crew[1].team and ships[id].alive:
+			far = ships[id]
+	if far:
+		var den := Interior.nearest_walkable(far, far.cells[0])
+		crew[9404] = {"team": far.team, "ship": 0, "seat": "", "walk": far.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		avatar_pos[9404] = [far.ship_id, Interior.tile_center(den), 0.0, ""]
+		for r in ["slug", "human"]:
+			c["race"] = r
+			var saw: Dictionary = Skill.sensed(self, 1).get(far.ship_id, {})
+			var room: int = Interior.tiles(far)[den][0]
+			if (int(saw.get(room, 0)) > 0) != (r == "slug"):
+				fails.append("race: with a %s aboard the sight shows %s" % [r, saw])
+		crew.erase(9404)
+		avatar_pos.erase(9404)
+	else:
+		fails.append("race: no enemy ship to look into")
+	_crew_test_seal(fails, s)
+	c = crew[1]
 	# The quiet farm: what a star's heat takes pays nothing, a hit pays.
 	c.ship = 0
 	c.seat = ""
@@ -5995,6 +6079,78 @@ func _crew_test_races(fails: Array) -> void:
 		avatar_pos.erase(1)
 	else:
 		avatar_pos[1] = at0
+
+
+## The Crystal's closed room: nobody in, everybody may leave, 8 s, then
+## again only after 90; a beam or pod comes out beside it.
+func _crew_test_seal(fails: Array, s: Node) -> void:
+	var locks: Dictionary = s.locked_doors
+	s.locked_doors = {}   # an earlier part of the test left them on
+	_seal_checks(fails, s)
+	s.locked_doors = locks
+
+
+func _seal_checks(fails: Array, s: Node) -> void:
+	for p in s.types.size():
+		if s.hp[p] <= 0.0:
+			continue
+		var t: Vector3i = Interior.nearest_walkable(s, s.cells[p])
+		if RoomSeal.room_at(s, t) != p:
+			continue
+		s.sealed = {t: p}
+		for q in Interior.tiles(s):
+			if p in Interior.tiles(s)[q]:
+				s.sealed[q] = p
+		var ways := RoomSeal.ways(s, p)
+		s.sealed = {}
+		if ways.is_empty():
+			continue
+		var c: Dictionary = crew[1]
+		c.ship = 0
+		c.seat = ""
+		_put_on_foot(1, s.ship_id, Interior.tile_center(ways[0][0]))
+		c = crew[1]
+		c.dead = 0.0
+		_seal_ready.erase(1)
+		c["race"] = "human"
+		close_room()
+		if not s.sealed.is_empty():
+			fails.append("seal: a Human closed a room")
+		c["race"] = "crystal"
+		close_room()
+		if s.sealed.get(ways[0][0], -1) != p:
+			fails.append("seal: the Crystal's room did not close")
+			return
+		var a := Interior.tile_center(ways[0][0])
+		var b := Interior.tile_center(ways[0][1])
+		var walk := func(from: Vector3, to: Vector3) -> bool:
+			var at := from
+			for i in 200:
+				at = Interior.move(s, at, (to - at).limit_length(0.05))
+			return Interior.tile_of(at) == Interior.tile_of(to)
+		if walk.call(b, a):
+			fails.append("seal: someone walked into the closed room")
+		if not walk.call(a, b):
+			fails.append("seal: someone inside could not leave")
+		avatar_pos[1] = [s.ship_id, b, 0.0, ""]
+		avatar_state(s.ship_id, a, 0.0)
+		if Interior.tile_of(avatar_pos[1][1]) != ways[0][1]:
+			fails.append("seal: the host took a position inside the closed room")
+		if s.sealed.has(RoomSeal.beside(s, ways[0][0])):
+			fails.append("seal: a beam comes out inside the closed room")
+		RoomSeal.step(s, RoomSeal.SECS - 0.5)
+		var held: bool = not s.sealed.is_empty()
+		RoomSeal.step(s, 0.6)
+		if not held or not s.sealed.is_empty() or not walk.call(b, a):
+			fails.append("seal: it did not hold 8 s and then open")
+		avatar_pos[1] = [s.ship_id, a, 0.0, ""]
+		close_room()
+		if not s.sealed.is_empty():
+			fails.append("seal: closed again before 90 s")
+		_seal_ready.erase(1)
+		seal_wait = 0.0
+		return
+	fails.append("seal: no room to close")
 
 
 ## Mending from outside (EvaMend): plating three times as fast as inside,

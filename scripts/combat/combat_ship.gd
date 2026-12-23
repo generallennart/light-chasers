@@ -132,6 +132,8 @@ var locked_doors: Dictionary = {}
 var thrift: Dictionary = {}
 var air_eaters: Dictionary = {}
 var worn: Dictionary = {}
+var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
+var seal_left: Dictionary = {}    # {part: seconds}
 var wearing := false   # what hurts right now is the system itself
 var door_work: Dictionary = {}   # the second value is how fast (Skill), or false
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):

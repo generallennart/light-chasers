@@ -325,17 +325,21 @@ static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vec
 	for to in [from + step, from + Vector3(step.x, 0, 0), from + Vector3(0, 0, step.z)]:
 		if to.distance_squared_to(from) < 0.000001:
 			continue
-		if can_stand(s, to) and (friendly or not door_blocks(s, tile_of(from), tile_of(to))):
+		if can_stand(s, to) and _may(s, tile_of(from), tile_of(to), friendly):
 			return to
 	var funnel := _funnel(s, from, step)
-	if funnel != from and can_stand(s, funnel) and (friendly or not door_blocks(s, tile_of(from), tile_of(funnel))):
+	if funnel != from and can_stand(s, funnel) and _may(s, tile_of(from), tile_of(funnel), friendly):
 		return funnel
 	# Snagged on a machine corner: slide sideways toward the middle of the
 	# 1 m lane you are walking along.
 	var lane := _lane(from, step)
-	if lane != from and can_stand(s, lane) and (friendly or not door_blocks(s, tile_of(from), tile_of(lane))):
+	if lane != from and can_stand(s, lane) and _may(s, tile_of(from), tile_of(lane), friendly):
 		return lane
 	return from
+
+
+static func _may(s: Node, a: Vector3i, b: Vector3i, friendly: bool) -> bool:
+	return (friendly or not door_blocks(s, a, b)) and not RoomSeal.stops(s, a, b)
 
 
 static func _lane(from: Vector3, step: Vector3) -> Vector3:
@@ -379,7 +383,7 @@ static func _funnel(s: Node, from: Vector3, step: Vector3) -> Vector3:
 static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 	var t := tile_of(from)
 	var n := t + Vector3i(0, dir, 0)
-	if not walkable(s, n) or not connected(s, t, n):
+	if not walkable(s, n) or not connected(s, t, n) or RoomSeal.stops(s, t, n):
 		return from
 	var to := tile_center(n)
 	to.x = from.x
