@@ -3631,8 +3631,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			# burst itself says which weapon family landed (ArtFx.hull_hit).
 			var hs = ships.get(target_ship)
 			var nrm := Vector3.UP
+			var harmless: bool = ArtFx.weapon_class(weapon)[0] == "switch"   # ion, EMP: no soot, no warm marker
 			if hs and is_instance_valid(hs):
-				HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
+				if not harmless:
+					HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
 				nrm = pos - hs.global_position
 			ArtFx.hull_hit(_fx_root, pos, nrm, weapon, dmg, col, big, broke)
 			# Sound by what the shot did: its part family's break sound, or a
@@ -3649,7 +3651,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_HULL:
 			# Far away the family burst is small: one soft marker in the
 			# shooter's colour keeps the hit visible (impact_flash min_px).
-			_flash(pos, col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
+			_flash(pos, col if ArtFx.weapon_class(weapon)[0] == "switch" else col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
 		IMPACT_SHIELD:
 			_flash(pos, Color(0.6, 0.55, 1.0, 0.8), 1.4 * Clarity.FX, 0.35)
 		IMPACT_ROCK:
@@ -3713,34 +3715,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 				CameraShake.request(pos, 0.4, 12.0, "broke")
 
 
-var _float_stack := {}
-
-## How many pixels above pos a word clears the locked target's bracket and its
-## TARGET line (it was printed through both and the aiming cross).
-func _above_target(pos: Vector3) -> float:
-	var br := Clarity.bracket_now()
-	if not br.has_area():
-		return 0.0
-	var at := Vector2.INF
-	if Clarity.split() and controller._split != null and controller._split.visible:
-		var sp = controller._split._project(0, pos)
-		if sp != null:
-			at = sp
-	elif get_viewport().get_camera_3d() != null:
-		at = get_viewport().get_camera_3d().unproject_position(pos)
-	if not br.grow(30.0).has_point(at):
-		return 0.0
-	var top := br.position.y
-	if Clarity.target_label_rect.end.y > br.position.y - 40.0 and Clarity.target_label_rect.end.y < br.get_center().y:
-		top = minf(top, Clarity.target_label_rect.position.y)
-	var y := maxf(top - 16.0, 40.0)
-	var inc: Rect2 = controller._incoming_rect
-	if inc.has_area() and y > inc.position.y - 14.0 and y < inc.end.y + 14.0:
-		y = maxf(inc.position.y - 18.0, 40.0)   # INCOMING stays readable
-	return maxf(0.0, at.y - y)
-
-
-func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0, min_px := 0.0) -> void:
+func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0) -> void:
 	var l := Label3D.new()
 	# Texts on the same ship within a second stack upward instead of overlapping.
 	var now := Time.get_ticks_msec() / 1000.0
@@ -3755,19 +3730,6 @@ func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship :
 	l.fixed_size = true
 	l.pixel_size = 0.0008 * scale * (0.5 if Clarity.split() else 1.0)
 	l.font_size = 40
-	if min_px > 0.0:
-		# Words, not numbers: readable in the main view, whatever its field of
-		# view (the pilot's drew them 6 px high), and not in the target window.
-		var fov := 70.0
-		var cam := get_viewport().get_camera_3d()
-		if Clarity.split() and controller._split != null and controller._split.visible:
-			fov = controller._split._cams[0].fov
-		elif cam != null:
-			fov = cam.fov
-		var one := 40.0 * l.pixel_size * 0.7 / (2.0 * tan(deg_to_rad(fov) * 0.5)) * get_viewport().get_visible_rect().size.y
-		l.pixel_size *= maxf(1.0, min_px / maxf(one, 0.1))
-		l.layers = Clarity.LAYER_FAR
-		l.offset.y += _above_target(pos) / maxf(maxf(one, min_px) / 40.0, 0.01)
 	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.9)
 	l.modulate = col
@@ -5548,6 +5510,16 @@ func _run_crew_test() -> void:
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
 			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
+	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
+	# ship, never on it, one row each, the same words once.
+	var hb := Rect2(600, 300, 80, 80)
+	for hcase in 4:
+		var hw_taken := func(q: Rect2) -> bool: return hcase > 0 and q.position.x > 680.0 or hcase > 1 and q.end.x < 600.0 or hcase > 2 and q.position.y > 380.0
+		if HitWords.place(hb, Vector2(140, 44), Vector2(1280, 720), hw_taken).intersects(hb):
+			fails.append("hit words: on the ship they are about (case %d)" % hcase)
+	var hr: Array = HitWords.put(HitWords.put([], "EMP · SYSTEMS OFF\nCREW STUNNED", Color.WHITE, 10.0), "CREW STUNNED", Color.WHITE, 10.5)
+	if hr.size() != 2 or HitWords.put(hr, "FIRE", Color.WHITE, 13.0).size() != 1:
+		fails.append("hit words: the same words once, old rows gone")
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
 	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":

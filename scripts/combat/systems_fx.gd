@@ -12,6 +12,7 @@ var _ring: MeshInstance3D
 var _ring_mat: StandardMaterial3D
 var _probes: Dictionary = {}   # type -> Node3D
 var _arena: Node
+var _wards := []               # parts that are bomb wards, [-1] = none
 
 
 func _ready() -> void:
@@ -113,10 +114,26 @@ func _on_hook_freed(ship_id: int, from: Vector3, to: Vector3, why: int) -> void:
 			tail.queue_free())
 
 
+## The bomb ward's ring of pylons glows while it can stop a bomb and is dark
+## while it recharges.
+func _show_ward() -> void:
+	if _wards.is_empty():
+		for i in ship.types.size():
+			if Defs.MODULES[ship.types[i]].get("ward", false):
+				_wards.append(i)
+		if _wards.is_empty():
+			_wards.append(-1)
+	for i in _wards:
+		if i >= 0 and ship.hp[i] > 0.0 and ship._parts[i].glow:
+			ship._parts[i].glow.visible = ship.is_online(i) and ShipSystems.ward_left(ship, i) <= 0.0
+
+
 func _process(_delta: float) -> void:
 	if ship == null or _arena == null:
 		return
 	var alive: bool = ship.alive
+	HullLeaks.tend(ship)
+	_show_ward()
 	# Walking inside this ship (cutaway on): its tether and hook line start
 	# on a deck above your head and crossed the whole interior view as a
 	# wide bright band. Like the hull they then show only in the OUTSIDE

@@ -343,16 +343,16 @@ const WEAPONS := {
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
 		"charge": 6.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 10.0, "splash": 0.0,
-		"effect": "ion", "size": [0.32, 0.9]},
+		"effect": "ion", "look": "ion", "size": [0.32, 0.9]},
 	# EMP torpedo: slow, point defence can shoot it. On a shield it reaches the
 	# generator and switches it off; on hull it switches off everything near.
 	# No hull damage (G). The stunner variant also stuns crew at stations.
 	"emp":    {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 16.0, "range": 700.0, "fuel": 2.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 16.0, "effect": "emp", "size": [0.5, 1.0]},
+		"hp": 16.0, "effect": "emp", "look": "emp", "size": [0.5, 1.0]},
 	"stunner": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 18.0, "range": 700.0, "fuel": 2.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 16.0, "effect": "emp", "stun": true, "size": [0.5, 1.0]},
+		"hp": 16.0, "effect": "emp", "stun": true, "look": "stun_emp", "size": [0.5, 1.0]},
 	# Halberd beam (FTL): instant, sweeps a line of rooms. Gets through one
 	# shield layer at half damage; two or more layers stop it (one is stripped).
 	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
@@ -372,10 +372,10 @@ const WEAPONS := {
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
 	"firebomb": {"type": Dmg.ROCKET, "damage": 15.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
 		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
-		"hp": 12.0, "effect": "fire", "ammo": "charge", "size": [0.55, 1.1]},
+		"hp": 12.0, "effect": "fire", "ammo": "charge", "look": "firebomb", "size": [0.55, 1.1]},
 	"breachbomb": {"type": Dmg.ROCKET, "damage": 40.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
 		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
-		"hp": 12.0, "effect": "breach", "ammo": "charge", "size": [0.55, 1.1]},
+		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
 	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,

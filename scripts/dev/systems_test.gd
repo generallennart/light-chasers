@@ -81,7 +81,18 @@ func _p(weapon: String, owner: Node, seat := "gun1") -> Dictionary:
 	return {"weapon": weapon, "owner": owner.ship_id, "team": owner.team, "seat": seat}
 
 
+## Every gun has a look of its own in flight and at the hit (vision, 23 Dec):
+## none may quietly pass as a laser.
+func _looks_guard() -> void:
+	for w: String in Defs.WEAPONS:
+		var owed: bool = w in ShotLook.LOOK_OWED
+		_check(ShotLook.borrowed(w) == owed, "%s: %s" % [w, "still owed a look" if owed else "has its own look in flight"])
+		if not owed and not Defs.WEAPONS[w].has("kind") and not "laser" in w:
+			_check(ArtFx.weapon_class(w)[0] != "laser", w + ": does not hit like a laser")
+
+
 func _run() -> void:
+	_looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
 	var a = pr[0]
@@ -124,7 +135,7 @@ func _run() -> void:
 	b._unpack_ion()   # what a client makes of the synced bytes
 	_check(secs0 >= 3 and absi(ShipSystems.off_secs(b, r) - secs0) <= 1 and ShipSystems.off_cause(b, r) == "EMP", "every peer reads OFF %d s and the cause EMP" % secs0)
 	var word := ShipSystems.off_words(b, range(b.types.size()))
-	_check(word.contains(" SYSTEMS OFF ") and word.ends_with(" s"), "the word after an EMP: " + word)
+	_check(word == "SYSTEMS OFF", "the word after an EMP: " + word)
 	_check(b.offline_note("helm").begins_with("OFF ") and not "Hull" in b.offline_note("helm"), "the crew's line: " + b.offline_note("helm"))
 	# --- Stunner: stations lose control.
 	var h := -1
