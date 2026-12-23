@@ -4622,6 +4622,116 @@ func run_sweep_guard() -> void:
 	get_tree().quit(0 if fails == 0 else 1)
 
 
+## --shade-guard (with --system-types=T,T,T, T a flare, nova or eruption star):
+## real flights under the real rule. A ship lies still on a route or in the
+## rock ring, a blast is announced; the pilot reads for 3 s and then flies
+## where SHADE points, cruise held while it is far. Whoever is shown the arrow
+## must be in the shade in time with a whole hull; the others get words only.
+func run_shade_guard() -> void:
+	await get_tree().create_timer(6.0).timeout
+	var ph = galaxy.phenomena
+	var sy := {}
+	var kind := ""
+	for x in galaxy.data.systems:
+		for e in [["flares", "flare"], ["novae", "nova"], ["lbv", "lbv"]]:
+			if sy.is_empty() and x.homes.is_empty() and e[0] in SystemTypes.T[x.type].effects:
+				sy = x
+				kind = e[1]
+	var fails := 0
+	var shown := 0
+	var starts: Array = []
+	if not sy.is_empty():
+		var path: Array = []
+		var to: Vector3 = sy.get("station", sy.jumps[sy.links[-1]])
+		GalaxyGen.route_len(sy, sy.jumps[sy.links[0]], to, true, -1.0, 1500.0, path)
+		for k in 4:
+			starts.append(path[int((k + 0.5) / 4.0 * (path.size() - 1))])
+		for f in sy.features:
+			if f.kind == "belt" and starts.size() < 6:
+				var an: float = float(f.arcs[0][0]) + float(f.arcs[0][1]) * 0.5
+				for k in [0.15, 0.5]:
+					starts.append(Vector3(cos(an), 0, sin(an)) * lerpf(float(f.inner), float(f.radius), k))
+		for p in sy.planets.slice(0, 2):   # beside a world, on its sunny side
+			var pp: Vector3 = GalaxyGen.planet_pos(p, ph.clock())
+			starts.append(pp - pp.normalized() * (float(p[1]) * 1.6 + 1500.0))
+	if "--shade-quick" in OS.get_cmdline_user_args():   # CI: one start on the route, one beside a world
+		starts = [starts[0], starts[-1]] if starts.size() > 2 else starts
+	var key := "%d:%s" % [int(sy.get("id", -1)), kind]
+	for n in starts.size():
+		for name in ["Dart", "Vanguard"]:
+			ph._events[key] = {"next": INF, "warned": false}
+			ph._alerts.erase(int(sy.id))
+			var id: int = arena.spawn_ship_at(0, name, {}, sy.offset + (starts[n] as Vector3), 0.0, int(sy.id))
+			await get_tree().create_timer(0.3).timeout
+			var s = arena.ships[id]
+			s.set_meta("test_helm", {"pilot": 1, "lock": false, "volley": 0, "move": Vector3.ZERO})
+			galaxy.place(s, int(sy.id), sy.offset + (starts[n] as Vector3))
+			s.velocity = Vector3.ZERO
+			await get_tree().create_timer(0.5).timeout
+			var hp0 := 0.0
+			for h in s.hp:
+				hp0 += maxf(h, 0.0)
+			ph._events[key] = {"next": clock + 60.0, "warned": false}
+			var hit := clock + 60.0
+			var first := ""
+			var est := INF
+			var there := -1.0
+			var lost := -1.0
+			var words := ""
+			var m0 := 0.0
+			var us := 0
+			while clock < hit - 0.1 and is_instance_valid(s) and s.alive:
+				var u0 := Time.get_ticks_usec()
+				ShadeWay.update(galaxy, s)
+				us = maxi(us, Time.get_ticks_usec() - u0)
+				var t := clock - (hit - 60.0)
+				if ShadeWay.active and first == "" and t > 1.0:
+					first = "arrow" if ShadeWay.arrow else ("safe" if ShadeWay.safe else "none")
+					est = ShadeWay.need
+					words = ShadeWay.line()
+					m0 = ShadeWay.way_m
+				if first == "arrow" and not ShadeWay.arrow and lost < 0.0 and there < 0.0:
+					lost = t
+				if ShadeWay.safe and there < 0.0:
+					there = t
+				var inp := {"pilot": 1, "lock": false, "volley": 0, "move": Vector3.ZERO}
+				if t > ShadeWay.REACT and ShadeWay.arrow and not ShadeWay.safe:
+					var to: Vector3 = ShadeWay.point - s.global_position
+					var last: bool = ShadeWay.point.distance_to(ShadeWay.goal) < 1.0
+					var v: float = s.velocity.length()
+					var go: bool = not last or v < sqrt(2.0 * maxf(s.fwd_accel, 5.0) * 0.6 * to.length())
+					if to.length() > 25.0:
+						inp["heading"] = to.normalized()
+						inp.move = Vector3(0, 0, -1.0 if go else 0.0)
+						inp["cruise"] = (not last and to.length() > 300.0) or to.length() > ShadeWay.HAND_M + v * 1.3
+				s.set_meta("test_helm", inp)
+				if "--shade-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 240 == 0:
+					print("SHADE .. T-%.0f pt-goal %.0f goal-c %.0f v %.0f way %.0f need %.0f arrow %s safe %s cruise %s '%s'" % [hit - clock, ShadeWay.point.distance_to(ShadeWay.goal), (ShadeWay.goal - sy.offset).distance_to(ShadeWay._c), s.velocity.length(), ShadeWay.way_m, ShadeWay.need, ShadeWay.arrow, ShadeWay.safe, s.cruise_state, s.jump_note])
+				await get_tree().physics_frame
+			var lives: bool = is_instance_valid(s) and s.alive
+			var end_safe: bool = lives and ph.in_shadow(sy, s)
+			await get_tree().create_timer(1.0).timeout
+			var hp1 := 0.0
+			if is_instance_valid(s):
+				for h in s.hp:
+					hp1 += maxf(h, 0.0)
+			var ok: bool = first != "" and lives
+			if first == "arrow":
+				shown += 1
+				ok = ok and end_safe and hp1 > hp0 * 0.9
+			elif first == "none":
+				ok = ok and "no shade near" in words
+			if not ok:
+				fails += 1
+			print("SHADE GUARD %s: %s %d at %.0f km: %s, %.1f km, needs %.0f s, there after %.0f s, lost %.0f, in shade at the hit %s, hull %.0f%%, %.1f ms at most, '%s'" % ["ok" if ok else "FAIL", name, n, (starts[n] as Vector3).length() / 1000.0, first, m0 / 1000.0, est, there, lost, end_safe, 100.0 * hp1 / hp0, us / 1000.0, words])
+			if is_instance_valid(s):
+				galaxy.place(s, int(sy.id), sy.offset + Vector3(0, -GalaxyGen.radius_of(sy), 0))
+	if shown == 0:
+		fails += 1
+	print("SHADE GUARD %s, %d arrows" % ["PASS" if fails == 0 else "FAIL (%d)" % fails, shown])
+	get_tree().quit(0 if fails == 0 else 1)
+
+
 ## A ship the bots fly, left in the jet's swept path, gets out by itself.
 func _sweep_bot(sy: Dictionary, design: String, share: float, got: Array) -> void:
 	var R := GalaxyGen.radius_of(sy)
@@ -4730,6 +4840,105 @@ func _shot_sweep(what: String) -> void:
 	print("[shot] sweep: no microquasar or pulsar in this galaxy")
 
 
+## --shot-shade=CASE[,turn][,fight][,due=S][,ship=NAME]: a blast announced at
+## the first flare, nova or eruption star that is no home. CASE: planet (the
+## shade behind a world), rock, in (you hide already), none (nothing in
+## reach). "turn" looks away from the shade, "fight" puts a locked foe ahead,
+## "fire" makes it shoot at you.
+func _shot_shade(what: String) -> void:
+	var opts := what.split(",")
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	var left := 42.0
+	for o in opts:
+		if o.begins_with("due="):
+			left = float(o.trim_prefix("due="))
+		if o.begins_with("ship=") and s != null:
+			var nid: int = arena.spawn_ship_at(s.team, o.trim_prefix("ship="), {}, s.global_position + Vector3(0, 300, 0), 0.0, int(s.system))
+			await get_tree().create_timer(0.5).timeout
+			s = arena.ships[nid]
+			me["ship"] = nid
+			me["seat"] = "helm"
+	if s != null and arena.economy:
+		arena.economy.jumps_left[s.ship_id] = 2   # fuel aboard: "jump out" is true
+	var ph = galaxy.phenomena
+	for sy in galaxy.data.systems:
+		var kind := ""
+		for e in [["flares", "flare"], ["novae", "nova"], ["lbv", "lbv"]]:
+			if e[0] in SystemTypes.T[sy.type].effects:
+				kind = e[1]
+		if kind == "" or not sy.homes.is_empty() or s == null:
+			continue
+		var R := GalaxyGen.radius_of(sy)
+		var best := Vector3.ZERO
+		var score := -INF
+		var goal := Vector3.ZERO
+		for n in 48:
+			var a := TAU * n / 12.0
+			var at: Vector3 = Vector3(cos(a), 0.0, sin(a)) * R * [0.45, 0.6, 0.75, 0.9][n / 12]
+			if galaxy.phenomena.shadow_why(sy.offset + at, int(sy.id)) != "" or Phenomena.grit_at(sy, at, clock):
+				continue
+			galaxy.place(s, int(sy.id), sy.offset + at)
+			var sh: Array = ph.shelter_for(sy, s, ShadeWay.NEAR_M, opts[0] != "rock")
+			if sh.is_empty() or (opts[0] in ["planet", "rock"] and (sh[2] == "rock") != (opts[0] == "rock")):
+				continue
+			var d: float = sh[1]
+			var v: float = d if opts[0] == "none" else -absf(d - (8000.0 if opts[0] == "planet" else 900.0))
+			if v > score:
+				score = v
+				best = at
+				goal = sh[0]
+		if score == -INF:
+			continue
+		if opts[0] == "in":
+			best = goal
+		if "fight" in opts:   # no cruise in a fight: lit, just beside a small world's shadow
+			var worlds: Array = sy.planets.duplicate()
+			worlds.sort_custom(func(m: Array, n: Array) -> bool: return float(m[1]) < float(n[1]))
+			for k in worlds.size() * 4:
+				var w: Array = worlds[k / 4]
+				var pc: Vector3 = GalaxyGen.planet_pos(w, clock)
+				var side := pc.cross(Vector3.UP).normalized().rotated(pc.normalized(), k % 4 * PI / 2.0)
+				goal = pc + pc.normalized() * (float(w[1]) * 1.3 + 500.0)
+				best = goal + side * (float(w[1]) * 1.4 + 350.0)
+				galaxy.place(s, int(sy.id), sy.offset + best)
+				if not ph.in_shadow(sy, s):
+					break
+		galaxy.place(s, int(sy.id), sy.offset + best)
+		var look: Vector3 = goal if opts[0] in ["planet", "rock"] else Vector3.ZERO
+		s.look_at(sy.offset + (best * 2.0 - look if "turn" in opts else look) + Vector3(0, 1, 0), Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		if _hud:
+			_hud.shot_sys = int(sy.id)
+		if "fight" in opts:
+			var foe: int = arena.spawn_ship_at(1, "Ranger", {}, s.global_position - s.global_basis.z * 220.0 + s.global_basis.x * 30.0, 0.0, int(sy.id))
+			await get_tree().create_timer(0.3).timeout
+			arena.ships[foe].set_meta("shot_hold", arena.ships[foe].global_position)
+			arena.ships[foe].look_at(s.global_position, Vector3.UP)
+			s.target_id = foe
+			s.target_module = 0
+			arena.controller._lock_on = true
+			if "fire" in opts:
+				_shot_foe_fires(arena.ships[foe], s)
+		ph._events["%d:%s" % [int(sy.id), kind]] = {"next": clock + 60.0, "warned": false}
+		await get_tree().create_timer(60.0 - left).timeout
+		print("[shot] shade in %s (%s): line '%s', arrow %s '%s' needs %.0f s, alive %s" % [sy.name, sy.type, ShadeWay.line(), ShadeWay.arrow, ShadeWay.plate(), ShadeWay.need, s.alive])
+		return
+	print("[shot] shade: no such place in this galaxy")
+
+
+func _shot_foe_fires(foe: Node, at: Node) -> void:
+	var n := 1
+	while is_instance_valid(foe) and is_instance_valid(at) and foe.alive and at.alive:
+		foe.target_id = at.ship_id
+		foe.target_module = 0
+		foe.set_meta("test_helm", {"pilot": 1, "lock": true, "volley": n, "move": Vector3.ZERO})
+		foe.inputs["gun1"] = {"aim": (at.global_position - foe.global_position).normalized(), "volley": n}
+		n += 1
+		await get_tree().create_timer(0.2).timeout
+
+
 ## --shot-place=TYPE,OUT[,UP]: your ship in the first system of that type, OUT of
 ## its radius from the star (UP: at that share of the plane's height limit),
 ## nose past the star (stills of the plate lines).
@@ -4826,6 +5035,105 @@ func _shot_clear_way(what: String) -> void:
 		print("[shot] clear way %.0f%% in a region, %s in %s (%s): '%s' %s, goal %s, crawl line '%s'" % [ClearWay.share_blocked(galaxy) * 100.0, k, sy.name, sy.type, ClearWay.plate(), "up" if ClearWay.active else "MISSING", ClearWay.goal_kind, ClearWay.crawl_line()])
 		return
 	print("[shot] clear way: no %s region in this galaxy" % k)
+
+
+## --shot-labels=PREFIX: the world labels of every system in this galaxy (the
+## clarity sweep), two stills each: "gate" as you arrive, "near" beside the
+## biggest region, looking at the star. PREFIX-TYPE-gate.png / -near.png;
+## prints what the labels say and any that touch each other or the HUD.
+func take_label_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null:
+		return
+	_shot_keep_whole(s)
+	for sy in galaxy.data.systems:
+		var R := GalaxyGen.radius_of(sy)
+		var gate: Vector3 = sy.jumps[sy.links[0]]
+		var spots := {"gate": gate - gate.normalized() * GalaxyGen.ARRIVE_IN}
+		var big := {}
+		for f in sy.features:
+			if f.get("pos") is Vector3 and (f.pos as Vector3).length() > R * 0.1 and float(f.get("radius", 0.0)) > float(big.get("radius", 0.0)):
+				big = f
+		var c: Vector3 = big.pos if not big.is_empty() else gate.rotated(Vector3.UP, 2.0) * 0.6
+		var off := c.normalized() * (float(big.get("radius", 0.0)) * 1.15 + 600.0)
+		spots["near"] = c + off.rotated(Vector3.UP, 0.5)
+		for k: String in spots:
+			var at: Vector3 = sy.offset + (spots[k] as Vector3)
+			galaxy.place(s, int(sy.id), at)
+			s.look_at(sy.offset, Vector3.UP)
+			s.velocity = Vector3.ZERO
+			s.set_meta("shot_hold", at)
+			if _hud:
+				_hud.shot_sys = int(sy.id)
+			await get_tree().create_timer(4.0).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s-%s-%s.png" % [prefix, sy.type, k])
+			print("[labels] %s %s: %s%s" % [sy.type, k, " | ".join(galaxy.label_texts()), "" if galaxy.label_faults().is_empty() else "   FAULTS: " + ", ".join(galaxy.label_faults())])
+	get_tree().quit()
+
+
+## --shot-glare=PREFIX: in a hot star's glare, 1300 m, 300 m and -20 m from the
+## edge of a radiation cloud (--system-types=common,black_widow,common).
+## PREFIX-far|near|in.png and GLARE GUARD: the plate says STAR GLARE, then both,
+## and RADIATION the moment the ship is in the cloud.
+func take_glare_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var s = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var spot := _glare_spot()
+	if s == null or spot.is_empty():
+		print("GLARE GUARD FAIL: no ship, or no radiation cloud in a star's glare")
+		get_tree().quit()
+		return
+	_shot_keep_whole(s)
+	var bad: Array = []
+	for c: Array in [["far", 1300.0, ["STAR GLARE"]], ["near", 300.0, ["STAR GLARE", "RADIATION NEAR"]], ["in", -20.0, ["RADIATION"]]]:
+		var at: Vector3 = spot.sy.offset + spot.edge + spot.out * float(c[1])
+		galaxy.place(s, int(spot.sy.id), at)
+		s.look_at(spot.sy.offset + spot.mid, Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", at)
+		await get_tree().create_timer(2.5).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s-%s.png" % [prefix, c[0]])
+		if Clarity.plate_names != c[2]:
+			bad.append("%s reads %s" % [c[0], Clarity.plate_names])
+	print("GLARE GUARD %s" % ("PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad)))
+	get_tree().quit()
+
+
+## The edge of a radiation cloud, with clear glare for 1300 m outside it.
+const BODY_WARN := preload("res://scripts/clarity/body_warn.gd")
+func _glare_spot() -> Dictionary:
+	var now: float = galaxy.phenomena.clock()
+	for sy in galaxy.data.systems:
+		for f in sy.features:
+			if str(f.kind) != "radiation":
+				continue
+			var mid := GalaxyGen.feature_pos(f, now)
+			for k in 24:
+				var out := Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 24.0)
+				var d: float = float(f.radius)
+				while d > 0.0 and not CloudShape.inside(f, out * d):
+					d -= 5.0
+				var free := true
+				for m: float in [1300.0, 300.0]:
+					var p := mid + out * (d + m)
+					free = free and BODY_WARN.whole_line(sy, p).begins_with("STAR GLARE") and p.length() > float(GalaxyGen.star_of(sy).get("heat", 0.0)) * 1.2 \
+						and not sy.features.any(func(o: Dictionary) -> bool: return o != f and o.get("pos") is Vector3 and p.distance_to(GalaxyGen.feature_pos(o, now)) < float(o.get("radius", 0.0)) + 600.0)
+				if free:
+					return {"sy": sy, "mid": mid, "out": out, "edge": mid + out * d}
+	return {}
+
+
+## Dev stills: what burns or rots there does not break the ship.
+func _shot_keep_whole(s: Node) -> void:
+	var whole: Array = Array(s.hp).duplicate()
+	while is_instance_valid(s) and s.alive:
+		for i in mini(whole.size(), s.hp.size()):
+			s.hp[i] = whole[i]
+		await get_tree().physics_frame
 
 
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
@@ -5183,6 +5491,8 @@ func take_galaxy_shots(prefix: String) -> void:
 				await get_tree().create_timer(2.0).timeout
 				break
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-shade="):
+			await _shot_shade(a.trim_prefix("--shot-shade="))
 		if a.begins_with("--shot-place="):
 			await _shot_place(a.trim_prefix("--shot-place="))
 		if a.begins_with("--shot-sweep="):

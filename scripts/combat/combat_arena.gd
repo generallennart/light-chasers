@@ -186,12 +186,18 @@ func _ready() -> void:
 			pp.out_path = a.trim_prefix("--perf=")
 			add_child(pp)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-labels=") and match_rules:
+			match_rules.take_label_shots(a.trim_prefix("--shot-labels="))
+		if a.begins_with("--shot-glare=") and match_rules:
+			match_rules.take_glare_shots(a.trim_prefix("--shot-glare="))
 		if a.begins_with("--galaxy-shot=") and match_rules:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
 	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args() or "--belt-cross" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_wind_cross()
 	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sweep_guard()
+	if "--shade-guard" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_shade_guard()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
 	for a in OS.get_cmdline_user_args():
@@ -5784,6 +5790,19 @@ func _run_crew_test() -> void:
 		fails.append("ship death: the far plating stays standing in the explosion")
 	ships.erase(dying.ship_id)
 	dying.queue_free()
+	# Guard (clarity, 2026-12-23): world labels keep off the INCOMING place for
+	# the whole fight, also between volleys, and get it back after.
+	var ik: Rect2 = pcs16.incoming_keep(true, Rect2(), Rect2(), 1280.0)
+	var ik2: Rect2 = pcs16.incoming_keep(true, ik, Rect2(340, 148, 600, 40), 1280.0)
+	if ik.size.x < 400.0 or pcs16.incoming_keep(true, ik2, Rect2(), 1280.0) != ik2 or not ik2.encloses(Rect2(340, 148, 600, 40)) \
+			or pcs16.incoming_keep(false, ik2, Rect2(), 1280.0) != Rect2() or not FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd").contains("Clarity.incoming_keep.grow"):
+		fails.append("world labels: they must keep off INCOMING's place for the whole fight")
+	# Guard (clarity, 2026-12-23): nothing is named through a star or a world.
+	var gx23 = load("res://scripts/galaxy/galaxy.gd")
+	var so23: Array = [[Vector3(0, 0, -1000), 200.0]]
+	if not gx23.hidden_behind(Vector3.ZERO, Vector3(0, 0, -3000), so23) or gx23.hidden_behind(Vector3.ZERO, Vector3(900, 0, -3000), so23) \
+			or gx23.hidden_behind(Vector3.ZERO, Vector3(0, 0, -500), so23) or gx23.hidden_behind(Vector3.ZERO, Vector3(0, 0, -1000), so23):
+		fails.append("world labels: a thing behind a star or world is hidden, one before or beside it is not")
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
 	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":

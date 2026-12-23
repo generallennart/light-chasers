@@ -223,6 +223,11 @@ static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
 	return Rect2()
 
 
+## The mark back to a system's middle: its name while it shows ("STAR"), and
+## what else the world label there would say (" · burns close, ..."), so that
+## one plate says both.
+static var way_home := ""
+static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
 static var goal_rect := Rect2()
@@ -240,15 +245,16 @@ static func add_mark(r: Rect2) -> void:
 	_marks.append(r)
 
 
-static func under_marks(r: Rect2) -> bool:
+## `but`: your own piece, drawn last frame.
+static func under_marks(r: Rect2, but := Rect2()) -> bool:
 	var age := Engine.get_process_frames() - _marks_frame
 	if age > 2:
 		return false
 	for b in _marks:
-		if b.intersects(r):
+		if b.intersects(r) and b != but:
 			return true
 	for b in _marks_prev:
-		if b.intersects(r):
+		if b.intersects(r) and b != but:
 			return true
 	return false
 
@@ -387,12 +393,33 @@ static func _in_extra(r: Rect2, skip := Rect2()) -> bool:
 	return false
 
 
+## Every HUD block and window known now (for one pass over many labels).
+static func all_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	out.append_array(hud_blocks)
+	out.append_array(card_windows)
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 1:
+		out.append_array(_extra_prev)
+	return out
+
+
 ## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
 	return _in_extra(r)
+
+## Where the INCOMING line comes and goes in a fight. World labels keep off it
+## for the whole fight, so a name does not jump each time a volley is on its
+## way (builder's overlap note, 23 Dec). Empty outside a fight.
+static var incoming_keep := Rect2()
+## The ring of a way mark on the screen (body_warn): world labels keep off it.
+static var way_ring := Rect2()
+static var way_ring_frame := -10
 
 ## under_hud, ignoring one rect (your own block from the last frame, so a
 ## row that steps clear of the HUD does not keep stepping away from itself).

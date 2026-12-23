@@ -1442,14 +1442,13 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.jump_target = g.emergency_target(s)
 	s.set_meta("jump_emergency", true)
 	s.set_meta("ej_drive_hp", _drive_hp(s))
-	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
-	s.set_meta("jump_need", Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL))
+	s.set_meta("jump_need", emergency_secs(s, arena))
 	s.jump_charge = 0.001
 	s.jump_kind = 2
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
-		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
+		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(emergency_secs(s, arena)))
 
 
 ## Host, each tick while an emergency charge runs: false = it did not
@@ -1494,6 +1493,13 @@ static func refresh_jump_note(s: Node, arena: Node) -> void:
 		return
 	var why: String = arena.jump_allowed(s)
 	s.jump_note = why if why.begins_with("Fly to a jump point") else ""
+
+
+## How long an emergency jump charges for this ship now: longer without fuel.
+## One source for the rule and every line that names the time.
+static func emergency_secs(s: Node, arena: Node) -> float:
+	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
+	return Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL)
 
 
 static func can_jump_size(s: Node) -> String:
