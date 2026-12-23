@@ -73,6 +73,17 @@ static func person(on: CanvasItem, p: Vector2, r: float, n := 1) -> void:
 		on.draw_string(font, p + Vector2(r + 3, 5), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 
 
+## Somebody is somewhere in this room (the Slug's sight on a plan): the room
+## in dashes round the figure. A figure without dashes is the exact spot.
+static func room(on: CanvasItem, r: Rect2, n := 1) -> void:
+	var q := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for k in 4:
+		on.draw_line(q[k], q[(k + 1) % 4], DARK, 5.0)
+	for k in 4:
+		on.draw_dashed_line(q[k], q[(k + 1) % 4], Color("ff7a5c"), 2.5, 6.0)
+	person(on, r.get_center(), clampf(minf(r.size.x, r.size.y) * 0.3, 7.0, 12.0), n)
+
+
 ## A room without air (a Lanius is in it): the words, on a light plate.
 static func no_air(on: CanvasItem, p: Vector2) -> void:
 	var font := ThemeDB.fallback_font

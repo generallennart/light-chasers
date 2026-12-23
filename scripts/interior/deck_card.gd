@@ -216,8 +216,7 @@ func _draw() -> void:
 		_text(Vector2(card.position.x + 14, card.end.y - 12), gap, 13, Color("fffbe8"))
 	for part: int in arena.sensed.get(s.ship_id, {}):
 		if s.cells[part].y == _deck:
-			var mid := Vector2(s.cells[part].x + s.sizes[part].x * 0.5, s.cells[part].z + s.sizes[part].z * 0.5)
-			DoorMark.person(self, org + mid * c, clampf(c * 0.55, 8.0, 14.0), arena.sensed[s.ship_id][part])
+			DoorMark.room(self, Rect2(org + Vector2(s.cells[part].x, s.cells[part].z) * c, Vector2(s.sizes[part].x, s.sizes[part].z) * c), arena.sensed[s.ship_id][part])
 	if "avatar_pos" in arena:
 		for peer in arena.avatar_pos:
 			var ap: Array = arena.avatar_pos[peer]
