@@ -1,16 +1,14 @@
 extends Node3D
 ## Per-ship visuals for workstream D systems, drawn on every peer from synced
-## ship state: tractor tether, beam array beam, jump charge ring (a tell the
-## enemy sees too) and hacking probes stuck to the hull.
+## ship state: tractor tether, beam array, jump charge ring (a tell the enemy
+## sees too) and hacking probes on the hull.
 
 var ship: Node
 var _tether: MeshInstance3D
 var _hook_line: MeshInstance3D
 var _hook_claw: MeshInstance3D
-var _array: MeshInstance3D
 var _ring: MeshInstance3D
 var _ring_mat: StandardMaterial3D
-var _probes: Dictionary = {}   # type -> Node3D
 var _arena: Node
 var _wards := []               # parts that are bomb wards, [-1] = none
 
@@ -45,10 +43,6 @@ func _ready() -> void:
 	_tether.top_level = true
 	_tether.visible = false
 	add_child(_tether)
-	_array = ShipSystems._beam_mesh(Color("ffe082"), 0.4)
-	_array.top_level = true
-	_array.visible = false
-	add_child(_array)
 	_ring = MeshInstance3D.new()
 	var tm := TorusMesh.new()
 	tm.inner_radius = ship.radius + 1.5
@@ -183,42 +177,9 @@ func _process(_delta: float) -> void:
 	else:
 		_hook_line.visible = false
 		_hook_claw.visible = false
-	# Beam array: thick, steady, in the shooter's relation colour.
-	if alive and ship.array_on and ship.array_mod >= 0 and ship.array_mod < ship.cells.size():
-		var from2: Vector3 = ship.global_transform * ship.cell_pos(ship.array_mod)
-		var rel: int = _arena.relation(ship.ship_id, ship.team, ship.seat_of[ship.array_mod])
-		var col: Color = _arena.shot_color(rel, ship.team)
-		var mat: StandardMaterial3D = _array.material_override
-		mat.albedo_color = col
-		mat.emission = col
-		ShipSystems.place_beam(_array, from2, ship.array_end)
-		mat.emission_energy_multiplier = 3.5 + 1.0 * sin(Time.get_ticks_msec() / 30.0)
-	else:
-		_array.visible = false
+	CutBeams.tend(ship, _arena)   # Halberd lamps, the beam array's column and heat
 	# Jump charge: drawn by art's JumpSpinup on the ship itself (drive glow,
 	# light drawn in at the end); a flat ring read as "just circles" (G).
 	_ring.visible = false
-	# Hacking probes: a violet spike on the hull at each hacked part.
-	for k in _probes.keys():
-		if not ship.hacks.has(k):
-			_probes[k].queue_free()
-			_probes.erase(k)
-	for k in ship.hacks:
-		var m: int = ship.hacks[k][3]
-		if not _probes.has(k) and m < ship.cells.size():
-			var p := MeshInstance3D.new()
-			var pm := PrismMesh.new()
-			pm.size = Vector3(0.5, 1.0, 0.5)
-			p.mesh = pm
-			var mt := StandardMaterial3D.new()
-			mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			mt.albedo_color = Color("d9a6e6")
-			p.material_override = mt
-			p.position = ship.cell_pos(m) + Vector3(0, 0.6 * ship.CELL, 0)
-			p.scale = Vector3.ONE * ship.CELL * 0.6
-			add_child(p)
-			_probes[k] = p
-		if _probes.has(k):
-			var on: bool = ship.hacks[k][6] > 0.0
-			_probes[k].rotation.y += 0.15 if on else 0.03
-			_probes[k].material_override.albedo_color = Color("f3d1fa") if on else Color("8e6a99")
+	TouchFx.tend(ship, _arena)   # armed charges, the ram spike's hot edges
+	HackFx.tend(ship, _arena)   # hacking probes on the outer wall, their cables

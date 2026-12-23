@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -71,11 +71,50 @@ static func ion(s: Node, i: int, secs: float, emp := false) -> void:
 ## Whole seconds until part i comes back by itself; 0 = not switched off by a
 ## hit. Every peer. The one source for every OFF on the HUD.
 static func off_secs(s: Node, i: int) -> int:
-	return ceili(s.ion_t[i] - 0.05) if i < s.ion_t.size() and s.hp[i] > 0.0 and s.ion_t[i] > 0.05 else 0
+	if s.hp[i] <= 0.0:
+		return 0
+	return maxi(_ion_secs(s, i), _hack_secs(s, i))
 
 
-## What switched it off, for its own crew: "ION" or "EMP".
+static func _ion_secs(s: Node, i: int) -> int:
+	return maxi(0, ceili(s.ion_t[i] - 0.05)) if i < s.ion_t.size() else 0
+
+
+static func _hack_secs(s: Node, i: int) -> int:
+	var most := 0.0
+	for k in s.hacks:
+		if i in s.hacks[k][5]:
+			most = maxf(most, s.hacks[k][6])
+	return maxi(0, ceili(most - 0.05))
+
+
+## A probe sits on it: off now or not, it can be switched off again until
+## somebody tears the probe off.
+static func probed(s: Node, i: int) -> bool:
+	return s.hacks.keys().any(func(k): return i in s.hacks[k][5])
+
+
+## Where ship s has a probe on an enemy: [enemy, part, seconds it is off, parts it reaches] or [].
+static func probe_out(s: Node, arena: Node) -> Array:
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == s.team or not o.alive:
+			continue
+		for k in o.hacks:
+			if o.hacks[k][4] == s.ship_id:
+				return [o, o.hacks[k][3], _hack_secs(o, o.hacks[k][3]), o.hacks[k][5].size()]
+	return []
+
+
+## The state's word: HACKED needs hands (tear the probe off), OFF ends by itself.
+static func off_word(s: Node, i: int) -> String:
+	return "HACKED" if off_cause(s, i) == "HACK" else "OFF"
+
+
+## What switched it off, for its own crew: "ION", "EMP" or "HACK", whichever lasts longer.
 static func off_cause(s: Node, i: int) -> String:
+	if _hack_secs(s, i) > _ion_secs(s, i):
+		return "HACK"
 	return "EMP" if i < s.ion_emp.size() and s.ion_emp[i] == 1 else "ION"
 
 
@@ -547,6 +586,9 @@ static func crew_work(s: Node, local: Vector3, delta: float) -> bool:
 			if h[k][1] >= 1.0:
 				if s.arena_node:
 					s.arena_node.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(h[k][3]), 0, 0.0)
+				var by = Gunnery.arena.ships.get(h[k][4]) if Gunnery.arena else null
+				if by != null:
+					_label(Gunnery.arena, s.global_transform * s.cell_pos(h[k][3]), "PROBE TORN OFF", {"owner": by.ship_id, "team": by.team, "seat": "helm"})
 				h.erase(k)
 			s.hacks = h
 			return true
@@ -576,7 +618,7 @@ static func work_label(s: Node, local: Vector3) -> String:
 	if s.array_heat > 30.0 or s.array_locked:
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):
-				return "Hold R: VENT THE BEAM ARRAY (heat %d%%)" % roundi(s.array_heat)
+				return "Hold R: COOL THE BEAM ARRAY (heat %d%%)" % roundi(s.array_heat)
 	return ""
 
 
@@ -592,7 +634,7 @@ static func fire_special(s: Node, i: int, dir: Vector3, arena: Node) -> bool:
 			return true
 		"array":
 			if s.array_locked:
-				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
+				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it"))
 				return false
 			s.array_on = not s.array_on
 			s.array_mod = i
@@ -629,7 +671,14 @@ static func _first_ship_on_ray(s: Node, from: Vector3, dir: Vector3, length: flo
 	return [best, best_p] if best else []
 
 
-static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> void:
+const HALBERD_STEPS := 14     # rays across the sweep
+
+
+## Where a Halberd shot from gun i along dir would cut, and how many shield
+## layers stand in the way. The shot and the HUD's promise before it are the
+## same numbers. ship = null: it meets nobody.
+static func halberd_plan(s: Node, i: int, dir: Vector3, arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS.halberd
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	var aim_point: Vector3 = muzzle + dir * w.range
@@ -642,17 +691,50 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var side: Vector3 = dir.cross(Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT).normalized()
 	var a: Vector3 = aim_point - side * Defs.HALBERD_SWEEP * 0.5
 	var b: Vector3 = aim_point + side * Defs.HALBERD_SWEEP * 0.5
+	var entry: Vector3 = aim_point
+	var arc := -1
+	var layers := 0
+	if t and (t.team != s.team or Gunnery.friendly_fire()):
+		var hsb: Array = t.shield_blocks(muzzle, aim_point + dir * t.radius)
+		if not hsb.is_empty():
+			arc = hsb[0].arc
+			entry = hsb[0].point
+			layers = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
+	return {"ship": t, "muzzle": muzzle, "a": a, "b": b, "arc": arc, "entry": entry, "layers": layers}
+
+
+## What the shield in the way does to a Halberd, "" = nothing.
+static func halberd_word(layers: int) -> String:
+	return "" if layers <= 0 else ("SHIELD HALVES IT" if layers == 1 else "SHIELD STOPS IT")
+
+
+## Returns what every screen is told to draw (tests compare it with the damage).
+static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> Array:
+	var plan := halberd_plan(s, i, dir, arena)
+	var t = plan.ship
+	var muzzle: Vector3 = plan.muzzle
+	var a: Vector3 = plan.a
+	var b: Vector3 = plan.b
 	var blocked := false
 	var mult := 1.0
+	# What the screens draw (CutBeams.halberd): where the blade met the shield
+	# and the plating, step by step in the target's space, and the part there.
+	var hull := PackedVector3Array()
+	var skin := PackedVector3Array()
+	var parts := PackedInt32Array()
+	var n := HALBERD_STEPS
 	if t and (t.team != s.team or Gunnery.friendly_fire()):
-		var entry: Vector3 = aim_point
-		var hsb: Array = t.shield_blocks(muzzle, aim_point + dir * t.radius)
-		var arc: int = hsb[0].arc if not hsb.is_empty() else -1
+		var entry: Vector3 = plan.entry
+		var arc: int = plan.arc
+		var layers: int = plan.layers
 		if arc >= 0:
-			entry = hsb[0].point
-			var layers: int = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
+			for k in n + 1:
+				var p: Vector3 = a.lerp(b, float(k) / n)
+				var sb: Array = t.shield_blocks(muzzle, p + (p - muzzle).normalized() * t.radius)
+				skin.append(t.to_local(sb[0].point) if not sb.is_empty() else Vector3.INF)
 			t.damage_shield(Defs.SHIELD_LAYER, arc)
 			mark_foe_hit(t, s.team)
+			_label(arena, entry, "HALBERD · %s BY THE SHIELD" % ("STOPPED" if layers >= 2 else "HALVED"), {"owner": s.ship_id, "team": s.team, "seat": s.seat_of[i]})
 			arena._impact.rpc(entry, arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
 				minf(Defs.SHIELD_LAYER, Defs.SHIELD_LAYER * layers), t.shield_arc_hp[arc] <= 0.0, "halberd")
 			if layers >= 2:
@@ -661,28 +743,40 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 				mult = Defs.HALBERD_ONE_LAYER_MULT
 		if not blocked:
 			var done := {}
-			var n := 14
 			for k in n + 1:
 				var p: Vector3 = a.lerp(b, float(k) / n)
 				var from: Vector3 = p - dir * (t.radius + 2.0)
 				var to: Vector3 = p + dir * (t.radius + 2.0)
-				var m: int = t.raycast_module(from, to)
+				var met = t.hull_entry(from, to)
+				var m: int = t.raycast_module(from, to) if met != null else -1
+				hull.append(t.to_local(met) if met != null else Vector3.INF)
+				parts.append(m)
 				if m >= 0 and not done.has(m):
-					done[m] = true
+					done[m] = float(k) / n
 			for m in done:
 				var before: float = t.hp[m]
-				t.damage_module(m, w.damage * mult, 0.0, arena)
+				t.damage_module(m, minf(w.damage, t.max_hp[m] * Defs.HALBERD_CUT) * mult, 0.0, arena)
 				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
-				arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, s.ship_id, s.team,
-					s.seat_of[i], t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0, "halberd")
+				# The damage is done at once; the burst shows when the blade gets there.
+				_halberd_burst(arena, t, m, done[m] * Defs.HALBERD_SWEEP_TIME, [s.ship_id, s.team, s.seat_of[i],
+					t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0])
 			arena._tell_shooters(s.ship_id, t.ship_id, 0)
 			arena.log_event("hit", {"weapon": "halberd", "on": "%d parts" % done.size(), "ship": t.display_name()})
 	if t == null or (t.team == s.team and not Gunnery.friendly_fire()):
 		arena.log_event("halberd_miss", {"ship": s.display_name()})
 	elif blocked:
 		arena.log_event("halberd_blocked", {"ship": s.display_name(), "on": t.display_name()})
-	arena.sys_fx.rpc(Fx.BEAM, [s.ship_id, i, a, b, Defs.HALBERD_SWEEP_TIME, blocked, t.ship_id if t else 0])
+	var fx := [s.ship_id, i, a, b, Defs.HALBERD_SWEEP_TIME, t.ship_id if t else -1, hull, skin, parts, blocked]
+	arena.sys_fx.rpc(Fx.BEAM, fx)
+	return fx
+
+
+static func _halberd_burst(arena: Node, t: Node, m: int, wait: float, d: Array) -> void:
+	if wait > 0.02:
+		await arena.get_tree().create_timer(wait).timeout
+	if is_instance_valid(arena) and is_instance_valid(t):
+		arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, d[0], d[1], d[2], d[3], d[4], d[5], d[6], "halberd")
 
 
 # --- Beam array ------------------------------------------------------------------------
@@ -720,15 +814,25 @@ static func array_power(s: Node, i: int) -> Vector2i:
 	return Vector2i(e, mini(p, e))
 
 
+## Seconds of burning left in array i before it shuts itself down.
+static func array_secs(s: Node, i: int) -> float:
+	var ep := array_power(s, i)
+	return BeamArray.secs(ep.x, ep.y, s.array_heat)
+
+
 static func array_dps(s: Node, i: int) -> float:
 	var ep := array_power(s, i)
-	return Defs.WEAPONS.array.damage * ep.x * (1.0 + 0.5 * ep.y)
+	return BeamArray.dps(ep.x, ep.y)
 
 
 static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	var i: int = s.array_mod
 	if not s.array_on or i < 0 or i >= s.types.size():
-		if s.array_heat > 0.0 and not s.array_locked:
+		if s.array_locked and s.count_alive("aperture") > 0 and not arena._has_human(s.ship_id):
+			# Nobody aboard can hold R: the bot crew vents it, slowly.
+			s.array_heat = maxf(0.0, s.array_heat - Defs.ARRAY_BOT_VENT * delta)
+			s.array_locked = s.array_heat > 0.0
+		elif s.array_heat > 0.0 and not s.array_locked:
 			s.array_heat = maxf(0.0, s.array_heat - Defs.ARRAY_COOL * delta)
 		if s.array_on:
 			s.array_on = false
@@ -747,13 +851,13 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	var w: Dictionary = Defs.WEAPONS.array
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
 	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena)
-	var dps: float = w.damage * ep.x * (1.0 + 0.5 * ep.y)
+	var dps := BeamArray.dps(ep.x, ep.y)
 	s.fuel = maxf(0.0, s.fuel - Defs.ARRAY_FUEL_PER_EMITTER * ep.x * delta)
-	s.array_heat = minf(100.0, s.array_heat + Defs.ARRAY_HEAT_PER_EP * maxf(1.0, ep.x * ep.y) * delta)
+	s.array_heat = minf(100.0, s.array_heat + BeamArray.heat(ep.x, ep.y) * delta)
 	if s.array_heat >= 100.0:
 		s.array_locked = true
 		s.array_on = false
-		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
+		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it"))
 	var end: Vector3 = muzzle + dir * w.range
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	for rki in arena.rocks.size():
@@ -769,22 +873,34 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 		end = hit[1]
 		if t.team != s.team or Gunnery.friendly_fire():
 			mark_foe_hit(t, s.team)
+			# From the side it comes from: hit[1] lies in the ship's middle.
+			var near: Vector3 = hit[1] - dir * minf(t.radius + 2.0, muzzle.distance_to(hit[1]))
 			var bsb: Array = t.shield_blocks(muzzle, hit[1] + dir * (t.radius * 2.0 + 2.0))
 			var arc: int = bsb[0].arc if not bsb.is_empty() else -1
-			if arc >= 0 and t.raycast_module(hit[1], bsb[0].point) < 0:
+			if arc >= 0 and t.raycast_module(near, bsb[0].point) < 0:
 				end = bsb[0].point
 				t.damage_shield(dps * w.dmg_vs_shield * delta, arc)
 			else:
-				var m: int = t.raycast_module(hit[1], hit[1] + dir * (t.radius * 2.0 + 2.0))
+				var m: int = t.raycast_module(near, hit[1] + dir * (t.radius * 2.0 + 2.0))
 				if m >= 0:
-					end = t.global_transform * t.cell_pos(m)
+					end = t.hull_entry(near, hit[1] + dir * (t.radius * 2.0 + 2.0))   # on the plating, not in the part's middle
 					t.damage_module(m, dps * delta, 0.0, arena)
 					if randf() < 0.05 * delta:
 						Hazards.on_hit(t, m, "laser")
+				else:
+					end = muzzle + dir * w.range   # past the ship, through a gap: nothing stops it
 	s.array_end = end
 
 
-## A part of the chain died, or the aperture took a heavy hit: the whole
+## A piece of the array is gone. A dead aperture, or any piece while it is hot,
+## blows the whole chain; otherwise the beam only gets weaker (vision 23 Dec:
+## heat is the risk, and both sides can see it).
+static func array_piece_lost(s: Node, i: int, arena: Node) -> void:
+	if s.types[i] == "aperture" or s.array_heat > Defs.ARRAY_HOT:
+		array_explode(s, i, arena)
+
+
+## The aperture died, or the array was hit while hot: the whole
 ## array blows (Cosmoteer).
 static func array_explode(s: Node, i: int, arena: Node) -> void:
 	var chain: Array = []
@@ -1225,6 +1341,8 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 static func _step_detonate(s: Node, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	var d: int = inp.get("detonate", 0)
+	# Everyone aboard sees the hold (HUD): it is synced from here.
+	s.charge_hold = 0.0 if stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
@@ -1240,7 +1358,7 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 ## shields or not (the blast is already inside them).
 static func charge_blast(s: Node, i: int, arena: Node) -> void:
 	var center: Vector3 = s.global_transform * s.cell_pos(i)
-	arena.sys_fx.rpc(Fx.BLAST, [center, Defs.CHARGE_RADIUS * s.CELL])
+	arena.sys_fx.rpc(Fx.CHARGE, [center, Defs.CHARGE_RADIUS * s.CELL])
 	# Charges that go off together are one bang, a little bigger the more there are (three = full).
 	var bangs: int = s.get_meta("bangs", 0) + 1
 	s.set_meta("bangs", bangs)
@@ -1264,9 +1382,61 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 				continue
 			var d := _c(o, k).distance_to(local)
 			if d <= Defs.CHARGE_RADIUS:
-				o._hurt(k, Defs.CHARGE_DAMAGE * (1.0 - d / (Defs.CHARGE_RADIUS + 0.5)), arena)
+				o._hurt(k, Defs.CHARGE_DAMAGE * charge_share(d), arena)
+		blast_people(o, local, arena)
 		if o != s:
 			o._check_destroyed(arena)
+
+
+## Metres (ship frame) from a spot to the nearest live charge aboard, INF without one.
+static func charge_near(s: Node, at: Vector3) -> float:
+	var best := INF
+	for i in s.types.size():
+		if s.types[i] == "charge" and s.hp[i] > 0.0:
+			best = minf(best, at.distance_to(s.cell_pos(i)))
+	return best
+
+
+## How many of the ship's own crew stand or sit within reach of its charges.
+static func crew_in_blast(s: Node, arena: Node) -> int:
+	var n := 0
+	for peer in arena.crew:
+		if arena.crew[peer].get("team", -1) != s.team or arena.crew[peer].get("covered", false):
+			continue
+		var tile = person_tile(s, peer, arena)
+		if tile != null and charge_near(s, Vector3(tile) * s.CELL) <= Defs.CHARGE_RADIUS * s.CELL:
+			n += 1
+	return n
+
+
+## The tile a person stands or sits on aboard s, or null (not aboard, dead).
+static func person_tile(s: Node, peer: int, arena: Node) -> Variant:
+	var c: Dictionary = arena.crew[peer]
+	if c.get("dead", 0.0) > 0.0:
+		return null
+	if c.get("walk", 0) == s.ship_id and arena.avatar_pos.has(peer):
+		return ShipInterior.tile_of(arena.avatar_pos[peer][1])
+	if c.get("ship", 0) == s.ship_id and c.get("walk", 0) == 0 and str(c.get("seat", "")) != "":
+		return ShipInterior.seat_tile(s, c.seat)
+	return null
+
+
+## Share of its full force a charge has d cells away (rooms and people alike):
+## 1 in its own cell, 0.6 one cell off, 0.2 at the edge, 0 beyond.
+static func charge_share(d: float) -> float:
+	return 0.0 if d > Defs.CHARGE_RADIUS else 1.0 - d / (Defs.CHARGE_RADIUS + 0.5)
+
+
+## A charge hurts the people in its blast by the share it takes from the
+## rooms, friend and foe, seated or not (vision 23 Dec).
+static func blast_people(s: Node, center: Vector3, arena: Node) -> void:
+	for peer in arena.crew.keys():
+		var tile = person_tile(s, peer, arena)
+		if tile == null or arena.crew[peer].get("covered", false):
+			continue
+		var share := charge_share(Vector3(tile).distance_to(center))
+		if share > 0.0:
+			arena.hurt_person(peer, Defs.CREW_HP * share, "charge")
 
 
 ## Called by combat_ship._hurt when part i drops to 0 HP (host).
@@ -1275,12 +1445,12 @@ static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
 	if def.get("explosive", false):
 		charge_blast(s, i, arena)
 	if def.get("array", false):
-		array_explode(s, i, arena)
+		array_piece_lost(s, i, arena)
 
 
 ## Called by combat_ship._hurt for every hit (host), before HP changes.
 static func on_part_hit(s: Node, i: int, amount: float, arena: Node) -> void:
-	if s.types[i] == "aperture" and amount > s.max_hp[i] * 0.5 and s.hp[i] > 0.0:
+	if s.types[i] == "aperture" and amount > s.max_hp[i] * 0.5 and s.hp[i] > 0.0 and s.array_heat > Defs.ARRAY_HOT:
 		array_explode(s, i, arena)
 
 
@@ -1296,6 +1466,68 @@ static func collide_ships(arena: Node) -> void:
 	for a_i in list.size():
 		for b_i in range(a_i + 1, list.size()):
 			_collide_pair(list[a_i], list[b_i], arena)
+
+
+## The enemy a ram spike of s is flying at: {ship, speed, hits, secs}, or {}.
+## speed = closing speed (m/s), hits = the spike's own path meets that hull,
+## secs = until it does. Ahead and within RAM_SEEN only.
+const RAM_SEEN := 200.0
+
+static func ram_ahead(s: Node, arena: Node) -> Dictionary:
+	if s == null or not s.alive or not "ram" in s.types:
+		return {}
+	var spikes := []
+	for i in s.types.size():
+		if s.types[i] == "ram" and s.hp[i] > 0.0:
+			spikes.append(s.global_transform * s.cell_pos(i))
+	if spikes.is_empty():
+		return {}
+	var fwd: Vector3 = -s.global_basis.z
+	var best := {}
+	var near := INF
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.team == s.team or not arena.same_system(s, o):
+			continue
+		var to: Vector3 = o.global_position - s.global_position
+		var ahead: float = to.dot(fwd)
+		var gap: float = to.length() - s.radius - o.radius
+		if ahead <= 0.0 or gap > RAM_SEEN or gap >= near or (to - fwd * ahead).length() > s.radius + o.radius:
+			continue
+		near = gap
+		var rv: Vector3 = s.velocity - o.velocity
+		var speed := rv.length()
+		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF}
+		if speed < 0.1 or best.speed <= 0.0:
+			continue
+		var dir := rv / speed
+		for p: Vector3 in spikes:
+			# Only the stretch beside the target can meet it.
+			var mid: float = (o.global_position - p).dot(dir)
+			var from: Vector3 = p + dir * maxf(0.0, mid - o.radius)
+			var at = o.hull_entry(from, p + dir * maxf(0.0, mid + o.radius))
+			if at != null:
+				var secs: float = maxf(0.0, p.distance_to(at) - s.CELL * 0.5) / speed
+				if secs < best.secs:
+					best.secs = secs
+					best.hits = true
+					best.speed = speed
+	return best
+
+
+## The ram about to hit s: [seconds, ship], or [] (it hurts, and within 4 s).
+const RAM_WARN := 4.0
+
+static func ram_coming(s: Node, arena: Node) -> Array:
+	var out := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == s.team or not o.alive or not "ram" in o.types:
+			continue
+		var r := ram_ahead(o, arena)
+		if not r.is_empty() and r.ship == s and r.hits and r.speed >= Defs.RAM_MIN_SPEED and r.secs <= RAM_WARN and (out.is_empty() or r.secs < out[0]):
+			out = [r.secs, o]
+	return out
 
 
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
@@ -1364,8 +1596,13 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	a.damage_module(ia, to_a, 1.5, arena)
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
-	arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
-	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0, "ram")
+	if a_ram:
+		arena.sys_fx.rpc(Fx.RAM, [at, n, b.ship_id, ib, closing])
+	if b_ram:
+		arena.sys_fx.rpc(Fx.RAM, [at, -n, a.ship_id, ia, closing])
+	if not a_ram and not b_ram:
+		arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
+	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0, "ram" if a_ram or b_ram else "crash")
 	arena.ships_crashed.rpc(at, a.ship_id, b.ship_id, closing, b.ship_id if a_ram else (a.ship_id if b_ram else 0))
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
 		"to_a": roundi(to_a), "to_b": roundi(to_b)})
@@ -2020,12 +2257,16 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			if ion_ship != null:
 				ArtFx.ring_wave(ion_ship, data[1], 1.1 * Unit.CELL, 0.45, true)
 		Fx.HACK_ON:
-			arena._flash(data[0], Color(0.8, 0.55, 0.85, 0.8), 1.2, 0.5)
+			pass   # HackFx lights the cables up; the part itself may lie deep inside
 		Fx.JUMP_OUT, Fx.JUMP_IN:
 			arena._flash(data[0], Color(0.85, 0.8, 1.0, 0.7), data[1] * 1.6, 0.8)
 			arena._flash(data[0], Color(1, 1, 1, 0.9), data[1] * 0.6, 0.3)
 			if arena.has_method("_jump_fx_sound"):
 				arena._jump_fx_sound(kind == Fx.JUMP_OUT, data[0])
+		Fx.CHARGE:
+			TouchFx.blast(arena, data[0], data[1])
+		Fx.RAM:
+			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])
 		Fx.BLAST:
 			arena._flash(data[0], Color(1.0, 0.65, 0.25, 0.85), data[1], 0.7)
 			arena._flash(data[0], Color(1.0, 0.95, 0.8, 0.95), data[1] * 0.45, 0.3)
@@ -2035,8 +2276,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			# Shown to the shooter's side and to the ship it happened to.
 			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
-				# A stopped bomb is good news for one side: no shooter's colour.
-				var col: Color = Color.WHITE if data[1] == "BOMB STOPPED" else arena.shot_color(rel, data[3])
+				# A stopped bomb, a torn off probe: good news for one side, no shooter's colour.
+				var col: Color = Color.WHITE if data[1] in ["BOMB STOPPED", "PROBE TORN OFF"] else arena.shot_color(rel, data[3])
 				var hw = arena.controller.hit_words if arena.controller else null
 				if hw and not Clarity.walking:
 					hw.add(data[0], data[1], col)   # beside the ship, never on it
@@ -2052,21 +2293,10 @@ static func _draw_halberd(arena: Node, data: Array) -> void:
 	var a: Vector3 = data[2]
 	var b: Vector3 = data[3]
 	var time: float = data[4]
-	arena.halberd_heard(s, i, data[6], a, b, time, data[5])
+	arena.halberd_heard(s, i, data[5], a, b, time, data[9])
 	var rel: int = arena.relation(s.ship_id, s.team, s.seat_of[i])
 	var col: Color = arena.shot_color(rel, s.team)
-	var beam := _beam_mesh(col, 0.35 if rel == arena.REL_ME else 0.25)
-	arena._fx_root.add_child(beam)
-	var tw := arena.create_tween()
-	tw.tween_method(func(t: float):
-		if not is_instance_valid(s) or not is_instance_valid(beam):
-			return
-		var from: Vector3 = s.global_transform * s.cell_pos(i)
-		place_beam(beam, from, a.lerp(b, t)), 0.0, 1.0, time)
-	tw.tween_property(beam, "scale", Vector3(0.05, 1.0, 0.05), 0.2)
-	tw.tween_callback(beam.queue_free)
-	if data[5]:
-		arena._flash(a.lerp(b, 0.5), Color(0.55, 0.5, 1.0, 0.8), 2.5, 0.6)
+	CutBeams.halberd(arena, s, i, a, b, time, arena.ships.get(int(data[5])), data[6], data[7], data[8], col)
 
 
 ## A glowing cylinder (unit length along its local Y).

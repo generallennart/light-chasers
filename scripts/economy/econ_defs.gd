@@ -90,7 +90,7 @@ const RECIPES := {
 	"ion":      {"ferrite": 30, "lumen": 15},
 	"emp":      {"ferrite": 30, "lumen": 15},
 	"stunner":  {"ferrite": 40, "lumen": 15},
-	"halberd":  {"ferrite": 70, "lumen": 20},
+	"halberd":  {"ferrite": 230, "lumen": 70},   # the strongest single gun (vision 23 Dec)
 	"emitter":  {"ferrite": 30, "lumen": 15},
 	"prism":    {"ferrite": 25, "lumen": 20},
 	"aperture": {"ferrite": 30, "lumen": 10},

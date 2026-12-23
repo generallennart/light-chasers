@@ -1,0 +1,26 @@
+name: Ward Ranger
+const: WARD_RANGER
+category: Test
+size: M
+note: Ranger with a bomb ward in place of one laser. Job: fly where fire and breach bombs rain. Weakness: no shield, and only one pilot laser. Runs fully with two aboard: the pilot and a gunner.
+facing 0,1,-1: front
+deck 1:
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . C1C1. . 
+. . . C1C1. . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+deck 0:
+. . Lp^fkp. . 
+. TbLpH h Tb. 
+. Tbh h h Tb. 
+TrR R h @ @ Tl
+TrR R h @ @ Tl
+~ h h h B B # 
+# QaQah m i # 
+T QaQah QbQbT 
+T . J . QbQbT 

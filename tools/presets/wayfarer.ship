@@ -2,7 +2,7 @@ name: Wayfarer
 const: WAYFARER
 category: Allrounder
 size: S
-note: Free ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else.
+note: Free ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else, and it brakes slowly.
 deck 0:
 . Lp^f. 
 /fLpH /r

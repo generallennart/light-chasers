@@ -498,6 +498,8 @@ func _open_training() -> void:
 	var courses: Array = Tut.COURSES
 	for k in courses.size():
 		var c: Dictionary = courses[k]
+		if not GlanceSheet.listed(c):
+			continue
 		var tx := VBoxContainer.new()
 		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tx.custom_minimum_size = Vector2(570, 0)
@@ -518,6 +520,7 @@ func _open_training() -> void:
 		sh.tooltip_text = "Everything about %s on one screen: pictures and short notes." % str(c.title).to_lower()
 		var b := _big_button(r, "PLAY" if not c.has("builder") else "PLAY  in builder", Color("8ccbff"), 16 if not c.has("builder") else 14)
 		b.custom_minimum_size = Vector2(84 if not c.has("builder") else 140, 34)
+		b.visible = c.has("acts") or c.has("builder")   # (a sheet alone has nothing to play)
 		b.tooltip_text = "Play the drill (%s, alone and offline)." % str(c.get("length", "3 min"))
 		var bl := Label.new()
 		bl.text = str(c.blurb)
@@ -974,6 +977,9 @@ func _handle_command_line() -> void:
 	# --glance=training shows the TRAINING list itself.
 	for a in args:
 		if a.begins_with("--glance="):
+			for b in args:
+				if b.begins_with("--glance-parts="):
+					GlanceSheet.only_parts = Array(b.trim_prefix("--glance-parts=").split(","))
 			_glance_dev(a.trim_prefix("--glance="), args)
 			return
 	# Offline from the command line = galaxy alone: bot teams on, unless

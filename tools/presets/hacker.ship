@@ -2,11 +2,14 @@ name: Hacker
 const: HACKER
 category: Test
 size: 
-note: Hacking shuttle: a probe switches off the declared system until the enemy crew tears it off; lasers to finish.
+note: Hacking corvette: a probe switches off the system you choose until the enemy crew tears it off, two lasers finish the job. Job: make a bigger ship helpless. Weakness: light guns, no shield, and it brakes slowly.
 deck 0:
-LpPpLp
-LpH Lp
-J R R 
-h R R 
-T h T 
-T . T 
+. LpPpLp. 
+# LpH Lp# 
+# R R h # 
+# R R h ~ 
+# B B h # 
+# QaQah # 
+= QaQaJ = 
+. T . T . 
+. T . T . 

@@ -901,6 +901,10 @@ static func weapon_class(type: String) -> Array:
 		fam = "switch"
 	elif type in ["firebomb", "breachbomb"]:
 		fam = type
+	elif type in ["probe", "probe2"]:
+		fam = "claws"
+	elif type == "ram":
+		fam = "ram"
 	return [fam, size]
 
 
@@ -911,7 +915,7 @@ static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3,
 	var wc := weapon_class(type)
 	var fam: String = wc[0]
 	var size: float = wc[1] * U
-	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9, "switch": 0.5, "firebomb": 0.7, "breachbomb": 0.7}[fam])
+	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9, "switch": 0.5, "firebomb": 0.7, "breachbomb": 0.7, "claws": 0.5, "ram": 0.5}[fam])
 	if fam == "firebomb" and proj:
 		_fuse_smoke(proj, big)
 	if fam == "missile" and proj:
@@ -1223,6 +1227,13 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			chunks(parent, pos + n * 0.5, 9, 20.0, 1.1 * big, 2.6, _shards())
 			if fx:
 				chunks(parent, pos + n * 0.4, 8, 30.0, 0.5 * big, 1.6, _shards())
+		"ram":
+			pass   # TouchFx.gouge draws it: sparks and bent plates, no fire
+		"claws":
+			# A probe bites into the plating: metal on metal, nothing explodes.
+			if fx:
+				sparks(parent, pos, 14, 9.0, 0.5, n, 80.0, 1.2)
+				chunks(parent, pos + n * 0.3, 4, 7.0, 0.35 * big, 1.4, _shards())
 		"switch":
 			# Ion and EMP break nothing: a soft glint in the shooter's colour.
 			# The ring that shows what went off is ring_wave.

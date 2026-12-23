@@ -847,8 +847,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	if hf > 0.0:
 		var br := Rect2(cx - 90.0, y + 12.0, 180.0, 6.0)
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
-		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
-	var gcol := Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9)
+		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color("fffbe8"))
+	var gcol := Color("fffbe8") if lit else Color(0.78, 0.78, 0.78, 0.9)
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
 	var row := []
 	for pass_shift in [true, false]:
