@@ -1487,10 +1487,15 @@ static func binary_word(holes: bool) -> String:
 
 
 const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
 func _cloud_mask(sys: Dictionary) -> Array:
 	var key := int(sys.id)
+	if sys.get("turns", false) and Time.get_ticks_msec() - int(_mask_at.get(key, 0)) > 20000:
+		_mask_at[key] = Time.get_ticks_msec()   # a dust arm turns: drawn anew, a degree every 4 s
+		_cloud_masks.erase(key)
+		_anchor_cache.clear()
 	if not _cloud_masks.has(key):
 		_cloud_masks[key] = Gen.region_mask(sys, CLOUD_MAP_GRID)
 	return _cloud_masks[key]
@@ -1643,7 +1648,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
-		if Gen.static_cloud(f):
+		if Gen.static_cloud(f) or f.has("arm"):
 			# Drawn as its measured shape above; one label per kind, at the biggest.
 			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 			var nm: String = fd0.get("name", f.kind)

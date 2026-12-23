@@ -27,7 +27,7 @@ const REGION_TALL := 5.0   # region clouds stand ~3x taller than a free cloud (v
 
 
 static func is_cloud(f: Dictionary) -> bool:
-	return str(f.get("kind", "")) in KINDS
+	return str(f.get("kind", "")) in KINDS and not f.has("arm")   # (a dust arm is one formula, WindArm, not lobes)
 
 
 static func _seed(f: Dictionary) -> int:
@@ -278,6 +278,8 @@ static func depth(f: Dictionary, rel: Vector3) -> float:
 
 
 static func inside(f: Dictionary, rel: Vector3) -> bool:
+	if f.has("arm"):
+		return WindArm.at(f.arm, rel, WindArm.clock) > 0.5
 	return depth(f, rel) > 0.0
 
 

@@ -253,6 +253,10 @@ func _ready() -> void:
 		fs.rules = match_rules
 		add_child(fs)
 		fs.run()
+	if "--arm-bench" in OS.get_cmdline_user_args() and match_rules:
+		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
+		ab.rules = match_rules
+		add_child(ab)
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
 		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
 		tb.arena = self

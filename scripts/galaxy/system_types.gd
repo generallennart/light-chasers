@@ -375,7 +375,7 @@ const T := {
 		"pockets": [14, 20], "mats": {"lumen": 3, "exotics": 2, "volatiles": 3},
 		"rocks": {"carbon": 3, "crystal": 2, "geode": 2},
 		"planets": [0, 0], "pkinds": {"gas": 1},
-		"features": {"nebula_ion": [1, 2], "dust": [1, 2]}, "effects": ["wind", "hot_radiation"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
+		"features": {}, "effects": ["wind", "hot_radiation"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
 	"lone_bh": {"name": "Lone black hole", "group": "extreme", "real": "an isolated black hole with nothing left around it (e.g. OGLE-2011-BLG-0462)", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
 		"tldr": "Nothing left but the hole",
 		"desc": "A black hole that has eaten everything around it. Its pull reaches across the whole system and there is nothing to shelter behind or hold on to. Ships that come here rarely leave.",
