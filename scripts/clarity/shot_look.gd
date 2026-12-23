@@ -326,10 +326,18 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			root.material_override = _solid(col, 1.25, u * 2.4, ION_PX)
 			root.extra_cull_margin = 20.0
 		"firebomb":
-			# A round dark ball with a glowing seam, tumbling.
+			# A round ball, both ends glowing, a dark belt between them, tumbling.
+			# Filled from every side: never a ring, rings are the EMP family.
 			var u: float = sz[0] * k * SOLID
-			root.mesh = _turned("firebomb_%.2f" % u, [_globe(u * 1.15), _hoop(u * 1.12, u * 0.17, 0.0, 1.0, 0.6),
-				_hoop(u * 0.62, u * 0.12, -u), _hoop(u * 0.62, u * 0.12, u)])
+			var ends := []
+			for way in [-1.0, 1.0]:
+				var cap := []
+				for q in 5:
+					cap.append([sin(PI * 0.065 * q) * u * 1.2, way * cos(PI * 0.065 * q) * u * 1.2])
+				if way > 0.0:
+					cap.reverse()
+				ends.append([cap, 0.9, 0.3, false])
+			root.mesh = _turned("firebomb_%.2f" % u, [_globe(u * 1.15)] + ends)
 			root.material_override = _solid(col, 1.3, u * 1.3, BOMB_PX, 0.0, 0.35)
 			root.extra_cull_margin = 20.0
 		"breachbomb":

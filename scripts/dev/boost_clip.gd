@@ -354,6 +354,7 @@ func _secs(t: float) -> void:
 func _snap(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path + ".png")
+	print("LOOK %s: %d draw calls" % [path.get_file(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
 
 
 ## Sound check: ion, EMP, stun EMP, fire and breach bombs and the bomb ward. Real
