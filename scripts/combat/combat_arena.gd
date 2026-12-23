@@ -1234,6 +1234,7 @@ func team_count() -> int:
 ## Crew experience (Skill): bars to send, and whose they are by name.
 var skills_dirty := false
 var skills_clock := 0.0
+var shot_paid := {}   # peer -> when their last hit counted (Skill.hit)
 var races_clock := 0.0
 var skills_of: Dictionary = {}
 
@@ -4358,6 +4359,8 @@ func _step_projectiles(delta: float) -> void:
 						_impact.rpc(at, IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
 							h[1], h[2], p.weapon)
 					_tell_shooters(p.owner, sid, 0)
+					if s.alive and s.team != p.team:
+						Skill.hit(self, p.owner, str(p.seat))
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
 					hit = true
@@ -6793,6 +6796,74 @@ func _crew_test_drones(fails: Array) -> void:
 	crew[1] = keep
 	if at0 != null:
 		avatar_pos[1] = at0
+
+
+## STATION: a load lasts 15 % longer a level, for guns and the boost, never
+## added to a Zoltan's saving; no faster fire, no more damage.
+func _crew_test_station(fails: Array) -> void:
+	var keep: Dictionary = crew[1].duplicate(true)
+	var c: Dictionary = crew[1]
+	var s: Node = null
+	var gun := -1
+	for id in ships:
+		if ships[id].team == c.team and ships[id].alive and not ships[id].has_meta("covered"):
+			s = ships[id]
+			for i in s.types.size():
+				if Supply.kind(s.types[i]) == "energy" and str(s.seat_of[i]).begins_with("gun") and s.store_max[i] > 0.0 and s.hp[i] > 0.0:
+					gun = i
+			break
+	if gun < 0:
+		fails.append("station: no gun with a battery")
+		return
+	c.dead = 0.0
+	c.walk = 0
+	c.ship = s.ship_id
+	c.seat = s.seat_of[gun]
+	c["race"] = "human"
+	c["skill"] = Skill.fresh(c)
+	var had: float = s.store[gun]
+	var shots := func(level: int, thrift: float) -> int:
+		c.skill["station"] = [level, 0.0]
+		s.thrift = {gun: thrift} if thrift < 1.0 else {}
+		s.shots_saved = {}
+		var n := 0
+		for reload in 20:
+			s.store[gun] = s.store_max[gun]
+			while Supply.can_fire(s, gun) and n < 9999:
+				Supply.use(s, gun)
+				n += 1
+		return n
+	var base: int = shots.call(0, 1.0)
+	for q in [[2, 1.0, 1.3], [4, 1.0, 1.6], [0, 0.5, 2.0], [4, 0.5, 2.0]]:
+		var got: float = float(shots.call(q[0], q[1])) / base
+		if absf(got - q[2]) > 0.06:
+			fails.append("station: level %d, saving %.1f: %.2f times the shots, wanted %.1f" % [q[0], q[1], got, q[2]])
+	s.thrift = {}
+	s.shots_saved = {}
+	s.store[gun] = had
+	# Earned by hits, at most one a second; the pilot only while shots land.
+	c.skill["station"] = [0, 0.0]
+	shot_paid = {}
+	for k in 5:
+		Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[1] - Skill.PER_SHOT * 1.5) > 0.01:
+		fails.append("station: five hits at once gave %.1f points" % c.skill.station[1])
+	var v0: Vector3 = s.velocity
+	var hit0 = s.get_meta("foe_hit_t", -99.0)
+	c.seat = "helm"
+	s.velocity = Vector3(20, 0, 0)
+	for hit in [false, true]:
+		c.skill["station"] = [0, 0.0]
+		s.set_meta("foe_hit_t", -99.0)
+		s.set_meta("did_hit_t", Defs.game_time() if hit else -99.0)
+		Skill.step_races(self)
+		if (c.skill.station[1] > 0.0) != hit:
+			fails.append("station: a pilot in a fight with hits %s earns %.2f" % [hit, c.skill.station[1]])
+	s.velocity = v0
+	s.set_meta("foe_hit_t", hit0)
+	if Skill.words({"skill": {"station": [2, 0.0]}}, "station") != "STATION 2: your station runs 30 % longer on a load":
+		fails.append("station: its line reads %s" % Skill.words({"skill": {"station": [2, 0.0]}}, "station"))
+	crew[1] = keep
 
 
 ## Fire and lost air are the same for all: seated or standing, five seconds of
@@ -9555,6 +9626,7 @@ func _run_crew_test() -> void:
 	_crew_test_skill(fails)
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
+	_crew_test_station(fails)
 	_crew_test_drones(fails)
 	_crew_test_wrecks(fails)
 	if fails.is_empty():

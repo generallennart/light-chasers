@@ -2,7 +2,7 @@ extends "res://scripts/dev/systems_test.gd"
 ## Class-vs-class balance harness (weapons thread). Bot crews fly and fight;
 ## each matchup runs N times from mirrored starts.
 ##   -- --offline --spectate --duel-sim="Sparrow:Sparrow;Ranger+Ranger:Vanguard"
-##      [--duel-n=4] [--duel-time=240] [--duel-gap=450]
+##      [--duel-n=4] [--duel-time=240] [--duel-gap=450] [--duel-station=4]
 ## Prints one DUEL line per fight and a SUMMARY per matchup: wins each side,
 ## median time to the first kill, hull left on the winner.
 
@@ -10,6 +10,7 @@ var _matchups: Array = []
 var _n := 4
 var _limit := 240.0
 var _gap := 450.0
+var _station := 0   # --duel-station=4: side A mans its stations at this level
 
 
 func _ready() -> void:
@@ -23,6 +24,8 @@ func _ready() -> void:
 			_n = int(a.trim_prefix("--duel-n="))
 		elif a.begins_with("--duel-time="):
 			_limit = float(a.trim_prefix("--duel-time="))
+		elif a.begins_with("--duel-station="):
+			_station = int(a.trim_prefix("--duel-station="))
 		elif a.begins_with("--duel-gap="):
 			_gap = float(a.trim_prefix("--duel-gap="))
 	await _frames(3)
@@ -50,6 +53,8 @@ func _matchup(a: Array, b: Array) -> void:
 				var pos := base + Vector3((j - (names.size() - 1) * 0.5) * 70.0, 0, z)
 				var yaw := 0.0 if z > 0.0 else PI
 				sides[t].append(_spawn(t, names[j], pos, yaw))
+				if t == 0 and _station > 0:
+					sides[t][-1].set_meta("dev_station", _station)
 		await _frames(2)
 		var t0: float = arena._time
 		var shots0: int = arena._next_proj_id

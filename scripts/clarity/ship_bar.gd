@@ -1764,7 +1764,7 @@ func _crew_lines(e: Dictionary) -> Array:
 			for w: String in Skill.WHAT:
 				var t := Skill.words(c, w)
 				if not e.you:
-					t = t.replace("you mend", "mends").replace("you hit", "hits").replace("you carry", "carries")
+					t = t.replace("you mend", "mends").replace("you hit", "hits").replace("you carry", "carries").replace("your station", "their station")
 				elif Skill.level(c, w) < Skill.TOP:
 					t += "   (%d%% of the way to %d)" % [floori(Skill.way(c, w) * 100.0), Skill.level(c, w) + 1]
 				out.append([t, Color(1, 1, 1, 0.85)])

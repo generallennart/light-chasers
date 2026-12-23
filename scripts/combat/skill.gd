@@ -6,15 +6,22 @@ extends RefCounted
 ##   how fast = today's number x (race factor + 0.25 x level)
 ## Kept in the crew record: crew[peer].skill = {what: [level, points]}. A
 ## record without it (stand-ins, tests) counts as level 0. Host earns.
-## STATION is left open: its effect waits for G's word.
+## STATION: what you man runs 15 % longer on a load per level: a gun's shots,
+## the helm's boost. Never faster fire or more damage: a ship's firepower stays
+## what was built.
 
-const WHAT := ["fix", "fight", "carry"]
+const WHAT := ["fix", "fight", "carry", "station"]
 const TOP := 4
 const BUMP := 0.25
 const NEED := [100.0, 200.0, 300.0, 400.0]   # points for level 1, 2, 3, 4 (knobs)
 const PER_SEC := 1.0         # points for a second of work that did something
 const PER_HIT := 2.0         # a hand shot that hit
 const PER_LOAD := 6.0        # a load that arrived where it was needed
+const PER_SHOT := 2.0        # a hit on an enemy ship from your gun, at most one every SHOT_GAP
+const SHOT_GAP := 1.0
+const PER_FLIGHT := 0.5      # a second at the helm of a moving ship that hit an enemy or was hit
+const FLIGHT_MEMORY := 5.0   # ... within this time: circling a harmless one teaches nothing
+const LONGER := 0.15         # STATION, a level
 const RACE_SECS := 0.25
 const SYNC_SECS := 2.0       # the bar between levels is told this often
 ## G's eight races (project memory races.md; readings and our own numbers in
@@ -92,6 +99,35 @@ static func at(arena: Node, peer: int) -> Array:
 	return []
 
 
+## STATION: how many times longer a load lasts at that seat (1 = as today). Any
+## peer.
+static func lasts(s: Node, seat: String) -> float:
+	if s.has_meta("dev_station"):   # --duel-station: bots have no levels
+		return 1.0 + LONGER * int(s.get_meta("dev_station"))
+	var arena = s.get("arena_node")
+	if arena == null or seat == "" or not "crew" in arena:
+		return 1.0
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if int(c.get("ship", 0)) == s.ship_id and str(c.get("seat", "")) == seat:
+			return 1.0 + LONGER * level(c, "station")
+	return 1.0
+
+
+## Host: a shot of that seat's hit an enemy ship.
+static func hit(arena: Node, ship_id: int, seat: String) -> void:
+	if arena.ships.has(ship_id):
+		arena.ships[ship_id].set_meta("did_hit_t", Defs.game_time())
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if int(c.get("ship", 0)) == ship_id and str(c.get("seat", "")) == seat and c.has("skill"):
+			var now := Defs.game_time()
+			if now - float(arena.shot_paid.get(p, -9.0)) >= SHOT_GAP:
+				arena.shot_paid[p] = now
+				earn(arena, p, "station", PER_SHOT)
+			return
+
+
 ## Does somebody sit there whom no stun reaches (Slug)?
 static func steady(s: Node, seat: String) -> bool:
 	if s.arena_node == null:
@@ -110,6 +146,10 @@ static func step_races(arena: Node) -> void:
 	var drain := {}
 	for peer in arena.crew:
 		var r := race(arena.crew[peer])
+		var flies = arena.ships.get(int(arena.crew[peer].get("ship", 0)))
+		if flies != null and str(arena.crew[peer].get("seat", "")) == "helm" and flies.alive and flies.velocity.length() > 5.0 \
+				and not flies.cruise and maxf(float(flies.get_meta("foe_hit_t", -99.0)), float(flies.get_meta("did_hit_t", -99.0))) > Defs.game_time() - FLIGHT_MEMORY:
+			earn(arena, peer, "station", PER_FLIGHT * RACE_SECS)
 		if not (r.has("thrift") or r.has("airless")):
 			continue
 		var w := at(arena, peer)
@@ -259,6 +299,8 @@ static func words(c: Dictionary, what: String) -> String:
 			return "FIX %d: you mend %d%% faster" % [l, more]
 		"fight":
 			return "FIGHT %d: you hit %d%% harder" % [l, more]
+		"station":
+			return "STATION %d: your station runs %d %% longer on a load" % [l, roundi(LONGER * l * 100.0)]
 	return "CARRY %d: you carry %d at once" % [l, arms(c)]
 
 
@@ -267,7 +309,7 @@ static func earn(arena: Node, peer: int, what: String, points: float) -> void:
 	var c = arena.crew.get(peer)
 	if c == null or not c.has("skill") or points <= 0.0:
 		return
-	var s: Array = c.skill[what]
+	var s: Array = c.skill.get_or_add(what, [0, 0.0])
 	if s[0] >= TOP:
 		return
 	s[1] += points * float(race(c).get("learn", 1.0))
