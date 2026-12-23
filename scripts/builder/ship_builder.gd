@@ -47,7 +47,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
-	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
 ## One line per part tile: what it is best for (vision 2026-12-18: tiles

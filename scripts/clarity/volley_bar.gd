@@ -144,7 +144,7 @@ func _draw() -> void:
 		if why.has(g) and alive:
 			# Can't bear on the target: a grey cap and the reason.
 			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), Color(0.62, 0.64, 0.7))
-			var rs: String = "NO ARC" if why[g] == "arc" else "BLOCKED"
+			var rs: String = "NO ARC" if why[g] == "arc" else ("TOO SLOW" if why[g] == "slow" else "BLOCKED")
 			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.9))
