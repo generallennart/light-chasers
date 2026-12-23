@@ -2313,6 +2313,36 @@ func _avatars_sync(data: Dictionary) -> void:
 			avatar_pos.erase(peer)
 
 
+## How far (screen px) a name tag must slide to be clear of the OUTSIDE and
+## target windows: left or right, whichever is shorter; INF = hide it.
+static func tag_slide(r: Rect2, cards: Array) -> float:
+	for c: Rect2 in cards:
+		if c.intersects(r):
+			var left := c.position.x - 8.0 - r.end.x
+			var right := c.end.x + 8.0 - r.position.x
+			var d := left if absf(left) <= right else right
+			return d if absf(d) <= r.size.x * 1.2 else INF
+	return 0.0
+
+
+func _place_name_tag(a: Node3D) -> void:
+	var tag: Label3D = a.get_node_or_null("NameTag")
+	var cam := get_viewport().get_camera_3d()
+	if tag == null or cam == null or cam.is_position_behind(tag.global_position):
+		return
+	var f: Font = tag.font if tag.font else ThemeDB.fallback_font
+	var fw := f.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x
+	var at := cam.unproject_position(tag.global_position)
+	var per_px := cam.unproject_position(tag.global_position + cam.global_basis.x * tag.pixel_size * tag.global_basis.get_scale().x).x - at.x
+	if per_px <= 0.0:
+		return
+	var size := Vector2(fw, tag.font_size * 1.2) * per_px
+	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
+	tag.offset.x = 0.0 if d == INF else d / per_px
+	tag.modulate.a = 0.0 if d == INF else 1.0
+	tag.outline_modulate.a = tag.modulate.a
+
+
 func _update_avatars() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -2459,6 +2489,8 @@ func _update_avatars() -> void:
 		_tool_sparks(prop if show == "repair_tool" else null, working and job == "repair")
 		# Basic scanners show rooms, not people.
 		a.visible = inside.detail >= 2
+		if peer != multiplayer.get_unique_id():
+			_place_name_tag(a)
 
 
 ## Lift 2: does the job in `act` really move forward? True while its
@@ -2515,6 +2547,7 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	tag.position.y = 1.3
 	tag.font_size = 32
 	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
+	tag.name = "NameTag"
 	a.add_child(tag)
 	return a
 
@@ -4837,6 +4870,10 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(29.0)
 	if crew[a].dead <= 0.0 or crew[b].rs.n != 2:
 		fails.append("respawn: the line did not hold 30 s with the second waiting")
+	var bar := preload("res://scripts/clarity/ship_bar.gd")
+	var chip: Dictionary = bar.waiting_chip(self, own, b, {"team": own.team})
+	if not str(chip.get("where", "")).begins_with("IN LINE  ") or not bar.waiting_chip(self, own, b, {"team": own.team + 1}).is_empty():
+		fails.append("crew chip: a teammate in this ship's line reads '%s'" % chip.get("where", ""))
 	run.call(2.0)
 	if crew[a].dead > 0.0 or crew[a].walk != own.ship_id or crew[a].seat != "":
 		fails.append("respawn: the first in line did not wake on foot aboard after 30 s")
@@ -5235,6 +5272,10 @@ func _run_crew_test() -> void:
 	# fight dims the lamps, a hit dips them, an unpowered room goes dark.
 	_crew_test_light(own, fails)
 	_crew_test_near_wall(own, fails)
+	# A crewmate's name steps off the OUTSIDE window (vision, respawn r1).
+	var card := [Rect2(900, 100, 300, 200)]
+	if tag_slide(Rect2(860, 120, 60, 20), card) != -28.0 or tag_slide(Rect2(700, 120, 60, 20), card) != 0.0 or tag_slide(Rect2(1000, 120, 60, 20), card) != INF:
+		fails.append("name tag: does not step off the OUTSIDE window")
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)

@@ -386,6 +386,10 @@ func _collect() -> void:
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if c.get("dead", 0.0) > 0.0:
+			if not foreign:
+				var w := waiting_chip(arena, s, p, me)
+				if not w.is_empty():
+					_crew.append(w)
 			continue
 		var seated: bool = c.get("ship", 0) == s.ship_id and c.get("seat", "") != ""
 		var afoot: bool = c.get("walk", 0) == s.ship_id
@@ -1102,7 +1106,8 @@ func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 
 func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var team_col: Color = Clarity.glow(_ship.team if not e.foe else (1 - _ship.team if _ship.team < 2 else 0))
-	var hurt: bool = e.hp < 0.4
+	var gone: bool = e.get("dead", false)
+	var hurt: bool = e.hp < 0.4 and not gone
 	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
 	if e.foe:
 		# Boarder: dashed frame (enemy = dashed everywhere in this HUD).
@@ -1115,7 +1120,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	# Badge: initials on the team colour; YOU pale.
 	var br := Rect2(r.position + Vector2(4, 4), Vector2(26, 20))
-	draw_rect(br, PALE if e.you else (Color(0.1, 0.1, 0.12) if e.bot else team_col.darkened(0.35)))
+	draw_rect(br, PALE if e.you else (Color(0.1, 0.1, 0.12) if e.bot or gone else team_col.darkened(0.35)))
 	draw_rect(br, Color.WHITE if not e.bot else Color(1, 1, 1, 0.5), false, 1.0)
 	var tag: String = "YOU" if e.you else ("BOT" if e.bot else ("!" if e.foe else Clarity.initials(e.name)))
 	var f := ThemeDB.fallback_font
@@ -1132,7 +1137,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var tw2 := r.size.x - 39.0
 	var top: String = e.name if not e.you else str(Net.players.get(e.peer, "You"))
 	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
-	var where: String = e.where if e.where != "" else "?"
+	var where: String = e.where if e.where != "" else "ABOARD"
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0)
 	if e.job != "" and e.seat == "":
@@ -1146,6 +1151,21 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 			low = word if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
+
+
+## The chip of a teammate who died and comes back on this ship: IN LINE and
+## the seconds, or DEAD while its station takes nobody ({} = not coming here).
+static func waiting_chip(a: Node, s: Node, p: int, me: Dictionary) -> Dictionary:
+	var c: Dictionary = a.crew[p]
+	var r: Dictionary = c.get("rs", {})
+	if c.team != s.team or c.team != me.get("team", -1) or int(r.get("to", 0)) != s.ship_id:
+		return {}
+	var word := "DEAD"
+	if str(r.get("st", "")) in ["queue", "cool", "ready"]:
+		word = "%s  %d s" % ["IN LINE" if r.st == "queue" else "BACK IN", maxi(1, ceili(float(r.get("eta", 0.0))))]
+	var part: int = Respawn.station(s).part
+	return {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": false, "hp": 0.0, "where": word, "tile": s.cells[part] if part >= 0 else null,
+		"job": "", "kind": "", "bot": false, "foe": false, "seat": "", "carry": 0, "dead": true}
 
 
 func _dashed(r: Rect2, col: Color) -> void:
@@ -1287,6 +1307,9 @@ func _crew_lines(e: Dictionary) -> Array:
 	var out := []
 	var where: String = e.where if e.where != "" else "somewhere aboard"
 	var dk := _deck_word(e.tile)
+	if e.get("dead", false):
+		out.append(["Dead: no respawn here now" if where == "DEAD" else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
+		return out
 	if e.seat != "":
 		out.append(["%s, %s" % [str(DesignLib.SEAT_NAMES.get(e.seat, e.seat.to_upper())), e.job], Color(1, 1, 1, 0.85)])
 	else:
