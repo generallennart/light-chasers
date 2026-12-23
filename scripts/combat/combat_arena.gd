@@ -3771,6 +3771,8 @@ func _boost_sounds() -> void:
 	_jump_sounds(mine)
 	_grab_sounds()
 	_hatch_force_sound()
+	_wake_sounds()
+	_take_sounds()
 
 
 # --- Boarding sounds (vision 2026-12-23) ---------------------------------------------
@@ -3779,7 +3781,7 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat"]
-const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0}
+const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -3825,6 +3827,100 @@ func _ear_in(s: Node) -> Vector3:
 		if seat != "" and s.seat_of[i] == seat:
 			return s.cell_pos(i)
 	return Vector3.ZERO
+
+
+## Waking at a station (read from the synced crew, so every peer hears it by
+## itself): a bed at a medbay, a draining tank at a clone cockpit, for the one
+## waking and the crew near them. The last 3 s of your own wait tick softly.
+func _wake_sounds() -> void:
+	var me := multiplayer.get_unique_id()
+	for peer in crew:
+		var c: Dictionary = crew[peer]
+		var dead: bool = float(c.get("dead", 0.0)) > 0.0
+		if dead:
+			_were_dead[peer] = true
+			continue
+		if not _were_dead.erase(peer):
+			continue
+		var s = ships.get(int(c.get("walk", 0)))
+		if s == null or not is_instance_valid(s) or (peer != me and _aboard() != s.ship_id):
+			continue
+		var part: int = Respawn.station(s).part
+		board_heard("wake_clone" if Respawn.clone_cockpit(s) else "wake_medbay", s.ship_id, s.cell_pos(part) if part >= 0 else Vector3.ZERO, peer, 0.0)
+	# The wait is synced every half second; count on between two syncs.
+	var rs: Dictionary = crew.get(me, {}).get("rs", {})
+	if rs.is_empty() or not rs.get("st", "") in ["cool", "queue"] or int(rs.get("n", 0)) > 1:
+		_wait_seen = [-1.0, 0.0, 99]
+		return
+	var now := Defs.game_time()
+	if float(rs.eta) != _wait_seen[0]:
+		_wait_seen = [float(rs.eta), now, _wait_seen[2]]
+	var left := ceili(_wait_seen[0] - (now - _wait_seen[1]))
+	if left > 3:
+		_wait_seen[2] = left
+	elif left > 0 and left < int(_wait_seen[2]):
+		_wait_seen[2] = left
+		Sfx.ui("wake_tick", -4.0)
+
+var _were_dead: Dictionary = {}          # peer -> true
+var _wait_seen: Array = [-1.0, 0.0, 99]  # [eta as synced, when, last second ticked]
+
+
+## A ship being taken (crew[peer].capture, synced while the hold runs): one
+## breaker thrown after another, quickening until it is done. Everyone aboard
+## hears all of it through the hull. Its owners are never aboard then, so for
+## them it is news wherever they are: the first three throws, and the last
+## TAKE_LAST seconds. Broken off, the switches fall back at once.
+const TAKE_FIRST := [0.0, 0.35, 0.7]
+const TAKE_LAST := 5.0
+
+func _take_sounds() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var now := Defs.game_time()
+	for peer in crew:
+		var cap: Dictionary = crew[peer].get("capture", {})
+		var s = ships.get(int(cap.get("ship", 0)))
+		if not cap.is_empty() and not _takes.has(peer) and s != null and is_instance_valid(s) \
+				and not _takes.values().any(func(o): return o.ship == s.ship_id):   # two holding one helm sound like one
+			_takes[peer] = {"ship": s.ship_id, "from": s.team, "by": int(crew[peer].team), "t0": now, "need": float(cap.get("need", 20.0)), "next": 0.0, "told": 0}
+	for peer in _takes.keys():
+		var k: Dictionary = _takes[peer]
+		var s = ships.get(k.ship)
+		var t: float = now - k.t0
+		var team: int = int(crew.get(multiplayer.get_unique_id(), {}).get("team", get_meta("snd_team", -1)))
+		if s == null or not is_instance_valid(s) or not s.alive:
+			_takes.erase(peer)   # it blew up: that is loud enough
+			continue
+		if s.team != k.from:
+			_takes.erase(peer)
+			if s.team == k.by and team in [k.from, k.by]:
+				Sfx.news("ship_taken", 1 if team == k.by else -1)
+			continue
+		if not crew.has(peer) or crew[peer].get("capture", {}).is_empty():
+			# Done but the new colours are still on their way: wait a moment.
+			if t >= k.need - 0.3 and t < k.need + 1.0:
+				continue
+			_takes.erase(peer)
+			_take_beat("take_drop", s, team == k.from)
+			continue
+		if int(k.told) < TAKE_FIRST.size() and t >= TAKE_FIRST[k.told]:
+			k.told += 1
+			if team == k.from and _aboard() != s.ship_id:
+				Sfx.news_beat("take_throw")
+		if t >= k.next and t < k.need:
+			k.next = t + lerpf(1.8, 0.25, clampf(t / k.need, 0.0, 1.0))
+			_take_beat("take_throw", s, team == k.from and t >= k.need - TAKE_LAST)
+
+var _takes: Dictionary = {}   # peer -> the take they are running, as heard here
+
+
+func _take_beat(snd: String, s: Node, owner: bool) -> void:
+	if _aboard() == s.ship_id:
+		var helm: int = maxi(0, s.seat_of.find("helm"))
+		Sfx.through_hull(snd, s.to_global(s.cell_pos(helm)), _ear_in(s).distance_to(s.cell_pos(helm)), s)
+	elif owner:
+		Sfx.news_beat(snd)
 
 
 ## Someone outside forcing a hatch (synced progress in _eva_view): a loop at

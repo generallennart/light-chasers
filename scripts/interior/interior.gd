@@ -3868,6 +3868,7 @@ func _hatch_mat() -> StandardMaterial3D:
 
 
 var _door_heard: Dictionary = {}     # door -> last state we played a sound for
+var _bolt_heard := {}   # door -> bolted, as last heard
 var _hum: AudioStreamPlayer3D = null
 
 
@@ -3888,4 +3889,11 @@ func _update_doors() -> void:
 			var snd := "door_broken" if state == DOOR_BROKEN else "hatch" if is_hatch(k) else ("door" if state == DOOR_OPEN else "door_close")
 			Sfx.play(snd, door.global_position, 0.0, 0.05)
 		_door_heard[k] = state
-		DoorArt.set_state(door, state, get_process_delta_time(), ship.has_method("door_locked") and ship.door_locked(k))
+		var bolted: bool = ship.has_method("door_locked") and ship.door_locked(k)
+		if bolted != bool(_bolt_heard.get(k, bolted)) and heard and state != DOOR_BROKEN:
+			# A lockdown bolts every door at once: only the ones around you.
+			var cam := get_viewport().get_camera_3d()
+			if cam and cam.global_position.distance_to(door.global_position) < 14.0:
+				Sfx.play("door_bolt" if bolted else "door_unbolt", door.global_position, 0.0, 0.05)
+		_bolt_heard[k] = bolted
+		DoorArt.set_state(door, state, get_process_delta_time(), bolted)

@@ -46,6 +46,9 @@ const MIX := {
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
+	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
+	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "take_drop": [-3.0, 40.0],
+	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-6.0, 25.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
@@ -87,7 +90,7 @@ const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -347,6 +350,28 @@ static func news(name: String, mood: int) -> void:
 	alert_last_ms = Time.get_ticks_msec()
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f news %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, take, p.volume_db])
+
+
+## One beat of a piece of news that goes on (a ship of yours being taken): on
+## the news bus like news(), but at once and without a queue, so it can be
+## timed and stops when the beats stop.
+static func news_beat(name: String) -> void:
+	if not _ok():
+		return
+	var s := stream(name)
+	var root := _root()
+	if s == null or root == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = MIX.get(name, [NEWS_DB])[0] - 4.0   # on both ears at once: as loud as the same beat heard aboard
+	p.bus = cat_bus("alerts", BUS_NEWS)
+	root.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	alert_last_ms = Time.get_ticks_msec()
+	if OS.has_environment("SFX_LOG"):
+		print("SFX %.2f news beat %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 
 
 ## A looping sound that follows a node (fire in a room, thruster hum).

@@ -163,6 +163,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Smash Rock On Debris_RBD 04.wav |
 | GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
+| GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | hotel_door_metal_deadbolt_unlock_02.wav |
+| GDC 2017 | SoundBits - Electric Typewriters | Levers_Sliders_233.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -245,3 +247,11 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
 | [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
 | [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |
+| [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
+| [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
+| [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |
+| [130154](https://freesound.org/s/130154/) | sribubba | Circuit Breaker 3 DP.wav | taking a ship |
+| [520722](https://freesound.org/s/520722/) | pimstoltz | Old server turning on and off | ship taken, take broken off |
+| [125300](https://freesound.org/s/125300/) | alienistcog | hostpital-automatic-bed.aif | waking at a medbay |
+| [80932](https://freesound.org/s/80932/) | nigelcoop | drain gurgle 1-1.wav | waking at a clone cockpit |
+| [834029](https://freesound.org/s/834029/) | IENBA | Footsteps On Metal | waking |

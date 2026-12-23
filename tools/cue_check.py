@@ -13,16 +13,18 @@ import array, cmath, glob, math, os, re, sys, wave
 CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
-        "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat"]
+        "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
+        "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop"]
 # Can happen together: their first 150 ms must differ (dB, over time and pitch).
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
             ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
-            ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go")]
+            ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"), ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
+            ("take_throw", "take_drop"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB
