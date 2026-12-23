@@ -11,6 +11,16 @@ const CODE_PREFIX := "LCG1:"
 const CODE_MAX := 20000
 const TITLE_MAX := 40
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+## One worker at a time makes galaxies: they share the generator's caches.
+static var work := Mutex.new()
+
+
+## A worker job that holds `work` while it runs.
+static func in_turn(job: Callable) -> Variant:
+	work.lock()
+	var out: Variant = job.call()
+	work.unlock()
+	return out
 
 
 ## --galaxies-dir=PATH: tests and two games on one machine.

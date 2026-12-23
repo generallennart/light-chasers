@@ -4,7 +4,7 @@ class_name SystemCheck
 ## editor never calls fine what the generator would reject.
 ##
 ## A mark: {"kind", "stop": blocks Play, "at": where (system-local), "text":
-## the player's line, "path": the way it talks about (points, may be empty)}.
+## the player's line, "path": the way it talks about (points from end to end, may be empty)}.
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const LONG_WAY := 1.8        # the clear way may be this much longer than the straight one, system radii (a ratio cries wolf when the two ends lie close)
@@ -21,9 +21,9 @@ static func marks(s: Dictionary) -> Array:
 	if s.has("lane"):
 		var cov := Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)) if not s.homes.is_empty() else -1.0)
 		if cov < COVER[0]:
-			_add(out, "region_small", false, Vector3.ZERO, "Regions cover %d %% of the system. They matter from %d %%." % [roundi(cov * 100.0), roundi(COVER[0] * 100.0)])
+			_add(out, "region_small", false, Vector3.ZERO, "Regions cover %d %% of the space outside the dotted ring. They matter from %d %%." % [roundi(cov * 100.0), roundi(COVER[0] * 100.0)])
 		elif cov > COVER[1]:
-			_add(out, "region_big", false, Vector3.ZERO, "Regions cover %d %% of the system: little open space is left." % roundi(cov * 100.0))
+			_add(out, "region_big", false, Vector3.ZERO, "Regions cover %d %% of the space outside the dotted ring: little of it is open." % roundi(cov * 100.0))
 	return out
 
 
@@ -102,7 +102,7 @@ static func _ways(s: Dictionary, out: Array) -> void:
 		var flat := Vector3(e[0].x, 0, e[0].z).distance_to(Vector3(e[1].x, 0, e[1].z))
 		var long := _length(e[0], way)
 		if long - flat > Gen.radius_of(s) * LONG_WAY:
-			_add(out, "long_way", false, s.jumps[e[2]], "The open way from here is %d km longer than the straight one." % roundi((long - flat) / 1000.0), way)
+			_add(out, "long_way", false, s.jumps[e[2]], "The open way from here is %d km longer than the straight one." % roundi((long - flat) / 1000.0), [e[0]] + way + [e[1]])
 	if from_home and shut == ends.size() and shut > 0:
 		_add(out, "no_way_out", true, s.outposts.values()[0], "NO WAY OUT: this home has no open way to any gate.")
 		return

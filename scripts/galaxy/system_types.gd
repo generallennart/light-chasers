@@ -415,6 +415,12 @@ const META := {
 }
 const RARITY_WEIGHT := {"common": 10.0, "uncommon": 5.0, "rare": 2.0, "very_rare": 0.7, "legendary": 0.25, "never": 0.0}
 const RARITY_WORD := {"common": "Common", "uncommon": "Uncommon", "rare": "Rare", "very_rare": "Very rare", "legendary": "Legendary", "never": "Only made in a match"}
+## The one way to say how bad a system is: "HOSTILITY 1 · VERY SAFE".
+static func level_words(type: String) -> String:
+	var l := clampi(hostility(type), 0, 5)
+	return "HOSTILITY %d · %s" % [l, LEVEL_WORD[l]]
+
+
 const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "PLAYABLE", "VERY DANGEROUS", "LETHAL"]
 
 

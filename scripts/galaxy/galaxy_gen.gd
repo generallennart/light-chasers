@@ -1366,7 +1366,17 @@ const HOME_GATE_ANGLE := 2.4   # rad: where every home's first gate sits, seen f
 const LANE_SHAPES := {"arc": 1.0, "wedge": 1.0, "band": 1.0, "half": 0.7, "spiral": 1.0}
 const LANE_KINDS := {"dust": 0.35, "nebula_emission": 0.35, "nebula_dark": 0.15, "nebula_ion": 0.15}
 
-static var _home_template := {}   # home region seed -> the first home's region (fair copies for the rest)
+static var _home_template := [{}, {}]   # home region seed -> the first home's region (fair copies for the rest)
+
+## The dictionaries above exist twice, for the main thread and for a worker
+## (the Galaxies screen makes its pictures in one): a cache shared by both
+## crashed when one cleared or grew it while the other read. Workers take
+## turns (GalaxyLib.work).
+static func _own(two: Array) -> Dictionary:
+	if two.is_empty():   # tools run with -s skip the line that fills it
+		two.append_array([{}, {}])
+	return two[0 if OS.get_thread_caller_id() == OS.get_main_thread_id() else 1]
+
 
 static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed := -1) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1682,6 +1692,8 @@ static func _place_things(s: Dictionary, places: Dictionary) -> void:
 		s.erase("station_planet")
 	if places.has("nests"):
 		s["nests"] = places.nests.map(func(q): return Vector3(float(q[0]) * R, 0.0, float(q[1]) * R))
+	s["world_ids"] = range(s.planets.size())   # which rolled one each is, for the editor's hands
+	s["ore_ids"] = range(s.pockets.size())
 	_take_away(s, places.get("no_worlds", []), places.get("no_ore", []))
 	var k := 0
 	for w in places.get("more_worlds", []):
@@ -1720,6 +1732,7 @@ static func _take_away(s: Dictionary, worlds: Array, ore: Array) -> void:
 				to[i] = planets.size()
 				planets.append(s.planets[i])
 		s.planets = planets
+		s.world_ids = to.keys()
 		s.features = s.features.filter(func(f): return not gone.has(int(f.get("planet", -1))))
 		for f in s.features:
 			if f.has("planet"):
@@ -1738,6 +1751,7 @@ static func _take_away(s: Dictionary, worlds: Array, ore: Array) -> void:
 			left[n] = pockets.size()
 			pockets.append(s.pockets[n])
 	s.pockets = pockets
+	s.ore_ids = left.keys()
 	s.rocks = s.rocks.filter(func(r): return int(r[5]) < 0 or left.has(int(r[5])))
 	for r in s.rocks:
 		if int(r[5]) >= 0:
@@ -1827,7 +1841,7 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 	var tkey := str(seed)
 	var R0 := radius_of(s)
 	var name := str(s.name)
-	if not _home_template.has(tkey) or not (_home_template[tkey].lanes as Dictionary).has(name):
+	if not _own(_home_template).has(tkey) or not (_own(_home_template)[tkey].lanes as Dictionary).has(name):
 		var built := _home_build(s, hubs, reach, seed)
 		for again in 8:   # (seed 200 of the check needs the 5th or later)
 			# A crowded set of homes where no try reached the cover: roll the
@@ -1838,12 +1852,12 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 			var b2 := _home_build(s, hubs, reach, hash([seed, "again", again]), 180, again < 4)
 			if not b2.lanes.is_empty() and _home_rank(b2) > _home_rank(built):
 				built = b2
-		_home_template[tkey] = built
-		if _home_template.size() > 16:
-			var keep: Dictionary = _home_template[tkey]
-			_home_template.clear()
-			_home_template[tkey] = keep
-	var tp: Dictionary = _home_template[tkey]
+		_own(_home_template)[tkey] = built
+		if _own(_home_template).size() > 16:
+			var keep: Dictionary = _own(_home_template)[tkey]
+			_own(_home_template).clear()
+			_own(_home_template)[tkey] = keep
+	var tp: Dictionary = _own(_home_template)[tkey]
 	var lane: Array = []
 	for c in (tp.lanes as Dictionary).get(name, []):
 		lane.append({"kind": c.kind, "radius": float(c.radius) * R0, "pos": (c.pos as Vector3) * R0, "region": "lane", "shape": c.shape, "lobe_seed": c.lobe_seed, "plug": c.get("plug", false)})
@@ -3220,7 +3234,7 @@ static func _lay_lane(rng: RandomNumberGenerator, shape: String, kind: String, R
 ## A home's region detour: first gate's arrival -> its Outpost, clear route
 ## with the region minus without it, in system radii (the star keep-out is
 ## the home's own real hazard, s._home_lo, or lo_f when given).
-static var _wo_cache := {}
+static var _wo_cache := [{}, {}]
 static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given := -1.0) -> float:
 	if gates.is_empty():
 		return 0.0
@@ -3231,11 +3245,11 @@ static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given :
 	var lo_f := lo_given if lo_given >= 0.0 else float(s.get("_home_lo", inner_orbit(s) * 0.6 / R))
 	var w := route_len(s, arr, op, true, lo_f, 0.012 * R)
 	var ck := "%.0f|%.0f|%.0f|%.4f|%.0f" % [arr.x, arr.z, op.x, lo_f, R]
-	if not _wo_cache.has(ck):
-		if _wo_cache.size() > 256:
-			_wo_cache.clear()
-		_wo_cache[ck] = route_len(s, arr, op, false, lo_f, 0.012 * R)   # the empty route never changes
-	var wo: float = _wo_cache[ck]
+	if not _own(_wo_cache).has(ck):
+		if _own(_wo_cache).size() > 256:
+			_own(_wo_cache).clear()
+		_own(_wo_cache)[ck] = route_len(s, arr, op, false, lo_f, 0.012 * R)   # the empty route never changes
+	var wo: float = _own(_wo_cache)[ck]
 	return 9.0 if w == INF or wo == INF else (w - wo) / R
 
 
@@ -3529,15 +3543,15 @@ static func _routes_clear_at(lane: Array, gates: Array, hubs: Array, R: float, l
 	return _routes_clear(l2, gates.map(func(g): return (g as Vector3) * k), hubs.map(func(h): return (h as Vector3) * k), Rh, lo * k)
 
 
-static var _rc_ring := {}
+static var _rc_ring := [{}, {}]
 static func _routes_clear(lane: Array, gates: Array, hubs: Array, R: float, lo: float) -> bool:
 	var N := 40
 	var cell := R * 2.2 / float(N)
 	var o0 := R * 1.1
 	var rk := "%.0f|%.0f" % [R, lo]
-	if not _rc_ring.has(rk):
-		if _rc_ring.size() > 64:
-			_rc_ring.clear()
+	if not _own(_rc_ring).has(rk):
+		if _own(_rc_ring).size() > 64:
+			_own(_rc_ring).clear()
 		var ring := PackedByteArray()
 		ring.resize(N * N)
 		for iz in N:
@@ -3546,8 +3560,8 @@ static func _routes_clear(lane: Array, gates: Array, hubs: Array, R: float, lo: 
 				var pz := (float(iz) + 0.5) * cell - o0
 				var rho := sqrt(px * px + pz * pz)
 				ring[iz * N + ix] = 0 if (rho > R * 1.08 or rho < lo) else 1
-		_rc_ring[rk] = ring
-	var free: PackedByteArray = (_rc_ring[rk] as PackedByteArray).duplicate()
+		_own(_rc_ring)[rk] = ring
+	var free: PackedByteArray = (_own(_rc_ring)[rk] as PackedByteArray).duplicate()
 	for c in lane:
 		var fx: float = c.pos.x
 		var fz: float = c.pos.z
@@ -3620,7 +3634,7 @@ static func _routes_clear(lane: Array, gates: Array, hubs: Array, R: float, lo: 
 
 ## Length (m) of the shortest clear way from a to b round the region clouds
 ## (grid walk, 8 neighbours); INF when there is none.
-static var _ring_cache := {}
+static var _ring_cache := [{}, {}]
 ## Fill clouds stamp their real footprint at plane height (their drawn
 ## lobes, not a 0.9 r disc): the fill's clouds reach right up to the
 ## tunnels, and the measure must see the tunnel the pilot sees (vision:
@@ -3710,7 +3724,7 @@ static func route_free(s: Dictionary, with_region := true, lo_frac := -1.0, clea
 	var lo := inner_orbit(s) * 0.6 if lo_frac < 0.0 else R * lo_frac
 	# Free cells, once: ring first, then each cloud stamps its own cells.
 	var rk := "%.1f|%.1f" % [R, lo]
-	if not _ring_cache.has(rk):
+	if not _own(_ring_cache).has(rk):
 		var ring := PackedByteArray()
 		ring.resize(N * N)
 		for iz in N:
@@ -3719,10 +3733,10 @@ static func route_free(s: Dictionary, with_region := true, lo_frac := -1.0, clea
 				var pz := (float(iz) + 0.5) * cell - o0
 				var rho := sqrt(px * px + pz * pz)
 				ring[iz * N + ix] = 0 if (rho > R * 1.08 or rho < lo) else 1
-		if _ring_cache.size() > 64:
-			_ring_cache.clear()
-		_ring_cache[rk] = ring
-	var free: PackedByteArray = (_ring_cache[rk] as PackedByteArray).duplicate()
+		if _own(_ring_cache).size() > 64:
+			_own(_ring_cache).clear()
+		_own(_ring_cache)[rk] = ring
+	var free: PackedByteArray = (_own(_ring_cache)[rk] as PackedByteArray).duplicate()
 	for f in lane:
 		var fx: float = f.pos.x
 		var fz: float = f.pos.z
@@ -4036,11 +4050,11 @@ static func _cover_mask(s: Dictionary, grid: int, lo_frac := -1.0) -> PackedByte
 	return _cover_cells(s, grid, inner_orbit(s) if lo_frac < 0.0 else radius_of(s) * lo_frac)
 
 
-static var _cover_ring := {}
+static var _cover_ring := [{}, {}]
 static func _cover_cells(s: Dictionary, grid: int, lo: float) -> PackedByteArray:
 	var R := radius_of(s)
 	var rk := "%d|%f|%f" % [grid, R, lo]
-	if not _cover_ring.has(rk):
+	if not _own(_cover_ring).has(rk):
 		var ring := PackedByteArray()
 		ring.resize(grid * grid)
 		for iz in grid:
@@ -4048,10 +4062,10 @@ static func _cover_cells(s: Dictionary, grid: int, lo: float) -> PackedByteArray
 				var d := Vector2(((ix + 0.5) / float(grid) * 2.0 - 1.0) * R, ((iz + 0.5) / float(grid) * 2.0 - 1.0) * R).length()
 				if d <= R and d >= lo:
 					ring[iz * grid + ix] = 1
-		if _cover_ring.size() > 64:
-			_cover_ring.clear()
-		_cover_ring[rk] = ring
-	var m: PackedByteArray = (_cover_ring[rk] as PackedByteArray).duplicate()
+		if _own(_cover_ring).size() > 64:
+			_own(_cover_ring).clear()
+		_own(_cover_ring)[rk] = ring
+	var m: PackedByteArray = (_own(_cover_ring)[rk] as PackedByteArray).duplicate()
 	var step := 2.0 * R / float(grid)
 	for f in s.features:
 		if f.kind == "belt" or f.get("disc_ring", false):
