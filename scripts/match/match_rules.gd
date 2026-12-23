@@ -3491,7 +3491,61 @@ func sweep_guard() -> String:
 	return ""
 
 
-## --shot-sweep=SECONDS[,flat]: your ship in a sweeping beam's path, that many
+## --sweep-guard (with --system-types=common,microquasar,common): real flights
+## under the real rule. Ships stand still in the jet's swept path, nose along
+## it. One that stays is destroyed (the test bites); one whose pilot reads the
+## arrow for 3 s and then flies where it points lives. Exit 1 on a fault.
+func run_sweep_guard() -> void:
+	await get_tree().create_timer(4.0).timeout
+	var sy := {}
+	for x in galaxy.data.systems:
+		if x.type == "microquasar":
+			sy = x
+	var fails := 0 if not sy.is_empty() else 1
+	if not sy.is_empty():
+		var R := GalaxyGen.radius_of(sy)
+		for c in [["Dart", 0.3, false], ["Dart", 0.12, true], ["Dart", 0.6, true], ["Vanguard", 0.12, true], ["Vanguard", 0.5, true], ["Citadel", 0.3, true], ["Lighthouse", 0.3, true], ["Lighthouse", 0.7, true]]:
+			var id: int = arena.spawn_ship_at(0, c[0], {}, sy.offset + Vector3(0, 0, R * 0.7), 0.0, int(sy.id))
+			await get_tree().create_timer(0.3).timeout
+			var s = arena.ships[id]
+			s.set_meta("test_helm", {"pilot": 1, "lock": false, "volley": 0, "heading": Vector3.FORWARD, "move": Vector3.ZERO})   # no bot captain
+			var pw: Array = SweepWarn.power(s)
+			var ahead := SweepWarn.ahead_for(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1])
+			var arrive := clock + ahead + 3.0
+			var d: float = R * float(c[1])
+			var at: Vector3 = PhenomenaArt.jet_dir_at(sy, arrive, d / R, 0) * d
+			galaxy.place(s, int(sy.id), sy.offset + at)
+			s.look_at(sy.offset + at * 2.0, Vector3.UP)
+			s.velocity = Vector3.ZERO
+			SweepWarn.clear()
+			var warned := -1.0
+			var hold: Vector3 = -s.global_basis.z
+			var aim := hold
+			while clock < arrive + 6.0 and is_instance_valid(s) and s.alive:
+				SweepWarn.update(galaxy, s)
+				if SweepWarn.active and warned < 0.0:
+					warned = arrive - clock
+				var go: bool = c[2] and warned > 0.0 and arrive - clock < warned - 3.0
+				if go and SweepWarn.active:
+					aim = (SweepWarn.point - s.global_position).normalized()
+				s.set_meta("test_helm", {"pilot": 1, "lock": false, "volley": 0, "heading": aim if go else hold, "move": Vector3(0, 0, -1) if go else Vector3.ZERO})
+				if "--sweep-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 120 == 0:
+					var lk := SweepWarn.jet_look(sy, 0, s.global_position - sy.offset, clock, Phenomena.JET_RADIUS + s.radius)
+					print("SWEEP .. %s T-%.1f v %.1f (%s) moved %.0f off %.0f wait %.1f active %s eta %.1f side %.0f nose.aim %.2f piloted %s" % [c[0], arrive - clock, s.velocity.length(), s.velocity.snapped(Vector3.ONE * 0.1), s.global_position.distance_to(sy.offset + at), lk[0], lk[1], SweepWarn.active, SweepWarn.eta, SweepWarn._side, (-s.global_basis.z).dot(aim), s.helm_manned])
+				await get_tree().physics_frame
+			var lives: bool = is_instance_valid(s) and s.alive
+			var off: float = SweepWarn.jet_look(sy, 0, s.global_position - sy.offset, clock, 0.0)[0] if lives else 0.0
+			var ok: bool = lives == bool(c[2]) and warned >= ahead - 1.5
+			if not ok:
+				fails += 1
+			print("SWEEP GUARD %s: %s at %.0f km, %s, warned %.0f s ahead (needs %.0f), %s, %.0f m off the path" % ["ok" if ok else "FAIL", c[0], d / 1000.0, "follows the arrow" if c[2] else "stays", warned, SweepWarn.time_out(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1]) if is_instance_valid(s) else 0.0, "alive" if lives else "destroyed", absf(off)])
+			if lives:
+				galaxy.place(s, int(sy.id), sy.offset + Vector3(0, 0, R * 0.8))
+	print("SWEEP GUARD %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
+	get_tree().quit(0 if fails == 0 else 1)
+
+
+## --shot-sweep=SECONDS[,sheath][,ship=NAME]: your ship in a sweeping beam's path, that many
 ## seconds before it arrives (jet: microquasar, else the pulsar); the beam
 ## keeps coming, the stills are take_galaxy_shots's.
 func _shot_sweep(what: String) -> void:
@@ -3500,6 +3554,13 @@ func _shot_sweep(what: String) -> void:
 	var s = arena.ships.get(me.get("ship", 0))
 	if s == null:
 		return
+	for o in what.split(","):
+		if o.begins_with("ship="):   # another ship under you (the starter has no shields)
+			var nid: int = arena.spawn_ship_at(s.team, o.trim_prefix("ship="), {}, s.global_position + Vector3(0, 300, 0), 0.0, int(s.system))
+			await get_tree().create_timer(0.5).timeout
+			s = arena.ships[nid]
+			me["ship"] = nid
+			me["seat"] = "helm"
 	for sy in galaxy.data.systems:
 		if not str(sy.type) in ["microquasar", "pulsar"]:
 			continue
@@ -3512,7 +3573,7 @@ func _shot_sweep(what: String) -> void:
 			spot += (SweepWarn.jet_look(sy, 0, spot, clock, 0.0)[2] as Vector3) * 250.0
 		galaxy.place(s, int(sy.id), sy.offset + spot)
 		# Nose along the path's edge, so the beam comes in from the side.
-		s.look_at(sy.offset + spot * (0.2 if not "away" in what else 2.0), Vector3.UP)
+		s.look_at(sy.offset + spot * (0.2 if not "away" in what.split(",") else 2.0), Vector3.UP)
 		s.velocity = Vector3.ZERO
 		s.set_meta("shot_hold", s.global_position)
 		if _hud:
