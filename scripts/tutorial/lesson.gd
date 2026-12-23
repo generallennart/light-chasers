@@ -406,6 +406,13 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 	if l0 == null:
 		return
 	var path := tile_path(s, Interior.tile_of(l0), goal_tile)
+	if path.is_empty():   # a part shot away: any side of it that can be walked to
+		for d in Interior.FLAT:
+			var side: Vector3i = Vector3i(s.cells[i]) + d
+			var other := tile_path(s, Interior.tile_of(l0), side) if Interior.walkable(s, side) else []
+			if not other.is_empty() and (path.is_empty() or other.size() < path.size()):
+				path = other
+				goal_tile = side
 	if path.is_empty():
 		no_paths += 1
 		print("[tutorial] (no tile path from %s to %s)" % [str(Interior.tile_of(l0)), str(goal_tile)])
