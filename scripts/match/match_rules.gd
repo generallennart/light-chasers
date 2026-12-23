@@ -2549,6 +2549,33 @@ func run_core_hide_test() -> void:
 	get_tree().quit(0)
 
 
+## A base cannot fly, and nobody tows or pushes it either (vision 23 Dec): a
+## Vanguard at full thrust pulls at it with its beam, then leans on it, 20 s
+## each. Returns how far it went.
+func _shove_base(b: Node, sid: int) -> Array:
+	var gone := []
+	for ram in [false, true]:
+		var from: Vector3 = b.global_position
+		var s = arena.ships[arena.spawn_ship_at(1, "Vanguard", with_jump_drive(DesignLib.get_design("Vanguard")), from + Vector3(48 if ram else 100, 0, 0), 0.0, sid)]
+		s.look_at(from if ram else from + Vector3(1000, 0, 0), Vector3.UP)
+		s.set_meta("test_helm", {"move": Vector3(0, 0, -1), "turn": Vector3.ZERO})
+		var t0 := clock
+		while clock - t0 < 20.0:
+			await get_tree().physics_frame
+			for i in s.hp.size():
+				s.hp[i] = s.max_hp[i]
+			if not ram:
+				s.tractor_on = "ship:%d" % b.ship_id
+				s.tractor_mod = s.types.find("tractor")
+				s.tractor_time = 5.0
+		gone.append(b.global_position.distance_to(from))
+		print("  %s: ship now %.0f m from the Outpost" % ["leaning" if ram else "tractor", s.global_position.distance_to(b.global_position)])
+		b.global_position = from
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+	return gone
+
+
 # --- Test: --core-fetch-test: a bot takes the Core out of a broken vault ------------
 # The Outpost still stands and shoots. QA R19: the raider broke the vault, then
 # hovered 108 m off and fired on while the Core lay loose.
@@ -2574,6 +2601,10 @@ func run_core_fetch_test() -> void:
 	out_dir.y = 0.0
 	out_dir = out_dir.normalized() if out_dir.length() > 1.0 else Vector3.RIGHT
 	var bad := []
+	var moved: Array = await _shove_base(b, sid)
+	print("core fetch: the Outpost moved %.2f m under a tractor, %.2f m under a ship leaning on it" % moved)
+	if moved.max() > 0.01:
+		bad.append("(the Outpost was moved)")
 	var whole := "--fetch-home" in OS.get_cmdline_user_args()   # dev: one trip to its end, the enemy vault
 	print("core fetch: vault %.0f m from the Outpost's middle, radius %.0f" % [core_at.distance_to(b.global_position), b.radius])
 	for turn in ([0.0, 90.0, 180.0, 270.0] if "--all-sides" in OS.get_cmdline_user_args() else [0.0, 180.0]):
