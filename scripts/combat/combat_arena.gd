@@ -304,6 +304,10 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--mend-shots=")):
+		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
+		md.arena = self
+		add_child(md)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-shots=")):
 		var wk: Node = load("res://scripts/dev/wreck_shots.gd").new()
 		wk.arena = self
@@ -2398,7 +2402,7 @@ func _update_eva_nodes() -> void:
 
 
 ## Someone mending the hull: turned to the plate, a torch on it and a small
-## steady light that others see from about 150 m; now and then a few sparks.
+## steady light that others see from a fighting distance; now and then a few sparks.
 func _mend_light(a: Node3D, job: Array) -> void:
 	var glow: Node3D = a.get_node_or_null("MendLight")
 	var s: Node = ships.get(job[0]) if not job.is_empty() else null
@@ -2428,6 +2432,9 @@ func _mend_light(a: Node3D, job: Array) -> void:
 		g.gradient.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1.0, 0.85, 0.6, 0.35), Color(1, 0.8, 0.5, 0)])
 		g.gradient.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
 		m.albedo_texture = g
+		m.billboard_keep_scale = true
+		m.render_priority = 20   # after the hull's own see-through layers
+		m.no_depth_test = true   # hidden by hand below: the hull's coat covers it else
 		q.material = m
 		glow.mesh = q
 		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2438,7 +2445,16 @@ func _mend_light(a: Node3D, job: Array) -> void:
 		glow.add_child(torch)
 		a.add_child(glow)
 	glow.position = a.global_basis.inverse() * (to.limit_length(1.1))
-	glow.visible = bool(job[2])
+	# From afar it keeps its size on the screen, so a working figure is seen
+	# at a fighting distance (vision: at 150 m) and is gone again by 400 m.
+	var cam := get_viewport().get_camera_3d()
+	var d := cam.global_position.distance_to(glow.global_position) if cam else 0.0
+	glow.scale = Vector3.ONE * clampf(d / 30.0, 1.0, 7.0)
+	# ... in front of the hull it lights, not half inside it.
+	if cam and d > 30.0:
+		glow.global_position += (cam.global_position - glow.global_position) / d * 2.0
+	# Seen from the side it lights only: the hull hides the back.
+	glow.visible = bool(job[2]) and (cam == null or (cam.global_position - plate).dot(-to) > 0.0)
 	if glow.visible and Clarity.damage_fx and randf() < 0.12:
 		ArtFx.sparks(_fx_root, glow.global_position, 3, 3.0, 0.35, -to.normalized(), 60.0, 0.4)
 
