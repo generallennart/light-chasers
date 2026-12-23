@@ -951,6 +951,12 @@ func _guard_hud_audit(fails: Array) -> void:
 	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]
 	if Walk.acts_now(rows, 0.0) != rows or Walk.acts_now(rows, 2.4) != [["", "STUNNED 3 s: you can't move or act"]]:
 		fails.append("stunned on foot still offers keys: %s" % str(Walk.acts_now(rows, 2.4)))
+	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
+	var Card := preload("res://scripts/combat/ship_panel.gd")
+	var full := "Hull 100%   Gun power 80%   Reactor OK"
+	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
+			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100%   Gun power 80%   Reactor DOWN", 100.0) != "Reactor DOWN":
+		fails.append("ship card: line 2 does not give way to the deck words")
 	# The pilot's stick never lies on words: a plate across the ring's top.
 	var plate_s := Rect2(-250, -70, 500, 40)
 	var on_plate := func(p: Vector2) -> bool: return plate_s.intersects(Rect2(p, Vector2.ZERO).grow(9.0))

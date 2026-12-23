@@ -264,6 +264,18 @@ func _touch(size: Vector2i) -> String:
 	await _frames(20)
 	if _danger_said() or ctl._crew_overlay.ring_drawn > 0:
 		return "the pilot let go, and it still says RUN"
+	# Stunned: nothing offers a key, no arrow either (builder's find).
+	ctl._walk_pos += Vector3(0, 0, me.CELL * 1.6)
+	await _frames(20)
+	var offered: String = ctl._crew_overlay.job_said
+	arena.stun_person(pid, 1.5)
+	await _frames(6)
+	_snap("stunned_foot", size)
+	if ctl._crew_overlay.job_said != "":
+		return "stunned, and an arrow says '%s'" % ctl._crew_overlay.job_said
+	if offered == "":
+		return "no arrow to test the stun on"
+	await get_tree().create_timer(1.8).timeout
 	arena.request_seat(me.ship_id, "helm")
 	await get_tree().create_timer(1.0).timeout
 	# --- The ram run: too slow, a hit that is said, a miss that is said.
