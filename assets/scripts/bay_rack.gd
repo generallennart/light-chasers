@@ -9,7 +9,8 @@ extends Node3D
 const SMALL := 0.85      # folded bodies: three on a drum of one tile
 const OUT := 0.37        # m from the middle
 const TOP := 0.31        # the drum's top
-const SIT := {"mend": 0.17, "watch": 0.2}      # the body's middle over it
+const SIT := {"mend": 0.17, "watch": 0.2, "guard": 0.2, "fight": 0.16}      # the body's middle over it
+const MODEL := 0.17      # the two that fly are far bigger than the room: they lie here small, wings folded
 const LIT := Color(0.86, 0.95, 1.0)
 
 static var _baked := {}   # [team, kind] -> [[mesh, material], ...]
@@ -68,19 +69,25 @@ static func _folded(team: int, kind: String) -> Array:
 	var key := [team, kind]
 	if _baked.has(key):
 		return _baked[key]
-	var fig := WalkerArt.figure(team, kind)
-	WalkerArt.pose(fig, "fold", 0.0, 0.0, 9.0)
-	var middle: Vector3 = (fig.get_node("Body") as Node3D).position
+	var fig: Node3D
+	var whole := Transform3D.IDENTITY
+	if OutDrones.is_out(kind):
+		fig = FlyerArt.figure(team, kind)
+		FlyerArt.pose(fig, false, Vector3.ZERO, Vector3.ZERO, 9.0)
+		whole = Transform3D(Basis.from_scale(Vector3.ONE * MODEL), Vector3(0, 0, -0.06))
+	else:
+		fig = WalkerArt.figure(team, kind)
+		WalkerArt.pose(fig, "fold", 0.0, 0.0, 9.0)
 	var tools := {}
 	for mi: MeshInstance3D in fig.find_children("*", "MeshInstance3D", true, false):
-		if mi.name == "ink":
+		if mi.name == "ink" or not mi.visible:
 			continue                                  # its material decides below
 		var at := mi.transform
 		var up := mi.get_parent()
 		while up != fig:
 			at = (up as Node3D).transform * at
 			up = up.get_parent()
-		at.origin -= middle
+		at = whole * at
 		for m: MeshInstance3D in [mi] + mi.get_children():
 			var mat: Material = m.material_override
 			if not tools.has(mat):
