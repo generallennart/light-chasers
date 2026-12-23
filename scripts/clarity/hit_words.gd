@@ -15,6 +15,7 @@ const MIN_R := 30.0    # px half size of a far ship's bracket
 var arena: Node
 var controller: Node
 var _rows := {}        # ship id -> [[text, colour, born], ...]
+var _hits := {}        # ship id -> where it was hit, in the ship's own frame
 
 
 ## The ship the words are about: the nearest one to where it hit.
@@ -30,6 +31,8 @@ func add(at: Vector3, text: String, col: Color) -> void:
 				best = id
 	if best == 0:
 		return
+	if not _rows.has(best):   # a plate that is up does not change sides
+		_hits[best] = arena.ships[best].to_local(at)
 	_rows[best] = put(_rows.get(best, []), text, col, Defs.game_time())
 	queue_redraw()
 
@@ -62,7 +65,14 @@ func _draw() -> void:
 			continue
 		var box := _ship_box(s)
 		if box.has_area():
-			_draw_rows(box, rows, now)
+			_draw_rows(box, rows, now, _shots_from_left(s, box))
+
+
+## Shots land on the side they come from: the plate prefers the other one, so
+## the next shot does not fly through it (vision 23 Dec).
+func _shots_from_left(s: Node, box: Rect2) -> bool:
+	var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	return cam.unproject_position(s.to_global(_hits.get(s.ship_id, Vector3.ZERO))).x < box.get_center().x
 
 
 ## The ship's bracket on the screen (the locked one as it is drawn).
@@ -80,7 +90,7 @@ func _ship_box(s: Node) -> Rect2:
 	return Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
-func _draw_rows(box: Rect2, rows: Array, now: float) -> void:
+func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool) -> void:
 	var f := ThemeDB.fallback_font
 	var w := 0.0
 	for r in rows:
@@ -88,7 +98,7 @@ func _draw_rows(box: Rect2, rows: Array, now: float) -> void:
 	var sz := Vector2(w + 14.0, rows.size() * (FS + 5.0) + 6.0)
 	# Off panels, windows, your own ship and every ship's name plate.
 	var others: Array = Clarity.card_windows + controller._split._names_placed + controller._markers._names_placed
-	var at := place(box, sz, size, func(q: Rect2) -> bool: return Clarity.under_hud(q) or q.intersects(Clarity.own_ship_rect) or others.any(func(c: Rect2) -> bool: return c.intersects(q)))
+	var at := place(box, sz, size, func(q: Rect2) -> bool: return Clarity.under_hud(q) or q.intersects(Clarity.own_ship_rect) or others.any(func(c: Rect2) -> bool: return c.intersects(q)), right_first)
 	var a := clampf((LIVE - (now - float(rows[-1][2]))) / FADE, 0.0, 1.0)
 	# The line to the ship, from the plate's near edge.
 	var c0 := Vector2(clampf(box.get_center().x, at.position.x, at.end.x), clampf(box.get_center().y, at.position.y, at.end.y))
@@ -104,13 +114,15 @@ func _draw_rows(box: Rect2, rows: Array, now: float) -> void:
 	Clarity.add_mark(at)
 
 
-## Beside the bracket where nothing else stands: right, left, below, above;
+## Beside the bracket where nothing else stands: one side, the other, below, above;
 ## a ship that fills the screen gets them inside its bracket's lower edge.
-static func place(box: Rect2, sz: Vector2, view: Vector2, taken: Callable) -> Rect2:
+static func place(box: Rect2, sz: Vector2, view: Vector2, taken: Callable, right_first := true) -> Rect2:
 	var c := box.get_center()
 	var spots: Array[Vector2] = [
 		Vector2(box.end.x + GAP, c.y - sz.y * 0.5), Vector2(box.position.x - GAP - sz.x, c.y - sz.y * 0.5),
 		Vector2(c.x - sz.x * 0.5, box.end.y + GAP), Vector2(c.x - sz.x * 0.5, box.position.y - GAP - 22.0 - sz.y)]
+	if not right_first:
+		spots = [spots[1], spots[0], spots[2], spots[3]]
 	for p in spots:
 		var r := Rect2(p, sz)
 		if Rect2(Vector2.ZERO, view).grow(-6.0).encloses(r) and not taken.call(r):
