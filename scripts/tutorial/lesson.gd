@@ -391,6 +391,9 @@ func tile_path(s: Node, from: Vector3i, to: Vector3i) -> Array:
 	return path
 
 
+var no_paths := 0   # test: a player could not have walked there
+
+
 ## Walk to part i of the ship you stand in, like a player: hold W and turn
 ## toward the next tile of the path (through doors; E/C on ladders). If it
 ## gets stuck it steps there and says so in the log.
@@ -404,6 +407,7 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		return
 	var path := tile_path(s, Interior.tile_of(l0), goal_tile)
 	if path.is_empty():
+		no_paths += 1
 		print("[tutorial] (no tile path from %s to %s)" % [str(Interior.tile_of(l0)), str(goal_tile)])
 	var k := 1
 	key(KEY_W, true)

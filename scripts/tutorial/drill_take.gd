@@ -327,18 +327,35 @@ func _solve_aboard() -> void:
 		if not _outside():
 			await _to_own_hatch()
 			await tap(Keybinds.key("use"))
-			await until(_outside, 5.0)
+			await until(_outside, 9.0)   # the airlock takes its time
 		# The way in may turn with a drifting wreck: look at where it is now.
 		key(KEY_W, true)
 		await until(func():
 			if _suit_pos() == null:
-				return true
+				return not _outside()   # just out: the suit's place comes a moment later
 			var at: Vector3 = _their_hatch()
-			_look_suit(at)
+			_look_suit(_round_own_hull(at))
 			return (_suit_pos() as Vector3).distance_to(at) < Eva.ENTER_DIST * 0.6, 60.0)
 		key(KEY_W, false)
 		await tap(Keybinds.key("use"))
 		await until(_aboard, Eva.FORCE_TIME + 6.0)
+
+
+## The way to `at`, clear of your own hull: a suit pushed against it stands
+## still, so while the straight line crosses the ship, steer off to its side.
+func _round_own_hull(at: Vector3) -> Vector3:
+	var s := my_ship()
+	var p: Vector3 = _suit_pos()
+	var c: Vector3 = s.global_position
+	var to: Vector3 = at - p
+	var u: float = clampf((c - p).dot(to) / maxf(to.length_squared(), 0.01), 0.0, 1.0)
+	var off: Vector3 = p + to * u - c   # the line's nearest point, seen from the ship
+	off.y = 0.0
+	if u <= 0.0 or off.length() > s.radius + 2.0:
+		return at
+	var side: Vector3 = off if off.length() > 1.0 else (p - c)
+	side.y = 0.0
+	return c + side.normalized() * (s.radius + 5.0)
 
 
 ## Onto your own hatch from anywhere aboard (you wake in the medbay), opening
@@ -484,6 +501,8 @@ func _solve_medbay() -> void:
 
 func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
+	if no_paths > 0:
+		out.append("end/%d times there was no way to walk to the part the step names" % no_paths)
 	if ", ".join(_order) != "stopped, medbay, taken":
 		out.append("end/order was: " + ", ".join(_order))
 	var t := them()
@@ -517,7 +536,7 @@ func steps() -> Array:
 				await until(walking, 5.0)
 				await walk_to(my_ship(), _hatch_part(), 25.0)
 				await tap(Keybinds.key("use"))
-				await until(_outside, 5.0),
+				await until(_outside, 9.0),
 			"limit": 50.0},
 		{"id": "force", "sheet": 0.0, "sheet_keep": ["keys", "marker"], "sheet_pre": func(): await until(func(): return _forcing() > 0.35, 60.0), "sheet_out": func(): return [_shot_box(_their_hatch(), -72.0, 540.0)],
 			"text": "Fly to **their hatch** and press {USE}. Forcing it takes 10 s, and you can't shoot meanwhile.",

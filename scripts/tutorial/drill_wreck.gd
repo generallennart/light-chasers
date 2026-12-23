@@ -74,9 +74,11 @@ func tick(_delta: float) -> void:
 		if tut.step().get("id", "") == "kill" and _locked_on("them") and my_ship().target_module < 0:
 			_aim_at_part("them", "helm")   # as in Flight School: the part the step names
 		for i in t.types.size():
-			# The lesson is the wreck, not the aim: its reactor takes no harm
-			# while the ship lives (in a match you have to spare it yourself).
-			if Defs.family(t.types[i]) == "reactor" and t.hp[i] < t.max_hp[i]:
+			# The lesson is the wreck, not the aim: while the ship lives only its
+			# cockpit takes harm. A shot corridor could cut the reactor off from
+			# the way in (in a match you have to spare them yourself).
+			if Defs.family(t.types[i]) != "helm" and not Defs.MODULES[t.types[i]].has("weapon") \
+					and t.hp[i] > 0.0 and t.hp[i] < t.max_hp[i]:
 				t.set_module_hp(i, t.max_hp[i])
 		if t.team == int(me().get("team", -1)):
 			_taken = true
@@ -233,6 +235,8 @@ func _worst() -> int:
 
 func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
+	if no_paths > 0:
+		out.append("end/%d times there was no way to walk to the part the step names" % no_paths)
 	if ", ".join(_order) != "shut down, rebuilt, taken":
 		out.append("end/order was: " + ", ".join(_order))
 	var t := them()
@@ -260,7 +264,7 @@ func steps() -> Array:
 			"skip": func(): Hulk.shut_down(arena, them(), multiplayer.get_unique_id()),
 			"progress": _hot_text,
 			"marker": func(): return _lead(part_world(them(), _reactor())), "label": "REACTOR",
-			"hint": "Out by your hatch, straight across, in by the hole you shot: the light shows it. Too late? The next one starts at 60 s again.",
+			"hint": "Out by your hatch, straight across, in by the hole you shot or their hatch: the light shows it. Too late? The next one starts at 60 s again.",
 			"solve": _solve_shut, "limit": 150.0},
 		{"id": "mend", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _need_part() >= 0 and them().hp[_need_part()] > them().max_hp[_need_part()] * 0.2, 90.0), "sheet_out": func(): return [_shot_box(_me_world(), -20.0).merged({"above": [505, 612, 775, 646]})],
 			"text": "Safe. The line below names what it needs. Go right up to that **part** and hold {FIX}.",
