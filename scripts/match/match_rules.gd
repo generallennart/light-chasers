@@ -3232,7 +3232,9 @@ func run_dust_guard() -> void:
 			var inp := {"pilot": 1, "lock": false, "heading": to_g.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": not hand}
 			ctl.dev_input = inp
 			await get_tree().physics_frame
-			if shot_near and not shot_done and s.velocity.length() < 60.0 and clock - t0 > 1.0:
+			# (clarity: only after a real dust stop; at < 60 m/s right after
+			# the start it caught a plain cruise cool-down, no dust seen.)
+			if shot_near and not shot_done and stops > 0 and s.velocity.length() < 60.0 and clock - t0 > 1.0:
 				# Still: the cruise has dropped out in front of the dust.
 				shot_done = true
 				for w in 10:
@@ -3243,10 +3245,17 @@ func run_dust_guard() -> void:
 					if x.begins_with("--dust-guard-shot="):
 						get_viewport().get_texture().get_image().save_png(x.trim_prefix("--dust-guard-shot="))
 						print("DUST still saved")
+						# Clarity: the stop's reason is on the SHIFT row.
+						var sw0: String = preload("res://scripts/combat/pilot_hud.gd").shift_words
+						print("DUST still SHIFT row: '%s'" % sw0)
 				break
 			var b: bool = s.has_meta("dust_brake")
 			if b and not last_brake:
 				stops += 1
+				if stops == 1:
+					# Clarity guard: at the stop the SHIFT row names the dust.
+					var dwd: String = preload("res://scripts/combat/pilot_hud.gd").dust_words(s, Phenomena.grit_at(sy, s.global_position - sy.offset, clock))
+					print("DUST LINE GUARD %s: '%s'" % ["PASS" if "dust" in dwd else "FAIL", dwd])
 				if t_stop < 0.0:
 					t_stop = clock
 					for x in args:
@@ -3259,6 +3268,9 @@ func run_dust_guard() -> void:
 							await RenderingServer.frame_post_draw
 							get_viewport().get_texture().get_image().save_png(x.trim_prefix("--dust-guard-shot="))
 							print("DUST still saved")
+							# Clarity: the stop's reason is on the SHIFT row.
+							var sw: String = preload("res://scripts/combat/pilot_hud.gd").shift_words
+							print("DUST still SHIFT row: '%s'" % sw)
 			last_brake = b
 			if not hand and ((t_stop >= 0.0 and clock - t_stop > 45.0) or (t_dust > 60.0 and s.velocity.length() < Phenomena.GRIT_SPEED)):
 				held = true   # cruise held at the dust edge, ship alive: the guard's point

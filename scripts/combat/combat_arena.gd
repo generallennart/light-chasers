@@ -192,6 +192,12 @@ func _ready() -> void:
 		match_rules.run_wind_cross()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
+	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
+		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
+		tb.arena = self
+		tb.rules = match_rules
+		add_child(tb)
+		tb.run()
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
@@ -5112,6 +5118,13 @@ func _run_crew_test() -> void:
 			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
+	# Guard (HUD thread, QA r18): the greyed boost reasons stay on one line.
+	for why18 in ["not while a jump charges", "not while cruising", "not while docked"]:
+		var nb18: String = ph19s.no_boost_words(why18)
+		if nb18.length() >= ph19s.ROW_ONE_LINE or nb18.contains("not while") or not nb18.begins_with("no boost while "):
+			fails.append("travel row: the greyed boost reason must fit one line (%s)" % nb18)
+	if ph19s.no_boost_words("not while a jump charges") != "no boost while jump charges":
+		fails.append("travel row: vision's words are 'no boost while jump charges'")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	if fails.is_empty():
