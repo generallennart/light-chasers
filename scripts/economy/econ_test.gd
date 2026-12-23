@@ -470,6 +470,30 @@ func _econ_test() -> void:
 				_check(Economy.builder_team(taken) == 0, "a ship its own team built is scrapped at the own rate")
 				econ._ship_team(spare, 1)
 				_check(taken.team == 1 and econ.salvage_rate(1, Economy.builder_team(taken)) == EconDefs.SALVAGE_ENEMY and econ.salvage_rate(0, Economy.builder_team(taken)) == EconDefs.SALVAGE_OWN, "a taken ship scraps at the enemy rate for its taker, at the own rate for its builders")
+				# Its hull pays by the builder, its cargo by whoever flew it.
+				econ.clear_materials(taken)
+				var ore: float = Storage.current.put(taken, "ferrite", 40.0)
+				var hull := {}
+				for k in taken.types.size():
+					if taken.ghost[k] != 1:
+						EconDefs.add_to(hull, EconDefs.part_cost(taken.types[k]))
+				var ammo_f := 0.0
+				for k in taken.types.size():
+					if EconDefs.AMMO.has(taken.types[k]) and taken.ghost[k] != 1:
+						ammo_f += float(EconDefs.AMMO[taken.types[k]].cost.get("ferrite", 0.0)) * Supply.shots_left(taken, k).x
+				var known: Array = econ.wrecks.keys()
+				econ.on_ship_destroyed(taken)
+				var tw := {}
+				for wk in econ.wrecks.keys():
+					if not wk in known:
+						tw = econ.wrecks[wk]
+						econ.wrecks.erase(wk)
+				var fe: float = tw.pool.ferrite
+				var taker_gets: float = fe * econ.wreck_rate(1, tw, "ferrite")
+				var builder_gets: float = fe * econ.wreck_rate(0, tw, "ferrite")
+				var own_f := ore + ammo_f
+				_check(ore > 0.0 and absf(fe - own_f - hull.ferrite) < 0.1 and absf(taker_gets - (own_f * 0.95 + hull.ferrite * 0.35)) < 0.1 and absf(builder_gets - (own_f * 0.35 + hull.ferrite * 0.95)) < 0.1,
+					"a taken ship's wreck: the taker's own %d Ferrite pays 95%%, the hull's %d pays 35%%" % [int(own_f), int(hull.ferrite)])
 				econ._ship_team(spare, 2)
 				econ._ship_team(spare, 0)
 				_check(Economy.builder_team(taken) == 0, "the builder stays the same however often a ship changes hands")
