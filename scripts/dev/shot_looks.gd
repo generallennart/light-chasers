@@ -32,6 +32,8 @@ func _ready() -> void:
 			var m := ShotLook.make(weapons[c], cols[r], 1.0)
 			m.position = Vector3(-80 + c * 28, 27 - r * 18, 0)
 			m.rotation.z = PI / 2   # flying left -> right, nose (-Y) to the right
+			if "--behind" in OS.get_cmdline_user_args():
+				m.rotation = Vector3(PI / 2 - 0.12, 0, 0)   # flying away from you
 			root.add_child(m)
 			if ArtFx.weapon_class(weapons[c])[0] == "missile":
 				ArtFx.rocket_exhaust(m, 1.0)

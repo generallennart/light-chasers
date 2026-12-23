@@ -9,7 +9,7 @@ class_name ShotLook
 ## Families: rings switch things off ("ion", "emp", "stun_emp"), balls
 ## get inside ("firebomb", "breachbomb").
 
-const ION_PX := 9.0    # smallest width on screen, pixels
+const ION_PX := 9.0    # smallest width on a screen 720 pixels high
 const EMP_PX := 15.0
 const BOMB_PX := 13.0
 const SOLID := 0.8     # these shapes are full, so they need less size than a streak
@@ -75,8 +75,8 @@ static func _spindle(r: float, h: float, seg := 8) -> Mesh:
 
 
 ## A shape turned round the flight line, all in one mesh (shot_solid.gdshader).
-## outlines: [[[radius, y], ...], glow, heat, closed], nose first.
-static func _turned(key: String, outlines: Array, spokes := [], seg := 20, spikes := []) -> Mesh:
+## outlines: [[[radius, y], ...], glow, heat, closed, gaps], nose first.
+static func _turned(key: String, outlines: Array, spokes := [], seg := 24, spikes := []) -> Mesh:
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var st := SurfaceTool.new()
@@ -84,12 +84,15 @@ static func _turned(key: String, outlines: Array, spokes := [], seg := 20, spike
 	for o: Array in outlines:
 		var pts: Array = o[0]
 		var last := pts.size() if o[3] else pts.size() - 1
-		st.set_color(Color(o[1], o[2], 0.0))
+		var lit := Color(o[1], o[2], 0.0)
+		var gaps: bool = o.size() > 4 and o[4]
 		for p in last:
 			var a := Vector2(pts[p][0], pts[p][1])
 			var b := Vector2(pts[(p + 1) % pts.size()][0], pts[(p + 1) % pts.size()][1])
 			var out := Vector2(b.y - a.y, a.x - b.x).normalized()
 			for i in seg:
+				# Gaps: three lit arcs on a dark hoop.
+				st.set_color(Color.BLACK if gaps and i % 8 < 3 else lit)
 				var r0 := Vector3(cos(TAU * i / seg), 0, sin(TAU * i / seg))
 				var r1 := Vector3(cos(TAU * (i + 1) / seg), 0, sin(TAU * (i + 1) / seg))
 				for c: Array in [[r0, a], [r1, b], [r0, b], [r0, a], [r1, a], [r1, b]]:
@@ -352,7 +355,9 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			var arms := []
 			for y: float in ([-u * 1.35, u * 1.35] if two else [0.0]):
 				var r := u * (1.35 if y < 0.0 else 1.9)
-				shape.append(_hoop(r, u * 0.2, y))
+				# Three lit arcs, not a closed circle: from behind a whole ring
+				# looks just like the aim mark of the HUD.
+				shape.append(_hoop(r, u * 0.27, y) + [true])
 				arms.append([u * 0.5, r, y, u * 0.1])
 			root.mesh = _turned("%s_%.2f" % [look, u], shape, arms)
 			root.material_override = _solid(col, 1.25, u * 2.1, EMP_PX, 0.3)
