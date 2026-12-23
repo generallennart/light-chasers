@@ -70,6 +70,8 @@ func _physics_process(_delta: float) -> void:
 		print("[soak] EDGE NPC ship-seconds past %.1f radii: %d (furthest %.2f radii: %s)" % [Galaxy.EDGE_WARN, _edge_out, _edge_max, _edge_who])
 		for f in _fights:
 			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
+		for team in econ.stats.size():
+			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
 		get_tree().quit(0)
