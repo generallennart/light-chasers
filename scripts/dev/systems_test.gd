@@ -127,6 +127,8 @@ func _pilot_scatter() -> void:
 				arena._projectiles.clear()
 			share["%s %d" % [who, gap]] = 100.0 * hits / maxi(shots, 1)
 			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
+	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
+		"with a lock the steering ring shows only while the mouse pulls")
 	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
 	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
 	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0

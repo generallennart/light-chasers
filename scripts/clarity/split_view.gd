@@ -796,7 +796,7 @@ func _draw() -> void:
 				# As wide as the bolts scatter there, so what it covers is where they
 				# go (vision 23 Dec); never so small that it is lost.
 				var edge = _project(i, nose + _cams[i].global_basis.x * reach * tan(mine.pilot_scatter()))
-				var ring := maxf(10.0, np.distance_to(edge) if edge != null else 0.0)
+				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
 				pilot_ring = ring if i == 0 else pilot_ring
 				# Dark first: on a white star the pale ring was gone (vision).
 				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:

@@ -26,12 +26,13 @@ func _ready() -> void:
 	me.target_id = foe.ship_id
 	var bad := ""
 	if "--pilot-ring" in OS.get_cmdline_user_args():   # still: the pilot's ring over a ship 150 m off
-		_far = 150.0
 		arena.request_seat(me.ship_id, "helm")
-		get_window().size = SIZES[0]
-		await get_tree().create_timer(2.0).timeout
-		_snap("ring_" + me.design.name, SIZES[0])
-		print("RING %s %.1f degrees, %d px" % [me.design.name, rad_to_deg(me.pilot_scatter()), ctl._split.pilot_ring])
+		get_window().size = Vector2i(1920, 1080)
+		for d in [150.0, 75.0]:
+			_far = d
+			await get_tree().create_timer(2.0).timeout
+			_snap("ring_%s_%d" % [me.design.name, d], Vector2i(1920, 1080))
+			print("RING %s %d m: %.1f degrees, %d px" % [me.design.name, d, rad_to_deg(me.pilot_scatter()), ctl._split.pilot_ring])
 		get_tree().quit()
 		return
 	for size: Vector2i in SIZES:
