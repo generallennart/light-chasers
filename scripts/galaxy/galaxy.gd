@@ -50,6 +50,7 @@ const LONG_RAMP := 6.0
 const CRUISE_REF_TOP := 20.0        # m/s; the Dart's own top is ~25.7
 const CRUISE_FLOOR_RAMP := 6.0      # s of cruise before the full floor
 const CRUISE_FLOOR_MAX := 8.0       # never more than this times the own cruise
+static var cruise_floor_on := not "--no-cruise-floor" in OS.get_cmdline_user_args()   # dev: the old speeds, for comparison
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
 const WORM_TRANSIT := 6.5            # s: the transit (G v0.15, vision 5-8 s); the ship is moved halfway
 const PULSAR_PERIOD := 40.0         # seconds per sweep
@@ -1337,7 +1338,7 @@ func cruise_mult(ship: Node) -> float:
 ## at least CRUISE_REF_TOP), eased in over CRUISE_FLOOR_RAMP s of cruise.
 func cruise_floor(ship: Node, dt := 0.0) -> float:
 	var own := float(ship.get("own_top")) if ship.get("own_top") != null else 0.0
-	if own <= 0.01:
+	if own <= 0.01 or not cruise_floor_on:
 		return 1.0
 	var full := clampf(CRUISE_REF_TOP / own, 1.0, CRUISE_FLOOR_MAX)
 	if full <= 1.0:
