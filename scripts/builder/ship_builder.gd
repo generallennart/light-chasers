@@ -5469,9 +5469,12 @@ func _render_icons() -> void:
 	cam.current = true
 	var holder := Node3D.new()
 	vp.add_child(holder)
+	# The open tab's parts first: they are the ones you look at.
+	var turn: Array = _cat_parts(_cat).duplicate()
 	for t in Defs.MODULES:
-		if t in HIDDEN_PARTS:
-			continue
+		if not t in turn and not t in HIDDEN_PARTS:
+			turn.append(t)
+	for t in turn:
 		for c in holder.get_children():
 			c.free()
 		var sz := DesignLib.footprint(t)
@@ -5552,6 +5555,11 @@ func _unsaved_pick() -> void:
 var _saved_code := ""   # the ship as last saved, loaded or started
 var _unsaved_dlg: AskBox
 var _unsaved_then := Callable()
+
+
+## One of our ships, unchanged: flying or printing it needs no copy of yours.
+func _as_it_is() -> bool:
+	return DesignLib.is_preset(design_name) and not _is_unsaved()
 
 
 func _is_unsaved() -> bool:
@@ -5757,7 +5765,7 @@ func _test(anyway := false) -> void:
 		_issues = _merge_twins(_name_skin(ck.issues))
 		_ask_fly(stops)
 		return
-	if not _save():
+	if not _as_it_is() and not _save():
 		return
 	TestFlight.begin(design_name, _enemy_pick.get_item_text(_enemy_pick.selected), [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected],
 		{"ship": design_name, "undo": _undo, "redo": _redo, "layer": layer, "tool": tool, "seat": seat, "facing": facing, "mirror": mirror})
@@ -5864,8 +5872,7 @@ func _print(anyway := false) -> void:
 		_issues = _merge_twins(_name_skin(ck.issues))
 		_ask_fly(stops)
 		return
-	# One of our ships as it is needs no copy of your own.
-	if (_is_unsaved() or not DesignLib.is_preset(design_name)) and not _save():
+	if not _as_it_is() and not _save():
 		return
 	in_match.arena.economy.ask_print(design_name)
 	_ordered = DesignLib.to_code(_design())
