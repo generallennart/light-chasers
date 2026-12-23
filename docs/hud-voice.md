@@ -99,6 +99,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | shards | `SHATTERED BELT · dense ferrite, tight lanes` | SHATTERED BELT | - |
 | disc rock ring (protoplanetary outer ring, disc_ring) | `ROCK RING · boulders, cruise crawls, gaps are faster` | ROCK RING | PhenomenaArt.belt_line (one source for label + map; true as built: cruise x BeltField.RING_CRUISE inside, nobody hurt, so never "solid") |
 | feeding hole burning disc (burn_ring, disc_ring + burn) | `BURNING DISC · burns you, cruise crawls, streams are clear`; plate inside the same (Phenomena.burn_ring_at) | BURNING DISC | PhenomenaArt.belt_line |
+| blue giant radiation zone (Gen.giant_zone, Phenomena.giant_rad_at) | `RADIATION ZONE · drains shields, then hurts crew` on the zone edge where you look; plate inside the same | RADIATION ZONE | PhenomenaArt.RAD_ZONE_LINE / RAD_ZONE_NAME |
 | binary centre swept ring (system map only) | map: `SUNS SWING HERE`; two black holes: `THE HOLES TURN · safe side moves` | - | GalaxyHud.binary_word |
 | pulsar beams | `PULSAR BEAM · sweeps round, hits hard` | PULSAR BEAM | - |
 | flare reach | `FLARE REACH · flares hit shields` | FLARE REACH | - |

@@ -22,17 +22,18 @@ const N := 128                     # grid cells across the play disc
 const BUILD_MS := 1.5              # ms of a frame spent on the grid (ready before it is needed)
 const COST_IN := 40.0              # a blocked cell costs this many free ones: only where no way round exists
 const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where there is room
-## Plate words per region kind: with a goal (round it), without (out of it).
-const ROUND := {"dust": "around the dust", "soot": "around the soot", "ring": "through a ring gap",
-	"disc": "down an infall stream", "wind": "out of the wind"}
-const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the ring",
-	"disc": "out of the disc", "wind": "out of the wind"}
+## Plate words: round what is ahead, or out of what you are in (a ring, a
+## disc and a wind only slow a ship that is already inside).
+const ROUND := {"dust": "around the dust", "soot": "around the soot"}
+const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
+	"disc": "out of the burning disc", "wind": "out of the stellar wind"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
 const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "disc": "burning disc", "wind": "stellar wind"}
 
 static var active := false
 static var kind := ""              # dust / soot / ring / disc / wind
 static var crawl := false          # cruise slowed (not stopped)
+static var inside := false         # you are in the region now
 static var point := Vector3.ZERO   # world: where the arrow points now
 static var goal := Vector3.ZERO    # world: where the way leads
 static var goal_kind := ""         # goal / gate / out
@@ -48,7 +49,7 @@ static var shot := ""              # dev still: this region kind holds the cruis
 static func plate() -> String:
 	if not active:
 		return ""
-	return "CLEAR WAY · " + str((OUT if goal_kind == "out" else ROUND).get(kind, "around it"))
+	return "CLEAR WAY · " + str((OUT if inside or goal_kind == "out" else ROUND).get(kind, "around it"))
 
 
 ## Status line while the cruise crawls (the stop has its own note).
@@ -174,6 +175,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	kind = w[0]
 	crawl = w[1]
 	sys_id = sid
+	inside = crawl or blocked(g, kind, sy, sid, local, t)
 	# The goal.
 	var gl = _goal_of(g, ship, sid, sy, hud)
 	var gpos: Vector3
