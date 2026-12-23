@@ -555,4 +555,20 @@ func _blast_people() -> void:
 		"60%% one cell off, 20%% at the edge, nothing beyond (%.0f, %.0f, %.0f left)" % [arena.crew[81].hp, arena.crew[82].hp, arena.crew[83].hp])
 	for k in 4:
 		arena.avatar_pos.erase(80 + k)
+	# The plate's "N CREW IN THE BLAST" is exactly who gets hurt (vision).
+	var b: Node = (await _pair("Bomber", "Ranger", 300.0))[0]
+	var charge: int = b.types.find("charge")
+	arena.crew = {}
+	for k in 125:
+		var tile := Vector3i((b.cell_pos(charge) / b.CELL).round()) + Vector3i(k % 5 - 2, k / 25 - 2, k / 5 % 5 - 2)
+		arena.crew[100 + k] = {"team": b.team, "ship": 0, "seat": "", "walk": b.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena.avatar_pos[100 + k] = [b.ship_id, Interior.tile_center(tile), 0.0]
+	var said := ShipSystems.crew_in_blast(b, arena)
+	for i in b.types.size():
+		if b.types[i] == "charge" and b.hp[i] > 0.0:
+			ShipSystems.blast_people(b, b.cell_pos(i) / b.CELL, arena)
+	var hurt: int = arena.crew.values().filter(func(c): return c.hp < Defs.CREW_HP or c.dead > 0.0).size()
+	_check(charge >= 0 and said == hurt and said > 1 and said < 125, "the plate counts exactly who the charges hurt (said %d, hurt %d)" % [said, hurt])
+	for k in 125:
+		arena.avatar_pos.erase(100 + k)
 	arena.crew = had

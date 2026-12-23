@@ -145,6 +145,9 @@ func _anchor(s: Node, cam: Camera3D, i: int, up: float):
 
 
 func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
+	# Stunned: no key does anything, so nothing offers one (the row says why).
+	var stunned: bool = arena.person_stun(multiplayer.get_unique_id()) > 0.0
+	job_said = ""
 	var carrying: bool = me.get("carry", 0) > 0
 	var holding: String = me.get("item", {}).get("kind", "")
 	var here: Vector3 = controller._walk_pos
@@ -246,8 +249,10 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
 	elif not carrying and holding == "" and action.is_empty():
-		_next_job(s, cam, low_any, pulse, reach, troubles > 0)
-	_key_brackets(s, cam)
+		if not stunned:
+			_next_job(s, cam, low_any, pulse, reach, troubles > 0)
+	if not stunned:
+		_key_brackets(s, cam)
 	_room_names(s, cam)
 
 
@@ -345,6 +350,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 	return n
 
 
+var job_said := ""   # guard: the arrow's words, "" without one
+
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
@@ -405,6 +412,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
+		job_said = word
 		_arrow_to(s, cam, pick, word, pulse, null, false, pick_spot)
 
 

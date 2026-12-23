@@ -1375,7 +1375,7 @@ static func charge_near(s: Node, at: Vector3) -> float:
 static func crew_in_blast(s: Node, arena: Node) -> int:
 	var n := 0
 	for peer in arena.crew:
-		if arena.crew[peer].get("team", -1) != s.team:
+		if arena.crew[peer].get("team", -1) != s.team or arena.crew[peer].get("covered", false):
 			continue
 		var tile = person_tile(s, peer, arena)
 		if tile != null and charge_near(s, Vector3(tile) * s.CELL) <= Defs.CHARGE_RADIUS * s.CELL:
