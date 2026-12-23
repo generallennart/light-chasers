@@ -323,6 +323,8 @@ static func dry_word(ship: Node, g: int) -> String:
 		return ""
 	if Supply.kind(ship.types[g]) == "energy":
 		return "NO BATTERY"
+	if Supply.is_warhead(ship.types[g]):
+		return "NO WARHEAD"
 	return "NO MISSILES" if Supply.ammo_kind(ship.types[g]) == "rocket" else "NO SHELLS"
 
 

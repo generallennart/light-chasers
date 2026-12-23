@@ -224,7 +224,7 @@ const AMMO := {
 	"rocket":   {"name": "rocket", "cost": {"ferrite": 6, "volatiles": 9}},
 	"rocket_m": {"name": "missile salvo", "cost": {"ferrite": 15, "volatiles": 22}},
 	"rocket_l": {"name": "HE missile", "cost": {"ferrite": 36, "volatiles": 54}},
-	"strange_launcher": {"name": "Strange warhead", "cost": {"ferrite": 30, "exotics": 70}},
+	"strange_launcher": {"name": "Strange warhead", "cost": {"ferrite": 310, "volatiles": 210}},
 }
 
 
