@@ -217,3 +217,4 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [386197](https://freesound.org/s/386197/) | ldezem | Leg vise - Hit | hook bite |
 | [351430](https://freesound.org/s/351430/) | Kinoton | Neon Lamp, Switch On, Hum | tractor grab |
 | [188063](https://freesound.org/s/188063/) | skinnytecboy | Lift Door bangs.wav | door broken |
+| [657769](https://freesound.org/s/657769/) | Tom_Kaszuba | Snapping clip sound. | tractor grab |
