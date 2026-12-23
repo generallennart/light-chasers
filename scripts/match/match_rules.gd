@@ -68,6 +68,7 @@ var _grab_at: Dictionary = {}     # peer -> clock of the last held tick
 var spares: Dictionary = {}       # ship_id -> true: parked at base until a player boards
 var _started := false
 var _hud: Control
+var survey: DeepSurvey            # late-match survey of a beaten or hidden team
 
 
 ## Lobby knob "core_countdown" (seconds), default 5 minutes (G).
@@ -87,6 +88,12 @@ func setup_host() -> void:
 
 
 func _ready() -> void:
+	survey = DeepSurvey.new()
+	survey.name = "Survey"   # same path on host and clients (its rpc)
+	survey.rules = self
+	survey.arena = arena
+	survey.galaxy = galaxy
+	add_child(survey)
 	if DisplayServer.get_name() != "headless":
 		_hud = preload("res://scripts/galaxy/galaxy_hud.gd").new()
 		_hud.arena = arena
@@ -125,7 +132,10 @@ func core_hidden_from(team: int, t: int) -> bool:
 	if team == t or str(c.get("state", "")) != "carried":
 		return false
 	var s = arena.ships.get(c.carrier)
-	return s != null and s.team == t
+	if s == null or s.team != t:
+		return false
+	# "... or the lategame scanner sees it" (G): a third deep survey, while it lasts.
+	return survey == null or not survey.sees_core(team, t)
 
 
 func cores_for(team: int) -> Dictionary:
@@ -155,7 +165,8 @@ func _vault_only(b: Node) -> Dictionary:
 
 func _state(team: int) -> Dictionary:
 	return {"clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
-		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats}
+		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats,
+		"survey": survey.snapshot(team) if survey else {}}
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -167,6 +178,8 @@ func _sync(st: Dictionary) -> void:
 	revealed_until = st.revealed
 	reveal_pos = st.reveal_pos
 	stats = st.stats
+	if survey:
+		survey.apply(st.get("survey", {}))
 	if st.winner != -2 and winner == -2:
 		winner = st.winner
 		_show_end()
@@ -604,6 +617,8 @@ func step(delta: float) -> void:
 	_step_cores(delta)
 	_step_reveals()
 	_step_looks()
+	if survey and winner == -2:
+		survey.step(delta)
 	_step_repairs(delta)
 	_step_bot_spares()
 	if winner == -2:
@@ -1320,6 +1335,11 @@ func _bot_decide(s: Node) -> Dictionary:
 			prey = e
 	if prey and _armed(s) and not _outmatched(s, prey):
 		return {"goal": "hunt", "dest": prey.global_position, "sys": galaxy.ship_system(prey)}
+	# A deep survey: hunters go to the areas it showed, found stragglers move on.
+	if survey:
+		var sg := survey.bot_goal(s)
+		if not sg.is_empty():
+			return sg
 	var raid_at := float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0
 	# One scout per team looks at the systems it has not seen yet.
 	if clock < raid_at and _is_scout(s):
@@ -3254,11 +3274,11 @@ func run_core_test() -> void:
 
 ## Test helper: a test-healed ship holds team t's Core in sys's star heat for
 ## secs; returns [fail reason or "", seconds in the heat]. The Core must never move.
-func _core_hug(t: int, sys: int, secs: float) -> Array:
+func _core_hug(t: int, sys: int, secs: float, by := 0) -> Array:
 	var c: Dictionary = cores[t]
 	var sy: Dictionary = galaxy.system(sys)
 	var st: Array = galaxy.phenomena.stars(sy)[0]
-	var hid: int = arena.spawn_ship_at(0, "Ranger", DesignLib.get_design("Ranger"), st[0] + Vector3(0, 0, -_hug_dist(sy, st[1])), 0.0, sys)
+	var hid: int = arena.spawn_ship_at(by, "Ranger", DesignLib.get_design("Ranger"), st[0] + Vector3(0, 0, -_hug_dist(sy, st[1])), 0.0, sys)
 	await get_tree().physics_frame
 	var hug = arena.ships.get(hid)
 	hug.set_meta("test_helm", {})
