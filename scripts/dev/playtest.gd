@@ -1333,7 +1333,8 @@ func _kill_case(how: String) -> bool:
 	var pressed := false
 	var swinging := false
 	var shot_after := -1.0
-	var old := arena._proj_nodes.keys()
+	var hits := Vector2i.ZERO   # hits, shots of that volley
+	var old: Array = arena._proj_nodes.keys()
 	while lt < 3.0 or (lt < 8.0 and ctl().get("_back") == true):
 		await get_tree().process_frame
 		lt += ldt
@@ -1344,11 +1345,17 @@ func _kill_case(how: String) -> bool:
 			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, true))
 		if pressed and lt > 0.8:
 			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, false))
+		if pressed and not ctl()._fx._batch.is_empty():
+			hits = hits.max(Vector2i(ctl()._fx._batch.hits, ctl()._fx._batch.shots))
 		if pressed and shot_after < 0.0:
 			for id in arena._proj_nodes:
 				if not old.has(id) and int(arena._proj_nodes[id].get_meta("owner", 0)) == ship().ship_id:
 					shot_after = lt - 0.2
-		_pin.yaw = yaw * clampf(lt / 2.0, 0.0, 1.0)
+					# At the locked ship, give or take a big ship's scatter.
+					var v: Vector3 = arena._proj_nodes[id].get_meta("vel")
+					if rad_to_deg(v.angle_to(foe.global_position - ship().global_position)) > 12.0:
+						why.append("the shot does not go for the locked ship")
+		_pin.yaw = yaw * clampf((lt - 1.0) / 1.8, 0.0, 1.0)   # (after the shot: fixed guns point ahead)
 		var lq2 := lcam.global_basis.get_rotation_quaternion()
 		lock_worst = maxf(lock_worst, rad_to_deg(lq.angle_to(lq2)) / maxf(ldt, 0.001))
 		lq = lq2
@@ -1449,7 +1456,7 @@ func _kill_case(how: String) -> bool:
 		why.append("the way back never ends")
 	if cut > 0:
 		why.append("your ship cut off in %d frames" % cut)
-	report(how, {"lock_deg_s": roundi(lock_worst), "shot_after_s": snappedf(shot_after, 0.01), "worst_deg_s": roundi(worst), "over": snappedf(over, 0.1), "deg_s_per_half_s": line, "left_wreck_s": snappedf(left_at, 0.1), "held_key_turned_deg": roundi(held_turn), "ship_turned_deg": roundi(turned), "bad": why})
+	report(how, {"lock_deg_s": roundi(lock_worst), "shot_after_s": snappedf(shot_after, 0.01), "volley": "%d/%d hit" % [hits.x, hits.y], "worst_deg_s": roundi(worst), "over": snappedf(over, 0.1), "deg_s_per_half_s": line, "left_wreck_s": snappedf(left_at, 0.1), "held_key_turned_deg": roundi(held_turn), "ship_turned_deg": roundi(turned), "bad": why})
 	return why.is_empty()
 
 
