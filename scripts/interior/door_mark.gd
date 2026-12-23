@@ -8,6 +8,7 @@ const LIGHT := Color("fffbe8")
 const DARK := Color(0.02, 0.03, 0.06)
 const BROKEN := Color("d55e00")
 const CROSS := Color("ffb884")   # the broken X: light enough to read in grey
+const CRYSTAL := Color("bfe9ff")
 const MIN_CROSS := 5.0
 const MIN_BLOCK := 3.0   # half side in px: smaller and it reads as a thick bar
 
@@ -53,6 +54,21 @@ static func cross(on: CanvasItem, p: Vector2, q: float) -> void:
 	on.draw_rect(Rect2(p - a * 1.45, a * 2.9), DARK)
 	on.draw_line(p - a, p + a, CROSS, 3.0)
 	on.draw_line(p - b, p + b, CROSS, 3.0)
+
+
+## A way in filled by a Crystal (RoomSeal): a row of spikes across the wall,
+## the outer two leaning out. No other door mark has points.
+static func spikes(on: CanvasItem, p: Vector2, wall: Vector2) -> void:
+	var h := maxf(wall.length() * 1.5, 7.0)
+	var dir := wall.normalized()
+	var side := dir.orthogonal()
+	for q in [[DARK, 2.0], [CRYSTAL, 0.0]]:
+		for k in [-1, 0, 1]:
+			var c: Vector2 = p + dir * h * 0.62 * k
+			for s in [-1.0, 1.0]:
+				var tip: Vector2 = c + side * s * (h * (0.95 if k == 0 else 0.6) + q[1]) + dir * h * 0.25 * k
+				var w: float = h * 0.3 + q[1]
+				on.draw_colored_polygon(PackedVector2Array([c - dir * w, tip, c + dir * w]), q[0])
 
 
 static func _square(p: Vector2, dir: Vector2, side: Vector2, b: float) -> PackedVector2Array:

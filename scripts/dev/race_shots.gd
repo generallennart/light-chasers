@@ -34,7 +34,6 @@ func _go() -> void:
 	for id in arena.ships:
 		if arena.ships[id].team != s.team:
 			foe = arena.ships[id]
-	foe.global_position = s.global_position + Vector3(150, 40, -160)
 	Skill.become(arena, 1, "slug")
 	var n := 0
 	for i in foe.types.size():
@@ -43,8 +42,11 @@ func _go() -> void:
 			arena.crew[9500 + n] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 			arena.avatar_pos[9500 + n] = [foe.ship_id, ShipInterior.tile_center(t), 0.0, ""]
 			n += 1
-	await _wait(3.0)
-	await _still("sense")
+	for m in [70, 300]:
+		for k in 30:
+			foe.global_position = s.global_position + Vector3(0.62, 0.3, -0.72).normalized() * float(m)
+			await _wait(0.1)
+		await _still("sense_%d" % m)
 	for k in n:
 		arena.crew.erase(9500 + k)
 		arena.avatar_pos.erase(9500 + k)
@@ -63,4 +65,25 @@ func _go() -> void:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)
 	await _still("seal_outside")
+	# The same deck seen from another one.
+	var up: Vector3i = way[1]
+	for t in ShipInterior.tiles(s):
+		if absi(t.y - way[1].y) == 1 and ShipInterior.walkable(s, t):
+			up = t
+	RoomSeal.start(s, part)
+	arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(up))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	arena.controller._dev_peek = "down" if up.y > way[1].y else "up"
+	await _wait(1.0)
+	await _still("seal_peek")
+	arena.controller._dev_peek = ""
+	for c in arena.get_children():
+		if c is GameMenu:
+			c.open()
+			await _wait(0.5)
+			await _still("esc")
+			c.open_races()
+			await _wait(0.5)
+			await _still("race_match")
 	get_tree().quit()

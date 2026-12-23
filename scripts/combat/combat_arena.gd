@@ -1063,13 +1063,12 @@ func _add_crew(peer: int) -> void:
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	crew[peer]["race"] = str(Net.races.get(peer, "human"))
+	crew[peer].hp = Skill.top_hp(crew[peer])
 	crew[peer]["skill"] = Skill.fresh(crew[peer])
 	if not (economy and economy.on_join(peer)):
 		_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "team": team})
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--race="):   # dev, until the lobby has its pick
-			Skill.become(self, peer, a.trim_prefix("--race="))
 	_sync_crew.rpc(crew)
 
 
@@ -1767,6 +1766,19 @@ func _stopped_by_seal(peer: int, ship_id: int, local: Vector3) -> bool:
 	return true
 
 
+## Another race, asked for in the Esc menu (RacePanel). Host.
+@rpc("any_peer", "reliable")
+func change_race(r: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var why := Skill.change_block(self, peer)
+	if why != "":
+		_tile_notice_to(peer, "RACE", why)
+		return
+	Skill.become(self, peer, r)
+
+
 ## Crystal (RoomSeal): close the room this player stands in.
 @rpc("any_peer", "reliable")
 func close_room() -> void:
@@ -2371,7 +2383,7 @@ func eva_enter_as(peer: int) -> void:
 		return
 	var w: Dictionary = ways[0]
 	if w.ship.sealed.has(w.tile):
-		_tile_notice_to(peer, "CLOSED", "crystal fills the way in for %d s" % ceili(w.ship.seal_left.get(w.ship.sealed[w.tile], 0.0)))
+		_tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(w.ship.seal_left.get(w.ship.sealed[w.tile], 0.0)))
 		return
 	if not Hulk.ours(w.ship, e.team) and w.hatch and not e.has("forcing"):
 		# G 2026-12-10: boarding by an enemy hatch takes a long, visible
@@ -6050,6 +6062,14 @@ func _crew_test_races(fails: Array) -> void:
 		fails.append("race: no enemy ship to look into")
 	_crew_test_seal(fails, s)
 	c = crew[1]
+	# The pick: a line for each race; no change away from your own base.
+	for r in Skill.RACES:
+		if not RacePanel.LINE.has(r):
+			fails.append("race: %s has no line in the pick" % r)
+	c["race"] = "human"
+	change_race("rock")
+	if c.race != "human" or Skill.change_block(self, 1) == "":
+		fails.append("race: changed away from the own base")
 	# The quiet farm: what a star's heat takes pays nothing, a hit pays.
 	c.ship = 0
 	c.seat = ""

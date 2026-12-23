@@ -96,6 +96,7 @@ func _draw() -> void:
 		Clarity.head_frame = Engine.get_process_frames()
 	_action_bar(s, cam)
 	_door_rings(s, cam)
+	_seal_rings(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	if s.team != me.get("team", -1):
@@ -815,6 +816,18 @@ func _door_rings(s: Node, cam: Camera3D) -> void:
 			secs /= float(w[1])
 			# Whoever breaks it reads the time on their own bar, once.
 			_ring(s, cam, k, f, Color("d55e00"), "" if action.has("secs") else "BREAKS IN %d s" % ceili(secs * (1.0 - f)))
+
+
+## A room a Crystal closed: the count over each way in on your deck.
+func _seal_rings(s: Node, cam: Camera3D) -> void:
+	var at: Vector3i = Interior.tile_of(controller._walk_pos)
+	for part: int in s.seal_left:
+		if s.sealed.get(at, -1) == part:
+			continue   # inside: the line at the bottom says it
+		var left: float = s.seal_left[part]
+		for w: Array in RoomSeal.ways(s, part):
+			if w[0].y == at.y:
+				_ring(s, cam, Interior.door_key(w[0], w[1]), left / RoomSeal.SECS, DoorMark.CRYSTAL, "CRYSTAL WALL %d s" % ceili(left))
 
 
 func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: String) -> void:

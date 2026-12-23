@@ -576,6 +576,11 @@ func _draw_doors(font: Font, all := true) -> void:
 			var along := Vector2(t[1].x - t[0].x, t[1].z - t[0].z)
 			var wall := Vector2(-along.y, along.x).normalized() * h
 			DoorMark.draw(self, p, wall, st, _ship.door_locked(k), _ship.door_work.get(k, []))
+	for part: int in _ship.seal_left:
+		for w: Array in RoomSeal.ways(_ship, part):
+			if all or w[0].y == view_deck():
+				var off := Vector2(w[1].x - w[0].x, w[1].z - w[0].z)
+				DoorMark.spikes(self, _origin + (Vector2(w[0].x + 0.5, w[0].z + 0.5) + off * 0.5) * _cell, off.orthogonal() * _cell * 0.3)
 	if all:
 		draw_string(font, Vector2(10, _base.y - 24), "Alt frees the mouse: click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 

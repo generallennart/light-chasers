@@ -2202,7 +2202,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var seal_line := ""
 	if sealed >= 0:
 		var inside: bool = ship.sealed.get(Interior.tile_of(_walk_pos), -1) == sealed
-		seal_line = "CLOSED · nobody gets in for %d s%s" % [ceili(ship.seal_left.get(sealed, 0.0)), ", you can leave" if inside else ""]
+		seal_line = "CRYSTAL WALL · nobody gets in for %d s%s" % [ceili(ship.seal_left.get(sealed, 0.0)), ", you can leave" if inside else ""]
 		lines.append(seal_line)
 	elif Skill.race(me).has("seal") and arena.seal_wait <= 0.0 and RoomSeal.room_at(ship, Interior.tile_of(_walk_pos)) >= 0:
 		lines.append("{race}: close this room for %d s, nobody gets in" % roundi(RoomSeal.SECS))

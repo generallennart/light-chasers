@@ -99,7 +99,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 			if d[side[0]] == s.ship_id and Vector3i(d[side[1]]) == tile and arena.ships.has(d[side[2]]):
 				var other: Node = arena.ships[d[side[2]]]
 				if other.sealed.has(Vector3i(d[side[3]])):
-					arena._tile_notice_to(peer, "CLOSED", "crystal fills the way in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
+					arena._tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
 					return
 				arena._put_on_foot(peer, other.ship_id, Interior.tile_center(Vector3i(d[side[3]])))
 				if other.team != s.team:

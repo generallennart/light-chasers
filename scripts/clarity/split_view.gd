@@ -825,11 +825,17 @@ func _sensed(font: Font) -> void:
 				if p == null or not _rects[i].has_point(p):
 					continue
 				var r := clampf(_tile_px(i, s) * Unit.CELL, 12.0, 34.0)
-				draw_circle(p, r, Color(0.05, 0.02, 0.02, 0.55))
-				draw_circle(p, r, Color(col, 0.25))
-				draw_arc(p, r, 0, TAU, 32, col, 1.5)
-				draw_circle(p - Vector2(0, r * 0.32), r * 0.24, col)
-				draw_circle(p + Vector2(0, r * 0.3), r * 0.36, col)
+				# A light body on a dark disc: stands out on a red hull and in
+				# grey. Head and shoulders, cut off by the disc's lower edge.
+				draw_circle(p, r + 2.5, Color(0, 0, 0, 0.9))
+				draw_circle(p, r, Color(0.09, 0.03, 0.03, 0.95))
+				var light := Color("fffbe8")
+				draw_circle(p - Vector2(0, r * 0.3), r * 0.3, light)
+				var body := PackedVector2Array()
+				for a in 13:
+					body.append(p + Vector2(0, r * 0.68) + Vector2(cos(PI + PI * a / 12.0) * r * 0.58, sin(PI + PI * a / 12.0) * r * 0.55))
+				draw_colored_polygon(body, light)
+				draw_arc(p, r, 0, TAU, 32, col, 2.0)
 				var n: int = arena.sensed[id][part]
 				if n > 1:
 					_label(font, p + Vector2(r + 3, 5), "%d" % n, Color.WHITE, 15)

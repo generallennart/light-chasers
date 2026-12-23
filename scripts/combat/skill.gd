@@ -186,6 +186,23 @@ static func burst(arena: Node, peer: int) -> void:
 			arena._kill(p, "shot:%d" % peer)
 
 
+## Why this player may not change race now, "" = they may: only at your own
+## base, or on a ship docked there (vision's yes to call 5).
+static func change_block(arena: Node, peer: int) -> String:
+	const WHERE := "only at your own base"
+	var c: Dictionary = arena.crew.get(peer, {})
+	if arena.tutorial:
+		return "not in a lesson"
+	if arena.economy == null:
+		return WHERE + ", or in the main menu"
+	if c.is_empty() or float(c.get("dead", 0.0)) > 0.0:
+		return WHERE
+	var s = arena.ships.get(_aboard(c))
+	if s == null or s.team != c.team or not (s.design.get("base", false) or arena.economy.docked_base(s) != null):
+		return WHERE
+	return "not during a fight" if Respawn.fighting(arena, s) else ""
+
+
 ## Host: a player's race. Levels start again (vision's yes to call 5).
 static func become(arena: Node, peer: int, r: String) -> void:
 	var c = arena.crew.get(peer)
@@ -195,6 +212,7 @@ static func become(arena: Node, peer: int, r: String) -> void:
 	c["skill"] = fresh(c)
 	c.erase("skill_named")
 	arena.skills_of.erase(str(Net.players.get(peer, "")))
+	Net.races[peer] = r
 	c.hp = top_hp(c)
 	arena._sync_crew.rpc(arena.crew)
 
@@ -271,6 +289,14 @@ static func step(arena: Node, delta: float) -> void:
 			continue
 		c["skill_named"] = true
 		var old: Dictionary = arena.skills_of.get(who, {})
+		# A joining player's crew record is older than their name and the race
+		# they picked, both come with Net._register.
+		var pick := str(Net.races.get(peer, "human"))
+		if old.is_empty() and pick != str(c.get("race", "human")):
+			c["race"] = pick
+			c["skill"] = fresh(c)
+			c.hp = top_hp(c)
+			arena.skills_dirty = true
 		if not old.is_empty() and not arena.crew.has(old.peer):
 			if old.race != str(c.get("race", "human")):
 				c["race"] = old.race
