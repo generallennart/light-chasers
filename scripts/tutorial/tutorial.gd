@@ -610,7 +610,8 @@ func _autoplay() -> void:
 			if str(course.get("id", "")) in ["crew", "eva"]:
 				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
 		# Guard (vision 23 Dec): the way out is the CLEAR WAY arrow.
-		if st.has("way") and step_i == i and ClearWay.plate() != "CLEAR WAY · " + str(st.way[0]):
+		# (Up to 3 s: a drill opened at this step is still behind the cover.)
+		if st.has("way") and step_i == i and not await lessons[0].until(func(): return ClearWay.plate() == "CLEAR WAY · " + str(st.way[0]), 3.0):
 			fails.append("%s/%s no CLEAR WAY arrow" % [acts[a].id, st.get("id", "?")])
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
 		if sheet_shots != "" and st.has("sheet"):
