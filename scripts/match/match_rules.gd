@@ -4154,6 +4154,10 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 	var note: String = s.jump_note
 	# Headless builds no HUD, so the guard steps the arrow itself there.
 	var bare := DisplayServer.get_name() == "headless"
+	# Its grid is built a few ms per frame: under load here (4 flights at
+	# once) 200 frames were not enough and the stop had let go by then.
+	while not ClearWay.build(galaxy, int(sy.id), sy, clock, 200.0):
+		pass
 	for w in 200:
 		await get_tree().physics_frame
 		await get_tree().process_frame
@@ -4790,6 +4794,10 @@ func take_galaxy_shots(prefix: String) -> void:
 				_hud.shot_sys = int(sy.id)
 			break
 		await get_tree().create_timer(5.0).timeout
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-jet="):
+			_shot_jet(a.trim_prefix("--shot-jet=").split_floats(","))
+			await get_tree().create_timer(5.0).timeout
 	var look := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-centre="):
@@ -4990,3 +4998,40 @@ func _shot_belt(view: String) -> void:
 			_hud.shot_sys = int(sy.id)
 		break
 	await get_tree().create_timer(5.0).timeout
+
+
+## Look check: --shot-jet=FRAC,DIST rides DIST metres ahead of the first
+## microquasar's sweeping jet, at FRAC of the system radius, nose on the jet.
+## --shot-jet=FRAC,MISS,SECS stands still instead: the jet passes MISS metres
+## off in SECS seconds (clips).
+func _shot_jet(v: PackedFloat64Array) -> void:
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	for sy in galaxy.data.systems:
+		if s == null or not sy.homes.is_empty() or sy.type != "microquasar":
+			continue
+		var R := GalaxyGen.radius_of(sy)
+		if v.size() > 2:
+			var hit: Vector3 = PhenomenaArt.jet_dir_at(sy, clock + v[2], v[0]) * R * v[0]
+			var from: Vector3 = PhenomenaArt.jet_dir_at(sy, clock + v[2] - 1.0, v[0]) * R * v[0]
+			var off := (hit - from).cross(hit).normalized()
+			galaxy.place(s, sy.id, sy.offset + hit + off * v[1])
+			s.look_at(sy.offset + from - off * v[1], Vector3.UP)
+			s.velocity = Vector3.ZERO
+			s.set_meta("shot_hold", s.global_position)
+			return
+		var hold := func():
+			if not is_instance_valid(s):
+				return
+			var at: Vector3 = PhenomenaArt.jet_dir_at(sy, clock, v[0]) * R * v[0]
+			var next: Vector3 = PhenomenaArt.jet_dir_at(sy, clock + 0.2, v[0]) * R * v[0]
+			var p: Vector3 = sy.offset + at + (next - at).normalized() * v[1]
+			s.set_meta("shot_hold", p)
+			s.global_position = p
+			s.look_at(sy.offset + at + at.normalized() * v[1] * 0.35, Vector3.UP)
+			s.velocity = Vector3.ZERO
+		galaxy.place(s, sy.id, sy.offset + PhenomenaArt.jet_dir_at(sy, clock, v[0]) * R * v[0])
+		hold.call()
+		get_tree().physics_frame.connect(hold)
+		print("[shot] jet of %s: R %.0f m, sweeps %.0f m/s here" % [sy.name, R, R * v[0] * sin(Phenomena.JET_CONE) * TAU / Phenomena.JET_PERIOD])
+		return

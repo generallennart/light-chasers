@@ -4,7 +4,7 @@ shader_type spatial;
 // it was fired, so the far part of the jet lags behind and the jet traces
 // a corkscrew on the precession cone. Core tube = the deadly radius; a
 // faint wider sheath round it. Additive.
-render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform vec3 axis = vec3(1.0, 0.0, 0.0);   // precession axis (unit)
 uniform vec3 side = vec3(0.0, 0.0, 1.0);
@@ -19,6 +19,10 @@ uniform bool sheath = false;
 uniform vec3 tint = vec3(0.55, 0.72, 1.0);
 uniform float strength = 1.4;
 uniform float seed = 0.0;
+// 1 = this jet kills on touch (microquasar): solid light at its true width,
+// along its whole length, never thinner than a few pixels from far away, and
+// its cocoon still glows when you are inside it. 0 = harmless streamers.
+uniform float deadly = 0.0;
 uniform float hole_rs = 0.0;   // > 0: hide what lies behind the hole's shadow
 
 varying vec3 v_world;
@@ -47,6 +51,12 @@ void vertex() {
 	// shears against the gas it drills through.
 	float kh = 1.0 + 0.22 * sin(s * 90.0 - TIME * 2.0 + th * 2.0 + seed) + 0.12 * sin(s * 37.0 - TIME * 1.1 + seed * 2.0);
 	float w = sheath ? radius * 4.0 * (0.8 + 0.6 * s) * kh * smoothstep(0.0, 0.05, s) : radius * (0.25 + 0.75 * smoothstep(0.0, 0.03, s));
+	if (deadly > 0.0) {
+		// Least half width as a share of the half view height (core 2 px, cocoon
+		// 7 px at 720 lines): only from about 25 km on, closer it is true size.
+		float far = length((MODELVIEW_MATRIX * vec4(c, 1.0)).xyz) / abs(PROJECTION_MATRIX[1][1]);
+		w = max(w, far * (sheath ? 0.02 : 0.0055) * smoothstep(0.0, 0.03, s));
+	}
 	vec3 d = n * cos(th) + b * sin(th);
 	VERTEX = c + d * w;
 	NORMAL = d;
@@ -63,6 +73,9 @@ float vn(vec2 p) {
 }
 
 void fragment() {
+	if (!FRONT_FACING && !(sheath && deadly > 0.0)) {
+		discard;   // only the deadly cocoon shows its inside
+	}
 	float vis = 1.0;
 	if (hole_rs > 0.0) {
 		// Behind the black hole: the shadow (about 2.6 rs wide) hides it.
@@ -100,6 +113,19 @@ void fragment() {
 	} else {
 		lum = pow(face, 1.8) * (0.35 + 0.9 * k) * fall * ends * 0.75;
 		col = mix(vec3(1.0, 0.97, 0.95), tint, smoothstep(0.0, 0.15, s));
+	}
+	if (deadly > 0.0) {
+		float on = smoothstep(0.0, 0.004, s);
+		if (sheath) {
+			// Blue haze round the beam, torn into streaks; both walls add up.
+			float churn = vn(vec2(s * 90.0 - TIME * 1.2, s_around * 7.0 + seed));
+			lum = pow(face, 1.6) * (0.13 + 0.2 * churn + 0.12 * min(bullets, 1.0)) * on * smoothstep(0.0, 0.03, s);
+			col = vec3(0.3, 0.5, 1.0);
+		} else {
+			// The beam: white-hot, sharp edged, plasma racing outward in it.
+			lum = smoothstep(0.0, 0.3, face) * (0.5 + 0.6 * min(k, 1.5)) * on;
+			col = mix(vec3(0.55, 0.75, 1.0), vec3(1.0, 0.99, 0.97), smoothstep(0.1, 0.75, face));
+		}
 	}
 	ALBEDO = col * lum * strength * vis;
 }
