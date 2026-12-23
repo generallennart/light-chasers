@@ -224,7 +224,9 @@ jobs:
 
       - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 2400 tools/travel_guard.sh godot
+        run: |
+          timeout 2400 tools/travel_guard.sh godot
+          timeout 600 tools/travel_guard.sh godot 6 Dart,Ranger,Lancer,Vanguard
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
