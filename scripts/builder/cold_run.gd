@@ -734,8 +734,8 @@ func _run_tools() -> void:
 	await _press("More tools")
 	await _wait(2.0)
 	var row: Array = []
-	for c in b._more_row.get_children():
-		if c is BaseButton and c.is_visible_in_tree():
+	for c in b._more_row.find_children("*", "BaseButton", true, false):
+		if c.is_visible_in_tree():
 			row.append(c.text)
 	_log("More tools opened: row %s; status '%s'" % [row, _status()])
 	await _wait(2.5)

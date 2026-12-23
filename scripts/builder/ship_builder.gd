@@ -344,6 +344,8 @@ var _checks: RichTextLabel
 var _load_pick: OptionButton
 var _enemy_pick: OptionButton
 var _mode_pick: OptionButton
+var _pin_box: VBoxContainer   # 3D picture + paint row, never scrolls
+var _paint_row: HFlowContainer
 var _shade_buttons: Array = []
 var _pattern_buttons: Array = []
 var _status: Label
@@ -401,8 +403,10 @@ var more_tools := false
 var _guide: Control                  # Build School (build_guide.gd)
 var _deck_up_btn: Button
 var _test_btn: Button
-var _more_row: HFlowContainer
+var _more_row: VBoxContainer
 var _more_btn: Button
+var _rare_btn: Button
+var _rare_row: HFlowContainer
 var _deck_title: Label
 var _times_box: CheckBox
 var _seat_title: Label
@@ -522,6 +526,7 @@ func _process(delta: float) -> void:
 		_check_hi_t -= delta
 		if _check_hi_t <= 0.0:
 			_fill_checks()
+	_sync_toggles()
 	_place_checks_glow()
 	_place_flight_hint()
 	if not bool(_cfg_get_cached("first_steps_done")) and _fs_picked and _placed_by_hand >= 1 and not _issues.any(func(x): return x.sev == DesignLib.STOP):
@@ -689,7 +694,7 @@ func _part_color(type: String, p: Vector3i) -> Color:
 ## 0 = on the deck you edit (or all decks shown), 1 = above (hidden),
 ## 2 = below (dimmed).
 func _deck_state(p: Vector3i, sz: Vector3i) -> int:
-	if show_all or (attach3d and build3d):
+	if show_all or _paint_peek or (attach3d and build3d):
 		return 0
 	if view_axis == 1:
 		if slice_z >= p.z and slice_z < p.z + sz.z:
@@ -781,7 +786,7 @@ func _rebuild() -> void:
 		var e: Array = cells[p]
 		var sz := DesignLib.footprint(e[0], e[3])
 		var state := _deck_state(p, sz)
-		var inside: bool = show_inside and state != 1 and not show_all and not e[4] and view_axis == 0 and not (attach3d and build3d)
+		var inside: bool = show_inside and state != 1 and not show_all and not _paint_peek and not e[4] and view_axis == 0 and not (attach3d and build3d)
 		var cone := ""
 		if DesignLib.has_nozzle(e[0]) and state == 0 and not e[4]:
 			cone = str(_exhaust_blocked_any(p, e))
@@ -1030,7 +1035,7 @@ func _place_decals() -> void:
 	for p in _owner:
 		lo = Vector3i(mini(lo.x, p.x), 0, mini(lo.z, p.z))
 		hi = Vector3i(maxi(hi.x, p.x), 0, maxi(hi.z, p.z))
-	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (show_all or (layer == 0 and not show_inside))
+	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (show_all or _paint_peek or (layer == 0 and not show_inside))
 	for d in [_decal_l, _decal_r]:
 		d.visible = show
 		d.text = design_name.to_upper()
@@ -1522,6 +1527,8 @@ func _place(p: Vector3i) -> void:
 	if newly > 0 and tool != "hull" and tool != "armor":
 		_say("%s %s%s.%s Skin opened into a corridor to reach it." % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool),
 			(" Mirror copy too." if placed > 1 else "")])
+	elif ghost_brush:
+		_say("Planned %s%s as a ghost: your crew builds it in the field (R)." % [_pname(tool), " and its mirror copy" if placed == 2 else (" and %d copies" % (placed - 1) if placed > 1 else "")])
 	elif tool != "hull" and tool != "armor":
 		_say("%s %s%s on deck %d%s.%s" % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool), layer,
 			(" and %d mirror cop%s" % [placed - 1, "y" if placed == 2 else "ies"]) if placed > 1 else "",
@@ -1762,16 +1769,26 @@ func _redoor() -> void:
 
 
 func _reskin_cells() -> void:
+	# Skin off stops it following; the grey armour already there is part of
+	# the design and stays, so the ship never looks broken (vision 2026-12-23).
+	if not auto_skin:
+		_rebuild_owner()
+		return
 	for a in _auto.keys():
 		cells.erase(a)
 	_auto.clear()
 	_rebuild_owner()
-	if not auto_skin:
-		return
 	var keep_open := {}
 	var core := {}
+	# Ghosts are a plan: the skin wraps only what is built, and a planned
+	# part neither closes nor opens it (vision 2026-12-23).
+	var ghost_cells := {}
 	for p in cells:
 		var e: Array = cells[p]
+		if e[4]:
+			for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
+				ghost_cells[c] = true
+			continue
 		var fam := Defs.family(e[0])
 		for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
 			if e[0] != "armor":
@@ -1814,7 +1831,7 @@ func _reskin_cells() -> void:
 			var q: Vector3i = todo.pop_back()
 			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
 				var n: Vector3i = q + d
-				if n.x < lo.x or n.z < lo.y or n.x > hi.x or n.z > hi.y or outside.has(n) or _owner.has(n):
+				if n.x < lo.x or n.z < lo.y or n.x > hi.x or n.z > hi.y or outside.has(n) or (_owner.has(n) and not ghost_cells.has(n)):
 					continue
 				outside[n] = true
 				todo.append(n)
@@ -1827,7 +1844,7 @@ func _reskin_cells() -> void:
 	for c in core:
 		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
 			var q: Vector3i = c + dv
-			if outside.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
+			if outside.has(q) and not _owner.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
 				add[q] = "armor"
 	for q in add:
 		cells[q] = [add[q], "", "", 0, false]
@@ -1844,7 +1861,7 @@ var _bx_val := ""
 
 
 func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
-	if not Doorways.walkable_type(tool) or Defs.family(tool) in ["hull", "armor"] or _owner.is_empty():
+	if ghost_brush or not Doorways.walkable_type(tool) or Defs.family(tool) in ["hull", "armor"] or _owner.is_empty():
 		return ""
 	var k := "%s|%s|%s|%d|%d" % [p, tool, f, rot, _rev]
 	if k == _bx_key:
@@ -2004,6 +2021,7 @@ func _try_corridor(path: Array, anchor: Vector3i) -> bool:
 func _skin_list() -> Array:
 	var keys := cells.keys()
 	keys.sort_custom(func(a, b): return a.y < b.y or (a.y == b.y and (a.z < b.z or (a.z == b.z and a.x < b.x))))
+	keys = keys.filter(func(p): return not cells[p][4])   # built parts only
 	var list := []
 	for p in keys:
 		var e: Array = cells[p]
@@ -2016,11 +2034,11 @@ func _adopt_skin() -> void:
 	_auto.clear()
 	_suppressed.clear()
 	for p in cells:
-		if cells[p][0] != "armor":
+		if cells[p][0] != "armor" or cells[p][4]:
 			continue
 		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
 			var o = _owner.get(p + dv)
-			if o != null and cells[o][0] != "armor":
+			if o != null and cells[o][0] != "armor" and not cells[o][4]:
 				_auto[p] = true
 				break
 	# The design's own skin stands: ring cells it leaves open (weak sides,
@@ -2029,7 +2047,10 @@ func _adopt_skin() -> void:
 	# skin only where that part was, not round the whole ship (QA #4).
 	var before := cells.duplicate(true)
 	var was_auto := _auto.duplicate()
+	var on := auto_skin
+	auto_skin = true   # find the open cells even while Skin is off
 	_reskin_cells()
+	auto_skin = on
 	for p in _auto.keys():
 		if not before.has(p):
 			cells.erase(p)
@@ -2108,8 +2129,8 @@ func _set_build3d(on: bool) -> void:
 		_ed.visible = false
 		_say("Build in 3D: click on the glowing deck to place, right-click to remove, drag to turn the view, E / Q change deck. B goes back to the grid.")
 	else:
-		_vp3d_box.reparent(_right_box)
-		_right_box.move_child(_vp3d_box, 0)
+		_vp3d_box.reparent(_pin_box)
+		_pin_box.move_child(_vp3d_box, 0)
 		_vp3d_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_vp3d_box.custom_minimum_size = Vector2(360, 250)
 		_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H shows all decks."
@@ -2443,7 +2464,7 @@ func _key(event: InputEventKey) -> void:
 	elif k == KEY_DOWN:
 		_cam_pitch -= 0.1
 	elif k == KEY_ESCAPE:
-		get_tree().change_scene_to_file(MENU)
+		_to_menu()
 	_place_camera()
 
 
@@ -2903,7 +2924,8 @@ func _build_ui() -> void:
 	tcol.add_child(tbox)
 	var tbox2 := HFlowContainer.new()
 	tcol.add_child(tbox2)
-	_more_row = HFlowContainer.new()
+	_more_row = VBoxContainer.new()
+	_more_row.add_theme_constant_override("separation", 3)
 	_more_row.visible = more_tools
 	tcol.add_child(_more_row)
 	# Decks: where you build, said in words, with plain up / down buttons.
@@ -2948,8 +2970,8 @@ func _build_ui() -> void:
 	_more_btn.toggle_mode = true
 	_more_btn.button_pressed = more_tools
 	_more_btn.text = "More tools"
-	_more_btn.tooltip_text = "Front and side sheets, 3D building, ghosts, skin, front/back mirror, walk times."
-	_more_btn.toggled.connect(func(on): more_tools = on; _more_row.visible = on; _relayout.call_deferred())
+	_more_btn.tooltip_text = "How you look at the ship, helpers that build along with you, and planned parts."
+	_more_btn.toggled.connect(func(on): more_tools = on; _more_row.visible = on; _refit_after_layout.call_deferred())
 	tbox2.add_child(_more_btn)
 	var learn := Button.new()
 	learn.text = "Learn"
@@ -2958,6 +2980,11 @@ func _build_ui() -> void:
 	learn.add_theme_color_override("font_color", Color("8ccbff"))
 	learn.pressed.connect(_open_glance)
 	tbox2.add_child(learn)
+	# Three groups by what you want to do, the rare ones folded away
+	# (vision 2026-12-23: eleven toggles in one row were a wall of words).
+	var mflow := HFlowContainer.new()
+	_more_row.add_child(mflow)
+	var g_view := _tool_group(mflow, "VIEW")
 	for i in 3:
 		var vb := Button.new()
 		vb.text = VIEW_NAMES[i]
@@ -2966,42 +2993,57 @@ func _build_ui() -> void:
 		vb.focus_mode = Control.FOCUS_NONE
 		vb.tooltip_text = ["Top-down sheet, one deck at a time", "Front/back sheet: one row across the ship, decks stacked", "Left/right sheet: one column along the ship, decks stacked"][i] + "  (V cycles)"
 		vb.pressed.connect(_set_view.bind(i))
-		_more_row.add_child(vb)
+		g_view.add_child(vb)
 		_view_buttons.append(vb)
-	_mirror_fb_box = _check(_more_row, "Mirror F|B (N)", mirror_fb, func(on): mirror_fb = on; _rebuild())
-	_mirror_fb_box.tooltip_text = "Mirror front / back. With left / right on too: 4-way."
-	_auto_box = _check(_more_row, "Skin (K)", auto_skin, func(on):
+	_b3_box = _toggle(g_view, "3D build (B)", build3d, _set_build3d)
+	_b3_box.tooltip_text = "Swap the grid for a big 3D view and build on the deck slice with the mouse. Decks above are cut away, the deck below is dimmed."
+	var g_plan := _tool_group(mflow, "PLAN")
+	_ghost_box = _toggle(g_plan, "Ghost (G)", ghost_brush, func(on): ghost_brush = on; _say("Ghost on (G): new parts are planned only; your crew builds them later with R." if on else "Ghost off (G): parts are built for real."))
+	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. They count for nothing until the crew builds them in the field with R."
+	var g_help := _tool_group(mflow, "HELPERS")
+	_auto_box = _toggle(g_help, "Skin (K)", auto_skin, func(on):
 		_snapshot()
 		auto_skin = on
-		if on:
-			_suppressed.clear()
 		_reskin()
-		_rebuild())
-	_auto_box.tooltip_text = "Lays armour around what you build and fills enclosed gaps with corridor. Clear a skin cell to keep it open; place a part on it to replace it."
-	_auto_door_box = _check(_more_row, "Auto doors (O)", auto_doors, func(on):
+		_rebuild()
+		_say("Skin on (K): grey armour follows what you build." if on else "Skin off (K): the grey armour stays, new parts get none. K turns it back on."))
+	_auto_box.tooltip_text = "On: grey armour wraps what you build and enclosed gaps become corridor. Clear a grey cell to keep it open, place a part on it to replace it.\nOff: the grey armour that is there stays; new parts get none."
+	_auto_door_box = _toggle(g_help, "Auto doors (O)", auto_doors, func(on):
 		_snapshot()
 		auto_doors = on
 		if on:
 			_door_off.clear()
+		var had := doors.size()
 		_redoor()
-		_rebuild())
+		_rebuild()
+		var more := doors.size() - had
+		_say(("Auto doors on (O): %s." % ("added " + _count(more, "door") if more > 0 else "every room has its door")) if on else "Auto doors off (O): the doors stay, new rooms get none. D places them."))
 	_auto_door_box.tooltip_text = "Adds the fewest doors that let crew walk from the cockpit to every room as you build. Doors you remove stay removed."
-	_ghost_box = _check(_more_row, "Ghost (G)", ghost_brush, func(on): ghost_brush = on; _say("Ghost on: new parts are planned only; your crew builds them later with R." if on else "Ghost off: parts are built for real."))
-	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. The crew builds them in the field with R."
-	_b3_box = _check(_more_row, "3D build (B)", build3d, _set_build3d)
-	_b3_box.tooltip_text = "Swap the grid for a big 3D view and build on the deck slice with the mouse. Decks above are cut away, the deck below is dimmed."
-	_attach_box = _check(_more_row, "Attach (X)", attach3d, func(on):
+	_mirror_fb_box = _toggle(g_help, "Mirror F|B (N)", mirror_fb, func(on): mirror_fb = on; _rebuild(); _say("Front/back mirror on (N): each part gets a copy at the other end." if on else "Front/back mirror off (N): no copies at the other end."))
+	_mirror_fb_box.tooltip_text = "Mirror front / back. With left / right on too: 4-way."
+	_rare_btn = Button.new()
+	_rare_btn.toggle_mode = true
+	_rare_btn.focus_mode = Control.FOCUS_NONE
+	_rare_btn.tooltip_text = "Rarely needed: Attach, All decks, Walk times."
+	_rare_btn.add_theme_font_size_override("font_size", 13)
+	mflow.add_child(_rare_btn)
+	_rare_row = HFlowContainer.new()
+	_rare_row.visible = false
+	_more_row.add_child(_rare_row)
+	_rare_btn.toggled.connect(func(on): _rare_row.visible = on; _sync_toggles(); _refit_after_layout.call_deferred())
+	_attach_box = _toggle(_rare_row, "Attach (X)", attach3d, func(on):
 		attach3d = on
 		if on and not build3d:
 			_b3_box.button_pressed = true
 		_rebuild()
-		_say("Attach: in 3D, click any face of the ship to build on the cell next to it, any deck. Right-click removes the part you point at." if on else "Attach off: 3D build places on the deck slice."))
+		_say("Attach on (X): in 3D, click any face of the ship to build on the cell next to it. Right-click removes the part you point at." if on else "Attach off (X): 3D build places on the deck slice."))
 	_attach_box.tooltip_text = "3D attach mode: parts snap onto the face you click, like bricks. Works on every deck at once."
-	_all_box = _check(_more_row, "All decks (H)", show_all, func(on): show_all = on; _rebuild())
+	_all_box = _toggle(_rare_row, "All decks (H)", show_all, func(on): show_all = on; _rebuild(); _say("All decks on (H): the 3D picture shows the whole ship." if on else "All decks off (H): the 3D picture is cut open at your deck."))
 	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
-	_times_box = _check(_more_row, "Walk times", show_times, func(on): show_times = on)
+	_times_box = _toggle(_rare_row, "Walk times", show_times, func(on): show_times = on; _say("Walk times on: seconds on foot from the cockpit to each station." if on else "Walk times off."))
 	_times_box.tooltip_text = "Seconds a crew member walks from the cockpit to each station."
-	for row in [tbox, _more_row]:
+	_sync_toggles()
+	for row in [tbox, mflow, _rare_row]:
 		row.add_theme_constant_override("h_separation", 3)
 		row.add_theme_constant_override("v_separation", 3)
 		row.minimum_size_changed.connect(func(): _relayout.call_deferred())
@@ -3047,9 +3089,18 @@ func _build_ui() -> void:
 	right.offset_top = 10
 	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_right_panel = right
+	var rcol := VBoxContainer.new()
+	rcol.add_theme_constant_override("separation", 5)
+	right.add_child(rcol)
+	# The picture and its paint stay put; only the sheet below scrolls, so a
+	# paint click always shows its result (vision 2026-12-23).
+	_pin_box = VBoxContainer.new()
+	_pin_box.add_theme_constant_override("separation", 3)
+	rcol.add_child(_pin_box)
 	var rscroll := ScrollContainer.new()   # checks stay reachable on short screens
+	rscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(rscroll)
+	rcol.add_child(rscroll)
 	var rbox := VBoxContainer.new()
 	rbox.add_theme_constant_override("separation", 5)
 	rbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3072,7 +3123,7 @@ func _build_ui() -> void:
 	_more_below.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_more_below.visible = false
 	_ui.add_child(_more_below)   # placed over the sheet's foot in _process
-	_vp3d_box.reparent(rbox)
+	_vp3d_box.reparent(_pin_box)
 	_vp3d_box.custom_minimum_size = Vector2(360, 250)
 	_vp3d_box.gui_input.connect(_preview_input)
 	_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H shows all decks."
@@ -3120,16 +3171,23 @@ func _build_ui() -> void:
 	_stats.custom_minimum_size = Vector2(360, 0)
 	_stats.add_theme_font_size_override("normal_font_size", 13)
 	rbox.add_child(_stats)
-	var paint_title := _title(rbox, "PAINT  (inside your team colour)")
-	# Flow row: wraps the pattern buttons under the shades on narrow panels
-	# instead of clipping them (QA round 6, 1366x768).
+	# One row right under the picture it changes.
 	var prow := HFlowContainer.new()
 	prow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rbox.add_child(prow)
+	prow.add_theme_constant_override("h_separation", 3)
+	_pin_box.add_child(prow)
+	_paint_row = prow
+	var plab := Label.new()
+	plab.text = "PAINT"
+	plab.add_theme_font_size_override("font_size", 12)
+	plab.add_theme_color_override("font_color", Color(0.62, 0.72, 0.88))
+	plab.tooltip_text = "Shade and pattern of hull and armour, inside your team's colour."
+	plab.mouse_filter = Control.MOUSE_FILTER_PASS
+	prow.add_child(plab)
 	for i in DesignLib.PAINT_SHADES.size():
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(30, 26)
+		b.custom_minimum_size = Vector2(26, 24)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = DesignLib.paint_tint(Clarity.hull(TEAM).lerp(Defs.MODULES.armor.color, 0.08), {"shade": i, "pattern": 0}, Vector3i.ZERO, "armor")
 		sb.set_corner_radius_all(4)
@@ -3141,18 +3199,18 @@ func _build_ui() -> void:
 		b.add_theme_stylebox_override("pressed", sbp)
 		b.add_theme_stylebox_override("hover_pressed", sbp)
 		b.tooltip_text = DesignLib.PAINT_SHADES[i][0]
-		b.pressed.connect(_set_paint.bind("shade", i))
+		b.pressed.connect(func(): _set_paint("shade", i); _say_paint())
 		prow.add_child(b)
 		_shade_buttons.append(b)
 	var sep := Control.new()
-	sep.custom_minimum_size = Vector2(10, 0)
+	sep.custom_minimum_size = Vector2(4, 0)
 	prow.add_child(sep)
 	for i in DesignLib.PAINT_PATTERNS.size():
 		var b := Button.new()
 		b.text = DesignLib.PAINT_PATTERNS[i]
 		b.toggle_mode = true
 		b.add_theme_font_size_override("font_size", 12)
-		b.pressed.connect(_set_paint.bind("pattern", i))
+		b.pressed.connect(func(): _set_paint("pattern", i); _say_paint())
 		prow.add_child(b)
 		_pattern_buttons.append(b)
 	# CHECKS sit above PAINT: they matter more and must show without
@@ -3228,10 +3286,12 @@ func _build_ui() -> void:
 	var bbox := HBoxContainer.new()
 	bbox.add_theme_constant_override("separation", 6)
 	bottom.add_child(bbox)
-	_button(bbox, "New", _new)
+	_button(bbox, "New", func(): _ask_unsaved("Start a new ship", _new))
 	_load_pick = OptionButton.new()
 	_load_pick.custom_minimum_size = Vector2(170, 0)
-	_load_pick.item_selected.connect(func(i): _load(_load_pick.get_item_text(i)))
+	_load_pick.item_selected.connect(func(i):
+		var n := _load_pick.get_item_text(i)
+		_ask_unsaved("Load %s" % n, _load.bind(n)))
 	bbox.add_child(_load_pick)
 	_button(bbox, "Save", _save)
 	_button(bbox, "Copy code", _copy_code)
@@ -3276,7 +3336,7 @@ func _build_ui() -> void:
 	tb.pressed.connect(_test)
 	_test_btn = tb
 	bbox.add_child(tb)
-	_button(bbox, "Menu", func(): get_tree().change_scene_to_file(MENU))
+	_button(bbox, "Menu", _to_menu)
 	_refresh_lists()
 	_no_focus(_ui)
 	_set_category(0)
@@ -3315,6 +3375,54 @@ func _title(box: Node, text: String) -> Label:
 	l.modulate = Color(0.55, 0.75, 1.0, 0.8)
 	box.add_child(l)
 	return l
+
+
+## A named group of tools: "VIEW  [Top] [Front] [Side]".
+func _tool_group(box: Node, title: String) -> HBoxContainer:
+	var g := HBoxContainer.new()
+	g.add_theme_constant_override("separation", 3)
+	box.add_child(g)
+	var l := Label.new()
+	l.text = title
+	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_color_override("font_color", Color(0.62, 0.72, 0.88))
+	g.add_child(l)
+	return g
+
+
+## A toggle that says its state on itself: "Skin (K): ON", lit while on.
+var _toggles: Array[CheckBox] = []
+var _no_icon := ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_RGBA8))
+
+
+func _toggle(box: Node, text: String, on: bool, cb: Callable) -> CheckBox:
+	var c := _check(box, text, on, cb)
+	c.focus_mode = Control.FOCUS_NONE
+	c.add_theme_font_size_override("font_size", 13)
+	c.set_meta("name", text)
+	# The word says the state; an empty tick box only pushed it aside.
+	for k in ["checked", "unchecked"]:
+		c.add_theme_icon_override(k, _no_icon)
+	c.add_theme_constant_override("h_separation", 0)
+	_toggles.append(c)
+	return c
+
+
+## Runs every frame too: lessons switch toggles without a signal.
+func _sync_toggles() -> void:
+	var rare_on := 0
+	for c in _toggles:
+		var t: String = "%s: %s" % [c.get_meta("name"), "ON" if c.button_pressed else "OFF"]
+		if c.text != t:
+			c.text = t
+			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+				c.add_theme_color_override(k, Color("8ccbff") if c.button_pressed else Color(0.72, 0.75, 0.8))
+		if c.button_pressed and c.get_parent() == _rare_row:
+			rare_on += 1
+	if _rare_btn:
+		var rt := "Less" if _rare_btn.button_pressed else ("More  (%d on)" % rare_on if rare_on > 0 else "More")
+		if _rare_btn.text != rt:
+			_rare_btn.text = rt
 
 
 func _check(box: Node, text: String, on: bool, cb: Callable) -> CheckBox:
@@ -3548,6 +3656,26 @@ func _set_layer(l: int) -> void:
 		_side.queue_redraw()
 
 
+## Paint is on the outside: after a paint click the 3D picture closes the
+## hull so you see it, and opens again once the mouse is back on the grid
+## (the cut-open picture showed almost none of it, 2026-12-23).
+var _paint_peek := false
+
+
+func _set_peek(on: bool) -> void:
+	if _paint_peek == on:
+		return
+	_paint_peek = on
+	_rebuild()
+	_place_decals()
+
+
+func _say_paint() -> void:
+	_set_peek(true)
+	_say("Paint: %s, %s. Hull and armour change, your team colour stays." % [
+		str(DesignLib.PAINT_SHADES[int(paint.shade)][0]).to_lower(), str(DesignLib.PAINT_PATTERNS[int(paint.pattern)]).to_lower()])
+
+
 func _set_paint(key: String, v: int) -> void:
 	if int(paint.get(key, -1)) != v:
 		var np := paint.duplicate()
@@ -3743,10 +3871,17 @@ func _refresh_info_now() -> void:
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
 			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s].map(func(g): return _pname(g).to_lower()))])
+	if st.ghosts > 0:
+		var pl := []
+		for t in st.planned:
+			pl.append(_pname(t).to_lower() + (" x%d" % st.planned[t] if st.planned[t] > 1 else ""))
+		guns.append("[color=#9fb4d0]Planned (ghosts, not built)[/color]: " + ", ".join(pl))
+	if st.guns.is_empty():
+		guns.push_front("No weapons")
 	_stats.text = "%.0f m long, %.0f m wide, %s, %s\nValue [b]%d[/b]   %s, %s%s\n%s" % [
 		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), st.value,
 		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
-		("   " + _count(st.ghosts, "ghost part")) if st.ghosts > 0 else "", "\n".join(guns) if guns else "No weapons"]
+		"", "\n".join(guns)]
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
@@ -3931,6 +4066,7 @@ func _refresh_decks() -> void:
 func _editor_input(event: InputEvent) -> void:
 	_ed_dirty = true
 	if event is InputEventMouseMotion:
+		_set_peek(false)
 		if _ed_drag == 3:
 			_ed_pan += event.relative
 		_update_hover(event.position)
@@ -4107,7 +4243,11 @@ func _draw_editor_now() -> void:
 		_draw_part(a, e, sz, 1.0)
 
 	if interior_view:
-		BuilderInterior.draw(_ed, _layout().list, layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors, _analysis(), show_times)
+		BuilderInterior.draw(_ed, _built(), layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors, _analysis(), show_times)
+		for a in cells:   # planned parts have no floor plan yet: outline and name
+			var gz := DesignLib.footprint(cells[a][0], cells[a][3])
+			if cells[a][4] and layer >= a.y and layer < a.y + gz.y:
+				_draw_part(a, cells[a], gz, 1.0)
 	else:
 		_draw_doors()
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
@@ -4125,14 +4265,15 @@ func _draw_editor_now() -> void:
 			continue
 		if DesignLib.has_nozzle(e[0]):
 			for q in DesignLib.exhaust_cells(_entry(a, e)):
-				var blocked: bool = _owner.has(q) and _owner[q] != a
+				var blocked: bool = _owner.has(q) and _owner[q] != a and not cells[_owner[q]][4] and not e[4]
 				_hatch(_cell_rect(q).grow(-2), Color(BAD_COLOR, 0.55) if blocked else Color(1.0, 0.6, 0.3, 0.18))
 			_draw_push(ed, _entry(a, e), _cell_rect(a, sz))
 		if DesignLib.is_weapon(e[0]) and e[1] == "helm" and e[2] in ["", "front"]:
 			var c := _cell_rect(a, sz).get_center()
 			var blocked := false
 			for k in range(1, 40):
-				if _owner.has(a + Vector3i(0, 0, -k)):
+				var ahead = _owner.get(a + Vector3i(0, 0, -k))
+				if ahead != null and not cells[ahead][4] and not e[4]:
 					blocked = true
 					break
 			ed.draw_dashed_line(c - Vector2(0, sz.z * cs * 0.5), Vector2(c.x, 0), Color(BAD_COLOR, 0.8) if blocked else Color(WARN, 0.35), 2.0, 6.0)
@@ -4600,8 +4741,8 @@ func _open_glance() -> void:
 		_fs_picked = false
 		_placed_by_hand = 0
 	_glance = BuildGlance.open(self)
-	_glance.play_school.connect(func(): _start_guide())
-	_glance.play_fix.connect(func(): _start_guide("fix"))
+	_glance.play_school.connect(func(): _ask_unsaved("Start Build School", _start_guide))
+	_glance.play_fix.connect(func(): _ask_unsaved("Start the lesson", _start_guide.bind("fix")))
 
 
 ## FTL-like system list (G 2026-12-18): one chip per kind of system on the
@@ -4836,7 +4977,12 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 		_dashed_rect(r, Color(0.8, 0.85, 1.0, 0.7))
 		var ic: Texture2D = _icons.get(t)
 		if ic:
-			ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.3))
+			ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.45))
+		if _ed_cs >= 20.0:
+			var gf := ThemeDB.fallback_font
+			var gw := gf.get_string_size("GHOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			ed.draw_string_outline(gf, Vector2(r.get_center().x - gw * 0.5, r.end.y - 3.0), "GHOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 4, Color(0.02, 0.03, 0.05))
+			ed.draw_string(gf, Vector2(r.get_center().x - gw * 0.5, r.end.y - 3.0), "GHOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.9, 1.0))
 		return
 	match t:
 		"hull":
@@ -5016,6 +5162,7 @@ func _load(n: String) -> void:
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
 	_rebuild()
+	_mark_saved()
 	_say("Loaded %s." % n)
 
 
@@ -5026,6 +5173,72 @@ func _unsaved_pick() -> void:
 		_load_pick.select(-1)
 		_load_pick.text = "%s (new)" % design_name
 		_load_pick.custom_minimum_size.x = maxf(170.0, ThemeDB.fallback_font.get_string_size(_load_pick.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48.0)
+
+
+## UNSAVED WORK (vision 2026-12-23): New, Load, Paste and Menu ask once
+## before they replace a ship that changed since its last save.
+var _saved_code := ""   # the ship as last saved, loaded or started
+var _unsaved_dlg: ConfirmationDialog
+var _unsaved_then := Callable()
+
+
+func _is_unsaved() -> bool:
+	if _guide and _guide.active() and _guide.lesson == "fix":
+		return false   # the broken Ranger is the lesson's ship, not yours
+	return not cells.is_empty() and DesignLib.to_code(_design()) != _saved_code
+
+
+func _mark_saved() -> void:
+	_saved_code = DesignLib.to_code(_design())
+
+
+## Runs `then` now when nothing would be lost, else asks first.
+func _ask_unsaved(what: String, then: Callable) -> void:
+	if not _is_unsaved():
+		then.call()
+		return
+	_unsaved_then = then
+	if _unsaved_dlg == null:
+		_unsaved_dlg = ConfirmationDialog.new()
+		_unsaved_dlg.title = "Not saved yet"
+		_unsaved_dlg.ok_button_text = "Save"
+		_unsaved_dlg.cancel_button_text = "Cancel"
+		_unsaved_dlg.add_button("Discard", false, "discard")
+		_unsaved_dlg.theme = _theme()
+		_unsaved_dlg.dialog_autowrap = true
+		_unsaved_dlg.min_size = Vector2i(520, 0)
+		_unsaved_dlg.confirmed.connect(_unsaved_answer.bind("save"))
+		_unsaved_dlg.canceled.connect(_unsaved_answer.bind("cancel"))
+		_unsaved_dlg.custom_action.connect(func(_a): _unsaved_dlg.hide(); _unsaved_answer("discard"))
+		add_child(_unsaved_dlg)
+	_unsaved_dlg.dialog_text = "%s has changes you did not save.\n\nSave: keep them, then %s.\nDiscard: lose them.\nCancel: keep building." % [
+		design_name if design_name.strip_edges() != "" else "This ship", what.left(1).to_lower() + what.substr(1)]
+	_unsaved_dlg.popup_centered()
+
+
+func _to_menu() -> void:
+	_ask_unsaved("Go to the menu", func(): get_tree().change_scene_to_file(MENU))
+
+
+func _unsaved_answer(a: String) -> void:
+	var then := _unsaved_then
+	_unsaved_then = Callable()
+	if not then.is_valid():
+		return
+	if a == "cancel" or (a == "save" and not _save()):
+		# The list goes back to the ship you are still building.
+		var i := DesignLib.names().find(design_name)
+		if i >= 0:
+			_load_pick.selected = i
+		else:
+			_unsaved_pick()
+		if a == "cancel":
+			_say("Still building %s." % design_name)
+		return
+	var kept := design_name
+	then.call()
+	if a == "save" and is_inside_tree():
+		_say("Saved %s. %s" % [kept, _status.tooltip_text])
 
 
 func _new() -> void:
@@ -5060,7 +5273,8 @@ func _new() -> void:
 	_name_edit.text = design_name
 	_unsaved_pick()
 	_set_layer(0)
-	_say("New ship: a cockpit, a power core, a thruster and a hatch. Build around them; the skin follows.")
+	_mark_saved()
+	_say("New ship: a cockpit, a power core, a thruster and a hatch. Build around them%s." % ("; the skin follows" if auto_skin else ". Skin is off (K)"))
 
 
 func _save() -> bool:
@@ -5088,6 +5302,7 @@ func _save() -> bool:
 	else:
 		_say("Saved %s. %s" % [d.name, use], true)
 	_cfg_set("last_saved", d.name)
+	_mark_saved()
 	return true
 
 
@@ -5097,22 +5312,41 @@ func _delete() -> void:
 		return
 	DesignLib.delete(design_name)
 	_refresh_lists()
+	_saved_code = ""
 	_say("Deleted %s from your saved designs (still open here)." % design_name)
 
 
 func _copy_code() -> void:
 	var code := DesignLib.to_code(_design())
 	DisplayServer.clipboard_set(code)
-	_say("Code copied (%d characters). Paste it in Discord; others use Paste code." % code.length())
+	_say("Code of %s copied: a friend gets it with Paste code." % design_name)
 
 
 func _paste_code() -> void:
-	var d := DesignLib.from_code(DisplayServer.clipboard_get())
-	if d.is_empty():
-		_say("The clipboard has no ship code (they start with LC1:).")
+	_paste_text(DisplayServer.clipboard_get())
+
+
+const PASTE_WHY := {
+	"not": "That is not a ship code. Copy one first: Copy code makes it.",
+	"cut": "This ship code is cut short: its end is missing. Copy all of it again.",
+	"newer": "This ship is from a newer version of the game. Update, then paste it again.",
+}
+
+
+func _paste_text(text: String) -> void:
+	var got := DesignLib.read_code(text)
+	if got[1] != "":
+		_say(PASTE_WHY[got[1]])
+		_sfx("build_invalid")
 		return
+	_ask_unsaved("Paste %s" % got[0].name, _paste_design.bind(got[0]))
+
+
+func _paste_design(d: Dictionary) -> void:
 	_snapshot()
 	_apply_design(d)
+	_unsaved_pick()
+	_saved_code = ""   # not in your designs yet
 	_rebuild()
 	_say("Pasted %s. Save it to keep it." % d.name)
 
@@ -5222,6 +5456,7 @@ func _screenshot(path: String) -> void:
 			_set_paint("shade", int(sp[0]))
 			if sp.size() > 1:
 				_set_paint("pattern", int(sp[1]))
+			_say_paint()
 	_place_camera(true)
 	while not _icons_done:
 		await get_tree().process_frame
@@ -5276,6 +5511,24 @@ func _screenshot(path: String) -> void:
 			# Dev shots: off the cell centre, toward a wall (door mode).
 			var fr := a.trim_prefix("--hover-frac=").split(",")
 			mouse += Vector2(float(fr[0]), float(fr[1])) * _ed_cs
+		# Dev shots of cold run 5's finds.
+		if a == "--more-tools":
+			_more_btn.button_pressed = true
+		if a == "--skin-off":
+			_auto_box.button_pressed = false
+		if a.begins_with("--ghost-part="):
+			var gp := a.trim_prefix("--ghost-part=").split("@")
+			var gc := gp[1].split(",")
+			_ghost_box.button_pressed = true
+			_set_tool(gp[0])
+			_place(Vector3i(int(gc[0]), int(gc[1]), int(gc[2])))
+			_rebuild()
+		if a == "--copy-code":
+			_copy_code()
+		if a.begins_with("--paste-text="):
+			_paste_text(a.trim_prefix("--paste-text="))
+		if a == "--ask-unsaved":
+			_ask_unsaved("Start a new ship", _new)
 		if a == "--door-mode":
 			_door_box.button_pressed = true
 		if a == "--tips-open":
@@ -5481,6 +5734,7 @@ func _selftest() -> void:
 	await _selftest_decks(fails)
 	_selftest_twins(fails)
 	_selftest_run3(fails)
+	await _selftest_run5(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
@@ -5571,6 +5825,166 @@ func _selftest_run3(fails: Array) -> void:
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
 	_selftest_r16(fails)
+
+
+## Cold run 5 guards (vision 2026-12-23): More tools, Skin off, ghosts,
+## paint in view, codes in plain words, unsaved work.
+func _selftest_run5(fails: Array) -> void:
+	# A. Every toggle says its state; the rare ones stay folded.
+	_more_btn.button_pressed = true
+	for i in 3:
+		await get_tree().process_frame
+	for c in _toggles:
+		if not (c.text.ends_with(": ON") or c.text.ends_with(": OFF")) or c.text.ends_with(": ON") != c.button_pressed:
+			fails.append("tool button does not say its state: '%s'" % c.text)
+	if _attach_box.is_visible_in_tree() or not _auto_box.is_visible_in_tree():
+		fails.append("More tools: rare tools must be folded, Skin must show")
+	for c: CheckBox in [_auto_box, _auto_door_box, _mirror_fb_box, _ghost_box, _all_box]:
+		for k in 2:
+			_say("")
+			c.button_pressed = not c.button_pressed
+			var key: String = str(c.get_meta("name")).get_slice("(", 1).left(1)
+			if not _status.text.contains("(%s)" % key):
+				fails.append("%s says no key in the status line: '%s'" % [c.get_meta("name"), _status.text])
+	# B. Skin off and on again leaves the design alone.
+	for nm in ["Ranger", "Vanguard"]:
+		_load(nm)
+		var was := DesignLib.to_code(_design())
+		var kinds: Array = DesignLib.check(_design()).issues.map(func(it): return it.tag)
+		_auto_box.button_pressed = false
+		if DesignLib.to_code(_design()) != was:
+			fails.append("Skin off changed %s" % nm)
+		if DesignLib.check(_design()).issues.map(func(it): return it.tag) != kinds:
+			fails.append("Skin off changed the checks of %s" % nm)
+		_auto_box.button_pressed = true
+		if DesignLib.to_code(_design()) != was:
+			fails.append("Skin off and on again changed %s" % nm)
+	_new()
+	_auto_box.button_pressed = false
+	var grey := _auto.size()
+	_set_tool("medbay")
+	_place(Vector3i(6, 0, 0))
+	if _auto.size() > grey:
+		fails.append("Skin off still wrapped a new part")
+	_auto_box.button_pressed = true
+	if _auto.size() <= grey:
+		fails.append("Skin back on did not wrap the new part")
+	# C. A ghost gets no skin, no check and no line under a seat.
+	_new()
+	mirror = false
+	var skin0 := _auto.keys()
+	var tags0: Array = DesignLib.check(_design()).issues.map(func(it): return it.tag)
+	var st0 := DesignLib.stats(_design())
+	ghost_brush = true
+	_set_tool("laser")
+	_set_seat("helm")
+	_place(Vector3i(5, 0, 0))
+	_set_tool("thruster")
+	_place(Vector3i(-5, 0, 0))
+	ghost_brush = false
+	mirror = true
+	if _auto.keys().any(func(p): return not p in skin0) or _auto.size() != skin0.size():
+		fails.append("the skin changed round a ghost")
+	var tags1: Array = DesignLib.check(_design()).issues.map(func(it): return it.tag)
+	if tags1 != tags0:
+		fails.append("ghosts changed the checks: %s, was %s" % [tags1, tags0])
+	var st := DesignLib.stats(_design())
+	if not st.guns.is_empty() or st.ghosts != 2 or int(st.planned.get("laser", 0)) != 1 or st.top_speed != st0.top_speed:
+		fails.append("ghosts count as parts in the stats: guns %s, planned %s" % [st.guns, st.planned])
+	_refresh_info_now()
+	if not _stats.get_parsed_text().contains("Planned (ghosts") or _stats.get_parsed_text().contains("Pilot:"):
+		fails.append("ghost gun not listed as planned: " + _stats.get_parsed_text())
+	for t in ["helm", "core_s"]:
+		var d := _design()
+		for c in d.cells:
+			if c[0] == t:
+				c[7] = true
+		if not DesignLib.check(d).issues.any(func(it): return it.tag == "ONLY A GHOST" and it.sev == DesignLib.STOP):
+			fails.append("a ghost %s as the only one is not flagged" % t)
+	# D. Paint: buttons and picture on screen whatever the sheet is
+	# scrolled to, and a click changes the picture and says so.
+	_load("Ranger")
+	_refresh_info_now()
+	for i in 3:
+		await get_tree().process_frame
+	var screen := get_viewport().get_visible_rect()
+	for pos in [0, 100000]:
+		_rscroll.scroll_vertical = pos
+		await get_tree().process_frame
+		for b: Control in [_vp3d_box, _paint_row] + _shade_buttons + _pattern_buttons:
+			if not screen.encloses(b.get_global_rect()) or not b.is_visible_in_tree() or not _right_panel.get_global_rect().grow(1.0).encloses(b.get_global_rect()):
+				fails.append("paint or its picture is off screen at scroll %d: %s %s" % [pos, b, b.get_global_rect()])
+	_rscroll.scroll_vertical = 0
+	if DisplayServer.get_name() != "headless":
+		var shots: Array[Image] = []
+		for v in [0, 1, 2]:
+			(_shade_buttons[v] as Button).pressed.emit()
+			for i in 6:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			shots.append(_vp3d.get_texture().get_image())
+		for v in [1, 2]:
+			var diff := 0
+			for x in range(0, shots[0].get_width(), 4):
+				for y in range(0, shots[0].get_height(), 4):
+					var a := shots[0].get_pixel(x, y)
+					var c := shots[v].get_pixel(x, y)
+					diff += int(absf(a.r - c.r) + absf(a.g - c.g) + absf(a.b - c.b) > 0.06)
+			var part := diff / float(shots[0].get_width() * shots[0].get_height() / 16.0)
+			print("[run5] paint %s changes %.1f %% of the picture" % [DesignLib.PAINT_SHADES[v][0], part * 100.0])
+			if part < 0.02:
+				fails.append("paint %s changes only %.1f %% of the picture" % [DesignLib.PAINT_SHADES[v][0], part * 100.0])
+	_say("")
+	(_pattern_buttons[1] as Button).pressed.emit()
+	_ed.gui_input.emit(InputEventMouseMotion.new())
+	if _paint_peek:
+		fails.append("the 3D picture stays closed after painting, back on the grid")
+	if not _status.text.contains("stripes"):
+		fails.append("a paint click says nothing: '%s'" % _status.text)
+	# E. Codes in plain words; a bad paste names which of three it is.
+	_new()
+	var code := DesignLib.to_code(_design())
+	for c in [["hey look at my ship lol", "not"], ["", "not"], [code.left(code.length() - 9), "cut"], [code.left(12), "cut"], ["LC2:" + code.substr(4), "newer"],
+			[code, ""], ["my ship: `%s` try it" % code, ""]]:
+		var got := DesignLib.read_code(c[0])
+		if got[1] != c[1] or (c[1] == "") == got[0].is_empty():
+			fails.append("code '%s...' read as '%s', want '%s'" % [str(c[0]).left(14), got[1], c[1]])
+	var odd := _design()
+	odd.cells[0][0] = "part_from_2030"
+	if DesignLib.read_code(DesignLib.to_code(odd))[1] != "newer":
+		fails.append("a code with an unknown part is not called newer")
+	for why in PASTE_WHY:
+		if _fit_status(PASTE_WHY[why]) != PASTE_WHY[why]:
+			fails.append("paste line does not fit the status line: " + PASTE_WHY[why])
+	# F. Unsaved work asks once, and only when something changed.
+	_new()
+	var last := str(_cfg_get("last_saved", ""))
+	var ran := [0]
+	var go := func(): ran[0] += 1
+	_ask_unsaved("Test", go)
+	if ran[0] != 1 or _is_unsaved():
+		fails.append("a new, untouched ship asks to be saved")
+	_set_tool("medbay")
+	_place(Vector3i(6, 0, 0))
+	for a in ["cancel", "discard", "save"]:
+		var n0: int = ran[0]
+		design_name = "Selftest Unsaved"
+		_ask_unsaved("Test", go)
+		if ran[0] != n0 or not _unsaved_dlg.visible:
+			fails.append("unsaved work was not asked about (%s)" % a)
+		_unsaved_dlg.hide()
+		_unsaved_answer(a)
+		if ran[0] != n0 + (0 if a == "cancel" else 1):
+			fails.append("unsaved dialog, %s: went on %d times" % [a, ran[0] - n0])
+	if _is_unsaved() or not DesignLib.has("Selftest Unsaved"):
+		fails.append("Save in the unsaved dialog did not save")
+	_do_undo()
+	if not _is_unsaved():
+		fails.append("a change after saving does not count as unsaved")
+	DesignLib.delete("Selftest Unsaved")
+	_cfg_set("last_saved", last)
+	_more_btn.button_pressed = false
+	_new()
 
 
 ## QA r16 (vision): Doors mode lights the walls that take a door, or says in
@@ -5914,11 +6328,15 @@ func _click(pos: Vector2, button: MouseButton) -> void:
 
 ## Floor plan + routes for the inside view, cached until the parts or the
 ## doors change (it used to run every frame).
+func _built() -> Array:
+	return _layout().list.filter(func(e): return not e[7])
+
+
 func _analysis() -> Dictionary:
 	var k := "%d|%d" % [_rev, doors.hash()]
 	if k != _ana_key:
 		_ana_key = k
-		_ana = BuilderInterior.analyse(_layout().list, doors)
+		_ana = BuilderInterior.analyse(_built(), doors)
 	return _ana
 
 
