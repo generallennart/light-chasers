@@ -177,7 +177,7 @@ void fragment() {
 			// Light: from the pair, on the side that faces it, and through the dust.
 			float far_k = smoothstep(arm_r0, arm_r1, s.z);
 			float side = 0.5 - 0.5 * clamp(e * 1.15 + rag * 0.8, -1.0, 1.0);
-			float lit = mix(0.92, 0.5, sqrt(far_k)) * (0.36 + 0.85 * side * side) * (0.55 + 0.75 * clump);
+			float lit = mix(0.92, 0.66, sqrt(far_k)) * (0.36 + 0.85 * side * side) * (0.55 + 0.75 * clump);
 			if (al > 0.003) taken++;
 			if (t > at.x) al *= 1.0 - glare.x;
 			if (t > at.y) al *= 1.0 - glare.y;
