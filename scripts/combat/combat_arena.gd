@@ -1233,7 +1233,7 @@ func _step_captures(delta: float) -> void:
 				var how := "came back aboard"
 				for q in crew:
 					if crew[q].team == s.team and crew[q].walk == s.ship_id and _time - float(crew[q].get("woke", -100.0)) < 3.0:
-						how = "woke in the MEDBAY" if not Respawn.clone_cockpit(s) else "woke at the CLONE COCKPIT"
+						how = "woke in the " + Respawn.station_word(s)
 				_stop_capture(peer, "TAKE STOPPED: an owner %s. Kill them, then press {man} again" % how, "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
 			else:
 				_stop_capture(peer, why, "your %s is still yours")
@@ -4995,7 +4995,7 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 		if Defs.family(s.types[i]) in Respawn.STATIONS:
 			med = i
 	if med >= 0:
-		if controller != null and controller.sabotage_why(s, med) != "no respawn aboard":
+		if controller != null and controller.sabotage_why(s, med) != "stops respawns aboard":
 			fails.append("sabotage: the last medbay does not say what breaking it does")
 		var was: float = s.hp[med]
 		s.hp[med] = 0.0

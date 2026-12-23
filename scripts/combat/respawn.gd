@@ -509,8 +509,8 @@ static func take_race(arena: Node, s: Node, take_left: float) -> String:
 	if st.why != "":
 		return "Nobody can wake aboard: the %s is %s" % [station_word(s), {"broken": "broken", "unpowered": "without energy"}.get(st.why, "out")]
 	if st.left < 0.0:
-		return "Nobody is waking aboard to stop it"
-	return "Next to wake in the %s in %d s: %s" % [station_word(s), _secs(st.left), "that stops it" if st.left < take_left else "too late to stop it"]
+		return "No owner is waking aboard"
+	return "An owner wakes in the %s in %d s: %s" % [station_word(s), _secs(st.left), "that stops them" if st.left < take_left else "too late to stop them"]
 
 
 ## One picker row: [ship name, what it means for you, can be picked]. A row
