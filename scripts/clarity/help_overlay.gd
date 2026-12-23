@@ -12,7 +12,7 @@ var _font: Font
 
 const KEY_COL := Color("dfe8f5")
 const ACCENT := Clarity.ACT
-const PANEL := Color(0.02, 0.04, 0.08, 0.82)
+const PANEL := Color(0.02, 0.04, 0.08, 0.94)
 
 
 func _ready() -> void:
@@ -123,46 +123,156 @@ const TITLES := {"pilot": "YOU FLY THE SHIP", "pilot_lock": "YOU FLY THE SHIP  -
 	"gunner": "YOU RUN THE GUNS", "walk": "YOU ARE INSIDE YOUR SHIP", "board": "YOU ARE BOARDING", "none": "HELP"}
 
 
+const COL_W := 380.0
+const ROW_H := 54.0
+const HEAD_H := 48.0
+const FOOT := 28.0        # the options strip along the bottom
+const CALL_W := 300.0     # a callout's words wrap at this width
+const CALL_FS := 15
+
+## What the last frame drew: name -> rect (guards and stills).
+var laid := {}
+var _calls_for := ""      # the layout the callouts were placed for
+
+
 func _draw() -> void:
 	var vs := get_viewport_rect().size
-	draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.35))
 	var role := _role()
 	var cols := _entries(role)
-	# Two edge columns, vertically centred; the job's name heads the left one.
-	_column(cols[0], 24.0, vs, false, TITLES.get(role, "HELP"))
-	_column(cols[1], vs.x - 24.0, vs, true, "F1 closes this help")
-	_callouts(vs, role)
+	var spots := _spots(role)
+	var show := {}
+	for k: String in spots:
+		show[k] = spots[k][0]
+	_dim(vs, show.values())
 	# The picture sheet for this job (vision 19 Dec: sheets open from F1).
 	var gc := GlanceSheet.course_by_id(str(GlanceSheet.ROLE_SHEET.get(role, "match")))
-	if not gc.is_empty():
-		var line := "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
-		var tw := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		var r := Rect2(vs.x / 2.0 - tw / 2.0 - 14.0, 14.0, tw + 28.0, 34.0)
+	var line := "" if gc.is_empty() else "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
+	var plate := Vector2.ZERO if line == "" else Vector2(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0, 34.0)
+	var calls := {}
+	for k: String in spots:
+		calls[k] = [spots[k][1], _call_size(spots[k][2])]
+	var key := str([vs, cols[0].size(), cols[1].size(), show, plate, calls])
+	if key != _calls_for:
+		_calls_for = key
+		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls)
+	_column(cols[0], laid.left, false, TITLES.get(role, "HELP"))
+	_column(cols[1], laid.right, true, "F1 closes this help")
+	for k: String in spots:
+		if laid.has("call " + k):
+			_callout(laid["call " + k], spots[k][1], spots[k][2])
+	if line != "":
+		var r: Rect2 = laid.plate
 		draw_rect(r, PANEL)
 		draw_rect(r, Color(ACCENT, 0.6), false, 1.5)
-		_text(Vector2(vs.x / 2.0, 37.0), line, 16, ACCENT, true)
+		_text(Vector2(r.get_center().x, r.position.y + 23.0), line, 16, ACCENT, true)
 	# Options strip at the very bottom.
 	var opt := "F2 view: %s    F3 damage fx    F4 trails    F5 incoming    F6 panel size    F8 globe    F9 globe north-up" % \
 		Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0)
 	_text(Vector2(vs.x / 2.0, vs.y - 8), opt, 13, Color(1, 1, 1, 0.65), true)
 
 
-func _column(items: Array, x: float, vs: Vector2, right: bool, title: String) -> void:
-	var row_h := 54.0
-	var w := 380.0
-	var h := items.size() * row_h + 48.0
-	var y0 := (vs.y - h) / 2.0
-	var bx := x - w if right else x
-	draw_rect(Rect2(bx, y0, w, h), PANEL)
-	draw_rect(Rect2(bx, y0, w, h), Color(1, 1, 1, 0.12), false, 1.0)
-	draw_string(_font, Vector2(bx + 14.0, y0 + 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
+## The parts of the screen the help talks about: name -> [its rect, the point
+## the line goes to, the words].
+func _spots(role: String) -> Dictionary:
+	var out := {}
+	var sv = controller._split
+	if role in ["pilot", "pilot_lock", "gunner"] and sv and sv.visible and sv._holders.size() > 1 and sv._holders[1].visible:
+		var r: Rect2 = sv._rects[1]
+		out["window"] = [r, Vector2(r.position.x + 14.0, r.get_center().y), "YOUR TARGET up close. Click its title to make it the crew's target." if role != "gunner" else
+			"YOUR TARGET up close: point at a part, click to fire at it."]
+	var bar: Control = controller.get("ship_bar")
+	if bar and bar.visible:
+		var r := Rect2(bar.position, bar.size)
+		out["bar"] = [r, Vector2(r.end.x - 4.0, r.position.y + 14.0), "YOUR SHIP: who is aboard and every system. Trouble gets a bright frame. Hold TAB and point at one for details."]
+	var g: Control = controller._globe
+	if g and g.visible:
+		var r := Rect2(g.position, g.size)
+		out["globe"] = [r, Vector2(r.end.x - 10.0, r.get_center().y), "SENSOR GLOBE: you in the middle, everyone around you. F8 size."]
+	return out
+
+
+## Where everything of the help stands (QA of the yellow sheet, 23 Dec: at
+## 1280x720 its boxes lay on each other and on what they explain). The two
+## columns stand along the bottom, the left one beside the ship bar; what is
+## shown stays free; every callout takes the free place nearest to its point,
+## or none.
+static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, plate: Vector2, calls: Dictionary) -> Dictionary:
+	var out := {}
+	var foot := vs.y - FOOT
+	var x0 := 24.0
+	if show.has("bar"):
+		x0 = (show.bar as Rect2).end.x + 12.0
+	var w := minf(COL_W, (vs.x - 24.0 - x0 - 12.0) / 2.0)
+	for side in [["left", n_left], ["right", n_right]]:
+		var h: float = side[1] * ROW_H + HEAD_H
+		var r := Rect2(x0 if side[0] == "left" else vs.x - 24.0 - w, foot - h, w, h)
+		# Lower rows rather than a cut window: down to 40 px a row.
+		for b: Rect2 in show.values():
+			if b.intersects(r) and b.end.y < foot:
+				r.position.y = maxf(r.position.y, minf(b.end.y + 8.0, foot - (side[1] * 40.0 + HEAD_H)))
+				r.size.y = foot - r.position.y
+		out[side[0]] = r
+	var taken: Array[Rect2] = [out.left, out.right]
+	for b: Rect2 in show.values():
+		taken.append(b)
+	if plate.x > 0.0:
+		var lo := 8.0
+		var hi := vs.x - 8.0
+		for b: Rect2 in show.values():
+			if b.position.y < 60.0 and b.get_center().x < vs.x / 2.0:
+				lo = maxf(lo, b.end.x + 8.0)
+			elif b.position.y < 60.0:
+				hi = minf(hi, b.position.x - 8.0)
+		var px := clampf(vs.x / 2.0 - plate.x / 2.0, lo, maxf(lo, hi - plate.x))
+		out["plate"] = Rect2(Vector2(px, 14.0), plate)
+		taken.append(out.plate)
+	for k: String in calls:
+		var at: Vector2 = calls[k][0]
+		var sz: Vector2 = calls[k][1]
+		var best := INF
+		var pick := Rect2()
+		for ix in int((vs.x - sz.x) / 12.0):
+			for iy in int((foot - sz.y) / 12.0):
+				var r := Rect2(Vector2(6.0 + ix * 12.0, 6.0 + iy * 12.0), sz)
+				var d := at.distance_to(at.clamp(r.position, r.end))
+				if d < 22.0 or d >= best or taken.any(func(o: Rect2) -> bool: return o.grow(5.0).intersects(r)):
+					continue
+				best = d
+				pick = r
+		if best < 260.0:
+			out["call " + k] = pick
+			taken.append(pick)
+	return out
+
+
+## The game goes dark behind the help, except for the parts it points at.
+func _dim(vs: Vector2, holes: Array) -> void:
+	var xs := [0.0, vs.x]
+	var ys := [0.0, vs.y]
+	for h: Rect2 in holes:
+		xs.append_array([clampf(h.position.x, 0.0, vs.x), clampf(h.end.x, 0.0, vs.x)])
+		ys.append_array([clampf(h.position.y, 0.0, vs.y), clampf(h.end.y, 0.0, vs.y)])
+	xs.sort()
+	ys.sort()
+	for i in xs.size() - 1:
+		for j in ys.size() - 1:
+			var r := Rect2(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j])
+			if r.has_area() and not holes.any(func(h: Rect2) -> bool: return h.has_point(r.get_center())):
+				draw_rect(r, Color(0, 0, 0, 0.72))
+
+
+func _column(items: Array, box: Rect2, right: bool, title: String) -> void:
+	draw_rect(box, PANEL)
+	draw_rect(box, Color(1, 1, 1, 0.12), false, 1.0)
+	draw_string(_font, box.position + Vector2(14.0, 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
 		ACCENT if not right else Color(1, 1, 1, 0.6))
+	var row_h := (box.size.y - HEAD_H) / maxf(items.size(), 1.0)
 	for k in items.size():
 		var it: Array = items[k]
-		var y := y0 + 44.0 + k * row_h
-		_pictogram(it[2], Vector2(bx + 30.0, y + row_h / 2.0 - 2.0))
-		var kw := _keycap(Vector2(bx + 58.0, y + 12.0), it[0])
-		_wrap(Vector2(bx + 58.0 + kw + 10.0, y + 26.0), it[1], w - (58.0 + kw + 22.0), 15)
+		var at := box.position + Vector2(0.0, 44.0 + k * row_h + (row_h - ROW_H) / 2.0)
+		_pictogram(it[2], at + Vector2(30.0, ROW_H / 2.0 - 2.0))
+		var kw := _keycap(at + Vector2(58.0, 12.0), it[0])
+		_wrap(at + Vector2(58.0 + kw + 10.0, 26.0), it[1], box.size.x - (58.0 + kw + 22.0), 15)
 
 
 func _keycap(at: Vector2, k: String) -> float:
@@ -176,19 +286,22 @@ func _keycap(at: Vector2, k: String) -> float:
 	return r.size.x
 
 
-func _wrap(at: Vector2, s: String, w: float, fs: int) -> void:
-	var words := s.split(" ")
-	var line := ""
-	var y := at.y
-	for wd in words:
-		var tryl := (line + " " + wd).strip_edges()
-		if _font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w and line != "":
-			draw_string(_font, Vector2(at.x, y - 8), line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.92))
-			y += 17
-			line = wd
+func _lines(s: String, w: float, fs: int) -> PackedStringArray:
+	var out := PackedStringArray([""])
+	for wd in s.split(" "):
+		var tryl := (out[-1] + " " + wd).strip_edges()
+		if out[-1] != "" and _font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			out.append(wd)
 		else:
-			line = tryl
-	draw_string(_font, Vector2(at.x, y - 8 if y > at.y else y - 2), line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.92))
+			out[-1] = tryl
+	return out
+
+
+## Words beside a key cap: one line level with it, two or three around it.
+func _wrap(at: Vector2, s: String, w: float, fs: int) -> void:
+	var ls := _lines(s, w, fs)
+	for k in ls.size():
+		draw_string(_font, at + Vector2(0.0, 6.0 + (k - (ls.size() - 1) / 2.0) * 17.0), ls[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.92))
 
 
 ## Little drawings, about 36 px, so a glance says what the key does.
@@ -281,42 +394,22 @@ func _arrow(at: Vector2, dir: Vector2, col: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([at + dir * 8.0, at + dir * 2.0 + o * 4.0, at + dir * 2.0 - o * 4.0]), col)
 
 
-## Arrows with a label pointing at the parts of the screen that matter now.
-func _callouts(vs: Vector2, role: String) -> void:
-	var sv = controller._split
-	if role in ["pilot", "pilot_lock", "gunner"] and sv and sv.visible and sv._holders.size() > 1 and sv._holders[1].visible:
-		var r: Rect2 = sv._rects[1]
-		var t := "YOUR TARGET up close. Click its title to make it the crew's target." if role != "gunner" else \
-			"YOUR TARGET up close: point at a part, click to fire at it."
-		_callout(Vector2(r.position.x - 12.0, r.get_center().y + 30.0), Vector2(r.position.x + 30.0, r.get_center().y), t, true)
-	var bar: Control = controller.get("ship_bar")
-	if bar and bar.visible:
-		var p := bar.position + Vector2(bar.size.x, bar.size.y * 0.3)
-		_callout(p + Vector2(40, -60), p, "YOUR SHIP: who is aboard and every system. Trouble gets a bright frame. Hold TAB and point at one for details.", false)
-	var g: Control = controller._globe
-	if g and g.visible:
-		_callout(g.position + Vector2(g.size.x + 40.0, g.size.y * 0.5), g.position + Vector2(g.size.x - 10.0, g.size.y * 0.5),
-			"SENSOR GLOBE: you in the middle, everyone around you. F8 size.", false)
-	var vl: Label = controller._volley_label
-	if role != "walk" and role != "board" and vl and vl.visible and vl.text != "":
-		var line_w := _font.get_string_size(vl.text.get_slice("\n", 0), HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		var p := Vector2(vl.position.x + vl.size.x / 2.0 + line_w / 2.0 + 8.0, vl.position.y + 14.0)
-		_callout(p + Vector2(60.0, -70.0), p, "VOLLEY: guns charge, then every gun fires together.", false)
+func _call_size(words: String) -> Vector2:
+	var one := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, CALL_FS).x
+	return Vector2(minf(one, CALL_W) + 16.0, _lines(words, CALL_W, CALL_FS).size() * 17.0 + 14.0)
 
 
-func _callout(text_at: Vector2, point: Vector2, s: String, left: bool) -> void:
-	var fs := 15
-	var w := minf(_font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, 300.0)
-	var lines := ceilf(_font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x / 300.0)
-	var box := Rect2(text_at - Vector2(w + 16.0 if left else 0.0, 10.0), Vector2(w + 16.0, lines * 18.0 + 12.0))
-	var vs := get_viewport_rect().size
-	box.position = box.position.clamp(Vector2(4, 4), vs - box.size - Vector2(4, 4))
-	var anchor := Vector2(box.end.x if left else box.position.x, box.get_center().y)
-	draw_line(anchor, point, ACCENT, 2.0)
+## A line from the box to the part it explains, and the words in the box.
+func _callout(box: Rect2, point: Vector2, words: String) -> void:
+	draw_line(point.clamp(box.position, box.end), point, Color(0, 0, 0, 0.8), 5.0)
+	draw_line(point.clamp(box.position, box.end), point, ACCENT, 2.0)
+	draw_circle(point, 5.5, Color(0, 0, 0, 0.8))
 	draw_circle(point, 4.0, ACCENT)
-	draw_rect(box, PANEL)
+	draw_rect(box, Color(PANEL, 0.95))
 	draw_rect(box, Color(ACCENT, 0.7), false, 1.5)
-	_wrap(box.position + Vector2(8.0, 24.0), s, 300.0, fs)
+	var ls := _lines(words, CALL_W, CALL_FS)
+	for k in ls.size():
+		draw_string(_font, box.position + Vector2(8.0, 19.0 + k * 17.0), ls[k], HORIZONTAL_ALIGNMENT_LEFT, -1, CALL_FS, Color(1, 1, 1, 0.92))
 
 
 func _text(pos: Vector2, s: String, size: int, col: Color, center: bool) -> void:

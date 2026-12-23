@@ -1017,7 +1017,38 @@ func _guard_globe_letters(fails: Array) -> void:
 		fails.append("globe: the letter check measured nothing")
 
 
+## F1 help: columns, callouts and the ENTER plate never lie on each other or on
+## the parts they explain, at every window size, and every part gets its words.
+func _guard_help_layout(fails: Array) -> void:
+	var Help := preload("res://scripts/clarity/help_overlay.gd")
+	for vs: Vector2 in AUDIT_SIZES:
+		for seats in [[6, 7], [5, 5], [4, 4], [2, 3]]:
+			for with_window in [true, false]:
+				var show := {"bar": Rect2(12, vs.y - 270, 280, 262), "globe": Rect2(12, 12, 240, 260)}
+				var calls := {"bar": [Vector2(288, vs.y - 256), Vector2(316, 65)], "globe": [Vector2(242, 142), Vector2(316, 48)]}
+				if with_window:
+					show["window"] = Rect2(vs.x - 396, 12, 384, 272)
+					calls["window"] = [Vector2(vs.x - 382, 148), Vector2(316, 48)]
+				var got: Dictionary = Help.layout(vs, seats[0], seats[1], show, Vector2(520, 34), calls)
+				var who := "help at %s, %s rows%s" % [vs, seats, ", target window" if with_window else ""]
+				for k: String in calls:
+					if not got.has("call " + k):
+						fails.append("%s: no words for the %s" % [who, k])
+				var names := got.keys()
+				for i in names.size():
+					var r: Rect2 = got[names[i]]
+					if not Rect2(Vector2.ZERO, vs - Vector2(0, 20)).encloses(r):
+						fails.append("%s: %s hangs out of the window" % [who, names[i]])
+					for j in range(i + 1, names.size()):
+						if r.intersects(got[names[j]]):
+							fails.append("%s: %s lies on %s" % [who, names[i], names[j]])
+					for k: String in show:
+						if r.intersects(show[k]):
+							fails.append("%s: %s covers the %s" % [who, names[i], k])
+
+
 func _guard_hud_audit(fails: Array) -> void:
+	_guard_help_layout(fails)
 	# Stunned on foot: no key is offered, one line says why.
 	var Walk = preload("res://scripts/clarity/walk_hud.gd")
 	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]
