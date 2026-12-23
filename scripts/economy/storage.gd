@@ -413,19 +413,49 @@ func item_label(peer: int) -> String:
 
 # --- Skirmish stock ---------------------------------------------------------------
 
-## Without the economy ships start with ammo in storage: one square of shells
-## per cannon-family gun and of rockets per rocket-family gun, as room allows.
+## Seconds of steady fire a ship's magazines and hold carry at the start, and
+## the least a gun gets in the hold (vision 23 Dec: a Vanguard's guns fell
+## silent after 9 shells and 4 missiles).
+const STOCK_SECS := 180.0
+const STOCK_SQUARES := 4
+
+
+## Rounds the hold needs so every gun of this ammo kind can fire for STOCK_SECS.
+static func stock_need(ship: Node, kind: String) -> int:
+	var n := 0
+	for i in ship.types.size():
+		if Supply.ammo_kind(ship.types[i]) != kind or ship.ghost[i]:
+			continue
+		var w: Dictionary = Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon]
+		var rounds := ceili(STOCK_SECS / float(w.charge)) - int(Supply.capacity(ship.types[i]))
+		n += maxi(rounds, STOCK_SQUARES * Items.per_square(kind))
+	return n
+
+
+## Without the economy ships start with rounds in storage for every shell and
+## missile gun, as room allows. A hold too small for both is split so that the
+## worse supplied kind gets as much as possible (a storage holds one kind).
 func stock_default(ship: Node) -> void:
 	_stocked[ship.ship_id] = true
-	var want := {}
-	for t in ship.types:
-		var f: String = Defs.family(t)
-		if f == "cannon":
-			want["shell"] = want.get("shell", 0) + 1
-		elif f == "rocket":
-			want["rocket"] = want.get("rocket", 0) + 1
-	for kind in want:
-		put(ship, kind, want[kind] * Items.per_square(kind))
+	var shells := stock_need(ship, "shell")
+	var rockets := stock_need(ship, "rocket")
+	if shells > 0 and rockets > 0 and room_for(ship, "shell") > 0.0:
+		var best := -1.0
+		var best_shells := 0.0
+		var total := room_for(ship, "shell")
+		var sq := 0
+		for z in zones(ship):
+			sq += int(z.squares)
+			var n := minf(minf(sq * Items.per_square("shell"), total), shells)
+			var left := (total / Items.per_square("shell") - sq) * Items.per_square("rocket")
+			var worst := minf(n / shells, minf(left, rockets) / rockets)
+			if worst > best:
+				best = worst
+				best_shells = n
+		put(ship, "shell", best_shells)
+	else:
+		put(ship, "shell", shells)
+	put(ship, "rocket", rockets)
 
 
 # --- Ticking ------------------------------------------------------------------------
