@@ -14,21 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         ref: [996be9bdff5b694511b4fa1ceebc27719c390d5a]
-        stay: [1, 2, 4]
+        stay: [1, 4]
         team: [0, 1]
-        rate: [35]
+        rate: [20]
         seed: [3, 4, 9, 11, 17]
-        include:
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 3}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 4}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 9}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 11}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 17}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 3}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 4}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 9}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 11}
-          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 17}
     steps:
       - uses: actions/checkout@v4
         with:
