@@ -642,6 +642,17 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 			m.set_shader_parameter("brightness", 1.0)
 			m.set_shader_parameter("tint", Vector3(col.r, col.g * 0.78, col.b * 0.6))
 	m.set_shader_parameter("flares", 0.7 if cool else 0.45)
+	var wolf := ty in ["colliding_wind", "wolf_rayet"]   # both kinds show Wolf-Rayet stars
+	if wolf:
+		# The hottest stars in the game: on the ordinary ramp they burnt out to
+		# white with orange lanes, like flaking paint. Cold ramp under white,
+		# with a burning rim and a glaring middle (vision: never a matt ball).
+		m.set_shader_parameter("hot", 1.0)
+		m.set_shader_parameter("blaze", 1.0)
+		m.set_shader_parameter("brightness", 0.85)
+		m.set_shader_parameter("cell_scale", 24.0)
+		m.set_shader_parameter("churn", 1.6)
+		m.set_shader_parameter("boil", 0.9)
 	if ty == "blue_giant":
 		# Vision: a blue giant is blue-white at every distance (up close too),
 		# never the red giant's orange fire with a violet halo.
@@ -667,7 +678,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		act.scale = Vector3.ONE * r
 		n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
-	var halo := glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7)
+	var halo := glow(r, maxf(float(st.kill), r) * (3.2 if wolf else 2.6), Color(0.72, 0.85, 1.0) if wolf else col, 1.0 if wolf else 0.7)
 	# Up at the heat band the halo would lay a flat white veil over the
 	# whole surface (vision): it fades as you close in, the surface stays.
 	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
@@ -683,7 +694,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
 		# disc (QA r6).
-		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
+		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" or wolf else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
 		n.add_child(hb)
