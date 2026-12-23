@@ -1416,6 +1416,8 @@ func _fetches(s: Node, st: Dictionary) -> bool:
 func _bot_decide(s: Node) -> Dictionary:
 	var t: int = s.team
 	if carried_core(s.ship_id) >= 0:
+		if survey and survey.evade.get(s.ship_id, {}).get("core", false):
+			return survey.bot_goal(s)   # match_soak: a hidden carrier that runs
 		var b := home_base(t)
 		return {"goal": "carry", "dest": b.global_position if b else s.global_position, "sys": galaxy.ship_system(b if b else s)}
 	# Our Core is loose: get it.
@@ -3165,6 +3167,41 @@ func run_bots_rebuild_test() -> void:
 	print("bots rebuild: nothing armed ordered in 120 s, it says '%s', store %s" % [econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
 	print("BOTS REBUILD TEST FAILED")
 	get_tree().quit(1)
+
+
+# --- Test: --bots-frigate-test: a bot team can buy a ship its store cannot hold -----
+
+func run_bots_frigate_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var econ = arena.economy
+	var b := home_base(0)
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	for d in ["Prospector", "Prospector", "Prospector", "Ranger", "Ranger"]:
+		arena.spawn_ship_at(0, d, DesignLib.get_design(d), b.global_position + Vector3(140, 0, randf_range(-80, 80)), 0.0, galaxy.ship_system(b))
+	econ.time = 30.0 * 60.0
+	econ.set_materials(b, {"ferrite": 5000.0})   # a full store of one kind, as it was
+	var t0 := clock
+	var got = null
+	while clock - t0 < 900.0:
+		await get_tree().create_timer(1.0).timeout
+		econ.store().put(b, "ferrite", 4.0)   # an income of 240 a minute
+		for j in econ.prints:
+			if j.team == 0 and float(j.value) > 2000.0 and got == null:
+				got = j
+				print("bots frigate: %s (%d) started after %.0f s, the store holds %s" % [j.design, int(j.value), clock - t0, econ.team_refined(0)])
+		if got and not got in econ.prints:
+			break
+	if got == null or got in econ.prints:
+		print("BOTS FRIGATE TEST FAILED: %s, it says '%s', store %s" % ["none ordered" if got == null else "stuck at part %d of %d" % [got.next, got.order.size()],
+			econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+		get_tree().quit(1)
+		return
+	var ghosts: int = got.get("ghosts", []).size()
+	print("bots frigate: launched after %.0f s with %d of %d parts missing" % [clock - t0, ghosts, got.order.size()])
+	print("BOTS FRIGATE TEST PASSED" if ghosts * 4 < got.order.size() else "BOTS FRIGATE TEST FAILED: it flies half built")
+	get_tree().quit(0 if ghosts * 4 < got.order.size() else 1)
 
 
 # --- Test: --bots-finish-test: a team with no armed ship left gets raided ------------

@@ -31,6 +31,9 @@ const BOT_LEAD := 600.0                  # s a bot team keeps a survey area as a
 const SWEEP_STEP := 4500.0               # m between the points hunters look from (sensors reach 3 km)
 const SWEEP_MOST := 40                   # points per area at most, from the middle outwards
 const BOT_REACHED := 1500.0              # m: a hunter this near a point has looked there (nearer where sight is short)
+const CLOSE_SHARE := 0.6              # hunters set out to wait near once the team has this share of the price
+const CLOSE_WAIT := 300.0              # s a bot team that can pay waits for its hunters to be there
+const LOST_AREA := 0.1                 # round the last exact spot: search this share of the system radius
 const TICK := 0.5
 
 var rules: Node
@@ -51,6 +54,8 @@ var last_seen: Dictionary = {}  # "by>on" -> clock of the buyer's last contact w
 var open_secs: Dictionary = {"A": 0.0, "B": 0.0, "C": 0.0}   # soak: seconds a pair was open, by rule
 var bought: Array = []          # soak: [minute, by, on, rule, stage]
 var leads: Dictionary = {}      # bot team -> {"areas": [...], "until"}
+var near: Dictionary = {}       # bot team -> {"on", "sys", "c"}: where its last survey of on found them
+var _rich_at: Dictionary = {}   # bot team -> clock since when it can pay for the exact survey
 var evade: Dictionary = {}      # ship id -> {"dest", "sys", "until"}
 var _tick := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -256,6 +261,8 @@ func step(delta: float) -> void:
 	for res in results.duplicate():
 		if now >= float(res.until):
 			results.erase(res)
+			if int(res.stage) >= 3:
+				_lost_them(res)
 			continue
 		if int(res.stage) >= 3:
 			var ex := []
@@ -266,6 +273,7 @@ func step(delta: float) -> void:
 					var danger: Array = galaxy.cruise_danger_at(e.global_position, galaxy.hazard_volumes(es), 0.0, es)
 					ex.append([id, e.global_position, es, str(danger[0]) if not danger.is_empty() else ""])
 			res.exact = ex
+			_follow(res)
 	for id in evade.keys():
 		if now >= float(evade[id].until):
 			evade.erase(id)
@@ -334,6 +342,13 @@ func _land(c: Dictionary) -> void:
 	print("[survey] LANDED T%d->T%d stage %d: %d areas, r %.0f m" % [by, on, st, areas.size(), biggest])
 	if TeamBot._is_bot_team(arena, by):
 		leads[by] = {"areas": _sweep(areas), "until": rules.clock + knob("survey_bot_lead", BOT_LEAD)}
+		_rich_at.erase(by)
+		if not areas.is_empty():
+			var a0: Dictionary = areas[0]
+			for a in areas:
+				if a.core:
+					a0 = a
+			near[by] = {"on": on, "sys": a0.sys, "c": a0.c}
 	if TeamBot._is_bot_team(arena, on) and st < 3:
 		_plan_evade(on, res)
 
@@ -437,6 +452,70 @@ func _plan_evade(t: int, res: Dictionary) -> void:
 			evade[s.ship_id] = {"dest": dest, "sys": sys, "until": res.until}
 
 
+## While an exact survey shows them, a bot team's hunters fly to where the
+## enemy is now, as a player does by the map.
+func _follow(res: Dictionary) -> void:
+	var by := int(res.by)
+	if not TeamBot._is_bot_team(arena, by) or res.exact.is_empty():
+		return
+	var spots := []
+	for e in res.exact:
+		spots.append({"sys": int(e[2]), "c": galaxy.local_of(e[1]), "r": 0.0, "core": false, "n": 1})
+	leads[by] = {"areas": spots, "until": float(res.until) + knob("survey_bot_lead", BOT_LEAD)}
+	near[by] = {"on": int(res.on), "sys": spots[0].sys, "c": spots[0].c}
+
+
+## The exact spots have gone out: look round the last ones, middle first.
+func _lost_them(res: Dictionary) -> void:
+	var by := int(res.by)
+	if not TeamBot._is_bot_team(arena, by) or res.exact.is_empty() or not leads.has(by):
+		return
+	var areas := []
+	for e in res.exact:
+		var c: Vector3 = galaxy.local_of(e[1])
+		if areas.any(func(a): return a.sys == int(e[2]) and c.distance_to(a.c) < SWEEP_STEP):
+			continue
+		areas.append({"sys": int(e[2]), "c": c, "r": LOST_AREA * GalaxyGen.radius_of(galaxy.system(int(e[2]))), "core": false, "n": 1})
+	leads[by].areas = _sweep(areas)
+
+
+func _hunts(s: Node) -> bool:
+	return s.alive and MatchRules._armed(s) and not rules.spares.has(s.ship_id) and not MatchRules.is_base(s) \
+			and not (arena.economy and FarmBot.wants(s, arena.economy))
+
+
+## The exact survey shows them for a minute only, so a bot team buys it when
+## at least half of its hunters wait in the system it last found them in
+## (hidden match 23 Dec: bought from home, the hunters came 6 minutes later).
+func _close_enough(by: int, on: int) -> bool:
+	if stage_next(by, on) < 3 or int(near.get(by, {}).get("on", -1)) != on:
+		return true
+	if not _rich_at.has(by):
+		_rich_at[by] = rules.clock
+	if rules.clock - float(_rich_at[by]) > CLOSE_WAIT:
+		return true
+	var all := 0
+	var there := 0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == by and _hunts(s):
+			all += 1
+			if galaxy.ship_system(s) == int(near[by].sys):
+				there += 1
+	return there * 2 >= all
+
+
+## Where hunters wait while their team saves the last of the price, or {}.
+func _wait_goal(s: Node) -> Dictionary:
+	var n: Dictionary = near.get(s.team, {})
+	if n.is_empty() or no_cost() or not _hunts(s):
+		return {}
+	var on := int(n.on)
+	if rules.out.has(on) or not _bot_wants(on) or stage_next(s.team, on) < 3 or scrip(s.team) < price(s.team, on) * CLOSE_SHARE:
+		return {}
+	return {"goal": "survey_wait", "dest": galaxy.inside(int(n.sys), galaxy.to_world(int(n.sys), n.c)), "sys": int(n.sys)}
+
+
 ## A bot team raids an Outpost that still stands (its place is known); it pays
 ## for a survey only against a team that has none left.
 func _bot_wants(on: int) -> bool:
@@ -450,7 +529,7 @@ func _bots_buy() -> void:
 		for on in rules.teams:
 			if on == by or not _bot_wants(on) or not can_buy(by, on):
 				continue
-			if not no_cost() and scrip(by) < price(by, on):
+			if not no_cost() and (scrip(by) < price(by, on) or not _close_enough(by, on)):
 				continue
 			buy(by, on)
 			break
@@ -487,8 +566,9 @@ func bot_goal(s: Node) -> Dictionary:
 		var e: Dictionary = evade[s.ship_id]
 		return {"goal": "evade", "dest": e.dest, "sys": int(e.sys)}
 	var lead: Dictionary = leads.get(s.team, {})
-	if lead.is_empty() or not MatchRules._armed(s) or rules.spares.has(s.ship_id) \
-			or (arena.economy and FarmBot.wants(s, arena.economy)):
+	if lead.is_empty():
+		return _wait_goal(s)
+	if not _hunts(s):
 		return {}
 	var here: int = galaxy.ship_system(s)
 	var best = null

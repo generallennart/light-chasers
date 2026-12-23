@@ -48,6 +48,8 @@ var _stay := 0
 var _stay_team := 0
 var _next_crew := 0.0
 var _hide_at := -1.0
+var _runs := false      # --soak-hide-runs: the hidden pair leaves as soon as it is told of a survey
+var _ran_from := []      # surveys it has run from
 
 
 func _beat_and_hide(rules: Node, t: float) -> void:
@@ -86,6 +88,33 @@ func _beat_and_hide(rules: Node, t: float) -> void:
 	print("[soak] HIDE min %.1f: team 1 has no Outpost, two ships in system %d, %.0f km from any place, Core aboard" % [t / 60.0, sys, best / 1000.0])
 
 
+## What a team of people would do: at the warning, off to a far spot, every
+## other time in another system.
+func _run_away(rules: Node) -> void:
+	if rules.survey == null:
+		return
+	for c in rules.survey.charges:
+		if int(c.on) != 1 or c in _ran_from:
+			continue
+		_ran_from.append(c)
+		var g = arena.galaxy
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.team != 1 or not s.alive:
+				continue
+			var sys: int = g.ship_system(s)
+			if _ran_from.size() % 2 == 0:
+				for sy in g.data.systems:
+					if sy.homes.is_empty() and int(sy.id) != sys and not g.no_entry(sy.id):
+						sys = sy.id
+						break
+			var R: float = GalaxyGen.radius_of(g.system(sys))
+			var turn := 1.3 + 2.1 * _ran_from.size()
+			var to: Vector3 = g.inside(sys, g.to_world(sys, Vector3.RIGHT.rotated(Vector3.UP, turn) * R * 0.75))
+			rules.survey.evade[id] = {"dest": to, "sys": sys, "until": rules.clock + 900.0, "core": true}
+		print("[soak] RUNS min %.1f: the hidden pair leaves (survey %d)" % [rules.clock / 60.0, _ran_from.size()])
+
+
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--soak-people="):
@@ -97,6 +126,8 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--soak-hide="):
 			_hide_at = float(arg.trim_prefix("--soak-hide="))
+		if arg == "--soak-hide-runs":
+			_runs = true
 		if arg.begins_with("--survey-price="):   # price of the first survey (400), for a quick look
 			Net.settings["survey_price"] = float(arg.trim_prefix("--survey-price="))
 	Engine.physics_ticks_per_second = 20
@@ -150,6 +181,8 @@ func _physics_process(_delta: float) -> void:
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
+	if _runs and rules != null:
+		_run_away(rules)
 	if t >= _next_fc:
 		_next_fc = t + 1.0
 		_scan_fights(t)
