@@ -566,7 +566,7 @@ func _draw() -> void:
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
 	if econ().arena.get("galaxy") != null:
 		_scrip_icon(Vector2(x + 342, y - 5), 12)
-		_text(Vector2(x + 352, y), "%d" % int(scrip), TEXT, 14)
+		_text(Vector2(x + 352, y), scrip_text(scrip, Clarity.informed), TEXT, 14)
 	else:
 		_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
 	# My ship's cargo, magazines and miners.
@@ -625,6 +625,11 @@ const PRINT_SIZE := 15
 ## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
 ## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
+
+
+## The coin says it in play; holding Tab adds the word the yard uses.
+static func scrip_text(scrip: float, tab: bool) -> String:
+	return "%d Scrip" % int(scrip) if tab else "%d" % int(scrip)
 
 
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
