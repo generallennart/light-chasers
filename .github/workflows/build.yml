@@ -115,11 +115,13 @@ jobs:
             grep -q "LOCK CAM PASS" /tmp/lock_cam.log
           done
 
-      - name: Lock camera among close rocks (at most 3 % of the screen jumps in a frame) (xvfb)
+      - name: Lock camera among close rocks, and a volley from the side (at most 3 % of the screen jumps in a frame) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
           which ffmpeg > /dev/null || sudo apt-get install -y -qq ffmpeg > /dev/null
-          tools/lock_flash.sh godot
+          tools/lock_flash.sh godot lock & LOCK=$!
+          tools/lock_flash.sh godot side & SIDE=$!
+          OK=0; wait $LOCK || OK=1; wait $SIDE || OK=1; exit $OK
 
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
