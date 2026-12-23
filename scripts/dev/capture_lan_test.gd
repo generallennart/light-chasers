@@ -92,13 +92,15 @@ func _client() -> void:
 	var mine: int = arena.crew[me].team
 	var stopped := [0]
 	var was := [false]
+	var pressed := [-1000]
 	# Press F whenever no take runs, as a player would.
 	var ok: bool = await _until(func():
 		var on: bool = arena.crew[me].has("capture")
 		if was[0] and not on:
 			stopped[0] += 1
 		was[0] = on
-		if arena.ships[id].team != mine and not on and Engine.get_process_frames() % 20 == 0:
+		if arena.ships[id].team != mine and not on and Time.get_ticks_msec() - pressed[0] > 500:
+			pressed[0] = Time.get_ticks_msec()
 			arena.request_sit.rpc_id(1)
 		return arena.ships[id].team == mine, 70.0)
 	if not ok:
