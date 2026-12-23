@@ -3732,7 +3732,7 @@ func _set_tool(t: String) -> void:
 	if def.get("cp", 0) > 0:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
-		facts.append("power\u00a0%.0f\u00a0a\u00a0min" % DesignLib.power_draw(t))
+		facts.append("power\u00a0%.0f\u00a0per\u00a0min" % DesignLib.power_draw(t))
 	# Short screens: the help text's first sentence only (the tile says what
 	# it is best for, the tooltip has the rest), so a whole tab of tiles fits.
 	var help := Keybinds.fmt(PART_HELP.get(t, ""))
@@ -3995,13 +3995,13 @@ func _refresh_info_now() -> void:
 	var nxt := str(st.class_hint).trim_prefix("next: ")
 	_class_note.text = "Size %d, from the power it uses and the Command Points it needs.%s" % [st.class_score,
 		(" A %s from size %s." % [nxt.get_slice(" at ", 0), nxt.get_slice(" at ", 1)]) if nxt != "" else ""]
-	_class_note.tooltip_text = "Size score %d = power %d/min x %s + Command Points %d. %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
+	_class_note.tooltip_text = "Size score %d = power %d per min x %s + Command Points %d. %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
 	_class_note.mouse_filter = Control.MOUSE_FILTER_PASS
 	_set_bar("speed", st.top_speed, 50.0, ("%.0f m/s, boost %.0f%s" % [st.top_speed, st.boost_speed, (" for %.1f s" % st.boost_burst) if st.boost_burst > 0.0 else ""]) if st.get("boost_speed", 0.0) > st.top_speed else "%.0f m/s, no boost" % st.top_speed)
 	_set_bar("turn", st.turn_deg, 100.0, "%.0f deg/s" % st.turn_deg)
 	_set_bar("shield", st.shield, 3000.0, "%d HP, %s" % [st.shield, _count(st.count.get("shield", 0), "arc")])
 	_set_bar("hull", st.hp, 30000.0, "%d HP" % st.hp)
-	_set_bar("power", st.power_used, 600.0, "%d /min" % st.power_used)
+	_set_bar("power", st.power_used, 600.0, "%d per min" % st.power_used)
 	var guns := []
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
@@ -5912,6 +5912,7 @@ func _selftest() -> void:
 	_selftest_respawn(fails)
 	_selftest_run6(fails)
 	_selftest_wave1(fails)
+	_selftest_marks(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
@@ -6118,6 +6119,13 @@ func _selftest_wave1(fails: Array) -> void:
 			fails.append("%s: the card does not say first what it does: %s" % [_pname(t), facts])
 		if weapon_effect(t).length() > 96:
 			fails.append("%s: the effect line is too long (%d)" % [_pname(t), weapon_effect(t).length()])
+	# Power is written one way: "9 per min".
+	for t in Defs.MODULES:
+		if DesignLib.power_draw(t) > 0.0 and not t in HIDDEN_PARTS:
+			_set_tool(t)
+			if not _tool_card.get_parsed_text().contains("\u00a0per\u00a0min") or _tool_card.get_parsed_text().contains("/min"):
+				fails.append("%s: power is not written 'per min': %s" % [_pname(t), _tool_card.get_parsed_text()])
+				break
 	for c in CATEGORIES:
 		if c[0] == "Weapons" and c[1].any(func(t): return t in ["ion", "emp", "hook", "tractor"]):
 			fails.append("a disrupting part is back on the Weapons tab")
@@ -6130,6 +6138,26 @@ func _selftest_wave1(fails: Array) -> void:
 	var tug := DesignLib.get_design("Ranger")
 	if DesignLib.check(tug).issues.any(func(it): return it.kind == "no_breaker"):
 		fails.append("NOTHING BREAKS THEM on Ranger")
+
+
+## Piled marks: no two badges touch, whatever the spots; one alone stays home.
+func _selftest_marks(fails: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6
+	for run in 200:
+		var homes: Array[Vector2] = []
+		var ids := []
+		for k in rng.randi_range(1, 9):
+			ids.append(rng.randi_range(0, 5))
+			homes.append(Vector2(rng.randi_range(0, 5), rng.randi_range(0, 5)) * 22.0 + Vector2(200, 200))
+		var at := lay_marks(homes, ids, 9.0, 0.0, [] as Array[Rect2], 0.0)
+		for a in at.size():
+			for b in range(a + 1, at.size()):
+				if (ids[a] != ids[b] or at[a] != at[b]) and absf(at[a].x - at[b].x) < 18.0 and absf(at[a].y - at[b].y) < 18.0:
+					fails.append("marks %d and %d pile up: %s" % [a, b, homes])
+					return
+	if lay_marks([Vector2(50, 50)] as Array[Vector2], [0], 9.0, 0.0, [] as Array[Rect2], 0.0)[0] != Vector2(50, 50):
+		fails.append("a lone mark left its cell")
 
 
 func _selftest_twins(fails: Array) -> void:
@@ -6879,6 +6907,8 @@ func _draw_issues() -> void:
 	var cs := _ed_cs
 	var tags := []                    # drawn after every badge (below)
 	var blocks: Array[Rect2] = []     # badges and tags already on the grid
+	var homes: Array[Vector2] = []    # where each badge belongs
+	var marks := []
 	var mid_x := _cell_rect(Vector3i(0, layer, 0)).get_center().x
 	for i in _issues.size():
 		var it: Dictionary = _issues[i]
@@ -6947,20 +6977,36 @@ func _draw_issues() -> void:
 			if bc.y - br < _hover_y() + 2.0:
 				var rb := _cell_rect(bottom)
 				bc = Vector2(rb.position.x + br * 0.3, rb.end.y + br + 3.0)
-			# Badges never stack: one that lands on another steps outward,
-			# away from the ship's midline, a cell at a time (vision 2026-12-19).
-			var side := -1.0 if bc.x < mid_x - 1.0 else 1.0
-			for step in 6:
-				var me := Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0).grow(9.0)
-				if not blocks.any(func(o): return o.intersects(me)):
-					break
-				bc.x += side * maxf(cs, br * 2.0 + 10.0)
-			_badge(bc, stop, i + 1, br)
-			_badge_hits.append([Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0).grow(3.0), i])
-			if cs >= 12.0 and not labelled:
-				labelled = true
-				tags.append({"bc": bc, "br": br, "side": side, "tag": it.tag, "col": col.lightened(0.25)})
-			blocks.append(Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0))
+			homes.append(bc)
+			marks.append({"stop": stop, "i": i, "br": br, "tag": it.tag if cs >= 12.0 and not labelled else "", "col": col.lightened(0.25)})
+			labelled = true
+	# Marks never pile up: those that would touch line up side by side above
+	# their cells, one per problem, each with its own line to its spot (vision 2026-12-23).
+	var ids := marks.map(func(m): return m.i)
+	var ship: Array[Rect2] = []
+	for q: Vector3i in _owner:
+		if q.y == layer:
+			ship.append(_cell_rect(q))
+	var at := lay_marks(homes, ids, clampf(cs * 0.32, 8.0, 13.0), _hover_y() + 2.0, ship, cs * 4.0)
+	var drawn_at := {}   # one badge for a problem's spots in the same row
+	for k in marks.size():   # every line under every badge
+		if at[k].distance_to(homes[k]) > 1.0:
+			_ed.draw_line(at[k], homes[k], Color(0, 0, 0, 0.9), 4.0)
+			_ed.draw_line(at[k], homes[k], marks[k].col, 1.5)
+			_ed.draw_circle(homes[k], 4.0, Color(0, 0, 0, 0.9))
+			_ed.draw_circle(homes[k], 2.5, marks[k].col)
+	for k in marks.size():
+		var m: Dictionary = marks[k]
+		var bc: Vector2 = at[k]
+		if drawn_at.has([m.i, bc]):
+			continue
+		drawn_at[[m.i, bc]] = true
+		var box := Rect2(bc - Vector2(m.br, m.br), Vector2(m.br, m.br) * 2.0)
+		_badge(bc, m.stop, m.i + 1, m.br)
+		_badge_hits.append([box.grow(3.0), m.i])
+		blocks.append(box)
+		if m.tag != "":
+			tags.append({"bc": bc, "br": m.br, "side": -1.0 if bc.x < mid_x - 1.0 else 1.0, "tag": m.tag, "col": m.col})
 	# Tags last, so no badge covers one and none prints over another.
 	# One tag per kind (mirror twins share it: the badge numbers say how many).
 	# The tag a lesson step is about is placed first, so it gets the best spot.
@@ -7050,6 +7096,62 @@ func _draw_issues() -> void:
 			_ed.draw_line(from, near, tg.col, 1.5)
 		_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 		_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
+
+
+## Where to draw badges that belong at homes: alone at home; touching ones in
+## a row above the highest of them, on free grid when some is within `reach`
+## (below the lowest when a card is in the way). One badge per problem (ids)
+## in a row, left to right as their spots are. Rows that meet become one row.
+static func lay_marks(homes: Array[Vector2], ids: Array, br: float, top: float, ship: Array[Rect2], reach: float) -> Array[Vector2]:
+	var gap := br * 2.0 + 8.0
+	var groups := []
+	for k in homes.size():
+		groups.append([k])
+	var out: Array[Vector2] = homes.duplicate()
+	var again := true
+	while again:
+		again = false
+		for g in groups:
+			if g.size() == 1:
+				out[g[0]] = homes[g[0]]
+				continue
+			var lo := INF
+			var hi := -INF
+			var mid := 0.0
+			var xs := {}   # problem -> x of its spots, summed, and how many
+			for k in g:
+				lo = minf(lo, homes[k].y)
+				hi = maxf(hi, homes[k].y)
+				mid += homes[k].x / g.size()
+				xs[ids[k]] = xs.get(ids[k], Vector2.ZERO) + Vector2(homes[k].x, 1.0)
+			var order := xs.keys()
+			order.sort_custom(func(a, b):
+				var xa: float = xs[a].x / xs[a].y
+				var xb: float = xs[b].x / xs[b].y
+				return xa < xb - 0.5 or (absf(xa - xb) <= 0.5 and a < b))
+			var wide := (order.size() - 1) * gap + br * 2.0
+			var y := lo - br - 12.0
+			for up in range(0, int(reach), 4):
+				var row := Rect2(mid - wide * 0.5, y - up - br, wide, br * 2.0).grow(3.0)
+				if row.position.y < top:
+					break
+				if not ship.any(func(o): return o.intersects(row)):
+					y -= up
+					break
+			if y - br < top:
+				y = hi + br + 12.0
+			for k in g:
+				out[k] = Vector2(mid + (order.find(ids[k]) - (order.size() - 1) * 0.5) * gap, y)
+		for a in groups.size():
+			for b in range(a + 1, groups.size()):
+				if groups[a].any(func(p): return groups[b].any(func(q): return absf(out[p].x - out[q].x) < gap - 1.0 and absf(out[p].y - out[q].y) < gap - 1.0)):
+					groups[a].append_array(groups[b])
+					groups.remove_at(b)
+					again = true
+					break
+			if again:
+				break
+	return out
 
 
 static func _rect_dist(r: Rect2, p: Vector2) -> float:
