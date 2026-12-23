@@ -705,6 +705,8 @@ func _step_cores(delta: float) -> void:
 				c.sys = galaxy.ship_system(s)
 				if c.holder >= 0:
 					_tick_countdown(t, delta)
+				if s.team != t:
+					c.erase("from")   # stolen, ship and all: from now on everybody knows
 				var fb = arena.ships.get(c.get("from", 0))
 				if fb != null and (not arena.same_system(s, fb) or s.global_position.distance_to(fb.global_position) > TAKEOUT_AWAY):
 					c["left"] = true
@@ -2481,6 +2483,7 @@ func run_core_hide_test() -> void:
 	print("core hide: owner-carried for 65 s, nothing sent or shown to the enemy; owners see it")
 	# Stolen: shows to everyone.
 	c.carrier = thief_id
+	c["from"] = home_base(t).ship_id   # as if the thief had taken over the ship that hid it
 	await get_tree().create_timer(1.5).timeout
 	for team in [0, t]:
 		var k: Dictionary = _state(team).cores[t]
@@ -2491,7 +2494,10 @@ func run_core_hide_test() -> void:
 	thief.alive = false
 	thief.destroyed.emit(thief)
 	var b: Node = home_base(t)
+	var told2 := told_all
 	_core_home(t, b)
+	if told_all < told2 + 2:
+		return fail.call("a stolen Core won back came home without the news to all")
 	galaxy.place(own, galaxy.ship_system(b), b.global_position + Vector3(0, 0, b.radius + own.radius + 100.0))
 	await get_tree().create_timer(1.0).timeout
 	# The Outpost itself drifts by millimetres: compare its place to the metre.
