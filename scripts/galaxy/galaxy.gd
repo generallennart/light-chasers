@@ -2533,6 +2533,11 @@ func _declutter_labels() -> void:
 			_place_ring_label(l, cam)
 		elif l.has_meta("sweep_k"):
 			_place_sweep_label(l, cam)
+		# A strange warhead's zone: silent before its dust, named from 2 km.
+		if l.has_meta("label_zone") and (l.text == "" or cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_zone"))):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			# Behind you: hidden like the rest (it used to stay visible and
 			# showed up in the room view once you stood up, QA r15).
@@ -2610,7 +2615,7 @@ func _declutter_labels() -> void:
 		if bp != null and rr.grow(4.0).has_point(bp):
 			var lift: float = rr.end.y + 10.0 - (bp as Vector2).y
 			p.y -= lift
-		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (7.0e8 if l.has_meta("label_zone") else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	Clarity.way_home_fx = home_fx
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []

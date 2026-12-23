@@ -45,6 +45,7 @@ var _you: MeshInstance3D
 var _sun: MeshInstance3D
 var _beads: MultiMeshInstance3D
 var _caption: Label
+var _zones: Array = []         # rings of strange warheads' zones
 var _contacts := {}           # ship_id -> {node, body, ring, label, stem, pad, mat}
 var _letters: Array = []      # Label3D of N, E, S, W
 var _cones: Array = []
@@ -464,6 +465,7 @@ func _update_scene() -> void:
 	for id in _contacts.keys():
 		if not seen.has(id):
 			(_contacts[id].node as Node3D).visible = false
+	_draw_zones()
 	# Aim lines: beads flowing from shooter to target, cone at the end.
 	var nc := 0
 	for s in [_mine] + contacts:
@@ -533,6 +535,33 @@ func _ghost(i: int) -> MeshInstance3D:
 		_root.add_child(g)
 		_ghosts.append(g)
 	return _ghosts[i]
+
+
+## Strange warheads' zones: a ring where each one is, as wide as it is from
+## here, in the haze's violet; round you while you are inside.
+func _draw_zones() -> void:
+	var zs: Array = StrangeZone.near(_mine, StrangeZone.NEAR)
+	while _zones.size() < zs.size():
+		var m := MeshInstance3D.new()
+		var tor := TorusMesh.new()
+		tor.inner_radius = 0.84
+		tor.outer_radius = 1.0
+		m.mesh = tor
+		m.material_override = _mat(ArtFx.STRANGE_TINT, 1.0)
+		_root.add_child(m)
+		_zones.append(m)
+	for i in _zones.size():
+		var m: MeshInstance3D = _zones[i]
+		m.visible = i < zs.size()
+		if not m.visible:
+			continue
+		var rel: Vector3 = zs[i].global_position - _mine.global_position
+		var d := rel.length()
+		var r: float = zs[i].radius
+		var dir := rel / d if d > 0.01 else Vector3.FORWARD
+		m.position = _place(rel) if d > r else Vector3.ZERO
+		var wide := maxf((_place(dir * (d + r)).length() - _place(dir * maxf(d - r, 0.0)).length()) * 0.5, 0.07) if d > r else _place(dir * r).length()
+		m.global_basis = _up_to((_cam.global_position - m.global_position).normalized()).scaled(Vector3.ONE * wide)
 
 
 func _contact(s: Node) -> Dictionary:

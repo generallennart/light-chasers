@@ -212,6 +212,7 @@ var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
 var _whole_line := ""  # what the whole system does to you (colliding winds, white hole)
+var _strange_line := "" # in the zone a strange warhead left (StrangeZone)
 var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
@@ -238,6 +239,7 @@ const REGION_LINES := {
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
 	"radiation": "RADIATION · drains shields, then hurts crew",
+	"strangelet": "STRANGELETS · convert unshielded parts",
 }
 
 
@@ -247,6 +249,10 @@ func _fog() -> void:
 	var g = arena.get("galaxy") if arena else null
 	Clarity.fog_phen = g.phenomena if g != null else null
 	_in_storm = false
+	_strange_line = ""
+	var own = arena.ships.get(int(controller.my().get("ship", 0))) if arena and controller else null
+	if own and own.alive and not own.get("stowed"):
+		_strange_line = StrangeZone.line_at(own)   # also in a duel, where no galaxy is
 	if g == null or g.phenomena == null:
 		return
 	var ms = arena.ships.get(int(controller.my().get("ship", 0))) if controller else null
@@ -760,7 +766,9 @@ func _draw_fog() -> void:
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
-	if _region != "":
+	if _strange_line != "":
+		lines.append(_strange_line)
+	if _region != "" and not (_region == "strangelet" and _strange_line != ""):
 		var rl := str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED)))
 		if _region == "dust" and _region_wind:
 			rl = PhenomenaArt.WIND_LINE   # one line, same as its world label
