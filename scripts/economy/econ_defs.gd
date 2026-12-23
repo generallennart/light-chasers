@@ -43,6 +43,7 @@ const RECIPES := {
 	"strange_launcher": {"ferrite": 140, "lumen": 40, "exotics": 20},
 	"laser_m":  {"ferrite": 42, "lumen": 32},
 	"laser_l":  {"ferrite": 90, "lumen": 80},
+	"laser_heavy": {"ferrite": 60, "lumen": 40},
 	"cannon_lite": {"ferrite": 20, "lumen": 4},
 	"cannon_m": {"ferrite": 74, "lumen": 10},
 	"cannon_l": {"ferrite": 182, "lumen": 22},
@@ -179,7 +180,11 @@ const PRINT_VALUE_PER_S := 20.0
 const SPARE_SHARE := 0.51
 ## Starting and spare ships alternate through this list.
 const START_SHIPS := ["Gleaner", "Wayfarer"]
-const START_BANK := 1500
+## Was 1500 until every part had a real price (23 Dec 2026, vision).
+const START_BANK := 1750
+## Share of the base's storage the starting bank may fill. Rough homes get up to
+## twice the bank, more than an Outpost holds; the rest follows as room frees up.
+const BANK_FILL := 0.75
 ## Starting ships and spares come with fuel for this many jumps in their
 ## tanks (no cargo needed); after that a jump burns refined Volatiles.
 const START_JUMPS := 2

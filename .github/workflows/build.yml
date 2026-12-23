@@ -50,6 +50,8 @@ jobs:
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
+          grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         run: timeout 1600 tools/wind_guard.sh godot
@@ -91,6 +93,15 @@ jobs:
 
       - name: Shade guard (ships that follow SHADE hide from a flare in time, the words are true)
         run: timeout 600 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=3 --systems=3 --system-types=flare,flare,flare --pirates=0 --no-bot-teams --shade-guard --shade-quick
+
+      - name: Sweep guard, no pilot (bots leave a jet's path, cruise steers round where it will be)
+        run: |
+          pids=()
+          for k in 0 1 2 3; do
+            timeout 900 godot --headless --path . --fixed-fps 12 -- --offline --galaxy --spectate --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard --sweep-auto --sweep-only=$k &
+            pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p"; done
 
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
@@ -163,8 +174,13 @@ jobs:
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+      - name: Outpost guard (an undefended base holds for minutes, hurts a frigate, does not swat one corvette)
+        run: bash tools/outpost_guard.sh godot
+
       - name: Core visibility test (its own team's carried Core never reaches an enemy's screen or network data; a stolen one shows to all)
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
+      - name: Bots cross dust by the clear way
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
       - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)
         run: |
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=blackhole,devourer --core-need=plain,horizon,devourer,lone,edge
