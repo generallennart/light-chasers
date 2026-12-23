@@ -30,7 +30,7 @@ const DENSE_HOLE := 0.35
 ## health (QA round 23: aimed by a person, one shell ended a whole Ranger).
 const DENSE_ROOM := 0.5
 const THROUGH := "THROUGH ARMOUR"
-const THROUGH_SHOWN := 4.0   # s, on the room's row aboard the ship that was hit
+const THROUGH_SHOWN := 2.5   # s, on the room's row aboard the ship that was hit
 const WARN := "Dense shells go through your armour. Shields and Neutronium plates stop them."
 const WARN_GAP := 60.0
 
