@@ -3967,7 +3967,7 @@ var _respawn_sync_t := 0.0
 
 func _step_respawns(delta: float) -> void:
 	var changed := false
-	if tutorial:
+	if tutorial and not tutorial.real_respawns():
 		# Flight School seats you itself: the old short timer.
 		for peer in crew:
 			if crew[peer].dead > 0.0:
