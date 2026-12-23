@@ -529,8 +529,10 @@ func _step_mend(t: float) -> void:
 		if works or econ.medbay_mend_left(b.ship_id) >= 0.0:
 			_check(false, "no medbay mending while the base is in a fight")
 			_finish()
+	elif not works and ShipSystems.in_fight(b, arena):
+		_ids.calm_t = t   # the fight rule itself says when it is over
 	elif works:
-		var took := t - _t0 - 25.0 - Defs.FIGHT_MEMORY
+		var took: float = t - float(_ids.get("calm_t", _t0))
 		_check(absf(took - EconDefs.MEDBAY_MEND_TIME) < 2.0, "base staff mend one medbay %.0f s after the fight, none during it" % took)
 		_check(econ.medbay_mend_left(b.ship_id) < 0.0, "the mending countdown ends with the job")
 		_finish()
