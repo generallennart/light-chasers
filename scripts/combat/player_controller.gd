@@ -1499,6 +1499,7 @@ var _door_held := 0.0
 var _pass_key: Variant = null   # LOCKED door you are pushing against
 var _pass_t := 0.0
 var _pass_idle := 0.0
+var _pass_ok: Variant = null   # the door the host lets you through
 
 
 const DOOR_TAP := 0.35
@@ -1530,14 +1531,15 @@ func _can_lock(ship: Node, k: Vector4i) -> bool:
 ## door letting you through. [] when neither.
 func door_ring(ship: Node) -> Array:
 	if _pass_key != null and _pass_t > 0.0:
-		return [_pass_key, _pass_t / Defs.LOCK_PASS]
+		return [_pass_key, minf(1.0, _pass_t / Defs.LOCK_PASS)]
 	if _door_key != null and _door_held > DOOR_TAP and _can_lock(ship, _door_key):
 		return [_door_key, _door_held / Defs.LOCK_HOLD]
 	return []
 
 
-## Your own LOCKED door holds you Defs.LOCK_PASS, then lets you through and
-## bolts again behind you. No key press.
+## Your own LOCKED door holds you until the host lets you through (it counts
+## Defs.LOCK_PASS, arena.ask_pass), then bolts again behind you. No key press.
+## _pass_t only draws the ring.
 func _through_lock(ship: Node, from: Vector3, to: Vector3, delta: float) -> Vector3:
 	var a := Interior.tile_of(from)
 	var b := Interior.tile_of(to)
@@ -1545,19 +1547,27 @@ func _through_lock(ship: Node, from: Vector3, to: Vector3, delta: float) -> Vect
 		_pass_idle += delta
 		if _pass_idle > 0.3:
 			_pass_key = null
+			_pass_ok = null
 			_pass_t = 0.0
 		return to
 	var k := Interior.door_key(a, b)
-	if _pass_key != k:
+	if _pass_ok == k:
+		_pass_ok = null
+		_pass_key = null
+		_pass_t = 0.0
+		return to
+	if _pass_key != k or _pass_t > Defs.LOCK_PASS * 2.0:   # (asked again if the answer never came)
 		_pass_key = k
 		_pass_t = 0.0
+		_call("ask_pass", [ship.ship_id, k])
 	_pass_idle = 0.0
 	_pass_t += delta
-	if _pass_t < Defs.LOCK_PASS:
-		return from
-	_pass_key = null
-	_pass_t = 0.0
-	return to
+	return from
+
+
+## The host has counted: the door you lean on lets you through once.
+func lock_opens(k: Vector4i) -> void:
+	_pass_ok = k
 
 
 func _walk(ship: Node, delta: float) -> void:
@@ -1949,7 +1959,8 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 		var hurt: float = float(ship.door_work.get(near[0], [0, false])[0]) / 100.0
 		if ship.doors.get(near[0], 0) == Interior.DOOR_CLOSED:
 			if not friendly:
-				return {"frac": hurt, "label": "BREAKING THE LOCKED DOOR" if ship.door_locked(near[0]) else "BREAKING THE DOOR", "kind": "repair"}
+				return {"frac": hurt, "label": "BREAKING THE LOCKED DOOR" if ship.door_locked(near[0]) else "BREAKING THE DOOR", "kind": "repair",
+					"secs": (Defs.LOCK_BREAK if ship.door_locked(near[0]) else Defs.DOOR_HP / Defs.SABOTAGE_RATE) * (1.0 - hurt)}
 			if hurt > 0.0 and ship.team == me.get("team", -1) and not ship.door_work[near[0]][1]:
 				return {"frac": 1.0 - hurt, "label": "MENDING THE DOOR", "kind": "repair"}
 	if target >= 0:
@@ -2188,7 +2199,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 		elif not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
 			# R breaks the door first (arena.work order), so it is the only R line.
 			lines = lines.filter(func(l): return not fix_line.call(l))
-			if ship.door_locked(door[0]):
+			if key_down(Keybinds.key("fix")):
+				lines.append("Hold {fix}: BREAK THIS %sDOOR" % ("LOCKED " if ship.door_locked(door[0]) else ""))   # the bar over your head counts
+			elif ship.door_locked(door[0]):
 				lines.append("Hold {fix}: BREAK THIS LOCKED DOOR (%d s)" % ceili(Defs.LOCK_BREAK * (1.0 - float(ship.door_work.get(door[0], [0, false])[0]) / 100.0)))
 			else:
 				lines.append("Hold {fix}: BREAK THIS DOOR (%d s)" % roundi(Defs.DOOR_HP / Defs.SABOTAGE_RATE))

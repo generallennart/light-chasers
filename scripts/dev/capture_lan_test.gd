@@ -141,6 +141,16 @@ func _host() -> void:
 	if not await _until(func(): return s.door_locked(d[0]), 15.0):
 		await _end("the client did not lock the door")
 		return
+	# The client walks through it: a second late, and only once let through.
+	var side := Interior.tile_of(d[2])
+	if not await _until(func(): return Interior.tile_of(arena.avatar_pos[foe][1]) != side, 12.0):
+		await _end("the client did not get through its own locked door")
+		return
+	if not s.door_locked(d[0]):
+		await _end("the lock did not hold behind it")
+		return
+	arena._put_on_foot(foe, id, d[2])
+	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.0)
 	var t0 := Time.get_ticks_msec()
 	var last := [t0]
@@ -303,6 +313,28 @@ func _client() -> void:
 	if not await _until(func(): return w.door_locked(d[0]), 3.0):
 		await _end("the door I locked is not locked here")
 		return
+	# Cheat first: straight across without the wait. The host puts me back.
+	var c = arena.controller
+	var side := Interior.tile_of(d[2])
+	c._walk_pos = d[1]
+	arena.avatar_state.rpc_id(1, id, d[1], 0.0, "")
+	if not await _until(func(): return Interior.tile_of(c._walk_pos) == side, 3.0):
+		await _end("walked through a locked door without the wait")
+		return
+	await _wait(0.5)
+	var way: Vector3 = d[1] - d[2]
+	c._walk_yaw = 0.0
+	c.bot_move = Vector2(way.x, way.z).normalized()
+	c.bot_drive = true
+	var p0 := Time.get_ticks_msec()
+	var through: bool = await _until(func(): return Interior.tile_of(c._walk_pos) != side, 6.0)
+	c.bot_drive = false
+	c.bot_move = Vector2.ZERO
+	var took := (Time.get_ticks_msec() - p0) / 1000.0
+	if not through or took < Defs.LOCK_PASS or took > Defs.LOCK_PASS + 1.0:
+		await _end("own locked door: through %s after %.1f s" % [through, took])
+		return
+	print("CAPTURE own locked door passed in %.1f s" % took)
 	if not await _until(func(): return w.door_work.get(d[0], [0, false])[1] and w.door_work[d[0]][0] >= 20, 12.0):
 		await _end("I do not see it being broken (%s)" % [w.door_work])
 		return

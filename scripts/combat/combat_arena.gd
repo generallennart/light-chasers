@@ -1623,7 +1623,72 @@ func nearest_free_seat(s: Node, local: Vector3) -> String:
 func avatar_state(ship_id: int, local: Vector3, yaw: float, job := "") -> void:
 	var peer := _sender()
 	if crew.has(peer) and crew[peer].walk == ship_id:
+		if multiplayer.is_server() and _stopped_by_lock(peer, ship_id, local):
+			return
 		avatar_pos[peer] = [ship_id, local, yaw, job]
+
+
+# A LOCKED door and its own crew: the host counts Defs.LOCK_PASS for whoever
+# leans on it, lets them through once, and puts back anyone who did not wait.
+var _lock_wait: Dictionary = {}   # peer -> [ship_id, door, since when, let through]
+
+
+@rpc("any_peer", "reliable")
+func ask_pass(ship_id: int, k: Vector4i) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var s = ships.get(ship_id)
+	if s == null or not crew.has(peer) or s.team != crew[peer].team or not s.door_locked(k) or not _at_door(peer, ship_id, k):
+		return
+	if _lock_wait.has(peer) and _lock_wait[peer][0] == ship_id and _lock_wait[peer][1] == k:
+		_lock_wait[peer][3] = false   # asked again: answer again, the count stands
+		return
+	_lock_wait[peer] = [ship_id, k, _time, false]
+
+
+func _at_door(peer: int, ship_id: int, k: Vector4i) -> bool:
+	var at: Array = avatar_pos.get(peer, [0, Vector3.ZERO])
+	var mid := Interior.door_mid(k)
+	return at[0] == ship_id and Interior.tile_of(at[1]).y == k.y and Vector2(mid.x - at[1].x, mid.z - at[1].z).length() <= Interior.REACH
+
+
+func _step_lock_waits() -> void:
+	for peer in _lock_wait.keys():
+		var w: Array = _lock_wait[peer]
+		if not ships.has(w[0]) or not crew.has(peer) or crew[peer].walk != w[0] or not _at_door(peer, w[0], w[1]):
+			_lock_wait.erase(peer)
+		elif not w[3] and _time - float(w[2]) >= Defs.LOCK_PASS:
+			w[3] = true
+			if peer == multiplayer.get_unique_id():
+				_lock_opens(w[1])
+			elif multiplayer.get_peers().has(peer):
+				_lock_opens.rpc_id(peer, w[1])
+
+
+@rpc("authority", "reliable")
+func _lock_opens(k: Vector4i) -> void:
+	if controller:
+		controller.lock_opens(k)
+
+
+## Host: does this step go through a LOCKED door of their own without the wait?
+func _stopped_by_lock(peer: int, ship_id: int, local: Vector3) -> bool:
+	var was: Array = avatar_pos.get(peer, [0, Vector3.ZERO])
+	var s = ships.get(ship_id)
+	if s == null or was[0] != ship_id or s.locked_doors.is_empty():
+		return false
+	var a := Interior.tile_of(was[1])
+	var b := Interior.tile_of(local)
+	if a == b or a.y != b.y or absi(a.x - b.x) + absi(a.z - b.z) != 1 or not s.door_locked(Interior.door_key(a, b)):
+		return false
+	var k := Interior.door_key(a, b)
+	var w: Array = _lock_wait.get(peer, [0, k, 0.0, false])
+	if w[0] == ship_id and w[1] == k and w[3]:
+		_lock_wait.erase(peer)
+		return false
+	_place_avatar.rpc(peer, ship_id, was[1])
+	return true
 
 
 ## The job a walking crew member is doing, as their client reports it:
@@ -3099,6 +3164,7 @@ func _physics_process(delta: float) -> void:
 	Eva.step(self, delta)
 	_step_captures(delta)
 	_step_door_work()
+	_step_lock_waits()
 	_step_drones(delta)
 	for id in ships:
 		_step_drone_returns(ships[id], delta)
@@ -5111,6 +5177,8 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	var secs := -1.0
 	var start := Interior.tile_of(at)
 	for i in 60 * 4:
+		_time += 1.0 / 60.0
+		_step_lock_waits()
 		controller._walk(s, 1.0 / 60.0)
 		if Interior.tile_of(controller._walk_pos) != start:
 			secs = i / 60.0
@@ -5119,7 +5187,12 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	controller.bot_move = Vector2.ZERO
 	if secs < Defs.LOCK_PASS or secs > Defs.LOCK_PASS + 0.6 or not s.door_locked(k):
 		fails.append("lock: own crew passed after %.1f s, still locked %s" % [secs, s.door_locked(k)])
+	# Whoever skips the wait is put back by the host.
 	avatar_pos[1] = [s.ship_id, at, 0.0, ""]
+	_lock_wait.erase(1)
+	avatar_state(s.ship_id, over, 0.0)
+	if Interior.tile_of(avatar_pos[1][1]) != start or Interior.tile_of(controller._walk_pos) != start:
+		fails.append("lock: the host lets crew through without the wait")
 	# A boarder: may not lock or open; needs 10 s, 3.3 s for a plain door.
 	s.team = 1 - mine
 	lock_door(s.ship_id, k, false)
