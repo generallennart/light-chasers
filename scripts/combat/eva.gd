@@ -49,6 +49,41 @@ static func hatch_here(s: Node, local: Vector3) -> Variant:
 	return null
 
 
+## Every tile you can walk to from `from`, itself included.
+static func reach(s: Node, from: Vector3i) -> Dictionary:
+	var seen := {from: true}
+	var q: Array = [from]
+	while not q.is_empty():
+		var t: Vector3i = q.pop_back()
+		var next: Array = []
+		for f in Interior.FLAT:
+			if Interior.connected(s, t, t + f):
+				next.append(t + f)
+		for dy in [1, -1]:
+			if Interior.has_ladder(s, t, dy):
+				next.append(t + Vector3i(0, dy, 0))
+		for n in next:
+			if not seen.has(n):
+				seen[n] = true
+				q.append(n)
+	return seen
+
+
+## Where you stand after climbing in by the hole at tile h: beside it, on the
+## side with the most rooms to walk to. A cockpit's hole also touches the closed
+## gun bays next to it: dropped in there you could go nowhere.
+static func hole_landing(s: Node, h: Vector3i, fallback: Vector3i) -> Vector3i:
+	var best := fallback
+	var most := -1
+	for d in Interior.FLAT:
+		if Interior.walkable(s, h + d):
+			var n := reach(s, h + d).size()
+			if n > most:
+				most = n
+				best = h + d
+	return best
+
+
 ## Ways in for someone of `team`: [{ship, tile, pos, hatch}]. Hatches are
 ## always open to the ship's own team; to enemies per ENEMY_HATCH_ENTRY.
 ## Holes in an enemy ship: yes (G), a horrible idea. Own ship: any hatch or hole.
@@ -81,7 +116,7 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: in
 				continue
 			for d in Interior.FLAT:
 				if Interior.walkable(s, h + d):
-					out.append({"ship": s, "tile": h + d, "pos": p2, "hatch": false})
+					out.append({"ship": s, "tile": h + d, "pos": p2, "hatch": false, "hole": h})
 					break
 	out.sort_custom(func(a, b): return a.pos.distance_to(near) < b.pos.distance_to(near))
 	return out
