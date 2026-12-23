@@ -92,7 +92,7 @@ func _host_leave_test(role: String) -> void:
 		await get_tree().create_timer(25.0).timeout
 		print("HOSTLEAVE host: leaving with %d players" % players.size())
 		leave()
-		await get_tree().create_timer(9.0).timeout
+		await get_tree().create_timer(15.0).timeout
 		get_tree().quit(0)
 		return
 	var want := HOST_ENDED if role == "ended" else LOST_HOST
@@ -321,7 +321,7 @@ func leave() -> void:
 	var old := multiplayer.multiplayer_peer
 	if old is ENetMultiplayerPeer and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
 		# Host: a reliable goodbye to each client (retried, unlike close()'s
-		# one-shot packet that a busy client can miss), serviced until each has it (at most 8 s),
+		# one-shot packet that a busy client can miss), serviced until each has it (at most 14 s),
 		# then closed. Clients read "The host ended the game." (QA r17).
 		for p in multiplayer.get_peers():
 			var ep: ENetPacketPeer = (old as ENetMultiplayerPeer).get_peer(p)
@@ -342,7 +342,7 @@ func leave() -> void:
 
 func _service_then_close(old: MultiplayerPeer) -> void:
 	var host := (old as ENetMultiplayerPeer).host
-	for i in 80:   # until every friend has the goodbye, at most 8 s
+	for i in 140:   # until every friend has the goodbye; ENet repeats it after about 3 and 9 s to a very slow PC
 		await get_tree().create_timer(0.1, true, false, true).timeout
 		old.poll()
 		if host == null or host.get_peers().all(func(ep): return ep.get_state() == ENetPacketPeer.STATE_DISCONNECTED):

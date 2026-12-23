@@ -6,6 +6,28 @@ LIGHT CHASERS
    scenario (walk, repair, fight fires, power, fly, trade, jump, fight).
    Every way to play is a button in that menu, each with a short explanation.
 
+NEW IN v0.17 (clear at a glance)
+- SHIP BAR: every system and every crew member of the ship you are on, always
+  on screen. It shows what is broken, burning, empty or without power. Hold
+  TAB and point at a row to see where that room or person is.
+- TRAINING (on the Flight School card): 13 short drills, one per subject, each
+  with an AT A GLANCE sheet that explains it on one screen. In a match the
+  sheets are in the Esc menu.
+- Rooms look alive: real machinery, lamps that show the state of the ship,
+  dark rooms without power, crew you can see working.
+- Space regions are huge now. Nebulas, asteroid belts, radiation belts, shells
+  and rock rings make up the map, and both teams get a fair home.
+- The CLEAR WAY arrow shows the way round whatever stops a cruise. Dust stops
+  your cruise at its edge instead of killing you.
+- Mining: rocks lose ore where you cut them, and fall apart when empty.
+- Outposts shoot back and their vaults are tough: come with two ships or more.
+  Your enemy does not see where your Core is until somebody steals it.
+- Bots cross systems by the clear way, haul ammo and carry a loose Core home.
+  They do not break an Outpost on their own yet, so winning is up to you.
+- As a pilot you hear the fight from your own ship, at full strength.
+- Friends can bring their own saved ships into a LAN match. If the host leaves,
+  everybody is told so.
+
 NEW IN v0.16 (flight and keys)
 - Steering is a stick: drag the mouse and the ship turns that way; the pull
   eases off by itself, and moving the mouse back stops the turn. The small

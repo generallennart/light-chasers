@@ -671,6 +671,8 @@ static func rock_in_system(arena: Node, k: int, s: Node) -> bool:
 # --- Tractor beam -----------------------------------------------------------------------
 
 static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> bool:
+	if s.has_meta("let_go") and not arena._has_human(s.ship_id):
+		return false   # bots on the way with a Core, or to one (match_rules)
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	var best := ""
@@ -792,7 +794,7 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 # when it is stretched past HOOK_SNAP (a much stronger ship tears free).
 
 static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> void:
-	if s.hook_on != "" or not s.alive or not o.alive or o == s or o.hp[k] <= 0.0:
+	if s.hook_on != "" or not s.alive or not o.alive or o == s or o.hp[k] <= 0.0 or (s.has_meta("let_go") and not arena._has_human(s.ship_id)):
 		return   # a broken tile gives the harpoon nothing to bite
 	var best := -1
 	for i in s.types.size():
@@ -1154,8 +1156,14 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var closing: float = (a.velocity - b.velocity).dot(n)
 	# Push apart so they stop overlapping.
 	var overlap: float = a.CELL - sqrt(best)
-	a.global_position -= n * overlap * mb / (ma + mb)
-	b.global_position += n * overlap * ma / (ma + mb)
+	# A base cannot fly, so nobody pushes it: the other ship gives way (vision).
+	var give_a := mb / (ma + mb)
+	if a.design.get("base", false) or b.design.get("base", false):
+		give_a = 0.0 if a.design.get("base", false) else 1.0
+		if a.design.get("base", false) and b.design.get("base", false):
+			return
+	a.global_position -= n * overlap * give_a
+	b.global_position += n * overlap * (1.0 - give_a)
 	if closing <= 0.0:
 		return
 	var j_imp := closing * 1.3   # a little bounce
@@ -1311,6 +1319,11 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			var into: float = v.dot(n)
 			if into < 0.0:
 				v = (v - n * into).normalized() * spd
+				# Flying nearly straight at it, what is left points anywhere:
+				# one boulder threw a Dart straight down out of the system at
+				# 9 km/s. Never turn further than the clear heading found.
+				if dir.angle_to(v) > dir.angle_to(best):
+					v = best * spd
 		s.velocity = v
 		s.set_meta("cruise_detour", [best, Engine.get_physics_frames()])
 	else:
