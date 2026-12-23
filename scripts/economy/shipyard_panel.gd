@@ -174,11 +174,7 @@ func _designs(cat: String) -> Array:
 		return DesignLib.names().filter(func(n): return not DesignLib.is_preset(n) and n != "Outpost")
 	if cat == "Team designs":
 		return econ().team_designs.keys()
-	var out := []
-	for n in Designs.CATEGORIES.get(cat, []):
-		if DesignLib.names().has(n):
-			out.append(n)
-	return out
+	return DesignLib.group(cat)
 
 
 # --- Drawing ----------------------------------------------------------------------

@@ -454,7 +454,7 @@ func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, 
 		return
 	if kind == arena.IMPACT_SHIELD and s:
 		_shield_ripple(s, pos, broke)
-	if kind == arena.IMPACT_HULL and s and module >= 0:
+	if kind == arena.IMPACT_HULL and s and module >= 0 and weapon != "ram":   # a ram marks its own place: gouge, bent plates
 		_pin(s, s.cell_pos(module), col, broke)
 	if broke and kind == arena.IMPACT_HULL and s:
 		_debris(pos, s)
@@ -733,7 +733,7 @@ func incoming_text() -> String:
 	var parts := []
 	for w in counts:
 		var nm := Clarity.part_name(str(w))
-		if counts[w] == 1 and nm.ends_with(" bombs"):
+		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
 			nm = nm.trim_suffix("s")
 		parts.append("%d %s" % [counts[w], nm])
 	return "INCOMING  %s   %.1f s" % ["  ".join(parts), incoming[0][0]]

@@ -162,10 +162,13 @@ var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 ## synced: attach part -> [tile, tear-off progress, age, part, owner id, [cluster parts], seconds on]
 var hacks: Dictionary = {}:
 	set(v):
-		var before := _hack_on_key()
 		hacks = v
-		if _hack_on_key() != before:
+		# Against what was painted last: the host changes the entries in place.
+		var now := _hack_on_key()
+		if now != _hacks_shown:
+			_hacks_shown = now
 			_repaint_all()
+var _hacks_shown := "[]"
 var stun: Dictionary = {}               # seat -> seconds without control (every peer: stun_bytes)
 var stun_bytes: PackedByteArray = []:   # synced: stun in tenths of a second, in seats() order
 	set(v):
@@ -219,6 +222,11 @@ var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
 var array_heat := 0.0                   # synced 0..100
 var array_locked := false               # synced: overheated until vented
+var arming: float:                      # 0..1 while the pilot holds the detonate key (charge_hold is what is synced)
+	get:
+		return charge_hold / Defs.DETONATE_HOLD
+	set(v):
+		charge_hold = v * Defs.DETONATE_HOLD
 var array_end := Vector3.ZERO           # synced: where the array beam ends
 var last_hit := -100.0                  # host: game time (Defs.game_time) of the last hit taken
 var last_fired := -100.0                # host: when this ship last fired a weapon
@@ -227,6 +235,7 @@ var last_fired := -100.0                # host: when this ship last fired a weap
 var battle_left := 0.0
 var _jump_seen := 0
 var _det_seen := 0
+var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
 
 # Host-only simulation state.
 var velocity := Vector3.ZERO
@@ -629,15 +638,8 @@ func _paint(i: int) -> void:
 		if _barrels[i]:
 			_barrels[i].visible = true
 		m.next_pass = _ink
-		if ShipSystems.hacked(self, i):
-			# HACKED: pulled in, with a violet glow (brightness + shape).
-			node.scale = Vector3.ONE * 0.8
-			m.albedo_color = Color(0.12, 0.14, 0.2)
-			m.emission_enabled = true
-			m.emission = Color("d9a6e6")
-			m.emission_energy_multiplier = 1.4
-			return
-		# ION / EMP: dead dark at full size, with a thin line that runs down.
+		# ION / EMP / HACK: dead dark at full size, with a thin line that runs
+		# down (in crawling dashes for a hack).
 		node.scale = Vector3.ONE
 		Art.set_wrecked(_parts[i], false)
 		Art.set_off(_parts[i], true)
@@ -749,7 +751,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":charge_hold"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1177,6 +1179,8 @@ func simulate(delta: float, arena: Node) -> void:
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
 			continue
+		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
+			continue   # a bot keeps the probe while a shield would throw it off
 		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
@@ -1895,7 +1899,7 @@ func offline_note(seat: String = "") -> String:
 			return "OFF %d s: %s, back by %s" % [secs, " and ".join(off_now.map(func(i): return Clarity.part_name(types[i]))), "itself" if off_now.size() == 1 else "themselves"]
 		hit = offline_summary("hacked")
 		if hit != "":
-			return "HACKED: %s, back by itself soon" % hit
+			return Keybinds.fmt("HACKED: %s, hold {fix} at the probe") % hit
 		return ""
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()

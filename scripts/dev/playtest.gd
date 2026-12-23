@@ -170,6 +170,12 @@ func _run() -> void:
 		return
 	print("[playtest] mouse mode %d, seat %s, ship %s, fps %d" % [Input.mouse_mode, me().get("seat", ""), ship().display_name(), Engine.get_frames_per_second()])
 	match scenario:
+		"idle":   # sits at the helm and lets things happen (clips from the victim's seat)
+			var secs := 60.0
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--idle-secs="):
+					secs = float(a.trim_prefix("--idle-secs="))
+			await wait(secs)
 		"pilot":
 			await pilot()
 		"shift_spam":

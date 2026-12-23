@@ -78,6 +78,16 @@ jobs:
           grep -q "GLARE GUARD PASS" /tmp/lg7.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,strange,common --pirates=0 --no-bot-teams --quality=0 --strange-shots=/tmp/strange | tee /tmp/lg8.log
           grep -q "STRANGE GUARD PASS" /tmp/lg8.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Hacker --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Hacker.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         if: ${{ !cancelled() && matrix.part == 'wind' }}

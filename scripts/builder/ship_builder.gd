@@ -32,15 +32,15 @@ const CATEGORIES := [
 	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
 	["Weapons", ["laser_lite", "laser", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd"]],
-	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2", "charge", "ram"]],
+	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
-	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher"]],
+	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 ## Small headings inside a tab, over the first part of each kind.
-const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS"}
+const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS", "halberd": "BEAM"}
 const PART_NAMES := DesignLib.PART_NAMES
 ## One line per part tile: what it is best for (vision 2026-12-18: tiles
 ## that tell parts apart at a glance). Missing ones show the first words
@@ -57,11 +57,11 @@ const BEST_FOR := {
 	"laser_l": "pierces a part", "cannon_lite": "cheap and punchy", "cannon": "punch and splash", "cannon_m": "through two parts",
 	"cannon_l": "top-deck turret", "rocket_lite": "cheap volley", "rocket": "homing, big blast", "rocket_m": "beats point defence",
 	"rocket_l": "one huge hit", "ion": "peels shields", "emp": "switches systems off", "stunner": "stuns crew too",
-	"halberd": "sweeps a line", "hook": "stops runaways", "tractor": "grabs ships, rocks",
-	"emitter": "beam array: source", "prism": "beam array: power", "aperture": "beam array: muzzle",
+	"halberd": "strongest, 12 m cut", "hook": "stops runaways", "tractor": "grabs ships, rocks",
+	"emitter": "source, 20 damage/s", "prism": "+50 %, but hotter", "aperture": "where the beam leaves", "array_kit": "5 cells in one click",
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
-	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "goes off with a bang", "ram": "ramming",
+	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "blows up, you too", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "repairs by itself", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
@@ -210,22 +210,22 @@ const PART_HELP := {
 	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s.",
 	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off a shield generator or everything in 1.5 cells.",
 	"stunner": "EMP torpedo that also stuns everyone in the blast for 3 s, yours too.",
-	"halberd": "Beam every 10 s: sweeps a 12 m line across the target, 60 per part. Gets through one shield layer at half damage.",
-	"emitter": "Beam array: makes the beam. Touch it to prisms and an aperture. 25 dmg/s per emitter.",
-	"prism": "Beam array: each prism adds +50% (no more prisms than emitters).",
-	"aperture": "Beam array: where the beam leaves. A heavy hit here blows the whole array.",
+	"halberd": "The strongest single gun: one long cut across the target every 10 s. One stroke takes at most 40 % of a room.",
+	"emitter": "Each one adds 20 damage a second.",
+	"prism": "Only as many prisms count as there are emitters.",
+	"aperture": "If it breaks, or any piece is lost while the array is hot, all of it blows up.",
 	"tractor": "Grabs a ship or small rock within 300 m. Pulls; hold Q to push.",
 	"booster_s": "Pushes only while you boost (hold Shift in a fight), bursts of 2.5 s, then rests 8 s. Needs 2 clear cells behind. Fragile: pops when it dies.",
 	"booster": "1x2: a strong push while you boost (hold Shift in a fight), bursts of 3.5 s, then rests 10 s. Needs 2 clear cells behind.",
 	"hook": "Fires a harpoon on a line (260 m, 60 deg): it bites a tile and holds the ship, so it can't jump away. E reels in, Q pays out.",
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
-	"probe": "Sticks to the declared part; click again to switch it off for 6 s.",
-	"charge": "Blows up (300 damage, 2 cells) when destroyed or when the pilot holds K.",
-	"ram": "300 HP spike: rams deal 3x damage and take 0.2x.",
+	"probe": "Click again to switch the part off. Slow: point defence stops the probe.",
+	"charge": "The pilot holds K to set it off. It also goes off when it is shot.",
+	"ram": "300 HP. Put it at the very front: only what touches first counts.",
 	"jump": "Jump drive for ships up to 45 cells. Pilot presses Space at a jump point.",
 	"jump_l": "Jump drive for any ship size.",
-	"probe2": "Armoured hacking probe: reaches the 3 parts nearest where it sticks.",
+	"probe2": "Click again to switch the parts off. Armoured: harder to shoot down.",
 	"ward": "Stops one fire or breach bomb every 12 s.",
 	"drones": "Repair drones: put out fires, seal breaches, mend parts while switched on.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
@@ -323,6 +323,8 @@ var _orbit_down := false
 var _cat_tabs: HBoxContainer
 var _cat := 0
 var _part_grid: GridContainer
+var _recipe: Control               # how a beam array goes together, over its tiles
+var array_view := ArrayView.new(self)
 var _part_buttons: Dictionary = {}
 var _icons: Dictionary = {}
 var _right_panel: Control
@@ -520,6 +522,9 @@ func _ready() -> void:
 			_screenshot(a.trim_prefix("--shot="))
 		elif a == "--interior":
 			interior_view = true
+		elif a == "--preset-audit":
+			PresetAudit.report()
+			get_tree().quit()
 		elif a == "--builder-selftest":
 			_selftest()
 		elif a == "--builder-coldrun":
@@ -1324,6 +1329,7 @@ var _refused := Vector3i(999, 999, 999)
 
 func _empty_hand() -> void:
 	_hand_empty = true
+	array_view.kit = false
 	for k in _part_buttons:
 		_part_buttons[k].button_pressed = false
 	_tool_card.text = "[b]Nothing[/b]\n[color=#9aa6b8]Pick a part above to build. Point at a room to read what it is.[/color]"
@@ -1336,6 +1342,13 @@ func _empty_hand() -> void:
 
 ## Pointing at a room the held part does not fit on is reading, not a
 ## mistake: the card names the room, nothing turns orange (cold run 6).
+## Why the held part (or the ready-made array) can't go to p.
+func _held_why(p: Vector3i) -> String:
+	if array_view.kit:
+		return array_view.kit_why(p)
+	return _why_not(p, DesignLib.footprint(tool, rot), facing if _faces(tool) else "")
+
+
 func _just_looking(why: String) -> bool:
 	return _hand_empty or (why != "" and _hover != _refused and _owner.has(_hover) and not _auto.has(_owner[_hover]))
 
@@ -1348,8 +1361,17 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		_card_hold = false
 	var rows := []   # [text, colour, size, mark] mark: "ok" | "no" | "warn" | ""
 	var keep := Rect2()   # what the card must not cover
-	var looking := not door_mode and _just_looking("" if _hand_empty else _why_not(_hover, DesignLib.footprint(tool, rot), facing if _faces(tool) else ""))
-	if not door_mode and not looking:
+	var looking := not door_mode and _just_looking("" if _hand_empty else _held_why(_hover))
+	if array_view.kit and not door_mode and not looking:
+		keep = array_view.kit_rect(_hover)
+		var kw := array_view.kit_why(_hover).trim_prefix("X  ")
+		if kw != "":
+			rows.append([kw[0].to_upper() + kw.substr(1), BAD_COLOR.lightened(0.35), 15, "no"])
+		else:
+			var free: bool = not array_view.kit_touches(_hover)
+			rows.append(["CLICK: place the array" + (", not attached" if free else ""), WARN if free else OK_COLOR.lightened(0.25), 15, "warn" if free else "ok"])
+			rows.append(["%s, %s" % [ArrayView.damage(BeamArray.dps(2, 2)), ArrayView.hot(2, 2)], ArrayView.SAY, 13, ""])
+	elif not door_mode and not looking:
 		var sz := DesignLib.footprint(tool, rot)
 		var f := facing if _faces(tool) else ""
 		keep = _cell_rect(_hover, sz)
@@ -1406,6 +1428,10 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			if bx != "":
 				rows[0] = ["CLICK: place %s, BOXED IN after" % nm, WARN, 15, "warn"]
 				rows.append([bx, Color(1, 1, 1, 0.85), 13, ""])
+		if tool in BeamArray.PIECES and why == "" and not ghost_brush and not _same_here(_hover, sz):
+			var ch: Array = array_view.change(tool, _sym(_hover, sz, f))
+			if ch.size() != 2 or not array_view.told():
+				rows.append_array(ch)
 		if DesignLib.has_nozzle(tool):
 			var pw := push_word([tool, _hover.x, _hover.y, _hover.z, "", f, rot, false])
 			rows.append([("Auto picked: pushes the ship %s" if f == "" else "Pushes the ship %s") % pw, Color(1, 1, 1, 0.92), 13, ""])
@@ -1444,6 +1470,9 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		else:
 			rows.push_front([txt.trim_prefix("Here: "), Color(1, 1, 1, 0.92), 15, ""])   # the room first, then what a click does
 		if looking and not he[4] and he[0] != "hull" and _best_for(he[0]) != "":
+			var ar: Array = array_view.about(ho)
+			if not ar.is_empty() and not array_view.told():
+				rows.append_array(ar)
 			rows.append([_best_for(he[0])[0].to_upper() + _best_for(he[0]).substr(1) + ".", Color(1, 1, 1, 0.8), 13, ""])
 		if looking and not _hand_empty:
 			rows.append(["Right-click removes it.", Color(1, 1, 1, 0.75), 13, ""])
@@ -1530,6 +1559,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			hs.append(h)
 			th += h + 3.0
 		pos = Vector2(8.0, ed.size.y - th - 4.0)
+		if _range_part() != "":
+			RangeLine.draw_slim(ed, _range_part(), _built_types(), pos.y)
 	var cpos: Vector2 = pos
 	var box := Rect2(cpos, Vector2(cw, th))
 	ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.94))
@@ -1582,6 +1613,10 @@ var _one_told := {}
 
 
 func _place(p: Vector3i) -> void:
+	if array_view.kit:
+		array_view.kit_place(p)
+		_ed_drag = 0   # one click, one array: dragging lays no row of them
+		return
 	var sz := DesignLib.footprint(tool, rot)
 	var f := facing if _faces(tool) else ""
 	var why := _why_not(p, sz, f)
@@ -1712,6 +1747,10 @@ func _new_zone() -> String:
 func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 	if add and _hand_empty:
 		_say("Your hand is empty: pick a part on the left.")
+		return
+	if add and array_view.kit:
+		array_view.kit_place(a)
+		_rebuild()
 		return
 	var lo := Vector3i(mini(a.x, b.x), layer, mini(a.z, b.z))
 	var hi := Vector3i(maxi(a.x, b.x), layer, maxi(a.z, b.z))
@@ -1890,7 +1929,7 @@ func _reskin_cells() -> void:
 		for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
 			if e[0] != "armor":
 				core[c] = true
-			if DesignLib.is_weapon(e[0]) and e[1] == "helm":
+			if DesignLib.is_weapon(e[0]) and e[1] == "helm" or e[0] == "ram":   # a spike counts only when it touches first
 				for k in range(1, 40):
 					keep_open[c + Vector3i(0, 0, -k)] = true
 			elif DesignLib.is_weapon(e[0]):
@@ -2832,14 +2871,18 @@ func _categories() -> Array:
 
 
 func _cat_parts(i: int) -> Array:
-	return _categories()[i][1]
+	var c: Array = _categories()[i]
+	return c[1] + [ArrayView.KIT] if c[0] == ArrayView.TAB else c[1]
 
 
 ## One line of firing numbers, read from Defs.WEAPONS so it never goes stale.
 func _weapon_facts(t: String) -> String:
 	var wn: String = Defs.MODULES.get(t, {}).get("weapon", "")
+	var say := weapon_effect(t)
+	if t == "halberd":
+		return "[color=#f0e442]%s[/color]\n[color=#9aa6b8]Every %s\u00a0s, all round, %d\u00a0m[/color]\n" % [say, _num(Defs.WEAPONS[wn].charge), int(Defs.WEAPONS[wn].range)]
 	if not Defs.WEAPONS.has(wn) or Defs.WEAPONS[wn].get("kind", "") != "":
-		return ""
+		return "[color=#f0e442]%s[/color]\n" % say if say != "" else ""
 	var w: Dictionary = Defs.WEAPONS[wn]
 	var shots := int(w.get("burst", 1)) * int(w.get("barrels", 1))
 	var dmg := "%d x %d" % [shots, int(w.damage)] if shots > 1 else "%d" % int(w.damage)
@@ -2859,6 +2902,21 @@ static func _num(v: float) -> String:
 ## damage" alone makes an ion pulser look like a bad laser. Numbers come from
 ## Defs, so the words never drift from the game.
 static func weapon_effect(t: String) -> String:
+	match t:
+		"halberd":
+			return "Cuts %s m across: %d to every room. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage)]
+		"probe", "probe2":
+			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
+		"charge":
+			return "%d damage to everything within %s m, your own ship too. The pilot holds K." % [int(Defs.CHARGE_DAMAGE), _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
+		"ram":
+			return "Ram at %s m/s or more: they take %s times the damage, you a fifth." % [_num(Defs.RAM_MIN_SPEED), _num(Defs.RAM_SPIKE_DEALS)]
+		"emitter":
+			return "The source of the beam. It must touch the rest of the array."
+		"prism":
+			return "Half as much beam again, and hotter."
+		"aperture":
+			return "Where the beam leaves. One is enough."
 	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES.get(t, {}).get("weapon", ""), {})
 	if w.is_empty():
 		return ""
@@ -2987,6 +3045,9 @@ func _build_ui() -> void:
 	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pscroll.custom_minimum_size = Vector2(0, 120)
+	_recipe = ArrayView.Recipe.new()
+	_recipe.visible = false
+	lroot.add_child(_recipe)
 	lroot.add_child(pscroll)
 	_part_grid = GridContainer.new()
 	_part_grid.columns = 2
@@ -3664,6 +3725,7 @@ func _set_category(i: int) -> void:
 		c.queue_free()
 	_part_buttons.clear()
 	var parts := _cat_parts(i)
+	_recipe.visible = ArrayView.KIT in parts
 	for j in parts.size():
 		var t: String = parts[j]
 		if HEADINGS.has(t):
@@ -3683,7 +3745,7 @@ func _set_category(i: int) -> void:
 		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 		b.pressed.connect(func(): _fs_picked = true; _set_tool(t))
 		b.focus_mode = Control.FOCUS_NONE
-		b.button_pressed = t == tool and not _hand_empty
+		b.button_pressed = t == (ArrayView.KIT if array_view.kit else tool) and not _hand_empty
 		var row := HBoxContainer.new()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -3697,7 +3759,7 @@ func _set_category(i: int) -> void:
 		ib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(ib)
 		var ic := TextureRect.new()
-		ic.texture = _icons.get(t)
+		ic.texture = _icons.get(t) if t != ArrayView.KIT else RoomArt.tex(ArrayView.KIT)
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -3706,7 +3768,7 @@ func _set_category(i: int) -> void:
 		b.set_meta("icon_rect", ic)   # the thumbnail arrives later (_render_icons)
 		var sl := Label.new()
 		sl.text = size_letter(t, _pname(t))
-		sl.visible = _family_sizes(t) > 1   # one size only: the letter says nothing
+		sl.visible = t != ArrayView.KIT and _family_sizes(t) > 1   # one size only: the letter says nothing
 		sl.add_theme_font_size_override("font_size", 11)
 		sl.add_theme_color_override("font_color", Color(0.02, 0.03, 0.05))
 		var sst := StyleBoxFlat.new()
@@ -3760,6 +3822,17 @@ func _refresh_lists() -> void:
 
 
 func _set_tool(t: String) -> void:
+	array_view.kit = false
+	if t == ArrayView.KIT:
+		_set_tool("aperture")
+		array_view.kit = true
+		for k in _part_buttons:
+			_part_buttons[k].button_pressed = k == t
+		_tool_card.text = array_view.kit_card()
+		_tool_icon.texture = RoomArt.tex(ArrayView.KIT)
+		_facing_title.visible = false
+		_facing_row.visible = false
+		return
 	_hand_empty = false
 	tool = t
 	for k in _part_buttons:
@@ -4065,6 +4138,8 @@ func _refresh_info_now() -> void:
 		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), st.value,
 		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
 		("\nRespawn: " + DesignLib.respawn_line(d)) if DesignLib.respawn_line(d) != "" else "", "\n".join(guns)]
+	if DesignLib.pilot_volleys(d.cells) > 0:   # a rule of the game, so a number, never a warning (vision 23 Dec)
+		_stats.text += "\nPilot guns: %d volleys per battery" % DesignLib.pilot_volleys(d.cells)
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
@@ -4452,9 +4527,12 @@ func _draw_editor_now() -> void:
 		_draw_doors()
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
 	_draw_room_tags()
+	array_view.draw()
 	_draw_find()
 	_draw_storage_rooms()
 	_draw_issues()
+	array_view.draw_plates()
+	_draw_blast_reach()
 	_draw_added()
 
 	# Clear zones: thruster exhaust and pilot lines of fire, so you see what
@@ -4485,16 +4563,19 @@ func _draw_editor_now() -> void:
 		if _hover_door != null:
 			for k in _door_sym(_hover_door):
 				_draw_door_mark(k, Color(OK_COLOR, 0.9) if not doors.has(k) else Color(BAD_COLOR, 0.9), true)
-	elif _hover_ok and _on_badge < 0 and _just_looking("" if _hand_empty else _why_not(_hover, DesignLib.footprint(tool, rot), facing if _faces(tool) else "")):
+	elif _hover_ok and _on_badge < 0 and _just_looking("" if _hand_empty else _held_why(_hover)):
 		if _owner.has(_hover):   # the room you point at, no part ghost over it
 			ed.draw_rect(_cell_rect(_owner[_hover], DesignLib.footprint(cells[_owner[_hover]][0], cells[_owner[_hover]][3])), Color(1, 1, 1, 0.9), false, 2.0)
 	elif _hover_ok and _on_badge < 0:   # over a mark: no part ghost, the click shows the mark
 		var sz := DesignLib.footprint(tool, rot)
 		var f := facing if _faces(tool) else ""
+		if array_view.kit:
+			array_view.kit_draw(_hover)
+			f = "kit"
 		var gun_reach := 3.0
 		for p in _owner:
 			gun_reach = maxf(gun_reach, Vector2(p.x, p.z).length() + 3.0)
-		for k in _sym(_hover, sz, f):
+		for k in ([] if f == "kit" else _sym(_hover, sz, f)):
 			var gone = _swap_at(k[0], sz)
 			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot, gone) == ""
 			var loose := ok and not _touches_ship(k[0], sz)
@@ -4522,7 +4603,9 @@ func _draw_editor_now() -> void:
 					if hit or blow:
 						ed.draw_rect(_cell_rect(q).grow(-2), BAD_COLOR, false, 2.0)
 			var ic: Texture2D = _icons.get(tool)
-			if ic:
+			if tool in BeamArray.PIECES:
+				ArrayView.symbol(ed, r.get_center(), _ed_cs * 0.28, tool, Color(ArrayView.HUE[tool], 0.6 if loose else 1.0), Vector2.UP, true)
+			elif ic:
 				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.45 if loose else 0.75))
 			if DesignLib.has_nozzle(tool):
 				_draw_push(ed, gent, r, 0.95)
@@ -4560,10 +4643,13 @@ func _draw_editor_now() -> void:
 			lines.append(part)
 		else:
 			lines[-1] = cand
-	for li in (lines.size() if not (_hover_ok and _card_docked) else 0):
+	var gun := "" if (_hover_ok and _card_docked) or _hover_y() > 0.0 else _range_part()   # (docked: the card draws it slim)
+	if gun != "":   # the reach of the gun in the hand takes the place of the key legend
+		RangeLine.draw(ed, gun, _built_types())
+	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
 		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
-	if not (_hover_ok and _card_docked):
+	if gun == "" and not (_hover_ok and _card_docked):
 		ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are (hidden under the
 	# Build School card).
@@ -4928,7 +5014,7 @@ static func job_of(t: String) -> String:
 	if f in ["reactor", "core_s", "battery"] or t in ["core_s", "vault"]: return "power"
 	if f in ["thruster", "booster", "jump"] or t in ["jump", "jump_l"]: return "drive"
 	if f in ["shield", "pd", "ward"]: return "defence"
-	if DesignLib.is_weapon(t) or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
+	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
 	if f in ["medbay", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
 	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "factory", "yard", "dock"] or t == "cargo": return "cargo"
@@ -5108,7 +5194,7 @@ func _draw_room_tags() -> void:
 		var acc: Color = _hue(t)
 		ed.draw_rect(r, Color(acc, 0.16 if interior_view else 0.0))
 		ed.draw_rect(r, Color(acc, 0.8), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.5)
-		if not interior_view or t == "cargo":
+		if t in BeamArray.PIECES or not interior_view or t == "cargo":   # the array draws its own symbols
 			continue   # the part tile already shows its icon; storage rooms get one tag per room
 		_tag(r, t, _pname(t))
 		if DesignLib.is_weapon(t):
@@ -5150,6 +5236,40 @@ func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> v
 			var p := Vector2(r.get_center().x - tw * 0.5, br.end.y + fs + 3.0)
 			ed.draw_string_outline(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 			ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _built_types() -> Array:
+	return cells.values().filter(func(e): return not e[4]).map(func(e): return e[0])
+
+
+## The gun whose reach is shown: the one pointed at, else the one in the hand.
+func _range_part() -> String:
+	if door_mode:
+		return ""
+	if _hover_ok and _owner.has(_hover) and RangeLine.reach(cells[_owner[_hover]][0]) > 0.0:
+		return cells[_owner[_hover]][0]
+	return tool if not _hand_empty and RangeLine.reach(tool) > 0.0 else ""
+
+
+## The true reach of an explosive charge: in the hand, or pointed at.
+func _draw_blast_reach() -> void:
+	if door_mode or not _hover_ok:
+		return
+	var at := []
+	if _owner.has(_hover) and cells[_owner[_hover]][0] == "charge":
+		at = [_owner[_hover]]
+	elif not _hand_empty and tool == "charge" and _held_why(_hover) == "":
+		at = _sym(_hover, Vector3i.ONE, "").map(func(k): return k[0])
+	var font := ThemeDB.fallback_font
+	for p in at:
+		var c := _cell_rect(p).get_center()
+		var r := Defs.CHARGE_RADIUS * _ed_cs
+		_ed.draw_circle(c, r, Color(BAD_COLOR, 0.12))
+		_ed.draw_arc(c, r, 0, TAU, 48, BAD_COLOR, 2.5)
+		var w := "BLAST  %s m" % _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)
+		var tp := Vector2(c.x - font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5, c.y - r - 6.0)
+		_ed.draw_string_outline(font, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 5, Color(0.02, 0.03, 0.05))
+		_ed.draw_string(font, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BAD_COLOR.lightened(0.35))
 
 
 func _icon_rect(r: Rect2) -> Rect2:
@@ -5340,6 +5460,11 @@ func _render_icons() -> void:
 			_tool_icon.texture = _icons[t]
 	vp.queue_free()
 	_icons_done = true
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--save-icons="):   # dev: the tiles as files, for the learn sheets
+			for t in _icons:
+				_icons[t].get_image().save_png("%s/tile_%s.png" % [a.trim_prefix("--save-icons="), t])
+			get_tree().quit(0)
 
 
 # --- Files, codes, testing ---------------------------------------------------------------
@@ -6068,6 +6193,7 @@ func _selftest() -> void:
 	_selftest_respawn(fails)
 	_selftest_run6(fails)
 	_selftest_wave1(fails)
+	load("res://scripts/builder/array_test.gd").run(self, fails)
 	_selftest_marks(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
@@ -6267,7 +6393,7 @@ func _selftest_run6(fails: Array) -> void:
 func _selftest_wave1(fails: Array) -> void:
 	for t in Defs.MODULES:
 		var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
-		if w.is_empty() or w.get("kind", "") != "" or str(w.get("effect", "")) == "hack":
+		if w.is_empty() or w.get("kind", "") in ["array", "tractor"]:
 			continue
 		var special: bool = w.has("effect") or int(w.get("pierce", 0)) > 0 or float(w.get("splash", 0.0)) > 0.0
 		var facts := _weapon_facts(t)
@@ -6400,6 +6526,14 @@ func _selftest_run3(fails: Array) -> void:
 	for n in DesignLib.names():
 		if DesignLib.is_preset(n) and DesignLib.check(DesignLib.get_design(n)).issues.any(func(it): return it.kind == "no_spare_rounds"):
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
+	fails.append_array(PresetAudit.faults())
+	# The range line and the pilot guns' number (vision 23 Dec).
+	if RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon") != [["Laser S", 560.0], [DesignLib._plain("rocket_l"), 1000.0]]:
+		fails.append("range line: %s" % [RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon")])
+	if DesignLib.pilot_volleys(DesignLib.get_design("Ranger").cells) <= 0 or DesignLib.pilot_volleys(DesignLib.get_design("Prospector").cells) != 0:
+		fails.append("pilot guns: volleys per battery")
+	if not DesignLib.all_parts() and DesignLib.is_later("halberd") and "Halberdier" in DesignLib.group("Offensive"):
+		fails.append("Halberdier left the group Test before its beam can be built")
 	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
 	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] == "zb"))
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
@@ -7126,6 +7260,7 @@ func _draw_issues() -> void:
 	# Tags keep off the key legend, the FRONT label and room/door symbols.
 	var keep_off: Array[Rect2] = [Rect2(0, _ed.size.y - 66.0, _ed.size.x, 66.0), _front_rect()]
 	keep_off.append_array(_symbol_rects())
+	keep_off.append_array(array_view.plate_rects())
 	var step := str(_guide._text.text) if _guide != null and _guide.active() else ""
 	_badge_hits = Marks.draw(_ed, homes, marks, _hover_y() + 2.0, ship, cs * 4.0, hull, keep_off, mid_x, _ed_cs, step)
 
@@ -7636,7 +7771,7 @@ func _fix_issue(i: int) -> void:
 				for u in DesignLib.covered([it.fix.part, q.x, q.y, q.z, "", "", int(it.fix.get("rot", 0))]):
 					if cells.has(u) and cells[u][0] in ["armor", "hull"] and not _auto.has(u):
 						_do_op({"op": "remove", "at": u})
-			_do_op({"op": "place", "at": q, "e": [str(it.fix.part), "", "", int(it.fix.get("rot", 0)), false]})
+			_do_op({"op": "place", "at": q, "e": [str(it.fix.part), str(it.fix.get("seat", "")), "", int(it.fix.get("rot", 0)), false]})
 		if med:
 			_reskin()
 			_redoor()
