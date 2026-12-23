@@ -13,9 +13,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [dcc61ce4b8505488aa8a9a75b9cd8d424e88cd67]
-        fight: ["Vanguard*dense12:Vanguard", "Vanguard*dense30:Vanguard", "Citadel*dense12:Citadel", "Vanguard*dense12:Vanguard*plate4", "Vanguard*plate4:Vanguard"]
-        part: [1, 2, 3, 4, 5, 6]
+        ref: [33dce3b8afc4c593459a3a1210b3dae20be176a7]
+        run: ["--soak-far=2 --match-soak=20", "--soak-far=3 --match-soak=20", "--match-soak=35"]
+        posts: [0, 1]
+        seed: [3, 7, 11, 15]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,5 +29,6 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 1500 godot --headless --fixed-fps 60 --path . -- --offline --spectate --duel-sim="${{ matrix.fight }}" --duel-n=10 --duel-time=240 > duel.log 2>&1 || true
-          grep -E "^DUEL|^SUMMARY|SCRIPT ERROR" duel.log
+          timeout 3300 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --pirates=0 --seed=${{ matrix.seed }} --field-posts --soak-posts=${{ matrix.posts }} ${{ matrix.run }} --soak-debug > soak.log 2>&1 || true
+          grep -aE "^\[soak\]|SCRIPT ERROR|\[match\]" soak.log | cut -c1-700
+          grep -a "\[far\]" soak.log | awk 'NR%6==1' | cut -c1-130 | head -60
