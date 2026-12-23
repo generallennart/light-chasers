@@ -4,7 +4,8 @@ make_crew.py (Godot: -Z forward, metres), but every part sits at its own
 joint and WalkerArt puts it in place; limbs hang down (-Y) from their joint and
 their lengths stand in WalkerArt.LIMBS.
 Suffixes: "" metal, __p team plate, __g light, __v dark glass.
-Run: python3 assets/src/blender/make_drones.py [mend watch]
+Run: python3 assets/src/blender/make_drones.py [mend watch guard fight]
+guard and fight fly outside; FlyerArt puts them together
 """
 import math, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -97,7 +98,70 @@ def watch():
     return {"body": body, "eye": lambda *b: eye(*b, 0.115), "gun": gun, "barrel": barrel, "tip": tip, "thigh": thigh, "shin": shin, "foot": foot}
 
 
-KINDS = {"mend": mend, "watch": watch}
+# ---------------------------------------------------------------- outside
+# Real metres, about four times a missile: they are seen from 60 m and more.
+
+def guard():
+    """A ball with four plates spread like an open hand, two short barrels."""
+    def body(s, p, g, v):
+        sphere(s, 0.95, (0, 0, 0.1), 3, SUIT)
+        cyl(s, 0.97, 0.97, 0.16, (0, 0, 0.1), "z", 20, DARKS)
+        box(p, (0.5, 0.12, 0.9), (0, 0.9, 0.15), PLATE, 0.03)
+        cyl(s, 0.5, 0.36, 0.5, (0, 0, 1.05), "z", 14, DARKS)
+
+    def light(s, p, g, v):
+        cyl(g, 0.34, 0.34, 0.06, (0, 0, 0), "z", 14, 1.0)
+
+    def plate(s, p, g, v):         # out along +X from the ball's middle
+        cyl(s, 0.13, 0.1, 1.0, (1.2, 0, 0), "x", 8, SEAM)
+        box(p, (1.5, 1.5, 0.14), (2.25, 0, -0.1), PLATE, 0.05)
+        box(s, (0.8, 0.8, 0.12), (2.25, 0, 0.02), DARKS, 0.03)
+
+    def barrel(s, p, g, v):
+        cyl(s, 0.13, 0.13, 1.3, (0, 0, -0.65), "z", 10, SEAM)
+        cyl(s, 0.18, 0.18, 0.25, (0, 0, -1.25), "z", 10, BLACK)
+
+    return {"body": body, "eye": lambda *b: eye(*b, 0.52), "light": light, "plate": plate, "barrel": barrel}
+
+
+def fight():
+    """An arrow: a long body, broad swept wings, two long barrels."""
+    def body(s, p, g, v):
+        cyl(s, 0.62, 0.42, 3.4, (0, 0, 0.1), "-z", 12, DARKS)
+        box(s, (0.7, 0.5, 1.8), (0, 0.12, 0.7), SUIT, 0.1)
+        box(p, (0.3, 0.14, 2.2), (0, 0.5, 0.35), PLATE, 0.03)
+        for sx in (-1, 1):
+            cyl(s, 0.3, 0.36, 0.7, (0.55 * sx, 0, 1.75), "z", 12, SEAM)
+            box(p, (0.1, 0.85, 0.9), (0.55 * sx, 0.55, 1.5), PLATE, 0.03, rot=eul(-0.45, 0, -0.35 * sx))
+
+    def light(s, p, g, v):
+        for sx in (-1, 1):
+            cyl(g, 0.27, 0.27, 0.05, (0.55 * sx, 0, 0), "z", 12, 1.0)
+
+    def wing(sx):                  # out to its side, swept back
+        def build_one(s, p, g, v):
+            for shade, bm, y, k in ((PLATE, p, 0.0, 1.0), (DARKS, s, -0.09, 0.92)):
+                pts = [(0.3, -0.75), (3.1, 1.15), (3.1, 1.75), (0.3, 1.35)]
+                pts = [(sx * (1.6 + (x - 1.6) * k), 0.8 + (z - 0.8) * k) for x, z in pts]
+                slab(bm, pts if sx > 0 else [pts[1], pts[0], pts[3], pts[2]], y, 0.12, shade)
+        return build_one
+
+    def barrel(s, p, g, v):
+        cyl(s, 0.11, 0.11, 2.4, (0, 0, -1.2), "z", 10, SEAM)
+        cyl(s, 0.16, 0.16, 0.35, (0, 0, -2.3), "z", 10, BLACK)
+
+    return {"body": body, "eye": lambda *b: eye(*b, 0.42), "light": light, "wing_r": wing(1), "wing_l": wing(-1), "barrel": barrel}
+
+
+def slab(bm, pts, y, thick, shade):
+    """A flat plate at height y with corners pts [(x, z)]: front left, front right, back right, back left."""
+    for vert in box(bm, (1, thick, 1), (0, y, 0), shade):
+        x, h, z = vert.co
+        cx, cz = pts[(0 if x < 0 else 1) if z < 0 else (3 if x < 0 else 2)]
+        vert.co = (cx, h, cz)
+
+
+KINDS = {"mend": mend, "watch": watch, "guard": guard, "fight": fight}
 
 
 def build(kind):

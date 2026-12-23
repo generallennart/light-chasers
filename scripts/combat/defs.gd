@@ -245,9 +245,9 @@ const MODULES := {
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
 	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
-	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
-	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
-	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
+	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
+	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
+	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0},
 	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(3, 1, 3)},
 	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
 	# fires a harpoon on a line; it bites the tile it hits and holds.
@@ -256,8 +256,11 @@ const MODULES := {
 	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
-	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2, "hidden": true},
+	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
 	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
+		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
+	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
 	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},
@@ -380,7 +383,7 @@ const WEAPONS := {
 	# Halberd beam (FTL): instant, sweeps a line of rooms. Gets through one
 	# shield layer at half damage; two or more layers stop it (one is stripped).
 	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 120.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
-		"charge": 10.0, "range": 650.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 0.0},
+		"charge": 7.0, "range": 650.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 0.0},   # + HALBERD_WIND = a cut every 10 s
 	# Beam array (Cosmoteer ion beam): emitters + prisms + aperture. Click to
 	# switch it on; it burns as long as power and heat allow (G's exception to
 	# volley pacing). Damage per s = 20 x E x (1 + 0.5 x P), P <= E.
@@ -422,6 +425,7 @@ const STUN_TIME := 3.0           # crew at stations in the blast lose control
 const BOMBS_PIERCE_SHIELDS := true
 const HALBERD_SWEEP := 12.0      # metres swept across the target (4 cells)
 const HALBERD_SWEEP_TIME := 0.6
+const HALBERD_WIND := 3.0         # s from the trigger to the cut: whoever is aimed at sees it and can turn a shield (vision 23 Dec)
 const HALBERD_ONE_LAYER_MULT := 0.5
 const HALBERD_CUT := 0.4          # one cut takes at most this share of a room's full health: small rooms need three
 const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms, at least one (max 100): a 2x2 array burns 10 s
@@ -474,7 +478,8 @@ const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
-const DETONATE_HOLD := 2.0       # pilot holds K this long to detonate; a boarder must have a chance (vision 23 Dec)
+const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
+const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0

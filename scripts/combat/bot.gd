@@ -3,6 +3,7 @@ class_name BotBrain
 ## Deliberately a bit clumsy: they should lose to an attentive player.
 
 const AIM_ERROR := 0.035
+const DRONE_RANGE := 300.0   # m: farther off, a shot at a drone is a wasted one
 const ENGAGE_RANGE := 480.0
 ## Vision 12-19 r2 (provisional): bots open fire at the seat's own gun range
 ## (capped at sight) instead of ENGAGE_RANGE, so a duel that starts just
@@ -107,7 +108,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
 	if target == null:
-		return {}
+		return {} if seat == "helm" else _at_drone(ship, seat, arena)
 	FabGear.bot_choice(ship, seat, target)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
@@ -238,9 +239,38 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+	var fires: bool = not BotAim.holds(ship, weapon, target, arena) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)
+	if not fires:   # nothing better in its arc: an enemy drone is (vision 23 Dec)
+		var other := _at_drone(ship, seat, arena)
+		if not other.is_empty():
+			return other
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, not BotAim.holds(ship, weapon, target, arena) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
+	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
+
+
+## A gunner with no ship to shoot takes the nearest enemy drone its guns can
+## bear on, or {}. Rockets are not spent on drones.
+static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+	if float(w.get("damage", 0.0)) <= 0.0 or w.type == Defs.Dmg.ROCKET:
+		return {}
+	var best := {}
+	var far := minf(engage_range(ship, seat), DRONE_RANGE)
+	for e in OutDrones.foes(arena, ship):
+		var at: Vector3 = OutDrones.world(e[0], e[0].house_drones[e[1]])
+		var d := at.distance_to(ship.global_position)
+		if d >= far:
+			continue
+		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, ship.global_position, Clarity.speed(w)) - ship.global_position
+		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+		if _clear_shot(ship, seat, aim):
+			far = d
+			best = {"aim": aim}
+	if not best.is_empty():
+		best["volley"] = _volley(ship, seat, true)
+	return best
+
 
 
 ## The part this seat aims at for its weapon's purpose (BotAim), told to the
@@ -411,13 +441,12 @@ static func _weapon_for(ship: Node, seat: String) -> String:
 	return "laser"
 
 
-## Dev (--duel-human): a stand-in for a person who sees the Halberd's charge
-## fill and turns the strongest shield to it in the last 3 s.
+## Dev (--duel-human): a stand-in for a person who sees the Halberd wind up at
+## them and turns the strongest shield to it.
 static func _halberd_ready(foe: Node, dist: float) -> bool:
 	for i in foe.types.size():
 		if foe.types[i] == "halberd" and foe.hp[i] > 0.0 and i < foe.charges.size():
-			var w: Dictionary = Defs.WEAPONS.halberd
-			return dist < float(w.range) and foe.charges[i] >= 1.0 - 3.0 / float(w.charge)
+			return dist < float(Defs.WEAPONS.halberd.range) and not foe.wind.is_empty()
 	return false
 
 

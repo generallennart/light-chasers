@@ -164,5 +164,7 @@ static func _zone_cargo(cells: Array) -> void:
 const STAFF_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
 
 
+## The one test for "is this a base" (specs/bases-plan.md): how it was made,
+## not what is left of it. A ship with its engines shot away stays a ship.
 static func is_base(ship: Node) -> bool:
-	return ship.design.get("base", false) or ship.count_alive("thruster") == 0 and ship.types.has("vault")
+	return bool(ship.design.get("base", false))

@@ -35,13 +35,15 @@ const KINDS := {
 	"strange_warhead":  {"name": "Strange warhead",  "per_square": 1, "per_hand": 1, "shape": "rocket",   "color": Color("b07cff"), "value": 270.0},
 	"strange_seed":     {"name": "Strange seed",     "per_square": 1, "per_hand": 1, "shape": "ring",     "color": Color("b07cff"), "value": 580.0},
 	"plate":            {"name": "Neutronium plate", "per_square": 2, "per_hand": 1, "shape": "hexagon",  "color": Color("5f6b78"), "value": 60.0},
+	# A field post, folded (field_post.gd): fills a whole storage room.
+	"post_kit":         {"name": "Field post kit",   "per_square": 1, "per_hand": 0, "shape": "square",   "color": Color("d8d4c8"), "value": 800.0},
 }
 
 const RARE := ["heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]
 
 ## Order squares are filled and listed in (stable for visuals and syncing).
 const ORDER := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket", "battery", "core",
-	"heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter", "dense_shell", "plate", "strange_warhead", "strange_seed"]
+	"heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter", "dense_shell", "plate", "strange_warhead", "strange_seed", "post_kit"]
 
 ## Storage squares per 2 m cargo cell (builder's Defs.SQUARES_PER_CELL). Was 4 per 3 m
 ## cell; at the 2 m unit (4/9 the floor area) a cell holds 2, about the same

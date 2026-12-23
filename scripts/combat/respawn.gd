@@ -38,7 +38,7 @@ static func fighting(arena: Node, s: Node) -> bool:
 
 
 static func is_base(s: Node) -> bool:
-	return bool(s.design.get("base", false))
+	return Outpost.is_base(s)
 
 
 ## Designed without a medbay. Broken medbays never make a ship one of these.

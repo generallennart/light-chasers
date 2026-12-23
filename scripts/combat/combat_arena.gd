@@ -81,7 +81,7 @@ func _ready() -> void:
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-")):
-		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones", "drones_watch"])
+		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones_fight"] if "--drone-fight" in OS.get_cmdline_user_args() else ["drones_guard", "drones_fight"] if "--drone-out" in OS.get_cmdline_user_args() else ["drones", "drones_watch"])
 	Smooth.enable(self, not "--no-smooth" in OS.get_cmdline_user_args())
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--motion-log")):
 		var ml: Node = load("res://scripts/dev/motion_log.gd").new()
@@ -181,6 +181,10 @@ func _ready() -> void:
 			var ht: Node = load("res://scripts/dev/home_test.gd").new()
 			ht.arena = self
 			add_child(ht)
+		if a.begins_with("--post-test="):
+			var ft: Node = load("res://scripts/dev/post_test.gd").new()
+			ft.arena = self
+			add_child(ft)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
 			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
@@ -265,6 +269,16 @@ func _ready() -> void:
 		match_rules.run_galaxy_test()
 	if "--bots-way-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_way_test()
+	if "--bots-apart-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_apart_test()
+	if "--bots-finish-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_finish_test()
+	if "--bots-gather-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_gather_test()
+	if "--team-dark-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_team_dark_test()
+	if "--bots-rebuild-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_rebuild_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
@@ -278,6 +292,8 @@ func _ready() -> void:
 	if "--core-sounds" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_sounds()
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dark-shots=") and match_rules:
+			match_rules.run_dark_shots(a.trim_prefix("--dark-shots="))
 		if a.begins_with("--takeout-shots=") and match_rules:
 			match_rules.run_takeout_shots(a.trim_prefix("--takeout-shots="))
 	if "--core-hide-test" in OS.get_cmdline_user_args() and match_rules:
@@ -897,7 +913,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1261,6 +1277,8 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
+			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
+				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -1548,7 +1566,7 @@ func shoot_bay_drone(ship_id: int, bay: int) -> void:
 	var c = crew.get(peer)
 	var s = ships.get(ship_id)
 	if c == null or s == null or c.walk != ship_id or s.team == c.team or not avatar_pos.has(peer) \
-			or c.get("dead", 0.0) > 0.0 or not s.house_drones.has(bay) or _time < _pistol_cd.get(peer, 0.0):
+			or c.get("dead", 0.0) > 0.0 or not s.house_drones.has(bay) or OutDrones.is_out(s.house_drones[bay].kind) or _time < _pistol_cd.get(peer, 0.0):
 		return
 	var me: Vector3 = avatar_pos[peer][1]
 	var at: Vector3 = s.house_drones[bay].at
@@ -1569,7 +1587,9 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 	var s = ships.get(ship_id)
-	if s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
+	if s != null and at.length() > s.radius and DisplayServer.get_name() != "headless":
+		ArtFx.sparks(self, s.global_transform * at, 60, 9.0, 0.8)   # one that flew outside
+	elif s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
 		ArtFx.sparks(self, s.interior.global_transform * (at + Vector3(0, 0.1, 0)), 14, 2.2, 0.45)   # the body itself falls apart (WalkerArt.fall_apart)
 
 
@@ -2333,13 +2353,21 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if ours and Hazards.work(s, local, delta * fix, c.get("item", {}).get("kind", "") == "extinguisher"):
 		Skill.earn(self, peer, "fix", delta * Skill.PER_SEC)
 		return
+	# A boarder at a charge defuses it, also beside a locked door: the HUD names
+	# that job first, and the clock runs (QA r21: R broke the door instead).
+	if s.team != c.team and module >= 0 and module < s.cells.size() and s.types[module] == "charge" and s.hp[module] > 0.0 \
+			and Interior.in_reach(s, local, module):
+		ShipSystems.defuse(s, module, delta, self)
+		return
 	if _work_door(c, s, local, delta * (fix if ours else Skill.rate(c, "fight"))):
 		Skill.earn(self, peer, "fix" if ours else "fight", delta * Skill.PER_SEC)
 		return
-	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
-		return
+	# A probe or a hot array needs no damaged part beside you: `module` is only
+	# the part to mend, -1 on a whole ship (QA r20: neither job could be done).
 	if ours and ShipSystems.crew_work(s, local, delta * fix):
 		Skill.earn(self, peer, "fix", delta * Skill.PER_SEC)
+		return
+	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
 	var had: float = s.hp[module]
 	if ours:
@@ -3442,6 +3470,7 @@ func _update_avatars() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	for id in ships:
+		OutDrones.look(ships[id])
 		if ships[id].interior and ships[id].interior.is_inside_tree():
 			BayDrones.look(ships[id])
 	for peer in _avatars.keys():
@@ -4467,6 +4496,8 @@ func _step_projectiles(delta: float) -> void:
 				sim_rock_hits += 1
 				hit = true
 				break
+		if not hit:
+			hit = OutDrones.shot_meets(self, p, from, to)
 		for sid in ships:
 			if hit:
 				break
@@ -4755,12 +4786,13 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
 ## Flak (pd_l) bursts there and hurts everything within pd_burst metres.
 ## Returns the cooldown it needs, or 0.0 if it found nothing to shoot.
-func point_defense(ship: Node, module: int) -> float:
+## `spot`: where it fires from, for a guard drone that flies (OutDrones).
+func point_defense(ship: Node, module: int, spot = null) -> float:
 	var d: Dictionary = Defs.MODULES[ship.types[module]]
 	var rng: float = d.get("pd_range", Defs.PD_RANGE)
 	var dmg: float = d.get("pd_damage", Defs.PD_DAMAGE)
 	var burst: float = d.get("pd_burst", 0.0)
-	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
+	var origin: Vector3 = ship.global_transform * ship.cell_pos(module) if spot == null else spot
 	var best := INF
 	var at := Vector3.ZERO
 	for id in _projectiles:
@@ -4787,8 +4819,20 @@ func point_defense(ship: Node, module: int) -> float:
 				best = dd
 				at = ev.pos
 				suit = peer
+	var drone := []
+	for e in OutDrones.foes(self, ship):
+		var there := OutDrones.world(e[0], e[0].house_drones[e[1]])
+		if origin.distance_to(there) < minf(rng, best):
+			best = origin.distance_to(there)
+			at = there
+			drone = e
+			suit = -1
 	if best == INF:
 		return 0.0
+	if not drone.is_empty():
+		BayDrones.hurt(self, drone[0], drone[1], dmg, 0)
+		_tracer_fx.rpc(origin, at, spot != null)
+		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	var reach := maxf(burst, 0.5)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
@@ -4796,6 +4840,8 @@ func point_defense(ship: Node, module: int) -> float:
 			p.hp -= dmg
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
+				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
+					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
 		if pod.team != ship.team and _shot_in(pod, ship) and pod.pos.distance_to(at) <= reach:
@@ -4803,7 +4849,7 @@ func point_defense(ship: Node, module: int) -> float:
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
 		eva_dies(suit, "outside_hit")
-	_tracer_fx.rpc(origin, at)
+	_tracer_fx.rpc(origin, at, spot != null)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
 
@@ -5140,6 +5186,7 @@ func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship :
 
 ## Hit markers: the crew of the ship that fired learns what their shot hit.
 func _tell_shooters(owner_ship: int, target_ship: int, kind: int) -> void:
+	OutDrones.shot_at(self, target_ship, owner_ship)
 	for peer in crew:
 		if crew[peer].ship == owner_ship:
 			if peer == multiplayer.get_unique_id():
@@ -5976,8 +6023,10 @@ func _rumble_near(pos: Vector3, size: float) -> void:
 
 
 @rpc("authority", "call_local", "unreliable")
-func _tracer_fx(a: Vector3, b: Vector3) -> void:
+func _tracer_fx(a: Vector3, b: Vector3, from_drone := false) -> void:
 	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
+	if from_drone:   # small and out by itself: without a line nobody sees who shot
+		OutDrones.streak(_fx_root, a, b)
 
 
 func _flash(pos: Vector3, color: Color, size: float, time: float, spikes := 0.0) -> void:
@@ -6352,6 +6401,20 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	words.append(says.call(off, 0))
 	if words != ["BREAKING A DOOR", "SABOTAGING", "REPAIRING"]:
 		fails.append("lock: the chips say %s" % [words])
+	# The bar over a defused charge fills (it was put back to nothing every frame).
+	var was_type: String = s.types[0]
+	s.types[0] = "charge"
+	s.team = 1 - mine
+	controller._walk_pos = off
+	controller.bot_keys[Keybinds.key("fix")] = true
+	var bar := {}
+	for _i in 30:
+		bar = controller._crew_action(s, 0, Defs.DEFUSE_TIME / 60.0)
+	controller.bot_keys.erase(Keybinds.key("fix"))
+	s.types[0] = was_type
+	s.team = mine
+	if bar.get("label", "") != "DEFUSING THE CHARGE" or absf(float(bar.frac) - 0.5) > 0.05:
+		fails.append("the defusing bar reads %s after half its time" % [bar])
 	# Nobody mends it or locks it anew while he is at it.
 	work(s.ship_id, -1, 0.1)
 	if float(_door_hurt.get([s.ship_id, k], 0.0)) < 0.49:
@@ -7128,13 +7191,13 @@ func _crew_test_breath(fails: Array) -> void:
 			fails.append("air: nobody seals a hole that costs little air, out of a fight")
 		if range(s.types.size()).any(func(i): return Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0):
 			_drone_hp[[s.ship_id, seat]] = 10.0
-			s.oxygen = 90.0
+			s.oxygen = 100.0   # a whole ship: the hurt are looked after there too
 			var bed := 0.0
-			while bed < 60.0 and (drone_health(s, seat) < Defs.DRONE_HP or s.bot_out.has(seat)):
+			while bed < 90.0 and (drone_health(s, seat) < Defs.DRONE_HP or s.bot_out.has(seat)):
 				BotFix.step(self, s, 0.1)
 				bed += 0.1
 			print("[air] a bot with a quarter of its health: healed and back after %.0f s" % bed)
-			if bed >= 60.0:
+			if bed >= 90.0:
 				fails.append("air: a hurt bot does not heal in the medbay (%.0f of %.0f, out %s)" % [drone_health(s, seat), Defs.DRONE_HP, s.bot_out])
 		for id in others:
 			ships[id].alive = others[id]

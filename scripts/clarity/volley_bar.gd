@@ -281,6 +281,8 @@ func _draw() -> void:
 			head = ah
 	elif cuts.size() == guns.size() and why.is_empty() and not far and ShipSystems.halberd_word(cuts[guns[0]]) != "" and (ready or head.begins_with("CHARGING")):
 		head = ("READY   " if ready else head + "   ") + ShipSystems.halberd_word(cuts[guns[0]])
+	if ship.wind.size() > 5 and int(ship.wind[5]) in guns:
+		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	if not why.is_empty() and not far and dazed <= 0.0 and not can_fire.is_empty():
@@ -373,6 +375,7 @@ func _draw() -> void:
 			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
+	var ink := READY
 	var note: String = controller._fx.volley_text()
 	if "--shot-volley-wrap" in OS.get_cmdline_user_args():   # dev still: a line too long for the bar
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
@@ -384,6 +387,10 @@ func _draw() -> void:
 			note = ""   # the head has said it
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
+	elif note == "":
+		note = OutDrones.line(arena, ship)
+		if note != "":
+			ink = Color(0.86, 0.92, 1.0, 0.9)   # it tells, it does not ask for anything
 	if note.begins_with("OFF:") and note.contains(" need"):
 		# Clean two lines: what is off, then the cure and the key.
 		var cut := note.find(" need")
@@ -406,7 +413,7 @@ func _draw() -> void:
 		draw_rect(note_rect, Color(0.02, 0.03, 0.06, 0.82))
 		# Wraps to a second line instead of running into the next pane.
 		draw_multiline_string_outline(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
-		draw_multiline_string(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, READY)
+		draw_multiline_string(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, ink)
 		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74 + note_dy), Vector2(nw, 40)))
 
 
