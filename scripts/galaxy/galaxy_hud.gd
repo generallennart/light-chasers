@@ -467,8 +467,9 @@ var _ml_rings: Array = []
 
 var _ml_q: Array = []
 var _ml_first := 0            # how many at the front of the queue are gate names
+var _ml_band: Array = []      # a rock belt as drawn: [cells, belt kinds, corner, cell size]
 var _ml_frame := Rect2()      # names stay inside the map; no size = anywhere
-var _ml_log: Array = []       # [words, room taken] of this frame, for the guard
+var _ml_log: Array = []       # [words, room taken, px² on a belt or -1 = may lie there] of this frame, for the guard
 var _ml_rings_at: Array = []  # gate rings and the YOU mark of this frame, for the guard
 var _ml_beam_at: Array = []   # beam lines of this frame, for the guard
 var map_only: Array = []      # [screen size, system(, where YOU are)]: only this map (guard)
@@ -488,23 +489,42 @@ func _ml_gate(anchor: Vector2, off: float, t: String, size: int, col: Color) -> 
 
 
 func _ml_flush() -> void:
-	for e in _ml_q:
-		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5])
+	for k in _ml_q.size():
+		# A gate's name may cross a belt (it stays by its ring), and a region's
+		# own word lies on it (off < 0); every other name keeps off.
+		var e: Array = _ml_q[k]
+		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0)
 	_ml_q.clear()
 	_ml_first = 0
 
 
-func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
-	var c := _ml_spot(anchor, off, t, size, must)
+func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false) -> void:
+	var c := _ml_spot(anchor, off, t, size, must, off_belt)
 	if c != Vector2.INF:
-		_ml_log.append([t, _ml_used[-1]])
+		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0])
 		_text_l(c, t, size, col)
+
+
+## How much of r (px²) lies on a rock belt as the map draws it.
+func _on_belt(r: Rect2) -> float:
+	if _ml_band.is_empty():
+		return 0.0
+	var m: PackedInt32Array = _ml_band[0]
+	var step: float = _ml_band[3]
+	var sum := 0.0
+	var a: Vector2 = (r.position - _ml_band[2]) / step
+	var b: Vector2 = (r.end - _ml_band[2]) / step
+	for iz in range(maxi(0, floori(a.y)), mini(CLOUD_MAP_GRID, ceili(b.y))):
+		for ix in range(maxi(0, floori(a.x)), mini(CLOUD_MAP_GRID, ceili(b.x))):
+			if m[iz * CLOUD_MAP_GRID + ix] in _ml_band[1]:
+				sum += r.intersection(Rect2(_ml_band[2] + Vector2(ix, iz) * step, Vector2(step, step))).get_area()
+	return sum
 
 
 ## Where a map word goes (and takes its room): the first free place round its
 ## anchor and inside the map, else INF, or for a `must` word a step farther
 ## out, then the place that covers least.
-func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool) -> Vector2:
+func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var cands: Array = []
 	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
@@ -522,6 +542,8 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool) -> 
 		for u in _ml_used:
 			if u.intersects(r):
 				bad += maxf(u.intersection(r).get_area(), 0.1)
+		if off_belt:
+			bad += _on_belt(r) * 0.2   # with no free place, rather on a belt than on a name
 		if bad < 0.05:
 			_ml_used.append(r)
 			return c
@@ -603,6 +625,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_first = 0
 	_ml_log.clear()
 	_ml_rings_at.clear()
+	_ml_band.clear()
 	_ml_beam_at.clear()
 	_you_at = Vector2.INF
 	var size := minf(vs.x, vs.y) * 0.82
@@ -1228,13 +1251,14 @@ func _cloud_mask(sys: Dictionary) -> Array:
 	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
 	# A disc's rock ring (variety disc pattern) is a region too: filled at
 	# its true band, openings left clear (drawn = measured).
-	var rings: Array = sys.features.filter(func(f): return f.get("disc_ring", false))
+	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
 	for iz in G:
 		for ix in G:
 			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
 			var rho := Vector2(p.x, p.z).length()
 			for bf in rings:
-				if rho > float(bf.inner) and rho < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
+				var rs := rho - BeltField.arc_shift(bf, p)   # shattered arcs sit in or out
+				if rs > float(bf.inner) and rs < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
 					var bk := "burn" if bf.get("burn", false) else "belt"
 					var kb := kinds.find(bk)
 					if kb < 0:
@@ -1307,6 +1331,9 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 	var o: Vector2 = to_map.call(Vector3(-1.1 * R, 0, -1.1 * R))
 	var ox: Vector2 = to_map.call(Vector3(-1.1 * R + step, 0, -1.1 * R)) - o
 	var oz: Vector2 = to_map.call(Vector3(-1.1 * R, 0, -1.1 * R + step)) - o
+	var rock := [kinds.find("belt"), kinds.find("burn")].filter(func(i): return i >= 0)
+	if not rock.is_empty():
+		_ml_band = [m, rock, o, ox.x]
 	# Marching squares over the cell centres: smooth filled shape + outline.
 	var P := func(fx: float, fz: float) -> Vector2: return o + ox * (fx + 0.5) + oz * (fz + 0.5)
 	for iz in G - 1:
@@ -1453,7 +1480,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_arc(c, rr, 0, TAU, 32, Color(0.85, 0.85, 1.0, 0.35), 1.0)
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
-				for k in 20:
+				# (Standing belts are filled at their true shape already.)
+				for k in (0 if BeltField.is_wall(f) else 20):
 					if k % 2 == 0:
 						draw_arc(c, rr, TAU * k / 20.0, TAU * (k + 1) / 20.0, 3, col, 1.0)
 		var name: String = fd.get("name", f.kind)

@@ -188,7 +188,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--galaxy-shot=") and match_rules:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
-	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args()) and match_rules:
+	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args() or "--belt-cross" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_wind_cross()
 	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sweep_guard()
@@ -200,6 +200,12 @@ func _ready() -> void:
 			fl.arena = self
 			fl.dir = a.trim_prefix("--fire-line-guard").trim_prefix("=")
 			add_child(fl)
+	if "--flare-shelter" in OS.get_cmdline_user_args() and match_rules:
+		var fs: Node = load("res://scripts/dev/flare_shelter.gd").new()
+		fs.arena = self
+		fs.rules = match_rules
+		add_child(fs)
+		fs.run()
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
 		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
 		tb.arena = self

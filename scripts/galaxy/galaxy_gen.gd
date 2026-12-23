@@ -319,6 +319,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				nrng.seed = hash([seed_value, o.id, "strangelets"])
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
 				o.features[-1]["drifted"] = true
+	for s in g.systems:
+		_stand_belts(s, seed_value)
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
 	# from single asteroids). Own rng per system, so the rest stays the same.
 	for s in g.systems:
@@ -384,8 +386,8 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			if p.distance_to(st.pos) < st.radius + r + 600.0:
 				ok = false
 		for f in s.features:
-			# A disc's rock ring is the region: no meteor field sits in it.
-			if f.get("disc_ring", false):
+			# Standing rock (disc ring, belt) is the region: no meteor field sits in it.
+			if BeltField.is_wall(f):
 				var pr := Vector2(p.x, p.z).length()
 				if pr > float(f.inner) - r - 1000.0 and pr < float(f.radius) + r + 1000.0:
 					ok = false
@@ -1320,10 +1322,10 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 	var name := str(s.name)
 	if not _home_template.has(tkey) or not (_home_template[tkey].lanes as Dictionary).has(name):
 		var built := _home_build(s, hubs, reach, seed)
-		for again in 3:
+		for again in 8:   # (seed 200 of the check needs the 5th or later)
 			# A crowded set of homes where no try reached the cover: roll the
 			# whole region again (other kind, shape and numbers).
-			if built.lanes.is_empty() or float(built.info.get("cover", 0.0)) >= 0.36:   # the fill adds up to ~0.1
+			if built.lanes.is_empty() or float(built.info.get("cover", 0.0)) >= 0.385:   # the fill adds up to ~0.1, in a small home sometimes nothing
 				break
 			var b2 := _home_build(s, hubs, reach, hash([seed, "again", again]))
 			if not b2.lanes.is_empty() and float(b2.info.get("cover", 0.0)) > float(built.info.get("cover", 0.0)):
@@ -1566,7 +1568,7 @@ const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust
 ## Giants (vision 19 Dec, option B): heat band out to this share of the
 ## system radius; it counts as region cover, and the shell (shed dust arcs)
 ## stands outside it with the exchange outside the shell.
-const GIANT_HEAT := {"red_giant": 0.45, "tzo": 0.38}
+const GIANT_HEAT := {"red_giant": 0.45, "tzo": 0.56}
 ## Giant bodies (vision 20 Dec "giants do not look giant"): the star's own
 ## radius as a share of the system radius (any sun is ~0.07 R). Kept well
 ## inside the heat/radiation zone so that zone still has depth.
@@ -1766,7 +1768,7 @@ static func _leak(s: Dictionary, start_lo: float, start_hi: float, to_r: float, 
 						free[i] = 0
 						break
 	for f in s.features:
-		if f.get("disc_ring", false):
+		if BeltField.is_wall(f):
 			_stamp_belt(f, free, N, cell, R, 0.0)
 	# BFS from every free cell outside the band.
 	var prev := PackedInt32Array()
@@ -2977,15 +2979,21 @@ static func _stamp_belt(f: Dictionary, free: PackedByteArray, N: int, cell: floa
 			if free[i] == 0:
 				continue
 			var p := Vector3((float(ix) + 0.5) * cell - o0, 0.0, (float(iz) + 0.5) * cell - o0)
-			var rho := Vector2(p.x, p.z).length()
+			var rho := Vector2(p.x, p.z).length() - (BeltField.arc_shift(f, p) if f.get("stand", false) else 0.0)
 			if rho > float(f.inner) - clear and rho < float(f.radius) + clear and BeltField.arc_k(f, p, clear) > 0.5:
 				free[i] = 0
 
 
-static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true, lo_frac := -1.0, clear := 1500.0, path_out = null) -> float:
+const WAY_TIGHT := 15   # extra step cost beside a region (clear_way)
+const ROUTE_N := 48   # cells across the route grid (2.2 R wide)
+
+
+## The route grid's free cells (N x N, ROUTE_N): the play ring minus the
+## region's clouds and rock. Shared by route_len and clear_way.
+static func route_free(s: Dictionary, with_region := true, lo_frac := -1.0, clear := 1500.0) -> PackedByteArray:
 	var R := radius_of(s)
-	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane" or f.get("disc_ring", false)) if with_region else []
-	var N := 48
+	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane" or BeltField.is_wall(f)) if with_region else []
+	var N := ROUTE_N
 	var cell := R * 2.2 / float(N)
 	# The grid is shifted by an odd share of a cell: Outposts (0.55 R) and
 	# other round positions would otherwise sit on cell borders and snap to
@@ -3013,7 +3021,7 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 		if str(f.get("shape", "")) == "fill":
 			_stamp_lobes(f, free, N, cell, o0, clear)
 			continue
-		if f.get("disc_ring", false):
+		if BeltField.is_wall(f):
 			_stamp_belt(f, free, N, cell, o0, clear)
 			continue
 		var rr: float = float(f.radius) * 0.9 + clear
@@ -3027,6 +3035,15 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 				var dx := (float(ix) + 0.5) * cell - o0 - fx
 				if dx * dx + dz * dz < rr * rr:
 					free[iz * N + ix] = 0
+	return free
+
+
+static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true, lo_frac := -1.0, clear := 1500.0, path_out = null) -> float:
+	var R := radius_of(s)
+	var N := ROUTE_N
+	var cell := R * 2.2 / float(N)
+	var o0 := R * 1.1 + cell * 0.37   # same grid as route_free
+	var free := route_free(s, with_region, lo_frac, clear)
 	var sx := clampi(int((a.x + o0) / cell), 0, N - 1)
 	var sz := clampi(int((a.z + o0) / cell), 0, N - 1)
 	var gx := clampi(int((b.x + o0) / cell), 0, N - 1)
@@ -3098,6 +3115,178 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 			buckets[fi] = nb
 			left += 1
 	return INF
+
+
+## The way round (vision: CLEAR WAY arrow and bots), for a pilot stopped at a region's edge (CLEAR WAY arrow):
+## corner points from a to b (system-local, y 0) that keep to open space, the
+## last one is b. [] when there is no clear way. A start inside the cloud or
+## rock leads out by the nearest open cell first. Pass a kept `free`
+## (clear_way_free) when asking often.
+static func clear_way_free(s: Dictionary) -> PackedByteArray:
+	return route_free(s, true, maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / radius_of(s))
+
+
+static func clear_way(s: Dictionary, a: Vector3, b: Vector3, free := PackedByteArray()) -> Array:
+	if free.is_empty():
+		free = clear_way_free(s)
+	var N := ROUTE_N
+	var cell := radius_of(s) * 2.2 / float(N)
+	var o0 := radius_of(s) * 1.1 + cell * 0.37
+	var from := _nearest_free(free, a, cell, o0)
+	var to := _nearest_free(free, b, cell, o0)
+	if from < 0 or to < 0:
+		return []
+	# Cells touching a region cost extra: where there is room the way keeps a
+	# cell clear, or the dust brake catches a ship on the corners (clarity).
+	var wide := _wide_free(free)
+	# Breadth first from the goal (steps 10 / 14), then walk down from the start.
+	var dist := PackedInt32Array()
+	dist.resize(N * N)
+	dist.fill(1 << 30)
+	dist[to] = 0
+	var ring: Array = [[to]]
+	var cur := 0
+	while cur < ring.size():
+		for c in ring[cur]:
+			if dist[c] != cur:
+				continue
+			for dz in [-1, 0, 1]:
+				for dx in [-1, 0, 1]:
+					var nx: int = c % N + dx
+					var nz: int = c / N + dz
+					if (dx == 0 and dz == 0) or nx < 0 or nz < 0 or nx >= N or nz >= N:
+						continue
+					var ni := nz * N + nx
+					if free[ni] == 0:
+						continue
+					var nd: int = cur + (14 if dx != 0 and dz != 0 else 10) + (0 if wide[ni] == 1 else WAY_TIGHT)
+					if nd < dist[ni]:
+						dist[ni] = nd
+						while ring.size() <= nd:
+							ring.append([])
+						ring[nd].append(ni)
+		cur += 1
+	if dist[from] >= 1 << 30:
+		return []
+	var cells: Array = [from]
+	while cells[-1] != to:
+		var c: int = cells[-1]
+		var best := c
+		var bd := 1 << 30
+		for dz in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				var nx: int = c % N + dx
+				var nz: int = c / N + dz
+				if (dx == 0 and dz == 0) or nx < 0 or nz < 0 or nx >= N or nz >= N:
+					continue
+				var nd: int = dist[nz * N + nx] + (14 if dx != 0 and dz != 0 else 10)
+				if dist[nz * N + nx] < dist[c] and nd < bd:
+					bd = nd
+					best = nz * N + nx
+		if best == c:
+			return []
+		cells.append(best)
+	var pts: Array = cells.map(func(c): return Vector3((float(c % N) + 0.5) * cell - o0, 0, (float(c / N) + 0.5) * cell - o0))
+	var out: Array = []
+	var fa := Vector3(a.x, 0, a.z)
+	if not _cell_free(free, a, cell, o0):
+		out.append(pts[0])
+		fa = pts[0]
+	# Straighten: from each corner to the farthest cell in clear sight, never
+	# hugging a region more than the walked way does.
+	var walls: Array = s.features.filter(func(f): return BeltField.is_wall(f))
+	var tight := PackedInt32Array([0])
+	for c in cells:
+		tight.append(tight[-1] + (1 - wide[c]))
+	var at := 0
+	while at < pts.size() - 1:
+		var far := at + 1
+		for k in range(pts.size() - 1, at, -1):
+			if _line_free(free, fa, pts[k], cell, o0) and not _line_in_wall(walls, fa, pts[k]) and _line_tight(wide, fa, pts[k], cell, o0) <= tight[k + 1] - tight[at] + 1:
+				far = k
+				break
+		at = far
+		fa = pts[at]
+		out.append(fa)
+	if not out.is_empty() and out[-1].distance_to(Vector3(b.x, 0, b.z)) < cell * 1.5:
+		out.pop_back()
+	out.append(Vector3(b.x, 0, b.z))
+	return out
+
+
+## Is the straight line from a to b open (route grid)?
+static func line_clear(s: Dictionary, a: Vector3, b: Vector3, free: PackedByteArray) -> bool:
+	var cell := radius_of(s) * 2.2 / float(ROUTE_N)
+	var o0 := radius_of(s) * 1.1 + cell * 0.37
+	return _cell_free(free, a, cell, o0) and _line_free(free, a, b, cell, o0) and not _line_in_wall(s.features.filter(func(f): return BeltField.is_wall(f)), a, b)
+
+
+## Does the line from a to b cut a standing belt or ring? The route grid's
+## cells are 5-14 km, so a line beside a band could shave its edge.
+static func _line_in_wall(walls: Array, a: Vector3, b: Vector3) -> bool:
+	if walls.is_empty():
+		return false
+	var n := maxi(1, int(ceil(a.distance_to(b) / 1000.0)))
+	for k in range(1, n):
+		var p := a.lerp(b, float(k) / n)
+		var d := Vector2(p.x, p.z).length()
+		for f in walls:
+			var q := d - BeltField.arc_shift(f, p)
+			if q > float(f.inner) - 300.0 and q < float(f.radius) + 300.0 and BeltField.arc_k(f, p) > 0.2:
+				return true
+	return false
+
+
+static func _cell_free(free: PackedByteArray, p: Vector3, cell: float, o0: float) -> bool:
+	var ix := int(floor((p.x + o0) / cell))
+	var iz := int(floor((p.z + o0) / cell))
+	return ix >= 0 and iz >= 0 and ix < ROUTE_N and iz < ROUTE_N and free[iz * ROUTE_N + ix] == 1
+
+
+static func _line_free(free: PackedByteArray, a: Vector3, b: Vector3, cell: float, o0: float) -> bool:
+	var n := maxi(1, int(ceil(a.distance_to(b) / (cell * 0.4))))
+	for k in range(1, n + 1):
+		if not _cell_free(free, a.lerp(b, float(k) / n), cell, o0):
+			return false
+	return true
+
+
+## Free cells whose eight neighbours are free too.
+static func _wide_free(free: PackedByteArray) -> PackedByteArray:
+	var out := free.duplicate()
+	for i in free.size():
+		if free[i] == 1:
+			continue
+		for dz in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				var nx: int = i % ROUTE_N + dx
+				var nz: int = i / ROUTE_N + dz
+				if nx >= 0 and nz >= 0 and nx < ROUTE_N and nz < ROUTE_N:
+					out[nz * ROUTE_N + nx] = 0
+	return out
+
+
+## Cells of the line from a to b that touch a region.
+static func _line_tight(wide: PackedByteArray, a: Vector3, b: Vector3, cell: float, o0: float) -> int:
+	var n := maxi(1, int(ceil(a.distance_to(b) / (cell * 0.4))))
+	var hit := {}
+	for k in range(0, n + 1):
+		var p := a.lerp(b, float(k) / n)
+		if not _cell_free(wide, p, cell, o0):
+			hit[Vector2i(int(floor((p.x + o0) / cell)), int(floor((p.z + o0) / cell)))] = true
+	return hit.size()
+
+
+static func _nearest_free(free: PackedByteArray, p: Vector3, cell: float, o0: float) -> int:
+	var best := -1
+	var bd := INF
+	for i in free.size():
+		if free[i] == 1:
+			var d := Vector2((float(i % ROUTE_N) + 0.5) * cell - o0 - p.x, (float(i / ROUTE_N) + 0.5) * cell - o0 - p.z).length_squared()
+			if d < bd:
+				bd = d
+				best = i
+	return best
 
 
 ## Share of the play disc (inner orbit .. system radius, seen from above)
@@ -3469,6 +3658,11 @@ static func _abund(mat: String, settings: Dictionary) -> float:
 
 
 const BELT_ODDS := 0.6
+const BELT_OUT := 0.85         # a belt's outer edge at most, system radii (gates stand at 0.9)
+const BELT_FIELD_W := 0.06     # narrower than this (system radii) = a ROCK FIELD: thin, flown over
+const BELT_OPENS := [4, 6]     # openings of a standing belt (the rock ring has 2-3)
+const BELT_OPEN_W := 0.08      # half width of one, system radii (the ring's is ~0.05)
+const BELT_OPEN_OFF := 0.3     # openings at least this far (radians) from any gate's bearing
 const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "colliding_wind", "wolf_rayet"]
 
 ## A belt, or a cloud at least 12% of the system radius (a region that
@@ -3488,8 +3682,10 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 	if s.type != "shattered" and not force and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
+	# A belt stands to the plane limit (vision 23 Dec), so it ends short of the
+	# gates' arrival ground like the rock ring does.
 	var lo := inner_orbit(s) * 1.05
-	var hi := R * 0.95
+	var hi := R * BELT_OUT
 	for attempt in 30:
 		var w := rng.randf_range(0.04, 0.08) * R * (1.0 - attempt / 45.0)
 		var mid := rng.randf_range(lo + w, maxf(hi - w, lo + w + 1.0))
@@ -3523,14 +3719,89 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 		return
 
 
+## Vision 23 Dec: a belt that counts as a region stands past the plane limit
+## like the rock ring (no hopping over), a fence with wide openings off the
+## gates' bearings; a small one stays thin (ROCK FIELD). Every gate must reach
+## the exchange / Outposts / other gates by open space, else the belt goes.
+static func _stand_belts(s: Dictionary, seed_value: int) -> void:
+	var R := radius_of(s)
+	for f in s.features.duplicate():
+		if str(f.kind) != "belt" or f.get("disc_ring", false):
+			continue
+		if float(f.width) < BELT_FIELD_W * R and not f.has("shards"):
+			f["field"] = true
+			continue
+		f["stand"] = true
+		f["half_h"] = R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25
+		if f.has("shards"):
+			if not _belt_open(s):
+				_unstand(f)
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([seed_value, str(s.name), "belt openings"])
+		var half: float = BELT_OPEN_W * R / float(f.mid)
+		var ok := false
+		for t in 16:
+			var opens: Array = []
+			var st: Vector3 = s.get("station", Vector3.ZERO)
+			var rs := Vector2(st.x, st.z).length()
+			if s.has("station") and rs > float(f.inner) - 2500.0 and rs < float(f.radius) + 2500.0:
+				opens.append(fposmod(atan2(st.z, st.x), TAU))   # an exchange in the band stands in an opening
+			var n := rng.randi_range(BELT_OPENS[0], BELT_OPENS[1])
+			for k in 60:
+				if opens.size() >= n:
+					break
+				var a := rng.randf_range(0.0, TAU)
+				var good := opens.all(func(o): return absf(angle_difference(a, o)) > half * 3.0)
+				for to in s.jumps:
+					var j: Vector3 = s.jumps[to]
+					good = good and absf(angle_difference(a, atan2(j.z, j.x))) > BELT_OPEN_OFF
+				if good:
+					opens.append(a)
+			opens.sort()
+			var arcs: Array = []
+			for k in opens.size():
+				var ln := fposmod(float(opens[(k + 1) % opens.size()]) - float(opens[k]), TAU) - 2.0 * half
+				arcs.append([fposmod(float(opens[k]) + half, TAU), ln, 0.0])
+			f["arcs"] = arcs
+			if opens.size() >= BELT_OPENS[0] - 1 and _belt_open(s):
+				ok = true
+				break
+		if not ok:
+			f.erase("arcs")
+			_unstand(f)
+
+
+static func _unstand(f: Dictionary) -> void:
+	f.erase("stand")
+	f.erase("half_h")
+	f["field"] = not f.has("shards")
+
+
+## Does every gate reach every other gate, the exchange and the Outposts by
+## open space (clear_way)?
+static func _belt_open(s: Dictionary) -> bool:
+	var free := clear_way_free(s)
+	var goals: Array = s.jumps.values() + s.get("outposts", {}).values()
+	if s.has("station"):
+		goals.append(s.station)
+	for g in goals.slice(1):
+		if clear_way(s, goals[0], g, free).is_empty():
+			return false
+	# A belt inside a shell must not shut the way through the shell's gaps.
+	return not SHELL_TYPES.has(str(s.type)) or not s.has("lane") or shell_score(s) >= 0.95
+
+
 ## A shattered belt (vision QA r11: a named exotic reads as its name from
 ## the gate): the band breaks into 3-4 arcs with wide empty gaps, each arc
 ## pushed a little in or out (the planet's pieces never settled into one
 ## ring), and big shards (120-450 m bodies) sit near the broken ends.
 ## bf.arcs = [[start angle, length, radial shift m]], bf.shards = [[local pos, r]].
 static func _shatter(s: Dictionary, bf: Dictionary, rng: RandomNumberGenerator) -> void:
-	var n := rng.randi_range(3, 4)
-	var gap_total := rng.randf_range(0.32, 0.45) * TAU
+	# Vision 23 Dec: crossing it must matter, so three quarters of the ring
+	# are rock and every gate faces rock, with a broken end in view beside it.
+	var n := rng.randi_range(4, 5)
+	var gap_total := rng.randf_range(0.22, 0.28) * TAU
 	var cuts: Array = []
 	for k in n:
 		cuts.append(rng.randf_range(0.6, 1.4))
@@ -3547,6 +3818,23 @@ static func _shatter(s: Dictionary, bf: Dictionary, rng: RandomNumberGenerator) 
 		var ln: float = (TAU - gap_total) * cuts[k] / cut_sum
 		arcs.append([fposmod(a, TAU), ln, rng.randf_range(-0.45, 0.45) * w])
 		a += ln + gap_total * gaps[k] / g_sum
+	var best_t := 0.0
+	var best_m := -INF
+	for k in 72:
+		var m := INF   # the worst gate: how far inside its arc (radians, enough at BELT_OPEN_OFF)
+		for to in s.jumps:
+			var ja := atan2(s.jumps[to].z, s.jumps[to].x)
+			var gm := -1.0
+			for arc in arcs:
+				var into := fposmod(ja - float(arc[0]) - k * TAU / 72.0, TAU)
+				if into < float(arc[1]):
+					gm = minf(minf(into, float(arc[1]) - into), BELT_OPEN_OFF)
+			m = minf(m, gm)
+		if m > best_m + 0.001:
+			best_m = m
+			best_t = k * TAU / 72.0
+	for arc in arcs:
+		arc[0] = fposmod(float(arc[0]) + best_t, TAU)
 	bf.arcs = arcs
 	var shards: Array = []
 	for arc in arcs:

@@ -1423,7 +1423,12 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			dest = nav
 			stop = 0.0   # a throat: fly straight into it
 		else:
-			# Round stars, giants and holes, never through them (QA r8).
+			# Round regions by their openings (the CLEAR WAY points, vision)...
+			var open: Vector3 = galaxy.way_round(s, dest)
+			if open != dest:
+				dest = open
+				stop = 0.0
+			# ... and round stars, giants and holes, never through them (QA r8).
 			var way: Vector3 = galaxy.safe_detour(s.global_position, dest, 400.0, s.system)
 			if way != dest:
 				dest = way
@@ -3060,12 +3065,14 @@ func run_ejump_test() -> void:
 
 
 ## What is wrong with the names on a system map ([words, room], ...); "" = fine.
-static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array) -> String:
+static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array, off_belts := true) -> String:
 	for i in names.size():
 		if not frame.grow(0.5).encloses(names[i][1]):
 			return "%s leaves the map" % names[i][0]
 		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
 			return "%s lies on a gate, the YOU mark or a beam" % names[i][0]
+		if off_belts and float(names[i][2]) > 0.0:
+			return "%s lies on a belt" % names[i][0]
 		for j in i:
 			if (names[i][1] as Rect2).intersects(names[j][1]):
 				return "%s lies on %s" % [names[i][0], names[j][0]]
@@ -3125,6 +3132,9 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
+	var rad: String = await _radiation_check(ship)
+	if rad != "":
+		return fail.call(rad)
 	# Guard (vision 19 Dec): before team 0 leaves home, no card or map
 	# names or marks another team's home; an enemy home's card reads like
 	# any unvisited system ("not scouted" rows).
@@ -3187,25 +3197,28 @@ func run_galaxy_test() -> void:
 		galaxy.known[gh._my_team()][int(sy.id)] = 1
 	var map_names := 0
 	for sy in galaxy.data.systems:
-		# The found case, on every map: a meteor field whose name would lie on a gate.
-		var by_gate: bool = not sy.has("tangle") and not sy.links.is_empty()
-		if by_gate:
-			var Rm: float = GalaxyGen.radius_of(sy)
-			sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
-		for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
-			gh.map_only = [vs, int(sy.id)]
-			gh.queue_redraw()
-			await get_tree().process_frame
-			await get_tree().process_frame
-			var log: Array = gh._ml_log
-			map_names += log.size()
-			var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at)
-			if bad != "":
-				galaxy.known = known0
-				gh.queue_free()
-				return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
-		if by_gate:
-			sy.storms.pop_back()
+		# Each map as it is; then the found case on it: a meteor field whose name
+		# would lie on a gate (squeezed in there, it may end up on a belt).
+		for by_gate in [false, true]:
+			if by_gate and (sy.has("tangle") or sy.links.is_empty()):
+				continue
+			if by_gate:
+				var Rm: float = GalaxyGen.radius_of(sy)
+				sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
+			for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
+				gh.map_only = [vs, int(sy.id)]
+				gh.queue_redraw()
+				await get_tree().process_frame
+				await get_tree().process_frame
+				var log: Array = gh._ml_log
+				map_names += log.size()
+				var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at, not by_gate)
+				if bad != "":
+					galaxy.known = known0
+					gh.queue_free()
+					return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
+			if by_gate:
+				sy.storms.pop_back()
 	# The jet map (vision 23 Dec): beside the hole, no name under the YOU mark
 	# or across a jet, all the way round.
 	var js: Dictionary = galaxy.data.systems[0]
@@ -3230,6 +3243,21 @@ func run_galaxy_test() -> void:
 	js.type = was
 	galaxy.known = known0
 	remove_child(gh)
+	# A belt right of a mark: its name goes elsewhere.
+	var cells := PackedInt32Array()
+	cells.resize(gh.CLOUD_MAP_GRID * gh.CLOUD_MAP_GRID)
+	cells.fill(-1)
+	for iz in gh.CLOUD_MAP_GRID:
+		for ix in range(4, gh.CLOUD_MAP_GRID):
+			cells[iz * gh.CLOUD_MAP_GRID + ix] = 0
+	gh._ml_used.clear()
+	gh._ml_frame = Rect2()
+	gh._ml_band = [cells, [0], Vector2(500, 200), 5.0]
+	gh._ml_spot(Vector2(500, 400), 11.0, "METEOR FIELD", 12, true, true)
+	if gh._on_belt(gh._ml_used[-1]) > 0.0 or gh._on_belt(Rect2(515, 400, 40, 12)) <= 0.0:
+		gh.free()
+		return fail.call("a map name lies on a belt with free room beside it")
+	gh._ml_band.clear()
 	if map_names < 20:
 		gh.free()
 		return fail.call("map names were not measured (%d)" % map_names)
@@ -3434,6 +3462,36 @@ func run_galaxy_test() -> void:
 ## gate, so the test stays short); each must arrive with ship.system set to
 ## the new system and never be seen out of step with it (system_mismatches).
 ## "" = pass.
+## Guard (vision 23 Dec): a radiation belt drains a working shield. The
+## recharge used to make good every point, so the bar stayed full.
+func _radiation_check(near: Node) -> String:
+	var sid: int = galaxy.ship_system(near)
+	var sy: Dictionary = galaxy.system(sid)
+	var at: Vector3 = near.global_position + Vector3(0, 400, 0)
+	var s = arena.ships.get(arena.spawn_design(0, "Vanguard", at, 0.0, 0, {}, sid))
+	if s == null:
+		return "radiation: no test ship"
+	for i in 60:   # generators up and full
+		await get_tree().physics_frame
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = s.arc_max(a)
+	var full: float = s.shield_arc_hp[0]
+	var belt := {"kind": "radiation_belt", "pos": s.global_position - sy.offset - Vector3(4000, 0, 0), "inner": 2000.0, "radius": 6000.0}
+	sy.features.append(belt)
+	await get_tree().create_timer(5.0).timeout
+	var line: String = preload("res://scripts/clarity/body_warn.gd").rad_belt_line(s) if galaxy.phenomena.in_radiation_belt(sy, s.global_position - sy.offset) else ""
+	sy.features.erase(belt)
+	var left: float = s.shield_arc_hp[0]
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+	if full <= 0.0 or full - left < Phenomena.BELT_SHIELD * 3.5:
+		return "a radiation belt took %.0f of %.0f shield HP in 5 s" % [full - left, full]
+	if not "% left" in line:
+		return "no plate line inside a radiation belt ('%s')" % line
+	print("galaxy: radiation belt drains a working shield (%.0f of %.0f HP in 5 s)" % [full - left, full])
+	return ""
+
+
 func _npc_travel_check() -> String:
 	var pir: Node = arena.get_node_or_null("Pirates")
 	var sent := []   # [ship, to, what]
@@ -3538,14 +3596,19 @@ func _npc_travel_check() -> String:
 func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	var ring: Dictionary = {}
 	for f in sy.features:
-		if f.get("disc_ring", false):
+		if BeltField.is_wall(f):
 			ring = f
-	var rl: float = float(sy.lane.ring) * R
+	var stand: bool = ring.get("stand", false)
+	var rl: float = float(ring.inner) - 3000.0 if stand else float(sy.lane.ring) * R
 	var out := "--wind-out" in args
 	var via_gap := "--wind-gap" in args
 	var cruise := not ("--wind-no-cruise" in args)
 	var opens: Array = []
-	for sg in sy.lane.gap_segs:
+	if stand:
+		for k in ring.arcs.size():
+			var e: float = float(ring.arcs[k][0]) + float(ring.arcs[k][1])
+			opens.append(wrapf(e + fposmod(float(ring.arcs[(k + 1) % ring.arcs.size()][0]) - e, TAU) * 0.5, -PI, PI))
+	for sg in ([] if stand else sy.lane.gap_segs):
 		if (sg[1] as Vector3).length() > rl * 1.05:
 			opens.append(atan2((sg[1] as Vector3).z, (sg[1] as Vector3).x))
 	opens.sort()
@@ -3559,6 +3622,8 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	var wps: Array = []
 	var r_arc := rl if out else r_out
 	var n := int(ceil(absf(angle_difference(a, g)) / 0.12))
+	if stand:
+		rl = float(ring.inner) * 0.8   # a goal well inside, not pressed to the rock
 	if via_gap:
 		for k in range(1, n + 1):
 			var b2 := a + angle_difference(a, g) * k / n
@@ -3572,6 +3637,9 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	else:
 		wps.append(u * (r_out if out else rl))
 	var start: Vector3 = u * r_arc
+	if stand and via_gap:
+		# The points the pilot's CLEAR WAY arrow and the bots use.
+		wps = GalaxyGen.clear_way(sy, start, u * rl)
 	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 	var s = arena.ships.get(me.get("ship", 0))
 	var ctl = arena.get_node("Controller")
@@ -3602,10 +3670,10 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 		var to: Vector3 = wp - loc
 		to.y = 0.0
 		var v: float = s.velocity.length()
-		if wi < wps.size() - 1 and to.length() < maxf(2500.0, v * 2.0):
+		if wi < wps.size() - 1 and to.length() < (clampf(v * 2.0, 2500.0, 5000.0) if stand else maxf(2500.0, v * 2.0)):
 			wi += 1
 			continue
-		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise}
+		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise and (not stand or (-s.global_basis.z).dot(to.normalized()) > 0.6)}   # a pilot eases off in a sharp turn
 		if direct:
 			s.set_meta("dev_helm", inp)
 		else:
@@ -3614,8 +3682,8 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 		if (galaxy.belts and galaxy.belts.in_band(int(sy.id), loc)) or not Phenomena.burn_ring_at(sy, loc).is_empty():
 			t_band += get_physics_process_delta_time()
 		if clock - t0 >= next_log:
-			next_log += 20.0
-			print("RING t %5.0f s  rho %7.0f m  speed %6.0f m/s  hull %.0f%%  wp %d/%d" % [clock - t0, Vector2(loc.x, loc.z).length(), v, 100.0 * _hp_sum(s) / hp0, wi + 1, wps.size()])
+			next_log += 5.0 if stand else 20.0
+			print("RING t %5.0f s  rho %7.0f m  speed %6.0f m/s  hull %.0f%%  wp %d/%d, nose %.2f way %.2f cruise %d energy %.0f %s" % [clock - t0, Vector2(loc.x, loc.z).length(), v, 100.0 * _hp_sum(s) / hp0, wi + 1, wps.size(), (-s.global_basis.z).dot(to.normalized()), s.velocity.normalized().dot(to.normalized()), s.cruise_state, float(s.get("energy")) if s.get("energy") != null else -1.0, s.jump_note])
 		if wi == wps.size() - 1 and to.length() < 1500.0:
 			var hp1: float = _hp_sum(s)
 			print("RING DONE %s %s in %.0f s (%.0f s in the ring), hull lost %.0f%%, ship %s" % ["out" if out else "in", "via opening" if via_gap else "straight", clock - t0, t_band, 100.0 * (1.0 - hp1 / hp0), s.design_name])
@@ -3639,6 +3707,15 @@ func run_wind_cross() -> void:
 	await get_tree().create_timer(6.0).timeout
 	var args := OS.get_cmdline_user_args()
 	var ring_mode := "--ring-cross" in args
+	if "--belt-cross" in args:
+		for x in galaxy.data.systems:
+			for f in x.features:
+				if f.get("stand", false):
+					await _ring_cross(x, GalaxyGen.radius_of(x), args)
+					return
+		print("RING no standing belt")
+		get_tree().quit(1)
+		return
 	var sy: Dictionary = {}
 	for x in galaxy.data.systems:
 		if x.homes.is_empty() and x.has("lane") and str(x.lane.get("shape", "")) == ("disc" if ring_mode else "shell"):
@@ -4428,6 +4505,9 @@ func take_galaxy_shots(prefix: String) -> void:
 				_hud.shot_sys = int(sy.id)
 			break
 		await get_tree().create_timer(5.0).timeout
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-belt="):
+			await _shot_belt(a.trim_prefix("--shot-belt="))
 	if "--shot-tunnel" in OS.get_cmdline_user_args():
 		# Play camera inside a fill system's tunnel (variety: fill pattern).
 		for sy in galaxy.data.systems:
@@ -4538,19 +4618,39 @@ func take_galaxy_shots(prefix: String) -> void:
 						c = sy.offset + GalaxyGen.feature_pos(f, clock)
 						break
 			# Stay inside the play disc (vision views: no LEAVING THE PLANE note).
+			var side_c := Vector3(0.6, 0, 0.75)
+			if parts.size() == 1:
+				# From the side with no world in the way; a pair is seen broadside
+				# (both holes or suns in frame).
+				var pair: Vector3 = GalaxyGen.binary_pos(sy, clock + 5.0)[0] if float(GalaxyGen.star_of(sy).binary) > 0.0 else Vector3.ZERO
+				var best_c := -INF
+				for ka in 72:
+					var uc := Vector3(cos(ka * TAU / 72.0), 0, sin(ka * TAU / 72.0))
+					var sc := 0.0
+					for pw in sy.planets:
+						var pp: Vector3 = GalaxyGen.planet_pos(pw, clock)
+						pp.y = 0.0
+						if pp.dot(uc) < dist:
+							sc = minf(sc, (pp - uc * dist).normalized().dot(-uc) * -1.0 + 0.8 if (pp - uc * dist).normalized().dot(-uc) > 0.8 else 0.0)
+					if pair.length() > 1.0:
+						sc -= absf(uc.dot(pair.normalized())) * 0.5
+					if sc > best_c + 0.0001:
+						best_c = sc
+						side_c = uc * 0.96
 			var up_c: float = minf(dist * 0.35, GalaxyGen.radius_of(sy) * Galaxy.PLANE_H * 0.7)
 			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 			var s = arena.ships.get(me.get("ship", 0))
 			if s:
-				galaxy.place(s, sy.id, c + Vector3(dist * 0.6, up_c, dist * 0.75))
+				galaxy.place(s, sy.id, c + side_c * dist + Vector3(0, up_c, 0))
 				s.look_at(c, Vector3.UP)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
 				print("[shot] looking at %s from %s (%s)" % [c, s.global_position, sy.type])
 			if _hud:
 				_hud.shot_sys = int(sy.id)   # its system map too
+			print("[shot] side %s, pair now %s, R %.0f" % [side_c, GalaxyGen.binary_pos(sy, clock)[0], GalaxyGen.radius_of(sy)])
 			# Own camera: the look check must not depend on the chase view.
-			var eye: Vector3 = c + Vector3(dist * 0.6, up_c, dist * 0.75)
+			var eye: Vector3 = c + side_c * dist + Vector3(0, up_c, 0)
 			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
 			# Override whatever camera draws, right before each frame is drawn.
 			RenderingServer.frame_pre_draw.connect(func():
@@ -4671,3 +4771,29 @@ func take_galaxy_shots(prefix: String) -> void:
 			if rings > 0:
 				print("RING WORDS %s (%d of %d disc rings)" % ["PASS" if ring_ok == rings else "FAIL", ring_ok, rings])
 	get_tree().quit(0)
+
+
+## Art and clarity stills of a standing asteroid belt as met in play:
+## gate (arriving), open (2.5 km outside an opening, --shot-belt-back=M),
+## outside (its outer face), face (along it), inside (in the middle of it).
+func _shot_belt(view: String) -> void:
+	for sy in galaxy.data.systems:
+		var belt: Dictionary = {}
+		for f in sy.features:
+			if f.get("stand", false):
+				belt = f
+		if belt.is_empty():
+			continue
+		var spot := BeltField.view_spot(sy, belt, view)
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		var s = arena.ships.get(me.get("ship", 0))
+		if s:
+			galaxy.place(s, sy.id, sy.offset + spot[0])
+			s.look_at(sy.offset + spot[1], Vector3.UP)
+			s.velocity = Vector3.ZERO
+			print("[shot] belt %s in %s (%s): %.0f-%.0f m, half height %.0f m, %d arcs, from %.0f m out" % [view, sy.name, sy.type,
+				float(belt.inner), float(belt.radius), BeltField.half_h(belt), belt.get("arcs", []).size(), (spot[0] as Vector3).length()])
+		if _hud:
+			_hud.shot_sys = int(sy.id)
+		break
+	await get_tree().create_timer(5.0).timeout
