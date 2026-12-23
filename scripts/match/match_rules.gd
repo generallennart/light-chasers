@@ -166,6 +166,7 @@ func _vault_only(b: Node) -> Dictionary:
 func _state(team: int) -> Dictionary:
 	return {"clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
 		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats,
+		"dark_ends": dark_ends.get(team, -1.0),   # its own team only
 		"survey": survey.snapshot(team) if survey else {}}
 
 
@@ -178,6 +179,9 @@ func _sync(st: Dictionary) -> void:
 	revealed_until = st.revealed
 	reveal_pos = st.reveal_pos
 	stats = st.stats
+	dark_ends.clear()
+	if float(st.get("dark_ends", -1.0)) >= 0.0:
+		dark_ends[_my_dark_team()] = float(st.dark_ends)
 	if survey:
 		survey.apply(st.get("survey", {}))
 	if st.winner != -2 and winner == -2:
@@ -1187,6 +1191,8 @@ func _check_elimination() -> void:
 				break
 		if not alive:
 			_eliminate(t, "no ships and no bases left")
+		else:
+			_step_dark(t)
 	var left := []
 	for t in teams:
 		if not out.has(t):
@@ -1198,14 +1204,57 @@ func _check_elimination() -> void:
 		_show_end()
 
 
+## A dead reactor is not an end (vision 23 Dec): a team with no ship and no
+## Outpost with power has DARK_OUT to change that, then it is out. The clock
+## stops the moment power is back or it owns a ship. Only that team is told;
+## the others see a dark Outpost if they come and look. A stolen Core has no
+## part in this: a team with power or a ship never gets this clock.
+const DARK_OUT := 300.0
+var dark_ends: Dictionary = {}   # team -> clock at which it is out (clients: own team only)
+
+func _step_dark(t: int) -> void:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == t and s.alive and (not is_base(s) or s.has_power()):
+			if dark_ends.erase(t):
+				_sync_all()
+			return
+	if not dark_ends.has(t):
+		dark_ends[t] = clock + float(Net.settings.get("dark_out_secs", DARK_OUT))
+		_sync_all()
+	elif clock >= dark_ends[t]:
+		dark_ends.erase(t)
+		# What it stole lies loose at its dark Outpost, its clock stopped.
+		for ot in cores:
+			var c: Dictionary = cores[ot]
+			if ot != t and c.state == "captured" and int(c.holder) == t:
+				_drop_core(ot, c.pos, "%s is out" % Clarity.TEAM_NAMES[t % 4])
+				c.holder = -1
+		var secs := float(Net.settings.get("dark_out_secs", DARK_OUT))
+		_eliminate(t, "no ships and no power for %d minutes" % roundi(secs / 60.0))
+
+
+func _my_dark_team() -> int:
+	return int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
+
+
+## The team's own warning: [line, second line], or [] while all is well.
+func dark_lines(team: int) -> Array:
+	if not dark_ends.has(team) or out.has(team) or winner != -2:
+		return []
+	var left := maxi(0, ceili(float(dark_ends[team]) - clock))
+	return ["YOUR TEAM IS OUT IN %d:%02d · no ships, no powered Outpost" % [left / 60, left % 60], "Restart a reactor or launch a ship."]
+
+
 func _eliminate(t: int, why: String) -> void:
 	if out.has(t):
 		return
+	dark_ends.erase(t)
 	out[t] = why
 	out_order.append(t)
 	arena.log_event("team_out", {"team": t, "why": why})
 	_core_sound(t, "", "team_out", -1, t)
-	_announce_all("TEAM OUT", "%s is out: %s" % [Clarity.TEAM_NAMES[t % 4], why])
+	_announce_all("%s IS OUT" % Clarity.TEAM_NAMES[t % 4], why)
 
 
 func _show_end() -> void:
@@ -1413,6 +1462,8 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	var them: Node = null
 	for ot in teams:
 		var b := home_base(ot) if ot != s.team and not out.has(ot) else null
+		if b and leg % 4 == 3 and not galaxy.is_known(s.team, galaxy.ship_system(b)):
+			continue   # nobody of the team has found that home yet
 		if b:
 			var r: Array = galaxy.route(galaxy.ship_system(home), galaxy.ship_system(b))
 			if not r.is_empty() and (way.is_empty() or r.size() < way.size()):
@@ -2908,6 +2959,87 @@ func run_bots_finish_test() -> void:
 		fail.call("an armed enemy in sight and it still counts as beaten")
 		return
 	print("BOTS FINISH TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --team-dark-test: no ship and no power for 5 minutes means out ------------
+
+func run_team_dark_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	Net.settings["dark_out_secs"] = 60.0
+	await get_tree().create_timer(6.0).timeout
+	var fail := func(why: String):
+		print("TEAM DARK TEST FAILED: ", why)
+		get_tree().quit(1)
+	var b := home_base(1)
+	var sys: int = galaxy.ship_system(b)
+	var clear_ships := func():
+		for id in arena.ships.keys():
+			var o = arena.ships[id]
+			if o.team == 1 and not is_base(o):
+				o.queue_free()
+				arena.ships.erase(id)
+		if arena.economy:
+			arena.economy.prints.clear()
+	var power := func(on: bool):
+		for i in b.types.size():
+			if Defs.family(b.types[i]) == "reactor":
+				b.hp[i] = b.max_hp[i] if on else 0.0
+	# A stolen Core alone starts no clock: the team has power (and ships).
+	cores[1].state = "dropped"
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("a team with power and ships and its Core gone got the clock")
+		return
+	clear_ships.call()
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("an Outpost with power got the clock")
+		return
+	power.call(false)
+	await get_tree().create_timer(1.0).timeout
+	if dark_lines(1).is_empty() or not dark_lines(0).is_empty():
+		fail.call("no line for the dark team, or one for the other (%s / %s)" % [dark_lines(1), dark_lines(0)])
+		return
+	if float(_state(1).dark_ends) < 0.0 or float(_state(0).dark_ends) >= 0.0:
+		fail.call("the enemy's network data tells of the clock")
+		return
+	print("team dark: ", dark_lines(1))
+	power.call(true)
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("power is back and the clock runs on")
+		return
+	power.call(false)
+	await get_tree().create_timer(1.0).timeout
+	arena.spawn_ship_at(1, "Prospector", DesignLib.get_design("Prospector"), b.global_position + Vector3(300, 0, 0), 0.0, sys)
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("the team owns a ship and the clock runs on")
+		return
+	clear_ships.call()
+	# It holds a stolen Core: that one must come loose when the team is out.
+	cores[0].state = "captured"
+	cores[0].holder = 1
+	cores[0].base = b.ship_id
+	cores[0].pos = vault_world(b)
+	var t0 := clock
+	while clock - t0 < 90.0 and not out.has(1):
+		await get_tree().physics_frame
+		clear_ships.call()
+	if not out.has(1) or clock - t0 < 59.0:
+		fail.call("out %s after %.0f s, wanted 60" % [out, clock - t0])
+		return
+	if cores[0].state != "dropped" or int(cores[0].holder) != -1:
+		fail.call("the Core it stole is still '%s', held by %d" % [cores[0].state, int(cores[0].holder)])
+		return
+	await get_tree().create_timer(1.0).timeout
+	print("team dark: %s after %.0f s, winner %d" % [out, clock - t0, winner])
+	if winner != 0:
+		fail.call("the other team did not win")
+		return
+	print("TEAM DARK TEST PASSED")
 	get_tree().quit(0)
 
 

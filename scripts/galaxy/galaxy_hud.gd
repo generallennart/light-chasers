@@ -445,6 +445,7 @@ func _draw_status(vs: Vector2) -> void:
 	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
 		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
+	_draw_dark(vs, y + 10.0)
 	# Jump hint for the pilot.
 	var me := _me()
 	var s := _my_ship()
@@ -622,6 +623,21 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
 	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
 	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
 	return h + 4.0
+
+
+## The clock of a team with no ship and no power, centre top. The dead crew
+## sees it too: they are the ones who can act.
+func _draw_dark(vs: Vector2, y: float) -> void:
+	var d: Array = arena.match_rules.dark_lines(_my_team())
+	if d.is_empty():
+		return
+	var w := maxf(_font.get_string_size(d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x, _font.get_string_size(d[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 28.0
+	var box := Rect2(vs.x * 0.5 - w * 0.5, y - 24.0, w, 56.0)
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+	draw_rect(Rect2(box.position, Vector2(4.0, box.size.y)), Clarity.glow(_my_team()))
+	_text_c(Vector2(vs.x * 0.5, y), d[0], 20, Color(1, 0.8, 0.6))
+	_text_c(Vector2(vs.x * 0.5, y + 22.0), d[1], 16, Color(0.9, 0.93, 1.0))
+	Clarity.add_block(Rect2(global_position + box.position, box.size))
 
 
 func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
