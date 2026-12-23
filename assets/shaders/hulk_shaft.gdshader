@@ -9,7 +9,7 @@ uniform vec3 warm_white : source_color = vec3(1.0, 0.965, 0.90);
 uniform float lit = 0.0;   // 0..1, swells up when the opening is made
 uniform float strength = 0.72;
 uniform float shaft_len = 6.4;    // m, as built
-uniform float min_px = 44.0;      // it never gets shorter than this on screen, seen side on
+uniform float min_px = 38.0;      // it never gets shorter than this on screen, seen side on
 
 varying vec3 v_p;
 varying float far_k;

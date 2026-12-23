@@ -4,6 +4,7 @@ extends "res://scripts/dev/playtest.gd"
 ## Only the look is staged (the wreck rules are not in the game yet).
 ## Run: -- --offline --sim=999 --my-ship=Ranger --enemy-ship=Ranger --quality=0
 ##   --playtest=range --range-out=/tmp/x --range-dists=150,400 [--range-cases=alive,shut,open,scrap]
+## Or the clone cockpit: --enemy-ship=Dart --range-cases=idle,forming,broken,unpowered
 
 var _dist := 150.0
 var _yaw := 0.7      # --range-yaw / --range-pitch turn the wreck
@@ -11,7 +12,7 @@ var _pitch := 0.35
 var _me: Node
 var _foe: Node
 var _hp := {}
-var _pieces: Node3D
+var _station := ""
 
 
 func _physics_process(_d: float) -> void:
@@ -20,6 +21,17 @@ func _physics_process(_d: float) -> void:
 	var at := Vector3(0, 3000, 0)
 	_me.global_transform = Transform3D(Basis.IDENTITY, at)
 	_foe.global_transform = Transform3D(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _pitch), at + Vector3(0, 0, -_dist))
+	for p in arena.crew:   # somebody forming in the enemy's tank
+		var rs: Dictionary = arena.crew[p].get("rs", {})
+		if _station == "forming":
+			arena.crew[p]["rs"] = {"to": _foe.ship_id, "n": 1, "eta": Respawn.enter_time(_foe) * 0.45}
+			break
+		elif int(rs.get("to", 0)) == _foe.ship_id:
+			arena.crew[p]["rs"] = {}
+	if _station == "unpowered":
+		for i in _foe.types.size():
+			if _foe.types[i] in Defs.BRAINS and i < _foe.store.size():
+				_foe.store[i] = 0.0
 	for s in [_me, _foe]:
 		s.velocity = Vector3.ZERO
 		if _hp.has(s):
@@ -50,6 +62,10 @@ func _run() -> void:
 	if "--range-nofar" in OS.get_cmdline_user_args():   # as it was before FarHull
 		_me._far_hull.visible = false
 		_foe._far_hull.visible = false
+	for s in [_me, _foe]:   # the crews keep firing; nobody may die on camera
+		for i in s.hp.size():
+			s.hp[i] *= 1000.0
+			s.max_hp[i] *= 1000.0
 	_hp[_me] = _me.hp.duplicate()
 	_hp[_foe] = _foe.hp.duplicate()
 	await _frames(5)
@@ -71,6 +87,17 @@ func _run() -> void:
 
 func _dress(what: String) -> void:
 	if what == "alive":
+		return
+	if what in ["idle", "forming", "broken", "unpowered"]:   # the clone cockpit's states (design without a medbay)
+		_station = what
+		for i in _foe.types.size():
+			if _foe.types[i] in Defs.BRAINS:
+				if what == "broken":
+					_hp[_foe][i] = 0.0
+				elif what == "unpowered":
+					_hp[_foe][i] = _foe.max_hp[i]
+				_foe.hp[i] = _hp[_foe][i]
+				_foe._paint(i)
 		return
 	if _foe._hulk == null:
 		HulkLook.wear(_foe, [])
