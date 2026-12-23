@@ -42,6 +42,8 @@ func _ready() -> void:
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
+		if a.begins_with("--home-shots="):
+			_home_shots(a.trim_prefix("--home-shots="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
 
@@ -157,6 +159,49 @@ func _yard_shots(prefix: String) -> void:
 		var path := "%s_%s.png" % [prefix, st]
 		get_viewport().get_texture().get_image().save_png(path)
 		print("yard shot: ", path, " ", e.quote(int(me.team), design))
+	get_tree().quit(0)
+
+
+## Dev: the yard with the base's market (--passive-money) in the states of
+## BUY THE REST, and the store plate on foot in the base: PREFIX_rest.png ...
+func _home_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var team: int = _me().team
+	var yard = e.yard_of(team)
+	if yard == null or e.home == null:
+		push_warning("home shots: no yard, or no --passive-money")
+		get_tree().quit(1)
+		return
+	var cost: Dictionary = e.quote(team, "Wayfarer").cost
+	_yard.open()
+	_yard.category = "Allrounder"
+	_yard.selected = "Wayfarer"
+	_yard._user_picked = true
+	for st in [["full", 1.1, 340.0, 600.0], ["rest", 0.85, 640.0, 600.0], ["market", 0.7, 3000.0, 90.0], ["scrip", 0.7, 120.0, 600.0], ["broke", 0.7, 0.0, 600.0]]:
+		e.set_materials(yard, {"ferrite": cost.ferrite * st[1], "volatiles": cost.volatiles * st[1]})
+		e.merchants.scrip[team] = st[2]
+		e.home.can_sell[team] = st[3]
+		await get_tree().create_timer(0.8).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, st[0]])
+	_yard.visible = false
+	var me: int = multiplayer.get_unique_id()
+	e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
+	e.arena.crew[me].ship = 0
+	e.arena.crew[me].seat = ""
+	e.arena.request_seat.rpc_id(1, yard.ship_id, "crew")
+	var with := []
+	for n in ["", "Mara", "Kim", "Tom"]:
+		if n != "":
+			var p := 900 + with.size()
+			with.append(p)
+			Net.players[p] = n
+			e.arena.crew[p] = {"team": team, "ship": 0, "seat": "", "walk": yard.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+			e.home.home_for[p] = 99.0
+		e.home.home_for[me] = 99.0
+		await get_tree().create_timer(0.8).timeout
+		get_viewport().get_texture().get_image().save_png("%s_plate%d.png" % [prefix, with.size()])
+	print("home shots: ", prefix)
 	get_tree().quit(0)
 
 
@@ -307,9 +352,13 @@ func _icon(at: Vector2, m: String, size: float, raw := false) -> void:
 
 ## Scrip: a ringed coin (shape, not colour, tells it apart).
 func _scrip_icon(at: Vector2, size: float) -> void:
+	_scrip_icon_on(self, at, size)
+
+
+func _scrip_icon_on(c: CanvasItem, at: Vector2, size: float) -> void:
 	var col := Color("d8d4c8")
-	draw_arc(at, size * 0.5, 0.0, TAU, 20, col, 2.0)
-	draw_circle(at, size * 0.18, col)
+	c.draw_arc(at, size * 0.5, 0.0, TAU, 20, col, 2.0)
+	c.draw_circle(at, size * 0.18, col)
 
 
 ## Any item's icon: shape first, colour second (colourblind rule).
