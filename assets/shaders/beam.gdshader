@@ -44,5 +44,8 @@ void fragment() {
 	float streak = 0.55 + 0.9 * n1(along * 0.09 - TIME * 1.6 + 7.0 * floor(across * 2.0 + 2.0));
 	vec3 b = mix(tint, vec3(1.0), 0.75 * smoothstep(0.75, 0.2, x)) * blade * 1.6;
 	vec3 c = tint * sleeve * streak * 1.1 + vec3(1.0) * core * 1.1;
-	ALBEDO = mix(b, c, steady) * strength;
+	// Near the lens it thins out like the other shots: from the gun seat it must
+	// never hide what the gunner aims at.
+	float near = mix(0.10, 1.0, smoothstep(5.0, 45.0, -VERTEX.z));
+	ALBEDO = mix(b, c, steady) * strength * near;
 }

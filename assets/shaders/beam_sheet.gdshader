@@ -16,5 +16,5 @@ void vertex() {
 
 void fragment() {
 	// Bright behind the edge, thinning out to where the sweep began.
-	ALBEDO = tint * strength * (0.10 + 0.75 * pow(UV.y, 2.5)) * smoothstep(0.0, 0.1, UV.x);
+	ALBEDO = tint * strength * (0.10 + 0.75 * pow(UV.y, 2.5)) * smoothstep(0.0, 0.1, UV.x) * smoothstep(5.0, 45.0, -VERTEX.z);
 }

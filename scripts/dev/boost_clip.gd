@@ -392,6 +392,12 @@ func _look_cut(w: String, path: String, blue: bool) -> void:
 		s.array_on = false
 		await _secs(2.0)
 		await _snap(path + "_2after")
+		for h in [2.0, 17.0, 42.0, 57.0, 77.0, 97.0]:   # the glow beside the number the gunner reads
+			s.array_heat = h
+			_label.text = "heat %d%%" % h
+			await _secs(0.05)
+			await _snap("%s_3heat%02d" % [path, h])
+		_label.text = ""
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
 	await _frames(2)
