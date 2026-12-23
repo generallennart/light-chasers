@@ -558,13 +558,24 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
+	# Money by itself (home_market.gd): Scrip gets a row of its own.
+	var income: Array = snap.get("home", {}).get(team, [])
+	if not income.is_empty():
+		rows += 1
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	_row(x, y, "TEAM STORE", ref, raw)
 	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
-	if econ().arena.get("galaxy") != null:
+	if not income.is_empty():
+		y += 19
+		_scrip_icon(Vector2(x + 6, y - 5), 12)
+		var names: Array = (income[1] as Array).map(func(p): return str(Net.players.get(p, "Pilot %d" % p)))
+		var xm := x + 18.0 + _text(Vector2(x + 18, y), scrip_text(scrip, true), TEXT, 14) + 14.0
+		var iw := income_words(float(income[0]), names, HomeMarket.HOME_PER_MIN, x - 12 + STORE_W - 10.0 - xm, _font)
+		_text(Vector2(xm, y), iw[0], WARN if iw[1] else DIM, 13)
+	elif econ().arena.get("galaxy") != null:
 		_scrip_icon(Vector2(x + 342, y - 5), 12)
 		_text(Vector2(x + 352, y), scrip_text(scrip, Clarity.informed), TEXT, 14)
 	else:
@@ -625,6 +636,22 @@ const PRINT_SIZE := 15
 ## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
 ## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
+
+
+## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara
+## home", warning?]. Names while they fit in w px, else how many are home.
+static func income_words(team_rate: float, home: Array, each: float, w: float, font: Font) -> Array:
+	if team_rate <= 0.0:
+		return ["+0 a minute:  your base has no working dock", true]
+	var extra := int(each) * home.size()
+	var t := "+%d a minute" % (int(team_rate) + extra)
+	if home.is_empty():
+		return [t, false]
+	t += ":  +%d team, +%d " % [int(team_rate), extra]
+	var who := "%s home" % " and ".join(home)
+	if home.size() > 2 or font.get_string_size(t + who, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > w:
+		who = "for %d at home" % home.size()
+	return [t + who, false]
 
 
 ## The coin says it in play; holding Tab adds the word the yard uses.
