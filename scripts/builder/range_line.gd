@@ -15,6 +15,11 @@ const PALE := Color(0.8, 0.86, 0.95)
 
 ## Metres a part shoots, 0 = it is no gun.
 static func reach(t: String) -> float:
+	var bay := str(Defs.MODULES.get(t, {}).get("bay", ""))
+	if bay == "fight":
+		return OutDrones.REACH
+	if bay == "guard":
+		return Defs.MODULES[t].pd_range
 	if not DesignLib.is_weapon(t):
 		return 0.0
 	return float(Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {}).get("range", 0.0))
@@ -58,7 +63,7 @@ static func draw(c: Control, held: String, types: Array) -> void:
 	var far := reach(held)
 	var end := x0 + minf(far, FULL) * k
 	c.draw_rect(Rect2(x0, box.position.y + 6, end - x0, 11), HELD)
-	var say := "%s  %d m" % [DesignLib._plain(held), roundi(far)]
+	var say := _say(held)
 	var sw := font.get_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	if end + 6.0 + sw < box.end.x - 4.0:
 		c.draw_string(font, Vector2(end + 6.0, box.position.y + 16), say, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HELD)
@@ -83,6 +88,11 @@ static func draw(c: Control, held: String, types: Array) -> void:
 		_name(c, font, _label(g[0]), (g[1] + g[2]) * 0.5, y - 3.0, free, box.end.x, Color.WHITE)
 
 
+## The words at the bar: what a drone does at its end is part of the number.
+static func _say(held: String) -> String:
+	return "%s  %d m%s" % [DesignLib._plain(held), roundi(reach(held)), {"drones_fight": ", then it turns back", "drones_guard": " round it"}.get(held, "")]
+
+
 static func _label(names: Array) -> String:
 	return ", ".join(PackedStringArray(names)) if names.size() <= 2 else "%s and %d more" % [names[0], names.size() - 1]
 
@@ -102,7 +112,7 @@ static func draw_slim(c: Control, held: String, types: Array, y: float) -> void:
 	for o in others(types, held):
 		var x: float = x0 + minf(o[1], FULL) * k
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x, box.end.y - 1), Vector2(x - 3, box.end.y - 7), Vector2(x + 3, box.end.y - 7)]), Color.WHITE)
-	var say := "%s  %d m" % [DesignLib._plain(held), roundi(reach(held))]
+	var say := _say(held)
 	_name(c, font, say, end, box.position.y + 10.0, x0 + FIGHT.y * k + 4.0, box.end.x, HELD)
 
 
