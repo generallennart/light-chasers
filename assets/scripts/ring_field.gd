@@ -13,7 +13,9 @@ const BELT_FILL := Color(0.085, 0.084, 0.084)   # BeltBoulders gives the real on
 var ring: Dictionary = {}
 
 
-static func make(f: Dictionary, seed: int) -> RingField:
+## `sys` (the system) only for a belt: its star and worlds, whose light drowns
+## the rocks in front of them.
+static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 	var n := RingField.new()
 	n.name = "RingField"
 	n.ring = f
@@ -54,10 +56,23 @@ static func make(f: Dictionary, seed: int) -> RingField:
 		# 23 Dec). Grey stone, hardly any dust, thinning out to both edges, so
 		# the star and the far side show through between the rocks.
 		m.set_shader_parameter("loose", 1.0)
+		m.set_shader_parameter("arc_soft", BeltField.ARC_SOFT)
+		m.set_shader_parameter("core_h", BeltField.CORE_H)
+		m.set_shader_parameter("edge_k", BeltField.EDGE_K)
+		var bodies := PackedVector4Array()
+		if not sys.is_empty():
+			bodies.append(Vector4(0, 0, 0, float(GalaxyGen.star_of(sys).r) * 1.7))
+			for p in sys.get("planets", []):
+				if bodies.size() < 6 and float(p[1]) > 1500.0:
+					bodies.append(Vector4(p[0].x, p[0].y, p[0].z, float(p[1]) * 1.25))
+		m.set_shader_parameter("body_n", bodies.size())
+		while bodies.size() < 6:
+			bodies.append(Vector4.ZERO)
+		m.set_shader_parameter("body", bodies)
 		m.set_shader_parameter("tint", BELT_STONE)
 		m.set_shader_parameter("fill", BELT_FILL)
-		m.set_shader_parameter("dust_col", Color(0.25, 0.25, 0.255))
-		m.set_shader_parameter("dust_k", 0.00004)
+		m.set_shader_parameter("dust_col", Color(0.44, 0.44, 0.45))
+		m.set_shader_parameter("dust_k", 0.0004)
 	n.material_override = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.layers = Clarity.LAYER_FAR

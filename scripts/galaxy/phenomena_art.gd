@@ -2022,7 +2022,7 @@ const BELT_BAND := preload("res://assets/shaders/belt_band.gdshader")
 ## width). Reads as a wide band from arrival: three thin stacked dust sheets
 ## (some thickness when seen low) plus far rock specks with a pixel floor,
 ## denser in clumps. The specks fade up close, where the real rocks are.
-static func belt(f: Dictionary, seed := 0) -> Node3D:
+static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 	var n := Node3D.new()
 	n.name = "Belt"
 	var inner := float(f.inner)
@@ -2141,7 +2141,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.
-		n.add_child(RingField.make(f, seed))
+		n.add_child(RingField.make(f, seed, sys))
 	return n
 
 

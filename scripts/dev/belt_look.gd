@@ -24,6 +24,7 @@ func _opt(k: String, d: String) -> String:
 
 
 func _ready() -> void:
+	Quality.load_settings()
 	var we := WorldEnvironment.new()
 	we.environment = Environment.new()
 	we.environment.background_mode = Environment.BG_COLOR
@@ -69,7 +70,7 @@ func _type(t: String, cam: Camera3D) -> void:
 		if int(fake.data.systems[i].id) == int(sys.id):
 			fake.data.systems[i] = sys
 	var field := BeltField.new(fake)
-	var node := PhenomenaArt.belt(belt, hash([int(sys.id), int(belt.mid)]))
+	var node := PhenomenaArt.belt(belt, hash([int(sys.id), int(belt.mid)]), sys)
 	node.add_child(BeltBoulders.make(field, int(sys.id)))
 	add_child(node)
 	var sun := OmniLight3D.new()
