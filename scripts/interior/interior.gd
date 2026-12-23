@@ -1810,6 +1810,16 @@ const HIT_DIP := 0.3
 const HIT_DIP_T := 0.6
 const OFF_LAMP := 0.0
 const OFF_FLOOR_DIM := 0.82
+const WRECK_WAY := 0.3   # corridors of a wreck: dark, but you still see where to walk
+
+
+## The reactor aboard a wreck: swells while hot, low and steady once shut down.
+func _wreck_glow() -> float:
+	if ship.wreck <= 0.0:
+		return 0.45
+	return ship._hulk.glow if ship._hulk != null else 1.0
+
+
 const EMERGENCY_COL := Color(1.0, 0.9, 0.72)   # cold white-amber: never the alert amber
 var _alert := 0.0
 var _alert_on := false
@@ -2260,12 +2270,14 @@ func _process(delta: float) -> void:
 		var main0: int = layout[t][0]
 		var off: bool = not is_structure(ship.types[main0]) and room_off(main0)
 		# Power coming back: 0 = still dark (off look), 1 = fully on.
-		var pw := 0.0 if off else (power_rise(main0, t) if not is_structure(ship.types[main0]) else 1.0)
+		var pw := 0.0 if off else (power_rise(main0, t) if not is_structure(ship.types[main0]) else (WRECK_WAY if ship.wreck >= 0.0 else 1.0))
+		# Aboard a wreck only the reactor still burns: its room swells with it.
+		var mood_t := mood * (_wreck_glow() if ship.wreck >= 0.0 and not off else 1.0)
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
 		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, AIR_FLOOR_DIM * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
-		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
+		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood_t * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
 		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
@@ -2305,7 +2317,7 @@ func _process(delta: float) -> void:
 			# (pools of light, darker corners; vision r1).
 			if not n.has("lamp"):
 				n["lamp"] = 0.9 if is_structure(ship.types[layout[t][0]]) else 0.55
-			light.light_energy = (float(n.lamp) + flash) * (1.0 - AIR_LAMP_DIM * dk) * breathe * mood * lerpf(OFF_LAMP, 1.0, pw)
+			light.light_energy = (float(n.lamp) + flash) * (1.0 - AIR_LAMP_DIM * dk) * breathe * mood_t * lerpf(OFF_LAMP, 1.0, pw)
 	_update_hazard_fx(now)
 	_update_plan(now)
 	_fade_badges()
@@ -2318,7 +2330,13 @@ func _process(delta: float) -> void:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
-		RoomArt.set_working(m.machine, frac, online, now)
+		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
+		RoomArt.set_working(m.machine, frac, online or burning, now)
+		if burning:   # a wreck's reactor: its glow is the clock you can see
+			for gm: StandardMaterial3D in (m.machine as Dictionary).get("lights", []):
+				gm.emission_energy_multiplier *= _wreck_glow()
+			if (m.machine as Dictionary).has("key"):
+				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
 		if (m.machine as Dictionary).has("respawn_bed") and ship.has_method("respawn_state"):
 			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
 		# Power coming back: screens boot once (dark, dim, on), the glow
