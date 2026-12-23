@@ -74,7 +74,7 @@ func _go() -> void:
 	_sys = arena.galaxy.system(arena.galaxy.ship_system(_s))
 	_on = true
 	var dir := arg.get_slice(":", 0)
-	var names: Array = VIEWS.keys() + ["lane", "in_arm", "arm_wall", "play"]
+	var names: Array = VIEWS.keys() + ["lane", "in_arm", "arm_wall", "play", "play_lane", "play_arm", "play_gate", "play_across", "gate"]
 	if ":" in arg:
 		names = Array(arg.get_slice(":", 1).split(","))
 	if "--wind-film" in OS.get_cmdline_user_args():
@@ -94,12 +94,22 @@ func _go() -> void:
 		get_tree().quit()
 		return
 	for n in names:
-		_hud(n == "play")
+		_hud(n.begins_with("play"))
 		if n == "lane":
 			_aim(_spot(2.2, 0.5) + Vector3(0, 1500, 0), _spot(3.0, 0.5), true)
 		elif n == "arm_wall":
 			_aim(_spot(2.2, 0.72) + Vector3(0, 1500, 0), _spot(2.5, 0.0))
 		elif n == "in_arm":
+			_aim(_spot(2.6, 1.0), _spot(3.2, 1.0), true)
+		elif n == "play_lane":
+			_aim(_spot(2.2, 0.5) + Vector3(0, 1500, 0), _spot(3.0, 0.5), true)
+		elif n in ["play_gate", "gate"]:
+			# What you see on arrival: beside the first gate, toward the stars.
+			var g: Vector3 = _sys.jumps.values()[0]
+			_aim(g * 0.985 + Vector3(0, 300, 0), Vector3.ZERO, true)
+		elif n == "play_across":
+			_aim(_spot(4.2, 0.5) + Vector3(0, 900, 0), _spot(5.0, 0.3), true)
+		elif n == "play_arm":
 			_aim(_spot(2.6, 1.0), _spot(3.2, 1.0), true)
 		elif n == "play":
 			_aim(_spot(4.2, 0.45) + Vector3(0, 900, 0), Vector3.ZERO, true)
@@ -109,7 +119,7 @@ func _go() -> void:
 		await get_tree().create_timer(2.6).timeout
 		await RenderingServer.frame_post_draw
 		var split2 = arena.controller.get("_split") if arena.controller else null
-		var vp: Viewport = split2._cams[0].get_viewport() if split2 and n != "play" else get_viewport()
+		var vp: Viewport = split2._cams[0].get_viewport() if split2 and not n.begins_with("play") else get_viewport()
 		var im := vp.get_texture().get_image()
 		im.save_png("%s/%s.png" % [dir, n])
 		im.convert(Image.FORMAT_L8)

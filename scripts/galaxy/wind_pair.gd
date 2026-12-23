@@ -89,6 +89,7 @@ func update(t: float) -> void:
 	_arm.scale = Vector3(reach * 1.01, float(p.half_h) * 1.2, reach * 1.01)
 	for k in ["r0", "r1", "step", "w0", "w1", "half_h", "a2"]:
 		m.set_shader_parameter("arm_" + k, float(p[k]))
+	m.set_shader_parameter("turns", t / GalaxyGen.BINARY_PERIOD)
 	var hs := PackedVector4Array()
 	for h in p.get("holes", []):
 		hs.append(h)
