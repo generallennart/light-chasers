@@ -126,6 +126,11 @@ func _ringed(p: Variant) -> Dictionary:
 	return b
 
 
+func _brain_world() -> Variant:
+	var t := them()
+	return part_world(t, Hulk.brain(t)) if t != null else null
+
+
 func _wrecked() -> bool:
 	return Hulk.is_wreck(them())
 
@@ -243,11 +248,11 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "TAKE A WRECK",
 			"text": "Break a ship's cockpit and it is dead. If its reactor still lives, the wreck can be rebuilt, by anyone. So: hit the cockpit, spare the reactor."},
-		{"id": "kill", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _locked_on("them"), 40.0); await wait(1.0), "sheet_out": func(): return [_ringed(part_world(them(), Hulk.brain(them())))],
+		{"id": "kill", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _locked_on("them"), 40.0); await wait(1.0), "sheet_out": func(): return [_ringed(_brain_world())],
 			"text": "{RMB} locks on to that pirate. Its **cockpit** is in its nose, facing you: hold {LMB}.",
 			"check": func(): return _wrecked() or _shut,
 			"skip": func(): _break_cockpit(them()),
-			"marker": func(): return part_world(them(), Hulk.brain(them())), "label": "COCKPIT",
+			"marker": func(): return _brain_world(), "label": "COCKPIT",
 			"hint": "To pick a part yourself: Alt frees the mouse, click the part in the target window. All guns aim there.",
 			"solve": _solve_shoot, "limit": 60.0},
 		{"id": "shut", "text": "Its reactor blows in 60 s. Get over there and hold {USE} at the **reactor** for 5 s.",
@@ -271,7 +276,7 @@ func steps() -> Array:
 			"check": func(): return _taken,
 			"skip": func(): arena._capture_ship(them(), multiplayer.get_unique_id()),
 			"progress": _taking_frac,
-			"marker": func(): return _lead(part_world(them(), Hulk.brain(them()))), "label": "COCKPIT",
+			"marker": func(): return _lead(_brain_world()), "label": "COCKPIT",
 			"solve": func():
 				for tries in 3:
 					if not _taken:
