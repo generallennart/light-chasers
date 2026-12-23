@@ -41,7 +41,7 @@ void vertex() {
 	float lmax = VIEWPORT_SIZE.y * mix(0.09, 0.2, hero) * mix(1.0, 0.5, far);
 	len = clamp(len, lmin, lmax);
 	sb = sh - dir * len;
-	float mpp = 2.0 * max(-hp.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float mpp = 2.0 * max(-hp.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	float wpx = clamp(width_m / mpp, (min_px + hero * 1.5) * mix(1.0, 0.6, far), 7.0) * mix(0.45, 1.0, VERTEX.x + 0.5);
 	vec2 sp = mix(sb, sh, VERTEX.x + 0.5) + vec2(-dir.y, dir.x) * VERTEX.y * wpx;
 	POSITION = vec4(sp / half_vp * ch.w, ch.z, ch.w);

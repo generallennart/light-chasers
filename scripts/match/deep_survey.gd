@@ -1,0 +1,535 @@
+class_name DeepSurvey
+extends Node
+## Deep survey (later list stage 2, vision PASS 23 Dec: specs/deep-survey.md).
+## G 7 Dec: "games must end ... ways to scan for and eliminate stragglers".
+##
+## A team buys it from its yard (Y, card "Deep survey") against ONE enemy
+## team, but only once that team is beaten or gone to ground:
+##   A  it has no Outpost left;
+##   B  it is down to its last ships (<= 2 out, armed value < 25% of its best);
+##   C  game time >= 40 min, and for 12 min no fight between the two teams
+##      AND no sensor contact of the buyer with any of its ships.
+## The clock alone never opens it, so scouting stays the way to find people.
+## The target is told at once; after a 20 s charge the buyer sees rough
+## areas (0.5 R, then 0.2 R, then exact markers), each use dearer. The found
+## team sees the same areas. Everything runs on game time.
+## Host owns the state; clients get it through MatchRules' sync.
+
+const PRICES := [400.0, 800.0, 1600.0]   # Scrip, 1st / 2nd / 3rd+ use against a team
+const AREA := [0.5, 0.2, 0.0]            # area radius as a share of the system radius (0 = exact)
+const CHARGE := 20.0                     # s between buying and the result
+const SHOW := 90.0                       # s the areas stay on the map
+const SHOW_EXACT := 60.0                 # s the exact markers stay
+const FADE := 15.0                       # s the map circles fade out at the end
+const COOLDOWN := 180.0                  # s between two surveys by one team
+const HIDE_AFTER_MIN := 40.0             # rule C: not before this game minute
+const HIDE_MIN := 12.0                   # rule C: minutes with no fight and no contact
+const LAST_SHIPS := 2                    # rule B: ships out at most
+const LAST_SHARE := 0.25                 # rule B: armed value below this share of its best
+const GROUP := 1500.0                    # m: ships this close count as one group
+const BOT_CASH := 2.0                    # a bot team buys with Scrip >= this x the price
+const BOT_LEAD := 300.0                  # s a bot team keeps a survey area as a goal
+const BOT_REACHED := 1500.0              # m: a hunter at an area's centre has looked there
+const TICK := 0.5
+
+var rules: Node
+var arena: Node
+var galaxy: Node
+
+# Synced to clients (MatchRules._state).
+var charges: Array = []        # {"by", "on", "ends", "stage"}
+var results: Array = []        # {"by", "on", "stage", "until", "show", "areas": [{"sys", "c", "r", "core", "n"}], "exact": [[id, pos, sys, hazard it sits in or ""]]}
+var uses: Dictionary = {}      # "by>on" -> surveys bought
+var ready_at: Dictionary = {}  # team -> clock when it may buy again
+var open: Dictionary = {}      # "by>on" -> "A" | "B" | "C" | ""
+
+# Host only.
+var peak: Dictionary = {}       # team -> best armed value so far
+var last_fight: Dictionary = {} # "a|b" (a < b) -> Defs.game_time() of the last foe hit between them
+var last_seen: Dictionary = {}  # "by>on" -> clock of the buyer's last contact with any ship of on
+var open_secs: Dictionary = {"A": 0.0, "B": 0.0, "C": 0.0}   # soak: seconds a pair was open, by rule
+var bought: Array = []          # soak: [minute, by, on, rule, stage]
+var leads: Dictionary = {}      # bot team -> {"areas": [...], "until"}
+var evade: Dictionary = {}      # ship id -> {"dest", "sys", "until"}
+var _tick := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	_rng.seed = 7741
+
+
+static func key(by: int, on: int) -> String:
+	return "%d>%d" % [by, on]
+
+
+static func knob(n: String, d: float) -> float:
+	return float(Net.settings.get(n, d))
+
+
+func price(by: int, on: int) -> float:
+	var n: int = mini(int(uses.get(key(by, on), 0)), PRICES.size() - 1)
+	return PRICES[n] * knob("survey_price", PRICES[0]) / PRICES[0]
+
+
+func stage_next(by: int, on: int) -> int:
+	return mini(int(uses.get(key(by, on), 0)) + 1, 3)
+
+
+func no_cost() -> bool:
+	return arena.economy == null or arena.economy.merchants == null
+
+
+func scrip(t: int) -> float:
+	return INF if no_cost() else arena.economy.merchants.team_scrip(t)
+
+
+## Which rule opens by's survey of on right now ("" = shut). Host.
+func rule(by: int, on: int) -> String:
+	if by == on or on >= rules.teams or rules.out.has(on) or rules.out.has(by):
+		return ""
+	if rules.home_base(on) == null:
+		return "A"
+	var n := 0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team == on and not MatchRules.is_base(s) and not s.stowed:
+			n += 1
+	var best: float = float(peak.get(on, 0.0))
+	if n <= LAST_SHIPS and best > 0.0 and rules._armed_value(on) < best * LAST_SHARE:
+		return "B"
+	var quiet := knob("survey_hide_minutes", HIDE_MIN) * 60.0
+	if rules.clock >= knob("survey_hide_after", HIDE_AFTER_MIN) * 60.0 \
+			and Defs.game_time() - float(last_fight.get(_pair(by, on), 0.0)) >= quiet \
+			and rules.clock - float(last_seen.get(key(by, on), 0.0)) >= quiet:
+		return "C"
+	return ""
+
+
+static func _pair(a: int, b: int) -> String:
+	return "%d|%d" % [mini(a, b), maxi(a, b)]
+
+
+## Why the card is shut or what it waits for, for the yard (client side).
+## "" = it can be bought now; else why not: out, charging, shut, wait, base, scrip.
+func shut_why(by: int, on: int) -> String:
+	if rules.out.has(on):
+		return "out"
+	for c in charges:
+		if c.by == by and c.on == on:
+			return "charging"
+	if str(open.get(key(by, on), "")) == "":
+		return "shut"
+	if rules.clock < float(ready_at.get(by, 0.0)):
+		return "wait"
+	if arena.economy and arena.economy.yard_of(by) == null:
+		return "base"
+	return "scrip" if scrip(by) < price(by, on) else ""
+
+
+func card_line(by: int, on: int) -> String:
+	var tn: String = Clarity.TEAM_NAMES[on % 4]
+	match shut_why(by, on):
+		"out":
+			return "%s is out of the match." % tn
+		"charging":
+			for c in charges:
+				if c.by == by and c.on == on:
+					return "Charging: result in %d s." % ceili(float(c.ends) - rules.clock)
+		"shut":
+			return "Ready once %s has no Outpost, is down to its last ships, or has hidden for %d min (from minute %d)." % [
+				tn, int(knob("survey_hide_minutes", HIDE_MIN)), int(knob("survey_hide_after", HIDE_AFTER_MIN))]
+		"wait":
+			return "Next survey in %d s." % _wait_left(by)
+		"base":
+			return "Your team needs its Outpost to send a survey."
+		"scrip":
+			return "You have %d." % int(scrip(by))
+	return "Ready: " + {"A": "%s has no Outpost." % tn, "B": "%s is down to its last ships." % tn,
+		"C": "%s is hiding." % tn}.get(str(open[key(by, on)]), "")
+
+
+func _wait_left(by: int) -> int:
+	return ceili(float(ready_at.get(by, 0.0)) - rules.clock)
+
+
+## The words on the shut button.
+func shut_word(by: int, on: int) -> String:
+	match shut_why(by, on):
+		"charging":
+			return "CHARGING"
+		"wait":
+			return "WAIT %d s" % _wait_left(by)
+		"scrip":
+			return "NEEDS %d SCRIP" % int(price(by, on))
+	return "NOT YET"
+
+
+func can_buy(by: int, on: int) -> bool:
+	return shut_why(by, on) == ""
+
+
+func stage_words(st: int) -> String:
+	return ["", "wide areas", "small areas", "exact positions (%d s)" % int(knob("survey_show_exact", SHOW_EXACT))][st]
+
+
+# --- Host -------------------------------------------------------------------------
+
+@rpc("any_peer", "call_local", "reliable")
+func request(on: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	var why := buy(int(c.team), on)
+	if why != "":
+		arena._tile_notice_to(peer, "DEEP SURVEY", why)
+
+
+## Buy a survey of on for team by. Returns "" or why not.
+func buy(by: int, on: int) -> String:
+	if not multiplayer.is_server():
+		return "host only"
+	var line := card_line(by, on)
+	if not can_buy(by, on):
+		return line
+	var p := price(by, on)
+	if not no_cost():
+		arena.economy.merchants.add_scrip(by, -p)
+	var st := stage_next(by, on)
+	uses[key(by, on)] = int(uses.get(key(by, on), 0)) + 1
+	ready_at[by] = rules.clock + knob("survey_cooldown", COOLDOWN)
+	var charge := knob("survey_charge", CHARGE)
+	charges.append({"by": by, "on": on, "ends": rules.clock + charge, "stage": st})
+	var r := str(open.get(key(by, on), ""))
+	bought.append([rules.clock / 60.0, by, on, r, st])
+	print("[survey] SURVEY T%d->T%d at min %.1f (rule %s, stage %d, %d Scrip)" % [by, on, rules.clock / 60.0, r, st, int(p) if not no_cost() else 0])
+	arena.log_event("survey", {"by": by, "on": on, "rule": r, "stage": st})
+	var bn: String = Clarity.TEAM_NAMES[by % 4]
+	var onn: String = Clarity.TEAM_NAMES[on % 4]
+	_tell_team(on, "%s IS SEARCHING FOR YOU" % bn, "in %d s they see %s" % [int(charge), ["", "wide areas you are in", "small areas you are in", "exactly where you are"][st]])
+	return ""
+
+
+func step(delta: float) -> void:
+	_tick -= delta
+	if _tick > 0.0:
+		return
+	_tick = TICK
+	var now: float = rules.clock
+	var gt := Defs.game_time()
+	for t in rules.teams:
+		peak[t] = maxf(float(peak.get(t, 0.0)), rules._armed_value(t))
+	# Fights between two teams: a foe hit either way (soak's fight rule).
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.has_meta("foe_hit_t"):
+			continue
+		var ft := float(s.get_meta("foe_hit_t"))
+		var ot := int(s.get_meta("foe_hit_team", -1))
+		if ot < 0 or ot >= rules.teams or s.team >= rules.teams or gt - ft > 2.0:
+			continue
+		var pk := _pair(s.team, ot)
+		last_fight[pk] = maxf(float(last_fight.get(pk, 0.0)), ft)
+	for by in rules.teams:
+		for id in galaxy.contacts.get(by, []):
+			var e = arena.ships.get(id)
+			if e and e.alive and e.team < rules.teams and e.team != by:
+				last_seen[key(by, e.team)] = now
+	for by in rules.teams:
+		for on in rules.teams:
+			if by == on:
+				continue
+			var r := rule(by, on)
+			open[key(by, on)] = r
+			if r != "":
+				open_secs[r] = float(open_secs[r]) + TICK
+	for c in charges.duplicate():
+		if now >= float(c.ends):
+			charges.erase(c)
+			_land(c)
+	for res in results.duplicate():
+		if now >= float(res.until):
+			results.erase(res)
+			continue
+		if int(res.stage) >= 3:
+			var ex := []
+			for id in res.get("ids", []):
+				var e = arena.ships.get(id)
+				if e and e.alive:
+					var es: int = galaxy.ship_system(e)
+					var danger: Array = galaxy.cruise_danger_at(e.global_position, galaxy.hazard_volumes(es), 0.0, es)
+					ex.append([id, e.global_position, es, str(danger[0]) if not danger.is_empty() else ""])
+			res.exact = ex
+	for id in evade.keys():
+		if now >= float(evade[id].until):
+			evade.erase(id)
+	for t in leads.keys():
+		if now >= float(leads[t].until) or leads[t].areas.is_empty():
+			leads.erase(t)
+	_bots_buy()
+
+
+func _land(c: Dictionary) -> void:
+	var by := int(c.by)
+	var on := int(c.on)
+	var st := int(c.stage)
+	if rules.out.has(on):
+		return
+	var share: float = AREA[st - 1] * knob("survey_area", 1.0)
+	var areas := []
+	var ids := []
+	var biggest := 0.0
+	# The Core, wherever its team has it: in a vault (the Outpost, a place of
+	# its own) or aboard one of the ships (G 23 Dec: hidden until stolen or
+	# the lategame scanner sees it). A stolen or loose one shows to all anyway.
+	var vault_at: Node = rules.home_base(on) if str(rules.cores.get(on, {}).get("state", "")) == "home" else null
+	var cr: Dictionary = rules.cores.get(on, {})
+	var carrier := int(cr.get("carrier", 0)) if str(cr.get("state", "")) == "carried" else 0
+	for g in groups(on):
+		var sys: int = g.sys
+		var R: float = GalaxyGen.radius_of(galaxy.system(sys))
+		var r: float = share * R
+		var centre: Vector3 = g.c
+		if st < 3:
+			# The circle is shifted at random: the team is somewhere inside,
+			# never at the middle.
+			var room: float = maxf(r - float(g.spread) - 100.0, 0.0)
+			var d: float = minf(_rng.randf_range(0.3, 0.7) * r, room)
+			var a := _rng.randf() * TAU
+			centre += Vector3(cos(a), 0.0, sin(a)) * d
+			biggest = maxf(biggest, r)
+		# A group at its Outpost and the vaulted Core are ONE area: two shifted
+		# circles round one spot would give the spot away where they cross.
+		var with_core: bool = vault_at != null and galaxy.ship_system(vault_at) == sys \
+				and galaxy.local_of(vault_at.global_position).distance_to(centre) <= maxf(r, 2.0 * GROUP)
+		if with_core:
+			vault_at = null
+		areas.append({"sys": sys, "c": centre, "r": r, "core": with_core or carrier in g.ids, "n": g.ids.size()})
+		ids.append_array(g.ids)
+	if vault_at:
+		var vs: int = galaxy.ship_system(vault_at)
+		var r2: float = share * GalaxyGen.radius_of(galaxy.system(vs))
+		var cc: Vector3 = galaxy.local_of(vault_at.global_position)
+		if st < 3:
+			var a2 := _rng.randf() * TAU
+			cc += Vector3(cos(a2), 0.0, sin(a2)) * _rng.randf_range(0.3, 0.7) * r2
+			biggest = maxf(biggest, r2)
+		areas.append({"sys": vs, "c": cc, "r": r2, "core": true, "n": 0})
+	var show := knob("survey_show_exact", SHOW_EXACT) if st >= 3 else knob("survey_show", SHOW)
+	var res := {"by": by, "on": on, "stage": st, "until": rules.clock + show, "show": show, "areas": areas, "ids": ids, "exact": []}
+	results.append(res)
+	var bn: String = Clarity.TEAM_NAMES[by % 4]
+	var onn: String = Clarity.TEAM_NAMES[on % 4]
+	if st >= 3:
+		_tell_team(on, "%s SEES WHERE YOU ARE" % bn, "for %d s" % int(show))
+	else:
+		_tell_team(on, "%s KNOWS YOUR AREA" % bn, "it does not follow you, so move away")
+	_tell_team(by, "%s FOUND" % onn, "%d %s on your maps" % [areas.size(), ("place" if st >= 3 else "area") + ("" if areas.size() == 1 else "s")])
+	print("[survey] LANDED T%d->T%d stage %d: %d areas, r %.0f m" % [by, on, st, areas.size(), biggest])
+	if TeamBot._is_bot_team(arena, by):
+		leads[by] = {"areas": areas.duplicate(true), "until": rules.clock + knob("survey_bot_lead", BOT_LEAD)}
+	if TeamBot._is_bot_team(arena, on) and st < 3:
+		_plan_evade(on, res)
+
+
+## The team's ships outside its hangar as groups: [{"sys", "c", "spread", "ids"}].
+func groups(t: int) -> Array:
+	var out := []
+	var left := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team == t and not s.stowed and not MatchRules.is_base(s):
+			left.append(s)
+	while not left.is_empty():
+		var seed_s = left.pop_back()
+		var sys: int = galaxy.ship_system(seed_s)
+		var g := [seed_s]
+		var grew := true
+		while grew:
+			grew = false
+			for o in left.duplicate():
+				if galaxy.ship_system(o) != sys:
+					continue
+				for m in g:
+					if o.global_position.distance_to(m.global_position) <= GROUP:
+						g.append(o)
+						left.erase(o)
+						grew = true
+						break
+		var c := Vector3.ZERO
+		for m in g:
+			c += galaxy.local_of(m.global_position)
+		c /= float(g.size())
+		var spread := 0.0
+		var gids := []
+		for m in g:
+			spread = maxf(spread, galaxy.local_of(m.global_position).distance_to(c))
+			gids.append(m.ship_id)
+		out.append({"sys": sys, "c": c, "spread": spread, "ids": gids})
+	return out
+
+
+## A found bot team (vision): it stays to defend its Core or its last base;
+## a group with neither in its area moves to another place in the same
+## system, outside the area. On an exact fix nobody runs.
+func _plan_evade(t: int, res: Dictionary) -> void:
+	var base: Node = rules.home_base(t)
+	var core: Dictionary = rules.cores.get(t, {})
+	var carrier := int(core.get("carrier", 0)) if str(core.get("state", "")) == "carried" else 0
+	for a in res.areas:
+		if a.core:
+			continue
+		var sys: int = a.sys
+		var c: Vector3 = a.c
+		var r: float = a.r
+		if base and galaxy.ship_system(base) == sys and galaxy.local_of(base.global_position).distance_to(c) <= r:
+			continue   # defends its base
+		var members := []
+		var keep := false
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == t and not s.stowed and not MatchRules.is_base(s) and galaxy.ship_system(s) == sys \
+					and galaxy.local_of(s.global_position).distance_to(c) <= r:
+				members.append(s)
+				if s.ship_id == carrier:
+					keep = true
+		if keep:
+			continue   # defends its Core
+		var dest := Vector3.INF
+		var best := INF
+		var here: Vector3 = c if members.is_empty() else galaxy.local_of(members[0].global_position)
+		for p in rules.bot_places(sys):
+			var lp: Vector3 = galaxy.local_of(p)
+			if lp.distance_to(c) > r * 1.1 and lp.distance_to(here) < best:
+				best = lp.distance_to(here)
+				dest = lp
+		if dest == Vector3.INF:
+			var out_dir := (here - c)
+			out_dir.y = 0.0
+			dest = c + (out_dir.normalized() if out_dir.length() > 1.0 else Vector3.RIGHT) * r * 1.3
+		dest = galaxy.inside(sys, galaxy.to_world(sys, dest))
+		for s in members:
+			evade[s.ship_id] = {"dest": dest, "sys": sys, "until": res.until}
+
+
+func _bots_buy() -> void:
+	for by in rules.teams:
+		if not TeamBot._is_bot_team(arena, by):
+			continue
+		for on in rules.teams:
+			if on == by or not can_buy(by, on):
+				continue
+			if not no_cost() and scrip(by) < price(by, on) * BOT_CASH:
+				continue
+			buy(by, on)
+			break
+
+
+## A goal for MatchRules._bot_decide, or {}.
+func bot_goal(s: Node) -> Dictionary:
+	if evade.has(s.ship_id):
+		var e: Dictionary = evade[s.ship_id]
+		return {"goal": "evade", "dest": e.dest, "sys": int(e.sys)}
+	var lead: Dictionary = leads.get(s.team, {})
+	if lead.is_empty() or not MatchRules._armed(s) or rules.spares.has(s.ship_id) \
+			or (arena.economy and FarmBot.wants(s, arena.economy)):
+		return {}
+	var here: int = galaxy.ship_system(s)
+	var best = null
+	var best_k := INF
+	for a in lead.areas:
+		var hops: int = galaxy.route(here, int(a.sys)).size()
+		var w: Vector3 = galaxy.to_world(int(a.sys), a.c)
+		if int(a.sys) == here and s.global_position.distance_to(w) < BOT_REACHED:
+			lead.areas.erase(a)   # looked: nothing in sight here (a fight would have taken over)
+			return bot_goal(s)
+		var k: float = hops * 1.0e7 + (s.global_position.distance_to(w) if int(a.sys) == here else 0.0)
+		if k < best_k:
+			best_k = k
+			best = a
+	if best == null:
+		return {}
+	return {"goal": "survey_hunt", "dest": galaxy.inside(int(best.sys), galaxy.to_world(int(best.sys), best.c)), "sys": int(best.sys)}
+
+
+func _tell_team(t: int, title: String, text: String) -> void:
+	var any := false
+	for peer in arena.crew:
+		if int(arena.crew[peer].team) == t:
+			arena._tile_notice_to(peer, title, text)
+			any = true
+	if not any:
+		print("[survey] to T%d: %s: %s" % [t, title, text])
+
+
+# --- Sync and what each team sees ---------------------------------------------------
+
+## Only what `team` may know: other teams' surveys never leave the host.
+func snapshot(team: int) -> Dictionary:
+	var rs := []
+	for r in seen_by(team):
+		var c: Dictionary = r.duplicate()
+		c.erase("ids")
+		if int(r.by) != team:
+			c.erase("exact")
+		rs.append(c)
+	return {"charges": charges.filter(func(c): return int(c.by) == team or int(c.on) == team), "results": rs, "uses": uses, "ready_at": ready_at, "open": open}
+
+
+func apply(st: Dictionary) -> void:
+	charges = st.get("charges", [])
+	results = st.get("results", [])
+	uses = st.get("uses", {})
+	ready_at = st.get("ready_at", {})
+	open = st.get("open", {})
+
+
+## Results a team sees: its own surveys, and surveys of it.
+func seen_by(team: int) -> Array:
+	return results.filter(func(r): return int(r.by) == team or int(r.on) == team)
+
+
+## Ship ids the team sees exactly through a stage-3 survey of its own.
+func exact_for(team: int) -> Dictionary:
+	var out := {}
+	for r in results:
+		if int(r.by) == team:
+			for e in r.get("exact", []):
+				out[int(e[0])] = true
+	return out
+
+
+## A third survey by `team` of `on` is up: it sees on's Core exactly.
+func sees_core(team: int, on: int) -> bool:
+	return results.any(func(r): return int(r.by) == team and int(r.on) == on and int(r.stage) >= 3)
+
+
+## Status lines for the HUD: [[text, team colour index, how the big notice of
+## the same news starts]]. Short on an open map: the map itself shows the
+## place, and the narrow column beside it holds one row.
+func lines_for(team: int, on_map := false) -> Array:
+	var out := []
+	for c in charges:
+		var left := ceili(float(c.ends) - rules.clock)
+		if int(c.on) == team:
+			out.append(["%s IS SEARCHING FOR YOU · %s%d s" % [Clarity.TEAM_NAMES[int(c.by) % 4], "" if on_map else "result in ", left], int(c.by), "%s IS SEARCHING" % Clarity.TEAM_NAMES[int(c.by) % 4]])
+		elif int(c.by) == team:
+			out.append(["DEEP SURVEY of %s · %s%d s" % [Clarity.TEAM_NAMES[int(c.on) % 4], "" if on_map else "result in ", left], int(c.on), ""])
+	for r in results:
+		var left := ceili(float(r.until) - rules.clock)
+		var km := 0
+		for a in r.areas:
+			km = maxi(km, roundi(float(a.r) / 1000.0))
+		if int(r.on) == team:
+			if int(r.stage) >= 3:
+				out.append(["%s SEES WHERE YOU ARE · %d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], left], int(r.by), "%s SEES WHERE" % Clarity.TEAM_NAMES[int(r.by) % 4]])
+			else:
+				out.append(["%s KNOWS YOUR AREA · %s%d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], "" if on_map else "to %d km, " % km, left], int(r.by), "%s KNOWS YOUR" % Clarity.TEAM_NAMES[int(r.by) % 4]])
+		elif int(r.by) == team:
+			out.append(["%s is on your maps · %d s left%s" % [Clarity.TEAM_NAMES[int(r.on) % 4], left, "" if on_map else " · M: maps"], int(r.on), "%s FOUND" % Clarity.TEAM_NAMES[int(r.on) % 4]])
+	return out

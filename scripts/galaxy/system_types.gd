@@ -92,7 +92,7 @@ const T := {
 
 	# --- Odd ----------------------------------------------------------------
 	"dwarf": {"name": "White dwarf", "group": "odd", "real": "the cooling core left by a sun-like star (e.g. Sirius B)", "weight": 8, "home": false, "mood": "white_dwarf",
-		"tldr": "Cold, dim, Lumen rings",
+		"tldr": "Cold, dim, ore in rings",
 		"desc": "A tiny white-hot cinder. Its light is weak and space is cold: thrusters push 20% less. Crystal spires ring the star.",
 		"star": Color("cfe6ff"), "light": 0.35,
 		"body": {"r": 140.0, "kill": 2.5, "heat": 9.0, "dps": 70.0, "harvest": {"volatiles_ore": 0.3, "ferrite_ore": 0.3}, "kind": "star", "g": 40.0},
@@ -123,7 +123,7 @@ const T := {
 	# --- Hostile ------------------------------------------------------------
 	"blue_giant": {"name": "Blue giant", "group": "hostile", "real": "a hot O/B-type giant (e.g. Rigel)", "weight": 6, "home": false, "mood": "pulsar",
 		"tldr": "Scorching, deadly, richest sun",
-		"desc": "A huge blue-white star. Its corona and heat band reach far and burn hard. Radiation drains shields anywhere within 10 km. Harvesting it pays the most of any star, if you survive the setup.",
+		"desc": "A huge blue-white star. Its corona and heat band reach far and burn hard. Radiation reaches wide round it: it drains shields, then hurts crew. Harvesting it pays the most of any star, if you survive the setup.",
 		"star": Color("bcd4ff"), "light": 1.6,
 		"body": {"r": 3500.0, "kill": 1.2, "heat": 3.3, "dps": 140.0, "harvest": {"volatiles_ore": 1.2, "ferrite_ore": 0.6}, "kind": "star", "g": 11.0},
 		"pockets": [14, 20], "mats": {"lumen": 5, "ferrite": 3, "exotics": 1},
@@ -238,7 +238,7 @@ const T := {
 	"planetary_nebula": {"name": "Planetary nebula", "group": "odd", "weight": 5, "home": false, "mood": "nebula",
 		"real": "the glowing gas shell a dying sun-like star throws off around its white dwarf (e.g. the Ring and Cat's Eye nebulae)",
 		"tldr": "Glowing shell, hot core",
-		"desc": "A dying star's shed outer layers glow as a shell around the tiny, very hot white dwarf left behind. Inside the shell sensors are cut to 600 m; the core's ultraviolet radiation strips shields close in. Rich in gas.",
+		"desc": "A dying star's shed outer layers glow as a shell around the tiny, very hot white dwarf left behind. Inside the shell sensors are cut to 600 m; the core's glare drains shields close in. Rich in gas.",
 		"star": Color("d8f0ff"), "light": 0.7,
 		"body": {"r": 120.0, "kill": 3.0, "heat": 14.0, "dps": 80.0, "harvest": {"volatiles_ore": 0.6}, "kind": "star", "g": 40.0},
 		"pockets": [14, 20], "mats": {"volatiles": 4, "lumen": 4, "ferrite": 2},
@@ -415,7 +415,7 @@ const META := {
 }
 const RARITY_WEIGHT := {"common": 10.0, "uncommon": 5.0, "rare": 2.0, "very_rare": 0.7, "legendary": 0.25, "never": 0.0}
 const RARITY_WORD := {"common": "Common", "uncommon": "Uncommon", "rare": "Rare", "very_rare": "Very rare", "legendary": "Legendary", "never": "Only made in a match"}
-const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "PLAYABLE", "VERY DANGEROUS", "LETHAL"]
+const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "RISKY", "VERY DANGEROUS", "LETHAL"]
 
 
 ## Start help for teams whose home is a rougher system (G, 2026-12-10):
@@ -501,15 +501,16 @@ const ROCK_KINDS := {
 	"neutronium": {"name": "Neutron-star crust", "mat": "neutronium", "amount": 0.3, "shape": "shard", "bright": 0.2, "tint": Color("a8b0c0"), "crystals": true},
 }
 
-## Rare matter only extreme systems hold (G: resources that unlock broken or
-## cheap parts, or sell for big money). The economy thread decides what they
-## buy (specs/rare-matter-plan.md); until then no rock holds them (GalaxyGen._usable_ore)
-## and the notes do not name them.
+## Rare matter (G: resources that unlock broken or cheap parts, or sell for big
+## money). Today it sells; the fabricator comes next (specs/rare-matter-plan.md).
+## The prices are Merchants' before its demand moves (econ_test checks them).
 const RARE_MATTER := {
-	"heavy_metals": {"name": "Heavy metals", "line": "r-process gold and platinum: sells for a fortune."},
-	"neutronium": {"name": "Neutronium", "line": "Neutron-star crust: absurdly dense armour, rare parts."},
-	"axion_condensate": {"name": "Axion condensate", "line": "Boson-star field caught in a shield: rare parts, sells high."},
-	"strange_matter": {"name": "Strange matter", "line": "Quark matter: rare parts, huge prices. Needs a shield up to carry: unshielded it eats the hold."},
+	"heavy_metals": {"name": "Heavy metals", "line": "Gold and platinum. Mine it, sell it at an Exchange: about 16 Scrip a piece."},
+	"neutronium": {"name": "Neutronium", "line": "Neutron-star crust. Mine it, sell it at an Exchange: about 27 Scrip a piece."},
+	"exotics": {"name": "Exotic matter", "line": "Grown in geodes. Mine it, sell it at an Exchange: about 40 Scrip a piece."},
+	"axion_condensate": {"name": "Axion condensate", "line": "Found in caches. Sells at an Exchange: about 60 Scrip a piece."},
+	"antimatter": {"name": "Antimatter", "line": "Found in caches. Sells at an Exchange: about 80 Scrip a piece."},
+	"strange_matter": {"name": "Strange matter", "line": "Quark matter: about 108 Scrip a piece at an Exchange. Only carry it with a shield up: unshielded it eats the hold."},
 }
 ## Material -> rock kinds that can hold it (pocket picks one).
 const KINDS_FOR := {"ferrite": ["iron", "veined"], "volatiles": ["carbon", "ice"], "lumen": ["crystal"],
@@ -521,11 +522,11 @@ const KINDS_FOR := {"ferrite": ["iron", "veined"], "volatiles": ["carbon", "ice"
 const FEATURES := {
 	"nebula_emission": {"name": "Emission nebula", "line": "Sensors 600 m inside; hides fleets from afar."},
 	"nebula_dark":     {"name": "Dark nebula (Bok globule)", "line": "Ships inside can't be seen past 300 m: ambush or escape."},
-	"nebula_ion":      {"name": "H II region", "line": "Ionised hydrogen: drains shields inside."},
+	"nebula_ion":      {"name": "Ion nebula (H II region)", "line": "Ionised hydrogen: shields recharge slower inside."},
 	"ion_storm":       {"name": "Plasma storm", "line": "Drifting magnetised plasma: discharges switch parts off, drain shields."},
 	"dust":            {"name": "Dust cloud", "line": "Drag: top speed -40%; grit hurts above 40 m/s."},
 	"comet":           {"name": "Comet", "line": "Fast icy body: the nucleus kills, the tail gives Volatiles."},
-	"radiation":       {"name": "Radiation hotspot", "line": "Hurts crew in rooms no shield covers."},
+	"radiation":       {"name": "Radiation", "line": "Drains shields, then hurts crew."},
 	"antimatter":      {"name": "Antimatter trap", "line": "A derelict containment holding antihydrogen: one shot and it annihilates in a huge blast."},
 	"dark_knot":       {"name": "Dark matter clump", "line": "Hypothetical dark matter subhalo: an invisible gravity well, seen only by the lensing of stars behind it."},
 	"cosmic_string":   {"name": "Cosmic string", "line": "Hypothetical crack in spacetime from the early universe: crossing it cuts through a ship; along it, pulse runs faster."},
@@ -569,7 +570,8 @@ const EFFECTS := {
 	"dark":      {"name": "Starless dark", "line": "No light: ships show only by their own glow; sensors halved."},
 	"strangelets": {"name": "Strangelet wind", "line": "Everywhere: the star-facing shield drains slowly; no shield there = parts convert."},
 	"strange_bursts": {"name": "Strangelet bursts", "line": "Warned bursts from the star: a strong star-facing shield or a planet's shadow, or parts convert."},
-	"radiation": {"name": "Hard radiation", "line": "Within 10 km of the star shields drain slowly."},
+	"radiation": {"name": "Star glare", "line": "Within 10 km of the star shields drain slowly. It never hurts crew."},
+	"radiation_zone": {"name": "Radiation", "line": "Wide round the star: drains shields, faster toward it, then hurts crew."},
 	"flares":    {"name": "Stellar flares", "line": "Random flares (60 s warning) hit the side facing the star: a strong shield there takes it, else parts switch off and burn. Hide in a planet's or big rock's shadow."},
 	"wind":      {"name": "Stellar wind", "line": "Constant push outward, stronger near the star."},
 	"pulsar":    {"name": "Pulsar beam", "line": "A sweeping beam in the plane strips shields and power. Fly above or below the plane."},
@@ -585,7 +587,7 @@ const EFFECTS := {
 	"novae":     {"name": "Novae", "line": "Random novae (60 s warning): a system-wide blast five times a flare. Hide in a planet's or big rock's shadow."},
 	"lbv":       {"name": "Giant eruptions", "line": "Random eruptions (60 s warning): a heat wall and flying rock through the whole system."},
 	"jets":      {"name": "Relativistic jets", "line": "Two jets sweep slowly around the poles: touching one is instant death."},
-	"hot_radiation": {"name": "Lethal radiation", "line": "Shields drain everywhere in the system; crew in rooms without shield cover take damage."},
+	"hot_radiation": {"name": "Radiation everywhere", "line": "In the whole system: drains shields, then hurts crew."},
 	"retrograde": {"name": "Retrograde worlds", "line": "Worlds orbit backwards during the match (captured long ago): moving obstacles."},
 	"boson": {"name": "Boson star", "line": "An invisible, transparent mass at the centre: you can fly into it; its pull weakens toward the middle."},
 	"bosenova": {"name": "Bosenova", "line": "Now and then the boson star collapses and blasts outward (warned): be outside it."},

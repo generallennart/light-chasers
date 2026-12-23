@@ -104,7 +104,7 @@ const COURSES := [
 			"cards": [
 				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
 				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
-				["ION STORMS", "Lightning switches parts off: ION HIT. Get out and they come back.", "ion"],
+				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back.", "ion"],
 				["RADIATION", "Drains your shields, then hurts your crew. Cross it fast.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
 				["WHAT KILLS YOU", "Stars burn you; black holes pull you in, no way back. JET or PULSAR BEAM with an arrow: follow the arrow now.", "away"],

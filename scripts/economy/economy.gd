@@ -32,6 +32,7 @@ var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
 var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
+var home: HomeMarket = null      # passive Scrip and the base's own market (off by default, see home_market.gd)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
@@ -54,11 +55,13 @@ func _init(the_arena: Node) -> void:
 	arena = the_arena
 	name = "Economy"
 	current = self
+	Supply.warhead_at_dock = true
 
 
 func _exit_tree() -> void:
 	if current == self:
 		current = null
+		Supply.warhead_at_dock = false
 
 
 func _ready() -> void:
@@ -310,7 +313,7 @@ func _count(team: int, key: String, amount: float) -> void:
 ## A chunk of ore broke free of a rock (Asteroids): it floats as a pickup.
 func on_rock_mined(by: Node, material: String, units: float) -> void:
 	if by != null:
-		_count(by.team, "mined", units * EconDefs.MATERIALS.get(material, {"value": 1}).value)
+		_count(by.team, "mined", units * EconDefs.ore_info(material).value)
 
 
 ## Nothing more goes in: the last pickup was refused and no square came free
@@ -853,8 +856,12 @@ func quote_design(team: int, d: Dictionary) -> Dictionary:
 func _plan(team: int, d: Dictionary) -> Dictionary:
 	var have := team_refined(team)
 	var order := []
+	var free_hatch := true   # as in EconDefs.design_cost, or the price shown would not be enough
 	for i in d.cells.size():
 		if d.cells[i].size() > 7 and d.cells[i][7]:
+			continue
+		if d.cells[i][0] == "hatch" and free_hatch:
+			free_hatch = false
 			continue
 		if d.cells[i][0] in EconDefs.CRITICAL:
 			order.push_front(i)
@@ -1229,6 +1236,8 @@ func _spawn_bases() -> void:
 		merchants = Merchants.new(self)
 		merchants.setup(g, hash(g.system(0).name))
 		haulers = Haulers.new(self, merchants)
+		if HomeMarket.switched_on():
+			home = HomeMarket.new(self)
 		finds = Finds.new(self)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
@@ -1684,6 +1693,31 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
+## Trade at your own base (home_market.gd): n units of a kind, or with
+## `design` everything that ship still needs.
+@rpc("any_peer", "call_local", "reliable")
+func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void:
+	if not multiplayer.is_server() or home == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	if home.base_of(c.team) == null:
+		_tell(peer, "Your base has no working dock: no trade")
+	elif design != "":
+		var got := home.buy_rest(c.team, design) if DesignLib.has(design) else 0.0
+		_tell(peer, ("Bought %d value of materials" % int(got)) if got > 0.0 else "Not enough Scrip or storage room")
+	elif buy:
+		var got := home.buy(c.team, kind, n)
+		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+	else:
+		var pay := home.sell(c.team, kind, n)
+		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+
+
 func _tell(peer: int, text: String) -> void:
 	if peer > 0 and (peer in multiplayer.get_peers() or peer == multiplayer.get_unique_id()):
 		view.notice.rpc_id(peer, text)
@@ -1692,7 +1726,16 @@ func _tell(peer: int, text: String) -> void:
 # --- Host tick and sync ------------------------------------------------------------
 
 ## Passive base income: the first base with a working dock earns a trickle.
+## With `home` on it is Scrip instead (home_market.gd); only the starting bank
+## still owed follows as material.
 func _step_income(delta: float) -> void:
+	if home:
+		home.step(delta)
+		for t in players_seen.size():
+			var b := home.base_of(t)
+			if b != null:
+				_pay_bank(b)
+		return
 	var per_s: float = float(EconDefs.knob("econ_base_income", EconDefs.BASE_INCOME_PER_MIN)) / 60.0 * delta
 	if per_s <= 0.0:
 		return
@@ -1739,6 +1782,8 @@ func step(delta: float) -> void:
 	if _spill_clock > 1.0:
 		_spill_clock = 0.0
 		_step_wrecks()
+		if finds:
+			finds.step()
 		_clear_paid()
 		if merchants:
 			merchants.auto_turn_in()
@@ -1774,4 +1819,7 @@ func _snapshot() -> Dictionary:
 		mend[id] = _mend_time() - _mend[id]
 	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
-		"merchants": merchants.snapshot() if merchants else {}}
+		"merchants": merchants.snapshot() if merchants else {},
+		"finds": finds.snapshot() if finds else [],
+		"home": home.snapshot() if home else {},
+		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

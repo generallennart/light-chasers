@@ -125,6 +125,9 @@ void fragment() {
 			// The beam: white-hot, sharp edged, plasma racing outward in it.
 			lum = smoothstep(0.0, 0.3, face) * (0.5 + 0.6 * min(k, 1.5)) * on;
 			col = mix(vec3(0.55, 0.75, 1.0), vec3(1.0, 0.99, 0.97), smoothstep(0.1, 0.75, face));
+			// The eye stops down as it passes close by: still the brightest thing
+			// there, never a white sheet over half the view.
+			lum *= mix(0.42, 1.0, smoothstep(250.0, 1400.0, length(VERTEX)));
 		}
 	}
 	ALBEDO = col * lum * strength * vis;

@@ -191,6 +191,7 @@ static func burst(arena: Node, peer: int) -> void:
 		return
 	var here: Vector3 = arena.avatar_pos[peer][1]
 	arena.log_event("race_burst", {"peer": peer})
+	arena._race_burst.rpc(w[0], here, int(arena.crew[peer].team))
 	for p in arena.crew.keys():
 		var c: Dictionary = arena.crew[p]
 		if p == peer or c.team == arena.crew[peer].team or int(c.get("walk", 0)) != w[0] or not arena.avatar_pos.has(p) or c.get("covered", false):

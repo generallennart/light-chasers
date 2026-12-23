@@ -1433,7 +1433,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if all:
 		_draw_skills(e, tx + 4.0, r.position.y + 26.0)
 		return
-	var where: String = e.where if e.where != "" else "ABOARD"
+	var where: String = e.where if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.job != "" and e.seat == "":
@@ -1578,7 +1578,7 @@ func _deck_word(t) -> String:
 ## NO MISSILES, NO SHELLS, NO BATTERY; with "1 of 6" in front when only some of the
 ## row's stores of that kind are out. The plate says the same words.
 func _empty_word(g: Dictionary) -> String:
-	for what: String in ["missiles", "bombs", "shells", "battery"]:
+	for what: String in ["missiles", "warheads", "bombs", "shells", "battery"]:
 		var c := _supply_count(g, what)
 		if c[2] > 0:
 			var w: String = "NO " + str(what).to_upper()
@@ -1591,12 +1591,16 @@ func _empty_word(g: Dictionary) -> String:
 func _no_spares(what: String) -> bool:
 	if what == "battery" or Storage.current == null or _ship == null:
 		return false
-	return Storage.current.count(_ship, "rocket" if what == "missiles" else "shell") < 1.0
+	if what == "warheads" and Supply.warhead_at_dock:
+		return true   # never a hand load: the dock loads it
+	return Storage.current.count(_ship, "shell" if what == "shells" else "rocket") < 1.0
 
 
 ## Whether a dock (or the skirmish start) would give this ship such rounds.
 func _could_carry(what: String) -> bool:
-	var kind := "rocket" if what == "missiles" else "shell"
+	if what == "warheads" and Supply.warhead_at_dock:
+		return true
+	var kind := "shell" if what == "shells" else "rocket"
 	var want: Dictionary = Economy.current.spares_for(_ship) if Economy.current != null else Storage.current.stock_targets(_ship)
 	return float(want.get(kind, 0.0)) >= 1.0
 
@@ -1721,7 +1725,7 @@ func _sys_lines(g: Dictionary) -> Array:
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.
 	var src := SupplyBars.source_name(_ship)
-	for what: String in ["battery", "missiles", "bombs", "shells"]:
+	for what: String in ["battery", "missiles", "warheads", "bombs", "shells"]:
 		var c := _supply_count(g, what)
 		if c[3] == 0:
 			continue

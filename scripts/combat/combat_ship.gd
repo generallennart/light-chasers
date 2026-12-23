@@ -464,6 +464,8 @@ func respawn_state() -> Dictionary:
 			_rs.left = 1.0 if _rs.progress >= 0.0 else -1.0
 			_rs.waiting = int(RespawnBed.DEV_STATE[1]) + (1 if _rs.left >= 0.0 else 0)
 	return _rs
+
+
 var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
 var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
 
@@ -1060,6 +1062,8 @@ func health_fraction() -> float:
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
+	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
+		arena_node.part_broke(self, i)
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
@@ -2381,15 +2385,15 @@ func _set_ruin(i: int, q: int) -> void:
 
 
 ## Every peer: a strange warhead converted the ship. Every part is dead
-## (the host's _check_destroyed then ends it) and the hull glows violet.
+## (the host's _check_destroyed then ends it); ArtFx.strange_death draws it.
 @rpc("authority", "call_local", "reliable")
-func _strange_erase() -> void:
+func _strange_erase(at: Vector3, by: int) -> void:
+	set_meta("erased", true)   # every peer: its death is a vanishing, not a blast
+	set_meta("erased_at", to_local(at))
+	if arena_node:
+		arena_node.strange_heard(self, at, by)
 	for i in hp.size():
 		hp[i] = 0.0
-	for m in _mats:
-		m.emission_enabled = true
-		m.emission = Color("b388ff")
-		m.emission_energy_multiplier = 1.2
 
 
 ## Every peer: part i is destroyed, it flies off and leaves a hole.
@@ -2637,7 +2641,8 @@ func _check_destroyed(arena: Node) -> void:
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
 	# room shuts things down, only wrecking the whole structure ends it.
 	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
-	if health_fraction() < (Outpost.WRECKED_BELOW if design.get("base", false) else 0.35) or heart_gone:
+	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else health_fraction() < 0.35
+	if wrecked or heart_gone:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)

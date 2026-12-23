@@ -5627,14 +5627,36 @@ func _save() -> bool:
 	return true
 
 
+var _delete_dlg: AskBox
+var _delete_what := ""
+
+
+## Asks first: a saved ship is somebody's evening (hand play 2026-12-23).
 func _delete() -> void:
 	if DesignLib.is_preset(design_name):
 		_say("Presets can't be deleted.")
 		return
-	DesignLib.delete(design_name)
+	if not DesignLib.has(design_name):
+		_say("%s is not saved, so there is nothing to delete." % design_name)
+		return
+	if _delete_dlg == null:
+		_delete_dlg = AskBox.new()
+		_ui.add_child(_delete_dlg)
+		_delete_dlg.answered.connect(_delete_answer)
+	_delete_what = design_name
+	_delete_dlg.ask("Delete %s?" % design_name, "It leaves your saved ships for good.\nIt stays open here until you load another one.",
+		[["keep", "Keep it"], ["delete", "Delete"]], "keep")
+
+
+func _delete_answer(a: String) -> void:
+	if a != "delete":
+		_say("Kept %s." % _delete_what)
+		return
+	DesignLib.delete(_delete_what)
 	_refresh_lists()
+	_unsaved_pick()   # the list names the ship on the grid, never another one
 	_saved_code = ""
-	_say("Deleted %s from your saved designs (still open here)." % design_name)
+	_say("Deleted %s from your saved designs (still open here)." % _delete_what)
 
 
 func _copy_code() -> void:
@@ -6692,7 +6714,30 @@ func _selftest_run5(fails: Array) -> void:
 	_do_undo()
 	if not _is_unsaved():
 		fails.append("a change after saving does not count as unsaved")
-	DesignLib.delete("Selftest Unsaved")
+	# G. Delete asks, Enter and Esc keep the ship, and the list never names
+	# another ship afterwards.
+	for kc in [KEY_ENTER, KEY_ESCAPE]:
+		_delete()
+		if _delete_dlg == null or not _delete_dlg.visible:
+			fails.append("Delete does not ask")
+			break
+		var ev := InputEventKey.new()
+		ev.keycode = kc
+		ev.physical_keycode = kc
+		ev.pressed = true
+		get_viewport().push_input(ev)
+		await get_tree().process_frame
+		if _delete_dlg.visible or not DesignLib.has("Selftest Unsaved"):
+			fails.append("%s in the delete question did not keep the ship" % OS.get_keycode_string(kc))
+	_delete()
+	_delete_dlg.answer("delete")
+	if DesignLib.has("Selftest Unsaved") or cells.is_empty() or not _is_unsaved():
+		fails.append("Delete: the ship is still saved, or gone from the grid")
+	if _load_pick.selected != -1 or not _load_pick.text.begins_with(design_name):
+		fails.append("after Delete the list says '%s', the grid holds %s" % [_load_pick.text, design_name])
+	_delete()
+	if _delete_dlg.visible:
+		fails.append("Delete asks about a ship that is not saved")
 	_cfg_set("last_saved", last)
 	_more_btn.button_pressed = false
 	_new()

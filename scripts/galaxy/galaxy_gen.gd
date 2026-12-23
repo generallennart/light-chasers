@@ -319,6 +319,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				nrng.seed = hash([seed_value, o.id, "strangelets"])
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
 				o.features[-1]["drifted"] = true
+	_even_ore(g, settings)
 	for s in g.systems:
 		_stand_belts(s, seed_value)
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
@@ -340,28 +341,200 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if not s.has("tangle") and s.type != "quiet_nebula":
 			_clear_arrivals(s)
 	_usable_ore(g)
+	_place_finds(g)
 	for s in g.systems:
 		s["info"] = _info(g, s)
 	return g
 
 
-## Mining lasers cut Ferrite and Volatiles only, and no part needs another
-## material, but one ore rock in four held something else (counted 23 Dec 2026).
-## They keep their place, size and kind and hold one of the two instead.
-## Strange matter stays as it is: a hazard, not ore.
+## What a home's ore counts for: its fields, rich ones double. Strange matter
+## is a hazard, not ore.
+static func home_ore(s: Dictionary) -> int:
+	var sum := 0
+	for p in s.pockets:
+		if str(p.material) != "strange_matter":
+			sum += 2 if p.rich else 1
+	return sum
+
+
+## What the rocks of a home hold together.
+static func home_yield(s: Dictionary) -> float:
+	var sum := 0.0
+	for r in s.rocks:
+		if str(r[2]) not in ["", "strange_matter"]:
+			sum += float(r[3])
+	return sum
+
+
+## Fair homes (vision: twice the ore decides a match): the richest home has at
+## most HOME_ORE times the ore of any other. A poorer home gets copies of
+## fields the richest one has, at the same place seen from its own Outpost
+## where that is free; nobody loses any.
+const HOME_ORE := 1.5
+static func _even_ore(g: Dictionary, settings: Dictionary) -> void:
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty())
+	if homes.size() < 2:
+		return
+	var best: Dictionary = homes[0]
+	for s in homes:
+		if home_ore(s) > home_ore(best):
+			best = s
+	var from: Array = best.pockets.filter(func(p): return str(p.material) != "strange_matter")
+	var back := Basis(Vector3.UP, -float(best.get("_turn", 0.0)))
+	for s in homes:
+		var lack := ceili(home_ore(best) / HOME_ORE) - home_ore(s)
+		if lack <= 0:
+			continue
+		var rng := RandomNumberGenerator.new()   # own dice: nothing else in the galaxy moves
+		rng.seed = hash([int(g.seed), int(s.id), "even ore"])
+		var b := Basis(Vector3.UP, float(s.get("_turn", 0.0))) * back
+		var near := star_reach(s) + 1500.0
+		var order: Array = range(from.size())
+		_shuffle(rng, order)
+		for k in order:
+			if lack <= 0:
+				break
+			var f: Dictionary = from[k]
+			var at: Vector3 = b * (f.pos as Vector3) * (radius_of(s) / radius_of(best))
+			if at.length() < near or not is_free(s, at, 250.0):
+				at = _free_point(s, rng, near, maxf(near + 3000.0, 17000.0 * _k(s)), 250.0)
+			_add_pocket(s, rng, at, str(f.material), f.rich, int(f.count), settings, TYPES[s.type])
+			lack -= 2 if f.rich else 1
+	# As many fields can still hold a fifth of the ore: then each rock of the
+	# poorer home holds more.
+	var most := 0.0
+	for s in homes:
+		most = maxf(most, home_yield(s))
+	for s in homes:
+		var own := home_yield(s)
+		if own > 0.0 and own * HOME_ORE < most:
+			for r in s.rocks:
+				if str(r[2]) != "strange_matter":
+					r[3] = float(r[3]) * most / (own * HOME_ORE)
+
+
+## Every ore rock holds something a laser can cut and a base or an Exchange
+## takes: Ferrite, Volatiles or rare matter (one ore rock in four held nothing
+## of use, counted 23 Dec 2026). Rocks of the old materials keep their place,
+## size and kind and hold one of the two. Homes hold no rare matter: a rare
+## home rock would be luck, not play.
 static func _usable_ore(g: Dictionary) -> void:
 	for s in g.systems:
+		var home: bool = not s.homes.is_empty()
 		for r in s.rocks:
-			r[2] = _usable(str(r[2]), int(r[5]))
+			r[2] = _usable(str(r[2]), int(r[5]), home)
+			if Items.is_rare(r[2]):
+				r[3] = rare_amount(float(r[1]), r[2])
 		for i in s.pockets.size():
-			s.pockets[i].material = _usable(str(s.pockets[i].material), i)
+			s.pockets[i].material = _usable(str(s.pockets[i].material), i, home)
 
 
 ## A pocket stays one material: a third of the crystal ones turn to Volatiles.
-static func _usable(m: String, pocket: int) -> String:
-	if m == "" or m == "strange_matter" or EconDefs.MATERIALS.has(m):
+static func _usable(m: String, pocket: int, home := false) -> String:
+	if m == "" or EconDefs.MATERIALS.has(m) or (Items.is_rare(m) and not home):
 		return m
 	return "volatiles" if m == "biomass" or (m == "lumen" and pocket % 3 == 0) else "ferrite"
+
+
+## Pieces of rare matter in a rock: RARE_ROCK_WORTH times the value of the
+## Ferrite in a rock of that size, at least one, always whole.
+static func rare_amount(rad: float, m: String) -> float:
+	var value := minf(EconDefs.RARE_ROCK_MAX, _amount(rad, false, "ferrite", {}) * EconDefs.RARE_ROCK_WORTH)
+	return maxf(1.0, roundf(value / float(Items.KINDS[m].value)))
+
+
+## Finds (scripts/economy/finds.gd): one to three wrecks, caches or abandoned
+## ships per galaxy, never at a home, each beside an ore field that does not
+## hurt. And every galaxy of three or more systems holds at least one source of
+## the really rare kinds, a rock field or a big cache, a different one from
+## match to match (vision, 23 Dec: findable by scouting).
+const FINDS := [1, 3]
+const REALLY_RARE := ["heavy_metals", "neutronium", "axion_condensate", "antimatter", "strange_matter"]
+
+static func _place_finds(g: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([int(g.seed), "finds"])
+	var far: Array = g.systems.filter(func(s): return s.homes.is_empty() and not s.has("tangle") and not _safe_pockets(s).is_empty())
+	for s in g.systems:
+		s["finds"] = []
+	if far.is_empty():
+		return
+	for k in rng.randi_range(FINDS[0], FINDS[1]):
+		var kind: String = ["cache", "derelict", "half_ship"][_pick_index(rng, [5, 3, 2])]
+		_add_find(far[rng.randi() % far.size()], rng, kind, 0)
+	if g.systems.size() < 3 or not rare_sources(g).is_empty():
+		return
+	var s: Dictionary = far[rng.randi() % far.size()]
+	var roll := rng.randi() % 3
+	if roll == 2:
+		_add_find(s, rng, "cache", 3)
+		return
+	# One of its ore fields holds something better.
+	var m: String = ["neutronium", "heavy_metals"][roll]
+	var spots := _safe_pockets(s)
+	var pk: int = spots[rng.randi() % spots.size()]
+	s.pockets[pk].material = m
+	s.pockets[pk].kind = ST.KINDS_FOR[m][0]
+	for r in s.rocks:
+		if int(r[5]) == pk and str(r[2]) != "":
+			r[2] = m
+			r[6] = ST.KINDS_FOR[m][0]
+			r[3] = rare_amount(float(r[1]), m)
+
+
+static func _pick_index(rng: RandomNumberGenerator, weights: Array) -> int:
+	var roll := rng.randi() % int(weights.reduce(func(a, b): return a + b))
+	for i in weights.size():
+		roll -= int(weights[i])
+		if roll < 0:
+			return i
+	return 0
+
+
+static func _safe_pockets(s: Dictionary) -> Array:
+	var with_ore := {}
+	for r in s.rocks:
+		if str(r[2]) != "":
+			with_ore[int(r[5])] = true
+	return with_ore.keys().filter(func(k): return k >= 0 and k < s.pockets.size() and not _find_hurts(s, s.pockets[k].pos))
+
+
+## A find must still be there when someone comes: not where ore hurts, and not
+## in a meteor field.
+static func _find_hurts(s: Dictionary, pos: Vector3) -> bool:
+	return pocket_hurts(s, pos) or s.get("storms", []).any(func(st): return pos.distance_to(st.pos) < float(st.radius) + 300.0)
+
+
+## tier 0 = by how hostile the system is.
+static func _add_find(s: Dictionary, rng: RandomNumberGenerator, kind: String, tier: int) -> void:
+	var spots := _safe_pockets(s)
+	var at: Vector3 = s.pockets[spots[rng.randi() % spots.size()]].pos
+	var side := Vector3(rng.randf_range(-1, 1), 0.0, rng.randf_range(-1, 1)).normalized()
+	if side.length() < 0.5:
+		side = Vector3.RIGHT
+	for d in [500.0, 700.0, -500.0, -700.0, 350.0]:
+		if not _find_hurts(s, at + side * d):
+			at += side * d
+			break
+	if tier == 0:
+		tier = clampi(int(ceil(ST.hostility(s.type) / 2.0)), 1, 3)
+	s.finds.append({"kind": kind, "pos": at, "tier": tier, "seed": rng.randi(), "sys": int(s.id)})
+
+
+## [[system id, what]] of every source of the really rare kinds.
+static func rare_sources(g: Dictionary) -> Array:
+	var out := []
+	for s in g.systems:
+		var seen := {}
+		for r in s.rocks:
+			if str(r[2]) in REALLY_RARE:
+				seen[r[2]] = true
+		for m in seen:
+			out.append([int(s.id), m])
+		for f in s.get("finds", []):
+			if f.kind == "cache" and int(f.tier) == 3:
+				out.append([int(s.id), "cache"])
+	return out
 
 
 ## Meteor fields: [{pos (local), radius, rate (meteors per minute per ship)}].
@@ -4055,9 +4228,12 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 	var t: Dictionary = TYPES[s.type]
 	var by_mat := {}
 	var total := 0.0
+	var rare_here := {}
 	for r in s.rocks:
+		if Items.is_rare(str(r[2])):
+			rare_here[str(r[2])] = true
 		if not EconDefs.MATERIALS.has(r[2]):
-			continue   # plain, or nothing a laser can cut
+			continue   # plain or rare matter (a line of its own)
 		by_mat[r[2]] = float(by_mat.get(r[2], 0.0)) + float(r[3])
 		total += float(r[3])
 	for gc in s.gas:
@@ -4095,8 +4271,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 	elif st.kind == "white_hole":
 		hazards.append(["Core", "Instant death within %.1f km." % (st.kill / 1000.0)])
 	var base_hazards := hazards.size()   # star-level ones, shown before a system is scouted
-	for e in t.effects:
-		hazards.append([ST.EFFECTS[e].name, ST.EFFECTS[e].line])
+	for e: String in t.effects:
+		var k := "radiation_zone" if e == "radiation" and GIANT_RAD.has(str(s.type)) else e
+		hazards.append([ST.EFFECTS[k].name, ST.EFFECTS[k].line])
 	if s.has("devour_at"):
 		hazards.append(["Devoured", "Everything here falls in within about %d min; then the pull reaches across the whole system (lone black hole)." % int(float(s.devour_at) / 60.0)])
 	if not s.planets.is_empty() or st.g > 0.0:
@@ -4141,8 +4318,8 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 	elif nests > 0 or pir > 0.0:
 		pirates = "%s (%d nest%s)" % [level(pir * 2.0, ["None", "Low", "Medium", "High", "Very high"]), nests, "" if nests == 1 else "s"]
 	var rare_lines: Array = []
-	for m in mats:
-		if ST.RARE_MATTER.has(m):
+	for m in Items.RARE:
+		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
 	return {"tldr": str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),

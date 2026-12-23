@@ -38,6 +38,9 @@ func _ready() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-1.0, 0.5, 0)
 	sun.light_energy = 1.1
+	if _arg("dark", "") != "":   # a room without power
+		sun.light_energy = 0.08
+		e.ambient_light_energy = 0.12
 	sun.shadow_enabled = true
 	root.add_child(sun)
 	var floor_m := StandardMaterial3D.new()
@@ -80,6 +83,10 @@ func _ready() -> void:
 		cam.size = races.size() * 6.6 * 0.5625
 	cam.look_at_from_position(Vector3(0, 0.85, 0) + dir.normalized() * 30.0, Vector3(0, 0.85, 0))
 	cam.make_current()
+	if _arg("film", "") != "":
+		await _film(root, team)
+		get_tree().quit()
+		return
 	for i in 8:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -89,12 +96,51 @@ func _ready() -> void:
 	get_tree().quit()
 
 
+## --film=1 with --write-movie X.avi --fixed-fps 30 --view=crew: both drones walk
+## across, do their work, lose their power and get it back, and fall apart.
+func _film(root: Node3D, team: int) -> void:
+	for c in root.get_children():
+		if c is Node3D and not (c is Light3D or c is Camera3D or c is WorldEnvironment or c is MeshInstance3D):
+			c.queue_free()
+	var figs := [WalkerArt.figure(team, "mend"), WalkerArt.figure(team, "watch")]
+	for k in 2:
+		root.add_child(figs[k])
+		figs[k].rotation.y = -PI / 2.0
+	var gone := 0.0
+	for f in 330:
+		var t := f / 30.0
+		var state := "walk" if t < 2.4 else ("work" if t < 5.0 else ("off" if t < 7.0 else ("stand" if t < 8.0 else "gone")))
+		if state == "walk":
+			gone += BayDrones.PACE / 30.0
+		for k in 2:
+			if f == 240:
+				WalkerArt.fall_apart(figs[k])
+			elif state != "gone":
+				figs[k].position = Vector3(gone - 5.5, 0.9, -1.2 + 2.4 * k)
+				WalkerArt.pose(figs[k], ["mend", "aim"][k] if state == "work" else state, t, gone, 1.0 / 30.0)
+				if k == 1 and f in [110, 140]:
+					WalkerArt.fired(figs[k], t)
+		await get_tree().process_frame
+
+
+## "mend" and "watch" among the races = the drones; their work is "repair".
+func _drone(team: int, kind: String, pose: String, t: float, at: Vector3) -> Node3D:
+	var fig := WalkerArt.figure(team, kind)
+	fig.position = at
+	var state: String = {"idle": "stand", "repair": "mend" if kind == "mend" else "aim"}.get(pose, pose)
+	for k in 60:
+		WalkerArt.pose(fig, state, t + k * 0.03, t, 0.03)
+	return fig
+
+
 func _figure(team: int, race: String, pose: String, t: float, at: Vector3) -> Node3D:
+	if race in ["mend", "watch"]:
+		return _drone(team, race, pose, t, at)
 	var fig := RoomArt.crew_figure(team, race)
 	fig.position = at
 	match pose:
-		"carry8":
-			RoomArt.crew_hold(fig, CrewProps.make_stack("cell", 8), "pile")
+		"carry8", "carry12":
+			RoomArt.crew_hold(fig, CrewProps.make_stack("cell", int(pose.trim_prefix("carry"))), "pile")
 			RoomArt.crew_pose(fig, "walk", 4.0, t)
 		"walk":
 			RoomArt.crew_pose(fig, "walk", 4.0, t)

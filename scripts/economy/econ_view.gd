@@ -56,7 +56,7 @@ func _dress_rocks() -> void:
 	for i in nodes.size():
 		var rock: Node3D = nodes[i]
 		var m: String = econ.rock_info[i].material
-		if not EconDefs.MATERIALS.has(m):
+		if not EconDefs.MATERIALS.has(m) and not Items.is_rare(m):
 			continue
 		if m == "volatiles":
 			for c in rock.get_children():
@@ -66,17 +66,20 @@ func _dress_rocks() -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 77 + i
 		var stud_mat := StandardMaterial3D.new()
-		stud_mat.albedo_color = EconDefs.MATERIALS[m].color.lightened(0.2)
+		stud_mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2)
 		stud_mat.emission_enabled = true
-		stud_mat.emission = EconDefs.MATERIALS[m].color
-		stud_mat.emission_energy_multiplier = 0.3
+		stud_mat.emission = EconDefs.ore_info(m).color
+		stud_mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.3
 		# Galaxy rocks hold a model with its own size and proportions; elsewhere
 		# the node itself is a unit rock scaled by its radius.
 		var body: Node3D = rock.get_child(0) if rock.get_child_count() > 0 else null
 		var skin: Basis = body.transform.basis if body != null and body.name == "Rock" else Basis.IDENTITY
 		var r: float = maxf(float(arena().rocks[i][1]), 0.1)
 		var unit: float = maxf(rock.scale.x, 0.1)
-		for k in 6:
+		# A rare rock wears a crown of long bright spikes, standing straight out:
+		# its outline alone tells it from a common one with little studs.
+		var rare: bool = Items.is_rare(m)
+		for k in (12 if rare else 6):
 			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 			var stud := MeshInstance3D.new()
 			var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
@@ -84,6 +87,10 @@ func _dress_rocks() -> void:
 				var bm := BoxMesh.new()
 				bm.size = Vector3.ONE * size
 				stud.mesh = bm
+			elif rare:
+				var pm := PrismMesh.new()
+				pm.size = Vector3(size * 0.8, size * rng.randf_range(2.2, 4.0), size * 0.8)
+				stud.mesh = pm
 			else:
 				var sm := SphereMesh.new()
 				sm.radius = size * 0.5
@@ -91,7 +98,10 @@ func _dress_rocks() -> void:
 				stud.mesh = sm
 			stud.material_override = stud_mat
 			stud.position = skin * dir * 0.9
-			stud.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
+			if rare:
+				stud.quaternion = Quaternion(Vector3.UP, stud.position.normalized())
+			else:
+				stud.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
 			stud.name = "Stud%d" % k
 			stud.set_meta("stud", true)
 			rock.add_child(stud)
@@ -214,7 +224,7 @@ func _beam_one(k: int, mi: MeshInstance3D, list: Array) -> void:
 		to = to + (from - to).normalized() * arena().rocks[b[3]][1] * 0.8
 		if b.size() > 4:
 			to = b[4]   # the chunk being cut
-		col = EconDefs.MATERIALS.get(econ.rock_info[b[3]].material, EconDefs.MATERIALS.ferrite).color
+		col = EconDefs.ore_info(econ.rock_info[b[3]].material).color
 	else:
 		if not _wreck_nodes.has(b[3]):
 			mi.visible = false
