@@ -1701,7 +1701,7 @@ func cp_supply() -> int:
 			if hp[i] > 0.0:
 				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
 		if Respawn.clone_cockpit(self):
-			helm_cp = int(helm_cp * Defs.CLONE_CP)
+			helm_cp = roundi(helm_cp * Defs.CLONE_CP)
 	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER
 
 

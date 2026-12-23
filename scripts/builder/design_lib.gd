@@ -348,7 +348,7 @@ static func solo_note(design_name: String) -> String:
 				order.append(l.pop_front())
 	order.append_array(groups.pod)
 	if _clone(cells):
-		brain = int(brain * Defs.CLONE_CP)
+		brain = roundi(brain * Defs.CLONE_CP)
 	var budget := brain + Defs.CP_PER_PLAYER
 	var used := 0
 	var off := {}
@@ -520,7 +520,7 @@ static func stats(d: Dictionary) -> Dictionary:
 		if is_weapon(c[0]):
 			guns[c[4]] = guns.get(c[4], []) + [c[0]]
 	if _clone(cells):
-		brain_cp = int(brain_cp * Defs.CLONE_CP)
+		brain_cp = roundi(brain_cp * Defs.CLONE_CP)
 	var seats := seats_of(cells)
 	var tiles := owners(cells).size()
 	var mass := float(maxi(tiles, 1))
