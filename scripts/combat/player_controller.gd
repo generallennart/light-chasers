@@ -1122,7 +1122,10 @@ func _process(delta: float) -> void:
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
-		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
+		# As tall as its lines really are: the YOU plate stood on the second
+		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
+		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).

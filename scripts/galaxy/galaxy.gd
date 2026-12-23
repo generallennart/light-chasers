@@ -2346,6 +2346,36 @@ func _behind_hole(from: Vector3, p: Vector3) -> bool:
 	return false
 
 
+## Stars and worlds here, [centre, radius]: what hides the things behind it.
+func _solids() -> Array:
+	var out: Array = []
+	if phenomena == null or view_system >= data.systems.size():
+		return out
+	var sy: Dictionary = data.systems[view_system]
+	for st in phenomena.stars(sy):
+		if str(st[1].kind) != "hole":
+			out.append([st[0], float(st[1].r)])
+	for pl in sy.planets:
+		out.append([GalaxyGen.planet_pos(pl, phenomena.clock()) + sy.offset, float(pl[1])])
+	return out
+
+
+## Is point p hidden behind one of `solids`? (Not by the one it lies in.)
+static func hidden_behind(from: Vector3, p: Vector3, solids: Array) -> bool:
+	for so in solids:
+		var c: Vector3 = so[0]
+		var r: float = so[1]
+		if p.distance_to(c) > r * 1.02 and from.distance_to(c) > r \
+				and Geometry3D.get_closest_point_to_segment(c, from, p).distance_to(c) < r * 0.97:
+			return true
+	return false
+
+
+## Names of small things: with the thing hidden the name goes too. A region
+## (cloud, belt, field) keeps its name and only loses the dot.
+const SMALL_NAMES := ["COMET", "BLACK HOLE", "WHITE HOLE", "POINT OF NO RETURN", "COMPANION STAR", "DERELICTS"]
+
+
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
@@ -2454,6 +2484,7 @@ func _declutter_labels() -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var k := vs.y / 900.0
 	var items: Array = []
+	var solids := _solids()
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -2511,8 +2542,18 @@ func _declutter_labels() -> void:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
+		# Behind a star or a world (label sweep, 23 Dec: a comet's name on the
+		# planet before it, a far system's name on a sun).
+		var thing := body   # a far system's beacon hangs near you: its system is far behind
+		if l.has_meta("label_last"):
+			thing = cam.global_position + (body - cam.global_position).normalized() * 1.0e6
+		var seen := not hidden_behind(cam.global_position, thing, solids) and not (thing != body and _behind_hole(cam.global_position, thing))
+		if not seen and (l.has_meta("label_last") or l.text.get_slice(" · ", 0) in SMALL_NAMES):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		var bp = null
-		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
+		if seen and body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)
 		# The thing sits right under its label: lift it clear HERE, before the
 		# overlap test (the draw used to lift it later, onto another label).
@@ -2585,6 +2626,9 @@ func _declutter_labels() -> void:
 				clash = true
 			# A step that lands on its own dot hides what it names.
 			if it[5] != null and r.grow(4.0).has_point(it[5]):
+				clash = true
+			# Nor on the ring of a way mark (SHADE, CLEAR WAY, the way back).
+			if Engine.get_process_frames() - Clarity.way_ring_frame <= 2 and Clarity.way_ring.intersects(r):
 				clash = true
 			# Never on your own ship (vision r5).
 			if Clarity.travel_row_on() and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):

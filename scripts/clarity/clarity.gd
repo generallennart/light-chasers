@@ -409,6 +409,9 @@ static func under_hud(r: Rect2) -> bool:
 ## for the whole fight, so a name does not jump each time a volley is on its
 ## way (builder's overlap note, 23 Dec). Empty outside a fight.
 static var incoming_keep := Rect2()
+## The ring of a way mark on the screen (body_warn): world labels keep off it.
+static var way_ring := Rect2()
+static var way_ring_frame := -10
 
 ## under_hud, ignoring one rect (your own block from the last frame, so a
 ## row that steps clear of the HUD does not keep stepping away from itself).

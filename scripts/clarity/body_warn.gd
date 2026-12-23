@@ -479,6 +479,8 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 		if not off_marks or not Clarity.under_marks(Rect2(p - Vector2(20, 20), Vector2(40, 40)), _way_own):
 			draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 			draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
+			Clarity.way_ring = spot
+			Clarity.way_ring_frame = Engine.get_process_frames()
 		tp = p + Vector2(-tw * 0.5, 40.0)
 		mark = Rect2(p - Vector2(20, 20), Vector2(40, 40))
 		if goal.has_area() and goal.intersects(Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))):
@@ -592,11 +594,14 @@ func _beside_ship(p: Vector2, own: Rect2, tw: float, off_marks: bool) -> bool:
 ## The place for a way mark's words nearest to `tp` that is clear of the HUD
 ## blocks, of the ring itself and (off_marks) of the fight's marks (baseline point in and out).
 func _words_clear(tp: Vector2, tw: float, p: Vector2, off_marks := false) -> Vector2:
+	# The stick ring too: stepping off the travel row put the words back on it.
+	var ring := Clarity.stick_ring.grow(4.0) if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
 	for step in 14:
 		for d: Vector2 in ([Vector2.ZERO] if step == 0 else [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]):
 			var q := tp + d * Vector2(28.0, 22.0) * step
 			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
-			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect):
+			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect) \
+					and not (ring.has_area() and ring.intersects(r)):
 				return q
 	return tp
 
