@@ -14,7 +14,7 @@ const GONE_PX := 9.0     # tank this tall: it tells by itself
 
 ## "" (a medbay ship), "idle", "forming", "broken" or "unpowered".
 static func state(arena: Node, s: Node) -> String:
-	if arena == null or not Respawn.clone_cockpit(s) or Respawn.is_base(s):
+	if arena == null or s._hulk != null or not Respawn.clone_cockpit(s) or Respawn.is_base(s):
 		return ""
 	var st: Dictionary = Respawn.station_state(arena, s)
 	if st.why != "":
@@ -68,6 +68,8 @@ static func draw(ci: CanvasItem, at: Vector2, fs: int, col: Color, st: String, a
 ## The target window's line, or "". A working medbay is named only once you
 ## went for it: its tile is declared, or one of yours is aboard (vision).
 static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
+	if s._hulk != null:
+		return WRECK.get(wreck(s), "")
 	if arena == null or Respawn.is_base(s):
 		return ""
 	var st: Dictionary = Respawn.station_state(arena, s)
@@ -80,3 +82,22 @@ static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
 	if st.kind == "medbay":
 		return word + " · crew respawn here" if knows_medbay else ""
 	return word + (" · someone is respawning" if float(st.left) >= 0.0 else " · crew respawn here")
+
+
+## A wreck, in the same place (vision's three readings, art's look: light out
+## of an opening / one dark piece / pieces).
+const WRECK := {"open": "TAKEABLE · way in at the light", "shut": "CUT A WAY IN · no opening yet",
+	"scrap": "SCRAP ONLY · reactor gone"}
+
+
+## "" (no wreck), "open", "shut" or "scrap". Crew's rule sets the ship's meta
+## "wreck_state" when it exists; until then the same test from its parts.
+static func wreck(s: Node) -> String:
+	if s._hulk == null:
+		return ""
+	if s.has_meta("wreck_state"):
+		return str(s.get_meta("wreck_state"))
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "reactor" and s.hp[i] > 0.0 and not s.ghost[i]:
+			return "open" if not HulkLook.ways(s).is_empty() else "shut"
+	return "scrap"

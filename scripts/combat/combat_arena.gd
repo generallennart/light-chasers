@@ -4298,6 +4298,19 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 		fails.append("station mark: a broken clone cockpit reads '%s', '%s'" % [StationMark.state(self, own), StationMark.line(self, own, false)])
 	own.hp = hp_now
 	own.types = real_types
+	# A wreck says what it is instead (by the same parts: reactor, way in).
+	own._hulk = HulkLook.new()
+	var ww := StationMark.wreck(own)
+	if ww != ("open" if not HulkLook.ways(own).is_empty() else "shut") or not StationMark.line(self, own, false) in [StationMark.WRECK.open, StationMark.WRECK.shut] or StationMark.state(self, own) != "":
+		fails.append("wreck words: a wreck with its reactor alive reads '%s'" % ww)
+	for i in own.types.size():
+		if Defs.family(own.types[i]) == "reactor":
+			own.hp[i] = 0.0
+	if StationMark.line(self, own, false) != StationMark.WRECK.scrap:
+		fails.append("wreck words: a wreck without a reactor is not SCRAP ONLY")
+	own.hp = hp_now
+	own._hulk.free()
+	own._hulk = null
 	# The medbay breaks: nobody comes, and the head starts over after repair.
 	for i in stations:
 		own.hp[i] = 0.0

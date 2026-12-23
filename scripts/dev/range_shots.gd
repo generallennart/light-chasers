@@ -70,6 +70,7 @@ func _dress(what: String) -> void:
 		return
 	if _foe._hulk == null:
 		HulkLook.wear(_foe, [])
+	_foe.set_meta("wreck_state", what)   # the target window's word (clarity)
 	if what == "open":
 		_foe._hulk.set_ways(HulkLook.ways(_foe))
 	elif what == "scrap":
