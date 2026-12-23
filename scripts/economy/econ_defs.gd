@@ -179,7 +179,7 @@ const PRINT_VALUE_PER_S := 20.0
 const SPARE_SHARE := 0.51
 ## Starting and spare ships alternate through this list.
 const START_SHIPS := ["Gleaner", "Wayfarer"]
-const START_BANK := 1500
+const START_BANK := 1900
 ## Starting ships and spares come with fuel for this many jumps in their
 ## tanks (no cargo needed); after that a jump burns refined Volatiles.
 const START_JUMPS := 2
