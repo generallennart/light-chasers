@@ -36,7 +36,7 @@ const CATEGORIES := [
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
+	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 ## Small headings inside a tab, over the first part of each kind.
@@ -65,7 +65,7 @@ const BEST_FOR := {
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "repairs by itself", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
-	"refinery": "refines cargo", "dock": "rearm and repair", "yard": "prints ships",
+	"refinery": "refines cargo", "fabricator": "rare matter to gear", "dock": "rearm and repair", "yard": "prints ships",
 }
 
 
@@ -229,6 +229,7 @@ const PART_HELP := {
 	"ward": "Stops one fire or breach bomb every 12 s.",
 	"drones": "Repair drones: put out fires, seal breaches, mend parts while switched on.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
+	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
 	"yard": "Prints ships.",
 }
@@ -4931,7 +4932,7 @@ static func job_of(t: String) -> String:
 	if DesignLib.is_weapon(t) or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
 	if f in ["medbay", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
-	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "factory", "yard", "dock"] or t == "cargo": return "cargo"
+	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "fabricator", "factory", "yard", "dock"] or t == "cargo": return "cargo"
 	return "other"
 
 static func _hue(t: String) -> Color:

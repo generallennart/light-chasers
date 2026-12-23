@@ -818,6 +818,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_use_first = true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
 		_kc_skip = true   # skip the killcam
+	elif _is_key(event, "shells") and _my().get("seat", "") != "":
+		_call("switch_shells")
 	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
 		# Doors from anywhere only from a manned control room (G answer 28).
 		_call("lockdown", [_my().get("ship", 0)])
@@ -2034,6 +2036,16 @@ func _fire_pistol() -> void:
 		_call("shoot_crew", [best])
 
 
+## The fabricator says what it makes, needs and holds while you stand at it.
+func _fab_line(ship: Node, me: Dictionary) -> String:
+	if ship.count_alive(Fabricator.PART) == 0:
+		return ""
+	for i in ship.types.size():
+		if Fabricator.is_fab(ship, i) and Interior.in_reach(ship, _walk_pos, i):
+			return Fabricator.line(ship, i, str(me.get("item", {}).get("kind", "")))
+	return ""
+
+
 func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
 	var friendly: bool = ship.team == me.team
@@ -2105,6 +2117,11 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append(vault)
 	if not use.is_empty():
 		lines.append(use.text)
+	var fab_line := _fab_line(ship, me) if friendly else ""
+	if fab_line.contains("ready: take") and use.get("do", "") == "econ_take":
+		fab_line = ""   # the E line above says it
+	if fab_line != "":
+		lines.append(fab_line)
 	elif on_hatch:
 		# The door prompt read here before, but {use} on a hatch takes you
 		# outside (AT A GLANCE review: the picture must show what E does).
