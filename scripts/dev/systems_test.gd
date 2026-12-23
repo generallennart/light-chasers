@@ -728,6 +728,17 @@ func _stun_people(a: Node, b: Node, h: int) -> void:
 	arena.avatar_state(b.ship_id, at + Vector3(4, 0, 0), 0.0)
 	arena.request_sit()
 	_check(arena.avatar_pos[1][1] == at and arena.crew[1].seat == "", "stunned on foot: frozen, no sitting down")
+	for k in b.doors:
+		if not Interior.is_hatch(k) and b.doors[k] != Interior.DOOR_BROKEN:
+			var mid := Interior.door_mid(k)
+			arena.avatar_pos[1] = [b.ship_id, mid, 0.0]
+			arena.lock_door(b.ship_id, k, true)
+			_check(not b.door_locked(k), "stunned at a door: it can't be locked")
+			arena.crew[1].erase("stun")
+			arena.lock_door(b.ship_id, k, true)
+			_check(b.door_locked(k), "and it can once the stun is over")
+			arena.lock_door(b.ship_id, k, false)
+			break
 	arena.crew[1].erase("stun")
 	b.stun["helm"] = 3.0
 	arena._put_in_seat(1, b.ship_id, "helm")

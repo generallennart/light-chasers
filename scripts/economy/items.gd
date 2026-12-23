@@ -30,13 +30,20 @@ const KINDS := {
 	"antimatter":       {"name": "Antimatter",       "per_square": 2, "per_hand": 1, "shape": "cross",    "color": Color("f0f0f0"), "value": 60.0, "rare": true},
 	# Needs a raised shield while it is aboard, or it eats the hold (galaxy).
 	"strange_matter":   {"name": "Strange matter",   "per_square": 2, "per_hand": 1, "shape": "triangle", "color": Color("b07cff"), "value": 80.0, "rare": true},
+	# Made in the fabricator room (fabricator.gd). Value = what went in.
+	"dense_shell":      {"name": "dense shells",     "per_square": 6, "per_hand": 6, "shape": "bullet",   "color": Color("8a8f98"), "value": 3.7},
+	"strange_warhead":  {"name": "Strange warhead",  "per_square": 1, "per_hand": 1, "shape": "rocket",   "color": Color("b07cff"), "value": 270.0},
+	"strange_seed":     {"name": "Strange seed",     "per_square": 1, "per_hand": 1, "shape": "ring",     "color": Color("b07cff"), "value": 580.0},
+	"plate":            {"name": "Neutronium plate", "per_square": 2, "per_hand": 1, "shape": "hexagon",  "color": Color("5f6b78"), "value": 60.0},
+	# A field post, folded (field_post.gd): fills a whole storage room.
+	"post_kit":         {"name": "Field post kit",   "per_square": 1, "per_hand": 0, "shape": "square",   "color": Color("d8d4c8"), "value": 800.0},
 }
 
 const RARE := ["heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]
 
 ## Order squares are filled and listed in (stable for visuals and syncing).
 const ORDER := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket", "battery", "core",
-	"heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]
+	"heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter", "dense_shell", "plate", "strange_warhead", "strange_seed", "post_kit"]
 
 ## Storage squares per 2 m cargo cell (builder's Defs.SQUARES_PER_CELL). Was 4 per 3 m
 ## cell; at the 2 m unit (4/9 the floor area) a cell holds 2, about the same
@@ -50,6 +57,16 @@ static func per_square(kind: String) -> float:
 
 static func per_hand(kind: String) -> float:
 	return float(KINDS.get(kind, {}).get("per_hand", 1))
+
+
+## Money and materials, one way everywhere: "318", "9,971" (vision 2026-12-23).
+static func num(v: float) -> String:
+	var t := str(absi(int(v)))
+	var at := t.length() - 3
+	while at > 0:
+		t = t.insert(at, ",")
+		at -= 3
+	return ("-" if int(v) < 0 else "") + t
 
 
 static func label(kind: String) -> String:

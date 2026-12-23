@@ -29,6 +29,25 @@ const CP_PER_PLAYER := 4
 ## the helm's control is gone until someone sits down again.
 const CP_HOLD_WHEN_HELM_EMPTY := true
 const CP_HOLD_SECONDS := 12.0
+## CAPTURE route B (specs/capture-rules.md; G 2026-12-16 "enter a crewless
+## ship"). PROVISIONAL knobs (vision's reading, not G's words):
+## seconds at an enemy cockpit, with no living owner crew aboard, to take it;
+const CAPTURE_HOLD := 20.0   # vision r2: 10 s left owners 70 m away no real chance
+## when a crewed ship's invisible seat bots leave for good: "boarded" = once
+## its last living crew is gone AND enemy crew are aboard (a player dying
+## alone in a skirmish keeps the gunners); "always" = as soon as the last
+## living crew is gone;
+const CAPTURE_BOTS_LEAVE := "boarded"
+## a player who JOINS the match may be seated on a ship that has enemies on it.
+## (Respawns follow the station's line instead, boarders or not: respawn.gd.)
+const RESPAWN_ABOARD_WHEN_BOARDED := false
+## Drone bodies (vision: "weak, one per seat bot, killable like FTL crew"):
+## every bot-run seat has a drone sitting at it. Kill it and the seat stops.
+## PROVISIONAL: hit points (pistol does PISTOL_DAMAGE 20), and drones shoot
+## back at boarders on their deck within PISTOL_RANGE.
+const DRONE_HP := 40.0
+const DRONE_DAMAGE := 8.0
+const DRONE_SHOT_GAP := 1.5
 ## Solo pilot away (vision, pending G): the autopilot keeps flying the
 ## preferred spot, and the one station the player physically mans stays
 ## online past the hold; everything else drops.
@@ -247,6 +266,8 @@ const MODULES := {
 	# base: ships nearby unload, refine, rearm and repair; a yard prints ships.
 	"refinery":{"hp": 150.0, "color": Color("8d8371")},
 	"dock":    {"hp": 120.0, "color": Color("5e7b8c")},
+	# Rare matter in, plates and loads out (scripts/economy/fabricator.gd).
+	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 }
 
@@ -630,6 +651,7 @@ static func game_time() -> float:
 
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
+const OUTSIDE_MEND := 3.0        # times that for plating worked on from outside (EvaMend)
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships
 const PISTOL_DAMAGE := 20.0
 const PISTOL_COOLDOWN := 0.35
@@ -647,9 +669,18 @@ const RESPAWN_TIME_CLONE := 30.0   # onto a clone-cockpit ship (vision's reading
 ## In a fight: per person, one at a time.
 const RESPAWN_QUEUE := 30.0        # at a medbay (G)
 const RESPAWN_QUEUE_CLONE := 60.0  # at a clone cockpit (G: 1 min)
+## What a clone cockpit costs all the time (G: "large constant energy drain
+## even idle", "cockpit slightly worse"): battery segments per second, more on
+## a bigger ship, and a smaller share of the cockpit's Command Points.
+const CLONE_DRAIN := 0.01
+const CLONE_DRAIN_PER_CELL := 0.0004
+const CLONE_CP := 0.85
 const SHIP_REBUILD_TIME := 20.0
 ## Interior defence (FTL): doors, medbay.
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
+const LOCK_BREAK := 10.0         # seconds a boarder needs for a LOCKED door (as for an outer hatch)
+const LOCK_PASS := 1.0           # seconds its own crew wait while a LOCKED door lets them through
+const LOCK_HOLD := 1.0           # hold the door key this long to lock or unlock
 const DOOR_FIX_TIME := 2.0       # crew mend a broken door
 ## Boarding pods: the only way aboard an enemy ship.
 const POD_RANGE := 260.0

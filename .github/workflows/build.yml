@@ -66,6 +66,8 @@ jobs:
           grep -q "LABEL GUARD PASS" /tmp/lg1.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,nebula,nebula,nebula --pirates=0 --shot-tunnel --shot-notice --label-guard --galaxy-shot=/tmp/lg/n | tee /tmp/lg2.log
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
+          grep -q "OUTSIDE GUARD PASS" /tmp/outside.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
@@ -273,6 +275,21 @@ jobs:
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Ships of a bot team keep clear space (one reactor blast takes one ship)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-apart-test | tee /tmp/b.log; grep -q "BOTS APART TEST PASSED" /tmp/b.log
+      - name: A beaten bot team orders a small armed ship first
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-rebuild-test | tee /tmp/b.log; grep -q "BOTS REBUILD TEST PASSED" /tmp/b.log
+      - name: A bot raids an enemy it has seen without armed ships
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log
+      - name: Raiders of a bot team reach the Outpost together
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-gather-test | tee /tmp/b.log; grep -q "BOTS GATHER TEST PASSED" /tmp/b.log
+      - name: No ships and no power for 5 minutes means out (only that team sees the clock)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log
       - name: Bots take the Core out of a broken vault and leave with it
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-fetch-test --seed=3 | tee /tmp/cf.log; grep -q "CORE FETCH TEST PASSED" /tmp/cf.log
@@ -286,6 +303,10 @@ jobs:
         run: |
           timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=3 --systems=5 | tee /tmp/sv3.log; grep -q "SURVEY TEST PASSED" /tmp/sv3.log
           timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=8 --systems=4 | tee /tmp/sv8.log; grep -q "SURVEY TEST PASSED" /tmp/sv8.log
+
+      - name: Capture over LAN (a ship changes hands on host and client)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 200 bash tools/capture_lan.sh godot && timeout 200 bash tools/capture_lan.sh godot --economy
 
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         if: ${{ !cancelled() && matrix.part == 'econ' }}

@@ -1556,7 +1556,7 @@ static func on_part_hit(s: Node, i: int, amount: float, arena: Node) -> void:
 static func collide_ships(arena: Node) -> void:
 	var list: Array = []
 	for id in arena.ships:
-		if arena.ships[id].alive:
+		if arena.ships[id].alive or arena.ships[id].wreck >= 0.0:
 			list.append(arena.ships[id])
 	for a_i in list.size():
 		for b_i in range(a_i + 1, list.size()):

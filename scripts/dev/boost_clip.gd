@@ -100,6 +100,15 @@ func _ready() -> void:
 	if _mode() == "breaks":
 		await _breaks_clip()
 		return
+	if _mode() == "pry":
+		await _pry_clip()
+		return
+	if _mode() == "take":
+		await _take_clip()
+		return
+	if _mode() == "wake":
+		await _wake_clip()
+		return
 	if _mode() == "rocks":
 		await _rocks_clip()
 		return
@@ -147,7 +156,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits | take | wake | pry
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -1120,6 +1129,132 @@ func _breaks_clip() -> void:
 			await _frames(int((2.5 if fam != "bridge" else 8.0) * Engine.physics_ticks_per_second))
 			if is_instance_valid(_ship) and _ship.hp[aim] > 0.0:
 				print("BREAKS CLIP: the %s did not break" % fam)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: a ship being taken, broken off once and completed once, heard by
+## a taker at its helm, by one at the far end, and by an owner fighting elsewhere.
+func _take_clip() -> void:
+	var peer := 990
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["helm", "far", "owner"]:
+		await _clear()
+		_ship = _spawn(1, "Siege Barge", Vector3(0, 400, -60), 0.0)
+		_hooker = _spawn(1, "Lancer", Vector3(30, 400, 40), 0.0)
+		await _frames(5)
+		var helm: Vector3 = _ship.cell_pos(maxi(0, _ship.seat_of.find("helm")))
+		var ear := helm
+		if part == "far":
+			for i in _ship.types.size():
+				if _ship.cell_pos(i).distance_to(helm) > ear.distance_to(helm):
+					ear = _ship.cell_pos(i)
+			print("BOARDCLIP far listener %.0f m away" % ear.distance_to(helm))
+		arena.set_meta("snd_ear", ear)
+		arena.set_meta("snd_mine", _hooker.ship_id if part == "owner" else _ship.ship_id)
+		arena.set_meta("snd_team", 1 if part == "owner" else 0)
+		var words: String = {"helm": "you are taking it, at its helm", "far": "you are with the takers, at the far end", "owner": "it is yours, you fight in another ship"}[part]
+		for done in [false, true]:
+			for i in _hooker.types.size():
+				if Defs.MODULES[_hooker.types[i]].has("weapon"):
+					Sfx.weapon(_hooker.types[i], _hooker.to_global(_hooker.cell_pos(i)), 2.0)
+			mark.call("%s: volley" % part)
+			await _phase(words, {}, 1.5)
+			mark.call("%s: take starts" % part)
+			arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": _ship.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "capture": {"ship": _ship.ship_id, "need": 20.0}}
+			for sec in (20 if done else 8):
+				if sec == 15:
+					mark.call("%s: last five seconds" % part)
+				if part == "owner" and sec % 3 == 2:
+					for i in _hooker.types.size():
+						if Defs.MODULES[_hooker.types[i]].has("weapon"):
+							Sfx.weapon(_hooker.types[i], _hooker.to_global(_hooker.cell_pos(i)), 2.0)
+				await _phase("TAKING A SHIP %d s: %s" % [sec + 1, words], {}, 1.0)
+			mark.call("%s: %s" % [part, "taken" if done else "broken off"])
+			arena.crew[peer].erase("capture")
+			if done:
+				_ship.team = 0
+			await _phase("%s: %s" % ["TAKEN" if done else "BROKEN OFF", words], {}, 3.0)
+		arena.crew.erase(peer)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: boarders break a locked door, heard from the seat beside it and
+## from the far end of a big ship; once they give up, once they get through.
+func _pry_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	_ship = _spawn(0, "Siege Barge", Vector3(0, 400, -60), 0.0)
+	_hooker = _spawn(1, "Lancer", Vector3(30, 400, 40), 0.0)
+	await _frames(10)
+	var door: Vector4i = _ship.doors.keys().filter(func(k): return not ShipInterior.is_hatch(k))[0]
+	var at := ShipInterior.tile_center(ShipInterior.door_tiles(door)[0])
+	var far := at
+	for i in _ship.types.size():
+		if _ship.cell_pos(i).distance_to(at) > far.distance_to(at):
+			far = _ship.cell_pos(i)
+	arena.set_meta("snd_mine", _ship.ship_id)
+	for part in ["near", "far"]:
+		arena.set_meta("snd_ear", at + Vector3(3, 0, 0) if part == "near" else far)
+		var words := "you are 3 m from it" if part == "near" else "you are %.0f m from it" % far.distance_to(at)
+		mark.call("%s: volley" % part)
+		for i in _hooker.types.size():
+			if Defs.MODULES[_hooker.types[i]].has("weapon"):
+				Sfx.weapon(_hooker.types[i], _hooker.to_global(_hooker.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 2.0)
+		for through in [false, true]:
+			_ship.doors[door] = ShipInterior.DOOR_CLOSED
+			mark.call("%s: breaking a locked door" % part)
+			for pc in 20:
+				_ship.door_work = {door: [pc * 5, true]}
+				await _phase("A LOCKED DOOR IS BEING BROKEN %d%%: %s" % [pc * 5, words], {}, 0.25)
+			if through:
+				_ship.doors[door] = ShipInterior.DOOR_BROKEN
+			_ship.door_work = {}
+			mark.call("%s: %s" % [part, "through" if through else "gave up"])
+			await _phase(("THROUGH: " if through else "GAVE UP: ") + words, {}, 1.5)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: the last seconds of a wait, then waking at a medbay and at a
+## clone cockpit, yourself and a crewmate 8 m away.
+func _wake_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var me := multiplayer.get_unique_id()
+	for design in ["Vanguard", "Mosquito"]:
+		await _clear()
+		_ship = _spawn(0, design, Vector3(0, 400, -45), 0.0)
+		await _frames(5)
+		var at := "CLONE COCKPIT" if Respawn.clone_cockpit(_ship) else "MEDBAY"
+		arena.set_meta("snd_mine", _ship.ship_id)
+		mark.call("%s: volley" % at)
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 1.5)
+		for who in [me, 990]:
+			var c := {"team": 0, "ship": _ship.ship_id if who == 990 else 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 4.0, "carry": 0, "item": {}}
+			arena.crew[who] = c
+			mark.call("%s: %s waits" % [at, "you" if who == me else "crewmate"])
+			for h in 8:
+				if who == me:
+					c["rs"] = {"to": _ship.ship_id, "st": "cool", "n": 0, "eta": 4.0 - h * 0.5}
+				await _phase("%s: %s" % [at, "your last seconds of waiting" if who == me else "a crewmate waits"], {}, 0.5)
+			c.erase("rs")
+			c.dead = 0.0
+			c.ship = 0
+			c.walk = _ship.ship_id
+			if who == 990:
+				var st: int = Respawn.station(_ship).part
+				arena.set_meta("snd_ear", _ship.cell_pos(st) + Vector3(8, 0, 0))
+			mark.call("%s: %s wakes" % [at, "you" if who == me else "crewmate"])
+			await _phase("%s: %s" % [at, "you wake" if who == me else "a crewmate wakes 8 m away"], {}, 3.0)
+		arena.crew.erase(990)
+		arena.crew.erase(me)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

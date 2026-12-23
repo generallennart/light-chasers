@@ -73,6 +73,7 @@ const RECIPES := {
 	"door":     {"ferrite": 4, "lumen": 1},
 	"refinery": {"ferrite": 60, "lumen": 20},
 	"dock":     {"ferrite": 60},
+	"fabricator": {"ferrite": 150, "volatiles": 50},
 	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
 	# The room that holds the Core. It had no recipe, so a lost one came back
 	# for the 10 Ferrite fallback (vision 23 Dec: a fault). Only bases carry it.
@@ -210,6 +211,8 @@ const WRECK_FADE_TO := 0.5
 ## Share of a wreck's full value (paid parts, cargo, loaded ammo) a salvager
 ## gets back. G: your own wreck returns nearly everything; anyone else gets
 ## a decreased but still good return (knob econ_salvage_enemy).
+## Rebuilding a wreck to take it (route A): what anyone but its builders pays.
+const CAPTURE_REBUILD_MULT := 1.5
 const SALVAGE_OWN := 0.95
 const SALVAGE_ENEMY := 0.35
 const SALVAGE_DERELICT := 0.6   # galaxy finds: nobody's wreck (vision 2026-12-10)

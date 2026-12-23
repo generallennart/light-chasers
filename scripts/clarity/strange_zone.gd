@@ -37,9 +37,25 @@ static func make(parent: Node, at: Vector3, r: float, life_s: float, wait_s: flo
 	return z
 
 
-static func has_one(n: Node, at: Vector3, sys_id: int) -> bool:
-	return n.get_tree().get_nodes_in_group("strange_zones").any(func(z: StrangeZone) -> bool:
-		return z.sys == sys_id and z.global_position.distance_to(at) < 0.5 and not z.is_queued_for_deletion())
+## The zone at this spot of this system, null if there is none.
+static func find(n: Node, at: Vector3, sys_id: int) -> StrangeZone:
+	for z: StrangeZone in n.get_tree().get_nodes_in_group("strange_zones"):
+		if z.sys == sys_id and z.global_position.distance_to(at) < 0.5 and not z.is_queued_for_deletion():
+			return z
+	return null
+
+
+## The host's word on how old it is. The haze runs ahead by the same time, so
+## it fades with the words.
+func set_age(a: float) -> void:
+	var late := a - age
+	if absf(late) < 0.25:
+		return   # the way here takes that long
+	age = a
+	if late > 0.0:
+		for n in get_children():
+			if n.has_meta("tween"):
+				(n.get_meta("tween") as Tween).custom_step(late)
 
 
 func speaks() -> bool:

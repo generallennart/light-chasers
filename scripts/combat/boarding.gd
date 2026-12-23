@@ -56,7 +56,7 @@ static func covering_arcs(t: Node, world: Vector3, to = null) -> Array:
 ## "" if part i on ship s may beam into t now, else why not.
 static func teleport_block(s: Node, i: int, t: Node) -> String:
 	var tp: Dictionary = Defs.MODULES[s.types[i]].teleport
-	if t == null or not t.alive or t.team == s.team or (Gunnery.arena and not Gunnery.arena.same_system(s, t)):
+	if not Hulk.boardable(t, s.team) or (Gunnery.arena and not Gunnery.arena.same_system(s, t)):
 		return "No enemy locked: the pilot must lock a target"
 	var origin: Vector3 = s.global_transform * s.cell_pos(i)
 	if origin.distance_to(t.global_position) > float(tp.range):
@@ -134,7 +134,7 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	if arena._time < s.get_meta("spike_ready_at", 0.0):
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "Reloading the spike")
 		return
-	if t == null or not t.alive or t.team == s.team or not arena.same_system(s, t):
+	if not Hulk.boardable(t, s.team) or not arena.same_system(s, t):
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "No enemy locked: the pilot must lock a target")
 		return
 	for d in arena.docks:
@@ -160,7 +160,7 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	var cell: Vector3i = t.last_ray_cell
 	t.damage_module(m, float(sp.damage), 0.0, arena)
 	ShipSystems.mark_foe_hit(t, s.team)
-	if not t.alive:
+	if not t.alive and t.wreck < 0.0:
 		return
 	var b_tile: Vector3i = Interior.nearest_walkable(t, cell)
 	var a_tile: Vector3i = Interior.tile_of(s.cell_pos(i))
@@ -191,6 +191,9 @@ static func _arm_seeder(arena: Node, peer: int, s: Node, i: int) -> void:
 	if g == null or g.get("phenomena") == null:
 		arena._tile_notice_to(peer, "STRANGE SEED", "Only works in a galaxy: there is no system here to seed")
 		return
+	if FabGear.seedless(s, i):
+		arena._tile_notice_to(peer, "SEEDER EMPTY", "Needs a Strange seed: a fabricator makes one from 6 Strange matter")
+		return
 	var arm: Dictionary = s.get_meta("seed_arm", {})
 	if arm.get("i", -1) == i:
 		s.remove_meta("seed_arm")
@@ -220,7 +223,10 @@ static func _step_seeders(arena: Node) -> void:
 			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
 			continue
 		g.phenomena.seed_system(sys, s.team)
-		s._destroy_part.rpc(arm.i)   # the seed is spent
+		if Fabricator.on():
+			FabGear.set_seedless(s, arm.i, true)   # a new seed can be carried in
+		else:
+			s._destroy_part.rpc(arm.i)   # the seed is spent
 		arena._warn_team(s.team, "STRANGE SEED", "Seed released: this system is turning into strange matter. Leave within minutes")
 
 

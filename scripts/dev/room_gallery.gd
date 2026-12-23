@@ -105,7 +105,7 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 	if look:
 		RoomLook.deck(floor_m, T)
 	var size: Vector3i = _size(type)
-	var rows := []
+	var rows: Array = []
 	if type == "medbay_s" and not Defs.MODULES.has(type):
 		rows = FloorPlan.PLANS[type]
 		type = "medbay"
@@ -181,6 +181,17 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 		# --respawn=PROGRESS,WAITING (-1 = nobody forming)
 		var rp := RespawnBed.DEV_STATE if RespawnBed.DEV_STATE.size() == 2 else PackedStringArray(["-1", "0"])
 		(m.respawn_bed as RespawnBed).show_state(frac > 0.0, float(rp[0]), int(rp[1]), true)
+	# Dev: --fab=loaded|working|ready[:rare kind] fills the fabricator's trays.
+	if m.has("fab"):
+		var fk := "neutronium"
+		var fs := "idle"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--fab="):
+				fs = a.trim_prefix("--fab=").get_slice(":", 0)
+				fk = a.get_slice(":", 1) if ":" in a else fk
+		var r: Dictionary = Fabricator.recipe(fk, "--fab-seed" in OS.get_cmdline_user_args())
+		FabArt.show(m, {"idle": {}, "loaded": {"kind": fk, "rare": r.rare, "ferrite": 0, "left": 0.0, "out": 0},
+			"working": {"kind": fk, "rare": r.rare, "left": 12.0, "out": 0}, "ready": {"seed": "--fab-seed" in OS.get_cmdline_user_args(), "kind": fk, "rare": 0, "left": 0.0, "out": r.n}}[fs], true, 1.45)
 	RoomArt.set_icon_state(m_icon_state(icon), state, 0.0)
 	if state == "broken":
 		var sp := RoomArt.sparks()

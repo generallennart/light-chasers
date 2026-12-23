@@ -97,7 +97,8 @@ func _go() -> void:
 	await _wait(2.0)
 	_expect("plate inside", StrangeZone.NAME in Clarity.plate_names)
 	await _still("inside")
-	z.age = z.life - 9.0
+	arena.strange_clouds[-1].until -= z.life - 9.0 - z.age   # the host's clock leads (set_age)
+	z.set_age(z.life - 9.0)
 	_put(c + Vector3(120, 40, 280), c, sys)
 	await _wait(1.5)
 	_expect("single seconds at the end", z.world_line().ends_with(" 8 s left"))
