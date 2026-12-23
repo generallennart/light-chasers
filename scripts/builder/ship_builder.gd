@@ -6986,7 +6986,7 @@ func _selftest_round2(fails: Array) -> void:
 		_fix_issue(i)
 		if find.call(kind) >= 0 or _issues.any(func(it): return it.sev == DesignLib.STOP):
 			fails.append("%s: the Fix left %s" % [kind, _issues.map(func(it): return it.tag)])
-		if not "Undo takes" in _status.text:
+		if not "Undo removes" in _status.text or not "forward" in _status.text:
 			fails.append("%s: the Fix says '%s'" % [kind, _status.text])
 		if _undo.size() != depth + 1:
 			fails.append("%s: the Fix is %d undo steps" % [kind, _undo.size() - depth])
@@ -8599,7 +8599,7 @@ func _fix_issue(i: int) -> void:
 		for e in it.fix.put:
 			_do_op({"op": "place", "at": Vector3i(e[1], e[2], e[3]), "e": [e[0], e[4], e[5], e[6], false]})
 		_reskin()   # the skin round them weighs too: say what it costs
-		_say("Added %s (Undo takes %s back): %s, forward %.0f \u2192 %.0f m/s" % [_count(it.fix.put.size(), "Thruster"), "it" if it.fix.put.size() == 1 else "them", it.fix.say, was, DesignLib.stats(_design()).top_speed])
+		_say("Added %s, forward %.0f \u2192 %.0f m/s. Undo removes %s." % [_count(it.fix.put.size(), "Thruster"), was, DesignLib.stats(_design()).top_speed, "it" if it.fix.put.size() == 1 else "them"])
 	elif it.fix.has("part"):
 		var spots: Array = [it.fix.at] + it.fix.get("also", [])
 		var med: bool = Defs.family(str(it.fix.part)) == "medbay"

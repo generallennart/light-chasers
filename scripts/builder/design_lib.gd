@@ -1075,12 +1075,12 @@ static func check(d: Dictionary) -> Dictionary:
 			var put: Array = pair.call(["back"])
 			add.call("thrust_back", ADVICE, "NO REVERSE", "Nothing pushes backwards: it brakes and backs off slowly. %s" % (
 				"Fix adds %s that push back at the marked spots." % ("Thrusters" if put.size() > 1 else "a Thruster") if not put.is_empty() else "Add a Thruster that pushes back, nozzle to the front."),
-				spots_of.call(put), {"put": put, "say": "it brakes now"} if not put.is_empty() else {})
+				spots_of.call(put), {"put": put} if not put.is_empty() else {})
 		if not (dirs.has(Vector3i(1, 0, 0)) and dirs.has(Vector3i(-1, 0, 0))):
 			var ways := ["left", "right"].filter(func(w): return not dirs.has(Vector3i(FACING_DIRS[w])))
 			var put: Array = pair.call(ways)
 			add.call("thrust_side", ADVICE, "NO STRAFE", ("Nothing pushes %s: it strafes slowly that way. " + ("Fix adds Thrusters at the marked spots." if not put.is_empty() else "Add a Thruster on the other flank.")) % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")),
-				spots_of.call(put), {"put": put, "say": "it strafes now"} if not put.is_empty() else {})
+				spots_of.call(put), {"put": put} if not put.is_empty() else {})
 	for g in storage_zones(cells):
 		if not zone_ok(cells, g):
 			var zc := []
