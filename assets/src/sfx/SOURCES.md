@@ -23,6 +23,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Bottle Rocket Fx - Impact Collection | Impact_Drum Hit_03.wav |
 | GDC 2019 | Baxter Audio - IMPACT | 03 Hit Big Drum.wav |
 | GDC 2019 | Pole Position - Tiger II | tiger_ii_t29_var_sfx_hatch_close_slam_and_open_tracking_MKH60.wav |
+| GDC 2024 | Pole Position - The Metal Hit Sweeteners Library | Spade - HIT - Drumstick - Ring - Mute.wav |
 | GDC 2017 | SoundBits - The Blacksmith | Metal_Chain_Hit_10.wav |
 | GDC 2017 | SoundBits - The Blacksmith | Metal_Plate_Hit_02_06.wav |
 | GDC 2023 | BluezoneCorp - Building Collapse | Bluezone_BC0275_building_collapse_debris_falling_rock_008.wav |
