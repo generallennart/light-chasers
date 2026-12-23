@@ -1,0 +1,36 @@
+name: Away soak
+
+# What designing during a match costs a player (scripts/economy/away_soak.gd).
+# Runs only on the measuring branch, or by hand.
+on:
+  push:
+    branches: [design-soak]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.7.1
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [base, still, standin, pay, both]
+        seed: [3, 4, 9, 11, 17]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - name: Import project
+        run: godot --headless --path . --import || true
+      - name: Soak
+        run: |
+          timeout 4800 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=36 --away-case=${{ matrix.case }} > soak.log 2>&1 || true
+          grep -E "^\[away|^\[soak\] (END|DOWN)|SCRIPT ERROR" soak.log
+          grep -q "+25 min" soak.log

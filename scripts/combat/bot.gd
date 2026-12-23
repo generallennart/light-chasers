@@ -94,6 +94,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# mining lasers farm instead of fighting.
 	if arena.economy and arena.economy.is_parked(ship.ship_id):
 		return {}
+	if ship.has_meta("nobody_flies"):
+		return {}   # soak only (away_soak.gd): its player left and no stand-in took over
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)

@@ -6,6 +6,8 @@ class_name FarmBot
 
 const HOVER := 28.0       # metres from the rock's surface
 const FULL := 0.95
+const STAND_IN_HOME := 0.7   # stand-in only: hull share that sends it home
+const STAND_IN_BACK := 0.95  # ... and that lets it out again
 const TRIP := 1200.0      # metres a farmer flies happily for a rock
 const WRECK_MIN_RATE := 0.6   # salvage share worth stopping for (own 0.95, derelict 0.6, enemy 0.35)
 
@@ -51,6 +53,19 @@ static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictiona
 			return {"move": Vector3.ZERO, "turn": Vector3.ZERO}
 		dest = t[0]
 		stop = t[1] + HOVER
+	# A stand-in minds a ship that is not its own: hurt, it goes home and
+	# waits at the dock until it is mended (away_soak.gd, design-time-plan.md).
+	if ship.has_meta("stand_in"):
+		var hull: float = ship.health_fraction()
+		if hull < STAND_IN_HOME or (ship.has_meta("stand_in_hurt") and hull < STAND_IN_BACK):
+			ship.set_meta("stand_in_hurt", true)
+			for b in econ.team_bases(ship.team):
+				if b.count_alive("dock") > 0 and Economy.same_sys(econ.sys_of(ship), econ.sys_of(b)):
+					dest = b.global_position
+					stop = b.radius + EconDefs.DOCK_RANGE * 0.5
+					break
+		elif ship.has_meta("stand_in_hurt"):
+			ship.remove_meta("stand_in_hurt")
 	ship.set_meta("farm_state", state)
 	return steer(ship, arena, dest, stop)
 

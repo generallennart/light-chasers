@@ -81,6 +81,11 @@ func _ready() -> void:
 			soak.arena = arena
 			soak.limit_min = float(a.trim_prefix("--match-soak=")) if "=" in a else 60.0
 			add_child(soak)
+			if Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--away-case=")):
+				var away: Node = load("res://scripts/economy/away_soak.gd").new()
+				away.econ = self
+				away.arena = arena
+				add_child(away)
 		if a == "--econ-test" or a == "--greed-test" or a == "--trade-test":
 			var script = load("res://scripts/economy/econ_test.gd")
 			if script == null or not script.can_instantiate():
@@ -496,6 +501,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+			s.set_meta("earned", float(s.get_meta("earned", 0.0)) + n * EconDefs.MATERIALS[m].value)
 
 
 func _refine(b: Node, delta: float) -> void:
