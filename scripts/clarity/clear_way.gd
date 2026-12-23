@@ -1,7 +1,7 @@
 class_name ClearWay
 ## CLEAR WAY (vision plan PASS 23 Dec, HUD agreed the placement): when a
 ## region stops the cruise (dust ahead) or holds it to a crawl for a few
-## seconds (rock ring, burning disc, the wind going inward), one warm arrow
+## seconds (rock ring, standing belt, burning disc, the wind going inward), one warm arrow
 ## shows the way round: the first turning point of a route on a grid of what
 ## holds a cruise in this system (GalaxyGen.route_len's own grid is too
 ## coarse here: beside a cloud it found no way, and a straight line went
@@ -27,12 +27,14 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 ## disc and a wind only slow a ship that is already inside).
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
+	"belt": "out of the asteroid belt", "shards": "out of the shattered belt",
 	"disc": "out of the burning disc", "wind": "out of the stellar wind"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
-const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "disc": "burning disc", "wind": "stellar wind"}
+const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt",
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind"}
 
 static var active := false
-static var kind := ""              # dust / soot / ring / disc / wind
+static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
 static var crawl := false          # cruise slowed (not stopped)
 static var inside := false         # you are in the region now
 static var point := Vector3.ZERO   # world: where the arrow points now
@@ -88,6 +90,8 @@ static func why(g, ship: Node) -> Array:
 		k = "disc"
 	elif g.get("belts") and g.belts.in_disc_ring(sid, local):
 		k = "ring"
+	elif g.get("belts") and not g.belts.stand_at(sid, local).is_empty():
+		k = "shards" if g.belts.stand_at(sid, local).has("shards") else "belt"
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
 		k = "wind"
 	if k == "":
@@ -126,6 +130,8 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return Phenomena.grit_at(sy, local, t)
 		"ring":
 			return g.get("belts") != null and g.belts.in_disc_ring(sid, local)
+		"belt", "shards":
+			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and g.belts.stand_at(sid, local).has("shards") == (k == "shards")
 		"disc":
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
@@ -237,6 +243,8 @@ static func kinds_in(sy: Dictionary) -> Array:
 			k = "disc"
 		elif f.get("disc_ring", false):
 			k = "ring"
+		elif f.get("stand", false):
+			k = "shards" if f.has("shards") else "belt"
 		elif f.get("shell", false):
 			k = "wind"
 		if k != "" and not k in out:
@@ -408,7 +416,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "ring", "disc", "wind"]:
+			for kd in ["dust", "ring", "belt", "shards", "disc", "wind"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

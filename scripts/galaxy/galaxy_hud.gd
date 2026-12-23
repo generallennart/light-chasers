@@ -118,6 +118,8 @@ class ShotRules extends Node:
 	var real: Node
 	func home_base(team: int) -> Node:
 		return real.home_base(team)
+	func cores_for(_team: int) -> Dictionary:
+		return cores
 
 
 func _shot_rules() -> ShotRules:
@@ -140,8 +142,9 @@ func _shot_rules() -> ShotRules:
 		elif s.team != team and foe == null:
 			foe = s
 	var other := -1
-	for t in rules.cores:
-		sr.cores[t] = (rules.cores[t] as Dictionary).duplicate()
+	var known: Dictionary = rules.cores_for(_my_team())
+	for t in known:
+		sr.cores[t] = (known[t] as Dictionary).duplicate()
 		if int(t) != team and other < 0:
 			other = int(t)
 	var who: Node = me if _shot_core.begins_with("carry") else (foe if _shot_core == "thief" else mate)
@@ -377,8 +380,9 @@ func _draw_status(vs: Vector2) -> void:
 		# And a HUD block, so world labels step clear of the clock line and
 		# the Core line too (stills: HEAT BAND lay over "Survey Data").
 		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, 66.0)))
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
+	var known_cores: Dictionary = rules.cores_for(_my_team())
+	for t in known_cores:
+		var c: Dictionary = known_cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
 		var txt := ""
 		match str(c.state):
@@ -459,8 +463,9 @@ var _ml_rings: Array = []
 
 var _ml_q: Array = []
 var _ml_first := 0            # how many at the front of the queue are gate names
+var _ml_band: Array = []      # a rock belt as drawn: [cells, belt kinds, corner, cell size]
 var _ml_frame := Rect2()      # names stay inside the map; no size = anywhere
-var _ml_log: Array = []       # [words, room taken] of this frame, for the guard
+var _ml_log: Array = []       # [words, room taken, px² on a belt or -1 = may lie there] of this frame, for the guard
 var _ml_rings_at: Array = []  # gate rings and the YOU mark of this frame, for the guard
 var _ml_beam_at: Array = []   # beam lines of this frame, for the guard
 var map_only: Array = []      # [screen size, system(, where YOU are)]: only this map (guard)
@@ -480,23 +485,42 @@ func _ml_gate(anchor: Vector2, off: float, t: String, size: int, col: Color) -> 
 
 
 func _ml_flush() -> void:
-	for e in _ml_q:
-		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5])
+	for k in _ml_q.size():
+		# A gate's name may cross a belt (it stays by its ring), and a region's
+		# own word lies on it (off < 0); every other name keeps off.
+		var e: Array = _ml_q[k]
+		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0)
 	_ml_q.clear()
 	_ml_first = 0
 
 
-func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
-	var c := _ml_spot(anchor, off, t, size, must)
+func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false) -> void:
+	var c := _ml_spot(anchor, off, t, size, must, off_belt)
 	if c != Vector2.INF:
-		_ml_log.append([t, _ml_used[-1]])
+		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0])
 		_text_l(c, t, size, col)
+
+
+## How much of r (px²) lies on a rock belt as the map draws it.
+func _on_belt(r: Rect2) -> float:
+	if _ml_band.is_empty():
+		return 0.0
+	var m: PackedInt32Array = _ml_band[0]
+	var step: float = _ml_band[3]
+	var sum := 0.0
+	var a: Vector2 = (r.position - _ml_band[2]) / step
+	var b: Vector2 = (r.end - _ml_band[2]) / step
+	for iz in range(maxi(0, floori(a.y)), mini(CLOUD_MAP_GRID, ceili(b.y))):
+		for ix in range(maxi(0, floori(a.x)), mini(CLOUD_MAP_GRID, ceili(b.x))):
+			if m[iz * CLOUD_MAP_GRID + ix] in _ml_band[1]:
+				sum += r.intersection(Rect2(_ml_band[2] + Vector2(ix, iz) * step, Vector2(step, step))).get_area()
+	return sum
 
 
 ## Where a map word goes (and takes its room): the first free place round its
 ## anchor and inside the map, else INF, or for a `must` word a step farther
 ## out, then the place that covers least.
-func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool) -> Vector2:
+func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var cands: Array = []
 	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
@@ -514,6 +538,8 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool) -> 
 		for u in _ml_used:
 			if u.intersects(r):
 				bad += maxf(u.intersection(r).get_area(), 0.1)
+		if off_belt:
+			bad += _on_belt(r) * 0.2   # with no free place, rather on a belt than on a name
 		if bad < 0.05:
 			_ml_used.append(r)
 			return c
@@ -565,6 +591,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_first = 0
 	_ml_log.clear()
 	_ml_rings_at.clear()
+	_ml_band.clear()
 	_ml_beam_at.clear()
 	_you_at = Vector2.INF
 	var size := minf(vs.x, vs.y) * 0.82
@@ -894,9 +921,10 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
-		if c.state == "broken":
+	var known_cores: Dictionary = rules.cores_for(_my_team())
+	for t in known_cores:
+		var c: Dictionary = known_cores[t]
+		if c.state in ["broken", "hidden"]:
 			continue
 		# Your own Core always; a stolen Core is visible to everyone.
 		if int(t) != team and c.state == "home":
@@ -1268,6 +1296,9 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 	var o: Vector2 = to_map.call(Vector3(-1.1 * R, 0, -1.1 * R))
 	var ox: Vector2 = to_map.call(Vector3(-1.1 * R + step, 0, -1.1 * R)) - o
 	var oz: Vector2 = to_map.call(Vector3(-1.1 * R, 0, -1.1 * R + step)) - o
+	var rock := [kinds.find("belt"), kinds.find("burn")].filter(func(i): return i >= 0)
+	if not rock.is_empty():
+		_ml_band = [m, rock, o, ox.x]
 	# Marching squares over the cell centres: smooth filled shape + outline.
 	var P := func(fx: float, fz: float) -> Vector2: return o + ox * (fx + 0.5) + oz * (fz + 0.5)
 	for iz in G - 1:
@@ -1553,9 +1584,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			draw_string(_font, p + Vector2(-14, y + 4), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
 		if seen > 0:
 			draw_string(_font, p + Vector2(4, y + 4), "%d" % seen, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff4a1c"))
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
-		if c.state == "broken" or (int(t) != team and c.state == "home"):
+	var known_cores: Dictionary = rules.cores_for(_my_team())
+	for t in known_cores:
+		var c: Dictionary = known_cores[t]
+		if c.state in ["broken", "hidden"] or (int(t) != team and c.state == "home"):
 			continue
 		var p: Vector2 = pos.call(galaxy.system(Galaxy.core_system(galaxy, c)))
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
@@ -1622,7 +1654,7 @@ func show_end() -> void:
 func _next_step(team: int) -> String:
 	# G 2026-12-09 (Q37): no goal panel or step line in matches, "only when
 	# the Core is gone". So: one line, only while your own Core is away.
-	var c = rules.cores.get(team, rules.cores.get(str(team), null))
+	var c = rules.cores_for(team).get(team, null)
 	if c == null:
 		return ""
 	if str(c.state) in ["dropped", "carried", "captured", "on_foot"]:

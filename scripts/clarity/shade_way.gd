@@ -18,6 +18,7 @@ const DROP := 2.0           # s too late before a shown arrow goes (no flicker)
 const BETTER := 0.6         # another shelter takes over only this much quicker
 const ROUTE_M := 2500.0     # nearer than this it is flown straight
 const NEXT_M := 300.0
+const EDGE := 0.6
 const HAND_M := 200.0       # the last bit to a rock's narrow shade is flown without cruise
 const NEAR_M := 1500.0      # rocks this near first, the wider look (3 km) a second later: it builds belt cells
 const JUMP_SPARE := 3.0     # s to spare for an emergency jump
@@ -123,6 +124,8 @@ static func _choose(g, ph, s: Dictionary, sid: int, ship: Node) -> void:
 			for i in s.planets.size():
 				if GalaxyGen.planet_pos(s.planets[i], ph.clock()).distance_to(sh[3]) < 1.0:
 					pi = i
+		if pi >= 0:
+			sh[0] = near_side(sh[0], sh[3], float(sh[4]), local)
 		var t := seconds_to(g, s, sid, ship, _path(g, s, sid, ship, (sh[0] as Vector3) + s.offset, sh[3], sh[4]), pi < 0)
 		# The one you are flying to keeps a head start: no arrow that jumps.
 		var same: bool = arrow and pi == _pi and (pi >= 0 or (sh[3] as Vector3).distance_to(_c) < 1.0)
@@ -148,6 +151,14 @@ static func _choose(g, ph, s: Dictionary, sid: int, ship: Node) -> void:
 	body = "rock" if _pi < 0 else ("moon" if str(s.planets[_pi][3]) == "moon" else "planet")
 	need = best[0]
 	arrow = need < due + DROP if arrow else need + SPARE < due
+
+
+## A world's shadow is as wide as the world: not its middle line but the spot
+## well inside its edge (EDGE of the radius) on your side.
+static func near_side(spot: Vector3, c: Vector3, cr: float, local: Vector3) -> Vector3:
+	var away := c.normalized()
+	var side := local - away * local.dot(away)
+	return spot + side.limit_length(cr * EDGE)
 
 
 ## What helps a ship that cannot reach shade. Every word true for this ship:

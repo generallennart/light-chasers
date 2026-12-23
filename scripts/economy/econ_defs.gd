@@ -75,6 +75,31 @@ const RECIPES := {
 	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
 	# The room that holds the Core. It had no recipe, so a lost one came back
 	# for the 10 Ferrite fallback (vision 23 Dec: a fault). Only bases carry it.
+	# Had no recipe before 23 Dec and cost the 10 Ferrite fallback. Values are
+	# the builder's (DesignLib.BIBLE); econ_test holds the two tables together.
+	"control":  {"ferrite": 30, "lumen": 10},
+	"control_l": {"ferrite": 70, "lumen": 30},
+	"scanner":  {"ferrite": 20, "lumen": 10},
+	"deep_scanner": {"ferrite": 30, "lumen": 20},
+	"jump":     {"ferrite": 30, "volatiles": 15},
+	"jump_l":   {"ferrite": 60, "volatiles": 30},
+	"booster_s": {"ferrite": 16, "volatiles": 7},
+	"booster":  {"ferrite": 36, "volatiles": 17},
+	"ion":      {"ferrite": 30, "lumen": 15},
+	"emp":      {"ferrite": 30, "lumen": 15},
+	"stunner":  {"ferrite": 40, "lumen": 15},
+	"halberd":  {"ferrite": 70, "lumen": 20},
+	"emitter":  {"ferrite": 30, "lumen": 15},
+	"prism":    {"ferrite": 25, "lumen": 20},
+	"aperture": {"ferrite": 30, "lumen": 10},
+	"firebomb": {"ferrite": 20, "volatiles": 20},
+	"breachbomb": {"ferrite": 40, "volatiles": 10},
+	"probe":    {"ferrite": 30, "lumen": 15},
+	"probe2":   {"ferrite": 50, "lumen": 20},
+	"ward":     {"ferrite": 40, "lumen": 10},
+	"drones":   {"ferrite": 35, "lumen": 10},
+	"charge":   {"ferrite": 4, "volatiles": 3},
+	"ram":      {"ferrite": 20},
 	"vault":    {"ferrite": 200, "lumen": 80, "biomass": 5},
 }
 ## Value-neutral stand-ins (Lumen 3 = 1 Ferrite + 1 Volatiles, and so on).
@@ -132,6 +157,12 @@ const PICKUP_LIFE := 300.0
 
 # --- Bases ----------------------------------------------------------------------
 const DOCK_RANGE := 100.0
+## Spare rounds a dock loads into a hold per second, and the value it always
+## leaves in the team's store (more than a Dart costs).
+const DOCK_ROUNDS_PER_S := 1.0
+const DOCK_RESERVE := 600
+## A full load of spares costs at most this share of the ship's value.
+const SPARES_SHARE := 0.15
 const UNLOAD_RATE := 40.0          # units per second moved from a docked ship
 ## Refined units per second per refinery tile on a base. The bible's Outpost
 ## does 2/s; with three tiles a team of four farmers is not throttled.

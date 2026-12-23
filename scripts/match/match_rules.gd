@@ -100,11 +100,43 @@ func _ready() -> void:
 @rpc("any_peer", "reliable")
 func _request_state() -> void:
 	if multiplayer.is_server():
-		_sync.rpc_id(multiplayer.get_remote_sender_id(), _state())
+		var peer := multiplayer.get_remote_sender_id()
+		_sync.rpc_id(peer, _state(_peer_team(peer)))
 
 
-func _state() -> Dictionary:
-	return {"clock": clock, "teams": teams, "cores": cores, "out": out, "winner": winner,
+func _peer_team(peer: int) -> int:
+	return int(arena.crew.get(peer, {}).get("team", -1))
+
+
+## Every player gets the match as their own team may know it (cores_for).
+func _sync_all() -> void:
+	for peer in multiplayer.get_peers():
+		_sync.rpc_id(peer, _state(_peer_team(peer)))
+
+
+## G 23 Dec: a Core is "hidden until stolen": while its OWN team carries it,
+## no other team's map, line, marker or network data says where it is.
+## Everything that shows a Core to a player reads cores_for, never `cores`.
+func core_hidden_from(team: int, t: int) -> bool:
+	var c: Dictionary = cores.get(t, {})
+	if team == t or str(c.get("state", "")) != "carried":
+		return false
+	var s = arena.ships.get(c.carrier)
+	return s != null and s.team == t
+
+
+func cores_for(team: int) -> Dictionary:
+	var seen := {}
+	for t in cores:
+		seen[t] = cores[t]
+		if core_hidden_from(team, t):
+			seen[t] = {"state": "hidden", "base": 0, "carrier": 0, "pos": Vector3.ZERO, "sys": -1,
+				"countdown": countdown_time(), "holder": -1}
+	return seen
+
+
+func _state(team: int) -> Dictionary:
+	return {"clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
 		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats}
 
 
@@ -528,7 +560,7 @@ func step(delta: float) -> void:
 	_clock_sync -= delta
 	if _clock_sync <= 0.0:
 		_clock_sync = 0.5
-		_sync.rpc(_state())
+		_sync_all()
 
 
 func on_jump(_ship: Node, _from: int, _to: int) -> void:
@@ -859,7 +891,10 @@ func _try_pickup(t: int) -> void:
 		c.carrier = best.ship_id
 		_core_sound(t, "core_grab")
 		if c.holder >= 0:
-			_announce_all("CORE", "%s retook their Core" % Clarity.TEAM_NAMES[t % 4])
+			for peer in arena.crew:
+				var own: bool = _peer_team(peer) == t
+				arena._tile_notice_to(peer, "CORE", "Your team has its Core back. It is off enemy maps." if own \
+						else "%s retook their Core. It is off your maps." % Clarity.TEAM_NAMES[t % 4])
 		c.holder = -1
 		c.countdown = countdown_time()
 		return
@@ -916,7 +951,8 @@ func _try_deliver(t: int, carrier: Node) -> void:
 ## The team that lost its Core: ships revealed every 60 s for 10 s.
 func _step_reveals() -> void:
 	for t in cores:
-		var lost: bool = cores[t].state != "home" and cores[t].state != "broken" and not out.has(t)
+		# Carried by its own team it is not lost, and the reveal would point at it.
+		var lost: bool = cores[t].state != "home" and cores[t].state != "broken" and not out.has(t) and not core_hidden_from(-1, t)
 		if not lost:
 			revealed_until.erase(t)
 			reveal_pos.erase(t)
@@ -999,7 +1035,7 @@ func _check_elimination() -> void:
 	if left.size() <= 1:
 		winner = left[0] if left.size() == 1 else -1
 		arena.log_event("match_won", {"team": winner, "minutes": snappedf(clock / 60.0, 0.1)})
-		_sync.rpc(_state())
+		_sync_all()
 		_show_end()
 
 
@@ -2086,6 +2122,82 @@ func run_sun_test() -> void:
 	get_tree().quit(0)
 
 
+# --- Test: --core-hide-test (G 23 Dec: hidden until stolen) --------------------------
+
+## What a team is told about Core t, on this machine and over the network:
+## "" if nothing gives it away, else what did.
+func _core_leak(team: int, t: int) -> String:
+	var sent: Dictionary = _state(team)
+	var c: Dictionary = sent.cores[t]
+	if c.state != "hidden" or int(c.carrier) != 0 or c.pos != Vector3.ZERO or int(c.sys) != -1:
+		return "network data %s" % str(c)
+	if sent.revealed.has(t) or sent.reveal_pos.has(t):
+		return "the reveal of its team's ships"
+	for g in Objectives.compute(arena, galaxy, self, team, null):
+		if Clarity.TEAM_NAMES[t % 4] in str(g.text) + str(g.mark):
+			return "goal '%s'" % g.text
+	return ""
+
+
+func run_core_hide_test() -> void:
+	var fail := func(why: String):
+		print("CORE HIDE TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(2.0).timeout
+	# No screen, line or marker may read the raw table (host player = a team).
+	for f in ["res://scripts/galaxy/galaxy_hud.gd", "res://scripts/galaxy/objectives.gd"]:
+		var src := FileAccess.get_file_as_string(f)
+		if src.contains("rules.cores[") or src.contains("in rules.cores:") or src.contains("rules.cores.get("):
+			return fail.call("%s reads rules.cores directly" % f)
+	var t := 1
+	var c: Dictionary = cores[t]
+	# A system with no Outpost: near one, the thief's Dart delivers the Core.
+	var far := -1
+	for sy in galaxy.data.systems:
+		if sy.homes.is_empty() and not galaxy.no_entry(sy.id) and not sy.has("tangle"):
+			far = sy.id
+	if far < 0:
+		return fail.call("setup: no system without an Outpost")
+	var spot := Vector3(GalaxyGen.inner_orbit(galaxy.system(far)) * 1.5, 0, 0)
+	var own_id: int = arena.spawn_ship_at(t, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(far, spot), 0.0, far)
+	var thief_id: int = arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(far, spot + Vector3(0, 0, 9000)), 0.0, far)
+	await get_tree().physics_frame
+	var own = arena.ships[own_id]
+	var thief = arena.ships[thief_id]
+	# Loose: everyone sees it (that is how it gets fought over).
+	c.state = "carried"
+	c.carrier = own_id
+	c.sys = far
+	_drop_core(t, own.global_position + Vector3(0, 0, 3000), "test")
+	await get_tree().create_timer(1.5).timeout
+	if cores_for(0)[t].state != "dropped" or not reveal_pos.has(t):
+		return fail.call("a loose Core must show to everyone")
+	# Its own team picks it up by touching it: gone from enemy eyes at once.
+	own.global_position = c.pos
+	await get_tree().create_timer(1.0).timeout
+	if c.state != "carried" or c.carrier != own_id:
+		return fail.call("setup: the owner did not pick it up (%s)" % c.state)
+	var until := clock + 65.0   # past the next minute's reveal
+	while clock < until:
+		var leak := _core_leak(0, t)
+		if leak != "":
+			return fail.call("an owner-carried Core leaks to the enemy: %s" % leak)
+		if cores_for(t)[t].state != "carried" or _state(t).cores[t].carrier != own_id:
+			return fail.call("the owners lost sight of their own Core")
+		await get_tree().physics_frame
+	print("core hide: owner-carried for 65 s, nothing sent or shown to the enemy; owners see it")
+	# Stolen: shows to everyone.
+	c.carrier = thief_id
+	await get_tree().create_timer(1.5).timeout
+	for team in [0, t]:
+		var k: Dictionary = _state(team).cores[t]
+		if k.state != "carried" or int(k.carrier) != thief_id or (k.pos as Vector3).distance_to(thief.global_position) > 50.0:
+			return fail.call("a stolen Core does not show to team %d: %s" % [team, str(k)])
+	print("core hide: stolen, shown to both teams")
+	print("CORE HIDE TEST PASSED")
+	get_tree().quit(0)
+
+
 # --- Test: --core-test (G 2026-12-16: space never destroys a Core) -----------------
 # Run: --offline --spectate --core-test --seed=S --systems=7 --system-pick=TYPES
 #      [--core-need=plain,binary,cepheid,horizon,lone,devourer]
@@ -2646,12 +2758,14 @@ func run_ejump_test() -> void:
 
 
 ## What is wrong with the names on a system map ([words, room], ...); "" = fine.
-static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array) -> String:
+static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array, off_belts := true) -> String:
 	for i in names.size():
 		if not frame.grow(0.5).encloses(names[i][1]):
 			return "%s leaves the map" % names[i][0]
 		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
 			return "%s lies on a gate, the YOU mark or a beam" % names[i][0]
+		if off_belts and float(names[i][2]) > 0.0:
+			return "%s lies on a belt" % names[i][0]
 		for j in i:
 			if (names[i][1] as Rect2).intersects(names[j][1]):
 				return "%s lies on %s" % [names[i][0], names[j][0]]
@@ -2773,25 +2887,28 @@ func run_galaxy_test() -> void:
 		galaxy.known[gh._my_team()][int(sy.id)] = 1
 	var map_names := 0
 	for sy in galaxy.data.systems:
-		# The found case, on every map: a meteor field whose name would lie on a gate.
-		var by_gate: bool = not sy.has("tangle") and not sy.links.is_empty()
-		if by_gate:
-			var Rm: float = GalaxyGen.radius_of(sy)
-			sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
-		for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
-			gh.map_only = [vs, int(sy.id)]
-			gh.queue_redraw()
-			await get_tree().process_frame
-			await get_tree().process_frame
-			var log: Array = gh._ml_log
-			map_names += log.size()
-			var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at)
-			if bad != "":
-				galaxy.known = known0
-				gh.queue_free()
-				return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
-		if by_gate:
-			sy.storms.pop_back()
+		# Each map as it is; then the found case on it: a meteor field whose name
+		# would lie on a gate (squeezed in there, it may end up on a belt).
+		for by_gate in [false, true]:
+			if by_gate and (sy.has("tangle") or sy.links.is_empty()):
+				continue
+			if by_gate:
+				var Rm: float = GalaxyGen.radius_of(sy)
+				sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
+			for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
+				gh.map_only = [vs, int(sy.id)]
+				gh.queue_redraw()
+				await get_tree().process_frame
+				await get_tree().process_frame
+				var log: Array = gh._ml_log
+				map_names += log.size()
+				var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at, not by_gate)
+				if bad != "":
+					galaxy.known = known0
+					gh.queue_free()
+					return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
+			if by_gate:
+				sy.storms.pop_back()
 	# The jet map (vision 23 Dec): beside the hole, no name under the YOU mark
 	# or across a jet, all the way round.
 	var js: Dictionary = galaxy.data.systems[0]
@@ -2816,6 +2933,21 @@ func run_galaxy_test() -> void:
 	js.type = was
 	galaxy.known = known0
 	remove_child(gh)
+	# A belt right of a mark: its name goes elsewhere.
+	var cells := PackedInt32Array()
+	cells.resize(gh.CLOUD_MAP_GRID * gh.CLOUD_MAP_GRID)
+	cells.fill(-1)
+	for iz in gh.CLOUD_MAP_GRID:
+		for ix in range(4, gh.CLOUD_MAP_GRID):
+			cells[iz * gh.CLOUD_MAP_GRID + ix] = 0
+	gh._ml_used.clear()
+	gh._ml_frame = Rect2()
+	gh._ml_band = [cells, [0], Vector2(500, 200), 5.0]
+	gh._ml_spot(Vector2(500, 400), 11.0, "METEOR FIELD", 12, true, true)
+	if gh._on_belt(gh._ml_used[-1]) > 0.0 or gh._on_belt(Rect2(515, 400, 40, 12)) <= 0.0:
+		gh.free()
+		return fail.call("a map name lies on a belt with free room beside it")
+	gh._ml_band.clear()
 	if map_names < 20:
 		gh.free()
 		return fail.call("map names were not measured (%d)" % map_names)
@@ -3376,6 +3508,14 @@ func run_dust_guard() -> void:
 		print("DUST no ship")
 		get_tree().quit(1)
 		return
+	# --dust-ship=NAME: the same legs in a big ship (cruise floor, QA R18).
+	var heavy := false
+	for x in args:
+		if x.begins_with("--dust-ship="):
+			var hn: String = x.trim_prefix("--dust-ship=")
+			s = arena.ships.get(arena.spawn_ship_at(0, hn, with_jump_drive(DesignLib.get_design(hn)), s.global_position + Vector3(0, 400, 0), 0.0, galaxy.ship_system(s)))
+			s.set_meta("test_helm", {})
+			heavy = true
 	var legs: Array = []   # [system, Outpost local, gate id] for every home team
 	for sy0 in galaxy.data.systems:
 		for tm in sy0.get("outposts", {}):
@@ -3477,6 +3617,8 @@ func run_dust_guard() -> void:
 				break
 			var inp := {"pilot": 1, "lock": false, "heading": to_g.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": not hand}
 			ctl.dev_input = inp
+			if heavy:
+				s.set_meta("test_helm", inp)
 			await get_tree().physics_frame
 			# (clarity: only after a real dust stop; at < 60 m/s right after
 			# the start it caught a plain cruise cool-down, no dust seen.)
@@ -3936,7 +4078,7 @@ func _shot_shade(what: String) -> void:
 			if galaxy.phenomena.shadow_why(sy.offset + at, int(sy.id)) != "" or Phenomena.grit_at(sy, at, clock):
 				continue
 			galaxy.place(s, int(sy.id), sy.offset + at)
-			var sh: Array = ph.shelter_for(sy, s, ShadeWay.NEAR_M)
+			var sh: Array = ph.shelter_for(sy, s, ShadeWay.NEAR_M, opts[0] != "rock")
 			if sh.is_empty() or (opts[0] in ["planet", "rock"] and (sh[2] == "rock") != (opts[0] == "rock")):
 				continue
 			var d: float = sh[1]
@@ -3949,6 +4091,18 @@ func _shot_shade(what: String) -> void:
 			continue
 		if opts[0] == "in":
 			best = goal
+		if "fight" in opts:   # no cruise in a fight: lit, just beside a small world's shadow
+			var worlds: Array = sy.planets.duplicate()
+			worlds.sort_custom(func(m: Array, n: Array) -> bool: return float(m[1]) < float(n[1]))
+			for k in worlds.size() * 4:
+				var w: Array = worlds[k / 4]
+				var pc: Vector3 = GalaxyGen.planet_pos(w, clock)
+				var side := pc.cross(Vector3.UP).normalized().rotated(pc.normalized(), k % 4 * PI / 2.0)
+				goal = pc + pc.normalized() * (float(w[1]) * 1.3 + 500.0)
+				best = goal + side * (float(w[1]) * 1.4 + 350.0)
+				galaxy.place(s, int(sy.id), sy.offset + best)
+				if not ph.in_shadow(sy, s):
+					break
 		galaxy.place(s, int(sy.id), sy.offset + best)
 		var look: Vector3 = goal if opts[0] in ["planet", "rock"] else Vector3.ZERO
 		s.look_at(sy.offset + (best * 2.0 - look if "turn" in opts else look) + Vector3(0, 1, 0), Vector3.UP)
@@ -3970,8 +4124,9 @@ func _shot_shade(what: String) -> void:
 	print("[shot] shade: no such place in this galaxy")
 
 
-## --shot-place=TYPE,OUT: your ship in the first system of that type, OUT of
-## its radius from the star, nose past the star (stills of the plate lines).
+## --shot-place=TYPE,OUT[,UP]: your ship in the first system of that type, OUT of
+## its radius from the star (UP: at that share of the plane's height limit),
+## nose past the star (stills of the plate lines).
 func _shot_place(what: String) -> void:
 	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 	var s = arena.ships.get(me.get("ship", 0))
@@ -3979,8 +4134,10 @@ func _shot_place(what: String) -> void:
 		if s == null or str(sy.type) != what.get_slice(",", 0):
 			continue
 		var spot := Vector3(0.94, 0.12, 0.32).normalized() * GalaxyGen.radius_of(sy) * float(what.get_slice(",", 1))
+		if what.get_slice_count(",") > 2:
+			spot.y = GalaxyGen.radius_of(sy) * Galaxy.PLANE_H * float(what.get_slice(",", 2))
 		galaxy.place(s, int(sy.id), sy.offset + spot)
-		s.look_at(sy.offset + Vector3(0, spot.length() * 0.2, 0), Vector3.UP)
+		s.look_at(sy.offset + (Vector3(0, spot.length() * 0.2, 0) if what.get_slice_count(",") < 3 else spot * Vector3(0, 1, 0)), Vector3.UP)
 		s.velocity = Vector3.ZERO
 		s.set_meta("shot_hold", s.global_position)
 		if _hud:

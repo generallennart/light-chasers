@@ -462,7 +462,8 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var tp: Vector2
 	var mark := Rect2()
-	if not behind and area.has_point(p):
+	# A spot behind a HUD block (the gun bar, a card) gets the arrow instead.
+	if not behind and area.has_point(p) and not Clarity.under_hud(Rect2(p - Vector2(20, 20), Vector2(40, 40))):
 		if not off_marks or not Clarity.under_marks(Rect2(p - Vector2(20, 20), Vector2(40, 40)), _way_own):
 			draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 			draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
@@ -484,8 +485,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 				tp.x = sr.position.x - tw - 8.0
 			else:
 				tp.x = sr.end.x + 8.0
-		if off_marks:
-			tp = _off_marks(tp, tw, p)
+		tp = _words_clear(tp, tw, p, off_marks)
 	else:
 		var local: Vector3 = cam.global_transform.affine_inverse() * at
 		var dir := Vector2(local.x, -local.y)
@@ -557,14 +557,14 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 	return r.merge(mark) if mark.has_area() else r
 
 
-## The words' place nearest to `tp` that is clear of the fight's marks and
-## the HUD (baseline point in and out).
-func _off_marks(tp: Vector2, tw: float, p: Vector2) -> Vector2:
+## The place for a way mark's words nearest to `tp` that is clear of the HUD
+## blocks, of the ring itself and (off_marks) of the fight's marks (baseline point in and out).
+func _words_clear(tp: Vector2, tw: float, p: Vector2, off_marks := false) -> Vector2:
 	for step in 14:
 		for d: Vector2 in ([Vector2.ZERO] if step == 0 else [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]):
 			var q := tp + d * Vector2(28.0, 22.0) * step
 			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
-			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not Clarity.under_marks(r, _way_own) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect):
+			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect):
 				return q
 	return tp
 
