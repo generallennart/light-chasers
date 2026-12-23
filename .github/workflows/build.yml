@@ -73,6 +73,9 @@ jobs:
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         run: timeout 60 godot --headless --path . -- --announce-test
 
+      - name: Voice check (every player line in docs/hud-voice.md is still in the code)
+        run: python3 tools/voice_check.py
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
