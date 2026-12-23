@@ -615,7 +615,9 @@ func _draw_stick(c: Vector2) -> void:
 	var r := 54.0
 	Clarity.stick_ring = Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 	Clarity.stick_ring_frame = Engine.get_process_frames()
-	var a := 0.25 + 0.7 * clampf(st.length() * 2.0, 0.0, 1.0)
+	var a := stick_ink(st.length(), _has_target())
+	if a <= 0.0 and not controller.show_stick_trace:
+		return
 	var cut := stick_cut(c, r, st, func(p: Vector2) -> bool: return Clarity.under_hud(Rect2(global_position + p, Vector2.ZERO).grow(STICK_AIR)))
 	for ink in [[Color(0, 0, 0, 0.6 * a), 5.0], [Color(1, 1, 1, a), 2.5]]:
 		for run: PackedVector2Array in cut[0]:
@@ -628,6 +630,18 @@ func _draw_stick(c: Vector2) -> void:
 		draw_circle(tip, 6.0, Color(1, 1, 1, 1.0))
 	if controller.show_stick_trace:
 		_draw_mouse_trace(c)
+
+
+func _has_target() -> bool:
+	var ship = arena.ships.get(controller.my().get("ship", 0))
+	var t = arena.ships.get(ship.target_id) if ship != null else null
+	return t != null and t.alive
+
+
+## How strong the stick's ring is: with a lock it is there only while the mouse
+## pulls, so one ring stands on the target, the one your bolts fall in (vision).
+static func stick_ink(pull: float, locked: bool) -> float:
+	return (0.0 if locked else 0.25) + 0.7 * clampf(pull * 2.0, 0.0, 1.0)
 
 
 const STICK_AIR := 9.0   # px between the dot and the words it must not cover
