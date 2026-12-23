@@ -1,23 +1,56 @@
 extends "res://scripts/tutorial/drill_flying.gd"
-## TRAINING: SPACE AND HAZARDS (G 2026-12-18; vision moved it up: G's v0.15
-## playtest went wrong here). In your Gleaner, home system: read a hazard's
-## label, fly slowly into a dust cloud and out again, then toward the star
-## until the warning plate calls CAUTION, and away. Your parts can't break
-## (drill floor). About five minutes (reading pace).
+## TRAINING: HAZARDS, a tour (vision 23 Dec 2026, specs/training-next-drills.md
+## section B). A generated galaxy (COURSES "galaxy": one seed, nothing placed
+## by hand): system RING has a rock ring and a dust edge, TOUR a nebula, an ion
+## storm and a meteor field, TOUR_B a radiation belt and an asteroid belt. In a
+## small corvette (front shield, point defence): read the map,
+## go round to the ring's opening, meet a dust edge in cruise, then one stop
+## per hazard. The drill moves the ship between stops; inside a stop all is
+## flown, and every stop ends with the way out. Your parts can't break.
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const CloudShape := preload("res://scripts/galaxy/cloud_shape.gd")
-const CLOUD_KINDS := ["dust", "nebula_emission", "nebula_dark", "nebula_ion"]
-const SLOW := 25.0          # m/s: under the grit speed (Phenomena.GRIT_SPEED 40)
-const CLOUD_OFF := 500.0    # start this far outside the cloud's edge
-const STAR_OFF := 1800.0    # the star leg starts this far from the surface
+## A Pathfinder with a front shield and point defence where its scanner sat:
+## the shielded presets crawl at 8 m/s with one aboard (a stop would take
+## minutes), this one flies at shuttle speed.
+const SHIP := {
+	"name": "Pathfinder S", "category": "Training", "size": "S",
+	"note": "Training: a scout corvette with a front shield and point defence.",
+	"layers": {0: [
+		". TbLp^fLpTb. ",
+		". + + H + + . ",
+		"TrSf+ h h m Tl",
+		"+ + + h QaQa+ ",
+		"~ + + h QaQa# ",
+		"# h R + i h # ",
+		"T T + + J T T ",
+		"+ + . . . + + ",
+	]},
+}
+const RING := 3             # system ids in the course's galaxy
+const TOUR := 1             # nebula, ion storm, meteor field
+const TOUR_B := 4           # radiation belt, asteroid belt, the star
+const OFF := 250.0          # a stop starts this far outside its hazard
+const STAR_OFF := 900.0     # the star leg starts this far from the surface (CAUTION at once, DANGER in ~20 s)
+const LOOK := 400.0         # step of the coarse search for a hazard's edge
 
-var _cloud: Dictionary = {}
 var _star_c := Vector3.ZERO
 var _star_r := 0.0
 var _warn: Node = null
-var _calm := false   # after the burn card: fires stay out until free play
-var _lobe := Vector3.ZERO   # the biggest lobe's centre, relative to the cloud
+var _calm := false   # after the star: fires stay out until free play
+var _hud: Control = null
+# The stop's hazard: is this world point inside it, and which way is out.
+var _inside := Callable()
+var _out_dir := Vector3.ZERO
+var _exit := Vector3.ZERO
+var _exit_t := -1.0
+var _was_in := false
+var _hit := false           # a rock struck you at this stop
+var _guard := 0.0           # shields + parts a moment ago
+var _drone_go := Vector3.ZERO
+var _gap_out := Vector3.ZERO
+var _gap_in := Vector3.ZERO
+var _gap_seen := false
 
 
 func _gal() -> Node:
@@ -28,82 +61,426 @@ func _sys() -> Dictionary:
 	return _gal().system(tut.home_sys)
 
 
-## The cloud the drill uses: a dust cloud if the home system has one, else
-## any nebula; null when it has none (the cloud steps then just pass).
-func _pick_cloud() -> void:
-	var best := {}
+func _local(p: Vector3) -> Vector3:
+	return p - (_sys().offset as Vector3)
+
+
+func _feature(kind: String) -> Dictionary:
 	for f in _sys().features:
-		if str(f.kind) in CLOUD_KINDS and (best.is_empty() or (f.kind == "dust" and best.kind != "dust")):
-			best = f
-	_cloud = best
+		if str(f.kind).begins_with(kind):
+			return f
+	return {}
 
 
-func _cloud_centre() -> Variant:
-	if _cloud.is_empty():
+func _feature_at(f: Dictionary) -> Vector3:
+	return tut.world(Gen.feature_pos(f, _gal().phenomena.clock()))
+
+
+# --- Where the hazards are (the same tests the game uses) --------------------
+
+func _in_nebula(p: Vector3) -> bool:
+	return _gal().phenomena.nebula_at(p, tut.home_sys) != ""
+
+
+func _in_dust(p: Vector3) -> bool:
+	return Phenomena.grit_at(_sys(), _local(p), _gal().phenomena.clock())
+
+
+func _in_ion(p: Vector3) -> bool:
+	var f := _feature("ion_storm")
+	return not f.is_empty() and CloudShape.inside(f, p - _feature_at(f))
+
+
+func _in_radiation(p: Vector3) -> bool:
+	for f in _sys().features:
+		if str(f.kind) == "radiation_belt" and CloudShape.belt_inside(f, p - _feature_at(f)):
+			return true
+	return false
+
+
+func _in_belt(p: Vector3) -> bool:
+	return _gal().belts.in_band(tut.home_sys, _local(p))
+
+
+func _in_meteors(p: Vector3) -> bool:
+	return not _gal().storm_at(p, tut.home_sys).is_empty()
+
+
+func _hazard_at(p: Vector3) -> String:
+	for h in [["nebula", _in_nebula], ["dust", _in_dust], ["ion storm", _in_ion], ["radiation", _in_radiation], ["belt", _in_belt], ["meteors", _in_meteors]]:
+		if (h[1] as Callable).call(p):
+			return h[0]
+	return ""
+
+
+## The end guard (autoplay): the hazard your ship is in, or "".
+func hazard_now() -> String:
+	var s := my_ship()
+	return _hazard_at(s.global_position) if s else ""
+
+
+## First point outside the stop's hazard, going `dir` from `from`.
+func _edge(from: Vector3, dir: Vector3, reach := 60000.0) -> Vector3:
+	var d := 0.0
+	while d < reach and _inside.call(from + dir * d):
+		d += LOOK
+	var lo := maxf(0.0, d - LOOK)
+	while d - lo > 20.0:
+		var m := (d + lo) * 0.5
+		if _inside.call(from + dir * m):
+			lo = m
+		else:
+			d = m
+	return from + dir * d
+
+
+func _open_at(p: Vector3) -> bool:
+	if _hazard_at(p) != "":
+		return false
+	for r in arena.rocks_near(p, tut.home_sys):
+		if (r[0] as Vector3).distance_to(p) < float(r[1]) + 200.0:
+			return false
+	return true
+
+
+## The shortest way out of the hazard from `mid` that ends in open space.
+func _find_exit(mid: Vector3, dirs: Array) -> void:
+	var best := INF
+	for d in dirs:
+		var e := _edge(mid, d)
+		var l := e.distance_to(mid)
+		if l < best and _open_at(e + d * OFF) and _open_at(e + d * OFF * 3.0):
+			best = l
+			_out_dir = d
+			_exit = e
+
+
+## A point well inside a cloud: its middle can be empty space between lobes.
+func _heart(c: Vector3, r: float) -> Vector3:
+	for k in [0.0, 0.15, 0.3, 0.45, 0.6]:
+		for d in _level_dirs():
+			var p: Vector3 = c + d * r * k
+			if _inside.call(p) and _inside.call(p + d * 500.0) and _inside.call(p - d * 500.0):
+				return p
+	return c
+
+
+func _level_dirs() -> Array:
+	return range(16).map(func(k): return Vector3(cos(TAU * k / 16.0), 0.0, sin(TAU * k / 16.0)))
+
+
+## The way out from where you are now (lobes turn and storms drift, so it is
+## looked up again twice a second).
+func _way_out() -> Variant:
+	var s := my_ship()
+	if s == null or _out_dir == Vector3.ZERO:
 		return null
-	return _gal().to_world(tut.home_sys, Gen.feature_pos(_cloud, _gal().phenomena.clock()))
+	var now := Defs.game_time()
+	if now - _exit_t > 0.5 or now < _exit_t:
+		_exit_t = now
+		_exit = _edge(s.global_position, _out_dir)
+	return _exit + _out_dir * OFF
 
 
-## Where the drill flies: the middle of the cloud's biggest lobe (the
-## bounding sphere's centre can be empty space).
-func _cloud_aim() -> Variant:
-	var c = _cloud_centre()
-	return null if c == null else (c as Vector3) + _lobe
+var _seen_t := -1.0
+var _seen_in := false
+var _seen_haz := ""
+
+## Cloud tests are costly: your ship's place is tested five times a second.
+func _look_now() -> void:
+	var s := my_ship()
+	var now := Defs.game_time()
+	if s == null or (_seen_t >= 0.0 and absf(now - _seen_t) < 0.2):
+		return
+	_seen_t = now
+	_seen_in = _inside.is_valid() and bool(_inside.call(s.global_position))
+	_seen_haz = "" if _seen_in else hazard_now()
 
 
-func _in_cloud() -> bool:
-	var c = _cloud_centre()
-	if c == null:
-		return true
-	var local: Vector3 = my_ship().global_position - (c as Vector3)
-	return CloudShape.inside(_cloud, local)
+func _in_now() -> bool:
+	_look_now()
+	return _seen_in
 
 
-func _cloud_name() -> String:
-	return {"dust": "DUST CLOUD", "nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION STORM"}.get(str(_cloud.get("kind", "")), "CLOUD")
+## Out: past the edge and in no other hazard either.
+func _clear_now() -> bool:
+	return _was_in and not _in_now() and _seen_haz == ""
 
 
-## Start outside the cloud, nose roughly away (the first step turns you).
+# --- Stops -------------------------------------------------------------------
+
 func setup_host() -> void:
-	_pick_cloud()
+	var old := my_ship()
+	if old == null:
+		return
+	var s := spawn("me", old.team, SHIP, tut.world(Vector3.ZERO), 0.0, true)
+	if s == null:
+		return
+	place(s, old.global_position + Vector3(0, 0, -150).rotated(Vector3.UP, old.rotation.y))
+	arena.request_seat(s.ship_id, "helm")
+	_ring_start()
+
+
+## The ship whole, full and at rest at a point, nose on `look`.
+func _stop_at(pos: Vector3, look: Vector3) -> void:
+	if tut.autoplay:
+		print("[tour] stop at %s, hazard there '%s', edge %.0f m away" % [_local(pos).round(), _hazard_at(pos), pos.distance_to(_exit)])
+	var s := my_ship()
+	if s == null:
+		return
+	place(s, pos)
+	s.velocity = Vector3.ZERO
+	s.cruise_state = 0
+	s.cruise = false
+	s.set_meta("pulse_t", 0.0)
+	var d := look - pos
+	s.rotation = Vector3(asin(clampf(d.normalized().y, -1.0, 1.0)), atan2(-d.x, -d.z), 0.0)
+	if ctl() and ctl().has_method("_set_heading_from"):
+		ctl()._set_heading_from(s)
+	s.fires = {}
+	for i in s.types.size():
+		if not s.ghost[i] and s.max_hp[i] > 0.0:
+			if s.hp[i] < s.max_hp[i]:
+				s.set_module_hp.rpc(i, s.max_hp[i])
+			s.ion_t[i] = 0.0
+			s.store[i] = s.store_max[i]
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = s.arc_max(a)
+	_was_in = false
+	_hit = false
+	_guard = 0.0
+	_exit_t = -1.0
+	_seen_t = -1.0
+
+
+func _look_star() -> void:
 	var st: Array = _gal().phenomena.stars(_sys())
 	if not st.is_empty():
-		_star_c = _gal().to_world(tut.home_sys, st[0][0])
+		_star_c = tut.world(st[0][0])
 		_star_r = float(st[0][1].r)
-	var s := my_ship()
-	var c = _cloud_centre()
-	if s == null or c == null:
+
+
+## Outside the rock ring, a little to the side of an opening. The opening
+## whose way in stays clear of worlds and meteors is taken.
+func _ring_start() -> void:
+	tut.home_sys = RING
+	_look_star()
+	var f: Dictionary = {}
+	for x in _sys().features:
+		if x.get("disc_ring", false):
+			f = x
+	if f.is_empty():
+		push_error("hazard tour: no rock ring in system %d" % RING)
 		return
-	var big := 0.0
-	for l in CloudShape.lobes(_cloud):
-		var b: Basis = l.b
-		var size: float = b.x.length() * b.y.length() * b.z.length()
-		if not l.wisp and size > big:
-			big = size
-			_lobe = l.c
-	var mid: Vector3 = (c as Vector3) + _lobe
-	# Side-on to the star, so the star isn't right behind the cloud.
-	var out: Vector3 = mid - _star_c
-	out.y = 0.0
-	out = out.normalized().rotated(Vector3.UP, PI * 0.5)
-	# March out from the lobe's middle to where the cloud really ends.
-	var edge := 0.0
-	while edge < float(_cloud.radius) * 2.0 and CloudShape.inside(_cloud, _lobe + out * edge):
-		edge += 20.0
-	place(s, mid + out * (edge + CLOUD_OFF))
-	s.velocity = Vector3.ZERO
+	var arcs: Array = f.arcs
+	for k in arcs.size():
+		var a0: float = float(arcs[k][0]) + float(arcs[k][1])
+		var gap: float = fposmod(float(arcs[(k + 1) % arcs.size()][0]) - a0, TAU)
+		var mid := a0 + gap * 0.5
+		var dir := Vector3(cos(mid), 0.0, sin(mid))
+		_gap_out = tut.world(dir * (float(f.radius) + 2500.0))
+		_gap_in = tut.world(dir * (float(f.inner) - 4000.0))
+		var side := Vector3(cos(mid + gap * 0.5 + 0.05), 0.0, sin(mid + gap * 0.5 + 0.05))
+		var ok := true
+		for r in range(12):
+			var p: Vector3 = tut.world(dir * lerpf(35000.0, float(f.radius) + 3000.0, r / 11.0))
+			if _in_meteors(p):
+				ok = false
+			for pl in _sys().planets:
+				if tut.world(pl[0]).distance_to(p) < float(pl[1]) * 4.0:
+					ok = false
+		if ok:
+			_stop_at(tut.world(side * (float(f.radius) + 3000.0)), _gap_out)
+			return
 
 
-func _star_leg() -> void:
+func _rho() -> float:
+	var l := _local(my_ship().global_position)
+	return Vector2(l.x, l.z).length()
+
+
+func _through_ring() -> bool:
+	return my_ship() != null and _rho() < Vector2(_local(_gap_in).x, _local(_gap_in).z).length() + 2500.0
+
+
+## The opening's mouth first, then its inner end.
+func _gap_mark() -> Vector3:
 	var s := my_ship()
-	var away: Vector3 = s.global_position - _star_c
-	away.y = 0.0
-	place(s, _star_c + away.normalized() * (_star_r + STAR_OFF))
-	s.velocity = Vector3.ZERO
+	if s and s.global_position.distance_to(_gap_out) < 3500.0:
+		_gap_seen = true
+	return _gap_in if _gap_seen else _gap_out
+
+
+func _dust_stopped() -> bool:
+	var s := my_ship()
+	return s != null and (s.has_meta("dust_brake") or s.jump_note == ShipSystems.dust_note())
+
+
+## Along the dust's edge and a little outward: the way round.
+func _way_round() -> Vector3:
+	var s := my_ship()
+	var out: Vector3 = s.global_position - _star_c
+	out.y = 0.0
+	out = out.normalized()
+	return s.global_position + (out.rotated(Vector3.UP, 1.1)) * 9000.0
+
+
+func _nebula_start() -> void:
+	tut.home_sys = TOUR
+	_look_star()
+	_inside = _in_nebula
+	var f := _feature("nebula")
+	_find_exit(_heart(_feature_at(f), float(f.radius)), _level_dirs())
+	_stop_at(_exit + _out_dir * OFF, _exit)
+
+
+## A drone just ahead in the murk; it drifts off deeper and is swallowed.
+func _nebula_drone() -> void:
+	var s := my_ship()
+	var p: Vector3 = s.global_position - _out_dir * 380.0
+	# Nobody's foe (a trader's team): your gunner would spend his rockets on it.
+	var d := spawn("drone", 9, DRONE, p, _face_me(p))
+	if d:
+		_drone_go = -_out_dir * 45.0
+
+
+func _drone_lost() -> bool:
+	var d := ship_of("drone")
+	var s := my_ship()
+	return d == null or s == null or (tut._t_step > 3.0 and s.global_position.distance_to(d.global_position) > Phenomena.EMISSION_SIGHT + 40.0)
+
+
+func _drone_away() -> void:
+	_drone_go = Vector3.ZERO
+	var d := ship_of("drone")
+	if d:
+		d.velocity = Vector3.ZERO
+		_gal().place(d, 2, _gal().to_world(2, Vector3(0.0, 9000.0, 60000.0)))
+
+
+func _ion_start() -> void:
+	tut.home_sys = TOUR
+	_drone_away()
+	_inside = _in_ion
+	var f := _feature("ion_storm")
+	_find_exit(_heart(_feature_at(f), float(f.radius)), _level_dirs())
+	_stop_at(_exit + _out_dir * OFF, _exit)
+
+
+## A part the ship bar names is switched off (hull tiles get hit too, unseen).
+func _ion_off() -> bool:
+	var s := my_ship()
+	if s:
+		for i in s.ion_t.size():
+			if s.ion_t[i] > 0.0 and Defs.family(s.types[i]) in ["helm", "thruster", "laser", "shield", "reactor"]:
+				return true
+	return false
+
+
+## A straight line through the belt that stays clear of the world inside it.
+func _radiation_start() -> void:
+	tut.home_sys = TOUR_B
+	_inside = _in_radiation
+	var f := _feature("radiation_belt")
+	var c := _feature_at(f)
+	_look_star()
+	var side: Vector3 = (c - _star_c).normalized()
+	var near := INF
+	for pl in _sys().planets:
+		var d: float = tut.world(pl[0]).distance_to(c)
+		if d > 500.0 and d < near:
+			near = d
+			side = c - tut.world(pl[0])
+	side.y = 0.0
+	side = side.normalized()
+	var along := side.cross(Vector3.UP)
+	var mid := c + side * lerpf(float(f.inner), float(f.radius), 0.75)
+	_out_dir = along
+	var from := _edge(mid, -along)
+	_stop_at(from - along * OFF, mid)
+
+
+## Among the boulders, facing along the belt.
+func _belt_start() -> void:
+	tut.home_sys = TOUR_B
+	_inside = _in_belt
+	var f := _feature("belt")
+	var s := my_ship()
+	for k in 48:
+		var a := TAU * k / 48.0
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var p: Vector3 = tut.world(dir * float(f.mid) + Vector3.UP * BeltField.half_h(f) * 0.35)
+		if _in_nebula(p) or _in_ion(p) or not _in_belt(p):
+			continue
+		var clear := true
+		var near := 0
+		for r in _gal().belts.near(tut.home_sys, _local(p), 700.0):
+			var gap: float = tut.world(r[0]).distance_to(p) - float(r[1])
+			clear = clear and gap > s.radius + 60.0
+			near += 1
+		if not clear or near < 6:
+			continue
+		_out_dir = Vector3.ZERO
+		_find_exit(p, [Vector3.UP, Vector3.DOWN, dir, -dir])
+		if _out_dir != Vector3.ZERO:
+			_stop_at(p, p + dir.cross(Vector3.UP) * 100.0)
+			_was_in = true
+			return
+
+
+func _meteor_start() -> void:
+	tut.home_sys = TOUR
+	_inside = _in_meteors
+	for f in _sys().storms:
+		var c: Vector3 = tut.world(f.pos)
+		if _in_nebula(c) or _in_dust(c):
+			continue
+		_find_exit(_heart(c, float(f.radius)), _level_dirs())
+		_stop_at(_exit + _out_dir * OFF, _exit)
+		return
+
+
+## The star's open side: no nebula between you and it.
+func _star_leg() -> void:
+	tut.home_sys = TOUR_B
+	_look_star()
+	for d in _level_dirs():
+		var p: Vector3 = _star_c + d * (_star_r + STAR_OFF)
+		if _open_at(p) and _open_at(p + d * 3000.0):
+			_stop_at(p, _star_c)
+			return
+
+
+## Parked in open space by the gate home: the drill ends outside every hazard.
+func _home_stretch() -> void:
+	_put_out()
+	var s := _sys()
+	for to in s.jumps:
+		var g: Vector3 = tut.world(s.jumps[to])
+		var p := g - (g - _star_c).normalized() * 1500.0
+		if _open_at(p):
+			_stop_at(p, _star_c)
+			return
 
 
 func _to_star() -> float:
 	return my_ship().global_position.distance_to(_star_c) - _star_r
+
+
+## Host, every tick: were you in the hazard, did a rock strike.
+func _watch() -> void:
+	var s := my_ship()
+	if s == null or tut.lesson != self or not _inside.is_valid():
+		return
+	if not _in_now():
+		return
+	_was_in = true
+	var g: float = s.shield_hp
+	for h in s.hp:
+		g += h
+	if g < _guard - 3.0:
+		_hit = true
+	_guard = g
 
 
 ## The warning plate's level (body_warn): -1 none, 0 note, 1 CAUTION, 2 DANGER.
@@ -126,28 +503,21 @@ func _plate_rect() -> Array:
 	return [Rect2(vs.x * 0.5 - 190.0, vs.y * 0.27, 380.0, 44.0)]
 
 
-## What the heat did, in words: the parts on fire, then the hurt ones.
+## The last card but one: what the star's heat did (QA r11: the drill names
+## the fire and puts it out), then black holes.
 func _burn_report() -> void:
 	var s := my_ship()
 	var burning := {}
-	var hurt := {}
 	if s:
 		var tiles: Dictionary = Interior.tiles(s)
 		for t in s.fires:
 			for i in tiles.get(t, []):
 				burning[Interior.part_name(s.types[i])] = true
-		for i in s.types.size():
-			if s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * 0.98 and not s.ghost[i]:
-				hurt[Interior.part_name(s.types[i])] = true
-	var t := ""
+	var t := "They pull you in, and past the edge a ship is gone. Go wide round them."
 	if not burning.is_empty():
-		t = "The heat set your ship on fire: **%s**. " % ", ".join(burning.keys())
-	elif not hurt.is_empty():
-		t = "The heat hurt your **%s**. " % ", ".join(hurt.keys())
-	else:
-		t = "You kept clear: no harm done. "
-	t += "Fires spread and break parts: stand up and hold {FIX} at them (CREW AND REPAIRS). This time they're put out and fixed for you."
+		t = "The star set your ship on fire (**%s**); this time it's put out for you. Black holes are worse: they pull you in, and past the edge a ship is gone. Go wide round them." % ", ".join(burning.keys())
 	tut.step()["text"] = t
+	_home_stretch()
 
 
 func _put_out() -> void:
@@ -166,7 +536,10 @@ func _put_out() -> void:
 ## QA r15: a slower player sat near the star after the cards and the heat
 ## relit CARGO under the "Drill done" panel: fires stay out until that panel
 ## is closed (the drill hands the ship back whole and the fire out).
-func tick(_delta: float) -> void:
+func tick(delta: float) -> void:
+	_watch()
+	if _drone_go != Vector3.ZERO and ship_of("drone"):
+		ship_of("drone").global_position += _drone_go * delta
 	if not _calm or tut == null:
 		return
 	if tut.free_play and not (tut.hud and tut.hud._done_panel and tut.hud._done_panel.visible):
@@ -183,6 +556,57 @@ func tick(_delta: float) -> void:
 				s.set_module_hp.rpc(i, s.max_hp[i])
 
 
+# --- Autoplay ----------------------------------------------------------------
+
+func _maps() -> int:
+	if _hud == null or not is_instance_valid(_hud):
+		for n in get_tree().root.find_children("*", "Control", true, false):
+			var sc = n.get_script()
+			if sc and str(sc.resource_path).ends_with("galaxy_hud.gd"):
+				_hud = n
+				break
+	return int(_hud.get("map_mode")) if _hud else -1
+
+
+func _press_map_until(mode: int) -> void:
+	await until(func():
+		if _maps() != mode:
+			tap(KEY_M)
+		return _maps() == mode, 10.0)
+	await wait(2.0)
+
+
+## Cruise toward a live point until cond: only while on course, let go `stop`
+## seconds of speed short of it.
+func _cruise_to(at: Callable, cond: Callable, limit: float, stop := 1.6) -> void:
+	key(KEY_W, true)
+	await until(func():
+		var p: Vector3 = at.call()
+		aim_step(p)
+		key(Keybinds.key("cruise"), _nose_to(p) < 0.2 and my_ship().global_position.distance_to(p) > _speed() * stop)
+		return cond.call(), limit)
+	key(Keybinds.key("cruise"), false)
+	key(KEY_W, false)
+
+
+## Come round first, engines off, then fly out. A target dead behind stalls
+## the stick, so the turn goes by way of a point off to the side.
+func _leave(cruise := false) -> void:
+	await until(func():
+		var p: Vector3 = _way_out()
+		if _nose_to(p) > 2.2:
+			var s := my_ship()
+			p = s.global_position + s.global_basis.x * 1000.0
+		aim_step(p)
+		var on := _nose_to(_way_out()) < 0.5
+		key(KEY_W, on)
+		if cruise:
+			key(Keybinds.key("cruise"), on)
+		return _clear_now(), 120.0)
+	key(Keybinds.key("cruise"), false)
+	key(KEY_W, false)
+
+
 func _fly_to(p: Variant, cond: Callable, limit: float, speed_cap := INF) -> void:
 	await until(func():
 		if p != null:
@@ -192,135 +616,93 @@ func _fly_to(p: Variant, cond: Callable, limit: float, speed_cap := INF) -> void
 	key(KEY_W, false)
 
 
-## Sheet stills only (never in play): the ship parked outside a meteor
-## field and an asteroid belt of the home system, facing it, so the AT A
-## GLANCE sheet shows each with its label. Null when the system has none.
-func _storm_spot() -> Variant:
-	var st: Array = _sys().get("storms", [])
-	if st.is_empty():
-		return null
-	var f: Dictionary = st[0]
-	var c: Vector3 = _gal().to_world(tut.home_sys, f.pos)
-	var out: Vector3 = c - _star_c
-	out.y = 0.0
-	out = out.normalized().rotated(Vector3.UP, 0.6)
-	return [c + out * float(f.radius) * 1.25 + Vector3.UP * float(f.radius) * 0.12, c]
-
-
-func _belt_spot() -> Variant:
-	for f in _sys().features:
-		if str(f.kind) != "belt":
-			continue
-		var star: Vector3 = _gal().to_world(tut.home_sys, f.pos)
-		for k in 24:
-			var a := TAU * k / 24.0
-			var dir := Vector3(cos(a), 0.0, sin(a))
-			if BeltField.arc_k(f, dir * float(f.mid)) < 0.6:
-				continue
-			var on: Vector3 = star + dir * float(f.mid)
-			return [on + dir * (float(f.width) * 0.5 + 900.0) + Vector3.UP * 220.0, on]
-	return null
-
-
-## Inside the system's first nebula (its biggest lobe), for the finding
-## sheet's NEBULAE picture.
-func _nebula_spot() -> Variant:
-	for f in _sys().features:
-		if not str(f.kind).begins_with("nebula"):
-			continue
-		var c: Vector3 = _gal().to_world(tut.home_sys, Gen.feature_pos(f, _gal().phenomena.clock()))
-		var big := 0.0
-		var mid := c
-		for l in CloudShape.lobes(f):
-			var b: Basis = l.b
-			var size: float = b.x.length() * b.y.length() * b.z.length()
-			if not l.wisp and size > big:
-				big = size
-				mid = c + l.c
-		return [mid, mid + (mid - _star_c).normalized().rotated(Vector3.UP, 1.2) * 500.0]
-	return null
-
-
-## Where the sheet-only stills go (boxes on the 1280x720 still).
-const SHEET_OUT := {
-	"meteor": [{"to": "hazards/out", "box": [250, 225, 665, 440]}, {"to": "hazards/meteor", "box": [380, 292, 800, 545]}],
-	"nebula": [{"to": "finding/nebula", "box": [470, 185, 810, 530]}],
-}
-
-
-var _posed := false
-
-
-func _pose_at(spot: Variant) -> void:
-	_posed = false
-	var s := my_ship()
-	if spot == null or s == null:
-		_posed = true
-		return
-	place(s, spot[0])
-	s.velocity = Vector3.ZERO
-	var d: Vector3 = spot[1] - spot[0]
-	s.rotation = Vector3(0.0, atan2(-d.x, -d.z), 0.0)
-	await wait(4.0)
-	_posed = true
-
-
-func _sheet_only() -> Array:
-	if tut.sheet_shots == "":
-		return []
-	var out := []
-	for sp in [["meteor", _storm_spot], ["belt", _belt_spot], ["nebula", _nebula_spot]]:
-		var f: Callable = sp[1]
-		out.append({"id": sp[0], "sheet": 3.0, "sheet_keep": ["labels", "notice"], "text": "", "sheet_out": SHEET_OUT.get(sp[0], []),
-			"enter": func(): _pose_at(f.call()),
-			"check": func(): return _posed,
-			"solve": func(): await until(func(): return _posed, 30.0), "limit": 40.0})
-	return out
-
-
 func steps() -> Array:
-	return _steps_play() + _sheet_only()
-
-
-func _steps_play() -> Array:
 	return [
-		{"id": "intro", "card": true, "title": "SPACE AND HAZARDS",
-			"text": "Space isn't empty: clouds slow and blind you, belts and fields throw rocks, stars burn. Every hazard has a label that says what it does. Your parts can't break in this drill."},
-		{"id": "label", "sheet_out": [{"box": [575, 180, 995, 285]}], "sheet": 1.5, "sheet_keep": ["labels"], "text": "Turn to the cloud and read its label: **NAME · what it does**.",
-			"sheet_focus": func(): return [[_cloud_aim(), -1.0]],
-			"check": func(): return _cloud_aim() == null or _nose_to(_cloud_aim()) < 0.2,
-			"marker": func(): return _cloud_aim(), "label": "",
-			"hint": "Labels outrank names on screen: a hazard's line always shows.",
-			"solve": func(): await until(func(): aim_step(_cloud_aim()); return _nose_to(_cloud_aim()) < 0.12, 20.0)},
-		{"id": "into", "text": "Fly in **slowly** ({W}, tap it): in dust, grit hurts at speed.",
-			"check": _in_cloud,
-			"hint": "Inside a cloud you see less, scanners reach less, and cruise won't build up.",
-			"solve": func(): await _fly_to(_cloud_aim(), _in_cloud, 120.0, SLOW), "limit": 140.0},
-		{"id": "out", "sheet_out": [], "sheet": 1.0, "text": "Now back out the way you came.",
-			"sheet_focus": func(): return [[Clarity.own_ship_rect, -1]],
-			"check": func(): return not _in_cloud(),
+		{"id": "intro", "card": true, "title": "HAZARDS",
+			"text": "Every hazard has a label: **NAME · what it does**. Read it before you go in. Your ship has a front shield, and its parts can't break in this drill."},
+		{"id": "map", "sheet": 1.5, "text": "{M}: the **system map**. Grey is a ring of rock, brown is dust. Find the ring's **openings**.",
+			"check": func(): return _maps() == 1 and tut._t_step > 3.0,
+			"solve": func(): await _press_map_until(1)},
+		{"id": "close", "text": "Close the map ({M} twice).",
+			"check": func(): return _maps() == 0,
+			"solve": func(): await _press_map_until(0)},
+		{"id": "ring", "sheet": 1.0, "sheet_keep": ["labels"], "text": "Cruise crawls inside the rock. Go **round to the opening** and through it: {W} + {CRUISE}.",
+			"check": _through_ring,
+			"marker": _gap_mark, "label": "OPENING",
+			"hint": "Point at the marker first: cruise turns wide. Let go of {CRUISE} before you turn.",
+			"solve": func(): await _cruise_to(_gap_mark, _through_ring, 300.0), "limit": 320.0},
+		{"id": "dust", "sheet": 0.1, "sheet_keep": ["keys", "labels", "notice"], "sheet_pre": func(): await until(_dust_stopped, 200.0), "text": "Keep cruising toward the star. Dust lies ahead: cruise **stops at its edge**, because grit hurts at speed.",
+			"check": _dust_stopped,
+			"marker": func(): return _star_c, "label": "STAR",
+			"solve": func(): await _cruise_to(func(): return _star_c, _dust_stopped, 200.0), "limit": 220.0},
+		{"id": "round", "text": "Take the way round: turn along the edge until the line is clear, and cruise again.",
+			"check": func(): return tut._t_step > 2.0 and my_ship().cruise_state == 2 and not _dust_stopped(),
+			"hint": "In dust under 40 m/s is safe, but slow.",
 			"solve": func():
-				var back: Vector3 = my_ship().global_position * 2.0 - (_cloud_aim() as Vector3)
-				await _fly_to(back, func(): return not _in_cloud(), 120.0, SLOW * 2.0),
+				var p := _way_round()
+				await _cruise_to(func(): return p, func(): return my_ship().cruise_state == 2 and not _dust_stopped(), 120.0),
 			"limit": 140.0},
-		{"id": "star", "text": "The star. Fly toward it and watch the plate at the top: it warns **CAUTION**, then **DANGER**.",
+		{"id": "tour", "card": true, "title": "ONE HAZARD AT A TIME", "enter": _nebula_start,
+			"text": "Next: five hazards, then the star. The drill moves you from one to the next. Go in, see what it does, then **leave by the nearest edge**: the marker shows it."},
+		{"id": "neb_in", "sheet": 1.0, "sheet_keep": ["labels"], "text": "A **nebula**. Fly in: {W}.",
+			"check": func(): return _was_in,
+			"marker": func(): return _exit - _out_dir * 200.0, "label": "",
+			"solve": func(): await _fly_to(_exit - _out_dir * 600.0, func(): return _was_in, 60.0), "limit": 80.0},
+		{"id": "neb_lost", "sheet": 0.1, "sheet_keep": ["labels", "notice"], "sheet_pre": func(): await until(func(): return ship_of("drone") and my_ship().global_position.distance_to(ship_of("drone").global_position) > Phenomena.EMISSION_SIGHT - 30.0, 30.0), "enter": _nebula_drone, "text": "Watch the drone ahead: past 600 m the nebula **hides** it. It hides you just as well.",
+			"check": _drone_lost,
+			"marker": func(): return ship_of("drone").global_position if ship_of("drone") and not _drone_lost() else null, "label": "DRONE",
+			"solve": func(): await until(_drone_lost, 30.0)},
+		{"id": "neb_out", "text": "Leave by the nearest edge.", "check": _clear_now, "marker": _way_out, "label": "OUT",
+			"solve": _leave, "limit": 140.0},
+		{"id": "ion_in", "sheet": 1.0, "sheet_keep": ["labels"], "enter": _ion_start, "text": "An **ion storm**. Fly in and wait for the lightning: it switches parts off.",
+			"check": func(): return _was_in and _ion_off(),
+			"marker": func(): return null if _was_in else _exit - _out_dir * 300.0, "label": "",
+			"hint": "The ship bar, bottom left, says ION HIT.",
+			"solve": func(): await _fly_to(_exit - _out_dir * 1500.0, func(): return _was_in and _ion_off(), 90.0), "limit": 110.0},
+		{"id": "ion_out", "sheet": 0.2, "text": "**ION HIT**: that part is off. Get out, and it comes back by itself.",
+			"check": func(): return _clear_now() and not _ion_off(), "marker": _way_out, "label": "OUT",
+			"solve": func():
+				await _leave()
+				await until(func(): return not _ion_off(), 20.0),
+			"limit": 160.0},
+		{"id": "met_in", "sheet": 1.0, "sheet_keep": ["labels", "notice"], "enter": _meteor_start, "text": "A **meteor field**. Fly in until a rock hits you.",
+			"check": func(): return _hit,
+			"marker": func(): return null if _was_in else _exit - _out_dir * 300.0, "label": "",
+			"solve": func(): await _fly_to(_exit - _out_dir * 1500.0, func(): return _hit, 90.0), "limit": 110.0},
+		{"id": "met_out", "sheet": 0.5, "sheet_keep": ["labels", "notice"], "text": "Rocks keep coming, and the field turns with you in it. Shields only buy time. Turn round and **cruise out**: {W} + {CRUISE}.",
+			"check": _clear_now, "marker": _way_out, "label": "OUT",
+			"solve": func(): await _leave(true), "limit": 140.0},
+		{"id": "rad", "sheet": 0.2, "sheet_keep": ["labels", "notice"], "sheet_pre": func(): await until(func(): return _was_in and my_ship().shield_hp < my_ship().shield_max * 0.8, 60.0), "enter": _radiation_start, "text": "A **radiation belt** drains shields, then hurts your crew. Cross it fast: {W} + {CRUISE}, out the far side.",
+			"check": _clear_now, "marker": _way_out, "label": "FAR SIDE",
+			"solve": func(): await _cruise_to(_way_out, _clear_now, 120.0, 0.0), "limit": 140.0},
+		{"id": "belt", "sheet": 2.0, "sheet_keep": ["labels"], "enter": _belt_start, "text": "You're in an **asteroid belt**: ore to mine, boulders to hit. Go slow, and leave by the nearest edge.",
+			"check": _clear_now, "marker": _way_out, "label": "OUT",
+			"solve": _leave, "limit": 140.0},
+		{"id": "star", "text": "The **star**. Fly toward it and watch the plate at the top: **CAUTION**, then **DANGER**.",
 			"enter": _star_leg,
-			# Flown some first: the jump here reads as a huge closing speed
+			# Flown some first: the move here reads as a huge closing speed
 			# for a frame, which would trip the plate at once.
-			"check": func(): return _warn_level() >= 1 and _to_star() < STAR_OFF - 150.0,
+			"check": func(): return _warn_level() >= 2 and _to_star() < STAR_OFF - 150.0,
 			"marker": func(): return _star_c, "label": "STAR",
 			"hint": "Stars burn what comes close and kill on touch. The plate counts the distance down.",
-			"solve": func(): await _fly_to(_star_c, func(): return _warn_level() >= 1 and _to_star() < STAR_OFF - 150.0, 120.0), "limit": 140.0},
-		{"id": "away", "sheet": 0.3, "sheet_focus": _plate_rect, "text": "Close enough. Turn round and fly until the warning is gone.",
+			"solve": func(): await _fly_to(_star_c, func(): return _warn_level() >= 2 and _to_star() < STAR_OFF - 150.0, 120.0), "limit": 140.0},
+		{"id": "away", "sheet": 0.3, "sheet_focus": _plate_rect, "text": "Close enough. Turn round and **cruise away** until the warning is gone: {W} + {CRUISE}.",
 			"check": func(): return _warn_level() < 1 and _to_star() > 1300.0,
 			"solve": func():
-				var away: Vector3 = my_ship().global_position * 2.0 - _star_c
-				await _fly_to(away, func(): return _warn_level() < 1 and _to_star() > 1300.0, 120.0),
+				var s := my_ship()
+				var away: Vector3 = _star_c + (s.global_position - _star_c) * 5.0
+				await until(func():
+					# Dead behind stalls the stick: come round by the side.
+					var p: Vector3 = away if _nose_to(away) < 2.2 else s.global_position + s.global_basis.x * 1000.0
+					aim_step(p)
+					key(KEY_W, _nose_to(away) < 0.5)
+					key(Keybinds.key("cruise"), _nose_to(away) < 0.3)
+					return _warn_level() < 1 and _to_star() > 1300.0, 120.0)
+				key(Keybinds.key("cruise"), false)
+				key(KEY_W, false),
 			"limit": 140.0},
-		# QA r11: the star sets parts on fire; the drill names them and puts
-		# them out instead of leaving the ship burning (vision).
-		{"id": "burn", "card": true, "title": "THE HEAT HURT YOU", "enter": _burn_report,
-			"text": "The star's heat reached your ship."},
-		{"id": "more", "card": true, "title": "AND THE REST", "enter": _put_out,
-			"text": "Asteroid belts and meteor fields throw rocks: shields and point defence stop them. Ion storms switch parts off. Radiation drains shields, then hurts crew. Black holes pull. Read the label, then decide."},
+		{"id": "holes", "card": true, "title": "BLACK HOLES", "enter": _burn_report,
+			"text": "They pull you in."},
+		{"id": "end", "card": true, "title": "CHOOSE YOUR WAY",
+			"text": "Read the label, feel the effect, choose: **go round, go slow, or go shielded**."},
 	]

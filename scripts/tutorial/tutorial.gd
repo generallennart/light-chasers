@@ -14,6 +14,10 @@ extends Node
 const Hud := preload("res://scripts/tutorial/tutor_hud.gd")
 const SAVE := "user://tutorial.cfg"
 const SEED := 4242
+## Lobby settings the galaxy generator reads (a course with its own seed drops them).
+const GEN_KNOBS := ["avoid_cool", "extra_features", "home_boost", "home_type", "hostility", "lab_start", "lethal_systems",
+	"merchants", "meteor_fields", "meteor_rate", "players_scale", "retrograde_chance", "separate_starts", "system_bans",
+	"system_pick", "system_pick_types", "system_weights", "varied_homes", "wormhole_kind", "wormholes"]
 
 ## The acts, in story order.
 const ACTS := [
@@ -88,11 +92,14 @@ const COURSES := [
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
 				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
 			]}},
-	{"id": "hazards", "title": "SPACE AND HAZARDS", "prefix": 4,
-		"blurb": "Read a hazard's label, fly slowly through a cloud, approach a star until it warns you, and get away.",
-		"done": "You can read space: labels, clouds, the star warning. Next: BOARDING AND EVA.",
-		"acts": [{"id": "drill_hazards", "title": "SPACE AND HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
-		"length": "5 min",
+	{"id": "hazards", "title": "HAZARDS", "prefix": 4,
+		# A generated galaxy that holds them all (vision: by seed, nothing
+		# placed): system 3 has the rock ring, systems 1 and 4 the five hazards.
+		"galaxy": {"seed": 327, "types": ["common", "common", "common", "protoplanetary", "common"]},
+		"blurb": "Take a rock ring by its opening, meet a dust edge, then in and out of a nebula, an ion storm, radiation, rocks and a star's heat.",
+		"done": "You can read space: the label, the map, the way round and the way out. Next: BOARDING AND EVA.",
+		"acts": [{"id": "drill_hazards", "title": "HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
+		"length": "8 min",
 		"sheet": {"sub": "what's out there, and how the game tells you",
 			"cards": [
 				["LABELS", "Every hazard has a label: NAME · what it does. Hazard labels always show, even in a crowd.", "label"],
@@ -293,6 +300,15 @@ func configure(settings: Dictionary) -> void:
 	settings.teams = 2
 	settings.systems = 3
 	settings.galaxy_seed = SEED
+	if course.has("galaxy"):
+		settings.galaxy_seed = int(course.galaxy.seed)
+		settings.systems = (course.galaxy.types as Array).size()
+		settings.system_types = (course.galaxy.types as Array).duplicate()
+		# The seed only gives this map with the generator's own defaults: a
+		# lobby choice from an earlier match must not change it.
+		for k in settings.keys():
+			if str(k).begins_with("abundance_") or k in GEN_KNOBS:
+				settings.erase(k)
 	settings.economy = true
 	settings.pirates = 1
 	settings.bots = 1               # the other team plays (far away) once you're free
@@ -419,6 +435,11 @@ func _next_act(i: int) -> void:
 	lesson.set_meta("set_up", true)
 	steps = lesson.steps()
 	step_i = -1
+	if act == _start_act:
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--tutorial-step="):   # dev: open the drill at this step id
+				var at: int = steps.map(func(st): return str(st.get("id", ""))).find(a.trim_prefix("--tutorial-step="))
+				step_i = maxi(at, 0) - 1
 	hud.set_chapter(act, acts[act].title, steps.size())
 	_next()
 
@@ -597,6 +618,8 @@ func _autoplay() -> void:
 	if not course.is_empty() and me and is_instance_valid(me):
 		if not me.fires.is_empty():
 			fails.append("end/ship on fire")
+		if lesson and lesson.has_method("hazard_now") and lesson.hazard_now() != "":
+			fails.append("end/ship left in %s" % lesson.hazard_now())
 		elif str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
 			me.fires = {me.cells[0]: 1.0}   # what the star's heat does
 			var hit := -1
