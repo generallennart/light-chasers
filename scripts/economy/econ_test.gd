@@ -443,7 +443,7 @@ func _strange_checks() -> void:
 	var bare: Dictionary = FabShots.design()
 	bare.cells = bare.cells.duplicate(true)
 	var l = arena.ships[arena.spawn_design(0, "Strange test", b.global_position + Vector3(0, 1200, 0), 0.0, 0,
-		{"name": "Strange test", "cells": bare.cells + [["strange_launcher", -1, 2, -1, "", "", 0, false], ["strange_seeder", 4, 2, 0, "", "", 0, false]]})]
+		{"name": "Strange test", "cells": bare.cells + [["strange_launcher", -1, 1, -1, "", "", 0, false], ["strange_seeder", 1, 1, 0, "", "", 0, false]]})]
 	var li: int = l.types.find("strange_launcher")
 	var se: int = l.types.find("strange_seeder")
 	l.store[li] = 0.0
