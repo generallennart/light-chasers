@@ -8,7 +8,8 @@ extends RefCounted
 ## Replaces the material trickle (EconDefs.BASE_INCOME_PER_MIN): a team with a
 ## working dock earns Scrip, plus some for each person at home. Its base trades
 ## Ferrite and Volatiles for Scrip at a loss, a limited amount per minute; an
-## Exchange (merchants.gd) is always the better price.
+## Exchange (merchants.gd) is the better price, except for buying the one
+## material it wants itself (182 %).
 ##
 ## Off unless Net.settings.passive_money or --passive-money, and only in
 ## matches with Exchanges (the Scrip purse lives in Merchants).

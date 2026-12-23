@@ -1482,4 +1482,5 @@ func _snapshot() -> Dictionary:
 	return {"t": time, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
-		"home": home.snapshot() if home else {}}
+		"home": home.snapshot() if home else {},
+		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

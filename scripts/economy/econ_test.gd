@@ -177,7 +177,7 @@ func _home_checks() -> void:
 	var back := h.sell(0, "ferrite", 100.0)
 	_check(got == 100.0 and absf(paid - 150.0) < 0.1 and absf(back - 50.0) < 0.1, "100 Ferrite cost %d Scrip at the base and bring %d back" % [roundi(paid), roundi(back)])
 	_check(HomeMarket.BUY_AT > Merchants.BUY_MARKUP and HomeMarket.SELL_AT < Merchants.SELL_SHARE and Merchants.SELL_SHARE * Merchants.WANT_FACTOR < HomeMarket.BUY_AT,
-		"an Exchange is the better price, and base goods cannot be flown there for a profit")
+		"an Exchange is the better price for most goods, and base goods cannot be flown there for a profit")
 	# The limit, both ways.
 	econ.set_materials(b, {"ferrite": 100.0})
 	m.scrip[0] = 5000.0
