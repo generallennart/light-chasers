@@ -50,7 +50,6 @@ const PLANS := {
 	"cannon_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
 	"rocket_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
 	"mining": ["xxx", "xxx", "xxx", "x.x", ".s.", "..."],
-	"clone": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
 	"medbay": ["x.xx.x", ".s....", "......", "......", "......", "x.xx.x"],
 	"medbay_s": ["x.x", "s..", "x..", "x..", "...", "x.x"],   # 1x2: the one bed is the respawn bed
 	"pod": ["x.x", ".s.", "...", "x.x", "...", "x.x"],

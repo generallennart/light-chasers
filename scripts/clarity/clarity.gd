@@ -461,6 +461,12 @@ static func glow(team: int) -> Color:
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
+## The goal arrow (or goal mark) with its words, this frame: one piece, placed
+## before CLEAR WAY and other edge arrows, which step off it.
+static var goal_rect := Rect2()
+static var goal_frame := -10
+static func goal_now() -> Rect2:
+	return goal_rect if Engine.get_process_frames() - goal_frame <= 2 else Rect2()
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
 static var stick_ring := Rect2()
 static var stick_ring_frame := -10
