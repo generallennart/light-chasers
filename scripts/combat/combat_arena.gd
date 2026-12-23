@@ -3007,8 +3007,13 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 var strange_clouds: Array = []
 
 
+const STRANGE_SEEN := Sfx.STRANGE_TAKE + Sfx.STRANGE_HUSH   # s from the hit until the zone's dust shows
+
+
 func add_strange_cloud(at: Vector3, sys := -1) -> void:
-	strange_clouds.append({"pos": at, "until": _time + Defs.STRANGE_CLOUD_TIME, "sys": sys})
+	# It hurts nobody before the dust shows (vision 23 Dec): the same moment
+	# as in _strange_cloud_fx.
+	strange_clouds.append({"pos": at, "from": _time + STRANGE_SEEN, "until": _time + Defs.STRANGE_CLOUD_TIME, "sys": sys})
 	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME)
 
 
@@ -3019,6 +3024,8 @@ func _step_strange_clouds(delta: float) -> void:
 	for c in strange_clouds.duplicate():
 		if _time > float(c.until):
 			strange_clouds.erase(c)
+			continue
+		if _time < float(c.from):
 			continue
 		for id in ships:
 			var s = ships[id]
@@ -3040,7 +3047,7 @@ func _step_strange_clouds(delta: float) -> void:
 func _strange_cloud_fx(at: Vector3, r: float, life: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	ArtFx.strange_haze(_fx_root, at, r, life, Sfx.STRANGE_TAKE + Sfx.STRANGE_HUSH)
+	ArtFx.strange_haze(_fx_root, at, r, life, STRANGE_SEEN)
 
 
 ## Salvage chunks still drifting after breaking off (host): keeps
