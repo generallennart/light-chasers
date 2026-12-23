@@ -47,7 +47,7 @@ const MIX := {
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
 	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
-	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "take_drop": [-3.0, 40.0],
+	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-5.0, 30.0], "hand_shot_drone": [-5.0, 30.0], "take_drop": [-3.0, 40.0],
 	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-6.0, 25.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
@@ -90,9 +90,9 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
+const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -286,6 +286,20 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	return p
 
 
+## A teammate pinged: a double knock, at most one a second. Your own ping only
+## confirms, 6 dB softer. It stays under every alert.
+const PING_DB := -10.0
+const PING_GAP_MS := 1000
+static var _ping_ms := -PING_GAP_MS
+
+static func ping(own: bool) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _ping_ms < PING_GAP_MS:
+		return
+	_ping_ms = now
+	ui("ping", PING_DB + 4.0 - (6.0 if own else 0.0))   # ui() takes 4 off
+
+
 ## How a sound somewhere in your own ship reaches you: quieter and duller with
 ## distance (m) through its rooms, so you can tell where to run.
 const HULL_REACH := 60.0
@@ -342,6 +356,8 @@ static func news(name: String, mood: int) -> void:
 	if not _ok():
 		return
 	var take := name + ("_bad" if mood < 0 else "_good")
+	if not ResourceLoader.exists(DIR + take + ".wav"):
+		take = name   # news that can only be good ("ship_ready")
 	var s := stream(take)
 	var root := _root()
 	if s == null or root == null:

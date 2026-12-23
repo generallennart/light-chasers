@@ -165,6 +165,10 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
 | GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | hotel_door_metal_deadbolt_unlock_02.wav |
 | GDC 2017 | SoundBits - Electric Typewriters | Levers_Sliders_233.wav |
+| GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Impact Nail Gun 01 Single Shot Compressed Air and Action.wav |
+| GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_grit_wet_impact_05.wav |
+| GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_general_body_impact_03.wav |
+| GDC 2019 | Red Libraries - Bodyfall | RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -259,3 +263,12 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [125300](https://freesound.org/s/125300/) | alienistcog | hostpital-automatic-bed.aif | waking at a medbay |
 | [80932](https://freesound.org/s/80932/) | nigelcoop | drain gurgle 1-1.wav | waking at a clone cockpit |
 | [834029](https://freesound.org/s/834029/) | IENBA | Footsteps On Metal | waking |
+| [131304](https://freesound.org/s/131304/) | reg7783 | air_nailer_single_shot_1.wav | hand guns |
+| [362329](https://freesound.org/s/362329/) | tec_studio | Nail_Gun.wav | hand guns |
+| [583574](https://freesound.org/s/583574/) | sheepguard | nailgun.flac | hand guns |
+| [712890](https://freesound.org/s/712890/) | NinjaSharkStudios | Nail Gun Shoot and Wind Down | hand guns |
+| [185515](https://freesound.org/s/185515/) | soneproject | Air compressor valve | hand guns |
+| [276600](https://freesound.org/s/276600/) | insanity54 | body_hit.wav | being hit yourself |
+| [530216](https://freesound.org/s/530216/) | brittmosel | Hitting a Pipe with a Hammer | ping |
+| [644245](https://freesound.org/s/644245/) | fractionalist | Steel Spring Bear Trap | ship ready |
+| [131302](https://freesound.org/s/131302/) | reg7783 | release_air_pffft.wav | ship ready |

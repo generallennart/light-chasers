@@ -1204,7 +1204,7 @@ func _step_drones(_delta: float) -> void:
 			if _time < float(_drone_shot.get(key, 0.0)):
 				continue
 			_drone_shot[key] = _time + Defs.DRONE_SHOT_GAP
-			_hand_shot_fx.rpc(s.ship_id, Interior.tile_center(st) + Vector3(0, 0.9, 0), me + Vector3(0, 1.0, 0), s.team)
+			_hand_shot_fx.rpc(s.ship_id, Interior.tile_center(st) + Vector3(0, 0.9, 0), me + Vector3(0, 1.0, 0), s.team, p, true)
 			if not c.has("drone_told"):
 				# Once per boarding: who is shooting you and what to do.
 				c["drone_told"] = true
@@ -1219,15 +1219,21 @@ func _step_drones(_delta: float) -> void:
 			_sync_crew.rpc(crew)
 
 
+const HAND_HIT_DB := -3.0   # you are hit: louder than the shot itself, it means "move"
+
 ## Every peer: a hand weapon shot inside a ship (pistol or drone): a thin
 ## tracer from the shooter to the target for a blink, a muzzle pop and
 ## sparks where it lands. In the shooter team's glow colour; yours are
 ## near-white (G's shot rule: your own shots fffbe8).
 @rpc("authority", "call_local", "unreliable")
-func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> void:
+func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, drone := false) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
+	if s and _aboard() == ship_id:   # heard all over that ship, and nowhere else
+		Sfx.through_hull("hand_shot_drone" if drone else "hand_shot", s.to_global(from_l), _ear_in(s).distance_to(from_l), s)
+		if victim != 0 and victim == multiplayer.get_unique_id():
+			Sfx.ui("hand_hit", HAND_HIT_DB + 4.0)   # ui() takes 4 off
 	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
 		return
 	if controller and controller.get("_crew_overlay") != null:
@@ -1253,7 +1259,6 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> v
 	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
 	ArtFx.sparks(self, b, 8, 3.0, 0.3)
 	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
-	Sfx.play("shot_intercept", a, -10.0, 0.15)
 
 
 func _start_capture(peer: int, s: Node) -> void:
@@ -1833,7 +1838,7 @@ func shoot_crew(target: int) -> void:
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
 	if t.get("covered", false):
 		return   # still under the loading cover: cannot be hurt
-	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team)
+	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team, target)
 	t.hp -= Defs.PISTOL_DAMAGE
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
@@ -2859,13 +2864,14 @@ func ping(ship_id: int, local: Vector3, label: String) -> void:
 	for p in crew:
 		if crew[p].team == c.team:
 			if p == multiplayer.get_unique_id():
-				_show_ping(ship_id, local, label, who)
+				_show_ping(ship_id, local, label, who, peer)
 			else:
-				_show_ping.rpc_id(p, ship_id, local, label, who)
+				_show_ping.rpc_id(p, ship_id, local, label, who, peer)
 
 
 @rpc("authority", "reliable")
-func _show_ping(ship_id: int, local: Vector3, label: String, who: String) -> void:
+func _show_ping(ship_id: int, local: Vector3, label: String, who: String, from := 0) -> void:
+	Sfx.ping(from == multiplayer.get_unique_id())
 	pings.append({"ship": ship_id, "local": local, "label": label, "who": who,
 		"until": Time.get_ticks_msec() / 1000.0 + Defs.PING_TIME})
 	if controller:
@@ -3257,6 +3263,27 @@ func notify_peer(peer: int, text: String) -> void:
 		_notice(text)
 	elif multiplayer.get_peers().has(peer):
 		_notice.rpc_id(peer, text)
+
+
+## Host: a ship printed. Whoever ordered it hears it, wherever they are; the
+## whole team when it is their only ship (they were all waiting for it).
+func ship_ready(id: int, peer: int) -> void:
+	var s = ships.get(id)
+	if s == null:
+		return
+	var only := not ships.values().any(func(o): return o != s and o.team == s.team and o.alive and not o.design.get("base", false))
+	for p in crew:
+		if p != peer and not (only and crew[p].team == s.team):
+			continue
+		if p == multiplayer.get_unique_id():
+			_ship_ready_heard()
+		elif multiplayer.get_peers().has(p):
+			_ship_ready_heard.rpc_id(p)
+
+
+@rpc("authority", "reliable")
+func _ship_ready_heard() -> void:
+	Sfx.news("ship_ready", 1)
 
 
 @rpc("authority", "reliable")
@@ -4471,16 +4498,16 @@ func _take_sounds() -> void:
 		var s = ships.get(int(cap.get("ship", 0)))
 		if not cap.is_empty() and not _takes.has(peer) and s != null and is_instance_valid(s) \
 				and not _takes.values().any(func(o): return o.ship == s.ship_id):   # two holding one helm sound like one
-			_takes[peer] = {"ship": s.ship_id, "from": s.team, "by": int(crew[peer].team), "t0": now, "need": float(cap.get("need", 20.0)), "next": 0.0, "told": 0}
+			_takes[peer] = {"ship": s.ship_id, "from": s.team, "wreck": Hulk.is_wreck(s), "by": int(crew[peer].team), "t0": now, "need": float(cap.get("need", 20.0)), "next": 0.0, "told": 0}
 	for peer in _takes.keys():
 		var k: Dictionary = _takes[peer]
 		var s = ships.get(k.ship)
 		var t: float = now - k.t0
 		var team: int = int(crew.get(multiplayer.get_unique_id(), {}).get("team", get_meta("snd_team", -1)))
-		if s == null or not is_instance_valid(s) or not s.alive:
+		if s == null or not is_instance_valid(s) or not (s.alive or Hulk.is_wreck(s)):
 			_takes.erase(peer)   # it blew up: that is loud enough
 			continue
-		if s.team != k.from:
+		if s.team != k.from or (k.wreck and s.alive):   # a wreck can also be won back by its own team
 			_takes.erase(peer)
 			if s.team == k.by and team in [k.from, k.by]:
 				Sfx.news("ship_taken", 1 if team == k.by else -1)
@@ -4490,17 +4517,17 @@ func _take_sounds() -> void:
 			if t >= k.need - 0.3 and t < k.need + 1.0:
 				continue
 			_takes.erase(peer)
-			_take_beat("take_drop", s, team == k.from)
+			_take_beat("take_drop", s, team == k.from and k.by != k.from)
 			continue
-		if team == k.from:
+		if team == k.from and k.by != k.from:
 			Sfx.beat_until_ms = Time.get_ticks_msec() + 1000
 		if int(k.told) < TAKE_FIRST.size() and t >= TAKE_FIRST[k.told]:
 			k.told += 1
-			if team == k.from and _aboard() != s.ship_id:
+			if team == k.from and k.by != k.from and _aboard() != s.ship_id:
 				Sfx.news_beat("take_throw")
 		if t >= k.next and t < k.need:
 			k.next = t + lerpf(1.8, 0.25, clampf(t / k.need, 0.0, 1.0))
-			_take_beat("take_throw", s, team == k.from and t >= k.need - TAKE_LAST)
+			_take_beat("take_throw", s, team == k.from and k.by != k.from and t >= k.need - TAKE_LAST)
 
 var _takes: Dictionary = {}   # peer -> the take they are running, as heard here
 

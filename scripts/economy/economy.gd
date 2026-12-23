@@ -1066,6 +1066,8 @@ func _finish(j: Dictionary) -> void:
 	# way was a row in the yard's bottom list). The big centre notice: the
 	# yard's small job lines were missed in the LAN clip.
 	if c != null and not j.free:
+		if arena.has_method("ship_ready"):
+			arena.ship_ready(id, j.peer)
 		if c.get("ship", -1) == id:
 			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
 		else:

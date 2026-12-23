@@ -641,14 +641,14 @@ out("eva_in", [[L(S("Exterior Metal Door Gate Bolt Latch 7"), dur=0.25, pitch=0.
 # Boarders arriving, as heard at the far end of the ship: the same takes with the top end gone (shelf -20 dB from 1.2 kHz)
 # but held at a light volley's level, so a fight never masks them (vision; tools/cue_check.py guards it). at = loudest
 # tenth of a second in the file; with the cue's level in Sfx.MIX it lands at -17.9 dB. Sfx.through_hull fades to these.
-def far(name, takes, at):
+def far(name, takes, at, cut=1200.0):
     if ONLY and name + "_far" not in ONLY:
         return
     for i in range(takes):
         suf = "" if i == 0 else "~%d" % (i + 1)
         r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", os.path.join(OUT, name + suf + ".wav"), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
         x = np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64)
-        q = (np.fft.rfftfreq(len(x), 1.0 / SR) / 1200.0) ** 4
+        q = (np.fft.rfftfreq(len(x), 1.0 / SR) / cut) ** 4
         x = np.fft.irfft(np.fft.rfft(x) * np.sqrt((1 + 0.01 * q) / (1 + q)), len(x))
         w = int(0.1 * SR)
         for _ in range(6):
@@ -707,3 +707,22 @@ out("ship_hum_loop", [[L(F("q", 74915), start=6.0, dur=12.4, pitch=0.75, hp=120,
 # A wreck's reactor running hot: a generator's drone with its electric buzz on top. The game swells it with the light
 # and raises its pitch over the last minute (combat_arena._hulk_hum).
 out("hulk_hum_loop", [[L(F("pt", 536509), start=20.0, dur=6.0, pitch=1.2, hp=200, lp=3000, sat=6, notch=(656.0, 240.0, 120.0)), L(F("e", 675760), start=4.0, dur=6.0, pitch=0.35, gain=-6, hp=250, lp=2500, sat=4)]], loop=True, peak=-4.0, tilt=(0.4, 0.5))
+
+# ==== the last silent things (vision 2026-12-23) ======================================================
+# Hand guns are air tools, never gunpowder or laser, so a ship's gun is never mistaken for one: five real nail guns.
+NAIL = [(F("hg", 131304), 0.18, 1.0), (F("hg", 362329), 0.0, 1.05), (F("hg", 583574), 0.18, 1.0), (F("hg", 712890), 0.0, 0.95), (S("Impact Nail Gun 01 Single Shot Compressed Air"), 0.03, 0.9)]
+def nail(f, t, p, sat):
+    return [L(f, start=t, dur=0.28, pitch=p, hp=180, sat=sat, fout=0.15, snap=True), L(F("hg", 185515), dur=0.25, pitch=1.2, gain=-9, hp=800, fout=0.15, snap=True)]
+out("hand_shot", [nail(f, t, p, 12) for f, t, p in NAIL], tilt=(0.55, 0.6))
+far("hand_shot", 5, -13.5, 1000.0)
+# A drone's is the same tool a quarter lower: a person or a machine, by ear.
+out("hand_shot_drone", [nail(f, t, p * 0.72, sat) for (f, t, p), sat in zip(NAIL, (16, 2, 2))], tilt=(0.55, 0.6))
+far("hand_shot_drone", 3, -13.5, 900.0)
+# You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
+out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
+    for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))
+# A teammate points at something: a double knock on a pipe.
+out("ping", [[L(F("hg", 530216), start=4.75, dur=0.14, pitch=0.7, hp=250, lp=5000, gain=-3, fout=0.1, snap=True), L(F("hg", 530216), start=9.3, at=0.13, dur=0.3, pitch=0.85, hp=250, lp=5000, fout=0.24, snap=True)]], tilt=(0.6, 0.5))
+# The ship you ordered is ready: the clamps spring open, the air lets go.
+out("ship_ready", [[L(F("hg", 644245), start=0.75, dur=0.7, pitch=0.8, hp=130, fout=0.5, snap=True), L(F("hg", 644245), start=4.0, at=0.32, dur=0.7, pitch=0.9, hp=130, gain=-2, fout=0.5, snap=True),
+        L(F("hg", 131302), start=0.33, at=0.5, dur=0.8, pitch=0.8, hp=300, lp=7000, gain=-5, fin=0.03, fout=0.5)]], tilt=(0.6, 0.6), peak=-5.0)

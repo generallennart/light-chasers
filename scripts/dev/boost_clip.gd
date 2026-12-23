@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "take":
 		await _take_clip()
 		return
+	if _mode() == "hands":
+		await _hands_clip()
+		return
 	if _mode() == "wake":
 		await _wake_clip()
 		return
@@ -120,7 +123,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | take | wake
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | take | wake | hands
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -267,6 +270,60 @@ func _take_clip() -> void:
 				_ship.team = 0
 			await _phase("%s: %s" % ["TAKEN" if done else "BROKEN OFF", words], {}, 3.0)
 		arena.crew.erase(peer)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: hand guns aboard (yours, a drone's, near and at the far end),
+## being hit, a teammate's ping and a printed ship, alone and in a fight.
+func _hands_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var me := multiplayer.get_unique_id()
+	await _clear()
+	_ship = _spawn(0, "Siege Barge", Vector3(0, 400, -60), 0.0)
+	_hooker = _ship
+	await _frames(5)
+	arena.set_meta("snd_mine", _ship.ship_id)
+	var helm: Vector3 = _ship.cell_pos(maxi(0, _ship.seat_of.find("helm")))
+	var far := helm
+	for i in _ship.types.size():
+		if _ship.cell_pos(i).distance_to(helm) > far.distance_to(helm):
+			far = _ship.cell_pos(i)
+	print("BOARDCLIP far listener %.0f m away" % far.distance_to(helm))
+	var volley := func() -> void:
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+	mark.call("volley")
+	volley.call()
+	await _phase("volley (level reference)", {}, 2.0)
+	for ear in [helm, far]:
+		arena.set_meta("snd_ear", ear)
+		var at := "next to you" if ear == helm else "at the far end of a big ship"
+		for who in ["hand gun", "drone gun"]:
+			mark.call("%s %s" % [who, at])
+			for k in 5:
+				arena._hand_shot_fx(_ship.ship_id, helm, helm + Vector3(0, 0, 6), 1, 0, who == "drone gun")
+				await _phase("%s, %s" % [who, at], {}, 0.4)
+			await _phase("%s, %s" % [who, at], {}, 0.6)
+	arena.set_meta("snd_ear", helm + Vector3(0, 0, 6))
+	mark.call("you are hit")
+	for k in 3:
+		arena._hand_shot_fx(_ship.ship_id, helm, helm + Vector3(0, 0, 6), 1, me, false)
+		await _phase("YOU ARE HIT", {}, 0.7)
+	for loud in [false, true]:
+		var when := "in a fight" if loud else "in quiet"
+		for what in ["a teammate pings", "your own ping", "your ship is ready"]:
+			mark.call("%s, %s" % [what, when])
+			if loud:
+				volley.call()
+				await _phase("%s, %s" % [what, when], {}, 0.4)
+			if what == "your ship is ready":
+				Sfx.news("ship_ready", 1)
+			else:
+				Sfx.ping(what == "your own ping")
+			await _phase("%s, %s" % [what, when], {}, 2.0)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

@@ -15,17 +15,21 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
+        "hand_shot", "hand_shot_drone", "hand_hit", "ping", "ship_ready",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop"]
 # Can happen together: their first 150 ms must differ (dB, over time and pitch).
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
             ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
             ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"), ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
-            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
+            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt"),
+            ("hand_shot", "hand_hit"), ("hand_shot", "take_throw"), ("hand_shot", "hit_hull"), ("hand_shot", "laser_fire_s"), ("hand_shot", "cannon_fire_s"), ("hand_shot", "footstep_metal"),
+            ("hand_hit", "alarm_hit_on_you"), ("hand_hit", "footstep_metal"), ("ping", "take_throw"), ("ping", "ui_volley_ready"), ("ping", "ui_lock"), ("ping", "hand_shot"),
+            ("ship_ready", "ship_taken_good"), ("ship_ready", "core_home_good"), ("ship_ready", "door_unbolt")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop", "hand_shot", "hand_shot_drone"]
 MIN_ABOARD = -19.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB
