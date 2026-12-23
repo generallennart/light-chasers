@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
+	if _mode() in ["strange_beside", "strange_end"]:
+		await _strange_beside(_mode() == "strange_end")
+		return
 	if _mode() == "strange_look":
 		await _strange_look()
 		return
@@ -564,6 +567,59 @@ func _strange_look() -> void:
 			cam.queue_free()
 			for n in get_tree().root.find_children("StrangeHaze*", "", true, false):
 				n.queue_free()
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## The zone a strange warhead leaves beside a shield under fire at 300 m
+## (both at 300 m, then the zone at 900 m and the ship at 80 m, where
+## they are the same size on screen), or
+## (`end`) its last ten seconds. --looks-out=DIR
+func _strange_beside(end: bool) -> void:
+	var out := "/tmp/strange"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks-out="):
+			out = a.get_slice("=", 1)
+	DirAccess.make_dir_recursive_absolute(out)
+	var eye := Vector3(0, 400, 300)
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	cam.fov = 60.0
+	get_tree().root.add_child(cam)
+	var aim := func() -> void:
+		cam.look_at_from_position(eye, Vector3(0, 400, 0))
+		cam.make_current()
+	var snap := func(name: String) -> void:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, name])
+	for far: float in ([300.0] if end else [300.0, 900.0]):
+		await _clear()
+		var near := 80.0 if far > 300.0 else 300.0
+		_ship = _spawn(1, "Redoubt", eye + Vector3(0.3, 0, -1) * near, 0.6)
+		var to_eye: Vector3 = (eye - _ship.global_position).normalized()
+		_ship.global_basis = Basis(Quaternion((_ship.global_basis * _ship.arc_dir(0)).normalized(), to_eye.rotated(Vector3.UP, 0.5))) * _ship.global_basis
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 2500), 0.0)
+		if not RenderingServer.frame_pre_draw.is_connected(aim):
+			RenderingServer.frame_pre_draw.connect(aim)
+		await _frames(120)
+		var side := Vector3(-0.42, 0.0, -1.0).normalized() if not end else Vector3.FORWARD
+		var life := 14.0 if end else 60.0
+		ArtFx.strange_haze(arena._fx_root, eye + side * far, Defs.STRANGE_CLOUD_RADIUS, life, 0.1)
+		var t0 := Engine.get_physics_frames()
+		var stamps: Array = [4.0, 7.9, 9.0, 10.0, 11.0, 12.0, 13.0, 13.7, 14.3] if end else [4.0, 4.3, 4.6, 4.9]
+		for t: float in stamps:
+			while Engine.get_physics_frames() - t0 < t * Engine.physics_ticks_per_second:
+				if not end and Engine.get_physics_frames() % 4 == 0:   # a volley that never stops, from your side
+					for k in _ship.shield_arc_hp.size():
+						_ship.shield_arc_hp[k] = Defs.SHIELD_LAYER * 1.9
+					# Into the arc that faces you.
+					var face: Vector3 = (_ship.global_basis * _ship.arc_dir(0)).normalized()
+					var from: Vector3 = _ship.global_position + face * 70.0 + face.cross(Vector3.UP).normalized() * randf_range(-6, 6) + Vector3.UP * randf_range(-4, 4)
+					arena.fire_hazard("laser_m", from, -face * 400.0)
+				await get_tree().physics_frame
+			await snap.call("end_%04.1f" % (life - t) if end else "beside_%d_%d" % [int(far), int(t * 10)])
+		for n in get_tree().root.find_children("StrangeHaze*", "", true, false):
+			n.queue_free()
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 
