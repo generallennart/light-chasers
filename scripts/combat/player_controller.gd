@@ -2745,8 +2745,9 @@ func _update_dead_view(me: Dictionary) -> void:
 			and Defs.game_time() - _last_ship_at < DEAD_HOLD_FRESH
 		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
-		# it lay across the death banner (QA r10).
-		if _notice:
+		# it lay across the death banner (QA r10). News of a Core stays: it is
+		# where the Core went as its carrier fell.
+		if _notice and not _notice.text.begins_with("CORE"):
 			_notice.text = ""
 			_notice.modulate.a = 0.0
 	var wait: float = me.get("dead", 0.0)
@@ -4079,7 +4080,7 @@ func stick_toward(ship: Node, world_point: Vector3) -> Vector2:
 		return -_stick_px
 	var local: Vector3 = ship.global_basis.inverse() * to.normalized()
 	# Angle off the nose, right (+x) and down (+y) like the mouse.
-	var err := Vector2(atan2(local.x, -local.z), -atan2(local.y, -local.z))
+	var err := Vector2(atan2(local.x, -local.z), -asin(clampf(local.y, -1.0, 1.0)))   # elevation: a point behind never tips the nose over
 	var want := (err / 0.6).limit_length(1.0) * STICK_PX
 	return want - _stick_px
 

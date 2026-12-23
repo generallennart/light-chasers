@@ -18,6 +18,7 @@ const AWAY := 6000.0               # m their ships are moved off
 var _raiding := false
 var _fell := 0              # times their Core went back because you fell
 var _was := ""              # their Core's state a moment ago
+var _photo := false          # the picture of the fall is being taken
 var _before := {}           # what the raid changed, to put back
 
 
@@ -188,11 +189,11 @@ func tick(_delta: float) -> void:
 			_order.append("in your hands")
 		elif st == "home" and _was == "on_foot":
 			_fell += 1
-			if tut.step().get("id", "") == "carry":
-				_again()   # "you carry it" is no longer true: across once more
 		elif st == "carried" and not _order.has("aboard"):
 			_order.append("aboard" if _was == "on_foot" else "aboard without a carrier")
 		_was = st
+	if st == "home" and tut.step().get("id", "") == "carry" and not _photo:
+		_again()   # "you carry it" is no longer true: across once more
 
 
 ## You fell with it: the lesson goes back to the crossing.
@@ -256,11 +257,11 @@ func _yard_rect() -> Variant:
 
 ## {Y}, then the button in the yard panel, with the mouse as a player would.
 func _solve_walk_in() -> void:
-	await beat()
 	if not _yard_panel().visible:
 		await tap(KEY_Y)
 	await until(func(): return _yard_panel().visible, 5.0)
 	await wait(0.5)
+	await beat()
 	var y := _yard_panel()
 	for h in y._hits:
 		if (h[0] as Rect2).position.y < 60.0 and (h[0] as Rect2).size.x > 250.0:
@@ -314,7 +315,11 @@ func _fall_once() -> void:
 	arena._kill(multiplayer.get_unique_id(), "shot:%d" % OWNER)
 	arena._sync_crew.rpc(arena.crew)
 	if tut.sheet_shots != "":
-		await tut._sheet_shot(tut.act, tut.step_i, {"id": "back", "sheet": 0.6, "sheet_keep": ["notice"], "sheet_out": [{"box": [345, 60, 935, 392]}]})
+		_photo = true
+		await tut._sheet_shot(tut.act, tut.step_i, {"id": "back", "sheet": 0.0, "sheet_keep": ["notice"],
+			"sheet_pre": func(): await until(func(): return ctl().notice_now().contains("back in the vault"), 8.0),
+			"sheet_out": func(): return [_news_box()]})
+		_photo = false
 	await until(func(): return _theirs() == "home", 3.0)
 	print("[vault] fell with their Core, it is now: %s" % _theirs())
 
@@ -366,7 +371,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "THE VAULT",
 			"text": "Every team's Core sits in a **vault**, in the middle of its Outpost. Whoever stands at it for 5 s can take the Core out: yours or theirs."},
-		{"id": "walk", "sheet": 0.0, "sheet_keep": ["window"], "sheet_pre": func(): await until(func(): return _yard_rect() != null, 20.0); await wait(0.3), "sheet_out": func(): return [_yard_box()],
+		{"id": "walk", "sheet": 0.0, "sheet_keep": ["window"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_yard_box()],
 			"text": "You are docked at your Outpost. Press {Y}, then **Walk into the Outpost** at the top.",
 			"check": _in_own, "dodge": _yard_rect,
 			"skip": func(): arena.request_seat(_own_base().ship_id, "crew"),
@@ -391,14 +396,14 @@ func steps() -> Array:
 			"marker": func(): return _lead(null), "label": func(): return "HOLE" if _outside() else "YOUR HATCH",
 			"hint": "The suit flies where you look. A hole lets you in at once; a hatch you would have to force for 10 s.",
 			"solve": _solve_aboard, "limit": 90.0},
-		{"id": "grab", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _aboard() and _grab_frac() > 0.5, 60.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+		{"id": "grab", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _aboard() and _grab_frac() > 0.5, 60.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0), _shot_box(_me_world(), 0.0).merged({"to": "match/vault"})],
 			"text": "To **their vault**: hold {USE} for 5 s. A shut door breaks with {FIX}.",
 			"check": func(): return _theirs() in ["on_foot", "carried"], "skip": _skip_grab,
 			"progress": _grab_frac,
 			"marker": func(): return _lead(part_world(them(), _vault(them()))), "label": func(): return _lead_word("THEIR VAULT"),
 			"hint": "Drones sit at their guns and shoot: click to shoot back. If they get you, you wake in your own medbay; come across again.",
 			"solve": _solve_theirs, "limit": 90.0},
-		{"id": "carry", "sheet": 0.0, "sheet_keep": ["notice"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+		{"id": "carry", "sheet": 0.0, "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_carry_box(), _carry_box().merged({"to": "match/steal"})],
 			"text": "You carry it, and everyone knows. Take it to the **outer room** by the hole: your ship is close, so it goes aboard.",
 			"check": func(): return _theirs() == "carried",
 			"skip": func():
@@ -417,8 +422,19 @@ func _me_at(b: Node) -> Variant:
 	return b.interior.global_transform * ((l as Vector3) + Vector3(0, 0.9, 0)) if l != null and b != null else null
 
 
-## The top right corner of the yard with the button ringed.
+## You with the line that names what you carry (the screen's top right) above.
+func _carry_box() -> Dictionary:
+	return _shot_box(_me_world(), 60.0).merged({"above": [842, 24, 1242, 78]})
+
+
+## The big notice and the ship you wake on, under it.
+func _news_box() -> Dictionary:
+	var y: float = ctl()._notice.get_global_rect().position.y
+	print("[vault] news: '%s' at %.0f" % [ctl().notice_now(), y])
+	return {"box": [290, int(maxf(y - 60.0, 0.0)), 990, int(maxf(y - 60.0, 0.0)) + 394]}
+
+
+## The top right corner of the yard: the button and its place.
 func _yard_box() -> Dictionary:
 	var r: Rect2 = _yard_rect()
-	var b := Vector2(r.end.x - 152.0, r.position.y + 52.0)
-	return {"box": [int(r.end.x - 420), int(r.position.y), int(r.end.x), int(r.position.y + 236)], "ring": [int(b.x), int(b.y), 24]}
+	return {"box": [int(r.end.x - 416), int(r.position.y), int(r.end.x), int(r.position.y + 234)]}
