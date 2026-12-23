@@ -301,6 +301,9 @@ func _trade_test() -> void:
 	var m: Merchants = econ.merchants
 	if _phase == 0:
 		_rock_cut_check()
+		_check(Supply.ammo_kind("strange_launcher") == "" and Supply.ammo_kind("rocket_l") == "rocket" and EconDefs.value_of(EconDefs.AMMO.strange_launcher.cost) == 730.0
+			and EconDefs.AMMO.values().all(func(a): return a.cost.keys().all(func(k): return EconDefs.MATERIALS.has(k))),
+			"a strange warhead is loaded at a dock for its own price, never from the hold as a rocket")
 		_check(m != null and not m.stations.is_empty(), "galaxy has merchant stations (%d)" % (m.stations.size() if m else 0))
 		if m == null or m.stations.is_empty():
 			_finish()

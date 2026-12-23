@@ -69,8 +69,19 @@ static func kind(type: String) -> String:
 	return ""
 
 
+## A strange warhead is no missile from the hold: with materials in the match
+## only a dock loads one, at its own price (730), or a 15-value rocket carried
+## to the launcher would erase a ship. Set by Economy, on every peer.
+static var warhead_at_dock := false
+
+static func is_warhead(type: String) -> bool:
+	return Defs.WEAPONS.get(Defs.MODULES.get(type, {}).get("weapon", ""), {}).get("effect", "") == "strange"
+
+
 static func ammo_kind(type: String) -> String:
 	var f := Defs.family(type)
+	if warhead_at_dock and is_warhead(type):
+		return ""
 	if f == "cannon" and kind(type) == "ammo":
 		return "shell"
 	if f == "rocket" and kind(type) == "ammo":
