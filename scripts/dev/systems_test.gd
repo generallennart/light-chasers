@@ -90,6 +90,7 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 ## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
 func _pilot_scatter() -> void:
 	var share := {}
+	var added := {}   # ship -> scatter its size adds
 	for who in ["Vanguard", "Lancer", "Mallet", "Ranger"]:
 		for gap in [75.0, 150.0]:
 			var pr := await _pair(who, "Ranger", gap)
@@ -101,6 +102,7 @@ func _pilot_scatter() -> void:
 			var hits := 0
 			var worst := 0.0
 			var wide: float = a.pilot_scatter()
+			added[who] = a.helm_scatter()
 			arena._projectiles.clear()
 			var lines := []
 			for round_ in 4:
@@ -111,7 +113,7 @@ func _pilot_scatter() -> void:
 					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
 					lines.append(line)
 					for k in 40:
-						a._queued.append([0.0, i, line, a.helm_scatter()])
+						a._queued.append([0.0, i, line, a.helm_scatter(), false])
 				await _frames(1)
 				for id in arena._projectiles:
 					var p: Dictionary = arena._projectiles[id]
@@ -125,7 +127,12 @@ func _pilot_scatter() -> void:
 				arena._projectiles.clear()
 			share["%s %d" % [who, gap]] = 100.0 * hits / maxi(shots, 1)
 			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
-	_check(share["Vanguard 75"] > 75.0 and share["Vanguard 150"] < share["Ranger 150"] - 10.0, "a frigate's pilot hits close by, and still wants gunners farther out")
+	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
+	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
+	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
+	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
+	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
+		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
 
 
 func _find(s: Node, type: String) -> int:

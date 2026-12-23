@@ -1740,8 +1740,6 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	return true
 
 
-## Aim helper: if the shot points close enough to the declared target tile
-## (or the locked ship), steer it onto the tile with lead.
 ## What the ship's size adds to the scatter of its pilot's guns, in radians.
 func helm_scatter() -> float:
 	return minf(Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, float(total_cells) - Defs.HELM_SPREAD_FREE), Defs.HELM_SPREAD_MAX)
@@ -1758,6 +1756,8 @@ func pilot_scatter() -> float:
 	return wide + Defs.GUN_SPREAD + helm_scatter()
 
 
+## Aim helper: if the shot points close enough to the declared target tile
+## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
 	var t = arena.ships.get(target_id)
 	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_system(self, t):
