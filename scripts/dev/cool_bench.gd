@@ -291,6 +291,8 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 	while t < 900.0 and is_instance_valid(s) and s.alive:
 		var loc: Vector3 = s.global_position - sy.offset
 		var v: float = s.velocity.length()
+		if hole and g.phenomena.sling(s)[1] > 0.0 and not "--cool-no-sling" in args:
+			wi = wps.size() - 1   # slung, no cloud holds it: straight for the gate
 		var to: Vector3 = (wps[wi] as Vector3) - loc
 		if wi < wps.size() - 1 and (to.length() < clampf(v * 1.5, 1200.0, 5000.0) or (not by_way and not hole and wi == 1 and to.dot(along) < 0.0)):
 			wi += 1
@@ -301,7 +303,7 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 			s.remove_meta("sling")
 		var riding: Dictionary = g.phenomena.riding(s)
 		var head: Vector3 = riding.dir if not riding.is_empty() else to.normalized()
-		var inp := {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-s.global_basis.z).dot(head) > 0.6}
+		var inp := {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-s.global_basis.z).dot(head) > 0.6 and not (wi == wps.size() - 1 and to.length() < v * 1.2)}   # lets go before the gate, as a pilot does
 		if shots == "":
 			s.set_meta("dev_helm", inp)
 		else:
