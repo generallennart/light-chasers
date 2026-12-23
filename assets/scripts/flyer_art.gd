@@ -13,6 +13,8 @@ const TAIL := {"guard": 1.32, "fight": 2.13}
 const FLAME := {"guard": 0.7, "fight": 2.0}     # m of steady light behind it at full speed
 const SIZE := 1.3                               # so that wings and plates hold at 150 m beside a heavy missile
 const FOLD := 1.0                               # s
+const NEST := 0.17                              # share of its size while it lies in its bay (BayRack)
+const GROW := 1.4                               # s from the hull to full size, and back
 
 static var _flames := {}
 
@@ -115,8 +117,20 @@ static func _spread(fig: Node3D, fold: float) -> void:
 		fig.get_node("WingL").basis = Basis(Vector3.BACK, -0.06) * Basis(Vector3.UP, 0.75 * fold)
 
 
-static func pose(fig: Node3D, works: bool, ahead: Vector3, way: Vector3, delta: float) -> void:
-	var fold := move_toward(float(fig.get_meta("fold")), 0.0 if works else 1.0, delta / FOLD)
+## Leaving its bay: small and folded as it lay there; pose() then lets it grow.
+static func launch(fig: Node3D) -> void:
+	fig.set_meta("size", 0.0)
+	fig.set_meta("fold", 1.0)
+	_spread(fig, 1.0)
+	fig.scale = Vector3.ONE * SIZE * NEST
+
+
+## in_ = it goes back into its bay: it folds and shrinks again.
+static func pose(fig: Node3D, works: bool, ahead: Vector3, way: Vector3, delta: float, in_ := false) -> void:
+	var size := move_toward(float(fig.get_meta("size", 1.0)), 0.0 if in_ else 1.0, delta / GROW)
+	fig.set_meta("size", size)
+	# Out of the hull it grows first and then opens.
+	var fold := move_toward(float(fig.get_meta("fold")), 0.0 if works and not in_ and size > 0.45 else 1.0, delta / FOLD)
 	if fold != fig.get_meta("fold"):
 		fig.set_meta("fold", fold)
 		_spread(fig, smoothstep(0.0, 1.0, fold))
@@ -131,7 +145,8 @@ static func pose(fig: Node3D, works: bool, ahead: Vector3, way: Vector3, delta: 
 	if works and ahead.length() > 1.0:
 		var to := Basis.looking_at(ahead, Vector3.UP if absf(ahead.normalized().y) < 0.95 else Vector3.BACK)
 		var was := fig.basis.orthonormalized()
-		fig.basis = was.slerp(to, 1.0 - exp(-5.0 * delta)).scaled(Vector3.ONE * SIZE)
+		fig.basis = was.slerp(to, 1.0 - exp(-5.0 * delta))
+	fig.basis = fig.basis.orthonormalized().scaled(Vector3.ONE * SIZE * lerpf(NEST, 1.0, smoothstep(0.0, 1.0, size)))
 
 
 ## Shot down: it falls into its pieces, dark, no fire (that would read as a

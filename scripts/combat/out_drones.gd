@@ -393,6 +393,7 @@ static func look(s: Node) -> void:
 		var f: Node3D = figs.get(i)
 		if f == null:
 			f = FlyerArt.figure(s.team, d.kind)
+			FlyerArt.launch(f)
 			f.position = d.at
 			f.top_level = false
 			s.add_child(f)
@@ -417,7 +418,8 @@ static func look(s: Node) -> void:
 			var foe = s.arena_node.ships.get(int(d.get("foe", 0)))
 			if foe != null and f.position.distance_to(foe.global_position) < foe.radius + AIM_FROM:
 				ahead = foe.global_position - f.position
-		FlyerArt.pose(f, d.job != "off", ahead, way, delta)
+		var into: bool = d.get("home", false) and not free and f.position.distance_to(gate(s, i)) < SPEED * 0.5 * FlyerArt.GROW
+		FlyerArt.pose(f, d.job != "off", ahead, way, delta, into)
 	s.set_meta("out_figs", figs)
 
 

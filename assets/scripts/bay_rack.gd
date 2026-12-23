@@ -10,7 +10,6 @@ const SMALL := 0.85      # folded bodies: three on a drum of one tile
 const OUT := 0.37        # m from the middle
 const TOP := 0.31        # the drum's top
 const SIT := {"mend": 0.17, "watch": 0.2, "guard": 0.2, "fight": 0.16}      # the body's middle over it
-const MODEL := 0.17      # the two that fly are far bigger than the room: they lie here small, wings folded
 const LIT := Color(0.86, 0.95, 1.0)
 
 static var _baked := {}   # [team, kind] -> [[mesh, material], ...]
@@ -74,7 +73,7 @@ static func _folded(team: int, kind: String) -> Array:
 	if OutDrones.is_out(kind):
 		fig = FlyerArt.figure(team, kind)
 		FlyerArt.pose(fig, false, Vector3.ZERO, Vector3.ZERO, 9.0)
-		whole = Transform3D(Basis.from_scale(Vector3.ONE * MODEL), Vector3(0, 0, -0.06))
+		whole = Transform3D(Basis.from_scale(Vector3.ONE * FlyerArt.NEST), Vector3(0, 0, -0.06))   # far bigger than the room: small and folded here
 	else:
 		fig = WalkerArt.figure(team, kind)
 		WalkerArt.pose(fig, "fold", 0.0, 0.0, 9.0)

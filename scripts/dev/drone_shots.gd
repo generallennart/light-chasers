@@ -390,6 +390,11 @@ func _out() -> void:
 	cam.far = 20000.0
 	arena.add_child(cam)
 	get_viewport().disable_3d = false
+	if "--drone-launch" in OS.get_cmdline_user_args():
+		BayDrones.call_back(s, bay)
+		await _wait(8.0)
+		await _launch(s, bay, cam)
+		return
 	for far: float in [25.0, 60.0, 150.0]:
 		for side: float in [-1.0, 1.0]:
 			var from: Vector3 = s.global_position + Vector3(20, 0, 260.0 * side)
@@ -412,6 +417,28 @@ func _out() -> void:
 			await _still("guard_%d_%s" % [int(far), "ahead" if side < 0.0 else "behind"])
 	print("[drone] guard left: ", s.house_drones.has(bay))
 	get_tree().quit(0)
+
+
+## A guard drone leaves the hull and comes back, seen from 30 m.
+func _launch(s: Node, bay: int, cam: Camera3D) -> void:
+	print("[drone] home: ", not s.house_drones.has(bay), ", bodies ", BayDrones.bodies(s, bay))
+	var g := OutDrones.gate(s, bay)
+	BayDrones.start(arena, s, bay)
+	var t := 0.0
+	var n := 0
+	while t < 14.0 and (t < 4.0 or s.house_drones.has(bay)):
+		cam.make_current()
+		cam.global_position = s.global_transform * (g + Vector3(g.x, 0, g.z).normalized() * 18.0 + Vector3(0, 16, 0) + Vector3(g.z, 0, -g.x).normalized() * 32.0)
+		cam.look_at(s.global_transform * (g + Vector3(g.x, 0, g.z).normalized() * 6.0))
+		await get_tree().process_frame
+		if n < 5 and t > [0.1, 0.5, 0.9, 1.4, 2.4][n]:
+			await _still("launch_%d" % (n + 1))
+			n += 1
+		if n == 5 and t > 5.0:
+			BayDrones.call_back(s, bay)
+			n = 6
+		t += get_process_delta_time()
+	get_tree().quit()
 
 
 func _fight() -> void:
