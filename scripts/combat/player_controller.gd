@@ -1975,7 +1975,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			if ship.breaches.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
 				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach", "tile": t + d}
 	# A door in reach takes R before the part does (arena._work_door).
-	var near: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
+	var near: Array = Interior.work_door(ship, _walk_pos)
 	if not near.is_empty():
 		var hurt: float = float(ship.door_work.get(near[0], [0, false])[0]) / 100.0
 		if ship.doors.get(near[0], 0) == Interior.DOOR_CLOSED:
@@ -2211,7 +2211,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if not door.is_empty():
 				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 	else:
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
+		var door: Array = Interior.work_door(ship, _walk_pos)
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: sabotage") or str(l).begins_with("Hold {fix}: break the")
 		if taking:

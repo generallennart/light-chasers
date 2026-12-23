@@ -504,6 +504,22 @@ static func nearest_door(s: Node, local: Vector3, reach := 2.0) -> Array:
 	return [best] if best != null else []
 
 
+## The door R works on: the nearest that is shut or broken. An open one in
+## between (the hatch just forced) has nothing to break or mend.
+static func work_door(s: Node, local: Vector3) -> Array:
+	var best := []
+	var best_d := 1.6
+	for k in door_edges(s):
+		if k.y != tile_of(local).y or s.doors.get(k, DOOR_OPEN) == DOOR_OPEN:
+			continue
+		var mid := door_mid(k)
+		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
+		if d < best_d:
+			best_d = d
+			best = [k]
+	return best
+
+
 ## Floor point in the middle of a doorway.
 static func door_mid(k: Vector4i) -> Vector3:
 	if is_hatch(k):
@@ -2446,7 +2462,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")) and not m.seat in ship.drones_down:
+		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")) and not m.seat in ship.drones_down and ship.wreck < 0.0:
 			who = "DRONE"
 	# A drone just killed: a burst of sparks where it sat.
 	var was_drone: bool = m.get("drone_was", false)
@@ -2457,7 +2473,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
 		who = ""
-	var husk: bool = who == "" and m.seat in ship.drones_down and not (m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i])
+	var husk: bool = who == "" and (m.seat in ship.drones_down or ship.wreck >= 0.0) and not (m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i])
 	var dr: Node3D = m.get("drone")
 	if dr != null:
 		dr.visible = (who == "DRONE" or husk) and detail >= 2
