@@ -1288,7 +1288,9 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 	var s = ships.get(ship_id)
-	if s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
+	if s != null and at.length() > s.radius and DisplayServer.get_name() != "headless":
+		ArtFx.sparks(self, s.global_transform * at, 60, 9.0, 0.8)   # one that flew outside
+	elif s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
 		ArtFx.sparks(self, s.interior.global_transform * (at + Vector3(0, 0.3, 0)), 40, 5.0, 0.6)
 
 
@@ -3013,6 +3015,7 @@ func _update_avatars() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	for id in ships:
+		OutDrones.look(ships[id])
 		if ships[id].interior and ships[id].interior.is_inside_tree():
 			BayDrones.look(ships[id])
 	for peer in _avatars.keys():
@@ -3999,6 +4002,8 @@ func _step_projectiles(delta: float) -> void:
 				sim_rock_hits += 1
 				hit = true
 				break
+		if not hit:
+			hit = OutDrones.shot_meets(self, p, from, to)
 		for sid in ships:
 			if hit:
 				break
@@ -4283,12 +4288,13 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
 ## Flak (pd_l) bursts there and hurts everything within pd_burst metres.
 ## Returns the cooldown it needs, or 0.0 if it found nothing to shoot.
-func point_defense(ship: Node, module: int) -> float:
+## `spot`: where it fires from, for a guard drone that flies (OutDrones).
+func point_defense(ship: Node, module: int, spot = null) -> float:
 	var d: Dictionary = Defs.MODULES[ship.types[module]]
 	var rng: float = d.get("pd_range", Defs.PD_RANGE)
 	var dmg: float = d.get("pd_damage", Defs.PD_DAMAGE)
 	var burst: float = d.get("pd_burst", 0.0)
-	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
+	var origin: Vector3 = ship.global_transform * ship.cell_pos(module) if spot == null else spot
 	var best := INF
 	var at := Vector3.ZERO
 	for id in _projectiles:
@@ -4315,8 +4321,20 @@ func point_defense(ship: Node, module: int) -> float:
 				best = dd
 				at = ev.pos
 				suit = peer
+	var drone := []
+	for e in OutDrones.foes(self, ship):
+		var there := OutDrones.world(e[0], e[0].house_drones[e[1]])
+		if origin.distance_to(there) < minf(rng, best):
+			best = origin.distance_to(there)
+			at = there
+			drone = e
+			suit = -1
 	if best == INF:
 		return 0.0
+	if not drone.is_empty():
+		BayDrones.hurt(self, drone[0], drone[1], dmg, 0)
+		_tracer_fx.rpc(origin, at)
+		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	var reach := maxf(burst, 0.5)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]

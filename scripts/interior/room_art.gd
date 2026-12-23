@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "drones", "drones_watch": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "drones": "drones", "drones_watch": "drones", "drones_guard": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -847,6 +847,7 @@ const ROOM_KIT := {
 	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
 	"drones_watch": [Color(1.0, 0.5, 0.32), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_guard": [Color(0.5, 0.9, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
