@@ -684,6 +684,10 @@ def far(name, takes, at):
 far("pod_land", 2, -16.9)
 far("spike_hit", 2, -13.9)
 far("ship_ram", 3, -11.0)
+far("ram_punch", 2, -13.9)
+far("halberd_cut", 2, -11.9)
+far("probe_land", 2, -11.9)
+far("probe_pulse", 2, -11.9)
 far("tele_in", 2, -13.9)
 # ---- Rocks and folded space (vision 2026-12-23, wave B) --------------------------------------
 # A shot stopped by an asteroid: one dry stone crack and a few chips, small and near. No metal, no blast under it.
@@ -698,6 +702,41 @@ out("ship_ram", [[L(F("rm", 592388), start=s, at=0.15, dur=1.1, pitch=0.62, hp=1
     L(S("dry hard metal grind 09"), start=0.55 + 0.9 * i, at=0.0, dur=1.9, pitch=1.25, hp=1400, gain=-1, env=[(0, 0.03), (0.08, 0.12), (0.16, 1.0)], fout=0.9),
     L(S(g), start=gs, at=0.3, dur=2.2, pitch=1.7, hp=220, gain=-1, fin=0.15, fout=1.1)]
     for i, (s, g, gs) in enumerate(((0.08, "submarine deformation under pressure 07", 0.9), (0.84, "ship scraping its broadside 02", 13.3), (0.10, "ship scraping its broadside 02", 22.2)))], tilt=(0.6, 0.6))
+# ==== hidden weapons, wave 2 (vision, 23 Dec) ==
+W2 = lambda i: F("w2", i)
+# Ram spike: one hard punch, then the ships grind as in any crash. Loud only in the ship that has the spike in it.
+out("ram_punch", [[L(S("texture_heavy_impact_011"), dur=0.5, pitch=p, hp=170, env=CUT, fout=0.1, sat=8, snap=True)] for p in (0.85, 0.75)], tilt=(0.6, 0.7))
+# Halberd: the arc strikes, then it saws through the hull as long as the sweep takes (Defs.HALBERD_SWEEP_TIME) and stops dead.
+out("halberd_fire", [[L(W2(256915), start=s, dur=0.35, pitch=p, hp=200, fout=0.2, sat=6, snap=True), L(W2(362975), start=1.0 + i, dur=0.7, pitch=0.7, gain=-6, hp=400, fin=0.005, fout=0.25)]
+    for i, (s, p) in enumerate(((0.75, 0.9), (5.25, 0.8)))], tilt=(0.5, 0.5))
+CUT_ENV = [(0, 0.5), (0.1, 0.9), (0.55, 1.0), (0.64, 0.0)]
+out("halberd_cut", [[L(W2(386094), start=s, dur=0.66, pitch=0.62, hp=220, env=CUT_ENV, notch=()), L(S("hand sawing metal 2"), start=h, dur=0.66, pitch=0.7, gain=-2, hp=300, env=CUT_ENV), L(W2(396240), start=1.55 + i, dur=0.66, gain=-7, hp=800, env=CUT_ENV)]
+    for i, (s, h) in enumerate(((0.95, 10.5), (9.6, 8.75)))], tilt=(0.5, 0.6))
+# ... stopped by a shield: water on a hot plate, dull. No metal in it.
+out("halberd_sizzle", [[L(S("water_dropped_on_electric_stove"), start=s, dur=0.75, pitch=0.5, hp=250, lp=2800, fin=0.15, fout=0.35)] for s in (0.05, 0.6)], tilt=(0.4, 0.5))
+# Beam array: it catches, burns (rougher the hotter it gets: the two loops cross over with ship.array_heat), and goes out.
+out("array_catch", [[L(S("torch_whoosh_20"), start=0.12, dur=0.6, pitch=1.1, hp=150, fout=0.3), L(W2(256915), start=2.38, at=0.05, dur=0.4, gain=-3, hp=400, fout=0.2)]], tilt=(0.5, 0.5))
+out("array_loop", [[L(W2(393821), start=0.3, dur=4.0, pitch=0.4, hp=200, lp=4000), L(W2(264827), start=4.2, dur=4.0, pitch=0.6, hp=250, gain=-2, sat=4)]], loop=True, tilt=(0.4, 0.5))
+out("array_hot_loop", [[L(S("High Voltage Electric Arcs 2"), start=0.4, dur=4.0, pitch=0.8, hp=350, sat=8, notch=(96.0, 98.0, 144.0, 192.0, 239.0, 288.0, 338.0, 384.0)), L(W2(396240), start=0.2, dur=1.0, gain=-3, hp=400, sat=4), L(W2(396240), start=1.5, at=1.0, dur=2.8, gain=-3, hp=400, sat=4)]], loop=True, tilt=(0.4, 0.4))
+out("array_off", [[L(S("sizzling_crackling_006"), start=1.3, dur=0.6, pitch=0.6, hp=300, fout=0.45), L(F("bk", 139970), start=1.38, dur=0.2, gain=-3, fout=0.1, snap=True)]], tilt=(0.4, 0.5))
+# ... the ship it burns hears it eat the hull: a grinder in thick steel, dull.
+out("array_eat_loop", [[L(W2(386094), start=6.0, dur=4.0, pitch=0.5, hp=220, lp=1500), L(S("dry hard metal grind 09"), start=0.8, dur=4.0, pitch=0.8, hp=200, lp=1800, gain=-6)]], loop=True, tilt=(0.4, 0.6))
+# ... and when it bursts: the glass first, then the deep blast.
+out("array_burst", [[L(S("Glass,Plate Glass,Thick"), start=0.35, dur=1.2, pitch=0.6, hp=300, lp=6000, env=[(0, 1.0), (0.05, 0.7), (0.1, 0.12), (0.2, 0.7), (1.2, 0.0)], fout=0.6, sat=4, snap=True), L(S("EFX EXT Mortar Explosion 08"), start=0.2, at=0.2, dur=1.6, pitch=0.7, gain=2, hp=60, fout=0.9, sat=5, snap=True)]], tilt=(0.6, 0.7))
+# Demolition charge: flat, short, over at once. No boom under it, no tail: nothing like a reactor.
+FLAT = [(0, 1.0), (0.06, 0.9), (0.12, 0.05), (0.3, 0.0)]
+out("charge_bang", [[L(F("w2", 609588), dur=0.8, pitch=p, hp=170, env=FLAT, sat=8, snap=True), L(S("EFX EXT Mortar Explosion 08"), start=0.2, dur=0.8, pitch=1.3, gain=-4, hp=170, env=FLAT, snap=True)] for p in (0.5, 0.43)], tilt=(0.6, 0.6))
+out("charge_tick", [[L(W2(112844), start=1.495, dur=0.12, pitch=1.15, hp=300, fout=0.06)]], peak=-6.0)
+# Hacking probe: a click and a small motor on its way; a clamp and a drill where it lands; relays chattering and the part
+# running down each time it bites; a wrench and a snap when the crew tear it off.
+DRILL = S("TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22")
+out("probe_launch", [[L(W2(384701), dur=0.12, hp=300, fout=0.06, snap=True), L(DRILL, start=s, at=0.12, dur=0.7, pitch=1.35, gain=-7, hp=500, lp=5000, fin=0.05, fout=0.4)] for s in (3.72, 5.35)], tilt=(0.4, 0.5))
+out("probe_land", [[L(W2(181635), start=c, dur=0.3, pitch=0.7, hp=200, gain=2, fout=0.15, sat=6, snap=True), L(W2(181635), start=c, at=0.17, dur=0.25, pitch=0.6, hp=200, fout=0.12, sat=6, snap=True),
+    L(DRILL, start=s, at=0.4, dur=0.75, pitch=0.72, hp=250, gain=-1, fin=0.03, fout=0.12)] for c, s in ((1.4, 3.0), (0.42, 4.6))], tilt=(0.5, 0.6))
+CHATTER = [(0.0, 1.0), (0.10, 0.9), (0.15, 1.05), (0.22, 0.95), (0.26, 1.1), (0.33, 0.9), (0.37, 0.8)]
+out("probe_pulse", [[L(W2(112844), start=1.495, at=t * k, dur=0.05, pitch=p * q, hp=200, fout=0.03) for t, p in CHATTER]
+    + [L(S("Electric_Mower_Engine_Isolated"), start=3.0, at=0.42 * k, dur=1.2, pitch=0.9 * q, gain=-2, hp=200, env=[(0, 0.6), (0.3, 1.0), (1.2, 0.0)])] for k, q in ((1.0, 1.0), (1.15, 0.9))], tilt=(0.5, 0.6))
+out("probe_off", [[L(W2(786899), start=s, dur=0.35, pitch=0.6, hp=250, lp=5000, gain=-2, fin=0.15, fout=0.05), L(S("MECHClik_Tools Metal Snapping"), start=t, at=0.34, dur=0.4, hp=150, gain=2, fout=0.2, sat=4, snap=True)] for s, t in ((2.35, 0.15), (5.75, 2.2))], tilt=(0.5, 0.5))
 # Wormhole transit, for those aboard: wind drawn through a gap. It pulls harder and harder for the first half, lets go when
 # the ship comes out (3.25 s, Galaxy.WORM_TRANSIT / 2) and falls away behind you.
 WORM = [(0, 0.12), (1.5, 0.4), (3.1, 1.0), (3.4, 0.8), (4.6, 0.3), (6.5, 0.0)]

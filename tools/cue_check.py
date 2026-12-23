@@ -15,7 +15,9 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
-        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "ship_ram"]
+        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "ship_ram",
+        "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
+        "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off"]
 # Parts breaking: every take of these opens unlike every take of the other breaks.
 BREAKS = ["break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge"]
 # Heard at the same strength all over the ship: never under a light volley.
@@ -29,13 +31,20 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("emp_hit", "shield_down"), ("ion_hit", "hit_shield"), ("fire_hit", "breach_hit"), ("fire_hit", "hit_hull"), ("breach_hit", "hit_hull"),
             ("ward_clap", "hit_shield"), ("ward_clap", "shot_intercept"), ("ward_clap", "hit_hull"), ("breach_hit", "pod_land"),
             ("ship_ram", "hit_hull"), ("ship_ram", "rock_crash"), ("ship_ram", "spike_hit"), ("ship_ram", "cannon_fire_m"), ("ship_ram", "explosion_large"),
-            ("ship_ram", "break_hull"), ("ship_ram", "break_armor"), ("ship_ram", "break_rocket"), ("ship_ram", "death_crumble")]
+            ("ship_ram", "break_hull"), ("ship_ram", "break_armor"), ("ship_ram", "break_rocket"), ("ship_ram", "death_crumble"),
+            ("ram_punch", "hit_hull"), ("ram_punch", "spike_hit"), ("ram_punch", "cannon_fire_m"), ("ram_punch", "break_cannon"), ("ram_punch", "break_hull"),
+            ("halberd_fire", "laser_fire_l"), ("halberd_fire", "missile_launch_s"), ("halberd_fire", "ion_fire"), ("halberd_fire", "emp_hit"), ("halberd_cut", "ship_ram"), ("halberd_cut", "hit_hull"), ("halberd_cut", "breach_hit"),
+            ("halberd_sizzle", "halberd_cut"), ("halberd_sizzle", "hit_shield"), ("halberd_sizzle", "shield_down"),
+            ("array_catch", "halberd_fire"), ("array_catch", "missile_launch_s"), ("array_burst", "break_laser"), ("array_burst", "break_medbay"), ("array_burst", "reactor_blast"),
+            ("charge_bang", "reactor_blast"), ("charge_bang", "hit_hull"), ("charge_bang", "explosion_small"), ("charge_bang", "explosion_large"), ("charge_bang", "break_cannon"), ("charge_bang", "ward_clap"),
+            ("probe_launch", "missile_launch_s"), ("probe_launch", "emp_launch"), ("probe_launch", "bomb_launch"), ("probe_land", "breach_hit"), ("probe_land", "pod_land"), ("probe_land", "spike_hit"),
+            ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready")]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse"]
 MIN_ABOARD = -19.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB
@@ -54,7 +63,15 @@ def load(path):
     return [sum(a[i:i + ch]) / (32768.0 * ch) for i in range(0, len(a), ch)], w.getframerate()
 
 
+try:   # much faster where it is installed; the numbers are the same
+    import numpy
+except ImportError:
+    numpy = None
+
+
 def fft(x):
+    if numpy:
+        return numpy.fft.fft(x).tolist()
     n = len(x)
     if n == 1:
         return x
@@ -156,6 +173,8 @@ def main():
                 check(False, "%s has no far version" % os.path.basename(near))
                 continue
             (a, sr), (b, _) = load(near), load(far)
+            d = loss(spectrum(b), sr)
+            check(d < MAX_LOSS, "%s loses %.1f dB to a 200 Hz high-pass" % (os.path.basename(far), d))
             mid = [(u + v) / 2.0 for u, v in zip(a, b)]   # how Sfx.through_hull fades half way
             lv = [loudest(x, sr) + level(name) for x in (a, mid, b)]
             check(min(lv) >= MIN_ABOARD, "%s aboard: near %.1f, half way %.1f, far %.1f dB" % ((os.path.basename(near),) + tuple(lv)))

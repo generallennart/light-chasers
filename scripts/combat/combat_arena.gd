@@ -3611,12 +3611,16 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			# hit as loud as the share of the part it took (glance .. big chunk).
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
 			if broke and not (ok_part and _is_news(hs.types[module])):   # those: part_broke
-				Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
-			elif weapon != "ram":   # two ships colliding have their own sound (ships_crashed)
+				if weapon == "halberd":
+					Sfx.cut_break(hs.types[module] if ok_part else "hull", pos, Defs.HALBERD_SWEEP_TIME)
+				else:
+					Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
+			elif weapon not in ["ram", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
 				Sfx.hit(pos, dmg / maxf(mx, 1.0))
 		IMPACT_SHIELD:
-			Sfx.play("shield_down" if broke else "hit_shield", pos)
+			if broke or weapon != "halberd":
+				Sfx.play("shield_down" if broke else "hit_shield", pos)
 	match kind:
 		IMPACT_HULL:
 			# Far away the family burst is small: one soft marker in the
@@ -3852,6 +3856,7 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_array_sounds()
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_grab_sounds()
@@ -3864,7 +3869,7 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat"]
-const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0}
+const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -3897,7 +3902,7 @@ const CRASH_AGAIN_MS := 1000   # hulls that keep rubbing are one crash
 var _crash_ms: Dictionary = {}
 
 @rpc("authority", "call_local", "unreliable")
-func ships_crashed(at: Vector3, a_id: int, b_id: int, closing: float) -> void:
+func ships_crashed(at: Vector3, a_id: int, b_id: int, closing: float, spiked := 0) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var now := Time.get_ticks_msec()
@@ -3907,19 +3912,27 @@ func ships_crashed(at: Vector3, a_id: int, b_id: int, closing: float) -> void:
 	_crash_ms[pair] = now
 	var db := remap(clampf(closing, Defs.RAM_MIN_SPEED, 30.0), Defs.RAM_MIN_SPEED, 30.0, -3.0, 0.0)
 	var mine = ships.get(_aboard())
+	if spiked != 0:   # a ram spike: one hard punch first, loud only in the ship that has it in its side
+		if mine and is_instance_valid(mine) and mine.ship_id in [a_id, b_id]:
+			Sfx.through_hull("ram_punch", at, _ear_in(mine).distance_to(mine.to_local(at)), null, 0.0 if mine.ship_id == spiked else -10.0)
+		else:
+			_play_near("ram_punch", at, 0.04, null, CRASH_HEAR, -6.0)
+		await get_tree().create_timer(0.15).timeout
 	if mine and is_instance_valid(mine) and mine.ship_id in [a_id, b_id]:
 		Sfx.through_hull("ship_ram", at, _ear_in(mine).distance_to(mine.to_local(at)), null, db)   # not in the ship: it may be gone a moment later
 		return
 	var s = ships.get(a_id)
 	if s and is_instance_valid(s) and in_view_system(galaxy.ship_system(s) if galaxy else -1):
-		_play_near("ship_ram", at, 0.04, null, CRASH_HEAR, db)
+		var p := _play_near("ship_ram", at, 0.04, null, CRASH_HEAR, db)
+		if p:
+			p.max_db += db * 2.0   # the close-up cap must not make a bump as loud as a ram
 
 
 ## Every peer: a weapon did something special to a ship (EMP, stun, ion, fire
 ## or breach bomb, bomb ward). Its crew hear it through the hull wherever they
 ## stand; whoever fired gets a quieter confirmation at any distance (`by` =
 ## their ship); others only close by.
-const CONFIRM_DB := -16.0
+const CONFIRM_DB := -9.0
 
 @rpc("authority", "call_local", "reliable")
 func effect_heard(snd: String, ship_id: int, local: Vector3, by: int) -> void:
@@ -3949,6 +3962,113 @@ func part_broke(s: Node, i: int) -> void:
 		Sfx.through_hull(Sfx.break_sound(s.types[i]), pos, 0.0, null)   # not in the ship: it may be gone a moment later
 	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
 		Sfx.part_break(s.types[i], pos)
+
+
+## Every peer (from ShipSystems' BEAM effect): a halberd struck. The arc cracks at
+## the gun; the cut lasts as long as the sweep from a to b and moves with it.
+func halberd_heard(s: Node, i: int, target_id: int, a: Vector3, b: Vector3, time: float, blocked: bool) -> void:
+	var me := _aboard()
+	Sfx.play("halberd_fire", s.to_global(s.cell_pos(i)), 2.0 if me == s.ship_id else 0.0, 0.03)
+	var t = ships.get(target_id)
+	if t == null or not is_instance_valid(t):
+		return
+	var snd := "halberd_sizzle" if blocked else "halberd_cut"
+	var mid := (a + b) * 0.5
+	if me == target_id:
+		if blocked:
+			board_heard(snd, target_id, t.to_local(mid), 0, 0.0)
+		else:
+			Sfx.through_hull(snd, mid, _ear_in(t).distance_to(t.to_local(mid)), null)
+	elif me == s.ship_id:
+		Sfx.ui(snd, float(Sfx.MIX[snd][0]) + CONFIRM_DB + 4.0)   # ui() takes 4 off
+	else:
+		var p := _play_near(snd, a, 0.03, null)
+		if p:
+			p.create_tween().tween_property(p, "global_position", b, time)
+
+
+## Beam arrays: catch, burn (rougher with heat, so whoever fires hears the
+## overheat coming), go out. The crew of the ship it burns hears it eat the hull.
+var _array_loops: Dictionary = {}   # ship id -> [burning, hot]
+var _eat_loop: AudioStreamPlayer3D = null
+
+func _array_sounds() -> void:
+	var me := _aboard()
+	var mine = ships.get(me)
+	var eaten := INF
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s):
+			continue
+		var on: bool = s.alive and s.array_on and s.array_mod >= 0 and s.array_mod < s.types.size() and in_view_system(galaxy.ship_system(s) if galaxy else -1)
+		var lps: Array = _array_loops.get(sid, [])
+		if on and lps.is_empty():
+			var at: Vector3 = s.to_global(s.cell_pos(s.array_mod))
+			_play_near("array_catch", at, 0.03, s)
+			lps = [Sfx.loop("array_loop", s), Sfx.loop("array_hot_loop", s)]
+			for lp in lps:
+				if lp:
+					lp.position = s.cell_pos(s.array_mod)
+			_array_loops[sid] = lps
+		elif not on and not lps.is_empty():
+			for lp in lps:
+				if is_instance_valid(lp):
+					lp.queue_free()
+			_array_loops.erase(sid)
+			if s.alive:
+				_play_near("array_off", s.global_position, 0.03, s)
+		if on:
+			var h := clampf(s.array_heat / 100.0, 0.0, 1.0)
+			for k in lps.size():
+				if is_instance_valid(lps[k]):
+					var share := lerpf(1.0, 0.5, h) if k == 0 else smoothstep(0.35, 1.0, h)
+					lps[k].volume_db = float(Sfx.MIX[["array_loop", "array_hot_loop"][k]][0]) + linear_to_db(maxf(share, 0.001))
+			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_system(mine, s):
+				var end: Vector3 = mine.to_local(s.array_end)
+				var part: int = mine.nearest_module(end, 1.5)
+				if part >= 0:
+					eaten = minf(eaten, _ear_in(mine).distance_to(end))
+	for sid in _array_loops.keys():
+		if ships.get(sid) == null or not is_instance_valid(ships[sid]):
+			_array_loops.erase(sid)   # its loops went with it
+	if is_inf(eaten):
+		if is_instance_valid(_eat_loop):
+			_eat_loop.queue_free()
+		_eat_loop = null
+	else:
+		if not is_instance_valid(_eat_loop) or _eat_loop.get_parent() != mine:
+			if is_instance_valid(_eat_loop):
+				_eat_loop.queue_free()
+			_eat_loop = Sfx.loop("array_eat_loop", mine)
+		if _eat_loop:
+			_eat_loop.bus = Sfx.cat_bus("combat", Sfx.BUS_IN)
+			Sfx.set_hull(_eat_loop, float(Sfx.MIX["array_eat_loop"][0]), eaten)
+
+
+## The pilot holds K: three ticks before the charges go. The pilot hears them,
+## and whoever stands in the room of an armed charge, quietly. Nobody outside.
+@rpc("any_peer", "call_local", "reliable")
+func charge_ticked() -> void:
+	var by := multiplayer.get_remote_sender_id()
+	_charge_tick(by if by != 0 else multiplayer.get_unique_id())
+
+
+func _charge_tick(by: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var me := multiplayer.get_unique_id()
+	var pilot: Dictionary = crew.get(by, {})
+	if pilot.get("seat", "") != "helm":
+		return
+	if by == me:
+		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) + 4.0)   # ui() takes 4 off
+		return
+	var s = ships.get(int(pilot.get("ship", 0)))
+	if s == null or not is_instance_valid(s) or int(crew.get(me, {}).get("walk", 0)) != s.ship_id or not avatar_pos.has(me):
+		return
+	var i: int = s.cell_owner.get(Interior.tile_of(avatar_pos[me][1]), -1)
+	if i >= 0 and s.types[i] == "charge" and s.hp[i] > 0.0:
+		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 4.0)
 
 
 ## The ship you are aboard: on foot, or at a seat (0 = none).
@@ -4097,12 +4217,12 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## A near-only sound (vision: quiet space): fades out over the last 30 % of
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
-func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> void:
+func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> AudioStreamPlayer3D:
 	var cam := get_viewport().get_camera_3d()
 	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
 	if d >= reach:
-		return
-	Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
+		return null
+	return Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
 
 
 ## Jumps (Space): a ship leaving or arriving cracks with a big discharge,

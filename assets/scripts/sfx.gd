@@ -51,7 +51,12 @@ const MIX := {
 	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
-	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "sp_throat": [-8.0, 60.0],
+	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
+	# Hidden weapons, wave 2.
+	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0],
+	"array_catch": [-5.0, 60.0], "array_loop": [-9.0, 60.0], "array_hot_loop": [-3.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-13.0, 40.0], "array_burst": [-3.0, 110.0],
+	"charge_bang": [-1.0, 110.0], "charge_tick": [-3.0, 10.0],
+	"probe_launch": [-1.0, 60.0], "probe_land": [-6.0, 60.0], "probe_pulse": [-6.0, 60.0], "probe_off": [-6.0, 30.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
 }
@@ -274,6 +279,8 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	if OS.has_environment("SFX_LOG"):
+		print("SFX flat %s vol %.1f" % [name, p.volume_db])
 	_track("ui:" + name, p)
 	return p
 
@@ -373,6 +380,8 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 	p.autoplay = true
 	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE else BUS_OUT)
 	node.add_child(p)
+	if OS.has_environment("SFX_LOG"):
+		print("SFX loop %s" % name)
 	return p
 
 
@@ -400,6 +409,9 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	if type in ["firebomb", "breachbomb"]:
 		play("bomb_launch", pos, volume_db, 0.05)
 		return
+	if type in ["probe", "probe2"]:
+		play("probe_launch", pos, volume_db, 0.05)
+		return
 	play(fam + size, pos, volume_db, 0.05)
 
 
@@ -417,6 +429,22 @@ static func boom(pos: Vector3, radius: float) -> void:
 ## of tile"). Five takes per family, so a chain of break-offs never repeats.
 static func part_break(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	play(break_sound(type), pos, volume_db, 0.07)
+
+
+## One cut can break many parts at once: at most CHAIN_VOICES of them are heard,
+## one after the other, spread over the sweep that broke them.
+static var _cut_ms := -10000
+static var _cut_n := 0
+
+static func cut_break(type: String, pos: Vector3, sweep: float) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _cut_ms > 200:
+		_cut_ms = now
+		_cut_n = 0
+	_cut_n += 1
+	if _cut_n > CHAIN_VOICES or not _ok():
+		return
+	(Engine.get_main_loop() as SceneTree).create_timer(0.1 + sweep * float(_cut_n - 1) / CHAIN_VOICES).timeout.connect(_chain_pop.bind(type, pos, -2.0))
 
 
 static func break_sound(type: String) -> String:
