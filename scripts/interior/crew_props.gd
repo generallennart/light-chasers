@@ -29,6 +29,7 @@ static func held_count(c: Dictionary) -> int:
 
 const PILE_H := 0.62   # m, below the head
 const PILE_D := 0.36   # m behind the back
+const PILE_W := 0.6    # m across, three side by side
 
 ## A pile of n props (n > 1), stacked so every load is visible: two side by
 ## side, then the next layer on top.
@@ -44,17 +45,20 @@ static func make_stack(kind: String, n: int) -> Node3D:
 	# More than four stand two deep (a Zoltan's eight): the head above the load
 	# tells the race, so a pile never grows over it.
 	var deep := 2 if n > 4 else 1
+	# More than eight also stand three wide: more has to look like more.
+	var cols := 3 if n > 8 else 2
 	for k in n:
 		var p := first if k == 0 else make(kind)
-		var col := k % 2
-		var row := k / (2 * deep)
-		var cols := mini(2, n)
-		p.position = Vector3((col - (cols - 1) * 0.5) * w, row * h, (k / 2 % deep) * d)
+		var col := k % cols
+		var row := k / (cols * deep)
+		p.position = Vector3((col - (cols - 1) * 0.5) * w, row * h, (k / cols % deep) * d)
 		root.add_child(p)
 	# Big loads are packed smaller, so that crew and pile fit one block (each
 	# prop, not the root: a socket resets the root's transform).
-	var rows := ceilf(float(n) / (2 * deep))
+	var rows := ceilf(float(n) / (cols * deep))
 	var k_in := minf(1.0, minf(PILE_H / (rows * h), PILE_D / (deep * d) if deep > 1 else 1.0))
+	if cols == 3:
+		k_in = minf(k_in, PILE_W / (cols * w))
 	for p: Node3D in root.get_children():
 		p.position *= k_in
 		p.scale *= k_in
