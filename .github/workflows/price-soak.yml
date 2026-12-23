@@ -13,9 +13,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [3446cc528a3fff31d1f5937f341e7ba29cbefcb7]
-        home: [0, 1, 2, 3]
+        ref: [996be9bdff5b694511b4fa1ceebc27719c390d5a]
+        stay: [1, 2, 4]
+        team: [0, 1]
+        rate: [35]
         seed: [3, 4, 9, 11, 17]
+        include:
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 3}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 4}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 9}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 11}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 0, rate: 20, seed: 17}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 3}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 4}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 9}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 11}
+          - {ref: 996be9bdff5b694511b4fa1ceebc27719c390d5a, stay: 2, team: 1, rate: 20, seed: 17}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,5 +41,5 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 3000 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=40 --passive-money --soak-home=${{ matrix.home }} > soak.log 2>&1 || true
+          timeout 3000 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=30 --passive-money --soak-people=4 --soak-stay=${{ matrix.stay }} --soak-stay-team=${{ matrix.team }} --soak-home-rate=${{ matrix.rate }} > soak.log 2>&1 || true
           grep -E "^\[soak\] (min (5|10|15|20|30|40) |STATS|END|DOWN)|SCRIPT ERROR" soak.log
