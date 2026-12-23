@@ -26,7 +26,7 @@ void fragment() {
 	float a = atan(p.y, p.x) / 6.2832 + 0.5;
 	float e = 1.0 - pow(1.0 - progress, 2.2);            // fast out, slowing
 	float front = e * 0.97;
-	float wide = calm * smoothstep(0.012, 0.055, (0.035 + 0.11 * e) / per_view);
+	float wide = calm * smoothstep(0.008, 0.045, (0.035 + 0.11 * e) / per_view);
 	// Ragged front: noisy radius along the circle, two scales.
 	float wob = (vn(a * 23.0) - 0.5) * 0.06 + (vn(a * 71.0 + 5.0) - 0.5) * 0.025;
 	float d = r - (front + wob * (0.4 + e) * (1.0 - 0.45 * wide));   // close up a deep wobble reads as a loose string
