@@ -2436,6 +2436,8 @@ func eva_enter_as(peer: int) -> void:
 		return
 	if e.has("forcing") and float(e.forcing.t) < float(e.forcing.need):
 		return   # still working the hatch
+	if not w.hatch:
+		w["tile"] = Eva.hole_landing(w.ship, w.hole, w.tile)
 	if Hulk.is_wreck(w.ship):
 		crew[peer]["suit"] = float(e.air)
 	evas.erase(peer)
@@ -6273,6 +6275,17 @@ func _crew_test_wrecks(fails: Array) -> void:
 			hatch = k
 	if crew[1].team == b.team or Eva.entries(self, crew[1].team, Eva.hatch_outside(b, hatch), Eva.ENTER_DIST).is_empty():
 		fails.append("wreck: no way in by its hatch")
+	# In by the hole where the cockpit was: you land where the reactor can be
+	# walked to, not in a closed gun bay beside the hole.
+	var holes: Array = Eva.entries(self, crew[1].team, b.global_transform * (b.interior.transform * Interior.tile_center(Vector3i(b.cells[Hulk.brain(b)]))), 12.0).filter(func(w): return w.ship == b and not w.hatch)
+	if holes.is_empty():
+		fails.append("wreck: no hole where its cockpit was")
+	else:
+		eva_start(1, holes[0].pos, Vector3.ZERO)
+		eva_enter()
+		var land := Interior.tile_of(avatar_pos[1][1]) if crew[1].walk == b.ship_id else Vector3i(99, 99, 99)
+		if not Eva.reach(b, land).has(Interior.nearest_walkable(b, b.cells[r])):
+			fails.append("wreck: in by the cockpit's hole you stand at %s, cut off from the reactor" % land)
 	_put_on_foot(1, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, b.cells[r])))
 	for i in 30 * 4:
 		use_item(b.ship_id, 1.0 / 30.0, i == 0)
@@ -7030,6 +7043,21 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(6.0)
 	if crew[b].dead > 0.0:
 		fails.append("respawn: a repaired medbay took nobody")
+	# Your last ship first, then the nearest to where you died, whatever its
+	# number: a lower one far away must not win.
+	var two := []
+	for k in 2:
+		two.append(_next_ship_id)
+		_spawner.spawn({"id": _next_ship_id, "team": own.team, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0,
+			"pos": own.global_position + Vector3(0, 17000.0 if k == 0 else 2000.0, 0), "yaw": 0.0})
+		_next_ship_id += 1
+	dead2.call([a])
+	var order: Array = Respawn.places(self, a).map(func(s): return s.ship_id)
+	if order[0] != own.ship_id or order.find(two[1]) > order.find(two[0]):
+		fails.append("respawn: the order is %s, last ship %d, near %d, far %d" % [order, own.ship_id, two[1], two[0]])
+	for id in two:
+		ships[id].free()
+		ships.erase(id)
 	# The fight ends: the whole line drops to its own 10 s.
 	dead2.call([a, b])
 	run.call(12.0)

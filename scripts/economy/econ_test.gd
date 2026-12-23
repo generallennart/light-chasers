@@ -604,6 +604,8 @@ func _wreck_checks(w: Node) -> void:
 	w.hp[i] = w.max_hp[i]
 	w.alive = true
 	w.wreck = -1.0
+	_check(Economy.standing({0: 100.0, 1: 96.0}, 0) == "level" and Economy.standing({0: 100.0, 1: 90.0}, 0) == "ahead" and Economy.standing({0: 100.0, 1: 90.0, 2: 200.0}, 0) == "behind"
+		and econ.team_worth(w).get(w.team, 0.0) <= econ.team_worth().get(w.team, 0.0) and econ.value_left(w) > 0.0, "a taken ship's log line knows who was ahead")
 	econ.capture(w, 0, "wreck")
 	_check(absf(econ.stats[0].get("lost", 0.0) - lost0 - EconDefs.design_value(w.design)) < 0.5 and econ.stats[0].get("reclaimed", 0.0) > 0.0 and not w.has_meta("lost_logged"),
 		"wreck: owners taking it back log it lost once and reclaimed")
