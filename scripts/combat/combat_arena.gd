@@ -1735,6 +1735,9 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].ship = ship_id
 	crew[peer]["last_ship"] = ship_id
 	crew[peer].seat = seat
+	if ships.has(ship_id) and ships[ship_id].has_meta("dense"):
+		FabGear.person_sits(ships[ship_id], seat, peer, self)
+		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
@@ -3849,7 +3852,7 @@ func notify_peer(peer: int, text: String) -> void:
 @rpc("authority", "reliable")
 func _notice(text: String) -> void:
 	if controller:
-		controller._show_notice(text)
+		controller._show_notice(text.replace("{shells}", Keybinds.label("shells")))   # your key, not the host's
 
 
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
@@ -4213,7 +4216,7 @@ func _step_projectiles(delta: float) -> void:
 					var shooter = ships.get(p.owner)
 					s.set_meta("last_harm", "%s%s from %s" % ["DENSE shell, " if p.get("dense", false) else "", Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self, p.get("dense", false))
-					if p.get("dense", false) and hits.size() > 1:
+					if hits.any(func(h): return h[3]):
 						FabGear.warn(s, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
@@ -4226,7 +4229,7 @@ func _step_projectiles(delta: float) -> void:
 						if h == hits[0] and entry != null:
 							at = entry   # the flash sits on the hull surface, where the shot struck
 						_impact.rpc(at, IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
-							h[1], h[2], p.weapon)
+							h[1], h[2], p.weapon, h[3])
 					_tell_shooters(p.owner, sid, 0)
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
@@ -4697,7 +4700,9 @@ func relation(owner: int, team: int, seat: String) -> int:
 ## Every hit, shield hit and near miss shows where it landed, in the colour
 ## of who fired it, with a floating number naming what it did.
 @rpc("authority", "call_local", "unreliable")
-func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "") -> void:
+func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
+	if through and ships.has(target_ship) and module >= 0:
+		FabGear.mark_through(ships[target_ship], module)
 	if DisplayServer.get_name() == "headless":
 		return
 	var rel := relation(owner, team, seat)
@@ -4796,7 +4801,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
-		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon)
+		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon, through)
 	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:

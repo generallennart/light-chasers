@@ -7,7 +7,7 @@ extends RefCounted
 ## sides: a pale flat slab with a dark weld across it on every open face.
 ## DENSE SHELLS: rounds for cannons. Bare armour does not stop them: the shell
 ## leaves a hole in the block (DENSE_HOLE of its damage) and strikes what is
-## behind with all of it. Shields stop them, and so does a neutronium plate.
+## behind with the rest, at most half a room (DENSE_ROOM) per shell. Shields stop them, and so does a neutronium plate.
 ## The gunner switches between them and normal shells (key "shells").
 ##
 ## STRANGE WARHEAD: carried into an empty strange launcher.
@@ -26,6 +26,11 @@ const SEED := "strange_seed"
 const PLATE_HP := 1.0
 ## Share of a dense shell's damage that a bare armour block takes.
 const DENSE_HOLE := 0.35
+## Most a dense shell takes from one room behind armour, as a share of its full
+## health (QA round 23: aimed by a person, one shell ended a whole Ranger).
+const DENSE_ROOM := 0.5
+const THROUGH := "THROUGH ARMOUR"
+const THROUGH_SHOWN := 4.0   # s, on the room's row aboard the ship that was hit
 const WARN := "Dense shells go through your armour. Shields and Neutronium plates stop them."
 const WARN_GAP := 60.0
 
@@ -170,6 +175,35 @@ static func switch_seat(s: Node, seat: String) -> void:
 	var on := not guns.any(func(i): return armed(s, i))
 	for i in guns:
 		_set_armed(s, i, on)
+
+
+## Host: a person takes the seat. Normal shells, whatever the bot had chosen
+## (vision: rare rounds are never spent unasked), and the line that says so.
+static func person_sits(s: Node, seat: String, peer: int, arena: Node) -> void:
+	var n := 0
+	var was := false
+	for i in s.types.size():
+		if s.seat_of[i] == seat and dense(s, i) > 0:
+			n += dense(s, i)
+			was = was or armed(s, i)
+			_set_armed(s, i, false)
+	var told: Dictionary = s.get_meta("dense_told", {})
+	if n > 0 and (was or not told.has([peer, seat])):
+		told[[peer, seat]] = true
+		s.set_meta("dense_told", told)
+		arena.notify_peer(peer, "Normal shells: {shells} for dense, %d left" % n)
+
+
+## Every peer: part i was struck behind its armour. Shown on its room's row.
+static func mark_through(s: Node, i: int) -> void:
+	var all: Dictionary = s.get_meta("through", {})
+	all[i] = Defs.game_time()
+	s.set_meta("through", all)
+
+
+static func shows_through(s: Node, parts: Array) -> bool:
+	var all: Dictionary = s.get_meta("through", {})
+	return parts.any(func(i): return Defs.game_time() - float(all.get(i, -INF)) < THROUGH_SHOWN)
 
 
 ## A seat without a human: dense shells against armour, normal ones otherwise.
