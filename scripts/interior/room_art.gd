@@ -1226,6 +1226,16 @@ static func crew_figure(team: int) -> Node3D:
 	return root
 
 
+## An NPC crew drone (not a person; art DroneArt): same origin and facing
+## as crew_figure, for the seat. drone_pose(fig, "work"|"broken", t).
+static func drone_figure(team: int) -> Node3D:
+	return DroneArt.figure(team)
+
+
+static func drone_pose(fig: Node3D, state: String, t: float) -> void:
+	DroneArt.pose(fig, state, t)
+
+
 ## Pose a crew figure with art's modes: pose "walk"/"idle" (speed in m/s),
 ## "sit", "work" (repair), "carry", "plug" (amount = push depth 0..1) or
 ## "extinguish". t = time in seconds.

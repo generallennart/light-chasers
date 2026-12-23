@@ -529,6 +529,44 @@ const ENEMY_GLOW := Color("ff4a1c")
 
 
 ## Ships wear their team colour (blue, red, yellow, grey) on every screen.
+## A ship changes hands (capture, a claimed find): new team, and every part
+## model, hull band, light and interior trim repainted in its colours (the
+## models share per-team materials, so swap old team's for the new team's).
+func set_team(t: int) -> void:
+	var old := team
+	team = t
+	if old == t:
+		return
+	var swap := {
+		Art.metal_material(old): Art.metal_material(t),
+		Art.glow_material(old): Art.glow_material(t),
+		Art.hull_paint(old): Art.hull_paint(t),
+	}
+	for n in _meshes:
+		_swap_mats(n, swap)
+	var team_color: Color = Clarity.glow(t)
+	for i in mini(_mats.size(), types.size()):
+		_mats[i].albedo_color = DesignLib.paint_tint(Defs.MODULES[types[i]].color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
+	if interior and interior.has_method("retint"):
+		interior.retint()
+	_view_team = -999   # next set_view_team repaints friend/foe looks
+
+
+static func _swap_mats(n: Node, swap: Dictionary) -> void:
+	if n is GeometryInstance3D:
+		var g := n as GeometryInstance3D
+		if g.material_override != null and swap.has(g.material_override):
+			g.material_override = swap[g.material_override]
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			for k in mi.get_surface_override_material_count():
+				var m := mi.get_surface_override_material(k)
+				if m != null and swap.has(m):
+					mi.set_surface_override_material(k, swap[m])
+	for c in n.get_children():
+		_swap_mats(c, swap)
+
+
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
@@ -692,7 +730,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1451,6 +1489,9 @@ static func spot_of(t: Node, pos: Vector3) -> Vector3:
 var autopilot := {}
 ## Host: seats players sit in right now.
 var manned_seats := PackedStringArray()
+## Seats whose drone (bot crew body) was killed, synced: those seats run no
+## bot any more (capture route B; arena.shoot_drone).
+var drones_down := PackedStringArray()
 
 
 ## After cruise ends, nothing kept a ship at cruise speed except slow damping,

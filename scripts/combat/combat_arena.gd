@@ -867,6 +867,302 @@ func _add_crew(peer: int) -> void:
 	_sync_crew.rpc(crew)
 
 
+# --- Capture, route B (specs/capture-rules.md) -----------------------------------
+# G 2026-12-16: "enter a crewless ship. Usually done by killing all the crew."
+# One of your crew stands at its cockpit (F) for Defs.CAPTURE_HOLD seconds
+# with no living owner crew aboard; then the ship is your team's.
+
+var _captures: Dictionary = {}   # peer -> {"ship": id, "t": seconds}
+
+
+## Living crew of `team` aboard ship s (seated or on foot); team -1 = its owners.
+func crew_aboard_of(s: Node, team := -1) -> int:
+	if team < 0:
+		team = s.team
+	var n := 0
+	for p in crew:
+		var c: Dictionary = crew[p]
+		if c.team == team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id):
+			n += 1
+	return n
+
+
+## Living crew of any OTHER team aboard ship s.
+func boarders_aboard(s: Node) -> int:
+	var n := 0
+	for p in crew:
+		var c: Dictionary = crew[p]
+		if c.team != s.team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id):
+			n += 1
+	return n
+
+
+## Respawn must not put a dead player back aboard a ship with enemies on it
+## (a wipe would never end; vision's guess for G's open Q1, knob).
+func _boarded_block(s: Node) -> bool:
+	return not Defs.RESPAWN_ABOARD_WHEN_BOARDED and boarders_aboard(s) > 0
+
+
+## Host, per ship each tick: a ship that had living crew loses its invisible
+## seat bots for good once that crew is gone (Defs.CAPTURE_BOTS_LEAVE).
+## Ships only ever crewed by bots keep them (they need drone bodies first).
+func _update_bots_gone(s: Node) -> void:
+	if s.has_meta("bots_gone") or s.design.get("base", false):
+		return
+	if crew_aboard_of(s) > 0 or not drone_seats(s).is_empty():
+		return   # living crew or living drones aboard
+	if not _bots_allowed(s.team, s):
+		return
+	if Defs.CAPTURE_BOTS_LEAVE == "always" or boarders_aboard(s) > 0:
+		s.set_meta("bots_gone", true)
+		log_event("bots_gone", {"ship": s.display_name(), "team": s.team})
+
+
+## Why ship s cannot be taken by `team` now ("" = it can).
+func capture_block(s: Node, team: int) -> String:
+	if s == null or not s.alive or s.team == team or s.design.get("base", false):
+		return "no"
+	if crew_aboard_of(s) > 0:
+		return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
+	if _bots_allowed(s.team, s) and not drone_seats(s).is_empty():
+		return "ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(s)
+	if _bots_allowed(s.team, s):
+		return "Not yet: hold on, its crew is leaving"   # same tick as the wipe
+	return ""
+
+
+# --- Drone bodies: bot crews you can kill (vision, capture rule 3) ------------------
+
+var _drone_hp: Dictionary = {}     # [ship_id, seat] -> hp (host)
+var _drone_shot: Dictionary = {}   # [ship_id, seat] -> next time it may fire (host)
+
+
+## Seats with a living drone at them: bot-run (no player in it), not killed.
+func drone_seats(s: Node) -> Array:
+	var out: Array = []
+	if s == null or not s.alive or not _bots_allowed(s.team, s):
+		return out
+	for seat in s.seats():
+		if seat in s.drones_down or seat_taken(s.ship_id, seat):
+			continue
+		if seat == "helm" and not s.has_family("thruster"):
+			continue
+		out.append(seat)
+	return out
+
+
+## Host: the drone at `seat` is killed (the seat stops for good).
+func drone_down(s: Node, seat: String, by := 0) -> void:
+	if seat in s.drones_down:
+		return
+	var d: PackedStringArray = s.drones_down.duplicate()
+	d.append(seat)
+	s.drones_down = d
+	s.inputs[seat] = {}
+	_drone_hp.erase([s.ship_id, seat])
+	log_event("drone_killed", {"ship": s.display_name(), "seat": seat, "by": by})
+
+
+## Click (pistol) at a drone in reach, as at enemy crew.
+@rpc("any_peer", "reliable")
+func shoot_drone(ship_id: int, seat: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	var s = ships.get(ship_id)
+	if c == null or s == null or c.walk != ship_id or s.team == c.team or not avatar_pos.has(peer):
+		return
+	if not seat in drone_seats(s) or _time < _pistol_cd.get(peer, 0.0):
+		return
+	var at := Interior.tile_center(Interior.seat_tile(s, seat))
+	if (avatar_pos[peer][1] as Vector3).distance_to(at) > Defs.PISTOL_RANGE:
+		return
+	if not Interior.line_of_sight(s, avatar_pos[peer][1], at):
+		return
+	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
+	_hand_shot_fx.rpc(ship_id, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), at + Vector3(0, 0.9, 0), c.team)
+	var key := [ship_id, seat]
+	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - Defs.PISTOL_DAMAGE
+	log_event("drone_shot", {"by": peer, "ship": s.display_name(), "seat": seat, "hp": _drone_hp[key]})
+	if float(_drone_hp[key]) <= 0.0:
+		drone_down(s, seat, peer)
+
+
+## Host: drones shoot boarders on their own deck in range (weak, slow).
+func _step_drones(_delta: float) -> void:
+	for p in crew.keys():
+		var c: Dictionary = crew[p]
+		if c.get("dead", 0.0) > 0.0 or c.walk == 0 or not avatar_pos.has(p):
+			continue
+		var s = ships.get(c.walk)
+		if s == null or s.team == c.team:
+			continue
+		var me: Vector3 = avatar_pos[p][1]
+		for seat in drone_seats(s):
+			var st := Interior.seat_tile(s, seat)
+			if st.y != Interior.tile_of(me).y or Interior.tile_center(st).distance_to(me) > Defs.PISTOL_RANGE:
+				continue
+			if not Interior.line_of_sight(s, Interior.tile_center(st), me):
+				continue
+			var key := [s.ship_id, seat]
+			if _time < float(_drone_shot.get(key, 0.0)):
+				continue
+			_drone_shot[key] = _time + Defs.DRONE_SHOT_GAP
+			_hand_shot_fx.rpc(s.ship_id, Interior.tile_center(st) + Vector3(0, 0.9, 0), me + Vector3(0, 1.0, 0), s.team)
+			if not c.has("drone_told"):
+				# Once per boarding: who is shooting you and what to do.
+				c["drone_told"] = true
+				notify_peer(p, "DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each")
+			c.hp = float(c.hp) - Defs.DRONE_DAMAGE
+			log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
+			if c.hp <= 0.0:
+				log_event("crew_killed", {"by": "drone", "target": p})
+				_kill(p)
+				_sync_crew.rpc(crew)
+				break
+			_sync_crew.rpc(crew)
+
+
+## Every peer: a hand weapon shot inside a ship (pistol or drone): a thin
+## tracer from the shooter to the target for a blink, a muzzle pop and
+## sparks where it lands. In the shooter team's glow colour; yours are
+## near-white (G's shot rule: your own shots fffbe8).
+@rpc("authority", "call_local", "unreliable")
+func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var s = ships.get(ship_id)
+	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
+		return
+	if controller and controller.get("_crew_overlay") != null:
+		controller._crew_overlay.note_hand_shot(ship_id, from_l, to_l, team)
+	var xf: Transform3D = s.interior.global_transform
+	var a: Vector3 = xf * from_l
+	var b: Vector3 = xf * to_l
+	var mine: bool = team == int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	var col: Color = Color("fffbe8") if mine else Clarity.glow(team)
+	var m := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	var len := a.distance_to(b)
+	bx.size = Vector3(0.06, 0.06, len)
+	m.mesh = bx
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	m.material_override = mat
+	add_child(m)
+	m.global_position = (a + b) / 2.0
+	if len > 0.01:
+		m.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
+	ArtFx.sparks(self, b, 8, 3.0, 0.3)
+	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
+	Sfx.play("shot_intercept", a, -10.0, 0.15)
+
+
+func _start_capture(peer: int, s: Node) -> void:
+	var c: Dictionary = crew[peer]
+	var why := capture_block(s, c.team)
+	if why != "":
+		if why != "no":
+			notify_peer(peer, why)
+		return
+	if _captures.has(peer):
+		return
+	_captures[peer] = {"ship": s.ship_id, "t": 0.0}
+	c["capture"] = {"ship": s.ship_id, "need": Defs.CAPTURE_HOLD}
+	log_event("capture_start", {"peer": peer, "ship": s.display_name()})
+	_warn_team(s.team, "ALARM", "an enemy is in your %s's %s. It is theirs in %d s unless you get aboard" % [s.display_name(), Clarity.brain_word(s), ceili(Defs.CAPTURE_HOLD)])
+	_sync_crew.rpc(crew)
+
+
+## owners: what the owning team is told (one line, "" = nothing).
+func _stop_capture(peer: int, why: String, owners := "") -> void:
+	var k = _captures.get(peer)
+	_captures.erase(peer)
+	var c = crew.get(peer)
+	if c != null and c.has("capture"):
+		c.erase("capture")
+		if why != "":
+			notify_peer(peer, why)
+		var s = ships.get(int(k.ship)) if k != null else null
+		if s != null and owners != "":
+			_warn_team(s.team, "TAKE STOPPED", owners % s.display_name())
+		log_event("capture_stopped", {"peer": peer, "why": why})
+		_sync_crew.rpc(crew)
+
+
+func _step_captures(delta: float) -> void:
+	for peer in _captures.keys():
+		var k: Dictionary = _captures[peer]
+		var c = crew.get(peer)
+		var s = ships.get(k.ship)
+		if c == null or c.get("dead", 0.0) > 0.0 or s == null or not s.alive or c.walk != k.ship or not avatar_pos.has(peer):
+			_stop_capture(peer, "", "the enemy in your %s is gone. It is still yours")
+			continue
+		if s.team == c.team:
+			_stop_capture(peer, "")   # a teammate took it already
+			continue
+		var at := Interior.tile_center(Interior.seat_tile(s, "helm"))
+		var me: Vector3 = avatar_pos[peer][1]
+		if Vector2(at.x - me.x, at.z - me.z).length() > Interior.REACH * 1.5 or Interior.tile_of(me).y != Interior.seat_tile(s, "helm").y:
+			_stop_capture(peer, "TAKE STOPPED: you left the %s. Go back and press {man}" % Clarity.brain_word(s), "the enemy left your %%s's %s. It is still yours" % Clarity.brain_word(s))
+			continue
+		var why := capture_block(s, c.team)
+		if why != "":
+			if crew_aboard_of(s) > 0:
+				_stop_capture(peer, "TAKE STOPPED: an owner came back aboard. Kill them, then press {man} again", "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
+			else:
+				_stop_capture(peer, why, "your %s is still yours")
+			continue
+		k.t = float(k.t) + delta
+		if float(k.t) >= Defs.CAPTURE_HOLD:
+			_capture_ship(s, peer)
+
+
+## The flip: s becomes `peer`'s team's ship, they sit in its cockpit.
+func _capture_ship(s: Node, peer: int) -> void:
+	var team: int = crew[peer].team
+	var old: int = s.team
+	var name: String = s.display_name()
+	for p in _captures.keys():
+		if int(_captures[p].ship) == s.ship_id:
+			_captures.erase(p)
+			crew[p].erase("capture")
+	# Its old fleet slot is lost like a destroyed ship (no refund, G 7 Dec):
+	# a skirmish rebuilds it for the old team as it would a wreck.
+	if not economy and not match_rules and not tutorial and not s.has_meta("lab_crew"):
+		_rebuild_queue.append({"team": old, "design": s.design_name, "slot": s.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+	s.set_meta("slot", -1)
+	s.remove_meta("bots_gone")
+	# The dead drones stay dead: the new owners get no free crew with it.
+	s.drones_down = PackedStringArray(s.seats())
+	if match_rules and not economy:
+		match_rules.spares.erase(s.ship_id)
+	s.locked_doors = {}
+	if economy:
+		# Economy's side (cargo stays, value logs, spares/parked, both teams told).
+		economy.capture(s, team)
+	else:
+		_ship_team.rpc(s.ship_id, team)
+		log_event("ship_captured", {"ship": name, "from": old, "to": team, "why": "captured"})
+		_warn_team(team, "CAPTURED", "%s is ours now. Broken parts still need repairs" % name)
+		_warn_team(old, "SHIP LOST", "%s was taken from you by %s" % [name, Clarity.TEAM_NAMES[team % 4]])
+	_put_in_seat(peer, s.ship_id, "helm")
+	crew[peer]["home"] = -1
+	_sync_crew.rpc(crew)
+
+
+## A ship changes hands (capture). Everyone repaints it (same as a claimed find).
+@rpc("authority", "call_local", "reliable")
+func _ship_team(ship_id: int, team: int) -> void:
+	var s = ships.get(ship_id)
+	if s == null:
+		return
+	s.set_team(team)
+
+
 func _remove_crew(peer: int) -> void:
 	_drop_brought(peer)
 	offers.erase(peer)
@@ -910,7 +1206,7 @@ func _seat_anywhere(peer: int) -> bool:
 		for id in order:
 			var s = ships[id]
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank) \
-					and not s.design.get("base", false) \
+					and not s.design.get("base", false) and not _boarded_block(s) \
 					and not (seat_rank == "helm" and not s.has_family("thruster")):  # base guns are manned by walking there; nobody pilots a base
 				_put_in_seat(peer, id, seat_rank)
 				return true
@@ -918,7 +1214,7 @@ func _seat_anywhere(peer: int) -> bool:
 	for id in _sorted_ship_ids():
 		var s = ships[id]
 		var sm := _station_part(s)
-		if s.team == team and s.alive and sm >= 0:
+		if s.team == team and s.alive and sm >= 0 and not _boarded_block(s):
 			var c: Vector3i = s.cells[sm]
 			_put_on_foot(peer, id, Interior.tile_center(Interior.nearest_walkable(s, Vector3i(c))))
 			return true
@@ -926,7 +1222,7 @@ func _seat_anywhere(peer: int) -> bool:
 	# all the same (G: an extra player is never a downside).
 	for id in order:
 		var s = ships[id]
-		if s.team == team and s.alive and not s.design.get("base", false):
+		if s.team == team and s.alive and not s.design.get("base", false) and not _boarded_block(s):
 			var t := Interior.seat_tile(s, "helm")
 			_put_on_foot(peer, id, Interior.open_spot(s, t, Interior.tile_center(t)))
 			return true
@@ -1005,6 +1301,7 @@ func _kill(peer: int, cause := "") -> void:
 		crew[peer]["item"] = {}   # it goes back into its cabinet
 	crew[peer].erase("pod")
 	crew[peer].erase("eva")
+	crew[peer].erase("drone_told")
 	evas.erase(peer)
 	avatar_pos.erase(peer)
 
@@ -1109,6 +1406,8 @@ func request_sit() -> void:
 	if economy and economy.finds and economy.finds.is_find(s) and seat == "helm":
 		economy.finds.claim(s, c.team)
 	if s.team != c.team:
+		if seat == "helm":
+			_start_capture(peer, s)
 		return
 	if seat != "":
 		_put_in_seat(peer, s.ship_id, seat)
@@ -1306,9 +1605,13 @@ func shoot_crew(target: int) -> void:
 		return
 	if (avatar_pos[peer][1] as Vector3).distance_to(avatar_pos[target][1]) > Defs.PISTOL_RANGE:
 		return
+	var sh = ships.get(c.walk)
+	if sh == null or not Interior.line_of_sight(sh, avatar_pos[peer][1], avatar_pos[target][1]):
+		return
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
 	if t.get("covered", false):
 		return   # still under the loading cover: cannot be hurt
+	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team)
 	t.hp -= Defs.PISTOL_DAMAGE
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
@@ -1793,7 +2096,7 @@ func _warn_team(team: int, who: String, text: String) -> void:
 		if crew[q].team == team:
 			if q == multiplayer.get_unique_id():
 				_tile_notice(who, text)
-			else:
+			elif multiplayer.get_peers().has(q):   # not dev/test stand-ins
 				_tile_notice.rpc_id(q, who, text)
 
 
@@ -2405,7 +2708,7 @@ func _physics_process(delta: float) -> void:
 		var s = ships[id]
 		if s.has_meta("covered"):
 			continue   # loading in: nobody flies or fires it yet
-		if not _has_human(id) and lab_crew(s) != "empty":
+		if not _has_human(id) and lab_crew(s) != "empty" and not s.has_meta("bots_gone") and not (_bots_allowed(s.team, s) and drone_seats(s).is_empty()):
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
@@ -2431,14 +2734,15 @@ func _physics_process(delta: float) -> void:
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
-					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
+					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) and not seat in s.drones_down else {}
+		_update_bots_gone(s)
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
 		for seat in s.seats():
 			if seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
-		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) and not "helm" in s.drones_down or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())
 		if tutorial:
 			tutorial.before_simulate(s)
 		if match_rules:
@@ -2465,6 +2769,8 @@ func _physics_process(delta: float) -> void:
 	Boarding.step(self, delta)
 	_hurt_crew_inside(delta)
 	Eva.step(self, delta)
+	_step_captures(delta)
+	_step_drones(delta)
 	_broadcast_evas(delta)
 	if economy:
 		economy.step(delta)
@@ -2494,7 +2800,7 @@ func _crew_aboard(s: Node) -> int:
 			n += 1
 	if _bots_allowed(s.team, s) or _dummy_crew(s.team):
 		for seat in s.seats():
-			if not seat_taken(s.ship_id, seat):
+			if not seat_taken(s.ship_id, seat) and not seat in s.drones_down:
 				n += 1
 	return n
 
@@ -2690,6 +2996,8 @@ func _team_has_humans(team: int) -> bool:
 
 
 func _bots_allowed(team: int, ship: Node = null) -> bool:
+	if ship != null and ship.has_meta("bots_gone"):
+		return false   # capture: its seat bots left with the last crew
 	if ship != null and ship.has_meta("lab_crew"):
 		return lab_crew(ship) == "hostile"
 	var mode: int = Net.settings.get("bots", 1)
@@ -4038,6 +4346,217 @@ func _run_smoke_test() -> void:
 ## Built doors (Doorways, G 2026-12-09): walls between parts stop crew, air
 ## and fire; a door lets them through; a deck hatch is the only ladder; auto
 ## doors reach every room of every preset.
+## Dev clips (--shot-inside --shot-capture[=MODE]), capture review r1:
+##   (none)      taker: you stand in the enemy cockpit by its last crewman
+##               Kade, shoot him (pistol), press F, take the ship.
+##   owner       owners: you fly your Vanguard; your teammate Kade in your
+##               Ranger is shot by the boarder Rook, who then takes it.
+##   fail        taker, but Kade comes back aboard 6 s into the take.
+##   fail-owner  owners' side of the same.
+##   pirate      a drone-crewed (team 4) ship: shoot its drones, take it.
+func _dev_capture_clip(me: int, mode: String) -> void:
+	var en: Node = null
+	for id in _sorted_ship_ids():
+		if ships[id].team != crew[me].team and ships[id].alive and not ships[id].design.get("base", false):
+			en = ships[id]
+			break
+	if en == null:
+		push_warning("--shot-capture: no enemy ship")
+		return
+	en.velocity = Vector3.ZERO
+	if mode == "pirate":
+		# Pirate-style: the ship is crewed by drones only (team 4 always has
+		# bots); you stand in its cockpit, shoot every drone, then take it.
+		_ship_team.rpc(en.ship_id, 4)
+		var ht4 := Interior.seat_tile(en, "helm")
+		var helm4 := Interior.open_spot(en, ht4, Interior.tile_center(ht4))
+		_put_on_foot(me, en.ship_id, Interior.tile_center(Interior.nearest_walkable(en, ht4 + Vector3i(0, 0, 2))))
+		_sync_crew.rpc(crew)
+		var gap4 := 1.0   # readable in the clip: one shot, see it land
+		var went := {"helm": false}
+		for k in 12:
+			get_tree().create_timer(5.0 + k * gap4).timeout.connect(func():
+				var left := drone_seats(en)
+				if left.is_empty() and not went.helm:
+					# Last drone down: walk-in to the cockpit and take it.
+					went.helm = true
+					_put_on_foot(me, en.ship_id, helm4)
+					_sync_crew.rpc(crew)
+					get_tree().create_timer(0.6).timeout.connect(func(): request_sit())
+				if not left.is_empty():
+					# Shots stop at walls now: step to where this drone is in sight.
+					var at := Interior.tile_center(Interior.seat_tile(en, str(left[0])))
+					var here: Vector3 = avatar_pos[me][1] if avatar_pos.has(me) else at
+					if here.distance_to(at) > Defs.PISTOL_RANGE or not Interior.line_of_sight(en, here, at):
+						var best := at
+						var bd := INF
+						for t: Vector3i in Interior.tiles(en):
+							var c := Interior.tile_center(t)
+							if Interior.walkable(en, t) and t.y == Interior.tile_of(at).y and c.distance_to(at) <= Defs.PISTOL_RANGE * 0.8 \
+									and c.distance_to(at) > Interior.TILE * 0.9 and Interior.line_of_sight(en, c, at) and c.distance_to(here) < bd:
+								bd = c.distance_to(here)
+								best = c
+						_put_on_foot(me, en.ship_id, best)
+						_sync_crew.rpc(crew)
+					_pistol_cd.erase(me)
+					shoot_drone(en.ship_id, str(left[0])))
+		return
+	var owner_side := mode.begins_with("owner") or mode == "fail-owner"
+	var my_team: int = crew[me].team
+	var foe_team: int = en.team
+	if owner_side:
+		# The Ranger is ours here; the boarder is theirs.
+		_ship_team.rpc(en.ship_id, my_team)
+		for id in ships:
+			if ships[id] != en and ships[id].team == my_team and crew[me].get("walk", 0) == id:
+				_put_in_seat(me, id, "helm")
+	var ht := Interior.seat_tile(en, "helm")
+	var at_helm := Interior.open_spot(en, ht, Interior.tile_center(ht))
+	var beside: Vector3 = Interior.tile_center(Interior.nearest_walkable(en, ht + Vector3i(2, 0, 0)))
+	Net.players[9201] = "Kade"
+	crew[9201] = {"team": en.team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_put_on_foot(9201, en.ship_id, beside)
+	if owner_side:
+		Net.players[9202] = "Rook"
+		crew[9202] = {"team": foe_team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		_put_on_foot(9202, en.ship_id, at_helm)
+	else:
+		_put_on_foot(me, en.ship_id, at_helm)
+	_sync_crew.rpc(crew)
+	# Five pistol hits (20 each) bring Kade down, then F at the cockpit.
+	var gap := Defs.PISTOL_COOLDOWN + 0.1
+	for k in 6:
+		get_tree().create_timer(2.0 + k * gap).timeout.connect(func():
+			if crew.has(9201) and crew[9201].get("dead", 0.0) <= 0.0:
+				if owner_side:
+					crew[9201].hp -= Defs.PISTOL_DAMAGE
+					log_event("crew_shot", {"by": 9202, "target": 9201, "hp": crew[9201].hp})
+					if crew[9201].hp <= 0.0:
+						_kill(9201)
+					_sync_crew.rpc(crew)
+				else:
+					_pistol_cd.erase(me)
+					shoot_crew(9201))
+	var take_at := 2.0 + 6 * gap + 1.5
+	get_tree().create_timer(take_at).timeout.connect(func():
+		if owner_side:
+			_start_capture(9202, en)
+		else:
+			request_sit())
+	if mode.begins_with("fail"):
+		# Kade is back (a respawn, a teammate's pod) 6 s into the take.
+		get_tree().create_timer(take_at + 6.0).timeout.connect(func():
+			crew[9201].dead = 0.0
+			crew[9201].hp = Defs.CREW_HP
+			_put_on_foot(9201, en.ship_id, beside)
+			_sync_crew.rpc(crew))
+
+
+## Capture route B guard (specs/capture-rules.md): no take while an owner
+## crewman lives aboard; the wipe sends the seat bots away; no respawn into a
+## boarded ship; the cockpit hold flips the team and seats the captor.
+func _crew_test_capture(fails: Array) -> void:
+	var cid: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": cid, "team": 1, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": 0, "pos": Vector3(0, 1400, 0), "yaw": 0.0})
+	var cs = ships.get(cid)
+	if cs == null:
+		fails.append("capture: could not spawn a Ranger")
+		return
+	var mine: int = crew[1].team
+	crew[1].dead = 0.0
+	crew[1].erase("capture")
+	crew[9101] = {"team": 1, "ship": 0, "seat": "", "walk": cid, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var ht := Interior.seat_tile(cs, "helm")
+	_put_on_foot(1, cid, Interior.tile_center(ht))
+	_update_bots_gone(cs)
+	request_sit()
+	if _captures.has(1):
+		fails.append("capture: started while an owner crewman is aboard")
+	crew[9101].dead = 5.0   # the wipe: the crewman...
+	if not drone_seats(cs).is_empty():
+		request_sit()
+		if _captures.has(1):
+			fails.append("capture: started while drones still man the ship")
+		for seat in drone_seats(cs):   # ...and every drone
+			drone_down(cs, seat, 1)
+		if not cs.drones_down.has("helm") and "helm" in cs.seats():
+			fails.append("capture: drone_down left the cockpit drone alive")
+	_update_bots_gone(cs)
+	if _bots_allowed(1, null) and not cs.has_meta("bots_gone"):
+		fails.append("capture: seat bots did not leave after the wipe with a boarder aboard")
+	# A pirate-style ship: drones only, no players ever. Shooting its drones
+	# (pistol) leaves it crewless.
+	if not Defs.RESPAWN_ABOARD_WHEN_BOARDED and not _boarded_block(cs):
+		fails.append("capture: respawn not blocked on a boarded ship")
+	request_sit()
+	if not _captures.has(1):
+		fails.append("capture: could not start taking a crewless ship")
+	for i in 60 * 3:
+		_step_captures(1.0 / 60.0)
+	crew[9101].dead = 0.0   # an owner comes back aboard alive: the take stops
+	_step_captures(1.0 / 60.0)
+	if _captures.has(1):
+		fails.append("capture: went on with an owner crewman aboard")
+	crew[9101].dead = 5.0
+	request_sit()
+	for i in int(60 * (Defs.CAPTURE_HOLD + 0.5)):
+		_step_captures(1.0 / 60.0)
+	if cs.team != mine:
+		fails.append("capture: the ship did not change team after the hold")
+	elif crew[1].ship != cid or crew[1].seat != "helm":
+		fails.append("capture: the captor is not in the cockpit")
+	if cs.has_meta("bots_gone"):
+		fails.append("capture: the new owners' seat bots stay barred")
+	_crew_test_hand_los(cs, fails)
+	crew.erase(9101)
+	crew[1].ship = 0
+	crew[1].seat = ""
+	ships.erase(cid)
+	cs.queue_free()
+
+
+## Hand shots (pistol, drones) stop at walls, closed doors and decks (vision r4).
+func _crew_test_hand_los(s: Node, fails: Array) -> void:
+	var door_k := Vector4i(-1, 0, 0, -1)
+	var wall := []
+	for t: Vector3i in Interior.tiles(s):
+		if not Interior.walkable(s, t):
+			continue
+		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+			var n: Vector3i = t + d
+			if not Interior.walkable(s, n):
+				continue
+			var k := Interior.door_key(t, n)
+			if s.door_set.has(k) and door_k.w < 0:
+				door_k = k
+			elif wall.is_empty() and not Interior.connected(s, t, n):
+				wall = [t, n]
+	if door_k.w < 0:
+		fails.append("hand los: no door on a Ranger to test")
+	else:
+		var tt: Array = Interior.door_tiles(door_k)
+		var a := Interior.tile_center(tt[0])
+		var b := Interior.tile_center(tt[1])
+		var was: int = s.doors.get(door_k, Interior.DOOR_OPEN)
+		s.doors[door_k] = Interior.DOOR_OPEN
+		if not Interior.line_of_sight(s, a, b):
+			fails.append("hand los: an open door stops a shot")
+		s.doors[door_k] = Interior.DOOR_CLOSED
+		if Interior.line_of_sight(s, a, b):
+			fails.append("hand los: a shot passes a closed door")
+		s.doors[door_k] = was
+	if wall.is_empty():
+		fails.append("hand los: no wall between walkable tiles on a Ranger")
+	elif Interior.line_of_sight(s, Interior.tile_center(wall[0]), Interior.tile_center(wall[1])):
+		fails.append("hand los: a shot passes a wall")
+	var any_t: Vector3i = wall[0] if not wall.is_empty() else Vector3i.ZERO
+	if Interior.line_of_sight(s, Interior.tile_center(any_t), Interior.tile_center(any_t + Vector3i(0, 1, 0))):
+		fails.append("hand los: a shot passes a deck")
+	if not Interior.line_of_sight(s, Interior.tile_center(any_t), Interior.tile_center(any_t) + Vector3(0.3, 0, 0.2)):
+		fails.append("hand los: a shot inside one tile is refused")
+
+
 func _crew_test_walls(own: Node, fails: Array) -> void:
 	var wall := []
 	var hatchless := []
@@ -5579,6 +6098,7 @@ func _run_crew_test() -> void:
 		fails.append("travel row: vision's words are 'no boost while jump charges'")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
+	_crew_test_capture(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -5896,6 +6416,43 @@ func _take_screenshots(prefix: String) -> void:
 								_put_on_foot(fake, sh.ship_id, Interior.open_spot(sh, Interior.tile_of(mp[1] + off), mp[1] + off))
 								avatar_pos[fake][2] = 0.7 - 1.4 * k   # three-quarter back to the camera: the frame shows
 							_sync_crew.rpc(crew))
+					if "--shot-by-drone" in OS.get_cmdline_user_args():
+						# Dev (capture r5 still): you on foot beside a working drone on
+						# your own ship; another drone on that deck shot down (husk).
+						get_tree().create_timer(7.0).timeout.connect(func():
+							var ds: Array = Array(drone_seats(sh)).filter(func(x): return not x in ["helm", "gun1"])
+							if ds.is_empty():
+								return
+							# The closest pair on one deck: one works, one is shot (husk).
+							var pick := [str(ds[0]), ""]
+							var pd := INF
+							for a8 in ds:
+								for b8 in ds:
+									var ta8 := Interior.seat_tile(sh, str(a8))
+									var tb8 := Interior.seat_tile(sh, str(b8))
+									if a8 != b8 and ta8.y == tb8.y and Vector3(ta8 - tb8).length() < pd:
+										pd = Vector3(ta8 - tb8).length()
+										pick = [str(a8), str(b8)]
+							var dt := Interior.seat_tile(sh, pick[0])
+							if pick[1] != "":
+								drone_down(sh, pick[1], 0)
+							if "--by-husk" in OS.get_cmdline_user_args():
+								# Before / after at the same seat: this drone is shot 4 s later.
+								get_tree().create_timer(4.0).timeout.connect(func(): drone_down(sh, pick[0], 0))
+							var best := Interior.tile_center(dt)
+							for d7 in [Vector3i(0, 0, 1), Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, -1)]:
+								var n7: Vector3i = dt + d7
+								if Interior.walkable(sh, n7) and Interior.edge_open(sh, dt, n7):
+									best = Interior.tile_center(n7)
+									break
+							_put_on_foot(me, sh.ship_id, best)
+							_sync_crew.rpc(crew))
+					if Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--shot-capture")):
+						var cm := ""
+						for a9 in OS.get_cmdline_user_args():
+							if a9.begins_with("--shot-capture="):
+								cm = a9.trim_prefix("--shot-capture=")
+						_dev_capture_clip(me, cm)
 					var st := Interior.seat_tile(sh, "helm")
 					if not "--calm" in OS.get_cmdline_user_args():
 						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
