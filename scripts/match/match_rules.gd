@@ -182,9 +182,26 @@ var _taker: Dictionary = {}
 
 ## Host: tell every player. near = sound at the Core ("" = none), news = the
 ## match-wide sound ("" = none), good / bad = the team it is good / bad news for.
-func _core_sound(t: int, near: String, news := "", good := -1, bad := -1) -> void:
+## only = just this team hears it (-1 = everyone).
+func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only := -1) -> void:
 	var c: Dictionary = cores.get(t, {})
-	_core_heard.rpc(near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
+	if only < 0:
+		told_all += 1
+		_core_heard.rpc(near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
+		return
+	for peer in [1] + Array(multiplayer.get_peers()):
+		if _peer_team(peer) == only and (arena.crew.has(peer) or peer != 1):
+			_core_heard.rpc_id(peer, near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
+
+
+func _tell_own(t: int, title: String, text: String) -> void:
+	for peer in arena.crew:
+		if arena.crew[peer].team == t:
+			arena._tile_notice_to(peer, title, text)
+
+
+## Core news sent to everyone so far (--core-hide-test counts it).
+var told_all := 0
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1020,6 +1037,10 @@ func _try_pickup(t: int) -> void:
 
 func _core_home(t: int, b: Node) -> void:
 	var c: Dictionary = cores[t]
+	# Taken out by its owners and never lost since: the enemy does not know it
+	# was away, so only its own team hears that it is back (G 23 Dec: "hidden
+	# until stolen"). A dropped or stolen Core has no "from".
+	var secret: bool = int(c.get("from", 0)) != 0
 	c.state = "home"
 	c.erase("from")
 	c.base = b.ship_id
@@ -1029,9 +1050,12 @@ func _core_home(t: int, b: Node) -> void:
 	c.pos = vault_world(b)
 	c.sys = galaxy.ship_system(b)
 	arena.log_event("core_home", {"team": t})
-	_core_sound(t, "core_set", "core_home", t, int(_taker.get(t, -1)))
+	_core_sound(t, "core_set", "core_home", t, int(_taker.get(t, -1)), t if secret else -1)
 	_taker.erase(t)
-	_announce_all("CORE", "%s Core is back home" % Clarity.TEAM_NAMES[t % 4])
+	if secret:
+		_tell_own(t, "CORE", "Your Core is back in its vault")
+	else:
+		_announce_all("CORE", "%s Core is back home" % Clarity.TEAM_NAMES[t % 4])
 
 
 func _try_deliver(t: int, carrier: Node) -> void:
@@ -1168,6 +1192,7 @@ func _show_end() -> void:
 
 
 func _announce_all(title: String, text: String) -> void:
+	told_all += 1
 	for peer in arena.crew:
 		arena._tile_notice_to(peer, title, text)
 	if arena.crew.is_empty():
@@ -2509,9 +2534,12 @@ func run_core_hide_test() -> void:
 	var map_pos: Vector3 = _state(t).cores[t].pos
 	if map_pos.distance_to(own.global_position) > 50.0 or map_pos.distance_to(b.global_position) < TAKEOUT_AWAY:
 		return fail.call("YOUR CORE on the owners' map does not follow the carrier: %.0f m off" % map_pos.distance_to(own.global_position))
+	var told0 := told_all
 	own.global_position = near
 	own.velocity = Vector3.ZERO
 	await get_tree().create_timer(0.5).timeout
+	if told_all != told0:
+		return fail.call("the enemy is told that a Core it never knew was out is back home")
 	if c.state != "home":
 		return fail.call("the Core does not go back into its vault after a trip (%s)" % c.state)
 	print("core hide: taken out of the own vault, enemy data unchanged, empty vault gives nothing, back home after a trip")
