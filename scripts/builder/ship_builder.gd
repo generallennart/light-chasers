@@ -3527,9 +3527,17 @@ func _build_ui() -> void:
 	if in_match:
 		_enemy_pick.visible = false
 		_mode_pick.visible = false
-		vs.text = ""
-		vs.tooltip_text = "What this ship costs at the yard"
-		_price = vs
+		vs.visible = false
+		_price = RichTextLabel.new()
+		_price.bbcode_enabled = true
+		_price.fit_content = true
+		_price.scroll_active = false
+		_price.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_price.add_theme_font_size_override("normal_font_size", 13)
+		_price.tooltip_text = "What your team has of what this ship costs at the yard"
+		bbox.add_child(_price)
+		bbox.move_child(_price, tb.get_index())
 		tb.text = "  PRINT  (T)  "   # the way back is on the strip
 	else:
 		_button(bbox, "Menu", _to_menu)
@@ -5786,7 +5794,8 @@ func _land() -> void:
 
 # --- Over a running match (MatchBuilder) --------------------------------------------
 
-var _price: Label
+var _price: RichTextLabel
+var _ordered := ""                 # code of the ship you ordered last
 var _price_t := 0.0
 
 
@@ -5855,10 +5864,13 @@ func _print(anyway := false) -> void:
 		_issues = _merge_twins(_name_skin(ck.issues))
 		_ask_fly(stops)
 		return
-	if not _save():
+	# One of our ships as it is needs no copy of your own.
+	if (_is_unsaved() or not DesignLib.is_preset(design_name)) and not _save():
 		return
 	in_match.arena.economy.ask_print(design_name)
-	_say("%s is ordered. Your yard prints it as materials come in." % design_name)
+	_ordered = DesignLib.to_code(_design())
+	_show_price()
+	_say("%s is ordered: the line at the top says when it is ready." % design_name)
 
 
 ## The price beside PRINT, and what your team still misses for it.
@@ -5868,14 +5880,24 @@ func _show_price() -> void:
 		_price.text = ""
 		return
 	# The yard's own numbers and words, for the ship as it stands here.
-	var q: Dictionary = econ.quote_design(in_match.me().team, _design())
+	var d := _design()
+	var q: Dictionary = econ.quote_design(in_match.me().team, d)
 	var all := []
 	for m in q.cost:
 		if roundi(q.cost[m]) > 0:
-			all.append("%d %s" % [int(q.cost[m]), Items.label(m)])
-	var state := "" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
-	_price.text = ", ".join(all) + ("" if state == "" else "   " + state)
-	_price.add_theme_color_override("font_color", Color.WHITE if q.ok else WARN)
+			var has: float = q.have.get(m, 0.0)
+			if has + 0.5 >= q.cost[m]:
+				all.append("%d %s" % [roundi(q.cost[m]), Items.label(m)])
+			else:
+				all.append("[color=#%s]! %d of %d %s[/color]" % [ERR.to_html(false), int(has), roundi(q.cost[m]), Items.label(m)])
+	var state := []
+	if not q.full:
+		state.append("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
+	var loose := DesignLib.loose_count(d)
+	if loose > 0:
+		state.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])
+	_price.text = " · ".join(all) + ("" if state.is_empty() else "\n" + "   ".join(state))
+	_test_btn.text = "  PRINT ANOTHER  (T)  " if _ordered != "" and DesignLib.to_code(d) == _ordered else "  PRINT  (T)  "
 
 
 var _fly_dlg: AskBox
