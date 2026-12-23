@@ -1825,7 +1825,7 @@ func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
 			_set_door(s, k, Interior.DOOR_BROKEN)
 			log_event("door_broken", {"ship": s.display_name()})
 		return true
-	if s.team == c.team and state == Interior.DOOR_BROKEN:
+	if Hulk.ours(s, c.team) and state == Interior.DOOR_BROKEN:
 		_door_fix[key] = _door_fix.get(key, 0.0) + delta / Defs.DOOR_FIX_TIME
 		if _door_fix[key] >= 1.0:
 			_door_fix.erase(key)
@@ -1848,7 +1848,7 @@ func toggle_door(ship_id: int, k: Vector4i) -> void:
 		return
 	var c = crew.get(_sender())
 	var s = ships.get(ship_id)
-	if c == null or s == null or s.team != c.team or not s.doors.has(k) or s.doors[k] == Interior.DOOR_BROKEN:
+	if c == null or s == null or not Hulk.ours(s, c.team) or not s.doors.has(k) or s.doors[k] == Interior.DOOR_BROKEN:
 		return
 	if not _may_work_door(_sender(), s, k):
 		return
@@ -4933,6 +4933,39 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 ## Capture route B guard (specs/capture-rules.md): no take while an owner
 ## crewman lives aboard; the wipe sends the seat bots away; no respawn into a
 ## boarded ship; the cockpit hold flips the team and seats the captor.
+## Nobody owns a wreck: a stranger walks through its shut doors and works them
+## by hand, as its own crew did.
+func _crew_test_wreck_doors(fails: Array, w: Node) -> void:
+	var was: Array = avatar_pos[1].duplicate()
+	for k: Vector4i in Interior.door_edges(w):
+		if Interior.is_hatch(k) or w.doors[k] != Interior.DOOR_CLOSED:
+			continue
+		var ts: Array = Interior.door_tiles(k)
+		var a: Vector3 = Interior.tile_center(ts[0])
+		var b: Vector3 = Interior.tile_center(ts[1])
+		if not (Interior.can_stand(w, a) and Interior.can_stand(w, b)):
+			continue
+		_put_on_foot(1, w.ship_id, a)
+		controller._walk_ship = w.ship_id
+		controller._walk_pos = a
+		controller._walk_yaw = 0.0
+		controller.bot_drive = true
+		controller.bot_move = Vector2(b.x - a.x, b.z - a.z).normalized()
+		for i in 90:
+			controller._walk(w, 1.0 / 60.0)
+		controller.bot_drive = false
+		controller.bot_move = Vector2.ZERO
+		if Interior.tile_of(controller._walk_pos) == ts[0]:
+			fails.append("wreck: a stranger is stopped by its shut door %s" % k)
+		avatar_pos[1] = [w.ship_id, a, 0.0, ""]
+		toggle_door(w.ship_id, k)
+		if w.doors[k] != Interior.DOOR_OPEN:
+			fails.append("wreck: a stranger cannot open its door %s" % k)
+		break
+	avatar_pos[1] = was
+	controller._walk_pos = was[1]
+
+
 ## Every preset, its cockpit shot away: from its hatch or the hole you can walk
 ## to a spot where the reactor, and one where the lost cockpit, is in reach.
 func _crew_test_wreck_reach(fails: Array, kill: Callable) -> void:
@@ -5035,6 +5068,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		fails.append("wreck take: the guard's hull is not under the line")
 	for i in kept:
 		w.hp[i] = w.max_hp[i]
+	_crew_test_wreck_doors(fails, w)
 	crew[9102] = {"team": old, "ship": 0, "seat": "", "walk": id, "hp": 1.0, "dead": 0.0, "carry": 0, "item": {}}
 	blocked.call("one of its old crew aboard", "READY TO TAKE")
 	crew[9102].dead = 5.0
