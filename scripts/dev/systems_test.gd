@@ -357,7 +357,14 @@ func _run() -> void:
 	for k in b.shield_arc_hp.size():
 		b.shield_arc_hp[k] = 0.0
 		b._arc_delay[k] = 99.0
+	var before := ShipSystems.halberd_plan(a, y, dir, arena)
+	var marks: PackedVector3Array = preload("res://scripts/clarity/wind_line.gd").cut_marks(b, before.muzzle, before.a, before.b)
 	var fx := ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var bare := 0   # vision: the cut never falls where no mark lay
+	for cutp: Vector3 in fx[6]:
+		if cutp.is_finite() and not Array(marks).any(func(q): return q.distance_to(b.to_global(cutp)) < 0.5):
+			bare += 1
+	_check(marks.size() > 3 and bare == 0, "every step of the cut lay under the mark before it (%d marks, %d bare)" % [marks.size(), bare])
 	var hit := 0
 	var hp1 := 0.0
 	for i in b.hp.size():
@@ -387,6 +394,31 @@ func _run() -> void:
 		hp1 += v
 	_check(fx[6].is_empty() and not fx[7].is_empty(), "stopped by the shield, it draws its line there and no cut on the hull")
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
+	# The shield covers a part of the stroke: that part stops there, the rest cuts
+	# (QA round 21: one point in the middle decided for all 12 m).
+	pr = await _pair("Halberdier", "Lancer", 80.0)
+	a = pr[0]
+	b = pr[1]
+	var some := {}
+	for deg in range(0, 360, 3):
+		b.rotation.y = deg_to_rad(deg)
+		b.force_update_transform()
+		dir = (b.global_position - a.global_transform * a.cell_pos(y)).normalized()
+		some = ShipSystems.halberd_plan(a, y, dir, arena)
+		if some.layers == 3:
+			break
+	_check(some.layers == 3, "a Lancer can be turned so that its shield covers a part of the cut")
+	var open_ := {}
+	var shut := {}
+	for e: Dictionary in some.steps:
+		if e.part >= 0:
+			(open_ if e.layers < 2 else shut)[e.part] = true
+	var full := Array(b.hp)
+	fx = ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var fair := true
+	for i in b.hp.size():
+		fair = fair and (b.hp[i] < full[i]) == open_.has(i)
+	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
 
 	# --- Beam array: burns, heats, chain blows.
 	pr = await _pair("Prism", "Vanguard", 70.0)
@@ -449,6 +481,7 @@ func _run() -> void:
 	a.aim_gun1 = (b.global_position - a.global_position).normalized()
 	_check(ShipSystems.fire_special(a, g, a.aim_gun1, arena) and a.tractor_on == "ship:%d" % b.ship_id, "tractor grabs the ship it aims at")
 	await _frames(60 * 4)
+	_check(not a.tractor_push, "a pulling tractor says it pulls")
 	var d1: float = a.global_position.distance_to(b.global_position)
 	_check(d1 < d0 - 10.0, "tractor pulls: %.0f m -> %.0f m" % [d0, d1])
 	# Push.
@@ -457,6 +490,11 @@ func _run() -> void:
 	await _frames(60 * 3)
 	var d2: float = a.global_position.distance_to(b.global_position)
 	_check(d2 > d1 + 5.0, "tractor pushes with Q: %.0f m -> %.0f m" % [d1, d2])
+	# Its arrowheads run the other way then, on every screen and not only the pilot's.
+	var told := false
+	for sync in a.find_children("*", "MultiplayerSynchronizer", true, false):
+		told = told or (sync as MultiplayerSynchronizer).replication_config.has_property(NodePath(".:tractor_push"))
+	_check(a.tractor_push and told, "a pushing tractor says so to everybody")
 
 	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
 	pr = await _pair("HookTest", "Ranger", 90.0)

@@ -43,7 +43,7 @@ const RamBar := preload("res://scripts/clarity/ram_bar.gd")
 var _ram_bar: Control
 var walk_hud: Control      # guards read its rows
 var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
-const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: its crew can blow it up"
+const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and hold {fix} to defuse it"
 var _charges_off := 0
 var _det_blocked := false
 var _aboard_told := 0   # the ship whose charges this boarder was told of
@@ -2071,11 +2071,18 @@ func _fire_pistol() -> void:
 func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
 	var friendly: bool = ship.team == me.team
+	# One {fix} row, for what {fix} does now: a boarder's live charge, then a shut
+	# door, then the part (combat_arena.work's order).
+	var shut: Array = [] if friendly else Interior.nearest_door(ship, _walk_pos, 1.6)
+	var defuses: bool = not friendly and target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0
+	var breaks_door: bool = not defuses and not shut.is_empty() and ship.doors.get(shut[0], 0) == Interior.DOOR_CLOSED
+	if breaks_door:
+		target = -1
 	# SIMPLE: only what you can act on right here; the rest is in F1 help.
 	var brief := Clarity.compact()
 	var armed: bool = not friendly and ship.team != Finds.TEAM and ship.count_alive("charge") > 0
 	if armed and _aboard_told != ship.ship_id:
-		_show_notice(CHARGES_ABOARD)
+		_show_notice(Keybinds.fmt(CHARGES_ABOARD))
 	_aboard_told = ship.ship_id if armed else (0 if friendly else _aboard_told)
 	var lines := []
 	if brief:
@@ -2190,8 +2197,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if not door.is_empty():
 				lines.append("{door}: %s this door (closed doors stop boarders, fire and air)" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))
 	else:
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
-		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
+		if breaks_door:
 			lines.append("Hold {fix}: BREAK THIS DOOR")
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone

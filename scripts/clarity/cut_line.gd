@@ -64,7 +64,7 @@ func _draw() -> void:
 			b = m + d * LEAST * 0.5
 		var n := (b - a).normalized().orthogonal() * 6.0
 		for ink in [[Color(0, 0, 0, 0.75), 4.0], [COL, 1.5]]:
-			if p.layers >= 2:
+			if p.layers == 2:
 				draw_dashed_line(a, b, ink[0], ink[1], 6.0)
 			else:
 				draw_line(a, b, ink[0], ink[1])
