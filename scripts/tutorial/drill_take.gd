@@ -561,7 +561,7 @@ func steps() -> Array:
 			"solve": _solve_owner, "limit": 60.0},
 		{"id": "medbay", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return them().hp[_medbay()] < them().max_hp[_medbay()] * 0.6, 40.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
 			"text": "They will wake again in 30 s. Hold {FIX} at their **medbay** to break it.",
-			"check": _medbay_done,
+			"check": func(): return _medbay_done() or _taken,
 			"skip": func(): them().set_module_hp.rpc(_medbay(), 0.0),
 			"progress": func(): return 1.0 - them().hp[_medbay()] / them().max_hp[_medbay()] if _medbay() >= 0 else 1.0,
 			"marker": func(): return _lead(part_world(them(), _medbay())), "label": "MEDBAY",

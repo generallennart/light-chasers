@@ -6,7 +6,8 @@ extends "res://scripts/tutorial/drill_take.gd"
 ## The 60 s are the match's own. Too late: it blows, you wake in your medbay,
 ## and a fresh wreck stands there with its clock at 60 s.
 
-const FAR := 75.0          # m, ship to ship
+const FAR := 70.0          # m, ship to ship
+const LEFT := 0.45         # rad
 
 var _blown := 0
 var _shut := false
@@ -23,8 +24,10 @@ func _new_foe() -> Node:
 	var s := my_ship()
 	var f: Vector3 = -s.global_basis.z
 	f.y = 0.0
-	var p: Vector3 = s.global_position + f.normalized() * FAR
-	# Its nose looks past you: the cockpit is in plain sight, the reactor behind.
+	# A bit to your left, nose the other way round: you see its cockpit and its
+	# hatch, and your own hatch is on that side too. If the shot leaves no hole,
+	# the hatch must still be in reach within the 60 s.
+	var p: Vector3 = s.global_position + f.normalized().rotated(Vector3.UP, LEFT) * FAR
 	var t := spawn("them", FOE, SHIP, tut.world(Vector3.ZERO), s.rotation.y + PI, false)
 	if t == null:
 		return null
@@ -41,6 +44,13 @@ func _new_foe() -> Node:
 		for m in GEAR:
 			Economy.current.store().put(t, m, GEAR[m])
 	return t
+
+
+func seat_input(s: Node, seat: String) -> bool:
+	# Your gunner helps while you fight from the cockpit, and stops for the wreck.
+	if s == my_ship() and seated("helm") and them() != null and them().alive and not _taken:
+		return false
+	return super.seat_input(s, seat)
 
 
 func before_simulate(s: Node) -> void:
@@ -109,9 +119,11 @@ func _hot_box() -> Dictionary:
 	return b
 
 
-## A sheet picture with p ringed.
+## The target with its cockpit (p) ringed and its name whole.
 func _ringed(p: Variant) -> Dictionary:
-	return screen_box(p, 400.0, 225.0, 22.0)
+	var b := screen_box(p, 2.0, 2.0, 22.0)
+	b.box = [b.ring[0] - 152, b.ring[1] - 125, b.ring[0] + 368, b.ring[1] + 168]
+	return b
 
 
 func _wrecked() -> bool:
