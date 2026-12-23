@@ -367,6 +367,7 @@ func _wreck_checks(w: Node) -> void:
 			and absf(had - sum.call() - EconDefs.value_of(need)) < 0.01, "wreck: its own hold pays first, the ship alongside the rest (%d value)" % int(EconDefs.value_of(need)))
 	had = sum.call()
 	_check(econ.allow_rebuild(w, i, 1) and sum.call() == had, "wreck: a paid part stays paid, for the other team too")
+	_check(Vector2i(w.ship_id, i) in econ._snapshot().paid, "wreck: other players hear which parts are paid")
 	w.ghost[i] = 0
 	w.hp[i] = w.max_hp[i]
 	w.alive = true
