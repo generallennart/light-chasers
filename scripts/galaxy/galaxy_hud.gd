@@ -1087,7 +1087,8 @@ func _cloud_mask(sys: Dictionary) -> Array:
 			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
 			var rho := Vector2(p.x, p.z).length()
 			for bf in rings:
-				if rho > float(bf.inner) and rho < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
+				var rs := rho - BeltField.arc_shift(bf, p)   # shattered arcs sit in or out
+				if rs > float(bf.inner) and rs < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
 					var bk := "burn" if bf.get("burn", false) else "belt"
 					var kb := kinds.find(bk)
 					if kb < 0:
@@ -1306,7 +1307,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_arc(c, rr, 0, TAU, 32, Color(0.85, 0.85, 1.0, 0.35), 1.0)
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
-				for k in 20:
+				# (Standing belts are filled at their true shape already.)
+				for k in (0 if BeltField.is_wall(f) else 20):
 					if k % 2 == 0:
 						draw_arc(c, rr, TAU * k / 20.0, TAU * (k + 1) / 20.0, 3, col, 1.0)
 		var name: String = fd.get("name", f.kind)
