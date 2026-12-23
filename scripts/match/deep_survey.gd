@@ -33,7 +33,9 @@ const SWEEP_MOST := 40                   # points per area at most, from the mid
 const BOT_REACHED := 1500.0              # m: a hunter this near a point has looked there (nearer where sight is short)
 const CLOSE_SHARE := 0.6              # hunters set out to wait near once the team has this share of the price
 const CLOSE_WAIT := 300.0              # s a bot team that can pay waits for its hunters to be there
+const WAIT_RING := 0.3                 # hunters wait this share of the system radius round the last spot
 const LOST_AREA := 0.1                 # round the last exact spot: search this share of the system radius
+const RUN_TIME := 900.0                # s a bot team in hiding has to reach its next place
 const TICK := 0.5
 
 var rules: Node
@@ -57,6 +59,7 @@ var leads: Dictionary = {}      # bot team -> {"areas": [...], "until"}
 var near: Dictionary = {}       # bot team -> {"on", "sys", "c"}: where its last survey of on found them
 var _rich_at: Dictionary = {}   # bot team -> clock since when it can pay for the exact survey
 var evade: Dictionary = {}      # ship id -> {"dest", "sys", "until"}
+var _runs: Dictionary = {}      # bot team -> how often it has left a hiding place
 var _tick := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -218,7 +221,30 @@ func buy(by: int, on: int) -> String:
 	var bn: String = Clarity.TEAM_NAMES[by % 4]
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
 	_tell_team(on, "%s IS SEARCHING FOR YOU" % bn, "in %d s they see %s" % [int(charge), ["", "wide areas you are in", "small areas you are in", "exactly where you are"][st]])
+	if TeamBot._is_bot_team(arena, on) and rules.home_base(on) == null:
+		_run_away(on)
 	return ""
+
+
+## A bot team without an Outpost leaves at the warning, its Core with it: to a
+## far place, every other time in another system. Nobody would stand still with
+## the Core (vision 24 Dec; a pair that did was found by its first exact survey).
+func _run_away(t: int) -> void:
+	_runs[t] = int(_runs.get(t, 0)) + 1
+	var n: int = _runs[t]
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team != t or not s.alive or s.stowed or MatchRules.is_base(s):
+			continue
+		var sys: int = galaxy.ship_system(s)
+		if n % 2 == 0:
+			for to in galaxy.system(sys).links:
+				if galaxy.system(to).homes.is_empty() and not galaxy.no_entry(to):
+					sys = to
+					break
+		var spot: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, 1.3 + 2.1 * n) * GalaxyGen.radius_of(galaxy.system(sys)) * 0.75
+		evade[id] = {"dest": galaxy.inside(sys, galaxy.to_world(sys, spot)), "sys": sys, "until": rules.clock + RUN_TIME, "core": true}
+	print("[survey] T%d leaves its hiding place at min %.1f (%d)" % [t, rules.clock / 60.0, n])
 
 
 func step(delta: float) -> void:
@@ -350,7 +376,26 @@ func _land(c: Dictionary) -> void:
 					a0 = a
 			near[by] = {"on": on, "sys": a0.sys, "c": a0.c}
 	if TeamBot._is_bot_team(arena, on) and st < 3:
-		_plan_evade(on, res)
+		if rules.home_base(on) != null:
+			_plan_evade(on, res)
+		else:
+			_run_clear(on, areas)   # it left at the warning
+
+
+## Its next place lies in a circle the survey just drew: another one.
+func _run_clear(t: int, areas: Array) -> void:
+	for id in evade:
+		var s = arena.ships.get(id)
+		if s == null or s.team != t:
+			continue
+		var e: Dictionary = evade[id]
+		var c0: Vector3 = galaxy.to_world(int(e.sys), Vector3.ZERO)
+		var out_from: Vector3 = e.dest - c0
+		for k in 12:
+			var spot: Vector3 = galaxy.inside(int(e.sys), c0 + out_from.rotated(Vector3.UP, TAU * k / 12.0))
+			if not areas.any(func(a): return int(a.sys) == int(e.sys) and (a.c as Vector3).distance_to(spot - c0) <= float(a.r)):
+				e.dest = spot
+				break
 
 
 ## The areas as points to look from, a spiral from each middle outwards: from
@@ -511,9 +556,20 @@ func _wait_goal(s: Node) -> Dictionary:
 	if n.is_empty() or no_cost() or not _hunts(s):
 		return {}
 	var on := int(n.on)
-	if rules.out.has(on) or not _bot_wants(on) or stage_next(s.team, on) < 3 or scrip(s.team) < price(s.team, on) * CLOSE_SHARE:
+	# Paid and on its way: they stay, or they are half way home when it lands.
+	var running := charges.any(func(c): return int(c.by) == s.team and int(c.stage) >= 3)
+	if rules.out.has(on) or not _bot_wants(on) or not running \
+			and (stage_next(s.team, on) < 3 or scrip(s.team) < price(s.team, on) * CLOSE_SHARE):
 		return {}
-	return {"goal": "survey_wait", "dest": galaxy.inside(int(n.sys), galaxy.to_world(int(n.sys), n.c)), "sys": int(n.sys)}
+	# Spread out: one in the middle, the others round it, so one is near
+	# wherever the exact spot turns up.
+	var all: Array = arena.ships.keys().filter(func(id): return arena.ships[id].team == s.team and _hunts(arena.ships[id]))
+	all.sort()
+	var k: int = all.find(s.ship_id)
+	var at: Vector3 = n.c
+	if k > 0:
+		at += Vector3.RIGHT.rotated(Vector3.UP, TAU * k / (all.size() - 1)) * WAIT_RING * GalaxyGen.radius_of(galaxy.system(int(n.sys)))
+	return {"goal": "survey_wait", "dest": galaxy.inside(int(n.sys), galaxy.to_world(int(n.sys), at)), "sys": int(n.sys)}
 
 
 ## A bot team raids an Outpost that still stands (its place is known); it pays

@@ -1417,7 +1417,7 @@ func _bot_decide(s: Node) -> Dictionary:
 	var t: int = s.team
 	if carried_core(s.ship_id) >= 0:
 		if survey and survey.evade.get(s.ship_id, {}).get("core", false):
-			return survey.bot_goal(s)   # match_soak: a hidden carrier that runs
+			return survey.bot_goal(s)   # in hiding and warned: it runs with the Core
 		var b := home_base(t)
 		return {"goal": "carry", "dest": b.global_position if b else s.global_position, "sys": galaxy.ship_system(b if b else s)}
 	# Our Core is loose: get it.
