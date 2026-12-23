@@ -267,3 +267,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - At the array: `BEAM ARRAY` / `100 damage/s` / `Overheats after 10 s`. With a piece in the hand, what the click changes: `75 → 100 damage/s` / `Overheats after 20 → 10 s`. If it changes nothing: `This prism adds nothing: no more prisms than emitters.` / `Not joined: put it beside another piece of the array.` / `Can't fire yet: put an emitter beside it.` / `It needs a Beam muzzle to fire.`
 - Tips: `NO MUZZLE`, `NO SOURCE` (both with a Fix), `NOT JOINED`, `PRISM ADDS NOTHING`, `ONE BEAM`, `BLAST BESIDE` (array or charge: `If this array blows up while hot, it takes the cockpit with it.`), `RAM BEHIND`.
 - A charge shows its true reach on the grid, in the hand or pointed at: `BLAST  4 m`.
+
+## DISRUPT at a glance (Learn sheet, listed once its parts are)
+- Six cards, title = the part's name with its tile. First what it does, then one green line: `STOPS IT: point defence shoots it down.` / `STOPS THEM: point defence, or a Bomb ward.` / `NEEDS: a working reactor.`
+- Seconds are the game's own (systems test checks them). A switched-off part is `dark, with a white edge`.

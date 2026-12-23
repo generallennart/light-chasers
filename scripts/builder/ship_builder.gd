@@ -5437,6 +5437,11 @@ func _render_icons() -> void:
 			_tool_icon.texture = _icons[t]
 	vp.queue_free()
 	_icons_done = true
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--save-icons="):   # dev: the tiles as files, for the learn sheets
+			for t in _icons:
+				_icons[t].get_image().save_png("%s/tile_%s.png" % [a.trim_prefix("--save-icons="), t])
+			get_tree().quit(0)
 
 
 # --- Files, codes, testing ---------------------------------------------------------------
