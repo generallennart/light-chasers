@@ -458,6 +458,7 @@ func _step_bases(delta: float) -> void:
 			continue
 		if is_base(s):
 			_refine(s, delta)
+			_mend_medbay(s, delta)
 			continue
 		var b := docked_base(s)
 		if b == null:
@@ -465,6 +466,50 @@ func _step_bases(delta: float) -> void:
 		_unload(s, b, delta)
 		_rearm_at_dock(s)
 		_dock_repair(s, b, delta)
+
+
+## Base staff mend ONE medbay when a base has no working one, once the base is
+## out of a fight (vision 2026-12-23). Nothing else repairs a base's own parts,
+## so without this a team whose players are all dead could never wake again.
+## Free, and only at the end of the job: a raid that starts again resets it.
+var _mend := {}   # base ship_id -> seconds worked
+
+
+func _mend_medbay(b: Node, delta: float) -> void:
+	var i := -1
+	if b.count_alive("medbay") == 0:
+		i = b.types.find("medbay")
+	if i < 0 or ShipSystems.in_fight(b, arena) or _enemy_aboard(b):
+		_mend.erase(b.ship_id)
+		return
+	if not _mend.has(b.ship_id):
+		_tell_team(b.team, "BASE MEDBAY BROKEN: the base staff mend it in %d s" % roundi(_mend_time()))
+	_mend[b.ship_id] = _mend.get(b.ship_id, 0.0) + delta
+	if _mend[b.ship_id] >= _mend_time():
+		_mend.erase(b.ship_id)
+		b.set_module_hp.rpc(i, b.max_hp[i])
+		_tell_team(b.team, "BASE MEDBAY WORKS AGAIN: mended by the base staff")
+		arena.log_event("base_medbay_mended", {"team": b.team})
+
+
+func _mend_time() -> float:
+	return maxf(0.1, float(EconDefs.knob("econ_medbay_mend_time", EconDefs.MEDBAY_MEND_TIME)))
+
+
+func _enemy_aboard(b: Node) -> bool:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.walk == b.ship_id and c.team != b.team and c.dead <= 0.0:
+			return true
+	return false
+
+
+## Seconds until the staff have a base's medbay working, -1 when they are not
+## at it. Every peer can ask (labels on the base's row).
+func medbay_mend_left(base_id: int) -> float:
+	if multiplayer.is_server():
+		return _mend_time() - _mend[base_id] if _mend.has(base_id) else -1.0
+	return float(view.snap.get("mend", {}).get(base_id, -1.0))
 
 
 ## Squares a refining base keeps free for refined output when ships unload ore.
@@ -738,6 +783,12 @@ func request_print(design_name: String) -> void:
 		_tell(peer, "The yard can't print %s: the host does not have that ship." % design_name)
 		return
 	order_print(c.team, design_name, peer)
+
+
+## The team that built a ship, however often it changed hands. Its wreck pays
+## by this team, so nobody takes a ship to scrap it at the own-wreck rate.
+static func builder_team(s: Node) -> int:
+	return int(s.get_meta("built_by", s.team))
 
 
 func salvage_rate(salvager_team: int, wreck_team: int) -> float:
@@ -1124,7 +1175,7 @@ func on_ship_destroyed(s: Node) -> void:
 		if EconDefs.AMMO.has(s.types[i]):
 			EconDefs.add_to(pool, EconDefs.AMMO[s.types[i]].cost, Supply.shots_left(s, i).x)
 	_count(s.team, "lost", EconDefs.design_value(s.design))
-	add_wreck(s.global_position, s.radius, pool, s.team, s)
+	add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
 	mining_off.erase(s.ship_id)
 	parked.erase(s.ship_id)
 
@@ -1143,6 +1194,10 @@ func _ship_team(ship_id: int, team: int) -> void:
 	var s = arena.ships.get(ship_id)
 	if s == null:
 		return
+	# Its wreck still counts as the builders' (builder_team). Nobody built an
+	# abandoned find for a team, so its claimer owns it fully.
+	if s.team != team and s.team != Finds.TEAM and not s.has_meta("built_by"):
+		s.set_meta("built_by", s.team)
 	s.team = team
 	s._view_team = -999   # next set_view_team repaints it in its new colours
 
@@ -1333,6 +1388,9 @@ func _snapshot() -> Dictionary:
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]
 		wl[id] = [w.pos, w.radius, EconDefs.value_of(w.pool)]
-	return {"t": time, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	var mend := {}
+	for id in _mend:
+		mend[id] = _mend_time() - _mend[id]
+	return {"t": time, "mend": mend, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {}}
