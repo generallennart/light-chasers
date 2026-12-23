@@ -1554,9 +1554,11 @@ func work(ship_id: int, module: int, delta: float) -> void:
 		return
 	if _work_door(c, s, local, delta):
 		return
-	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
-		return
+	# A probe or a hot array needs no damaged part beside you: `module` is only
+	# the part to mend, -1 on a whole ship (QA r20: neither job could be done).
 	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
+		return
+	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
 	if s.team == c.team:
 		s.heal_module(module, Defs.REPAIR_RATE * delta)

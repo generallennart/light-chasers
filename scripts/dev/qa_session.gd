@@ -2242,6 +2242,83 @@ func scene_noair() -> void:
 	await shot("noair_end")
 
 
+## A Hacker's probe on your ship, from the helm. You notice after --qa-react=S
+## (default 2), stand up, follow the probe to its room, hold R, sit down again.
+## --qa-ignore: stay seated. The enemy is kept whole. A probe that never lands by itself within 30 s is
+## put on the reactor by the script ("by_script").
+func scene_hacked() -> void:
+	var react := 2.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-react="):
+			react = a.trim_prefix("--qa-react=").to_float()
+	await go_sit("helm")
+	var s = ship()
+	var foe = null
+	for id in arena.ships:
+		if arena.ships[id].team != me().get("team", 0):
+			foe = arena.ships[id]
+	arena.create_tween().set_loops().tween_callback(_prop.bind(foe)).set_delay(0.1)
+	var t0 := now_s()
+	var n := 0
+	while now_s() - t0 < qa_secs and alive_on_ship() and is_instance_valid(s) and s.alive:
+		var by_script := false
+		var t1 := now_s()
+		while s.alive and s.hacks.is_empty() and now_s() - t1 < 30.0 and now_s() - t0 < qa_secs:
+			if not ctl().pilot_locked():
+				await click(MOUSE_BUTTON_RIGHT)
+			await get_tree().physics_frame
+		if not s.alive or not is_instance_valid(foe) or not foe.alive:
+			break
+		if s.hacks.is_empty():
+			by_script = true
+			ShipSystems.hack(arena, s, s.types.find("reactor") if s.types.has("reactor") else 0, {"owner": foe.ship_id, "weapon": "probe", "team": foe.team, "seat": "helm"})
+		n += 1
+		var th := now_s()
+		var k = s.hacks.keys()[0]
+		var tile: Vector3i = s.hacks[k][0]
+		await wait(0.3)
+		await shot("probe_landed")
+		await wait(react)
+		await shot("probe_seated")
+		if "--qa-ignore" in OS.get_cmdline_user_args():
+			while s.alive and s.hacks.has(k) and now_s() - th < 40.0:
+				await get_tree().physics_frame
+			qa("probe_ignored", {"part": s.types[k], "secs": snappedf(now_s() - th, 0.1), "still_on": s.hacks.has(k), "off_secs": ShipSystems.off_secs(s, k)})
+			await shot("probe_later")
+			continue
+		await tap(Keybinds.key("man"))
+		await wait(0.6)
+		await shot("probe_stood")
+		var up := now_s() - th
+		await walk_to(tile, 20.0, "to_probe")
+		var there := now_s() - th
+		await shot("probe_reached")
+		key(Keybinds.key("fix"), true)
+		var tr := now_s()
+		var pic := false
+		while s.alive and s.hacks.has(k) and now_s() - tr < 8.0:
+			if not pic and now_s() - tr > 1.5:
+				pic = true
+				await shot("probe_tearing")
+			await get_tree().physics_frame
+		key(Keybinds.key("fix"), false)
+		var gone: bool = is_instance_valid(s) and not s.hacks.has(k)
+		await shot("probe_gone")
+		qa("probe_fixed", {"n": n, "part": s.types[k], "tile": str(tile), "me": str(my_tile()), "by_script": by_script, "stood_at": snappedf(up, 0.1), "there_at": snappedf(there, 0.1), "off_at": snappedf(now_s() - th, 0.1), "gone": gone})
+		await go_sit("helm")
+		qa("probe_back", {"secs": snappedf(now_s() - th, 0.1), "ship_hp": snappedf(s.health_fraction(), 0.01)})
+	qa("hacked_end", {"probes": n, "secs": roundi(now_s() - t0), "ship_alive": is_instance_valid(s) and s.alive, "foe_alive": is_instance_valid(foe) and foe.alive})
+	await shot("hacked_end")
+
+
+## Keeps a test enemy whole, so that its weapon can be judged from my side.
+func _prop(foe) -> void:
+	if is_instance_valid(foe) and foe.alive:
+		for i in foe.hp.size():
+			foe.max_hp[i] = 100000.0
+			foe.hp[i] = 100000.0
+
+
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,
 ## R19): do the drawn rock, its marks and what the ship bumps into agree?
 func scene_mine() -> void:

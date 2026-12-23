@@ -67,6 +67,24 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 	return [s1, s2]
 
 
+## A crew member of ship s stands at local and holds R: the whole way a key
+## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
+func _hold_r(s: Node, local: Vector3, secs: float) -> void:
+	var id: int = arena.multiplayer.get_unique_id()
+	var was_crew = arena.crew.get(id)
+	var was_at = arena.avatar_pos.get(id)
+	arena.crew[id] = {"walk": s.ship_id, "team": s.team, "seat": "", "hp": Defs.CREW_HP}
+	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
+	for k in ceili(secs * 60.0):
+		arena.work(s.ship_id, Interior.work_target(s, local, true), 1.0 / 60.0)
+	arena.crew.erase(id)
+	arena.avatar_pos.erase(id)
+	if was_crew != null:
+		arena.crew[id] = was_crew
+	if was_at != null:
+		arena.avatar_pos[id] = was_at
+
+
 func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
@@ -480,9 +498,14 @@ func _run() -> void:
 	_check(cl.size() == 3, "probe II reaches 3 parts (%d)" % cl.size())
 	var tile: Vector3i = b.hacks[sh][0]
 	var local := Interior.tile_center(tile)
-	for k in int(Defs.HACK_TIME * 60) + 5:
-		ShipSystems.crew_work(b, local, 1.0 / 60.0)
-	_check(not b.hacks.has(sh), "crew holding R tear the probe off")
+	_hold_r(b, local, Defs.HACK_TIME + 0.1)
+	_check(not b.hacks.has(sh), "crew holding R tear the probe off, with nothing damaged beside them")
+	pr = await _pair("Prism", "Ranger")
+	a = pr[0]
+	a.array_heat = 100.0
+	a.array_locked = true
+	_hold_r(a, Interior.tile_center(Interior.nearest_walkable(a, a.cells[_find(a, "aperture")])), 100.0 / Defs.ARRAY_VENT_RATE + 0.1)
+	_check(not a.array_locked and a.array_heat <= 0.0, "crew holding R cool a locked beam array on an undamaged ship")
 
 	# --- Bomb ward stops one bomb, then recharges; repair drones fix.
 	pr = await _pair("Firestarter", "WardTest")
