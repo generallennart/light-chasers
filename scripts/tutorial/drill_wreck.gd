@@ -263,7 +263,7 @@ func steps() -> Array:
 			"check": func(): return _shut,
 			"skip": func(): Hulk.shut_down(arena, them(), multiplayer.get_unique_id()),
 			"progress": _hot_text,
-			"marker": func(): return _lead(part_world(them(), _reactor())), "label": "REACTOR",
+			"marker": func(): return _lead(part_world(them(), _reactor())), "label": func(): return _lead_word("REACTOR"),
 			"hint": "Out by your hatch, straight across, in by the hole you shot or their hatch: the light shows it. Too late? The next one starts at 60 s again.",
 			"solve": _solve_shut, "limit": 260.0},
 		{"id": "mend", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _need_part() >= 0 and them().hp[_need_part()] > them().max_hp[_need_part()] * 0.2, 90.0), "sheet_out": func(): return [_shot_box(_me_world(), -20.0).merged({"above": [505, 612, 775, 646]})],
@@ -273,14 +273,14 @@ func steps() -> Array:
 				for i in them().types.size():
 					if Defs.family(them().types[i]) in ["helm", "thruster"]:
 						them().set_module_hp.rpc(i, them().max_hp[i]),
-			"marker": func(): return _lead(part_world(them(), _need_part())), "label": "REBUILD",
+			"marker": func(): return _lead(part_world(them(), _need_part())), "label": func(): return _lead_word("REBUILD"),
 			"hint": "A cockpit shot away has no floor: open its door and mend it from there. Watch your suit air.",
 			"solve": _solve_mend, "limit": 120.0},
 		{"id": "take", "text": "Stand in its **cockpit**, press {MAN} and stay 20 s.",
 			"check": func(): return _taken,
 			"skip": func(): arena._capture_ship(them(), multiplayer.get_unique_id()),
 			"progress": _taking_frac,
-			"marker": func(): return _lead(_brain_world()), "label": "COCKPIT",
+			"marker": func(): return _lead(_brain_world()), "label": func(): return _lead_word("COCKPIT"),
 			"solve": func():
 				for tries in 3:
 					if not _taken:

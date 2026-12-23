@@ -265,6 +265,13 @@ func _lead(inside: Variant) -> Variant:
 	return part_world(my_ship(), _hatch_part())
 
 
+## The light's word: it names where it stands, your own hatch or the way in first.
+func _lead_word(inside: String) -> String:
+	if _aboard():
+		return inside
+	return "WAY IN" if _outside() else "YOUR HATCH"
+
+
 func _me_world() -> Variant:
 	var l = my_local()
 	return them().interior.global_transform * ((l as Vector3) + Vector3(0, 0.9, 0)) if l != null and them() != null else null
@@ -550,7 +557,7 @@ func steps() -> Array:
 			"text": "The air pours out behind you: go on. Hold {FIX} at a door to break it, 3 s. The **LOCKED** one takes 10 s.",
 			"enter": _owner_waits,
 			"check": _through, "skip": func(): them().locked_doors = {},
-			"marker": func(): return _lead(_door_mark()), "label": "DOOR",
+			"marker": func(): return _lead(_door_mark()), "label": func(): return _lead_word("DOOR"),
 			"solve": func():
 				await _solve_aboard()
 				await _break_way(Interior.seat_tile(them(), "helm")),
@@ -570,14 +577,14 @@ func steps() -> Array:
 			"check": func(): return _stopped or _taken or (_medbay_broken() and _taking()),
 			"skip": func(): _stopped = true,
 			"progress": _taking_frac,
-			"marker": func(): return _lead(part_world(them(), _helm_part())), "label": "COCKPIT",
+			"marker": func(): return _lead(part_world(them(), _helm_part())), "label": func(): return _lead_word("COCKPIT"),
 			"solve": func(): await _solve_sit(func(): return _stopped, 25.0), "limit": 40.0},
 		{"id": "owner", "text": "One of them woke in their **medbay** and stopped you. Shoot them.",
 			"check": func(): return not _owner_up(),
 			"skip": func():
 				if _owner_up():
 					arena._kill(OWNER, ""),
-			"marker": func(): return _lead(_owner_world()), "label": "ENEMY",
+			"marker": func(): return _lead(_owner_world()), "label": func(): return _lead_word("ENEMY"),
 			"hint": "Anyone of theirs alive aboard stops a take. Killed, they wait 30 s in the medbay's line and come again.",
 			"solve": _solve_owner, "limit": 60.0},
 		{"id": "medbay", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return them().hp[_medbay()] < them().max_hp[_medbay()] * 0.6, 40.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
@@ -585,7 +592,7 @@ func steps() -> Array:
 			"check": func(): return _medbay_done() or _taken,
 			"skip": func(): them().set_module_hp.rpc(_medbay(), 0.0),
 			"progress": func(): return 1.0 - them().hp[_medbay()] / them().max_hp[_medbay()] if _medbay() >= 0 else 1.0,
-			"marker": func(): return _lead(part_world(them(), _medbay())), "label": "MEDBAY",
+			"marker": func(): return _lead(part_world(them(), _medbay())), "label": func(): return _lead_word("MEDBAY"),
 			"hint": "A broken medbay takes nobody in: whoever dies aboard now stays gone.",
 			"solve": _solve_medbay, "limit": 40.0},
 		{"id": "take", "text": "Back to the **cockpit**, {MAN}, and hold it the full 20 s.",
@@ -595,7 +602,7 @@ func steps() -> Array:
 					arena._kill(OWNER, "")
 				arena._capture_ship(them(), multiplayer.get_unique_id()),
 			"progress": _taking_frac,
-			"marker": func(): return _lead(part_world(them(), _helm_part())), "label": "COCKPIT",
+			"marker": func(): return _lead(part_world(them(), _helm_part())), "label": func(): return _lead_word("COCKPIT"),
 			"solve": func():
 				for tries in 4:
 					if _taken:
