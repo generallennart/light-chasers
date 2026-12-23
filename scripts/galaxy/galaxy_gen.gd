@@ -429,7 +429,13 @@ static func _safe_pockets(s: Dictionary) -> Array:
 	for r in s.rocks:
 		if str(r[2]) != "":
 			with_ore[int(r[5])] = true
-	return with_ore.keys().filter(func(k): return k >= 0 and k < s.pockets.size() and not pocket_hurts(s, s.pockets[k].pos))
+	return with_ore.keys().filter(func(k): return k >= 0 and k < s.pockets.size() and not _find_hurts(s, s.pockets[k].pos))
+
+
+## A find must still be there when someone comes: not where ore hurts, and not
+## in a meteor field.
+static func _find_hurts(s: Dictionary, pos: Vector3) -> bool:
+	return pocket_hurts(s, pos) or s.get("storms", []).any(func(st): return pos.distance_to(st.pos) < float(st.radius) + 300.0)
 
 
 ## tier 0 = by how hostile the system is.
@@ -440,7 +446,7 @@ static func _add_find(s: Dictionary, rng: RandomNumberGenerator, kind: String, t
 	if side.length() < 0.5:
 		side = Vector3.RIGHT
 	for d in [500.0, 700.0, -500.0, -700.0, 350.0]:
-		if not pocket_hurts(s, at + side * d):
+		if not _find_hurts(s, at + side * d):
 			at += side * d
 			break
 	if tier == 0:

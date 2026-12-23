@@ -236,6 +236,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	queue_redraw()
+	if Clarity.map_open:   # nothing lies across an open map: its news waits
+		for n in _notices:
+			n[1] += delta
 	# Big panels over the view (shipyard, trade): the HUD keeps its header clear.
 	var modal := Rect2()
 	for c in [_yard, _panel]:
@@ -757,6 +760,9 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Notices.
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
+	if Clarity.map_open:
+		_notice_rects = []
+		return
 	var ny := get_viewport_rect().size.y * 0.3
 	var rects: Array = []
 	var vw := get_viewport_rect().size.x
