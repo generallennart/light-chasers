@@ -22,6 +22,7 @@ var _owner_in := false
 var _owner_shot := 0.0
 var _from := Vector3.ZERO
 var _taken := false
+var _died := false
 
 
 ## The game's own respawn stations run in this drill (the arena asks).
@@ -260,6 +261,31 @@ func _lead(inside: Variant) -> Variant:
 	return part_world(my_ship(), _hatch_part())
 
 
+func _me_world() -> Variant:
+	var l = my_local()
+	return them().interior.global_transform * ((l as Vector3) + Vector3(0, 0.9, 0)) if l != null and them() != null else null
+
+
+## 0..1 of forcing their hatch, 0 when not at it.
+func _forcing() -> float:
+	var f: Dictionary = arena.evas.get(multiplayer.get_unique_id(), {}).get("forcing", {})
+	return float(f.t) / float(f.need) if not f.is_empty() else 0.0
+
+
+## Percent the LOCKED door is broken.
+func _lock_work() -> float:
+	var k = _locked_key()
+	return float(them().door_work.get(k, [0, false])[0]) if k != null else 0.0
+
+
+## A sheet picture round p, `down` pixels lower.
+func _shot_box(p: Variant, down: float) -> Dictionary:
+	var b := screen_box(p, 480.0, 270.0)
+	var y: float = clampf(b.box[1] + down, 0.0, 450.0)
+	b.box = [b.box[0], int(y), b.box[2], int(y) + 270]
+	return b
+
+
 func _seat_world(seat: String) -> Variant:
 	var t := them()
 	return t.interior.global_transform * (Interior.tile_center(Interior.seat_tile(t, seat)) + Vector3(0, 0.9, 0)) if t.interior else null
@@ -271,6 +297,18 @@ func _owner_world() -> Variant:
 
 
 # --- Autoplay --------------------------------------------------------------------
+
+## Test (--tutorial-die): you are killed once aboard their ship. The drill must
+## still lead you back and finish.
+func _die_once() -> void:
+	if _died or not "--tutorial-die" in OS.get_cmdline_user_args() or not _aboard():
+		return
+	_died = true
+	arena._kill(multiplayer.get_unique_id(), "shot:%d" % OWNER)
+	arena._sync_crew.rpc(arena.crew)
+	print("[take] killed on purpose, respawn line %s" % str(me().get("rs", {})))
+	await wait(0.5)
+
 
 ## Aboard their ship by every way a player goes, from wherever you are.
 func _solve_aboard() -> void:
@@ -285,7 +323,15 @@ func _solve_aboard() -> void:
 			await walk_to(my_ship(), _hatch_part(), 25.0)
 			await tap(Keybinds.key("use"))
 			await until(_outside, 5.0)
-		await _suit_to(_their_hatch(), func(): return _suit_pos() == null or (_suit_pos() as Vector3).distance_to(_their_hatch()) < Eva.ENTER_DIST * 0.6, 60.0)
+		# The way in may turn with a drifting wreck: look at where it is now.
+		key(KEY_W, true)
+		await until(func():
+			if _suit_pos() == null:
+				return true
+			var at: Vector3 = _their_hatch()
+			_look_suit(at)
+			return (_suit_pos() as Vector3).distance_to(at) < Eva.ENTER_DIST * 0.6, 60.0)
+		key(KEY_W, false)
 		await tap(Keybinds.key("use"))
 		await until(_aboard, Eva.FORCE_TIME + 6.0)
 
@@ -358,6 +404,7 @@ func _shoot_at(p: Callable, done: Callable, limit: float) -> void:
 
 
 func _solve_drones() -> void:
+	await _die_once()
 	for tries in 6:
 		await _solve_aboard()
 		var left := _drones_left()
@@ -438,12 +485,14 @@ func steps() -> Array:
 				await tap(Keybinds.key("use"))
 				await until(_outside, 5.0),
 			"limit": 50.0},
-		{"id": "force", "text": "Fly to **their hatch** and press {USE}. Forcing it takes 10 s, and you can't shoot meanwhile.",
+		{"id": "force", "sheet": 0.0, "sheet_keep": ["keys", "marker"], "sheet_pre": func(): await until(func(): return _forcing() > 0.35, 60.0), "sheet_out": func(): return [_shot_box(_their_hatch(), 0.0)],
+			"text": "Fly to **their hatch** and press {USE}. Forcing it takes 10 s, and you can't shoot meanwhile.",
 			"check": _aboard, "skip": _skip_aboard,
 			"marker": func(): return _lead(null), "label": "HATCH",
 			"hint": "A hole in the hull lets you in at once. Their crew is told the moment you start on a hatch.",
 			"solve": _solve_aboard, "limit": 60.0},
-		{"id": "doors", "text": "The air pours out behind you: go on. Hold {FIX} at a door to break it, 3 s. The **LOCKED** one takes 10 s.",
+		{"id": "doors", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _lock_work() > 35.0, 60.0), "sheet_out": func(): return [_shot_box(_me_world(), 60.0)],
+			"text": "The air pours out behind you: go on. Hold {FIX} at a door to break it, 3 s. The **LOCKED** one takes 10 s.",
 			"enter": _owner_waits,
 			"check": _through, "skip": func(): them().locked_doors = {},
 			"marker": func(): return _lead(_door_mark()), "label": "DOOR",
@@ -451,15 +500,17 @@ func steps() -> Array:
 				await _solve_aboard()
 				await _break_way(Interior.seat_tile(them(), "helm")),
 			"limit": 90.0},
-		{"id": "drones", "text": "**Drones** at the stations shoot at you. Click to shoot them, 2 hits each.",
+		{"id": "drones", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return not arena._drone_hp.is_empty(), 30.0), "sheet_out": func(): return [_shot_box(_me_world(), -40.0)],
+			"text": "**Drones** at the stations shoot at you. Click to shoot them, 2 hits each.",
 			"check": func(): return _drones_left().is_empty(),
 			"skip": func():
 				for seat in _drones_left():
 					arena.drone_down(them(), seat),
-			"marker": func(): return _lead(_seat_world(_drones_left()[0]) if not _drones_left().is_empty() else null), "label": "DRONE",
+			"marker": func(): return _lead(_seat_world(_drones_left()[0]) if not _drones_left().is_empty() else null),   # (the game names it DRONE itself)
 			"hint": "Shots stop at walls and shut doors: break the door first. If they get you, you wake in your own medbay; come across again.",
 			"solve": _solve_drones, "limit": 60.0},
-		{"id": "sit", "text": "Nobody left. Stand in their **cockpit** and press {MAN}: 20 s and it is yours.",
+		{"id": "sit", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _taking_frac() > 0.3, 40.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+			"text": "Nobody left. Stand in their **cockpit** and press {MAN}: 20 s and it is yours.",
 			"enter": _owner_waits,
 			"check": func(): return _stopped or _taken or (_medbay_broken() and _taking()),
 			"skip": func(): _stopped = true,
@@ -474,7 +525,8 @@ func steps() -> Array:
 			"marker": func(): return _lead(_owner_world()), "label": "ENEMY",
 			"hint": "Anyone of theirs alive aboard stops a take. Killed, they wait 30 s in the medbay's line and come again.",
 			"solve": _solve_owner, "limit": 60.0},
-		{"id": "medbay", "text": "They will wake again in 30 s. Hold {FIX} at their **medbay** to break it.",
+		{"id": "medbay", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return them().hp[_medbay()] < them().max_hp[_medbay()] * 0.6, 40.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+			"text": "They will wake again in 30 s. Hold {FIX} at their **medbay** to break it.",
 			"check": _medbay_done,
 			"skip": func(): them().set_module_hp.rpc(_medbay(), 0.0),
 			"progress": func(): return 1.0 - them().hp[_medbay()] / them().max_hp[_medbay()] if _medbay() >= 0 else 1.0,
@@ -497,7 +549,8 @@ func steps() -> Array:
 						await _solve_owner()
 					await _solve_sit(func(): return _taken, Defs.CAPTURE_HOLD + 4.0),
 			"limit": 60.0},
-		{"id": "fly", "text": "It is yours. Hold {W} and fly it away.",
+		{"id": "fly", "sheet": 1.5, "sheet_out": func(): return [_shot_box(my_ship().global_position, 0.0)],
+			"text": "It is yours. Hold {W} and fly it away.",
 			"check": func(): return my_ship().global_position.distance_to(_from) > FLY_OFF,
 			"progress": func(): return my_ship().global_position.distance_to(_from) / FLY_OFF,
 			"solve": func():

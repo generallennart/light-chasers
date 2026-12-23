@@ -140,12 +140,15 @@ func _solve_shoot() -> void:
 
 
 func _solve_shut() -> void:
-	for tries in 4:
+	for tries in 6:
 		await _solve_aboard()
+		await _die_once()
 		if not _aboard():
 			continue
 		await walk_to(them(), _reactor(), 20.0)
 		key(Keybinds.key("use"), true)
+		if tut.sheet_shots != "":   # a second still in this step: hands on the reactor
+			tut._sheet_shot(tut.act, tut.step_i, {"id": "down", "sheet": 2.0, "sheet_keep": ["keys"], "sheet_out": func(): return [_shot_box(_me_world(), 0.0)]})
 		await until(func(): return _shut or not _aboard(), Hulk.SHUT + 3.0)
 		key(Keybinds.key("use"), false)
 		if _shut:
@@ -192,20 +195,23 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "TAKE A WRECK",
 			"text": "Break a ship's cockpit and it is dead. If its reactor still lives, the wreck can be rebuilt, by anyone. So: hit the cockpit, spare the reactor."},
-		{"id": "kill", "text": "{RMB} locks on to that pirate. Aim at its **cockpit** and hold {LMB}.",
+		{"id": "kill", "sheet": 0.0, "sheet_keep": ["marker"], "sheet_pre": func(): await until(func(): return them().hp[Hulk.brain(them())] < them().max_hp[Hulk.brain(them())] * 0.45, 60.0), "sheet_out": func(): return [_shot_box(them().global_position, 0.0)],
+			"text": "{RMB} locks on to that pirate. Aim at its **cockpit** and hold {LMB}.",
 			"check": func(): return _wrecked() or _shut,
 			"skip": func(): _break_cockpit(them()),
 			"marker": func(): return part_world(them(), Hulk.brain(them())), "label": "COCKPIT",
 			"hint": "Its guns are broken, take your time. In a fight you pick the part with your crosshair too.",
 			"solve": _solve_shoot, "limit": 60.0},
-		{"id": "shut", "text": "Its reactor blows in 60 s. Get over there and hold {USE} at the **reactor** for 5 s.",
+		{"id": "shut", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _suit_pos() != null and (_suit_pos() as Vector3).distance_to(_their_hatch()) < 14.0, 60.0), "sheet_out": func(): return [_shot_box(them().global_position, 0.0)],
+			"text": "Its reactor blows in 60 s. Get over there and hold {USE} at the **reactor** for 5 s.",
 			"check": func(): return _shut,
 			"skip": func(): Hulk.shut_down(arena, them(), multiplayer.get_unique_id()),
 			"progress": _hot_text,
 			"marker": func(): return _lead(part_world(them(), _reactor())), "label": "REACTOR",
 			"hint": "Out by your hatch, straight across, in by the hole you shot: the light shows it. Too late? The next one starts at 60 s again.",
 			"solve": _solve_shut, "limit": 150.0},
-		{"id": "mend", "text": "Safe. The line below says what it still needs: hold {FIX} at that **part**.",
+		{"id": "mend", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _need_part() >= 0 and them().hp[_need_part()] > them().max_hp[_need_part()] * 0.2, 90.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+			"text": "Safe. The line below says what it still needs: hold {FIX} at that **part**.",
 			"check": func(): return _ready_seen or _taken,
 			"skip": func():
 				for i in them().types.size():
@@ -224,7 +230,8 @@ func steps() -> Array:
 					if not _taken:
 						await _solve_sit(func(): return _taken, Defs.CAPTURE_HOLD + 4.0),
 			"limit": 60.0},
-		{"id": "fly", "text": "It flies again, for you. Hold {W} and take it away.",
+		{"id": "fly", "sheet": 1.5, "sheet_out": func(): return [_shot_box(my_ship().global_position, 0.0)],
+			"text": "It flies again, for you. Hold {W} and take it away.",
 			"check": func(): return my_ship().global_position.distance_to(_from) > FLY_OFF,
 			"progress": func(): return my_ship().global_position.distance_to(_from) / FLY_OFF,
 			"solve": func():
