@@ -21,11 +21,16 @@ const PIVOTS := {
 }
 const PARENT := {"torso": "upper", "arm_l": "upper", "arm_r": "upper",
 	"fore_l": "arm_l", "fore_r": "arm_r", "leg_l": "root", "leg_r": "root",
-	"shin_l": "leg_l", "shin_r": "leg_r", "tail": "shin_l"}
+	"shin_l": "leg_l", "shin_r": "leg_r", "tail": "shin_l", "stalks": "torso"}
 ## Arms that are not built like a human's: [upper arm, forearm, which way the
 ## elbow points]. Poses turn invisible human arms (guides) and the real arm
 ## reaches for the same hand, so every pose holds for them too.
 const LONG_ARMS := {"mantis": [0.34, 0.6, Vector3(0.75, 1.0, 0.2)]}
+## Half the width and half the depth of each figure, metres (standing). What
+## keeps it out of walls (Interior.stand_clear) and what a hand shot can hit.
+const GIRTH := {"human": Vector2(0.4, 0.37), "engi": Vector2(0.36, 0.2), "mantis": Vector2(0.55, 0.37),
+	"zoltan": Vector2(0.42, 0.2), "slug": Vector2(0.38, 0.37), "lanius": Vector2(0.48, 0.37),
+	"rock": Vector2(0.54, 0.37), "crystal": Vector2(0.52, 0.37)}
 const UPPER_PIVOT := Vector3(0, -0.15, 0)   # waist: leaning bends here
 
 static var _crew: Dictionary = {}     # race -> {name: mesh}
@@ -108,8 +113,8 @@ static func avatar(team: int, race := "human") -> Dictionary:
 	root.add_child(upper)
 	var out := {"root": root, "upper": upper, "race": race}
 	var abs_of := {"root": Vector3.ZERO, "upper": UPPER_PIVOT}
-	for part in ["torso", "arm_l", "arm_r", "fore_l", "fore_r", "leg_l", "leg_r", "shin_l", "shin_r", "tail"]:
-		if part == "tail" and not piv.has(part):
+	for part in ["torso", "arm_l", "arm_r", "fore_l", "fore_r", "leg_l", "leg_r", "shin_l", "shin_r", "tail", "stalks"]:
+		if part in ["tail", "stalks"] and not piv.has(part):
 			continue
 		var node := Node3D.new()
 		node.name = part
@@ -271,7 +276,8 @@ static func fit_race(av: Dictionary, phase := 0.0, walk := 0.0) -> void:
 			var out_x := -1.0 if side == "l" else 1.0
 			# Hanging arms are held ready instead: hands higher, further out and
 			# forward. Hands at work stay where the pose puts them.
-			var ready := Vector3(0.1 * out_x, 0.26, -0.16) * smoothstep(0.2, -0.0, hand.y)
+			var idle := smoothstep(0.2, 0.0, hand.y)
+			var ready := Vector3(0.12 * out_x, 0.1, -0.12) * idle
 			hand += ready
 			(av["hand_" + side] as Node3D).position = Vector3(0, -0.33, -0.04) + ft.basis.inverse() * ready
 			var d := hand - arm.position
@@ -279,7 +285,7 @@ static func fit_race(av: Dictionary, phase := 0.0, walk := 0.0) -> void:
 			var l2: float = how[1]
 			var r := clampf(d.length(), absf(l1 - l2) + 0.02, l1 + l2 - 0.01)
 			d = d.normalized()
-			var pole: Vector3 = how[2]
+			var pole: Vector3 = (how[2] as Vector3).lerp(Vector3(0.55, 0.15, 0.75), idle)   # at rest the elbows sink
 			pole.x *= out_x
 			pole = (pole - d * pole.dot(d)).normalized()
 			var c := (l1 * l1 + r * r - l2 * l2) / (2.0 * l1 * r)
@@ -297,9 +303,16 @@ static func fit_race(av: Dictionary, phase := 0.0, walk := 0.0) -> void:
 			(av.shin_l as Node3D).rotation.x = -1.4
 		var w := sin(phase) * walk
 		(av.shin_l as Node3D).scale = Vector3(1.0 - 0.05 * w, 1.0, 1.0 + 0.09 * w)
+		# Seated it sinks low over its seat and the eyes lean to the console.
+		var seated := (av.leg_r as Node3D).rotation.x >= 1.0 and (av.leg_l as Node3D).rotation.x > 1.5
+		if seated:
+			(av.upper as Node3D).position.y = UPPER_PIVOT.y - 0.17
+		(av.stalks as Node3D).rotation.x = -1.15 if seated else -0.12 * walk + 0.05 * w
 		if av.has("tail"):
 			(av.tail as Node3D).rotation.y = 0.22 * cos(phase * 0.5) * walk
-			(av.tail as Node3D).scale.z = 1.0 - 0.14 * w
+			# Out behind it only while it moves, where it has just been itself.
+			av["tail_out"] = lerpf(float(av.get("tail_out", walk)), walk, 0.12)
+			(av.tail as Node3D).scale.z = lerpf(0.42, 1.0, av.tail_out) - 0.14 * w
 
 
 ## A limb modelled hanging down (-Y), turned to run along dir, its back (+Z)

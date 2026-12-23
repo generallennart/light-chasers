@@ -1,7 +1,7 @@
 extends Node
 ## Art dev still: the races side by side on a deck floor in work light.
 ##   godot --path . scripts/dev/race_look.tscn -- --out=/tmp/races.png
-##     [--view=crew|close|front|side] [--races=human,rock,...] [--team=0] [--t=0.35]
+##     [--view=crew|close|front|side|wall] [--races=human,rock,...] [--team=0] [--t=0.35]
 ## crew = every race (columns) in every pose (rows), as big as the crew view
 ## shows them (about 120 px); close = one row, bigger, --pose=NAME.
 
@@ -51,16 +51,33 @@ func _ready() -> void:
 	var gap := 2.0 if view == "crew" else 1.5
 	for r in poses.size():
 		for k in races.size():
+			if view == "wall":
+				# As close as a body gets to a wall or a shut door: standing,
+				# turned along it, and gliding off a metre further.
+				for w in 3:
+					var spot := Vector3(0, 0.9, (w - 1) * 2.2 + 2.2 * 3 * (k - (races.size() - 1) * 0.5))
+					var fig := _figure(team, races[k], "walk" if w == 2 else "idle", t, spot - Vector3(0, 0, 1.0 if w == 2 else 0.0))
+					fig.rotation.y = PI / 2.0 if w == 1 else 0.0
+					root.add_child(fig)
+					var leaf := MeshInstance3D.new()
+					var lb := BoxMesh.new()
+					lb.size = Vector3(1.4, 1.3, 0.07)
+					leaf.mesh = lb
+					leaf.position = spot + Vector3(0, -0.25, 0.35)
+					root.add_child(leaf)
+				continue
 			var at := Vector3((k - (races.size() - 1) * 0.5) * gap, 0.9, (r - (poses.size() - 1) * 0.5) * 2.6)
 			root.add_child(_figure(team, races[k], poses[r], t, at))
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.far = 100.0
 	root.add_child(cam)
-	var dir := {"crew": Vector3(0, 1.0, 1.0), "close": Vector3(0, 1.0, 1.0), "front": Vector3(-0.35, 0.22, -1), "side": Vector3(-1, 0.1, 0.02)}[view] as Vector3
+	var dir := {"crew": Vector3(0, 1.0, 1.0), "close": Vector3(0, 1.0, 1.0), "front": Vector3(-0.35, 0.22, -1), "side": Vector3(-1, 0.1, 0.02), "wall": Vector3(-1, 0.25, 0.0)}[view] as Vector3
 	cam.size = 720.0 / 85.0 if view == "crew" else (2.6 if view == "side" else races.size() * gap * 0.62)
 	if view == "crew" and poses.size() > 4:
 		cam.size *= poses.size() / 4.0
+	if view == "wall":
+		cam.size = races.size() * 6.6 * 0.5625
 	cam.look_at_from_position(Vector3(0, 0.85, 0) + dir.normalized() * 30.0, Vector3(0, 0.85, 0))
 	cam.make_current()
 	for i in 8:

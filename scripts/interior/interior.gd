@@ -83,6 +83,30 @@ static func tile_of(local: Vector3) -> Vector3i:
 
 
 ## Where a standing body's centre is on tile t.
+## Every body walks as one shape (BODY_R), but a Rock is wider than that: how
+## far (x, z) to draw a figure off its spot so that its shoulders do not stand
+## through a wall or a shut door. girth = half its width and half its depth.
+static func stand_clear(s: Node, local: Vector3, yaw: float, girth: Vector2) -> Vector3:
+	var c := tile_of(local)
+	var mid := tile_center(c)
+	var out := Vector3.ZERO
+	for ax: int in [0, 2]:
+		var reach := absf(cos(yaw)) * girth.x + absf(sin(yaw)) * girth.y if ax == 0 else absf(sin(yaw)) * girth.x + absf(cos(yaw)) * girth.y
+		var room := {}
+		for way: int in [-1, 1]:
+			var n := c
+			n[ax] += way
+			if walkable(s, n) and connected(s, c, n) and not door_blocks(s, c, n):
+				continue
+			# The wall stands on the tile's edge.
+			room[way] = TILE * 0.5 - WALL_HALF_T - way * (local[ax] - mid[ax]) - reach
+		var push := 0.0
+		for way: int in room:
+			push -= way * maxf(0.0, -float(room[way]))
+		out[ax] = clampf(push, -0.3, 0.3)
+	return out
+
+
 static func tile_center(t: Vector3i) -> Vector3:
 	return Vector3(t.x * TILE, floor_y(t.y) + BODY_Y, t.z * TILE)
 

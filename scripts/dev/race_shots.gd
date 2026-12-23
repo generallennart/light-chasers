@@ -145,6 +145,31 @@ func _figures(s: Node, races: PackedStringArray) -> void:
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(2.5)
 		await _still("figures_" + races[k])
+	# As close as a body gets: back to a shut door, back to a wall, turning.
+	var way := []
+	for i in s.types.size():
+		for w in RoomSeal.ways(s, i):
+			if way.is_empty() and w[0].y == w[1].y:
+				way = w
+	var a: Vector3 = ShipInterior.tile_center(way[0])
+	var b: Vector3 = ShipInterior.tile_center(way[1])
+	var out := (b - a).normalized()
+	for j in races.size() - 1:
+		arena.avatar_pos[9500 + j] = [s.ship_id, a + Vector3(0, -50, 0), 0.0, ""]
+	for r in ["slug", "crystal", "rock"]:
+		if not r in races:
+			continue
+		Skill.become(arena, 1, r)
+		s.doors[Doorways.key(way[0], way[1])] = ShipInterior.DOOR_CLOSED
+		for k in 3:
+			var at_door := (a + b) * 0.5 + out * (ShipInterior.BODY_R if k == 0 else 1.0)
+			if k > 0:   # turning on the spot beside the corridor's wall
+				at_door = (a + b) * 0.5 + out * ShipInterior.BODY_R + out.cross(Vector3.UP) * 0.8
+			arena._put_on_foot(1, s.ship_id, at_door)
+			arena.controller._walk_yaw = atan2(-out.x, -out.z) + [0.0, 0.0, 0.8][k]
+			arena.controller._face_yaw = arena.controller._walk_yaw
+			await _wait(1.5)
+			await _still("close_%s_%s" % [r, ["door", "wall", "wall_turned"][k]])
 	for j in races.size() - 1:
 		arena.crew.erase(9500 + j)
 		arena.avatar_pos.erase(9500 + j)

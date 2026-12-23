@@ -3048,6 +3048,10 @@ func _update_avatars() -> void:
 		if prop != null and str(prop.get_meta("kind", "")) != prop_key:
 			prop = null
 		var body: Node3D = a.get_node("Body")
+		# Broad figures step off a wall by as much as their shoulders need.
+		var clear := a.basis.inverse() * Interior.stand_clear(s, target, a.rotation.y, CrewArt.GIRTH.get(body.get_meta("race", "human"), CrewArt.GIRTH.human))
+		body.position.x = lerpf(body.position.x, clear.x, 0.3)
+		body.position.z = lerpf(body.position.z, clear.z, 0.3)
 		var now := Time.get_ticks_msec() / 1000.0
 		var pose := "walk" if spd > 0.3 else "idle"
 		var socket := "carry"
@@ -8132,18 +8136,33 @@ func _run_crew_test() -> void:
 	own.fires = {}
 	# v0.15 (G): a crew member with whatever they carry fits inside one
 	# block (2 m): nothing pokes through the deck above when people look in.
+	# A Rock with its shoulder to a wall is drawn clear of it, in the open it is not moved.
+	for t: Vector3i in Interior.tiles(own):
+		if not Interior.walkable(own, t) or Interior.connected(own, t, t + Vector3i.RIGHT):
+			continue
+		var edge: float = Unit.CELL * 0.5 - Interior.WALL_HALF_T
+		var by := Interior.tile_center(t) + Vector3(Unit.CELL * 0.5 - Interior.BODY_R, 0, 0)
+		var off := Interior.stand_clear(own, by, 0.0, CrewArt.GIRTH.rock)
+		var side: float = by.x + off.x - Interior.tile_center(t).x + CrewArt.GIRTH.rock.x
+		if side > edge + 0.01 or Interior.stand_clear(own, Interior.tile_center(t), 0.0, CrewArt.GIRTH.human) != Vector3.ZERO:
+			fails.append("a Rock beside a wall reaches %.2f m, the wall stands at %.2f" % [side, edge])
+		break
 	# Every race, with the most each may carry when it is at its best.
 	for r: String in Skill.RACES:
-		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})
+		var most := mini(2 * Defs.CARRY_LOADS, Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}}))
 		var seen := AABB()
 		for kind in ["", "cell", "shell", "rocket", "ore", "core"]:
 			var av: Dictionary = Art.avatar(0, r)
 			var root: Node3D = av.root
-			if kind != "":
+			if kind == "":
+				(av.frame as Node3D).free()   # shown with a load only
+			else:
 				Art.avatar_hold(av, CrewProps.make_stack(kind, most if kind != "core" else 1), "pile" if av.has("pile") else "shoulder")
 			Art.avatar_pose(av, 0.0, 0.0)
 			var box := CrewProps._aabb(root, Transform3D.IDENTITY)
 			seen = seen.merge(box) if seen.size.y > 0.0 else box
+			if kind == "" and box.end.z > Interior.BODY_R + 0.05:
+				fails.append("a %s reaches %.2f m back: it would stand through a wall or a closing door" % [r, box.end.z])
 			if box.size.y > Unit.CELL * 0.95 or box.size.x > Unit.CELL * 0.6 or box.size.z > Unit.CELL * 0.6:
 				fails.append("a %s carrying %d %s is %.2f x %.2f x %.2f m: must fit one 2 m block" % [r, most, kind, box.size.x, box.size.y, box.size.z])
 			root.free()
