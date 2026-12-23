@@ -454,7 +454,7 @@ func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, 
 		return
 	if kind == arena.IMPACT_SHIELD and s:
 		_shield_ripple(s, pos, broke)
-	if kind == arena.IMPACT_HULL and s and module >= 0:
+	if kind == arena.IMPACT_HULL and s and module >= 0 and weapon != "ram":   # a ram marks its own place: gouge, bent plates
 		_pin(s, s.cell_pos(module), col, broke)
 	if broke and kind == arena.IMPACT_HULL and s:
 		_debris(pos, s)
@@ -707,7 +707,7 @@ func _update_incoming() -> void:
 		var miss: float = (m.position + rv * t - mine.global_position).length()
 		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
 			continue
-		incoming.append([t, m.get_meta("weapon")])
+		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon")))])
 		shooters[m.get_meta("owner", 0)] = true
 		last_shooter = int(m.get_meta("owner", 0))
 		if not started:
@@ -720,6 +720,12 @@ func _update_incoming() -> void:
 		_warn_mesh.surface_add_vertex(m.position + rv * t)
 	if started:
 		_warn_mesh.surface_end()
+	for id in arena.ships:   # a Halberd winding up at us: nothing flies yet
+		var o = arena.ships[id]
+		if o.wind.size() > 4 and int(o.wind[4]) == mine.ship_id and o.team != mine.team and o.alive:
+			incoming.append([float(o.wind[0]), Clarity.part_name("halberd")])
+			shooters[id] = true
+			last_shooter = id
 	incoming.sort()
 
 
@@ -732,5 +738,11 @@ func incoming_text() -> String:
 		counts[e[1]] = counts.get(e[1], 0) + 1
 	var parts := []
 	for w in counts:
-		parts.append("%d %s" % [counts[w], Clarity.part_name(str(w))])
+		if str(w) == Clarity.part_name("halberd") and counts[w] == 1:
+			parts.append("Halberd")
+			continue
+		var nm := str(w)
+		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
+			nm = nm.trim_suffix("s")
+		parts.append("%d %s" % [counts[w], nm])
 	return "INCOMING  %s   %.1f s" % ["  ".join(parts), incoming[0][0]]

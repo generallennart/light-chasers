@@ -89,6 +89,19 @@ static func ammo_kind(type: String) -> String:
 	return ""
 
 
+## What part type is out of when its store is empty, as the bars say it after
+## NO and LOW: "battery", "missiles", "bombs", "shells"; "" = needs no store.
+static func store_word(type: String) -> String:
+	match kind(type):
+		"energy": return "battery"
+		"ammo":
+			if is_warhead(type):
+				return "warheads"
+			var f := Defs.family(type)
+			return "bombs" if f in ["firebomb", "breachbomb"] else ("missiles" if ammo_kind(type) == "rocket" else "shells")
+	return ""
+
+
 ## Capacity of part type: segments or rounds (0 = no store).
 static func capacity(type: String) -> float:
 	var def: Dictionary = Defs.MODULES.get(type, {})
@@ -226,6 +239,8 @@ static func touching(s: Node, a: int, b: int) -> bool:
 
 
 static func can_fire(s: Node, i: int) -> bool:
+	if FabGear.armed(s, i):
+		return true   # its dense shells lie beside the magazine
 	var src := source_of(s, i)
 	if src < 0:
 		return false
@@ -325,6 +340,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		_bot_haul(s, delta)
 	else:
 		_bot_help(s, delta, arena)
+	_clone_drain(s, delta, arena)
 	var has_storage := false
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0:
@@ -357,6 +373,16 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 					break
 			if not fed and not has_storage and SELF_RELOAD_TIME > 0.0:
 				s.store[i] = minf(cap, s.store[i] + delta / SELF_RELOAD_TIME)
+
+
+## A clone cockpit's tank lives off the cockpit battery, always. Empty stops
+## the pilot guns and the respawn, never the ship.
+static func _clone_drain(s: Node, delta: float, arena: Node) -> void:
+	if arena.tutorial and not arena.tutorial.free_play:
+		return   # Flight School and the drills teach other things
+	var i := cockpit_of(s)
+	if i >= 0 and s.store[i] > 0.0:
+		s.store[i] = maxf(0.0, s.store[i] - Respawn.drain(s) * delta)
 
 
 ## Seats a bot sits in on a ship with players aboard.

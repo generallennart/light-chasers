@@ -39,6 +39,17 @@ func _ready() -> void:
 		_prev_pos = _ship.global_position
 
 
+## The ship changed hands: the flame burns in the new team's colour.
+func set_team(t: int) -> void:
+	team = t
+	_tint0 = null
+	if _mesh:
+		var fresh := ArtFx.plume(t, 0.15)
+		_mat = fresh.material_override
+		_mesh.material_override = _mat
+		fresh.free()
+
+
 func _process(delta: float) -> void:
 	if _ship == null or delta <= 0.0 or not is_instance_valid(_ship):
 		return

@@ -196,7 +196,7 @@ func _commit(verb: String) -> void:
 		said = "It is now: %s" % title(held).to_lower()
 	if held[0] == "region":
 		var was: Variant = SystemEdit.hand_shapes(recipe(), index, s)
-		if was == null and not SystemEdit.closed(shapes[held[1]]) and (verb != "Added" or shapes.size() > 1):
+		if was == null and not SystemEdit.closed(shapes[held[1]]) and verb != "Added":
 			said += ". It is an even band now"
 		_change(SystemEdit.with_shapes(recipe(), index, s, shapes), said + _together())
 	else:
@@ -1085,7 +1085,8 @@ func _draw_carried(u: float) -> void:
 	_words(_mouse + Vector2(0, -20), TRAY[_carry][0].to_upper(), 14)
 
 
-## Beside the mouse: what it is, what it does to a ship, what the hands can do.
+## In one row along the foot of the map, off the piece and its handles (hand
+## play 2026-12-23); only a warning stands at the mouse: what it is, what it does to a ship, what the hands can do.
 func _card_lines(reach: float) -> Array:
 	var lines: Array = []   # [text, size, colour]
 	if not _drag.is_empty() and _drag.moved:
@@ -1109,15 +1110,32 @@ func _card_lines(reach: float) -> Array:
 func _card_box(lines: Array) -> Rect2:
 	if lines.is_empty():
 		return Rect2()
-	var size := Vector2(0, 8)
+	var size := Vector2(0.0, 6.0)
+	for row in _card_rows(lines):
+		var w := 20.0 - ROW_GAP
+		for l in row:
+			w += _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + ROW_GAP
+		size = Vector2(maxf(size.x, w), size.y + 20.0)
+	if not _drag.is_empty():   # the warning
+		var at := _mouse + Vector2(18, 18)
+		if at.x + size.x > map.size.x - 4.0:
+			at.x = maxf(4.0, _mouse.x - 18.0 - size.x)
+		if at.y + size.y > map.size.y - 4.0:
+			at.y = _mouse.y - 18.0 - size.y
+		return Rect2(at, size)
+	var foot := Rect2(Vector2(6.0, map.size.y - size.y - 6.0), size)
+	return Rect2(Vector2(6.0, 6.0), size) if foot.grow(14.0).has_point(_mouse) else foot
+
+
+const ROW_GAP := 16.0
+
+
+## One row; what the hands can do goes on a second one when it is too long.
+func _card_rows(lines: Array) -> Array:
+	var w := 20.0
 	for l in lines:
-		size = Vector2(maxf(size.x, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + 20.0), size.y + l[1] + 6.0)
-	var at := _mouse + Vector2(18, 18)
-	if at.x + size.x > map.size.x - 4.0:
-		at.x = maxf(4.0, _mouse.x - 18.0 - size.x)
-	if at.y + size.y > map.size.y - 4.0:
-		at.y = _mouse.y - 18.0 - size.y
-	return Rect2(at, size)
+		w += _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + ROW_GAP
+	return [lines] if w <= map.size.x - 12.0 or lines.size() < 2 else [lines.slice(0, -1), [lines[-1]]]
 
 
 func _draw_card(lines: Array, box: Rect2) -> void:
@@ -1125,10 +1143,13 @@ func _draw_card(lines: Array, box: Rect2) -> void:
 		return
 	map.draw_rect(box, Color(0.02, 0.035, 0.07, 0.95))
 	map.draw_rect(box, Color(0.35, 0.5, 0.7), false, 1.0)
-	var y := box.position.y + 3.0
-	for l in lines:
-		y += l[1] + 5.0
-		map.draw_string(_font, Vector2(box.position.x + 10.0, y - 3.0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1], l[2])
+	var y := box.position.y + 18.0
+	for row in _card_rows(lines):
+		var x := box.position.x + 10.0
+		for l in row:
+			map.draw_string(_font, Vector2(x, y), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1], l[2])
+			x += _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + ROW_GAP
+		y += 20.0
 
 
 # --- Panels -----------------------------------------------------------------------------------

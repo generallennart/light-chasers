@@ -465,25 +465,56 @@ def p_drones(b):
         box(bm, (0.06, 0.62, 0.94), (x, 0.1, 0), METAL)
 
 
+def warning_stripes(b, c, u, v, n, length, height, count):
+    """A dark plate (centre c, along u, up v, facing n) with slanted stripes in
+    the owner's lights: danger by PATTERN, whose it is by colour."""
+    c, u, v, n = Vector(c), Vector(u), Vector(v), Vector(n)
+
+    def slab(bm, at, lu, lv, ln, shade, slant=0.0):
+        size = [abs(u[k]) * lu + abs(v[k]) * lv + abs(n[k]) * ln for k in range(3)]
+        for vert in box(bm, size, at, shade):
+            vert.co += u * (vert.co - at).dot(v) * slant
+
+    slab(b["body"], c, length, height, 0.03, BLACK)
+    step = length / count
+    for i in range(count):
+        at = c + u * (-length / 2 + step * (i + 0.5)) + n * 0.012
+        slab(b["glow"], at, step * 0.5, height * 0.98, 0.02, 0.7, min(1.0, step * 0.5 / height))
+
+
 def p_charge(b):
-    bm, g = b["body"], b["glow"]
+    bm = b["body"]
     base(bm, -0.25)
-    # Explosive charge: a cluster of fat canisters with warning bands.
-    for x, z in ((-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2)):
-        cyl(bm, 0.17, 0.17, 0.55, (x, 0.05, z), "y", 8, DARK)
-        cyl(g, 0.175, 0.175, 0.06, (x, 0.18, z), "y", 8, 0.8)
-        cyl(bm, 0.08, 0.08, 0.05, (x, 0.35, z), "y", 6, METAL)
-    box(bm, (0.04, 0.04, 0.5), (0, 0.38, 0), METAL)
+    # Explosive charge: four fat canisters strapped between striped plates.
+    for x, z in ((-0.14, -0.14), (0.14, -0.14), (-0.14, 0.14), (0.14, 0.14)):
+        cyl(bm, 0.13, 0.13, 0.5, (x, 0.02, z), "y", 8, METAL)
+        cyl(bm, 0.07, 0.07, 0.06, (x, 0.3, z), "y", 6, DARK)
+    box(bm, (0.05, 0.05, 0.54), (0, 0.3, 0), DARK)
+    box(bm, (0.54, 0.05, 0.05), (0, 0.3, 0), DARK)
+    # Few and broad, so they stay stripes from a hundred metres.
+    for s in (-1, 1):
+        warning_stripes(b, (0, 0.27, s * 0.375), (1, 0, 0), (0, 0, 1), (0, 1, 0), 0.94, 0.19, 3)    # rim, seen from above
+        warning_stripes(b, (s * 0.375, 0.27, 0), (0, 0, 1), (1, 0, 0), (0, 1, 0), 0.56, 0.19, 2)
+        warning_stripes(b, (0, 0.13, s * 0.455), (1, 0, 0), (0, 1, 0), (0, 0, s), 0.94, 0.26, 3)    # sides
+        warning_stripes(b, (s * 0.455, 0.13, 0), (0, 0, 1), (0, 1, 0), (s, 0, 0), 0.94, 0.26, 3)
 
 
 def p_ram(b):
     bm = b["body"]
-    # Ramming prow: a heavy wedge to the front (-Z).
-    box(bm, (0.94, 0.94, 0.4), (0, 0, 0.27), shade=0.85, bevel=0.05, seam=0.4)
-    v = cyl(bm, 0.66, 0.02, 0.6, (0, 0, -0.2), "-z", 4, 0.85)
-    bmesh.ops.rotate(bm, verts=v, cent=(0, 0, -0.2), matrix=__import__("mathutils").Matrix.Rotation(math.pi / 4, 3, "Z"))
+    # Ram spike: a heavy steel wedge to the front (-Z) on a braced block. Its
+    # four cutting edges are lamps the game lights when a hit would hurt.
+    box(bm, (0.94, 0.94, 0.4), (0, 0, 0.27), shade=0.6, bevel=0.05, seam=0.4)
+    v = cyl(bm, 0.66, 0.02, 0.72, (0, 0, -0.26), "-z", 4, METAL)
+    bmesh.ops.rotate(bm, verts=v, cent=(0, 0, -0.26), matrix=__import__("mathutils").Matrix.Rotation(math.pi / 4, 3, "Z"))
     for x in (-0.3, 0.3):
-        box(bm, (0.06, 0.94, 0.06), (x, 0, 0.05), METAL)
+        box(bm, (0.08, 0.94, 0.08), (x, 0, 0.06), DARK)
+    tip = Vector((0, 0, -0.64))
+    for x in (-1, 1):
+        for y in (-1, 1):
+            foot = Vector((x * 0.47, y * 0.47, 0.08))
+            for vert in box(b["glow"], (0.05, 0.05, 1.0), (0, 0, 0), 1.0):
+                t = vert.co.z + 0.5            # 0 at the tip, 1 at the foot
+                vert.co = tip.lerp(foot, t) + Vector((vert.co.x, vert.co.y, 0)) * (0.3 + 0.7 * t)
 
 
 def p_jump(b):

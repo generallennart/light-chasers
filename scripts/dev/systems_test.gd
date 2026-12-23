@@ -67,6 +67,24 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 	return [s1, s2]
 
 
+## A crew member of ship s stands at local and holds R: the whole way a key
+## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
+func _hold_r(s: Node, local: Vector3, secs: float, enemy := -1) -> void:   # enemy: a boarder at this part
+	var id: int = arena.multiplayer.get_unique_id()
+	var was_crew = arena.crew.get(id)
+	var was_at = arena.avatar_pos.get(id)
+	arena.crew[id] = {"walk": s.ship_id, "team": s.team if enemy < 0 else s.team + 1, "ship": 0, "seat": "", "hp": Defs.CREW_HP}
+	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
+	for k in ceili(secs * 60.0):
+		arena.work(s.ship_id, Interior.work_target(s, local, true) if enemy < 0 else enemy, 1.0 / 60.0)
+	arena.crew.erase(id)
+	arena.avatar_pos.erase(id)
+	if was_crew != null:
+		arena.crew[id] = was_crew
+	if was_at != null:
+		arena.avatar_pos[id] = was_at
+
+
 func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
@@ -81,7 +99,41 @@ func _p(weapon: String, owner: Node, seat := "gun1") -> Dictionary:
 	return {"weapon": weapon, "owner": owner.ship_id, "team": owner.team, "seat": seat}
 
 
+## Every gun has a look of its own in flight and at the hit (vision, 23 Dec):
+## none may quietly pass as a laser.
+func _looks_guard() -> void:
+	for w: String in Defs.WEAPONS:
+		var owed: bool = w in ShotLook.LOOK_OWED
+		_check(ShotLook.borrowed(w) == owed, "%s: %s" % [w, "still owed a look" if owed else "has its own look in flight"])
+		if not owed and not Defs.WEAPONS[w].has("kind") and not "laser" in w:
+			_check(ArtFx.weapon_class(w)[0] != "laser", w + ": does not hit like a laser")
+	# The DISRUPT sheet says the game's own seconds, and hides with its parts.
+	var c := GlanceSheet.course_by_id("disrupt")
+	var says: Array = c.sheet.cards.map(func(k): return str(k[1]))
+	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME], [5, Defs.WARD_RECHARGE]]:
+		_check(says[k[0]].contains(" %d s" % int(k[1])), "DISRUPT sheet, card %d: %d s" % [k[0] + 1, int(k[1])])
+	_check(str(c.sheet.cards[0][3]).contains(" %d layers" % int(Defs.MODULES.shield_l.shield_hp / Defs.SHIELD_LAYER)) and says[0].contains(" %d shots" % int(Defs.WEAPONS.ion.burst)), "DISRUPT sheet, card 1: layers and shots")
+	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
+	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
+	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
+	# The BEAM ARRAY sheet and the Halberd's card say what the guns do.
+	c = GlanceSheet.course_by_id("beamarray")
+	var hot := str(c.sheet.cards[2][1])
+	for p in [1, 2]:
+		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAM ARRAY sheet: 2 emitters, prisms: %d" % p)
+	_check(GlanceSheet.listed(c) == c.needs.all(GlanceSheet.buildable), "BEAM ARRAY sheet is listed only with all three parts")
+	var cut := "at most %d %% of a room" % roundi(Defs.HALBERD_CUT * 100.0)
+	_check(str(c.sheet.foot).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
+	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
+	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
+	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
+	var ball: Node3D = arena._fx_root.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D and n.mesh == TouchFx._sphere).back()
+	await get_tree().create_timer(TouchFx.BALL_GROW * 2.0).timeout
+	_check(ball.mesh.radius * ball.scale.x > reach * 0.98 and ball.mesh.radius * ball.scale.x < reach * 1.02, "a charge's ball stands at its reach (%.1f of %.1f m)" % [ball.scale.x, reach])
+
+
 func _run() -> void:
+	await _looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
 	var a = pr[0]
@@ -116,6 +168,16 @@ func _run() -> void:
 		if b.ion_t[i] > 0.0:
 			off += 1
 	_check(off >= 3 and b.fuel < fuel, "EMP on hull switches %d parts off and drains banks" % off)
+	# What the HUD says of it, on every peer: seconds, cause, the word after the hit.
+	await _frames(2)
+	var secs0 := ShipSystems.off_secs(b, r)
+	b.ion_t.fill(0.0)
+	b.ion_emp.fill(0)
+	b._unpack_ion()   # what a client makes of the synced bytes
+	_check(secs0 >= 3 and absi(ShipSystems.off_secs(b, r) - secs0) <= 1 and ShipSystems.off_cause(b, r) == "EMP", "every peer reads OFF %d s and the cause EMP" % secs0)
+	var word := ShipSystems.off_words(b, range(b.types.size()))
+	_check(word == "SYSTEMS OFF", "the word after an EMP: " + word)
+	_check(b.offline_note("helm").begins_with("OFF ") and not "Hull" in b.offline_note("helm"), "the crew's line: " + b.offline_note("helm"))
 	# --- Stunner: stations lose control.
 	var h := -1
 	for i in b.types.size():
@@ -124,6 +186,178 @@ func _run() -> void:
 			break
 	ShipSystems.on_hull_hit(arena, _p("stunner", a), b, h)
 	_check(ShipSystems.stunned(b, "helm"), "stun EMP stuns the pilot")
+	await _frames(2)
+	var was: float = b.stun.helm
+	b.stun = {}
+	ShipSystems.unpack_stun(b)   # what a client makes of the synced bytes
+	_check(absf(float(b.stun.get("helm", 0.0)) - was) < 0.2, "every peer sees the pilot's stun seconds (%.1f)" % was)
+	await _stun_people(a, b, h)
+
+	# --- Bots aim these by purpose (BotAim), never at random.
+	pr = await _pair("Ionizer", "Redoubt")
+	a = pr[0]
+	b = pr[1]
+	var fam := func(m: int) -> String: return Defs.family(b.types[m]) if m >= 0 else "none"
+	var ask := func(w: String) -> int: return BotAim._choose(a, w, BotAim.effect(w), b, arena)
+	_check(fam.call(ask.call("ion")) == "shield" and fam.call(ask.call("emp")) == "shield", "bots: ion and EMP go for a standing shield's generator")
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	await _frames(2)
+	var first: int = ask.call("ion")
+	_check(fam.call(first) in BotAim.GUNS, "bots: shield down, ion goes for a gun (%s)" % fam.call(first))
+	b.ion_t[first] = 5.0
+	_check(ask.call("ion") != first, "bots: never at a part that is off already")
+	b.set_meta("bot_flee", true)
+	_check(fam.call(ask.call("emp")) in BotAim.ENGINES, "bots: a runner's engines first")
+	b.set_meta("bot_flee", false)
+	_check(fam.call(ask.call("firebomb")) == "reactor", "bots: fire bombs at the reactor")
+	_check(fam.call(ask.call("breachbomb")) in BotAim.HELM, "bots: breach bombs at the helm")
+	# The stun EMP of a ship that can board waits for the boarding.
+	pr = await _pair("Needle", "Ranger")
+	a = pr[0]
+	b = pr[1]
+	a.pod_loaded = false
+	_check(BotAim.holds(a, "stunner", b, arena) and not BotAim.holds(a, "emp", b, arena), "bots: stun EMP held until a boarding")
+	a.pod_loaded = true
+	_check(not BotAim.holds(a, "stunner", b, arena), "bots: stun EMP fired when a pod is ready")
+	# Hacking probes: kept while a shield would throw them off, the shield
+	# generator first, then the gun that hurts most; the lasers never wait.
+	pr = await _pair("Hacker", "Vanguard")
+	a = pr[0]
+	b = pr[1]
+	_check(BotAim.probe_waits(a, b), "bots: no probe thrown at a full shield")
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	await _frames(2)
+	_check(not BotAim.probe_waits(a, b), "bots: probe thrown once the shield is down")
+	var gen: int = BotAim._choose(a, "probe", "hack", b, arena)
+	_check(Defs.family(b.types[gen]) == "shield", "bots: probe goes for the shield generator")
+	var probes := {}
+	for i in b.types.size():
+		if Defs.family(b.types[i]) == "shield":
+			probes[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0]
+	b.hacks = probes
+	var best_gun: int = BotAim._choose(a, "probe", "hack", b, arena)
+	var top := 0.0
+	for i in b.types.size():
+		if Defs.MODULES[b.types[i]].has("weapon") and b.hp[i] > 0.0:
+			top = maxf(top, BotBrain.gun_worth(Defs.MODULES[b.types[i]].weapon))
+	_check(best_gun >= 0 and is_equal_approx(BotBrain.gun_worth(Defs.MODULES[b.types[best_gun]].weapon), top), "bots: next probe at the gun that hurts most (%s)" % b.types[best_gun])
+	var ps := ""
+	for i in a.types.size():
+		if a.types[i].begins_with("probe"):
+			a.charges[i] = 0.2
+			ps = ControlLinks.gun_seat(a, i, a.control_guns)
+		elif i < a.charges.size():
+			a.charges[i] = 1.0
+	_check(BotAim.seat_ready(a, ps), "bots: a seat's lasers do not wait for its probe")
+	_check(Defs.HACK_BOT_CLEAR > float(Defs.WEAPONS.probe2.charge) + Defs.HACK_ON_TIME, "a probe on a bot ship stays long enough to be switched on again")
+	# Ramming on purpose, and charges only where no teammate is hurt.
+	pr = await _pair("Bomber", "Ranger", 60.0)
+	a = pr[0]
+	b = pr[1]
+	_check(BotRam.wants(a, b) and not BotRam.wants(b, a), "bots: a ship with a ram spike rams, one without does not")
+	var run: Dictionary = BotBrain.think(a, "helm", arena)
+	_check(run.has("detonate") and run.move.length() > 0.3, "bots: the ram pilot runs at the target")
+	a.set_meta("bot_arming", 0.0)
+	a.set_meta("bot_detonate", 0)
+	var kd := {}
+	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
+	_check(kd.arming > 0.0 and kd.detonate == 0, "bots: charges are held like a player holds K")
+	a.set_meta("bot_arming", Defs.DETONATE_HOLD)
+	arena.crew[88] = {"team": a.team, "ship": 0, "seat": "", "walk": a.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
+	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
+	arena.crew.erase(88)
+	# A boarder at a charge: 2 s of R, no bang, and the blast that was coming is off
+	# until the pilot lets K go (vision 23 Dec, QA round 20).
+	var ch: Array = range(a.types.size()).filter(func(q): return a.types[q] == "charge" and a.hp[q] > 0.0)
+	var one: float = a.hp[ch[0]]
+	var hull0 := 0.0
+	for v in a.hp:
+		hull0 += v
+	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
+	for k in 19:
+		ShipSystems.defuse(a, ch[0], 0.1, arena)
+	_check(a.hp[ch[0]] > 0.0, "a charge is not defused before 2 s")
+	ShipSystems.defuse(a, ch[0], 0.11, arena)
+	var hull1 := 0.0
+	for v in a.hp:
+		hull1 += v
+	_check(a.hp[ch[0]] <= 0.0 and hull0 - hull1 < one + 1.0 and a.charge_hold == 0.0 and a.charges_off == 1, "defused without a bang, blast called off (%.0f lost)" % (hull0 - hull1))
+	a.inputs["helm"] = {"arming": 5.0, "detonate": a._det_seen + 1}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] > 0.0 and a.charge_hold == 0.0, "K still held: nothing blows")
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
+	# Beside a shut door R still defuses: the door can wait, the charge cannot.
+	var tried := false
+	for q: int in ch.slice(1):
+		var by: Vector3 = Interior.open_spot(a, Interior.nearest_walkable(a, a.cells[q]), Interior.tile_center(a.cells[q]))
+		var dr: Array = Interior.nearest_door(a, by, 1.6)
+		if dr.is_empty() or not Interior.in_reach(a, by, q):
+			continue
+		var were: Dictionary = a.doors.duplicate()
+		a.doors[dr[0]] = Interior.DOOR_CLOSED
+		var full: float = a.hp[q]
+		await _hold_r(a, by, 2.2, q)
+		_check(a.hp[q] <= 0.0, "a boarder at a charge beside a shut door defuses it, not the door")
+		a.hp[q] = full
+		a.doors = were
+		tried = true
+		break
+	_check(tried, "a charge with a door beside it was tried")
+	a.inputs.clear()
+	# The Halberd: never charged at the start; the trigger winds up for 3 s and
+	# the ship it points at can read that; the cut goes where it points then.
+	pr = await _pair("Halberdier", "Ranger", 200.0)
+	a = pr[0]
+	b = pr[1]
+	var hg: int = a.types.find("halberd")
+	_check(a.cooldown[hg] > 5.0, "a Halberd starts a fight empty (%.1f s to go)" % a.cooldown[hg])
+	var aim: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hg)).normalized()
+	a.look_at(b.global_position)
+	for g in ["gun1", "gun2", "gun3", "gun4"]:
+		a.set("aim_" + g, aim)
+	a.target_id = b.ship_id
+	a.cooldown[hg] = 0.0
+	a._wind_t = {hg: Defs.HALBERD_WIND}
+	var hp_b := 0.0
+	for v in b.hp:
+		hp_b += v
+	ShipSystems._step_wind(a, 1.0, arena)
+	var hp_after := 0.0
+	for v in b.hp:
+		hp_after += v
+	_check(a.wind.size() == 6 and is_equal_approx(a.wind[0], 2.0) and int(a.wind[4]) == b.ship_id and hp_after == hp_b, "it winds up for all to see before it cuts: %s" % str(a.wind))
+	ShipSystems._step_wind(a, 1.9, arena)
+	ShipSystems._step_wind(a, 0.2, arena)
+	hp_after = 0.0
+	for v in b.hp:
+		hp_after += v
+	_check(a.wind.is_empty() and hp_after < hp_b - 50.0 and a.cooldown[hg] > 6.0, "3 s after the trigger it cuts (%.0f damage)" % (hp_b - hp_after))
+	a._wind_t = {hg: 1.0}
+	a.hp[hg] = 0.0
+	ShipSystems._step_wind(a, 0.1, arena)
+	_check(a._wind_t.is_empty() and a.wind.is_empty(), "shoot the gun and the cut never comes")
+	# Guns that break nothing: leave alone, stay beside a friend.
+	pr = await _pair("Sparrow", "Ranger")
+	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
+	for i in a.types.size():
+		if a.types[i] == "laser_lite":
+			a.hp[i] = 0.0
+	await _frames(2)
+	b = pr[1]
+	_check(BotAim.breaks_nothing(a) and BotAim.has_friend(a, arena) and BotBrain.firepower(a) > 0.0, "bots: an ion ship counts as armed beside a friend")
+	pr[0].alive = false
+	_check(not BotAim.has_friend(a, arena) and BotBrain._wants_flee(a, b, 200.0, arena), "bots: an ion ship left alone leaves")
 
 	# --- Halberd: sweeps several parts on an unshielded ship.
 	pr = await _pair("Halberdier", "Vanguard", 80.0)
@@ -137,7 +371,7 @@ func _run() -> void:
 	for k in b.shield_arc_hp.size():
 		b.shield_arc_hp[k] = 0.0
 		b._arc_delay[k] = 99.0
-	ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var fx := ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
 	var hit := 0
 	var hp1 := 0.0
 	for i in b.hp.size():
@@ -145,6 +379,14 @@ func _run() -> void:
 		if b.hp[i] < b.max_hp[i]:
 			hit += 1
 	_check(hit >= 2, "Halberd sweep hits %d parts (%.0f damage)" % [hit, hp0 - hp1])
+	var worst := 0.0   # vision 23 Dec: the strongest single gun, yet no small room dies in one stroke
+	for i in b.hp.size():
+		worst = maxf(worst, 1.0 - b.hp[i] / b.max_hp[i]) if b.hp[i] > 0.0 else 1.0
+	_check(worst <= Defs.HALBERD_CUT + 0.01, "one Halberd stroke takes at most %d%% of a room (%d%%)" % [roundi(100 * Defs.HALBERD_CUT), roundi(100 * worst)])
+	var same := true   # the cut drawn on the hull lies on the parts it damaged, and on no other
+	for i in b.hp.size():
+		same = same and (b.hp[i] < b.max_hp[i]) == (i in fx[8])
+	_check(same and fx[7].is_empty(), "the Halberd's cut lies where the blade did its damage")
 	# Two layers stop it.
 	pr = await _pair("Halberdier", "Redoubt", 80.0)
 	a = pr[0]
@@ -153,10 +395,11 @@ func _run() -> void:
 	hp0 = 0.0
 	for v in b.hp:
 		hp0 += v
-	ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	fx = ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
 	hp1 = 0.0
 	for v in b.hp:
 		hp1 += v
+	_check(fx[6].is_empty() and not fx[7].is_empty(), "stopped by the shield, it draws its line there and no cut on the hull")
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
 
 	# --- Beam array: burns, heats, chain blows.
@@ -179,13 +422,36 @@ func _run() -> void:
 	for v in b.hp:
 		hp1 += v
 	_check(a.array_on and hp0 - hp1 > 50.0 and a.array_heat > 0.0, "beam array burns: %.0f damage in 1 s, heat %.0f" % [hp0 - hp1, a.array_heat])
+	var met = b.hull_entry(a.global_position, a.array_end + (a.array_end - a.global_position).normalized() * 0.5)
+	_check(met != null and met.distance_to(a.array_end) < 1.5, "the array's beam ends on the near side of the hull")
 	var em: int = _find(a, "emitter")
+	a.array_heat = 20.0
+	var dps0 := ShipSystems.array_dps(a, ap)
+	a._hurt(_find(a, "prism"), 999.0, arena)
+	_check(a.hp[ap] > 0.0 and a.hp[em] > 0.0 and ShipSystems.array_dps(a, ap) < dps0 and ShipSystems.array_dps(a, ap) > 0.0,
+		"a cool array only gets weaker when it loses a prism (%.0f to %.0f a second)" % [dps0, ShipSystems.array_dps(a, ap)])
+	# Overheated without a human aboard: the bot crew vents it in the end.
+	a.array_on = false
+	a.array_heat = 100.0
+	a.array_locked = true
+	for k in 20:
+		ShipSystems._step_array(a, 0.5, arena)
+	_check(not a.array_locked, "a bot crew cools an overheated array")
+	# QA round 20: the bar over your head says what R does at a hot array.
+	a.array_heat = 78.0
+	var muzzle_at: int = _find(a, "aperture")
+	var spot: Vector3 = Interior.tile_center(Interior.nearest_walkable(a, a.cells[muzzle_at])) if muzzle_at >= 0 else Vector3.ZERO
+	_check(muzzle_at >= 0 and str(ShipSystems.work_now(a, spot)) == str(["COOLING THE BEAM ARRAY", 0.22]), "cooling the array is called cooling: %s" % str(ShipSystems.work_now(a, spot)))
+	a.array_heat = 0.0
+	_check(ShipSystems.work_now(a, spot).is_empty(), "a cold array is no job")
+	a.array_on = true
+	a.array_heat = Defs.ARRAY_HOT + 10.0
 	a._hurt(em, 999.0, arena)
 	var dead := 0
 	for i in a.types.size():
 		if Defs.MODULES[a.types[i]].has("array") and a.hp[i] <= 0.0:
 			dead += 1
-	_check(dead == 5 and not a.array_on, "losing an emitter blows the whole array (%d parts)" % dead)
+	_check(dead == 5 and not a.array_on, "losing a piece while hot blows the whole array (%d parts)" % dead)
 
 	# --- Tractor: pulls a ship closer.
 	pr = await _pair("Tug", "Ranger", 120.0)
@@ -197,6 +463,7 @@ func _run() -> void:
 	a.aim_gun1 = (b.global_position - a.global_position).normalized()
 	_check(ShipSystems.fire_special(a, g, a.aim_gun1, arena) and a.tractor_on == "ship:%d" % b.ship_id, "tractor grabs the ship it aims at")
 	await _frames(60 * 4)
+	_check(not a.tractor_push, "a pulling tractor says it pulls")
 	var d1: float = a.global_position.distance_to(b.global_position)
 	_check(d1 < d0 - 10.0, "tractor pulls: %.0f m -> %.0f m" % [d0, d1])
 	# Push.
@@ -205,6 +472,11 @@ func _run() -> void:
 	await _frames(60 * 3)
 	var d2: float = a.global_position.distance_to(b.global_position)
 	_check(d2 > d1 + 5.0, "tractor pushes with Q: %.0f m -> %.0f m" % [d1, d2])
+	# Its arrowheads run the other way then, on every screen and not only the pilot's.
+	var told := false
+	for sync in a.find_children("*", "MultiplayerSynchronizer", true, false):
+		told = told or (sync as MultiplayerSynchronizer).replication_config.has_property(NodePath(".:tractor_push"))
+	_check(a.tractor_push and told, "a pushing tractor says so to everybody")
 
 	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
 	pr = await _pair("HookTest", "Ranger", 90.0)
@@ -249,6 +521,7 @@ func _run() -> void:
 	for v in b.hp:
 		hp1 += v
 	_check(hp0 - hp1 > 200.0, "detonating charges hurts the ship alongside (%.0f)" % (hp0 - hp1))
+	await _blast_people()
 
 	# --- Ramming: a ram spike into a hull at 25 m/s.
 	pr = await _pair("Bomber", "Ranger", 40.0)
@@ -314,9 +587,14 @@ func _run() -> void:
 	_check(cl.size() == 3, "probe II reaches 3 parts (%d)" % cl.size())
 	var tile: Vector3i = b.hacks[sh][0]
 	var local := Interior.tile_center(tile)
-	for k in int(Defs.HACK_TIME * 60) + 5:
-		ShipSystems.crew_work(b, local, 1.0 / 60.0)
-	_check(not b.hacks.has(sh), "crew holding R tear the probe off")
+	_hold_r(b, local, Defs.HACK_TIME + 0.1)
+	_check(not b.hacks.has(sh), "crew holding R tear the probe off, with nothing damaged beside them")
+	pr = await _pair("Prism", "Ranger")
+	a = pr[0]
+	a.array_heat = 100.0
+	a.array_locked = true
+	_hold_r(a, Interior.tile_center(Interior.nearest_walkable(a, a.cells[_find(a, "aperture")])), 100.0 / Defs.ARRAY_VENT_RATE + 0.1)
+	_check(not a.array_locked and a.array_heat <= 0.0, "crew holding R cool a locked beam array on an undamaged ship")
 
 	# --- Bomb ward stops one bomb, then recharges; repair drones fix.
 	pr = await _pair("Firestarter", "WardTest")
@@ -327,6 +605,10 @@ func _run() -> void:
 	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "bomb ward stops a fire bomb")
 	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "the second ward stops the next one")
 	_check(not ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "a third bomb gets through while wards recharge")
+	await _frames(30)
+	b._unpack_charges()   # as a client does
+	var left: float = ShipSystems.ward_left(b, b.types.find("ward"))
+	_check(left > Defs.WARD_RECHARGE - 2.0 and left < Defs.WARD_RECHARGE, "every peer sees the ward come back in %.1f s" % left)
 	_check(not ShipSystems.ward_blocks(arena, _p("cannon", a, "helm"), b, hm), "wards ignore normal shots")
 	b.fires = {b.cells[hm]: 1.0}
 	b.set_module_hp(_find(b, "reactor"), 50.0)
@@ -354,3 +636,87 @@ func _run() -> void:
 	if bj >= 0:
 		big.set_module_hp(bj, 0.0)
 	_check(bj >= 0 and ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")
+
+
+## The stun hits the person, not the seat (vision 23 Dec): it can't be shaken
+## off by standing up, a person on foot freezes, a free seat stuns nobody.
+func _stun_people(a: Node, b: Node, h: int) -> void:
+	var put := func(peer: int, team: int, seat: String, walk: int):
+		arena.crew[peer] = {"team": team, "ship": b.ship_id if seat != "" else 0, "seat": seat, "walk": walk, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var near := Interior.tile_center(Interior.seat_tile(b, "helm"))
+	var had: Dictionary = arena.crew.duplicate(true)
+	put.call(1, b.team, "helm", 0)
+	put.call(77, a.team, "", b.ship_id)   # a boarder beside the pilot
+	put.call(78, b.team, "", b.ship_id)   # a mate far off
+	arena.avatar_pos[77] = [b.ship_id, near, 0.0]
+	arena.avatar_pos[78] = [b.ship_id, near + Vector3(0, 0, 40.0), 0.0]
+	ShipSystems.on_hull_hit(arena, _p("stunner", a), b, h)
+	_check(arena.person_stun(1) > 0.0, "stun EMP stuns the person in the seat")
+	_check(arena.person_stun(77) > 0.0 and arena.person_stun(78) == 0.0, "stun EMP stuns who stands in the blast, and nobody else")
+	arena.request_stand()
+	_check(arena.crew[1].seat == "helm", "a stunned pilot can't stand up")
+	arena.crew[77].stun = 0.2
+	arena.crew[1].stun = 0.2
+	await _frames(30)
+	arena.request_stand()
+	_check(arena.person_stun(1) == 0.0 and arena.crew[1].walk == b.ship_id, "once it wears off the pilot stands up")
+	var at: Vector3 = arena.avatar_pos[1][1]
+	arena.stun_person(1, 3.0)
+	arena.avatar_state(b.ship_id, at + Vector3(4, 0, 0), 0.0)
+	arena.request_sit()
+	_check(arena.avatar_pos[1][1] == at and arena.crew[1].seat == "", "stunned on foot: frozen, no sitting down")
+	for k in b.doors:
+		if not Interior.is_hatch(k) and b.doors[k] != Interior.DOOR_BROKEN:
+			var mid := Interior.door_mid(k)
+			arena.avatar_pos[1] = [b.ship_id, mid, 0.0]
+			arena.lock_door(b.ship_id, k, true)
+			_check(not b.door_locked(k), "stunned at a door: it can't be locked")
+			arena.crew[1].erase("stun")
+			arena.lock_door(b.ship_id, k, true)
+			_check(b.door_locked(k), "and it can once the stun is over")
+			arena.lock_door(b.ship_id, k, false)
+			break
+	arena.crew[1].erase("stun")
+	b.stun["helm"] = 3.0
+	arena._put_in_seat(1, b.ship_id, "helm")
+	_check(not ShipSystems.stunned(b, "helm"), "whoever sits down later is not stunned")
+	for p in [77, 78, 1]:
+		arena.avatar_pos.erase(p)
+	arena.crew = had
+
+
+## A charge hurts people by the share it takes from the rooms, friend and foe,
+## seated or on foot (vision 23 Dec).
+func _blast_people() -> void:
+	var pr: Array = await _pair("Vanguard", "Ranger", 300.0)
+	var a: Node = pr[0]
+	var had: Dictionary = arena.crew.duplicate(true)
+	var c0 := Interior.seat_tile(a, "helm")
+	for k in 4:
+		var p := 80 + k
+		arena.crew[p] = {"team": k % 2, "ship": a.ship_id if k == 0 else 0, "seat": "helm" if k == 0 else "", "walk": 0 if k == 0 else a.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		if k > 0:
+			arena.avatar_pos[p] = [a.ship_id, Interior.tile_center(c0 + Vector3i(0, 0, k)), 0.0]
+	ShipSystems.blast_people(a, Vector3(c0), arena)
+	_check(arena.crew[80].dead > 0.0 and arena.crew[80].get("cause", "") == "charge", "a charge kills who sits in its own cell")
+	_check(absf(arena.crew[81].hp - 40.0) < 0.5 and absf(arena.crew[82].hp - 80.0) < 0.5 and arena.crew[83].hp == Defs.CREW_HP,
+		"60%% one cell off, 20%% at the edge, nothing beyond (%.0f, %.0f, %.0f left)" % [arena.crew[81].hp, arena.crew[82].hp, arena.crew[83].hp])
+	for k in 4:
+		arena.avatar_pos.erase(80 + k)
+	# The plate's "N CREW IN THE BLAST" is exactly who gets hurt (vision).
+	var b: Node = (await _pair("Bomber", "Ranger", 300.0))[0]
+	var charge: int = b.types.find("charge")
+	arena.crew = {}
+	for k in 125:
+		var tile := Vector3i((b.cell_pos(charge) / b.CELL).round()) + Vector3i(k % 5 - 2, k / 25 - 2, k / 5 % 5 - 2)
+		arena.crew[100 + k] = {"team": b.team, "ship": 0, "seat": "", "walk": b.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena.avatar_pos[100 + k] = [b.ship_id, Interior.tile_center(tile), 0.0]
+	var said := ShipSystems.crew_in_blast(b, arena)
+	for i in b.types.size():
+		if b.types[i] == "charge" and b.hp[i] > 0.0:
+			ShipSystems.blast_people(b, b.cell_pos(i) / b.CELL, arena)
+	var hurt: int = arena.crew.values().filter(func(c): return c.hp < Defs.CREW_HP or c.dead > 0.0).size()
+	_check(charge >= 0 and said == hurt and said > 1 and said < 125, "the plate counts exactly who the charges hurt (said %d, hurt %d)" % [said, hurt])
+	for k in 125:
+		arena.avatar_pos.erase(100 + k)
+	arena.crew = had

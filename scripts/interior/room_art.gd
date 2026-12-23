@@ -28,7 +28,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
 	"yard": "yard", "drones": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
-	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
+	"collector": "collector", "refinery": "refinery", "fabricator": "fabricator", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
 ## Cosmoteer-like room colours (floor accent + icon): warm reactor, orange
@@ -845,6 +845,7 @@ const ROOM_KIT := {
 	"mining": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"collector": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
+	"fabricator": [Color(1.0, 0.86, 0.66), "cabinet", "", "", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -1226,6 +1227,16 @@ static func crew_figure(team: int) -> Node3D:
 	return root
 
 
+## An NPC crew drone (not a person; art DroneArt): same origin and facing
+## as crew_figure, for the seat. drone_pose(fig, "work"|"broken", t).
+static func drone_figure(team: int) -> Node3D:
+	return DroneArt.figure(team)
+
+
+static func drone_pose(fig: Node3D, state: String, t: float) -> void:
+	DroneArt.pose(fig, state, t)
+
+
 ## Pose a crew figure with art's modes: pose "walk"/"idle" (speed in m/s),
 ## "sit", "work" (repair), "carry", "plug" (amount = push depth 0..1) or
 ## "extinguish". t = time in seconds.
@@ -1547,6 +1558,10 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			_model(b, b.hero_model, b.acc, b.acc, hp, 0.0).set_meta("solid", true)
 		_key_light(b, f, w, h)
 		return b
+	if f == Fabricator.PART:
+		FabArt.build(b, w, h)
+		_key_light(b, f, w, h)
+		return b
 	# Station consoles: on the machine spot next to the station (front
 	# first), facing the crew member who stands on it. Seat parts get a chair
 	# on the station spot itself.
@@ -1628,6 +1643,11 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				rb.set_meta("solid", true)
 				b.root.add_child(rb)
 				b["respawn_bed"] = rb
+				if mini(w, h) == 3:
+					# 1x2 room: the symbol fills the middle, the line lies in
+					# the clear floor past it, on the side away from the station.
+					var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
+					rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
 				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue

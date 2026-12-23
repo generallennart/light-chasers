@@ -67,6 +67,9 @@ func _ready() -> void:
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return
+	if _mode() == "looks":
+		await _looks()
+		return
 	if _mode() == "far-hits":
 		await _far_hits_guard()
 		return
@@ -96,6 +99,15 @@ func _ready() -> void:
 		return
 	if _mode() == "breaks":
 		await _breaks_clip()
+		return
+	if _mode() == "pry":
+		await _pry_clip()
+		return
+	if _mode() == "take":
+		await _take_clip()
+		return
+	if _mode() == "wake":
+		await _wake_clip()
 		return
 	if _mode() == "rocks":
 		await _rocks_clip()
@@ -144,7 +156,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits | take | wake | pry
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -247,6 +259,342 @@ func _board_clip() -> void:
 	get_tree().quit(0)
 
 
+## Stills (art): each weapon of the first wave in flight, at the hit and while
+## it works, on a real ship through the real hit rules. --looks-out=DIR
+## [--looks-dist=70,300] [--looks-weapons=ion,emp,...] [--looks-shield] [--looks-sheet]
+func _looks() -> void:
+	var out := "/tmp/looks"
+	var dists := [70.0]
+	var weapons := ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"]
+	var shield := "--looks-shield" in OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks-out="):
+			out = a.trim_prefix("--looks-out=")
+		elif a.begins_with("--looks-dist="):
+			dists = Array(a.trim_prefix("--looks-dist=").split(",")).map(func(d): return float(d))
+		elif a.begins_with("--looks-weapons="):
+			weapons = Array(a.trim_prefix("--looks-weapons=").split(","))
+	DirAccess.make_dir_recursive_absolute(out)
+	while LoadingScreen.active != null:
+		await get_tree().process_frame
+	await _clear()
+	var bd := DesignLib.normalize(DesignLib.get_design("Redoubt" if shield else "Ranger"))
+	for c in bd.cells:
+		if c[0] == "hull":
+			c[0] = "ward"
+			break
+	var tid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": tid, "team": 0 if "--looks-blue" in OS.get_cmdline_user_args() else 1, "design": "LookTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	_ship = arena.ships[tid]
+	var blue := "--looks-blue" in OS.get_cmdline_user_args()
+	_hooker = _spawn(1 if blue else 0, "Lancer", Vector3(0, 400, 400), 0.0)
+	var ward: int = _ship.types.find("ward")
+	for i in _ship.types.size():   # its point defence would stop them all
+		if Defs.family(_ship.types[i]) == "pd":
+			_ship.hp[i] = 0.0
+	_ship.team = 0 if blue else 1
+	await _frames(5)
+	_label.text = ""
+	var aim := maxi(0, _ship.seat_of.find("helm"))
+	for i in _ship.types.size():
+		if Defs.family(_ship.types[i]) in ["laser", "cannon"]:
+			aim = i
+	for d: float in dists:
+		_look_from = Vector3(0.75, 0.45, 0.75).normalized() * d
+		if "--looks-sheet" in OS.get_cmdline_user_args():   # for a learn sheet: no HUD, close on the hit
+			_look_to = _ship.cell_pos(aim) * 0.85
+			for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+				n.visible = false
+			Clarity.trails = false   # no hit pins
+		for w: String in weapons:
+			for i in _ship.ion_t.size():
+				_ship.ion_t[i] = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = _ship.shield_arc_hp[a] if shield else 0.0
+				_ship._arc_delay[a] = 0.0 if shield else 60.0
+			_ship.fires = {}
+			_ship.breaches = {}
+			for i in _ship.types.size():
+				if Defs.family(_ship.types[i]) != "pd":
+					_ship.hp[i] = _ship.max_hp[i]
+			_ship._repaint_all()
+			if w == "burning":
+				await _look_burning("%s/burning_%03d" % [out, int(d)])
+				continue
+			if w == "states":
+				await _look_states("%s/states_%03d" % [out, int(d)])
+				continue
+			if w == "touch":
+				await _look_touch("%s/touch_%03d" % [out, int(d)], d)
+				continue
+			if w == "tractor":
+				await _look_tractor("%s/tractor_%03d" % [out, int(d)])
+				continue
+			if w == "beams":
+				await _look_beams(d)
+				continue
+			if w in ["halberd", "halberd2", "array"]:
+				await _look_cut(w, "%s/%s_%03d" % [out, w, int(d)], blue)
+				continue
+			_ship.cooldown[ward] = 0.0 if w == "ward" else 99.0
+			var weapon: String = "firebomb" if w == "ward" else w
+			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
+			var from: Vector3 = to + Vector3(0.9, 0.5, 0.35).normalized() * 45.0
+			var speed := float(Defs.WEAPONS[weapon].speed)
+			if w.begins_with("probe"):   # seen from higher up, told to take the reactor, deep inside
+				_hooker.target_id = _ship.ship_id
+				_hooker.target_module = _ship.types.find("reactor")
+				_look_from = Vector3(0.45, 0.85, 0.5).normalized() * d
+			arena.fire(_hooker, weapon, from, (to - from).normalized() * speed, "")
+			await _secs(22.0 / speed)
+			await _snap("%s/%s_%03d_1flight" % [out, w, int(d)])
+			for f in 600:   # until it lands (rockets start slowly)
+				if arena._projectiles.is_empty():
+					break
+				await _frames(1)
+			for k in 4:
+				await _frames(3)
+				await _snap("%s/%s_%03d_2hit%d" % [out, w, int(d), k])
+			await _secs(1.5)
+			await _snap("%s/%s_%03d_3works" % [out, w, int(d)])
+			if not _ship.hacks.is_empty():   # a probe sits there: waiting, being pulled at, torn off
+				await _secs(Defs.HACK_ON_TIME)
+				await _snap("%s/%s_%03d_4waits" % [out, w, int(d)])
+				for step in [0.5, 0.9]:
+					for h in _ship.hacks:
+						_ship.hacks[h][1] = step
+					await _secs(0.5)
+				await _snap("%s/%s_%03d_5pulled" % [out, w, int(d)])
+				_ship.hacks = {}
+				await _secs(0.6)
+				await _snap("%s/%s_%03d_6torn" % [out, w, int(d)])
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## A suicide bomber: its stripes, the spike's hot edges on the way in, the ram,
+## the armed lamps, three charges going off.
+func _look_touch(path: String, d: float) -> void:
+	_look_from = Vector3(0.75, 0.6, 0.35).normalized() * d
+	_look_at = Vector3(0, 0, 14)
+	var s: Node = _spawn(0, "Bomber", _ship.global_position + Vector3(0, 0, 60), 0.0)
+	_look_at = Vector3(0, 0, 60)
+	await _frames(5)
+	await _snap(path + "_0still")
+	_look_at = Vector3(0, 0, 26)
+	for id in arena.ships:
+		arena.ships[id].inputs = {}
+	s.velocity = Vector3(0, 0, -28)
+	await _secs(0.7)
+	await _snap(path + "_1fast")
+	var hp0: float = Array(_ship.hp).reduce(func(a, b): return a + b, 0.0)
+	for f in 240:
+		s.velocity.z = minf(s.velocity.z, -26.0)
+		await _frames(1)
+		if Array(_ship.hp).reduce(func(a, b): return a + b, 0.0) < hp0:
+			break
+	var touching: Vector3 = s.global_position - _ship.global_position
+	for k in 3:
+		await _secs(0.08)
+		await _snap("%s_2ram%d" % [path, k])
+	s.velocity = Vector3.ZERO
+	await _secs(1.5)
+	# Back against the enemy: that is where a bomber blows itself up.
+	# The seat's own (empty) keys are written every step: hold K just before the picture is drawn.
+	var held := [0.1]
+	var arm := func() -> void:
+		s.global_position = _ship.global_position + touching + Vector3(0, 0, 0.6)
+		s.velocity = Vector3.ZERO
+		s.arming = held[0]
+		TouchFx.tend(s, arena)
+	RenderingServer.frame_pre_draw.connect(arm)
+	await _frames(4)
+	for h: float in [0.1, 0.5, 1.0]:
+		held[0] = h
+		await _frames(4)
+		await _snap("%s_3armed_%03d" % [path, int(h * 100)])
+	RenderingServer.frame_pre_draw.disconnect(arm)
+	s.inputs["helm"] = {"arming": 0.0, "detonate": s._det_seen + 1}
+	for k in 6:
+		await _secs([0.03, 0.08, 0.15, 0.25, 0.3, 1.5][k])
+		await _snap("%s_4blast%d" % [path, k])
+	_look_at = Vector3.ZERO
+
+
+## A blade that sweeps beside a column that stays, on two ships at that distance:
+## record it with --write-movie. The Halberd fires every 3 s, the array for 8 s.
+func _look_beams(d: float) -> void:
+	_look_from = Vector3(0.0, 0.7, 0.7).normalized() * d
+	_look_at = Vector3(20, 0, 0)
+	var two: Node = _spawn(1, "Ranger", _ship.global_position + Vector3(95, 0, 0), 0.0)
+	var guns := []
+	for k in 2:
+		var on: Node = [_ship, two][k]
+		for a in on.shield_arc_hp.size():
+			on.shield_arc_hp[a] = 0.0
+			on._arc_delay[a] = 60.0
+		var s: Node = _spawn(0, ["Halberdier", "Prism"][k], on.global_position + Vector3(-55, 8, 0), 0.0)
+		s.look_at(on.global_position)
+		var i: int = s.types.find(["halberd", "aperture"][k])
+		s.seat_of[i] = "helm"
+		guns.append([s, i])
+	await _secs(1.0)
+	guns[1][0].array_mod = guns[1][1]
+	guns[1][0].array_on = true
+	for k in 3:
+		var h: Node = guns[0][0]
+		ShipSystems._fire_halberd(h, guns[0][1], -h.global_basis.z, Defs.WEAPONS.halberd, arena)
+		await _secs(3.0)
+	guns[1][0].array_on = false
+	await _secs(2.0)
+
+
+## Our beam array burns the ship whose tractor holds us: from the side and as
+## the gunner sees it, pulling, then pushing.
+func _look_tractor(path: String) -> void:
+	var s: Node = _spawn(0, "Prism", _ship.global_position + Vector3(-20, 6, 80), 0.0)
+	s.look_at(_ship.global_position)
+	await _secs(0.5)
+	var i: int = s.types.find("aperture")
+	s.seat_of[i] = "helm"
+	var from: int = _ship.types.find("reactor")
+	var hold := func() -> void:
+		_ship.tractor_on = "ship:%d" % s.ship_id
+		_ship.tractor_mod = from
+		_ship.tractor_time = 5.0
+	get_tree().physics_frame.connect(hold)
+	var d := _look_from.length()
+	var gap: Vector3 = s.global_position - _ship.global_position
+	for step in ["0alone", "1both", "2push", "3pushalone"]:
+		_ship.inputs[_ship.seat_of[from]] = {"tractor": 1.0 if step.contains("push") else -1.0}
+		s.array_mod = i
+		s.array_on = step in ["1both", "2push"]
+		for view in ["side", "seat"]:
+			var eye: Vector3 = s.to_global(s.cell_pos(i) + Vector3(1.5, 3.5, 4.0))
+			_look_at = gap * 0.5 if view == "side" else Vector3.ZERO
+			_look_from = Vector3(0.8, 0.5, 0.2).normalized() * d if view == "side" else eye - _ship.global_position
+			await _secs(0.5)
+			await _snap("%s_%s_%s" % [path, step, view])
+	get_tree().physics_frame.disconnect(hold)
+	_ship.tractor_on = ""
+
+
+## The hidden weapons that cut: a Halberd or a beam array on a real ship at that
+## distance fires at ours. --looks-weapons=halberd,array
+func _look_cut(w: String, path: String, blue: bool) -> void:
+	var s: Node = _spawn(1 if blue else 0, "Halberdier" if w.begins_with("halberd") else "Prism", Vector3(0, 400, 0), 0.0)
+	var dir := Vector3(0.9, 0.5, 0.35).normalized()
+	if "--looks-shield" in OS.get_cmdline_user_args():
+		dir = _ship.global_basis * _ship.arc_dir(0)   # into the shield: one layer, or two for halberd2
+		dir = (dir + Vector3.UP * 0.35).normalized()
+		for k in _ship.shield_arc_hp.size():
+			_ship.shield_arc_hp[k] = Defs.SHIELD_LAYER * (1.9 if w != "halberd" else 0.8)
+	w = w.trim_suffix("2")
+	s.global_position = _ship.global_position + dir * 45.0
+	s.look_at(_ship.global_position)
+	await _frames(5)
+	var i: int = s.types.find("halberd" if w == "halberd" else "aperture")
+	s.seat_of[i] = "helm"   # aims where the ship points
+	s.cooldown[i] = Defs.WEAPONS[w].charge * 0.5
+	_look_at = dir * 20.0
+	_look_from = (dir.cross(Vector3.UP).normalized() * -0.8 + Vector3.UP * 0.6 + dir * 0.1).normalized() * _look_from.length()
+	await _frames(3)
+	await _snap(path + "_0charging")
+	if w == "halberd":
+		ShipSystems._fire_halberd(s, i, -dir, Defs.WEAPONS.halberd, arena)
+		for k in 4:
+			await _secs(0.14)
+			await _snap("%s_1sweep%d" % [path, k])
+		for k in 3:
+			await _secs([0.3, 0.8, 2.6][k])
+			await _snap("%s_2cut%d" % [path, k])
+	else:
+		s.array_mod = i
+		s.array_on = true
+		for k in 5:
+			await _secs([0.1, 0.5, 1.5, 3.0, 3.5][k])
+			await _snap("%s_1burn%d" % [path, k])
+		if "--looks-sheet" in OS.get_cmdline_user_args():   # close on the array: glowing, then blown up
+			_look_at = s.global_position - _ship.to_global(_look_to) - s.global_basis.z * 5.0
+			_look_from = (s.global_basis.x * 0.8 + s.global_basis.y * 0.7 - s.global_basis.z * 0.5).normalized() * 17.0
+			s.array_heat = 90.0
+			await _secs(0.4)
+			await _snap(path + "_3hot")
+			ShipSystems.array_explode(s, i, arena)
+			for k in 4:
+				await _secs(0.12)
+				await _snap("%s_4blown%d" % [path, k])
+		s.array_on = false
+		await _secs(2.0)
+		await _snap(path + "_2after")
+		for h in [2.0, 17.0, 42.0, 57.0, 77.0, 97.0]:   # the glow beside the number the gunner reads
+			s.array_heat = h
+			_label.text = "heat %d%%" % h
+			await _secs(0.05)
+			await _snap("%s_3heat%02d" % [path, h])
+		_label.text = ""
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+	await _frames(2)
+	_look_at = Vector3.ZERO
+
+
+## Fires and breaches from any cause, seen from outside: a few of each in rooms
+## all over the ship, then the same ship a while later with the air gone.
+func _look_burning(path: String) -> void:
+	var rooms: Array = Interior.tiles(_ship).keys()
+	rooms = rooms.filter(func(t): return Interior.walkable(_ship, t))
+	await _snap(path + "_0before")
+	Hazards._set_fire(_ship, rooms[0], 1.0)
+	await _secs(1.5)
+	await _snap(path + "_1one_fire")
+	for k in 3:
+		Hazards._set_fire(_ship, rooms[(k + 1) * rooms.size() / 4], 1.0)
+	_ship.breaches = {rooms[rooms.size() / 2 + 1]: 0.0, rooms[rooms.size() - 1]: 0.0}
+	await _secs(1.5)
+	await _snap(path + "_2many")
+	_ship.fires = {}
+	for t in _ship.breaches:
+		_ship.air[t] = 0.0
+	await _secs(1.5)
+	await _snap(path + "_3air_gone")
+
+
+## The three dark parts side by side, nearest first: no control (or power),
+## switched off by an EMP, broken. They must never be mixed up.
+func _look_states(path: String) -> void:
+	var row := []
+	for i in _ship.types.size():
+		if Defs.family(_ship.types[i]) == "thruster":
+			row.append(i)
+	row.sort_custom(func(a, b): return _ship.cells[a].x + _ship.cells[a].z > _ship.cells[b].x + _ship.cells[b].z)
+	print("states: parts ", row.map(func(i): return _ship.cells[i]))
+	ShipSystems.ion(_ship, row[1], 6.0)
+	_ship.set_module_hp(row[2], 0.0)
+	for shot in ["_0now", "_1later"]:
+		await _secs(2.0)
+		await get_tree().process_frame
+		_ship.online[row[0]] = 0
+		_ship._paint(row[0])
+		await _snap(path + shot)
+
+
+var _look_from := Vector3.ZERO
+var _look_at := Vector3.ZERO   # off its middle, in the world
+var _look_to := Vector3.ZERO   # a spot of the ship, in its own frame
+
+
+func _secs(t: float) -> void:
+	await _frames(maxi(1, int(t * Engine.physics_ticks_per_second)))
+
+
+func _snap(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path + ".png")
+	print("LOOK %s: %d draw calls" % [path.get_file(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+
+
 ## Sound check: ion, EMP, stun EMP, fire and breach bombs and the bomb ward. Real
 ## shots from a real ship through the game's own hit rules, heard first from the
 ## far end of the ship they hit, then from the ship that fired.
@@ -283,7 +631,10 @@ func _wave1_clip() -> void:
 			if Defs.MODULES[own.types[i]].has("weapon"):
 				Sfx.weapon(own.types[i], own.to_global(own.cell_pos(i)), 2.0)
 		await _phase("volley (level reference)", {}, 1.5)
+		var only := Array(OS.get_cmdline_user_args()).filter(func(a): return a.begins_with("--wave1-only="))
 		for w in ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"]:
+			if only and not w in only[0].get_slice("=", 1).split(","):
+				continue
 			_ship.shield_hp = 0.0
 			for a in _ship.shield_arc_hp.size():
 				_ship.shield_arc_hp[a] = 0.0
@@ -782,6 +1133,132 @@ func _breaks_clip() -> void:
 	get_tree().quit(0)
 
 
+## Sound check: a ship being taken, broken off once and completed once, heard by
+## a taker at its helm, by one at the far end, and by an owner fighting elsewhere.
+func _take_clip() -> void:
+	var peer := 990
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["helm", "far", "owner"]:
+		await _clear()
+		_ship = _spawn(1, "Siege Barge", Vector3(0, 400, -60), 0.0)
+		_hooker = _spawn(1, "Lancer", Vector3(30, 400, 40), 0.0)
+		await _frames(5)
+		var helm: Vector3 = _ship.cell_pos(maxi(0, _ship.seat_of.find("helm")))
+		var ear := helm
+		if part == "far":
+			for i in _ship.types.size():
+				if _ship.cell_pos(i).distance_to(helm) > ear.distance_to(helm):
+					ear = _ship.cell_pos(i)
+			print("BOARDCLIP far listener %.0f m away" % ear.distance_to(helm))
+		arena.set_meta("snd_ear", ear)
+		arena.set_meta("snd_mine", _hooker.ship_id if part == "owner" else _ship.ship_id)
+		arena.set_meta("snd_team", 1 if part == "owner" else 0)
+		var words: String = {"helm": "you are taking it, at its helm", "far": "you are with the takers, at the far end", "owner": "it is yours, you fight in another ship"}[part]
+		for done in [false, true]:
+			for i in _hooker.types.size():
+				if Defs.MODULES[_hooker.types[i]].has("weapon"):
+					Sfx.weapon(_hooker.types[i], _hooker.to_global(_hooker.cell_pos(i)), 2.0)
+			mark.call("%s: volley" % part)
+			await _phase(words, {}, 1.5)
+			mark.call("%s: take starts" % part)
+			arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": _ship.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "capture": {"ship": _ship.ship_id, "need": 20.0}}
+			for sec in (20 if done else 8):
+				if sec == 15:
+					mark.call("%s: last five seconds" % part)
+				if part == "owner" and sec % 3 == 2:
+					for i in _hooker.types.size():
+						if Defs.MODULES[_hooker.types[i]].has("weapon"):
+							Sfx.weapon(_hooker.types[i], _hooker.to_global(_hooker.cell_pos(i)), 2.0)
+				await _phase("TAKING A SHIP %d s: %s" % [sec + 1, words], {}, 1.0)
+			mark.call("%s: %s" % [part, "taken" if done else "broken off"])
+			arena.crew[peer].erase("capture")
+			if done:
+				_ship.team = 0
+			await _phase("%s: %s" % ["TAKEN" if done else "BROKEN OFF", words], {}, 3.0)
+		arena.crew.erase(peer)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: boarders break a locked door, heard from the seat beside it and
+## from the far end of a big ship; once they give up, once they get through.
+func _pry_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	_ship = _spawn(0, "Siege Barge", Vector3(0, 400, -60), 0.0)
+	_hooker = _spawn(1, "Lancer", Vector3(30, 400, 40), 0.0)
+	await _frames(10)
+	var door: Vector4i = _ship.doors.keys().filter(func(k): return not ShipInterior.is_hatch(k))[0]
+	var at := ShipInterior.tile_center(ShipInterior.door_tiles(door)[0])
+	var far := at
+	for i in _ship.types.size():
+		if _ship.cell_pos(i).distance_to(at) > far.distance_to(at):
+			far = _ship.cell_pos(i)
+	arena.set_meta("snd_mine", _ship.ship_id)
+	for part in ["near", "far"]:
+		arena.set_meta("snd_ear", at + Vector3(3, 0, 0) if part == "near" else far)
+		var words := "you are 3 m from it" if part == "near" else "you are %.0f m from it" % far.distance_to(at)
+		mark.call("%s: volley" % part)
+		for i in _hooker.types.size():
+			if Defs.MODULES[_hooker.types[i]].has("weapon"):
+				Sfx.weapon(_hooker.types[i], _hooker.to_global(_hooker.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 2.0)
+		for through in [false, true]:
+			_ship.doors[door] = ShipInterior.DOOR_CLOSED
+			mark.call("%s: breaking a locked door" % part)
+			for pc in 20:
+				_ship.door_work = {door: [pc * 5, true]}
+				await _phase("A LOCKED DOOR IS BEING BROKEN %d%%: %s" % [pc * 5, words], {}, 0.25)
+			if through:
+				_ship.doors[door] = ShipInterior.DOOR_BROKEN
+			_ship.door_work = {}
+			mark.call("%s: %s" % [part, "through" if through else "gave up"])
+			await _phase(("THROUGH: " if through else "GAVE UP: ") + words, {}, 1.5)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: the last seconds of a wait, then waking at a medbay and at a
+## clone cockpit, yourself and a crewmate 8 m away.
+func _wake_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var me := multiplayer.get_unique_id()
+	for design in ["Vanguard", "Mosquito"]:
+		await _clear()
+		_ship = _spawn(0, design, Vector3(0, 400, -45), 0.0)
+		await _frames(5)
+		var at := "CLONE COCKPIT" if Respawn.clone_cockpit(_ship) else "MEDBAY"
+		arena.set_meta("snd_mine", _ship.ship_id)
+		mark.call("%s: volley" % at)
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 1.5)
+		for who in [me, 990]:
+			var c := {"team": 0, "ship": _ship.ship_id if who == 990 else 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 4.0, "carry": 0, "item": {}}
+			arena.crew[who] = c
+			mark.call("%s: %s waits" % [at, "you" if who == me else "crewmate"])
+			for h in 8:
+				if who == me:
+					c["rs"] = {"to": _ship.ship_id, "st": "cool", "n": 0, "eta": 4.0 - h * 0.5}
+				await _phase("%s: %s" % [at, "your last seconds of waiting" if who == me else "a crewmate waits"], {}, 0.5)
+			c.erase("rs")
+			c.dead = 0.0
+			c.ship = 0
+			c.walk = _ship.ship_id
+			if who == 990:
+				var st: int = Respawn.station(_ship).part
+				arena.set_meta("snd_ear", _ship.cell_pos(st) + Vector3(8, 0, 0))
+			mark.call("%s: %s wakes" % [at, "you" if who == me else "crewmate"])
+			await _phase("%s: %s" % [at, "you wake" if who == me else "a crewmate wakes 8 m away"], {}, 3.0)
+		arena.crew.erase(990)
+		arena.crew.erase(me)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
 ## Sound check: shots cracking on an asteroid (near and further off), your ship
 ## running into one, a wormhole transit and a tangle's throat. Volleys = level reference.
 func _rocks_clip() -> void:
@@ -972,6 +1449,12 @@ func _process(_delta: float) -> void:
 		var side: Vector3 = (_ship.global_position - _hooker.global_position).cross(Vector3.UP).normalized()
 		_cam.global_position = mid + side * (gap * 0.9 + 40.0) + Vector3.UP * (gap * 0.3 + 15.0)
 		_cam.look_at(mid, Vector3.UP)
+		return
+	if m == "looks":
+		_cam.fov = 45.0
+		var to: Vector3 = _ship.to_global(_look_to) + _look_at
+		_cam.global_position = to + _look_from
+		_cam.look_at(to, Vector3.UP)
 		return
 	var want: Vector3 = _ship.global_position + b.z * 34.0 + b.x * 22.0 + b.y * 12.0
 	_cam.global_position = want
