@@ -196,6 +196,11 @@ func _draw() -> void:
 	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
 	var acts: Array = info.get("acts", [])
+	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
+	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
+	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
+	acts = place_danger(acts, _danger_top)
+	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
 	# (own ship map left, supply strip right), never under them.
@@ -211,7 +216,7 @@ func _draw() -> void:
 			hi = minf(hi, b.position.x - 10.0)
 	for k in range(acts.size() - 1, -1, -1):
 		var a: Array = acts[k]
-		_action(vs.x * 0.5, by, a[0], a[1], k == 0, lo, hi)
+		_action(vs.x * 0.5, by, a[0], a[1], k == plain0, lo, hi)
 		by -= 32.0
 
 
@@ -381,6 +386,35 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 	return w
 
 
+## The fire row stands out (vision 23 Dec: amber plate, fire symbol) and its
+## arrival never moves another prompt. The stack grows upward from the bottom:
+## a fire takes over the fix row's place when there was one, else it stands on
+## top of the stack, where nothing has to make room.
+var _danger_top := false
+var _had_fix := false
+const DANGER_ICON := 26.0
+const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
+
+
+static func is_danger_row(what: String) -> bool:
+	return what.begins_with("PUT OUT THE FIRE")
+
+
+static func is_fix_row(key: String) -> bool:
+	return key.to_lower().begins_with("hold ")
+
+
+## Decided once, as the fire row appears; kept until it is gone.
+static func danger_on_top(was: bool, now: bool, had_fix: bool) -> bool:
+	return now and (was or not had_fix)
+
+
+static func place_danger(acts: Array, top: bool) -> Array:
+	if not top:
+		return acts
+	return acts.filter(func(a): return is_danger_row(str(a[1]))) + acts.filter(func(a): return not is_danger_row(str(a[1])))
+
+
 ## One action: [key] what it does, centred; the first one is brightest.
 func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 0.0, hi := 1.0e9) -> void:
 	if Clarity.dialog_open():
@@ -416,7 +450,14 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	# A solid plate, rows closed up (QA r11: big floor icons showed through
 	# the prompts and between them).
 	var bg := Rect2(x - 8.0, y - 21.0, w + 16.0, 31.0)
-	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
+	if is_danger_row(what):
+		bg = bg.grow_side(SIDE_LEFT, DANGER_ICON)
+		draw_rect(bg, DANGER_PLATE)
+		draw_rect(bg, COL.fire, false, 2.0)
+		if _tex.has("fire"):
+			draw_texture_rect(_tex.fire, Rect2(bg.position + Vector2(6, 5), Vector2(21, 21)), false, Color.WHITE)
+	else:
+		draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
 	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
 	for i in segs.size():

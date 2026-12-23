@@ -783,6 +783,8 @@ const NEAR_BREAK := 0.3
 
 
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
+	if ship.get("_hulk") != null:
+		return   # a wreck has no weak points (art, 23 Dec)
 	var px := _tile_px(i, ship)
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	var small := px < 14.0
@@ -897,7 +899,9 @@ func _knows_medbay(s: Node) -> bool:
 func _station_mark(s: Node, off_screen := false) -> Array:
 	if s == null:
 		return []
-	var a := 1.0 if off_screen else StationMark.alpha(_tile_px(0, s))
+	# Your target shows it at every range (vision 23 Dec: the lock ring lay
+	# over the tank long before the mark came); others fade in with distance.
+	var a := 1.0 if off_screen or (mine != null and mine.target_id == s.ship_id) else StationMark.alpha(_tile_px(0, s))
 	if a <= 0.0:
 		return []
 	var st := StationMark.state(arena, s)
@@ -960,7 +964,7 @@ func _brackets(font: Font) -> void:
 		var n := cards.find(s)
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
-		_mark_label(font, p, r, "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14, s)
+		_mark_label(font, p, r, "%s %d m" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14, s)
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), Clarity.strength(s))
 
 
@@ -1143,7 +1147,7 @@ func _simple_marks(font: Font) -> void:
 				# The line from you to your target: where it is from you.
 				if me_p != null:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
-				var tt := "TARGET  %s  %d m" % [s.display_name(), dist]
+				var tt := "%s  %s  %d m" % [Clarity.target_word(s), s.display_name(), dist]
 				var sm := _station_mark(s)
 				var mw := StationMark.width(20) if not sm.is_empty() else 0.0
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + mw
@@ -1213,7 +1217,7 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("TARGET %s %d m" % [s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
+			var txt := ("%s %s %d m" % [Clarity.target_word(s), s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
 			var named: bool = is_t or s.team != mine.team
 			var fsz := 18 if is_t else 13
 			var sm := _station_mark(s, true)
@@ -1248,7 +1252,7 @@ func _simple_card(font: Font) -> void:
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))   # title strip: red name on dark, not grey (vision r11b)
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
-	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
+	var title := "%s%s   %d m%s" % [Clarity.target_word(s) + "  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
 	# the class word goes first, then the type shrinks; the distance stays.
 	var tfs := 18
@@ -1407,7 +1411,7 @@ func _card(c: int, font: Font) -> void:
 		bg = bg.lightened(0.15)
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
 	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
-	var title: String = "%d  %s%s" % [c + 1, "TARGET  " if locked else "", s.display_name()]
+	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked else "", s.display_name()]
 	_label(font, hr.position + Vector2(14, 24), title, Clarity.TARGET if locked else Clarity.glow(s.team), 20)
 	if not locked:
 		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
@@ -1602,7 +1606,6 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	# Line of fire: a soft wedge from the edge onto the target.
 	var side := dir.orthogonal() * maxf(10.0, _tile_px(i, s) * s.radius * 0.45)
 	draw_colored_polygon(PackedVector2Array([edge, tc + side, tc - side]), Color(col, 0.06))
-	_dash_line(edge, tc + dir * (_tile_px(i, s) * s.radius * 0.9), Color(col, 0.55), 1.5)
 	# The arrow and label, pointing out toward your ship.
 	var tip := edge
 	var back := edge - dir * 18.0
@@ -1617,6 +1620,15 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 		lp.y = tip.y - 14.0
 	lp.x = clampf(lp.x, area.position.x, area.end.x - lw)
 	lp.y = clampf(lp.y, area.position.y + 12.0, area.end.y)
+	# The dashes start past the label (one showed inside it: "YOU .800 m").
+	var lr := Rect2(lp + Vector2(-4.0, -15.0), Vector2(lw + 8.0, 21.0))
+	var from := edge
+	var to: Vector2 = tc + dir * (_tile_px(i, s) * s.radius * 0.9)
+	for k in 40:
+		var q := edge.lerp(to, k / 40.0)
+		if lr.has_point(q):
+			from = edge.lerp(to, (k + 1) / 40.0)
+	_dash_line(from, to, Color(col, 0.55), 1.5)
 	_label(font, lp, label, col, 15)
 
 

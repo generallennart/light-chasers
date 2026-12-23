@@ -929,6 +929,9 @@ func _flush() -> void:
 		for k in 3:
 			for sx in [0.0, 1.0, -1.0]:
 				tries.append(Vector2(sx * (w * 0.5 + 18.0), -k * (sz + 9.0)))
+		# Under a panel's lower edge there is only room below.
+		for k in range(1, 4):
+			tries.append(Vector2(0.0, k * (sz + 9.0)))
 		if body.has_area():
 			# Just clear of your figure: door side, below, then the far side.
 			var lx: float = e[2].x - w / 2.0

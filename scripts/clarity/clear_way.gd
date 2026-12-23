@@ -1,0 +1,447 @@
+class_name ClearWay
+## CLEAR WAY (vision plan PASS 23 Dec, HUD agreed the placement): when a
+## region stops the cruise (dust ahead) or holds it to a crawl for a few
+## seconds (rock ring, burning disc, the wind going inward), one warm arrow
+## shows the way round: the first turning point of a route on a grid of what
+## holds a cruise in this system (GalaxyGen.route_len's own grid is too
+## coarse here: beside a cloud it found no way, and a straight line went
+## through the dust).
+## Goal order: the live objective (or its gate), the gate the nose or the
+## heading points at, else the far side of the region along the heading
+## ("out of the dust"). Client side, from synced positions; body_warn draws
+## the arrow, galaxy_hud the dashed map line.
+
+const COL := Color("f0c080")       # way-back family (body_warn._draw_home)
+const CRAWL_DELAY := 3.0           # s of crawl before the arrow shows
+const NEXT_M := 300.0              # move on to the next point this close
+const EVERY := 1.0                 # s between route updates
+const GATE_COS := 0.82             # nose / heading within ~35 deg of a gate
+const LINGER := 20.0               # s it stays after the key is let go (time to turn)
+const OFF_WAY := 6.0               # s flying another way before it gives up
+const N := 128                     # grid cells across the play disc
+const BUILD_MS := 1.5              # ms of a frame spent on the grid (ready before it is needed)
+const COST_IN := 40.0              # a blocked cell costs this many free ones: only where no way round exists
+const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where there is room
+## Plate words: round what is ahead, or out of what you are in (a ring, a
+## disc and a wind only slow a ship that is already inside).
+const ROUND := {"dust": "around the dust", "soot": "around the soot"}
+const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
+	"disc": "out of the burning disc", "wind": "out of the stellar wind"}
+## The region's name in the stop and crawl lines (same kind as the plate).
+const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "disc": "burning disc", "wind": "stellar wind"}
+
+static var active := false
+static var kind := ""              # dust / soot / ring / disc / wind
+static var crawl := false          # cruise slowed (not stopped)
+static var inside := false         # you are in the region now
+static var point := Vector3.ZERO   # world: where the arrow points now
+static var goal := Vector3.ZERO    # world: where the way leads
+static var goal_kind := ""         # goal / gate / out
+static var path: Array = []        # world points, ship first (map line)
+static var sys_id := -1
+static var _next := 0.0
+static var _crawl_t := -1.0
+static var _off_t := -1.0
+static var _seen := -100.0
+static var shot := ""              # dev still: this region kind holds the cruise
+
+
+static func plate() -> String:
+	if not active:
+		return ""
+	return "CLEAR WAY · " + str((OUT if inside or goal_kind == "out" else ROUND).get(kind, "around it"))
+
+
+## Status line while the cruise crawls (the stop has its own note).
+static func crawl_line() -> String:
+	if not active or not crawl:
+		return ""
+	return "CRUISE SLOWED: %s. Clear way: follow the arrow" % NAME.get(kind, kind)
+
+
+static func clear() -> void:
+	active = false
+	kind = ""
+	crawl = false
+	path = []
+
+
+## What is holding the cruise: "" or a region kind. Stopped by dust (the
+## note is set by systems._step_dust), or crawling for CRAWL_DELAY s.
+static func why(g, ship: Node) -> Array:
+	var sid: int = g.ship_system(ship)
+	var sy: Dictionary = g.system(sid)
+	if sy.is_empty():
+		return ["", false]
+	var local: Vector3 = ship.global_position - sy.offset
+	if shot != "":
+		return [shot, shot not in ["dust", "soot"]]
+	# (The note stays while the key is held, also once the cruise runs again.)
+	if ShipSystems.is_dust_note(ship.jump_note) and ship.cruise_state != 2:
+		return ["soot" if str(sy.get("type", "")) == "carbon_star" else "dust", false]
+	if not ship.get("cruise"):
+		_crawl_t = -1.0
+		return ["", false]
+	var k := ""
+	if not Phenomena.burn_ring_at(sy, local).is_empty():
+		k = "disc"
+	elif g.get("belts") and g.belts.in_disc_ring(sid, local):
+		k = "ring"
+	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
+		k = "wind"
+	if k == "":
+		_crawl_t = -1.0
+		return ["", false]
+	var now := Defs.game_time()
+	if _crawl_t < 0.0:
+		_crawl_t = now
+	return [k if now - _crawl_t >= CRAWL_DELAY else "", true]
+
+
+## Free again but not round it yet: the arrow stays while you turn, and while
+## you cruise from corner to corner. It goes once the goal lies straight
+## ahead of you, or when you fly another way for OFF_WAY s.
+static func _still_following(ship: Node, now: float) -> bool:
+	if crawl and not ship.get("cruise"):
+		return now - _seen < LINGER
+	if path.size() <= 2:
+		return false
+	if not ship.get("cruise"):
+		_off_t = -1.0
+		return now - _seen < LINGER
+	_seen = now
+	var to: Vector3 = (point - ship.global_position) * Vector3(1, 0, 1)
+	var v: Vector3 = (ship.velocity as Vector3) * Vector3(1, 0, 1)
+	if v.length() < 20.0 or v.normalized().dot(to.normalized()) > 0.5:
+		_off_t = -1.0
+	elif _off_t < 0.0:
+		_off_t = now
+	return _off_t < 0.0 or now - _off_t < OFF_WAY
+
+
+static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: float) -> bool:
+	match k:
+		"dust", "soot":
+			return Phenomena.grit_at(sy, local, t)
+		"ring":
+			return g.get("belts") != null and g.belts.in_disc_ring(sid, local)
+		"disc":
+			return not Phenomena.burn_ring_at(sy, local).is_empty()
+		"wind":
+			return Phenomena.in_shell_wind(sy, local)
+	return false
+
+
+## Per frame from body_warn (cheap: the route is redone every EVERY s).
+static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
+	var g = arena.get("galaxy") if arena else null
+	if g == null or ship == null or not is_instance_valid(ship) or not g.has_method("ship_system"):
+		clear()
+		return
+	var sid0: int = g.ship_system(ship)
+	var sy0: Dictionary = g.system(sid0)
+	if sy0.is_empty() or not sy0.has("features"):
+		clear()
+		return
+	var w: Array = why(g, ship)
+	# Ready before it is needed; faster once the cruise is held.
+	var ready: bool = build(g, sid0, sy0, g.phenomena.clock() if g.get("phenomena") else 0.0, BUILD_MS if w[0] == "" else BUILD_MS * 4.0)
+	var now := Defs.game_time()
+	if w[0] != "":
+		_seen = now
+		_off_t = -1.0
+	elif active and sys_id == sid0 and _still_following(ship, now):
+		w = [kind, crawl]
+	else:
+		clear()
+		return
+	if not ready:
+		return
+	var sid: int = sid0
+	var sy: Dictionary = sy0
+	var off: Vector3 = sy.offset
+	var local: Vector3 = ship.global_position - off
+	var t: float = g.phenomena.clock() if g.get("phenomena") else 0.0
+	if active and kind == w[0] and sys_id == sid and not force:
+		# Close to the turning point: on to the next one (no wait).
+		if (point - ship.global_position).length() < NEXT_M and path.size() > 2:
+			_next = 0.0
+		if now < _next:
+			return
+	_next = now + EVERY
+	# The way bends off, so the nose leaves the goal: it is kept while the
+	# arrow is up (a main goal, the Core, may still move or replace it).
+	var kept: bool = active and sys_id == sid and goal_kind in ["gate", "out"]
+	kind = w[0]
+	crawl = w[1]
+	sys_id = sid
+	inside = crawl or blocked(g, kind, sy, sid, local, t)
+	# The goal.
+	var gl = _goal_of(g, ship, sid, sy, hud)
+	var gpos: Vector3
+	if kept and (gl == null or gl[1] != "goal"):
+		gpos = goal - off
+	elif gl != null:
+		gpos = gl[0] - off
+		goal_kind = gl[1]
+	else:
+		gpos = _far_side(g, ship, sid, sy, local, t)
+		goal_kind = "out"
+	gpos.y = local.y
+	goal = gpos + off
+	var pts := _route(g, sid, sy, local, gpos, t)
+	for i in pts.size():
+		pts[i] = Vector3(pts[i].x, local.y, pts[i].z)
+	var best := 1
+	if (pts[1] as Vector3).distance_to(local) < NEXT_M and pts.size() > 2:
+		best = 2
+	point = (pts[best] as Vector3) + off
+	path = [ship.global_position]
+	for i in range(best, pts.size()):
+		path.append((pts[i] as Vector3) + off)
+	active = true
+
+
+## The grid of a system: 1 where any region holds a cruise (all kinds, so a
+## way round the dust never leads into a ring), built a little per frame.
+static var _grid_key := ""
+static var _mask := PackedByteArray()
+static var _grid_i := 0
+static var _kinds: Array = []
+static var _grid: AStarGrid2D = null
+
+
+static func _cell(sy: Dictionary) -> float:
+	return GalaxyGen.radius_of(sy) * 2.2 / N
+
+
+static func _to_cell(sy: Dictionary, p: Vector3) -> Vector2i:
+	var c := _cell(sy)
+	return Vector2i(clampi(int(p.x / c + N * 0.5), 0, N - 1), clampi(int(p.z / c + N * 0.5), 0, N - 1))
+
+
+static func _at_cell(sy: Dictionary, c: Vector2i) -> Vector3:
+	return Vector3((c.x + 0.5 - N * 0.5) * _cell(sy), 0.0, (c.y + 0.5 - N * 0.5) * _cell(sy))
+
+
+## The region kinds a system has at all (the others need no test).
+static func kinds_in(sy: Dictionary) -> Array:
+	var out: Array = []
+	for f in sy.features:
+		var k := ""
+		if Phenomena.grit_cloud(sy, f):
+			k = "dust"
+		elif f.get("burn", false):
+			k = "disc"
+		elif f.get("disc_ring", false):
+			k = "ring"
+		elif f.get("shell", false):
+			k = "wind"
+		if k != "" and not k in out:
+			out.append(k)
+	return out
+
+
+## True when the grid of this system is ready.
+static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
+	var key := "%d|%d" % [g.get_instance_id(), sid]
+	if key != _grid_key:
+		_grid_key = key
+		_mask.resize(N * N)
+		_mask.fill(0)
+		_grid_i = 0
+		_grid = null
+		_kinds = kinds_in(sy)
+	if _grid != null:
+		return true
+	var t0 := Time.get_ticks_usec()
+	while _grid_i < N * N:
+		var p := _at_cell(sy, Vector2i(_grid_i % N, _grid_i / N))
+		if _in_any(g, sid, sy, p, t):
+			_mask[_grid_i] = 1
+		_grid_i += 1
+		if _grid_i % 16 == 0 and Time.get_ticks_usec() - t0 > ms * 1000.0:
+			return false
+	var R := GalaxyGen.radius_of(sy)
+	# Clear of the star, a hole or a pair of them, and of their heat.
+	var lo := maxf(GalaxyGen.inner_orbit(sy) * 0.6, GalaxyGen.star_reach(sy) * 1.3)
+	_grid = AStarGrid2D.new()
+	_grid.region = Rect2i(0, 0, N, N)
+	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
+	_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_grid.update()
+	for z in N:
+		for x in N:
+			var c := Vector2i(x, z)
+			var rho := _at_cell(sy, c).length()
+			if rho > R * 1.08 or rho < lo:
+				_grid.set_point_solid(c)
+			elif _mask[z * N + x] == 1:
+				_grid.set_point_weight_scale(c, COST_IN)
+			else:
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var q := c + d
+					if q.x >= 0 and q.y >= 0 and q.x < N and q.y < N and _mask[q.y * N + q.x] == 1:
+						_grid.set_point_weight_scale(c, COST_NEAR)
+						_mask[z * N + x] = 2
+						break
+	return true
+
+
+## Local points a .. b round the regions, straight stretches pulled tight.
+static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
+	var ca := _to_cell(sy, a)
+	var cb := _to_cell(sy, b)
+	# An end by the star or past the rim still counts as a place to be.
+	var sa := _grid.is_point_solid(ca)
+	var sb := _grid.is_point_solid(cb)
+	_grid.set_point_solid(ca, false)
+	_grid.set_point_solid(cb, false)
+	var ids := _grid.get_id_path(ca, cb, true)
+	_grid.set_point_solid(ca, sa)
+	_grid.set_point_solid(cb, sb)
+	var raw: Array = [a]
+	for k in range(1, ids.size() - 1):
+		raw.append(_at_cell(sy, ids[k]))
+	raw.append(b)
+	var out: Array = [a]
+	var at := 0
+	if _in_any(g, sid, sy, a, t):
+		# In it: straight to where the way leaves it, not slantwise through.
+		for k in range(1, raw.size()):
+			var c := _to_cell(sy, raw[k])
+			if _mask[c.y * N + c.x] != 1 or k == raw.size() - 1:
+				out.append(raw[k])
+				at = k
+				break
+	while at < raw.size() - 1:
+		var to := at + 1
+		# With a cell of margin; in a narrow gap, without.
+		for wide in [true, false]:
+			while to + 1 < raw.size() and _seg_clear(g, sid, sy, raw[at], raw[to + 1], t, wide):
+				to += 1
+			if to > at + 1:
+				break
+		out.append(raw[to])
+		at = to
+	return out
+
+
+## Straight a -> b clear? Your own cell may count as blocked although you
+## stand beside the cloud (a cell is over a kilometre), so until the line
+## first reaches a free cell the true shapes decide.
+static func _seg_clear(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float, wide: bool) -> bool:
+	var n := maxi(int(a.distance_to(b) / _cell(sy) * 4.0), 2)
+	var lead := true
+	for i in range(1, n + 1):
+		var q := a.lerp(b, float(i) / n)
+		var c := _to_cell(sy, q)
+		var m: int = _mask[c.y * N + c.x]
+		if _grid.is_point_solid(c):
+			return false
+		if m == 0 or (m == 2 and not wide):
+			lead = false
+		elif not lead:
+			return false
+		elif m == 1 and _in_any(g, sid, sy, q, t):
+			return false
+	return true
+
+
+static func _in_any(g, sid: int, sy: Dictionary, p: Vector3, t: float) -> bool:
+	for k: String in _kinds:
+		if blocked(g, k, sy, sid, p, t):
+			return true
+	return false
+
+
+## Share of the way still ahead that lies in a region (guards).
+static func share_blocked(g) -> float:
+	if path.size() < 2:
+		return 1.0
+	var sy: Dictionary = g.system(sys_id)
+	var bad := 0.0
+	var all := 0.0
+	for i in range(1, path.size()):
+		var a: Vector3 = path[i - 1]
+		var b: Vector3 = path[i]
+		var n := maxi(int(a.distance_to(b) / 200.0), 1)
+		for k in n:
+			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
+			all += 1.0
+			for kd in ["dust", "ring", "disc", "wind"]:
+				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
+					bad += 1.0
+					break
+	return bad / maxf(all, 1.0)
+
+
+## [world pos, "goal"|"gate"] or null.
+static func _goal_of(g, ship: Node, sid: int, sy: Dictionary, hud):
+	if hud != null:
+		var gs = hud.get("_goals")
+		if gs is Array and not (gs as Array).is_empty() and (gs[0] as Dictionary).get("pos") != null:
+			var g0: Dictionary = gs[0]
+			var there: int = int(g0.get("sys", -1))
+			if there < 0 or there == sid:
+				return [g0.pos, "goal"]
+			var rt: Array = g.route(sid, there)
+			if not rt.is_empty():
+				return [g.jump_point(sid, rt[0]), "goal"]
+	var nose: Vector3 = -ship.global_basis.z
+	var vel: Vector3 = ship.velocity
+	var heads: Array = [Vector3(nose.x, 0, nose.z).normalized()]
+	if vel.length() > 5.0:
+		heads.append(Vector3(vel.x, 0, vel.z).normalized())
+	var best = null
+	var bd := GATE_COS
+	for to in sy.get("links", []):
+		if not sy.jumps.has(to):
+			continue
+		var gp: Vector3 = (sy.jumps[to] as Vector3) + sy.offset
+		var dg: Vector3 = gp - ship.global_position
+		dg.y = 0.0
+		if dg.length() < 1.0:
+			continue
+		for h: Vector3 in heads:
+			var c := h.dot(dg.normalized())
+			if c > bd:
+				bd = c
+				best = [gp, "gate"]
+	return best
+
+
+## No goal: the far side of the region along the heading (vision); boxed in
+## or never through it, the nearest way out, the heading's side first.
+static func _far_side(g, ship: Node, sid: int, sy: Dictionary, local: Vector3, t: float) -> Vector3:
+	var R := GalaxyGen.radius_of(sy)
+	var vel: Vector3 = ship.velocity
+	var h: Vector3 = Vector3(vel.x, 0, vel.z) if vel.length() > 5.0 else -ship.global_basis.z
+	h.y = 0.0
+	h = h.normalized() if h.length() > 0.01 else Vector3(0, 0, -1)
+	var x := 0.0
+	var seen := false
+	while x < R * 1.2:
+		var bl := blocked(g, kind, sy, sid, local + h * x, t)
+		if bl:
+			seen = true
+		elif seen:
+			return local + h * (x + 1500.0)
+		x += 300.0
+	# Nearest exit, ahead first (cost grows for directions behind).
+	var best := local + h * 3000.0
+	var bc := INF
+	for k in 24:
+		var a := TAU * k / 24.0
+		var dv := Vector3(cos(a), 0, sin(a))
+		var y := 0.0
+		while y < R * 0.6 and blocked(g, kind, sy, sid, local + dv * y, t):
+			y += 300.0
+		if y >= R * 0.6:
+			continue
+		var c := (y + 1500.0) * (1.6 - 0.6 * dv.dot(h))
+		if c < bc:
+			bc = c
+			best = local + dv * (y + 1500.0)
+	return best

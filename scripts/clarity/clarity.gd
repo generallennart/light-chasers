@@ -220,6 +220,12 @@ static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
 	return Rect2()
 
 
+## The main goal's piece on screen (diamond or edge arrow + words), from
+## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
+static var goal_rect := Rect2()
+static var goal_rect_frame := -10
+
+
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _marks_frame:
@@ -331,7 +337,14 @@ static var _dialog_frame := -10
 static func dialog_up() -> void:
 	_dialog_frame = Engine.get_process_frames()
 static func dialog_open() -> bool:
-	return Engine.get_process_frames() - _dialog_frame <= 2
+	return Engine.get_process_frames() - _dialog_frame <= 2 or modal_rect.size.x > 0.0   # shipyard, trade panel
+
+
+## The part the pilot called for every gun (vision 23 Dec): one wording in the
+## gun window, under the bracket and in the Tab plan. Never "AIMING AT": a
+## gunner may aim elsewhere.
+static func target_part_words(type: String) -> String:
+	return "TARGET PART: " + part_name(type).to_upper()
 
 
 static func card_rect() -> Rect2:
@@ -468,12 +481,6 @@ static func glow(team: int) -> Color:
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
-## The goal arrow (or goal mark) with its words, this frame: one piece, placed
-## before CLEAR WAY and other edge arrows, which step off it.
-static var goal_rect := Rect2()
-static var goal_frame := -10
-static func goal_now() -> Rect2:
-	return goal_rect if Engine.get_process_frames() - goal_frame <= 2 else Rect2()
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
 static var stick_ring := Rect2()
 static var stick_ring_frame := -10
@@ -776,3 +783,9 @@ static func panel_env(world: World3D) -> Environment:
 		_panel_env.fog_enabled = false
 		_panel_env.volumetric_fog_enabled = false
 	return _panel_env
+
+
+## What a locked ship is called before its name: a wreck is no target
+## (vision 23 Dec: a wreck's title starts with WRECK).
+static func target_word(s: Node) -> String:
+	return "WRECK" if s != null and s.get("_hulk") != null else "TARGET"

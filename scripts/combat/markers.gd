@@ -102,9 +102,12 @@ func _draw() -> void:
 		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
 		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
 			continue
-		var label := "%s %dm" % [s.design.name, roundi(shown)]
+		var label := "%s %d m" % [s.design.name, roundi(shown)]
+		if Engine.get_process_frames() - controller.eva_frame <= 2 and s.team == my_team and not s.design.get("base", false) \
+				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
+			label = "YOUR SHIP %d m" % roundi(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
-			label = "TARGET %s  %dm" % [s.design.name, roundi(shown)]
+			label = "%s  %s  %d m" % [Clarity.target_word(s), s.display_name(), roundi(shown)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
@@ -161,7 +164,7 @@ func _draw() -> void:
 			# The name goes beside the marker, never across it (the 3D tile
 			# box grows on screen as the target comes close) and never under
 			# the lead circle: right of the marker, else left, else below.
-			var tn: String = Clarity.part_name(tgt.types[my_ship.target_module]).to_upper()
+			var tn: String = Clarity.target_part_words(tgt.types[my_ship.target_module])
 			var tw: float = font.get_string_size(tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
 			var off: float = maxf(pr, box_px) + 10.0
