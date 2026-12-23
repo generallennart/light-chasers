@@ -73,6 +73,9 @@ const RECIPES := {
 	"refinery": {"ferrite": 60, "lumen": 20},
 	"dock":     {"ferrite": 60},
 	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
+	# The room that holds the Core. It had no recipe, so a lost one came back
+	# for the 10 Ferrite fallback (vision 23 Dec: a fault). Only bases carry it.
+	"vault":    {"ferrite": 200, "lumen": 80, "biomass": 5},
 }
 ## Value-neutral stand-ins (Lumen 3 = 1 Ferrite + 1 Volatiles, and so on).
 const SUBSTITUTE := {
