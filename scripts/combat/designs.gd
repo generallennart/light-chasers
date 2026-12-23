@@ -948,7 +948,7 @@ const HALBERDIER := {
 }
 
 const PRISM := {
-	"name": "Prism", "category": "Test", "size": "",
+	"name": "Prism", "category": "Test", "size": "S",
 	"note": "Beam array ship: 2 emitters and 2 prisms feed one muzzle, 80 damage a second for 10 s. Job: burn through one spot. Weakness: shoot the muzzle, or any piece while it glows, and the whole array blows up. Runs fully with two aboard: the pilot and a gunner.",
 	"layers": {
 		0: [
@@ -1008,13 +1008,14 @@ const FIRESTARTER := {
 	"layers": {
 		0: [
 			". FpbpFp. ",
-			"# h H h # ",
+			"# h h h # ",
 			"TrR + h Tl",
 			"+ + + h + ",
 			"# Sf+ h ~ ",
 			"# + + h # ",
 			"# + + h # ",
 			"# Bt+ h # ",
+			"# h H h # ",
 			"# QaQah # ",
 			"= QaQaJ = ",
 			". T . T . ",
