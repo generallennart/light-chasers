@@ -179,7 +179,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
-	var title: String = (Clarity.target_word(_ship) + "  " if show_target else "YOUR SHIP  ") + _ship.display_name()
+	var title: String = (Clarity.target_word(_ship) + "  " + _ship.mark_title()) if show_target else "YOUR SHIP  " + _ship.display_name()
 	# Boarding (capture review r1): the ship you walk is someone else's until
 	# it is taken. Say whose (clarity's words), in their colour, with a
 	# striped band across the top (shape + word, never colour alone).
@@ -334,6 +334,9 @@ func _draw() -> void:
 		draw_rect(r, Clarity.TARGET, false, 3.0)
 		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
+		var roof := Gunnery.roof_gun_words(_ship, mine)
+		if roof != "":
+			draw_string(font, Vector2(10, _base.y - 36), roof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
 		_draw_doors(font)

@@ -13,14 +13,20 @@ var _out: MeshInstance3D
 var _in: MeshInstance3D
 
 
+## The same glow seen from inside. Made in code, so FxWarm (section 6) draws it
+## once while loading: no compile when you first fly into a zone.
+static func inside_shader() -> Shader:
+	if _inside_shader == null:
+		_inside_shader = Shader.new()
+		_inside_shader.code = SHADER.code.replace("cull_back;", "cull_front;")
+	return _inside_shader
+
+
 ## kind 0 = heat (red giant, TZO), 1 = radiation (blue giant).
 static func make(zone_r: float, kill_r: float, body_r: float, kind: int, seed: int) -> ZoneEdge:
 	var z := ZoneEdge.new()
 	z.name = "ZoneEdge"
 	z.zone = zone_r
-	if _inside_shader == null:
-		_inside_shader = Shader.new()
-		_inside_shader.code = SHADER.code.replace("cull_back;", "cull_front;")
 	var sm := SphereMesh.new()
 	sm.radius = 1.0
 	sm.height = 2.0
@@ -30,7 +36,7 @@ static func make(zone_r: float, kill_r: float, body_r: float, kind: int, seed: i
 		var mi := MeshInstance3D.new()
 		mi.mesh = sm
 		var m := ShaderMaterial.new()
-		m.shader = SHADER if k == 0 else _inside_shader
+		m.shader = SHADER if k == 0 else inside_shader()
 		m.set_shader_parameter("zone", zone_r)
 		m.set_shader_parameter("kill", kill_r)
 		m.set_shader_parameter("body", body_r)

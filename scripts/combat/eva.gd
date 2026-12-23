@@ -6,12 +6,13 @@ const Interior := preload("res://scripts/interior/interior.gd")
 ## the suit's air runs out. Host-authoritative like boarding pods: the
 ## client sends where it wants to go, the host moves the body and syncs it.
 ##
-## arena.evas: peer -> {pos, vel, want, air, team}
+## arena.evas: peer -> {pos, vel, want, air, team, sys, from = the ship left}
 ## crew[peer].eva = true while outside (walk 0, ship 0, seat "").
 ## All numbers are PROVISIONAL knobs (not G's).
 
 const SPEED := 5.0          # m/s relative to the nearest ship (or still space)
 const ACCEL := 2.5          # m/s^2: suit thrusters are weak
+const CARRY_RANGE := 600.0  # m from the hull: a ship that jumps takes you along
 const AIR_SECS := 90.0      # suit air
 const CHOKE_DAMAGE := 20.0  # per second once the air is gone
 const ENTER_DIST := 3.5     # m from a hatch / hole to get in
@@ -147,6 +148,45 @@ static func wreck_near(pos: Vector3, sys: int = -1) -> Dictionary:
 		if pos.distance_to(w.pos) - float(w.radius) <= SCRAP_RANGE and EconDefs.value_of(w.pool) > 0.5:
 			return {"id": id, "pool": w.pool}
 	return {}
+
+
+## Does a jump of ship s take this suit along? `xf` = the ship's place before it.
+## Whoever is at a hull goes or stays with that ship, whoever's it is; anybody
+## else belongs to the ship they came out of (`from`), within CARRY_RANGE
+## (vision, 23 Dec: nobody is ever pulled off the hull they work on). When that
+## ship is gone, any ship of their own team in range takes them.
+static func comes_along(arena: Node, s: Node, xf: Transform3D, pos: Vector3, team: int, from: int, sys := -1) -> bool:
+	var at := at_hull(arena, pos, sys, s, xf)
+	if at != null:
+		return at == s
+	if team != s.team or pos.distance_to(xf.origin) - s.radius > CARRY_RANGE:
+		return false
+	var home = arena.ships.get(from)
+	return home == s or not is_instance_valid(home) or not home.alive
+
+
+## The ship whose hull is in a suit's reach, the nearest one; null in open space.
+static func at_hull(arena: Node, pos: Vector3, sys: int, moved: Node = null, moved_xf := Transform3D()) -> Node:
+	var best: Node = null
+	var best_d: float = EvaMend.REACH
+	for o in arena.ships.values():
+		if not is_instance_valid(o) or not (o.alive or Hulk.is_wreck(o)):
+			continue
+		# The jumping ship has its new system already; its suits were checked.
+		if o != moved and not _in_sys(arena, o, sys):
+			continue
+		var xf: Transform3D = moved_xf if o == moved else o.global_transform
+		if pos.distance_to(xf.origin) > o.radius + EvaMend.REACH + Unit.CELL:
+			continue
+		var local := xf.affine_inverse() * pos
+		for i in o.types.size():
+			if o.ghost[i]:
+				continue
+			var d: float = EvaMend._off(o, i, local)
+			if d <= best_d and (best == null or d < best_d):
+				best = o
+				best_d = d
+	return best
 
 
 ## Host, every physics tick.

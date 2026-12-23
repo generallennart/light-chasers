@@ -59,6 +59,10 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | Bluezone - Tank - Explosion Sound Effects | Bluezone_BC0271_tank_artillery_cannon_shot_012.wav |
 | GDC 2020 | Stefano Cremona - Explosions | BigExplosion02.wav |
 | GDC 2020 | Stefano Cremona - Explosions | DeepExplosion02.wav |
+| GDC 2020 | Stefano Cremona - Explosions | FarExplosion03.wav |
+| GDC 2017 | Mindful Audio - Elements - Ice | thick ice hits impacts debris bright 03.wav |
+| GDC 2017 | Mattia Cellotto - Glacier Ice | Ice,Impact,Medium,Slide_04.wav |
+| GDC 2018 | Olivier Girardot - Guns & Explosions | Explosion 8.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 021.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 038.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 045.wav |
@@ -163,10 +167,35 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Smash Rock On Debris_RBD 04.wav |
 | GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
+| GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
+| GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
+| GDC 2020 | Matt Script - Electric Lawn Mower | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |
+| GDC 2016 | SoundMorph - RUPTURE | Rupture - Bulb_Impact_03.wav |
+| GDC 2023 | BluezoneCorp - Broken Glass | Bluezone_BC0274_glass_impact_break_small_014.wav |
+| GDC 2017 | Chris Skyes - Shards Broken Glass | Glass,Shards,Smash,Medium Impact,Lots of Large Shards.wav |
+| GDC 2017 | Griffin Sound Design - Mugs | MUG_Metal_TV_Tray_Drops_Series002.wav |
+| GDC 2017 | Eiravaein Sound - Burst | Burst,glass,release,bottle,spray,jet,fizz,cistern,full,stifle.wav |
+| GDC 2020 | Eiravaein Works - 48Kilos | PaverTV,side,CRTTV,concretepaver,drop,impact,obliterate,glass,plastic,metal,shatter,crush,contained,dense.wav |
+| GDC 2015 | Membrans - Firecrackers Sound Pack 01 | Whistling Firecracker 08.wav |
+| GDC 2024 | BluezoneCorp - Steampunk Machines | Bluezone_BC0305_steampunk_machine_mechanical_texture_heavy_impact_011.wav |
+| GDC 2017 | Digital Rain Lab - Woodwork | hand sawing metal 2 stereo .wav |
+| GDC 2017 | RedSonic - Frying Water | water_dropped_on_electric_stove_02.wav |
+| GDC 2018 | Soundrangers - Whooshes And Transitions | torch_whoosh_20.wav |
+| GDC 2024 | BluezoneCorp - High Voltage | Bluezone_BC0299_electricity_texture_sizzling_crackling_006.wav |
+| GDC 2019 | Airborne Sound - Elements Glass | Glass,Plate Glass,Thick,Break,Topple,Schoeps.wav |
+| GDC 2015 | Coll Anderson - Guns | EFX EXT Mortar Explosion 08.wav |
+| GDC 2024 | Jake Fielding - Drill - Foley & Bursts | TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22.wav |
+| GDC 2023 | Justsoundeffects - Industrial Robot | MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav |
+| GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
+| GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
+| GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
 | GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | hotel_door_metal_deadbolt_unlock_02.wav |
 | GDC 2017 | SoundBits - Electric Typewriters | Levers_Sliders_233.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
+
+Read the page of every file before using it: the CC0 tag alone is not enough. Dropped 2026-12-23 for that: 366091 (mix with a
+CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence mixed in), 829068 (AI-generated), 151624 (generated noise added).
 
 | Id | Author | Title | What it is |
 |---|---|---|---|
@@ -192,14 +221,11 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [730041](https://freesound.org/s/730041/) | reg7783 | hobby rocket blastoff | hobby rocket F engine |
 | [840511](https://freesound.org/s/840511/) | qubodup | Rocket Launch | firework rocket |
 | [40158](https://freesound.org/s/40158/) | moxobna | crash.wav | metal |
-| [151624](https://freesound.org/s/151624/) | qubodup | Clank Car Crash Collision | metal |
-| [177556](https://freesound.org/s/177556/) | Hugofski | massive explosion | explosion |
 | [207322](https://freesound.org/s/207322/) | animationIsaac | Short Explosion.wav | explosion |
 | [237375](https://freesound.org/s/237375/) | squareal | Car Crash | metal |
 | [238289](https://freesound.org/s/238289/) | LoafDV | Long Metal Creak | metal |
 | [244983](https://freesound.org/s/244983/) | ani_music | ANI Big Pipe Hit | metal |
 | [265247](https://freesound.org/s/265247/) | AnthonyChan0 | Civilian Stun Gun 1/2 second zap | electric |
-| [366091](https://freesound.org/s/366091/) | bevibeldesign | Huge Explosion Part 1 - Shockwave | explosion |
 | [401628](https://freesound.org/s/401628/) | studiomandragore | Explosion (Pas).wav | explosion |
 | [431174](https://freesound.org/s/431174/) | Blankened | Fireball Explosion.wav | explosion |
 | [445775](https://freesound.org/s/445775/) | DDT197 | Metal thud.WAV | metal |
@@ -208,10 +234,14 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [592572](https://freesound.org/s/592572/) | magnuswaker | Flame Burst | explosion |
 | [640204](https://freesound.org/s/640204/) | 7of9Designs | Heavy Metal Thud on Ground | metal |
 | [675760](https://freesound.org/s/675760/) | craigsmith | S16-18 Tesla coil sparking and humming.wav | electric |
+| [536509](https://freesound.org/s/536509/) | PostProdDog | Running mobile generator then throttle down | generator (hot wreck reactor hum) |
+| [243763](https://freesound.org/s/243763/) | NickPeeters | gas vuur dakwerken gasbrander luchtballon.wav | roofing gas burner (your own drive, dark) |
+| [778358](https://freesound.org/s/778358/) | YannSauvin | Hot air balloon burner | gas burner (your own drive, bright) |
+| [74915](https://freesound.org/s/74915/) | mrmayo | ferry engine room2.wav | ship engine (the hum of your ship) |
 | [335891](https://freesound.org/s/335891/) | Yoyodaman234 | Bamboo Creaking in Wind | wood creak |
 | [397620](https://freesound.org/s/397620/) | laft2k | Wood Creaking.wav | wood creak |
 | [234550](https://freesound.org/s/234550/) | Electroviolence | Bonfire 2 | fire |
-| [829068](https://freesound.org/s/829068/) | JSK_Productions | Afterburner (Close, Screamer, Quick Onset) | boost |
+| [162242](https://freesound.org/s/162242/) | surrey_film | Eurofighter afterburner woomph | boost |
 | [413312](https://freesound.org/s/413312/) | TiesWijnen | Afterburner | boost |
 | [260555](https://freesound.org/s/260555/) | LookIMadeAThing | Basic Fire Whoosh 2 | boost |
 | [453408](https://freesound.org/s/453408/) | kyles | blowtorch light and run flame good detail on off2 | boost |
@@ -247,6 +277,45 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
 | [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
 | [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |
+| [189630](https://freesound.org/s/189630/) | elliott.klein | Spark | EMP, stun EMP and ion hits |
+| [327511](https://freesound.org/s/327511/) | DavidFrbr | Turning off a vacuum cleaner OWI.wav | EMP hit |
+| [484157](https://freesound.org/s/484157/) | TemperMode | fluorescent light flickering 1.wav | stun EMP hit |
+| [396470](https://freesound.org/s/396470/) | kev_durr | Electric Sparks.wav | ion hit |
+| [118198](https://freesound.org/s/118198/) | MegaPenguin13 | Bottle Smash.aif | fire bomb |
+| [483322](https://freesound.org/s/483322/) | craigsmith | R28-08-Torch or Molotov Cocktail.wav | fire bomb |
+| [455339](https://freesound.org/s/455339/) | The-Sacha-Rush | Electric Screwdriver Drilling Metal | breach bomb |
+| [162356](https://freesound.org/s/162356/) | donjmyers | book_heavy_noise.WAV | bomb ward |
+| [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | EMP launch |
+| [558969](https://freesound.org/s/558969/) | sandb1ns | Fluorescent Lightbulb Break.wav | laser breaking |
+| [210878](https://freesound.org/s/210878/) | Sclolex | highvoltagearc.wav | laser breaking |
+| [140726](https://freesound.org/s/140726/) | j1987 | tiny_rocket.wav | missile rack breaking |
+| [140725](https://freesound.org/s/140725/) | j1987 | whistlingrocket_3.wav | missile rack breaking |
+| [441500](https://freesound.org/s/441500/) | LilMati | Rocket 02.wav | missile rack breaking |
+| [441499](https://freesound.org/s/441499/) | LilMati | Rocket 01.wav | missile rack breaking |
+| [651328](https://freesound.org/s/651328/) | iliyabylich04 | Firecracker - Multiple String.wav | cannon breaking |
+| [244238](https://freesound.org/s/244238/) | chewiesmissus | Glass Smash.wav | medbay breaking |
+| [139970](https://freesound.org/s/139970/) | jessepash | Switch.Big.Power.wav | bridge breaking |
+| [592388](https://freesound.org/s/592388/) | magnuswaker | Car Crash (with Glass) | ships ramming |
+| [703247](https://freesound.org/s/703247/) | xkeril | Big falling debris (crash) | ships ramming |
+| [386094](https://freesound.org/s/386094/) | ldezem | Angle grinder - Hilti 230mm - Cutting steel | halberd cut, beam array eating the hull |
+| [256915](https://freesound.org/s/256915/) | squashy555 | Arc Welding.wav | halberd, beam array |
+| [384701](https://freesound.org/s/384701/) | bassmosphere | Relay and loud click | hacking probe |
+| [112844](https://freesound.org/s/112844/) | xdrav | rotary_swich_relay.wav | hacking probe |
+| [181635](https://freesound.org/s/181635/) | CapsLok | Tools Screw Clamp.wav | hacking probe |
+| [786899](https://freesound.org/s/786899/) | xkeril | Squeaking metal clamp | hacking probe |
+| [362975](https://freesound.org/s/362975/) | follytowers | Big Tesla coil sound cut.wav | halberd, beam array |
+| [396240](https://freesound.org/s/396240/) | weaveofkev | Welding_Electric Sparks.wav | halberd, beam array |
+| [609588](https://freesound.org/s/609588/) | unfa | Firecracker Explosion | demolition charge |
+| [504865](https://freesound.org/s/504865/) | rabbydaw | air_brakes_loud_fade_out.wav | oxygen generator breaking |
+| [140578](https://freesound.org/s/140578/) | alexmol | depressurized and pressurized air tank ST.aif | oxygen generator breaking |
+| [479300](https://freesound.org/s/479300/) | craigsmith | R28-37-Big Blasts of Air.wav | oxygen generator breaking |
+| [680117](https://freesound.org/s/680117/) | sketchy.dog | Generator or Lawn Mower Engine Ignition & Shutdown | jump drive breaking |
+| [523110](https://freesound.org/s/523110/) | 1urker | leidenfrost.ogg | laser hit, heavy missile hit (drops on a hot plate) |
+| [436470](https://freesound.org/s/436470/) | rabban625 | ShovelSizzle8_mod.MP3 | laser hit (hot shovel in water) |
+| [560510](https://freesound.org/s/560510/) | Nox_Sound | Explosion_Debris_Short_Stereo.wav | missile hit |
+| [244394](https://freesound.org/s/244394/) | Werra | Bang/Explosion Metallic | heavy missile hit |
+| [342546](https://freesound.org/s/342546/) | timbreknight | Ice cracking | strange warhead (cracks) |
+| [453850](https://freesound.org/s/453850/) | kyles | cool hollow wind cavern effect chimney fireplace air suck.flac | strange warhead (air drawn in) |
 | [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
 | [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
 | [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |

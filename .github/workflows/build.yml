@@ -6,12 +6,24 @@ on:
   pull_request:
   workflow_dispatch:
 
+# One run at a time; of the waiting ones only the newest stays.
+concurrency:
+  group: build-${{ github.ref }}
+
 env:
   GODOT_VERSION: 4.7.1
 
 jobs:
-  build:
+  # The checks run as parallel parts: one line of all of them took over two
+  # hours, and one early failure hid every step after it. A step belongs to the
+  # part in its 'if'; a step without one runs in every part, so give new steps one.
+  checks:
+    name: checks (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [screen, school, wind, lan, fight, travel, core, econ]
     steps:
       - uses: actions/checkout@v4
 
@@ -29,32 +41,62 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import || true
 
+      - name: Install xvfb and the software renderer
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+
       - name: First-draw guard (no shader compiles mid-game; software GL under xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
           tools/firstdraw_check.sh godot
 
       - name: Loading cover guard (the match clock never moves under the cover; xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --play --offline --bots=1 --loading-guard
 
       - name: Flight School autoplay, all 5 acts (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
           timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=0 --tutorial-stop=2 | tee /tmp/t0.log; grep -q "AUTOPLAY PASS" /tmp/t0.log
           timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=2 --tutorial-stop=5 | tee /tmp/t2.log; grep -q "AUTOPLAY PASS" /tmp/t2.log
 
       - name: Label guards (attacker plates clear of bars; yard notice is a HUD block) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: |
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --lab-enemy-count=2 --enemy-ship=Mosquito --my-ship=Dart --bots=3 --shot-plates-under --label-guard --burst=3 --shot-gap=2 --shot=/tmp/lg/p | tee /tmp/lg1.log
           grep -q "LABEL GUARD PASS" /tmp/lg1.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,nebula,nebula,nebula --pirates=0 --shot-tunnel --shot-notice --label-guard --galaxy-shot=/tmp/lg/n | tee /tmp/lg2.log
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
+          grep -q "OUTSIDE GUARD PASS" /tmp/outside.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
+          grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,black_widow,common --pirates=0 --no-bot-teams --quality=0 --shot-glare=/tmp/glare | tee /tmp/lg5.log
+          grep -q "GLARE GUARD PASS" /tmp/lg5.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,strange,common --pirates=0 --no-bot-teams --quality=0 --strange-shots=/tmp/strange | tee /tmp/lg6.log
+          grep -q "STRANGE GUARD PASS" /tmp/lg6.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
 
+      - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death, in the replay, watching an ally) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 320x180 -- --offline --galaxy --seed=5 --systems=3 --pirates=0 --no-bot-teams --ear-check | tee /tmp/ear.log
+          grep -q "EAR CHECK PASS" /tmp/ear.log
+
+      - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover"; do
+            RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
+            grep -q "LOCK CAM PASS" /tmp/lock_cam.log
+          done
+
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: |
           for n in 1 12; do
             timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay | tee /tmp/d$n.log
@@ -62,100 +104,215 @@ jobs:
           done
 
       - name: Event sounds (heard on small speakers; bad news darker than good)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/cue_check.py
 
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: tools/smoke_lan.sh godot
 
       - name: LAN own ships (a client's saved ship prints in a galaxy, is offered and brought in a Skirmish; host and client both PASS)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 900 tools/carry_lan.sh godot
 
+      - name: LAN late joiner (sees a strange warhead's zone that is already there)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 tools/strange_lan.sh godot
+
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 400 tools/host_leave_lan.sh godot
 
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 60 godot --headless --path . -- --announce-test
 
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
 
+      - name: Sweep guard (ships that follow the arrow get out of a jet's path)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 900 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard
+
+      - name: Shade guard (ships that follow SHADE hide from a flare in time, the words are true)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 1200 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=3 --systems=3 --system-types=flare,flare,flare --pirates=0 --no-bot-teams --shade-guard --shade-quick
+
+      - name: Sweep guard, no pilot (bots leave a jet's path, cruise steers round where it will be)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          pids=()
+          for k in 0 1 2 3; do
+            timeout 900 godot --headless --path . --fixed-fps 12 -- --offline --galaxy --spectate --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard --sweep-auto --sweep-only=$k &
+            pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p"; done
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Far hits guard (a hit 900 m away is seen, its light covers at most a third of the ship) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
+        run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 60 -- --offline --spectate --quality=0 --boost-clip=far-hits
+
       - name: Far solid test (on Low and Medium no background shows through a ship at fight range)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x480 res://scripts/dev/far_solid_test.tscn
 
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
 
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 150 godot --headless --path . -- --offline --spectate --weapons-test
 
       - name: Emergency jump test, offline (gravity-well refusal, 25 s charge, drive hit and spike cancel, Core thrown clear of a sun)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: |
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test --seed=1 --system-pick=tangle
 
       - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test
 
       - name: Bots haul with a human aboard (5 game minutes at an Outpost)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --bot-haul-test
+      - name: Rounds guard (every preset can fire its shell and missile guns for 3 minutes in a skirmish)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --rounds-test
 
       - name: Weapons test in a galaxy (cross-system missiles come out of the far gate)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 300 godot --headless --path . -- --offline --spectate --weapons-test --galaxy --seed=3
 
       - name: Duel opening test (fleets start beyond every reach, in sight; no harm or hold in the first 3 s)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 200 godot --headless --path . -- --offline --my-ship=Ranger --enemy-ship=Vanguard --duel-open-test
 
       - name: Lock and fire (a Shuttle locks a still target inside reach, holds fire, the first volley hits)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 200 godot --headless --path . -- --offline --bots=3 --my-ship=Sparrow --enemy-ship=Ranger --duel-open-test --duel-lock-fire
 
       - name: Lock pick (RMB locks the enemy under the nose, never a bot's remembered target)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 200 godot --headless --path . -- --offline --bots=3 --my-ship=Ranger --enemy-ship=Ranger --duel-open-test --duel-lock-pick
 
       - name: Shake test (camera shake only through one gate, never from fires, off switch works)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 150 godot --headless --path . -- --offline --shake-test
 
       - name: EVA guard test (bots never fly a ship away while its own crew is outside)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 200 godot --headless --path . -- --offline --bots=1 --scenario=1 --eva-guard-test
 
       - name: EVA guard test, galaxy (QA r14 - the galaxy bot never cruises or jumps away from a spacewalk)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 godot --headless --path . -- --offline --galaxy --seed=21 --bots=1 --eva-guard-test
 
       - name: Settings test (Settings page, Esc menu, loading cover never traps the player)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 150 godot --headless --path . -- --settings-test
 
       - name: Design audit (every preset passes the builder checks; no gun faces or fires into its own hull)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 150 godot --headless --path . -- --offline --spectate --design-audit
 
       - name: Preset duel audit (every offered preset lands harm or its effect on a moving mirror within 20 s)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 600 godot --headless --path . -- --offline --spectate --duel-open-test --first-shot-matrix --fsm-mirrors --fsm-secs=20 --fsm-batch=40
 
       - name: Preset duel audit, passive opponent (a bot reaches a player who locks on and holds within 30 s)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: timeout 600 godot --headless --path . -- --offline --spectate --duel-open-test --first-shot-matrix --fsm-mirrors --fsm-passive --fsm-secs=30 --fsm-batch=40
 
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
+      - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
+          GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
+
+      - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          timeout 2400 tools/travel_guard.sh godot
+          timeout 600 tools/travel_guard.sh godot 6 Dart,Ranger,Lancer,Vanguard
+
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+      - name: Outpost guard (an undefended base holds for minutes, hurts a frigate, does not swat one corvette)
+        if: ${{ !cancelled() && matrix.part == 'fight' }}
+        run: bash tools/outpost_guard.sh godot
+
+      - name: Core visibility test (its own team's carried Core never reaches an enemy's screen or network data; a stolen one shows to all)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
+      - name: Bots cross dust by the clear way
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Bots take the Core out of a broken vault and leave with it
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-fetch-test --seed=3 | tee /tmp/cf.log; grep -q "CORE FETCH TEST PASSED" /tmp/cf.log
       - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
         run: |
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=blackhole,devourer --core-need=plain,horizon,devourer,lone,edge
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=binary,cepheid --core-need=binary,cepheid,edge
 
+      - name: Deep survey guard (opens only on a beaten or hidden team, warned, staged, priced; two galaxies)
+        run: |
+          timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=3 --systems=5 | tee /tmp/sv3.log; grep -q "SURVEY TEST PASSED" /tmp/sv3.log
+          timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=8 --systems=4 | tee /tmp/sv8.log; grep -q "SURVEY TEST PASSED" /tmp/sv8.log
+
       - name: Capture over LAN (a ship changes hands on host and client)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 200 bash tools/capture_lan.sh godot && timeout 200 bash tools/capture_lan.sh godot --economy
 
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: bash tools/econ_test.sh godot
 
+      - name: Trade test (merchants, contracts, finds; a rock keeps its size when cut and is gone when empty)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3
+
       - name: Greed test (farming-only team, Behemoth timing, informational)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: bash tools/econ_test.sh godot greed || true
 
       - name: Balance sim (bots, 20 simulated minutes, informational)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: tools/balance_sim.sh godot 1200 || true
+
+  # Zips only when every part passed.
+  build:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q templates.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+
+      - name: Import project
+        run: godot --headless --path . --import || true
 
       - name: Package zips (official signed Godot runtime + game pack)
         # The official Godot binaries are code-signed by the Godot project's

@@ -281,7 +281,7 @@ func _collect() -> void:
 		var key := _group_key(i)
 		if not groups.has(key):
 			groups[key] = {"key": key, "name": _group_name(key, t), "icon": RoomArt.icon_name(t), "parts": [], "pips": [],
-				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
+				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
 			keys.append(key)
 		var g: Dictionary = groups[key]
 		g.parts.append(i)
@@ -295,17 +295,22 @@ func _collect() -> void:
 			g.broken += 1
 		elif not s.is_online(i):
 			g.off += 1
-			g.why = _why_off(i)
+			var why := _why_off(i)
+			if why in ["ION HIT", "HACKED"]:
+				g.zap += 1
+				g.why = why
+			elif g.zap == 0:
+				g.why = why
 		if not foreign and not gone and SupplyBars.has_api():
 			var kind: String = SupplyBars._systems.call("supply_kind", s, i)
 			if kind != "":
 				var v: Vector2i = SupplyBars._systems.call("shots_left", s, i)
 				var ak: String = Supply.ammo_kind(t)
-				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("missiles" if ak == "rocket" else "shells")])
+				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("warheads" if Supply.is_warhead(t) else "missiles" if ak == "rocket" else "shells")])
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
-		"by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
+		"by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
@@ -434,6 +439,11 @@ func _collect() -> void:
 		if foe:
 			e.name = "BOARDER"
 		_crew.append(e)
+	# Who went out from here (vision, 23 Dec): still your crew, with their air.
+	if not foreign:
+		for o in Outside.crew_of(arena, s):
+			_crew.append({"peer": o.peer, "name": str(Net.players.get(o.peer, "Crew")), "you": false, "hp": clampf(float(arena.crew[o.peer].get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
+				"where": "OUTSIDE  %d s" % ceili(o.air), "tile": null, "job": "", "kind": "", "bot": false, "foe": false, "seat": "", "carry": 0, "air": o.air})
 	if not BOARDERS_ALWAYS:
 		var seen := {}
 		for e in _crew:
@@ -540,6 +550,8 @@ func _trouble_word(g: Dictionary) -> String:
 		return "LOW AIR"
 	if g.off > 0 and g.off == n - g.broken - g.gone:
 		return g.why
+	if g.zap > 0:
+		return g.why   # one of several: the row adds how many
 	if g.low == 1:
 		# LOW what (vision r12): the same noun as the NO ... word.
 		for p in g.supply:
@@ -846,7 +858,7 @@ func _foot_line() -> String:
 		if batt or rounds == "":
 			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""])
 		else:
-			out.append("Carry %s from a storage room" % rounds)
+			out.append("Carry %s from a storage room" % rounds if not _no_spares(rounds) else "NO SPARE %s: %s" % [rounds.to_upper(), _spares_hint()])
 	return "\n".join(out)
 
 
@@ -1129,6 +1141,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = "BROKEN %d/%d" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
 			word = "LOST %d/%d" % [g.gone, n]
+		elif word in ["ION HIT", "HACKED"] and g.zap < n:
+			word = "%s %d/%d" % [word, g.zap, n]
 		var wc := Color.WHITE if st >= 3 else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
@@ -1228,6 +1242,8 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		_dashed(r, BAD.lightened(0.2))
 	elif hurt:
 		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
+	elif float(e.get("air", 99.0)) <= Outside.LOW:
+		draw_rect(r.grow(1.0), Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
 		draw_rect(r, Color(1, 1, 1, 0.3) if not e.you else PALE, false, 1.0 if not e.you else 1.5)
 	if hot:
@@ -1250,10 +1266,12 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var tx := r.position.x + 35.0
 	var tw2 := r.size.x - 39.0
 	var top: String = e.name if not e.you else str(Net.players.get(e.peer, "You"))
-	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+	if e.has("air"):
+		Outside.helmet(self, Vector2(r.end.x - 13.0, r.position.y + 9.0), 4.5)
+	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2 - (18.0 if e.has("air") else 0.0)), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
 	var where: String = e.where if e.where != "" else "ABOARD"
 	var low: String = where
-	var lc := Color(0.75, 0.86, 1.0)
+	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.job != "" and e.seat == "":
 		# R jobs say one short word (vision: nothing cut at 1280x720).
 		var word: String = job_word(e.kind, e.job, e.job.to_lower())
@@ -1296,6 +1314,8 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		_dashed(r, BAD.lightened(0.2))
 	elif hurt:
 		draw_rect(r, Color(BAD, 0.55 + 0.45 * pulse), false, 2.5)
+	elif float(e.get("air", 99.0)) <= Outside.LOW:
+		draw_rect(r, Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
 		draw_rect(r, PALE if e.you else Color(1, 1, 1, 0.3), false, 1.5 if e.you else 1.0)
 	if hot:
@@ -1359,12 +1379,36 @@ func _deck_word(t) -> String:
 ## NO MISSILES, NO SHELLS, NO BATTERY; with "1/6" when only some of the
 ## row's stores of that kind are out. The plate says the same words.
 func _empty_word(g: Dictionary) -> String:
-	for what: String in ["missiles", "shells", "battery"]:
+	for what: String in ["missiles", "warheads", "shells", "battery"]:
 		var c := _supply_count(g, what)
 		if c[2] > 0:
 			var w: String = "NO " + str(what).to_upper()
 			return w if c[2] == c[3] else "%s %d/%d" % [w, c[2], c[3]]
 	return "EMPTY"
+
+
+## True when no storage room aboard holds a round of this kind ("missiles",
+## "shells"): then "carry it from a storage room" would be a false hint.
+func _no_spares(what: String) -> bool:
+	if what == "battery" or Storage.current == null or _ship == null:
+		return false
+	if what == "warheads" and Supply.warhead_at_dock:
+		return true   # never a hand load: the dock loads it
+	return Storage.current.count(_ship, "shell" if what == "shells" else "rocket") < 1.0
+
+
+## Whether a dock (or the skirmish start) would give this ship such rounds.
+func _could_carry(what: String) -> bool:
+	if what == "warheads" and Supply.warhead_at_dock:
+		return true
+	var kind := "shell" if what == "shells" else "rocket"
+	var want: Dictionary = Economy.current.spares_for(_ship) if Economy.current != null else Storage.current.stock_targets(_ship)
+	return float(want.get(kind, 0.0)) >= 1.0
+
+
+## What to do about it: a base's dock loads more; without one there is none.
+func _spares_hint() -> String:
+	return "dock at your base for more" if Economy.current != null else "what is in the guns is all you have"
 
 
 ## [shots left, shots the stores hold, stores empty, stores] of one kind.
@@ -1461,11 +1505,14 @@ func _sys_lines(g: Dictionary) -> Array:
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.
 	var src := SupplyBars.source_name(_ship)
-	for what: String in ["battery", "missiles", "shells"]:
+	for what: String in ["battery", "missiles", "warheads", "shells"]:
 		var c := _supply_count(g, what)
 		if c[3] == 0:
 			continue
 		var fetch: String = ("fetch a battery at the %s" % src) if what == "battery" else ("carry %s from a storage room" % what)
+		var spare: bool = not _no_spares(what)
+		if not spare:
+			fetch = "none aboard" + (", dock at your base" if Economy.current != null else "")
 		var noun: String = "Batteries" if what == "battery" else what.capitalize()
 		if c[2] == c[3]:
 			out.append(["NO %s: %s" % [what.to_upper(), fetch], BAD.lightened(0.3)])
@@ -1473,7 +1520,12 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append(["NO %s in %d of %d (%d shots left): %s" % [what.to_upper(), c[2], c[3], c[0], fetch], BAD.lightened(0.3)])
 		else:
 			var low: bool = g.low > 0 and c[0] * 3 <= c[1]
-			out.append(["%s: %d of %d shots%s" % [noun, c[0], c[1], (", low: " + fetch) if low else ""], WARN if low else Color(1, 1, 1, 0.8)])
+			out.append(["%s: %d of %d shots%s" % [noun, c[0], c[1], (", low: " + fetch) if low and spare else ""], WARN if low else Color(1, 1, 1, 0.8)])
+			if not spare:
+				if _could_carry(what):
+					out.append(["NO SPARE %s: %s" % [what.to_upper(), _spares_hint()], WARN])
+				else:
+					out.append(["No spare %s: %s" % [what, "hold kept for ore" if "mining" in _ship.types else "no storage room for them"], Color(1, 1, 1, 0.8)])
 	return out
 
 
@@ -1484,7 +1536,9 @@ func _crew_lines(e: Dictionary) -> Array:
 	if e.get("dead", false):
 		out.append(["Dead, in line: this ship's station takes nobody now" if e.get("stuck", false) else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
 		return out
-	if e.seat != "":
+	if e.has("air"):
+		out.append(["Outside in a suit, %d s of air left" % ceili(e.air), Color(1, 1, 1, 0.85) if e.air > Outside.LOW else Outside.AMBER])
+	elif e.seat != "":
 		out.append(["%s, %s" % [str(DesignLib.SEAT_NAMES.get(e.seat, e.seat.to_upper())), e.job], Color(1, 1, 1, 0.85)])
 	else:
 		out.append(["In the %s%s" % [where, ("  " + dk) if dk != "" else ""], Color(1, 1, 1, 0.85)])

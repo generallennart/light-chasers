@@ -93,7 +93,7 @@ func _process(delta: float) -> void:
 	var dist := 0.0
 	if mine:
 		dist = mine.global_position.distance_to(t.global_position)
-	_title.text = "%s  %s   %d m" % [Clarity.target_word(t), t.display_name(), roundi(dist)]
+	_title.text = "%s  %s   %d m" % [Clarity.target_word(t), t.mark_title(), roundi(dist)]
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
 		tile = "   " + Clarity.target_part_words(t.types[mine.target_module])
@@ -104,6 +104,9 @@ func _process(delta: float) -> void:
 			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
 	else:
 		_stats.text = tile.strip_edges()
+	var roof := Gunnery.roof_gun_words(t, mine)
+	if roof != "":
+		_stats.text = roof + ("" if _stats.text == "" else "\n" + _stats.text)
 	# Still under its loading cover (clarity's words): said while true,
 	# gone the frame it clears. It takes the line under the picture.
 	if t.get("loading_in") == true:

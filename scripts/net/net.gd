@@ -71,12 +71,18 @@ func _ready() -> void:
 	# (its own timeout is pushed past ours, see _on_connected_to_server); a
 	# host that went silent is dropped by _step_heartbeat with LOST_HOST.
 	multiplayer.server_disconnected.connect(func(): _fail(HOST_ENDED))
+	multiplayer.peer_packet.connect(func(id: int, data: PackedByteArray):
+		if id == 1 and not multiplayer.is_server() and data == GOODBYE.to_ascii_buffer():
+			_fail(HOST_ENDED))
 	start_listening()
 	if "--announce-test" in OS.get_cmdline_user_args():
 		run_announce_test.call_deferred()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--host-leave-test="):
 			_host_leave_test.call_deferred(a.trim_prefix("--host-leave-test="))
+
+
+var _stalled_once := false   # guard: the faked hang is done
 
 
 ## Guard (tools/host_leave_lan.sh): host role leaves 5 s after a client is in;
@@ -89,7 +95,14 @@ func _host_leave_test(role: String) -> void:
 		await get_tree().create_timer(25.0).timeout
 		print("HOSTLEAVE host: leaving with %d players" % players.size())
 		leave()
-		await get_tree().create_timer(9.0).timeout
+		while _leaving:
+			await get_tree().create_timer(0.5).timeout
+		# Hosting again while a hung friend is still being told: the port is free.
+		host()
+		_leaving = multiplayer.multiplayer_peer
+		multiplayer.multiplayer_peer = null
+		print("HOSTLEAVE host hosts again: %s" % ("ok" if host() == OK else "FAIL, the port is still taken"))
+		leave()
 		get_tree().quit(0)
 		return
 	var want := HOST_ENDED if role == "ended" else LOST_HOST
@@ -105,9 +118,21 @@ func _host_leave_test(role: String) -> void:
 			was_in = true
 			gone_at = Time.get_ticks_msec() + (25000 if role == "ended" else 0)
 			print("HOSTLEAVE client joined at %d ms" % Time.get_ticks_msec())
+		if role == "lost" and quiet_at == 0:
+			gone_at = maxi(gone_at, _last_hang)   # the match still loading: the silence counts from there
 		if quiet_at == 0 and _quiet_label and _quiet_label.is_visible_in_tree():
 			quiet_at = Time.get_ticks_msec()
 		var sc := get_tree().current_scene
+		if role == "ended" and was_in and not _stalled_once and Time.get_ticks_msec() > gone_at - 24000:
+			# A PC that hung longer than HOST_DROP_SECS (heartbeats lost in a
+			# full socket) must not blame the host. The hang is faked: both
+			# clocks go back, and the next frame's delta is the capped one.
+			_stalled_once = true
+			var hang := int(HOST_DROP_SECS * 1000.0) + 1500
+			_last_beat = Time.get_ticks_msec() - hang
+			_last_frame = Time.get_ticks_msec() - hang
+			_step_heartbeat(0.13)
+			print("HOSTLEAVE after its own long hang: %s" % ("still in" if is_online() else "threw itself out"))
 		if was_in and players.is_empty() and sc and sc.scene_file_path.ends_with("main_menu.tscn") and sc.get("notice"):
 			await get_tree().process_frame
 			var n: Control = sc.notice
@@ -141,6 +166,9 @@ func _process(delta: float) -> void:
 # --- Sessions -------------------------------------------------------------
 
 func host(port: int = GAME_PORT) -> Error:
+	if _leaving:
+		_leaving.close()
+		_leaving = null
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
@@ -227,14 +255,24 @@ func host_quiet_secs() -> float:
 	return (Time.get_ticks_msec() - _last_beat) / 1000.0
 
 
+var _last_frame := 0   # ms, when _step_heartbeat last ran
+var _last_hang := 0    # ms, end of our own last long frame (guard)
+
+
 func _step_heartbeat(delta: float) -> void:
 	if is_online() and multiplayer.is_server() and players.size() > 1:
 		_beat_left -= delta
 		if _beat_left <= 0.0:
 			_beat_left = 0.5
 			_beat.rpc()
-	if delta > 1.0 and _last_beat != 0:
-		_last_beat = Time.get_ticks_msec()   # our own frame stalled: no verdict on the host
+	# Our own frame stalled: no verdict on the host. By the clock, because
+	# Godot cuts `delta` to 8 physics steps (0.13 s) however long a frame took.
+	var now := Time.get_ticks_msec()
+	if _last_frame != 0 and now - _last_frame > 1000 and _last_beat != 0:
+		# Each frame still counts 1 s, so a PC at 1 frame/s hears of a lost host too.
+		_last_beat = mini(now, _last_beat + now - _last_frame - 1000)
+		_last_hang = now
+	_last_frame = now
 	var q := host_quiet_secs()
 	if q >= HOST_DROP_SECS:
 		_fail(LOST_HOST)
@@ -295,13 +333,8 @@ func leave() -> void:
 	_last_beat = 0
 	var old := multiplayer.multiplayer_peer
 	if old is ENetMultiplayerPeer and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
-		# Host: a reliable goodbye to each client (retried, unlike close()'s
-		# one-shot packet that a busy client can miss), serviced until each has it (at most 8 s),
-		# then closed. Clients read "The host ended the game." (QA r17).
-		for p in multiplayer.get_peers():
-			var ep: ENetPacketPeer = (old as ENetMultiplayerPeer).get_peer(p)
-			if ep:
-				ep.peer_disconnect()   # reliable, sent ahead of queued state (not "later")
+		# Host: says goodbye until each client has left, then closes. Clients
+		# read "The host ended the game." (QA r17).
 		multiplayer.multiplayer_peer = null
 		_service_then_close(old)
 	else:
@@ -315,18 +348,42 @@ func leave() -> void:
 	players_changed.emit()
 
 
+## What the host sends its friends when it ends the game: a raw packet
+## (SceneMultiplayer's NETWORK_COMMAND_RAW = 3, it arrives as peer_packet).
+const GOODBYE := "lc-goodbye"
+const GOODBYE_SECS := 60.0
+var _leaving: MultiplayerPeer   # still saying goodbye; hosting again ends it (same port)
+
+
+## Said five times a second until everyone is gone. One reliable goodbye was
+## not enough: a PC that draws a frame every few seconds has a full buffer when
+## it comes, and ENet tries again only after 9 s and more at such a ping.
+## A normal PC is gone within a frame; the long wait is for one that hangs.
 func _service_then_close(old: MultiplayerPeer) -> void:
 	var host := (old as ENetMultiplayerPeer).host
-	for i in 80:   # until every friend has the goodbye, at most 8 s
-		await get_tree().create_timer(0.1, true, false, true).timeout
-		old.poll()
-		if host == null or host.get_peers().all(func(ep): return ep.get_state() == ENetPacketPeer.STATE_DISCONNECTED):
+	var bye := PackedByteArray([3]) + GOODBYE.to_ascii_buffer()
+	_leaving = old
+	for i in int(GOODBYE_SECS * 10.0):
+		var here := false
+		for ep: ENetPacketPeer in (host.get_peers() if host else []):
+			if ep.get_state() == ENetPacketPeer.STATE_CONNECTED:
+				here = true
+				if i % 2 == 0:
+					ep.send(0, bye, ENetPacketPeer.FLAG_UNSEQUENCED)
+		if not here:
 			break
+		if i == 0:
+			host.flush()   # out at once, also when the game closes now
+		await get_tree().create_timer(0.1, true, false, true).timeout
+		if _leaving != old:
+			return   # host() closed it
+		old.poll()
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--host-leave-test=")):
 		var st := []
 		for ep in (host.get_peers() if host else []):
 			st.append(ep.get_state())
 		print("HOSTLEAVE host peers after goodbye: %s" % str(st))
+	_leaving = null
 	old.close()
 
 

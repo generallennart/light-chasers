@@ -129,6 +129,162 @@ func _rock_near(team: int) -> Vector3:
 
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
+## The dock fills a hold with spare rounds, paid per round, and leaves the
+## team its reserve; a miner's hold is left alone.
+func _dock_load_checks(miner: Node) -> void:
+	var b: Node = econ.team_bases(0)[0]
+	var st := Storage.current
+	var keep: Dictionary = st.store(b.ship_id).duplicate()
+	var s = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, 300, 0), 0.0)]
+	st.store(s.ship_id).clear()
+	var want: Dictionary = st.dock_targets(s)
+	econ.set_materials(b, {"ferrite": 1500, "volatiles": 600})
+	var before := EconDefs.value_of(econ.team_refined(0))
+	for k in 60:
+		econ._load_hold(s, 1.0)
+	var got: Array = s.get_meta("dock_load")
+	var paid := before - EconDefs.value_of(econ.team_refined(0))
+	var worth := EconDefs.design_value(s.design)
+	_check(st.count(s, "shell") == want.get("shell", 0.0) and st.count(s, "rocket") == want.get("rocket", 0.0) and absf(paid - EconDefs.value_of(got[2])) < 1.0 and paid > 0.0 and paid <= worth * EconDefs.SPARES_SHARE + 1.0,
+		"the dock fills a Vanguard's hold: %s %d, ship %d" % [Economy.load_words(got)[0], int(paid), int(worth)])
+	st.store(s.ship_id).clear()
+	s.remove_meta("dock_load")
+	econ.set_materials(b, {"ferrite": 420, "volatiles": 100})
+	for k in 60:
+		econ._load_hold(s, 1.0)
+	var left := EconDefs.value_of(econ.team_refined(0))
+	_check(left >= EconDefs.DOCK_RESERVE and left < EconDefs.DOCK_RESERVE + 30.0 and Economy.load_words(s.get_meta("dock_load"))[2], "a poor store keeps its reserve (%d left)" % int(left))
+	econ._load_hold(miner, 5.0)
+	_check(st.count(miner, "shell") == 0.0, "a miner's hold stays free for ore")
+	st.store(s.ship_id).clear()
+	st.store(b.ship_id).clear()
+	st.store(b.ship_id).merge(keep)
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
+## Every mineral a system card names can be mined, and every ore rock cut
+## (found 23 Dec 2026: one ore rock in four refused the laser).
+func _ore_checks() -> void:
+	var dead := {}
+	var named := {}
+	var no_rare := []
+	var home_rare := 0
+	var kinds := {}
+	var worth := Vector2(INF, 0.0)
+	var finds := Vector2i(99, 0)
+	var home_finds := 0
+	var hurt := 0
+	var n := 0
+	for sd in range(1000, 1040):
+		var g := GalaxyGen.generate(sd, {"teams": 2, "systems": 4}, 6)
+		var nf := 0
+		for s in g.systems:
+			var here := {}
+			for r in s.rocks:
+				n += 1
+				if Items.is_rare(str(r[2])):
+					here[r[2]] = true
+					home_rare += int(not s.homes.is_empty())
+					var v: float = float(r[3]) * float(Items.KINDS[r[2]].value)
+					if float(r[1]) > 10.0:
+						worth = Vector2(minf(worth.x, v), maxf(worth.y, v))
+					if r[3] != roundf(r[3]) or r[3] < 1.0:
+						dead[r[2]] = 1
+				elif str(r[2]) != "" and not EconDefs.MATERIALS.has(r[2]):
+					dead[r[2]] = int(dead.get(r[2], 0)) + 1
+			var card: Dictionary = s.info
+			for m in card.common + card.uncommon + card.rare:
+				if not EconDefs.MATERIALS.has(m):
+					named[m] = true
+			if card.rare_matter.size() != here.size():
+				named["rare matter in " + s.name] = true
+			for f in s.finds:
+				nf += 1
+				home_finds += int(not s.homes.is_empty())
+				hurt += int(GalaxyGen.pocket_hurts(s, f.pos))
+		finds = Vector2i(mini(finds.x, nf), maxi(finds.y, nf))
+		var src := GalaxyGen.rare_sources(g)
+		if src.is_empty():
+			no_rare.append(sd)
+		for x in src:
+			kinds[x[1]] = int(kinds.get(x[1], 0)) + 1
+	_check(n > 1000 and dead.is_empty() and named.is_empty(), "40 galaxies: every ore rock can be mined, the cards name what is there (%d rocks, dead %s, wrong %s)" % [n, dead, named.keys()])
+	_check(no_rare.is_empty() and kinds.size() >= 3 and home_rare == 0, "each holds a really rare source, none at a home, not always the same (%s; without: %s)" % [kinds, no_rare])
+	_check(worth.x >= 100.0 and worth.y <= EconDefs.RARE_ROCK_MAX + 41.0, "a rare rock past 10 m is worth %d to %d" % [int(worth.x), int(worth.y)])
+	_check(finds.x >= 1 and finds.y <= GalaxyGen.FINDS[1] + 1 and home_finds == 0 and hurt == 0, "each has %d to %d finds, none at a home or where it hurts" % [finds.x, finds.y])
+	var off := []
+	for m in Items.RARE:
+		var price := float(Items.KINDS[m].value) * Merchants.RARE_PREMIUM * Merchants.SELL_SHARE
+		var said := int(str(SystemTypes.RARE_MATTER[m].line).get_slice("about ", 1))
+		if absf(said - price) > price * 0.05:
+			off.append("%s: %d, card %d" % [m, int(price), said])
+	_check(off.is_empty(), "the rare matter lines name the real prices (%s)" % ", ".join(off))
+	_rare_rock_check()
+
+
+## A laser cuts a rare rock into whole pieces, all of them, as fast as Ferrite.
+func _rare_rock_check() -> void:
+	var a: Asteroids = econ.asteroids
+	var keep: Dictionary = econ.rock_info[0].duplicate()
+	var keep_rock: Array = arena.rocks[0].duplicate()
+	var out := []
+	for m in ["ferrite", "neutronium", "strange_matter"]:
+		arena.rocks[0][1] = 14.0
+		var amount: float = GalaxyGen.rare_amount(14.0, m) if m != "ferrite" else GalaxyGen._amount(14.0, false, m, {})
+		econ.rock_info[0].merge({"material": m, "amount": amount, "start": amount, "kind": "rock"}, true)
+		a.models.erase(0)
+		var mdl := a.model(0)
+		var tough := 0.0
+		for j in mdl.pts.size():
+			if mdl.ore[j] == 1:
+				tough += mdl.hp[j]
+		var before: Array = econ.drift.items.keys()
+		for j in mdl.pts.size():
+			a._break(0, j)
+		var got := 0.0
+		var whole := true
+		for id in econ.drift.items.keys():
+			if not id in before:
+				got += econ.drift.items[id].n
+				whole = whole and (m == "ferrite" or econ.drift.items[id].n == roundf(econ.drift.items[id].n))
+				whole = whole and econ.drift.items[id].kind == (m if m != "ferrite" else "ferrite_ore")
+				econ.drift.items.erase(id)
+		out.append([m, amount, got, tough, whole])
+	arena.rocks[0] = keep_rock
+	econ.rock_info[0] = keep
+	a.models.erase(0)
+	var ok := true
+	for o in out:
+		ok = ok and o[4] and absf(o[2] - o[1]) <= o[1] * 0.15 + 0.01 and absf(o[3] / out[0][3] - 1.0) < 0.3
+	_check(ok, "a rare rock breaks into whole pieces and takes as long as a Ferrite one %s" % [out])
+
+
+## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
+## every storage, Volatiles had no room, and the team never printed a ship.
+func _base_room_checks(b: Node) -> void:
+	var st: Node = econ.store()
+	var saved: Dictionary = st.store(b.ship_id).duplicate()
+	econ.clear_materials(b)
+	econ.bank_owed[b.team] = econ.start_bank() * 2.0
+	econ._pay_bank(b)
+	var first: float = EconDefs.value_of(econ.team_refined(b.team))
+	_check(st.count(b, "volatiles") > 200.0 and st.count(b, "ferrite") > 600.0 and absf(first + econ.bank_owed.get(b.team, 0.0) - econ.start_bank() * 2.0) < 1.0,
+		"a double starting bank brings both materials (%d now, %d owed)" % [int(first), int(econ.bank_owed.get(b.team, 0.0))])
+	st.take(b, "ferrite", 500.0)
+	st.take(b, "volatiles", 250.0)
+	var before: float = EconDefs.value_of(econ.team_refined(b.team))
+	econ._pay_bank(b)
+	_check(EconDefs.value_of(econ.team_refined(b.team)) > before + 100.0, "the owed bank follows when storage frees up")
+	econ.bank_owed.erase(b.team)
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
+	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
+	econ.clear_materials(b)
+	for k in saved:
+		st.store(b.ship_id)[k] = saved[k]
+
+
 func _storage_checks(f: Node) -> void:
 	var st: Storage = Storage.current
 	var cells := 0
@@ -137,6 +293,14 @@ func _storage_checks(f: Node) -> void:
 			cells += f.cells_of(i).size()
 	var total := st.squares_total(f)
 	var zs: Array = st.zones(f)
+	var odd := []
+	for t in Defs.MODULES:
+		if not EconDefs.RECIPES.has(t):
+			odd.append(t + " has no recipe")
+		elif DesignLib.part_value(t) != int(DesignLib.BIBLE.get(t, {}).get("value", -1)):
+			odd.append("%s %d, bible %d" % [t, DesignLib.part_value(t), int(DesignLib.BIBLE.get(t, {}).get("value", -1))])
+	_check(odd.is_empty(), "every part has its own price, the same in yard and builder (%s)" % ", ".join(odd))
+	_check(EconDefs.value_of(EconDefs.part_cost("vault")) >= EconDefs.value_of(EconDefs.part_cost("yard")), "a lost vault costs a real price (%d value)" % int(EconDefs.value_of(EconDefs.part_cost("vault"))))
 	_check(total == cells * Items.SQUARES_PER_CELL and zs.size() >= 1, "storage: %d cargo cells form %d storage(s), %d squares" % [cells, zs.size(), total])
 	st.put(f, "ferrite", 2)
 	_check(st.squares_used(f) == zs[0].squares, "storage: 2 Ferrite take a whole storage (one kind per storage)")
@@ -174,12 +338,47 @@ func _storage_checks(f: Node) -> void:
 
 # --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------
 
+## A galaxy rock must not grow or change shape at the first cut, and with its
+## last ore gone nothing may be left to bump into (QA R19, 23 Dec).
+func _rock_cut_check() -> void:
+	var seen := 0
+	var bad := ""
+	for i in econ.rock_info.size():
+		var r: float = econ.arena.rocks[i][1]
+		if seen >= 12 or r < 6.0 or r > 25.0 or not econ.asteroids.minable(i):
+			continue
+		seen += 1
+		var m: Dictionary = econ.asteroids.model(i)
+		var un: Basis = (econ.rock_info[i].skin as Basis).inverse()
+		for p in m.pts:
+			if p.length() > 0.01 and (un * p).length() > 1.0:
+				bad = "a chunk stands outside the drawn rock"
+		var amount: float = econ.rock_info[i].amount
+		econ.asteroids._break(i, econ.asteroids.pick_chunk(i, econ.arena.rocks[i][0] + Vector3(0, 0, 99)))
+		if econ.arena.rocks[i][1] > r + 0.01 or econ.arena.rocks[i][1] < r * 0.7:
+			bad = "bump size %.1f m turned into %.1f m" % [r, econ.arena.rocks[i][1]]
+		while m.ore_left > 0:
+			econ.asteroids._break(i, econ.asteroids.pick_chunk(i, econ.arena.rocks[i][0] + Vector3(0, 0, 99)))
+		if m.left > 0 or econ.arena.rocks[i][1] > 0.02 or econ.rock_info[i].amount > 0.0 or amount <= 0.0:
+			bad = "an empty rock is still there"
+		# A ship parked where it stood is not pushed about by a body it can't see.
+		var at: Vector3 = econ.arena.rocks[i][0]
+		for rk in econ.arena.rocks_near(at, int(econ.rock_info[i].system)):
+			if is_same(rk, econ.arena.rocks[i]):
+				bad = "an empty rock still pushes ships"
+	_check(seen > 0 and bad == "", "%d galaxy rocks keep their size when cut and are gone when empty %s" % [seen, bad])
+
+
 func _trade_test() -> void:
 	var t: float = econ.time
 	if t < 2.0:
 		return
 	var m: Merchants = econ.merchants
 	if _phase == 0:
+		_rock_cut_check()
+		_check(Supply.ammo_kind("strange_launcher") == "" and Supply.ammo_kind("rocket_l") == "rocket" and EconDefs.value_of(EconDefs.AMMO.strange_launcher.cost) == 730.0
+			and EconDefs.AMMO.values().all(func(a): return a.cost.keys().all(func(k): return EconDefs.MATERIALS.has(k))),
+			"a strange warhead is loaded at a dock for its own price, never from the hold as a rocket")
 		_check(m != null and not m.stations.is_empty(), "galaxy has merchant stations (%d)" % (m.stations.size() if m else 0))
 		if m == null or m.stations.is_empty():
 			_finish()
@@ -267,6 +466,39 @@ func _trade_test() -> void:
 		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
 		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
 		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		# The galaxy's own finds: out when a team scouts, listed until used up.
+		var spot := -1
+		for k in arena.galaxy.system_count():
+			if not arena.galaxy.system(k).get("finds", []).is_empty():
+				spot = k
+		econ.finds.placed.clear()
+		econ.finds._opened.clear()
+		for team in arena.galaxy.known:
+			arena.galaxy.known[team][spot] = 0
+		econ.finds.step()
+		var none: bool = econ.finds.snapshot().all(func(p): return p[2] != spot)
+		arena.galaxy.known[0][spot] = 1
+		econ.finds.step()
+		var there: Array = econ.finds.snapshot().filter(func(p): return p[2] == spot)
+		_check(spot >= 0 and none and there.size() == arena.galaxy.system(spot).finds.size(), "scouting a system brings out its finds (%s)" % [there.map(func(p): return p[0])])
+		var marks: Array = [1, 2, 0].map(func(k):
+			var kn: Array = arena.galaxy.known[0].duplicate()
+			kn[spot] = k
+			return load("res://scripts/galaxy/galaxy_hud.gd").finds_for(kn, spot, there).size())
+		_check(marks == [there.size(), 0, 0], "the map marks them for a team that has been there, and for no other (%s)" % [marks])
+		econ.finds.step()
+		_check(econ.finds.snapshot().filter(func(p): return p[2] == spot).size() == there.size(), "and they stay on the list while they are there")
+		for p in econ.finds.placed:
+			if p.kind == "half_ship":
+				econ.finds.ships.erase(p.id)
+			elif p.kind == "derelict":
+				econ.wrecks.erase(p.id)
+			else:
+				for did in econ.drift.items.keys():   # this and any older cache at the same place
+					if econ.drift.items[did].pos.distance_to(p.pos) < Finds.CACHE_NEAR:
+						econ.drift.items.erase(did)
+		econ.finds.step()
+		_check(econ.finds.snapshot().is_empty(), "taken or salvaged, they leave it")
 		var w: Dictionary = econ.wrecks.get(_ids.derelict, {})
 		_check(not w.is_empty() and int(w.team) < 0 and econ.salvage_rate(0, -1) == EconDefs.SALVAGE_DERELICT and absf(EconDefs.value_of(w.pool) - Finds.DERELICT_VALUE[1]) < 5.0,
 			"a derelict find is nobody's wreck worth %d, salvaged at %.1f" % [int(EconDefs.value_of(w.get("pool", {}))), EconDefs.SALVAGE_DERELICT])
@@ -372,6 +604,8 @@ func _wreck_checks(w: Node) -> void:
 	w.hp[i] = w.max_hp[i]
 	w.alive = true
 	w.wreck = -1.0
+	_check(Economy.standing({0: 100.0, 1: 96.0}, 0) == "level" and Economy.standing({0: 100.0, 1: 90.0}, 0) == "ahead" and Economy.standing({0: 100.0, 1: 90.0, 2: 200.0}, 0) == "behind"
+		and econ.team_worth(w).get(w.team, 0.0) <= econ.team_worth().get(w.team, 0.0) and econ.value_left(w) > 0.0, "a taken ship's log line knows who was ahead")
 	econ.capture(w, 0, "wreck")
 	_check(absf(econ.stats[0].get("lost", 0.0) - lost0 - EconDefs.design_value(w.design)) < 0.5 and econ.stats[0].get("reclaimed", 0.0) > 0.0 and not w.has_meta("lost_logged"),
 		"wreck: owners taking it back log it lost once and reclaimed")
@@ -392,8 +626,11 @@ func _econ_test() -> void:
 			var bank: Dictionary = econ.team_refined(0)
 			_check(econ.yard_of(0) != null, "team 0 has an Outpost with a shipyard")
 			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
+			_ore_checks()
+			_base_room_checks(econ.team_bases(0)[0])
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
+			_dock_load_checks(arena.ships[_ids.farmer])
 			_phase = 1
 		1:
 			var f = arena.ships.get(_ids.farmer)

@@ -2382,7 +2382,7 @@ func _process(delta: float) -> void:
 				(kd.light as OmniLight3D).light_energy *= 1.0 - AIR_LAMP_DIM * adk
 				var km := kd.mat as StandardMaterial3D
 				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
-		var was_on: bool = m.get("on", true)
+		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2:
 			Sfx.play("power_off", (m.machine.root as Node3D).global_position)
@@ -3987,18 +3987,12 @@ func _hatch_mat() -> StandardMaterial3D:
 
 var _door_heard: Dictionary = {}     # door -> last state we played a sound for
 var _bolt_heard := {}   # door -> bolted, as last heard
-var _hum: AudioStreamPlayer3D = null
 
 
 func _update_doors() -> void:
 	# Ship sounds only while someone looks inside: doors (FTL whoosh-clunk)
 	# and the machine-room hum of the ship around you.
 	var heard := visible and is_visible_in_tree()
-	if heard and _hum == null:
-		_hum = Sfx.loop("interior_hum_loop", self)
-	elif not heard and _hum != null:
-		_hum.queue_free()
-		_hum = null
 	for k in _door_nodes:
 		var door: Node3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)

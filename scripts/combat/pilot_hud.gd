@@ -59,6 +59,10 @@ func _draw() -> void:
 	if ship == null:
 		return
 	var v := _view()
+	# Where your ship is on screen, for everything that keeps off it (locked
+	# on too, when the travel row that also writes it is not drawn).
+	var own = _ship_rect(ship, v)
+	Clarity.own_ship_rect = own if own != null else Rect2()
 	var rect: Rect2 = v[1]
 	var mid := rect.position + rect.size / 2.0
 	# Text column clear of the sensor globe (top left) and the pose picture.
@@ -398,6 +402,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
 		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
+		if big and _plates.has(items[k][0]):
+			_draw_plate(items[k][0], x + kw + 6.0 + float(parts[k][1]) - _plate_w(items[k][0], fs), y, fs)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
@@ -413,9 +419,40 @@ func _row_parts(items: Array, fs: int) -> Array:
 		var lw := 0.0
 		for ln in str(it[1]).split("\n"):
 			lw = maxf(lw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3 if str(it[1]).find("\n") >= 0 else fs).x)
+		lw += _plate_w(it[0], fs)
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
 	return [parts, total]
+
+
+## What a key does to somebody outside stands on a filled plate joined to its
+## words, never in the key's own voice (vision, 23 Dec): key -> [words, danger].
+var _plates := {}
+var plates_drawn := {}   # guard: words -> rect
+const PLATE_AMBER := Color("ff9a1f")
+const PLATE_PALE := Color("fffbe8")
+
+
+func _plate_w(key: String, fs: int) -> float:
+	return 0.0 if not _plates.has(key) else 10.0 + 26.0 + _font.get_string_size(_plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 8.0
+
+
+## Joined to the words by a bar, a triangle (danger) or a helmet before it.
+func _draw_plate(key: String, x: float, y: float, fs: int) -> void:
+	var danger: bool = _plates[key][1]
+	var col := PLATE_AMBER if danger else PLATE_PALE
+	var r := Rect2(x + 10.0, y - fs - 4.0, _plate_w(key, fs) - 10.0, fs + 12.0)
+	draw_rect(Rect2(x + 3.0, r.get_center().y - 2.0, 8.0, 4.0), col)
+	draw_rect(r, col)
+	var m := Vector2(r.position.x + 14.0, r.get_center().y)
+	if danger:
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -9), m + Vector2(9, 7), m + Vector2(-9, 7)]), Color.BLACK)
+		draw_line(m + Vector2(0, -3.5), m + Vector2(0, 2.0), col, 2.2)
+		draw_circle(m + Vector2(0, 4.6), 1.3, col)
+	else:
+		Outside.helmet(self, m - Vector2(0, 3.5), 4.5, Color.BLACK, false)
+	draw_string(_font, Vector2(r.position.x + 26.0, y), _plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.BLACK)
+	plates_drawn[_plates[key][0]] = r
 
 
 ## The greyed SHIFT reason on the travel row, short enough to stay on one
@@ -610,6 +647,7 @@ var _jump_at := -10.0
 
 ## The SHIFT entry's words this frame (guards read it).
 static var shift_words := ""
+static var space_words := ""
 var _shift_flash := -10.0
 var _space_flash := -10.0
 var _force_charge := "--shot-jump-charge" in OS.get_cmdline_user_args()
@@ -676,7 +714,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if e.size() > 2 and e[2]:
 			greys.append([shift, "no cruise: leaving the plane, turn back %s" % ("down" if (e[1] as Vector3).y > 0.0 else "up")])
 		else:
-			greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
+			greys.append([shift, "no cruise: leaving %s, turn back to its %s" % [str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper(), g.middle_word(g.ship_system(ship))]])
 	else:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).
@@ -688,6 +726,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
 		whites.append([shift, cw])
+	# Somebody on the hull: said, never blocked (vision, 23 Dec).
+	var out_there := Outside.out_words(arena, ship)
+	_plates.clear()
+	plates_drawn.clear()
+	if out_there != "":
+		for w in whites:
+			if w[0] == shift:
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[shift] = [out_there, false]
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -743,13 +790,23 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
+				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(ShipSystems.emergency_secs(ship, arena))]])
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why
 				# Away from a gate the key is always the held one, allowed or
 				# not (vision 23 Dec: SPACE here, HOLD SPACE everywhere else).
 				greys.append(["HOLD " + space, "no jump: " + _no_jump_words(why)])
+	var behind := Outside.left_words(arena, ship)
+	if behind != "":
+		for w in whites:
+			if str(w[0]).ends_with(space):   # also beside "cancel the jump": there is still time
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[w[0]] = [behind, true]
+	space_words = ""
+	for e in whites + greys:
+		if str(e[0]).ends_with(space):
+			space_words = str(e[1])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()
@@ -769,26 +826,16 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
+	_plates.clear()   # the travel row's alone
 
 
 
 ## Your ship's box on screen (its cells' bounds projected), or null when it
 ## is behind the camera. The local bounds are cached per ship and part count.
 func _ship_rect(ship: Node, v: Array):
-	var key: int = ship.cells.size()
-	if not ship.has_meta("hud_box") or int(ship.get_meta("hud_box_n", -1)) != key:
-		var lo := Vector3(INF, INF, INF)
-		var hi := -lo
-		for i in key:
-			var c: Vector3 = ship.cell_pos(i)
-			var h: Vector3 = Vector3(ship.sizes[i]) * ship.CELL * 0.5
-			lo = lo.min(c - h)
-			hi = hi.max(c + h)
-		if key == 0:
-			return null
-		ship.set_meta("hud_box", AABB(lo, hi - lo))
-		ship.set_meta("hud_box_n", key)
-	var box: AABB = ship.get_meta("hud_box")
+	var box := ship_box(ship)
+	if box.size == Vector3.ZERO:
+		return null
 	var r := Rect2()
 	var first := true
 	for k in 8:
@@ -801,3 +848,22 @@ func _ship_rect(ship: Node, v: Array):
 		else:
 			r = r.expand(p)
 	return r
+
+
+## The bounds of a ship's cells in its own axes (cached per part count);
+## empty when it has none.
+static func ship_box(ship: Node) -> AABB:
+	var key: int = ship.cells.size()
+	if key == 0:
+		return AABB()
+	if not ship.has_meta("hud_box") or int(ship.get_meta("hud_box_n", -1)) != key:
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		for i in key:
+			var c: Vector3 = ship.cell_pos(i)
+			var h: Vector3 = Vector3(ship.sizes[i]) * ship.CELL * 0.5
+			lo = lo.min(c - h)
+			hi = hi.max(c + h)
+		ship.set_meta("hud_box", AABB(lo, hi - lo))
+		ship.set_meta("hud_box_n", key)
+	return ship.get_meta("hud_box")

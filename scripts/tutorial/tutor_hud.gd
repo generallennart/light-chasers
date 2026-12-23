@@ -648,12 +648,9 @@ func _draw_marker() -> void:
 	var at := center + dir * k
 	# The arrow steps back towards the middle (still pointing the same way)
 	# while it sits on a key row or HUD block (clarity, crew breach step).
-	var steps := 0
-	while steps < 40 and _blocked(Rect2(at - Vector2(22, 22), Vector2(44, 44)), Rect2()):
-		at -= dir * LIFT_STEP
-		steps += 1
-	if steps >= 40:
-		at += dir * LIFT_STEP * steps
+	# If that would put it on your own ship (a way out behind you), it moves
+	# sideways first.
+	at = _edge_spot(at, dir)
 	_mark_at(Rect2(at - Vector2(22, 22), Vector2(44, 44)), Rect2())
 	var n := dir.orthogonal()
 	var a := at + dir * (14.0 + 6.0 * pulse)
@@ -674,6 +671,21 @@ func _draw_marker() -> void:
 				break
 		_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 6, Color(0, 0, 0, 0.85))
 		_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, C_LOOK)
+
+
+## The free place for the edge arrow nearest its own line.
+func _edge_spot(at: Vector2, dir: Vector2) -> Vector2:
+	var side := dir.orthogonal()
+	var view := get_viewport_rect()
+	for off in [0.0, 48.0, -48.0, 96.0, -96.0, 160.0, -160.0, 240.0, -240.0, 320.0, -320.0]:
+		for k in 40:
+			var c: Vector2 = at + side * float(off) - dir * LIFT_STEP * k
+			var r := Rect2(c - Vector2(22, 22), Vector2(44, 44))
+			if r.intersects(Clarity.own_ship_rect):
+				break   # never past the ship: the arrow would seem to start from it
+			if view.encloses(r) and not _blocked(r, Rect2()):
+				return c
+	return at
 
 
 const LIFT_STEP := 8.0
