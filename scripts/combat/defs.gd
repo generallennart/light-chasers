@@ -406,6 +406,7 @@ const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms, at lea
 const ARRAY_COOL := 8.0          # heat lost per s when not firing
 const ARRAY_FUEL_PER_EMITTER := 0.4   # gun bank per s per emitter while burning
 const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a part)
+const ARRAY_BOT_VENT := 12.0     # the same on a ship without humans: its bots walk there first
 const ARRAY_BLAST_DAMAGE := 90.0
 const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass

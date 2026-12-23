@@ -216,11 +216,11 @@ func _run() -> void:
 	_check(not BotAim.probe_waits(a, b), "bots: probe thrown once the shield is down")
 	var gen: int = BotAim._choose(a, "probe", "hack", b, arena)
 	_check(Defs.family(b.types[gen]) == "shield", "bots: probe goes for the shield generator")
-	var hk := {}
+	var probes := {}
 	for i in b.types.size():
 		if Defs.family(b.types[i]) == "shield":
-			hk[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0]
-	b.hacks = hk
+			probes[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0]
+	b.hacks = probes
 	var best_gun: int = BotAim._choose(a, "probe", "hack", b, arena)
 	var top := 0.0
 	for i in b.types.size():
@@ -236,6 +236,23 @@ func _run() -> void:
 			a.charges[i] = 1.0
 	_check(BotAim.seat_ready(a, ps), "bots: a seat's lasers do not wait for its probe")
 	_check(Defs.HACK_BOT_CLEAR > float(Defs.WEAPONS.probe2.charge) + Defs.HACK_ON_TIME, "a probe on a bot ship stays long enough to be switched on again")
+	# Ramming on purpose, and charges only where no teammate is hurt.
+	pr = await _pair("Bomber", "Ranger", 60.0)
+	a = pr[0]
+	b = pr[1]
+	_check(BotRam.wants(a, b) and not BotRam.wants(b, a), "bots: a ship with a ram spike rams, one without does not")
+	var run: Dictionary = BotBrain.think(a, "helm", arena)
+	_check(run.has("detonate") and run.move.length() > 0.3, "bots: the ram pilot runs at the target")
+	a.set_meta("bot_arming", 0.0)
+	a.set_meta("bot_detonate", 0)
+	var kd := {}
+	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
+	_check(kd.arming > 0.0 and kd.detonate == 0, "bots: charges are held like a player holds K")
+	a.set_meta("bot_arming", Defs.DETONATE_HOLD)
+	arena.crew[88] = {"team": a.team, "ship": 0, "seat": "", "walk": a.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
+	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
+	arena.crew.erase(88)
 	# Guns that break nothing: leave alone, stay beside a friend.
 	pr = await _pair("Sparrow", "Ranger")
 	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
@@ -319,6 +336,14 @@ func _run() -> void:
 	a._hurt(_find(a, "prism"), 999.0, arena)
 	_check(a.hp[ap] > 0.0 and a.hp[em] > 0.0 and ShipSystems.array_dps(a, ap) < dps0 and ShipSystems.array_dps(a, ap) > 0.0,
 		"a cool array only gets weaker when it loses a prism (%.0f to %.0f a second)" % [dps0, ShipSystems.array_dps(a, ap)])
+	# Overheated without a human aboard: the bot crew vents it in the end.
+	a.array_on = false
+	a.array_heat = 100.0
+	a.array_locked = true
+	for k in 20:
+		ShipSystems._step_array(a, 0.5, arena)
+	_check(not a.array_locked, "a bot crew cools an overheated array")
+	a.array_on = true
 	a.array_heat = Defs.ARRAY_HOT + 10.0
 	a._hurt(em, 999.0, arena)
 	var dead := 0

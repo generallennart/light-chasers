@@ -821,7 +821,11 @@ static func array_dps(s: Node, i: int) -> float:
 static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	var i: int = s.array_mod
 	if not s.array_on or i < 0 or i >= s.types.size():
-		if s.array_heat > 0.0 and not s.array_locked:
+		if s.array_locked and s.count_alive("aperture") > 0 and not arena._has_human(s.ship_id):
+			# Nobody aboard can hold R: the bot crew vents it, slowly.
+			s.array_heat = maxf(0.0, s.array_heat - Defs.ARRAY_BOT_VENT * delta)
+			s.array_locked = s.array_heat > 0.0
+		elif s.array_heat > 0.0 and not s.array_locked:
 			s.array_heat = maxf(0.0, s.array_heat - Defs.ARRAY_COOL * delta)
 		if s.array_on:
 			s.array_on = false
