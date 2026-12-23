@@ -1,7 +1,7 @@
 extends Node
 ## Dev: stills and clips of wrecks (Hulk) from the real rules.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger
-##      --wreck-shots=DIR [--wreck-part=out|in|clip]
+##      --wreck-shots=DIR [--wreck-part=out|in|clip] [--wreck-dist=M]
 ## The kill, the clock from outside, going aboard, the shut down, the blast.
 
 var arena: Node
@@ -32,6 +32,15 @@ func _still(n: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_dir, n])
 	print("[wreck] %s  clock %.1f" % [n, _foe.wreck if is_instance_valid(_foe) else -9.0])
+
+
+## Wait for the brightest or the dimmest moment of the swell.
+func _beat(k: float) -> void:
+	for i in 600:
+		var g: float = _foe._hulk.glow if is_instance_valid(_foe) and _foe._hulk else k
+		if (g >= k) if k > 0.7 else (g <= k):
+			return
+		await get_tree().process_frame
 
 
 func _press(action: String, down: bool) -> void:
@@ -87,6 +96,9 @@ func _go() -> void:
 	if part != "in":
 		_foe.global_position = Vector3(26, 322, -62)   # beside our own ship on the screen
 		_foe.global_basis = Basis(Vector3.UP, 2.4)
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--wreck-dist="):
+				_foe.global_position = _me.global_position + (_foe.global_position - _me.global_position).normalized() * float(a.trim_prefix("--wreck-dist="))
 		await _wait(0.5)
 	if part == "clip":
 		_kill_cockpit()
@@ -103,11 +115,12 @@ func _go() -> void:
 		await _still("30_the_kill")
 		await _lock()
 		await _wait(4.0)
+		await _beat(0.97)
 		await _still("31_running_hot_bright")
-		await _wait(1.0)
+		await _beat(0.48)
 		await _still("32_running_hot_dim")
 		_foe.wreck = 0.0
-		await _wait(1.0)
+		await _wait(2.5)
 		await _still("33_shut_down")
 		_foe.wreck = 0.6
 		await _wait(1.2)
