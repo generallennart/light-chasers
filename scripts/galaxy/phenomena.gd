@@ -189,7 +189,7 @@ func setup() -> void:
 		if st.kind == "star":   # white holes: the horizon throws you back (_step_holes), no surface
 			if st.binary > 0.0:
 				for k in 2:
-					list.append([s.offset, st.r, "body", "star", s.id, {"binary": k}])
+					list.append([s.offset, Gen.pair_star(s, k).r, "body", "star", s.id, {"binary": k}])
 			elif st.r > 0.0:
 				list.append([s.offset, st.r, "body", "star", s.id, {}])
 		for i in s.planets.size():
@@ -336,6 +336,8 @@ func stars(s: Dictionary) -> Array:
 		elif st.binary > 0.0:
 			var bp: Array = Gen.binary_pos(s, now)
 			out = [[s.offset + bp[0], st], [s.offset + bp[1], st]]
+			if Gen.PAIR_SMALL.has(str(s.type)):
+				out[1][1] = Gen.pair_star(s, 1)
 		else:
 			out = [[s.offset, st]]
 	# Companion stars (being eaten by a compact star).

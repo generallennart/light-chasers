@@ -1,0 +1,150 @@
+class_name WindPair
+extends Node3D
+## What lies between and around two stars whose winds collide (look plan
+## specs/wind-pair-look-plan.md): the SHOCK, a thin bright bowl where the two
+## winds meet, bent round the smaller star, and the ARM, the dust that forms
+## there and is wound outward round both as they turn. Everything runs on the
+## pair's own clock (GalaxyGen.binary_pos), so the arm never slips off the stars.
+## Child of the system's centre node (PhenomenaArt.centre).
+
+const SHOCK := preload("res://assets/shaders/wind_shock.gdshader")
+const ARM := preload("res://assets/shaders/wind_arm.gdshader")
+const SMALL := 1            # index of the smaller star in binary_pos / Phenomena.stars
+const APEX := 1.5           # the bowl's tip, in radii of the smaller star from its middle
+const OPEN := 2.15          # how far round the bowl reaches (rad from its tip)
+
+var sys: Dictionary = {}
+var _t := 0.0
+var _shock: MeshInstance3D
+var _arm: MeshInstance3D
+
+
+static func make(s: Dictionary) -> WindPair:
+	var n := WindPair.new()
+	n.name = "WindPair"
+	n.sys = s
+	var small := GalaxyGen.pair_star(s, SMALL)
+	var r0 := float(small.r) * APEX
+	n._shock = MeshInstance3D.new()
+	n._shock.name = "Shock"
+	n._shock.mesh = _bowl()
+	n._shock.scale = Vector3.ONE * r0
+	n._shock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n._shock.layers = Clarity.LAYER_FAR
+	var m := ShaderMaterial.new()
+	m.shader = SHOCK
+	# Bright only where the smaller star burns you anyway (its heat band).
+	m.set_shader_parameter("hot_r", float(small.heat) / r0)
+	m.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
+	m.render_priority = 1
+	n._shock.material_override = m
+	n.add_child(n._shock)
+	n._arm = MeshInstance3D.new()
+	n._arm.name = "Arm"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.0
+	cyl.bottom_radius = 1.0
+	cyl.height = 2.0
+	cyl.radial_segments = 48
+	cyl.rings = 0
+	n._arm.mesh = cyl
+	n._arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n._arm.layers = Clarity.LAYER_FAR
+	n._arm.add_to_group("cloud_volumes")
+	var am := ShaderMaterial.new()
+	am.shader = ARM
+	am.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
+	am.set_shader_parameter("steps", 26 if Quality.low() else 44)
+	am.set_shader_parameter("fine", 0 if Quality.low() else 1)
+	n._arm.material_override = am
+	n.add_child(n._arm)
+	# Inside: the same tan cast and grit sheets as any dust cloud.
+	PhenomenaArt._inside_look(n._arm, 0.42, 0.7)
+	n.add_child(NebulaFog.make_cap({"kind": "dust", "arm_of": n}, Color(0.36, 0.28, 0.19), 0.62))
+	n.update(0.0)
+	return n
+
+
+## How deep in the dust a point of the system is (0 outside, 1 in the middle).
+func depth(local: Vector3) -> float:
+	return WindArm.arm_at(sys, local, _t)
+
+
+## The pair's clock now: places the bowl and turns the arm.
+func update(t: float) -> void:
+	_t = t
+	var bp: Array = GalaxyGen.binary_pos(sys, t)
+	var b: Vector3 = bp[SMALL]
+	var to_big: Vector3 = ((bp[1 - SMALL] as Vector3) - b).normalized()
+	_shock.transform = Transform3D(Basis(to_big, Vector3.UP, to_big.cross(Vector3.UP)).scaled(Vector3.ONE * _shock.scale.x), b)
+	var p := WindArm.arm_params(sys, t)
+	var m := _arm.material_override as ShaderMaterial
+	var reach := float(p.r1) + float(p.w1) * 1.3
+	_arm.scale = Vector3(reach * 1.01, float(p.half_h) * 1.15, reach * 1.01)
+	for k in ["r0", "r1", "step", "w0", "w1", "half_h", "a2"]:
+		m.set_shader_parameter("arm_" + k, float(p[k]))
+	var hs := PackedVector4Array()
+	for h in p.get("holes", []):
+		hs.append(h)
+	m.set_shader_parameter("hole_n", hs.size())
+	while hs.size() < 6:
+		hs.append(Vector4.ZERO)
+	m.set_shader_parameter("holes", hs)
+	var stars := PackedVector4Array()
+	for k in 2:
+		var c: Vector3 = bp[k]
+		stars.append(Vector4(c.x, c.y, c.z, float(GalaxyGen.pair_star(sys, k).r)))
+	m.set_shader_parameter("stars", stars)
+	_dim_shock(b + to_big * _shock.scale.x)
+
+
+## The bowl is light drawn over everything: a turn of dust between it and you
+## has to dim it, as it hides the star behind.
+func _dim_shock(tip: Vector3) -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if is_inside_tree() and PhenomenaArt.main_view(self).get("cam") != null:
+		cam = PhenomenaArt.main_view(self).cam
+	if cam == null:
+		return
+	var eye := cam.global_position - global_position
+	var run := eye.distance_to(tip)
+	var dust := 0.0
+	for i in 32:
+		dust += WindArm.arm_at(sys, eye.lerp(tip, (i + 0.5) / 32.0), _t)
+	(_shock.material_override as ShaderMaterial).set_shader_parameter("strength", exp(-dust * run / 32.0 / 5000.0))
+
+
+## Where a thin sheet between two steady winds settles (Wilkin's bow shock):
+## distance from the smaller star at `th` from the line to the bigger one,
+## in units of the tip's distance.
+static func bowl_r(th: float) -> float:
+	if th < 0.02:
+		return 1.0
+	return sqrt(3.0 * (1.0 - th / tan(th))) / sin(th)
+
+
+## The bowl as a mesh: tip on +X, open toward -X. UV.x = angle from the tip
+## (0..1 of OPEN), UV.y = round the axis.
+static func _bowl() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const A := 40
+	const B := 64
+	for i in A + 1:
+		var th := OPEN * float(i) / A
+		var r := bowl_r(th)
+		for j in B + 1:
+			var ph := TAU * float(j) / B
+			var v := Vector3(cos(th) * r, sin(th) * r * cos(ph), sin(th) * r * sin(ph))
+			# Slope of the curve for the normal.
+			var r2 := bowl_r(th + 0.01)
+			var tan2 := Vector2(cos(th + 0.01) * r2 - cos(th) * r, sin(th + 0.01) * r2 - sin(th) * r).normalized()
+			st.set_normal(Vector3(tan2.y, -tan2.x * cos(ph), -tan2.x * sin(ph)))
+			st.set_uv(Vector2(float(i) / A, float(j) / B))
+			st.add_vertex(v)
+	for i in A:
+		for j in B:
+			var a := i * (B + 1) + j
+			for q in [a, a + 1, a + B + 1, a + 1, a + B + 2, a + B + 1]:
+				st.add_index(q)
+	return st.commit()

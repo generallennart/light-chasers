@@ -876,6 +876,17 @@ static func star_of(s: Dictionary) -> Dictionary:
 		"kind": str(b.kind), "binary": float(b.get("binary", 0.0)) * sc, "harvest": b.harvest, "g": g}
 
 
+## Star k of a pair. Two colliding winds are unequal: the second star is a
+## quarter smaller, and so are its deadly and hot zones.
+const PAIR_SMALL := {"colliding_wind": 0.75}
+static func pair_star(s: Dictionary, k: int) -> Dictionary:
+	var st := star_of(s)
+	if k == 1 and PAIR_SMALL.has(str(s.type)):
+		for key in ["r", "kill", "heat"]:
+			st[key] = float(st[key]) * float(PAIR_SMALL[str(s.type)])
+	return st
+
+
 ## Surface gravity of a world (m/s^2) by kind and size.
 const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0}
 
@@ -3856,7 +3867,7 @@ const BELT_FIELD_W := 0.06     # narrower than this (system radii) = a ROCK FIEL
 const BELT_OPENS := [4, 6]     # openings of a standing belt (the rock ring has 2-3)
 const BELT_OPEN_W := 0.08      # half width of one, system radii (the ring's is ~0.05)
 const BELT_OPEN_OFF := 0.3     # openings at least this far (radians) from any gate's bearing
-const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "colliding_wind", "wolf_rayet"]
+const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "wolf_rayet"]
 
 ## A belt, or a cloud at least 12% of the system radius (a region that
 ## reads from the gates).

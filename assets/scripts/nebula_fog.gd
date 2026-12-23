@@ -340,7 +340,8 @@ func _process(dt: float) -> void:
 			# Region mode: how deep you are, so the edge is felt from inside.
 			# Inside at all = a clear cast at once (the rim is real: drag, grit,
 			# drain start there), deepening further in.
-			var dep := CloudShape.depth(feature, cam.global_position - parent.global_position)
+			var at := cam.global_position - parent.global_position
+			var dep: float = feature.arm_of.depth(at) if feature.has("arm_of") else CloudShape.depth(feature, at)
 			want = 0.0 if dep <= 0.0 else 0.45 + 0.55 * smoothstep(0.0, 0.3, dep)
 		else:
 			want = 1.0 if CloudShape.inside(feature, cam.global_position - parent.global_position) else 0.0
