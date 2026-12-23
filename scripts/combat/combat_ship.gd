@@ -156,6 +156,7 @@ var door_bytes: PackedByteArray = []:
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
+var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
 		ion_bytes = v
@@ -166,11 +167,19 @@ var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 ## synced: attach part -> [tile, tear-off progress, age, part, owner id, [cluster parts], seconds on]
 var hacks: Dictionary = {}:
 	set(v):
-		var before := _hack_on_key()
 		hacks = v
-		if _hack_on_key() != before:
+		# Against what was painted last: the host changes the entries in place.
+		var now := _hack_on_key()
+		if now != _hacks_shown:
+			_hacks_shown = now
 			_repaint_all()
-var stun: Dictionary = {}               # host: seat -> seconds without control
+var _hacks_shown := "[]"
+var stun: Dictionary = {}               # seat -> seconds without control (every peer: stun_bytes)
+var stun_bytes: PackedByteArray = []:   # synced: stun in tenths of a second, in seats() order
+	set(v):
+		stun_bytes = v
+		if is_inside_tree() and not multiplayer.is_server():
+			ShipSystems.unpack_stun(self)
 var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
@@ -218,6 +227,11 @@ var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
 var array_heat := 0.0                   # synced 0..100
 var array_locked := false               # synced: overheated until vented
+var arming: float:                      # 0..1 while the pilot holds the detonate key (charge_hold is what is synced)
+	get:
+		return charge_hold / Defs.DETONATE_HOLD
+	set(v):
+		charge_hold = v * Defs.DETONATE_HOLD
 var array_end := Vector3.ZERO           # synced: where the array beam ends
 var last_hit := -100.0                  # host: game time (Defs.game_time) of the last hit taken
 var last_fired := -100.0                # host: when this ship last fired a weapon
@@ -226,11 +240,13 @@ var last_fired := -100.0                # host: when this ship last fired a weap
 var battle_left := 0.0
 var _jump_seen := 0
 var _det_seen := 0
+var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
 
 # Host-only simulation state.
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
 var _last_volley: Dictionary = {}   # seat -> volley counter already fired
+var seat_part := {}                 # seat -> [part, target ship, frame]: what a bot there aims at (BotAim)
 var _queued: Array = []             # [delay, module, dir, pilot scatter] shots of a burst still to fire
 var radius := 4.0
 ## seat -> latest input dictionary (set by Arena from players or bots)
@@ -293,6 +309,7 @@ func setup(data: Dictionary) -> void:
 		cooldown.append(randf() * 0.3)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
+		ion_emp.append(0)
 		if Defs.family(c[0]) == "shield":
 			shield_max += float(Defs.MODULES[c[0]].shield_hp)
 			shield_mods.append(types.size() - 1)
@@ -660,6 +677,7 @@ func _paint(i: int) -> void:
 		return
 	m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	if frac <= 0.0:
+		Art.set_off(_parts[i], false)
 		m.albedo_color = Color(0.07, 0.06, 0.06)
 		m.emission_enabled = true
 		m.emission = Color(1.0, 0.3, 0.05)
@@ -673,17 +691,19 @@ func _paint(i: int) -> void:
 		Art.set_wrecked(_parts[i], true)
 		return
 	if ShipSystems.disabled(self, i):
-		# ION / EMP / HACK: switched off from outside. Dark, pulled in, with an
-		# electric-blue glow (brightness + shape, never hue alone).
-		node.scale = Vector3.ONE * 0.8
 		if _barrels[i]:
 			_barrels[i].visible = true
 		m.next_pass = _ink
-		m.albedo_color = Color(0.12, 0.14, 0.2)
-		m.emission_enabled = true
-		m.emission = Color("d9a6e6") if ShipSystems.hacked(self, i) else Color("6fb6ff")
-		m.emission_energy_multiplier = 1.4
+		# ION / EMP / HACK: dead dark at full size, with a thin line that runs
+		# down (in crawling dashes for a hack).
+		node.scale = Vector3.ONE
+		Art.set_wrecked(_parts[i], false)
+		Art.set_off(_parts[i], true)
+		m.albedo_color = Art.off_material().albedo_color
+		m.emission_enabled = false
+		OffLines.of(self).mark(i)
 		return
+	Art.set_off(_parts[i], false)
 	if not is_online(i):
 		# OFFLINE (no control): lights out, grey and pulled in a little,
 		# so it reads as switched off by shape and brightness, not hue.
@@ -786,8 +806,8 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck"]:
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1198,6 +1218,8 @@ func simulate(delta: float, arena: Node) -> void:
 		if array_on and array_mod == i and gseat in volley_seats:
 			array_on = false   # a click on a burning beam array switches it off
 			continue
+		if def.has("ward"):
+			charges[i] = 1.0 - cooldown[i] / Defs.WARD_RECHARGE
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
 		if def.has("point_defense"):
@@ -1209,11 +1231,13 @@ func simulate(delta: float, arena: Node) -> void:
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
-		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
+		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "")
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
 			continue
+		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
+			continue   # a bot keeps the probe while a shield would throw it off
 		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
@@ -1234,10 +1258,12 @@ func simulate(delta: float, arena: Node) -> void:
 				Supply.use(self, i)
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
-		Supply.use(self, i)
+		var dense := FabGear.spend(self, i)
+		if not dense:
+			Supply.use(self, i)
 		last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1266,7 +1292,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
 			for bi in barrels:
 				var off := side * (float(bi) - (barrels - 1) * 0.5) * 2.0 if barrels > 1 else Vector3.ZERO
-				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m])
+				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
 
 
 # --- Pilot assists (lock-on and free flight) -------------------------------------
@@ -1698,13 +1724,16 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
-func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node) -> Vector3:
+func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
 	var t = arena.ships.get(target_id)
 	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_system(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
 		point = t.global_transform * (t.cell_pos(target_module))
+	var sp: Array = seat_part.get(seat, [])
+	if sp.size() == 3 and sp[0] >= 0 and sp[1] == target_id and Engine.get_physics_frames() - int(sp[2]) < 10 and sp[0] < t.cells.size():
+		point = t.global_transform * t.cell_pos(sp[0])
 	var dist := muzzle.distance_to(point)
 	var lead: Vector3 = point + (t.velocity - velocity) * (dist / Clarity.speed(w))
 	var want := (lead - muzzle).normalized()
@@ -1727,7 +1756,7 @@ const _Interior := preload("res://scripts/interior/interior.gd")
 func pack_interior() -> void:
 	var cb := PackedByteArray()
 	for i in charges.size():
-		if Defs.MODULES[types[i]].has("weapon"):
+		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
 	if cb != charge_bytes:
 		charge_bytes = cb
@@ -1747,12 +1776,17 @@ func pack_interior() -> void:
 		door_bytes = d
 
 
+## Parts whose charge every peer sees: guns, and the bomb ward's recharge.
+func _charge_shown(i: int) -> bool:
+	return Defs.MODULES[types[i]].has("weapon") or Defs.MODULES[types[i]].has("ward")
+
+
 func _unpack_charges() -> void:
 	if charges.size() != types.size():
 		charges.resize(types.size())
 	var n := 0
 	for i in types.size():
-		if Defs.MODULES[types[i]].has("weapon"):
+		if _charge_shown(i):
 			charges[i] = charge_bytes[n] / 255.0 if n < charge_bytes.size() else 1.0
 			n += 1
 
@@ -1784,9 +1818,12 @@ func _repaint_all() -> void:
 
 
 func _unpack_ion() -> void:
-	ion_t.resize(types.size())
-	for i in types.size():
+	var n := types.size()
+	ion_t.resize(n)
+	ion_emp.resize(n)
+	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
+		ion_emp[i] = 1 if n + i / 8 < ion_bytes.size() and ion_bytes[n + i / 8] & (1 << (i % 8)) else 0
 	for i in mini(_mats.size(), types.size()):
 		_paint(i)
 
@@ -1915,10 +1952,20 @@ func offline_note(seat: String = "") -> String:
 	if off == "":
 		# An ion hit is not a lack of crew (hazard tour, 23 Dec: the line told
 		# a pilot in an ion storm to find more Command Points).
-		for k in [["ion", "ION HIT"], ["hacked", "HACKED"]]:
-			var hit := offline_summary(k[0])
-			if hit != "":
-				return "%s: %s, back by itself soon" % [k[1], hit]
+		var hit := offline_summary("ion")
+		if hit != "":
+			var off_now := range(types.size()).filter(func(i): return ShipSystems.off_secs(self, i) > 0 and ShipSystems.can_be_off(self, i))
+			if off_now.is_empty():
+				return ""   # only plating was hit
+			var secs := 0
+			for i in off_now:
+				secs = maxi(secs, ShipSystems.off_secs(self, i))
+			if off_now.size() > 2:
+				return "OFF %d s: %d systems, back by themselves" % [secs, off_now.size()]
+			return "OFF %d s: %s, back by %s" % [secs, " and ".join(off_now.map(func(i): return Clarity.part_name(types[i]))), "itself" if off_now.size() == 1 else "themselves"]
+		hit = offline_summary("hacked")
+		if hit != "":
+			return Keybinds.fmt("HACKED: %s, hold {fix} at the probe") % hit
 		return ""
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()

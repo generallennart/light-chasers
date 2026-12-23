@@ -698,9 +698,9 @@ func steps() -> Array:
 		{"id": "ion_in", "sheet": 0.1, "sheet_pre": func(): await until(func(): return _was_in, 90.0), "sheet_moment": _ion_pose, "sheet_out": func(): return [{"to": "hazards/ion", "box": [16, 572, 292, 672], "above": _you_plate()}], "enter": _ion_start, "text": "An **ion storm**. Fly in and wait for the lightning: it switches parts off.",
 			"check": func(): return _was_in and _ion_off(),
 			"marker": func(): return null if _was_in else _exit - _out_dir * 300.0, "label": "",
-			"hint": "The ship bar, bottom left, says ION HIT.",
+			"hint": "The ship bar, bottom left, says OFF.",
 			"solve": func(): await _fly_to(_exit - _out_dir * 1500.0, func(): return _was_in and _ion_off(), 90.0), "limit": 110.0},
-		{"id": "ion_out", "text": "**ION HIT**: that part is off. Get out, and it comes back by itself.",
+		{"id": "ion_out", "text": "**OFF**: the storm switched that part off. Get out, and it comes back by itself.",
 			"check": func(): return _clear_now() and not _ion_off(), "way": ["out of the ion storm", _way_out],
 			"solve": func():
 				await _leave()

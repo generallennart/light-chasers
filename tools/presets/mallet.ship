@@ -2,7 +2,7 @@ name: Mallet
 const: MALLET
 category: Test
 size: M
-note: Test ship: two pilot cannons and a rocket. No medbay on purpose: a CLONE COCKPIT.
+note: Test ship: two pilot cannons and a rocket. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, and its crew come back slowly.
 deck 0:
 TbCpCpKpKpCpCpTb
 TbCpCpKpKpCpCpTb

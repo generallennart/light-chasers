@@ -158,6 +158,18 @@ func view_deck() -> int:
 	return m if m != -999 else 0
 
 
+## Numbers are three spaces apart: whole ones go from the end until it fits; a
+## source that is DOWN goes last.
+static func fit_line2(font: Font, line: String, room: float) -> String:
+	var bits := Array(line.split("   ", false))
+	while not bits.is_empty() and font.get_string_size("   ".join(bits), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > room:
+		if bits.size() > 1 and str(bits[-1]).ends_with("DOWN"):
+			bits.remove_at(0)
+		else:
+			bits.pop_back()
+	return "   ".join(bits)
+
+
 ## "DECK 2 of 3", or "SEEING DECK 1 (below)" while peeking; "" on one deck.
 func deck_words() -> String:
 	var m := _my_deck()
@@ -216,6 +228,10 @@ func _draw() -> void:
 	var line2: String = "" if not Clarity.informed else ("%s%s %d%%   %s %s" % [("Hull %d%%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
 	if not Clarity.informed and not _ship.has_power():
 		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
+	if _dk_line2 and dk != "":
+		# The deck stands on this line too: say less, never one over the other
+		# ("Reactor OK" lay on "DECK 1 of 2", builder's find 23 Dec).
+		line2 = fit_line2(font, line2, _base.x - 20.0 - 14.0 - font.get_string_size(dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 	# The ship bar says SHIP AIR already; the card says it only without a bar
 	# and never under the deck words.

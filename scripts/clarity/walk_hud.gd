@@ -205,12 +205,15 @@ func _draw() -> void:
 	y = _deck_stack(ship, Vector2(x, y + 32.0)) - 32.0
 	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
-	var acts: Array = info.get("acts", [])
+	var acts: Array = acts_now(info.get("acts", []), arena.person_stun(multiplayer.get_unique_id()))
+	run_drawn = Rect2()
+	if charge_alarm(ship, controller._walk_pos):
+		_run_plate(vs)
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
-	acts = place_danger(acts, _danger_top)
-	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])))
+	acts = warnings_first(place_danger(acts, _danger_top))
+	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])) and not is_warning_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
 	# (own ship map left, supply strip right), never under them.
@@ -445,11 +448,29 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 var _danger_top := false
 var _had_fix := false
 const DANGER_ICON := 26.0
+const CHARGE_WORDS := "CHARGE GOING OFF: RUN"
+var run_drawn := Rect2()   # guard: the RUN plate
+const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
+
+
+## The pilot of this ship is holding K and a charge is near you.
+static func charge_alarm(s: Node, at: Vector3) -> bool:
+	return s != null and s.charge_hold > 0.0 and ShipSystems.charge_near(s, at - Vector3(0, ShipInterior.BODY_Y - s.CELL / 2.0, 0)) <= CHARGE_NEAR
 const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
 
 
 static func is_danger_row(what: String) -> bool:
 	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("TOO HOT OUT HERE")
+
+
+## A warning without a key: the same amber plate, a triangle instead of the
+## flame, and always above everything else.
+static func is_warning_row(what: String) -> bool:
+	return what.begins_with("NO SHIELD UP")
+
+
+static func warnings_first(acts: Array) -> Array:
+	return acts.filter(func(a): return is_warning_row(str(a[1]))) + acts.filter(func(a): return not is_warning_row(str(a[1])))
 
 
 static func is_fix_row(key: String) -> bool:
@@ -461,10 +482,35 @@ static func danger_on_top(was: bool, now: bool, had_fix: bool) -> bool:
 	return now and (was or not had_fix)
 
 
+## Stunned: no key does anything, so none is offered; one line says why.
+static func acts_now(acts: Array, stun: float) -> Array:
+	return acts if stun <= 0.0 else [["", preload("res://scripts/clarity/volley_bar.gd").stun_words(stun) + ": you can't move or act"]]
+
+
 static func place_danger(acts: Array, top: bool) -> Array:
 	if not top:
 		return acts
 	return acts.filter(func(a): return is_danger_row(str(a[1]))) + acts.filter(func(a): return not is_danger_row(str(a[1])))
+
+
+## The one line here that saves a life in two seconds: large and where the eye
+## is, at INCOMING's height (vision, 23 Dec), never among the key rows.
+func _run_plate(vs: Vector2) -> void:
+	var fs := 34
+	var w := _font.get_string_size(CHARGE_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 52.0
+	var top: float = controller.INCOMING_Y + (60.0 if controller._incoming.text != "" else 0.0)
+	var at: Vector2 = controller.incoming_place(w + 32.0, 56.0, vs.x, top, [Net.quiet_rect(), Clarity.card_rect()])
+	var r := Rect2(at, Vector2(w + 32.0, 56.0))
+	run_drawn = r
+	Clarity.add_block(r)
+	draw_rect(r, DANGER_PLATE)
+	draw_rect(r, COL.fire, false, 3.0)
+	var m := r.position + Vector2(36.0, 30.0)
+	draw_colored_polygon(PackedVector2Array([m + Vector2(0, -20), m + Vector2(20, 15), m + Vector2(-20, 15)]), COL.fire)
+	draw_line(m + Vector2(0, -8), m + Vector2(0, 5), Color.BLACK, 4.5)
+	draw_circle(m + Vector2(0, 10.5), 2.6, Color.BLACK)
+	draw_string_outline(_font, r.position + Vector2(68.0, 40.0), CHARGE_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
+	draw_string(_font, r.position + Vector2(68.0, 40.0), CHARGE_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 
 ## One action: [key] what it does, centred; the first one is brightest.
@@ -502,11 +548,15 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	# A solid plate, rows closed up (QA r11: big floor icons showed through
 	# the prompts and between them).
 	var bg := Rect2(x - 8.0, y - 21.0, w + 16.0, 31.0)
-	if is_danger_row(what):
+	if is_warning_row(what):
+		first = true   # as bright as the first key row
+	if is_danger_row(what) or is_warning_row(what):
 		bg = bg.grow_side(SIDE_LEFT, DANGER_ICON)
 		draw_rect(bg, DANGER_PLATE)
 		draw_rect(bg, COL.fire, false, 2.0)
-		if _tex.has("fire"):
+		if is_warning_row(what):
+			_triangle(bg.position + Vector2(17, 15.5))
+		elif _tex.has("fire"):
 			draw_texture_rect(_tex.fire, Rect2(bg.position + Vector2(6, 5), Vector2(21, 21)), false, Color.WHITE)
 	else:
 		draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
@@ -525,6 +575,13 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 			x += kw + 8.0
 		_text(Vector2(x, y), segs[i][1], fs, col)
 		x += sizes[i][1] + 24.0
+
+
+## The warning sign of the amber plate: a triangle with a "!".
+func _triangle(c: Vector2) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -10), c + Vector2(11, 9), c + Vector2(-11, 9)]), Color.WHITE)
+	draw_line(c + Vector2(0, -4), c + Vector2(0, 3), Color.BLACK, 2.4)
+	draw_line(c + Vector2(0, 5), c + Vector2(0, 7.4), Color.BLACK, 2.4)
 
 
 func _text(p: Vector2, s: String, sz: int, col: Color) -> void:

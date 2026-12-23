@@ -104,7 +104,7 @@ const COURSES := [
 			"cards": [
 				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
 				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
-				["ION STORMS", "Lightning switches parts off: ION HIT. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
+				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
 				["RADIATION", "Drains shields, then hurts crew: cross it fast. STAR GLARE near a hot star drains shields, never hurts crew.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
 				["WHAT KILLS YOU", "Stars burn you, black holes pull you in. JET, PULSAR BEAM: follow the arrow. FLARE: SHADE leads you behind a planet.", "away"],
@@ -227,6 +227,29 @@ const COURSES := [
 	{"id": "fixship", "title": "FIX THIS SHIP", "builder": "fix",
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
+	# A sheet without a drill; not listed while its parts are hidden ("needs").
+	{"id": "disrupt", "title": "DISRUPT", "needs": ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"],
+		"blurb": "The guns that stop a ship instead of breaking it, and what stops each of them.",
+		"sheet": {"sub": "guns that don't break a ship but stop it from working",
+			"cards": [
+				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
+				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
+				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
+				["FIRE BOMBS", "A sure fire in the room it hits, straight through any shield. It burns on until the crew puts it out.", "fire", "STOPS THEM: point defence, or a Bomb ward."],
+				["BREACH BOMBS", "A sure hole in the room it hits, straight through any shield. The air streams out until it is sealed.", "breach", "STOPS THEM: point defence, or a Bomb ward."],
+				["BOMB WARD", "Stops one fire or breach bomb every 12 s, anywhere on your ship. It does nothing against ions and EMPs.", "ward", "NEEDS: a working reactor."],
+			]}},
+	# One gun built from three parts ("whole"): all four cards or no sheet.
+	{"id": "beamarray", "title": "BEAM ARRAY", "needs": ["emitter", "prism", "aperture"], "whole": true,
+		"blurb": "The gun you build from pieces: how it fits together, how hot it gets, and what blows it up.",
+		"sheet": {"sub": "a gun you build from pieces, for one long burning beam",
+			"foot": "THE OTHER BEAM: the Halberd, one big gun in one piece. One stroke takes at most 40 % of a room.",
+			"cards": [
+				["THREE KINDS OF PIECES", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the Beam muzzle (arrow) is where it leaves.", "pieces"],
+				["SIDE BY SIDE, OR IT DOES NOTHING", "Pieces work only while they touch. A yellow NOT JOINED marks a piece that touches no part of the array.", "joined"],
+				["MORE PRISMS: STRONGER, BUT HOTTER", "Two emitters and one prism: 60 damage a second for 20 s. Two prisms: 80 for 10 s. Then it shuts down until someone holds {fix} at it. Prisms beyond the number of emitters add nothing.", "hotter"],
+				["WHAT BLOWS IT UP", "Losing the muzzle, or any piece while it is hot. The whole array goes, and hurts the rooms beside it: keep the cockpit away.", "blast"],
+			]}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).

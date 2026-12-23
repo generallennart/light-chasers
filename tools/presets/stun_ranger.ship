@@ -1,0 +1,26 @@
+name: Stun Ranger
+const: STUN_RANGER
+category: Test
+size: M
+note: Ranger with a stun EMP and fire bombs for the pilot, a cannon turret for the gunner. Job: switch a ship off, then burn it. Weakness: no shield, and point defence stops both special weapons. Runs fully with two aboard: the pilot and a gunner.
+facing 0,1,-1: front
+deck 1:
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . C1C1. . 
+. . . C1C1. . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+deck 0:
+. . Up^fFp. . 
+. Tbh H h Tb. 
+. Tbh h h Tb. 
+TrR R h @ @ Tl
+TrR R h @ @ Tl
+~ h h h B B # 
+# QaQah m i # 
+T QaQah QbQbT 
+T . J . QbQbT 

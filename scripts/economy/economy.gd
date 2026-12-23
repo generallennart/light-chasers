@@ -32,6 +32,7 @@ var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
 var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
+var home: HomeMarket = null      # passive Scrip and the base's own market (off by default, see home_market.gd)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
@@ -70,6 +71,8 @@ func _ready() -> void:
 	drift = Drift.new(self)
 	add_child(drift)
 	store().on_spill = _on_spill
+	Fabricator.register(store())
+	FabGear.register(store())
 	view = EconView.new()
 	view.econ = self
 	add_child(view)
@@ -457,6 +460,8 @@ func _step_bases(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive:
 			continue
+		Fabricator.step(self, s, delta)
+		FabGear.step(s)
 		if is_base(s):
 			_refine(s, delta)
 			_mend_medbay(s, delta)
@@ -466,6 +471,7 @@ func _step_bases(delta: float) -> void:
 			s.remove_meta("dock_load")
 			continue
 		_unload(s, b, delta)
+		_unload_rare(s, b)
 		_rearm_at_dock(s)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
@@ -549,6 +555,17 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+
+
+## A base with a working fabricator takes the rare matter it can use, so a
+## pilot who only docks still gets plates. Without one it stays aboard.
+func _unload_rare(s: Node, b: Node) -> void:
+	if b.count_alive(Fabricator.PART) == 0:
+		return
+	for kind in Fabricator.RECIPES:
+		if kind == Fabricator.STRANGE:
+			continue   # never used up unasked, and an unshielded base cannot hold it
+		store().take(s, kind, store().put(b, kind, store().count(s, kind)))
 
 
 func _refine(b: Node, delta: float) -> void:
@@ -832,11 +849,15 @@ func yard_of(team: int) -> Node:
 
 ## What a design costs and how much of it the team can pay right now.
 func quote(team: int, design_name: String) -> Dictionary:
-	var d := DesignLib.get_design(design_name)
+	return quote_design(team, DesignLib.get_design(design_name))
+
+
+func quote_design(team: int, d: Dictionary) -> Dictionary:
+	d = DesignLib.flying(d)
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
-	return {"value": value, "time": EconDefs.print_time(value), "cost": cost,
+	return {"have": team_refined(team), "value": value, "time": EconDefs.print_time(value), "cost": cost,
 		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
@@ -845,8 +866,12 @@ func quote(team: int, design_name: String) -> Dictionary:
 func _plan(team: int, d: Dictionary) -> Dictionary:
 	var have := team_refined(team)
 	var order := []
+	var free_hatch := true   # as in EconDefs.design_cost, or the price shown would not be enough
 	for i in d.cells.size():
 		if d.cells[i].size() > 7 and d.cells[i][7]:
+			continue
+		if d.cells[i][0] == "hatch" and free_hatch:
+			free_hatch = false
 			continue
 		if d.cells[i][0] in EconDefs.CRITICAL:
 			order.push_front(i)
@@ -920,7 +945,55 @@ func request_print_code(code: String) -> void:
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		_tell(peer, last_refused)
 		return
-	order_print(c.team, DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer))), peer)
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var key := DesignLib.take_remote(d, who)
+	if order_print(c.team, key, peer) and not DesignLib.is_preset(key):
+		_share_design(int(c.team), key, who, peer)
+
+
+## TEAM DESIGNS (vision 2026-12-23): every ship a player's own design was
+## printed from, for their team's yard. Name here -> maker, on each PC.
+var team_designs := {}
+var _shared: Array = []               # host: [team, name, maker, peer, code]
+
+
+func _share_design(team: int, key: String, who: String, peer: int) -> void:
+	for x in _shared:
+		if x[0] == team and x[1] == key:
+			return
+	var row := [team, key, who, peer, DesignLib.to_code(DesignLib.get_design(key))]
+	_shared.append(row)
+	for p in arena.crew:
+		if arena.crew[p].team == team:
+			_send_design(p, row)
+
+
+func _send_design(p: int, row: Array) -> void:
+	if p != row[3] and (p == multiplayer.get_unique_id() or p in multiplayer.get_peers()):
+		_team_design.rpc_id(p, row[2], row[4])
+
+
+## A yard opens: what the team printed before you joined or changed sides.
+@rpc("any_peer", "call_local", "reliable")
+func ask_team_designs() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	for x in _shared:
+		if x[0] == int(c.team):
+			_send_design(peer, x)
+
+
+@rpc("authority", "call_local", "reliable")
+func _team_design(who: String, code: String) -> void:
+	var got: Array = DesignLib.read_code(code)
+	if got[1] == "":
+		team_designs[DesignLib.take_remote(got[0], who)] = who
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -972,7 +1045,7 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	if yard_of(team) == null:
 		_tell(peer, "No shipyard: your team needs a base with a yard.")
 		return false
-	var d := DesignLib.get_design(design_name)
+	var d := DesignLib.flying(DesignLib.get_design(design_name))
 	var order := []
 	var core := 0
 	for i in d.cells.size():
@@ -1059,10 +1132,14 @@ func _step_prints(delta: float) -> void:
 			continue
 		busy[j.team] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
+		j.short = ""
 		while j.next < j.order.size():
 			var c: Dictionary = j.costs[j.next]
 			var v := EconDefs.value_of(c)
-			if j.work < v or not team_can_pay(j.team, c):
+			if j.work < v:
+				break
+			if not team_can_pay(j.team, c):
+				j.short = _short_of(j.team, c)
 				break
 			team_pay(j.team, c)
 			j.work -= v
@@ -1079,6 +1156,18 @@ func _step_prints(delta: float) -> void:
 			_finish(j)
 
 
+## The material a print waits for: the one most of the part is short of.
+func _short_of(team: int, c: Dictionary) -> String:
+	var have := team_refined(team)
+	var worst := ""
+	var gap := 0.0
+	for m in c:
+		if float(c[m]) - float(have.get(m, 0.0)) > gap:
+			gap = float(c[m]) - float(have.get(m, 0.0))
+			worst = m
+	return worst
+
+
 func _next_value(j: Dictionary) -> float:
 	return EconDefs.value_of(j.costs[j.next]) if j.next < j.costs.size() else 0.0
 
@@ -1089,7 +1178,7 @@ func _finish(j: Dictionary) -> void:
 	var yaw: float = arena.TEAM_YAW[j.team]
 	if yard:
 		yaw = yard.rotation.y
-		var d := DesignLib.get_design(j.design)
+		var d := DesignLib.flying(DesignLib.get_design(j.design))
 		var r := 6.0
 		for c in d.cells:
 			r = maxf(r, Vector3(c[1], c[2], c[3]).length() * ShipScript.CELL + 4.0)
@@ -1103,7 +1192,7 @@ func _finish(j: Dictionary) -> void:
 			at = yard.global_position + fwd * (yard.radius + r + 12.0) + side * (slot - 6) * (r * 2.0 + 6.0)
 	# Unbuilt parts launch as ghosts (planned, hp 0); a dock or the crew
 	# builds them later.
-	var data := DesignLib.get_design(j.design)
+	var data := DesignLib.flying(DesignLib.get_design(j.design))
 	for g in j.get("ghosts", []):
 		if g < 0:
 			continue  # doors are always printed before launch
@@ -1173,6 +1262,8 @@ func _spawn_bases() -> void:
 		merchants = Merchants.new(self)
 		merchants.setup(g, hash(g.system(0).name))
 		haulers = Haulers.new(self, merchants)
+		if HomeMarket.switched_on():
+			home = HomeMarket.new(self)
 		finds = Finds.new(self)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
@@ -1622,10 +1713,35 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		return
 	if buy:
 		var got: float = merchants.buy(s, kind, n)
-		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
 	else:
 		var pay: float = merchants.sell(s, kind, n)
-		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
+
+
+## Trade at your own base (home_market.gd): n units of a kind, or with
+## `design` everything that ship still needs.
+@rpc("any_peer", "call_local", "reliable")
+func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void:
+	if not multiplayer.is_server() or home == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	if home.base_of(c.team) == null:
+		_tell(peer, "Your base has no working dock: no trade")
+	elif design != "":
+		var got := home.buy_rest(c.team, design) if DesignLib.has(design) else 0.0
+		_tell(peer, ("Bought %d value of materials" % int(got)) if got > 0.0 else "Not enough Scrip or storage room")
+	elif buy:
+		var got := home.buy(c.team, kind, n)
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+	else:
+		var pay := home.sell(c.team, kind, n)
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 func _tell(peer: int, text: String) -> void:
@@ -1636,7 +1752,16 @@ func _tell(peer: int, text: String) -> void:
 # --- Host tick and sync ------------------------------------------------------------
 
 ## Passive base income: the first base with a working dock earns a trickle.
+## With `home` on it is Scrip instead (home_market.gd); only the starting bank
+## still owed follows as material.
 func _step_income(delta: float) -> void:
+	if home:
+		home.step(delta)
+		for t in players_seen.size():
+			var b := home.base_of(t)
+			if b != null:
+				_pay_bank(b)
+		return
 	var per_s: float = float(EconDefs.knob("econ_base_income", EconDefs.BASE_INCOME_PER_MIN)) / 60.0 * delta
 	if per_s <= 0.0:
 		return
@@ -1707,10 +1832,20 @@ func _snapshot() -> Dictionary:
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
 			s.get_meta("dock_load", [])]
+	var fabs := {}
+	for id in ships:
+		if arena.ships[id].has_meta("fabs"):
+			fabs[id] = arena.ships[id].get_meta("fabs")
+	var gear := {}
+	for id in ships:
+		var gd := FabGear.pack(arena.ships[id])
+		if not gd.is_empty():
+			gear[id] = gd
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
-			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0)])
+			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate()])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]
@@ -1718,7 +1853,9 @@ func _snapshot() -> Dictionary:
 	var mend := {}
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
-	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
-		"finds": finds.snapshot() if finds else []}
+		"finds": finds.snapshot() if finds else [],
+		"home": home.snapshot() if home else {},
+		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

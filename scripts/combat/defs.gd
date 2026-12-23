@@ -244,7 +244,7 @@ const MODULES := {
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
-	"halberd": {"hp": 120.0, "color": Color("fff176"), "weapon": "halberd", "cp": 6, "size": Vector3i(1, 1, 3), "hidden": true},
+	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
@@ -266,6 +266,8 @@ const MODULES := {
 	# base: ships nearby unload, refine, rearm and repair; a yard prints ships.
 	"refinery":{"hp": 150.0, "color": Color("8d8371")},
 	"dock":    {"hp": 120.0, "color": Color("5e7b8c")},
+	# Rare matter in, plates and loads out (scripts/economy/fabricator.gd).
+	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 }
 
@@ -363,25 +365,25 @@ const WEAPONS := {
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
-		"charge": 7.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 10.0, "splash": 0.0,
-		"effect": "ion", "size": [0.32, 0.9]},
+		"charge": 6.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 10.0, "splash": 0.0,
+		"effect": "ion", "look": "ion", "size": [0.32, 0.9]},
 	# EMP torpedo: slow, point defence can shoot it. On a shield it reaches the
 	# generator and switches it off; on hull it switches off everything near.
 	# No hull damage (G). The stunner variant also stuns crew at stations.
 	"emp":    {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 16.0, "range": 700.0, "fuel": 2.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 16.0, "effect": "emp", "size": [0.5, 1.0]},
+		"hp": 16.0, "effect": "emp", "look": "emp", "size": [0.5, 1.0]},
 	"stunner": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 18.0, "range": 700.0, "fuel": 2.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 16.0, "effect": "emp", "stun": true, "size": [0.5, 1.0]},
+		"hp": 16.0, "effect": "emp", "stun": true, "look": "stun_emp", "size": [0.5, 1.0]},
 	# Halberd beam (FTL): instant, sweeps a line of rooms. Gets through one
 	# shield layer at half damage; two or more layers stop it (one is stripped).
-	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
+	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 120.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 10.0, "range": 650.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 0.0},
 	# Beam array (Cosmoteer ion beam): emitters + prisms + aperture. Click to
 	# switch it on; it burns as long as power and heat allow (G's exception to
-	# volley pacing). Damage per s = 25 x E x (1 + 0.5 x P), P <= E.
-	"array":  {"type": Dmg.LASER, "kind": "array", "damage": 25.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
+	# volley pacing). Damage per s = 20 x E x (1 + 0.5 x P), P <= E.
+	"array":  {"type": Dmg.LASER, "kind": "array", "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 1.0, "range": 600.0, "fuel": 0.0, "dmg_vs_shield": 0.6, "splash": 0.0},
 	# Tractor: click grabs what you aim at (ships, small rocks); Q pushes,
 	# E pulls, click again lets go.
@@ -393,19 +395,19 @@ const WEAPONS := {
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
 	"firebomb": {"type": Dmg.ROCKET, "damage": 15.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
 		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
-		"hp": 12.0, "effect": "fire", "ammo": "charge", "size": [0.55, 1.1]},
-	"breachbomb": {"type": Dmg.ROCKET, "damage": 40.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
-		"hp": 12.0, "effect": "breach", "ammo": "charge", "size": [0.55, 1.1]},
+		"hp": 12.0, "effect": "fire", "ammo": "charge", "look": "firebomb", "size": [0.55, 1.1]},
+	"breachbomb": {"type": Dmg.ROCKET, "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
+		"charge": 12.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
-	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 20.0, "range": 500.0, "fuel": 1.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 12.0, "effect": "hack", "hack_parts": 1, "pod_like": true, "ammo": "probe", "size": [0.22, 0.8]},
+		"hp": 12.0, "effect": "hack", "hack_parts": 1, "pod_like": true, "ammo": "probe", "look": "probe", "size": [0.22, 0.8]},
 	# Hacking probe II: reaches the 3 parts nearest where it sticks, armoured (harder to shoot down).
-	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 24.0, "range": 500.0, "fuel": 1.5, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 24.0, "effect": "hack", "hack_parts": 3, "pod_like": true, "ammo": "probe", "size": [0.3, 1.0]},
+		"hp": 24.0, "effect": "hack", "hack_parts": 3, "pod_like": true, "ammo": "probe", "look": "probe2", "size": [0.3, 1.0]},
 }
 
 ## --- Workstream D knobs (scripts/combat/systems.gd) ----------------------------
@@ -420,11 +422,14 @@ const BOMBS_PIERCE_SHIELDS := true
 const HALBERD_SWEEP := 12.0      # metres swept across the target (4 cells)
 const HALBERD_SWEEP_TIME := 0.6
 const HALBERD_ONE_LAYER_MULT := 0.5
-const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms (max 100): a 2x2 array burns 10 s
+const HALBERD_CUT := 0.4          # one cut takes at most this share of a room's full health: small rooms need three
+const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms, at least one (max 100): a 2x2 array burns 10 s
 const ARRAY_COOL := 8.0          # heat lost per s when not firing
 const ARRAY_FUEL_PER_EMITTER := 0.4   # gun bank per s per emitter while burning
 const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a part)
+const ARRAY_BOT_VENT := 12.0     # the same on a ship without humans: its bots walk there first
 const ARRAY_BLAST_DAMAGE := 90.0
+const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
 ## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
@@ -462,7 +467,7 @@ const HOOK_TEAR_LAUNCHER_DAMAGE := 40.0
 const TRACTOR_STRAIN := 2.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
-const HACK_BOT_CLEAR := 15.0     # ships without humans clear a hack in this long
+const HACK_BOT_CLEAR := 32.0     # ships without humans clear a hack in this long: the launcher (20 s) can switch it on once more
 const HACK_ON_TIME := 6.0        # seconds a pulse keeps the hacked parts off
 const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds
@@ -470,7 +475,7 @@ const DRONE_REPAIR := 8.0        # repair drone: part HP per second
 const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a crew's speed
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
-const DETONATE_HOLD := 1.0       # pilot holds K this long to detonate
+const DETONATE_HOLD := 2.0       # pilot holds K this long to detonate; a boarder must have a chance (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0

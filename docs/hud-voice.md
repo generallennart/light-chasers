@@ -41,12 +41,12 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Target window, while the target is still under its loading cover (`ship.loading_in`): `LOADING IN: takes no damage, can't fire yet` in the window's plain text colour, under the title (lock window) or under the picture (gun seat window). Shown only while true, dropped the same frame it clears.
 - Nothing to shoot at (no target, no fight, no other team's ship in fight range): the title is `GUNS READY`, never a call to click.
 - A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
-- An unmanned pilot seat is `NO PILOT`; `EMPTY` is only ever a supply that ran out.
+- An unmanned pilot seat is `NO PILOT`, every other station without power to run is `NO CREW` (a pilot flies, a gun has a gunner); `EMPTY` is only ever a supply that ran out.
 - Jump charge: `JUMP CHARGING 37%  ·  38 s left`, the reason on its own second line.
 - Seated with fire, breach or a broken system aboard: the ship bar's foot line says `F: stand up and fix` (no chip row repeats the rows).
 
 ## On foot (walk_hud, crew_overlay, interior)
-- `[F] fly the ship (COCKPIT)`, `[F] MAN the GUNNER 1 station`, `[E] open this door`
+- `[F] fly the ship (COCKPIT)`, at a base `[F] MAN the COMMAND DECK`, `[F] MAN the GUNNER 1 station`, `[E] open this door`
 - At a ladder: `[SPACE] up to DECK 3   [C] down to DECK 1` (only the ways that exist). 3D marks: `LADDER UP: SPACE`, `HATCH DOWN: C`.
 - Deck peek: hold G for the deck below, hold H for the deck above. The peek card reads `DECK 3 of 3 (above you)`, and the in-world label reads `DECK 3: ... above`.
 - Deck stack (left, under the ship card): `DECKS` list, `DECK 2  YOU`, trouble icon per deck.
@@ -75,7 +75,8 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 ## Stations and alerts
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`
 - Someone else's: `GUN 1 BROKEN: Anna's station`
-- Beam array: `BEAM ARRAY OVERHEATED: hold R at an array part to vent`
+- Lost with it: what you can do next, once, in the same line, oxygen first (vision, 23 Dec): `O2 GENERATOR LOST: air runs out, suit up or rebuild` / `O2 GENERATOR BROKEN: air runs out, go there and hold R`; `JUMP DRIVE LOST: you cannot jump` / `JUMP DRIVE BROKEN: you cannot jump, go there and hold R`. Only when no other one aboard still works.
+- Beam array: `BEAM ARRAY OVERHEATED: hold R at the array to cool it`
 - Supply: `EMPTY: Cockpit`, `Fetch a battery at the POWER CORE (3 ready)`, `THRUSTERS EMPTY: the ship can't steer. Fetch a battery at the POWER CORE (3 ready)`
 - Battery return: `2 batteries back in the core`
 
@@ -97,7 +98,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
   - Reasons: SHIFT entry `cruise stopped: dust ahead, follow CLEAR WAY` (narrow: `stopped: follow CLEAR WAY`); with the row hidden `CRUISE STOPPED: dust ahead. Clear way: follow the arrow`; crawling, on the status line `CRUISE SLOWED: rock ring. Clear way: follow the arrow`. A carbon star's dust is `soot` in all of them.
 - Travel row: keys always in the same order (SHIFT, then SPACE) and the row keeps its place when words change: a long reason shortens (no brackets) or wraps onto two lines under its own key. The cruise state is said once, on the SHIFT entry (`CRUISING`, `cruise starting, keep holding`, `cruise off, slowing down`), never again in the status line. The status line plate never sits on your own ship: it moves under or above the travel row, or above the ship.
 - The standout system (galaxy_gen s.cool, at least one per 3+ systems): galaxy map line `SOMETHING UNUSUAL` (yellow, under its tl;dr) until your team has been there; then the scouting notice names it: `Discovered Vasni: Yellow dwarf · unusual: rogue planet` (when the type itself is the standout, its name says it: `Discovered Lony: Colliding-wind binary`). Never named before you go.
-- Store plate: the coin symbol and the number; while Tab is held also the word, as the yard writes it: `8600 Scrip`.
+- Store plate: the coin symbol and the number; while Tab is held also the word, as the yard writes it: `8,600 Scrip` (Items.num: a comma from a thousand on, for money, value and materials everywhere). With money that comes in by itself (test switch) Scrip has its own row: `340 Scrip   +145 a minute:  +110 team, +35 Mara at home` (yourself: `you`); two names at most, else `for 3 at home`. No dock: `+0 a minute:  your base has no working dock` in the warning yellow. Start money a full store could not take: `+250 start money: follows as you spend`.
 - System map of a system your team has not visited: the star, its heat, worlds, the big regions (clouds) and gates only; fields, nests, traders, the Outpost and small or unusual things wait. Footer line (between `rings N km apart` and `M: galaxy map`): `NOT SCOUTED: visit or scan for ore, nests, traders, finds`. Map words never sit on a star disc. A gate's name (> and the system it leads to) takes its place by its ring first; every other name steps round gates, rock belts, small meteor fields, the YOU mark, a beam's line and names, and none leaves the map.
 - System card (maps): from afar every unvisited system reads the same: name, type, size, hostility, `Minerals: tends to hold X`, `Traders: not scouted` (shown once your home's help scouted it), `Pirates: not scouted`, hazards. After a visit: amounts, `Traders: none here (your home)` / `(enemy home)`, `Pirates: raids possible (your home)` / `(enemy home)`; `rough home: ...` only on your own home. Home squares on the galaxy map only where your team has been. `Hold CTRL for details` (Shift is cruise).
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr` (the five words, SystemTypes.LEVEL_WORD: VERY SAFE, AVERAGE, RISKY, VERY DANGEROUS, LETHAL)
@@ -137,7 +138,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 ## Ship bar (ship_bar, bottom left, only the ship you are aboard)
 - Headers: `CREW ABOARD`, then the ship's name (`ENEMY SHIP  NAME` in the enemy colour when boarding). Air once, on the systems line: `AIR 43%`.
 - Crew chip: name, then `ROOM` or `ROOM · job`. Tags: `YOU`, initials, `BOARDER` (dashed frame). Bots: small chips `BOT  GUN 1`, more than four fold to `BOTS  5 at their stations`.
-- System row: line 1 is the name alone and never changes (`THRUSTERS`), with the station tag: `YOU`, initials, `BOT`, `NO ONE`. Line 2 leads with the trouble word, always one of: `FIRE`, `BREACH`, `BROKEN` (`BROKEN 1/6`, parts a hand can fix), `LOST` (`LOST 2/6`, parts that broke off; BROKEN leads when both apply), `NO MISSILES` / `NO SHELLS` / `NO BATTERY` (what is empty, by name, `NO BATTERY 1/6` when only some stores are out; never a bare EMPTY), `LOW`, `NO CREW`, `NO PILOT`, `ION HIT` / `HACKED` (`ION HIT 1/2` when only some parts are out); then health pips and the battery or ammunition blocks. `NO ...` and `LOW` are only ever about supply.
+- System row: line 1 is the name alone and never changes (`THRUSTERS`), with the station tag: `YOU`, initials, `BOT`, `NO ONE`. Line 2 leads with the trouble word, always one of: `FIRE`, `BREACH`, `BROKEN` (`1 of 6 BROKEN`, parts a hand can fix), `LOST` (`2 of 6 LOST`, parts that broke off; BROKEN leads when both apply), `NO MISSILES` / `NO SHELLS` / `NO BATTERY` (what is empty, by name, `1 of 6 NO BATTERY` when only some stores are out; never a bare EMPTY), `LOW`, `NO CREW`, `NO PILOT`, `OFF 4 s · EMP` / `1 of 2 OFF 4 s` (switched off by a hit: the seconds left, then the cause, on your own ship only), `HACKED` (`1 of 2 HACKED`); then health pips and the battery or ammunition blocks. `NO ...` and `LOW` are only ever about supply.
 - Under the rows while a supply is low: `Fetch a battery at the REACTOR  (4 ready)`.
 - Key caps on the bar's top line, always these and in this order (the seat line is gone; the bar's chips and rows say ship, seat and room): `F leave seat`, `Z window` / `Z gun view` (gunners), `L doors` (control room), `HOLD TAB point`, `F1 help`. On foot only the last two.
 - Plate when pointing: title, then plain lines: `You are at this station`, `NO ONE here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough crew aboard (Command Points)`, `Batteries: 3 of 6 shots`, `NO BATTERY: fetch a battery at the REACTOR`, `NO MISSILES: carry missiles from a storage room`, `NO BATTERY in 1 of 6 (15 shots left): fetch a battery at the REACTOR`, `LOST: hold R to rebuild after the fight (costs parts), or dock at your base` (vision's one rebuild line; `LOST: rebuild after the fight (calm in 12 s)` while the fight still counts, `LOST: not enough parts to rebuild` when Economy.can_rebuild says no), `Its bot has no station until it is rebuilt` on a lost station (never "a bot is at this station"), `Health 40%: the MEDBAY heals`.
@@ -232,17 +233,28 @@ A number is said once: while R is held the bar over your head shows the percent 
 - PAINT sits right under the 3D picture, which never scrolls away. A click closes the hull in the picture until the mouse is back on the grid and says `Paint: dark, stripes. Hull and armour change, your team colour stays.`
 - Codes: `Code of Ranger copied: a friend gets it with Paste code.` No character counts, no `LC1:`. A bad paste says which of three it is: `That is not a ship code. ...` / `This ship code is cut short: its end is missing. ...` / `This ship is from a newer version of the game. ...`
 - Unsaved work: New, Load, Paste, Menu and the lessons ask once, only when the ship changed since its last save: `Ranger has changes you did not save.` Save / Discard / Cancel.
+- Delete asks: `Delete My ship?` `It leaves your saved ships for good.` `It stays open here until you load another one.` Keep it / Delete. Enter and Esc keep it. Not saved: `My ship is not saved, so there is nothing to delete.` Kept: `Kept My ship.`
+- A test flight (builder): top middle `TEST FLIGHT  Esc  back to the builder`; back there `Back from your flight. My ship is saved.`
+- Ship list, one page above the button: `Open a ship` / `Fly against`, `YOUR SHIPS`, `None saved yet.`, then the kinds; each row the name and its class.
+- DOORS in the hand: `Doors` `Click a wall for a door, the middle of a room for a ladder hatch. Right-click removes. D: back to parts.`
+- START HERE is there over a ship you start, never over a loaded one, and gone after the first test flight. Learn: `Show START HERE again`.
+- Front and side view (builder): `FRONT VIEW · row 0`, `SIDE VIEW · column 1`, `BACK TO THE DECK PLAN`; the bar says `Row back (Q)` `Row forward (E)` / `Column left (Q)` `Column right (E)`.
+- Loose parts: `NOT ATTACHED` `12 parts are not attached and stay behind when you fly. Join them to the ship face to face.` The question before a flight: `Fly anyway: 12 parts are not attached and stay behind.` In the test flight `12 PARTS LEFT BEHIND: not attached`; in the yard `12 PARTS NOT ATTACHED: not printed`. They are never paid.
 - Questions in the builder (AskBox): our panel, centred, the builder dimmed. The safe answer comes first, is marked and takes Enter (`Save  (Enter)`, `Cancel  (Esc)`, `Discard`; `Show me  (Enter)`, `Fly anyway`). Nothing but a click on it ever discards.
 - CHECKS, a ship with cannons or rockets from corvette up with no storage room a dock may fill: `NO SPARE ROUNDS: Cannons and rockets have only the rounds inside them. Add a second storage room: docks fill one with spare rounds, one stays free for cargo.` Advice, never must-fix. Shuttles and bases never get it.
 - Audit (23 Dec): the part the pilot calls is `TARGET PART: CANNON S` everywhere (gun window, under the bracket, Tab plan; lost: `TARGET PART LOST: click another`), never "declared tile" or "aiming at". Titles read `TARGET  Corvette Ranger   668 m`, no colon. Number, space, unit: `668 m`, `26 s` (crew test scans every string). On a spacewalk your ship is `YOUR SHIP 13 m`. Only the fire prompt has the amber plate and the fire symbol, and its arrival never moves another prompt.
+- Ion, EMP and stun EMP (vision, 23 Dec): one word, `OFF`, always with the seconds; what is off are SYSTEMS, never rooms. Ship bar: `OFF 4 s · EMP`, only some of a row: `1 of 8 OFF 3 s` (the plate names the cause). Gun bar, the tile and one line, no more: tile `CANNON M  OFF 4 s`, over it `OFF BY EMP, back by itself`, never CHARGING. While your own guns still work, the line under the bar says what else is off: `OFF 4 s: 7 systems, back by themselves`. The target window says each thing once, live: `SHIELD OFF 3 s   5 SYSTEMS OFF 4 s   CREW STUNNED 3 s`, one alone by its name (`CANNON M OFF 4 s`); a hollow square with the off sign stands on each part, the first three with name and seconds (`CANNON M 4 s`); names never touch a sign. In the big view the sign alone, far away once beside the bracket. A stunned seat reads `STUNNED 3 s` (no colon) and its key row greys.
+- Bombs and bomb ward (vision, 23 Dec): the ward is a small icon in your ship bar; a full line under it = it stops the next bomb, a dim icon over a line that fills = coming back. Plate: `READY: stops a fire or breach bomb`, `1 of 2 READY, the next one back in 8 s: stops a fire or breach bomb`, `BACK IN 8 s`. When it stops one both sides read `BOMB STOPPED` in the frame of its clap. `INCOMING  1 Fire bomb   3.2 s`. Out of bombs: `NO BOMBS`, like `NO SHELLS`.
 
-## Deep survey and the Core in hiding (clarity, 23 Dec)
-- Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
-- Buyer: `DEEP SURVEY of RED · result in 19 s`, `RED is on your maps · 80 s left · M: maps`. Never "close areas" (reads as near you).
-- On an open map the same lines drop what the map shows: no `M: maps`, no `to 61 km`, no `result in`. While the big notice says the same news, the side line waits for it to go.
-- Searched team: `BLUE IS SEARCHING FOR YOU · result in 19 s`, `BLUE KNOWS YOUR AREA · to 61 km, 80 s left`, `BLUE SEES WHERE YOU ARE · 60 s left`.
-- Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
-- Your own Core out of its vault: `YOUR CORE is aboard your ship: hidden from enemies, ship flies slower`; at the dock `The vault takes it back once you have been 2 km away`. Enemies are told of the place only: `BLUE VAULT`.
+## What an effect weapon did (clarity, 23 Dec; scripts/clarity/hit_words.gd)
+
+On a small plate beside the bracket of the ship that was hit, never on its hull: one row each, at most three, gone after 2.4 s. NAME · effect: `ION · THRUSTER OFF`, `ION · SHIELD NOT CHARGING`, `EMP · SYSTEMS OFF`, `EMP · SHIELD OFF`, `CREW STUNNED`, `HACKED · CANNON`, `FIRE`, `HULL BREACH`, `NOTHING THERE TO SWITCH OFF`, `BOMB STOPPED`. What an EMP switches off is always called SYSTEMS (never rooms), one alone goes by its name. How long it lasts stands in the target window (HUD), not here.
+- Stunned on foot: `STUNNED 3 s` over the head of everyone frozen on your deck; the key rows give way to one line, `STUNNED 3 s: you can't move or act`.
+- Beam array (vision, 23 Dec): its tile fills with HEAT, amber with ten ticks. Over it `CLICK: BEAM ON`, `BEAM ON   SHUTS DOWN IN 6 s`, `CLICK: BEAM ON (8 s left in it)`, `OVERHEATED: HOLD R at the array` (it never cools by itself). Ship bar row `OVERHEATED`; at the array `OVERHEATED: hold R`. The enemy's window: `BEAM ARRAY OVERHEATED`, no seconds before that (its glow tells).
+- Halberd: before the click `READY   SHIELD HALVES IT` (one layer) or `READY   SHIELD STOPS IT` (two or more; it still fires and strips one), and a line over the target where it cuts, dashed when stopped. After it, at the target: `HALBERD · STOPPED BY THE SHIELD`, `HALBERD · HALVED BY THE SHIELD`.
+- Hacked (vision, 23 Dec): it does NOT come back for good by itself. Ship bar row `1 of 2 HACKED 4 s`, between two pulses `PROBE: hold R`; at the gun `HACKED: hold R at the probe`; on foot over the part `ENEMY PROBE: hold R`; when it is off, both sides read `PROBE TORN OFF`. Target window `THRUSTER HACKED 4 s`, `3 SYSTEMS HACKED 4 s`; its sign on the part has a dashed frame. The hacker's launcher tile after landing: `CLICK: HACK THRUSTER`, `HACKING THRUSTER 4 s`, `PROBE ON THRUSTER` while it recharges; in a narrow tile `CLICK: HACK`, `HACKING 4 s`, `PROBE IS ON`.
+- Charges (vision, 23 Dec): `HOLD K: detonate 3 charges`; while K is held the weapon bar's place fills in amber with ten ticks, `DETONATING   let go to stop`, in it `3 CHARGES   2 CREW IN THE BLAST` (your own crew within 4 m). On foot within 8 m, boarders too: `CHARGE GOING OFF: RUN` large in amber at the centre, at the height of INCOMING, and an amber ring on the floor at the true 4 m. Nobody outside gets a word.
+- Ram spike (vision, 23 Dec), an enemy ahead within 200 m: `RAM  5 m/s   TOO SLOW, 8 m/s hurts`, then `RAM  14 m/s   HITS` or `MISSES` (the spike's own path), over it a bar with a notch at 8. The other side: `INCOMING  RAM  Corvette Tug   2.1 s`, within 4 s of the blow, in place of the shots.
 
 ## Respawn stations in the builder (respawn-builder, vision 23 Dec)
 - One term for a ship without a medbay, everywhere: `CLONE COCKPIT`. Never "clone bay" (that part is gone) or "the cockpit becomes a clone bay".
@@ -260,6 +272,31 @@ A number is said once: while R is held the bar over your head shows the percent 
 - A mark on screen blinks in place; the grid moves only for a spot outside the picture, by as little as it takes. What a Fix added blinks twice.
 - Mirror keeps copying medbays and O2 generators; the first time per ship: `One medbay is enough: right-click the second to save its cost.` / `One O2 generator is enough: ...`
 
+## Weapons by what they do (builder-disrupt, vision 23 Dec)
+- Tabs: `Weapons` = lasers, cannons, rockets under the headings `LASERS` / `CANNONS` / `ROCKETS`; `Disrupt` = ion, EMP, stun EMP, bombs, hook, tractor. What is out of sight is named: `MORE BELOW (6): cannons, rockets  scroll`.
+- A gun's card says what it does to them first, damage after in grey: `Punches through 2 parts, blast 1.5 cells, strong on shields.` / `Strips a shield, or switches a part off for 5 s. Barely scratches the hull.` / `Drops a shield, or switches off all within 1.5 cells for 4 s. No damage.` Numbers come from Defs, never typed.
+- Bombs: `A sure fire in the room it hits. Shields don't stop it.` Ward tile: `stops bombs`.
+- Power is written one way everywhere: `9 per min` (card `power 9 per min`).
+- Marks that would touch line up side by side above their cells, each with a line and a dot to its own spot.
+- CHECKS: `TOO LITTLE DAMAGE: Your guns switch things off but hardly break anything. Add a laser, cannon or rocket.` Nobody is told to defend against a weapon they have not met.
+
+## Designing over a running match (match-builder, vision 23 Dec)
+- The yard: `DESIGN A SHIP` (your last draft) and `CHANGE THIS SHIP`. Both grey with the reason under them while your ship is in trouble: `Not now: Shuttle Dart is under attack.` / `Not outside: get back into a ship first.`
+- The strip on top always says where your ship is, name first: `DART is docked at your base` / `DART holds still 3.2 km from base while you design` / `DART: Dana flies it, 3.2 km from base`. On its right the way back: `BACK TO DART  (F10)`.
+- Trouble turns the strip red, with an octagon: `DART IS UNDER ATTACK: back in 5 s` and `Keep designing`. Nothing clicked = you are back in your seat, with `DART IS UNDER ATTACK   (your draft is saved: Y, DESIGN A SHIP)`. The word is set when the count starts and stays to its end; `IS UNDER ATTACK` as soon as shots are meant for you, not only when one lands. The words: is under attack, is in a fight, is boarded, is on fire, is taking damage.
+- PRINT over a match (hand play 23 Dec): beside the button what the ship costs, `1,145 Ferrite · ! 49 of 375 Volatiles`: a material your team is short of says how much there is, has a `!` and turns orange. Under it `FLIES NOW, 8 PARTS LATER` / `NEED MORE MATERIALS`, `3 PARTS NOT ATTACHED: not printed`. Until the ship changes the button says `PRINT ANOTHER  (T)`. The strip follows your print: `My ship: ready in 14 s at your base`, `My ship: ready in 52 s at your base, after Carrier`, `My ship: the yard waits for Ferrite`, `My ship READY: F10, then take it in the shipyard (Y)` / `My ship READY: you are aboard`.
+- `YOUR BASE IS UNDER ATTACK` is red too, without a count: you decide. Dead: the match's own death line and its wait.
+- Match news (Core, TEAM OUT, prints, refusals) stand beside it in yellow, one after the other.
+- TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
+- `designing` in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
+
+## Deep survey and the Core in hiding (clarity, 23 Dec)
+- Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
+- Buyer: `DEEP SURVEY of RED · result in 19 s`, `RED is on your maps · 80 s left · M: maps`. Never "close areas" (reads as near you).
+- On an open map the same lines drop what the map shows: no `M: maps`, no `to 61 km`, no `result in`. While the big notice says the same news, the side line waits for it to go.
+- Searched team: `BLUE IS SEARCHING FOR YOU · result in 19 s`, `BLUE KNOWS YOUR AREA · to 61 km, 80 s left`, `BLUE SEES WHERE YOU ARE · 60 s left`.
+- Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
+- Your own Core out of its vault: `YOUR CORE is aboard your ship: hidden from enemies, ship flies slower`; at the dock `The vault takes it back once you have been 2 km away`. Enemies are told of the place only: `BLUE VAULT`.
 ## Seat tags
 - Who sits at a station (volley strip, ship card): the player's name, `YOU`, `DRONE` for bot crew (they have killable bodies), `empty`, or `BROKEN`.
 
@@ -273,3 +310,22 @@ A number is said once: while R is held the bar over your head shows the percent 
 - A medbay that broke off: `NO RESPAWN  VANGUARD MEDBAY is lost`, `after the fight you wake at the BRIDGE`. Out of a fight with no station: `RESPAWN  VANGUARD BRIDGE`, `no medbay works, so this takes longer`, then `RESPAWNED at the bridge of Frigate Vanguard`: never a medbay that is gone.
 - `R pick another place` shows only when your team has another place.
 - System map, a wreck your sensors see: `WRECK  58 s` while its reactor is hot, `WRECK` once it is shut down, beside a broken grey hexagon. The sensor globe shows the same sign and words (with its distance when the globe is big).
+
+## Beam array, Halberd, charges and ram in the builder (wave2-builder, vision 23 Dec)
+- One name for where the beam leaves, everywhere a player reads: `Beam muzzle`. Never "aperture" (that is the part's key in the code).
+- The array is one thing. Over its tiles: `SOURCE`, `PRISM`, `MUZZLE` joined by light, `Side by side,` / `with one muzzle.` The fourth tile is the `Ready-made array`: five normal parts.
+- At the array: `BEAM ARRAY` / `80 damage/s` / `Overheats after 10 s`. With a piece in the hand, what the click changes: `60 → 80 damage/s` / `Overheats after 20 → 10 s`. If it changes nothing: `This prism adds nothing: no more prisms than emitters.` / `Not joined: put it beside another piece of the array.` / `Can't fire yet: put an emitter beside it.` / `It needs a Beam muzzle to fire.`
+- Tips: `NO MUZZLE`, `NO SOURCE` (both with a Fix), `NOT JOINED`, `PRISM ADDS NOTHING`, `ONE BEAM`, `BLAST BESIDE` (array or charge: `If this array blows up while hot, it takes the cockpit with it.`), `RAM BEHIND`.
+- A charge shows its true reach on the grid, in the hand or pointed at: `BLAST  4 m`.
+
+## DISRUPT at a glance (Learn sheet, listed once its parts are)
+- Six cards, title = the part's name with its tile. First what it does, then one green line: `STOPS IT: point defence shoots it down.` / `STOPS THEM: point defence, or a Bomb ward.` / `NEEDS: a working reactor.`
+- Seconds are the game's own (systems test checks them). A switched-off part is `dark, with a white edge`.
+
+## BEAM ARRAY at a glance (Learn sheet, listed once all three parts are)
+- Four cards: `THREE KINDS OF PIECES`, `SIDE BY SIDE, OR IT DOES NOTHING`, `MORE PRISMS: STRONGER, BUT HOTTER`, `WHAT BLOWS IT UP`. Its numbers are the game's own (systems test).
+- The Halberd's one line, on its builder card and under the sheet: `One stroke takes at most 40 % of a room.`
+
+## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
+- A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
+- `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.

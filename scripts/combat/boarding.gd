@@ -191,6 +191,9 @@ static func _arm_seeder(arena: Node, peer: int, s: Node, i: int) -> void:
 	if g == null or g.get("phenomena") == null:
 		arena._tile_notice_to(peer, "STRANGE SEED", "Only works in a galaxy: there is no system here to seed")
 		return
+	if FabGear.seedless(s, i):
+		arena._tile_notice_to(peer, "SEEDER EMPTY", "Needs a Strange seed: a fabricator makes one from 6 Strange matter")
+		return
 	var arm: Dictionary = s.get_meta("seed_arm", {})
 	if arm.get("i", -1) == i:
 		s.remove_meta("seed_arm")
@@ -220,7 +223,10 @@ static func _step_seeders(arena: Node) -> void:
 			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
 			continue
 		g.phenomena.seed_system(sys, s.team)
-		s._destroy_part.rpc(arm.i)   # the seed is spent
+		if Fabricator.on():
+			FabGear.set_seedless(s, arm.i, true)   # a new seed can be carried in
+		else:
+			s._destroy_part.rpc(arm.i)   # the seed is spent
 		arena._warn_team(s.team, "STRANGE SEED", "Seed released: this system is turning into strange matter. Leave within minutes")
 
 

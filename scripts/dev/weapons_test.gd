@@ -864,11 +864,11 @@ func _crew_note_check() -> void:
 	# An ion hit is never told as a lack of crew (hazard tour, 23 Dec 2026).
 	var r = arena.ships.values().filter(func(x): return x != l and x.alive and x.offline_summary() == "")
 	if not r.is_empty():
-		var zi: int = range(r[0].types.size()).filter(func(i): return r[0].hp[i] > 0.0)[0]
+		var zi: int = range(r[0].types.size()).filter(func(i): return ShipSystems.can_be_off(r[0], i))[0]
 		ShipSystems.ion(r[0], zi, 3.0)
 		var zn: String = r[0].offline_note("helm")
 		print("  ion hit: " + zn)
-		_check(zn.begins_with("ION HIT: ") and not "Command" in zn, "an ion hit part reads ION HIT, not a lack of Command Points")
+		_check(zn.begins_with("OFF 3 s: ") and not "Command" in zn, "an ion hit part reads OFF with its seconds, not a lack of Command Points")
 	else:
 		_check(false, "a ship with everything running for the ion hit line")
 	print("  pick note: " + DesignLib.solo_note("Lancer"))
