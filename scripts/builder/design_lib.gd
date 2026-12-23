@@ -1115,6 +1115,12 @@ static func check(d: Dictionary) -> Dictionary:
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
 		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "No gun is the pilot's: bots or crewmates fire these. LMB fires only pilot guns.")
+	# Guns that eat rounds, and no storage room a dock may fill with spares
+	# (economy + vision 2026-12-23: one room always stays free for cargo).
+	if real_guns.any(func(c): return Supply.ammo_kind(c[0]) != "") and class_of(cells) != "Shuttle" and not d.get("base", false):
+		var rooms := storage_zones(cells.filter(func(c): return not (c.size() > 7 and c[7]))).size()
+		if Storage.round_rooms(rooms) == 0:
+			add.call("no_spare_rounds", ADVICE, "NO SPARE ROUNDS", "Cannons and rockets have only the rounds inside them. %s: docks fill one with spare rounds, one stays free for cargo." % ("Add a second storage room" if rooms == 1 else "Add two storage rooms"))
 	var s := stats(d)
 	# Slow for its size, with the number (cold run 3: a corvette on one
 	# thruster crawled at 5 m/s and nothing said so).

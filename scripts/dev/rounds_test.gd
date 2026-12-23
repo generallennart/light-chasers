@@ -8,8 +8,8 @@ extends "res://scripts/dev/systems_test.gd"
 ## to vision 23 Dec). They may only get better; anything new here is a fault.
 const SHORT := {"Dart rocket": 33}
 ## The same for a galaxy match (dock_targets: one room stays free, one kind per
-## room). The builder adds storage rooms; take a ship out once it has them.
-const SHORT_DOCK := {"Frame L shell": 120, "Citadel shell": 120, "Lighthouse rocket": 80}
+## room). Every gun ship from corvette up reaches it since 23 Dec.
+const SHORT_DOCK := {}
 
 
 func _ready() -> void:

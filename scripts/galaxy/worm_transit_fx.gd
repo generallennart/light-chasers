@@ -15,6 +15,7 @@ var ship: Node3D   # the ship in transit (for art's echoes of it)
 var _t := 0.0
 var _mat: ShaderMaterial
 var _tunnel: Node
+var _snd: AudioStreamPlayer   # the pull, timed to the swap at half way
 var _hidden: Array = []   # Label3D nodes hidden for the transit
 var _swapped := false
 var _before := false
@@ -44,6 +45,7 @@ func _ready() -> void:
 		rect.material = _mat
 		add_child(rect)
 	if hold < 0.0:
+		_snd = Sfx.ui("sp_worm_transit", -10.0)
 		_tunnel = PhenomenaArt.wormhole_tunnel(get_parent())
 		# Art draws echoes of your own ship in the folded space when it can.
 		if ship != null and _tunnel.has_method("set_ship"):
@@ -91,6 +93,9 @@ func _process(delta: float) -> void:
 
 
 func _finish() -> void:
+	if is_instance_valid(_snd) and _t < dur:   # you left the ship on the way
+		_snd.stop()
+		_snd.queue_free()
 	for l in _hidden:
 		if is_instance_valid(l):
 			l.visible = true
