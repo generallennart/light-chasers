@@ -6007,6 +6007,46 @@ func _crew_test_skill(fails: Array) -> void:
 
 
 ## G's eight races (Skill.RACES): his numbers by the real rules.
+## Three people must beat two people and a drone (vision): the same damage,
+## everybody mending. A person here is a drone at a person's pace and work.
+func _crew_test_drone_worth(fails: Array, s: Node, mend: int, at: Vector3i) -> void:
+	var from := Interior.open_spot(s, s.cells[mend], Interior.tile_center(s.cells[mend]))
+	var parts: Array = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["reactor", "shield", "thruster", "medbay", "laser", "control", "cannon"] and s.ghost[i] == 0)
+	var took := {}
+	for team: Array in [[1, 1, 1], [1, 1, 0], [1, 1]]:
+		s.fires = {at: 1.0}
+		for i in parts:
+			s.hp[i] = 0.0
+		s.house_drones = {}
+		s.remove_meta("drone_minds")
+		for k in team.size():
+			var d := {"kind": "mend", "hp": 40.0, "at": from, "yaw": 0.0, "job": ""}
+			if team[k] == 1:
+				d.merge({"pace": 5.0, "mend": 1.0})
+			s.house_drones[mend + 1000 * k] = d
+		var t := 0.0
+		while t < 400.0 and (not s.fires.is_empty() or parts.any(func(i): return s.hp[i] < s.max_hp[i])):
+			var fire: Dictionary = s.fires
+			for k in s.house_drones.keys():
+				var d: Dictionary = s.house_drones[k].duplicate()
+				var m: Dictionary = BayDrones._minds(s).get_or_add(k, BayDrones.new_mind())
+				m.think -= 0.1
+				m.wait -= 0.1
+				BayDrones._mend(s, d, m, 0.1)
+				s.house_drones[k] = d
+			if fire.has(at) and s.fires.has(at):
+				s.fires = {at: s.fires[at]}   # no spreading: the same work for all
+			t += 0.1
+		took[team] = t
+		for i in parts:
+			s.hp[i] = s.max_hp[i]
+	print("[drones] %d parts and a fire: 3 people %.0f s, 2 and a drone %.0f s, 2 people %.0f s" % [parts.size(), took[[1, 1, 1]], took[[1, 1, 0]], took[[1, 1]]])
+	if took[[1, 1, 1]] > took[[1, 1, 0]] * 0.95:
+		fails.append("drones: 3 people take %.0f s, 2 and a drone %.0f s" % [took[[1, 1, 1]], took[[1, 1, 0]]])
+	if took[[1, 1, 0]] > took[[1, 1]] * 0.97:
+		fails.append("drones: a drone helps two people by nothing (%.0f s to %.0f s)" % [took[[1, 1]], took[[1, 1, 0]]])
+
+
 ## Drones out of a bay (BayDrones): the start costs a battery and a body, the
 ## way is walked, work is half a person's, a watch drone is crew to be cleared.
 func _crew_test_drones(fails: Array) -> void:
@@ -6113,6 +6153,18 @@ func _crew_test_drones(fails: Array) -> void:
 		BayDrones.step(self, s, dt)
 	if s.house_drones.has(mend) or BayDrones.bodies(s, mend) != BayDrones.BODIES:
 		fails.append("drones: called back, it is %s, bodies %d" % ["still out" if s.house_drones.has(mend) else "home", BayDrones.bodies(s, mend)])
+	# A ship of bots starts one itself, with a battery, once there is work.
+	s.reactor_store = 1.0
+	BayDrones.step_bots(self, s)
+	if not s.house_drones.is_empty():
+		fails.append("drones: bots start one with nothing to do")
+	s.fires = {ft: 1.0}
+	BayDrones.step_bots(self, s)
+	if not s.house_drones.has(mend) or s.reactor_store > 0.5:
+		fails.append("drones: bots with a fire: started %s, battery left %.1f" % [s.house_drones.has(mend), s.reactor_store])
+	_crew_test_drone_worth(fails, s, mend, ft)
+	s.house_drones = {}
+	s.fires = {}
 	# A dock sells bodies back.
 	s.drone_rack = {mend: 1}
 	var paid := []

@@ -318,7 +318,7 @@ func _run() -> void:
 		ShipSystems.crew_work(b, local, 1.0 / 60.0)
 	_check(not b.hacks.has(sh), "crew holding R tear the probe off")
 
-	# --- Bomb ward stops one bomb, then recharges; repair drones fix.
+	# --- Bomb ward stops one bomb, then recharges. (Drone bays: _crew_test_drones.)
 	pr = await _pair("Firestarter", "WardTest")
 	a = pr[0]
 	b = pr[1]
@@ -328,12 +328,6 @@ func _run() -> void:
 	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "the second ward stops the next one")
 	_check(not ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "a third bomb gets through while wards recharge")
 	_check(not ShipSystems.ward_blocks(arena, _p("cannon", a, "helm"), b, hm), "wards ignore normal shots")
-	b.fires = {b.cells[hm]: 1.0}
-	b.set_module_hp(_find(b, "reactor"), 50.0)
-	await _frames(60 * 8)
-	_check(b.fires.is_empty(), "repair drone puts out a fire")
-	await _frames(60 * 4)
-	_check(b.hp[_find(b, "reactor")] > 50.0, "repair drone mends parts")
 
 	# --- Jump drive: Space charges, the ship jumps.
 	pr = await _pair("Ionizer", "Ranger", 300.0)
