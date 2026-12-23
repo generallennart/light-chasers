@@ -95,7 +95,7 @@ func run(menu: Control, dir: String) -> void:
 	await _shot("1_open")
 	var was := _types()
 	await _press("roll")
-	_ok("ROLL ALL changes every system", range(was.size()).all(func(i): return _types()[i] != was[i]))
+	_ok("ROLL SYSTEMS changes every system", range(was.size()).all(func(i): return _types()[i] != was[i]))
 	was = _types()
 	await _click(_on_map(_p.lock_at(1).get_center()))
 	await _press("roll")

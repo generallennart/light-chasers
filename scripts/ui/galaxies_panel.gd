@@ -23,7 +23,7 @@ const UNDO_MAX := 60
 
 var recipe := {}
 var picked := 0
-var kept := {}                # system index -> true: ROLL ALL leaves it alone
+var kept := {}                # system index -> true: ROLL SYSTEMS leaves it alone
 var pics := []                # per system {tex, R, star, heat, col, worlds, gates, outposts, cool}
 var pic_keys := []            # what each picture shows (a changed system's old one is not drawn)
 var status := ""
@@ -148,9 +148,9 @@ func _open_editor() -> void:
 	inside = SystemEditor.new(self, picked)
 	inside.closed.connect(func():
 		status = ""
-		if inside._steps > 0 and not kept.has(picked):   # hours of handwork must not go with one ROLL ALL
+		if inside._steps > 0 and not kept.has(picked):   # hours of handwork must not go with one ROLL SYSTEMS
 			kept[picked] = true
-			status = "%s is kept now: ROLL ALL leaves it alone. Its lock frees it." % recipe.systems[picked].name
+			status = "%s is kept now: ROLL SYSTEMS leaves it alone. Its lock frees it." % recipe.systems[picked].name
 		inside = null
 		_changed())
 	add_child(inside)
@@ -511,7 +511,7 @@ func _map_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		_mouse = e.position
 		var h := _hit(_mouse)
-		map.tooltip_text = {"dice": "Roll this system again. The others stay.", "lock": "Keep: ROLL ALL leaves this system alone."}.get(h[0], "")
+		map.tooltip_text = {"dice": "Roll this system again. The others stay.", "lock": "Keep: ROLL SYSTEMS leaves this system alone."}.get(h[0], "")
 		map.queue_redraw()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = e.position
@@ -524,7 +524,7 @@ func _map_input(e: InputEvent) -> void:
 						kept.erase(h[1])
 					else:
 						kept[h[1]] = true
-					_say("%s: ROLL ALL %s" % [recipe.systems[h[1]].name, "leaves it alone" if kept.has(h[1]) else "changes it again"])
+					_say("%s: ROLL SYSTEMS %s" % [recipe.systems[h[1]].name, "leaves it alone" if kept.has(h[1]) else "changes it again"])
 				"system":
 					picked = h[1]
 					if e.double_click:
@@ -643,7 +643,7 @@ func _build() -> void:
 	var left := VBoxContainer.new()
 	left.custom_minimum_size.x = 218
 	mid.add_child(left)
-	_button(left, "new", "New random galaxy", func(): _sure(func(): open(GalaxyLib.fresh(_dice(), recipe.systems.size(), recipe.homes.size()), "A new galaxy")), "A new map with new lanes. ROLL ALL keeps the lanes and every locked system.")
+	_button(left, "new", "New random galaxy", func(): _sure(func(): open(GalaxyLib.fresh(_dice(), recipe.systems.size(), recipe.homes.size()), "A new galaxy")), "A new map with new lanes. ROLL SYSTEMS keeps the lanes and every locked system.")
 	_label(left, "SAVED", 13, Color(0.62, 0.7, 0.85))
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -685,7 +685,13 @@ func _build() -> void:
 	bar.add_child(gap)
 	_button(bar, "undo", "Undo", undo, "Ctrl+Z")
 	_button(bar, "redo", "Redo", redo, "Ctrl+Y")
-	_button(bar, "roll", "ROLL ALL", roll_all, "New systems for all that aren't kept (lock).", GOLD, 18)
+	var roll := VBoxContainer.new()
+	roll.add_theme_constant_override("separation", 0)
+	bar.add_child(roll)
+	_button(roll, "roll", "ROLL SYSTEMS", roll_all, "New systems for all that aren't locked.", GOLD, 18)
+	_label(roll, "keeps lanes and locked systems", 13, Color(0.62, 0.7, 0.85))
+	for c in bar.get_children():   # one row of buttons, the words hang under it
+		c.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	# Right: the picked system.
 	var right := VBoxContainer.new()
 	right.custom_minimum_size.x = 310

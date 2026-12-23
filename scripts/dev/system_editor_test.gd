@@ -219,7 +219,7 @@ func _hands() -> void:
 	await _press("teams2")
 	_ok("2 teams again: nothing happens", var_to_str(_p.recipe) == after)
 	await _press("roll")
-	_ok("ROLL ALL leaves a system changed inside alone", _p.kept.has(_p.picked) and var_to_str(_p.recipe.systems[_p.picked]) == made and var_to_str(_p.recipe) != after)
+	_ok("ROLL SYSTEMS leaves a system changed inside alone", _p.kept.has(_p.picked) and var_to_str(_p.recipe.systems[_p.picked]) == made and var_to_str(_p.recipe) != after)
 	_p.undo()
 	var code := GalaxyLib.from_code(GalaxyLib.to_code(_p.recipe))
 	_ok("the changes travel in the code", code[1] == "" and var_to_str(code[0].systems[_p.picked].regions) == var_to_str(_p.recipe.systems[_p.picked].regions))

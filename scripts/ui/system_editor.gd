@@ -56,6 +56,7 @@ var _fixing := -1             # the mark a Fix is being looked for
 var _over: Array = []         # the piece under the mouse
 var _carry := ""              # a new piece on its way from the tray to the map
 var _part := ""               # its handle: "from", "to", "gap0", ...
+var _card := Rect2()          # the words beside the mouse, as drawn last
 var _drag := {}               # {at, part, shapes, spot, moved}
 var _pan_from: Variant = null
 var _wheel_left := 0.0        # wheel turns become one Undo step
@@ -911,6 +912,8 @@ func _name_at(sh: Dictionary) -> Vector2:
 func _words(at: Vector2, t: String, size := 13, col := Color.WHITE) -> Rect2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var p := Vector2(clampf(at.x - w * 0.5, 4.0, map.size.x - w - 4.0), at.y)
+	if _card.intersects(Rect2(p - Vector2(0, size), Vector2(w, size + 4))):
+		return Rect2(p - Vector2(0, size), Vector2(w, size + 4))   # the card covers a name whole, never cuts it
 	map.draw_string_outline(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, Color(0.01, 0.015, 0.03))
 	map.draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 	return Rect2(p - Vector2(0, size), Vector2(w, size + 4))
@@ -1026,6 +1029,8 @@ func _draw_map() -> void:
 		if p[0] in ["gate", "station", "nest", "home"]:
 			names.append([at, r, title(p) if p[0] != "gate" else str(recipe().systems[p[1]].name)])
 	# Every sign is known now, so no name lies on one, or on another name.
+	var card := _card_lines(reach)
+	_card = _card_box(card)
 	names.reverse()   # gates choose first
 	name_boxes.clear()
 	for n in names:
@@ -1060,7 +1065,7 @@ func _draw_map() -> void:
 		_mark_hits = Marks.draw(map, homes, list, 4.0, taken, 60.0, [] as Array[Rect2], taken, map.size.x * 0.5, 30.0)
 		if _mark_at >= 0 and _mark_at < homes.size():
 			map.draw_arc(homes[_mark_at], 19.0, 0, TAU, 32, Color.WHITE, 2.5, true)
-	_draw_card(reach)
+	_draw_card(card, _card)
 
 
 ## A new piece on its way: the band it would be, or its sign, half clear.
@@ -1079,7 +1084,7 @@ func _draw_carried(u: float) -> void:
 
 
 ## Beside the mouse: what it is, what it does to a ship, what the hands can do.
-func _draw_card(reach: float) -> void:
+func _card_lines(reach: float) -> Array:
 	var lines: Array = []   # [text, size, colour]
 	if not _drag.is_empty() and _drag.moved:
 		if held[0] in ["world", "more_world", "station"] and spot(held).length() < reach + (_world_r(held) if held[0] != "station" else 0.0):
@@ -1096,9 +1101,12 @@ func _draw_card(reach: float) -> void:
 			lines = [[can, 12, Color(0.86, 0.9, 1.0)]]
 			if _over != held:   # (what is in hand stands on the left already)
 				lines = [[title(_over), 14, Color.WHITE], [does(_over), 13, Color(0.86, 0.9, 1.0)], [can, 12, DIM]]
-	lines = lines.filter(func(l): return l[0] != "")
+	return lines.filter(func(l): return l[0] != "")
+
+
+func _card_box(lines: Array) -> Rect2:
 	if lines.is_empty():
-		return
+		return Rect2()
 	var size := Vector2(0, 8)
 	for l in lines:
 		size = Vector2(maxf(size.x, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + 20.0), size.y + l[1] + 6.0)
@@ -1107,12 +1115,18 @@ func _draw_card(reach: float) -> void:
 		at.x = maxf(4.0, _mouse.x - 18.0 - size.x)
 	if at.y + size.y > map.size.y - 4.0:
 		at.y = _mouse.y - 18.0 - size.y
-	map.draw_rect(Rect2(at, size), Color(0.02, 0.035, 0.07, 0.95))
-	map.draw_rect(Rect2(at, size), Color(0.35, 0.5, 0.7), false, 1.0)
-	var y := at.y + 3.0
+	return Rect2(at, size)
+
+
+func _draw_card(lines: Array, box: Rect2) -> void:
+	if lines.is_empty():
+		return
+	map.draw_rect(box, Color(0.02, 0.035, 0.07, 0.95))
+	map.draw_rect(box, Color(0.35, 0.5, 0.7), false, 1.0)
+	var y := box.position.y + 3.0
 	for l in lines:
 		y += l[1] + 5.0
-		map.draw_string(_font, Vector2(at.x + 10.0, y - 3.0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1], l[2])
+		map.draw_string(_font, Vector2(box.position.x + 10.0, y - 3.0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1], l[2])
 
 
 # --- Panels -----------------------------------------------------------------------------------
