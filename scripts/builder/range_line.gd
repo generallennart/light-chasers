@@ -6,6 +6,7 @@ extends RefCounted
 ## show 600 m to scale.
 
 const H := 58.0
+const SLIM := 21.0
 const FULL := 1000.0                    # metres at the right end
 const FIGHT := Vector2(150.0, 200.0)    # where fights belong (Defs, vision 10 Dec)
 const HELD := Color("ffd9a0")
@@ -84,6 +85,25 @@ static func draw(c: Control, held: String, types: Array) -> void:
 
 static func _label(names: Array) -> String:
 	return ", ".join(PackedStringArray(names)) if names.size() <= 2 else "%s and %d more" % [names[0], names.size() - 1]
+
+
+## The same in one row, for when the cursor's card needs the strip: bar, number,
+## marks and the pale band where most fights are. Its foot is at y.
+static func draw_slim(c: Control, held: String, types: Array, y: float) -> void:
+	var font := ThemeDB.fallback_font
+	var box := Rect2(8, y - SLIM, c.size.x - 16, SLIM)
+	c.draw_rect(box, Color(0.02, 0.03, 0.05, 0.94))
+	var x0 := box.position.x + 8.0
+	var k := (box.size.x - 16.0) / FULL
+	var end := x0 + minf(reach(held), FULL) * k
+	c.draw_rect(Rect2(x0 + FIGHT.x * k, box.position.y, (FIGHT.y - FIGHT.x) * k, SLIM), Color(PALE, 0.22))
+	c.draw_line(Vector2(x0, box.end.y - 5), Vector2(x0 + FULL * k, box.end.y - 5), Color(PALE, 0.6), 1.0)
+	c.draw_rect(Rect2(x0, box.end.y - 9, end - x0, 4), HELD)
+	for o in others(types, held):
+		var x: float = x0 + minf(o[1], FULL) * k
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x, box.end.y - 1), Vector2(x - 3, box.end.y - 7), Vector2(x + 3, box.end.y - 7)]), Color.WHITE)
+	var say := "%s  %d m" % [DesignLib._plain(held), roundi(reach(held))]
+	_name(c, font, say, end, box.position.y + 10.0, x0 + FIGHT.y * k + 4.0, box.end.x, HELD)
 
 
 ## Writes s centred on x, kept between from and to. Returns where it ends.

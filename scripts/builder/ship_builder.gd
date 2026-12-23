@@ -1559,6 +1559,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			hs.append(h)
 			th += h + 3.0
 		pos = Vector2(8.0, ed.size.y - th - 4.0)
+		if _range_part() != "":
+			RangeLine.draw_slim(ed, _range_part(), _built_types(), pos.y)
 	var cpos: Vector2 = pos
 	var box := Rect2(cpos, Vector2(cw, th))
 	ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.94))
@@ -4641,9 +4643,9 @@ func _draw_editor_now() -> void:
 			lines.append(part)
 		else:
 			lines[-1] = cand
-	var gun := "" if (_hover_ok and _card_docked) or _hover_y() > 0.0 else _range_part()
+	var gun := "" if (_hover_ok and _card_docked) or _hover_y() > 0.0 else _range_part()   # (docked: the card draws it slim)
 	if gun != "":   # the reach of the gun in the hand takes the place of the key legend
-		RangeLine.draw(ed, gun, cells.values().filter(func(e): return not e[4]).map(func(e): return e[0]))
+		RangeLine.draw(ed, gun, _built_types())
 	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
 		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
@@ -5234,6 +5236,10 @@ func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> v
 			var p := Vector2(r.get_center().x - tw * 0.5, br.end.y + fs + 3.0)
 			ed.draw_string_outline(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 			ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _built_types() -> Array:
+	return cells.values().filter(func(e): return not e[4]).map(func(e): return e[0])
 
 
 ## The gun whose reach is shown: the one pointed at, else the one in the hand.
