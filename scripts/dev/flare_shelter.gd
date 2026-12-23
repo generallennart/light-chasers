@@ -7,7 +7,7 @@ extends Node
 ## fly on). Prints one SHELTER line per ship.
 ## Run: --offline --galaxy --spectate --pirates=0 --no-bot-teams --seed=N
 ##      --system-types=T,T,T --fixed-fps 30 --flare-shelter
-##      [--shelter-design=Dart] [--shelter-fly] [--shelter-warn=S]
+##      [--shelter-design=Dart] [--shelter-fly|--shelter-face] [--shelter-warn=S] [--shelter-points=N]
 ## Exit 1 when any ship died, or a ship in the shade was hurt (shade out of
 ## reach within the warning costs hull, vision 23 Dec: never the ship).
 
@@ -28,27 +28,33 @@ func run() -> void:
 			design = a.trim_prefix("--shelter-design=")
 		if a.begins_with("--shelter-warn="):
 			warn = float(a.trim_prefix("--shelter-warn="))
-	var fly := "--shelter-fly" in OS.get_cmdline_user_args()   # nobody hides
+	var face := "--shelter-face" in OS.get_cmdline_user_args()   # nobody hides, nose to the star
+	var fly := face or "--shelter-fly" in OS.get_cmdline_user_args()   # nobody hides
 	var g = rules.galaxy
 	var ph = g.phenomena
 	var sy: Dictionary = {}
+	var kind := "flare"   # or the star's bigger outburst: "nova", "lbv"
 	for x in g.data.systems:
-		if x.homes.is_empty() and "flares" in Phenomena.ST.T[x.type].effects:
-			sy = x
-			break
+		if x.homes.is_empty():
+			for e in [["flares", "flare"], ["novae", "nova"], ["lbv", "lbv"]]:
+				if sy.is_empty() and e[0] in Phenomena.ST.T[x.type].effects:
+					sy = x
+					kind = e[1]
 	if sy.is_empty():
 		print("SHELTER no flare system")
 		get_tree().quit(1)
 		return
 	if warn < 0.0:
-		warn = Phenomena.FLARE_WARN
-	var key := "%d:flare" % sy.id
+		warn = {"flare": Phenomena.FLARE_WARN, "nova": Phenomena.NOVA_WARN, "lbv": Phenomena.LBV_WARN}[kind]
+	var key := "%d:%s" % [sy.id, kind]
 	ph._events[key] = {"next": INF, "warned": false}
 	# Start points: [local pos, heading, in the ring?].
 	var goal: Vector3 = sy.get("station", Vector3.ZERO)
 	var starts: Array = []
 	for to in sy.links:
 		var path: Array = []
+		if not sy.has("station"):   # no exchange: gate to gate
+			goal = sy.jumps[sy.links[(sy.links.find(to) + 1) % sy.links.size()]]
 		GalaxyGen.route_len(sy, sy.jumps[to], goal, true, -1.0, 1500.0, path)
 		for k in POINTS:
 			var i := int((k + 0.5) / POINTS * (path.size() - 2))
@@ -61,6 +67,10 @@ func run() -> void:
 				for k in [0.15, 0.5, 0.85]:
 					var u := Vector3(cos(an), 0, sin(an))
 					starts.append([u * lerpf(float(f.inner), float(f.radius), k), -u, "ring"])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shelter-points="):   # fewer ships: quicker for big designs
+			var n := int(a.trim_prefix("--shelter-points="))
+			starts = range(mini(n, starts.size())).map(func(k): return starts[k * starts.size() / mini(n, starts.size())])
 	var runs: Array = []
 	for st in starts:
 		for hide in ([false] if fly else [true]):
@@ -93,10 +103,17 @@ func run() -> void:
 					r["died"] = rules.clock - hit_at
 				continue
 			var left: float = hit_at - rules.clock
+			if face and left < warn - REACT:
+				_fly(s, (sy.offset - s.global_position).normalized(), 0.0, false)
+				if left > 0.0:
+					r["arc"] = s.shield_hp
+				continue
 			if not r.hide or left > warn - REACT:
 				_fly(s, r.dir, 1.0, true)
 				continue
+			r["harm"] = str(s.get_meta("last_harm", "?"))
 			var loc: Vector3 = s.global_position - sy.offset
+			r["rho"] = loc.length()
 			if r.goal == Vector3.INF:
 				var sh: Array = ph.shelter_for(sy, s)
 				if not sh.is_empty():
@@ -138,7 +155,9 @@ func run() -> void:
 		var early: bool = float(r.get("died", 1.0)) < 0.0   # flew into something before the flare: not its doing
 		var bad: bool = (not alive and not early) or (r.hide and r.shaded and hull < 85.0)
 		fails += int(bad)
-		print("SHELTER %s %-5s %-6s shade %s %5.0f m, in shade after %s, %s, hull %3.0f%%%s" % ["BAD " if bad else "ok  ", r.where, "hides" if r.hide else "flies", r.kind, r.far, ("%4.1f s" % r.t_shade) if r.t_shade >= 0.0 else "never", "alive" if alive else "DEAD %.0f s after" % float(r.get("died", 0.0)), hull, "" if alive or s == null or not is_instance_valid(s) else " (%s)" % str(s.get_meta("last_harm", "?"))])
+		print("SHELTER %s %-5s %-6s shade %s %5.0f m, in shade after %s, %s, hull %3.0f%%%s" % ["BAD " if bad else "ok  ", r.where, "hides" if r.hide else "flies", r.kind, r.far, ("%4.1f s" % r.t_shade) if r.t_shade >= 0.0 else "never", "alive" if alive else "DEAD %.0f s after" % float(r.get("died", 0.0)), hull, "" if alive else " (%s, %.0f km from the star, its reach %.0f km)" % [r.get("harm", "?"), float(r.get("rho", 0.0)) / 1000.0, GalaxyGen.star_reach(sy) / 1000.0]])
+	if face:
+		print("SHELTER shield HP before the blast: %s" % ", ".join(runs.map(func(r): return "%.0f" % float(r.get("arc", 0.0)))))
 	var ts: Array = runs.map(func(r): return r.t_shade if r.t_shade >= 0.0 else INF)
 	ts.sort()
 	if not fly:

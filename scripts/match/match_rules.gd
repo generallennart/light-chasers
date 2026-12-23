@@ -3570,19 +3570,39 @@ func take_galaxy_shots(prefix: String) -> void:
 						c = sy.offset + GalaxyGen.feature_pos(f, clock)
 						break
 			# Stay inside the play disc (vision views: no LEAVING THE PLANE note).
+			var side_c := Vector3(0.6, 0, 0.75)
+			if parts.size() == 1:
+				# From the side with no world in the way; a pair is seen broadside
+				# (both holes or suns in frame).
+				var pair: Vector3 = GalaxyGen.binary_pos(sy, clock + 5.0)[0] if float(GalaxyGen.star_of(sy).binary) > 0.0 else Vector3.ZERO
+				var best_c := -INF
+				for ka in 72:
+					var uc := Vector3(cos(ka * TAU / 72.0), 0, sin(ka * TAU / 72.0))
+					var sc := 0.0
+					for pw in sy.planets:
+						var pp: Vector3 = GalaxyGen.planet_pos(pw, clock)
+						pp.y = 0.0
+						if pp.dot(uc) < dist:
+							sc = minf(sc, (pp - uc * dist).normalized().dot(-uc) * -1.0 + 0.8 if (pp - uc * dist).normalized().dot(-uc) > 0.8 else 0.0)
+					if pair.length() > 1.0:
+						sc -= absf(uc.dot(pair.normalized())) * 0.5
+					if sc > best_c + 0.0001:
+						best_c = sc
+						side_c = uc * 0.96
 			var up_c: float = minf(dist * 0.35, GalaxyGen.radius_of(sy) * Galaxy.PLANE_H * 0.7)
 			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 			var s = arena.ships.get(me.get("ship", 0))
 			if s:
-				galaxy.place(s, sy.id, c + Vector3(dist * 0.6, up_c, dist * 0.75))
+				galaxy.place(s, sy.id, c + side_c * dist + Vector3(0, up_c, 0))
 				s.look_at(c, Vector3.UP)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
 				print("[shot] looking at %s from %s (%s)" % [c, s.global_position, sy.type])
 			if _hud:
 				_hud.shot_sys = int(sy.id)   # its system map too
+			print("[shot] side %s, pair now %s, R %.0f" % [side_c, GalaxyGen.binary_pos(sy, clock)[0], GalaxyGen.radius_of(sy)])
 			# Own camera: the look check must not depend on the chase view.
-			var eye: Vector3 = c + Vector3(dist * 0.6, up_c, dist * 0.75)
+			var eye: Vector3 = c + side_c * dist + Vector3(0, up_c, 0)
 			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
 			# Override whatever camera draws, right before each frame is drawn.
 			RenderingServer.frame_pre_draw.connect(func():
