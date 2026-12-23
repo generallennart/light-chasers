@@ -1742,7 +1742,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 
 ## What the ship's size adds to the scatter of its pilot's guns, in radians.
 func helm_scatter() -> float:
-	return Defs.helm_spread(total_cells)
+	return Defs.helm_scatter(total_cells)
 
 
 ## How far off its line a bolt of the pilot's guns can go, in radians: the

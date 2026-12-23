@@ -930,8 +930,8 @@ const WARD_RANGER := {
 }
 
 const HALBERDIER := {
-	"name": "Halberdier", "category": "Test", "size": "",
-	"note": "Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Runs fully with two aboard: the pilot and a gunner.",
+	"name": "Halberdier", "category": "Test", "size": "M",
+	"note": "Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
 			". . |1^fLp. . ",

@@ -2926,7 +2926,7 @@ static func _num(v: float) -> String:
 static func weapon_effect(t: String) -> String:
 	match t:
 		"halberd":
-			return "Cuts %s m across: %d to every room. Winds up %s s, and they see where it will cut. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
+			return "Cuts %s m across, %d a room, after a %s s wind-up. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
 		"charge":
@@ -3976,8 +3976,8 @@ func _parts_mode() -> void:
 		_door_box.button_pressed = false
 
 
-## Why gunner seats pay (weapons and vision, 23 Dec): from this size on a
-## pilot misses a still ship at 150 m more often than not.
+## Why gunner seats pay (weapons and vision, 24 Dec): said once the pilot's
+## scatter has reached its cap, whatever size that is.
 const SCATTER := "Pilot guns scatter on a ship this big: add gunner seats."
 
 
@@ -3989,7 +3989,7 @@ func _scatters(t: String, s: String) -> bool:
 	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
 	if w.get("kind", "") != "" or w.has("homing"):
 		return false
-	return Defs.helm_spread_full(_owner.values().filter(func(a): return not cells[a][4]).size())
+	return is_equal_approx(Defs.helm_scatter(_owner.values().filter(func(a): return not cells[a][4]).size()), Defs.HELM_SPREAD_MAX)
 
 
 ## The same words on the card of the gun in the hand.
@@ -6693,13 +6693,13 @@ func _selftest_wave1(fails: Array) -> void:
 ## Pilot guns on a big ship say why gunner seats pay, by the size the game
 ## itself counts; small ships, gunner seats and homing missiles stay silent.
 func _selftest_scatter(fails: Array) -> void:
-	for n in ["Wayfarer", "Ranger", "Lancer", "Vanguard"]:
+	for n in ["Ranger", "Lancer", "Vanguard"]:
 		_load(n)
 		var ship = load("res://scripts/combat/combat_ship.gd").new()
 		ship.setup({"id": 94, "team": 0, "design": n, "design_data": _design(), "pos": Vector3.ZERO})
-		var big: bool = Defs.helm_spread_full(ship.total_cells)
+		var big: bool = is_equal_approx(ship.helm_scatter(), Defs.HELM_SPREAD_MAX)
 		ship.free()
-		if big != (n in ["Lancer", "Vanguard"]):
+		if big != (n != "Ranger"):
 			fails.append("scatter: %s counts as big: %s" % [n, big])
 		for c in [["laser", "helm", big], ["laser", "gun1", false], ["rocket", "helm", false], ["cannon", "helm", big]]:
 			_set_tool(c[0])

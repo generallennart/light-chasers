@@ -2157,16 +2157,6 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			_hold_t = 0.0
 		_hold_t += delta
 		return {"frac": minf(_hold_t / Defs.DEFUSE_TIME, 1.0), "label": "DEFUSING THE CHARGE", "kind": "defuse"}
-	# Beside a closed door R breaks it before anything in reach (arena._work_door):
-	# "SABOTAGING THE COCKPIT 0%" stood over a door that was giving way (QA r24).
-	var shut: Array = [] if friendly or not key_down(Keybinds.key("fix")) else Interior.nearest_door(ship, _walk_pos, 1.6)
-	if not shut.is_empty() and ship.doors.get(shut[0], Interior.DOOR_OPEN) == Interior.DOOR_CLOSED:
-		var which := "door:%s" % str(shut[0])
-		if _hold_key != which:
-			_hold_key = which
-			_hold_t = 0.0
-		_hold_t += delta
-		return {"frac": minf(_hold_t * Defs.SABOTAGE_RATE / Defs.DOOR_HP, 1.0), "label": "BREAKING THE DOOR", "kind": "sabotage"}
 	_hold_key = ""
 	_hold_t = 0.0
 	if not key_down(Keybinds.key("fix")):
