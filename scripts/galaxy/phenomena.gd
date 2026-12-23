@@ -1640,7 +1640,7 @@ func _flare(s: Dictionary, power := 1.0) -> void:
 		for k in mini(ceili(3 * power * through), alive.size()):
 			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power)
 		var hit := _hit_facing(ship, s.offset, ceili(5 * power * through), 45.0 * power, FLARE_FLOOR if power <= 1.0 else BLAST_FLOOR)
-		for i in hit.slice(0, roundi(2 * power * through)):
+		for i in hit.slice(0, mini(roundi(2 * power * through), 2 + ship.types.size() / 15)):
 			if not Interior.is_structure(ship.types[i]):
 				Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
 		arena.log_event("flare_hit", {"ship": ship.display_name(), "team": ship.team})

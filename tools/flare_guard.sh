@@ -11,6 +11,12 @@ for d in Dart Gleaner; do
 	done
 done
 wait
+# Bigger blasts (nova, giant eruption): nobody hides, nobody dies.
+for c in "cataclysmic 2" "lbv 3"; do
+	set -- $c
+	timeout 1200 "$GODOT" --headless --path . --fixed-fps 30 -- --offline --galaxy --spectate --seed=$2 --system-types=$1,$1,$1 --no-bot-teams --pirates=0 --flare-shelter --shelter-design=Dart --shelter-fly > "$T/$1.log" 2>&1 &
+done
+wait
 BAD=0
 for f in "$T"/*.log; do
 	grep -h "^SHELTER BAD\|^SHELTER seconds\|^SHELTER DONE" "$f"
