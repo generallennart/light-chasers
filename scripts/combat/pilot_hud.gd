@@ -146,6 +146,24 @@ static func hold_words(ship: Node, target: Node, dist: float) -> String:
 	return "LETS IT CLOSE IN" if ship.hold_yields(dist) else "BACKS OFF IF IT CLOSES"
 
 
+## SHIFT and SPACE after a lock: not in the frame that broke it (a kill already
+## lights up the screen, vision 23 Dec), but ROW_WAIT later, over ROW_FADE. A
+## press shows them at once. Returns how much of the row is there, 0..1.
+const ROW_WAIT := 0.35
+const ROW_FADE := 0.3
+var _free_t := 99.0
+var row_in := 1.0
+
+func travel_row_in(locked: bool, delta: float) -> float:
+	if locked:
+		_free_t = 0.0
+		return 0.0
+	_free_t += delta
+	if Input.is_physical_key_pressed(Keybinds.key("cruise")) or Input.is_physical_key_pressed(Keybinds.key("jump")):
+		_free_t = 99.0
+	return clampf((_free_t - ROW_WAIT) / ROW_FADE, 0.0, 1.0)
+
+
 ## SIMPLE view (and chase): the camera sits behind your nose, so draw where
 ## you steer (a small cross where the mouse aim points) and where the nose
 ## points now (a ring); one line of keys at the bottom, nothing else. The
@@ -162,6 +180,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		var nw: float = _row_parts([MINER_WIDE], 14)[1]
 		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
 		cx -= nw / 2.0   # N is the row's last key
+	row_in = travel_row_in(controller.pilot_locked(), get_process_delta_time())
 	if controller.pilot_locked():
 		if Defs.PREFERRED_SPOT:
 			_draw_spot(ship, v)
@@ -193,7 +212,33 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Clarity.ACT)
 		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
-		_keycaps(cx, y, FLY_ROW, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()), false, LOCK_ROW)
+		# A key held since the target died waits to be let go: say it at that key.
+		var row := FLY_ROW.duplicate()
+		var like := LOCK_ROW.duplicate()
+		var waits := false
+		for slot in [[2, ["move_left", "move_right"]], [3, ["move_down", "move_up"]], [-1, ["Z", "X"]]]:
+			var w: String = controller.waiting_keys(slot[1])
+			if w == "":
+				continue
+			waits = true
+			var it := [FLY_ROW[slot[0]][0] if slot[0] >= 0 else "Z X", "let go of %s to steer" % w, Clarity.TARGET, true]
+			if slot[0] >= 0:
+				row[slot[0]] = it
+			else:
+				row.append(it)
+				like.append(it)
+		# The row grows to the right only: nothing before that key moves, and its
+		# left end stays clear of the ship bar.
+		if waits:
+			var usual: Array = _row_parts(FLY_ROW, 14)[0]
+			var now: Array = _row_parts(row, 14)[0]
+			var held_to: Array = _row_parts(like, 14)[0]
+			for k in now.size():
+				var old := 0.0
+				if k < usual.size():
+					old = usual[k][0] + maxf(usual[k][1], held_to[k][1]) + 28.0
+				cx += (now[k][0] + maxf(now[k][1], held_to[k][1]) + 28.0 - old) / 2.0
+		_keycaps(cx, y, row, Color(1, 1, 1, 0.8 if waits else 0.8 * Clarity.hint_alpha()), false, like)
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
@@ -474,7 +519,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		if kw > 0.0:   # an empty key = a plain status word, no cap
 			draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
 			var kc: Color = items[k][2] if items[k].size() > 2 else col
-			draw_rect(r, Color(kc, 0.9 * fa), false, 1.5)
+			draw_rect(r, Color(kc, 0.9 * fa), false, 3.5 if items[k].size() > 3 else 1.5)   # heavy frame: this key waits for you
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)
@@ -792,7 +837,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	Clarity.own_ship_rect = sr if sr != null else Rect2()
 	if sr != null:
 		y = minf(y, maxf(sr.end.y + 8.0 + 17.0 + 8.0, sr.get_center().y))
-	var white := Color(1, 1, 1, 0.9)
+	var white := Color(1, 1, 1, 0.9 * row_in)
 	var grey := Color(0.6, 0.6, 0.6, 0.75)
 	var shift := "HOLD " + Keybinds.label("cruise").to_upper()
 	var space := Keybinds.label("jump").to_upper()
@@ -930,6 +975,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
 		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color("fffbe8"))
 	var gcol := Color("fffbe8") if lit else Color(0.78, 0.78, 0.78, 0.9)
+	gcol.a *= row_in
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
 	var row := []
 	for pass_shift in [true, false]:

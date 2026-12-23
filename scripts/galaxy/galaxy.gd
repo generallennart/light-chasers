@@ -524,7 +524,8 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 		var moving: bool = r.size() > 7 and not (r[7] as Dictionary).is_empty()
 		arena.rocks.append([world, r[1]])
 		arena.rock_info.append({"system": s.id, "material": r[2], "amount": r[3], "max_amount": r[3],
-			"size": r[4], "pocket": r[5], "kind": "rock", "rock_kind": kind, "motion": moving, "gen_index": gi})
+			"size": r[4], "pocket": r[5], "kind": "rock", "rock_kind": kind, "motion": moving, "gen_index": gi,
+			"skin": rock_skin(r, kind) * Basis.from_scale(rock_body(r, kind))})
 		var node: Node3D = null
 		if not headless:
 			node = _rock_node(r, kind)
@@ -536,27 +537,46 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 		arena.gas_clouds.append({"pos": s.offset + g[0], "radius": g[1], "material": g[2], "amount": g[3], "system": s.id})
 
 
+## Proportions by shape. The longest side stays near the collision sphere: what
+## looks solid is solid, and nothing solid is much bigger than it looks.
+const ROCK_SHAPES := {"slab": Vector3(1.2, 0.5, 1.05), "shard": Vector3(0.6, 0.65, 1.25),
+	"spire": Vector3(0.6, 1.25, 0.6), "round": Vector3(1.0, 0.95, 1.0)}
+
+## Turn, proportions and size of a rock: the drawn model and the lump of chunks
+## it becomes when cut (Asteroids) both follow it, on the server too.
+static func rock_skin(r: Array, kind: String) -> Basis:
+	var rk: Dictionary = SystemTypes.ROCK_KINDS.get(kind, SystemTypes.ROCK_KINDS.plain)
+	var rs := _rock_seed(r)
+	var spin := Vector3(fposmod(rs * 0.37, TAU), fposmod(rs * 0.11, TAU), fposmod(rs * 0.53, TAU))
+	return Basis.from_euler(spin) * Basis.from_scale(ROCK_SHAPES.get(rk.shape, Vector3.ONE) * float(r[1]))
+
+
+## Half the width, height and depth of the eight sculpted rocks, measured on the
+## models (assets rock_0 to rock_7, unit size), and which one this rock wears.
+const ROCK_BODIES := [Vector3(0.92, 0.77, 0.98), Vector3(0.84, 0.79, 1.0), Vector3(0.96, 0.74, 0.98), Vector3(1.0, 0.73, 0.98),
+	Vector3(0.84, 0.8, 1.0), Vector3(0.88, 0.83, 0.97), Vector3(1.0, 0.76, 0.9), Vector3(0.96, 0.65, 0.9)]
+static func rock_body(r: Array, kind: String) -> Vector3:
+	var v := posmod(_rock_seed(r), WorldArt.ROCK_VARIANTS)
+	if v >= 4 and not SystemTypes.ROCK_KINDS.get(kind, SystemTypes.ROCK_KINDS.plain).crystals:
+		v -= 4   # as WorldArt.rock picks
+	return ROCK_BODIES[v]
+
+
+static func _rock_seed(r: Array) -> int:
+	return int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
+
+
 ## A rock's look by kind (system_types ROCK_KINDS): shape first (round,
 ## slab, shard, spire, lumpy), then brightness, then a muted tint (G is
 ## colourblind: colour is never the only cue). Sculpted models from the art.
 func _rock_node(r: Array, kind: String) -> Node3D:
 	var rk: Dictionary = SystemTypes.ROCK_KINDS.get(kind, SystemTypes.ROCK_KINDS.plain)
-	var rs := int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
+	var rs := _rock_seed(r)
 	var tint: Color = Color("6f6860").lerp(rk.tint, 0.55)
 	tint = tint.lightened(rk.bright) if rk.bright > 0.0 else tint.darkened(-rk.bright)
 	var holder := Node3D.new()
 	var model := WorldArt.rock(r[1], rs, tint, rk.crystals)
-	match rk.shape:
-		"slab":
-			model.scale = Vector3(1.35, 0.45, 1.15)
-		"shard":
-			model.scale = Vector3(0.6, 0.7, 1.9)
-		"spire":
-			model.scale = Vector3(0.75, 1.7, 0.75)
-		"round":
-			model.scale = Vector3(1.0, 0.95, 1.0)
-	var spin := Vector3(fposmod(rs * 0.37, TAU), fposmod(rs * 0.11, TAU), fposmod(rs * 0.53, TAU))
-	model.rotation = spin
+	model.basis = rock_skin(r, kind)
 	holder.add_child(model)
 	return holder
 
@@ -643,7 +663,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			# The asteroid belt band round the star (art's look; its far specks
 			# are visual only, the real rocks are its mining pockets).
 			if DisplayServer.get_name() != "headless":
-				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi)
+				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi, s)
 				root.add_child(belt)
 				if belts:
 					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
@@ -1049,6 +1069,9 @@ func _process(delta: float) -> void:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
 				star.position = bp[k]
+				var hole := star.get_child(0) as MeshInstance3D if star.get_node_or_null("HoleWatch") else null
+				if hole:
+					(hole.material_override as ShaderMaterial).set_shader_parameter("partner", bp[1 - k] - bp[k])
 	var ws: Array = data.get("wormholes", [])
 	for i in mini(ws.size(), _worm_nodes.size()):
 		var w: Dictionary = ws[i]
@@ -1352,12 +1375,13 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
-	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
+	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
+	if crawl < 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary
 		# size (BeltField.RING_CRAWL_REF): straight costs about the same ratio.
-		m *= BeltField.RING_CRUISE * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
+		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
 	return m * cruise_floor(ship, now - last) * env
@@ -1980,7 +2004,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		if th.get("exit_only", false):
 			_tangle_tell(s, "stairs", "NO WAY BACK", "This mouth only lets you in: fly into it and you come straight back out of it. Find another throat.")
 		elif eh.get("heart", false):
-			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich exotic rock here.")
+			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich rock here.")
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
 		return
@@ -2309,6 +2333,22 @@ static func disc_hits(dr: Rect2, r: Rect2) -> bool:
 	return q.length() < 1.0
 
 
+const HOLE_DARK := 2.6   # the dark disc a hole shows, in horizon radii (5.2 M)
+
+## Is a point hidden behind a black hole's dark disc? A label there reads as
+## the hole's own name (vision 23 Dec: "GAS GIANT" on a black hole).
+func _behind_hole(from: Vector3, p: Vector3) -> bool:
+	if phenomena == null or view_system >= data.systems.size():
+		return false
+	for st in phenomena.stars(data.systems[view_system]):
+		if str(st[1].kind) != "hole":
+			continue
+		var c: Vector3 = st[0]
+		if from.distance_to(p) > from.distance_to(c) and Geometry3D.get_closest_point_to_segment(c, from, p).distance_to(c) < float(st[1].kill) * HOLE_DARK:
+			return true
+	return false
+
+
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
@@ -2317,6 +2357,8 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	for st in phenomena.stars(data.systems[view_system]):
 		var c: Vector3 = st[0]
 		var r: float = float(st[1].r) * 1.08   # disc plus its rim glow
+		if str(st[1].kind) == "hole":
+			r = float(st[1].kill) * HOLE_DARK
 		var d: float = cp.distance_to(c)
 		if d <= r or cam.is_position_behind(c):
 			continue
@@ -2468,6 +2510,10 @@ func _declutter_labels() -> void:
 		# What it names: the parent node (feature, star) or an explicit spot.
 		var par: Node3D = l.get_parent() as Node3D
 		var body: Vector3 = par.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and par else (par.global_position if par and par != _roots[view_system] else l.global_position)
+		if not l.has_meta("label_first") and _behind_hole(cam.global_position, body):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		var bp = null
 		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)
@@ -2859,6 +2905,40 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Di
 ## hazard: b itself when the line is clear, else a waypoint beside the first
 ## hazard on the side the line already passes (margin metres clear).
 ## Tangled space: nav_local already handles routing there.
+## The next point of the clear way round this system's regions (dust, clouds,
+## rock rings, belts) for a ship bound for `dest` (world), or `dest` itself
+## when the line is open. One source for the bots and the CLEAR WAY arrow
+## (GalaxyGen.clear_way). The way is kept on the ship and refreshed when the
+## goal moves or after WAY_KEEP seconds.
+const WAY_KEEP := 15.0
+var _way_free := {}   # sys id -> route grid
+
+
+func way_round(ship: Node, dest: Vector3) -> Vector3:
+	var sd := system(ship_system(ship))
+	if sd.is_empty() or sd.has("tangle"):
+		return dest
+	var R := Gen.radius_of(sd)
+	var a: Vector3 = ship.global_position - sd.offset
+	var b: Vector3 = dest - sd.offset
+	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
+		return dest
+	if not _way_free.has(sd.id):
+		_way_free[sd.id] = Gen.clear_way_free(sd)
+	var w: Dictionary = ship.get_meta("way_round", {})
+	var now: float = arena._time
+	if w.is_empty() or int(w.sys) != int(sd.id) or (w.to as Vector3).distance_to(b) > 3000.0 or now - float(w.t) > WAY_KEEP:
+		var pts: Array = [] if Gen.line_clear(sd, a, b, _way_free[sd.id]) else Gen.clear_way(sd, a, b, _way_free[sd.id])
+		w = {"sys": int(sd.id), "to": b, "t": now, "pts": pts}
+		ship.set_meta("way_round", w)
+	var near := clampf(ship.velocity.length() * 2.0, 2500.0, 5000.0)
+	while w.pts.size() > 1 and Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < near:
+		w.pts.remove_at(0)
+	if w.pts.size() <= 1:
+		return dest
+	return sd.offset + Vector3(w.pts[0].x, a.y, w.pts[0].z)
+
+
 func safe_detour(a: Vector3, b: Vector3, margin := 400.0, in_sys := -1) -> Vector3:
 	var h := segment_hazard(a, b, margin, in_sys)
 	if h.is_empty():

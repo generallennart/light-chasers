@@ -571,11 +571,11 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			if d < best_d:
 				best_d = d
 				pick = i
-				word = ("FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+				word = ("COMMAND SEAT: %s" if st == "helm" and s.design.get("base", false) else "FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
 	# Standing at that station already: its bracket carries the key and the
 	# prompt row says the words; an arrow on your own head only stacks on
 	# your health tag (vision, no-air still: three things on one figure).
-	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
+	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("COMMAND") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
 		job_said = word

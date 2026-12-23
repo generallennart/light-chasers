@@ -175,6 +175,17 @@ func _layout(ship: Node, st: Dictionary) -> Dictionary:
 	return {"zones": zs, "taken": taken, "free": free, "short": short}
 
 
+## Empty storages a base holds back from `kind` (see room_for).
+func _base_keeps(ship: Node, kind: String, lay: Dictionary) -> int:
+	if kind == "core" or lay.zones.size() < 4 or not "dock" in ship.types or ship.has_family("thruster"):
+		return 0
+	var n := 0
+	for m in EconDefs.SLICE:
+		if m != kind and not lay.taken.has(m):
+			n += 1
+	return n
+
+
 ## How much is held, in squares (fractional: 1.5 = one and a half squares).
 func fill(ship: Node) -> float:
 	var f := 0.0
@@ -185,7 +196,8 @@ func fill(ship: Node) -> float:
 
 
 ## How many more of a kind fit: the rest of the storages it already fills
-## plus every empty storage.
+## plus every empty storage. A base keeps an empty storage each for Ferrite and
+## Volatiles: one material filling every room would end all printing for good.
 func room_for(ship: Node, kind: String) -> float:
 	var lay := _layout(ship, store(ship.ship_id))
 	var cap := Items.per_square(kind)
@@ -193,7 +205,8 @@ func room_for(ship: Node, kind: String) -> float:
 	var sq := 0
 	for zi in lay.taken.get(kind, []):
 		sq += lay.zones[zi].squares
-	for zi in lay.free:
+	var kept := _base_keeps(ship, kind, lay)
+	for zi in lay.free.slice(0, maxi(0, lay.free.size() - kept)):   # keeps the smallest
 		sq += lay.zones[zi].squares
 	return maxf(0.0, sq * cap - have)
 
@@ -415,8 +428,9 @@ func item_label(peer: int) -> String:
 
 ## Seconds of steady fire a ship's magazines and hold carry at the start, and
 ## the least a gun gets in the hold (vision 23 Dec: a Vanguard's guns fell
-## silent after 9 shells and 4 missiles).
-const STOCK_SECS := 180.0
+## silent after 9 shells and 4 missiles; 23 Dec evening: 180 to 240 s, a
+## frigate at a base ran dry before the vault gave).
+const STOCK_SECS := 240.0
 const STOCK_SQUARES := 4
 
 

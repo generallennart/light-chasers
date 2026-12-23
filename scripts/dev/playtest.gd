@@ -56,6 +56,14 @@ func tap(k: Key) -> void:
 	key(k, false)
 
 
+func _mouse_button(button: MouseButton, down: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = down
+	e.position = get_viewport().get_visible_rect().size / 2.0
+	return e
+
+
 func click(button: MouseButton) -> void:
 	var e := InputEventMouseButton.new()
 	e.button_index = button
@@ -295,6 +303,8 @@ func _run() -> void:
 			await gunner()
 		"lock_cam":
 			await lock_cam()
+		"kill_cam":
+			await kill_cam()
 		"lock_clip":
 			await lock_clip()
 		"gunner_pov":
@@ -1134,9 +1144,9 @@ func lock_cam() -> void:
 				out_m = d
 			d += 1.0
 	var edge := (in_m + out_m) * 0.5
-	report("switch", {"you": ship().display_name(), "target": foe.display_name(), "bots_fight_at_m": roundi(pref), "in_m": in_m, "out_m": out_m})
+	report("switch", {"you": ship().display_name(), "target": foe.display_name(), "radii_m": [roundi(ship().radius), roundi(foe.radius)], "bots_fight_at_m": roundi(pref), "in_m": in_m, "out_m": out_m})
 	var cases := []
-	var near: float = in_m * 0.8 if in_m > 0.0 else ship().radius * 4.0   # well inside the pair view
+	var near: float = minf(in_m * 0.8, maxf(pref, 100.0)) if in_m > 0.0 else maxf(ship().radius * 4.0, ship().radius + foe.radius + 40.0)   # well inside the pair view
 	for d in ([150.0, 200.0, 250.0, 350.0] if "--lock-near" in OS.get_cmdline_user_args() else [150.0, 200.0, 250.0, 350.0, 500.0, 660.0, 900.0]):
 		for yaw in [0.0, PI / 2.0]:
 			cases.append(["%dm_%s" % [d, "side" if yaw > 0.0 else "nose"], Vector3.FORWARD, d, yaw])
@@ -1148,7 +1158,12 @@ func lock_cam() -> void:
 		cases.append(["%dm_behind" % d, Vector3(0.0, 0.1, 1).normalized(), d, 0.0])
 	var bad := 0
 	# The close view must hold through the whole band bots fight in.
-	if in_m < pref or out_m < pref * (1.0 + BotBrain.BAND_SHARE):
+	# A target many times your size never fits beside a ship you can still read
+	# (Mosquito against the Lighthouse): then your ship wins, the view stays far.
+	var giant: bool = foe.radius > ship().radius * 4.0
+	if giant and in_m == 0.0:
+		pass
+	elif in_m < pref or out_m < pref * (1.0 + BotBrain.BAND_SHARE):
 		bad += 1
 		print("[playtest] BAD: the close view does not cover the bots' fight distance")
 	if "--lock-hover" in OS.get_cmdline_user_args():
@@ -1162,14 +1177,21 @@ func lock_cam() -> void:
 		_pin.merge({"dir": c[1], "dist": c[2], "yaw": c[3]}, true)
 		await wait(0.4)   # it comes into sight
 		await click(MOUSE_BUTTON_RIGHT)
-		await wait(2.5)
+		await wait(2.0)
+		var there := 2.0   # s until the camera has arrived (40 deg/s: a target behind you takes longest)
+		while ctl().get("_back") == true and there < 9.0:
+			await wait(0.1)
+			there += 0.1
+		await wait(0.3)
 		var pair: bool = ctl().get("_pair") == true
 		var own: Rect2 = _own_rect()
 		var why := []
+		if there > 7.0:
+			why.append("the camera takes too long to arrive")
 		if not ctl().pilot_locked():
 			print("LOCK CAM FAIL: no lock (%s): foe visible %s, target %s, notice '%s'" % [c[0], arena.ships[_pin.foe].visible, ship().target_id, ctl()._notice.text])
 			return
-		if str(c[0]).begins_with("close") and not pair:
+		if str(c[0]).begins_with("close") and not pair and not (giant and in_m == 0.0):
 			why.append("no pair view up close")
 		if pair:
 			if own.size.x / vs.x < 0.06:
@@ -1199,9 +1221,12 @@ func lock_cam() -> void:
 			why.append("target name on your own ship")
 		if not why.is_empty():
 			bad += 1
-		report(c[0], {"view": "pair" if pair else "far", "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
+		report(c[0], {"view": "pair" if pair else "far", "there_s": snappedf(there, 0.1), "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
 		await shot(c[0])
 	# A fight that hovers at the switch: no two switches within 4 s.
+	var never: bool = giant and in_m == 0.0
+	if never:
+		edge = pref
 	_pin.merge({"dir": Vector3.FORWARD, "yaw": 0.0, "dist": maxf(edge, 60.0)}, true)
 	await wait(0.5)
 	if not ctl().pilot_locked():
@@ -1226,6 +1251,8 @@ func lock_cam() -> void:
 			n += 1
 			was = now
 	var ok: bool = edge > 0.0 and n >= 1 and gap >= 3.9 and cut == 0
+	if never:   # a giant target: no close view, so nothing may switch
+		ok = n == 0 and cut == 0
 	if not ok:
 		bad += 1
 	report("hover", {"edge_m": roundi(edge), "switches": n, "own_cut_off_frames": cut, "min_gap_s": snappedf(gap, 0.1) if n > 1 else -1, "ok": ok})
@@ -1246,3 +1273,243 @@ func lock_clip() -> void:
 			await get_tree().process_frame
 			t += get_process_delta_time()
 	await wait(1.0)
+
+
+## The camera after a kill (vision 2026-12-23: calm, never a swing). The locked
+## target dies while you hold D (circling) for 2 s more. Cases:
+##   rest    nobody steers: 3.5 s on the wreck, then a slow way back;
+##   steer   A pressed afresh 1 s after the kill: the wreck view ends at once;
+##   relock  right click on the next enemy: the same;
+##   fire    another enemy's shot is on its way to you: the same.
+## In all of them the held D must not turn the ship, and the key row says so.
+## Guard: -- --offline --test-mode --lab-enemy-count=5 --bots=3 --my-ship=Mosquito
+##   --playtest=kill_cam [--kill-far] [--kill-side]; prints KILL CAM PASS / FAIL.
+## Clip: add --kill-case=rest (or another) for that case alone, --kill-rocks
+## for a dense belt round you (bright rocks sweeping past are what flashes).
+func kill_cam() -> void:
+	var args := OS.get_cmdline_user_args()
+	_pin_start()
+	var spot := _rocky_spot()   # bright rocks sweeping past are what flashes
+	if "--kill-rocks" in args:   # the worst case for flashes: a dense belt all round (looks only)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3
+		var more := []
+		while more.size() < 110:
+			var a := rng.randf_range(0.0, TAU)
+			var far := rng.randf_range(80.0, 330.0)
+			more.append([spot[0] + Vector3(cos(a) * far, rng.randf_range(-0.35, 0.35) * far, sin(a) * far), rng.randf_range(7.0, 15.0)])
+		WorldArt.populate_rocks(arena, more, "common", 3)
+	var foes := []
+	for id in arena.ships:
+		if arena.ships[id].team != ship().team:
+			foes.append(id)
+	var bad := 0
+	for how: String in ["rest", "steer", "relock", "fire"]:
+		var only := ""
+		for a in args:
+			if a.begins_with("--kill-case="):
+				only = a.trim_prefix("--kill-case=")
+		if only != "" and only != how:
+			continue
+		if ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+		_pin = {"foe": foes.pop_front(), "at": spot[0], "dir": spot[1], "dist": 600.0 if "--kill-far" in args else 75.0,
+			"yaw": 0.0}
+		await wait(2.0)
+		if not await _kill_case(how):
+			bad += 1
+	print("KILL CAM %s" % ("PASS" if bad == 0 else "FAIL (%d)" % bad))
+
+
+func _kill_case(how: String) -> bool:
+	var foe = arena.ships[_pin.foe]
+	arena.controller._call("lock_target", [ship().ship_id, foe.ship_id])
+	await click(MOUSE_BUTTON_RIGHT)   # nose on it: the click locks what the nose points at
+	await wait(0.3)
+	var why := []
+	var yaw := PI * 0.6 if "--kill-side" in OS.get_cmdline_user_args() else 0.0
+	# The change of view as you lock on is as calm as the way back.
+	var lock_worst := 0.0
+	var lt := 0.0
+	var ldt := get_process_delta_time()
+	var lcam: Camera3D = ctl()._split._cams[0]
+	var lq := lcam.global_basis.get_rotation_quaternion()
+	# The guns do not wait for the camera: a click half a second into the
+	# swing fires at the locked ship (close cases; far is out of reach).
+	var near: bool = not "--kill-far" in OS.get_cmdline_user_args()
+	var pressed := false
+	var swinging := false
+	var shot_after := -1.0
+	var hits := Vector2i.ZERO   # hits, shots of that volley
+	var old: Array = arena._proj_nodes.keys()
+	while lt < 3.0 or (lt < 8.0 and ctl().get("_back") == true):
+		await get_tree().process_frame
+		lt += ldt
+		if near and lt > 0.2 and not pressed:
+			pressed = true
+			swinging = ctl().get("_back") == true
+			old = arena._proj_nodes.keys()
+			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, true))
+		if pressed and lt > 0.8:
+			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, false))
+		if pressed and not ctl()._fx._batch.is_empty():
+			hits = hits.max(Vector2i(ctl()._fx._batch.hits, ctl()._fx._batch.shots))
+		if pressed and shot_after < 0.0:
+			for id in arena._proj_nodes:
+				if not old.has(id) and int(arena._proj_nodes[id].get_meta("owner", 0)) == ship().ship_id:
+					shot_after = lt - 0.2
+					# At the locked ship, give or take a big ship's scatter.
+					var v: Vector3 = arena._proj_nodes[id].get_meta("vel")
+					if rad_to_deg(v.angle_to(foe.global_position - ship().global_position)) > 12.0:
+						why.append("the shot does not go for the locked ship")
+		_pin.yaw = yaw * clampf((lt - 1.0) / 1.8, 0.0, 1.0)   # (after the shot: fixed guns point ahead)
+		var lq2 := lcam.global_basis.get_rotation_quaternion()
+		lock_worst = maxf(lock_worst, rad_to_deg(lq.angle_to(lq2)) / maxf(ldt, 0.001))
+		lq = lq2
+		ldt = get_process_delta_time()
+	if near and ctl().has_method("pair_blend") and not swinging:
+		why.append("no camera swing to fire in")
+	if near and (shot_after < 0.0 or shot_after > 0.6):
+		why.append("the guns waited for the camera")
+	if lock_worst > 44.0:
+		why.append("the camera turns too fast as you lock on")
+	if not ctl().pilot_locked() or target() != foe:
+		why.append("not locked on the right ship")
+	if not "--no-key" in OS.get_cmdline_user_args():
+		key(KEY_D, true)
+	await wait(0.5)
+	_pin = {}
+	for i in foe.types.size():
+		if Defs.family(foe.types[i]) == "reactor":
+			foe.hp[i] = 0.0
+	foe._check_destroyed(arena)
+	var cam: Camera3D = ctl()._split._cams[0]
+	var q := cam.global_basis.get_rotation_quaternion()
+	var nose: Vector3 = -ship().global_basis.z
+	var held_turn := 0.0
+	var turned := 0.0
+	var t := 0.0
+	var worst := 0.0
+	var turns := [0.0, 0.0, 0.0]   # your ship's own turn in the last frames, deg/s
+	var over := 0.0       # deg/s above what the case allows
+	var left_at := -1.0   # s after the kill when the wreck view ended
+	var acted := false
+	var said := false
+	var cut := 0
+	var vs := get_viewport().get_visible_rect().size
+	var line := []
+	var sec := 0.0
+	var shot_at: Node = null
+	var was_dt := get_process_delta_time()
+	var nose0 := nose
+	while t < 9.0:
+		await get_tree().process_frame
+		var dt := was_dt   # (this signal comes before the frame: what moved, moved in the last one)
+		was_dt = get_process_delta_time()
+		t += dt
+		if how != "rest" and t > 1.0 and not acted:
+			acted = true
+			match how:
+				"steer":
+					key(KEY_D, false)
+					key(KEY_A, true)
+				"relock":
+					click(MOUSE_BUTTON_RIGHT)
+				"fire":
+					shot_at = _fake_shot()
+		if t > 2.0:
+			key(KEY_D, false)
+			if t > 2.5:
+				key(KEY_A, false)
+				if shot_at != null:
+					arena._proj_nodes.erase(-77)
+					shot_at.queue_free()
+					shot_at = null
+		var q2 := cam.global_basis.get_rotation_quaternion()
+		var w := rad_to_deg(q.angle_to(q2)) / maxf(dt, 0.001)
+		q = q2
+		var n2: Vector3 = -ship().global_basis.z
+		var by := rad_to_deg(nose.angle_to(n2))
+		nose = n2
+		turned += by
+		if t < 1.0:
+			held_turn = rad_to_deg(nose0.angle_to(n2))   # net: let go of the pin, she rocks a little
+			said = said or (ctl().has_method("waiting_keys") and ctl().waiting_keys(["move_left", "move_right"]) == "D")
+		worst = maxf(worst, w)
+		sec = maxf(sec, w)
+		var top := (60.0 if how == "steer" else 40.0)
+		turns.pop_front()
+		turns.append(by / maxf(dt, 0.001))
+		over = maxf(over, w - maxf(top + 2.0, turns.max() + 22.0))
+		if left_at < 0.0 and ctl().get("_back") == true:
+			left_at = t
+		if not Rect2(Vector2.ZERO, vs).grow(6.0).encloses(_own_rect()):
+			cut += 1
+		if int(t * 2.0) != int((t - dt) * 2.0):
+			line.append(roundi(sec))
+			sec = 0.0
+	if over > 0.0:
+		why.append("the camera turns too fast")
+	if held_turn > 8.0:
+		why.append("the held key turned the ship")
+	if not said:
+		why.append("the key row does not say let go of D")
+	if ctl().waiting_keys(["move_left", "move_right"]) != "" if ctl().has_method("waiting_keys") else true:
+		why.append("D still waits after it was let go")
+	var due := 3.5 if how == "rest" else 1.0
+	if left_at < due - 0.1 or left_at > due + 0.6:
+		why.append("wreck view ended at %.1f s, not %.1f" % [left_at, due])
+	if ctl().get("_back") == true:
+		why.append("the way back never ends")
+	if cut > 0:
+		why.append("your ship cut off in %d frames" % cut)
+	report(how, {"lock_deg_s": roundi(lock_worst), "shot_after_s": snappedf(shot_after, 0.01), "volley": "%d/%d hit" % [hits.x, hits.y], "worst_deg_s": roundi(worst), "over": snappedf(over, 0.1), "deg_s_per_half_s": line, "left_wreck_s": snappedf(left_at, 0.1), "held_key_turned_deg": roundi(held_turn), "ship_turned_deg": roundi(turned), "bad": why})
+	return why.is_empty()
+
+
+## A shot of another enemy, 200 m out and coming at you (only what the HUD's
+## incoming warning reads).
+func _fake_shot() -> MeshInstance3D:
+	var by := 0
+	for id in arena.ships:
+		if arena.ships[id].team != ship().team and arena.ships[id].alive:
+			by = id
+	var m := MeshInstance3D.new()
+	arena.add_child(m)
+	m.position = ship().global_position + Vector3(200, 0, 0)
+	for kv in {"rel": arena.REL_ENEMY, "vel": Vector3(-100, 0, 0), "weapon": "laser", "owner": by, "col": Color.WHITE}:
+		m.set_meta(kv, {"rel": arena.REL_ENEMY, "vel": Vector3(-100, 0, 0), "weapon": "laser", "owner": by, "col": Color.WHITE}[kv])
+	arena._proj_nodes[-77] = m
+	return m
+
+
+## Where the camera has the most bright rocks to sweep past on its way back:
+## the sun behind you as you look at the target (dir), many rocks beyond you
+## within 300 m, 35 m of free space round you and the target 75 m ahead.
+func _rocky_spot() -> Array:
+	var dir := Vector3.FORWARD
+	for l in arena.find_children("*", "DirectionalLight3D", true, false):
+		if l.visible and l.light_energy > 0.2:
+			dir = (-l.global_basis.z * Vector3(1, 0, 1)).normalized()
+			break
+	var best: Vector3 = ship().global_position
+	var most := -1.0
+	var rocks: Array = arena.rocks_near(Vector3.ZERO, ship().system)
+	for x in range(-600, 601, 40):
+		for z in range(-600, 601, 40):
+			var p := Vector3(x, 0, z)
+			var n := 0.0
+			var free := true
+			for rk in rocks:
+				var c: Vector3 = rk[0]
+				var gap := minf(c.distance_to(p), c.distance_to(p + dir * 75.0)) - float(rk[1])
+				if gap < 35.0:
+					free = false
+					break
+				if (c - p).normalized().dot(dir) > -0.2 and gap < 300.0:
+					n += pow(float(rk[1]) / c.distance_to(p), 2.0)
+			if free and n > most:
+				most = n
+				best = p
+	print("[playtest] rocky spot %s looking %s, rocks fill %.2f" % [best, dir, most])
+	return [best, dir]

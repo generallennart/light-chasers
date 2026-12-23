@@ -276,6 +276,8 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.belt_line(bf)
 		elif Phenomena.giant_rad_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO)) >= 0.0:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
+		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
+			_burn_line = rad_belt_line(ms)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
@@ -345,6 +347,13 @@ func _fog() -> void:
 	if _region == "" and not (ms and ms.alive):
 		_region = _region_at(g, at, sys)
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
+
+
+## The world label plus the number it is about: how much shield is left.
+static func rad_belt_line(ship: Node) -> String:
+	if ship.shield_max <= 0.0 or ship.shield_hp <= 0.0:
+		return PhenomenaArt.RAD_BELT_LINE.replace("drains shields, then hurts crew", "no shields, it hurts your crew")
+	return PhenomenaArt.RAD_BELT_LINE.replace("drains shields", "drains shields (%d%% left)" % ceili(100.0 * ship.shield_hp / ship.shield_max))
 
 
 ## From this share of the plane's limit the plate shows the height against it.
@@ -439,7 +448,8 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var tp: Vector2
 	var mark := Rect2()
-	if not behind and area.has_point(p):
+	# A spot behind a HUD block (the gun bar, a card) gets the arrow instead.
+	if not behind and area.has_point(p) and not Clarity.under_hud(Rect2(p - Vector2(20, 20), Vector2(40, 40))):
 		draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 		draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
 		tp = p + Vector2(-tw * 0.5, 40.0)
@@ -460,6 +470,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 				tp.x = sr.position.x - tw - 8.0
 			else:
 				tp.x = sr.end.x + 8.0
+		tp = _words_clear(tp, tw, p)
 	else:
 		var local: Vector3 = cam.global_transform.affine_inverse() * at
 		var dir := Vector2(local.x, -local.y)
@@ -526,6 +537,18 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 	draw_string(f, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
 	Clarity.add_mark(r)
 	return r.merge(mark) if mark.has_area() else r
+
+
+## The place for a way mark's words nearest to `tp` that is clear of the HUD
+## blocks and of the ring itself (baseline point in and out).
+func _words_clear(tp: Vector2, tw: float, p: Vector2) -> Vector2:
+	for step in 14:
+		for d: Vector2 in ([Vector2.ZERO] if step == 0 else [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]):
+			var q := tp + d * Vector2(28.0, 22.0) * step
+			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
+			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect):
+				return q
+	return tp
 
 
 ## The stellar wind's push, on your ship (variety: inside a Wolf-Rayet shell

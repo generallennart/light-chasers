@@ -1,7 +1,7 @@
 class_name ClearWay
 ## CLEAR WAY (vision plan PASS 23 Dec, HUD agreed the placement): when a
 ## region stops the cruise (dust ahead) or holds it to a crawl for a few
-## seconds (rock ring, burning disc, the wind going inward), one warm arrow
+## seconds (rock ring, standing belt, burning disc, the wind going inward), one warm arrow
 ## shows the way round: the first turning point of a route on a grid of what
 ## holds a cruise in this system (GalaxyGen.route_len's own grid is too
 ## coarse here: beside a cloud it found no way, and a straight line went
@@ -27,12 +27,14 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 ## disc and a wind only slow a ship that is already inside).
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
+	"belt": "out of the asteroid belt", "shards": "out of the shattered belt",
 	"disc": "out of the burning disc", "wind": "out of the stellar wind"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
-const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "disc": "burning disc", "wind": "stellar wind"}
+const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt",
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind"}
 
 static var active := false
-static var kind := ""              # dust / soot / ring / disc / wind
+static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
 static var crawl := false          # cruise slowed (not stopped)
 static var inside := false         # you are in the region now
 static var point := Vector3.ZERO   # world: where the arrow points now
@@ -47,9 +49,17 @@ static var _seen := -100.0
 static var shot := ""              # dev still: this region kind holds the cruise
 
 
+## A lesson's way out (the hazard tour): the same arrow and plate, also where
+## nothing holds the cruise. tutorial.gd sets both every frame; "" = none.
+static var lesson_words := ""      # "out of the nebula"
+static var lesson_point := Vector3.ZERO
+
+
 static func plate() -> String:
 	if not active:
 		return ""
+	if lesson_words != "":
+		return "CLEAR WAY · " + lesson_words
 	return "CLEAR WAY · " + str((OUT if inside or goal_kind == "out" else ROUND).get(kind, "around it"))
 
 
@@ -88,6 +98,8 @@ static func why(g, ship: Node) -> Array:
 		k = "disc"
 	elif g.get("belts") and g.belts.in_disc_ring(sid, local):
 		k = "ring"
+	elif g.get("belts") and not g.belts.stand_at(sid, local).is_empty():
+		k = "shards" if g.belts.stand_at(sid, local).has("shards") else "belt"
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
 		k = "wind"
 	if k == "":
@@ -126,6 +138,8 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return Phenomena.grit_at(sy, local, t)
 		"ring":
 			return g.get("belts") != null and g.belts.in_disc_ring(sid, local)
+		"belt", "shards":
+			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and g.belts.stand_at(sid, local).has("shards") == (k == "shards")
 		"disc":
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
@@ -145,6 +159,19 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		clear()
 		return
 	var w: Array = why(g, ship)
+	if lesson_words != "":
+		kind = str(w[0]) if w[0] != "" else "lesson"
+		crawl = w[0] != "" and w[1]
+		inside = true
+		goal_kind = "out"
+		sys_id = sid0
+		point = lesson_point
+		goal = lesson_point
+		path = [ship.global_position, lesson_point]
+		active = true
+		return
+	if kind == "lesson":
+		clear()
 	# Ready before it is needed; faster once the cruise is held.
 	var ready: bool = build(g, sid0, sy0, g.phenomena.clock() if g.get("phenomena") else 0.0, BUILD_MS if w[0] == "" else BUILD_MS * 4.0)
 	var now := Defs.game_time()
@@ -237,6 +264,8 @@ static func kinds_in(sy: Dictionary) -> Array:
 			k = "disc"
 		elif f.get("disc_ring", false):
 			k = "ring"
+		elif f.get("stand", false):
+			k = "shards" if f.has("shards") else "belt"
 		elif f.get("shell", false):
 			k = "wind"
 		if k != "" and not k in out:
@@ -298,7 +327,9 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 			if rho < lo:
 				# Never closed: a wide pair's homes lie inside this reach, and
 				# a ship walled in there got a straight line through the dust.
-				_grid.set_point_weight_scale(c, COST_STAR)
+				# Dust in here still counts as dust (a ship beside a cloud was
+				# led along its edge and held there, seed 1).
+				_grid.set_point_weight_scale(c, COST_STAR + (COST_IN if _mask[z * N + x] == 1 else 0.0))
 				_mask[z * N + x] = 3
 			elif rho > R * 1.08:
 				_grid.set_point_weight_scale(c, COST_NEAR)
@@ -332,7 +363,7 @@ static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float
 	var ids := _grid.get_id_path(ca, cb, true)
 	var raw: Array = [a]
 	for k in range(1, ids.size() - 1):
-		raw.append(_at_cell(sy, ids[k]))
+		raw.append(_at_cell(sy, ids[k]) + Vector3(0.0, a.y, 0.0))   # flown, so tested, at the ship's height
 	raw.append(b)
 	var out: Array = [a]
 	var at := 0
@@ -370,15 +401,20 @@ static func _seg_clear(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: f
 		var m: int = _mask[c.y * N + c.x]
 		if m == 3:
 			# By the star: only on the way out of there, or in to a goal there.
-			if (lead and q.length() >= a.length()) or (q.length() >= b.length() and _mask[eb.y * N + eb.x] == 3):
+			var way: bool = (lead and q.length() >= a.length()) or (q.length() >= b.length() and _mask[eb.y * N + eb.x] == 3)
+			if way and not _in_any(g, sid, sy, q, t):
 				continue
 			return false
-		if m == 0 or (m == 2 and not wide):
+		if m == 0:
 			lead = false
-		elif not lead:
+		elif m == 1 and not lead or m == 2 and wide and not lead:
 			return false
-		elif m == 1 and _in_any(g, sid, sy, q, t):
+		elif _in_any(g, sid, sy, q, t):
+			# Rim cells are free by their middle only: a line across the
+			# cloud's edge there holds a stopped ship again and again.
 			return false
+		elif m == 2 and not wide:
+			lead = false
 	return true
 
 
@@ -403,7 +439,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "ring", "disc", "wind"]:
+			for kd in ["dust", "ring", "belt", "shards", "disc", "wind"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

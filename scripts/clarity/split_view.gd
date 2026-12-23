@@ -247,6 +247,8 @@ func _process(delta: float) -> void:
 ## the player changes himself shows at once: gunners aim through it.
 const WINDOW_FADE := 0.35
 var _win_ship: Node = null
+var _win_alive := false
+var _win_died := false
 var _win_a := 0.0   # 0 closed .. 1 fully there
 
 func _fade_window(delta: float) -> void:
@@ -258,8 +260,10 @@ func _fade_window(delta: float) -> void:
 		_win_ship = null
 	var want: Node = cards[0] if not cards.is_empty() else null
 	var step := delta / WINDOW_FADE
+	if _win_ship != null and _win_alive and not _win_ship.alive:
+		_win_died = true   # killed while you looked, wreck or not: it fades, then the next one
 	if want != _win_ship:
-		var gone: bool = _win_ship != null and (want == null or not (_win_ship.alive or Hulk.is_wreck(_win_ship)))
+		var gone: bool = _win_ship != null and (want == null or _win_died or not (_win_ship.alive or Hulk.is_wreck(_win_ship)))
 		if gone and _win_a > 0.0 and Clarity.here(_win_ship):
 			_win_a = maxf(0.0, _win_a - step)
 			cards = [_win_ship]
@@ -267,6 +271,8 @@ func _fade_window(delta: float) -> void:
 			if _win_ship == null or gone:
 				_win_a = 0.0
 			_win_ship = want
+			_win_died = false
+	_win_alive = _win_ship != null and _win_ship.alive
 	if want == _win_ship and want != null:
 		_win_a = minf(1.0, _win_a + step)
 	elif want == null and _win_ship == null:
@@ -556,7 +562,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cams[0].fov = controller.pilot_fov(70.0)
 		# Slide your ship right, clear of the ship map bottom left; far things
 		# (the aim point, the target) barely move.
-		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom * (1.0 - smoothstep(0.0, 1.0, controller._tele))
+		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom * (1.0 - controller.pair_blend())
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on

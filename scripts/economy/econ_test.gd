@@ -163,6 +163,53 @@ func _dock_load_checks(miner: Node) -> void:
 	s.queue_free()
 
 
+## Every mineral a system card names can be mined, and every ore rock cut
+## (found 23 Dec 2026: one ore rock in four refused the laser).
+func _ore_checks() -> void:
+	var dead := {}
+	var named := {}
+	var n := 0
+	for sd in range(1000, 1020):
+		var g := GalaxyGen.generate(sd, {"teams": 2, "systems": 4}, 6)
+		for s in g.systems:
+			for r in s.rocks:
+				n += 1
+				if not str(r[2]) in ["", "strange_matter"] and not EconDefs.MATERIALS.has(r[2]):
+					dead[r[2]] = int(dead.get(r[2], 0)) + 1
+			var card: Dictionary = s.info
+			for m in card.common + card.uncommon + card.rare:
+				if not EconDefs.MATERIALS.has(m):
+					named[m] = true
+			if not card.rare_matter.is_empty():
+				named["rare_matter"] = true
+	_check(n > 1000 and dead.is_empty() and named.is_empty(), "20 galaxies: every ore rock can be mined, no card names more (%d rocks, dead %s, named %s)" % [n, dead, named.keys()])
+
+
+## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
+## every storage, Volatiles had no room, and the team never printed a ship.
+func _base_room_checks(b: Node) -> void:
+	var st: Node = econ.store()
+	var saved: Dictionary = st.store(b.ship_id).duplicate()
+	econ.clear_materials(b)
+	econ.bank_owed[b.team] = econ.start_bank() * 2.0
+	econ._pay_bank(b)
+	var first: float = EconDefs.value_of(econ.team_refined(b.team))
+	_check(st.count(b, "volatiles") > 200.0 and st.count(b, "ferrite") > 600.0 and absf(first + econ.bank_owed.get(b.team, 0.0) - econ.start_bank() * 2.0) < 1.0,
+		"a double starting bank brings both materials (%d now, %d owed)" % [int(first), int(econ.bank_owed.get(b.team, 0.0))])
+	st.take(b, "ferrite", 500.0)
+	st.take(b, "volatiles", 250.0)
+	var before: float = EconDefs.value_of(econ.team_refined(b.team))
+	econ._pay_bank(b)
+	_check(EconDefs.value_of(econ.team_refined(b.team)) > before + 100.0, "the owed bank follows when storage frees up")
+	econ.bank_owed.erase(b.team)
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
+	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
+	econ.clear_materials(b)
+	for k in saved:
+		st.store(b.ship_id)[k] = saved[k]
+
+
 func _storage_checks(f: Node) -> void:
 	var st: Storage = Storage.current
 	var cells := 0
@@ -216,12 +263,39 @@ func _storage_checks(f: Node) -> void:
 
 # --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------
 
+## A galaxy rock must not grow or change shape at the first cut, and with its
+## last ore gone nothing may be left to bump into (QA R19, 23 Dec).
+func _rock_cut_check() -> void:
+	var seen := 0
+	var bad := ""
+	for i in econ.rock_info.size():
+		var r: float = econ.arena.rocks[i][1]
+		if seen >= 12 or r < 6.0 or r > 25.0 or not econ.asteroids.minable(i):
+			continue
+		seen += 1
+		var m: Dictionary = econ.asteroids.model(i)
+		var un: Basis = (econ.rock_info[i].skin as Basis).inverse()
+		for p in m.pts:
+			if p.length() > 0.01 and (un * p).length() > 1.0:
+				bad = "a chunk stands outside the drawn rock"
+		var amount: float = econ.rock_info[i].amount
+		econ.asteroids._break(i, econ.asteroids.pick_chunk(i, econ.arena.rocks[i][0] + Vector3(0, 0, 99)))
+		if econ.arena.rocks[i][1] > r + 0.01 or econ.arena.rocks[i][1] < r * 0.7:
+			bad = "bump size %.1f m turned into %.1f m" % [r, econ.arena.rocks[i][1]]
+		while m.ore_left > 0:
+			econ.asteroids._break(i, econ.asteroids.pick_chunk(i, econ.arena.rocks[i][0] + Vector3(0, 0, 99)))
+		if m.left > 0 or econ.arena.rocks[i][1] > 0.02 or econ.rock_info[i].amount > 0.0 or amount <= 0.0:
+			bad = "an empty rock is still there"
+	_check(seen > 0 and bad == "", "%d galaxy rocks keep their size when cut and are gone when empty %s" % [seen, bad])
+
+
 func _trade_test() -> void:
 	var t: float = econ.time
 	if t < 2.0:
 		return
 	var m: Merchants = econ.merchants
 	if _phase == 0:
+		_rock_cut_check()
 		_check(m != null and not m.stations.is_empty(), "galaxy has merchant stations (%d)" % (m.stations.size() if m else 0))
 		if m == null or m.stations.is_empty():
 			_finish()
@@ -436,6 +510,8 @@ func _econ_test() -> void:
 			var bank: Dictionary = econ.team_refined(0)
 			_check(econ.yard_of(0) != null, "team 0 has an Outpost with a shipyard")
 			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
+			_ore_checks()
+			_base_room_checks(econ.team_bases(0)[0])
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])
