@@ -134,6 +134,10 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			dest = nav
 			stop = 0.0   # tangled space: fly into the throat
 		elif arena.galaxy.has_method("safe_detour"):
+			var clear: Vector3 = arena.galaxy.npc_way(ship, dest)
+			if clear != dest:
+				dest = clear
+				stop = 0.0   # round the dust that would stop its cruise
 			var way: Vector3 = arena.galaxy.safe_detour(ship.global_position, dest, 400.0, ship.system)
 			if way != dest:
 				dest = way

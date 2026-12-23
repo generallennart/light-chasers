@@ -211,6 +211,7 @@ static var _grid_i := 0
 static var _rim := PackedInt32Array()   # free by their middle, but a corner lies in a region
 static var _kinds: Array = []
 static var _grid: AStarGrid2D = null
+static var _kept := {}   # key -> the five above, for the systems not in use right now
 
 
 static func _cell(sy: Dictionary) -> float:
@@ -244,11 +245,44 @@ static func kinds_in(sy: Dictionary) -> Array:
 	return out
 
 
+static func _keep() -> void:
+	if _grid_key != "":
+		_kept[_grid_key] = [_mask, _grid_i, _rim, _kinds, _grid]
+	for k: String in _kept.keys():   # grids of a galaxy that is gone
+		if not is_instance_id_valid(int(k.get_slice("|", 0))):
+			_kept.erase(k)
+
+
+## For ships without a player (host): the turning points of the way from a to
+## b (world) round what holds a cruise in system sid, b last. Empty while the
+## system's grid is still being built, or when nothing there holds a cruise.
+static func points_for(g, sid: int, a: Vector3, b: Vector3, t: float) -> Array:
+	var sy: Dictionary = g.system(sid)
+	if sy.has("tangle") or kinds_in(sy).is_empty() or not build(g, sid, sy, t, BUILD_MS):
+		return []
+	var off: Vector3 = sy.offset
+	return _route(g, sid, sy, a - off, b - off, t).slice(1).map(func(p: Vector3) -> Vector3: return p + off)
+
+
 ## True when the grid of this system is ready.
 static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 	var key := "%d|%d" % [g.get_instance_id(), sid]
-	if key != _grid_key:
+	if key != _grid_key and _kept.has(key):
+		# Bots fly in every system at once: each keeps its grid.
+		var was: Array = _kept[key]
+		_keep()
+		_kept.erase(key)
 		_grid_key = key
+		_mask = was[0]
+		_grid_i = was[1]
+		_rim = was[2]
+		_kinds = was[3]
+		_grid = was[4]
+	elif key != _grid_key:
+		_keep()
+		_grid_key = key
+		_mask = PackedByteArray()
+		_rim = PackedInt32Array()
 		_mask.resize(N * N)
 		_mask.fill(0)
 		_grid_i = 0

@@ -2843,6 +2843,31 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Di
 	return best
 
 
+const NPC_WAY_EVERY := 4.0      # s between route updates of a ship without a player
+const NPC_WAY_NEXT := 1500.0    # m: turn to the next point this close
+var _npc_way := {}              # ship id -> {"b", "sys", "at", "pts"}
+
+
+## Where a ship without a player steers on its way to dest: the next turning
+## point of the CLEAR WAY round the dust, rings and winds that hold a cruise.
+## Without it bots flew straight in, lost their cruise and crawled 100 km at
+## engine speed: whole teams never met (soak seed 7, 23 Dec).
+func npc_way(ship: Node, dest: Vector3) -> Vector3:
+	var pos: Vector3 = ship.global_position
+	if pos.distance_to(dest) < 2500.0:
+		return dest
+	var w: Dictionary = _npc_way.get(ship.ship_id, {})
+	var now := Defs.game_time()
+	if w.is_empty() or w.sys != ship.system or now > w.at or (w.b as Vector3).distance_to(dest) > 2000.0:
+		var pts: Array = ClearWay.points_for(self, ship.system, pos, dest, phenomena.clock() if phenomena else 0.0)
+		w = {"b": dest, "sys": ship.system, "pts": pts,
+			"at": now + (NPC_WAY_EVERY + (ship.ship_id % 8) * 0.25 if not pts.is_empty() else 0.5)}
+		_npc_way[ship.ship_id] = w
+	while w.pts.size() > 1 and pos.distance_to(w.pts[0]) < NPC_WAY_NEXT:
+		w.pts.remove_at(0)
+	return w.pts[0] if w.pts.size() > 1 else dest
+
+
 ## Where to steer on the way from a to b so the leg stays outside every
 ## hazard: b itself when the line is clear, else a waypoint beside the first
 ## hazard on the side the line already passes (margin metres clear).
