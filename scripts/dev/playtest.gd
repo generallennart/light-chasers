@@ -1177,10 +1177,17 @@ func lock_cam() -> void:
 		_pin.merge({"dir": c[1], "dist": c[2], "yaw": c[3]}, true)
 		await wait(0.4)   # it comes into sight
 		await click(MOUSE_BUTTON_RIGHT)
-		await wait(2.5)
+		await wait(2.0)
+		var there := 2.0   # s until the camera has arrived (40 deg/s: a target behind you takes longest)
+		while ctl().get("_back") == true and there < 9.0:
+			await wait(0.1)
+			there += 0.1
+		await wait(0.3)
 		var pair: bool = ctl().get("_pair") == true
 		var own: Rect2 = _own_rect()
 		var why := []
+		if there > 7.0:
+			why.append("the camera takes too long to arrive")
 		if not ctl().pilot_locked():
 			print("LOCK CAM FAIL: no lock (%s): foe visible %s, target %s, notice '%s'" % [c[0], arena.ships[_pin.foe].visible, ship().target_id, ctl()._notice.text])
 			return
@@ -1214,7 +1221,7 @@ func lock_cam() -> void:
 			why.append("target name on your own ship")
 		if not why.is_empty():
 			bad += 1
-		report(c[0], {"view": "pair" if pair else "far", "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
+		report(c[0], {"view": "pair" if pair else "far", "there_s": snappedf(there, 0.1), "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
 		await shot(c[0])
 	# A fight that hovers at the switch: no two switches within 4 s.
 	var never: bool = giant and in_m == 0.0
