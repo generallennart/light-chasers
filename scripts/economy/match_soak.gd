@@ -83,6 +83,8 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--soak-hide="):
 			_hide_at = float(arg.trim_prefix("--soak-hide="))
+		if arg.begins_with("--survey-price="):   # price of the first survey (400), for a quick look
+			Net.settings["survey_price"] = float(arg.trim_prefix("--survey-price="))
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()

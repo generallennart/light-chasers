@@ -30,7 +30,7 @@ const GROUP := 1500.0                    # m: ships this close count as one grou
 const BOT_LEAD := 600.0                  # s a bot team keeps a survey area as a goal
 const SWEEP_STEP := 4500.0               # m between the points hunters look from (sensors reach 3 km)
 const SWEEP_MOST := 40                   # points per area at most, from the middle outwards
-const BOT_REACHED := 1500.0              # m: a hunter at an area's centre has looked there
+const BOT_REACHED := 1500.0              # m: a hunter this near a point has looked there (nearer where sight is short)
 const TICK := 0.5
 
 var rules: Node
@@ -468,6 +468,19 @@ func bot_short(by: int) -> float:
 	return 0.0
 
 
+## How near a hunter must come before "nothing here" is true. In a glowing
+## nebula ships see 600 m: ticking a place off from 1,500 m, five hunters flew
+## to the exact spot and went home without a sight of the enemy (soak 23 Dec).
+static func reach_for(sight: float) -> float:
+	return clampf(sight * 0.5, 120.0, BOT_REACHED)
+
+
+func _sight_at(sys: int, w: Vector3) -> float:
+	if galaxy.phenomena == null:
+		return Galaxy.SENSOR_RANGE
+	return minf(Galaxy.SENSOR_RANGE * galaxy.phenomena.sensor_mult(w, sys), galaxy.phenomena.sight_limit(w, sys))
+
+
 ## A goal for MatchRules._bot_decide, or {}.
 func bot_goal(s: Node) -> Dictionary:
 	if evade.has(s.ship_id):
@@ -489,7 +502,7 @@ func bot_goal(s: Node) -> Dictionary:
 	for a in lead.areas:
 		var hops: int = galaxy.route(here, int(a.sys)).size()
 		var w: Vector3 = galaxy.to_world(int(a.sys), a.c)
-		if int(a.sys) == here and s.global_position.distance_to(w) < BOT_REACHED:
+		if int(a.sys) == here and s.global_position.distance_to(w) < reach_for(_sight_at(int(a.sys), w)):
 			lead.areas.erase(a)   # looked: nothing in sight here (a fight would have taken over)
 			return bot_goal(s)
 		var k: float = hops * 1.0e7 + (s.global_position.distance_to(w) if int(a.sys) == here else 0.0)

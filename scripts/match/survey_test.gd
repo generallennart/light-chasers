@@ -295,6 +295,9 @@ func run(r: Node) -> void:
 	var goal := str(rules._bot_state.get(hunter.ship_id, {}).get("goal", ""))
 	if not goal in ["survey_hunt", "hunt"]:
 		return _fail("the hunter flies '%s'" % goal)
+	for sight in [300.0, 450.0, 600.0, 3000.0]:
+		if DeepSurvey.reach_for(sight) > sight * 0.6:
+			return _fail("a hunter ticks a place off from %.0f m where it sees %.0f m" % [DeepSurvey.reach_for(sight), sight])
 	# Third use: nobody runs from an exact fix.
 	sv.evade.clear()
 	sv.results.clear()
