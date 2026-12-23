@@ -2364,7 +2364,7 @@ func work(ship_id: int, module: int, delta: float) -> void:
 			and Interior.in_reach(s, local, module):
 		ShipSystems.defuse(s, module, delta, self)
 		return
-	if _work_door(c, s, local, delta * (fix if ours else Skill.rate(c, "fight"))):
+	if _work_door(c, s, local, float(avatar_pos[peer][2]), delta * (fix if ours else Skill.rate(c, "fight"))):
 		Skill.earn(self, peer, "fix" if ours else "fight", delta * Skill.PER_SEC)
 		return
 	# A probe or a hot array needs no damaged part beside you: `module` is only
@@ -2514,8 +2514,8 @@ var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
 
 ## Doors under R: boarders hack through a closed door in reach; the crew
 ## mend a broken one. Returns true if the press went to a door.
-func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
-	var found := Interior.work_door(s, local)
+func _work_door(c: Dictionary, s: Node, local: Vector3, yaw: float, delta: float) -> bool:
+	var found := Interior.work_door(s, local, yaw)
 	if found.is_empty():
 		return false
 	var k: Vector4i = found[0]
@@ -7659,6 +7659,15 @@ func _crew_test_outside(fails: Array) -> void:
 		if Interior.work_door(w, at) != [others[0]]:
 			fails.append("door: R at an open door does not find the shut one beside it")
 			break
+		# Two shut ones in reach: the one you look at, though the other is nearer.
+		d[k] = Interior.DOOR_CLOSED
+		w.doors = d
+		var far := Interior.door_mid(others[0])
+		var stand := at + (far - at) * 0.4
+		var look := atan2(-(far - stand).x, -(far - stand).z)
+		if Interior.work_door(w, stand, look) != [others[0]] or Interior.work_door(w, stand, look + PI) != [k] or Interior.work_door(w, stand) != [k]:
+			fails.append("door: R does not take the door you face")
+			break
 	w.doors = was
 	if tried == 0:
 		print("[crew-test] no two doors near each other on %s" % w.display_name())
@@ -9786,7 +9795,8 @@ func _run_crew_test() -> void:
 	var ip17b: Vector2 = pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, [Rect2(300, 130, 680, 80)])
 	if Rect2(ip17, Vector2(520, 40)).intersects(win17) or ip17b.y < 210.0 \
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
-			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
+			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets" \
+			or pcs16.incoming_two_lines("INCOMING  Halberd   0.8 s: turn a shield to it") != "INCOMING  Halberd   0.8 s\nturn a shield to it":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.

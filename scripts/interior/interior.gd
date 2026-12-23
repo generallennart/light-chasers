@@ -532,16 +532,26 @@ static func nearest_door(s: Node, local: Vector3, reach := 2.0) -> Array:
 	return [best] if best != null else []
 
 
+const DOOR_REACH := 1.6   # m
+const DOOR_FACED := 0.6   # within 53 degrees of where your body looks
+
 ## The door R works on: the nearest that is shut or broken. An open one in
-## between (the hatch just forced) has nothing to break or mend.
-static func work_door(s: Node, local: Vector3) -> Array:
+## between (the hatch just forced) has nothing to break or mend. With a facing
+## (yaw) a door in front of you beats a nearer one beside or behind you (QA 23
+## Dec: in a small room R broke the wrong door and cost the whole time).
+static func work_door(s: Node, local: Vector3, yaw := NAN) -> Array:
 	var best := []
-	var best_d := 1.6
+	var best_d := INF
 	for k in door_edges(s):
 		if k.y != tile_of(local).y or s.doors.get(k, DOOR_OPEN) == DOOR_OPEN:
 			continue
 		var mid := door_mid(k)
-		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
+		var to := Vector2(mid.x - local.x, mid.z - local.z)
+		var d := to.length()
+		if d >= DOOR_REACH:
+			continue
+		if not is_nan(yaw) and d > 0.3 and Vector2(-sin(yaw), -cos(yaw)).dot(to / d) < DOOR_FACED:
+			d += DOOR_REACH   # not in front: only when no other is
 		if d < best_d:
 			best_d = d
 			best = [k]

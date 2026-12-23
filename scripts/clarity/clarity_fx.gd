@@ -750,4 +750,4 @@ func incoming_text() -> String:
 		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
 			nm = nm.trim_suffix("s")
 		parts.append("%d %s" % [counts[w], nm])
-	return "INCOMING  %s   %.1f s%s" % ["  ".join(parts), incoming[0][0], ": turn a shield to it" if counts.size() == 1 and counts.has("halberd") and _can_shield else ""]
+	return "INCOMING  %s   %.1f s%s" % ["  ".join(parts), incoming[0][0], ": turn a shield to it" if counts.size() == 1 and counts.has(Clarity.part_name("halberd")) and _can_shield else ""]

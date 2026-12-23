@@ -58,7 +58,7 @@ func _ready() -> void:
 	var reach := maxf(arena.ship_reach(a), arena.ship_reach(b))
 	var want := minf(maxf(Defs.DUEL_MIN_GAP, reach + Defs.DUEL_GAP_EXTRA), Clarity.SIGHT_RADIUS - Defs.DUEL_SIGHT_MARGIN)
 	print("[duel-open] %s vs %s: %d m apart, longest reach %d m (want %d m, sight %d m)" % [a.display_name(), b.display_name(), int(gap), int(reach), int(want), int(Clarity.SIGHT_RADIUS)])
-	_check(gap >= reach + Defs.SPAWN_CLEAR_MARGIN - 1.0 and gap >= want - 1.0, "fleets start beyond every reach aboard (reach + 100, >= 400 m, capped to stay in sight)")
+	_check(gap >= reach + Defs.SPAWN_CLEAR_MARGIN - 1.0 and gap >= want - 1.0, "fleets start beyond every reach aboard (reach + 60, >= 400 m, capped to stay in sight)")
 	_check(Clarity.fog_sees(a.global_position, b) and Clarity.fog_sees(b.global_position, a), "each can see the other from the start")
 	var fa: Vector3 = -a.global_transform.basis.z
 	var fb: Vector3 = -b.global_transform.basis.z

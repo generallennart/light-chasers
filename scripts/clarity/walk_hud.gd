@@ -471,7 +471,7 @@ const DANGER_ICON := 26.0
 ## What the plate says: a boarder can stop it, the ship's own crew cannot.
 static func charge_words(s: Node, enemy: bool) -> String:
 	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
-	return Keybinds.fmt("CHARGES GO OFF IN %d s\nhold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
+	return Keybinds.fmt("CHARGES GO OFF IN %d s\nevery inner door is open, hold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
 
 var run_drawn := Rect2()   # guard: the plate
 const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
