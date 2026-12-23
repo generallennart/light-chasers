@@ -15,6 +15,7 @@ static var _quad: QuadMesh
 var ship: Node
 var _spots := {}           # "f" or "b" + outer cell and way -> Node3D
 var _next := 0.0
+var _full := {}            # cells still there, for this look
 var _layer := 1
 
 
@@ -29,13 +30,18 @@ static func tend(s: Node) -> void:
 	s.add_child(h)
 
 
-## The outer wall nearest to tile t: [outer cell, way out].
-static func outer_wall(s: Node, t: Vector3i) -> Array:
+## Every cell of the ship that is still there.
+static func _standing(s: Node) -> Dictionary:
 	var full := {}
 	for i in s.types.size():
 		if not s.part_gone(i) and not s.ghost[i]:
 			for c in s.cells_of(i):
 				full[c] = true
+	return full
+
+
+## The outer wall nearest to tile t: [outer cell, way out].
+static func _outer_wall(full: Dictionary, t: Vector3i) -> Array:
 	var best := [t, Vector3i.RIGHT]
 	var least := INF
 	var ways := [Vector3i.RIGHT, Vector3i.LEFT, Vector3i.BACK, Vector3i.FORWARD]
@@ -59,7 +65,8 @@ func _process(dt: float) -> void:
 		return
 	_next = LOOK_EVERY
 	var want := {}
-	if ship.alive and Clarity.damage_fx:
+	if ship.alive and Clarity.damage_fx and not (ship.fires.is_empty() and ship.breaches.is_empty()):
+		_full = _standing(ship)
 		for t: Vector3i in ship.fires:
 			_want(want, "f", t, 1.0)
 		for t: Vector3i in ship.breaches:
@@ -85,7 +92,7 @@ func _process(dt: float) -> void:
 
 
 func _want(want: Dictionary, kind: String, t: Vector3i, amount: float) -> void:
-	var wall := outer_wall(ship, t)
+	var wall := _outer_wall(_full, t)
 	var key := "%s%s%s" % [kind, wall[0], wall[1]]
 	if want.has(key):
 		want[key][2] = maxf(want[key][2], amount)
@@ -115,6 +122,8 @@ func _burn(wall: Array) -> Node3D:
 	var fire := ArtFx.room_fire(c * 2.0, 1.0)
 	fire.position = Vector3(0, c * 0.65, c * 0.15)
 	fire.scale = Vector3(1.0, 1.0, 0.25)
+	for f in fire.get_children():
+		(f.material_override as ShaderMaterial).set_shader_parameter("soot", 0.15)   # no black balls on the plating
 	n.add_child(fire)
 	var smoke := CPUParticles3D.new()
 	var q := QuadMesh.new()
@@ -133,6 +142,7 @@ func _burn(wall: Array) -> Node3D:
 	smoke.local_coords = false      # left behind as a trail when the ship moves
 	smoke.amount = 14
 	smoke.lifetime = 2.4
+	smoke.preprocess = 2.4          # unborn puffs draw as black balls otherwise
 	smoke.direction = Vector3(0, 0.8, 1.0)
 	smoke.spread = 18.0
 	smoke.gravity = Vector3.ZERO

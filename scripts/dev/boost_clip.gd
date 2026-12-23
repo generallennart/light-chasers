@@ -307,7 +307,7 @@ func _looks() -> void:
 ## Fires and breaches from any cause, seen from outside: a few of each in rooms
 ## all over the ship, then the same ship a while later with the air gone.
 func _look_burning(path: String) -> void:
-	var rooms: Array = Interior.tiles(_ship).keys() if Interior.tiles(_ship) is Dictionary else Array(Interior.tiles(_ship))
+	var rooms: Array = Interior.tiles(_ship).keys()
 	rooms = rooms.filter(func(t): return Interior.walkable(_ship, t))
 	await _snap(path + "_0before")
 	Hazards._set_fire(_ship, rooms[0], 1.0)

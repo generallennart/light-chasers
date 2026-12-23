@@ -12,6 +12,7 @@ class_name ShotLook
 const ION_PX := 9.0    # smallest width on screen, pixels
 const EMP_PX := 15.0
 const BOMB_PX := 13.0
+const SOLID := 0.8     # these shapes are full, so they need less size than a streak
 
 static var _mesh_cache := {}
 static var _mat_cache := {}
@@ -317,20 +318,20 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			_part(root, _capsule(r * 2.0, r * 4.0, 6), _glow(col, 2.0, 0.4), 0.0)
 		"ion":
 			# Ion pulse: two bare hoops, one behind the other, flat side first.
-			var u: float = sz[0] * k
+			var u: float = sz[0] * k * SOLID
 			root.mesh = _turned("ion_%.2f" % u, [_hoop(u * 2.1, u * 0.3, -u * 1.3), _hoop(u * 1.5, u * 0.24, u * 1.3)])
 			root.material_override = _solid(col, 1.25, u * 2.4, ION_PX)
 			root.extra_cull_margin = 20.0
 		"firebomb":
 			# A round dark ball with a glowing seam, tumbling.
-			var u: float = sz[0] * k
+			var u: float = sz[0] * k * SOLID
 			root.mesh = _turned("firebomb_%.2f" % u, [_globe(u * 1.15), _hoop(u * 1.12, u * 0.17, 0.0, 1.0, 0.6),
 				_hoop(u * 0.62, u * 0.12, -u), _hoop(u * 0.62, u * 0.12, u)])
 			root.material_override = _solid(col, 1.3, u * 1.3, BOMB_PX, 0.0, 0.35)
 			root.extra_cull_margin = 20.0
 		"breachbomb":
 			# A dark ball with spikes; only their tips glow.
-			var u: float = sz[0] * k
+			var u: float = sz[0] * k * SOLID
 			var points := []
 			for a: Vector3 in [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
 				points.append([a, u * 0.7, u * 2.0, u * 0.36])
@@ -342,7 +343,7 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 		"emp", "stun_emp":
 			# EMP: a dark torpedo carried inside one wide hoop; the stun EMP is
 			# longer and has two. No flame: it is slow and you can shoot it.
-			var u: float = sz[0] * k
+			var u: float = sz[0] * k * SOLID
 			var two := look == "stun_emp"
 			var h := u * (2.4 if two else 1.7)
 			var body := [[[0.0, -h - u * 0.6], [u * 0.36, -h], [u * 0.6, -h + u * 0.7], [u * 0.6, h - u * 0.5], [u * 0.4, h]], 0.0, 0.0, false]
