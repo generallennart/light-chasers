@@ -4612,6 +4612,9 @@ func _run_smoke_test() -> void:
 ##               Ranger is shot by the boarder Rook, who then takes it.
 ##   fail        taker, but Kade comes back aboard 6 s into the take.
 ##   fail-owner  owners' side of the same.
+##   wake        taker, but starts late: Kade wakes at the ship's own station
+##               (the real respawn line) and that stops the take.
+##   wake-owner  owners' side of the same.
 ##   pirate      a drone-crewed (team 4) ship: shoot its drones, take it.
 func _dev_capture_clip(me: int, mode: String) -> void:
 	var en: Node = null
@@ -4660,7 +4663,7 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 					_pistol_cd.erase(me)
 					shoot_drone(en.ship_id, str(left[0])))
 		return
-	var owner_side := mode.begins_with("owner") or mode == "fail-owner"
+	var owner_side := mode.begins_with("owner") or mode.ends_with("-owner")
 	var my_team: int = crew[me].team
 	var foe_team: int = en.team
 	if owner_side:
@@ -4672,6 +4675,16 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 	var ht := Interior.seat_tile(en, "helm")
 	var at_helm := Interior.open_spot(en, ht, Interior.tile_center(ht))
 	var beside: Vector3 = Interior.tile_center(Interior.nearest_walkable(en, ht + Vector3i(2, 0, 0)))
+	if not Interior.line_of_sight(en, at_helm, beside):
+		# Shots stop at walls: the nearest tile the cockpit can see.
+		var bd9 := INF
+		beside = at_helm + Vector3(0, 0, 0.9)
+		for t9: Vector3i in Interior.tiles(en):
+			var c9 := Interior.tile_center(t9)
+			var d9: float = c9.distance_to(at_helm)
+			if t9 != ht and t9.y == ht.y and Interior.walkable(en, t9) and d9 < minf(bd9, Defs.PISTOL_RANGE) and Interior.line_of_sight(en, at_helm, c9):
+				bd9 = d9
+				beside = c9
 	Net.players[9201] = "Kade"
 	crew[9201] = {"team": en.team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	_put_on_foot(9201, en.ship_id, beside)
@@ -4696,7 +4709,7 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 				else:
 					_pistol_cd.erase(me)
 					shoot_crew(9201))
-	var take_at := 2.0 + 6 * gap + 1.5
+	var take_at := 2.0 + 6 * gap + (15.0 if mode.begins_with("wake") else 1.5)
 	get_tree().create_timer(take_at).timeout.connect(func():
 		if owner_side:
 			_start_capture(9202, en)
