@@ -395,7 +395,7 @@ func _collect() -> void:
 		if foreign and foe:
 			continue   # aboard an enemy ship you see your own people only
 		var e := {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": p == me_id, "hp": clampf(float(c.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
-			"where": "", "tile": null, "job": "", "kind": "", "bot": false, "foe": foe, "seat": "", "carry": int(c.get("carry", 0))}
+			"where": "", "tile": null, "job": "", "kind": "", "bot": false, "foe": foe, "seat": "", "carry": int(c.get("carry", 0)), "designing": bool(c.get("designing", false)) and not foe}
 		if seated and not afoot:
 			e.seat = c.seat
 			e.where = _seat_room(c.seat)
@@ -1145,6 +1145,12 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = word if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
+	if e.get("designing", false):
+		# In the builder over the match: aboard, but not at the controls.
+		low = "%s · designing" % where
+		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
+			low = "designing"
+		lc = WARN
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 
 

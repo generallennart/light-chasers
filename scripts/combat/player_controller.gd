@@ -614,7 +614,15 @@ func _lock_target() -> void:
 ## Every settings change is announced to every player.
 var _notice_tw: Tween
 
+## Every line said to the player, also while the builder covers the match.
+signal said(text: String)
+## Designing over the match (MatchBuilder): you keep the seat, but nothing
+## you press reaches the ship. The helm holds still, guns wait.
+var designing := false
+
+
 func _show_notice(text: String) -> void:
+	said.emit(text)
 	if _notice == null:
 		return
 	_notice.text = Keybinds.fmt(text)
@@ -668,7 +676,7 @@ func _my() -> Dictionary:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _headless:
+	if _headless or designing:
 		return
 	if GlanceSheet.any_open(get_tree()):
 		return   # an AT A GLANCE sheet is up: it takes its own keys
@@ -1405,7 +1413,11 @@ func _physics_process(delta: float) -> void:
 		return
 	var seat: String = me.seat
 	var input := {}
-	if _headless and not dev_pilot:
+	if designing:
+		input = _idle_input(ship, seat)
+		_space_down_at = -1.0
+		_det_hold = 0.0
+	elif _headless and not dev_pilot:
 		input = dev_input   # dev tools (perf_probe) fly a headless run
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
@@ -1452,7 +1464,7 @@ func _physics_process(delta: float) -> void:
 		_no_gun_said = Defs.game_time()
 		_show_notice(NO_PILOT_GUN_LINE)
 	_fire_was = holding
-	if (holding or _autofire.get(seat, false)) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+	if (holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -1460,6 +1472,15 @@ func _physics_process(delta: float) -> void:
 	else:
 		arena.submit_input.rpc_id(1, ship.ship_id, seat, input)
 	_update_view(ship, seat)
+
+
+## What your seat sends while you design: hold still, no shot, no jump. The
+## counters keep their values: only a change of one means a press.
+func _idle_input(ship: Node, seat: String) -> Dictionary:
+	if seat == "helm":
+		return {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false, "volley": _volley,
+			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates}
+	return {"aim": _aim_dir(ship), "volley": _volley, "tractor": 0.0, "reel": 0.0}
 
 
 func _walk(ship: Node, delta: float) -> void:
@@ -1473,6 +1494,8 @@ func _walk(ship: Node, delta: float) -> void:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		if bot_drive:
 			input = bot_move
+		if designing:
+			input = Vector2.ZERO
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
 		# The body turns toward where it walks (the camera stays on the mouse),
 		# so strafing does not slide a figure sideways; idle keeps its facing.
@@ -1632,6 +1655,8 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		var mv := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		if bot_drive:
 			mv = bot_move
+		if designing:
+			mv = Vector2.ZERO
 		want = look * Vector3(mv.x, 0, mv.y)
 		if key_down(Keybinds.key("ladder_up")):
 			want += up
@@ -1725,7 +1750,7 @@ func _use_hits_door() -> bool:
 
 
 func key_down(k: int) -> bool:
-	return bool(bot_keys.get(k, false)) or Input.is_physical_key_pressed(k as Key)
+	return not designing and (bool(bot_keys.get(k, false)) or Input.is_physical_key_pressed(k as Key))
 
 
 ## A key event for a rebindable crew action (Keybinds, physical keys).

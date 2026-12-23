@@ -402,7 +402,7 @@ func inspected(i: int) -> bool:
 ## the cursor. Middle drag or Shift + right drag over a card: turn around the
 ## ship. Middle click: back to the normal view.
 func _input(event: InputEvent) -> void:
-	if not visible or cards.is_empty():
+	if MatchBuilder.showing() or not visible or cards.is_empty():
 		return
 	var mp := get_viewport().get_mouse_position()
 	var over := _view_at(mp)

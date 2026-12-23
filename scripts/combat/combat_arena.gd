@@ -300,6 +300,12 @@ func _ready() -> void:
 		var dt: Node = load("res://scripts/dev/duel_open_test.gd").new()
 		dt.arena = self
 		add_child(dt)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--match-builder-test"):
+			var mt: Node = load("res://scripts/dev/match_builder_test.gd").new()
+			mt.arena = self
+			mt.dir = a.trim_prefix("--match-builder-test").trim_prefix("=")
+			add_child(mt)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -1051,6 +1057,22 @@ func _sync_crew(data: Dictionary) -> void:
 	if not _pick_sent and not multiplayer.is_server() and crew.has(multiplayer.get_unique_id()):
 		_pick_sent = true
 		_send_my_pick()
+
+
+## A player opens or closes the builder over the match (MatchBuilder): only
+## that they design is told, and whether they changed something in the last
+## 30 s. The crew list says it; their seat is held but not manned.
+@rpc("any_peer", "reliable")
+func set_designing(on: bool, editing: bool) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	if crew.has(peer):
+		crew[peer]["designing"] = on
+		crew[peer]["editing"] = on and editing
+		_sync_crew.rpc(crew)
 
 
 @rpc("any_peer", "unreliable_ordered")

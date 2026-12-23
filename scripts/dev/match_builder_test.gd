@@ -1,0 +1,208 @@
+extends Node
+## Dev: plays the builder over a running match as a player would (keys and
+## clicks through the viewport) and checks the promises of
+## specs/match-builder-plan.md section 9. Needs a window (xvfb):
+##   --offline --galaxy --seed=3 --bots=3 --match-builder-test[=DIR for stills]
+## Prints MATCH BUILDER PASS / FAIL.
+
+var arena: Node
+var dir := ""
+var fails: Array[String] = []
+var mb: MatchBuilder
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_run()
+
+
+func _ok(cond: bool, what: String) -> void:
+	print("[mb] %s %s" % ["ok  " if cond else "FAIL", what])
+	if not cond:
+		fails.append(what)
+
+
+func _wall(s: float) -> void:
+	var t := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t < s * 1000.0:
+		await get_tree().process_frame
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _key(k: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = k
+		e.physical_keycode = k
+		e.pressed = down
+		Input.parse_input_event(e)
+		await _frames(2)
+
+
+func _click(at: Vector2) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = at
+		e.global_position = at
+		e.pressed = down
+		Input.parse_input_event(e)
+		await _frames(2)
+
+
+func _snap(n: String) -> void:
+	if dir == "":
+		return
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, n])
+
+
+## Clicks a drawn button of the strip by its words' order (0 = back).
+func _strip_click(i: int) -> void:
+	await _click((mb._btns[i][0] as Rect2).get_center())
+
+
+func _yard() -> Control:
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		if n.get_script() and n.get_script().resource_path.ends_with("shipyard_panel.gd"):
+			return n
+	return null
+
+
+func _loading() -> bool:
+	for n in get_tree().root.get_children():
+		if n is LoadingScreen:
+			return true
+	return false
+
+
+func _run() -> void:
+	var c = arena.controller
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 240000:
+		await get_tree().process_frame
+		var m0: Dictionary = arena.crew.get(1, {})
+		if arena.economy != null and m0.get("ship", 0) != 0 and arena.ships.has(m0.ship) and arena.ships[m0.ship].alive and _yard() != null and not _loading():
+			break
+	mb = MatchBuilder.of(arena)
+	var s: Node = mb.ship()
+	if s == null:
+		_ok(false, "seated in a ship")
+		_done()
+		return
+	print("[mb] in %s, seat %s, after %.0f s" % [s.display_name(), arena.crew[1].seat, (Time.get_ticks_msec() - t0) / 1000.0])
+	await _wall(3.0)
+	var rules_was := str(Net.settings)
+	# 1. The yard, and in.
+	await _key(KEY_Y)
+	var y := _yard()
+	_ok(y.is_visible_in_tree(), "Y opens the yard")
+	y.category = "Boarding"
+	y.selected = "Siege Barge"
+	await _snap("1-yard")
+	_ok(mb.refusal() == "", "docked and calm: no refusal (%s)" % mb.refusal())
+	await _click(y.global_position + Vector2(y.W - 282 + 90, 26))
+	await _frames(4)
+	_ok(mb.is_open and not y.visible, "DESIGN A SHIP opens the builder")
+	if not mb.is_open:
+		_done()
+		return
+	await _wall(3.0)
+	await _snap("2-calm")
+	var b = mb.builder
+	# 2. Nothing pressed here reaches the match.
+	var before := [c._jump_presses, c._ejump_presses, c._volley, c._detonates, arena.crew[1].seat, _map()]
+	for k in [KEY_SPACE, KEY_W, KEY_M, KEY_G, KEY_1, KEY_2, KEY_F, KEY_N, KEY_Y, KEY_TAB]:
+		await _key(k)
+	await _click(Vector2(640, 420))
+	_ok(before == [c._jump_presses, c._ejump_presses, c._volley, c._detonates, arena.crew[1].seat, _map()], "no key or click reaches the ship")
+	_ok(not y.visible, "Y does not open the yard under it")
+	var i0: Dictionary = s.inputs.get("helm", {})
+	_ok(i0.get("hold_vel", null) == Vector3.ZERO, "the helm holds still")
+	# 3. A real edit, then an attack nobody answers.
+	b.cells[Vector3i(1, 0, 0)] = ["hull", "", "", 0, false]
+	b._rebuild_owner()
+	b._reskin()
+	b._rebuild()
+	var code: String = DesignLib.to_code(b._design())
+	ShipSystems.mark_foe_hit(s, 1 - int(s.team))
+	var t1 := Time.get_ticks_msec()
+	await _wall(0.5)
+	_ok(mb.left > 0.0, "an attack starts the count (%.1f)" % mb.left)
+	await _snap("3-attack")
+	var worst := 0
+	var last := Time.get_ticks_msec()
+	while mb.is_open and last - t1 < 12000:
+		await get_tree().process_frame
+		worst = maxi(worst, Time.get_ticks_msec() - last)
+		last = Time.get_ticks_msec()
+	# This machine's slow frames are not the game's: two are allowed on top.
+	var took := (mb.closed_ms - t1) / 1000.0
+	_ok(not mb.is_open and took < 6.0 + worst / 500.0, "back in the seat by itself after %.1f s (longest frame %d ms)" % [took, worst])
+	_ok(not c.designing and arena.crew[1].seat == "helm" and not arena.crew[1].get("designing", true), "same seat, no longer designing")
+	_ok(not get_viewport().disable_3d or c._split._main_off, "the match picture is back")
+	await _snap("4-back")
+	_ok(mb.refusal() != "", "refused in the fight: %s" % mb.refusal())
+	await _key(KEY_Y)
+	await _snap("5-refused")
+	await _key(KEY_Y)
+	# 4. Open again: the same draft; keep designing through an attack.
+	s.set_meta("foe_hit_t", -100.0)
+	_ok(mb.open() == "", "opens again when calm")
+	await _wall(1.0)
+	_ok(DesignLib.to_code(b._design()) == code, "the draft is as it was")
+	ShipSystems.mark_foe_hit(s, 1 - int(s.team))
+	await _wall(0.5)
+	await _strip_click(1)
+	await _wall(6.5)
+	_ok(mb.is_open, "Keep designing keeps it open")
+	await _snap("6-kept")
+	s.set_meta("foe_hit_t", -100.0)
+	await _wall(9.0)
+	var base: Node = mb._home()
+	if base:
+		ShipSystems.mark_foe_hit(base, 1 - int(s.team))
+		await _wall(1.0)
+		_ok(mb.status().text.begins_with("YOUR BASE") and mb.left < 0.0, "base attacked: said, no count")
+		await _snap("7-base")
+		base.set_meta("foe_hit_t", -100.0)
+	arena.controller._show_notice("CORE: Blue carries your Core toward the Outpost")
+	await _snap("8-news")
+	await _key(KEY_F1)
+	await _wall(0.5)
+	await _snap("9-learn")
+	await _key(KEY_ESCAPE)
+	_ok(mb.is_open, "Esc closes the sheet only")
+	await _key(KEY_F10)
+	_ok(not mb.is_open, "F10 goes back")
+	_ok(str(Net.settings) == rules_was, "the match's settings are untouched")
+	# 5. Dead while designing.
+	mb.open()
+	await _wall(0.5)
+	arena.crew[1]["dead"] = 14.0
+	arena.crew[1]["cause"] = "Laser S from Dart"
+	await _frames(3)
+	print("[mb] dead line: ", mb.status().text)
+	_ok(str(mb.status().text).begins_with("YOU") and mb.left < 0.0, "dead: said, no count")
+	await _snap("10-dead")
+	arena.crew[1]["dead"] = 0.0
+	arena.crew[1].erase("cause")
+	mb.close()
+	_done()
+
+
+func _map() -> int:
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		if n.get_script() and n.get_script().resource_path.ends_with("galaxy_hud.gd"):
+			return n.map_mode
+	return -1
+
+
+func _done() -> void:
+	print("MATCH BUILDER %s %s" % ["PASS" if fails.is_empty() else "FAIL", fails])
+	get_tree().quit(0 if fails.is_empty() else 1)

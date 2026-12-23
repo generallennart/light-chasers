@@ -28,6 +28,8 @@ func _ready() -> void:
 
 
 func _input(e: InputEvent) -> void:
+	if MatchBuilder.showing():
+		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_M:
 			map_mode = (map_mode + 1) % 3

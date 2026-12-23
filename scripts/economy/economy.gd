@@ -682,7 +682,10 @@ func yard_of(team: int) -> Node:
 
 ## What a design costs and how much of it the team can pay right now.
 func quote(team: int, design_name: String) -> Dictionary:
-	var d := DesignLib.get_design(design_name)
+	return quote_design(team, DesignLib.get_design(design_name))
+
+
+func quote_design(team: int, d: Dictionary) -> Dictionary:
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
@@ -770,7 +773,55 @@ func request_print_code(code: String) -> void:
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		_tell(peer, last_refused)
 		return
-	order_print(c.team, DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer))), peer)
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var key := DesignLib.take_remote(d, who)
+	if order_print(c.team, key, peer) and not DesignLib.is_preset(key):
+		_share_design(int(c.team), key, who, peer)
+
+
+## TEAM DESIGNS (vision 2026-12-23): every ship a player's own design was
+## printed from, for their team's yard. Name here -> maker, on each PC.
+var team_designs := {}
+var _shared: Array = []               # host: [team, name, maker, peer, code]
+
+
+func _share_design(team: int, key: String, who: String, peer: int) -> void:
+	for x in _shared:
+		if x[0] == team and x[1] == key:
+			return
+	var row := [team, key, who, peer, DesignLib.to_code(DesignLib.get_design(key))]
+	_shared.append(row)
+	for p in arena.crew:
+		if arena.crew[p].team == team:
+			_send_design(p, row)
+
+
+func _send_design(p: int, row: Array) -> void:
+	if p != row[3] and (p == multiplayer.get_unique_id() or p in multiplayer.get_peers()):
+		_team_design.rpc_id(p, row[2], row[4])
+
+
+## A yard opens: what the team printed before you joined or changed sides.
+@rpc("any_peer", "call_local", "reliable")
+func ask_team_designs() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	for x in _shared:
+		if x[0] == int(c.team):
+			_send_design(peer, x)
+
+
+@rpc("authority", "call_local", "reliable")
+func _team_design(who: String, code: String) -> void:
+	var got: Array = DesignLib.read_code(code)
+	if got[1] == "":
+		team_designs[DesignLib.take_remote(got[0], who)] = who
 
 
 @rpc("any_peer", "call_local", "reliable")

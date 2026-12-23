@@ -423,11 +423,29 @@ var _facing_title: Label
 var _facing_row: Control
 
 
+## Set (before it enters the tree) when this builder lies over a running match.
+var in_match: MatchBuilder
+var _layer_ui: CanvasLayer
+var _draft_was := ""
+
+
 func _ready() -> void:
 	_build_world()
 	_build_ui()
 	get_viewport().size_changed.connect(_relayout)
 	_relayout.call_deferred()
+	if in_match:
+		# Over a match: your last draft, else a fresh frame. No lessons and no
+		# first steps here, LEARN stays (vision 2026-12-23).
+		if not _load_draft():
+			_new()
+			_undo.clear()
+			_say("A new ship: build around the cockpit. T prints it.")
+		else:
+			_empty_hand()
+		_render_icons()
+		_pin_held.call_deferred()
+		return
 	var start := "Ranger"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--builder="):
@@ -443,7 +461,10 @@ func _ready() -> void:
 	# --builder-cold: the same first screen in a screenshot (QA, fresh profile).
 	if cli.has("--builder-cold") or (not cli.any(func(x): return x.begins_with("--builder=") or x.begins_with("--shot=") or x == "--builder-selftest" or x == "--builder-bench") and not Net.settings.has("builder_design")):
 		var last := str(_cfg_get("last_saved", ""))
-		if last != "" and DesignLib.has(last) and not DesignLib.is_preset(last):
+		if bool(_cfg_get("draft_unsaved", false)) and _load_draft():
+			_cfg_set("draft_unsaved", false)
+			_say("Your draft from the match is here. Save it to keep it.")
+		elif last != "" and DesignLib.has(last) and not DesignLib.is_preset(last):
 			_load(last)
 		else:
 			_new()
@@ -534,10 +555,15 @@ func _process(delta: float) -> void:
 		_check_hi_t -= delta
 		if _check_hi_t <= 0.0:
 			_fill_checks()
+	if in_match:
+		_price_t -= delta
+		if _price_t <= 0.0:
+			_price_t = 0.5
+			_show_price()
 	_sync_toggles()
 	_place_checks_glow()
 	_place_flight_hint()
-	if not bool(_cfg_get_cached("first_steps_done")) and _fs_picked and _placed_by_hand >= 1 and not _issues.any(func(x): return x.sev == DesignLib.STOP):
+	if in_match == null and not bool(_cfg_get_cached("first_steps_done")) and _fs_picked and _placed_by_hand >= 1 and not _issues.any(func(x): return x.sev == DesignLib.STOP):
 		_fs_finish()   # all three ticked: the card goes for good
 		_ed_dirty = true
 	if _parts_more and _pscroll:
@@ -1094,7 +1120,11 @@ func _restore(s: Array) -> void:
 	_rebuild()
 
 
+var edited_ms := -1000000   # the last real change (MatchBuilder tells the host)
+
+
 func _snapshot() -> void:
+	edited_ms = Time.get_ticks_msec()
 	_undo.append(_state())
 	_redo.clear()
 	if _undo.size() > 120:
@@ -2153,6 +2183,11 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	_ed_dirty = true
+	if in_match and event is InputEventKey:
+		get_viewport().set_input_as_handled()   # no key reaches the ship
+		if event.pressed and not event.echo and event.keycode == KEY_F10:
+			in_match.close()
+			return
 	if is_instance_valid(_glance):
 		return   # BUILDING AT A GLANCE is open: it takes the keys
 	if event is InputEventKey:
@@ -2899,16 +2934,21 @@ func _theme() -> Theme:
 
 func _build_ui() -> void:
 	var cl := CanvasLayer.new()
+	_layer_ui = cl
 	add_child(cl)
 	_ui = Control.new()
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if in_match:
+		cl.layer = MatchBuilder.LAYER
+		_ui.offset_top = MatchBuilder.STRIP_H
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.theme = _theme()
 	cl.add_child(_ui)
 	var bg := ColorRect.new()
 	bg.color = Color(0.02, 0.03, 0.05)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Over a match no click may fall through to it.
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP if in_match else Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(bg)
 
 	# Left: catalogue.
@@ -3456,7 +3496,15 @@ func _build_ui() -> void:
 	tb.pressed.connect(_test)
 	_test_btn = tb
 	bbox.add_child(tb)
-	_button(bbox, "Menu", _to_menu)
+	if in_match:
+		_enemy_pick.visible = false
+		_mode_pick.visible = false
+		vs.text = ""
+		vs.tooltip_text = "What this ship costs at the yard"
+		_price = vs
+		tb.text = "  PRINT  (T)  "   # the way back is on the strip
+	else:
+		_button(bbox, "Menu", _to_menu)
 	_refresh_lists()
 	_no_focus(_ui)
 	_set_category(0)
@@ -4896,11 +4944,16 @@ func _open_glance() -> void:
 	if is_instance_valid(_glance):
 		return
 	# Learn brings START HERE back (closed by hand or done).
-	if bool(_cfg_get_cached("first_steps_done")) and not "--shot" in str(OS.get_cmdline_user_args()):
+	if in_match == null and bool(_cfg_get_cached("first_steps_done")) and not "--shot" in str(OS.get_cmdline_user_args()):
 		_cfg_set("first_steps_done", false)
 		_fs_picked = false
 		_placed_by_hand = 0
-	_glance = BuildGlance.open(self)
+	# Over a match: no lessons (they would take over the screen), and the
+	# sheet starts under the strip.
+	_glance = BuildGlance.open(self, in_match == null, in_match != null)
+	if in_match:
+		_glance.offset_top = MatchBuilder.STRIP_H
+		return
 	_glance.play_school.connect(func(): _ask_unsaved("Start Build School", _start_guide))
 	_glance.play_fix.connect(func(): _ask_unsaved("Start the lesson", _start_guide.bind("fix")))
 
@@ -5374,6 +5427,9 @@ func _ask_unsaved(what: String, then: Callable) -> void:
 
 
 func _to_menu() -> void:
+	if in_match:
+		in_match.close()   # nothing to ask: the draft keeps itself
+		return
 	_ask_unsaved("Go to the menu", func(): get_tree().change_scene_to_file(MENU))
 
 
@@ -5456,7 +5512,9 @@ func _save() -> bool:
 	# Where the ship can be used now (cold run 4); the preset line only when
 	# a copy was really made.
 	var use := "Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match."
-	if copied != "":
+	if in_match:
+		_say("Saved as %s. Print it with T." % d.name)
+	elif copied != "":
 		_say("Saved as %s (presets never change). Fly it from SKIRMISH or a galaxy shipyard (Y)." % d.name, true)
 	else:
 		_say("Saved %s. %s" % [d.name, use], true)
@@ -5513,6 +5571,9 @@ func _paste_design(d: Dictionary) -> void:
 ## TEST FLIGHT. Nothing is ever blocked (G: warn only), but serious
 ## problems are shown once more with "Fly anyway".
 func _test(anyway := false) -> void:
+	if in_match:
+		_print()
+		return
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
@@ -5540,6 +5601,100 @@ func _test(anyway := false) -> void:
 	Net.start_offline()
 
 
+# --- Over a running match (MatchBuilder) --------------------------------------------
+
+var _price: Label
+var _price_t := 0.0
+
+
+func set_shown(on: bool) -> void:
+	if not on and is_instance_valid(_glance):
+		_glance._close()
+	_layer_ui.visible = on
+	_space = false
+	_orbit_down = false
+	_ed_dirty = true
+	if on:
+		_relayout.call_deferred()
+
+
+## Your draft survives closing, quitting and a lost connection.
+func keep_draft() -> void:
+	if cells.is_empty():
+		return
+	var code := DesignLib.to_code(_design())
+	var key := code + str(_is_unsaved())
+	if key != _draft_was:
+		_draft_was = key
+		_cfg_set("draft_code", code)
+		_cfg_set("draft_unsaved", _is_unsaved())
+
+
+func _load_draft() -> bool:
+	var got := DesignLib.read_code(str(_cfg_get("draft_code", "")))
+	if got[1] != "":
+		return false
+	var d: Dictionary = got[0]
+	_apply_design(d)
+	_undo.clear()
+	_redo.clear()
+	_focus()
+	_place_camera(true)
+	var i := DesignLib.names().find(d.name)
+	if i >= 0:
+		_load_pick.selected = i
+	else:
+		_unsaved_pick()
+	_rebuild()
+	# Saved already when the design on disk is the same one.
+	_saved_code = DesignLib.to_code(DesignLib.get_design(d.name)) if DesignLib.has(d.name) else ""
+	_say("Your draft of %s, as you left it." % d.name)
+	return true
+
+
+## CHANGE THIS SHIP in the yard.
+func match_change(n: String) -> void:
+	if n == design_name and not _is_unsaved():
+		return
+	_ask_unsaved("Change %s" % n, func():
+		_load(n)
+		_empty_hand())
+
+
+## PRINT over a match: save, then order it from your own base's yard.
+func _print(anyway := false) -> void:
+	if in_match.arena.economy == null:
+		_say("No yard in this match.")
+		return
+	var ck := DesignLib.check(_design())
+	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
+	if not stops.is_empty() and not anyway:
+		_issues = _merge_twins(_name_skin(ck.issues))
+		_ask_fly(stops)
+		return
+	if not _save():
+		return
+	in_match.arena.economy.ask_print(design_name)
+	_say("%s is ordered. Your yard prints it as materials come in." % design_name)
+
+
+## The price beside PRINT, and what your team still misses for it.
+func _show_price() -> void:
+	var econ = in_match.arena.economy
+	if econ == null or in_match.me().is_empty():
+		_price.text = ""
+		return
+	# The yard's own numbers and words, for the ship as it stands here.
+	var q: Dictionary = econ.quote_design(in_match.me().team, _design())
+	var all := []
+	for m in q.cost:
+		if roundi(q.cost[m]) > 0:
+			all.append("%d %s" % [int(q.cost[m]), Items.label(m)])
+	var state := "" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
+	_price.text = ", ".join(all) + ("" if state == "" else "   " + state)
+	_price.add_theme_color_override("font_color", Color.WHITE if q.ok else WARN)
+
+
 var _fly_dlg: AskBox
 
 
@@ -5560,7 +5715,9 @@ func _ask_fly(stops: Array) -> void:
 		_fly_dlg = AskBox.new()
 		_ui.add_child(_fly_dlg)
 		_fly_dlg.answered.connect(func(a):
-			if a == "fly":
+			if a == "fly" and in_match:
+				_print(true)
+			elif a == "fly":
 				_test(true)
 			elif not _issues.is_empty():
 				_goto_issue(0))
@@ -5571,8 +5728,8 @@ func _ask_fly(stops: Array) -> void:
 		lines.append("%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag))
 	if stops.size() > 6:
 		lines.append("... and %d more" % (stops.size() - 6))
-	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\nFly anyway: test it as it is.",
-		[["show", "Show me"], ["fly", "Fly anyway"]], "show")
+	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\n%s" % ("Print anyway: print it as it is." if in_match else "Fly anyway: test it as it is."),
+		[["show", "Show me"], ["fly", "Print anyway" if in_match else "Fly anyway"]], "show")
 	_sfx("build_invalid")
 
 
@@ -7186,7 +7343,7 @@ func _cfg_set(k: String, v) -> void:
 
 
 func _first_steps_left() -> int:
-	if bool(_cfg_get_cached("first_steps_done")):
+	if in_match or bool(_cfg_get_cached("first_steps_done")):
 		return 0
 	return 3 - _fs_step()
 
@@ -7388,7 +7545,7 @@ func _place_checks_glow() -> void:
 
 ## First flight: one short line above the selector until the player has flown.
 func _place_flight_hint() -> void:
-	if _mode_pick == null:
+	if _mode_pick == null or in_match:
 		return
 	if _flight_hint == null:
 		_flight_hint = Label.new()

@@ -34,6 +34,9 @@ func _wait(s: float) -> void:
 	await get_tree().create_timer(s, true, false, true).timeout
 
 
+var _told := false
+
+
 func _client() -> void:
 	var t := 0.0
 	while t < 40.0 and (arena.economy == null or not arena.crew.has(multiplayer.get_unique_id())):
@@ -41,7 +44,12 @@ func _client() -> void:
 		t += 0.5
 	await _wait(3.0)
 	print("CARRY client: has %s locally %s, peer %d" % [SHIP, DesignLib.has(SHIP), multiplayer.get_unique_id()])
-	arena.economy.ask_print(SHIP)
+	# Printed from the builder over the match, as a player at the yard would
+	# (MatchBuilder): the client keeps designing while the host prints.
+	var mb := MatchBuilder.of(arena)
+	var why := mb.open(SHIP)
+	mb.builder._print(true)
+	print("CARRY client: builder open %s (%s), design %s" % [mb.is_open, why, mb.builder.design_name])
 	print("CARRY client: asked the yard to print %s" % SHIP)
 	# A ship with a must-fix fault: the host must refuse it with a reason.
 	await _wait(2.0)
@@ -55,9 +63,17 @@ func _client() -> void:
 	while t < 100.0:
 		await _wait(1.0)
 		t += 1.0
+		_told = _told or mb._news.any(func(x): return x.contains("can't print"))
 		var id := _seen_id(want)
 		if id >= 0:
-			print("CARRY CLIENT PASS: sees %s with %d cells after %.0f s" % [SHIP, want, t])
+			var told: bool = mb._news.any(func(x): return x.contains("can't print")) or _told
+			var team_ship: bool = arena.economy.team_designs.get("Host Test", "") == "HostBot" and DesignLib.get_design("Host Test").cells.size() == DesignLib.get_design(SHIP).cells.size()
+			if not mb.is_open or not told or not team_ship:
+				print("CARRY FAIL: over the match: open %s, refusal on the strip %s, team design %s" % [mb.is_open, told, arena.economy.team_designs])
+				get_tree().quit(1)
+				return
+			mb.close()
+			print("CARRY CLIENT PASS: sees %s with %d cells after %.0f s, from the builder over the match" % [SHIP, want, t])
 			await _wait(14.0)
 			get_tree().quit(0)
 			return
@@ -118,12 +134,28 @@ func _count_own() -> int:
 func _host() -> void:
 	print("CARRY host: has %s locally %s" % [SHIP, DesignLib.has(SHIP)])
 	var t := 0.0
+	var seen_designing := false
+	var shared := false
 	while t < 110.0:
 		await _wait(1.0)
 		t += 1.0
+		for p in arena.crew:
+			if p == 1 or p < 0:
+				continue
+			seen_designing = seen_designing or bool(arena.crew[p].get("designing", false))
+			if seen_designing and not shared:
+				# A team mate's print shows up in the client's yard.
+				shared = true
+				var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tools/carry_ship.json"))
+				d = DesignLib.normalize(d)
+				d.name = "Host Test"
+				DesignLib.add_remote(d)
+				arena.economy._share_design(int(arena.crew[p].team), "Host Test", "HostBot", 1)
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s and str(s.design.get("name", "")) == SHIP and arena.economy.last_refused != "":
+				if not seen_designing:
+					print("CARRY FAIL: the host never heard that the client designs")
 				print("CARRY PASS: %s afloat for team %d after %.0f s; broken ship refused: %s" % [SHIP, s.team, t, arena.economy.last_refused])
 				await _wait(10.0)   # the client checks its side
 				get_tree().quit(0)

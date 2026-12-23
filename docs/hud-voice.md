@@ -233,3 +233,12 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Power is written one way everywhere: `9 per min` (card `power 9 per min`).
 - Marks that would touch line up side by side above their cells, each with a line and a dot to its own spot.
 - CHECKS: `NOTHING BREAKS THEM: Your guns only switch things off. Add a laser, cannon or rocket.` Nobody is told to defend against a weapon they have not met.
+
+## Designing over a running match (match-builder, vision 23 Dec)
+- The yard: `DESIGN A SHIP` (your last draft) and `CHANGE THIS SHIP`. Both grey with the reason under them while your ship is in trouble: `Not now: Shuttle Dart is under attack.` / `Not outside: get back into a ship first.`
+- The strip on top always says where your ship is, name first: `DART is docked at your base` / `DART holds still 3.2 km from base while you design` / `DART: Dana flies it, 3.2 km from base`. On its right the way back: `BACK TO DART  (F10)`.
+- Trouble turns the strip red, with an octagon: `DART IS UNDER ATTACK: back in 5 s` and `Keep designing`. Nothing clicked = you are back in your seat, with `DART IS UNDER ATTACK   (your draft is saved: Y, DESIGN A SHIP)`. The words: is under attack, is in a fight, is boarded, is on fire, is taking damage.
+- `YOUR BASE IS UNDER ATTACK` is red too, without a count: you decide. Dead: the match's own death line and its wait.
+- Match news (Core, TEAM OUT, prints, refusals) stand beside it in yellow, one after the other.
+- TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
+- `designing` in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
