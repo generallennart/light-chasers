@@ -927,6 +927,22 @@ func _guard_globe_letters(fails: Array) -> void:
 
 
 func _guard_hud_audit(fails: Array) -> void:
+	# The pilot's stick never lies on words: a plate across the ring's top.
+	var plate_s := Rect2(-250, -70, 500, 40)
+	var on_plate := func(p: Vector2) -> bool: return plate_s.intersects(Rect2(p, Vector2.ZERO).grow(9.0))
+	var Stick = preload("res://scripts/combat/pilot_hud.gd")
+	for st: Vector2 in [Vector2(0, -1), Vector2(0.6, -0.8), Vector2(0, 1)]:
+		var cut: Array = Stick.stick_cut(Vector2.ZERO, 54.0, st, on_plate)
+		for run: PackedVector2Array in cut[0]:
+			for p in run:
+				if plate_s.has_point(p):
+					fails.append("the stick's ring is drawn over a plate")
+		if cut[1] == Vector2.INF or plate_s.grow(8.0).has_point(cut[1]):
+			fails.append("the stick's dot lies on a plate, pull %s" % st)
+		elif cut[1].normalized().dot(st) < 0.99:
+			fails.append("the stick's dot points %s for a pull %s" % [cut[1], st])
+	if (Stick.stick_cut(Vector2.ZERO, 54.0, Vector2.UP, func(_p: Vector2) -> bool: return false)[0] as Array).size() != 1:
+		fails.append("a free stick ring is not whole")
 	var pc = load("res://scripts/combat/player_controller.gd")
 	var wh = load("res://scripts/clarity/walk_hud.gd")
 	var gh = load("res://scripts/galaxy/galaxy_hud.gd")
