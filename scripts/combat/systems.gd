@@ -184,7 +184,7 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i) and s.cooldown[i] <= 0.0 and s.has_power():
 			s.cooldown[i] = Defs.WARD_RECHARGE
 			var at: Vector3 = s.global_transform * s.cell_pos(m)
-			arena.sys_fx.rpc(Fx.WARD_POP, [at, s.CELL])
+			arena.sys_fx.rpc(Fx.WARD_POP, [at, s.ship_id])
 			_label(arena, at, "BOMB WARDED", p)
 			_heard(arena, "ward_clap", s, m, p)
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
@@ -1809,8 +1809,9 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			if data[2]:   # stun EMP: a second ring says there is more to it
 				ArtFx.ring_wave(arena._fx_root, data[0], data[1], 1.0, false, 0.4)
 		Fx.WARD_POP:
-			arena._flash(data[0], Color(0.55, 0.75, 1.0, 0.55), data[1], 0.6)
-			arena._flash(data[0], Color(0.9, 0.95, 1.0, 0.9), 0.8, 0.25)
+			var home = arena.ships.get(data[1])
+			if home != null:
+				ArtFx.ward_dome(arena._fx_root, home, data[0], Clarity.glow(home.team))
 		Fx.ION_HIT:
 			ArtFx.ring_wave(arena._fx_root, data[0], 1.1 * Unit.CELL, 0.45, true)
 		Fx.HACK_ON:

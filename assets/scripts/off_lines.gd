@@ -60,6 +60,8 @@ func _process(_dt: float) -> void:
 		else:
 			multimesh.set_instance_custom_data(i, Color(left(i), 0, 0, 0))
 	visible = not _full.is_empty()
+	# Seen from inside (cutaway) the lines belong to the OUTSIDE window only.
+	layers = Clarity.LAYER_OUTSIDE if ship.get("_cutaway") != null and ship._cutaway != -999 else 1
 	if _full.is_empty():
 		set_process(false)
 

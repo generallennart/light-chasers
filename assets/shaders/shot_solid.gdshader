@@ -3,19 +3,24 @@ shader_type spatial;
 // solid body with glowing hoops in the shooter's colour. The whole shape grows
 // when far away, so its outline stays readable at 300 m.
 // Vertex colour: r = how much it glows, g = how white-hot the glow is.
-render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
+render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform vec4 color : source_color = vec4(1.0, 0.3, 0.2, 1.0);
 uniform float energy = 1.5;
 uniform float reach = 1.0;       // the shape's own radius, metres
 uniform float min_px = 12.0;     // smallest width on screen, pixels
 uniform float spin = 0.0;        // turns per second round the flight line
+uniform float tumble = 0.0;      // turns per second end over end
 
 void vertex() {
 	float a = TIME * spin * 6.2831853;
 	mat2 turn = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
 	VERTEX.xz = turn * VERTEX.xz;
 	NORMAL.xz = turn * NORMAL.xz;
+	float b = TIME * tumble * 6.2831853;
+	mat2 roll = mat2(vec2(cos(b), sin(b)), vec2(-sin(b), cos(b)));
+	VERTEX.xy = roll * VERTEX.xy;
+	NORMAL.xy = roll * NORMAL.xy;
 	float d = max(-(MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).z, 0.1);
 	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	VERTEX *= max(1.0, min_px * 0.5 * px / reach);

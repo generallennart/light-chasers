@@ -277,6 +277,9 @@ func _looks() -> void:
 				if Defs.family(_ship.types[i]) != "pd":
 					_ship.hp[i] = _ship.max_hp[i]
 			_ship._repaint_all()
+			if w == "burning":
+				await _look_burning("%s/burning_%03d" % [out, int(d)])
+				continue
 			if w == "states":
 				await _look_states("%s/states_%03d" % [out, int(d)])
 				continue
@@ -299,6 +302,27 @@ func _looks() -> void:
 			await _snap("%s/%s_%03d_3works" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## Fires and breaches from any cause, seen from outside: a few of each in rooms
+## all over the ship, then the same ship a while later with the air gone.
+func _look_burning(path: String) -> void:
+	var rooms: Array = Interior.tiles(_ship).keys() if Interior.tiles(_ship) is Dictionary else Array(Interior.tiles(_ship))
+	rooms = rooms.filter(func(t): return Interior.walkable(_ship, t))
+	await _snap(path + "_0before")
+	Hazards._set_fire(_ship, rooms[0], 1.0)
+	await _secs(1.5)
+	await _snap(path + "_1one_fire")
+	for k in 3:
+		Hazards._set_fire(_ship, rooms[(k + 1) * rooms.size() / 4], 1.0)
+	_ship.breaches = {rooms[rooms.size() / 2 + 1]: 0.0, rooms[rooms.size() - 1]: 0.0}
+	await _secs(1.5)
+	await _snap(path + "_2many")
+	_ship.fires = {}
+	for t in _ship.breaches:
+		_ship.air[t] = 0.0
+	await _secs(1.5)
+	await _snap(path + "_3air_gone")
 
 
 ## The three dark parts side by side, nearest first: no control (or power),
