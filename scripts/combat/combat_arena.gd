@@ -292,6 +292,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	if "--ear-check" in OS.get_cmdline_user_args():
+		var ec: Node = load("res://scripts/dev/ear_check.gd").new()
+		ec.arena = self
+		add_child(ec)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--boost-clip")):
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
@@ -4603,6 +4607,7 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_hulk_hums()
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_grab_sounds()
@@ -4792,8 +4797,8 @@ func _hatch_force_sound() -> void:
 			Sfx.set_hull(lp, base, _ear_in(s).distance_to(s.global_transform.affine_inverse() * v[0]))
 		else:
 			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_OUT)
-			var cam := get_viewport().get_camera_3d()
-			var d: float = cam.global_position.distance_to(v[0]) if cam and peer != multiplayer.get_unique_id() else 0.0
+			var ear = Ear.at(self)
+			var d: float = (ear as Vector3).distance_to(v[0]) if ear != null and peer != multiplayer.get_unique_id() else 0.0
 			lp.volume_db = base + linear_to_db(maxf(1.0 - smoothstep(60.0, 120.0, d), 0.001))
 
 var _force_loops: Dictionary = {}   # peer -> its hatch_force_loop
@@ -4879,6 +4884,60 @@ func _hook_strain_sound(mine: int) -> void:
 		remove_meta("snd_strain")
 
 
+## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
+## until it blows. Aboard it is heard through the hull wherever you stand,
+## outside within HULK_HEAR. Shut down, it runs down in HULK_DOWN seconds.
+const HULK_HEAR := 200.0
+const HULK_DOWN := 1.5
+var _hums: Dictionary = {}   # ship id -> its loop
+
+func _hulk_hums() -> void:
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s):
+			continue
+		var lp = _hums.get(sid)
+		if lp != null and not is_instance_valid(lp):
+			_hums.erase(sid)
+			lp = null
+		if s.wreck <= 0.0 or not s.visible:
+			if lp != null:
+				_hums.erase(sid)
+				if s.wreck == 0.0:
+					var tw: Tween = lp.create_tween().set_parallel()
+					tw.tween_property(lp, "pitch_scale", 0.3, HULK_DOWN).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+					tw.tween_property(lp, "volume_db", lp.volume_db - 30.0, HULK_DOWN).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+					tw.chain().tween_callback(lp.queue_free)
+				else:
+					lp.queue_free()
+			continue
+		if lp == null:
+			lp = Sfx.loop("hulk_hum_loop", s, -60.0)
+			if lp == null:
+				return
+			_hums[sid] = lp
+		var core: int = s.types.find("reactor")
+		if core >= 0:
+			lp.position = s.cell_pos(core)
+		var hot := 1.0 - clampf(s.wreck / Hulk.MELT, 0.0, 1.0)
+		var glow: float = s._hulk.glow if s._hulk else 1.0
+		var db: float = float(Sfx.MIX["hulk_hum_loop"][0]) + lerpf(-12.0, 0.0, clampf((glow - 0.45) / 0.55, 0.0, 1.0)) + lerpf(-4.0, 0.0, hot)
+		lp.pitch_scale = lerpf(0.75, 1.4, hot)
+		if _aboard() == sid:
+			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_IN)
+			Sfx.set_hull(lp, db, _ear_in(s).distance_to(lp.position) * 0.4)   # a danger cue: it must reach the far end too
+		else:
+			var ear = Ear.at(self)
+			var d: float = (ear as Vector3).distance_to(lp.global_position) if ear != null else 0.0
+			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_OUT)
+			lp.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+			lp.attenuation_filter_db = 0.0
+			lp.volume_db = db + linear_to_db(maxf(1.0 - smoothstep(HULK_HEAR * 0.7, HULK_HEAR, d), 0.001))
+	for sid in _hums.keys():
+		if ships.get(sid) == null or not is_instance_valid(_hums[sid]):
+			_hums.erase(sid)   # blown up: its loop went with it
+
+
 ## A hook torn out (or its line snapping): one clear crack at the bite, heard near.
 func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> void:
 	if why == ShipSystems.HookFree.TORN or why == ShipSystems.HookFree.SNAPPED:
@@ -4889,8 +4948,8 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
 func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> void:
-	var cam := get_viewport().get_camera_3d()
-	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
+	var ear = Ear.at(self)
+	var d: float = (ear as Vector3).distance_to(pos) if ear != null else 0.0
 	if d >= reach:
 		return
 	Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
@@ -4960,8 +5019,8 @@ func _jump_sounds(mine: int) -> void:
 			# spinning up to escape cuts through a fight (vision: ~-32 at 250 m).
 			var extra := -6.0
 			if sid != mine:
-				var cam := get_viewport().get_camera_3d()
-				var d: float = cam.global_position.distance_to(s.global_position) if cam else 0.0
+				var ear = Ear.at(self)
+				var d: float = (ear as Vector3).distance_to(s.global_position) if ear != null else 0.0
 				extra = 10.0 * smoothstep(60.0, 250.0, d)
 			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, extra)
 			if OS.has_environment("SFX_LOG"):
