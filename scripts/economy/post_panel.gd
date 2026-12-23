@@ -107,7 +107,8 @@ func _work_line(p: Node, info: Dictionary) -> String:
 		return "The post is still unfolding, %d %% done." % int(100.0 * float(info.get("done", 0.0)))
 	if int(info.get("parts", 0)) <= 0:
 		return "Parts are paid from your bases as they grow."
-	var words := "Building: %d parts to go." % int(info.parts)
+	var n := int(info.parts)
+	var words := "Building: %d part%s to go." % [n, "" if n == 1 else "s"]
 	if EconDefs.value_of(econ().team_refined(p.team)) < 20.0:
 		words += " It waits for materials."
 	return words

@@ -273,7 +273,7 @@ func _post_shots(prefix: String) -> void:
 	posts.buy(p, "medbay")
 	await snap.call("9plate_grown")
 	_post.visible = false
-	g.place(s, sys, p.global_position + p.global_basis.x * 160.0 + p.global_basis.z * 60.0)
+	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
 	get_tree().quit(0)
 
@@ -956,7 +956,7 @@ func _draw() -> void:
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
-			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: shipyard", DIM, 13)
+			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
