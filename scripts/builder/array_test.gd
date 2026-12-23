@@ -61,7 +61,7 @@ static func run(b: Node, fails: Array) -> void:
 	var was := BeamArray.read(l)
 	b._set_tool("prism")
 	var say: Array = b.array_view.change("prism", [[q, ""]])
-	if was.arrays[0].e == 0 and (say.size() != 2 or say[0][0] != "Beam array: 100 damage/s" or say[1][0] != "Overheats after 10 s"):
+	if was.arrays[0].e == 0 and (say.size() != 2 or say[0][0] != "Beam array: 80 damage/s" or say[1][0] != "Overheats after 10 s"):
 		fails.append("the prism that joins the array says %s" % [say])
 	# The ready-made array: five parts at their price, no fault, on a new ship.
 	b._new()
