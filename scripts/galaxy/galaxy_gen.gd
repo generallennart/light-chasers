@@ -1682,6 +1682,8 @@ static func _place_things(s: Dictionary, places: Dictionary) -> void:
 		s.erase("station_planet")
 	if places.has("nests"):
 		s["nests"] = places.nests.map(func(q): return Vector3(float(q[0]) * R, 0.0, float(q[1]) * R))
+	s["world_ids"] = range(s.planets.size())   # which rolled one each is, for the editor's hands
+	s["ore_ids"] = range(s.pockets.size())
 	_take_away(s, places.get("no_worlds", []), places.get("no_ore", []))
 	var k := 0
 	for w in places.get("more_worlds", []):
@@ -1720,6 +1722,7 @@ static func _take_away(s: Dictionary, worlds: Array, ore: Array) -> void:
 				to[i] = planets.size()
 				planets.append(s.planets[i])
 		s.planets = planets
+		s.world_ids = to.keys()
 		s.features = s.features.filter(func(f): return not gone.has(int(f.get("planet", -1))))
 		for f in s.features:
 			if f.has("planet"):
@@ -1738,6 +1741,7 @@ static func _take_away(s: Dictionary, worlds: Array, ore: Array) -> void:
 			left[n] = pockets.size()
 			pockets.append(s.pockets[n])
 	s.pockets = pockets
+	s.ore_ids = left.keys()
 	s.rocks = s.rocks.filter(func(r): return int(r[5]) < 0 or left.has(int(r[5])))
 	for r in s.rocks:
 		if int(r[5]) >= 0:

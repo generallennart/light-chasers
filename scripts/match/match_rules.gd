@@ -96,6 +96,8 @@ func _ready() -> void:
 		layer.layer = 5
 		add_child(layer)
 		layer.add_child(_hud)
+		if Net.settings.has("fly_here"):
+			_say_way_back(layer)
 	if not multiplayer.is_server():
 		_request_state.rpc_id(1)
 
@@ -229,11 +231,12 @@ func _spawn_teams() -> void:
 		var side := inward.cross(Vector3.UP).normalized()
 		var base_r: float = arena.ships[base_id].radius
 		var row := []
-		for k in per_team:
-			var d: String = STARTERS[k % STARTERS.size()]
+		var fly: bool = Net.settings.has("fly_here")   # the editor's test flight: your ship and nobody else
+		for k in per_team if not fly else (1 if t == 0 else 0):
+			var d: String = STARTERS[k % STARTERS.size()] if not fly else str(Net.settings.get("my_ship", STARTERS[0]))
 			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw, sys))
 		_lay_out(row, op, inward, side, base_r, 1.0)
-		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0))   # rough home help
+		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0)) if not fly else 0   # rough home help
 		var parked := []
 		for k in n_spare:
 			var d: String = STARTERS[(k + 1) % STARTERS.size()]
@@ -274,6 +277,28 @@ func _lab_start() -> void:
 			k += 1
 		arena.log_event("lab_start", {"system": sy.name, "type": want, "ships": k})
 		return
+
+
+## Top middle, all flight long: this is a try, and Esc ends it.
+func _say_way_back(layer: CanvasLayer) -> void:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		var f := ThemeDB.fallback_font
+		var a := "TRYING %s" % str(galaxy.system(int(Net.settings.fly_here.sys)).name).to_upper() if Net.settings.has("fly_here") and galaxy.built else "TRYING YOUR SYSTEM"
+		var b := "back to the editor"
+		var wa := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var wb := f.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var w := wa + wb + 96.0
+		var x := (c.size.x - w) * 0.5
+		c.draw_rect(Rect2(x, 4, w, 30), Color(0.02, 0.035, 0.07, 0.85))
+		c.draw_string(f, Vector2(x + 12, 25), a, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("8ccbff"))
+		c.draw_rect(Rect2(x + wa + 28, 8, 42, 22), Color.WHITE, false, 1.5)
+		c.draw_string(f, Vector2(x + wa + 28, 25), "Esc", HORIZONTAL_ALIGNMENT_CENTER, 42, 15, Color.WHITE)
+		c.draw_string(f, Vector2(x + wa + 80, 25), b, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE))
+	layer.add_child(c)
+	c.resized.connect(c.queue_redraw)
 
 
 ## The star system editor's FLY HERE: your ship at the spot you pointed at,

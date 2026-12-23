@@ -1104,7 +1104,7 @@ func _handle_command_line() -> void:
 			var gt = load("res://scripts/dev/galaxies_test.gd").new()
 			set_meta("galaxies_test", gt)   # keeps it alive while it waits
 			gt.run(self, a.trim_prefix("--galaxies-test").trim_prefix("="))
-		elif a.begins_with("--system-editor-test"):   # [=FOLDER for stills]
+		elif a.begins_with("--system-editor-test") and not get_tree().root.has_meta("system_editor_test"):   # [=FOLDER for stills]
 			var et = load("res://scripts/dev/system_editor_test.gd").new()
 			set_meta("system_editor_test", et)
 			et.run(self, a.trim_prefix("--system-editor-test").trim_prefix("="))

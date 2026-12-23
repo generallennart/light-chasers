@@ -89,7 +89,7 @@ func run(menu: Control, dir: String) -> void:
 	for i in _p.recipe.systems.size():
 		if free < 0 and not SystemEdit.is_home(_p.recipe, i) and str(_p.recipe.systems[i].type) == "protoplanetary":
 			free = i
-	# --part=hands, marks1 or marks2: three runs side by side are quicker.
+	# --part=hands, tray, fly, marks1 or marks2: runs side by side are quicker.
 	var part := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--part="):
@@ -99,9 +99,14 @@ func run(menu: Control, dir: String) -> void:
 		await _still("1_open")
 		await _hands()
 		await _homes()
+	if part in ["", "tray"]:
+		await _open(free)
+		await _tray()
+		await _key(KEY_ESCAPE)
+		await _frames(3)
 	if part in ["", "fly"]:
 		await _flight(free)
-	if part != "hands" and part != "fly":
+	if not part in ["hands", "tray", "fly"]:
 		await _guards(free, part)
 	printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	_tree.quit(0 if _fails == 0 else 1)
@@ -179,8 +184,8 @@ func _hands() -> void:
 	await _drag(_at(from), _at(from * 0.8))
 	await _wait()
 	_ok("ore moves", _e.spot(ore).distance_to(from * 0.8) < 0.02)
-	await _hold(_at(_e.spot(world)), MOUSE_BUTTON_RIGHT)
-	_ok("a world stays, and it says so", _e.status.contains("not removed"))
+	await _hold(_at(_e.spot(gate)), MOUSE_BUTTON_RIGHT)
+	_ok("a gate stays, and it says so", _e.status.contains("not removed"))
 	var nests := _e.pieces().filter(func(p): return p[0] == "nest")
 	if not nests.is_empty():
 		await _hold(_at(_e.spot(nests[0])), MOUSE_BUTTON_RIGHT)
@@ -189,15 +194,6 @@ func _hands() -> void:
 	await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)
 	await _wait()
 	_ok("right-click removes a region", _e.shapes.size() == 1)
-	await _mouse(_at(Vector2(0.02, -0.12)), true)
-	await _mouse(_at(Vector2(0.02, -0.12)), false)
-	_e.held = []
-	_e._refresh()
-	await _frames(2)
-	await _button("add_ring")
-	await _wait()
-	_ok("a new rock ring", _e.shapes.size() == 2 and str(_e.shapes[1].kind) == "belt")
-	await _still("8_ring")
 	var after := var_to_str(_p.recipe)
 	var n := _e._steps
 	while _e._steps > 0:
@@ -214,6 +210,65 @@ func _hands() -> void:
 	_ok("Esc goes back to the galaxy, which stays open", not is_instance_valid(_p.inside) and is_instance_valid(_p) and _p.is_inside_tree())
 	var code := GalaxyLib.from_code(GalaxyLib.to_code(_p.recipe))
 	_ok("the changes travel in the code", code[1] == "" and var_to_str(code[0].systems[_p.picked].regions) == var_to_str(_p.recipe.systems[_p.picked].regions))
+
+
+## New pieces from the tray, and rolled ones taken away.
+func _tray() -> void:
+	var before := var_to_str(_p.recipe)
+	await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)
+	await _wait()
+	var world: Array = _e.pieces().filter(func(p): return p[0] == "world")[0]
+	_e.held = []
+	_e._refresh()
+	await _frames(2)
+	await _button("add_belt")
+	await _mouse(_at(Vector2(0.0, -0.8)), null)
+	await _still("8_carry")
+	await _click(_at(Vector2(0.0, -0.8)))
+	await _wait()
+	_ok("a new rock ring", _e.shapes.size() == 2 and str(_e.shapes[1].kind) == "belt" and absf(_e.shapes[1].r - 0.8) < 0.02)
+	var worlds: int = _e.s.planets.size()
+	_e.held = []
+	await _key(KEY_3)
+	await _click(_at(Vector2(0.4, 0.3)))
+	await _wait()
+	await _button("world_ocean")
+	await _wait()
+	_ok("a new ocean world", _e.s.planets.size() == worlds + 1 and str(_e.s.planets[-1][3]) == "ocean" and _e.held == ["more_world", 0])
+	await _still("8_world")
+	await _drag(_at(Vector2(0.4, 0.3)), _at(Vector2(0.3, 0.45)))
+	await _wait()
+	_ok("it moves like the others", _e.spot(["more_world", 0]).distance_to(Vector2(0.3, 0.45)) < 0.02)
+	await _hold(_at(_e.spot(world)), MOUSE_BUTTON_RIGHT)
+	await _wait()
+	_ok("a rolled world goes, the new one stays", not world in _e.pieces() and ["more_world", 0] in _e.pieces() and _e.spot(["more_world", 0]).distance_to(Vector2(0.3, 0.45)) < 0.02 and str(_e.s.planets[-1][3]) == "ocean")
+	await _key(KEY_4)
+	await _click(_at(Vector2(-0.3, 0.5)))
+	await _wait()
+	await _button("rich")
+	await _wait()
+	_ok("a new rich ore field", bool(_e.s.pockets[-1].rich) and _e.ore_kind(["more_ore", 0])[1])
+	_e.held = []
+	if _e.no_more("station") == "":
+		await _key(KEY_5)
+		await _click(_at(Vector2(-0.45, -0.2)))
+		await _wait()
+		_ok("a new exchange", _e.s.has("station") and _e.spot(["station", 0]).distance_to(Vector2(-0.45, -0.2)) < 0.02)
+		await _hold(_at(Vector2(-0.45, -0.2)), MOUSE_BUTTON_RIGHT)
+		await _wait()
+		_ok("and gone again", not _e.s.has("station"))
+	var nests: int = _e.s.nests.size()
+	await _key(KEY_6)
+	await _click(_at(Vector2(0.55, -0.3)))
+	await _wait()
+	_ok("a new nest", _e.s.nests.size() == nests + 1)
+	await _key(KEY_1)
+	await _key(KEY_ESCAPE)
+	_ok("Esc puts a piece back first", is_instance_valid(_e) and _e._carry == "")
+	await _still("8_all")
+	while _e._steps > 0:
+		await _key(KEY_Z, true)
+	_ok("Ctrl+Z: as it was", var_to_str(_p.recipe) == before)
 
 
 func _homes() -> void:
@@ -257,10 +312,13 @@ func _guards(free: int, part: String) -> void:
 		"in_burn": [free, SystemEdit.with_place(whole, free, "worlds", wk, [burn, 0.0, 1.0])],
 		"overlap": [home, SystemEdit.with_place(whole, home, "worlds", hw, [op.x, op.y, 1.0])],
 	}
-	# One home's gates moved to its Outpost's side: the others have them farther.
-	var uneven := whole
-	for to in hs.jumps:
-		uneven = SystemEdit.with_place(uneven, home, "gates", str(to), op.angle() + 0.1 * int(to))
+	# (The Outpost keeps away from the gates by itself, so moved gates stay
+	# fair; a free system with its own clouds that becomes a home does not.)
+	var uneven := whole.duplicate(true)
+	uneven.systems[home]["regions"] = cases.long_way[1].home_regions.map(func(sh):
+		var o: Dictionary = sh.duplicate(true)
+		o.gaps = sh.gaps.map(func(g): return [g[0] - float(hs.get("_turn", 0.0)), g[1]])
+		return o)
 	cases["homes_way"] = [home, uneven]
 	for kind: String in cases:
 		if part != "" and (cases.keys().find(kind) < 3) != (part == "marks1"):
@@ -304,7 +362,7 @@ func _flight(free: int) -> void:
 	var recipe := var_to_str(_p.recipe)
 	var spot := Vector2(0.1, 0.55)
 	await _mouse(_at(spot), null)
-	var mine: Variant = Net.settings.get("mode", "")
+	var mine: Variant = Net.settings.get("mode", "galaxy")
 	await _key(KEY_T)
 	var ar: Node = null
 	var t0 := Time.get_ticks_msec()
@@ -317,6 +375,8 @@ func _flight(free: int) -> void:
 	_ok("T starts a flight after %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0), ar != null)
 	if ar == null:
 		return
+	while is_instance_valid(LoadingScreen.active):
+		await _frames(1)
 	_tree.root.disable_3d = false
 	t0 = Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 8000:
@@ -330,7 +390,8 @@ func _flight(free: int) -> void:
 		if q.team == 0 and ship == null:
 			ship = q
 		else:
-			others += 1
+			others += int(q.team != 9)   # (an exchange's unarmed haulers are part of the system)
+			printerr("GALAXIES .. %s of team %d is here too" % [q.display_name(), q.team])
 	var sys: Dictionary = ar.galaxy.data.systems[free]
 	var here: Vector3 = ship.global_position - sys.offset
 	var R := SystemEdit.Gen.radius_of(sys)
@@ -353,7 +414,7 @@ func _flight(free: int) -> void:
 		return
 	_e = _p.inside
 	await _wait()
-	_ok("with everything as it was", var_to_str(_p.recipe) == recipe and _e._steps == 1 and str(Net.settings.get("mode", "")) == str(mine) and not Net.settings.has("fly_here"))
+	_ok("with everything as it was", var_to_str(_p.recipe) == recipe and _e._steps == 1 and str(Net.settings.get("mode", "galaxy")) == str(mine) and not Net.settings.has("fly_here"))
 	await _still("fly_back")
 	await _key(KEY_Z, true)
 	_ok("Ctrl+Z still works", not _p.recipe.systems[free].has("regions"))

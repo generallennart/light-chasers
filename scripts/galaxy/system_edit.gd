@@ -145,6 +145,24 @@ static func with_place(recipe: Dictionary, i: int, kind: String, id: String, val
 	return r
 
 
+## s.planets[k] put somewhere else (radii), whether rolled or added by hand.
+static func with_world_at(recipe: Dictionary, i: int, s: Dictionary, k: int, to: Vector2) -> Dictionary:
+	var ids: Array = s.get("world_ids", range(s.planets.size()))
+	var p: Dictionary = recipe.systems[i].get("places", {})
+	if k >= ids.size():
+		var more: Array = p.more_worlds.duplicate(true)
+		more[k - ids.size()][0] = to.x
+		more[k - ids.size()][1] = to.y
+		return with_place(recipe, i, "more_worlds", "", more)
+	return with_place(recipe, i, "worlds", str(ids[k]), [to.x, to.y, float(p.get("worlds", {}).get(str(ids[k]), [0, 0, 1.0])[2])])
+
+
+## The hands' name for s.planets[k].
+static func world_piece(s: Dictionary, k: int) -> Array:
+	var ids: Array = s.get("world_ids", range(s.planets.size()))
+	return ["world", ids[k]] if k < ids.size() else ["more_world", k - ids.size()]
+
+
 ## Half of a shape lies past this angle, half before it.
 static func middle(sh: Dictionary) -> float:
 	return (float(sh.from) + float(sh.to)) * 0.5
@@ -333,9 +351,8 @@ static func _place_tries(recipe: Dictionary, i: int, s: Dictionary, mark: Dictio
 	var R := Gen.radius_of(s)
 	var reach := Gen.star_reach(s)
 	var out: Array = []
-	var size_of := func(k: int) -> float: return float(recipe.systems[i].get("places", {}).get("worlds", {}).get(str(k), [0, 0, 1.0])[2])
 	var world := func(k: int, to: Vector2, said: String) -> void:
-		out.append({"recipe": with_place(recipe, i, "worlds", str(k), [to.x / R, to.y / R, size_of.call(k)]), "flash": [["world", k]], "said": said})
+		out.append({"recipe": with_world_at(recipe, i, s, k, to / R), "flash": [world_piece(s, k)], "said": said})
 	for k in s.planets.size():
 		var p: Array = s.planets[k]
 		if str(p[3]) == "moon":
