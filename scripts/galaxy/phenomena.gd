@@ -1312,7 +1312,7 @@ func _contain(ship: Node, dt: float) -> void:
 				bays.append(i)
 		if not bays.is_empty():
 			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)
-			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating the hold. Raise a shield or dump it")
+			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating your ship. Raise a shield or dump it")
 
 
 func _infect(ship: Node, from: Vector3) -> void:

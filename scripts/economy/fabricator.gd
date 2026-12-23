@@ -304,6 +304,9 @@ static func _cap(n: String) -> String:
 	return n.left(1).to_upper() + n.substr(1)
 
 
+const NO_SHIELD := "NO SHIELD UP: strange matter eats your ship until one is"
+
+
 ## More lines at the machine while you hold strange matter, or while some lies
 ## waiting: the other use, and what a hit costs, BEFORE anything is loaded.
 static func strange_lines(s: Node, i: int, holding := "") -> Array:
@@ -313,13 +316,14 @@ static func strange_lines(s: Node, i: int, holding := "") -> Array:
 	if holding != STRANGE and int(j.get("rare", 0)) <= 0:
 		return []
 	var out := []
+	# First and on an amber plate (vision 23 Dec): it costs parts within seconds.
+	if s.shield_hp <= 0.0:
+		out.append(NO_SHIELD)
 	if j.get("left", 0.0) <= 0.0 and int(j.get("out", 0)) <= 0:
 		var other := recipe(STRANGE, not j.get("seed", false))
 		out.append("{shells}: make a %s instead (%d and %d Ferrite)" % [Items.label(other.make), int(other.rare), int(other.ferrite)])
 	if holding == STRANGE:
 		out.append("A hit here loses what is inside. A destroyed room spreads strangelets over your ship.")
-		if s.shield_hp <= 0.0:
-			out.append("NO SHIELD UP: strange matter eats your ship until one is")
 	return out
 
 

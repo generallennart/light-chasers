@@ -414,9 +414,15 @@ func _strange_checks() -> void:
 	var run := func(ship: Node, secs: float) -> void:
 		for k in int(secs * 10.0):
 			F.step(econ, ship, 0.1)
+	var bare_ship: bool = s.shield_hp <= 0.0
+	var rows = preload("res://scripts/clarity/walk_hud.gd")
 	var before := [F.line(s, i, S)] + F.strange_lines(s, i, S)
+	if bare_ship:
+		_check(before[1] == F.NO_SHIELD and rows.is_warning_row(before[1]) and rows.warnings_first([["E", "x"], ["", F.NO_SHIELD]])[0][1] == F.NO_SHIELD,
+			"without a shield the machine warns first, on the amber plate")
+		before.remove_at(1)
 	var quiet: bool = F.strange_lines(s, i, "neutronium").is_empty() and F.strange_lines(s, i).is_empty()
-	_check(quiet and before[0] == "Strange warhead: 3 Strange matter and 30 Ferrite" and "make a Strange seed instead (6 and 100 Ferrite)" in before[1] and "strangelets" in before[2] and before.size() == (4 if s.shield_hp <= 0.0 else 3),
+	_check(quiet and before[0] == "Strange warhead: 3 Strange matter and 30 Ferrite" and "make a Strange seed instead (6 and 100 Ferrite)" in before[1] and "strangelets" in before[2] and before.size() == 3,
 		"before strange matter is loaded the machine says what it makes, the other use and the danger (%s)" % " / ".join(before))
 	var took: int = F.bring(s, i, S, 9)
 	var open: int = F.strange_in(s)

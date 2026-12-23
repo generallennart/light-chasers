@@ -199,8 +199,8 @@ func _draw() -> void:
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
-	acts = place_danger(acts, _danger_top)
-	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])))
+	acts = warnings_first(place_danger(acts, _danger_top))
+	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])) and not is_warning_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
 	# (own ship map left, supply strip right), never under them.
@@ -400,6 +400,16 @@ static func is_danger_row(what: String) -> bool:
 	return what.begins_with("PUT OUT THE FIRE")
 
 
+## A warning without a key: the same amber plate, a triangle instead of the
+## flame, and always above everything else.
+static func is_warning_row(what: String) -> bool:
+	return what.begins_with("NO SHIELD UP")
+
+
+static func warnings_first(acts: Array) -> Array:
+	return acts.filter(func(a): return is_warning_row(str(a[1]))) + acts.filter(func(a): return not is_warning_row(str(a[1])))
+
+
 static func is_fix_row(key: String) -> bool:
 	return key.to_lower().begins_with("hold ")
 
@@ -455,11 +465,15 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	# A solid plate, rows closed up (QA r11: big floor icons showed through
 	# the prompts and between them).
 	var bg := Rect2(x - 8.0, y - 21.0, w + 16.0, 31.0)
-	if is_danger_row(what):
+	if is_warning_row(what):
+		first = true   # as bright as the first key row
+	if is_danger_row(what) or is_warning_row(what):
 		bg = bg.grow_side(SIDE_LEFT, DANGER_ICON)
 		draw_rect(bg, DANGER_PLATE)
 		draw_rect(bg, COL.fire, false, 2.0)
-		if _tex.has("fire"):
+		if is_warning_row(what):
+			_triangle(bg.position + Vector2(17, 15.5))
+		elif _tex.has("fire"):
 			draw_texture_rect(_tex.fire, Rect2(bg.position + Vector2(6, 5), Vector2(21, 21)), false, Color.WHITE)
 	else:
 		draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
@@ -477,6 +491,13 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 			x += kw + 8.0
 		_text(Vector2(x, y), segs[i][1], fs, col)
 		x += sizes[i][1] + 24.0
+
+
+## The warning sign of the amber plate: a triangle with a "!".
+func _triangle(c: Vector2) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -10), c + Vector2(11, 9), c + Vector2(-11, 9)]), Color.WHITE)
+	draw_line(c + Vector2(0, -4), c + Vector2(0, 3), Color.BLACK, 2.4)
+	draw_line(c + Vector2(0, 5), c + Vector2(0, 7.4), Color.BLACK, 2.4)
 
 
 func _text(p: Vector2, s: String, sz: int, col: Color) -> void:
