@@ -44,7 +44,7 @@ const BAD := Color("d55e00")
 const PALE := Color("fffbe8")
 const PLATE := Color(0.02, 0.03, 0.06, 0.84)
 const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield",
-	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "clone", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
+	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
 ## Parts that are furniture or structure, not a system worth a chip.
 const SKIP := ["hull", "armor", "hatch", "extinguisher", "door", "wedge", "nose"]
 

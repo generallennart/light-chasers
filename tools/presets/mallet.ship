@@ -2,7 +2,7 @@ name: Mallet
 const: MALLET
 category: Test
 size: M
-note: Test ship: two pilot cannons and a rocket.
+note: Test ship: two pilot cannons and a rocket. No medbay on purpose: a CLONE COCKPIT.
 deck 0:
 TbCpCpKpKpCpCpTb
 TbCpCpKpKpCpCpTb

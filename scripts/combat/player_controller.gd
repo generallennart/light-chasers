@@ -237,6 +237,16 @@ func _ready() -> void:
 	pod_hud.arena = arena
 	pod_hud.controller = self
 	layer.add_child(pod_hud)
+	_wake_fade = ColorRect.new()
+	_wake_fade.color = Color(0, 0, 0, 0)
+	_wake_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wake_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_wake_fade)
+	layer.move_child(_wake_fade, 0)   # over the world, under every word
+	respawn_picker = preload("res://scripts/combat/respawn_picker.gd").new()
+	respawn_picker.arena = arena
+	respawn_picker.controller = self
+	layer.add_child(respawn_picker)
 	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
 		own.position = Vector2(16, vs.y - own.size.y * own.fold - 16 - Clarity.bar_h)
@@ -677,6 +687,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if g:
 			g.closed.connect(func(): Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 		return
+	if event is InputEventKey and _dead_since >= 0.0 and respawn_picker and respawn_picker.key(event):
+		get_viewport().set_input_as_handled()
+		return
 	if _tab_freed and event is InputEventMouseButton:
 		return   # pointing at the ship bar: a click never fires, locks or takes the mouse back
 	if Defs.PREFERRED_SPOT and event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":
@@ -1116,6 +1129,9 @@ func _process(delta: float) -> void:
 		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
 		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
 			_notice.offset_top = ti.end.y + 6.0
+	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
+	if _notice.text != "":
+		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
 		Clarity.notice_frame = Engine.get_process_frames()
@@ -1376,7 +1392,10 @@ func _physics_process(delta: float) -> void:
 				_show_notice("RESPAWNED at %s. Press Y to %s" % [rs.display_name(), arena.economy.rejoin_hint(int(me.get("team", 0)))])
 			else:
 				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
-					else "RESPAWNED in the clone bay of %s") % rs.display_name())
+					else ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(rs) else "RESPAWNED in the medbay of %s")) % rs.display_name())
+		if _was_dead and _wake_fade:
+			_wake_fade.color.a = 1.0
+			create_tween().tween_property(_wake_fade, "color:a", 0.0, WAKE_FADE)
 		_dead_since = -1.0
 		_was_dead = false
 		dead_watch = null
@@ -1535,6 +1554,7 @@ func _walk(ship: Node, delta: float) -> void:
 	var focus := _cam_focus
 	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
 	# No own shake here (v0.15): hits shake only through CameraShake.
+	inside.show_room(Interior.tile_of(_walk_pos), view * Vector3.BACK * Vector3(1, 0, 1))
 	_walk_cam_at = [weakref(inside), cam_local, view * Vector3.FORWARD, Engine.get_physics_frames()]
 	_walk_camera_place()
 	_hud.text = _walk_hud(ship, target)
@@ -2266,6 +2286,11 @@ var _kc_armed := false   # a frame was asked for and can be read back
 ## The ship the death camera follows (sight radius is measured from it).
 var dead_watch: Node = null
 var _watch_i := 0
+## From dark space into a lit room in one frame is a flash (tools/flash_check.py):
+## waking opens your eyes over this long.
+const WAKE_FADE := 0.8
+var _wake_fade: ColorRect
+var respawn_picker: Control   # the death view's list of places to wake (R)
 
 
 func _update_dead_view(me: Dictionary) -> void:
@@ -2301,6 +2326,8 @@ func _update_dead_view(me: Dictionary) -> void:
 	if _dead_since < 0.0:
 		_dead_since = now
 		_watch_i = 0
+		if str(me.get("cause", "")) == "left" and float(me.get("dead", 0.0)) > 0.0:
+			respawn_picker.open = true   # you left your body to hop ships: straight to the list
 		# Your ship went (not only you): hold on its breakup first.
 		# Only when you were in it as it went: after a death in a boarding pod
 		# or a suit the hold showed empty space under one small line (QA r15).
@@ -2325,7 +2352,7 @@ func _update_dead_view(me: Dictionary) -> void:
 		_kc_hide()
 		# The same place and size as every death line (top left), and the
 		# next thing that happens, so the 3 s are never one stray line.
-		_hud.text = death_head(false, _death_cause(me)) + "\n" + _respawn_line(me, wait, false)
+		_hud.text = death_head(false, _death_cause(me)) + "\n" + "\n".join(respawn_lines(me, wait))
 		return
 	if _kc_play(now):
 		# The cause is on the head line (always, QA r17), not here too.
@@ -2336,7 +2363,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		if s.alive and s.team == me.get("team", -1):
 			team_ships.append(s)
 	# Crewed team ships first, bases last: the fight is where people are.
+	# The ship you wait for leads: that is the fight you were in.
+	var last := int(me.get("last_ship", 0))
 	team_ships.sort_custom(func(a, b):
+		if (a.ship_id == last) != (b.ship_id == last):
+			return a.ship_id == last
 		var ba := int(a.design.get("base", false))
 		var bb := int(b.design.get("base", false))
 		return ba < bb or (ba == bb and a.ship_id < b.ship_id))
@@ -2354,34 +2385,43 @@ func _update_dead_view(me: Dictionary) -> void:
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
 	# "home" is your fleet slot: your ship is the live one in that slot.
-	var home: Node = null
-	for id in arena.ships:
+	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
+	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
+		home = null
+	for id in arena.ships if home == null else {}:
 		var hs = arena.ships[id]
 		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
 				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
 			home = hs
 			break
 	var ship_lives: bool = home != null
-	var how := _respawn_how(false, null)
-	var head := death_head(false, _death_cause(me))
-	if ship_lives:
-		head = death_head(true, _death_cause(me)) + "   " + home.display_name() + " flies on"
-		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else ("Back aboard in %d s" if not arena.economy else how)
-	_hud.text = (head + "\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
+	# With no record and your ship alive the head says only YOU DIED: the
+	# last ship that shot at you is a guess (vision 2026-12-23).
+	var record := str(me.get("cause", ""))
+	var head := death_head(crew_death(record), _death_cause(me))
+	if record == "left":
+		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
+	elif ship_lives:
+		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
+	var lines := respawn_lines(me, wait)
+	_hud.text = head + "\n" + "\n".join(lines) + ("\n" + label if label != "" else "")
 	# A big panel (shipyard) over the screen: the header moves below it.
 	# A big panel (shipyard) over the screen: one short line in the strip
 	# above it instead of three lines under it (QA r5).
 	var mr := Clarity.modal_rect
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
-		_hud.text = head.get_slice("   ", 0) + "   " + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")
+		_hud.text = head.get_slice("   ", 0) + "   " + lines[0]
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
 
 
 const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
 
 
-func _respawn_how(_ship_lives: bool, _home) -> String:
-	return "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+## Where and when you come back, one or two lines (Respawn has the rules).
+func respawn_lines(me: Dictionary, wait: float) -> Array:
+	if me.has("rs"):
+		return Respawn.plate(arena, multiplayer.get_unique_id())
+	return ["Back in %d s" % ceili(wait) if wait > 0.0 else "Waiting for a free seat..."]
 
 
 ## What killed you, in a few plain words, from the record the game keeps
@@ -2403,6 +2443,34 @@ static func death_cause(cause: String, killer := "") -> String:
 	return c
 
 
+## Vision's words for a death that was only yours (2026-12-23); the keys are
+## what arena._kill records. A shot also has a name: "shot:PEER".
+const CREW_DEATHS := {
+	"air": "ran out of air",
+	"fire": "burned in a fire",
+	"suit_air": "suit air ran out",
+	"outside_hit": "hit outside the ship",
+	"room_hit": "your room was hit",
+	"radiation": "killed by radiation",
+	"pod_shot": "your boarding pod was shot down",
+	"pod_rock": "your boarding pod hit a rock",
+	"pod_shield": "your boarding pod hit a shield",
+	"pod_missed": "your boarding pod missed the target",
+}
+
+
+## A record of your own death, not of your ship's: the head says YOU DIED.
+static func crew_death(cause: String) -> bool:
+	return CREW_DEATHS.has(cause) or cause.begins_with("shot:")
+
+
+## `shooter` = side word and name of who shot you, "" when they have left.
+static func crew_death_words(cause: String, shooter := "") -> String:
+	if cause.begins_with("shot:"):
+		return ("shot by " + shooter) if shooter != "" else "shot"
+	return str(CREW_DEATHS.get(cause, ""))
+
+
 ## The head line of every death screen: what happened and why.
 static func death_head(ship_lives: bool, why: String) -> String:
 	var head := "YOU DIED" if ship_lives else "YOUR SHIP WAS DESTROYED"
@@ -2411,6 +2479,8 @@ static func death_head(ship_lives: bool, why: String) -> String:
 
 func _death_cause(me: Dictionary) -> String:
 	var cause := str(me.get("cause", ""))
+	if crew_death(cause):
+		return crew_death_words(cause, _shooter_name(cause, me))
 	var killer: Node = null
 	# The last shooter counts only for a weapon death (or none on record):
 	# after a fight, a star must not be blamed on the last pirate.
@@ -2419,8 +2489,24 @@ func _death_cause(me: Dictionary) -> String:
 	return death_cause(cause, _side_name(killer, me) if killer else "")
 
 
+## "RED Dana" for the crew member who shot you, "" if they are gone.
+func _shooter_name(cause: String, me: Dictionary) -> String:
+	var peer := int(cause.get_slice(":", 1))
+	if not cause.begins_with("shot:") or not Net.players.has(peer) or not arena.crew.has(peer):
+		return ""
+	var t := int(arena.crew[peer].get("team", 0))
+	return "%s %s" % ["ally" if t == int(me.get("team", -1)) else str(Clarity.TEAM_NAMES[t % 4]), str(Net.players[peer])]
+
+
 static func incoming_shown(dead: bool, text: String) -> String:
 	return "" if dead else text
+
+
+## The notice's top, moved below `block` when it would touch it.
+static func notice_below(top: float, x: float, w: float, h: float, block: Rect2) -> float:
+	if block.size.x > 0.0 and block.grow(6.0).intersects(Rect2(x, top, w, h)):
+		return block.end.y + 8.0
+	return top
 
 
 ## Where the INCOMING line goes: centred at its usual height; when a window
@@ -2493,10 +2579,6 @@ func _place_incoming() -> void:
 	# The label is 700 wide, its words centred in it.
 	_incoming.position = Vector2(at.x + w / 2.0 - 350.0, at.y)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
-
-
-func _respawn_line(_me: Dictionary, wait: float, ship_lives: bool) -> String:
-	return (_respawn_how(ship_lives, null) % ceili(wait)) if wait > 0.0 else "Waiting for a free seat..."
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).

@@ -855,11 +855,13 @@ var _names_frame := -1
 ## locked TARGET plate stays darker so it still stands out). Free place:
 ## above, below, right, left of the bracket; never over the HUD, a mark or
 ## another ship's name.
-func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int) -> void:
+func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int, ship: Node = null) -> void:
 	if Engine.get_process_frames() != _names_frame:
 		_names_frame = Engine.get_process_frames()
 		_names_placed.clear()
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var sm := _station_mark(ship)
+	var mw := StationMark.width(size) if not sm.is_empty() else 0.0
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + mw
 	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
 		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
 	for at in tries:
@@ -872,8 +874,34 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
 		# white, its heavier bracket and the word TARGET, not plate strength.
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
-		_label(font, at, text, col, size)
+		_label(font, at + Vector2(mw, 0), text, col, size)
+		if mw > 0.0:
+			StationMark.draw(self, at, size, col, sm[0], sm[1])
 		return
+
+
+## Your crew went for its medbay: the tile is declared, or one of yours is
+## aboard. Until then the window does not point at it.
+func _knows_medbay(s: Node) -> bool:
+	if mine.target_id == s.ship_id and mine.target_module >= 0 and mine.target_module < s.types.size() \
+			and Defs.family(s.types[mine.target_module]) in Respawn.STATIONS:
+		return true
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.get("walk", 0) == s.ship_id and c.team == mine.team and float(c.get("dead", 0.0)) <= 0.0:
+			return true
+	return false
+
+
+## [state, alpha] of the clone-cockpit mark before a ship's name, or [].
+func _station_mark(s: Node, off_screen := false) -> Array:
+	if s == null:
+		return []
+	var a := 1.0 if off_screen else StationMark.alpha(_tile_px(0, s))
+	if a <= 0.0:
+		return []
+	var st := StationMark.state(arena, s)
+	return [st, a] if st != "" else []
 
 
 ## A part label that is skipped when it would overlap one already drawn.
@@ -932,7 +960,7 @@ func _brackets(font: Font) -> void:
 		var n := cards.find(s)
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
-		_mark_label(font, p, r, "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
+		_mark_label(font, p, r, "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14, s)
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), Clarity.strength(s))
 
 
@@ -1116,7 +1144,9 @@ func _simple_marks(font: Font) -> void:
 				if me_p != null:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
 				var tt := "TARGET  %s  %d m" % [s.display_name(), dist]
-				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+				var sm := _station_mark(s)
+				var mw := StationMark.width(20) if not sm.is_empty() else 0.0
+				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + mw
 				var lp := p + Vector2(-r, -r - 10)
 				# The bracket and the place its name wants, for panels that
 				# must keep off the target (the ship bar's pointing plate).
@@ -1161,19 +1191,23 @@ func _simple_marks(font: Font) -> void:
 				# On a dark plate: an edge alone is weak over a bright sky.
 				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
 				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
-				_label(font, lp, tt, TARGET_COL, 20)
+				_label(font, lp + Vector2(mw, 0), tt, TARGET_COL, 20)
+				if mw > 0.0:
+					StationMark.draw(self, lp, 20, TARGET_COL, sm[0], sm[1])
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 				Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
 				Clarity.target_at = p
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
 			elif s.team != mine.team:
-				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14)
+				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14, s)
 			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
-				_label(font, p + Vector2(r + 6, 6), "FIRING AT YOU", Color(1, 1, 1, 0.5 + 0.5 * pulse), 15)
+				# Placed like a name, after the names: beside the bracket it was
+				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
+				_mark_label(font, p, r, "FIRING AT YOU", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15)
 		else:
 			# Off screen: an arrow on the edge pointing at it.
 			var c := _rects[0].get_center()
@@ -1182,7 +1216,9 @@ func _simple_marks(font: Font) -> void:
 			var txt := ("TARGET %s %d m" % [s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
 			var named: bool = is_t or s.team != mine.team
 			var fsz := 18 if is_t else 13
-			var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+			var sm := _station_mark(s, true)
+			var mw := StationMark.width(fsz) if not sm.is_empty() else 0.0
+			var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + mw
 			# Arrow and plate together find a free place (QA r16: two attackers'
 			# names overprinted each other under the weapon bar): along the
 			# edge first, then a little inward. One plate per ship, never on a
@@ -1196,7 +1232,9 @@ func _simple_marks(font: Font) -> void:
 				_names_placed.append(pr)
 				Clarity.add_mark(pr)
 				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
-				_label(font, lp, txt, col, fsz)
+				_label(font, lp + Vector2(mw, 0), txt, col, fsz)
+				if mw > 0.0:
+					StationMark.draw(self, lp, fsz, col, sm[0], sm[1])
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 
@@ -1232,6 +1270,10 @@ func _simple_card(font: Font) -> void:
 		_label(font, hr.position + Vector2(12, 54), lw, Color(1, 1, 1, 0.9), lfs)
 	elif s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
+	# Where its crew comes back (vision 23 Dec): a thing to aim at.
+	var sl := StationMark.line(arena, s, _knows_medbay(s))
+	if sl != "" and s.team != mine.team:
+		_label(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), sl, Color(1, 1, 1, 0.9), 14)
 	_ship_parts(1, s, font)
 	_you_marker(1, s, font)
 	_aim_lines(1, s, font)
@@ -1254,7 +1296,7 @@ func _own_header(font: Font) -> void:
 
 const PART_ICONS := [
 	["HULL", ""], ["Cockpit", "icon_helm"], ["Reactor", "icon_reactor"], ["Thrusters", "icon_engine"], ["Guns", "icon_laser"],
-	["Shield", "icon_shield"], ["PD", "icon_pd"], ["Jump", "icon_jump"], ["Clone bay", "icon_clone"]]
+	["Shield", "icon_shield"], ["PD", "icon_pd"], ["Jump", "icon_jump"], ["Medbay", "icon_medbay"]]
 var _icon_tex := {}
 
 
@@ -1629,8 +1671,21 @@ func _shooters(font: Font) -> void:
 		var s = arena.ships.get(id)
 		if s and cards.find(s) < 0:
 			names.append(s.display_name())
+	if "--shot-also-firing" in OS.get_cmdline_user_args():
+		names = ["Shuttle Mosquito"]   # dev still
 	if not names.is_empty():
-		_label(font, Vector2(24, controller._globe.size.y + 40.0), "ALSO FIRING AT YOU: " + ", ".join(names), Color(1.0, 0.3, 0.2), 18)
+		_also_firing(font, names)
+
+
+## On a plate, and a HUD block: distance labels and edge arrows step off it
+## (QA r18b: "Prospector 663 m" was printed through it).
+func _also_firing(font: Font, names: Array) -> void:
+	var text := "ALSO FIRING AT YOU: " + ", ".join(names)
+	var at := Vector2(24, controller._globe.size.y + 40.0)
+	var plate := Rect2(at + Vector2(-8, -20), Vector2(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0, 28))
+	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+	_label(font, at, text, Color(1.0, 0.3, 0.2), 18)
+	Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 
 
 ## Top-left: top-down radar of everything within 400 m. Stems show height.

@@ -1,0 +1,159 @@
+extends "res://scripts/dev/systems_test.gd"
+## Review stills / clip of the respawn stations (crew thread, 23 Dec).
+##   -- --offline --galaxy --seed=7 --pirates=0 --bots=0 --respawn-shots=DIR
+## You and two crewmates die aboard a Vanguard in a fight 3 km from the
+## Outpost; then the same on a Ranger (clone cockpit). The fight itself is
+## staged (foe_hit_t held fresh); every wait is the game's own, only skipped
+## ahead between stills. --respawn-clip: no stills, runs through at game speed.
+
+var _dir := ""
+var _own: Node
+var _fight := false
+var _clip := "--respawn-clip" in OS.get_cmdline_user_args()
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--respawn-shots="):
+			_dir = a.trim_prefix("--respawn-shots=")
+	_go()
+
+
+func _physics_process(_d: float) -> void:
+	if is_instance_valid(_own):
+		_own.set_meta("last_fire", -100.0)
+		_own.set_meta("foe_hit_t", Defs.game_time() if _fight else -100.0)
+		for id in arena.ships:   # another ship of ours in its own fight: the greyed row
+			if arena.ships[id].design_name == "Dart" and arena.ships[id].team == 0:
+				arena.ships[id].set_meta("foe_hit_t", Defs.game_time())
+
+
+func _wait(s: float) -> void:
+	await get_tree().create_timer(s, true, true).timeout
+
+
+func _still(n: String) -> void:
+	if _clip:
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_dir, n])
+	print("[respawn] ", n, "  ", Respawn.plate(arena, 1) if arena.crew[1].dead > 0.0 else "awake")
+
+
+func _key(k: Key) -> void:
+	for down in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = k
+		ev.physical_keycode = k
+		ev.pressed = down
+		Input.parse_input_event(ev)
+	await _wait(0.6)
+
+
+## The head's time, moved on (stills only).
+func _skip_to(left: float) -> void:
+	if arena._respawn_lines.has(_own.ship_id):
+		arena._respawn_lines[_own.ship_id].left = left
+	await _wait(0.7)
+
+
+func _crew_up(design: String) -> void:
+	var base = arena.match_rules.home_base(0)
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	var at: Vector3 = base.global_position + Vector3(0, 60, 3000)
+	arena._spawner.spawn({"id": id, "team": 0, "design": design, "design_data": DesignLib.get_design(design), "slot": 0,
+		"pos": at, "yaw": 0.0, "sys": arena.galaxy.ship_system(base)})
+	_own = arena.ships[id]
+	await _wait(1.0)
+	arena._put_in_seat(1, id, "helm")
+	for p in [901, 902]:
+		arena.crew[p] = {"team": 0, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "last_ship": id}
+	arena._sync_crew.rpc(arena.crew)
+
+
+func _stations(hp: float) -> void:
+	for i in _own.types.size():
+		if Defs.family(_own.types[i]) in Respawn.STATIONS:
+			_own.hp[i] = hp
+
+
+func _die(cause: String, others: Array = []) -> void:
+	for p in others:
+		arena._kill(p, "room_hit")
+	if not others.is_empty():
+		await _wait(1.0)
+	arena._kill(1, cause)
+	arena._sync_crew.rpc(arena.crew)
+
+
+## --respawn-part=line | wake | menu | clone: one part per run (they can run
+## side by side); without it all four.
+func _go() -> void:
+	var part := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--respawn-part="):
+			part = a.trim_prefix("--respawn-part=")
+	await _wait(3.0)
+	if part in ["", "line"]:
+		await _crew_up("Vanguard")
+		_fight = true
+		await _wait(0.5)
+		await _die("room_hit", [901])
+		await _wait(4.0)
+		await _still("01_second_in_line")
+		await _key(KEY_R)
+		await _still("02_picker_in_fight")
+		await _key(KEY_R)
+		_stations(0.0)
+		await _wait(1.0)
+		await _still("03_medbay_broken")
+	if part in ["", "wake"]:
+		await _crew_up("Vanguard")
+		_fight = true
+		await _die("fire")
+		await _wait(4.0)
+		await _skip_to(14.0)
+		await _still("04_you_are_next")
+		await _skip_to(1.0)
+		await _wait(2.5)
+		await _still("05_awake_in_the_medbay")
+	if part == "clip":
+		# The whole wait in one take; the line's time is moved on twice so it
+		# fits half a minute (never the last 6 s of either wake).
+		await _crew_up("Vanguard")
+		_fight = true
+		await _wait(0.5)
+		await _die("room_hit", [901])
+		await _wait(6.0)
+		await _skip_to(6.0)
+		await _wait(8.0)
+		await _skip_to(7.0)
+		await _wait(11.0)
+	if part in ["", "menu"]:
+		await _crew_up("Vanguard")
+		_fight = true
+		for c in arena.find_children("*", "CanvasLayer", true, false):
+			if c is GameMenu:
+				c.open()
+				await _wait(0.5)
+				await _still("06_menu_in_a_fight")
+				_fight = false
+				await _wait(0.5)
+				await _still("07_menu_out_of_a_fight")
+				c.close()
+		await _die("left")
+		await _wait(1.5)
+		await _still("08_respawn_elsewhere")
+	if part in ["", "clone"]:
+		await _crew_up("Lancer")
+		_fight = true
+		await _die("fire", [901])
+		await _wait(4.0)
+		await _still("09_clone_cockpit_line")
+		await _skip_to(1.0)
+		await _wait(2.5)
+		await _skip_to(1.0)
+		await _wait(2.5)
+		await _still("10_awake_at_the_cockpit")
+	get_tree().quit(0)
