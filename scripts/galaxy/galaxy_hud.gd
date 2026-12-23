@@ -395,6 +395,21 @@ func _draw_compass(vs: Vector2) -> void:
 	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
 
 
+## A Core on foot, in the reader's own words: the carrier, their team, the
+## team that is losing it, everyone else.
+func _on_foot_line(t: int, team: int, c: Dictionary) -> String:
+	var tn: String = Clarity.TEAM_NAMES[t % 4]
+	var peer: int = int(c.get("peer", 0))
+	if peer == multiplayer.get_unique_id():
+		return ("YOU CARRY YOUR CORE" if t == team else "YOU CARRY THE %s CORE" % tn) + ": to an outer room or a hole, with your ship close"
+	var by: int = int(arena.crew.get(peer, {}).get("team", -1))
+	if by == team:
+		return ("YOUR CORE" if t == team else "%s CORE" % tn) + " is on foot with your crew: cover them, bring a ship close"
+	if t == team:
+		return "YOUR CORE taken by a boarder: stop them inside the Outpost"
+	return "%s CORE taken by a boarder" % tn
+
+
 func _draw_status(vs: Vector2) -> void:
 	var team := _my_team()
 	var sys: Dictionary = galaxy.system(galaxy.view_system)
@@ -433,7 +448,7 @@ func _draw_status(vs: Vector2) -> void:
 			"captured":
 				txt = "%s CORE held by %s" % [tn, Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
-				txt = "%s CORE taken by a boarder: stop them before they reach a dock" % tn
+				txt = _on_foot_line(int(t), team, c)
 			"broken":
 				txt = "%s CORE broke" % tn
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
