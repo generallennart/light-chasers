@@ -19,6 +19,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Alexander Kopeikin - Black Metal | dry hard metal impact with rust debris 20.wav |
 | GDC 2016 | Alexander Kopeikin - Black Metal | dry rusty metal impact with collapse 08.wav |
 | GDC 2016 | Alexander Kopeikin - Black Metal | heavy sheet metal low groan 13.wav |
+| GDC 2018 | RZ Post - The Creepy Door | Creepy Door, Metal,Door,Medium,Impact_01.wav |
 | GDC 2016 | Bottle Rocket Fx - Impact Collection | Impact_Boom_Distorted_02.wav |
 | GDC 2016 | Fascinated Sound - The Gun Locker SFX Pack | Automatic Cannon - MK44 - 03 - Single Shot with Report 03.wav |
 | GDC 2017 | Alexander Kopeikin - Black Metal | dry hard sheet metal movement 05.wav |
@@ -211,3 +212,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [522690](https://freesound.org/s/522690/) | julianmateo_ | Electricity, Arcs, Sparks, long | jump |
 | [438494](https://freesound.org/s/438494/) | craigsmith | G32-10-Massive Electrical Discharges | jump |
 | [644035](https://freesound.org/s/644035/) | Szntndr | kontaktorok (contactors) | jump |
+| [685765](https://freesound.org/s/685765/) | J3TTF | Blocked Vacuum Cleaner + Rundown (Henry Hoover) | jump lost |
+| [644245](https://freesound.org/s/644245/) | fractionalist | Steel Spring Bear Trap | hook bite |
+| [386197](https://freesound.org/s/386197/) | ldezem | Leg vise - Hit | hook bite |
+| [351430](https://freesound.org/s/351430/) | Kinoton | Neon Lamp, Switch On, Hum | tractor grab |
+| [188063](https://freesound.org/s/188063/) | skinnytecboy | Lift Door bangs.wav | door broken |

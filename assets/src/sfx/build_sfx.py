@@ -550,3 +550,20 @@ out("jump_arrive", [[L(F("j", 438494), start=14.4, dur=2.0, hp=60, fout=1.0, sna
 # Emergency spin-up pulse (own ship and every crew within ~600 m; the game quickens them over the 25 s):
 # a short heavy discharge with a sub thump - a rhythm of throbs, unlike the gate charge's steady crackle.
 out("jump_pulse", [[L(F("j", 438494), start=s, dur=0.5, hp=80, fout=0.3, snap=True, notch=(150.0, 298.0, 450.0)), SUB(36, dur=0.45, gain=-6, fout=0.3, snap=True)] for s in (0.35, 1.5)], tilt=(0.4, 0.6))   # 0.95 dropped: 4 dB louder than the others and humming (vision: takes within ~2 dB)
+# ---- Answers to what a crew just did (vision 2026-12-23) --------------------------------------
+# Emergency jump LOST (heard by every crew within ~600 m: "you stopped it"): the breaker trips (contactor 644035),
+# the arcs sputter out (522690, the charge bed's own source) and a big motor runs down (685765, a vacuum cleaner
+# switched off). Falls and dies: no crack and no sub punch, those mean a jump that worked.
+out("jump_lost", [[L(F("j", 644035), start=s - 0.02, dur=0.35, pitch=0.7, hp=120, fout=0.2, notch=(1113.0, 1143.0, 1175.0)),
+    L(F("j", 522690), start=a, at=0.03, dur=1.3, hp=250, lp=8000, gain=-3, env=[(0, 1), (0.25, 0.7), (0.3, 0.15), (0.45, 0.6), (0.6, 0.1), (0.8, 0.35), (1.3, 0.0)]),
+    L(F("ev", 685765), start=6.2, at=0.02, dur=2.4, pitch=1.4, hp=70, lp=1400, gain=-2, fin=0.02, fout=0.9, env=[(0, 1), (0.8, 0.7), (2.4, 0.0)])]
+    for s, a in ((1.1, 12.0), (2.16, 30.0))], tilt=(0.5, 0.6))
+# A hook biting into a hull tile: steel jaws snapping shut (644245, a bear trap), a vise arm hit (386197), a heavy thud (640204).
+out("hook_bite", [[L(F("ev", 644245), start=s, dur=0.5, pitch=p, hp=150, lp=3500, fout=0.2, snap=True, notch=n), L(F("ev", 386197), at=0.01, dur=0.5, pitch=p * 0.7, lp=2800, gain=-4, fout=0.3, snap=True),
+    L(F("m", 640204), start=0.15, at=0.01, dur=0.7, pitch=p, gain=-3, fout=0.45, snap=True)] for s, p, n in ((0.7, 0.8, (749.0, 1283.0, 1303.0, 4831.0)), (3.98, 0.7, (987.0, 1122.0, 4229.0)))], tilt=(0.4, 0.6))
+# Tractor beam taking hold: a big neon lamp striking (351430: ballast thunk and flicker), slowed, with a soft low thump. Energy, no metal clank.
+out("tractor_grab", [[L(F("ev", 351430), start=0.25, dur=1.3, pitch=p, hp=60, lp=5000, fout=0.6, snap=True, notch=tuple(k * p for k in (246.0, 250.0, 254.0, 299.0))),
+    SUB(40, dur=0.6, gain=-6, fout=0.4, snap=True)] for p in (0.65, 0.58)], tilt=(0.4, 0.6))
+# A ship door giving way to boarders (inside): someone breaking out through a metal door (188063), an old metal door hit, metal tearing (35279).
+out("door_broken", [[L(F("ev", 188063), start=s, dur=0.9, pitch=0.85, fout=0.5, snap=True), L(S("Creepy Door, Metal,Door,Medium,Impact_01"), start=c, at=0.02, dur=1.0, pitch=0.8, gain=-3, fout=0.6, snap=True),
+    L(F("h", 35279), at=0.05, dur=0.6, pitch=0.7, hp=250, gain=-5, fout=0.35, snap=True)] for s, c in ((1.3, 0.0), (6.7, 3.2))], tilt=(0.4, 0.6))

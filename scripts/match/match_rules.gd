@@ -1674,7 +1674,15 @@ func _jump_clip(ship: Node, cam: Camera3D, gate: Vector3, out: Vector3) -> void:
 	other.set_meta("test_helm", {"pilot": 1, "ejump": 1})
 	await follow.call(0.5, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
 	print("JUMPCLIP other emergency: charge %.3f kind %d note '%s' at %d m" % [other.jump_charge, other.jump_kind, other.jump_note, int(other.global_position.distance_to(ship.global_position))])
-	if "--clip-fight" in OS.get_cmdline_user_args():
+	if "--clip-lost" in OS.get_cmdline_user_args():
+		# A hit on the other ship's drive stops its emergency charge.
+		await follow.call(8.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+		for i in other.types.size():
+			if int(Defs.MODULES[other.types[i]].get("jump", 0)) > 0:
+				other._hurt(i, 5.0, arena)
+				break
+		await follow.call(4.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+	elif "--clip-fight" in OS.get_cmdline_user_args():
 		# Both ships "fire" (their guns' real Sfx.weapon sounds, +2 dB for yours)
 		# every 2.3 s: the pulses must be findable between the volleys.
 		var tf := 0.0

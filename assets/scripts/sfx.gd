@@ -2,7 +2,7 @@ class_name Sfx
 ## Sound effects (assets/sfx/*.wav): recorded library sounds (CC0 / CC BY, see
 ## assets/LICENSES.md), layered and levelled by assets/src/sfx/build_sfx.py.
 ##
-##   Sfx.play("cannon_fire", world_pos)       3D one-shot
+##   Sfx.play("hook_bite", world_pos)         3D one-shot
 ##   Sfx.ui("ui_volley_ready")                flat (HUD) one-shot
 ##   Sfx.loop("fire_loop", node)              looping 3D sound on a node
 ##
@@ -13,7 +13,7 @@ const DIR := "res://assets/sfx/"
 const MAX_VOICES := 6
 ## Per sound: base volume (dB) and how far it carries (unit size, metres).
 const MIX := {
-	"laser_fire": [-6.0, 60.0], "cannon_fire": [-2.0, 90.0], "rocket_launch": [-4.0, 80.0],
+	"laser_fire": [-6.0, 60.0], "rocket_launch": [-4.0, 80.0],
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
@@ -41,6 +41,8 @@ const MIX := {
 	"cruise_charge": [-4.0, 40.0], "cruise_engage": [-6.0, 40.0], "cruise_wind": [-7.0, 40.0],
 	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
+	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
+	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-5.0, 60.0], "door_broken": [-4.0, 14.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -48,7 +50,7 @@ static var enabled := true
 ## (0 = not at all, 1 = through a thick hull). Space is film-style audible.
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
-const INSIDE := ["door", "door_close", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
+const INSIDE := ["door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
 	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop"]
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"

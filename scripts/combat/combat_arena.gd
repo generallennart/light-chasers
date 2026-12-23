@@ -3673,6 +3673,30 @@ func _boost_sounds() -> void:
 	_hook_strain_sound(mine)
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
+	_grab_sounds()
+
+
+## A hook biting and a tractor taking hold, heard near where it happens
+## (synced hook_on / tractor_on, so every crew close by hears them).
+func _grab_sounds() -> void:
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s):
+			continue
+		var hook: String = s.hook_on if s.alive else ""
+		var beam: String = s.tractor_on if s.alive else ""
+		# A ship first seen with a line already on (joining a match) makes no sound.
+		if hook != "" and str(s.get_meta("snd_hook", hook)) != hook:
+			var bit := hook.split(":")
+			var o = ships.get(int(bit[1])) if bit.size() == 3 else null
+			if o != null and is_instance_valid(o) and int(bit[2]) < o.types.size():
+				_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)
+		if beam != "" and str(s.get_meta("snd_beam", beam)) != beam:
+			var end = ShipSystems.tractor_end_pos(s, self)
+			if end != null:
+				_play_near("tractor_grab", end, 0.04, null)
+		s.set_meta("snd_hook", hook)
+		s.set_meta("snd_beam", beam)
 
 
 ## Your own ship's cruise (synced cruise_state 0 off, 1 charging, 2 cruising,
@@ -3776,6 +3800,10 @@ func _jump_sounds(mine: int) -> void:
 		if s == null or not is_instance_valid(s) or not ("jump_kind" in s):
 			continue
 		var c: float = s.jump_charge if s.alive else 0.0
+		# Stopped by a hit or a tether (not cancelled, not gone): every crew near hears it die.
+		if c <= 0.0 and s.alive and float(s.get_meta("snd_jc", 0.0)) > 0.0 and str(s.jump_note).begins_with("Emergency jump lost"):
+			_play_near("jump_lost", s.global_position, 0.03, s, JUMP_HEAR)
+		s.set_meta("snd_jc", c)
 		var bed = s.get_meta("snd_jbed") if s.has_meta("snd_jbed") else null
 		if c <= 0.0:
 			if bed != null:
