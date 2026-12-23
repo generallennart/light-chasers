@@ -628,7 +628,7 @@ func can_rebuild(s: Node, i: int, by_team := -1) -> bool:
 		return false
 	if Hulk.is_wreck(s):
 		return _wreck_rebuild(s, i, by_team, false)
-	if _rebuild_paid.has(Vector2i(s.ship_id, i)):
+	if _is_paid(Vector2i(s.ship_id, i)):
 		return true
 	var cost := EconDefs.part_cost(s.types[i])
 	if is_base(s):
@@ -669,7 +669,7 @@ func _wreck_payers(s: Node, team: int) -> Array:
 ## up. A part once paid stays paid, whoever paid it (B4).
 func _wreck_rebuild(s: Node, i: int, team: int, pay: bool) -> bool:
 	var key := Vector2i(s.ship_id, i)
-	if _rebuild_paid.has(key):
+	if _is_paid(key):
 		return true
 	if team < 0:
 		return false
@@ -690,6 +690,13 @@ func _wreck_rebuild(s: Node, i: int, team: int, pay: bool) -> bool:
 		_count(team, "wreck_spent", EconDefs.value_of(rebuild_cost(s, i, team)))
 		_rebuild_paid[key] = true
 	return true
+
+
+## Host: the live list. Clients: the snapshot's, so their label is as true.
+func _is_paid(key: Vector2i) -> bool:
+	if multiplayer.is_server():
+		return _rebuild_paid.has(key)
+	return view != null and key in view.snap.get("paid", [])
 
 
 func _clear_paid() -> void:
@@ -1523,6 +1530,6 @@ func _snapshot() -> Dictionary:
 	var mend := {}
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
-	return {"t": time, "mend": mend, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {}}
