@@ -642,7 +642,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			# The asteroid belt band round the star (art's look; its far specks
 			# are visual only, the real rocks are its mining pockets).
 			if DisplayServer.get_name() != "headless":
-				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi)
+				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi, s)
 				root.add_child(belt)
 				if belts:
 					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies

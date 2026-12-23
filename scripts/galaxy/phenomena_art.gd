@@ -10,6 +10,7 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
+const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
 const RAD_ZONE_LINE := "RADIATION ZONE · drains shields, then hurts crew"
 const RAD_ZONE_NAME := "RADIATION ZONE"
 ## A belt's one name and its world line (label, map word; vision: one name
@@ -19,11 +20,11 @@ static func belt_line(f: Dictionary) -> String:
 	if f.get("burn", false):
 		return "BURNING DISC · burns you, cruise crawls, streams are clear"
 	if f.get("disc_ring", false):
-		return "ROCK RING · boulders, cruise crawls, gaps are faster"
+		return "ROCK RING · boulders, cruise crawls, openings are faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
 	if f.get("stand", false) and not f.has("shards"):
-		return "ASTEROID BELT · cruise crawls, gaps are faster"
+		return "ASTEROID BELT · cruise crawls, openings are faster"
 	if f.has("arcs") or f.has("shards"):
 		# "dense ferrite": the most pockets of any type (30-40) and ferrite
 		# 8 of its 9 material shares (system_types "shattered").
@@ -1420,7 +1421,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(belt)
 			# Under the belt, off the planet from any side (v0.15 review: the label
 			# sat across the world it circles).
-			n.add_child(label("RADIATION BELT · hurts crew, drains shields", Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
+			n.add_child(label(RAD_BELT_LINE, Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
 
@@ -2033,7 +2034,7 @@ const BELT_BAND := preload("res://assets/shaders/belt_band.gdshader")
 ## width). Reads as a wide band from arrival: three thin stacked dust sheets
 ## (some thickness when seen low) plus far rock specks with a pixel floor,
 ## denser in clumps. The specks fade up close, where the real rocks are.
-static func belt(f: Dictionary, seed := 0) -> Node3D:
+static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 	var n := Node3D.new()
 	n.name = "Belt"
 	var inner := float(f.inner)
@@ -2152,7 +2153,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.
-		n.add_child(RingField.make(f, seed))
+		n.add_child(RingField.make(f, seed, sys))
 	return n
 
 
