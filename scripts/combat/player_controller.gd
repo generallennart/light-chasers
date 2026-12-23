@@ -2097,7 +2097,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_t = 0.0
 			_hold_t += delta
 			var what: String = Interior.part_name(ship.types[use.module])
-			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR"}.get(use.do, "USING")
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR", "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	_hold_key = ""
@@ -2177,6 +2177,29 @@ func _on_pod_bay() -> bool:
 	return false
 
 
+## How well a hand shot along `fwd` from `eye` is on a body (its middle at
+## `at`): near the line of sight as before, and any line that goes through
+## the figure itself counts as on it, so a shot seen to pass through a broad
+## shoulder close by never misses (vision, 23 Dec). wide = metres from the
+## middle to the shoulder.
+static func aim_on(eye: Vector3, fwd: Vector3, at: Vector3, up: Vector3, wide: float, high := 0.9) -> float:
+	var to := at - eye
+	var dot := to.normalized().dot(fwd)
+	var along := to.dot(fwd)
+	if along <= 0.0:
+		return dot
+	var off := fwd * along - to
+	var rise := off.dot(up)
+	if absf(rise) <= high and (off - up * rise).length() <= wide:
+		return maxf(dot, 0.98)
+	return dot
+
+
+## Shoulder of a crew figure from its middle, a hand's width of margin on top.
+static func shoulder(race: String) -> float:
+	return CrewArt.GIRTH.get(race, CrewArt.GIRTH.human).x + 0.1
+
+
 func _fire_pistol() -> void:
 	var me := _my()
 	var best := 0
@@ -2187,7 +2210,7 @@ func _fire_pistol() -> void:
 		if c.team != me.team and c.walk == me.walk and arena.avatar_pos.has(p):
 			var ship = arena.ships[me.walk]
 			var world: Vector3 = ship.interior.global_transform * (arena.avatar_pos[p][1] as Vector3)
-			var d := (world - _camera.global_position).normalized().dot(fwd)
+			var d := aim_on(_camera.global_position, fwd, world, ship.interior.global_basis.y.normalized(), shoulder(str(c.get("race", ""))))
 			if d > best_dot and Interior.line_of_sight(ship, _walk_pos, arena.avatar_pos[p][1]):
 				best_dot = d
 				best = p
@@ -2200,12 +2223,22 @@ func _fire_pistol() -> void:
 				continue
 			var fig = m.get("drone")
 			if fig != null and fig.visible and m.get("drone_live", false):
-				var d2: float = (fig.global_position + Vector3(0, 0.8, 0) - _camera.global_position).normalized().dot(fwd)
+				var d2 := aim_on(_camera.global_position, fwd, fig.global_position + Vector3(0, 0.8, 0), ws.interior.global_basis.y.normalized(), 0.5)
 				var seat_at := Interior.tile_center(Interior.seat_tile(ws, str(m.get("seat", ""))))
 				if d2 > best_dot and Interior.line_of_sight(ws, _walk_pos, seat_at):
 					best_dot = d2
 					drone = str(m.get("seat", ""))
-	if drone != "":
+	var bay := -1
+	if ws != null and ws.team != me.get("team", -1):
+		for i: int in ws.house_drones:
+			var at: Vector3 = ws.house_drones[i].at
+			var d3 := aim_on(_camera.global_position, fwd, ws.interior.global_transform * at, ws.interior.global_basis.y.normalized(), 0.5)
+			if d3 > best_dot and Interior.line_of_sight(ws, _walk_pos, at):
+				best_dot = d3
+				bay = i
+	if bay >= 0:
+		_call("shoot_bay_drone", [ws.ship_id, bay])
+	elif drone != "":
 		_call("shoot_drone", [ws.ship_id, drone])
 	elif best != 0:
 		_call("shoot_crew", [best])

@@ -734,6 +734,7 @@ func _rearm_at_dock(s: Node) -> void:
 			if s.load_ammo(i, 1) < 1:
 				break
 			team_pay(s.team, cost)
+	BayDrones.refill(s, team_can_pay.bind(s.team), team_pay.bind(s.team))
 
 
 ## Spare rounds a dock puts into this ship's hold: {"shell": n, "rocket": n}.

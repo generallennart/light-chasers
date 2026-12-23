@@ -1,6 +1,7 @@
 extends Node
 ## Dev: stills of what a race does that can be seen, from the real rules.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Ranger --enemy-ship=Vanguard --race-shots=DIR
+## [--race-figures=rock,mantis,...]: only those races standing about in your ship.
 ## seal: the Crystal's closed medbay from the corridor; sense: the Slug's sight.
 
 var arena: Node
@@ -30,6 +31,11 @@ func _go() -> void:
 		await _wait(0.2)
 	await _wait(6.0)
 	var s: Node = arena.ships[arena.crew[1].ship]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--race-figures="):
+			await _figures(s, a.get_slice("=", 1).split(","))
+			get_tree().quit()
+			return
 	var foe: Node = null
 	for id in arena.ships:
 		if arena.ships[id].team != s.team:
@@ -123,3 +129,47 @@ func _go() -> void:
 			await _wait(0.5)
 			await _still("race_match")
 	get_tree().quit()
+
+
+## You are each race once, in the room with a medbay; the others stand round.
+func _figures(s: Node, races: PackedStringArray) -> void:
+	var bed: int = maxi(s.types.find("medbay"), 0)
+	var at: Vector3 = ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[bed]))
+	arena._put_on_foot(1, s.ship_id, at)
+	for k in races.size():
+		Skill.become(arena, 1, races[k])
+		for j in races.size() - 1:
+			var id := 9500 + j
+			arena.crew[id] = {"team": s.team, "ship": s.ship_id, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}, "race": races[(k + j + 1) % races.size()]}
+			arena.avatar_pos[id] = [s.ship_id, at + Vector3(-1.3 + 1.3 * j, 0, -1.5 - 0.3 * (j % 2)), [0.0, 2.6, -1.2][j % 3], ""]
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(2.5)
+		await _still("figures_" + races[k])
+	# As close as a body gets: back to a shut door, back to a wall, turning.
+	var way := []
+	for i in s.types.size():
+		for w in RoomSeal.ways(s, i):
+			if way.is_empty() and w[0].y == w[1].y:
+				way = w
+	var a: Vector3 = ShipInterior.tile_center(way[0])
+	var b: Vector3 = ShipInterior.tile_center(way[1])
+	var out := (b - a).normalized()
+	for j in races.size() - 1:
+		arena.avatar_pos[9500 + j] = [s.ship_id, a + Vector3(0, -50, 0), 0.0, ""]
+	for r in ["slug", "crystal", "rock"]:
+		if not r in races:
+			continue
+		Skill.become(arena, 1, r)
+		s.doors[Doorways.key(way[0], way[1])] = ShipInterior.DOOR_CLOSED
+		for k in 3:
+			var at_door := (a + b) * 0.5 + out * (ShipInterior.BODY_R if k == 0 else 1.0)
+			if k > 0:   # turning on the spot beside the corridor's wall
+				at_door = (a + b) * 0.5 + out * ShipInterior.BODY_R + out.cross(Vector3.UP) * 0.8
+			arena._put_on_foot(1, s.ship_id, at_door)
+			arena.controller._walk_yaw = atan2(-out.x, -out.z) + [0.0, 0.0, 0.8][k]
+			arena.controller._face_yaw = arena.controller._walk_yaw
+			await _wait(1.5)
+			await _still("close_%s_%s" % [r, ["door", "wall", "wall_turned"][k]])
+	for j in races.size() - 1:
+		arena.crew.erase(9500 + j)
+		arena.avatar_pos.erase(9500 + j)

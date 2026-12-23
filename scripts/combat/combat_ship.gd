@@ -134,6 +134,9 @@ var air_eaters: Dictionary = {}
 var worn: Dictionary = {}
 var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
 var seal_left: Dictionary = {}    # {part: seconds}
+## {door key: game time} when somebody last walked out through that wall, on
+## every peer, for its picture: the wall itself never opens (RoomSeal.note).
+var seal_out: Dictionary = {}
 var wearing := false   # what hurts right now is the system itself
 var door_work: Dictionary = {}   # the second value is how fast (Skill), or false
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
@@ -811,7 +814,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":house_drones", ":drone_rack"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1579,6 +1582,9 @@ var manned_seats := PackedStringArray()
 ## Seats whose drone (bot crew body) was killed, synced: those seats run no
 ## bot any more (capture route B; arena.shoot_drone).
 var drones_down := PackedStringArray()
+## Drones walking aboard and the bodies left per drone bay, synced: BayDrones.
+var house_drones := {}
+var drone_rack := {}
 
 
 ## After cruise ends, nothing kept a ship at cruise speed except slow damping,
@@ -1911,6 +1917,11 @@ func assign_control() -> void:
 		# The station a player physically mans keeps working (vision knob).
 		for i in types.size():
 			if hp[i] > 0.0 and seat_of[i] in manned_seats:
+				online[i] = 1
+	if not helm_manned and crew_aboard > 0:
+		# Everybody up and fighting a fire: the drones inside still help (vision).
+		for i in types.size():
+			if hp[i] > 0.0 and Defs.MODULES[types[i]].get("bay", "") in ["mend", "watch"]:
 				online[i] = 1
 	cp_used = used
 	var bits := PackedByteArray()

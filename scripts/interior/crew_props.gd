@@ -27,6 +27,9 @@ static func held_count(c: Dictionary) -> int:
 	return maxi(1, ceili(float(it.get("n", 1.0)) / maxf(Items.per_hand(kind), 0.0001) - 0.001))
 
 
+const PILE_H := 0.62   # m, below the head
+const PILE_D := 0.36   # m behind the back
+
 ## A pile of n props (n > 1), stacked so every load is visible: two side by
 ## side, then the next layer on top.
 static func make_stack(kind: String, n: int) -> Node3D:
@@ -37,13 +40,24 @@ static func make_stack(kind: String, n: int) -> Node3D:
 	var box := _aabb(first, Transform3D.IDENTITY)
 	var w: float = clampf(box.size.x, 0.12, 0.6) + 0.03
 	var h: float = clampf(box.size.y, 0.12, 0.6) + 0.02
+	var d: float = clampf(box.size.z, 0.12, 0.6) + 0.01
+	# More than four stand two deep (a Zoltan's eight): the head above the load
+	# tells the race, so a pile never grows over it.
+	var deep := 2 if n > 4 else 1
 	for k in n:
 		var p := first if k == 0 else make(kind)
 		var col := k % 2
-		var row := k / 2
+		var row := k / (2 * deep)
 		var cols := mini(2, n)
-		p.position = Vector3((col - (cols - 1) * 0.5) * w, row * h, 0.0)
+		p.position = Vector3((col - (cols - 1) * 0.5) * w, row * h, (k / 2 % deep) * d)
 		root.add_child(p)
+	# Big loads are packed smaller, so that crew and pile fit one block (each
+	# prop, not the root: a socket resets the root's transform).
+	var rows := ceilf(float(n) / (2 * deep))
+	var k_in := minf(1.0, minf(PILE_H / (rows * h), PILE_D / (deep * d) if deep > 1 else 1.0))
+	for p: Node3D in root.get_children():
+		p.position *= k_in
+		p.scale *= k_in
 	return root
 
 
