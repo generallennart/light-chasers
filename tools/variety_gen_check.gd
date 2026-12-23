@@ -39,6 +39,12 @@ func _init() -> void:
 			print("PROGRESS seed %d fails %d" % [seed, fails])
 		if g.systems.size() >= 3 and g.get("cool", []).is_empty():
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
+		# Fair ore: fields (rich ones double) and what the rocks hold.
+		var own: Array = g.systems.filter(func(s): return not s.homes.is_empty())
+		for what in [["fields", Gen.home_ore], ["ore", Gen.home_yield]]:
+			var got: Array = own.map(what[1])
+			if got.size() >= 2 and float(got.max()) > float(got.min()) * Gen.HOME_ORE * 1.01:
+				print("FAIL seed %d homes differ in %s: %s" % [seed, what[0], got]); fails += 1
 		# Vision (fair homes): same obstacle, equal clear route first gate -> Outpost.
 		var hl: Array = []
 		for hs in g.systems:
