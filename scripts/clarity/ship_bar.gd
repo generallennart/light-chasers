@@ -1190,6 +1190,13 @@ func _no_spares(what: String) -> bool:
 	return Storage.current.count(_ship, "rocket" if what == "missiles" else "shell") < 1.0
 
 
+## Whether a dock (or the skirmish start) would give this ship such rounds.
+func _could_carry(what: String) -> bool:
+	var kind := "rocket" if what == "missiles" else "shell"
+	var want: Dictionary = Economy.current.spares_for(_ship) if Economy.current != null else Storage.current.stock_targets(_ship)
+	return float(want.get(kind, 0.0)) >= 1.0
+
+
 ## What to do about it: a base's dock loads more; without one there is none.
 func _spares_hint() -> String:
 	return "dock at your base for more" if Economy.current != null else "what is in the guns is all you have"
@@ -1287,7 +1294,7 @@ func _sys_lines(g: Dictionary) -> Array:
 		var fetch: String = ("fetch a battery at the %s" % src) if what == "battery" else ("carry %s from a storage room" % what)
 		var spare: bool = not _no_spares(what)
 		if not spare:
-			fetch = "none aboard" + (", dock at your base for more" if Economy.current != null else "")
+			fetch = "none aboard" + (", dock at your base" if Economy.current != null else "")
 		var noun: String = "Batteries" if what == "battery" else what.capitalize()
 		if c[2] == c[3]:
 			out.append(["NO %s: %s" % [what.to_upper(), fetch], BAD.lightened(0.3)])
@@ -1297,7 +1304,10 @@ func _sys_lines(g: Dictionary) -> Array:
 			var low: bool = g.low > 0 and c[0] * 3 <= c[1]
 			out.append(["%s: %d of %d shots%s" % [noun, c[0], c[1], (", low: " + fetch) if low and spare else ""], WARN if low else Color(1, 1, 1, 0.8)])
 			if not spare:
-				out.append(["NO SPARE %s: %s" % [what.to_upper(), _spares_hint()], WARN])
+				if _could_carry(what):
+					out.append(["NO SPARE %s: %s" % [what.to_upper(), _spares_hint()], WARN])
+				else:
+					out.append(["No spare %s: %s" % [what, "hold kept for ore" if "mining" in _ship.types else "no storage room for them"], Color(1, 1, 1, 0.8)])
 	return out
 
 

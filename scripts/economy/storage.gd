@@ -442,8 +442,64 @@ func stock_default(ship: Node) -> void:
 		put(ship, kind, want[kind])
 
 
-## The spare rounds a ship should carry: {"shell": n, "rocket": n}, as far as
-## its storage rooms (counted as if empty) allow. Docks fill up to this too.
+## Seconds until the first gun of this kind has emptied its magazine.
+static func runs_dry(ship: Node, kind: String) -> float:
+	var t := INF
+	for i in ship.types.size():
+		if Supply.ammo_kind(ship.types[i]) == kind and not ship.ghost[i]:
+			t = minf(t, Supply.capacity(ship.types[i]) * float(Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon].charge))
+	return t
+
+
+## Rooms of n that spare rounds may take in a match with cargo: half of them,
+## and always one left free (G: a room holds one kind; vision 23 Dec).
+static func round_rooms(n: int) -> int:
+	return mini(ceili(n / 2.0), n - 1) if n > 1 else 0
+
+
+## What a dock loads, {"shell": n, "rocket": n}: one kind per room, the kind
+## whose guns run dry first gets the first room. A one-room ship gets none.
+func dock_targets(ship: Node) -> Dictionary:
+	var zs := zones(ship)
+	var may := round_rooms(zs.size())
+	var need := {}
+	for kind in ["shell", "rocket"]:
+		var n := stock_need(ship, kind)
+		if n > 0:
+			need[kind] = n
+	if may == 0 or need.is_empty():
+		return {}
+	var kinds: Array = need.keys()
+	kinds.sort_custom(func(a, b): return runs_dry(ship, a) < runs_dry(ship, b))
+	var rooms := {}
+	for r in may:
+		# First a room for each kind, then more for the one furthest from enough.
+		var pick := ""
+		var least := 1.0
+		for kind in kinds:
+			var got: float = rooms.get(kind, 0) * int(zs[r].squares) * Items.per_square(kind) / float(need[kind])
+			if got < least:
+				least = got
+				pick = kind
+		if pick == "":
+			break
+		rooms[pick] = rooms.get(pick, 0) + 1
+	# Rooms fill in the order of Items.ORDER: shells take the first ones.
+	var out := {}
+	var at := 0
+	for kind in ["shell", "rocket"]:
+		if not rooms.has(kind):
+			continue
+		var sq := 0
+		for k in rooms[kind]:
+			sq += int(zs[at].squares)
+			at += 1
+		out[kind] = float(mini(sq * Items.per_square(kind), need[kind]))
+	return out
+
+
+## The spare rounds a ship starts a skirmish with (no cargo there, so the
+## whole hold may be used): {"shell": n, "rocket": n}.
 func stock_targets(ship: Node) -> Dictionary:
 	var shells := stock_need(ship, "shell")
 	var rockets := stock_need(ship, "rocket")

@@ -137,22 +137,23 @@ func _dock_load_checks(miner: Node) -> void:
 	var keep: Dictionary = st.store(b.ship_id).duplicate()
 	var s = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, 300, 0), 0.0)]
 	st.store(s.ship_id).clear()
-	var want: Dictionary = st.stock_targets(s)
+	var want: Dictionary = st.dock_targets(s)
 	econ.set_materials(b, {"ferrite": 1500, "volatiles": 600})
 	var before := EconDefs.value_of(econ.team_refined(0))
 	for k in 60:
 		econ._load_hold(s, 1.0)
 	var got: Array = s.get_meta("dock_load")
 	var paid := before - EconDefs.value_of(econ.team_refined(0))
-	_check(st.count(s, "shell") == want.shell and st.count(s, "rocket") == want.rocket and absf(paid - got[2]) < 1.0 and paid > 0.0,
-		"the dock fills a Vanguard's hold: %s" % Economy.load_line([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, got]))
+	var worth := EconDefs.design_value(s.design)
+	_check(st.count(s, "shell") == want.get("shell", 0.0) and st.count(s, "rocket") == want.get("rocket", 0.0) and absf(paid - EconDefs.value_of(got[2])) < 1.0 and paid > 0.0 and paid <= worth * EconDefs.SPARES_SHARE + 1.0,
+		"the dock fills a Vanguard's hold: %s %d, ship %d" % [Economy.load_words(got)[0], int(paid), int(worth)])
 	st.store(s.ship_id).clear()
 	s.remove_meta("dock_load")
-	econ.set_materials(b, {"ferrite": 500, "volatiles": 100})
+	econ.set_materials(b, {"ferrite": 420, "volatiles": 100})
 	for k in 60:
 		econ._load_hold(s, 1.0)
 	var left := EconDefs.value_of(econ.team_refined(0))
-	_check(left >= EconDefs.DOCK_RESERVE and left < EconDefs.DOCK_RESERVE + 60.0, "a poor store keeps its reserve (%d left): %s" % [int(left), Economy.load_line([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, s.get_meta("dock_load")])])
+	_check(left >= EconDefs.DOCK_RESERVE and left < EconDefs.DOCK_RESERVE + 30.0 and Economy.load_words(s.get_meta("dock_load"))[2], "a poor store keeps its reserve (%d left)" % int(left))
 	econ._load_hold(miner, 5.0)
 	_check(st.count(miner, "shell") == 0.0, "a miner's hold stays free for ore")
 	st.store(s.ship_id).clear()

@@ -161,6 +161,8 @@ const DOCK_RANGE := 100.0
 ## leaves in the team's store (more than a Dart costs).
 const DOCK_ROUNDS_PER_S := 1.0
 const DOCK_RESERVE := 600
+## A full load of spares costs at most this share of the ship's value.
+const SPARES_SHARE := 0.15
 const UNLOAD_RATE := 40.0          # units per second moved from a docked ship
 ## Refined units per second per refinery tile on a base. The bible's Outpost
 ## does 2/s; with three tiles a team of four farmers is not throttled.

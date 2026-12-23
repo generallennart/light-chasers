@@ -615,9 +615,31 @@ func _rearm_at_dock(s: Node) -> void:
 			team_pay(s.team, cost)
 
 
-## Material price of one spare round of a kind for this ship: the average of
-## its guns, weighted by how fast each fires (a deck cannon's shell costs more).
-static func spare_cost(s: Node, kind: String) -> Dictionary:
+## Spare rounds a dock puts into this ship's hold: {"shell": n, "rocket": n}.
+## A miner carries none, its hold is for ore. Same on every peer.
+func spares_for(s: Node) -> Dictionary:
+	return {} if "mining" in s.types else store().dock_targets(s)
+
+
+## Material price of one spare round of a kind for this ship: what its guns'
+## rounds cost, averaged by how fast each fires, but cheap bulk: a full load
+## costs at most SPARES_SHARE of the ship's own value (vision 23 Dec).
+func spare_cost(s: Node, kind: String) -> Dictionary:
+	var want := spares_for(s)
+	var full := 0.0
+	for k in want:
+		full += want[k] * EconDefs.value_of(_gun_round_cost(s, k))
+	var out := _gun_round_cost(s, kind)
+	if full > 0.0:
+		if not s.has_meta("design_value"):
+			s.set_meta("design_value", EconDefs.design_value(s.design))
+		var f := minf(1.0, EconDefs.SPARES_SHARE * float(s.get_meta("design_value")) / full)
+		for m in out:
+			out[m] *= f
+	return out
+
+
+static func _gun_round_cost(s: Node, kind: String) -> Dictionary:
 	var sum := 0.0
 	var out := {}
 	for t in s.types:
@@ -630,53 +652,47 @@ static func spare_cost(s: Node, kind: String) -> Dictionary:
 	return out
 
 
-## The dock fills the hold with spare rounds for about 3 minutes of fire,
-## paid per round, once the guns are full (vision 23 Dec: before, nothing in a
-## galaxy match ever put a round into a hold). The team keeps DOCK_RESERVE for
-## its ships, and a miner's hold stays free for ore.
-## Meta "dock_load": [shells, missiles, value paid, 1 = the store is too low].
+## The dock fills the hold with spare rounds, paid per round, once the guns
+## are full (vision 23 Dec: before, nothing in a galaxy match ever put a round
+## into a hold). The team keeps DOCK_RESERVE for its next ship.
+## Meta "dock_load": [shells, missiles, {material: paid}, 1 = store too low].
 func _load_hold(s: Node, delta: float) -> void:
-	if "mining" in s.types:
+	var want := spares_for(s)
+	if want.is_empty():
 		return
-	var got: Array = s.get_meta("dock_load", [0.0, 0.0, 0.0, 0])
+	var got: Array = s.get_meta("dock_load", [0, 0, {}, 0])
 	var due: float = float(s.get_meta("dock_load_due", 0.0)) + EconDefs.DOCK_ROUNDS_PER_S * delta
-	var want: Dictionary = store().stock_targets(s)
-	var poor := 0
+	got[3] = 0
 	for kind in want:
 		var cost := spare_cost(s, kind)
-		if cost.is_empty():
-			continue
-		while store().count(s, kind) + 1.0 <= want[kind] + 0.001 and store().room_for(s, kind) >= 1.0:
-			var keep := EconDefs.value_of(team_refined(s.team)) - EconDefs.value_of(cost)
-			if keep < EconDefs.DOCK_RESERVE or not team_can_pay(s.team, cost):
-				poor = 1
+		while not cost.is_empty() and store().count(s, kind) + 1.0 <= want[kind] + 0.001 and store().room_for(s, kind) >= 1.0:
+			if EconDefs.value_of(team_refined(s.team)) - EconDefs.value_of(cost) < EconDefs.DOCK_RESERVE or not team_can_pay(s.team, cost):
+				got[3] = 1
 				break
 			if due < 1.0:
 				break
 			due -= 1.0
 			team_pay(s.team, cost)
 			store().put(s, kind, 1.0)
-			got[0 if kind == "shell" else 1] += 1.0
-			got[2] += EconDefs.value_of(cost)
-	got[3] = poor
+			got[0 if kind == "shell" else 1] += 1
+			EconDefs.add_to(got[2], cost)
 	s.set_meta("dock_load_due", minf(due, 1.0))
 	s.set_meta("dock_load", got)
 
 
-## The dock line about spare rounds, or "" (e = this ship's snapshot entry).
-static func load_line(e: Array) -> String:
-	var got: Array = e[13] if e.size() > 13 else []
+## The dock line about spare rounds: [words, {material: paid} to show after
+## them, true = trouble], or [] when there is nothing to say.
+static func load_words(got: Array) -> Array:
 	if got.is_empty():
-		return ""
-	var bits := []
-	if got[0] > 0.0:
-		bits.append("%d shell%s" % [int(got[0]), "" if int(got[0]) == 1 else "s"])
-	if got[1] > 0.0:
-		bits.append("%d missile%s" % [int(got[1]), "" if int(got[1]) == 1 else "s"])
-	var out := "Loaded %s: %d" % [" and ".join(bits), roundi(got[2])] if not bits.is_empty() else ""
+		return []
 	if got[3]:
-		out += ("   " if out != "" else "") + "No more spare rounds: the store keeps its last %d" % EconDefs.DOCK_RESERVE
-	return out
+		return ["Store too low for spare rounds (keeps %d for a new ship)" % EconDefs.DOCK_RESERVE, {}, true]
+	var bits := []
+	if got[0] > 0:
+		bits.append("%d spare shell%s" % [got[0], "" if got[0] == 1 else "s"])
+	if got[1] > 0:
+		bits.append("%d spare missile%s" % [got[1], "" if got[1] == 1 else "s"])
+	return [] if bits.is_empty() else [" and ".join(bits) + " loaded for", got[2], false]
 
 
 func ammo_summary(s: Node) -> Vector2i:
