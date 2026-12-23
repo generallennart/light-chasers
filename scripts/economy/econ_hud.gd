@@ -529,11 +529,46 @@ func _draw_rock_name(s: Node3D) -> void:
 	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
 	words += "  %d m" % int(d)
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	var p := cam.unproject_position(from + nose * maxf(from.distance_to(at), 1.0)) + Vector2(64, -36)
+	# Beside the aim, on a side where no star or world lies behind the name
+	# (clarity: a plain name must not lie on another body). It stays there as
+	# long as it can, so it does not hop.
+	var aim := cam.unproject_position(from + nose * maxf(from.distance_to(at), 1.0))
+	var spots := [Vector2(64, -36), Vector2(-64 - w, -36), Vector2(64, 30), Vector2(-64 - w, 30), Vector2(-w * 0.5, -80)]
+	var discs := _body_discs(cam)
+	var free := func(k: int) -> bool:
+		var r := Rect2(aim + spots[k] + Vector2(-6, -16), Vector2(w + 12, 22))
+		return not discs.any(func(d): return Galaxy.disc_hits(d, r))
+	if not free.call(_rock_name_spot):
+		for k in spots.size():
+			if free.call(k):
+				_rock_name_spot = k
+				break
+	var p: Vector2 = aim + spots[_rock_name_spot]
 	var box := Rect2(p + Vector2(-6, -16), Vector2(w + 12, 22))
 	Clarity.add_block(box)   # region labels step clear
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
 	_text(p, words, TEXT, 15)
+
+
+var _rock_name_spot := 0
+
+## Stars and worlds on screen, as boxes round their discs.
+func _body_discs(cam: Camera3D) -> Array[Rect2]:
+	var g = econ().arena.get("galaxy")
+	if g == null or g.phenomena == null:
+		return []
+	var pc = econ().arena.controller
+	var out: Array[Rect2] = g._star_discs(cam, pc._split if pc != null and pc._split_on() else null)
+	var sy: Dictionary = g.system(g.view_system)
+	for pl in sy.planets:
+		var c: Vector3 = sy.offset + GalaxyGen.planet_pos(pl, g.phenomena.clock())
+		if cam.is_position_behind(c):
+			continue
+		var at := cam.unproject_position(c)
+		var edge := cam.unproject_position(c + cam.global_basis.y * float(pl[1]))
+		var px := at.distance_to(edge)
+		out.append(Rect2(at - Vector2(px, px), Vector2(px, px) * 2.0))
+	return out
 
 
 ## A world marker: diamond + label + distance on screen; an arrow on a ring
