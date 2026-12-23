@@ -332,7 +332,6 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		if total <= 0.01:
 			return false
 		var fade := lerpf(1.0, EconDefs.WRECK_FADE_TO, clampf((time - w.born) / EconDefs.WRECK_LIFE, 0.0, 1.0))
-		fade *= salvage_rate(ship.team, w.team)
 		var share := minf(1.0, value / total)
 		# Cosmoteer: the laser cuts pieces loose; they float free as
 		# salvage pickups that collectors (or crew on EVA) bring aboard.
@@ -340,7 +339,7 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		for m in w.pool:
 			var take: float = w.pool[m] * share
 			w.pool[m] -= take
-			loose[m] = loose.get(m, 0.0) + take * fade
+			loose[m] = loose.get(m, 0.0) + take * fade * wreck_rate(ship.team, w, m)
 			if loose[m] >= EconDefs.SALVAGE_PICKUP or w.pool[m] <= 0.01:
 				var n: float = loose[m]
 				loose[m] = 0.0
@@ -785,6 +784,16 @@ func request_print(design_name: String) -> void:
 	order_print(c.team, design_name, peer)
 
 
+## Share of a wreck's material m a salvager gets back. Hull and parts pay by
+## who built the ship; cargo and loaded ammo by who owned it when it died
+## (vision 2026-12-23: a captor's own ore must not shrink for a reason nobody
+## can see). The two are cut in proportion, so the mix stays the same however
+## much was already taken.
+func wreck_rate(salvager_team: int, w: Dictionary, m: String) -> float:
+	return lerpf(salvage_rate(salvager_team, w.team), salvage_rate(salvager_team, int(w.get("cargo_team", w.team))),
+		float(w.get("cargo_part", {}).get(m, 0.0)))
+
+
 ## The team that built a ship, however often it changed hands. Its wreck pays
 ## by this team, so nobody takes a ship to scrap it at the own-wreck rate.
 static func builder_team(s: Node) -> int:
@@ -1169,13 +1178,20 @@ func on_ship_destroyed(s: Node) -> void:
 		return
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
-		if s.ghost[i] == 1:
-			continue
-		EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
-		if EconDefs.AMMO.has(s.types[i]):
+		if s.ghost[i] != 1 and EconDefs.AMMO.has(s.types[i]):
 			EconDefs.add_to(pool, EconDefs.AMMO[s.types[i]].cost, Supply.shots_left(s, i).x)
+	var cargo := pool.duplicate()
+	for i in s.types.size():
+		if s.ghost[i] != 1:
+			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
 	_count(s.team, "lost", EconDefs.design_value(s.design))
-	add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
+	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
+	if builder_team(s) != s.team:
+		var part := {}
+		for m in cargo:
+			part[m] = float(cargo[m]) / maxf(float(pool[m]), 0.001)
+		wrecks[wid]["cargo_team"] = s.team
+		wrecks[wid]["cargo_part"] = part
 	mining_off.erase(s.ship_id)
 	parked.erase(s.ship_id)
 
