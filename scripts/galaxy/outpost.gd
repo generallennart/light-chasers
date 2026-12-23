@@ -32,7 +32,7 @@ const SYSTEMS_HP := 2.5
 
 ## A base is wrecked below this share of its hull (ships: 0.35): a raid that
 ## only came for the vault must not end the whole base (vision 23 Dec).
-const WRECKED_BELOW := 0.15
+const WRECKED_BELOW := 0.08
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
