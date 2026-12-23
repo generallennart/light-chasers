@@ -12,6 +12,7 @@ const Interior := preload("res://scripts/interior/interior.gd")
 
 const SPEED := 5.0          # m/s relative to the nearest ship (or still space)
 const ACCEL := 2.5          # m/s^2: suit thrusters are weak
+const CARRY_RANGE := 600.0  # m from the hull: a ship that jumps takes you along
 const AIR_SECS := 90.0      # suit air
 const CHOKE_DAMAGE := 20.0  # per second once the air is gone
 const ENTER_DIST := 3.5     # m from a hatch / hole to get in

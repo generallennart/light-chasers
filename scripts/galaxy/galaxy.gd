@@ -1536,6 +1536,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
+	var old_xf: Transform3D = ship.global_transform
 	place(ship, to, arrive)
 	# Face inward from where place() really put the ship (system-local
 	# coordinates); a gate at the centre or a straight-up lane has no usable
@@ -1548,6 +1549,7 @@ func on_jump(ship: Node, to := -1) -> void:
 		ship.global_basis = Basis.looking_at(face.normalized(), up)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
+	_carry_along(ship, old_xf, from)   # crew on a spacewalk at the hull, as through a wormhole
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
 	_jump_flash.rpc(old_pos, arrive)
 	if arena.get("match_rules"):
@@ -2591,7 +2593,7 @@ static func _touches_leaders(r: Rect2, lines: Array) -> bool:
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to
 ## the hull), or they were left 20+ km behind with no way back.
-const CARRY_RANGE := 600.0
+const CARRY_RANGE := Eva.CARRY_RANGE
 ## `from_sys`: the system the ship left (space-local: only suits there come
 ## along, and they take the ship's new system). -1 = any.
 func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:

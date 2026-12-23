@@ -104,23 +104,45 @@ static func step(arena: Node, e: Dictionary, delta: float) -> bool:
 	return true
 
 
-## The one line for the suit's HUD: what R does here, or why it does not.
+## How many hurt plates are in reach of a suit at `at`.
+static func hurt_near(s: Node, at: Vector3) -> int:
+	var local: Vector3 = s.global_transform.affine_inverse() * at
+	var n := 0
+	for i in s.types.size():
+		if (s.ghost[i] or s.hp[i] < s.max_hp[i]) and _off(s, i, local) <= REACH and Defs.family(s.types[i]) in ShipInterior.STRUCTURE:
+			n += 1
+	return n
+
+
+static func part_word(s: Node, i: int) -> String:
+	match Defs.family(s.types[i]):
+		"hull":
+			return "plate"
+		"armor":
+			return "armor"
+	return ShipInterior.part_name(s.types[i]).to_lower()
+
+
+## The words of the R row on a spacewalk: what R does here, or why it does not.
+## A row with no key to press starts in capitals.
 static func line(job: Dictionary, holding: bool) -> String:
 	if job.is_empty():
 		return ""
 	var s: Node = job.ship
-	var name: String = "HULL PLATE" if Defs.family(s.types[job.part]) == "hull" else ("ARMOR" if Defs.family(s.types[job.part]) == "armor" else ShipInterior.part_name(s.types[job.part]))
+	var name := part_word(s, job.part)
 	match job.why:
 		"inside":
-			return "INSIDE JOB: the %s is mended from within" % name
+			return "INSIDE JOB   the %s is mended from within" % name.to_upper()
 		"hot":
-			return "TOO HOT OUT HERE: leave the sun or stay behind a shield"
+			return "TOO HOT OUT HERE   leave the sun or stay behind a shield"
 		"fight":
-			return "This %s is gone: rebuild it after the fight" % name
+			return "GONE   rebuild this %s after the fight" % name
 		"material":
-			return "This %s is gone: rebuilding needs material aboard" % name
+			return "GONE   rebuilding this %s needs material aboard" % name
 		"moving":
-			return "HOLDING ON: no work while the ship boosts" if holding else ""
+			return "HOLD ON   the ship is boosting"
 	if holding:
-		return "MENDING THE %s, %d times as fast as inside" % [name, roundi(Defs.OUTSIDE_MEND)]
-	return "Hold {fix}: MEND THE %s (%d times as fast as inside)" % [name, roundi(Defs.OUTSIDE_MEND)]
+		return "%s the %s" % ["rebuilding" if s.ghost[job.part] else "mending", name]
+	if s.ghost[job.part]:
+		return "rebuild the %s (costs parts)" % name
+	return "mend the %s   %d%%" % [name, roundi(100.0 * s.hp[job.part] / maxf(s.max_hp[job.part], 1.0))]

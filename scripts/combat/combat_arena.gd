@@ -308,6 +308,10 @@ func _ready() -> void:
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
 		add_child(md)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--outside-guard")):
+		var og: Node = load("res://scripts/dev/outside_guard.gd").new()
+		og.arena = self
+		add_child(og)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-shots=")):
 		var wk: Node = load("res://scripts/dev/wreck_shots.gd").new()
 		wk.arena = self
@@ -804,7 +808,12 @@ func on_jump(ship: Node, target: int) -> void:
 		galaxy.on_jump(ship, target)
 	else:
 		# Scenario fights have no galaxy: a short hop forward.
-		ship.global_position += -ship.global_basis.z * Defs.JUMP_FAKE_DISTANCE
+		var hop: Vector3 = -ship.global_basis.z * Defs.JUMP_FAKE_DISTANCE
+		for peer in evas:   # as in the galaxy: whoever is at the hull comes along
+			if (evas[peer].pos as Vector3).distance_to(ship.global_position) <= Eva.CARRY_RANGE + ship.radius:
+				evas[peer].pos += hop
+				evas[peer].erase("frame")
+		ship.global_position += hop
 
 
 func cruise_mult(ship: Node) -> float:
@@ -2216,6 +2225,7 @@ func eva_start(peer: int, pos: Vector3, vel: Vector3, from: Node = null) -> void
 	c.ship = 0
 	c.seat = ""
 	c["eva"] = true
+	c["out_of"] = from.ship_id if from != null and from.team == c.team else 0   # whose crew is told
 	avatar_pos.erase(peer)
 	var sys := -1
 	if galaxy:

@@ -110,7 +110,13 @@ func _draw() -> void:
 			label = "%s  %s  %d m" % [Clarity.target_word(s), s.display_name(), roundi(shown)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
+		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
+			continue   # you touch it: nothing to fly to
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
+
+	# Crew of yours on this hull: seen through it, so the pilot knows where.
+	if my_ship and me.get("seat", "") != "":
+		Outside.signs(self, func(w): return null if cam.is_position_behind(w) else cam.unproject_position(w), Rect2(Vector2.ZERO, size), arena, my_ship)
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
 	if my_ship:
@@ -405,25 +411,11 @@ func _draw_eva_job(cam: Camera3D, font: Font) -> void:
 	draw_string(font, Vector2(r.end.x + 8.0, r.end.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 
 
-## Spacewalk (vision: people are most lost there): suit air as a bar under
-## the status lines, and your own nearest hatch marked in the world, with an
+## Spacewalk (vision: people are most lost there): your own nearest hatch marked in the world, with an
 ## edge arrow when it is off screen. Pale blue = yours, like the health ramp.
 func _draw_eva(cam: Camera3D, font: Font) -> void:
 	var own := Color("8ccbff")
-	var hud: Control = controller.get("_hud")
-	var top := 100.0
-	if hud != null and hud.visible:
-		top = hud.get_global_rect().end.y + 8.0
-	var frac := clampf(controller.eva_air / Eva.AIR_SECS, 0.0, 1.0)
-	var low: bool = controller.eva_air <= 20.0
-	var bar := Rect2(24.0, top, 220.0, 12.0)
 	var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
-	draw_rect(bar.grow(3.0), Color(0.02, 0.03, 0.06, 0.82))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), Color("d55e00").lerp(Color("f0e442"), pulse) if low else own)
-	draw_rect(bar, Color(1, 1, 1, 0.8), false, 1.0)
-	draw_string_outline(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
-	draw_string(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0e442") if low else Color.WHITE)
-	Clarity.add_block(bar.grow(4.0).expand(Vector2(bar.end.x + 80.0, bar.end.y)))
 	_draw_eva_job(cam, font)
 	if controller.eva_home == null:
 		return
@@ -446,6 +438,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 		var lp := p + Vector2(r + 8.0, 5.0)
 		if lp.x + lw > size.x - 8.0 or Clarity.under_hud(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))):
 			lp = p + Vector2(-r - 8.0 - lw, 5.0)
+		draw_rect(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), Color(0.02, 0.03, 0.06, 0.8))
 		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
 		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
 		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
@@ -478,6 +471,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	var tp := Vector2(at.x - lw * 0.5, at.y - signf(d.y) * 34.0 + 5.0)
 	if absf(d.x) > absf(d.y):
 		tp = Vector2(at.x - 22.0 - lw if d.x > 0.0 else at.x + 22.0, at.y + 5.0)
+	draw_rect(Rect2(tp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), Color(0.02, 0.03, 0.06, 0.8))
 	draw_string_outline(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
 	draw_string(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
 	# Taken ground: other edge arrows and their names keep off it, and the

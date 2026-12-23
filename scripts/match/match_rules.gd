@@ -2700,6 +2700,22 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
+	# Guard (HUD, 23 Dec): a jump takes along who is at the hull on a spacewalk
+	# (the pilot's row promises it) and leaves who is farther off.
+	var hx := [ship.global_transform, int(ship.system), ship.velocity]
+	for near in [true, false]:
+		if Economy.current:   # the guard's jumps cost the ship nothing
+			Economy.current.jumps_left[ship.ship_id] = int(Economy.current.jumps_left.get(ship.ship_id, 0)) + 1
+		arena.evas[9901] = {"pos": ship.global_position + Vector3(0, 0, ship.radius + Eva.CARRY_RANGE * (0.1 if near else 1.1)), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 60.0, "team": 0, "sys": hx[1], "from": ship.ship_id}
+		galaxy.on_jump(ship, galaxy.system(hx[1]).links[0])
+		var along: bool = int(arena.evas[9901].sys) == int(ship.system) and (arena.evas[9901].pos as Vector3).distance_to(ship.global_position) < ship.radius + 100.0
+		var jumped: bool = int(ship.system) != hx[1]
+		arena.evas.erase(9901)
+		galaxy.place(ship, hx[1], hx[0].origin)
+		ship.global_basis = hx[0].basis
+		ship.velocity = hx[2]
+		if not jumped or along != near:
+			return fail.call("a jump (%s) %s a suit %s the hull" % [jumped, "took along" if along else "left", "at" if near else "far from"])
 	# Guard (HUD, 23 Dec): a wreck is on a team's map while its sensors see it,
 	# whoever owned it, never as a contact, and not remembered.
 	for ws in arena.ships.values():

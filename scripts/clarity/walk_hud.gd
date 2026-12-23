@@ -74,7 +74,8 @@ func _process(delta: float) -> void:
 	var info: Dictionary = controller.walk_info
 	var me: Dictionary = controller.my()
 	_seated = me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.compact()
-	visible = (_seated or (me.get("walk", 0) != 0 and not info.is_empty() and Clarity.compact())) and not Clarity.map_open
+	_outside = me.get("eva", false) and Engine.get_process_frames() - controller.eva_frame <= 2
+	visible = (_seated or _outside or (me.get("walk", 0) != 0 and not info.is_empty() and Clarity.compact())) and not Clarity.map_open
 	if visible:
 		queue_redraw()
 	var walking := visible and not _seated
@@ -92,7 +93,15 @@ static func plural(n: int, one: String, many: String) -> String:
 	return "%d %s" % [n, one if n == 1 else many]
 
 
+var _outside := false
+var rows_drawn := []   # guard, drills: [words, rect] of every key row on screen
+
+
 func _draw() -> void:
+	rows_drawn.clear()
+	if _outside:
+		_draw_outside()
+		return
 	if _seated:
 		_draw_seated()
 		return
@@ -218,6 +227,48 @@ func _draw() -> void:
 	for k in range(acts.size() - 1, -1, -1):
 		var a: Array = acts[k]
 		_action(vs.x * 0.5, by, a[0], a[1], k == plain0, lo, hi)
+		by -= 32.0
+
+
+## On a spacewalk: air top left, keys bottom centre, the same places and forms
+## as inside (vision, 23 Dec: R means the same thing in and out).
+func _draw_outside() -> void:
+	_room_air = 100.0
+	var vs := get_viewport_rect().size
+	var air: float = controller.eva_air
+	var low := air <= Outside.LOW
+	var at := Vector2(18.0, 14.0 + Clarity.top_reserved)
+	var title := "OUTSIDE   any shot close by kills"
+	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var plate := Rect2(at - Vector2(8.0, 4.0), Vector2(tw + 16.0, 54.0))
+	draw_style_box(_plate_box(), plate)
+	Clarity.add_block(plate)
+	Clarity.top_plate = plate
+	Clarity.top_plate_frame = Engine.get_process_frames()
+	_text(at + Vector2(0, 16.0), title, 18, Color(0.85, 0.93, 1.0))
+	_bar(at + Vector2(0, 26.0), "SUIT AIR", air / Eva.AIR_SECS, Color("8ccbff"), low)
+	_text(at + Vector2(176.0, 40.0), "%d s" % ceili(air), 15, Color("f0e442") if low else Color.WHITE)
+	# What saves your life stands where the eye is, large, at INCOMING's height
+	# (vision, 23 Dec, on RUN), not among the keys.
+	if low:
+		var words: String = controller.GET_BACK
+		var fs := 34
+		var ww := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var r := Rect2((vs.x - ww - 84.0) / 2.0, controller.INCOMING_Y, ww + 84.0, 56.0)
+		draw_rect(r, DANGER_PLATE)
+		draw_rect(r, COL.fire, false, 3.0)
+		var m := r.position + Vector2(36.0, 30.0)
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -20), m + Vector2(20, 15), m + Vector2(-20, 15)]), COL.fire)
+		draw_line(m + Vector2(0, -8), m + Vector2(0, 5), Color.BLACK, 4.5)
+		draw_circle(m + Vector2(0, 10.5), 2.6, Color.BLACK)
+		draw_string_outline(_font, r.position + Vector2(68.0, 40.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
+		draw_string(_font, r.position + Vector2(68.0, 40.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		rows_drawn.append([words, r])
+		Clarity.add_block(r)
+	var acts: Array = controller.eva_acts
+	var by := vs.y - 22.0
+	for k in range(acts.size() - 1, -1, -1):
+		_action(vs.x * 0.5, by, acts[k][0], acts[k][1], k == 0, 8.0, vs.x - 8.0)
 		by -= 32.0
 
 
@@ -398,7 +449,7 @@ const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
 
 
 static func is_danger_row(what: String) -> bool:
-	return what.begins_with("PUT OUT THE FIRE")
+	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("TOO HOT OUT HERE")
 
 
 static func is_fix_row(key: String) -> bool:
@@ -459,6 +510,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 			draw_texture_rect(_tex.fire, Rect2(bg.position + Vector2(6, 5), Vector2(21, 21)), false, Color.WHITE)
 	else:
 		draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
+	rows_drawn.append([what, bg])
 	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
 	for i in segs.size():

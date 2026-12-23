@@ -610,6 +610,7 @@ var _jump_at := -10.0
 
 ## The SHIFT entry's words this frame (guards read it).
 static var shift_words := ""
+static var space_words := ""
 var _shift_flash := -10.0
 var _space_flash := -10.0
 var _force_charge := "--shot-jump-charge" in OS.get_cmdline_user_args()
@@ -688,6 +689,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
 		whites.append([shift, cw])
+	# Somebody on the hull: said, never blocked (vision, 23 Dec).
+	var out_there := Outside.out_words(arena, ship)
+	if out_there != "":
+		for w in whites:
+			if w[0] == shift:
+				w[1] = str(w[1]).get_slice(" (", 0) + "   " + out_there
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -750,6 +757,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Away from a gate the key is always the held one, allowed or
 				# not (vision 23 Dec: SPACE here, HOLD SPACE everywhere else).
 				greys.append(["HOLD " + space, "no jump: " + _no_jump_words(why)])
+	var behind := Outside.left_words(arena, ship)
+	if behind != "":
+		for w in whites:
+			if str(w[0]).ends_with(space) and not str(w[1]).begins_with("cancel"):
+				w[1] = str(w[1]).get_slice(" (", 0) + "   " + behind
+	space_words = ""
+	for e in whites + greys:
+		if str(e[0]).ends_with(space):
+			space_words = str(e[1])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()

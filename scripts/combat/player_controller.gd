@@ -66,6 +66,10 @@ var eva_working := false        # ... and the host says you are at a plate
 var eva_job: Dictionary = {}    # EvaMend.find: the part in reach (markers.gd outlines it)
 var _eva_mend_t := 0.0
 var eva_home_d := 0.0
+var walk_hud: Control      # guards read its rows
+var eva_acts := []              # key rows outside (walk_hud.gd)
+const GET_BACK := "GET BACK IN!"
+var _inside_said := -9.0
 var _notice_block := Rect2()
 var _freed_once := false
 var _tgt_panel: Control
@@ -292,6 +296,7 @@ func _ready() -> void:
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
 	var wh := preload("res://scripts/clarity/walk_hud.gd").new()
+	walk_hud = wh
 	wh.controller = self
 	wh.arena = arena
 	layer.add_child(wh)
@@ -1781,28 +1786,40 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	_camera.look_at(at + up * 0.6, up)
 	var ev: Array = arena._eva_view[multiplayer.get_unique_id()]
 	var air: float = float(ev[2])
-	var lines := ["OUTSIDE   suit air %d s%s" % [ceili(air), "   ·   any shot close by kills" if air > 20.0 else "   ·   GET BACK IN!"]]
 	var way := _eva_entry()
 	var force: float = float(ev[3]) if ev.size() > 3 else -1.0
+	var acts := []
 	if force >= 0.0:
-		lines.append("FORCING THE HATCH %d%%   you cannot fight back, they have been warned" % roundi(force * 100.0))
+		acts.append(["", "FORCING THE HATCH %d%%   you cannot fight back, they have been warned" % roundi(force * 100.0)])
 	elif not way.is_empty():
 		var foe: bool = way.ship.team != me.get("team", -1)
-		lines.append(Keybinds.fmt("{use}: %s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME) if foe and way.hatch else ("climb in, a horrible idea" if foe else "go in"), "hatch" if way.hatch else "hole", way.ship.display_name()]))
+		var via: String = "hatch" if way.hatch else "hole"
+		if not foe:
+			acts.append([Keybinds.label("use"), "go in (%s)" % via])
+		else:
+			acts.append([Keybinds.label("use"), "%s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME) if way.hatch else "climb in, a horrible idea", via, way.ship.display_name()]])
 	elif not Eva.wreck_near(at, arena.my_outside_system()).is_empty():
 		var held: Dictionary = me.get("item", {})
-		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
-	else:
-		lines.append("WASD fly   %s / %s up, down   fly to a hatch or a wreck" % [Keybinds.label("ladder_up").to_upper(), Keybinds.label("ladder_down").to_upper()])
+		acts.append(["Hold " + Keybinds.label("use"), "gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")])
+	if force < 0.0:
+		acts.append(["WASD", "fly\t%s\tup\t%s\tdown" % [Keybinds.label("ladder_up"), Keybinds.label("ladder_down")]])
 	# A hurt hull in reach (EvaMend): what R does, or why not.
 	var doing: Array = ev[5] if ev.size() > 5 else []
 	eva_job = EvaMend.find(arena, at, int(me.get("team", -1)), arena.my_outside_system(), doing if not doing.is_empty() else [0, -1])
 	eva_working = not doing.is_empty()
 	if eva_working and not doing[2] and not eva_job.is_empty():
 		eva_job.why = "moving"   # the host knows about boosting
-	var mend := EvaMend.line(eva_job, eva_working)
-	if mend != "":
-		lines.append(Keybinds.fmt(mend))
+	# A machine is said only when you try it, 3 s (not on every look).
+	var inside: bool = eva_job.get("why", "") == "inside"
+	if inside and eva_mending:
+		_inside_said = Defs.game_time()
+	if air > Outside.LOW and force < 0.0 and (not inside or Defs.game_time() - _inside_said < 3.0) and (eva_job.get("why", "") != "moving" or eva_mending):
+		var mend := EvaMend.line(eva_job, eva_working)
+		if mend != "":
+			var go: bool = eva_job.why == ""
+			var n: int = EvaMend.hurt_near(eva_job.ship, at) if go else 0
+			acts.push_front(["Hold " + Keybinds.label("fix") if go else "", mend + ("   %d HURT IN REACH" % n if n > 1 else "")])
+	eva_acts = acts
 	# The way home: your nearest own hatch, distance and which way.
 	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, arena.my_outside_system()).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
 	# For markers.gd: the suit-air bar and the mark on your way home.
@@ -1831,7 +1848,25 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 			eva_home = best.global_position
 			eva_home_d = best.global_position.distance_to(at)
 			eva_home_word = "YOUR SHIP"
-	_hud.text = "\n".join(lines)
+	_hud.text = ""   # walk_hud.gd draws the plate and the key rows
+	# At the hull there is nothing to fly to.
+	if eva_home_word == "YOUR SHIP" and eva_home != null and near_hull(at):
+		eva_home = null
+
+
+const HULL_NEAR := 5.0   # m
+
+## Within 5 m of a hull of yours (the skin, not the ship's middle).
+func near_hull(at: Vector3, only: Node = null) -> bool:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if (only != null and s != only) or s.team != _my().get("team", -1) or s.global_position.distance_to(at) > s.radius + HULL_NEAR + Unit.CELL:
+			continue
+		var local: Vector3 = s.global_transform.affine_inverse() * at
+		for i in s.types.size():
+			if not s.ghost[i] and EvaMend._off(s, i, local) <= HULL_NEAR:
+				return true
+	return false
 
 
 ## A ship named with its side, for the death lines: "pirate Shuttle
@@ -3070,7 +3105,8 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if cut >= 0 and jnote.ends_with("s left"):
 				left = "  ·  " + jnote.substr(cut + 2)
 				jnote = jnote.substr(0, cut)
-			out.append("JUMP CHARGING %d%%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
+			var lost := Outside.left_words(arena, ship)
+			out.append("JUMP CHARGING %d%%%s%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else "", ("\n" + lost) if lost != "" else ""])
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note

@@ -730,6 +730,7 @@ func _draw() -> void:
 			if _rects[c + 1].size.x > 0.0:
 				_card(c, font)
 	_shooters(font)
+	Outside.signs(self, func(w): return _project(0, w), _rects[0], arena, mine)
 	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
 		var c := idle_rect.get_center()
 		draw_rect(idle_rect, Color(0.02, 0.03, 0.06, 0.6))
