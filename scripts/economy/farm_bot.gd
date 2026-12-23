@@ -106,7 +106,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 			var o = arena.ships[id]
 			if o != ship and o.team == ship.team and o.get_meta("farm_rock", -1) == k:
 				taken = true
-		var d: float = arena.rocks[k][0].distance_to(ship.global_position) * (3.0 if taken else 1.0)
+		var d: float = arena.rocks[k][0].distance_to(ship.get_meta("farm_at", ship.global_position)) * (3.0 if taken else 1.0)
 		if want != "" and r.material != want:
 			d *= 4.0   # prefer what the team needs, but not across the system
 		if room.get(r.material, 0.0) < 1.0:

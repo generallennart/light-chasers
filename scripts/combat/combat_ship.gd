@@ -599,6 +599,8 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if design.has("places"):
+		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1771,7 +1773,7 @@ func count_brains() -> int:
 
 
 func cp_supply() -> int:
-	var helm_cp := 0
+	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm_manned:
 		for i in types.size():
 			if hp[i] > 0.0:

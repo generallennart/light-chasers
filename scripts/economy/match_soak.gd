@@ -44,11 +44,16 @@ var _people := 0
 var _stay := 0
 var _stay_team := 0
 var _next_crew := 0.0
+var _posts := 0
 
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--soak-people="):
+		if a.begins_with("--soak-posts="):
+			_posts = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-far="):
+			_far = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-people="):
 			_people = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-stay="):
 			_stay = int(a.get_slice("=", 1))
@@ -58,6 +63,46 @@ func _ready() -> void:
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
 	print("[soak] started, limit %d min" % int(limit_min))
+
+
+## --soak-far=N: nothing but N Prospectors of team 0, all working the richest
+## far field of the home system: what a post there is worth (--soak-posts=1)
+## against flying home.
+var _far := 0
+
+func _send_miners(at: Vector3, sys: int) -> void:
+	econ.team_bots_on = false
+	for k in _far:
+		var id: int = arena.spawn_design(0, "Prospector", at + Vector3(60 + 60 * k, 500, 0), 0.0, 0, {}, sys)
+		arena.ships[id].set_meta("farm_at", at)
+
+
+## --soak-posts=N: team 0 owns N field posts with a refinery from the start,
+## each beside the richest ore field of its home system that may hold one.
+func _give_posts(n: int) -> void:
+	var g = arena.galaxy
+	var sys: int = g.home_system(0)
+	var worth := {}
+	for k in econ.rock_info.size():
+		var info: Dictionary = econ.rock_info[k]
+		if int(info.get("system", -1)) == sys and EconDefs.MATERIALS.has(info.material):
+			var at: Vector3 = (arena.rocks[k][0] / 1500.0).round() * 1500.0
+			worth[at] = worth.get(at, 0.0) + info.amount * EconDefs.MATERIALS[info.material].value
+	var spots := worth.keys()
+	spots.sort_custom(func(a, b): return worth[a] > worth[b])
+	if _far > 0:
+		for at: Vector3 in spots:
+			if econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":
+				_send_miners(at, sys)
+				break
+	for at: Vector3 in spots:
+		if n > 0 and econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":
+			n -= 1
+			var p: Node = econ.posts.raise(0, at + Vector3(0, 250, 0), 0.0, sys)
+			econ.posts.finish(p)
+			econ.posts.buy(p, "refinery")
+			econ.posts.finish(p)
+			print("[soak] POST at a field worth %d, %d m from home" % [int(worth[at]), int(at.distance_to(econ.team_bases(0)[0].global_position))])
 
 
 func _is_spare(id: int) -> bool:
@@ -105,6 +150,10 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_fc:
 		_next_fc = t + 1.0
 		_scan_fights(t)
+	if (_posts > 0 or _far > 0) and t > 2.0:
+		_give_posts(_posts)
+		_posts = 0
+		_far = 0
 	if _people > 0 and t >= _next_crew:
 		_next_crew = t + 2.0
 		_seat_people()

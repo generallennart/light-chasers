@@ -1132,6 +1132,32 @@ func _step_reveals() -> void:
 			reveal_pos[t] = list
 		else:
 			reveal_pos.erase(t)
+	for t in teams:
+		_show_last_bases(t)
+
+
+## A team with nothing left but bases that can hold no Core is no longer
+## hidden: everyone sees those bases until it has a ship or a vault again
+## (specs/field-post-plan.md: a post never keeps a beaten team alive in hiding).
+var _last_bases := {}   # team -> true while it is shown
+
+func _show_last_bases(t: int) -> void:
+	var list := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s.team != t:
+			continue
+		if not is_base(s) or s.types.has("vault"):
+			list.clear()
+			break
+		list.append([id, s.global_position])
+	if list.is_empty() or out.has(t):
+		_last_bases.erase(t)
+		return
+	reveal_pos[t] = list
+	if not _last_bases.has(t):
+		_last_bases[t] = true
+		_announce_all("LAST BASES", "%s has no ships and no Outpost left. Its field posts are on every map" % Clarity.TEAM_NAMES[t % 4])
 
 
 # --- Home advantage: a docked-only repair service -------------------------------

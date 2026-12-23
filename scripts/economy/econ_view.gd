@@ -124,6 +124,7 @@ func receive(data: Dictionary) -> void:
 		for i in mini(amounts.size(), econ.rock_info.size()):
 			econ.rock_info[i].amount = amounts[i]
 	_update_rocks()
+	FieldPosts.receive(arena().ships, data)
 	if not _headless:
 		for id in arena().ships:
 			FabGear.show(arena().ships[id])
