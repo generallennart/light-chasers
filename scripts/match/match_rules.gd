@@ -3076,6 +3076,8 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	var wps: Array = []
 	var r_arc := rl if out else r_out
 	var n := int(ceil(absf(angle_difference(a, g)) / 0.12))
+	if stand:
+		rl = float(ring.inner) * 0.8   # a goal well inside, not pressed to the rock
 	if via_gap:
 		for k in range(1, n + 1):
 			var b2 := a + angle_difference(a, g) * k / n
@@ -3125,7 +3127,7 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 		if wi < wps.size() - 1 and to.length() < (clampf(v * 2.0, 2500.0, 5000.0) if stand else maxf(2500.0, v * 2.0)):
 			wi += 1
 			continue
-		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise}
+		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise and (not stand or (-s.global_basis.z).dot(to.normalized()) > 0.6)}   # a pilot eases off in a sharp turn
 		if direct:
 			s.set_meta("dev_helm", inp)
 		else:

@@ -77,7 +77,8 @@ const RING_CRUISE := 0.18
 const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems crawl faster in proportion
 ## Standing asteroid belts (vision 23 Dec: a fence with gates) crawl the same
 ## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
-const BELT_CRUISE := 0.18
+const BELT_CRUISE := 0.18           # in a band BELT_CRUISE_W wide; wider bands crawl less, so every belt costs about the same time
+const BELT_CRUISE_W := 14000.0
 
 
 ## Rock that stands past the plane limit and is crossed by its openings: a
@@ -94,7 +95,7 @@ func crawl_at(sys: int, local: Vector3) -> float:
 		if f.get("stand", false):
 			var rho := Vector2(local.x, local.z).length() - arc_shift(f, local)
 			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < half_h(f) and arc_k(f, local) > 0.0:
-				return BELT_CRUISE
+				return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.10, 0.35)
 	return 1.0
 
 
