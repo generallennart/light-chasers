@@ -395,7 +395,7 @@ func _collect() -> void:
 		if foreign and foe:
 			continue   # aboard an enemy ship you see your own people only
 		var e := {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": p == me_id, "hp": clampf(float(c.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
-			"where": "", "tile": null, "job": "", "kind": "", "bot": false, "foe": foe, "seat": "", "carry": int(c.get("carry", 0)), "designing": bool(c.get("designing", false)) and not foe}
+			"where": "", "tile": null, "job": "", "kind": "", "bot": false, "foe": foe, "seat": "", "carry": int(c.get("carry", 0))}
 		if seated and not afoot:
 			e.seat = c.seat
 			e.where = _seat_room(c.seat)
@@ -1100,6 +1100,13 @@ func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 		draw_rect(Rect2(x0 - 2.0, r.position.y - 1.0, x - x0 + 2.0, r.size.y + 2.0), Color(1, 1, 1, 0.4 + 0.6 * pulse), false, 1.5)
 
 
+## Read when drawn, never cached: it clears the moment the builder closes.
+func designing(e: Dictionary) -> bool:
+	if e.bot or e.foe:
+		return false
+	return controller.designing if e.you else bool(arena.crew.get(e.peer, {}).get("designing", false))
+
+
 func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var team_col: Color = Clarity.glow(_ship.team if not e.foe else (1 - _ship.team if _ship.team < 2 else 0))
 	var hurt: bool = e.hp < 0.4
@@ -1145,7 +1152,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = word if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
-	if e.get("designing", false):
+	if designing(e):
 		# In the builder over the match: aboard, but not at the controls.
 		low = "%s · designing" % where
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:

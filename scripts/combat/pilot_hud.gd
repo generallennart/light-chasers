@@ -17,7 +17,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open
+	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open \
+		and Clarity.modal_rect.size.x <= 0.0   # a panel never cuts its key rows in half
 	if visible:
 		# The key rows fade once used: the clock runs only while you fly
 		# (vision r11: focused HUD).

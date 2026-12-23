@@ -26,6 +26,7 @@ var _duck_t := 0.0
 var _last_ms := 0
 var closed_ms := 0                # when it last closed (the guard measures it)
 var _told_edit := false
+var dev_hold := false             # dev stills: the count stands
 const EDIT_FOR := 30.0            # "really editing": a change in the last 30 s
 var _save_t := 0.0
 var _base_was := false
@@ -177,6 +178,8 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	var delta := minf((now - _last_ms) / 1000.0, 2.0)
 	_last_ms = now
+	if Engine.get_write_movie_path() != "":
+		delta = get_process_delta_time()   # a clip runs on its own clock
 	_clock += delta
 	if not is_open:
 		return
@@ -237,7 +240,8 @@ func _watch(delta: float) -> void:
 				left = CLOSE_AFTER
 				_alarm()
 			var was := ceili(left)
-			left -= delta
+			if not dev_hold:
+				left -= delta
 			if ceili(left) != was and left > 0.0:
 				_alarm()
 			if left <= 0.0:

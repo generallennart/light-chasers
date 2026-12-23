@@ -22,6 +22,37 @@ func _ok(cond: bool, what: String) -> void:
 		fails.append(what)
 
 
+## Clip (--match-builder-test=clip with --write-movie): two pirates jump a
+## player who designs 1.4 km from base and does nothing about it.
+func _clip(s: Node) -> void:
+	var secs := func(t: float):
+		for i in int(t * 30.0):
+			await get_tree().process_frame
+	s.global_position += Vector3(0, 300, 1400)
+	await secs.call(1.0)
+	print("[mb] CLIP START frame %d" % Engine.get_process_frames())
+	await secs.call(1.5)
+	await _key(KEY_Y)
+	await secs.call(1.2)
+	var y := _yard()
+	await _click(y.global_position + Vector2(y.W - 282 + 90, 26))
+	await secs.call(1.0)
+	var fwd: Vector3 = -s.global_basis.z
+	for k in 2:
+		arena.spawn_design(8, "Ranger", s.global_position + fwd * 700.0 + s.global_basis.x * (k * 160.0 - 80.0), s.global_rotation.y + PI, 0, {}, int(s.system))
+	await _key(KEY_1)
+	for at in [Vector2(653, 280), Vector2(653, 320), Vector2(653, 360)]:
+		await secs.call(0.5)
+		await _click(at)
+	var i := 0
+	while mb.is_open and i < 1200:
+		i += 1
+		await get_tree().process_frame
+	print("[mb] closed by itself after %d frames, ship alive %s" % [i, s.alive])
+	await secs.call(4.0)
+	get_tree().quit(0)
+
+
 func _wall(s: float) -> void:
 	var t := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t < s * 1000.0:
@@ -96,6 +127,9 @@ func _run() -> void:
 		_done()
 		return
 	print("[mb] in %s, seat %s, after %.0f s" % [s.display_name(), arena.crew[1].seat, (Time.get_ticks_msec() - t0) / 1000.0])
+	if dir == "clip":
+		await _clip(s)
+		return
 	await _wall(3.0)
 	var rules_was := str(Net.settings)
 	# 1. The yard, and in.
@@ -134,7 +168,6 @@ func _run() -> void:
 	var t1 := Time.get_ticks_msec()
 	await _wall(0.5)
 	_ok(mb.left > 0.0, "an attack starts the count (%.1f)" % mb.left)
-	await _snap("3-attack")
 	var worst := 0
 	var last := Time.get_ticks_msec()
 	while mb.is_open and last - t1 < 12000:
@@ -145,6 +178,7 @@ func _run() -> void:
 	var took := (mb.closed_ms - t1) / 1000.0
 	_ok(not mb.is_open and took < 6.0 + worst / 500.0, "back in the seat by itself after %.1f s (longest frame %d ms)" % [took, worst])
 	_ok(not c.designing and arena.crew[1].seat == "helm" and not arena.crew[1].get("designing", true), "same seat, no longer designing")
+	_ok(not c.ship_bar.designing({"peer": 1, "you": true, "bot": false, "foe": false}), "your chip no longer says designing")
 	_ok(not get_viewport().disable_3d or c._split._main_off, "the match picture is back")
 	await _snap("4-back")
 	_ok(mb.refusal() != "", "refused in the fight: %s" % mb.refusal())
@@ -158,6 +192,11 @@ func _run() -> void:
 	_ok(DesignLib.to_code(b._design()) == code, "the draft is as it was")
 	ShipSystems.mark_foe_hit(s, 1 - int(s.team))
 	await _wall(0.5)
+	# The count itself on the still, however slow this machine draws.
+	mb.dev_hold = true
+	mb.left = 4.6
+	await _snap("3-attack")
+	mb.dev_hold = false
 	await _strip_click(1)
 	await _wall(6.5)
 	_ok(mb.is_open, "Keep designing keeps it open")

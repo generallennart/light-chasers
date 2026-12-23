@@ -46,6 +46,11 @@ func _client() -> void:
 	print("CARRY client: has %s locally %s, peer %d" % [SHIP, DesignLib.has(SHIP), multiplayer.get_unique_id()])
 	# Printed from the builder over the match, as a player at the yard would
 	# (MatchBuilder): the client keeps designing while the host prints.
+	# A draft left on this machine would ask first and print itself instead.
+	var cf := ConfigFile.new()
+	cf.load(BuildGuide.SEEN_FILE)
+	cf.set_value("builder", "draft_code", "")
+	cf.save(BuildGuide.SEEN_FILE)
 	var mb := MatchBuilder.of(arena)
 	var why := mb.open(SHIP)
 	mb.builder._print(true)
@@ -157,7 +162,9 @@ func _host() -> void:
 				if not seen_designing:
 					print("CARRY FAIL: the host never heard that the client designs")
 				print("CARRY PASS: %s afloat for team %d after %.0f s; broken ship refused: %s" % [SHIP, s.team, t, arena.economy.last_refused])
-				await _wait(10.0)   # the client checks its side
+				await _wait(10.0)   # the client checks its side, then closes the builder
+				if arena.crew.values().any(func(c): return c.get("designing", false)):
+					print("CARRY FAIL: still 'designing' after the client closed the builder")
 				get_tree().quit(0)
 				return
 	print("CARRY FAIL: %s afloat? prints %s; refusal '%s' after %.0f s" % [SHIP, arena.economy.prints.map(func(j): return j.design) if arena.economy else "no economy", arena.economy.last_refused if arena.economy else "", t])
