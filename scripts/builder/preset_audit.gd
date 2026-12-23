@@ -25,8 +25,6 @@ static func read(n: String) -> Dictionary:
 ## ship; a tip only if the text says so).
 const OWES := {"thrust_back": ["brake"], "thrust_side": ["sidestep"], "no_medbay": ["CLONE COCKPIT"], "exposed": ["bare"],
 	"no_pilot_gun": ["gunner"], "blast_beside": ["its own cockpit"], "base": ["base"]}
-## Said about nearly every ship with a pilot gun, no matter how it is built: no fault of the ship.
-const PLAIN := ["pilot_battery"]
 
 
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
@@ -41,7 +39,7 @@ static func faults() -> Array:
 		for it in r.issues:
 			if it.sev == DesignLib.STOP:
 				out.append("%s: red fault %s: %s" % [n, it.tag, it.text])
-			elif not it.kind in PLAIN and not OWES.get(it.kind, []).any(func(w): return str(w) in r.note):
+			elif not OWES.get(it.kind, []).any(func(w): return str(w) in r.note):
 				out.append("%s: tip %s that its description does not explain" % [n, it.tag])
 	return out
 

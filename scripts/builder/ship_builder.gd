@@ -4136,6 +4136,8 @@ func _refresh_info_now() -> void:
 		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), st.value,
 		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
 		("\nRespawn: " + DesignLib.respawn_line(d)) if DesignLib.respawn_line(d) != "" else "", "\n".join(guns)]
+	if DesignLib.pilot_volleys(d.cells) > 0:   # a rule of the game, so a number, never a warning (vision 23 Dec)
+		_stats.text += "\nPilot guns: %d volleys per battery" % DesignLib.pilot_volleys(d.cells)
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
@@ -4639,10 +4641,13 @@ func _draw_editor_now() -> void:
 			lines.append(part)
 		else:
 			lines[-1] = cand
-	for li in (lines.size() if not (_hover_ok and _card_docked) else 0):
+	var gun := "" if (_hover_ok and _card_docked) or _hover_y() > 0.0 else _range_part()
+	if gun != "":   # the reach of the gun in the hand takes the place of the key legend
+		RangeLine.draw(ed, gun, cells.values().filter(func(e): return not e[4]).map(func(e): return e[0]))
+	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
 		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
-	if not (_hover_ok and _card_docked):
+	if gun == "" and not (_hover_ok and _card_docked):
 		ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are (hidden under the
 	# Build School card).
@@ -5229,6 +5234,15 @@ func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> v
 			var p := Vector2(r.get_center().x - tw * 0.5, br.end.y + fs + 3.0)
 			ed.draw_string_outline(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 			ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+## The gun whose reach is shown: the one pointed at, else the one in the hand.
+func _range_part() -> String:
+	if door_mode:
+		return ""
+	if _hover_ok and _owner.has(_hover) and RangeLine.reach(cells[_owner[_hover]][0]) > 0.0:
+		return cells[_owner[_hover]][0]
+	return tool if not _hand_empty and RangeLine.reach(tool) > 0.0 else ""
 
 
 ## The true reach of an explosive charge: in the hand, or pointed at.
@@ -6507,6 +6521,13 @@ func _selftest_run3(fails: Array) -> void:
 		if DesignLib.is_preset(n) and DesignLib.check(DesignLib.get_design(n)).issues.any(func(it): return it.kind == "no_spare_rounds"):
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
 	fails.append_array(PresetAudit.faults())
+	# The range line and the pilot guns' number (vision 23 Dec).
+	if RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon") != [["Laser S", 560.0], [DesignLib._plain("rocket_l"), 1000.0]]:
+		fails.append("range line: %s" % [RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon")])
+	if DesignLib.pilot_volleys(DesignLib.get_design("Ranger").cells) <= 0 or DesignLib.pilot_volleys(DesignLib.get_design("Prospector").cells) != 0:
+		fails.append("pilot guns: volleys per battery")
+	if not DesignLib.all_parts() and DesignLib.is_later("halberd") and "Halberdier" in DesignLib.group("Offensive"):
+		fails.append("Halberdier left the group Test before its beam can be built")
 	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
 	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] == "zb"))
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
