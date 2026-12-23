@@ -55,7 +55,7 @@ func _dress_rocks() -> void:
 	for i in nodes.size():
 		var rock: Node3D = nodes[i]
 		var m: String = econ.rock_info[i].material
-		if not EconDefs.MATERIALS.has(m):
+		if not EconDefs.MATERIALS.has(m) and not Items.is_rare(m):
 			continue
 		if m == "volatiles":
 			for c in rock.get_children():
@@ -65,10 +65,10 @@ func _dress_rocks() -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 77 + i
 		var stud_mat := StandardMaterial3D.new()
-		stud_mat.albedo_color = EconDefs.MATERIALS[m].color.lightened(0.2)
+		stud_mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2)
 		stud_mat.emission_enabled = true
-		stud_mat.emission = EconDefs.MATERIALS[m].color
-		stud_mat.emission_energy_multiplier = 0.3
+		stud_mat.emission = EconDefs.ore_info(m).color
+		stud_mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.3
 		var r: float = maxf(rock.scale.x, 0.1)
 		for k in 6:
 			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
@@ -78,6 +78,10 @@ func _dress_rocks() -> void:
 				var bm := BoxMesh.new()
 				bm.size = Vector3.ONE * size
 				stud.mesh = bm
+			elif Items.is_rare(m):
+				var pm := PrismMesh.new()
+				pm.size = Vector3(size * 0.7, size * 1.8, size * 0.7)
+				stud.mesh = pm
 			else:
 				var sm := SphereMesh.new()
 				sm.radius = size * 0.5
@@ -207,7 +211,7 @@ func _beam_one(k: int, mi: MeshInstance3D, list: Array) -> void:
 		to = to + (from - to).normalized() * arena().rocks[b[3]][1] * 0.8
 		if b.size() > 4:
 			to = b[4]   # the chunk being cut
-		col = EconDefs.MATERIALS.get(econ.rock_info[b[3]].material, EconDefs.MATERIALS.ferrite).color
+		col = EconDefs.ore_info(econ.rock_info[b[3]].material).color
 	else:
 		if not _wreck_nodes.has(b[3]):
 			mi.visible = false

@@ -168,21 +168,96 @@ func _dock_load_checks(miner: Node) -> void:
 func _ore_checks() -> void:
 	var dead := {}
 	var named := {}
+	var no_rare := []
+	var home_rare := 0
+	var kinds := {}
+	var worth := Vector2(INF, 0.0)
+	var finds := Vector2i(99, 0)
+	var home_finds := 0
+	var hurt := 0
 	var n := 0
-	for sd in range(1000, 1020):
+	for sd in range(1000, 1040):
 		var g := GalaxyGen.generate(sd, {"teams": 2, "systems": 4}, 6)
+		var nf := 0
 		for s in g.systems:
+			var here := {}
 			for r in s.rocks:
 				n += 1
-				if not str(r[2]) in ["", "strange_matter"] and not EconDefs.MATERIALS.has(r[2]):
+				if Items.is_rare(str(r[2])):
+					here[r[2]] = true
+					home_rare += int(not s.homes.is_empty())
+					var v: float = float(r[3]) * float(Items.KINDS[r[2]].value)
+					if float(r[1]) > 10.0:
+						worth = Vector2(minf(worth.x, v), maxf(worth.y, v))
+					if r[3] != roundf(r[3]) or r[3] < 1.0:
+						dead[r[2]] = 1
+				elif str(r[2]) != "" and not EconDefs.MATERIALS.has(r[2]):
 					dead[r[2]] = int(dead.get(r[2], 0)) + 1
 			var card: Dictionary = s.info
 			for m in card.common + card.uncommon + card.rare:
 				if not EconDefs.MATERIALS.has(m):
 					named[m] = true
-			if not card.rare_matter.is_empty():
-				named["rare_matter"] = true
-	_check(n > 1000 and dead.is_empty() and named.is_empty(), "20 galaxies: every ore rock can be mined, no card names more (%d rocks, dead %s, named %s)" % [n, dead, named.keys()])
+			if card.rare_matter.size() != here.size():
+				named["rare matter in " + s.name] = true
+			for f in s.finds:
+				nf += 1
+				home_finds += int(not s.homes.is_empty())
+				hurt += int(GalaxyGen.pocket_hurts(s, f.pos))
+		finds = Vector2i(mini(finds.x, nf), maxi(finds.y, nf))
+		var src := GalaxyGen.rare_sources(g)
+		if src.is_empty():
+			no_rare.append(sd)
+		for x in src:
+			kinds[x[1]] = int(kinds.get(x[1], 0)) + 1
+	_check(n > 1000 and dead.is_empty() and named.is_empty(), "40 galaxies: every ore rock can be mined, the cards name what is there (%d rocks, dead %s, wrong %s)" % [n, dead, named.keys()])
+	_check(no_rare.is_empty() and kinds.size() >= 3 and home_rare == 0, "each holds a really rare source, none at a home, not always the same (%s; without: %s)" % [kinds, no_rare])
+	_check(worth.x >= 100.0 and worth.y <= EconDefs.RARE_ROCK_MAX + 41.0, "a rare rock past 10 m is worth %d to %d" % [int(worth.x), int(worth.y)])
+	_check(finds.x >= 1 and finds.y <= GalaxyGen.FINDS[1] + 1 and home_finds == 0 and hurt == 0, "each has %d to %d finds, none at a home or where it hurts" % [finds.x, finds.y])
+	var off := []
+	for m in Items.RARE:
+		var price := float(Items.KINDS[m].value) * Merchants.RARE_PREMIUM * Merchants.SELL_SHARE
+		var said := int(str(SystemTypes.RARE_MATTER[m].line).get_slice("about ", 1))
+		if absf(said - price) > price * 0.05:
+			off.append("%s: %d, card %d" % [m, int(price), said])
+	_check(off.is_empty(), "the rare matter lines name the real prices (%s)" % ", ".join(off))
+	_rare_rock_check()
+
+
+## A laser cuts a rare rock into whole pieces, all of them, as fast as Ferrite.
+func _rare_rock_check() -> void:
+	var a: Asteroids = econ.asteroids
+	var keep: Dictionary = econ.rock_info[0].duplicate()
+	var keep_rock: Array = arena.rocks[0].duplicate()
+	var out := []
+	for m in ["ferrite", "neutronium", "strange_matter"]:
+		arena.rocks[0][1] = 14.0
+		var amount: float = GalaxyGen.rare_amount(14.0, m) if m != "ferrite" else GalaxyGen._amount(14.0, false, m, {})
+		econ.rock_info[0].merge({"material": m, "amount": amount, "start": amount, "kind": "rock"}, true)
+		a.models.erase(0)
+		var mdl := a.model(0)
+		var tough := 0.0
+		for j in mdl.pts.size():
+			if mdl.ore[j] == 1:
+				tough += mdl.hp[j]
+		var before: Array = econ.drift.items.keys()
+		for j in mdl.pts.size():
+			a._break(0, j)
+		var got := 0.0
+		var whole := true
+		for id in econ.drift.items.keys():
+			if not id in before:
+				got += econ.drift.items[id].n
+				whole = whole and (m == "ferrite" or econ.drift.items[id].n == roundf(econ.drift.items[id].n))
+				whole = whole and econ.drift.items[id].kind == (m if m != "ferrite" else "ferrite_ore")
+				econ.drift.items.erase(id)
+		out.append([m, amount, got, tough, whole])
+	arena.rocks[0] = keep_rock
+	econ.rock_info[0] = keep
+	a.models.erase(0)
+	var ok := true
+	for o in out:
+		ok = ok and o[4] and absf(o[2] - o[1]) <= o[1] * 0.15 + 0.01 and absf(o[3] / out[0][3] - 1.0) < 0.3
+	_check(ok, "a rare rock breaks into whole pieces and takes as long as a Ferrite one %s" % [out])
 
 
 ## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
@@ -356,6 +431,34 @@ func _trade_test() -> void:
 		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
 		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
 		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		# The galaxy's own finds: out when a team scouts, listed until used up.
+		var spot := -1
+		for k in arena.galaxy.system_count():
+			if not arena.galaxy.system(k).get("finds", []).is_empty():
+				spot = k
+		econ.finds.placed.clear()
+		econ.finds._opened.clear()
+		for team in arena.galaxy.known:
+			arena.galaxy.known[team][spot] = 0
+		econ.finds.step()
+		var none: bool = econ.finds.snapshot().all(func(p): return p[2] != spot)
+		arena.galaxy.known[0][spot] = 1
+		econ.finds.step()
+		var there: Array = econ.finds.snapshot().filter(func(p): return p[2] == spot)
+		_check(spot >= 0 and none and there.size() == arena.galaxy.system(spot).finds.size(), "scouting a system brings out its finds (%s)" % [there.map(func(p): return p[0])])
+		econ.finds.step()
+		_check(econ.finds.snapshot().filter(func(p): return p[2] == spot).size() == there.size(), "and they stay on the list while they are there")
+		for p in econ.finds.placed:
+			if p.kind == "half_ship":
+				econ.finds.ships.erase(p.id)
+			elif p.kind == "derelict":
+				econ.wrecks.erase(p.id)
+			else:
+				for did in econ.drift.items.keys():   # this and any older cache at the same place
+					if econ.drift.items[did].pos.distance_to(p.pos) < Finds.CACHE_NEAR:
+						econ.drift.items.erase(did)
+		econ.finds.step()
+		_check(econ.finds.snapshot().is_empty(), "taken or salvaged, they leave it")
 		var w: Dictionary = econ.wrecks.get(_ids.derelict, {})
 		_check(not w.is_empty() and int(w.team) < 0 and econ.salvage_rate(0, -1) == EconDefs.SALVAGE_DERELICT and absf(EconDefs.value_of(w.pool) - Finds.DERELICT_VALUE[1]) < 5.0,
 			"a derelict find is nobody's wreck worth %d, salvaged at %.1f" % [int(EconDefs.value_of(w.get("pool", {}))), EconDefs.SALVAGE_DERELICT])

@@ -70,7 +70,7 @@ func minable(i: int) -> bool:
 	if i < 0 or i >= econ.rock_info.size() or i >= arena.rocks.size():
 		return false
 	var info: Dictionary = econ.rock_info[i]
-	return info.get("kind", "rock") == "rock" and EconDefs.MATERIALS.has(info.material) and float(info.get("start", 0.0)) > 0.0
+	return info.get("kind", "rock") == "rock" and (EconDefs.MATERIALS.has(info.material) or Items.is_rare(info.material)) and float(info.get("start", 0.0)) > 0.0
 
 
 ## The lump of rock i, built on first use:
@@ -81,7 +81,10 @@ func model(i: int) -> Dictionary:
 		return models[i]
 	var info: Dictionary = econ.rock_info[i]
 	var r0: float = arena.rocks[i][1]
-	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) if minable(i) else 0.0)
+	var rare := Items.is_rare(info.material)
+	# Rare matter: chunks and cutting time of the Ferrite rock it replaces.
+	var worth: float = float(EconDefs.ore_info(info.material).value) / (EconDefs.RARE_ROCK_WORTH if rare else 1.0)
+	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) * (worth if rare else 1.0) if minable(i) else 0.0)
 	var rng := RandomNumberGenerator.new()
 	var centre: Vector3 = arena.rocks[i][0]
 	rng.seed = hash(Vector3i(roundi(centre.x), roundi(centre.y), roundi(centre.z))) + i * 7919
@@ -120,6 +123,8 @@ func model(i: int) -> Dictionary:
 	var k_ore := 0
 	if minable(i) and amount > 0.0:
 		k_ore = clampi(roundi(total * ore_share(r0)), 1, total)
+		if rare:
+			k_ore = floori(amount / ceilf(amount / k_ore))   # whole pieces only
 		# Big rocks keep their vein in the core; small ones are ore all over.
 		var order := []
 		for j in total:
@@ -129,11 +134,12 @@ func model(i: int) -> Dictionary:
 		for q in k_ore:
 			ore[order[q][1]] = 1
 	m.per_ore = amount / maxf(k_ore, 1)
-	var value: float = EconDefs.MATERIALS.get(info.material, {"value": 1}).value
+	if rare:
+		m.per_ore = floorf(m.per_ore)
 	for j in total:
 		# Toughness: rock is quick to cut; ore takes a laser about one second
 		# per point of value it holds, so every material pays the same.
-		hp[j] = EconDefs.ORE_TOUGH_PER_VALUE * m.per_ore * value if ore[j] == 1 else EconDefs.ROCK_TOUGH * (c / EconDefs.CHUNK)
+		hp[j] = EconDefs.ORE_TOUGH_PER_VALUE * m.per_ore * worth if ore[j] == 1 else EconDefs.ROCK_TOUGH * (c / EconDefs.CHUNK)
 	m.ore = ore
 	m.hp = hp
 	m.alive = alive
@@ -242,7 +248,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				while left > 0.01:
 					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
 					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
-					econ.drift.spawn(Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
+					econ.drift.spawn(info.material if Items.is_rare(info.material) else Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
 					left -= part
 					k += 1
 				econ.on_rock_mined(by, info.material, n)
@@ -337,7 +343,7 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 
 
 ## An ore chunk: the lump plus studs in the material's shape (square
-## Ferrite studs, Volatiles droplets, Lumen diamonds), the cue players learn.
+## Ferrite studs, Volatiles droplets, pointed or six-sided rare matter), the cue players learn.
 static func ore_mesh(material: String) -> Mesh:
 	if _ore_meshes.has(material):
 		return _ore_meshes[material]
@@ -357,10 +363,18 @@ static func ore_mesh(material: String) -> Mesh:
 			sm.radial_segments = 6
 			sm.rings = 3
 			stud = sm
-		"lumen":
-			var pm := PrismMesh.new()
-			pm.size = Vector3(0.26, 0.36, 0.26)
+		"exotics", "strange_matter", "heavy_metals":
+			var pm := PrismMesh.new()   # spikes, shards, nuggets: pointed, unlike any common ore
+			pm.size = {"exotics": Vector3(0.14, 0.6, 0.14), "strange_matter": Vector3(0.34, 0.4, 0.12)}.get(material, Vector3(0.26, 0.3, 0.26))
 			stud = pm
+		"neutronium":
+			var hm := CylinderMesh.new()   # hexagon plates
+			hm.top_radius = 0.2
+			hm.bottom_radius = 0.2
+			hm.height = 0.14
+			hm.radial_segments = 6
+			hm.rings = 0
+			stud = hm
 		_:
 			var bm := BoxMesh.new()
 			bm.size = Vector3.ONE * 0.26
@@ -409,11 +423,11 @@ func _mat(material: String, ore: bool, tint: Color) -> Material:
 	m.roughness = 1.0
 	if ore:
 		# Lump vertices are shaded 0.42 (rock-dark), studs 1.0: bright ore.
-		var col: Color = EconDefs.MATERIALS.get(material, EconDefs.MATERIALS.ferrite).color
+		var col: Color = EconDefs.ore_info(material).color
 		m.albedo_color = tint.lerp(col, 0.75).lightened(0.35)
 		m.emission_enabled = true
 		m.emission = col
-		m.emission_energy_multiplier = 0.18
+		m.emission_energy_multiplier = 0.7 if Items.is_rare(material) else 0.18
 	else:
 		m.albedo_color = tint
 	_mats[key] = m
@@ -486,7 +500,7 @@ func _show_break(i: int, j: int) -> void:
 	pm.radial_segments = 4
 	pm.rings = 2
 	fx.mesh = pm
-	fx.color = Color(0.45, 0.43, 0.4) if m.ore[j] == 0 else EconDefs.MATERIALS.get(econ.rock_info[i].material, EconDefs.MATERIALS.ferrite).color
+	fx.color = Color(0.45, 0.43, 0.4) if m.ore[j] == 0 else EconDefs.ore_info(econ.rock_info[i].material).color
 	fx.position = world_of(i, j)
 	add_child(fx)
 	get_tree().create_timer(2.0).timeout.connect(fx.queue_free)

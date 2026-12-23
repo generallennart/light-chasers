@@ -42,6 +42,8 @@ func _ready() -> void:
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
+		if a.begins_with("--rare-shots="):
+			_rare_shots(a.trim_prefix("--rare-shots="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
 
@@ -109,6 +111,33 @@ func _dock_shots(prefix: String) -> void:
 			get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, ship.to_lower(), shot])
 			print("dock shot: ", ship, " ", shot, " ", s.get_meta("dock_load", []))
 		s.global_position += Vector3(0, 1800, 0)
+	get_tree().quit(0)
+
+
+## Dev: a miner at the first rock of each rare matter in this galaxy, whole and
+## being cut: PREFIX_neutronium_0.png, _1.png ...
+func _rare_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me: int = multiplayer.get_unique_id()
+	var g = e.arena.galaxy
+	for m in Items.RARE + ["ferrite"]:
+		var at := -1
+		for k in e.rock_info.size():
+			if e.rock_info[k].material == m and e.arena.rocks[k][1] > 9.0 and e.arena.rocks[k][1] < 25.0 and g.system(e.rock_sys(k)).homes.is_empty():
+				at = k
+				break
+		if at < 0:
+			continue
+		var r: float = e.arena.rocks[at][1]
+		var pos: Vector3 = e.arena.rocks[at][0] + Vector3(0, -4, r + 24.0)
+		var id: int = e.arena.spawn_design(int(_me().team), "Gleaner", pos, 0.0, 0, {}, e.rock_sys(at))
+		e.arena._put_in_seat(me, id, "helm")
+		e.arena._sync_crew(e.arena.crew)
+		for shot in 2:
+			await get_tree().create_timer(8.0 if shot == 0 else 5.0).timeout
+			get_viewport().get_texture().get_image().save_png("%s_%s_%d.png" % [prefix, m, shot])
+		print("rare shot: %s, rock %.0f m, %d pieces left of %d" % [m, r, int(e.rock_info[at].amount), int(e.rock_info[at].start)])
 	get_tree().quit(0)
 
 

@@ -501,15 +501,16 @@ const ROCK_KINDS := {
 	"neutronium": {"name": "Neutron-star crust", "mat": "neutronium", "amount": 0.3, "shape": "shard", "bright": 0.2, "tint": Color("a8b0c0"), "crystals": true},
 }
 
-## Rare matter only extreme systems hold (G: resources that unlock broken or
-## cheap parts, or sell for big money). The economy thread decides what they
-## buy (specs/rare-matter-plan.md); until then no rock holds them (GalaxyGen._usable_ore)
-## and the notes do not name them.
+## Rare matter (G: resources that unlock broken or cheap parts, or sell for big
+## money). Today it sells; the fabricator comes next (specs/rare-matter-plan.md).
+## The prices are Merchants' before its demand moves (econ_test checks them).
 const RARE_MATTER := {
-	"heavy_metals": {"name": "Heavy metals", "line": "r-process gold and platinum: sells for a fortune."},
-	"neutronium": {"name": "Neutronium", "line": "Neutron-star crust: absurdly dense armour, rare parts."},
-	"axion_condensate": {"name": "Axion condensate", "line": "Boson-star field caught in a shield: rare parts, sells high."},
-	"strange_matter": {"name": "Strange matter", "line": "Quark matter: rare parts, huge prices. Needs a shield up to carry: unshielded it eats the hold."},
+	"heavy_metals": {"name": "Heavy metals", "line": "Gold and platinum. Mine it, sell it at an Exchange: about 16 Scrip a piece."},
+	"neutronium": {"name": "Neutronium", "line": "Neutron-star crust. Mine it, sell it at an Exchange: about 27 Scrip a piece."},
+	"exotics": {"name": "Exotic matter", "line": "Grown in geodes. Mine it, sell it at an Exchange: about 40 Scrip a piece."},
+	"axion_condensate": {"name": "Axion condensate", "line": "Found in caches. Sells at an Exchange: about 60 Scrip a piece."},
+	"antimatter": {"name": "Antimatter", "line": "Found in caches. Sells at an Exchange: about 80 Scrip a piece."},
+	"strange_matter": {"name": "Strange matter", "line": "Quark matter: about 108 Scrip a piece at an Exchange. Only carry it with a shield up: unshielded it eats the hold."},
 }
 ## Material -> rock kinds that can hold it (pocket picks one).
 const KINDS_FOR := {"ferrite": ["iron", "veined"], "volatiles": ["carbon", "ice"], "lumen": ["crystal"],

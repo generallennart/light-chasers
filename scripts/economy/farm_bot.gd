@@ -96,7 +96,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var hold_value: float = econ.capacity(ship) * 15.0 * 2.0   # squares x ore per square x ~value
 	for k in econ.rock_info.size():
 		var r: Dictionary = econ.rock_info[k]
-		if r.amount <= 0.5 or r.get("kind", "rock") == "gas" or not econ.asteroids.minable(k):
+		if r.amount <= 0.5 or r.get("kind", "rock") == "gas" or not econ.asteroids.minable(k) or Items.is_rare(r.material):
 			continue
 		if here >= 0 and int(r.get("system", here)) != here:
 			continue   # galaxy: farm the system the ship is in (no blind jumps)
