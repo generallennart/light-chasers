@@ -1156,8 +1156,14 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var closing: float = (a.velocity - b.velocity).dot(n)
 	# Push apart so they stop overlapping.
 	var overlap: float = a.CELL - sqrt(best)
-	a.global_position -= n * overlap * mb / (ma + mb)
-	b.global_position += n * overlap * ma / (ma + mb)
+	# A base cannot fly, so nobody pushes it: the other ship gives way (vision).
+	var give_a := mb / (ma + mb)
+	if a.design.get("base", false) or b.design.get("base", false):
+		give_a = 0.0 if a.design.get("base", false) else 1.0
+		if a.design.get("base", false) and b.design.get("base", false):
+			return
+	a.global_position -= n * overlap * give_a
+	b.global_position += n * overlap * (1.0 - give_a)
 	if closing <= 0.0:
 		return
 	var j_imp := closing * 1.3   # a little bounce
