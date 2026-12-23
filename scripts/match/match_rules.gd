@@ -2700,9 +2700,9 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
-	# Guard (vision, 23 Dec): a jump, by drive or wormhole, takes along its own
-	# team within 600 m (the pilot's row promises it) and anybody else only at
-	# the hull, in reach.
+	# Guard (vision, 23 Dec): whoever is at a hull goes or stays with that ship,
+	# by drive or wormhole, whoever's it is; anybody else goes with the ship
+	# they came out of, within 600 m (the pilot's row promises it).
 	var home: Array = [ship.global_transform, int(ship.system), ship.velocity]
 	var other: int = galaxy.system(home[1]).links[0]
 	var aft := 0
@@ -2710,11 +2710,30 @@ func run_galaxy_test() -> void:
 		if ship.cell_pos(i).z > ship.cell_pos(aft).z:
 			aft = i
 	var at_hull: Vector3 = ship.cell_pos(aft) + Vector3(0, 0, ship.sizes[aft].z * Unit.CELL * 0.5 + 1.5)
-	var out_there := {9901: [Vector3(0, 0, 500), 0, true, "a teammate at 500 m"], 9902: [Vector3(0, 0, 700.0 + ship.radius), 0, false, "a teammate at 700 m"],
-		9903: [Vector3(0, 0, 300), 1, false, "an enemy at 300 m"], 9904: [at_hull, 1, true, "an enemy at the hull"]}
+	# A second ship 400 m beside it, with somebody at work on its hull.
+	var near = null
+	for s in arena.ships.values():
+		if s != ship and s.alive and not is_base(s):
+			near = s
+			break
+	if near == null:
+		return fail.call("no second ship for the jump rule")
+	var near_home: Array = [near.global_transform, int(near.system), near.velocity]
+	galaxy.place(near, home[1], ship.global_transform * Vector3(400, 0, 0))
+	near.global_basis = ship.global_basis
+	var tail := 0
+	for i in near.types.size():
+		if near.cell_pos(i).z > near.cell_pos(tail).z:
+			tail = i
+	var at_near: Vector3 = Vector3(400, 0, 0) + near.cell_pos(tail) + Vector3(0, 0, near.sizes[tail].z * Unit.CELL * 0.5 + 1.5)
+	var mine: int = ship.ship_id
+	var out_there := {9901: [Vector3(0, 0, 500), 0, true, "its own at 500 m", mine], 9902: [Vector3(0, 0, 700.0 + ship.radius), 0, false, "its own at 700 m", mine],
+		9903: [Vector3(0, 0, 300), 1, false, "an enemy at 300 m", 0], 9904: [at_hull, 1, true, "an enemy at the hull", 0],
+		9905: [at_near, 0, false, "its own, at work on another hull", mine], 9906: [Vector3(0, 0, 300), 0, false, "a teammate out of another ship", near.ship_id],
+		9907: [Vector3(0, 0, 300), 0, true, "a teammate whose ship is gone", 0]}
 	for way in ["drive", "wormhole"]:
 		for p in out_there:
-			arena.evas[p] = {"pos": ship.global_transform * (out_there[p][0] as Vector3), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 60.0, "team": out_there[p][1], "sys": home[1], "from": 0}
+			arena.evas[p] = {"pos": ship.global_transform * (out_there[p][0] as Vector3), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 60.0, "team": out_there[p][1], "sys": home[1], "from": out_there[p][4]}
 		if way == "drive":
 			if Economy.current:   # the guard's jump costs the ship nothing
 				Economy.current.jumps_left[ship.ship_id] = int(Economy.current.jumps_left.get(ship.ship_id, 0)) + 1
@@ -2734,6 +2753,10 @@ func run_galaxy_test() -> void:
 		galaxy.place(ship, home[1], home[0].origin)
 		ship.global_basis = home[0].basis
 		ship.velocity = home[2]
+		if said != "" or way == "wormhole":
+			galaxy.place(near, near_home[1], near_home[0].origin)
+			near.global_basis = near_home[0].basis
+			near.velocity = near_home[2]
 		if said != "":
 			return fail.call(said)
 	# Guard (HUD, 23 Dec): a wreck is on a team's map while its sensors see it,

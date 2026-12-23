@@ -2604,9 +2604,9 @@ func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
 	for peer in evas:
 		var ev: Dictionary = evas[peer]
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
-		if not Eva.comes_along(s, old_xf, p, int(ev.get("team", -1))):
-			continue
 		if from_sys >= 0 and int(ev.get("sys", -1)) >= 0 and int(ev.sys) != from_sys:
+			continue
+		if not Eva.comes_along(arena, s, old_xf, p, int(ev.get("team", -1)), int(ev.get("from", 0)), from_sys):
 			continue
 		ev.pos = rel_xf * p
 		if ev.has("sys"):

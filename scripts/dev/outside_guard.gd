@@ -176,6 +176,22 @@ func _pilot() -> String:
 		_me.global_position = home
 		if left != said or left != far:
 			return "%s off the hull: said left behind %s, was %s" % ["640 m" if far else "560 m", said, left]
+	# At work on another ship's hull, 300 m off: she stays there, and the row
+	# says so.
+	var foe: Node = null
+	for id in arena.ships:
+		if arena.ships[id] != _me and arena.ships[id].alive:
+			foe = arena.ships[id]
+	var was: Vector3 = foe.global_position
+	foe.global_position = _me.global_transform * Vector3(0, 300, 0)
+	var spot := _place(foe, true, [Vector3.UP, Vector3.RIGHT, Vector3.LEFT])
+	_anna_at = [_me.global_transform.affine_inverse() * (foe.global_transform * (spot[1] as Vector3)), 60.0]
+	await _wait(0.3)
+	var warned := Outside.left_words(arena, _me)
+	foe.global_position = was
+	if warned != "LEAVES DANA BEHIND":
+		return "she works on another hull 300 m off, and the row says '%s'" % warned
+	_anna_at = null
 	arena.evas.erase(DANA)
 	arena.crew.erase(DANA)
 	arena._sync_crew.rpc(arena.crew)

@@ -22,7 +22,7 @@ static func crew_of(arena: Node, s: Node) -> Array:
 		if arena.galaxy != null and v.size() > 4 and int(v[4]) >= 0 and int(v[4]) != int(s.system):
 			continue   # already left behind in another system
 		out.append({"peer": peer, "name": str(Net.players.get(peer, "Crew")).to_upper(), "air": float(v[2]), "pos": v[0],
-			"far": (v[0] as Vector3).distance_to(s.global_position) > Eva.CARRY_RANGE + s.radius})
+			"far": not Eva.comes_along(arena, s, s.global_transform, v[0], s.team, s.ship_id, int(v[4]) if v.size() > 4 else -1)})
 	return out
 
 
