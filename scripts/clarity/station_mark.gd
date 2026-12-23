@@ -69,8 +69,8 @@ static func draw(ci: CanvasItem, at: Vector2, fs: int, col: Color, st: String, a
 ## went for it: its tile is declared, or one of yours is aboard (vision).
 static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
 	if s._hulk != null:
-		if s.wreck > 0.0:   # one thing at a time: the clock, until it is safe
-			return "REACTOR BLOWS IN %d s" % ceili(s.wreck) + (" · way in at the light" if wreck(s) == "open" else "")
+		if s.wreck > 0.0 and wreck(s) == "open":   # the clock stands behind its name (vision: one clock)
+			return "WAY IN AT THE LIGHT"
 		return WRECK.get(wreck(s), "")
 	if arena == null or Respawn.is_base(s):
 		return ""

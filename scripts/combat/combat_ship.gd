@@ -1666,7 +1666,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node) -> Vector3:
 	var t = arena.ships.get(target_id)
-	if t == null or not t.alive or not arena.same_system(self, t):
+	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_system(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:

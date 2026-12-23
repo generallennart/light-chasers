@@ -32,10 +32,16 @@ func _ship() -> Node:
 	return arena.ships.get(controller.my().get("ship", 0))
 
 
+const SLIDE := 120.0   # px per second
+var _lift := 0.0
+var _was_shown := false
+
+
 func _process(delta: float) -> void:
 	var me: Dictionary = controller.my()
 	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0 and not Clarity.map_open
 	if not visible:
+		_was_shown = false
 		return
 	_pulse_t += delta
 	var vs := get_viewport_rect().size
@@ -52,7 +58,12 @@ func _process(delta: float) -> void:
 		cx = (x0 + sv._rects[0].end.x) / 2.0
 		W = clampf(sv._rects[0].end.x - x0 - 24.0, 300.0, W_MAX)
 	size = Vector2(W, 96.0)
-	position = Vector2(cx - W / 2.0, vs.y - lift - size.y)
+	# Locking on slides the bar up to make room, never a jump (flash guard).
+	if not _was_shown:
+		_lift = lift
+	_was_shown = true
+	_lift = move_toward(_lift, lift, SLIDE * delta)
+	position = Vector2(cx - W / 2.0, vs.y - _lift - size.y)
 	queue_redraw()
 
 

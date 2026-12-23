@@ -4930,7 +4930,7 @@ func _crew_test_wrecks(fails: Array) -> void:
 		fails.append("wreck: a cockpit kill does not leave a wreck running hot (alive %s, clock %.1f)" % [a.alive, a.wreck])
 	Hulk.look(a, 0.0)
 	# What outsiders are told: the clock first, what can be done with it after.
-	if not StationMark.line(self, a, false).begins_with("REACTOR BLOWS IN %d s" % roundi(Hulk.MELT)) or not "60 s" in Hulk.clock_text(a):
+	if StationMark.line(self, a, false) != "WAY IN AT THE LIGHT" or not "60 s" in Hulk.clock_text(a):
 		fails.append("wreck: its reactor's clock is not told (%s)" % StationMark.line(self, a, false))
 	tick.call(a, Hulk.MELT - 1.0)
 	if a.wreck <= 0.0 or a.count_alive("reactor") == 0:

@@ -223,6 +223,7 @@ func _process(delta: float) -> void:
 		return
 	var me: Dictionary = controller.my()
 	_pick_cards()
+	_fade_window(delta)
 	target = cards[0] if not cards.is_empty() else null
 	_layout(0 if Clarity.sheet_bare else cards.size())
 	# Perf: when our views cover the whole screen the main 3D view behind
@@ -231,6 +232,39 @@ func _process(delta: float) -> void:
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
+
+
+## The SIMPLE target window opens softly, and fades with a ship that is gone
+## instead of cutting to the next one (vision 23 Dec, flash guard). A target
+## the player changes himself shows at once: gunners aim through it.
+const WINDOW_FADE := 0.35
+var _win_ship: Node = null
+var _win_a := 0.0   # 0 closed .. 1 fully there
+
+func _fade_window(delta: float) -> void:
+	if not Clarity.simple():
+		_win_ship = null
+		_win_a = 0.0
+		_holders[1].modulate.a = 1.0
+		return
+	if not is_instance_valid(_win_ship):
+		_win_ship = null
+	var want: Node = cards[0] if not cards.is_empty() else null
+	var step := delta / WINDOW_FADE
+	if want != _win_ship:
+		var gone: bool = _win_ship != null and (want == null or not (_win_ship.alive or Hulk.is_wreck(_win_ship)))
+		if gone and _win_a > 0.0 and Clarity.here(_win_ship):
+			_win_a = maxf(0.0, _win_a - step)
+			cards = [_win_ship]
+		else:
+			if _win_ship == null or gone:
+				_win_a = 0.0
+			_win_ship = want
+	if want == _win_ship and want != null:
+		_win_a = minf(1.0, _win_a + step)
+	elif want == null and _win_ship == null:
+		_win_a = 0.0
+	_holders[1].modulate.a = _win_a
 
 
 var _main_off := false
@@ -1257,8 +1291,8 @@ func _simple_card(font: Font) -> void:
 	var s: Node = cards[0]
 	var hr := _rects[1]
 	var locked: bool = mine.target_id == s.ship_id
-	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))   # title strip: red name on dark, not grey (vision r11b)
-	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9 * _win_a))   # title strip: red name on dark, not grey (vision r11b)
+	draw_rect(hr, Color(TARGET_COL, _win_a) if locked else Color(1, 1, 1, 0.35 * _win_a), false, 3.0 if locked else 1.5)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
 	var title := "%s%s   %d m%s" % [Clarity.target_word(s) + "  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
@@ -1269,7 +1303,9 @@ func _simple_card(font: Font) -> void:
 		title = title.replace(s.display_name(), str(s.design.name))
 	while tfs > 12 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > room:
 		tfs -= 1
-	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), tfs)
+	_label(font, hr.position + Vector2(12, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
+	if _win_a < 1.0:
+		return   # still opening or closing: frame, name and picture only
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
 	if s.get("loading_in") == true:
