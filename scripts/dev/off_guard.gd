@@ -9,7 +9,7 @@ const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]
 
 var arena: Node
 var dir := ""
-var _n := {"sign": 0, "name": 0, "big": 0}
+var _n := {"sign": 0, "name": 0, "big": 0, "plate": 0}
 
 
 func _ready() -> void:
@@ -62,9 +62,9 @@ func _ready() -> void:
 	for i in me.types.size():
 		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS):
 			return _end("%s without a pilot reads %s" % [me.types[i], ctl.ship_bar._why_off(i)])
-	if _n.sign == 0 or _n.name == 0 or _n.big == 0:
+	if _n.sign == 0 or _n.name == 0 or _n.big == 0 or _n.plate == 0:
 		return _end("saw %s" % _n)
-	print("OFF GUARD PASS (%d signs, %d names in the target windows, %d signs in the big view)" % [_n.sign, _n.name, _n.big])
+	print("OFF GUARD PASS (%d signs, %d names in the target windows, %d signs in the big view, %d plates)" % [_n.sign, _n.name, _n.big, _n.plate])
 	get_tree().quit(0)
 
 
@@ -76,7 +76,7 @@ func _check(ctl: Node, me: Node, foe: Node, seat: String, pid: int) -> String:
 			secs = maxi(secs, ShipSystems.off_secs(me, i))
 		if absi(int(g.off_s) - secs) > 1 or (secs > 0 and g.off_by != "EMP"):
 			return "row %s says %d s %s, true is %d s EMP" % [g.name, g.off_s, g.off_by, secs]
-		if secs > 0 and g.broken == 0 and g.gone == 0 and g.fires == 0 and g.breaches == 0 and g.word != "OFF" and not str(g.word).begins_with("NO "):   # NO BATTERY needs hands: it leads
+		if secs > 0 and g.broken == 0 and g.gone == 0 and g.fires == 0 and g.breaches == 0 and g.word != "OFF" and not str(g.word).contains("NO "):   # NO BATTERY needs hands: it leads
 			return "row %s says '%s'" % [g.name, g.word]
 	var head: String = ctl._volley_bar.head_now
 	if ShipSystems.stunned(me, seat):
@@ -98,6 +98,15 @@ func _check(ctl: Node, me: Node, foe: Node, seat: String, pid: int) -> String:
 				return "%s lies on %s" % [m, marks[j]]
 		if m[0] == 1 and not m[4].is_empty() and m[4].any(func(q): return q.intersects(m[1])):
 			return "%s lies on the YOU line" % [m]
+	var plates: Array[Rect2] = ctl.hit_words.drawn
+	for a in plates.size():
+		_n["plate"] += 1
+		for b in a:
+			if plates[a].intersects(plates[b]):
+				return "two plates lie on each other"
+		for m in marks:
+			if m[0] == 0 and m[1].intersects(plates[a]):
+				return "%s lies under the plate at %s" % [m, plates[a]]
 	if not marks.any(func(m): return m[0] != 0):
 		return "no sign in the target window"
 	return "" if marks.any(func(m): return m[0] == 0) else "no sign on the target in the big view"

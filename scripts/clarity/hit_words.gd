@@ -14,6 +14,7 @@ const MIN_R := 30.0    # px half size of a far ship's bracket
 
 var arena: Node
 var controller: Node
+var drawn: Array[Rect2] = []   # guard: this frame's plates
 var _rows := {}        # ship id -> [[text, colour, born], ...]
 var _hits := {}        # ship id -> where it was hit, in the ship's own frame
 
@@ -53,6 +54,7 @@ func _process(_d: float) -> void:
 
 
 func _draw() -> void:
+	drawn.clear()
 	var now := Defs.game_time()
 	for id in _rows.keys():
 		var s = arena.ships.get(id)
@@ -77,6 +79,10 @@ func _shots_from_left(s: Node, box: Rect2) -> bool:
 
 ## The ship's bracket on the screen (the locked one as it is drawn).
 func _ship_box(s: Node) -> Rect2:
+	if s == Clarity.me_ship and Clarity.at_gun:
+		# At a gun you do not see your ship: the words stand beside your weapon
+		# bar, not at some point in space.
+		return controller._volley_bar.get_global_rect() if controller._volley_bar.is_visible_in_tree() else Rect2()
 	if s == Clarity.me_ship and Clarity.own_ship_rect.has_area():
 		return Clarity.own_ship_rect
 	var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
@@ -98,6 +104,8 @@ func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool) -> void:
 	var sz := Vector2(w + 14.0, rows.size() * (FS + 5.0) + 6.0)
 	# Off panels, windows, your own ship and every ship's name plate.
 	var others: Array = Clarity.card_windows + controller._split._names_placed + controller._markers._names_placed
+	if controller._markers.is_visible_in_tree():
+		others += controller._markers.off_drawn.map(func(d: Array) -> Rect2: return d[0])   # the off sign at the bracket
 	var at := place(box, sz, size, func(q: Rect2) -> bool: return Clarity.under_hud(q) or q.intersects(Clarity.own_ship_rect) or others.any(func(c: Rect2) -> bool: return c.intersects(q)), right_first)
 	var a := clampf((LIVE - (now - float(rows[-1][2]))) / FADE, 0.0, 1.0)
 	# The line to the ship, from the plate's near edge.
@@ -112,6 +120,7 @@ func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool) -> void:
 		var k := minf(a, clampf((LIVE - (now - float(r[2]))) / FADE, 0.0, 1.0))
 		draw_string(f, at.position + Vector2(7.0, 3.0 + (FS + 5.0) * (i + 1) - 5.0), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, FS, Color(r[1], k))
 	Clarity.add_mark(at)
+	drawn.append(at)
 
 
 ## Beside the bracket where nothing else stands: one side, the other, below, above;
