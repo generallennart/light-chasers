@@ -145,6 +145,29 @@ func _hands() -> void:
 		await _tree.process_frame
 	await _wait()
 	_ok("three wheel turns: thicker, one Undo step", absf(_e.shapes[0].w - w - 0.06) < 0.002 and _e._steps == steps + 1)
+	# A click survives a check that gets ready between press and release.
+	var fat: float = _e.shapes[0].w
+	var btn: Button = _e.buttons.thin
+	for down in [true, false]:
+		var ev := InputEventMouseMotion.new()
+		ev.position = btn.get_global_rect().get_center()
+		Input.parse_input_event(ev)
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = down
+		click.position = ev.position
+		Input.parse_input_event(click)
+		await _tree.process_frame
+		await _tree.process_frame
+		if down:
+			_e._refresh()
+			await _tree.process_frame
+	_ok("a refresh between press and release loses no click", _e.shapes[0].w < fat - 0.01)
+	while _e._wheel_left > 0.0:
+		await _tree.process_frame
+	await _wait()
+	_e.undo()
+	await _wait()
 	# Gaps and ends.
 	var gaps: int = _e.shapes[0].gaps.size()
 	await _button("gap")
