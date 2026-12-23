@@ -120,7 +120,7 @@ func _build_list(sb: StyleBox) -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
 	for c in GlanceSheet.courses():
-		if not c.has("sheet") and not c.has("builder"):
+		if not c.has("sheet") and not c.has("builder") or not GlanceSheet.listed(c):
 			continue
 		if c.has("builder") and str(c.get("builder", "")) != "school":
 			continue   # one builder sheet (Build School and Fix this ship share it)

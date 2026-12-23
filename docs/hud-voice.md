@@ -260,3 +260,18 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Match news (Core, TEAM OUT, prints, refusals) stand beside it in yellow, one after the other.
 - TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
 - `designing` in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
+
+## Beam array, Halberd, charges and ram in the builder (wave2-builder, vision 23 Dec)
+- One name for where the beam leaves, everywhere a player reads: `Beam muzzle`. Never "aperture" (that is the part's key in the code).
+- The array is one thing. Over its tiles: `SOURCE`, `PRISM`, `MUZZLE` joined by light, `Side by side,` / `with one muzzle.` The fourth tile is the `Ready-made array`: five normal parts.
+- At the array: `BEAM ARRAY` / `100 damage/s` / `Overheats after 10 s`. With a piece in the hand, what the click changes: `75 → 100 damage/s` / `Overheats after 20 → 10 s`. If it changes nothing: `This prism adds nothing: no more prisms than emitters.` / `Not joined: put it beside another piece of the array.` / `Can't fire yet: put an emitter beside it.` / `It needs a Beam muzzle to fire.`
+- Tips: `NO MUZZLE`, `NO SOURCE` (both with a Fix), `NOT JOINED`, `PRISM ADDS NOTHING`, `ONE BEAM`, `BLAST BESIDE` (array or charge: `If this array blows up while hot, it takes the cockpit with it.`), `RAM BEHIND`.
+- A charge shows its true reach on the grid, in the hand or pointed at: `BLAST  4 m`.
+
+## DISRUPT at a glance (Learn sheet, listed once its parts are)
+- Six cards, title = the part's name with its tile. First what it does, then one green line: `STOPS IT: point defence shoots it down.` / `STOPS THEM: point defence, or a Bomb ward.` / `NEEDS: a working reactor.`
+- Seconds are the game's own (systems test checks them). A switched-off part is `dark, with a white edge`.
+
+## BEAM ARRAY at a glance (Learn sheet, listed once all three parts are)
+- Four cards: `THREE KINDS OF PIECES`, `SIDE BY SIDE, OR IT DOES NOTHING`, `MORE PRISMS: STRONGER, BUT HOTTER`, `WHAT BLOWS IT UP`. Its numbers are the game's own (systems test).
+- The Halberd's one line, on its builder card and under the sheet: `One stroke takes at most 40 % of a room.`

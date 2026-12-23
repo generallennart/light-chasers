@@ -346,6 +346,11 @@ static func covered(e: Array) -> Array:
 	return out
 
 
+## The middle of a part, in cells.
+static func centre_of(e: Array) -> Vector3:
+	return Vector3(e[1], e[2], e[3]) + Vector3(footprint(e[0], e[6] if e.size() > 6 else 0) - Vector3i.ONE) * 0.5
+
+
 ## Cell -> entry index for a list of design entries (later entries win).
 static func owners(cells: Array) -> Dictionary:
 	var at := {}
@@ -1172,6 +1177,7 @@ static func check(d: Dictionary) -> Dictionary:
 	var armed := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]) and Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("kind", "") != "tractor")
 	if not armed.is_empty() and armed.all(func(c): return Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("effect", "") in ["ion", "emp"]):
 		add.call("no_breaker", ADVICE, "TOO LITTLE DAMAGE", "Your guns switch things off but hardly break anything. Add a laser, cannon or rocket.", armed.reduce(func(acc, c): return acc + covered(c), []))
+	Wave2Checks.run(cells, at, add)
 	# Every gun a gunner's: LMB at the helm fires nothing (cold run 3).
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
@@ -1356,7 +1362,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
 	"pd": "Point defence", "medbay_s": "Medbay S", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
-	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
+	"prism": "Focus prism", "aperture": "Beam muzzle", "array_kit": "Ready-made array", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",

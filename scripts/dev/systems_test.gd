@@ -89,6 +89,23 @@ func _looks_guard() -> void:
 		_check(ShotLook.borrowed(w) == owed, "%s: %s" % [w, "still owed a look" if owed else "has its own look in flight"])
 		if not owed and not Defs.WEAPONS[w].has("kind") and not "laser" in w:
 			_check(ArtFx.weapon_class(w)[0] != "laser", w + ": does not hit like a laser")
+	# The DISRUPT sheet says the game's own seconds, and hides with its parts.
+	var c := GlanceSheet.course_by_id("disrupt")
+	var says: Array = c.sheet.cards.map(func(k): return str(k[1]))
+	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME], [5, Defs.WARD_RECHARGE]]:
+		_check(says[k[0]].contains(" %d s" % int(k[1])), "DISRUPT sheet, card %d: %d s" % [k[0] + 1, int(k[1])])
+	_check(str(c.sheet.cards[0][3]).contains(" %d layers" % int(Defs.MODULES.shield_l.shield_hp / Defs.SHIELD_LAYER)) and says[0].contains(" %d shots" % int(Defs.WEAPONS.ion.burst)), "DISRUPT sheet, card 1: layers and shots")
+	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
+	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
+	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
+	# The BEAM ARRAY sheet and the Halberd's card say what the guns do.
+	c = GlanceSheet.course_by_id("beamarray")
+	var hot := str(c.sheet.cards[2][1])
+	for p in [1, 2]:
+		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAM ARRAY sheet: 2 emitters, prisms: %d" % p)
+	_check(GlanceSheet.listed(c) == c.needs.all(GlanceSheet.buildable), "BEAM ARRAY sheet is listed only with all three parts")
+	var cut := "at most %d %% of a room" % roundi(Defs.HALBERD_CUT * 100.0)
+	_check(str(c.sheet.foot).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)

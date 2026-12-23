@@ -225,7 +225,7 @@ func _board_clip() -> void:
 
 ## Stills (art): each weapon of the first wave in flight, at the hit and while
 ## it works, on a real ship through the real hit rules. --looks-out=DIR
-## [--looks-dist=70,300] [--looks-weapons=ion,emp,...] [--looks-shield]
+## [--looks-dist=70,300] [--looks-weapons=ion,emp,...] [--looks-shield] [--looks-sheet]
 func _looks() -> void:
 	var out := "/tmp/looks"
 	var dists := [70.0]
@@ -266,6 +266,11 @@ func _looks() -> void:
 			aim = i
 	for d: float in dists:
 		_look_from = Vector3(0.75, 0.45, 0.75).normalized() * d
+		if "--looks-sheet" in OS.get_cmdline_user_args():   # for a learn sheet: no HUD, close on the hit
+			_look_to = _ship.cell_pos(aim) * 0.85
+			for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+				n.visible = false
+			Clarity.trails = false   # no hit pins
 		for w: String in weapons:
 			for i in _ship.ion_t.size():
 				_ship.ion_t[i] = 0.0
@@ -441,6 +446,16 @@ func _look_cut(w: String, path: String, blue: bool) -> void:
 		for k in 5:
 			await _secs([0.1, 0.5, 1.5, 3.0, 3.5][k])
 			await _snap("%s_1burn%d" % [path, k])
+		if "--looks-sheet" in OS.get_cmdline_user_args():   # close on the array: glowing, then blown up
+			_look_at = s.global_position - _ship.to_global(_look_to) - s.global_basis.z * 5.0
+			_look_from = (s.global_basis.x * 0.8 + s.global_basis.y * 0.7 - s.global_basis.z * 0.5).normalized() * 17.0
+			s.array_heat = 90.0
+			await _secs(0.4)
+			await _snap(path + "_3hot")
+			ShipSystems.array_explode(s, i, arena)
+			for k in 4:
+				await _secs(0.12)
+				await _snap("%s_4blown%d" % [path, k])
 		s.array_on = false
 		await _secs(2.0)
 		await _snap(path + "_2after")
@@ -497,7 +512,8 @@ func _look_states(path: String) -> void:
 
 
 var _look_from := Vector3.ZERO
-var _look_at := Vector3.ZERO
+var _look_at := Vector3.ZERO   # off its middle, in the world
+var _look_to := Vector3.ZERO   # a spot of the ship, in its own frame
 
 
 func _secs(t: float) -> void:
@@ -694,8 +710,9 @@ func _process(_delta: float) -> void:
 		return
 	if m == "looks":
 		_cam.fov = 45.0
-		_cam.global_position = _ship.global_position + _look_at + _look_from
-		_cam.look_at(_ship.global_position + _look_at, Vector3.UP)
+		var to: Vector3 = _ship.to_global(_look_to) + _look_at
+		_cam.global_position = to + _look_from
+		_cam.look_at(to, Vector3.UP)
 		return
 	var want: Vector3 = _ship.global_position + b.z * 34.0 + b.x * 22.0 + b.y * 12.0
 	_cam.global_position = want
