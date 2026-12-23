@@ -4280,6 +4280,8 @@ func _take_sounds() -> void:
 			_takes.erase(peer)
 			_take_beat("take_drop", s, team == k.from)
 			continue
+		if team == k.from:
+			Sfx.beat_until_ms = Time.get_ticks_msec() + 1000
 		if int(k.told) < TAKE_FIRST.size() and t >= TAKE_FIRST[k.told]:
 			k.told += 1
 			if team == k.from and _aboard() != s.ship_id:

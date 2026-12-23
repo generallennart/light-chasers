@@ -255,6 +255,11 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 
 
 ## A flat sound for the HUD (alarms, ready chimes, clicks).
+## Set while a ship of yours is being taken: the regular "guns ready" tick
+## steps back, so the breaker throws are the only pulse you hear (vision).
+static var beat_until_ms := -1
+const BEAT_UNDER := {"ui_volley_ready": -8.0}
+
 static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	if not _ok():
 		return null
@@ -265,11 +270,15 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = volume_db - 4.0
+	if Time.get_ticks_msec() < beat_until_ms:
+		p.volume_db += BEAT_UNDER.get(name, 0.0)
 	p.bus = cat_bus(category(name), BUS_IN)
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("ui:" + name, p)
+	if OS.has_environment("SFX_LOG"):
+		print("SFX %.2f ui %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 	return p
 
 
@@ -526,6 +535,8 @@ static func alert(name: String, volume_db := 0.0) -> void:
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	if OS.has_environment("SFX_LOG"):
+		print("SFX %.2f alert %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 
 
 # --- Settings: category volumes, test sounds, loading ------------------------

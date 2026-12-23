@@ -20,7 +20,7 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
             ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
             ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"), ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
-            ("take_throw", "take_drop"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
+            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
@@ -93,6 +93,7 @@ def opening(path):
     steps of 1024 samples, dB under the loudest spot, floor -40."""
     x, sr = load(path)
     n, bands = 1024, []
+    x = list(x) + [0.0] * max(0, int(0.15 * sr) + n - len(x))   # a click can be shorter
     edge = [200.0 * 50.0 ** (i / 12.0) for i in range(13)]
     win = [0.5 - 0.5 * math.cos(2 * math.pi * i / n) for i in range(n)]
     for s in range(0, int(0.15 * sr) - n, n // 2):
