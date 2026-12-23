@@ -4146,7 +4146,7 @@ func run_dust_guard() -> void:
 					if i != j:
 						var ga: Vector3 = sy0.jumps[ls[i]]
 						legs.append([sy0, ga - ga.normalized() * 850.0, ls[j]])
-	var fails := 0
+	var fails := _clear_way_outposts(s)
 	var shot_done := false
 	var way_done := false
 	for leg in legs:
@@ -4313,6 +4313,46 @@ func run_dust_guard() -> void:
 				s.hp[i] = s.max_hp[i] if "max_hp" in s else s.hp[i]
 	print("DUST DONE fails %d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## CLEAR WAY for a raid (QA R19): stopped on the way from a gate to an
+## Outpost, with no objective up, the way must lead to that Outpost. It used
+## to know gates only and led "out", 140 km back. Returns how many failed.
+func _clear_way_outposts(s: Node) -> int:
+	var fails := 0
+	var was: Transform3D = s.global_transform
+	var vel: Vector3 = s.velocity
+	var sys: int = s.system
+	for b in arena.ships.values():
+		if not b.alive or not is_base(b):
+			continue
+		var sid: int = galaxy.ship_system(b)
+		var sy: Dictionary = galaxy.system(sid)
+		for to in sy.get("links", []):
+			if not sy.jumps.has(to):
+				continue
+			var gate: Vector3 = sy.jumps[to] + sy.offset
+			for f in [0.1, 0.5]:
+				s.system = sid
+				s.global_position = gate.lerp(b.global_position, f)
+				s.look_at(b.global_position)
+				s.velocity = Vector3.ZERO
+				var d0: float = s.global_position.distance_to(b.global_position)
+				while not ClearWay.build(galaxy, sid, sy, clock, 200.0):
+					pass
+				ClearWay.clear()
+				ClearWay.shot = "dust"
+				ClearWay.update(arena, s, null, true)
+				ClearWay.shot = ""
+				var left: float = (((ClearWay.path.back() if ClearWay.active else gate) - b.global_position) * Vector3(1, 0, 1)).length()
+				var ok: bool = ClearWay.active and ClearWay.goal_kind != "out" and left < minf(1000.0, d0)
+				print("CLEAR WAY to an Outpost in %s, %.0f km off: goal %s, ends %.1f km from it%s" % [sy.name, d0 / 1000.0, ClearWay.goal_kind, left / 1000.0, "" if ok else "  FAIL"])
+				fails += 0 if ok else 1
+				ClearWay.clear()
+	s.system = sys
+	s.global_transform = was
+	s.velocity = vel
+	return fails
 
 
 ## CLEAR WAY at a real dust stop: the arrow is up, it stands on a spot free
