@@ -18,7 +18,7 @@ varying float k;
 void vertex() {
 	float s = length(MODEL_MATRIX[0].xyz);
 	vec4 c = MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0);
-	float px = 2.0 * max(-c.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float px = 2.0 * max(-c.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	float far = smoothstep(field_r * 2.5, field_r * 7.0, -c.z);
 	float w = max(s, mix(min_px, 1.4, far) * px);
 	// Spread wider than its true size = dimmer, so far grit stays faint.
