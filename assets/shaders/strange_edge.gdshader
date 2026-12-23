@@ -34,8 +34,9 @@ void fragment() {
 	bool outside = distance(eye, NODE_POSITION_WORLD) > r;
 	// Each shard catches the light in its own slow time; some are nearly out.
 	float lit = 0.55 + 0.45 * smoothstep(0.2, 0.7, h(id + 5.0) + 0.25 * sin(TIME * 0.4 + h(id) * 40.0));
-	// About a quarter of the seams never opened: torn net, not a football.
-	crack *= 0.12 + 0.88 * smoothstep(0.22, 0.32, h(id + id2 + 9.0));
+	// Two in five seams never opened: a torn net, not a football, nor the even
+	// cells of a shield under fire.
+	crack *= 0.12 + 0.88 * smoothstep(0.36, 0.46, h(id + id2 + 9.0));
 	float rim = outside ? pow(1.0 - face, 2.0) : 0.0;
 	float k = crack * (0.75 + 0.25 * rim) + glow * 0.10 + rim * 0.16 + 0.015;
 	if (outside && !FRONT_FACING) k *= 0.2;                    // the far side stays behind the near one
