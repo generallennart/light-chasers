@@ -1714,6 +1714,16 @@ func crew_impact(s: Node, module: int) -> void:
 	_sync_crew.rpc(crew)
 
 
+## Host: one person loses `amount` health; `cause` as in _kill.
+func hurt_person(peer: int, amount: float, cause: String) -> void:
+	var c = crew[peer]
+	c.hp -= amount
+	_crew_dirty = true
+	if c.hp <= 0.5:
+		log_event("crew_killed", {"by": cause, "target": peer})
+		_kill(peer, cause)
+
+
 func _hurt_crew_inside(delta: float) -> void:
 	var changed := false
 	for peer in crew:
@@ -3795,7 +3805,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			# burst itself says which weapon family landed (ArtFx.hull_hit).
 			var hs = ships.get(target_ship)
 			var nrm := Vector3.UP
-			var harmless: bool = ArtFx.weapon_class(weapon)[0] == "switch"   # ion, EMP: no soot, no warm marker
+			var harmless: bool = ArtFx.weapon_class(weapon)[0] in ["switch", "claws"]   # ion, EMP: no soot, no warm marker
 			if hs and is_instance_valid(hs):
 				if not harmless:
 					HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
@@ -3815,7 +3825,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_HULL:
 			# Far away the family burst is small: one soft marker in the
 			# shooter's colour keeps the hit visible (impact_flash min_px).
-			_flash(pos, col if ArtFx.weapon_class(weapon)[0] == "switch" else col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
+			_flash(pos, col if ArtFx.weapon_class(weapon)[0] in ["switch", "claws", "ram"] else col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
 		IMPACT_SHIELD:
 			_flash(pos, Color(0.6, 0.55, 1.0, 0.8), 1.4 * Clarity.FX, 0.35)
 		IMPACT_ROCK:
@@ -5901,7 +5911,7 @@ func _run_crew_test() -> void:
 	if sbs23.ward_words([1, 1, 0, 1.0]) != "READY: stops a fire or breach bomb" or sbs23.ward_words([0, 1, 8, 0.3]) != "BACK IN 8 s":
 		fails.append("ship bar: the ward's words")
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
-	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
+	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "charge", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":
 			fails.append("death screen: no words for the crew death '%s'" % k23)
 	if pcs16.death_head(true, pcs16.crew_death_words("shot:1", "RED Dana")) != "YOU DIED: shot by RED Dana" \

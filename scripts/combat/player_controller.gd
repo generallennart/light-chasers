@@ -1521,7 +1521,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_det_hold = 0.0
 		input["detonate"] = _detonates
-		input["arming"] = _det_hold
+		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
 		# Tractor beam: pulls by default, Q held pushes.
@@ -2540,6 +2540,7 @@ const CREW_DEATHS := {
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
 	"room_hit": "your room was hit",
+	"charge": "a demolition charge went off beside you",
 	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",

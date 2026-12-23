@@ -68,7 +68,7 @@ const BIBLE := {
 	"medbay": {"value": 50, "cp": 0}, "medbay_s": {"value": 30, "cp": 0}, "booster_s": {"value": 30, "cp": 0}, "booster": {"value": 70, "cp": 0}, "vault": {"value": 450, "cp": 0},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 45, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "control": {"value": 60, "cp": 2}, "control_l": {"value": 160, "cp": 4}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
-	"halberd": {"value": 130, "cp": 6}, "strange_launcher": {"value": 460, "cp": 12}, "strange_seeder": {"value": 1020, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
+	"halberd": {"value": 440, "cp": 10}, "strange_launcher": {"value": 460, "cp": 12}, "strange_seeder": {"value": 1020, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
 	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6}, "hook": {"value": 45, "cp": 2},
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
 	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
@@ -162,11 +162,12 @@ static func has(design_name: String) -> bool:
 ## The design as cells, ready to spawn. Saved designs win over presets of the
 ## same name so a player can tweak a preset and keep its name.
 ## Dev builds only: "Ranger@laser>ion" = the preset with one gun swapped (the last of that type;
-## cells the smaller part leaves free become hull).
+## cells the smaller part leaves free become hull). Chains: "Ranger@laser>laser_l@laser>laser_m".
 static func _swapped(spec: String) -> Dictionary:
-	var d := get_design(spec.get_slice("@", 0)).duplicate(true)
-	var from := spec.get_slice("@", 1).get_slice(">", 0)
-	var to := spec.get_slice("@", 1).get_slice(">", 1)
+	var cut := spec.rfind("@")
+	var d := get_design(spec.left(cut)).duplicate(true)
+	var from := spec.substr(cut + 1).get_slice(">", 0)
+	var to := spec.substr(cut + 1).get_slice(">", 1)
 	var free := []
 	for i in range(d.cells.size() - 1, -1, -1):
 		if d.cells[i][0] == from:
