@@ -1131,9 +1131,9 @@ func _guard_hud_audit(fails: Array) -> void:
 			or (Hazards.o2_refill(own) > 0.0 and (back_air.hurts or not back_air.back)):
 		fails.append("lost air: hole %s, Lanius %s, sealed %s" % [bad_air, lan_air, back_air])
 	# No air made: the true cause, and no repair key where power is the fault.
-	if Walk.air_act("O2 generator has no power", false) != ["", "O2 generator has no power: repair the reactor"] \
-			or Walk.air_act("O2 generator is broken", false, true) != [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"] \
-			or Walk.air_act("O2 generator is broken", false)[0] != "":
+	if Walk.air_act("NO AIR IS COMING: O2 generator has no power", false) != ["", "O2 generator has no power: repair the reactor"] \
+			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false, true) != [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"] \
+			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "":
 		fails.append("lost air: the plate names the wrong cause")
 	if Clarity.metres(1000.4) != "1,000 m" or Clarity.metres(720.0) != "720 m":
 		fails.append("a distance reads %s" % Clarity.metres(1000.4))
@@ -1335,6 +1335,7 @@ func team_count() -> int:
 ## Crew experience (Skill): bars to send, and whose they are by name.
 var skills_dirty := false
 var skills_clock := 0.0
+var shot_paid := {}   # peer -> when their last hit counted (Skill.hit)
 var races_clock := 0.0
 var skills_of: Dictionary = {}
 
@@ -1522,6 +1523,15 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 
 
 ## Host: a bot of the crew loses health to a shot, a fire or no air.
+func drone_health(s: Node, seat: String) -> float:
+	return float(_drone_hp.get([s.ship_id, seat], Defs.DRONE_HP))
+
+
+## Host: ... and gets some back in the medbay (BotFix).
+func heal_drone(s: Node, seat: String, by: float) -> void:
+	_drone_hp[[s.ship_id, seat]] = minf(Defs.DRONE_HP, drone_health(s, seat) + by)
+
+
 func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
 	var key := [s.ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
@@ -1880,8 +1890,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].ship = ship_id
 	crew[peer]["last_ship"] = ship_id
 	crew[peer].seat = seat
-	crew[peer].walk = 0
-	crew[peer].hp = Skill.top_hp(crew[peer])
+	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
 
@@ -4512,6 +4521,8 @@ func _step_projectiles(delta: float) -> void:
 						_impact.rpc(at, IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
 							h[1], h[2], p.weapon)
 					_tell_shooters(p.owner, sid, 0)
+					if s.alive and s.team != p.team:
+						Skill.hit(self, p.owner, str(p.seat))
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
 					hit = true
@@ -6950,6 +6961,74 @@ func _crew_test_drones(fails: Array) -> void:
 		avatar_pos[1] = at0
 
 
+## STATION: a load lasts 15 % longer a level, for guns and the boost, never
+## added to a Zoltan's saving; no faster fire, no more damage.
+func _crew_test_station(fails: Array) -> void:
+	var keep: Dictionary = crew[1].duplicate(true)
+	var c: Dictionary = crew[1]
+	var s: Node = null
+	var gun := -1
+	for id in ships:
+		if ships[id].team == c.team and ships[id].alive and not ships[id].has_meta("covered"):
+			s = ships[id]
+			for i in s.types.size():
+				if Supply.kind(s.types[i]) == "energy" and str(s.seat_of[i]).begins_with("gun") and s.store_max[i] > 0.0 and s.hp[i] > 0.0:
+					gun = i
+			break
+	if gun < 0:
+		fails.append("station: no gun with a battery")
+		return
+	c.dead = 0.0
+	c.walk = 0
+	c.ship = s.ship_id
+	c.seat = s.seat_of[gun]
+	c["race"] = "human"
+	c["skill"] = Skill.fresh(c)
+	var had: float = s.store[gun]
+	var shots := func(level: int, thrift: float) -> int:
+		c.skill["station"] = [level, 0.0]
+		s.thrift = {gun: thrift} if thrift < 1.0 else {}
+		s.shots_saved = {}
+		var n := 0
+		for reload in 20:
+			s.store[gun] = s.store_max[gun]
+			while Supply.can_fire(s, gun) and n < 9999:
+				Supply.use(s, gun)
+				n += 1
+		return n
+	var base: int = shots.call(0, 1.0)
+	for q in [[2, 1.0, 1.3], [4, 1.0, 1.6], [0, 0.5, 2.0], [4, 0.5, 2.0]]:
+		var got: float = float(shots.call(q[0], q[1])) / base
+		if absf(got - q[2]) > 0.06:
+			fails.append("station: level %d, saving %.1f: %.2f times the shots, wanted %.1f" % [q[0], q[1], got, q[2]])
+	s.thrift = {}
+	s.shots_saved = {}
+	s.store[gun] = had
+	# Earned by hits, at most one a second; the pilot only while shots land.
+	c.skill["station"] = [0, 0.0]
+	shot_paid = {}
+	for k in 5:
+		Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[1] - Skill.PER_SHOT * 1.5) > 0.01:
+		fails.append("station: five hits at once gave %.1f points" % c.skill.station[1])
+	var v0: Vector3 = s.velocity
+	var hit0 = s.get_meta("foe_hit_t", -99.0)
+	c.seat = "helm"
+	s.velocity = Vector3(20, 0, 0)
+	for hit in [false, true]:
+		c.skill["station"] = [0, 0.0]
+		s.set_meta("foe_hit_t", -99.0)
+		s.set_meta("did_hit_t", Defs.game_time() if hit else -99.0)
+		Skill.step_races(self)
+		if (c.skill.station[1] > 0.0) != hit:
+			fails.append("station: a pilot in a fight with hits %s earns %.2f" % [hit, c.skill.station[1]])
+	s.velocity = v0
+	s.set_meta("foe_hit_t", hit0)
+	if Skill.words({"skill": {"station": [2, 0.0]}}, "station") != "STATION 2: your station runs 30 % longer on a load":
+		fails.append("station: its line reads %s" % Skill.words({"skill": {"station": [2, 0.0]}}, "station"))
+	crew[1] = keep
+
+
 ## Fire and lost air are the same for all: seated or standing, five seconds of
 ## warning, and it ends with the hole. Bots get up, mend it and sit down again.
 func _crew_test_breath(fails: Array) -> void:
@@ -6993,6 +7072,10 @@ func _crew_test_breath(fails: Array) -> void:
 				if absf(lost[k] - want[k]) > 0.002:
 					fails.append("air: a %s %s loses %s of its health in a second (warned, no air, sealed, fire), wanted %s" % [r, "seated" if seated else "on foot", lost, want])
 					break
+	c.hp = 40.0
+	_put_in_seat(1, s.ship_id, seat)
+	if crew[1].hp > 40.0:
+		fails.append("air: sitting down heals (40 -> %.0f)" % crew[1].hp)
 	# Bots: nobody of flesh aboard.
 	_put_on_foot(1, 0, Vector3.ZERO)
 	crew[1].walk = 0
@@ -7023,6 +7106,40 @@ func _crew_test_breath(fails: Array) -> void:
 			if not up or secs >= 40.0 or seat in s.drones_down or s.bot_out.has(seat):
 				fails.append("air: a bot with a %s at its station: got up %s, %.0f s, dead %s, still up %s" % [harm, up, secs, seat in s.drones_down, s.bot_out.has(seat)])
 			print("[air] a bot and a %s at its station: back in its seat after %.1f s with %d of %d health" % [harm, secs, left, Defs.DRONE_HP])
+		# Calm: a hole that costs no air is sealed too, and a hurt one heals.
+		var fought := [s.get_meta("foe_hit_t", -99.0), s.get_meta("last_fire", -99.0)]
+		s.set_meta("foe_hit_t", -99.0)
+		s.set_meta("last_fire", -99.0)
+		var others := {}
+		for id in ships:
+			if ships[id] != s:
+				others[id] = ships[id].alive
+				ships[id].alive = false
+		s.fires = {}
+		s.bot_out = {}
+		s.remove_meta("bot_fix")
+		for k in s.air:
+			s.air[k] = 100.0
+		s.breaches = {t: 0.0}
+		for k in 300:
+			s.set_meta("air_why", {})
+			BotFix.step(self, s, 0.1)
+		if not s.breaches.is_empty():
+			fails.append("air: nobody seals a hole that costs little air, out of a fight")
+		if range(s.types.size()).any(func(i): return Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0):
+			_drone_hp[[s.ship_id, seat]] = 10.0
+			s.oxygen = 90.0
+			var bed := 0.0
+			while bed < 60.0 and (drone_health(s, seat) < Defs.DRONE_HP or s.bot_out.has(seat)):
+				BotFix.step(self, s, 0.1)
+				bed += 0.1
+			print("[air] a bot with a quarter of its health: healed and back after %.0f s" % bed)
+			if bed >= 60.0:
+				fails.append("air: a hurt bot does not heal in the medbay (%.0f of %.0f, out %s)" % [drone_health(s, seat), Defs.DRONE_HP, s.bot_out])
+		for id in others:
+			ships[id].alive = others[id]
+		s.set_meta("foe_hit_t", fought[0])
+		s.set_meta("last_fire", fought[1])
 	else:
 		fails.append("air: no bot at the helm to test (%s)" % [drone_seats(s)])
 	s.drones_down = down
@@ -9710,6 +9827,7 @@ func _run_crew_test() -> void:
 	_crew_test_skill(fails)
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
+	_crew_test_station(fails)
 	_crew_test_drones(fails)
 	_crew_test_wrecks(fails)
 	if fails.is_empty():

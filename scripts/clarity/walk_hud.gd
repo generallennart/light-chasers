@@ -223,6 +223,8 @@ func _draw() -> void:
 		air_drawn = []
 		_run_plate(vs)
 	else:
+		# Not while you are at it: then the row's progress is the thing to read.
+		_burns = ship.fires.has(here_t) and not Skill.race(controller.my()).has("fireproof") and str(controller.my_job().get("kind", "")) != "fire"
 		_air_plate(vs, false)
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
@@ -561,10 +563,9 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		return
 	var words := ""
 	var act := []
-	if seated and _burns:
-		# On foot the flames are before you and the key row says it.
+	if _burns:
 		words = "THIS ROOM: FIRE"
-		act = [Keybinds.fmt("{man}").to_upper(), "stand up and put out the fire"]
+		act = air_act("FIRE in this room", seated)
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
 		act = air_act(_breath.why, seated, not seated and _at_o2())
@@ -583,6 +584,8 @@ static func air_words(a: float) -> String:
 	return "THIS ROOM: NO AIR" if a < 5.0 else "THIS ROOM: LOW AIR %d %%" % roundi(a)
 
 
+const NO_AIR_MADE := "NO AIR IS COMING: "
+
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
 static func air_act(why: String, seated: bool, at_o2 := false) -> Array:
@@ -594,8 +597,9 @@ static func air_act(why: String, seated: bool, at_o2 := false) -> Array:
 	elif why.contains("this room") and why.begins_with("FIRE"):
 		job = "put out the fire"
 		cap = "{fix}"
-	elif why.begins_with("O2 generator") or why.begins_with("The "):
-		var what := why
+	elif why.begins_with(NO_AIR_MADE):
+		var what := why.trim_prefix(NO_AIR_MADE)
+		what = what[0].to_upper() + what.substr(1)
 		if why.ends_with("has no power"):
 			what += ": repair the reactor"
 		elif why.ends_with("is broken"):
@@ -612,6 +616,8 @@ static func air_act(why: String, seated: bool, at_o2 := false) -> Array:
 func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 0.0, hi := 1.0e9) -> void:
 	if Clarity.dialog_open():
 		return
+	if is_danger_row(what) or is_warning_row(what):
+		lo += DANGER_ICON   # the sign stands before the key, on the plate (vision: half behind the ship bar)
 	# One row may hold several keys: "text\tKEY2\ttext2" (the ladder row:
 	# "[SPACE] up to DECK 3   [C] down to DECK 1").
 	var bits := what.split("\t")

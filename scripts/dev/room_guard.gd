@@ -194,7 +194,7 @@ func _skills() -> String:
 	me.skill = {"fix": [1, 0.0], "fight": [1, 0.0], "carry": [1, 0.0]}
 	Net.players[DANA] = "Dana the long-named"
 	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {},
-		"skill": {"fix": [1, 50.0], "fight": [3, 0.0], "carry": [2, 0.0]}}
+		"skill": {"fix": [1, 50.0], "fight": [3, 0.0], "carry": [2, 0.0], "station": [1, 0.0]}}
 	await _wait(0.4)
 	if bar.skills_drawn.has(1) or bar.skills_drawn.get(DANA) != [["fight", 3]]:
 		return "at 1,1,1 and 1,3,2 the chips show %s" % bar.skills_drawn
@@ -227,12 +227,24 @@ func _skills() -> String:
 	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the"):
 		return "Tab cuts a name to '%s'" % bar.names_drawn.get(DANA, "")
 	await _tab(false)
-	if all != [["fix", 1], ["fight", 3], ["carry", 3]]:
+	if all != [["fix", 1], ["fight", 3], ["carry", 3], ["station", 1]]:
 		return "Tab shows %s" % [all]
 	if _size == SIZES[0]:
 		await _wait(SkillSigns.SAID)
 		if SkillSigns.line(me) != "":
 			return "the line stays"
+	# A good gunner's extra pip on the gun's load.
+	var gun := range(_me.types.size()).filter(func(i): return _me.seat_of[i] == "gun1" and Supply.source_of(_me, i) == i)
+	if gun.is_empty():
+		return "the test ship has no gun with a load of its own"
+	arena.crew[DANA].seat = "gun1"
+	arena.crew[DANA].skill["station"] = [2, 0.0]
+	_me.shots_saved = {gun[0]: 0.6}
+	await _wait(0.4)
+	await _snap("gunner_saves")
+	if not is_equal_approx(float(bar.saved_drawn.get(gun[0], -1.0)), 0.6):
+		return "the gunner saved up 0.6 of a shot, the row shows %s" % bar.saved_drawn
+	_me.shots_saved = {}
 	arena.crew.erase(DANA)
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)

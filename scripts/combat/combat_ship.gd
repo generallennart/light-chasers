@@ -132,6 +132,7 @@ var locked_doors: Dictionary = {}
 var thrift: Dictionary = {}
 var air_eaters: Dictionary = {}
 var air_low: Dictionary = {}    # tile -> since when its air is below the danger line (Hazards.note_air)
+var shots_saved: Dictionary = {}   # synced: gun -> 0..1 of a free shot its gunner has saved up (Supply.use)
 var bot_out: Dictionary = {}    # synced: bots away from their station (BotFix)
 var worn: Dictionary = {}
 var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
@@ -820,7 +821,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":house_drones", ":drone_rack", ":bot_out"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1147,7 +1148,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
 		# Pilot away on autopilot: "demands slightly more energy" (G).
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta)
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta, Skill.lasts(self, "helm") if boosting else 1.0)
 	if not piloted:
 		# Near a black hole nothing slows a falling ship (galaxy sets "free_fall").
 		if not has_meta("free_fall"):
@@ -1398,23 +1399,25 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	if not want:
 		set_meta("boost_told", false)
 	boosting = want and why == ""
+	var longer := Skill.lasts(self, "helm")
 	for i in types.size():
 		if Defs.family(types[i]) != "booster":
 			continue
 		var d: Dictionary = Defs.MODULES[types[i]]
+		var burst: float = float(d.burst) * longer
 		if not boost_t.has(i):
-			boost_t[i] = float(d.burst)
+			boost_t[i] = burst
 		if float(boost_cd.get(i, 0.0)) > 0.0:
 			boost_cd[i] = float(boost_cd[i]) - delta
 			if boost_cd[i] <= 0.0:
 				boost_cd[i] = 0.0
-				boost_t[i] = float(d.burst)
+				boost_t[i] = burst
 			continue
 		if boosting and _booster_ready(i):
 			boost_t[i] = float(boost_t[i]) - delta
 			# One battery segment per full burst.
 			if i < store_max.size() and store_max[i] > 0.0:
-				store[i] = maxf(0.0, store[i] - delta / float(d.burst) * float(thrift.get(i, 1.0)))
+				store[i] = maxf(0.0, store[i] - delta / float(d.burst) * minf(float(thrift.get(i, 1.0)), 1.0 / longer))
 			if boost_t[i] <= 0.0:
 				boost_cd[i] = float(d.recharge)
 	var rest := 0.0

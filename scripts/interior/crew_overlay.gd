@@ -602,10 +602,9 @@ func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
 	return false
 
 
-const CAP_GAP := 48.0   # px kept free beside a key cap
-
-## Brackets on the machine each key would act on, with its key cap (FTL's
-## "what happens if I press it", without reading the HUD).
+## Brackets on the machine a key would act on (FTL's "what happens if I press
+## it"); which key does what stands in the rows below (vision, 24 Dec: bare
+## caps on the floor said nothing).
 func _key_brackets(s: Node, cam: Camera3D) -> void:
 	var done := {}
 	for k in ["man", "use", "fix"]:
@@ -635,19 +634,6 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 					draw_line(c, c - Vector2(cx * 14.0, 0), col, 2.5)
 					draw_line(c, c - Vector2(0, cy * 14.0), col, 2.5)
 			done[i] = 0
-		# Key cap at the bracket's lower-left corner, stacked if keys share it.
-		var cap: Vector2 = p + Vector2(-r - 4.0 + done[i] * 26.0, r * 0.7 + 6.0)
-		done[i] = done[i] + 1
-		var box := Rect2(cap, Vector2(22, 22))
-		# Under the prompt panel the cap only clutters: the prompt names the key.
-		if Clarity.under_hud(box):
-			continue
-		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
-		draw_rect(box, col, false, 2.0)
-		# Words keep a wide gap beside a cap: "HULL BREACH: hold R" with the
-		# seat's [F] right behind read "hold R F" (vision, 24 Dec).
-		_placed.append(box.grow_individual(CAP_GAP, 0.0, CAP_GAP, 0.0))
-		_label(cap + Vector2(11, 16), Keybinds.label(k), 15, Color.WHITE, 9, true)
 
 
 ## The reactor's rack: one battery pip per ready battery; the next one fills.

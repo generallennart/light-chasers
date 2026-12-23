@@ -321,6 +321,13 @@ func _collect() -> void:
 			if kind != "":
 				var v: Vector2i = SupplyBars._systems.call("shots_left", s, i)
 				g.supply.append([v.x if frac > 0.0 else -1, v.y, Supply.store_word(t)])
+				# A good gunner saves up for a shot that costs nothing.
+				if v.y > 0 and s.seat_of[i] != "" and Skill.lasts(s, s.seat_of[i]) > 1.0 and Supply.source_of(s, i) == i:
+					var saved := float(s.shots_saved.get(i, 0.0))
+					if saved < float(_saved.get(i, 0.0)):
+						_free_at[i] = Time.get_ticks_msec() / 1000.0
+					_saved[i] = saved
+					g.supply[-1].append_array([saved, i])
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
 	_note_fight(groups, foreign)
@@ -1141,6 +1148,7 @@ func _draw() -> void:
 	var sys_y := -1.0
 	head_rects.clear()
 	drones_drawn.clear()
+	saved_drawn.clear()
 	bays_drawn.clear()
 	for r in _rects:
 		if r[1] != "sys" and crew_y < 0.0:
@@ -1209,6 +1217,9 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+var _saved := {}      # gun -> what its gunner has saved up, as last seen
+var _free_at := {}    # gun -> when its last free shot went out
+var saved_drawn := {} # guard: gun -> share drawn in its extra pip
 var drones_drawn: Array = []   # guard: [words, width, room for them]
 var bays_drawn := {}           # guard: row -> [word, words end at x, bodies start at x]
 var head_rects: Array = []   # guard: the words on the line over the rows
@@ -1519,6 +1530,20 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			_draw_supply(Rect2(gx, r.position.y + 4.0, r.end.x - 5.0 - gx, 10.0), g, pulse)
 
 
+## The extra pip behind a gun's shots: it fills from below while its gunner
+## (STATION) saves up, and a full one is a shot that costs nothing: it flares
+## once and the row stays as it was.
+func _draw_saved(b: Rect2, saved: float, gun: int) -> void:
+	var age := Time.get_ticks_msec() / 1000.0 - float(_free_at.get(gun, -9.0))
+	draw_rect(b, Color(0.05, 0.06, 0.1))
+	var h := roundf(b.size.y * clampf(saved, 0.0, 1.0))
+	draw_rect(Rect2(b.position.x, b.end.y - h, b.size.x, h), PALE)
+	if age < 1.2:
+		draw_rect(b.grow(1.0 + 2.0 * age), Color(PALE, 1.0 - age / 1.2))
+	draw_rect(b, PALE, false, 1.0)
+	saved_drawn[gun] = saved
+
+
 func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 	var col := ENERGY if g.kind == "energy" else AMMO
 	var m := r.position + Vector2(3.0, r.size.y * 0.5)
@@ -1531,7 +1556,7 @@ func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 	var left := 0
 	var total := 0
 	for p in g.supply:
-		total += maxi(p[1], 1)
+		total += maxi(p[1], 1) + (1 if p.size() > 3 else 0)
 		left += maxi(p[0], 0)
 	var avail := r.end.x - x0
 	var bw := floorf((avail - 3.0 * (g.supply.size() - 1)) / maxf(total, 1.0)) - 1.0
@@ -1550,6 +1575,9 @@ func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 					draw_rect(b, Color(0.12, 0.14, 0.2))
 					draw_rect(b, Color(col, 0.4), false, 1.0)
 				x += bw + 1.0
+			if p.size() > 3:
+				_draw_saved(Rect2(x + 1.0, r.position.y + 1.0, bw, r.size.y - 2.0), p[3], p[4])
+				x += bw + 2.0
 			x += 3.0
 	else:
 		# Too many shots for blocks: one gauge (the plate has the number).
@@ -1661,7 +1689,7 @@ func _draw_skills(e: Dictionary, end: float, y: float, short := false) -> float:
 		for w: String in Skill.WHAT:
 			show.append([w, Skill.level(c, w)])
 		for k in show.size():
-			SkillSigns.draw_number(self, end + k * 32.0, y, show[k][0], show[k][1], e.you and SkillSigns.fresh(show[k][0]))
+			SkillSigns.draw_number(self, end - 2.0 + k * 25.0, y, show[k][0], show[k][1], e.you and SkillSigns.fresh(show[k][0]))
 	else:
 		var b := SkillSigns.best(e.peer, c)
 		if b.is_empty():
@@ -1922,6 +1950,9 @@ func _sys_lines(g: Dictionary) -> Array:
 		if g.key == "ward" and worst >= 0.6:
 			return out   # READY / BACK IN says it
 		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d %%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
+	for p in g.supply:
+		if p.size() > 3:
+			out.append(["FREE SHOT: %d %% saved up by the gunner (STATION)" % roundi(p[3] * 100.0), PALE])
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.
 	var src := SupplyBars.source_name(_ship)
@@ -2012,7 +2043,7 @@ func _crew_lines(e: Dictionary) -> Array:
 			for w: String in Skill.WHAT:
 				var t := Skill.words(c, w)
 				if not e.you:
-					t = t.replace("you mend", "mends").replace("you hit", "hits").replace("you carry", "carries")
+					t = t.replace("you mend", "mends").replace("you hit", "hits").replace("you carry", "carries").replace("your station", "their station")
 				elif Skill.level(c, w) < Skill.TOP:
 					t += "   (%d %% of the way to %d)" % [floori(Skill.way(c, w) * 100.0), Skill.level(c, w) + 1]
 				out.append([t, Color(1, 1, 1, 0.85)])

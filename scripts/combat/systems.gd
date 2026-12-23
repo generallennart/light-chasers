@@ -728,6 +728,8 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 				_halberd_burst(arena, t, m, done[m] * Defs.HALBERD_SWEEP_TIME, [s.ship_id, s.team, s.seat_of[i],
 					t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0])
 			arena._tell_shooters(s.ship_id, t.ship_id, 0)
+			if t.alive and t.team != s.team:
+				Skill.hit(arena, s.ship_id, s.seat_of[i])
 			arena.log_event("hit", {"weapon": "halberd", "on": "%d parts" % done.size(), "ship": t.display_name()})
 	if t == null or (t.team == s.team and not Gunnery.friendly_fire()):
 		arena.log_event("halberd_miss", {"ship": s.display_name()})

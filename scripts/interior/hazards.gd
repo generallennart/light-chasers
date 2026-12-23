@@ -216,7 +216,7 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.fires.has(t + d):
-			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else Keybinds.fmt("   bare hands are slow: an extinguisher ({use}) is 3x faster")]
+			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else "   bare hands are slow: an extinguisher is 3x faster"]
 	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
@@ -396,7 +396,7 @@ static func air_reason(s: Node, t: Vector3i) -> String:
 				seen[n] = true
 				todo.append(n)
 	if o2_refill(s) <= 0.0:
-		return no_air_made(s)
+		return "NO AIR IS COMING: " + no_air_made(s)
 	return ""
 
 
@@ -405,9 +405,9 @@ static func air_reason(s: Node, t: Vector3i) -> String:
 static func no_air_made(s: Node) -> String:
 	var gens := range(s.types.size()).filter(func(i): return s.types[i] == "o2")
 	if not s.has_power():
-		return "%s has no power" % ("The ship" if gens.is_empty() else "O2 generator")
+		return "%s has no power" % ("the ship" if gens.is_empty() else "O2 generator")
 	if gens.is_empty():
-		return "The cockpit makes the air and is broken"
+		return "the cockpit makes the air and is broken"
 	if gens.all(func(i): return s.ghost[i]):
 		return "O2 generator is lost"
 	return "O2 generator is broken" if gens.all(func(i): return s.hp[i] <= 0.0) else "O2 generator is switched off"
