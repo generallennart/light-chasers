@@ -7,6 +7,8 @@ extends RefCounted
 const STOP_COLOR := Color(0.9, 0.42, 0.0)
 const ADVICE_COLOR := Color("f0e442")
 
+static var last_tags := {}   # words -> where they stand, as drawn last (guard)
+
 
 ## Draws marks that belong at `homes` on `on` and returns [[Rect2, problem]]
 ## for the mouse. marks[k] = {i: problem, stop, br: badge radius, tag, col}.
@@ -16,6 +18,7 @@ const ADVICE_COLOR := Color("f0e442")
 ## Tags named in `first` get the best spots.
 static func draw(on: CanvasItem, homes: Array[Vector2], marks: Array, top: float, ship: Array[Rect2], reach: float, hull: Array[Rect2], keep_off: Array[Rect2], mid_x: float, mid_w: float, first := "") -> Array:
 	var hits := []
+	last_tags = {}
 	if marks.is_empty():
 		return hits
 	var font := ThemeDB.fallback_font
@@ -113,6 +116,7 @@ static func draw(on: CanvasItem, homes: Array[Vector2], marks: Array, top: float
 			continue
 		blocks.append(spot)
 		drawn[tg.tag] = true
+		last_tags[tg.tag] = spot
 		var tp: Vector2 = spot.position + Vector2(0, fs)
 		if moved:
 			# Off its badge's line: a short leader says whose it is.

@@ -7084,6 +7084,30 @@ func _selftest_handplay(fails: Array) -> void:
 	ld.cells[-1][7] = true
 	if DesignLib.flying(ld).cells.size() != full + 2:
 		fails.append("a design with planned parts loses its loose ones")
+	# A mark's words stay whole at every edge of the map (vision 2026-12-23),
+	# and a ship just loaded is fitted, also with a big part in the hand.
+	_load("Ranger")
+	_set_tool("medbay")
+	cells[Vector3i(-9, 0, -6)] = ["medbay", "", "", 0, false]
+	_rebuild_owner()
+	_rebuild()
+	for x in [30.0, 90.0, _ed.size.x - 30.0, _ed.size.x - 90.0]:
+		for y in [60.0, _ed.size.y * 0.5]:
+			_ed_pan += Vector2(x, y) - _cell_rect(Vector3i(-9, 0, -6)).get_center()
+			_ed_dirty = true
+			_ed.queue_redraw()
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			var words: Rect2 = Marks.last_tags.get("NOT ATTACHED", Rect2())
+			if words.size == Vector2.ZERO or not Rect2(Vector2.ZERO, _ed.size).encloses(words):
+				fails.append("NOT ATTACHED with its mark at %s of %s stands at %s" % [Vector2(x, y), _ed.size, words])
+	_load("Vanguard")
+	for i in 6:
+		await get_tree().process_frame
+	for q: Vector3i in _owner:
+		if not Rect2(Vector2.ZERO, _ed.size).encloses(_cell_rect(Vector3i(q.x, layer, q.z))):
+			fails.append("a ship just loaded lies past the edge")
+			break
 	# Front and side view: named for what Q and E move, a way back.
 	_load("Ranger")
 	_set_view(1)
