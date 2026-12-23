@@ -2085,7 +2085,32 @@ func _go_defuse(s: Node, t0: float) -> void:
 	if best.is_empty():
 		qa("defuse", {"note": "no way to a charge"})
 		return
-	await walk_to(best[1], 6.0, "defuse")
+	# As a player does it: up to the locked door, hold R until it gives, on.
+	var way := path_to(s, my_tile(), best[1])
+	var doors := []
+	for q in maxi(way.size() - 1, 0):
+		if not is_instance_valid(s) or not s.alive:
+			return
+		if Interior.door_blocks(s, way[q], way[q + 1]):
+			var to: Vector3 = Interior.tile_center(way[q + 1]) - ctl()._walk_pos
+			ctl()._walk_yaw = atan2(-to.x, -to.z)
+			key(KEY_W, true)   # right up to it: R takes the nearest door, not the one you face
+			var ta := now_s()
+			while now_s() - ta < 1.0 and Interior.nearest_door(s, ctl()._walk_pos, 0.75).is_empty():
+				await get_tree().physics_frame
+			key(KEY_W, false)
+			var td := now_s()
+			qa("at_door", {"pos": str(ctl()._walk_pos.snapped(Vector3.ONE * 0.1)), "nearest": str(Interior.nearest_door(s, ctl()._walk_pos, 1.6)), "want": [str(way[q]), str(way[q + 1])]})
+			key(KEY_R, true)
+			while is_instance_valid(s) and s.alive and now_s() - td < 8.0 and Interior.door_blocks(s, way[q], way[q + 1]):
+				await get_tree().physics_frame
+				if doors.is_empty() and now_s() - td > 1.5:
+					doors.append(0.0)
+					await shot("door")
+			key(KEY_R, false)
+			doors.append(snappedf(now_s() - td, 0.1))
+		await walk_to(way[q + 1], 3.0, "defuse")
+	qa("defuse_doors", {"secs": doors})
 	qa("defuse", {"steps": best[0], "there_after": snappedf(now_s() - t0, 0.1), "at_goal": my_tile() == best[1]})
 	key(KEY_R, true)
 	var tr := now_s()
@@ -2423,11 +2448,8 @@ func scene_wind() -> void:
 				var g: int = foe.wind[5]
 				var mid: Vector3 = (foe.wind[2] + foe.wind[3]) * 0.5
 				var pl: Dictionary = ShipSystems.halberd_plan(foe, g, (mid - foe.wind[1]).normalized(), arena)
-				var stopped := 0
-				for k in 15:
-					var pt: Vector3 = pl.a.lerp(pl.b, k / 14.0)
-					stopped += int(not s.shield_blocks(pl.muzzle, pt + (pt - pl.muzzle).normalized() * s.radius).is_empty())
-				last = {"left": foe.wind[0], "rays_on_shield": stopped, "middle_ray": pl.arc >= 0, "bearing": roundi(_bearing(s, foe)), "layers": pl.layers}
+				var hull: Array = pl.steps.filter(func(e): return e.part >= 0)
+				last = {"left": foe.wind[0], "on_hull": hull.size(), "on_shield": hull.filter(func(e): return e.layers > 0).size(), "stopped": hull.filter(func(e): return e.layers >= 2).size(), "bearing": roundi(_bearing(s, foe)), "word": ShipSystems.halberd_word(pl.layers)}
 			await get_tree().physics_frame
 		if ship() == null:
 			break
