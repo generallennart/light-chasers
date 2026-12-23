@@ -131,7 +131,7 @@ const COURSES := [
 		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
 		"done": "You can turn a wreck into your ship. Next: FINDING THINGS.",
 		"acts": [{"id": "drill_wreck", "title": "TAKE A WRECK", "script": "res://scripts/tutorial/drill_wreck.gd"}],
-		"length": "6 min",
+		"length": "3 min",
 		"sheet": {"sub": "a dead ship with a live reactor can be yours",
 			"cards": [
 				["AIM FOR THE COCKPIT", "Without its cockpit a ship is dead. Spare its reactor: no reactor left means scrap only.", "kill"],
