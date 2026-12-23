@@ -163,6 +163,31 @@ func _dock_load_checks(miner: Node) -> void:
 	s.queue_free()
 
 
+## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
+## every storage, Volatiles had no room, and the team never printed a ship.
+func _base_room_checks(b: Node) -> void:
+	var st: Node = econ.store()
+	var saved: Dictionary = st.store(b.ship_id).duplicate()
+	econ.clear_materials(b)
+	econ.bank_owed[b.team] = econ.start_bank() * 2.0
+	econ._pay_bank(b)
+	var first: float = EconDefs.value_of(econ.team_refined(b.team))
+	_check(st.count(b, "volatiles") > 200.0 and st.count(b, "ferrite") > 600.0 and absf(first + econ.bank_owed.get(b.team, 0.0) - econ.start_bank() * 2.0) < 1.0,
+		"a double starting bank brings both materials (%d now, %d owed)" % [int(first), int(econ.bank_owed.get(b.team, 0.0))])
+	st.take(b, "ferrite", 500.0)
+	st.take(b, "volatiles", 250.0)
+	var before: float = EconDefs.value_of(econ.team_refined(b.team))
+	econ._pay_bank(b)
+	_check(EconDefs.value_of(econ.team_refined(b.team)) > before + 100.0, "the owed bank follows when storage frees up")
+	econ.bank_owed.erase(b.team)
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
+	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
+	econ.clear_materials(b)
+	for k in saved:
+		st.store(b.ship_id)[k] = saved[k]
+
+
 func _storage_checks(f: Node) -> void:
 	var st: Storage = Storage.current
 	var cells := 0
@@ -351,6 +376,7 @@ func _econ_test() -> void:
 			var bank: Dictionary = econ.team_refined(0)
 			_check(econ.yard_of(0) != null, "team 0 has an Outpost with a shipyard")
 			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
+			_base_room_checks(econ.team_bases(0)[0])
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])
