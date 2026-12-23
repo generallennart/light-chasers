@@ -75,6 +75,13 @@ func _go() -> void:
 	arena._sync_crew.rpc(arena.crew)
 	await _stage("pilot again", hull, near)
 	var last: Vector3 = ship.global_position
+	# An ally 3 km off, so there is somebody to watch after your death.
+	arena.spawn_ship_at(ship.team, "Vanguard", {}, last + Vector3(0, 3000, 0), 0.0, arena.system_of_ship(ship))
+	var ctl: Node = arena.controller
+	# The killcam only records fights: say you are in one.
+	ctl._split._fight_until = INF
+	await _wait(2.0)
+	last = ship.global_position
 	for i in ship.types.size():
 		if Defs.family(ship.types[i]) == "reactor":
 			ship._hurt(i, 99999.0, arena)
@@ -82,5 +89,39 @@ func _go() -> void:
 	var spot_dead := func() -> Vector3:
 		return ship.global_position if is_instance_valid(ship) else last
 	await _stage("your ship just died", spot_dead, near + 60.0)
+	var shown := func() -> bool: return ctl._kc_rect != null and ctl._kc_rect.visible
+	for i in 6 * Engine.physics_ticks_per_second:
+		if shown.call():
+			break
+		arena.crew[me]["dead"] = 30.0   # no respawn until this is over
+		await get_tree().physics_frame
+	var worst := 0.0
+	var seen := 0
+	while shown.call():
+		arena.crew[me]["dead"] = 30.0
+		await get_tree().process_frame
+		if shown.call():
+			seen += 1
+			worst = maxf(worst, _ear().distance_to(last))
+	var good := seen > 0 and worst <= near + 200.0
+	if not good:
+		_fails += 1
+	print("  %s killcam (%d frames of it): ear at most %.0f m from where you died (limit %.0f)" % ["ok  " if good else "FAIL", seen, worst, near + 200.0])
+	# Whoever the view is on: it moves on by itself when the team's ships change.
+	worst = 0.0
+	seen = 0
+	var before: Node = null
+	for i in 30:
+		arena.crew[me]["dead"] = 30.0
+		await RenderingServer.frame_post_draw   # a cruising ally moves 100 m a frame: compare what was drawn
+		var ally = ctl.dead_watch
+		if is_instance_valid(ally) and ally == before:   # the view has had a frame to get there
+			seen += 1
+			worst = maxf(worst, _ear().distance_to(ally.global_position) - ally.radius * 5.0)
+		before = ally if is_instance_valid(ally) else null
+	good = seen >= 10 and worst <= 60.0
+	if not good:
+		_fails += 1
+	print("  %s watching an ally (%d frames): ear at most %.0f m further than the view should be (limit 60)" % ["ok  " if good else "FAIL", seen, worst])
 	print("EAR CHECK %s" % ("PASS" if _fails == 0 else "FAIL %d" % _fails))
 	get_tree().quit(1 if _fails else 0)
