@@ -177,6 +177,10 @@ func _ready() -> void:
 			var sl: Node = load("res://scripts/dev/seats_lan_test.gd").new()
 			sl.arena = self
 			add_child(sl)
+		if a.begins_with("--drones-lan="):
+			var dl: Node = load("res://scripts/dev/drones_lan_test.gd").new()
+			dl.arena = self
+			add_child(dl)
 		if a.begins_with("--seat-shots="):
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self

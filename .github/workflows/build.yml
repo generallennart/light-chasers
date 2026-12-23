@@ -329,6 +329,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 180 bash tools/seats_lan.sh godot
 
+      - name: Drones outside over LAN (the second player sees and hits them)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 330 bash tools/drones_lan.sh godot
+
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: bash tools/econ_test.sh godot
