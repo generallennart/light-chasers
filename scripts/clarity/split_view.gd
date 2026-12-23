@@ -28,8 +28,6 @@ const TITLE_H := 64.0       # card title bar (click to lock)
 const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
-## Target this wide (px) in the pilot's lock view = readable there, no window.
-const LOCK_READ_PX := 70.0
 var arena: Node
 var controller: Node
 
@@ -134,12 +132,8 @@ func _layout(n_cards: int) -> void:
 			var full := Clarity.informed or aiming_window
 			var cw := floorf(vs.x * (0.42 if full else 0.30))
 			var ch := floorf(vs.y * (0.54 if full else 0.38))
-			# The pilot's lock framing shows the fight in the main view: a
-			# small inset is enough there.
-			if controller and controller._tele > 0.5 and not full \
-					and controller.my().get("seat", "") == "helm":
-				cw = floorf(vs.x * 0.2)
-				ch = floorf(vs.y * 0.26)
+			# One size in both lock views (vision 2026-12-23): it must not
+			# grow and shrink as a fight crosses between them.
 			# Never over the target itself: when the target's place on screen
 			# lies under the window's corner, the window drops to the lower
 			# right (and stays there until the upper corner is well clear).
@@ -515,7 +509,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cams[0].fov = controller.pilot_fov(70.0)
 		# Slide your ship right, clear of the ship map bottom left; far things
 		# (the aim point, the target) barely move.
-		_cams[0].h_offset = 0.0 if Clarity.simple() or controller._tele > 0.0 else -r * 0.45 * controller._zoom
+		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom * (1.0 - smoothstep(0.0, 1.0, controller._tele))
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
@@ -932,7 +926,7 @@ func _brackets(font: Font) -> void:
 		var n := cards.find(s)
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
-		_mark_label(font, p, r, "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
+		_mark_label(font, p, r, "%s %d m" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), Clarity.strength(s))
 
 
@@ -1128,7 +1122,9 @@ func _simple_marks(font: Font) -> void:
 				var own: Rect2 = Clarity.own_ship_rect
 				var above := lp
 				var below := p + Vector2(-r, r + 30.0)
-				var spots: Array[Vector2] = [above, below]
+				# Above but ending at the bracket's right side, when the target
+				# window is in the way of the usual place.
+				var spots: Array[Vector2] = [above, p + Vector2(r - tw, -r - 10), below]
 				if own.size.x > 0.0 and own.get_center().y < p.y:
 					spots = [below, above]
 				spots.append(p + Vector2(r + 12.0, 7.0))
@@ -1173,7 +1169,9 @@ func _simple_marks(font: Font) -> void:
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
-				_label(font, p + Vector2(r + 6, 6), "FIRING AT YOU", Color(1, 1, 1, 0.5 + 0.5 * pulse), 15)
+				# Placed like a name, after the names: beside the bracket it was
+				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
+				_mark_label(font, p, r, "FIRING AT YOU", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15)
 		else:
 			# Off screen: an arrow on the edge pointing at it.
 			var c := _rects[0].get_center()
@@ -1560,7 +1558,6 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	# Line of fire: a soft wedge from the edge onto the target.
 	var side := dir.orthogonal() * maxf(10.0, _tile_px(i, s) * s.radius * 0.45)
 	draw_colored_polygon(PackedVector2Array([edge, tc + side, tc - side]), Color(col, 0.06))
-	_dash_line(edge, tc + dir * (_tile_px(i, s) * s.radius * 0.9), Color(col, 0.55), 1.5)
 	# The arrow and label, pointing out toward your ship.
 	var tip := edge
 	var back := edge - dir * 18.0
@@ -1575,6 +1572,15 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 		lp.y = tip.y - 14.0
 	lp.x = clampf(lp.x, area.position.x, area.end.x - lw)
 	lp.y = clampf(lp.y, area.position.y + 12.0, area.end.y)
+	# The dashes start past the label (one showed inside it: "YOU .800 m").
+	var lr := Rect2(lp + Vector2(-4.0, -15.0), Vector2(lw + 8.0, 21.0))
+	var from := edge
+	var to: Vector2 = tc + dir * (_tile_px(i, s) * s.radius * 0.9)
+	for k in 40:
+		var q := edge.lerp(to, k / 40.0)
+		if lr.has_point(q):
+			from = edge.lerp(to, (k + 1) / 40.0)
+	_dash_line(from, to, Color(col, 0.55), 1.5)
 	_label(font, lp, label, col, 15)
 
 
@@ -1629,8 +1635,21 @@ func _shooters(font: Font) -> void:
 		var s = arena.ships.get(id)
 		if s and cards.find(s) < 0:
 			names.append(s.display_name())
+	if "--shot-also-firing" in OS.get_cmdline_user_args():
+		names = ["Shuttle Mosquito"]   # dev still
 	if not names.is_empty():
-		_label(font, Vector2(24, controller._globe.size.y + 40.0), "ALSO FIRING AT YOU: " + ", ".join(names), Color(1.0, 0.3, 0.2), 18)
+		_also_firing(font, names)
+
+
+## On a plate, and a HUD block: distance labels and edge arrows step off it
+## (QA r18b: "Prospector 663 m" was printed through it).
+func _also_firing(font: Font, names: Array) -> void:
+	var text := "ALSO FIRING AT YOU: " + ", ".join(names)
+	var at := Vector2(24, controller._globe.size.y + 40.0)
+	var plate := Rect2(at + Vector2(-8, -20), Vector2(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0, 28))
+	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+	_label(font, at, text, Color(1.0, 0.3, 0.2), 18)
+	Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 
 
 ## Top-left: top-down radar of everything within 400 m. Stems show height.

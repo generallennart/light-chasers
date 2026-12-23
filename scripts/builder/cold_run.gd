@@ -148,6 +148,9 @@ func _run() -> void:
 	if "--coldrun-big" in OS.get_cmdline_user_args():
 		await _run_big()
 		return
+	if "--coldrun-tools" in OS.get_cmdline_user_args():
+		await _run_tools()
+		return
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--coldrun-lan="):
 			_lan = a.trim_prefix("--coldrun-lan=")   # offer | own | galaxy
@@ -206,10 +209,10 @@ func _run() -> void:
 	await _wait(1.0)
 	var dlg = b._fly_dlg if is_instance_valid(b) else null
 	if dlg and dlg.visible:
-		_log("!! 'This ship has problems' dialog: " + dlg.dialog_text.replace("\n", " / "))
+		_log("!! 'This ship has problems' dialog: " + dlg.text.replace("\n", " / "))
 		await _wait(3.0)   # reads the dialog
-		var ok: Button = dlg.get_ok_button()
-		await _move(Vector2(dlg.position) + ok.get_global_rect().get_center())
+		var ok: Button = dlg.buttons["fly"]
+		await _move(ok.get_global_rect().get_center())
 		await _wait(0.3)
 		_log("presses Fly anyway")
 		ok.pressed.emit()
@@ -455,9 +458,9 @@ func _run_big() -> void:
 	await _wait(1.0)
 	var dlg = b._fly_dlg if is_instance_valid(b) else null
 	if dlg and dlg.visible:
-		_log("!! problems dialog: " + dlg.dialog_text.replace("\n", " / "))
+		_log("!! problems dialog: " + dlg.text.replace("\n", " / "))
 		await _wait(3.0)
-		var ok: Button = dlg.get_ok_button()
+		var ok: Button = dlg.buttons["fly"]
 		await _move(ok.get_global_rect().get_center())
 		await _wait(0.3)
 		_log("presses Fly anyway")
@@ -512,6 +515,15 @@ func _wait_scene(part: String, limit := 25.0) -> bool:
 		await _wait(0.25)
 		t += 0.25
 	return _scene().contains(part)
+
+
+## The "Not saved yet" question, when it is up: logs it and answers.
+func _answer_unsaved(a: String) -> void:
+	if b._unsaved_dlg == null or not b._unsaved_dlg.visible:
+		_log("no question about unsaved work")
+		return
+	_log("asked: '%s'" % b._unsaved_dlg.text.replace("\n", " / "))
+	await _click(b._unsaved_dlg.buttons[a].get_global_rect().get_center())
 
 
 func _find_type(root: Node, cls: String) -> Array:
@@ -706,5 +718,99 @@ func _yard_part() -> void:
 	if not yv:
 		_log("!! Y opened no shipyard (%d panels)" % yards.size())
 	await _wait(8.0)   # the print notice says where the ship is and how to board it
+	_log("end")
+	get_tree().quit(0)
+
+
+## Cold run 5 (vision 19 Dec): what a first-timer meets in More tools, PAINT
+## and Copy / Paste code. Logs what each click shows; changes nothing itself.
+func _run_tools() -> void:
+	await _wait(1.0)
+	_log("cold open (tools): a first ship, then the extra tools")
+	await _press("Weapons")
+	await _wait(0.5)
+	await _tile("laser")
+	await _wait(0.6)
+	await _click(_cell(Vector3i(1, 0, -2)))
+	await _wait(0.8)
+	var ne: LineEdit = b._name_edit
+	await _click(ne.get_global_rect().get_center())
+	await _wait(0.3)
+	ne.select_all()
+	await _type("Bumble")
+	await _wait(0.6)
+	# MORE TOOLS
+	await _press("More tools")
+	await _wait(2.0)
+	var row: Array = []
+	for c in b._more_row.find_children("*", "BaseButton", true, false):
+		if c.is_visible_in_tree():
+			row.append(c.text)
+	_log("More tools opened: row %s; status '%s'" % [row, _status()])
+	await _wait(2.5)
+	for name in ["Mirror F|B", "Ghost", "3D build", "Front", "Skin", "Walk times"]:
+		if name == "Walk times":
+			await _click(b._rare_btn.get_global_rect().get_center())
+			await _wait(0.8)
+		var c := _find(name, b._more_row)
+		if c == null:
+			_log("!! no %s in More tools" % name)
+			continue
+		await _click(c.get_global_rect().get_center())
+		await _wait(1.8)
+		_log("clicked %s: pressed %s; status '%s'; view %d, build3d %s" % [name, (c as BaseButton).button_pressed, _status(), b.view_axis, b.build3d])
+		if name in ["Ghost", "3D build", "Front", "Skin", "Walk times", "Mirror F|B"]:
+			if name == "Ghost":
+				await _tile("laser")
+				await _click(_cell(Vector3i(2, 0, 1)))
+				await _wait(1.2)
+				_log("placed with Ghost on: status '%s'" % _status())
+			await _wait(1.0)
+			if name == "Front":
+				var top := _find("Top", b._more_row)
+				if top:
+					await _click(top.get_global_rect().get_center())
+			else:
+				await _click(c.get_global_rect().get_center())
+			await _wait(1.2)
+			_log("  undone %s: status '%s'" % [name, _status()])
+	await _press("More tools")
+	await _wait(1.0)
+	# PAINT (right column, under the stats)
+	_log("looks for PAINT: right panel scroll %d of %d" % [b._rscroll.scroll_vertical, int(b._rscroll.get_v_scroll_bar().max_value)])
+	if b._shade_buttons.size() > 2:
+		var sh: Control = b._shade_buttons[2]
+		var vis: bool = sh.is_visible_in_tree() and b.get_viewport().get_visible_rect().encloses(sh.get_global_rect())
+		_log("PAINT shades on screen without scrolling: %s" % vis)
+		if not vis:
+			b._rscroll.ensure_control_visible(sh)
+			await _wait(1.0)
+			_log("scrolled the right panel to PAINT")
+		await _click(sh.get_global_rect().get_center())
+		await _wait(2.0)
+		_log("clicked shade '%s': status '%s'" % [DesignLib.PAINT_SHADES[2][0], _status()])
+		var pt: Control = b._pattern_buttons[1]
+		await _click(pt.get_global_rect().get_center())
+		await _wait(2.0)
+		_log("clicked pattern '%s': status '%s'" % [DesignLib.PAINT_PATTERNS[1], _status()])
+		b._rscroll.scroll_vertical = 0
+	await _wait(1.0)
+	# SHARE: Copy code, New, Paste code
+	await _press("Copy code")
+	await _wait(2.0)
+	_log("Copy code: status '%s'; clipboard starts '%s'" % [_status(), DisplayServer.clipboard_get().left(12)])
+	await _press("New")
+	await _wait(2.0)
+	await _answer_unsaved("save")
+	await _wait(1.5)
+	_log("New: status '%s'; name '%s'" % [_status(), b._name_edit.text])
+	await _press("Paste code")
+	await _wait(2.0)
+	_log("Paste code: status '%s'; name '%s', %d parts" % [_status(), b._name_edit.text, b.cells.size()])
+	DisplayServer.clipboard_set("hey check out my ship lol")
+	await _press("Paste code")
+	await _wait(2.0)
+	_log("Paste code with chat text: status '%s'" % _status())
+	await _wait(2.0)
 	_log("end")
 	get_tree().quit(0)

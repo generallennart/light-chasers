@@ -293,6 +293,10 @@ func _run() -> void:
 			await tap(KEY_2)
 			await wait(1.5)
 			await gunner()
+		"lock_cam":
+			await lock_cam()
+		"lock_clip":
+			await lock_clip()
 		"gunner_pov":
 			arena.request_seat(ship().ship_id, "gun1")
 			await wait(1.5)
@@ -1060,4 +1064,185 @@ func boost_hook() -> void:
 	await wait(4.0)
 	s.set_meta("dev_boost", false)
 	key(KEY_W, false)
+	await wait(1.0)
+
+
+## --- Lock camera guard ---------------------------------------------------------
+## Both ships are put where the case wants them each tick (nobody steers), then
+## the pilot locks on with a right click. Run at 1280x720, once per ship:
+##   -- --offline --test-mode --lab-enemy-count=1 --bots=3 --my-ship=Vanguard --playtest=lock_cam [--shots=P]
+## Prints LOCK CAM PASS / FAIL.
+var _pin := {}   # {at, dir (you -> target), dist, yaw (broadside)}
+
+
+func _physics_process(_delta: float) -> void:
+	if _pin.is_empty() or ship() == null:
+		return
+	var foe = arena.ships.get(_pin.foe)
+	if foe == null:
+		return
+	var b: Basis = ship().los_basis(Vector3.ZERO, _pin.dir, Vector3.FORWARD)
+	ship().global_transform = Transform3D(b * Basis(Vector3.UP, _pin.yaw), _pin.at)
+	foe.global_transform = Transform3D(b, _pin.at + _pin.dir * _pin.dist)
+	for s in [ship(), foe]:
+		s.velocity = Vector3.ZERO
+
+
+func _pin_start() -> void:
+	var foe := 0
+	for id in arena.ships:
+		if arena.ships[id].team != ship().team and foe == 0:
+			foe = id
+	_pin = {"foe": foe, "at": ship().global_position, "dir": Vector3.FORWARD, "dist": 2000.0, "yaw": 0.0}
+
+
+## Your ship's apparent size (its radius over camera distance and lens).
+func _own_size() -> float:
+	var cam: Camera3D = ctl()._split._cams[0]
+	return ship().radius / cam.global_position.distance_to(ship().global_position) / tan(deg_to_rad(cam.fov) * 0.5)
+
+
+func _own_rect() -> Rect2:
+	var r = ctl()._pilot_hud._ship_rect(ship(), ctl()._pilot_hud._view())
+	return r if r != null else Rect2()
+
+
+func lock_cam() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	_pin_start()
+	if arena.ships.get(_pin.foe) == null:
+		print("LOCK CAM FAIL: no enemy ship")
+		return
+	await wait(2.0)
+	var free := _own_size()
+	var free_rect: Rect2 = _own_rect()
+	await shot("free")
+	# Where the view switches, from the bots' own fight distance (one knob).
+	var pref: float = 0.0
+	var in_m := 0.0
+	var out_m := 0.0
+	var foe = arena.ships[_pin.foe]
+	if ctl().has_method("_pair_view"):
+		pref = BotBrain.preferred_range(foe, ship())
+		var d := 20.0
+		while d < 900.0:
+			var own_share: float = ctl()._pair_view(ship(), Smooth.pos(ship()) + Vector3.FORWARD * d, foe.radius, null).own
+			var fight: bool = d <= pref * ctl().PAIR_FIGHT
+			if own_share >= ctl().PAIR_IN or (fight and own_share >= ctl().PAIR_FIGHT_IN):
+				in_m = d
+			if own_share >= ctl().PAIR_OUT or (fight and own_share >= ctl().PAIR_FIGHT_OUT):
+				out_m = d
+			d += 1.0
+	var edge := (in_m + out_m) * 0.5
+	report("switch", {"you": ship().display_name(), "target": foe.display_name(), "bots_fight_at_m": roundi(pref), "in_m": in_m, "out_m": out_m})
+	var cases := []
+	var near: float = in_m * 0.8 if in_m > 0.0 else ship().radius * 4.0   # well inside the pair view
+	for d in ([150.0, 200.0, 250.0, 350.0] if "--lock-near" in OS.get_cmdline_user_args() else [150.0, 200.0, 250.0, 350.0, 500.0, 660.0, 900.0]):
+		for yaw in [0.0, PI / 2.0]:
+			cases.append(["%dm_%s" % [d, "side" if yaw > 0.0 else "nose"], Vector3.FORWARD, d, yaw])
+	cases.append(["close_nose", Vector3.FORWARD, near, 0.0])
+	cases.append(["close_side", Vector3.FORWARD, near, PI / 2.0])
+	for d in [150.0, 500.0]:
+		cases.append(["%dm_above" % d, Vector3(0.05, 1, -0.05).normalized(), d, 0.0])
+		cases.append(["%dm_below" % d, Vector3(0.05, -1, -0.05).normalized(), d, 0.0])
+		cases.append(["%dm_behind" % d, Vector3(0.0, 0.1, 1).normalized(), d, 0.0])
+	var bad := 0
+	# The close view must hold through the whole band bots fight in.
+	if in_m < pref or out_m < pref * (1.0 + BotBrain.BAND_SHARE):
+		bad += 1
+		print("[playtest] BAD: the close view does not cover the bots' fight distance")
+	if "--lock-hover" in OS.get_cmdline_user_args():
+		cases = []   # only the switch
+	for c in cases:
+		if ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+		# Nose north first, so "behind" and "above" start out of view.
+		_pin.merge({"dir": Vector3.FORWARD, "dist": 2000.0, "yaw": 0.0}, true)
+		await wait(0.7)
+		_pin.merge({"dir": c[1], "dist": c[2], "yaw": c[3]}, true)
+		await wait(0.4)   # it comes into sight
+		await click(MOUSE_BUTTON_RIGHT)
+		await wait(2.5)
+		var pair: bool = ctl().get("_pair") == true
+		var own: Rect2 = _own_rect()
+		var why := []
+		if not ctl().pilot_locked():
+			print("LOCK CAM FAIL: no lock (%s): foe visible %s, target %s, notice '%s'" % [c[0], arena.ships[_pin.foe].visible, ship().target_id, ctl()._notice.text])
+			return
+		if str(c[0]).begins_with("close") and not pair:
+			why.append("no pair view up close")
+		if pair:
+			if own.size.x / vs.x < 0.06:
+				why.append("own ship too small")
+		else:
+			if _own_size() < free * 0.9:
+				why.append("own ship smaller than in free flight")
+			var o := own.get_center() / vs
+			if absf(o.x - 0.5) > 0.08 or o.y < 0.5 or o.y > 0.85:
+				why.append("own ship not low centre")
+		if not Rect2(Vector2.ZERO, vs).encloses(own):
+			why.append("own ship cut off")
+		var mark := Rect2()
+		if Engine.get_process_frames() - Clarity.target_bracket_frame > 3:
+			why.append("target off screen")
+		else:
+			var r := maxf(26.0, ctl()._split._tile_px(0, target()) * target().radius * 0.8)
+			mark = Rect2(Clarity.target_at - Vector2(r, r), Vector2(r, r) * 2.0).merge(Clarity.target_label_rect)
+			if not Rect2(Vector2.ZERO, vs).encloses(mark):
+				why.append("bracket or name cut off")
+		if ctl()._split._holders[1].visible and ctl()._split._rects[1].intersects(own):
+			why.append("target window over your own ship")
+		var bar: Rect2 = ctl()._volley_bar.get_global_rect()
+		if own.intersects(bar.grow_side(SIDE_TOP, 20.0)):
+			why.append("volley bar over your own ship")
+		if mark.size.x > 0.0 and own.intersects(Clarity.target_label_rect):
+			why.append("target name on your own ship")
+		if not why.is_empty():
+			bad += 1
+		report(c[0], {"view": "pair" if pair else "far", "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
+		await shot(c[0])
+	# A fight that hovers at the switch: no two switches within 4 s.
+	_pin.merge({"dir": Vector3.FORWARD, "yaw": 0.0, "dist": maxf(edge, 60.0)}, true)
+	await wait(0.5)
+	if not ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	var t := 0.0
+	var last := -1.0
+	var gap := INF
+	var n := 0
+	var cut := 0
+	var was: bool = ctl().get("_pair") == true
+	while t < 14.0 and edge > 0.0:
+		_pin.dist = edge * (1.0 + 0.35 * sin(t * TAU / 2.0))
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		if not Rect2(Vector2.ZERO, vs).grow(6.0).encloses(_own_rect()):
+			cut += 1   # your ship swings out of the picture during the change
+		var now: bool = ctl().get("_pair") == true
+		if now != was:
+			if last >= 0.0:
+				gap = minf(gap, t - last)
+			last = t
+			n += 1
+			was = now
+	var ok: bool = edge > 0.0 and n >= 1 and gap >= 3.9 and cut == 0
+	if not ok:
+		bad += 1
+	report("hover", {"edge_m": roundi(edge), "switches": n, "own_cut_off_frames": cut, "min_gap_s": snappedf(gap, 0.1) if n > 1 else -1, "ok": ok})
+	print("LOCK CAM %s  %s  free %s" % ["PASS" if bad == 0 else "FAIL (%d)" % bad, ship().display_name(), free_rect.size.round()])
+
+
+## Review clip: locked, a slow approach through the switch and back out.
+func lock_clip() -> void:
+	_pin_start()
+	_pin.dist = 420.0
+	await wait(2.0)
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(2.0)
+	for leg in [[420.0, 110.0], [110.0, 420.0]]:
+		var t := 0.0
+		while t < 12.0:
+			_pin.dist = lerpf(leg[0], leg[1], t / 12.0)
+			await get_tree().process_frame
+			t += get_process_delta_time()
 	await wait(1.0)

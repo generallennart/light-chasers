@@ -240,7 +240,7 @@ func _warnings(L: Vector3) -> void:
 	var a: Dictionary = ph.alert(sys)
 	if a.is_empty():
 		return
-	var left: float = float(a.until) - Time.get_ticks_msec() / 1000.0
+	var left: float = float(a.until) - Defs.game_time()
 	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
 	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
 		_warn_done[key] = true

@@ -74,6 +74,32 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 ## RING_CRUISE: crossing off the openings is possible and costly (vision:
 ## ~2-3x going round), never lethal by rule.
 const RING_CRUISE := 0.18
+const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems crawl faster in proportion
+## Standing asteroid belts (vision 23 Dec: a fence with gates) crawl the same
+## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
+const BELT_CRUISE := 0.18           # in a band BELT_CRUISE_W wide; wider bands crawl less, so every belt costs about the same time
+const BELT_CRUISE_W := 14000.0
+
+
+## Rock that stands past the plane limit and is crossed by its openings: a
+## disc's rock ring, or a standing asteroid belt (GalaxyGen._stand_belts).
+static func is_wall(f: Dictionary) -> bool:
+	return f.get("disc_ring", false) or f.get("stand", false)
+
+
+## Cruise factor of the standing rock at a local point (1 outside it).
+func crawl_at(sys: int, local: Vector3) -> float:
+	if in_disc_ring(sys, local):
+		return RING_CRUISE
+	for f in _belts.get(sys, []):
+		if f.get("stand", false):
+			var rho := Vector2(local.x, local.z).length() - arc_shift(f, local)
+			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < half_h(f) and arc_k(f, local) > 0.0:
+				var k := 0.7 if f.has("shards") else 1.0   # a shattered belt is denser
+				return clampf(BELT_CRUISE * k * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35)
+	return 1.0
+
+
 func in_disc_ring(sys: int, local: Vector3) -> bool:
 	for f in _belts.get(sys, []):
 		if f.get("disc_ring", false):

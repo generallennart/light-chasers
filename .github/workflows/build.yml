@@ -54,12 +54,22 @@ jobs:
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         run: timeout 1600 tools/wind_guard.sh godot
 
+      - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
+        run: |
+          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover"; do
+            RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
+            grep -q "LOCK CAM PASS" /tmp/lock_cam.log
+          done
+
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
         run: |
           for n in 1 10; do
             timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay | tee /tmp/d$n.log
             grep -q "AUTOPLAY PASS" /tmp/d$n.log
           done
+
+      - name: Event sounds (heard on small speakers; bad news darker than good)
+        run: python3 tools/cue_check.py
 
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
@@ -73,8 +83,14 @@ jobs:
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         run: timeout 60 godot --headless --path . -- --announce-test
 
+      - name: Voice check (every player line in docs/hud-voice.md is still in the code)
+        run: python3 tools/voice_check.py
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
+
+      - name: Far solid test (on Low and Medium no background shows through a ship at fight range)
+        run: timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x480 res://scripts/dev/far_solid_test.tscn
 
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
@@ -89,6 +105,11 @@ jobs:
 
       - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
         run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test
+
+      - name: Bots haul with a human aboard (5 game minutes at an Outpost)
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --bot-haul-test
+      - name: Rounds guard (every preset can fire its shell and missile guns for 3 minutes in a skirmish)
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --rounds-test
 
       - name: Weapons test in a galaxy (cross-system missiles come out of the far gate)
         run: timeout 300 godot --headless --path . -- --offline --spectate --weapons-test --galaxy --seed=3
@@ -125,6 +146,11 @@ jobs:
 
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         run: timeout 2400 tools/dust_guard.sh godot 8 0
+
+      - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
+        run: |
+          GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
+          GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
