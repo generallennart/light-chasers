@@ -101,7 +101,7 @@ static func pick_rect(vs: Vector2, n: int) -> Rect2:
 # --- What the plate says -------------------------------------------------------
 
 ## {secs (-1 = nothing counts: a cross), about, title, line, frac (-1 = no
-## bar), chips [[name, you]], other (the quickest open place, or "")}.
+## bar), chips [[name, you]], other (the quickest open place, or ""), places}.
 static func plate_state(a: Node, peer: int) -> Dictionary:
 	var c: Dictionary = a.crew.get(peer, {})
 	var r: Dictionary = c.get("rs", {})
@@ -110,7 +110,7 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 	var n := int(r.get("n", 0))
 	var eta := float(r.get("eta", 0.0))
 	var s = a.ships.get(to)
-	var out := {"secs": -1, "about": false, "title": "", "line": "", "frac": -1.0, "chips": [], "other": ""}
+	var out := {"secs": -1, "about": false, "title": "", "line": "", "frac": -1.0, "chips": [], "other": "", "places": Respawn.places(a, peer).size()}
 	if st == "rebuild":
 		out.secs = Respawn._secs(eta)
 		out.title = "YOUR SHIP IS BEING REBUILT"
@@ -266,12 +266,18 @@ func _draw_plate(r: Rect2) -> void:
 
 
 func _draw_keys(r: Rect2) -> void:
+	# R only when your team has another place at all, taking you or not.
+	var pick: bool = open or state.places > 1
+	if not pick and controller.watch_count <= 1:
+		return
 	draw_rect(r, Color(PLATE, 0.8))
 	var y := r.position.y + 5.0
-	var x := _cap(Vector2(r.position.x + 10, y), "R")
-	var t := "close" if open else ("pick another place" + (" (%s)" % state.other if state.other != "" else ""))
-	_t(Vector2(x, y + 16), t, 14, INK)
-	x += _w(t, 14) + 20.0
+	var x := r.position.x + 10.0
+	if pick:
+		x = _cap(Vector2(x, y), "R")
+		var t := "close" if open else ("pick another place" + (" (%s)" % state.other if state.other != "" else ""))
+		_t(Vector2(x, y + 16), t, 14, INK)
+		x += _w(t, 14) + 20.0
 	if controller.watch_count > 1:
 		x = _cap(Vector2(x, y), "Q")
 		x = _cap(Vector2(x - 3.0, y), "E")

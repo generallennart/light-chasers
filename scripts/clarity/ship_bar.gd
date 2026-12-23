@@ -23,6 +23,7 @@ const SYS_H := 32.0
 const CREW_W := 142.0
 const CREW_H := 38.0
 const BOT_H := 20.0
+const LINE_H := 18.0          # a crew chip of one line, when the bar runs out of room
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d8a0")
 ## Enemy boarders aboard your ship always get a chip (vision 2026-12-18,
@@ -66,6 +67,8 @@ var _tip_rect := Rect2()
 var _tip_last := Rect2()
 var _tipc: Control   # draws the pointing plate above every panel
 var _foot := ""
+var _line_chips := false
+var _more := 0            # people left out of the one-line chips
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
 var _words: Dictionary = {}
 var _nbroke: Dictionary = {}
@@ -148,6 +151,8 @@ func _process(delta: float) -> void:
 		arena.crew[9100] = {"team": 1 - int(_ship.team), "ship": 0, "seat": "", "walk": _ship.ship_id, "hp": Defs.CREW_HP * 0.7, "dead": 0.0, "carry": 0, "item": {}}
 		arena.avatar_pos[9100] = [_ship.ship_id, Interior.tile_center(st), 0.0]
 	_layout()
+	Clarity.bar_h = size.y + 4.0
+	Clarity.add_block(get_global_rect())
 	if _clip:
 		_run_clip(delta)
 	if _tab_test != "":
@@ -577,7 +582,7 @@ static func station_line(a: Node, s: Node) -> Dictionary:
 static func station_words(line: Dictionary, clone: bool) -> String:
 	if int(line.n) == 0:
 		return "CLONE COCKPIT" if clone else ""
-	var t := "%d IN LINE" % line.n if line.fight else "%d BACK" % line.n
+	var t := "%d IN LINE" % line.n if line.fight or line.secs < 0 else "%d BACK" % line.n
 	if line.secs >= 0:
 		t += ("  %d s" if line.fight else " IN %d s") % line.secs
 	return ("CLONE  " if clone else "") + t
@@ -629,15 +634,75 @@ func _is_main(g: Dictionary) -> bool:
 func _layout() -> void:
 	var vs := get_viewport().get_visible_rect().size
 	_scale = Clarity.panel_scale()
+	_layout_in(vs)
+
+
+## The bar never touches the globe above it (vision, 23 Dec): when the full
+## chips would reach it, the crew go to one line each, name and place, before
+## any system row gives way; people beyond the room fold into "+N".
+func _layout_in(vs: Vector2) -> void:
+	_foot = _foot_line()
+	_keys = _key_row()
+	_line_chips = false
+	_more = 0
+	var room := bar_room(vs, _scale)
+	var h := _place(0)
+	if h > room and _crew.size() + _bots.size() > 0:
+		_line_chips = true
+		var none := _place(-1)
+		h = _place(maxi(1, floori((room - none) / (LINE_H + 2.0))))
+	_base = Vector2(BAR_W, h)
+	size = _base * _scale
+	position = Vector2(16.0, vs.y - size.y - 12.0)
+
+
+## Height the bar may take, in its own pixels.
+static func bar_room(vs: Vector2, scale: float) -> float:
+	return (vs.y - 12.0 - (12.0 + Clarity.top_reserved + Globe.small_diameter(vs.y, scale) + 6.0)) / maxf(scale, 0.1)
+
+
+## Who gets a one-line chip when only n fit: you, then boarders, then your
+## crew in the bar's order; the last chip then counts the rest.
+static func line_order(crew: Array, n: int) -> Array:
+	var all := range(crew.size())
+	if all.size() <= n:
+		return all
+	var first := all.filter(func(i): return crew[i].you) + all.filter(func(i): return crew[i].foe and not crew[i].you) \
+		+ all.filter(func(i): return not crew[i].foe and not crew[i].you)
+	var keep: Array = first.slice(0, maxi(0, n - 1))
+	keep.sort()
+	return keep
+
+
+## Lays out every chip and row; rows of one-line chips allowed (0 = full
+## chips, -1 = none, to measure the rest). Returns the height.
+func _place(line_rows: int) -> float:
 	_rects = []
 	var full := BAR_W - PAD * 2.0
 	var y := PAD
 	# The keys that are always yours here, as caps on the bar's top line
 	# (they were a floating seat line mid-left; vision batch 3 B).
-	_keys = _key_row()
 	if not _keys.is_empty():
 		y += KEYS_H
-	if not _crew.is_empty() or not _bots.is_empty():
+	if line_rows != 0 and (not _crew.is_empty() or not _bots.is_empty()):
+		y += HEAD_H + 4.0
+		if line_rows > 0:
+			var slots := line_rows * 2
+			var bots := mini(1, _bots.size())
+			var show := line_order(_crew, slots - bots)
+			_more = _crew.size() - show.size()
+			var chips := []
+			for i in show:
+				chips.append(["crew", i])
+			if _more > 0:
+				chips.append(["more", 0])
+			if bots > 0:
+				chips.append(["bots", 0])
+			for k in chips.size():
+				_rects.append([Rect2(PAD + (k % 2) * (CREW_W + GAP), y + (k / 2) * (LINE_H + 2.0), CREW_W, LINE_H), chips[k][0], chips[k][1]])
+			y += ceilf(chips.size() / 2.0) * (LINE_H + 2.0)
+		y += 4.0
+	elif line_rows == 0 and (not _crew.is_empty() or not _bots.is_empty()):
 		var x := PAD
 		y += HEAD_H
 		for i in _crew.size():
@@ -707,14 +772,9 @@ func _layout() -> void:
 			x += MINI + GAP
 		if not minis.is_empty():
 			y += MINI + GAP
-	_foot = _foot_line()
 	if _foot != "":
 		y += 16.0 * _foot.split("\n").size()
-	_base = Vector2(BAR_W, y + PAD - GAP)
-	size = _base * _scale
-	position = Vector2(16.0, vs.y - size.y - 12.0)
-	Clarity.bar_h = size.y + 4.0
-	Clarity.add_block(get_global_rect())
+	return y + PAD - GAP
 
 
 ## Where batteries come from, said once under the rows while a supply is low.
@@ -804,7 +864,7 @@ func _hover() -> void:
 	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		var m := get_local_mouse_position() / _scale
 		for r in _rects:
-			if (r[0] as Rect2).grow(GAP * 0.5).has_point(m):
+			if r[1] != "more" and (r[0] as Rect2).grow(GAP * 0.5).has_point(m):
 				_hover_kind = r[1]
 				_hover_i = r[2]
 				break
@@ -904,7 +964,13 @@ func _draw() -> void:
 		var hot: bool = r[1] == _hover_kind and r[2] == _hover_i
 		match str(r[1]):
 			"crew":
-				_draw_crew(r[0], _crew[r[2]], hot, pulse)
+				if _line_chips:
+					_draw_crew_line(r[0], _crew[r[2]], hot, pulse)
+				else:
+					_draw_crew(r[0], _crew[r[2]], hot, pulse)
+			"more":
+				draw_rect(r[0], Color(0.05, 0.07, 0.11, 0.92))
+				_txt((r[0] as Rect2).position + Vector2(6, 13), "+%d more" % _more, 11, Color(1, 1, 1, 0.85))
 			"bot":
 				_draw_bot(r[0], "BOT", str(_bots[r[2]].where), hot)
 			"bots":
@@ -1199,21 +1265,62 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 			low = word if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
+	if e.get("stuck", false):
+		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
+
+
+## In place of seconds: they wait, and nothing counts.
+func _cross(c: Vector2, k: float) -> void:
+	for d in [Vector2(k, k), Vector2(k, -k)]:
+		draw_line(c - d, c + d, Color.BLACK, 4.5)
+	for d in [Vector2(k, k), Vector2(k, -k)]:
+		draw_line(c - d, c + d, Color.WHITE, 2.0)
+
+
+## One line: name left, place right, health as a thin bar under both.
+func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
+	var f := ThemeDB.fallback_font
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
+	var hurt: bool = e.hp < 0.4 and not e.get("dead", false)
+	if e.foe:
+		_dashed(r, BAD.lightened(0.2))
+	elif hurt:
+		draw_rect(r, Color(BAD, 0.55 + 0.45 * pulse), false, 2.5)
+	else:
+		draw_rect(r, PALE if e.you else Color(1, 1, 1, 0.3), false, 1.5 if e.you else 1.0)
+	if hot:
+		draw_rect(r.grow(1.0), PALE, false, 2.0)
+	var where: String = (str(e.where) if e.where != "" else "ABOARD").replace("COMMAND DECK", "COMMAND")
+	var word: String = JOB_WORD.get(e.kind, "") if e.seat == "" else ""
+	var end := r.end.x - 5.0
+	if e.get("stuck", false):
+		_cross(Vector2(end - 4.0, r.position.y + 8.5), 3.0)
+		end -= 13.0
+	var low := word if word != "" else where
+	var ww := f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, WARN if word != "" else Color(0.75, 0.86, 1.0))
+	var name := "YOU" if e.you else str(e.name)
+	_txt(Vector2(r.position.x + 5.0, r.position.y + 12.5), _fit(name, 11, end - ww - 6.0 - r.position.x - 5.0), 11, PALE if e.you else Color.WHITE)
+	if not e.get("dead", false):
+		draw_rect(Rect2(r.position.x + 2.0, r.end.y - 3.0, (r.size.x - 4.0) * e.hp, 2.0), _ramp(e.hp))
 
 
 ## The chip of a teammate who died and comes back on this ship: IN LINE and
-## the seconds, or DEAD while its station takes nobody ({} = not coming here).
+## the seconds, or IN LINE and a cross while its station takes nobody: the
+## MEDBAY row says IN LINE then too (vision). {} = not coming here.
 static func waiting_chip(a: Node, s: Node, p: int, me: Dictionary) -> Dictionary:
 	var c: Dictionary = a.crew[p]
 	var r: Dictionary = c.get("rs", {})
 	if c.team != s.team or c.team != me.get("team", -1) or int(r.get("to", 0)) != s.ship_id:
 		return {}
-	var word := "DEAD"
+	var word := "IN LINE"
+	var stuck := true
 	if str(r.get("st", "")) in ["queue", "cool", "ready"]:
 		word = "%s  %d s" % ["IN LINE" if r.st == "queue" else "BACK IN", maxi(1, ceili(float(r.get("eta", 0.0))))]
+		stuck = false
 	var part: int = Respawn.station(s).part
 	return {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": false, "hp": 0.0, "where": word, "tile": s.cells[part] if part >= 0 else null,
-		"job": "", "kind": "", "bot": false, "foe": false, "seat": "", "carry": 0, "dead": true}
+		"job": "", "kind": "", "bot": false, "foe": false, "seat": "", "carry": 0, "dead": true, "stuck": stuck}
 
 
 func _dashed(r: Rect2, col: Color) -> void:
@@ -1365,7 +1472,7 @@ func _crew_lines(e: Dictionary) -> Array:
 	var where: String = e.where if e.where != "" else "somewhere aboard"
 	var dk := _deck_word(e.tile)
 	if e.get("dead", false):
-		out.append(["Dead: no respawn here now" if where == "DEAD" else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
+		out.append(["Dead, in line: this ship's station takes nobody now" if e.get("stuck", false) else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
 		return out
 	if e.seat != "":
 		out.append(["%s, %s" % [str(DesignLib.SEAT_NAMES.get(e.seat, e.seat.to_upper())), e.job], Color(1, 1, 1, 0.85)])
