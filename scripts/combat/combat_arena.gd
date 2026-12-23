@@ -195,6 +195,11 @@ func _ready() -> void:
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--off-guard"):
+			var og: Node = load("res://scripts/dev/off_guard.gd").new()
+			og.arena = self
+			og.dir = a.trim_prefix("--off-guard").trim_prefix("=")
+			add_child(og)
 		if a.begins_with("--fire-line-guard"):
 			var fl: Node = load("res://scripts/dev/fire_line_guard.gd").new()
 			fl.arena = self
@@ -3710,7 +3715,28 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 
 var _float_stack := {}
 
-func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0) -> void:
+## How many pixels above pos a word clears the locked target's bracket and its
+## TARGET line (it was printed through both and the aiming cross).
+func _above_target(pos: Vector3) -> float:
+	var br := Clarity.bracket_now()
+	if not br.has_area():
+		return 0.0
+	var at := Vector2.INF
+	if Clarity.split() and controller._split != null and controller._split.visible:
+		var sp = controller._split._project(0, pos)
+		if sp != null:
+			at = sp
+	elif get_viewport().get_camera_3d() != null:
+		at = get_viewport().get_camera_3d().unproject_position(pos)
+	if not br.grow(30.0).has_point(at):
+		return 0.0
+	var top := br.position.y
+	if Clarity.target_label_rect.end.y > br.position.y - 40.0 and Clarity.target_label_rect.end.y < br.get_center().y:
+		top = minf(top, Clarity.target_label_rect.position.y)
+	return maxf(0.0, at.y - maxf(top - 16.0, 40.0))
+
+
+func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0, min_px := 0.0) -> void:
 	var l := Label3D.new()
 	# Texts on the same ship within a second stack upward instead of overlapping.
 	var now := Time.get_ticks_msec() / 1000.0
@@ -3725,6 +3751,19 @@ func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship :
 	l.fixed_size = true
 	l.pixel_size = 0.0008 * scale * (0.5 if Clarity.split() else 1.0)
 	l.font_size = 40
+	if min_px > 0.0:
+		# Words, not numbers: readable in the main view, whatever its field of
+		# view (the pilot's drew them 6 px high), and not in the target window.
+		var fov := 70.0
+		var cam := get_viewport().get_camera_3d()
+		if Clarity.split() and controller._split != null and controller._split.visible:
+			fov = controller._split._cams[0].fov
+		elif cam != null:
+			fov = cam.fov
+		var one := 40.0 * l.pixel_size * 0.7 / (2.0 * tan(deg_to_rad(fov) * 0.5)) * get_viewport().get_visible_rect().size.y
+		l.pixel_size *= maxf(1.0, min_px / maxf(one, 0.1))
+		l.layers = Clarity.LAYER_FAR
+		l.offset.y += _above_target(pos) / maxf(maxf(one, min_px) / 40.0, 0.01)
 	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.9)
 	l.modulate = col
@@ -5674,6 +5713,35 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
+		for oa in OS.get_cmdline_user_args():
+			# --shot-off=target|own|both[:ion|emp|stunner]: a real hit of that
+			# kind on every shot, 1.2 s before the picture.
+			if oa.begins_with("--shot-off="):
+				var ow := oa.trim_prefix("--shot-off=").split(":")
+				var om = ships.get(int(crew.get(multiplayer.get_unique_id(), {}).get("ship", 0)))
+				if om == null:
+					continue
+				var ot = ships.get(om.target_id)
+				if ot == null:
+					om.target_id = _nearest_enemy(om.team, om.global_position)
+					ot = ships.get(om.target_id)
+				for ov in ([ot] if ow[0] == "target" else ([om] if ow[0] == "own" else [ot, om])):
+					if ov == null:
+						continue
+					var wk: String = ow[1] if ow.size() > 1 else "emp"
+					var op := {"weapon": wk, "team": 1 - int(ov.team), "owner": -1, "seat": "gun1"}
+					var at0 := -1
+					for ok in ov.types.size():
+						if ov.hp[ok] > 0.0 and (Defs.MODULES[ov.types[ok]].has("weapon") if ov == ot else ov.types[ok] in Defs.BRAINS):
+							at0 = ok
+							break
+					if ov == om:
+						for ok in ov.types.size():
+							if ov.hp[ok] > 0.0 and ov.seat_of[ok] == str(crew[multiplayer.get_unique_id()].seat) and ov.seat_of[ok] != "":
+								at0 = ok   # your own station
+					if at0 >= 0:
+						ShipSystems.on_hull_hit(self, op, ov, at0)
+				await get_tree().create_timer(1.2).timeout
 		if "--hits" in OS.get_cmdline_user_args() and i >= 4 and i <= 6:
 			# Dev (rooms-alive): three hits in a row on your ship (flash check).
 			var mh := multiplayer.get_unique_id()

@@ -276,7 +276,7 @@ func _collect() -> void:
 		var key := _group_key(i)
 		if not groups.has(key):
 			groups[key] = {"key": key, "name": _group_name(key, t), "icon": RoomArt.icon_name(t), "parts": [], "pips": [],
-				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
+				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "zap": 0, "off_s": 0, "off_by": "", "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
 			keys.append(key)
 		var g: Dictionary = groups[key]
 		g.parts.append(i)
@@ -291,9 +291,12 @@ func _collect() -> void:
 		elif not s.is_online(i):
 			g.off += 1
 			var why := _why_off(i)
-			if why in ["ION HIT", "HACKED"]:
+			if why in ["OFF", "HACKED"]:
 				g.zap += 1
 				g.why = why
+				if ShipSystems.off_secs(s, i) > g.off_s:
+					g.off_s = ShipSystems.off_secs(s, i)
+					g.off_by = "" if foreign else ShipSystems.off_cause(s, i)
 			elif g.zap == 0:
 				g.why = why
 		if not foreign and not gone and SupplyBars.has_api():
@@ -305,7 +308,7 @@ func _collect() -> void:
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
-		"by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
+		"by": "", "you": false, "off": 0, "zap": 0, "off_s": 0, "off_by": "", "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
@@ -496,10 +499,21 @@ func _seat_lost(s: Node, seat: String) -> bool:
 	return any
 
 
+## The row's word for parts a hit switched off: "OFF 4 s · EMP". The cause is
+## for your own ship only: it tells the crew that repair does not help.
+static func off_row(word: String, secs: int, by: String) -> String:
+	return "%s %d s%s" % [word, secs, "" if by == "" else " · " + by]
+
+
+## The same, in a sentence, on the pointing plate.
+static func off_plate(k: int, n: int, secs: int, by: String) -> String:
+	return "%sOFF for %d s%s: back by itself, nothing to repair" % ["%d of %d " % [k, n] if n > 1 else "", secs, "" if by == "" else " (%s)" % by]
+
+
 ## Why a working part is switched off, in a word or two.
 func _why_off(i: int) -> String:
 	if i < _ship.ion_t.size() and _ship.ion_t[i] > 0.0:
-		return "ION HIT"
+		return "OFF"
 	if not _ship.hacks.is_empty() and ShipSystems.hacked(_ship, i):
 		return "HACKED"
 	return "NO PILOT" if not _ship.helm_manned else "NO CREW"
@@ -1023,14 +1037,18 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var hx := tx
 	if g.word != "":
 		# Trouble, always in this spot and this form: FIRE, BREACH, BROKEN,
-		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
+		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, OFF 4 s · EMP, HACKED.
 		var word: String = g.word
 		if word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
 			word = "LOST %d/%d" % [g.gone, n]
-		elif word in ["ION HIT", "HACKED"] and g.zap < n:
-			word = "%s %d/%d" % [word, g.zap, n]
+		elif word in ["OFF", "HACKED"]:
+			if g.zap < n:
+				word = "%s %d/%d " % [word, g.zap, n]
+			if g.off_s > 0:
+				word = off_row(word, g.off_s, g.off_by)
+			word = word.strip_edges()
 		var wc := Color.WHITE if st >= 3 else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
@@ -1057,7 +1075,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		hx = br.end.x + 2.0
 	if not g.supply.is_empty() and line2_right - hx > 30.0:
 		_draw_supply(Rect2(hx + 5.0, py - 1.0, line2_right - hx - 5.0, 10.0), g, pulse)
-	elif not g.supply.is_empty() and int(g.get("sun", 0)) > 0 and _row_tag(g) == "":
+	elif not g.supply.is_empty() and (int(g.get("sun", 0)) > 0 or g.off_s > 0) and _row_tag(g) == "":
 		# Sun heat fills line 2: the battery gauge moves up beside the name
 		# instead of vanishing (vision r4), it is what keeps the arc alive.
 		var nw: float = f.get_string_size(_row_text(g), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
@@ -1285,9 +1303,13 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append(["SUN HEAT: arc at %d %%, %s" % [spct, ["", "holding", "failing", "last charge"][g.sun]],
 				Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
 	if g.off > 0:
-		var cure: String = {"ION HIT": "an ion hit, it comes back by itself", "HACKED": "hacked, it comes back by itself",
-			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get(g.why, "not enough crew aboard (Command Points)")
-		out.append([("%d switched off: %s" % [g.off, cure]) if n > 1 else "Switched off: %s" % cure, Color(0.8, 0.82, 0.88)])
+		var cure: String = {"HACKED": "hacked, it comes back by itself",
+			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if g.why == "OFF" and not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
+		var rest: int = g.off - (g.zap if g.off_s > 0 else 0)
+		if g.off_s > 0:
+			out.append([off_plate(g.zap, n, g.off_s, g.off_by), WARN])
+		if rest > 0:
+			out.append([("%d switched off: %s" % [rest, cure]) if n > 1 else "Switched off: %s" % cure, Color(0.8, 0.82, 0.88)])
 	if g.state <= 1 and g.off == 0:
 		var worst := 1.0
 		for f in g.pips:

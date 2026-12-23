@@ -675,6 +675,7 @@ func _draw() -> void:
 	if mine == null:
 		return
 	fire_marked.clear()
+	off_drawn.clear()
 	fire_edged.clear()
 	if Clarity.simple():
 		_ship_parts(0, mine, font)
@@ -838,6 +839,35 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
 			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
+
+
+var _you_at := []      # the YOU label and arrow of the target window
+var off_drawn := []    # guard: [view, rect, text ("" = a sign)] of this frame
+
+
+## Parts a hit switched off, marked in the target window (OffMarks).
+func _off_card(ship: Node, font: Font) -> void:
+	var taken := _you_at.duplicate()
+	taken.append(Rect2(_rects[1].position, Vector2(_rects[1].size.x, 62.0)))   # title and shield line
+	if ship.ship_id == mine.target_id and mine.target_module >= 0 and mine.target_module < ship.types.size():
+		var ap = _project(1, ship.global_transform * ship.cell_pos(mine.target_module))
+		if ap != null:
+			taken.append(Rect2(ap - Vector2(5, 5), Vector2(10, 10)))   # where you aim stays free
+	var at := func(m: int): return _project(1, ship.global_transform * ship.cell_pos(m))
+	for d in OffMarks.draw(self, font, ship, at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 6.0, 10.0), taken):
+		off_drawn.append([1, d[0], d[1]])
+
+
+## The target in the big view.
+func _off_target(ship: Node, p: Vector2, r: float, font: Font) -> void:
+	var at := func(m: int): return _project(0, ship.global_transform * ship.cell_pos(m))
+	var taken := Clarity.hud_blocks.duplicate()
+	taken.append_array(_names_placed)
+	if _holders[1].visible:
+		taken.append(_rects[1])
+	for d in OffMarks.on_target(self, font, ship, at, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), _tile_px(0, ship), _rects[0].grow(-6.0), taken, mine.target_module):
+		_names_placed.append(d[0])
+		off_drawn.append([0, d[0], d[1]])
 
 
 ## A ship's name over its bracket; under it when something else is drawn
@@ -1172,6 +1202,7 @@ func _simple_marks(font: Font) -> void:
 					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
 					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
 			if is_t:
+				_off_target(s, p, r, font)
 				# The line from you to your target: where it is from you.
 				if me_p != null:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
@@ -1316,10 +1347,13 @@ func _simple_card(font: Font) -> void:
 		while lfs > 11 and font.get_string_size(lw, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs).x > hr.size.x - 22.0:
 			lfs -= 1
 		_label(font, hr.position + Vector2(12, 54), lw, Color(1, 1, 1, 0.9), lfs)
+	elif ShipSystems.shield_off_secs(s) > 0:
+		_label(font, hr.position + Vector2(12, 54), "SHIELD OFF %d s" % ShipSystems.shield_off_secs(s), Color(0.75, 0.65, 1.0), 15)
 	elif s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	_ship_parts(1, s, font)
 	_you_marker(1, s, font)
+	_off_card(s, font)
 	_aim_lines(1, s, font)
 
 
@@ -1622,6 +1656,7 @@ static func _clip(a: Vector2, b: Vector2, r: Rect2) -> Array:
 
 
 func _you_marker(i: int, s: Node, font: Font) -> void:
+	_you_at.clear()
 	var hr := _rects[i]
 	var area := Rect2(hr.position + Vector2(10, TITLE_H + 30), hr.size - Vector2(20, TITLE_H + 40))
 	var tc = _project(i, s.global_position)
@@ -1670,6 +1705,7 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 			from = edge.lerp(to, (k + 1) / 40.0)
 	_dash_line(from, to, Color(col, 0.55), 1.5)
 	_label(font, lp, label, col, 15)
+	_you_at = [lr, Rect2(back - Vector2(10, 10), Vector2(20, 20)).expand(tip)]
 
 
 func _dash_line(a: Vector2, b: Vector2, col: Color, w: float) -> void:

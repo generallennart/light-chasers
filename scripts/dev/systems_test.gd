@@ -116,6 +116,16 @@ func _run() -> void:
 		if b.ion_t[i] > 0.0:
 			off += 1
 	_check(off >= 3 and b.fuel < fuel, "EMP on hull switches %d parts off and drains banks" % off)
+	# What the HUD says of it, on every peer: seconds, cause, the word after the hit.
+	await _frames(2)
+	var secs0 := ShipSystems.off_secs(b, r)
+	b.ion_t.fill(0.0)
+	b.ion_emp.fill(0)
+	b._unpack_ion()   # what a client makes of the synced bytes
+	_check(secs0 >= 3 and absi(ShipSystems.off_secs(b, r) - secs0) <= 1 and ShipSystems.off_cause(b, r) == "EMP", "every peer reads OFF %d s and the cause EMP" % secs0)
+	var word := ShipSystems.off_words(b, range(b.types.size()))
+	_check(word.contains(" ROOMS OFF ") and word.ends_with(" s"), "the word after an EMP: " + word)
+	_check(b.offline_note("helm").begins_with("OFF ") and not "Hull" in b.offline_note("helm"), "the crew's line: " + b.offline_note("helm"))
 	# --- Stunner: stations lose control.
 	var h := -1
 	for i in b.types.size():

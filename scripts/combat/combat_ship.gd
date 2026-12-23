@@ -151,6 +151,7 @@ var door_bytes: PackedByteArray = []:
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
+var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
 		ion_bytes = v
@@ -292,6 +293,7 @@ func setup(data: Dictionary) -> void:
 		cooldown.append(randf() * 0.3)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
+		ion_emp.append(0)
 		if Defs.family(c[0]) == "shield":
 			shield_max += float(Defs.MODULES[c[0]].shield_hp)
 			shield_mods.append(types.size() - 1)
@@ -1703,9 +1705,12 @@ func _repaint_all() -> void:
 
 
 func _unpack_ion() -> void:
-	ion_t.resize(types.size())
-	for i in types.size():
+	var n := types.size()
+	ion_t.resize(n)
+	ion_emp.resize(n)
+	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
+		ion_emp[i] = 1 if n + i / 8 < ion_bytes.size() and ion_bytes[n + i / 8] & (1 << (i % 8)) else 0
 	for i in mini(_mats.size(), types.size()):
 		_paint(i)
 
@@ -1832,10 +1837,20 @@ func offline_note(seat: String = "") -> String:
 	if off == "":
 		# An ion hit is not a lack of crew (hazard tour, 23 Dec: the line told
 		# a pilot in an ion storm to find more Command Points).
-		for k in [["ion", "ION HIT"], ["hacked", "HACKED"]]:
-			var hit := offline_summary(k[0])
-			if hit != "":
-				return "%s: %s, back by itself soon" % [k[1], hit]
+		var hit := offline_summary("ion")
+		if hit != "":
+			var off_now := range(types.size()).filter(func(i): return ShipSystems.off_secs(self, i) > 0 and ShipSystems.can_be_off(self, i))
+			if off_now.is_empty():
+				return ""   # only plating was hit
+			var secs := 0
+			for i in off_now:
+				secs = maxi(secs, ShipSystems.off_secs(self, i))
+			if off_now.size() > 2:
+				return "OFF %d s: %d rooms, back by themselves" % [secs, off_now.size()]
+			return "OFF %d s: %s, back by %s" % [secs, " and ".join(off_now.map(func(i): return Clarity.part_name(types[i]))), "itself" if off_now.size() == 1 else "themselves"]
+		hit = offline_summary("hacked")
+		if hit != "":
+			return "HACKED: %s, back by itself soon" % hit
 		return ""
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
