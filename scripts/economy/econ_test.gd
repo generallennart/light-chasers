@@ -228,6 +228,259 @@ func _home_checks() -> void:
 	econ.store().store(b.ship_id).merge(keep_store)
 
 
+## The fabricator room: rare matter in by hand, Ferrite from the store next
+## door, JOB_TIME later the thing lies ready; a hit costs what is inside; the
+## words at the machine say each step.
+func _fabricator_checks() -> void:
+	var F := Fabricator
+	var I := preload("res://scripts/interior/interior.gd")
+	var st := Storage.current
+	var b: Node = econ.team_bases(0)[0]
+	_check(DesignLib.is_later(F.PART) != F.on(), "the fabricator is on the builder's list only with its switch")
+	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
+	var i: int = s.types.find(F.PART)
+	st.store(s.ship_id).clear()
+	var run := func(ship: Node, secs: float) -> void:
+		for k in int(secs * 10.0):
+			F.step(econ, ship, 0.1)
+	var said := [F.line(s, i), F.line(s, i, "exotics")]
+	# By hand, through the same path as the E key.
+	var spot: Vector3 = I.tile_center(FabShots.ROOM[2])
+	var c := {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {"kind": "neutronium", "n": 1}}
+	arena.crew[901] = c
+	var act: Dictionary = I.use_action(s, spot, c, arena.crew, 901)
+	var into: bool = act.get("do", "") == "econ_put" and act.module == i and st.put_down(901, s, i) and st.item_of(901).is_empty()
+	said.append(F.line(s, i))
+	c["item"] = {"kind": "exotics", "n": 1}
+	var refused: bool = not st.put_down(901, s, i) and I.use_action(s, spot, c, arena.crew, 901).get("do", "") == ""
+	c["item"] = {"kind": "ferrite", "n": 20}
+	var no_gun := true
+	for k in s.types.size():
+		no_gun = no_gun and (k == i or Defs.family(s.types[k]) == "cargo" or not I._takes(s, k, Defs.family(s.types[k]), "ferrite"))
+	c["item"] = {}
+	_check(into and refused and no_gun, "E loads rare matter into the fabricator, nothing it cannot use, and Ferrite into no other machine (%s)" % act.get("text", ""))
+	F.bring(s, i, "neutronium", 1)
+	run.call(s, 1.0)
+	said.append(F.line(s, i))
+	st.put(s, "ferrite", 60)
+	run.call(s, 10.0)
+	said.append(F.line(s, i))
+	var paid := 60.0 - st.count(s, "ferrite")
+	run.call(s, 21.0)
+	said.append(F.line(s, i))
+	act = I.use_action(s, spot, c, arena.crew, 901)
+	var out: bool = act.get("do", "") == "econ_take" and act.module == i and st.pick_up(901, s, i) and st.item_of(901) == {"kind": "plate", "n": 1.0}
+	_check(out and paid == 20.0 and F.state(s, i).kind == "", "2 neutronium + 20 Ferrite from the store next door make one plate (%s)" % act.get("text", ""))
+	c["item"] = {}
+	F.bring(s, i, "heavy_metals", 1)
+	run.call(s, 31.0)
+	said.append(F.line(s, i, "neutronium"))
+	_check(F.state(s, i).out == 6 and F.room(s, i, "neutronium") == 0, "1 heavy metals makes 6 dense shells, and the tray must be empty for another kind")
+	# A hit: the finished shells stay, the matter inside is gone.
+	F.bring(s, i, "heavy_metals", 1)
+	for k in 40:   # a fire eats at the room: slow damage is no hit
+		s.hp[i] -= 1.0
+		F.step(econ, s, 0.1)
+	var burnt: bool = F.state(s, i).left > 0.0
+	s.hp[i] -= 40.0
+	run.call(s, 0.2)
+	said.append(F.line(s, i))
+	_check(burnt and F.state(s, i).left == 0.0 and F.state(s, i).rare == 0 and F.state(s, i).out == 6, "a hit loses what is in the press, not what lies ready")
+	print("[econ] fabricator lines: ", said)
+	_check(said[0] == "FABRICATOR: bring rare matter" and said[1] == "Exotic matter: sell it at an Exchange" and said[2] == "Neutronium plate: 1 more Neutronium"
+		and said[3] == "Neutronium plate: 20 Ferrite missing" and said[4].begins_with("Neutronium plate: 2") and said[5] == "Neutronium plate ready: take it"
+		and said[7] == "FABRICATOR HIT: the Heavy metals inside is lost", "the machine says each step")
+	s.hp[i] = 0.0
+	run.call(s, 0.1)
+	_check(F.state(s, i).is_empty() and F.ready(s, i) == "", "a destroyed fabricator loses all in it")
+	arena.crew.erase(901)
+	# On a base: from the store and back into it, by itself.
+	var home = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 1500, 0), 0.0, 0, FabShots.design(true))]
+	st.store(home.ship_id).clear()
+	st.put(home, "neutronium", 2)
+	st.put(home, "ferrite", 40)
+	run.call(home, 32.0)
+	_check(econ.is_base(home) and st.count(home, "plate") == 1.0 and st.count(home, "ferrite") == 20.0 and st.count(home, "neutronium") == 0.0, "a base's fabricator works from its own store")
+	for g in [s, home]:
+		st.store(g.ship_id).clear()
+		g.alive = false
+		arena.ships.erase(g.ship_id)
+		g.queue_free()
+
+
+## What the fabricator makes: plates on armour, dense shells in cannons.
+func _fab_gear_checks() -> void:
+	var I := preload("res://scripts/interior/interior.gd")
+	var st := Storage.current
+	var b: Node = econ.team_bases(0)[0]
+	var s = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, 2100, 0), 0.0)]
+	st.store(s.ship_id).clear()
+	# A plate: somebody aboard can reach an armour block and bolt it on.
+	var c := {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {"kind": "plate", "n": 1}}
+	arena.crew[901] = c
+	var reach := {}
+	var words := ""
+	for t: Vector3i in I.tiles(s):
+		if not I.walkable(s, t):
+			continue
+		for d in [Vector3.ZERO, Vector3(0.6, 0, 0), Vector3(-0.6, 0, 0), Vector3(0, 0, 0.6), Vector3(0, 0, -0.6)]:
+			var a: Dictionary = I.use_action(s, I.tile_center(t) + d, c, arena.crew, 901)
+			if a.get("do", "") == "econ_put" and Defs.family(s.types[a.module]) == "armor":
+				reach[a.module] = true
+				words = a.text
+	var armour := range(s.types.size()).filter(func(k): return Defs.family(s.types[k]) == "armor")
+	print("[econ] a crew on foot reaches %d of a Vanguard's %d armour blocks" % [reach.size(), armour.size()])
+	var i: int = reach.keys()[0] if not reach.is_empty() else armour[0]
+	var hp0: float = s.max_hp[i]
+	var on: bool = st.put_down(901, s, i)
+	_check(on and not reach.is_empty() and s.max_hp[i] == hp0 * 2.0 and s.hp[i] == hp0 * 2.0 and not FabGear.takes(s, i, "plate"), "a plate is bolted on from inside and doubles the block (%s)" % words)
+	var sent: Array = FabGear.pack(s)
+	# Dense shells: 4 into a full magazine, the shells they push out go to the hold.
+	var g: int = range(s.types.size()).filter(func(k): return Supply.ammo_kind(s.types[k]) == "shell")[0]
+	var cap := int(Supply.capacity(s.types[g]))
+	var seat: String = s.seat_of[g]
+	s.store[g] = 0.0
+	var took: int = FabGear.load_dense(s, g, 9)
+	var unasked: bool = FabGear.spend(s, g) or Supply.can_fire(s, g)
+	var word := FabGear.tile_word(s, g)
+	FabGear.switch_seat(s, seat)
+	var word2 := FabGear.tile_word(s, g)
+	var gear: Array = FabGear.pack(s)
+	var fires: bool = Supply.can_fire(s, g)
+	var shots := 0
+	while FabGear.spend(s, g):
+		shots += 1
+	_check(took == cap and not unasked and fires and shots == cap and FabGear.dense(s, g) == 0 and not FabGear.armed(s, g) and s.store[g] == 0.0 and FabGear.tile_word(s, g) == "" and gear[2].has(g),
+		"dense shells lie beside the magazine and are fired only when the gunner switches (%s, then %s), then it is normal shells again" % [word, word2])
+	FabGear.load_dense(s, g, 2)
+	FabGear.bot_choice(s, seat, null)
+	var bare: bool = FabGear.armed(s, g)
+	FabGear.bot_choice(s, seat, s)
+	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
+	while FabGear.spend(s, g):
+		pass
+	# Through bare armour into what is behind; a plate stops it like any shell.
+	var w: Dictionary = Defs.WEAPONS.cannon
+	var front := -1
+	var behind := -1
+	for k in armour:
+		var q: int = s.cell_owner.get(s.cells[k] + Vector3i(0, 0, 1), -1)
+		if k != i and q >= 0 and Defs.family(s.types[q]) != "armor" and not s.ghost[q] and s.sizes[k] == Vector3i.ONE:
+			front = k
+			behind = q
+			break
+	var dir: Vector3 = s.global_basis * Vector3(0, 0, 1)
+	var was: float = s.hp[behind]
+	var plain: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena)
+	var splash: float = was - s.hp[behind]
+	s.hp[front] = s.max_hp[front]
+	s.hp[behind] = s.max_hp[behind]
+	var dense: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
+	s.hp[front] = s.max_hp[front]
+	s.hp[behind] = s.max_hp[behind]
+	FabGear.fit(s, front)
+	var stopped: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
+	_check(plain.size() == 1 and dense.size() >= 2 and dense[1][0] == behind and stopped.size() == 1, "a dense shell passes bare armour (%s behind it took %d, a normal shell %d), a plate stops it" % [s.types[behind], int(dense[1][1]) if dense.size() > 1 else 0, int(splash)])
+	s._hurt(i, 1000.0, arena)
+	FabGear.step(s)
+	_check(not FabGear.plated(s, i) and s.max_hp[i] == hp0, "a block that breaks loses its plate")
+	var front0: float = s.max_hp[front] / 2.0   # it carries a plate now
+	FabGear.unpack(s, [])
+	FabGear.unpack(s, sent)
+	_check(FabGear.plated(s, i) and s.max_hp[i] == hp0 * 2.0 and not FabGear.plated(s, front) and s.max_hp[front] == front0, "a player who joins late sees the same plates")
+	arena.crew.erase(901)
+	st.store(s.ship_id).clear()
+	s.alive = false
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+	var alone: Dictionary = FabShots.design()
+	var warns := func(d: Dictionary) -> bool: return DesignLib.check(d).issues.any(func(it): return it.kind == "fab_alone")
+	var fine: bool = not warns.call(alone)
+	alone.cells = alone.cells.filter(func(e): return Defs.family(e[0]) != "cargo")
+	_check(fine and warns.call(alone), "the builder warns of a fabricator with no storage room beside it")
+
+
+## Strange matter in the fabricator: warned first, one switch, one load at a
+## time, never used by a base unasked, and dangerous when the room is lost.
+func _strange_checks() -> void:
+	var F := Fabricator
+	var st := Storage.current
+	var S := F.STRANGE
+	var b: Node = econ.team_bases(0)[0]
+	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
+	var i: int = s.types.find(F.PART)
+	st.store(s.ship_id).clear()
+	st.put(s, "ferrite", 200)
+	var run := func(ship: Node, secs: float) -> void:
+		for k in int(secs * 10.0):
+			F.step(econ, ship, 0.1)
+	var bare_ship: bool = s.shield_hp <= 0.0
+	var rows = preload("res://scripts/clarity/walk_hud.gd")
+	var before := [F.line(s, i, S)] + F.strange_lines(s, i, S)
+	if bare_ship:
+		_check(before[1] == F.NO_SHIELD and rows.is_warning_row(before[1]) and rows.warnings_first([["E", "x"], ["", F.NO_SHIELD]])[0][1] == F.NO_SHIELD,
+			"without a shield the machine warns first, on the amber plate")
+		before.remove_at(1)
+	var quiet: bool = F.strange_lines(s, i, "neutronium").is_empty() and F.strange_lines(s, i).is_empty()
+	_check(quiet and before[0] == "Strange warhead: 3 Strange matter and 30 Ferrite" and "make a Strange seed instead (6 and 100 Ferrite)" in before[1] and "strangelets" in before[2] and before.size() == 3,
+		"before strange matter is loaded the machine says what it makes, the other use and the danger (%s)" % " / ".join(before))
+	var took: int = F.bring(s, i, S, 9)
+	var open: int = F.strange_in(s)
+	run.call(s, 1.0)
+	var busy: bool = not F.switch(s, i) and F.strange_in(s) == 3
+	run.call(s, 30.0)
+	var closed: bool = F.strange_in(s) == 0 and F.holds_strange(F.state(s, i))
+	var still: bool = not F.switch(s, i)
+	var line: String = F.line(s, i)
+	_check(took == 3 and open == 3 and busy and closed and still and line == "Strange warhead ready: take it", "the tray takes one load, the switch waits until the warhead is out")
+	var got: int = F.fetch(s, i, FabGear.WARHEAD, 1)
+	var sw: bool = F.switch(s, i)
+	var six: int = F.bring(s, i, S, 9)
+	run.call(s, 31.0)
+	var seed_out: bool = F.ready(s, i) == FabGear.SEED and st.count(s, "ferrite") == 70.0 and F.fetch(s, i, FabGear.SEED, 1) == 1
+	_check(got == 1 and sw and six == 6 and seed_out, "switched, 6 strange matter and 100 Ferrite make a seed")
+	# Into the launcher and the used seeder.
+	var bare: Dictionary = FabShots.design()
+	bare.cells = bare.cells.duplicate(true)
+	var l = arena.ships[arena.spawn_design(0, "Strange test", b.global_position + Vector3(0, 1200, 0), 0.0, 0,
+		{"name": "Strange test", "cells": bare.cells + [["strange_launcher", -1, 1, -1, "", "", 0, false], ["strange_seeder", 1, 1, 0, "", "", 0, false]]})]
+	var li: int = l.types.find("strange_launcher")
+	var se: int = l.types.find("strange_seeder")
+	l.store[li] = 0.0
+	var crew := {"team": 0, "ship": 0, "seat": "", "walk": l.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {"kind": FabGear.WARHEAD, "n": 1}}
+	arena.crew[901] = crew
+	var in1: bool = st.put_down(901, l, li) and l.store[li] == 1.0 and not FabGear.takes(l, li, FabGear.WARHEAD)
+	crew["item"] = {"kind": FabGear.SEED, "n": 1}
+	var no: bool = not st.put_down(901, l, se)
+	FabGear.set_seedless(l, se, true)
+	var sent: Array = FabGear.pack(l)
+	var in2: bool = st.put_down(901, l, se) and not FabGear.seedless(l, se)
+	FabGear.unpack(l, sent)
+	var late: bool = FabGear.seedless(l, se)
+	FabGear.unpack(l, [])
+	_check(in1 and no and in2 and late and not FabGear.seedless(l, se), "a warhead goes into an empty launcher, a seed only into a used seeder, late joiners see it")
+	arena.crew.erase(901)
+	# Lost with the room: a strangelet cloud at that place.
+	F.bring(s, i, S, 1)
+	var clouds: int = arena.strange_clouds.size()
+	s.hp[i] = 0.0
+	F.step(econ, s, 0.1)
+	_check(arena.strange_clouds.size() == clouds + 1 and F.strange_in(s) == 0, "the room destroyed with strange matter inside leaves a strangelet cloud")
+	arena.strange_clouds.clear()
+	# A base keeps its strange matter until somebody carries it.
+	var base = arena.ships[arena.spawn_design(0, "Fabricator base", b.global_position + Vector3(0, 1500, 0), 0.0, 0, FabShots.design(true))]
+	st.store(base.ship_id).clear()
+	st.put(base, S, 4)
+	st.put(base, "ferrite", 60)
+	run.call(base, 40.0)
+	_check(st.count(base, S) == 4.0 and st.count(base, FabGear.WARHEAD) == 0.0, "a base never uses strange matter by itself")
+	for x in [s, l, base]:
+		st.store(x.ship_id).clear()
+		x.alive = false
+		arena.ships.erase(x.ship_id)
+		x.queue_free()
+
+
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
 ## The dock fills a hold with spare rounds, paid per round, and leaves the
@@ -569,6 +822,16 @@ func _trade_test() -> void:
 		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
 		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
 		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		# A find with a piece of strange matter: listed as long as the piece is there, and it waits.
+		econ.finds.open({"kind": "derelict", "pos": fp - arena.galaxy.system(arena.galaxy.ship_system(s)).offset, "tier": 1, "seed": 9, "strange": 1}, arena.galaxy.system(arena.galaxy.ship_system(s)), 0)
+		var trail: Dictionary = econ.finds.placed[-1]
+		econ.wrecks.erase(trail.id)
+		var waits: bool = econ.drift.items.has(trail.piece) and econ.time + 9999.0 - float(econ.drift.items[trail.piece].born) < EconDefs.PICKUP_LIFE
+		econ.finds.step()
+		var listed: bool = econ.finds.placed.has(trail)
+		econ.drift.remove(trail.piece)
+		econ.finds.step()
+		_check(waits and listed and not econ.finds.placed.has(trail), "a piece of strange matter beside a find waits for whoever comes, and leaves the map when taken")
 		# The galaxy's own finds: out when a team scouts, listed until used up.
 		var spot := -1
 		for k in arena.galaxy.system_count():
@@ -628,10 +891,95 @@ func _trade_test() -> void:
 			if h:
 				econ.finds.claim(h, 0)
 				_check(h.team == 0 and not econ.finds.ships.has(h.ship_id), "sitting in its cockpit claims it for the team")
+			# Capture (route B economy side): a team-1 ship with cargo changes hands.
+			var v = null
+			for vid in arena.ships:
+				var o = arena.ships[vid]
+				if o.alive and o.team == 1 and not econ.is_base(o):
+					v = o
+					break
+			if v == null:
+				_check(false, "capture: no team-1 ship to take")
+			else:
+				for k in Storage.current.store(v.ship_id).keys():
+					Storage.current.take(v, k, 1e9)
+				Storage.current.put(v, "ferrite", 20)
+				var lost1: float = econ.stats[1].get("lost", 0.0)
+				var cap0: float = econ.stats[0].get("captured", 0.0)
+				var dv: float = EconDefs.design_value(v.design)
+				econ.capture(v, 0)
+				_check(v.team == 0 and Storage.current.count(v, "ferrite") == 20.0
+						and absf(econ.stats[1].get("lost", 0.0) - lost1 - dv) < 0.5
+						and absf(econ.stats[0].get("captured", 0.0) - cap0 - dv) < 0.5
+						and econ.stats[0].get("captured_cargo", 0.0) >= 20.0,
+					"a captured ship flips team with its cargo; old team logs it lost once (%d), new team captured" % int(dv))
+				econ.capture(v, 0)
+				_check(absf(econ.stats[1].get("lost", 0.0) - lost1 - dv) < 0.5, "capturing again by the same team changes nothing")
+				_wreck_checks(v)
 			_finish()
 
 
 # --- Loop test --------------------------------------------------------------------
+
+## Route A: ship w (built by team 1, flown by team 0) dies with its reactor
+## alive. Pay order, 1x for the builders and 1.5x for others, no material made.
+func _wreck_checks(w: Node) -> void:
+	var st: Node = econ.store()
+	var i := 0   # a part of one material: small holds are one room, one kind
+	while EconDefs.part_cost(w.types[i]).size() > 1:
+		i += 1
+	var cost := EconDefs.part_cost(w.types[i])
+	var lost0: float = econ.stats[0].get("lost", 0.0)
+	econ.ship_lost(w)
+	w.alive = false
+	w.wreck = 0.0
+	w.ghost[i] = 1
+	w.hp[i] = 0.0
+	var worth := EconDefs.value_of(cost)
+	_check(absf(EconDefs.value_of(econ.rebuild_cost(w, i, 1)) - worth) < 0.01 and absf(EconDefs.value_of(econ.rebuild_cost(w, i, 0)) - worth * EconDefs.CAPTURE_REBUILD_MULT) < 0.01,
+		"wreck: its builders pay the recipe for a part (%s), others 1.5x" % w.types[i])
+	# A helper ship of the takers alongside, and everything else out of range.
+	var h: Node = arena.ships[arena.spawn_design(0, "Gleaner", w.global_position + Vector3(0, 0, w.radius + 60.0), 0.0, 0, {}, econ.sys_of(w))]
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != w and o != h:
+			o.global_position += Vector3(0, 90000, 0)
+	for o in [w, h]:
+		for k in st.store(o.ship_id).keys():
+			st.take(o, k, 1e9)
+	var need: Dictionary = econ.rebuild_cost(w, i, 0)
+	_check(not econ.can_rebuild(w, i, 0) and not econ.allow_rebuild(w, i, 0), "wreck: nothing in range, nothing rebuilt")
+	var a: String = need.keys()[0]
+	st.put(w, a, float(cost[a]))   # enough for the builders, not for the takers
+	for m in need:
+		st.put(h, m, need[m] * 2.0)
+	var sum := func() -> float:
+		var v := 0.0
+		for m in need:
+			v += (st.count(w, m) + st.count(h, m)) * EconDefs.MATERIALS[m].value
+		return v
+	var had: float = sum.call()
+	_check(econ.can_rebuild(w, i, 0) and sum.call() == had, "wreck: asking pays nothing")
+	var ok: bool = econ.allow_rebuild(w, i, 0)
+	_check(ok and st.count(w, a) == 0.0 and absf(st.count(h, a) - (need[a] * 2.0 - (need[a] - float(cost[a])))) < 0.01
+			and absf(had - sum.call() - EconDefs.value_of(need)) < 0.01, "wreck: its own hold pays first, the ship alongside the rest (%d value)" % int(EconDefs.value_of(need)))
+	had = sum.call()
+	_check(econ.allow_rebuild(w, i, 1) and sum.call() == had, "wreck: a paid part stays paid, for the other team too")
+	_check(Vector2i(w.ship_id, i) in econ._snapshot().paid, "wreck: other players hear which parts are paid")
+	w.ghost[i] = 0
+	w.hp[i] = w.max_hp[i]
+	w.alive = true
+	w.wreck = -1.0
+	_check(Economy.standing({0: 100.0, 1: 96.0}, 0) == "level" and Economy.standing({0: 100.0, 1: 90.0}, 0) == "ahead" and Economy.standing({0: 100.0, 1: 90.0, 2: 200.0}, 0) == "behind"
+		and econ.team_worth(w).get(w.team, 0.0) <= econ.team_worth().get(w.team, 0.0) and econ.value_left(w) > 0.0, "a taken ship's log line knows who was ahead")
+	econ.capture(w, 0, "wreck")
+	_check(absf(econ.stats[0].get("lost", 0.0) - lost0 - EconDefs.design_value(w.design)) < 0.5 and econ.stats[0].get("reclaimed", 0.0) > 0.0 and not w.has_meta("lost_logged"),
+		"wreck: owners taking it back log it lost once and reclaimed")
+	econ.ship_lost(w)
+	var lost1: float = econ.stats[0].get("lost", 0.0)
+	econ.capture(w, 1, "wreck")
+	_check(w.team == 1 and absf(econ.stats[0].get("lost", 0.0) - lost1) < 0.5, "wreck: another team taking it does not log the loss twice")
+
 
 func _econ_test() -> void:
 	var t: float = econ.time
@@ -649,6 +997,9 @@ func _econ_test() -> void:
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])
+			_fabricator_checks()
+			_fab_gear_checks()
+			_strange_checks()
 			_phase = 1
 		1:
 			var f = arena.ships.get(_ids.farmer)
@@ -824,7 +1175,20 @@ func _econ_test() -> void:
 				var tw := {}
 				for wk in econ.wrecks.keys():
 					if not wk in known:
-						tw = econ.wrecks[wk]
+						tw = econ.wrecks[wk].duplicate(true)
+						# In two pieces (Scrap): nothing lost, nothing made, paid alike.
+						var id2: int = econ.split_wreck(wk, taken, HulkLook.groups(taken))
+						var halves := [econ.wrecks[wk], econ.wrecks[id2]]
+						var same := true
+						for m in tw.pool:
+							var got := 0.0
+							var paid := 0.0
+							for h in halves:
+								got += h.pool.get(m, 0.0)
+								paid += h.pool.get(m, 0.0) * econ.wreck_rate(1, h, m)
+							same = same and absf(got - tw.pool[m]) < 0.01 and absf(paid - tw.pool[m] * econ.wreck_rate(1, tw, m)) < 0.01
+						_check(same and EconDefs.value_of(halves[1].pool) > 1.0, "a wreck in two pieces holds and pays what the whole one did (%d + %d)" % [int(EconDefs.value_of(halves[0].pool)), int(EconDefs.value_of(halves[1].pool))])
+						econ.wrecks.erase(id2)
 						econ.wrecks.erase(wk)
 				var fe: float = tw.pool.ferrite
 				var taker_gets: float = fe * econ.wreck_rate(1, tw, "ferrite")

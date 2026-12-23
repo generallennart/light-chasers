@@ -50,6 +50,9 @@ static func make(s: Dictionary) -> WindPair:
 	n._arm.mesh = cyl
 	n._arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n._arm.layers = Clarity.LAYER_FAR
+	# Always drawn first: by distance its place against the stars' glare flipped
+	# as you flew past, and the glare jumped on and off.
+	n._arm.sorting_offset = -2.0e7
 	n._arm.add_to_group("cloud_volumes")
 	var am := ShaderMaterial.new()
 	am.shader = ARM
@@ -78,9 +81,12 @@ func update(t: float) -> void:
 	var to_big: Vector3 = ((bp[1 - SMALL] as Vector3) - b).normalized()
 	_shock.transform = Transform3D(Basis(to_big, Vector3.UP, to_big.cross(Vector3.UP)).scaled(Vector3.ONE * _shock.scale.x), b)
 	var p := WindArm.arm_params(sys, t)
+	_arm.visible = not p.is_empty()   # (a shown-off system without its map has no arm)
+	if p.is_empty():
+		return
 	var m := _arm.material_override as ShaderMaterial
 	var reach := float(p.r1) + float(p.w1) * 1.3
-	_arm.scale = Vector3(reach * 1.01, float(p.half_h) * 1.15, reach * 1.01)
+	_arm.scale = Vector3(reach * 1.01, float(p.half_h) * 1.2, reach * 1.01)
 	for k in ["r0", "r1", "step", "w0", "w1", "half_h", "a2"]:
 		m.set_shader_parameter("arm_" + k, float(p[k]))
 	var hs := PackedVector4Array()

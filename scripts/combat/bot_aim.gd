@@ -8,6 +8,9 @@ class_name BotAim
 ##                way). A ship that cannot board uses it like an EMP.
 ##   fire bomb    reactor, then ammo stores (rooms that burn worst)
 ##   breach bomb  helm, then the gun rooms (crew there lose their air)
+##   probe        the shield generator, then the best gun, engines first on a
+##                runner; not thrown at a shield it bounces off, and switched
+##                on in the same moment as the ship's own volley
 ## A part a human called (TARGET PART) always wins.
 
 const GUNS := ["laser", "cannon", "rocket", "ion", "emp", "stunner", "firebomb", "breachbomb"]
@@ -18,7 +21,7 @@ const STORES := ["shell", "rocket", "charge"]
 ## needs the same aim from trigger to hit.
 const KEEP := 2.5
 ## Worth of one hit in "damage", for fight-or-flee sums only.
-const WORTH := {"ion": 60.0, "emp": 220.0, "fire": 110.0, "breach": 90.0}
+const WORTH := {"ion": 60.0, "emp": 220.0, "fire": 110.0, "breach": 90.0, "hack": 40.0}
 ## A ship whose guns break nothing stays while a friend with real guns is this near.
 const FRIEND_RANGE := 1500.0
 
@@ -53,7 +56,8 @@ static func part_for(ship: Node, seat: String, weapon: String, target: Node, are
 
 
 static func _good(t: Node, m: int, e: String) -> bool:
-	return m >= 0 and m < t.types.size() and t.hp[m] > 0.0 and not (e in ["ion", "emp"] and m < t.ion_t.size() and t.ion_t[m] > 1.0)
+	return m >= 0 and m < t.types.size() and t.hp[m] > 0.0 and not (e in ["ion", "emp"] and m < t.ion_t.size() and t.ion_t[m] > 1.0) \
+			and not (e == "hack" and t.hacks.has(m))
 
 
 static func _choose(ship: Node, weapon: String, e: String, t: Node, arena: Node) -> int:
@@ -68,12 +72,14 @@ static func _choose(ship: Node, weapon: String, e: String, t: Node, arena: Node)
 				order = [["shield"], GUNS, ENGINES]
 			else:
 				order = [GUNS, ENGINES, ["shield"]]
+		"hack":
+			order = [ENGINES, ["shield"], GUNS] if BotBrain.is_fleeing(t, arena) else [["shield"], GUNS, ENGINES]
 		"fire":
 			order = [["reactor"], STORES, GUNS]
 		"breach":
 			order = [HELM, GUNS]
 	for fams in order:
-		var m := _nearest(ship, t, fams, e)
+		var m := _best_gun(t) if e == "hack" and fams == GUNS else _nearest(ship, t, fams, e)
 		if m >= 0:
 			return m
 	return -1
@@ -94,6 +100,62 @@ static func _nearest(ship: Node, t: Node, fams: Array, e: String) -> int:
 			bd = d
 			best = i
 	return best
+
+
+## The gun that hurts most and has no probe on it.
+static func _best_gun(t: Node) -> int:
+	var best := -1
+	var most := 0.0
+	for i in t.types.size():
+		var w: String = str(Defs.MODULES[t.types[i]].get("weapon", ""))
+		if w == "" or not _good(t, i, "hack"):
+			continue
+		var d := BotBrain.gun_worth(w)
+		if d > most:
+			most = d
+			best = i
+	return best
+
+
+## Our probe already sits on that ship.
+static func probe_on(ship: Node, target: Node) -> bool:
+	for k in target.hacks:
+		if target.hacks[k][4] == ship.ship_id:
+			return true
+	return false
+
+
+## Should the probe launchers stay loaded through this click? Yes while a
+## shield would throw the probe off.
+static func probe_waits(ship: Node, target: Node) -> bool:
+	if probe_on(ship, target):
+		return false
+	return not target.shield_blocks(ship.global_position, target.global_position, Defs.POD_SHIELD_PASS).is_empty()
+
+
+## Seconds-to-ready does not matter for a probe: the seat's other guns never
+## wait for it. A seat with nothing but probes switches on (or throws) when
+## the ship's other guns are loaded, so the part goes dark as their volley lands.
+static func seat_ready(ship: Node, seat: String) -> bool:
+	var probe := 0.0
+	var own := -1.0
+	var others := -1.0
+	for i in ship.types.size():
+		var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
+		if w == "" or ship.hp[i] <= 0.0 or not ship.is_online(i):
+			continue
+		var c: float = ship.charges[i] if i < ship.charges.size() else 1.0
+		var mine: bool = ControlLinks.gun_seat(ship, i, ship.control_guns) == seat
+		if effect(w) == "hack":
+			if mine:
+				probe = maxf(probe, c)
+		elif mine:
+			own = c if own < 0.0 else minf(own, c)
+		elif float(Defs.WEAPONS[w].damage) > 0.0:
+			others = maxf(others, c)
+	if own >= 0.0:
+		return own >= 1.0
+	return probe >= 1.0 and (others < 0.0 or others >= 0.95)
 
 
 ## Parts a ship boards with.

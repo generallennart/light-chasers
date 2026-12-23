@@ -12,8 +12,8 @@ extends Node
 ##   arena.economy            this node, or null
 ##   on_ship_destroyed(ship)  wreck instead of the free 20 s rebuild
 ##   Guns' ammo lives in Supply (weapons); docks refill it, paid per round
-##   allow_rebuild(ship, i)   rebuilding a destroyed or ghost part costs its recipe
-##   can_rebuild(ship, i)     same check without paying (for LOST labels)
+##   allow_rebuild(ship, i, by_team)   rebuilding a destroyed or ghost part costs its recipe
+##   can_rebuild(ship, i, by_team)     same check without paying (for LOST labels)
 ##   on_mined(ship, kind, index, value)   the mining laser (or any later tool)
 
 const ShipScript := preload("res://scripts/combat/combat_ship.gd")
@@ -71,6 +71,8 @@ func _ready() -> void:
 	drift = Drift.new(self)
 	add_child(drift)
 	store().on_spill = _on_spill
+	Fabricator.register(store())
+	FabGear.register(store())
 	view = EconView.new()
 	view.econ = self
 	add_child(view)
@@ -458,6 +460,8 @@ func _step_bases(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive:
 			continue
+		Fabricator.step(self, s, delta)
+		FabGear.step(s)
 		if is_base(s):
 			_refine(s, delta)
 			_mend_medbay(s, delta)
@@ -467,6 +471,7 @@ func _step_bases(delta: float) -> void:
 			s.remove_meta("dock_load")
 			continue
 		_unload(s, b, delta)
+		_unload_rare(s, b)
 		_rearm_at_dock(s)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
@@ -552,6 +557,17 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
 
 
+## A base with a working fabricator takes the rare matter it can use, so a
+## pilot who only docks still gets plates. Without one it stays aboard.
+func _unload_rare(s: Node, b: Node) -> void:
+	if b.count_alive(Fabricator.PART) == 0:
+		return
+	for kind in Fabricator.RECIPES:
+		if kind == Fabricator.STRANGE:
+			continue   # never used up unasked, and an unshielded base cannot hold it
+		store().take(s, kind, store().put(b, kind, store().count(s, kind)))
+
+
 func _refine(b: Node, delta: float) -> void:
 	var tiles: int = b.count_alive("refinery")
 	var rate: float = tiles * EconDefs.REFINE_PER_TILE * delta
@@ -597,8 +613,11 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 
 
 ## Crew rebuilding a destroyed or ghost part in the field pay its recipe once,
-## from the ship's own cargo (or the base storage when docked).
-func allow_rebuild(s: Node, i: int) -> bool:
+## from the ship's own cargo (or the base storage when docked). by_team: whose
+## crew does it; only a wreck needs it, since anyone may rebuild that.
+func allow_rebuild(s: Node, i: int, by_team := -1) -> bool:
+	if Hulk.is_wreck(s):
+		return _wreck_rebuild(s, i, by_team, true)
 	if is_base(s):
 		var key0 := Vector2i(s.ship_id, i)
 		if _rebuild_paid.has(key0):
@@ -625,10 +644,12 @@ func allow_rebuild(s: Node, i: int) -> bool:
 ## Read-only twin of allow_rebuild for labels ("LOST: not enough parts to
 ## rebuild"): true when the part is already paid for or the ship (or, docked,
 ## its team's base) holds the recipe. Pays nothing; safe on every peer.
-func can_rebuild(s: Node, i: int) -> bool:
+func can_rebuild(s: Node, i: int, by_team := -1) -> bool:
 	if i < 0 or i >= s.types.size():
 		return false
-	if _rebuild_paid.has(Vector2i(s.ship_id, i)):
+	if Hulk.is_wreck(s):
+		return _wreck_rebuild(s, i, by_team, false)
+	if _is_paid(Vector2i(s.ship_id, i)):
 		return true
 	var cost := EconDefs.part_cost(s.types[i])
 	if is_base(s):
@@ -636,6 +657,67 @@ func can_rebuild(s: Node, i: int) -> bool:
 	if can_pay(hold(s.ship_id).ref, cost):
 		return true
 	return docked_base(s) != null and team_can_pay(s.team, cost)
+
+
+## What `team` pays for a destroyed part of wreck s: its builders the recipe,
+## anyone else more (specs/economy-medbay-and-hulk-pay.md, B2).
+func rebuild_cost(s: Node, i: int, team: int) -> Dictionary:
+	var cost := EconDefs.part_cost(s.types[i]).duplicate()
+	if Hulk.is_wreck(s) and team != builder_team(s):
+		var mult := float(EconDefs.knob("capture_rebuild_mult", EconDefs.CAPTURE_REBUILD_MULT))
+		for m in cost:
+			cost[m] *= mult
+	return cost
+
+
+## Whose storage pays for a wreck, in this order (B3): the wreck's own hold,
+## the team's ships within dock range, nearest first, then its base in range.
+func _wreck_payers(s: Node, team: int) -> Array:
+	var ships := []
+	var bases := []
+	for id in _sorted_ids():
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.team != team or not same_sys(sys_of(o), sys_of(s)):
+			continue
+		if o.global_position.distance_to(s.global_position) > EconDefs.DOCK_RANGE + o.radius + s.radius:
+			continue
+		(bases if is_base(o) else ships).append(o)
+	ships.sort_custom(func(a, b): return a.global_position.distance_squared_to(s.global_position) < b.global_position.distance_squared_to(s.global_position))
+	return [s] + ships + bases
+
+
+## Pays for one part of a wreck (or only says whether it could). The payers add
+## up. A part once paid stays paid, whoever paid it (B4).
+func _wreck_rebuild(s: Node, i: int, team: int, pay: bool) -> bool:
+	var key := Vector2i(s.ship_id, i)
+	if _is_paid(key):
+		return true
+	if team < 0:
+		return false
+	var left := rebuild_cost(s, i, team)
+	var takes := []
+	for o in _wreck_payers(s, team):
+		for m in left:
+			var n: float = minf(left[m], store().count(o, m))
+			if n > 0.0:
+				takes.append([o, m, n])
+				left[m] -= n
+	for m in left:
+		if left[m] > 0.001:
+			return false
+	if pay:
+		for t in takes:
+			store().take(t[0], t[1], t[2])
+		_count(team, "wreck_spent", EconDefs.value_of(rebuild_cost(s, i, team)))
+		_rebuild_paid[key] = true
+	return true
+
+
+## Host: the live list. Clients: the snapshot's, so their label is as true.
+func _is_paid(key: Vector2i) -> bool:
+	if multiplayer.is_server():
+		return _rebuild_paid.has(key)
+	return view != null and key in view.snap.get("paid", [])
 
 
 func _clear_paid() -> void:
@@ -771,10 +853,11 @@ func quote(team: int, design_name: String) -> Dictionary:
 
 
 func quote_design(team: int, d: Dictionary) -> Dictionary:
+	d = DesignLib.flying(d)
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
-	return {"value": value, "time": EconDefs.print_time(value), "cost": cost,
+	return {"have": team_refined(team), "value": value, "time": EconDefs.print_time(value), "cost": cost,
 		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
@@ -962,7 +1045,7 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	if yard_of(team) == null:
 		_tell(peer, "No shipyard: your team needs a base with a yard.")
 		return false
-	var d := DesignLib.get_design(design_name)
+	var d := DesignLib.flying(DesignLib.get_design(design_name))
 	var order := []
 	var core := 0
 	for i in d.cells.size():
@@ -1049,10 +1132,14 @@ func _step_prints(delta: float) -> void:
 			continue
 		busy[j.team] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
+		j.short = ""
 		while j.next < j.order.size():
 			var c: Dictionary = j.costs[j.next]
 			var v := EconDefs.value_of(c)
-			if j.work < v or not team_can_pay(j.team, c):
+			if j.work < v:
+				break
+			if not team_can_pay(j.team, c):
+				j.short = _short_of(j.team, c)
 				break
 			team_pay(j.team, c)
 			j.work -= v
@@ -1069,6 +1156,18 @@ func _step_prints(delta: float) -> void:
 			_finish(j)
 
 
+## The material a print waits for: the one most of the part is short of.
+func _short_of(team: int, c: Dictionary) -> String:
+	var have := team_refined(team)
+	var worst := ""
+	var gap := 0.0
+	for m in c:
+		if float(c[m]) - float(have.get(m, 0.0)) > gap:
+			gap = float(c[m]) - float(have.get(m, 0.0))
+			worst = m
+	return worst
+
+
 func _next_value(j: Dictionary) -> float:
 	return EconDefs.value_of(j.costs[j.next]) if j.next < j.costs.size() else 0.0
 
@@ -1079,7 +1178,7 @@ func _finish(j: Dictionary) -> void:
 	var yaw: float = arena.TEAM_YAW[j.team]
 	if yard:
 		yaw = yard.rotation.y
-		var d := DesignLib.get_design(j.design)
+		var d := DesignLib.flying(DesignLib.get_design(j.design))
 		var r := 6.0
 		for c in d.cells:
 			r = maxf(r, Vector3(c[1], c[2], c[3]).length() * ShipScript.CELL + 4.0)
@@ -1093,7 +1192,7 @@ func _finish(j: Dictionary) -> void:
 			at = yard.global_position + fwd * (yard.radius + r + 12.0) + side * (slot - 6) * (r * 2.0 + 6.0)
 	# Unbuilt parts launch as ghosts (planned, hp 0); a dock or the crew
 	# builds them later.
-	var data := DesignLib.get_design(j.design)
+	var data := DesignLib.flying(DesignLib.get_design(j.design))
 	for g in j.get("ghosts", []):
 		if g < 0:
 			continue  # doors are always printed before launch
@@ -1330,20 +1429,26 @@ func add_spares(team: int, target: int) -> void:
 const BURN_WINDOW := 3.0   # seconds after the last star/disc heat that a death counts as burned up
 
 
-func on_ship_destroyed(s: Node) -> void:
+## A ship is lost once, however long its wreck stays (Hulk).
+func ship_lost(s: Node) -> void:
+	if not s.has_meta("lost_logged"):
+		s.set_meta("lost_logged", true)
+		_count(s.team, "lost", EconDefs.design_value(s.design))
+	mining_off.erase(s.ship_id)
+	parked.erase(s.ship_id)
+
+
+## Returns the wreck's id, -1 if nothing is left. draw = false: Scrap shows it.
+func on_ship_destroyed(s: Node, draw := true) -> int:
 	if s.get_meta("erased", false):
 		# Strange warhead: the ship became strange matter, nothing to salvage.
-		_count(s.team, "lost", EconDefs.design_value(s.design))
-		mining_off.erase(s.ship_id)
-		parked.erase(s.ship_id)
-		return
+		ship_lost(s)
+		return -1
 	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < BURN_WINDOW:
 		# G 2026-12-10: flying into a sun denies the resources. Hull and cargo
 		# burn up; nothing is left to salvage.
-		_count(s.team, "lost", EconDefs.design_value(s.design))
-		mining_off.erase(s.ship_id)
-		parked.erase(s.ship_id)
-		return
+		ship_lost(s)
+		return -1
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
 		if s.ghost[i] != 1 and EconDefs.AMMO.has(s.types[i]):
@@ -1352,16 +1457,53 @@ func on_ship_destroyed(s: Node) -> void:
 	for i in s.types.size():
 		if s.ghost[i] != 1:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
-	_count(s.team, "lost", EconDefs.design_value(s.design))
-	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
+	ship_lost(s)
+	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s, draw)
 	if builder_team(s) != s.team:
 		var part := {}
 		for m in cargo:
 			part[m] = float(cargo[m]) / maxf(float(pool[m]), 0.001)
 		wrecks[wid]["cargo_team"] = s.team
 		wrecks[wid]["cargo_part"] = part
-	mining_off.erase(s.ship_id)
-	parked.erase(s.ship_id)
+	return wid
+
+
+## A dead ship fell into two pieces (Scrap): wreck `wid` becomes the first,
+## the second is new (its id is returned). Each holds the material of its own
+## parts and half of everything else (reactor, cargo, rounds).
+func split_wreck(wid: int, s: Node, gs: Array) -> int:
+	var w: Dictionary = wrecks[wid]
+	var own := [{}, {}]
+	var size := [0.0, 0.0]
+	for k in 2:
+		var mid := Vector3.ZERO
+		for i in gs[k]:
+			EconDefs.add_to(own[k], EconDefs.part_cost(s.types[i]))
+			mid += s.cell_pos(i) / gs[k].size()
+		for i in gs[k]:
+			size[k] = maxf(size[k], s.cell_pos(i).distance_to(mid) + ShipScript.CELL)
+	var pools := [{}, {}]
+	var cargo := [{}, {}]
+	for m in w.pool:
+		var rest: float = maxf(0.0, float(w.pool[m]) - own[0].get(m, 0.0) - own[1].get(m, 0.0)) * 0.5
+		for k in 2:
+			var n: float = own[k].get(m, 0.0) + rest
+			if n <= 0.0:
+				continue
+			pools[k][m] = n
+			if w.get("cargo_part", {}).has(m):
+				cargo[k][m] = float(w.cargo_part[m]) * float(w.pool[m]) * 0.5 / n
+	var id := _next_wreck
+	_next_wreck += 1
+	wrecks[id] = w.duplicate()
+	for k in 2:
+		var x: Dictionary = wrecks[[wid, id][k]]
+		x.pool = pools[k]
+		x.radius = size[k]
+		x.value0 = EconDefs.value_of(pools[k])
+		if w.has("cargo_part"):
+			x["cargo_part"] = cargo[k]
+	return id
 
 
 ## Galaxy: put a rare find into the world (see finds.gd). find = {kind:
@@ -1370,6 +1512,95 @@ func spawn_find(find: Dictionary) -> int:
 	if finds == null:
 		finds = Finds.new(self)
 	return finds.spawn_find(find)
+
+
+## CAPTURE (G 2026-12-16, specs/capture-rules.md): a ship changes hands with
+## everything aboard. Host only; crew code calls this once the cockpit hold
+## is done (route B) or a hulk is made usable (route A). Accounting:
+## - the old team logs the ship as lost (design value, no refund, G 7 Dec),
+##   once (if it later dies, that is the NEW team's loss, logged then);
+## - the new team logs "captured" (design value) and "captured_cargo"
+##   (its storage, which stays aboard: the winner's profit, rule B6);
+## - broken parts stay broken; rebuild credits already paid are dropped,
+##   so the captor pays recipes like on its own ships.
+## A rebuilt wreck (why "wreck"; the crew code sets it alive first): its loss was
+## logged at its death, so not again here, and parts already paid stay paid.
+## Its old owners may take it back too: that logs "reclaimed" instead.
+## Both teams are told at once (rule B5).
+func capture(s: Node, new_team: int, why := "captured") -> void:
+	if not multiplayer.is_server() or s == null or not s.alive:
+		return
+	var old: int = s.team
+	var wreck := why == "wreck"
+	if old == new_team and not wreck:
+		return
+	var value: float = EconDefs.design_value(s.design)
+	var cargo: float = EconDefs.value_of(_materials_of(store().store(s.ship_id)))
+	var worth := team_worth(s)
+	if old == new_team:
+		_count(old, "reclaimed", value)
+		s.remove_meta("lost_logged")
+		arena.log_event("ship_reclaimed", {"ship": s.display_name(), "team": old, "value": snappedf(value, 1.0)})
+		_tell_team(old, "SHIP BACK: %s flies for you again. Broken parts still need repairs" % s.display_name())
+		return
+	if old >= 0 and old < 8 and not s.has_meta("lost_logged"):
+		_count(old, "lost", value)
+	_count(new_team, "captured", value)
+	_count(new_team, "captured_cargo", cargo)
+	s.remove_meta("lost_logged")   # from now on it is the new team's to lose
+	parked.erase(s.ship_id)
+	mining_off.erase(s.ship_id)
+	var rules = arena.get("match_rules")
+	if rules != null and "spares" in rules:
+		rules.spares.erase(s.ship_id)
+	for k in _rebuild_paid.keys():
+		if k.x == s.ship_id and not wreck:
+			_rebuild_paid.erase(k)
+	var name: String = s.display_name()
+	_ship_team.rpc(s.ship_id, new_team)
+	arena.log_event("ship_captured", {"ship": name, "from": old, "to": new_team, "value": snappedf(value, 1.0), "cargo": snappedf(cargo, 1.0), "why": why,
+		"left": snappedf(value_left(s), 1.0), "standing": standing(worth, new_team), "worth": worth})
+	if old >= 0 and old < 4:
+		_tell_team(old, "SHIP LOST: %s was taken from you by %s" % [name, Clarity.TEAM_NAMES[new_team % 4]])
+	if new_team >= 0 and new_team < 4 and why != "find":
+		_tell_team(new_team, "SHIP CAPTURED: %s is yours, with its cargo (%d value). Broken parts still need repairs" % [name, int(cargo)])
+
+
+## What each team has: its living ships at the value of the parts still there,
+## plus the refined material in its bases. `without`: the ship that changes hands, or
+## its own value would tip the scale. For the log only (vision 23 Dec: do the
+## teams that are ahead take most of the wrecks?).
+func team_worth(without: Node = null) -> Dictionary:
+	var out := {}
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != without and o.alive and o.team >= 0 and o.team < 4 and not is_base(o):
+			out[o.team] = out.get(o.team, 0.0) + value_left(o)
+	for t in 4:
+		if out.has(t) or not team_bases(t).is_empty():
+			out[t] = roundf(out.get(t, 0.0) + EconDefs.value_of(team_refined(t)))
+	return out
+
+
+## The recipes of a ship's parts that are not destroyed.
+func value_left(s: Node) -> float:
+	var v := 0.0
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and not s.ghost[i]:
+			v += EconDefs.value_of(EconDefs.part_cost(s.types[i]))
+	return v
+
+
+## "ahead", "behind" or "level" (within 5 %) of the best other team.
+static func standing(worth: Dictionary, team: int) -> String:
+	var mine: float = worth.get(team, 0.0)
+	var best := 0.0
+	for t in worth:
+		if t != team:
+			best = maxf(best, worth[t])
+	if absf(mine - best) <= 0.05 * maxf(mine, best):
+		return "level"
+	return "ahead" if mine > best else "behind"
 
 
 ## A ship changes hands (a claimed abandoned ship). Everyone repaints it.
@@ -1382,8 +1613,7 @@ func _ship_team(ship_id: int, team: int) -> void:
 	# abandoned find for a team, so its claimer owns it fully.
 	if s.team != team and s.team != Finds.TEAM and not s.has_meta("built_by"):
 		s.set_meta("built_by", s.team)
-	s.team = team
-	s._view_team = -999   # next set_view_team repaints it in its new colours
+	s.set_team(team)   # crew thread: repaints models, lights and trim too
 
 
 ## Team-less wreck (team < 0): derelicts from galaxy finds.
@@ -1483,10 +1713,10 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		return
 	if buy:
 		var got: float = merchants.buy(s, kind, n)
-		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
 	else:
 		var pay: float = merchants.sell(s, kind, n)
-		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 ## Trade at your own base (home_market.gd): n units of a kind, or with
@@ -1508,10 +1738,10 @@ func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void
 		_tell(peer, ("Bought %d value of materials" % int(got)) if got > 0.0 else "Not enough Scrip or storage room")
 	elif buy:
 		var got := home.buy(c.team, kind, n)
-		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
 	else:
 		var pay := home.sell(c.team, kind, n)
-		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 func _tell(peer: int, text: String) -> void:
@@ -1602,10 +1832,20 @@ func _snapshot() -> Dictionary:
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
 			s.get_meta("dock_load", [])]
+	var fabs := {}
+	for id in ships:
+		if arena.ships[id].has_meta("fabs"):
+			fabs[id] = arena.ships[id].get_meta("fabs")
+	var gear := {}
+	for id in ships:
+		var gd := FabGear.pack(arena.ships[id])
+		if not gd.is_empty():
+			gear[id] = gd
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
-			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0)])
+			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate()])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]
@@ -1613,7 +1853,7 @@ func _snapshot() -> Dictionary:
 	var mend := {}
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
-	return {"t": time, "mend": mend, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],

@@ -615,7 +615,14 @@ static func hide_hull(ship: Node3D) -> void:
 		ship._far_hull.visible = false
 
 
-static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) -> float:
+## How long a ship of n parts cooks off before the final blast.
+static func chain_time(n: int) -> float:
+	return clampf(0.25 + clampf(float(n) / 40.0, 0.05, 3.0) * 1.6, 0.25, 4.5)
+
+
+## `flying`: at most so many of its parts tumble away; fewer when the ship
+## itself falls into two pieces (Scrap).
+static func ship_death(parent: Node, ship: Node3D, sound := true, own := false, flying := 40) -> float:
 	if _headless() or parent == null or ship == null:
 		return 0.0
 	var cell: float = cell_of(ship)
@@ -660,14 +667,14 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) 
 			m.add_child(mm)
 	hide_hull(ship)
 	# Chain reaction: parts cook off one after another.
-	var chain_time := clampf(0.25 + stakes * 1.6, 0.25, 4.5)
+	var chain := chain_time(n)
 	var pops := int(clampf(n * 0.3, 1, 24))
 	var order := range(n)
 	order.shuffle()
 	var pop_sounds: Array = []
 	for k in pops:
 		var i: int = order[k % n]
-		var t := chain_time * float(k) / maxf(pops, 1) + randf() * 0.08
+		var t := chain * float(k) / maxf(pops, 1) + randf() * 0.08
 		var local: Vector3 = ship.cell_pos(i)
 		var where := xf * local + vel * t
 		explosion(parent, where, cell * randf_range(0.6, 1.1) * (1.0 + stakes * 0.5), t)
@@ -675,34 +682,34 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) 
 	# The hull cooks: it darkens and starts to glow from inside.
 	var cook := parent.create_tween()
 	for hm in [hull_mat, mach_mat]:
-		cook.parallel().tween_property(hm, "albedo_color", (hm.albedo_color as Color).darkened(0.85), chain_time)
-		cook.parallel().tween_property(hm, "emission_energy_multiplier", 0.12, chain_time)
+		cook.parallel().tween_property(hm, "albedo_color", (hm.albedo_color as Color).darkened(0.85), chain)
+		cook.parallel().tween_property(hm, "emission_energy_multiplier", 0.12, chain)
 	# Drift the snapshot along with the ship's last velocity.
 	var drift := parent.create_tween()
-	drift.tween_property(snap, "global_position", xf.origin + vel * (chain_time + 6.0), chain_time + 6.0)
+	drift.tween_property(snap, "global_position", xf.origin + vel * (chain + 6.0), chain + 6.0)
 	# The final blast.
-	var heart := xf.origin + vel * chain_time
+	var heart := xf.origin + vel * chain
 	var big := radius * (0.6 + 0.3 * stakes)
 	# Sound on the same clock (G pack 2: the big blast's audio was out of
 	# sync): each pop with its part's break sound, the crumble, the BAM on
 	# the breakup frame and the energy wave with energy_wave (Sfx.ship_death).
 	if sound:
-		Sfx.ship_death(pop_sounds, heart, chain_time, stakes)
-	last_chain_time = chain_time
+		Sfx.ship_death(pop_sounds, heart, chain, stakes)
+	last_chain_time = chain
 	# Next to you the fire of a big ship swells over some frames instead of being there at once.
 	var swell := 0.0 if own else clampf(big * 0.055, 0.1, 1.1)
-	explosion(parent, heart, big, chain_time, Vector3.ZERO, swell)
-	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes + swell, chain_time + 0.02, 3.0, Vector3.ZERO, swell)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
-	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain_time, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
+	explosion(parent, heart, big, chain, Vector3.ZERO, swell)
+	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes + swell, chain + 0.02, 3.0, Vector3.ZERO, swell)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
+	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
 	if stakes > 0.6:
-		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time, maxf(0.05, swell * 0.4))
+		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain, maxf(0.05, swell * 0.4))
 	# The breakup is a huge deal (G): an energy wave tears out through the
 	# ship's plane, bigger and longer for bigger ships.
-	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain_time, 1.0, not own)
+	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain, 1.0, not own)
 	if stakes > 1.2:
-		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain_time + 0.12, 0.6, not own)
+		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain + 0.12, 0.6, not own)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
-	parent.get_tree().create_timer(chain_time).timeout.connect(func():
+	parent.get_tree().create_timer(chain).timeout.connect(func():
 		if not is_instance_valid(snap):
 			return
 		# Budget: at most 40 pieces fly, torn and burning (wreck mesh, hot
@@ -718,7 +725,7 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) 
 		var cam := parent.get_viewport().get_camera_3d() if parent.is_inside_tree() else null
 		for j in parts.size():
 			var m: MeshInstance3D = parts[j]
-			if j >= 40:
+			if j >= flying:
 				m.queue_free()
 				continue
 			var wk = m.get_meta("wreck") if m.has_meta("wreck") else null
@@ -755,7 +762,7 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) 
 		if Clarity.damage_fx:
 			chunks(parent, heart, int(24 + 30 * stakes), 14.0 + radius * 0.8, cell * 0.35, 3.5, _shards())
 		snap.queue_free())
-	return chain_time + 2.0 + stakes
+	return chain + 2.0 + stakes
 
 
 ## Something that broke off a ship burns (weapons' WreckChunk): a flying
@@ -894,6 +901,10 @@ static func weapon_class(type: String) -> Array:
 		fam = "switch"
 	elif type in ["firebomb", "breachbomb"]:
 		fam = type
+	elif type in ["probe", "probe2"]:
+		fam = "claws"
+	elif type == "ram":
+		fam = "ram"
 	return [fam, size]
 
 
@@ -904,7 +915,7 @@ static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3,
 	var wc := weapon_class(type)
 	var fam: String = wc[0]
 	var size: float = wc[1] * U
-	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9, "switch": 0.5, "firebomb": 0.7, "breachbomb": 0.7}[fam])
+	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9, "switch": 0.5, "firebomb": 0.7, "breachbomb": 0.7, "claws": 0.5, "ram": 0.5}[fam])
 	if fam == "firebomb" and proj:
 		_fuse_smoke(proj, big)
 	if fam == "missile" and proj:
@@ -1216,6 +1227,13 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			chunks(parent, pos + n * 0.5, 9, 20.0, 1.1 * big, 2.6, _shards())
 			if fx:
 				chunks(parent, pos + n * 0.4, 8, 30.0, 0.5 * big, 1.6, _shards())
+		"ram":
+			pass   # TouchFx.gouge draws it: sparks and bent plates, no fire
+		"claws":
+			# A probe bites into the plating: metal on metal, nothing explodes.
+			if fx:
+				sparks(parent, pos, 14, 9.0, 0.5, n, 80.0, 1.2)
+				chunks(parent, pos + n * 0.3, 4, 7.0, 0.35 * big, 1.4, _shards())
 		"switch":
 			# Ion and EMP break nothing: a soft glint in the shooter's colour.
 			# The ring that shows what went off is ring_wave.

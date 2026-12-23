@@ -32,7 +32,18 @@ func _ready() -> void:
 	if Net.settings.has("mode_before_test"):
 		Net.settings.mode = Net.settings["mode_before_test"]
 		Net.settings.erase("mode_before_test")
-	Net.settings.erase("test_flight")
+	if Net.settings.has("recipe_before"):   # ... and so do its galaxy and bots
+		if Net.settings.recipe_before.is_empty():
+			Net.settings.erase("recipe")
+		else:
+			Net.settings.recipe = Net.settings.recipe_before
+		Net.settings.bots = Net.settings.bots_before
+		Net.settings.erase("recipe_before")
+		Net.settings.erase("bots_before")
+	for k in ["lab_my_count", "lab_enemy_count"] if Net.settings.has("fly_here") else []:
+		Net.settings.erase(k)
+	Net.settings.erase("fly_here")
+	TestFlight.end()
 	_build_ui()
 	Net.games_changed.connect(_refresh_games)
 	Net.session_started.connect(_on_session_started)
@@ -43,6 +54,8 @@ func _ready() -> void:
 		show_notice(Net.last_fail)
 		Net.last_fail = ""
 	_handle_command_line()
+	if not GalaxiesPanel.flown.is_empty():   # back from FLY HERE: the editor as you left it
+		_open_galaxies()
 
 
 func _build_ui() -> void:
@@ -187,6 +200,7 @@ func _build_ui() -> void:
 	var opts := GridContainer.new()
 	opts.columns = 2
 	gx.add_child(opts)
+	_galaxy_row(opts)
 	var tl := Label.new()
 	tl.text = "Teams:"
 	opts.add_child(tl)
@@ -196,6 +210,7 @@ func _build_ui() -> void:
 	_teams.selected = clampi(int(Net.settings.get("teams", 2)) - 2, 0, 2)
 	_teams.item_selected.connect(func(i): Net.settings.teams = i + 2)
 	opts.add_child(_teams)
+	_show_teams()
 	var pl := Label.new()
 	pl.text = "Pirates:"
 	opts.add_child(pl)
@@ -328,6 +343,94 @@ func _build_ui() -> void:
 	row.add_child(host_btn)
 	net.add_child(row)
 	_refresh_fleet()
+
+
+## Which galaxy to play: a new random one, or one saved earlier (GalaxyLib).
+## The host's choice travels to everyone in Net.settings.recipe.
+var _galaxy_opt: OptionButton
+
+func _galaxy_row(opts: GridContainer) -> void:
+	var l := Label.new()
+	l.text = "Galaxy:"
+	opts.add_child(l)
+	_galaxy_opt = OptionButton.new()
+	_galaxy_opt.fit_to_longest_item = false
+	_galaxy_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_galaxy_opt.tooltip_text = "Random: a new galaxy every match.\nOr one you saved: the same systems and lanes every time. Friends who join get it from you."
+	_galaxy_opt.item_selected.connect(_pick_galaxy)
+	opts.add_child(_galaxy_opt)
+	_refresh_galaxies()
+	var l2 := Label.new()
+	opts.add_child(l2)
+	var make := Button.new()
+	make.text = "GALAXIES..."
+	make.tooltip_text = "Roll a galaxy, change it, save it and play in it."
+	make.pressed.connect(_open_galaxies)
+	opts.add_child(make)
+
+
+func _refresh_galaxies() -> void:
+	_galaxy_opt.clear()
+	_galaxy_opt.add_item("Random")
+	var cur := str(Net.settings.get("recipe", {}).get("title", ""))
+	for t in GalaxyLib.names():
+		_galaxy_opt.add_item(t)
+		if t == cur:
+			_galaxy_opt.selected = _galaxy_opt.item_count - 1
+
+
+## The Galaxies screen. PLAY there always starts your own game.
+func _open_galaxies() -> GalaxiesPanel:
+	var gp := GalaxiesPanel.new()
+	gp.recipe = Net.settings.get("recipe", {}).duplicate(true)
+	gp.closed.connect(func():
+		_refresh_galaxies()
+		if _galaxy_opt.selected <= 0:
+			Net.settings.erase("recipe")   # the saved one it showed is gone
+		_show_teams())
+	gp.play.connect(func(recipe):
+		Net.settings.recipe = recipe
+		_set_mode("galaxy")
+		_start_host())
+	gp.fly.connect(_fly_here)
+	add_child(gp)
+	return gp
+
+
+## The star system editor's FLY HERE: your ship alone in that system. Leaving
+## opens the editor again.
+func _fly_here(recipe: Dictionary, sys: int, at: Variant) -> void:
+	if not Net.settings.has("mode_before_test"):
+		Net.settings["mode_before_test"] = str(Net.settings.get("mode", "galaxy"))
+	_set_mode("galaxy")
+	Net.settings["recipe_before"] = Net.settings.get("recipe", {})
+	Net.settings.recipe = recipe
+	Net.settings.lab_my_count = 1
+	Net.settings.lab_enemy_count = 0
+	Net.settings["bots_before"] = Net.settings.get("bots", 1)
+	Net.settings.bots = 0
+	Net.settings["fly_here"] = {"sys": sys, "at": at}
+	_start_offline()
+
+
+func _pick_galaxy(i: int) -> void:
+	Net.settings.erase("recipe")
+	if i > 0:
+		var got := GalaxyLib.load_named(_galaxy_opt.get_item_text(i))
+		if got[1] == "":
+			Net.settings.recipe = got[0]
+		else:
+			_status.text = "%s can't be played: %s." % [_galaxy_opt.get_item_text(i), got[1]]
+			_galaxy_opt.selected = 0
+	_show_teams()
+
+
+## A saved galaxy brings its number of teams.
+func _show_teams() -> void:
+	var saved: bool = Net.settings.has("recipe")
+	_teams.disabled = saved
+	_teams.selected = clampi(int(Net.settings.recipe.teams if saved else Net.settings.get("teams", 2)) - 2, 0, 2)
+	_teams.tooltip_text = "Set by the saved galaxy." if saved else ""
 
 
 ## Testing option (G 2026-12-16): choose which kinds of systems a galaxy
@@ -501,6 +604,8 @@ func _open_training() -> void:
 	var courses: Array = Tut.COURSES
 	for k in courses.size():
 		var c: Dictionary = courses[k]
+		if not GlanceSheet.listed(c):
+			continue
 		var tx := VBoxContainer.new()
 		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tx.custom_minimum_size = Vector2(570, 0)
@@ -521,6 +626,7 @@ func _open_training() -> void:
 		sh.tooltip_text = "Everything about %s on one screen: pictures and short notes." % str(c.title).to_lower()
 		var b := _big_button(r, "PLAY" if not c.has("builder") else "PLAY  in builder", Color("8ccbff"), 16 if not c.has("builder") else 14)
 		b.custom_minimum_size = Vector2(84 if not c.has("builder") else 140, 34)
+		b.visible = c.has("acts") or c.has("builder")   # (a sheet alone has nothing to play)
 		b.tooltip_text = "Play the drill (%s, alone and offline)." % str(c.get("length", "3 min"))
 		var bl := Label.new()
 		bl.text = str(c.blurb)
@@ -689,7 +795,7 @@ func _card_text(parent: Control, t: String) -> void:
 func _set_mode(m: String) -> void:
 	Net.settings.erase("tutorial")
 	Net.settings.mode = m
-	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill", "lab_start"]:
+	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill", "lab_start", "fly_here"]:
 		Net.settings.erase(k)   # test lab extras never leak into a normal game
 	if m == "test" and not Net.settings.has("scenario"):
 		Net.settings.scenario = Scenarios.DUEL
@@ -756,6 +862,7 @@ func _start_lab() -> void:
 	_set_mode("galaxy" if galaxy else "test")
 	if _lab_where.selected == 2:
 		Net.settings.lab_start = "tangle"
+		Net.settings.erase("recipe")   # a saved galaxy may have no tangled space
 	var names := DesignLib.names()
 	Net.settings.scenario = Scenarios.DUEL
 	Net.settings.swap = false
@@ -977,6 +1084,9 @@ func _handle_command_line() -> void:
 	# --glance=training shows the TRAINING list itself.
 	for a in args:
 		if a.begins_with("--glance="):
+			for b in args:
+				if b.begins_with("--glance-parts="):
+					GlanceSheet.only_parts = Array(b.trim_prefix("--glance-parts=").split(","))
 			_glance_dev(a.trim_prefix("--glance="), args)
 			return
 	# Offline from the command line = galaxy alone: bot teams on, unless
@@ -996,6 +1106,26 @@ func _handle_command_line() -> void:
 			_name_edit.text = a.trim_prefix("--name=")
 		elif a == "--galaxy":
 			Net.settings.mode = "galaxy"
+		elif a.begins_with("--galaxies-test"):   # [=FOLDER for stills]
+			var gt = load("res://scripts/dev/galaxies_test.gd").new()
+			set_meta("galaxies_test", gt)   # keeps it alive while it waits
+			gt.run(self, a.trim_prefix("--galaxies-test").trim_prefix("="))
+		elif a.begins_with("--drive=") and not get_tree().root.has_node("Drive"):   # a cold run by hand, from a shell
+			var dr: Node = load("res://scripts/dev/drive.gd").new()
+			dr.name = "Drive"
+			dr.dir = a.trim_prefix("--drive=")
+			get_tree().root.add_child.call_deferred(dr)
+		elif a.begins_with("--system-editor-test") and not get_tree().root.has_meta("system_editor_test"):   # [=FOLDER for stills]
+			var et = load("res://scripts/dev/system_editor_test.gd").new()
+			set_meta("system_editor_test", et)
+			et.run(self, a.trim_prefix("--system-editor-test").trim_prefix("="))
+		elif a.begins_with("--galaxy-code=") or a.begins_with("--galaxy-file="):
+			# A saved galaxy: --galaxy-code=LCG1:... or --galaxy-file=TITLE
+			var got := GalaxyLib.from_code(a.trim_prefix("--galaxy-code=")) if a.begins_with("--galaxy-code=") else GalaxyLib.load_named(a.trim_prefix("--galaxy-file="))
+			if got[1] == "":
+				Net.settings.recipe = got[0]
+			else:
+				push_error("saved galaxy: " + got[1])
 		elif a == "--bring-own":
 			Net.bring_own = true
 		elif a == "--no-ff":

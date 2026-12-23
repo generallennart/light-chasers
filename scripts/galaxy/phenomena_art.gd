@@ -7,6 +7,7 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
@@ -37,6 +38,8 @@ static func belt_name(f: Dictionary) -> String:
 static func region_name(kind: String, sys_type: String, shell := false) -> String:
 	if kind == "dust" and sys_type == "carbon_star":
 		return "SOOT CLOUD"
+	if kind == "dust" and sys_type == "colliding_wind":
+		return "DUST ARM"
 	if kind == "dust" and shell and sys_type == "wolf_rayet":
 		return "STELLAR WIND"   # the dust shell's wind pushes you out (Phenomena.SHELL_WIND)
 	return str(REGION_NAME.get(kind, ""))
@@ -1250,6 +1253,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	var n := Node3D.new()
 	n.position = f.pos
+	if f.has("arm"):
+		return n   # drawn with its stars (build_star)
 	var seed := float(hash([sys_id, int(f.pos.x), int(f.pos.z)]) % 1000) * 0.1
 	match f.kind:
 		"nebula_emission":

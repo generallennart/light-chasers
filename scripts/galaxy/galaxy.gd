@@ -58,6 +58,7 @@ const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
 
 var arena: Node
 var data: Dictionary = {}
+var recipe: Dictionary = {}   # this map as it started, to keep it after the match (GalaxyLib)
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
@@ -67,6 +68,7 @@ var surveyed: Dictionary = {}
 var survey_data: Dictionary = {}
 ## Synced: team -> Array of enemy ship ids that team's sensors see now.
 var contacts: Dictionary = {}
+var wrecks_seen: Dictionary = {}   # team -> ids of the wrecks its sensors see now (every peer; no memory, like ships)
 ## Host: ship_id -> {"t": seconds left, "to": system}
 var jumping: Dictionary = {}
 ## Synced: ship_id -> seconds left of a fallback jump charge.
@@ -97,7 +99,7 @@ var _tangle_route_cache: Dictionary = {}      # "<index>_<step>" -> told already
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
 	settings = settings.duplicate()
-	var keep := _keeps_last_cool()
+	var keep: bool = _keeps_last_cool() and not settings.has("recipe")   # a saved galaxy stays as it is
 	if keep and not settings.has("avoid_cool"):
 		settings["avoid_cool"] = FileAccess.get_file_as_string(LAST_COOL_FILE).strip_edges() if FileAccess.file_exists(LAST_COOL_FILE) else ""
 	data = Gen.generate(seed_value, settings, players)
@@ -460,6 +462,10 @@ func _pick_notice() -> void:
 
 func _build() -> void:
 	built = true
+	# Before anything in the match changes it.
+	recipe = Gen.to_recipe(data, str(data.get("settings", {}).get("recipe", {}).get("title", "")))
+	if "--map-hash" in OS.get_cmdline_user_args():   # LAN check: every machine built the same map
+		print("[galaxy] map %d" % hash(var_to_str([data.systems, data.lanes, data.wormholes])))
 	print("[galaxy] built %d systems, seed %d, %d teams: %s" % [data.systems.size(), data.seed, data.teams, ", ".join(data.systems.map(func(x): return str(x.type)))])
 	_pick_notice.call_deferred()
 	# Sky, ambient and fill lights come from the art (WorldArt.set_mood per
@@ -1176,6 +1182,8 @@ func _sync_state(k: Dictionary, sd: Dictionary) -> void:
 
 
 func _announce_team(team: int, text: String) -> void:
+	if Net.settings.has("fly_here"):
+		return   # the editor's test flight: no match news
 	for peer in arena.crew:
 		if arena.crew[peer].team == team:
 			arena._tile_notice_to(peer, "SCOUTING", text)
@@ -1208,14 +1216,22 @@ func sensor_range(s: Node) -> float:
 
 func _update_contacts() -> void:
 	var out := {}
+	var hulks := {}
 	for t in data.teams:
 		out[t] = []
+		hulks[t] = []
 	var list: Array = arena.ships.values()
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
 		var r := sensor_range(s)
 		for e in list:
+			# Wrecks apart from contacts: nobody is fought, blocked or chased by one.
+			if Hulk.is_wreck(e) and not e.ship_id in hulks[s.team] and ship_system(e) == ship_system(s):
+				var dw: float = s.global_position.distance_to(e.global_position)
+				if dw <= r and (phenomena == null or dw <= phenomena.sight_limit(e.global_position, ship_system(e))):
+					hulks[s.team].append(e.ship_id)
+				continue
 			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team] or ship_system(e) != ship_system(s):
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
@@ -1226,6 +1242,7 @@ func _update_contacts() -> void:
 			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):
 				out[s.team].append(e.ship_id)
 	contacts = out
+	wrecks_seen = hulks
 	# A lock never reaches what your team can't sense: other systems are
 	# 40 km away, and a target that left sensor range is lost.
 	for s in list:
@@ -1237,12 +1254,13 @@ func _update_contacts() -> void:
 	jump_left = {}
 	for id in jumping:
 		jump_left[id] = jumping[id].t
-	_sync_contacts.rpc(out, jump_left)
+	_sync_contacts.rpc(out, jump_left, hulks)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync_contacts(c: Dictionary, j: Dictionary) -> void:
+func _sync_contacts(c: Dictionary, j: Dictionary, w: Dictionary) -> void:
 	contacts = c
+	wrecks_seen = w
 	jump_left = j
 
 
@@ -1298,7 +1316,7 @@ func _in_cloud_region(ship: Node) -> bool:
 
 static func _cloud_at(sy: Dictionary, local: Vector3) -> bool:
 	for f in sy.features:
-		if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+		if (CloudShape.is_cloud(f) or f.has("arm")) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
 			if CloudShape.inside(f, local - (f.pos as Vector3)):
 				return true
 	return false
@@ -1334,6 +1352,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
 		m *= Phenomena.BURN_CRUISE
+	if sd.get("turns", false):
+		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, local, WindArm.clock))
 	return [m, pulse]
 
 
@@ -1404,6 +1424,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
+	if sd.get("turns", false):
+		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
 
 
@@ -1615,6 +1637,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
+	var old_xf: Transform3D = ship.global_transform
 	place(ship, to, arrive)
 	# Face inward from where place() really put the ship (system-local
 	# coordinates); a gate at the centre or a straight-up lane has no usable
@@ -1627,6 +1650,7 @@ func on_jump(ship: Node, to := -1) -> void:
 		ship.global_basis = Basis.looking_at(face.normalized(), up)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
+	_carry_along(ship, old_xf, from)   # crew on a spacewalk at the hull, as through a wormhole
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
 	_jump_flash.rpc(old_pos, arrive)
 	if arena.get("match_rules"):
@@ -2889,7 +2913,6 @@ static func _touches_leaders(r: Rect2, lines: Array) -> bool:
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to
 ## the hull), or they were left 20+ km behind with no way back.
-const CARRY_RANGE := 600.0
 ## `from_sys`: the system the ship left (space-local: only suits there come
 ## along, and they take the ship's new system). -1 = any.
 func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
@@ -2901,9 +2924,9 @@ func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
 	for peer in evas:
 		var ev: Dictionary = evas[peer]
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
-		if p.distance_to(old_xf.origin) > CARRY_RANGE + s.radius:
-			continue
 		if from_sys >= 0 and int(ev.get("sys", -1)) >= 0 and int(ev.sys) != from_sys:
+			continue
+		if not Eva.comes_along(arena, s, old_xf, p, int(ev.get("team", -1)), int(ev.get("from", 0)), from_sys):
 			continue
 		ev.pos = rel_xf * p
 		if ev.has("sys"):
@@ -3085,6 +3108,7 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Di
 ## goal moves or after WAY_KEEP seconds.
 const WAY_KEEP := 15.0
 var _way_free := {}   # sys id -> route grid
+var _way_free_t := {}
 
 
 func way_round(ship: Node, dest: Vector3) -> Vector3:
@@ -3096,8 +3120,9 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	var b: Vector3 = dest - sd.offset
 	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
 		return dest
-	if not _way_free.has(sd.id):
-		_way_free[sd.id] = Gen.clear_way_free(sd)
+	if not _way_free.has(sd.id) or (sd.get("turns", false) and arena._time - float(_way_free_t.get(sd.id, -99.0)) > 15.0):
+		_way_free[sd.id] = Gen.clear_way_free(sd)   # (a dust arm turns: look again)
+		_way_free_t[sd.id] = arena._time
 	var w: Dictionary = ship.get_meta("way_round", {})
 	var now: float = arena._time
 	if w.is_empty() or int(w.sys) != int(sd.id) or (w.to as Vector3).distance_to(b) > 3000.0 or now - float(w.t) > WAY_KEEP:

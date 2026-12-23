@@ -66,6 +66,8 @@ jobs:
           grep -q "LABEL GUARD PASS" /tmp/lg1.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,nebula,nebula,nebula --pirates=0 --shot-tunnel --shot-notice --label-guard --galaxy-shot=/tmp/lg/n | tee /tmp/lg2.log
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
+          grep -q "OUTSIDE GUARD PASS" /tmp/outside.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
@@ -78,10 +80,23 @@ jobs:
           grep -q "GLARE GUARD PASS" /tmp/lg7.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,strange,common --pirates=0 --no-bot-teams --quality=0 --strange-shots=/tmp/strange | tee /tmp/lg8.log
           grep -q "STRANGE GUARD PASS" /tmp/lg8.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Hacker --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Hacker.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
+      - name: The dust arm of colliding-wind stars leaves a clear way at every turn
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 120 godot --headless --path . -s tools/arm_check.gd
 
       - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death, in the replay, watching an ally) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
@@ -236,6 +251,16 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
+      - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: |
+          GEN_SEEDS=5 timeout 600 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
+          tools/galaxy_lan.sh godot
+          timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
+          grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
+          timeout 600 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
+          grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
+
       - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: |
@@ -274,6 +299,10 @@ jobs:
         run: |
           timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=3 --systems=5 | tee /tmp/sv3.log; grep -q "SURVEY TEST PASSED" /tmp/sv3.log
           timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=8 --systems=4 | tee /tmp/sv8.log; grep -q "SURVEY TEST PASSED" /tmp/sv8.log
+
+      - name: Capture over LAN (a ship changes hands on host and client)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 200 bash tools/capture_lan.sh godot && timeout 200 bash tools/capture_lan.sh godot --economy
 
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         if: ${{ !cancelled() && matrix.part == 'econ' }}

@@ -17,7 +17,7 @@ uniform float arm_w1 = 8000.0;
 uniform float arm_half_h = 15000.0;
 uniform float arm_a2 = 0.0;
 uniform int hole_n = 0;
-uniform vec4 holes[6];           // x, z, radius
+uniform vec4 holes[6];           // x, z, half width, length toward the centre
 uniform vec4 stars[2];           // the pair: place, radius
 uniform vec3 hot : source_color = vec3(1.0, 0.66, 0.34);
 uniform vec3 cold : source_color = vec3(0.60, 0.36, 0.22);
@@ -33,7 +33,7 @@ uniform sampler3D noise_tex : repeat_enable, filter_linear;
 
 const float TAU_ = 6.2831853;
 const float FRAY = 1.3;          // the frayed edge ends here (half thicknesses)
-const float TOP = 1.4;           // the same for the ragged top and foot (half heights)
+const float TOP = 1.0;           // the same for the ragged top and foot (half heights)
 
 varying vec3 wpos;
 varying vec3 origin;
@@ -140,7 +140,9 @@ void fragment() {
 		float seen = 2.0;   // distance to the nearest opening, in its radii
 		for (int k = 0; k < 6; k++) {
 			if (k >= hole_n) break;
-			seen = min(seen, length(p.xz - holes[k].xy) / holes[k].z);
+			vec2 h = p.xz - holes[k].xy;
+			vec2 inward = -normalize(holes[k].xy);
+			seen = min(seen, length(h - inward * clamp(dot(h, inward), 0.0, holes[k].w)) / holes[k].z);
 		}
 		if (seen > 0.6 && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0) {
 			float e = s.x / s.y;                    // -1 inner face, +1 outer face
@@ -157,8 +159,11 @@ void fragment() {
 			float body = 1.0 - smoothstep(0.98, 1.0 + 0.16 + rag * 0.35, ae);
 			// Top and foot: torn plumes, no ruled line.
 			vec4 pl = tn(vec3(q.x / 5200.0, q.y / 15000.0, q.z / 5200.0) + 7.0);
-			float up = 1.0 + 0.36 * smoothstep(-2000.0, 9000.0, s.z - arm_r0) * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0);
-			body *= 1.0 - smoothstep(up - 0.1, up + 0.02, abs(yk));
+			// Solid as high as a ship may fly (half of it), then torn crests, then a
+			// thin veil up to where the rule ends.
+			float ay = abs(yk);
+			float crest = 0.55 + 0.4 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
+			body *= mix(1.0 - smoothstep(crest - 0.07, crest + 0.03, ay), 1.0 - smoothstep(0.85, 1.0, ay), 0.05);
 			// Both ends of the arm come apart the same way.
 			body *= smoothstep(0.0, 1500.0, s.z - arm_r0 + 5000.0 * n1.b + 1500.0 * (n2.g - 0.5));
 			body *= 1.0 - smoothstep(0.0, 8000.0 * (0.25 + pl.b), s.z - arm_r1);

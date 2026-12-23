@@ -120,6 +120,7 @@ const COURSES := [
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
+				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
 	{"id": "finding", "title": "FINDING THINGS", "prefix": 4,
 		"blurb": "The globe, the system map and the galaxy map: find what's near and what's far.",
@@ -159,7 +160,7 @@ const COURSES := [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off."],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off."],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
 			]}},
@@ -199,6 +200,29 @@ const COURSES := [
 	{"id": "fixship", "title": "FIX THIS SHIP", "builder": "fix",
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
+	# A sheet without a drill; not listed while its parts are hidden ("needs").
+	{"id": "disrupt", "title": "DISRUPT", "needs": ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"],
+		"blurb": "The guns that stop a ship instead of breaking it, and what stops each of them.",
+		"sheet": {"sub": "guns that don't break a ship but stop it from working",
+			"cards": [
+				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
+				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
+				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
+				["FIRE BOMBS", "A sure fire in the room it hits, straight through any shield. It burns on until the crew puts it out.", "fire", "STOPS THEM: point defence, or a Bomb ward."],
+				["BREACH BOMBS", "A sure hole in the room it hits, straight through any shield. The air streams out until it is sealed.", "breach", "STOPS THEM: point defence, or a Bomb ward."],
+				["BOMB WARD", "Stops one fire or breach bomb every 12 s, anywhere on your ship. It does nothing against ions and EMPs.", "ward", "NEEDS: a working reactor."],
+			]}},
+	# One gun built from three parts ("whole"): all four cards or no sheet.
+	{"id": "beamarray", "title": "BEAM ARRAY", "needs": ["emitter", "prism", "aperture"], "whole": true,
+		"blurb": "The gun you build from pieces: how it fits together, how hot it gets, and what blows it up.",
+		"sheet": {"sub": "a gun you build from pieces, for one long burning beam",
+			"foot": "THE OTHER BEAM: the Halberd, one big gun in one piece. One stroke takes at most 40 % of a room.",
+			"cards": [
+				["THREE KINDS OF PIECES", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the Beam muzzle (arrow) is where it leaves.", "pieces"],
+				["SIDE BY SIDE, OR IT DOES NOTHING", "Pieces work only while they touch. A yellow NOT JOINED marks a piece that touches no part of the array.", "joined"],
+				["MORE PRISMS: STRONGER, BUT HOTTER", "Two emitters and one prism: 60 damage a second for 20 s. Two prisms: 80 for 10 s. Then it shuts down until someone holds {fix} at it. Prisms beyond the number of emitters add nothing.", "hotter"],
+				["WHAT BLOWS IT UP", "Losing the muzzle, or any piece while it is hot. The whole array goes, and hurts the rooms beside it: keep the cockpit away.", "blast"],
+			]}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).
@@ -299,6 +323,7 @@ func configure(settings: Dictionary) -> void:
 		elif a.begins_with("--tutorial-act="):
 			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, acts.size() - 1)
 	settings.mode = "galaxy"
+	settings.erase("recipe")
 	settings.teams = 2
 	settings.systems = 3
 	settings.galaxy_seed = SEED

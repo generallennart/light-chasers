@@ -386,7 +386,7 @@ func _process(dt: float) -> void:
 			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k_reg)
 			# Inside: the cloud draws before the fog shells (they lie over it), and
 			# both before shots, so a shot is never painted over (vision regions r3).
-			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 else 0.0
+			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 or feature.has("arm_of") else 0.0
 	# Shells round the camera: everything past the sight limit is murk,
 	# also additive things (stars, glows) that ignore depth fog.
 	for sh in _shells:

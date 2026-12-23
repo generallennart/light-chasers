@@ -609,6 +609,8 @@ static func arc_report(arena_node: Node) -> void:
 		for c in d.cells:
 			cp_cost += int(Defs.MODULES[c[0]].get("cp", 0))
 			cp_brain = maxi(cp_brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+		if DesignLib._clone(d.cells):
+			cp_brain = roundi(cp_brain * Defs.CLONE_CP)
 		var crew_n: int = DesignLib.seats_of(d.cells).size()
 		var cp_full := cp_brain + crew_n * Defs.CP_PER_PLAYER
 		var cp_solo := cp_brain + Defs.CP_PER_PLAYER

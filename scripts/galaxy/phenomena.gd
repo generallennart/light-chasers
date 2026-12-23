@@ -189,7 +189,7 @@ func setup() -> void:
 		if st.kind == "star":   # white holes: the horizon throws you back (_step_holes), no surface
 			if st.binary > 0.0:
 				for k in 2:
-					list.append([s.offset, Gen.pair_star(s, k).r, "body", "star", s.id, {"binary": k}])
+					list.append([s.offset, float(Gen.pair_star(s, k).r), "body", "star", s.id, {"binary": k}])
 			elif st.r > 0.0:
 				list.append([s.offset, st.r, "body", "star", s.id, {}])
 		for i in s.planets.size():
@@ -266,12 +266,14 @@ func movers() -> Array:
 func _process(_delta: float) -> void:
 	if galaxy == null or not galaxy.built or arena == null:
 		return
+	WindArm.clock = clock()
 	_move(clock())
 
 
 func _physics_process(_delta: float) -> void:
 	if galaxy == null or not galaxy.built or arena == null:
 		return
+	WindArm.clock = clock()
 	_move(clock())
 
 
@@ -335,9 +337,7 @@ func stars(s: Dictionary) -> Array:
 			out = [[s.offset + Gen.binary_pos(s, now)[0], big]]
 		elif st.binary > 0.0:
 			var bp: Array = Gen.binary_pos(s, now)
-			out = [[s.offset + bp[0], st], [s.offset + bp[1], st]]
-			if Gen.PAIR_SMALL.has(str(s.type)):
-				out[1][1] = Gen.pair_star(s, 1)
+			out = [[s.offset + bp[0], st], [s.offset + bp[1], Gen.pair_star(s, 1)]]
 		else:
 			out = [[s.offset, st]]
 	# Companion stars (being eaten by a compact star).
@@ -557,7 +557,7 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 				# A cloud holds the pulse only where it is drawn: its bounding
 				# sphere reaches up to 5 km past the way round (CLEAR WAY), and
 				# ships crawled there for 40 s in open space.
-				if CloudShape.is_cloud(f) and not CloudShape.inside(f, local - fp):
+				if (CloudShape.is_cloud(f) or f.has("arm")) and not CloudShape.inside(f, local - fp):
 					continue
 				return str(f.kind)
 	return ""
@@ -604,7 +604,7 @@ static func in_shell_wind(s: Dictionary, local: Vector3) -> bool:
 
 ## Does this dust cloud grind hulls (grit)? A stellar wind's shell does not.
 static func grit_cloud(s: Dictionary, f: Dictionary) -> bool:
-	return str(f.kind) == "dust" and not (f.get("shell", false) and "wind" in ST.T.get(str(s.type), {}).get("effects", []))
+	return str(f.kind) == "dust" and not f.has("arm") and not (f.get("shell", false) and "wind" in ST.T.get(str(s.type), {}).get("effects", []))
 
 
 ## Inside grit dust at a system-local point? Host cruise and the HUD share it.
@@ -855,6 +855,10 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				return   # past its horizon: _step_holes runs the fall
 			if d2 < f.radius:
 				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
+		if f.has("arm") and ship.velocity.length() > WindArm.SPEED:
+			# A bank stops a run-up: a cruise does not coast through a turn.
+			var into := WindArm.at(f.arm, local, clock())
+			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(WindArm.SPEED), 1.0 - exp(-WindArm.DRAG * into * delta))
 		if f.kind == "rogue_planet" and not _anchored(ship):
 			_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
 		if f.kind == "dark_knot":
@@ -888,6 +892,29 @@ func _gas(ship: Node, d: float, r: float, delta: float) -> void:
 	ship.velocity *= 1.0 - clampf((0.15 + GAS_DRAG * depth) * delta, 0.0, 0.5)
 	if depth >= 1.0:
 		_destroy(ship, "was crushed deep in a gas giant", "crushed_in_gas")
+
+
+## Does something at this spot burn like a star does (the same places _tick
+## burns a ship)? [] or [where it comes from, can a shield hold it].
+func heat_on(pos: Vector3, sys: int) -> Array:
+	if sys < 0:
+		return []
+	var s: Dictionary = galaxy.system(sys)
+	var local: Vector3 = pos - s.offset
+	for sp in stars(s):
+		var st: Dictionary = sp[1]
+		if st.kind == "gas" or st.dps <= 0.0 or pos.distance_to(sp[0]) >= st.heat:
+			continue
+		if st.kind != "hole":
+			return [sp[0], true]
+		if absf(local.y) <= 260.0:
+			return [sp[0], false]
+	if not burn_ring_at(s, local).is_empty():
+		return [s.offset, true]
+	for p in s.planets:
+		if p[3] == "lava" and local.distance_to(p[0]) < float(p[1]) * 1.15:
+			return [s.offset + p[0], true]
+	return []
 
 
 ## Every TICK: heat, crush, harvest, features, radiation.
@@ -933,6 +960,9 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		var inward := clampf(1.0 - (rho - float(br.inner)) / maxf(float(br.radius) - float(br.inner), 1.0), 0.0, 1.0)
 		_tell_ship_once(ship, "burn_ring", "BURNING DISC", "Hot gas burns you while you stay in it. Fly out through an infall stream, where the disc is clear.")
 		_burn_even(ship, s.offset, BURN_RING_DPS * (0.6 + 0.8 * inward) * dt, "burned up in a black hole's disc")
+	if s.get("turns", false) and WindArm.arm_at(s, local, clock()) > 0.5 and ship.velocity.length() > GRIT_SPEED:
+		# Its grit wears every part alike; cruise crawls (galaxy.gd).
+		_burn_even(ship, ship.global_position + ship.velocity, WindArm.GRIT * _hull_max(ship) * dt, "was worn away by a dust arm")
 	_touch_prominences(ship, s, dt)
 	# Gas: crush and skim.
 	var st0 := Gen.star_of(s)
@@ -1099,6 +1129,13 @@ func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned
 	for i in hit:
 		if randf() < HEAT_FIRE_CHANCE * frac and not Interior.is_structure(ship.types[i]):
 			Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
+
+
+func _hull_max(ship: Node) -> float:
+	var tot := 0.0
+	for i in ship.types.size():
+		tot += float(ship.max_hp[i])
+	return tot
 
 
 ## Hot gas all round (burning disc): shields facing the hole drain first,
@@ -1295,7 +1332,7 @@ func _contain(ship: Node, dt: float) -> void:
 	var store = Storage.current
 	if store == null:
 		return
-	var n: float = store.count(ship, "strange_matter")
+	var n: float = store.count(ship, "strange_matter") + Fabricator.strange_in(ship)
 	if n <= 0.0:
 		return
 	var need := minf(STRANGE_HOLD * n, STRANGE_HOLD_MAX) * dt
@@ -1310,11 +1347,11 @@ func _contain(ship: Node, dt: float) -> void:
 	if randf() < 0.3 * dt:
 		var bays: Array = []
 		for i in ship.types.size():
-			if ship.hp[i] > 0.0 and Defs.family(ship.types[i]) == "cargo":
+			if ship.hp[i] > 0.0 and (Defs.family(ship.types[i]) == "cargo" or Fabricator.holds_strange(Fabricator.state(ship, i))):
 				bays.append(i)
 		if not bays.is_empty():
 			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)
-			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating the hold. Raise a shield or dump it")
+			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating your ship. Raise a shield or dump it")
 
 
 func _infect(ship: Node, from: Vector3) -> void:

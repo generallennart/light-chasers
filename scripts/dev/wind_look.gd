@@ -14,14 +14,14 @@ var _on := false
 
 # name -> [eye, look at], km: +x to the big star, y up, small star at x = -24.
 const VIEWS := {
-	"far": [Vector3(10, 11, 118), Vector3(0, 0, 0)],
+	"far": [Vector3(10, 11, -88), Vector3(0, 0, 0)],
 	"45km": [Vector3(-2, 8, -45), Vector3(-4, 0, 0)],
 	"12km": [Vector3(-9, 4, 13), Vector3(-17, 0, 0)],
 	"4km": [Vector3(-11.5, 1.2, 4), Vector3(-16, 0.2, 0)],
 	"axis": [Vector3(1, 0.6, 0.4), Vector3(-24, 0, 0)],
 	"axis_front": [Vector3(12, 1.5, 9), Vector3(-24, 0, 0)],
 	"axis_back": [Vector3(-52, 2, 0.5), Vector3(-10, 0, 0)],
-	"axis_side": [Vector3(-24, 2, 30), Vector3(-24, 0, 0)],
+	"axis_side": [Vector3(-24, 2, -30), Vector3(-24, 0, 0)],
 	"above": [Vector3(10, 330, 150), Vector3(0, 0, 8)],
 }
 
@@ -87,7 +87,7 @@ func _go() -> void:
 			var e := smoothstep(0.0, 1.0, k)
 			var b := _pair()
 			# In along a lane, past the bowl, out over the arm's first turn.
-			var eye := (b * Vector3(20, 6, 74)).lerp(b * Vector3(-14, 5, 24), minf(e * 1.7, 1.0)).lerp(b * Vector3(-52, 9, 34), clampf(e * 2.0 - 1.0, 0.0, 1.0))
+			var eye := (b * Vector3(8, 7, -82)).lerp(b * Vector3(-13, 4, -20), minf(e * 1.6, 1.0)).lerp(b * Vector3(-36, 6, -22), clampf(e * 2.4 - 1.4, 0.0, 1.0))
 			_aim(eye * 1000.0, b * Vector3(-14, 0, 0) * 1000.0)
 			await get_tree().process_frame
 		print("WIND FILM done ", t0)

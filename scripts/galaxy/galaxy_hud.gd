@@ -103,6 +103,7 @@ func _draw() -> void:
 # --- Goals: what to do next (objectives.gd) ----------------------------------------
 
 var _goals: Array = []
+var _ship_icons: Array[Rect2] = []   # the wreck marks step off them
 var _you_at := Vector2.INF   # your ship on the system map this frame
 var _goal_clock := 0.0
 var _last_main := ""
@@ -806,6 +807,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_ml(to_map.call(n), 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
+			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
 		_draw_finds(sys_id, to_map)
 	else:
@@ -844,6 +846,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_you_at = to_map.call(map_only[2])
 	if _you_at != Vector2.INF:
 		_you_mark(_you_at, 11.0, true)
+	_draw_wrecks(sys_id, team, to_map)
 	_ml_flush()
 
 
@@ -1013,6 +1016,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			revealed[int(e[0])] = true
 	if rules.get("survey"):
 		revealed.merge(rules.survey.exact_for(team))
+	_ship_icons.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or galaxy.ship_system(s) != sys_id:
@@ -1023,6 +1027,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		var p: Vector2 = to_map.call(local)
 		var col: Color = Clarity.glow(s.team)
+		_ship_icons.append(Rect2(p - Vector2(9, 9), Vector2(18, 18)))
 		if s.design.get("base", false):
 			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
 			# Clear of the parked ships and Core drawn around it (audit 2), on a
@@ -1116,6 +1121,75 @@ func _draw_survey_on(sys_id: int, team: int, to_map: Callable, scale: float) -> 
 		for e in r.get("exact", []):
 			if int(r.by) == team and int(e[2]) == sys_id and _hazard_words(e) != "":
 				_ml(to_map.call(galaxy.local_of(e[1])), 30.0, _hazard_words(e).trim_prefix(", ").to_upper(), 12, col)
+
+
+## Sensors reach 3 km and that is 6 px here, so a wreck would always lie under
+## the ship that sees it: its mark stands beside the icons, a line to its place.
+func _draw_wrecks(sys_id: int, team: int, to_map: Callable) -> void:
+	for id in galaxy.wrecks_seen.get(team, []):
+		var w = arena.ships.get(id)
+		if w == null or not Hulk.is_wreck(w) or galaxy.ship_system(w) != sys_id:
+			continue
+		var p: Vector2 = to_map.call(galaxy.local_of(w.global_position))
+		var left := wreck_words(w)
+		var tw: float = _font.get_string_size(left, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 6.0
+		var q := wreck_spot(p, tw, _ship_icons + _ml_used)
+		if q != p:
+			var d := (q - p).normalized()
+			draw_line(p, q - d * 11.0, Color(0, 0, 0, 0.9), 3.0)
+			draw_line(p, q - d * 11.0, Hulk.MARK_COL, 1.0)
+		for ink in [[Color(0, 0, 0, 0.9), 5.0], [Hulk.MARK_COL, 2.0]]:
+			for half: PackedVector2Array in wreck_halves(q, 8.0):
+				draw_polyline(half, ink[0], ink[1], true)
+		var box := wreck_box(q, tw, p)
+		var at := Vector2(box.position.x + (3.0 if q.x < p.x - 5.0 else 25.0), q.y + 5.0)
+		draw_string_outline(_font, at, left, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
+		draw_string(_font, at, left, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Hulk.MARK_COL)
+		_ml_used.append(box)
+
+
+## Mark and word; the word stands on the side away from the wreck's place `p`.
+static func wreck_box(q: Vector2, tw: float, p: Vector2) -> Rect2:
+	return Rect2(q - Vector2(11.0 + (tw if q.x < p.x - 5.0 else 0.0), 11), Vector2(22.0 + tw, 22))
+
+
+## Its own place when that is free, else the nearest free one round it whose
+## line crosses no name (the YOU chip); failing that the nearest free one.
+static func wreck_spot(p: Vector2, tw: float, taken: Array) -> Vector2:
+	var hit := func(q: Vector2) -> bool: return taken.any(func(t: Rect2) -> bool: return t.intersects(wreck_box(q, tw, p)))
+	if not hit.call(p):
+		return p
+	var names := taken.filter(func(t: Rect2) -> bool: return not t.has_point(p))
+	var second := Vector2.INF
+	for r: float in [28.0, 40.0, 54.0, 70.0]:
+		for a: float in [0.25, 0.75, -0.25, -0.75, 0.0, 1.0, 0.5, -0.5]:
+			var q := p + Vector2.from_angle(a * PI) * r
+			if hit.call(q):
+				continue
+			if not range(1, 12).any(func(k: int) -> bool: return names.any(func(t: Rect2) -> bool: return t.has_point(p.lerp(q, k / 12.0)))):
+				return q
+			if second == Vector2.INF:
+				second = q
+	return second if second != Vector2.INF else p + Vector2(28, 28)
+
+
+## A wreck (crew's plan, vision 23 Dec): the outline of a hexagon broken in
+## two, grey, no team's colour. Ore is a filled one, so shape tells them apart.
+static func wreck_halves(p: Vector2, r: float) -> Array:
+	var out := []
+	for h in 2:
+		var pts := PackedVector2Array()
+		var apart := Vector2.from_angle(-PI / 6.0 + PI * h) * 2.5
+		for k in 4:
+			pts.append(p + apart + Vector2.from_angle(-PI * 2.0 / 3.0 + PI / 3.0 * k + PI * h) * r)
+		out.append(pts)
+	return out
+
+
+## The word (a shape alone says nothing to who never saw it, vision 23 Dec) and
+## its reactor's clock while hot.
+static func wreck_words(w: Node) -> String:
+	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else "WRECK"
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
@@ -1413,53 +1487,19 @@ static func binary_word(holes: bool) -> String:
 
 
 const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
-
-static func _static_cloud(f: Dictionary) -> bool:
-	return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt" and str(f.kind) != "ion_storm"
-
 
 func _cloud_mask(sys: Dictionary) -> Array:
 	var key := int(sys.id)
-	if _cloud_masks.has(key):
-		return _cloud_masks[key]
-	var G := CLOUD_MAP_GRID
-	var R := Gen.radius_of(sys)
-	var kinds: Array = []
-	var m := PackedInt32Array()
-	m.resize(G * G)
-	m.fill(-1)
-	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
-	# A disc's rock ring (variety disc pattern) is a region too: filled at
-	# its true band, openings left clear (drawn = measured).
-	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
-	for iz in G:
-		for ix in G:
-			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
-			var rho := Vector2(p.x, p.z).length()
-			for bf in rings:
-				var rs := rho - BeltField.arc_shift(bf, p)   # shattered arcs sit in or out
-				if rs > float(bf.inner) and rs < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
-					var bk := "burn" if bf.get("burn", false) else "belt"
-					var kb := kinds.find(bk)
-					if kb < 0:
-						kinds.append(bk)
-						kb = kinds.size() - 1
-					m[iz * G + ix] = kb
-			if m[iz * G + ix] >= 0:
-				continue
-			for f in fs:
-				var q: Vector3 = p
-				q.y = (f.pos as Vector3).y
-				if CloudShape.inside(f, q - (f.pos as Vector3)):
-					var k := kinds.find(str(f.kind))
-					if k < 0:
-						kinds.append(str(f.kind))
-						k = kinds.size() - 1
-					m[iz * G + ix] = k
-					break
-	_cloud_masks[key] = [m, kinds]
+	if sys.get("turns", false) and Time.get_ticks_msec() - int(_mask_at.get(key, 0)) > 20000:
+		_mask_at[key] = Time.get_ticks_msec()   # a dust arm turns: drawn anew, a degree every 4 s
+		_cloud_masks.erase(key)
+		_anchor_cache.clear()
+	if not _cloud_masks.has(key):
+		_cloud_masks[key] = Gen.region_mask(sys, CLOUD_MAP_GRID)
 	return _cloud_masks[key]
+
 
 
 ## The centre of the drawn map cell of `kind` nearest `near` (system-local),
@@ -1608,14 +1648,14 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
-		if _static_cloud(f):
+		if Gen.static_cloud(f) or f.has("arm"):
 			# Drawn as its measured shape above; one label per kind, at the biggest.
 			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 			var nm: String = fd0.get("name", f.kind)
 			if not seen.has(nm):
 				var big: Dictionary = f
 				for g2 in sys.features:
-					if _static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
+					if Gen.static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
 						big = g2
 				seen[nm] = true
 				# The world's word for it (one name, vision), on the region itself:
@@ -1829,8 +1869,24 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 func show_end() -> void:
 	if _end:
 		return
+	# The flight is over: the whole display goes dark behind the board, so no
+	# label sticks out from under it cut in half (vision 23 Dec 2026).
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.025, 0.04)
+	shade.size = Vector2(16000, 9000)   # (this display has no size of its own; any window fits)
+	var over := CanvasLayer.new()
+	over.layer = 80   # over the store's panel, under the Esc menu
+	add_child(over)
+	over.add_child(shade)
 	_end = PanelContainer.new()
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Solid: the flight HUD goes on behind it and showed through the numbers.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
+	sb.border_color = Color.WHITE if rules.winner < 0 else Clarity.glow(rules.winner)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(18)
+	_end.add_theme_stylebox_override("panel", sb)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	_end.add_child(box)
@@ -1847,10 +1903,11 @@ func show_end() -> void:
 	box.add_child(sub)
 	var grid := GridContainer.new()
 	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 24)   # the longest name never touches its number
 	box.add_child(grid)
 	for h in ["Team", "Ships lost", "Value lost", "Cores taken", "Cores delivered", "Survey Data"]:
 		var l := Label.new()
-		l.text = h + "   "
+		l.text = h
 		grid.add_child(l)
 	for t in rules.teams:
 		var st: Dictionary = rules.stats.get(t, {})
@@ -1863,17 +1920,53 @@ func show_end() -> void:
 			if k == 0:
 				l.add_theme_color_override("font_color", Clarity.glow(t))
 			grid.add_child(l)
+	box.add_child(_keep_row())
 	var leave := Button.new()
 	leave.text = "Back to the menu"
 	leave.pressed.connect(func():
 		Net.leave()
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	box.add_child(leave)
-	add_child(_end)
-	_end.set_anchors_preset(Control.PRESET_CENTER)
-	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
+	var middle := CenterContainer.new()   # a longer row ("out: ...") widens the board evenly
+	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	over.add_child(middle)
 	_end.custom_minimum_size = Vector2(600, 0)
+	middle.add_child(_end)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Keep the map you just played. Only here: during a match the file would show
+## you every home and system your team has not found.
+func _keep_row() -> Control:
+	var row := HBoxContainer.new()
+	row.name = "Keep"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var said := Label.new()
+	said.name = "Said"
+	var title := str(galaxy.recipe.get("title", ""))
+	if title != "" and title in GalaxyLib.names():
+		said.text = "Galaxy: %s (in your galaxies)" % title
+		row.add_child(said)
+		return row
+	var edit := LineEdit.new()
+	edit.name = "Name"
+	edit.max_length = GalaxyLib.TITLE_MAX
+	edit.custom_minimum_size = Vector2(260, 36)
+	edit.text = title if title != "" else "Galaxy of %s" % galaxy.data.systems[0].name
+	var save := Button.new()
+	save.name = "Save"
+	save.text = "Save this galaxy"
+	save.pressed.connect(func():
+		var name := edit.text.strip_edges()
+		var why := ("you already have a galaxy with this name" if name in GalaxyLib.names() else GalaxyLib.save(galaxy.recipe, name))
+		said.text = "Saved: play it again with Galaxy in the menu" if why == "" else "Not saved: " + why
+		edit.visible = why != ""
+		save.visible = why != "")
+	for n in [edit, save, said]:
+		row.add_child(n)
+	return row
 
 
 func _next_step(team: int) -> String:

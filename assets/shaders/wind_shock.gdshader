@@ -18,7 +18,7 @@ void fragment() {
 	float th = UV.x * 2.15;
 	float r = length(obj);
 	// Bright inside the heat band, then a long fall to nothing.
-	float fall = exp(-pow(max(r / hot_r - 0.8, 0.0) * 2.4, 1.5)) * (1.0 - smoothstep(0.72, 0.98, UV.x));
+	float fall = exp(-pow(max(r / hot_r - 0.8, 0.0) * 2.4, 1.5)) * (1.0 - smoothstep(0.36, 0.74, UV.x));
 	// Streaks: the wind sliding off along the bowl, slowly.
 	vec2 rd = vec2(cos(UV.y * 6.2831853), sin(UV.y * 6.2831853));
 	float s1 = texture(noise_tex, vec3(rd * 0.17, th * 0.07 - TIME * 0.0016)).r;
@@ -28,6 +28,10 @@ void fragment() {
 	// How much of the sheet the ray passes. Only the tip has a bright outline:
 	// further round it would draw the ring of a bubble or a shield.
 	float path = min(0.16 / max(nv, 0.05), mix(1.7, 0.2, smoothstep(0.55, 1.35, th)));
+	// Looking along the axis the outline would close into a ring: let it go.
+	vec3 ax = normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+	float along = smoothstep(0.55, 0.95, abs(dot(ax, normalize(VIEW))));
+	path *= mix(1.0, smoothstep(0.0, 0.75, nv), along);
 	float lum = fall * streak * path * strength;
 	ALBEDO = mix(edge, core, clamp(lum * 1.1, 0.0, 1.0)) * lum;
 }

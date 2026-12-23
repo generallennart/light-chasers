@@ -184,8 +184,8 @@ func steps() -> Array:
 			"sheet_post": sheet_cam_off,
 			"marker": _vault_pos, "label": "VAULT",
 			"check": func(): return true, "min_time": 4.0},
-		# Re-check "a boarder holding {FIX} at it" against the capture rules
+		# Re-check "a boarder holding {USE} at it" against the capture rules
 		# once capture lands (vision).
 		{"id": "steal", "card": true, "title": "TAKING THEIRS",
-			"text": "A Core is taken by breaking its vault, or by a boarder holding {FIX} at it. Bring it to your Outpost: they have 5 minutes to take it back, or they're out. " + tut.RESPAWN_LINE},
+			"text": "A Core is taken by breaking its vault, or by a boarder holding {USE} at it. Bring it to your Outpost: they have 5 minutes to take it back, or they're out. " + tut.RESPAWN_LINE},
 	]
