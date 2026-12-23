@@ -673,10 +673,25 @@ const ROCK_CELL := 600.0
 const ROCK_MARGIN := 400.0
 var _rock_grid: Dictionary = {}
 var _rock_grid_size := -1
+var _rocks_left: Array = []      # test arenas: the rocks still there, once one is gone
+
+## A worked-out rock fell apart (Asteroids): nothing may meet it any more.
+## Its entry stays in `rocks` (indices are fixed), with next to no radius.
+const ROCK_GONE := 0.02
+func rock_gone(i: int) -> void:
+	_rocks_left = rocks.filter(func(rk): return float(rk[1]) > ROCK_GONE)
+	for sys in _rock_grid:
+		var grid: Dictionary = _rock_grid[sys]
+		for k in grid:
+			var cell: Array = grid[k]
+			for q in range(cell.size() - 1, -1, -1):
+				if is_same(cell[q], rocks[i]):
+					cell.remove_at(q)
+
 
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
-		return rocks
+		return rocks if _rocks_left.is_empty() else _rocks_left
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
@@ -686,7 +701,7 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
 		for i in galaxy.phenomena.movers():
-			if (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+			if float(rocks[i][1]) > ROCK_GONE and (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
 				extra.append(rocks[i])
 		extra.append_array(galaxy.phenomena.bodies_near(pos, sys))
 	if _rock_grid_size != rocks.size():
@@ -696,6 +711,8 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 			var rk: Array = rocks[gi]
 			if gi < rock_info.size() and rock_info[gi].get("motion", false):
 				continue   # moving rocks are checked directly (see above)
+			if float(rk[1]) <= ROCK_GONE:
+				continue
 			var rs: int = int(rock_info[gi].get("system", -1)) if gi < rock_info.size() else -1
 			if not _rock_grid.has(rs):
 				_rock_grid[rs] = {}
