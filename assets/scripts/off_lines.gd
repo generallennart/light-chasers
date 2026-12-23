@@ -2,7 +2,8 @@ class_name OffLines
 extends MultiMeshInstance3D
 ## Parts switched off from outside (ion, EMP): a thin cold line round each one
 ## that runs down with the time left. One draw call per ship; the node exists
-## only from the first switch-off on. The dark part itself is Art.set_off.
+## only from the first switch-off on. A hack is the same dark with the line in
+## crawling dashes. The dark part itself is Art.set_off.
 
 const PROUD := 0.02        # cells the line stands off the plating
 
@@ -40,13 +41,22 @@ static func of(s: Node) -> OffLines:
 
 ## How much of part i's line is left, 0 .. 1.
 func left(i: int) -> float:
-	return clampf(ship.ion_t[i] / _full[i], 0.0, 1.0) if _full.has(i) else 0.0
+	return clampf(_secs(i) / _full[i], 0.0, 1.0) if _full.has(i) else 0.0
+
+
+## Seconds until part i works again, whatever switched it off.
+func _secs(i: int) -> float:
+	var secs: float = ship.ion_t[i]
+	for k in ship.hacks:
+		if i in ship.hacks[k][5]:
+			secs = maxf(secs, ship.hacks[k][6])
+	return secs
 
 
 ## Part i was painted as switched off: start its line, or make it whole again
 ## when a second hit added time.
 func mark(i: int) -> void:
-	var secs: float = ship.ion_t[i]
+	var secs := _secs(i)
 	if secs > 0.0 and (not _full.has(i) or secs > float(_full[i]) or secs > left(i) * _full[i] + 0.3):
 		_full[i] = secs
 	set_process(true)
@@ -54,11 +64,11 @@ func mark(i: int) -> void:
 
 func _process(_dt: float) -> void:
 	for i: int in _full.keys():
-		if ship.ion_t[i] <= 0.0 or ship.hp[i] <= 0.0:
+		if _secs(i) <= 0.0 or ship.hp[i] <= 0.0:
 			_full.erase(i)
 			multimesh.set_instance_custom_data(i, Color(0, 0, 0, 0))
 		else:
-			multimesh.set_instance_custom_data(i, Color(left(i), 0, 0, 0))
+			multimesh.set_instance_custom_data(i, Color(left(i), 1.0 if ship.ion_t[i] <= 0.0 else 0.0, 0, 0))
 	visible = not _full.is_empty()
 	# Seen from inside (cutaway) the lines belong to the OUTSIDE window only.
 	layers = Clarity.LAYER_OUTSIDE if ship.get("_cutaway") != null and ship._cutaway != -999 else 1

@@ -29,6 +29,25 @@ const CP_PER_PLAYER := 4
 ## the helm's control is gone until someone sits down again.
 const CP_HOLD_WHEN_HELM_EMPTY := true
 const CP_HOLD_SECONDS := 12.0
+## CAPTURE route B (specs/capture-rules.md; G 2026-12-16 "enter a crewless
+## ship"). PROVISIONAL knobs (vision's reading, not G's words):
+## seconds at an enemy cockpit, with no living owner crew aboard, to take it;
+const CAPTURE_HOLD := 20.0   # vision r2: 10 s left owners 70 m away no real chance
+## when a crewed ship's invisible seat bots leave for good: "boarded" = once
+## its last living crew is gone AND enemy crew are aboard (a player dying
+## alone in a skirmish keeps the gunners); "always" = as soon as the last
+## living crew is gone;
+const CAPTURE_BOTS_LEAVE := "boarded"
+## a player who JOINS the match may be seated on a ship that has enemies on it.
+## (Respawns follow the station's line instead, boarders or not: respawn.gd.)
+const RESPAWN_ABOARD_WHEN_BOARDED := false
+## Drone bodies (vision: "weak, one per seat bot, killable like FTL crew"):
+## every bot-run seat has a drone sitting at it. Kill it and the seat stops.
+## PROVISIONAL: hit points (pistol does PISTOL_DAMAGE 20), and drones shoot
+## back at boarders on their deck within PISTOL_RANGE.
+const DRONE_HP := 40.0
+const DRONE_DAMAGE := 8.0
+const DRONE_SHOT_GAP := 1.5
 ## Solo pilot away (vision, pending G): the autopilot keeps flying the
 ## preferred spot, and the one station the player physically mans stays
 ## online past the hold; everything else drops.
@@ -225,7 +244,7 @@ const MODULES := {
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
-	"halberd": {"hp": 120.0, "color": Color("fff176"), "weapon": "halberd", "cp": 6, "size": Vector3i(1, 1, 3), "hidden": true},
+	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
@@ -359,12 +378,12 @@ const WEAPONS := {
 		"hp": 16.0, "effect": "emp", "stun": true, "look": "stun_emp", "size": [0.5, 1.0]},
 	# Halberd beam (FTL): instant, sweeps a line of rooms. Gets through one
 	# shield layer at half damage; two or more layers stop it (one is stripped).
-	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
+	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 120.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 10.0, "range": 650.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 0.0},
 	# Beam array (Cosmoteer ion beam): emitters + prisms + aperture. Click to
 	# switch it on; it burns as long as power and heat allow (G's exception to
-	# volley pacing). Damage per s = 25 x E x (1 + 0.5 x P), P <= E.
-	"array":  {"type": Dmg.LASER, "kind": "array", "damage": 25.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
+	# volley pacing). Damage per s = 20 x E x (1 + 0.5 x P), P <= E.
+	"array":  {"type": Dmg.LASER, "kind": "array", "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 1.0, "range": 600.0, "fuel": 0.0, "dmg_vs_shield": 0.6, "splash": 0.0},
 	# Tractor: click grabs what you aim at (ships, small rocks); Q pushes,
 	# E pulls, click again lets go.
@@ -382,13 +401,13 @@ const WEAPONS := {
 		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
-	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 20.0, "range": 500.0, "fuel": 1.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 12.0, "effect": "hack", "hack_parts": 1, "pod_like": true, "ammo": "probe", "size": [0.22, 0.8]},
+		"hp": 12.0, "effect": "hack", "hack_parts": 1, "pod_like": true, "ammo": "probe", "look": "probe", "size": [0.22, 0.8]},
 	# Hacking probe II: reaches the 3 parts nearest where it sticks, armoured (harder to shoot down).
-	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 24.0, "range": 500.0, "fuel": 1.5, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 24.0, "effect": "hack", "hack_parts": 3, "pod_like": true, "ammo": "probe", "size": [0.3, 1.0]},
+		"hp": 24.0, "effect": "hack", "hack_parts": 3, "pod_like": true, "ammo": "probe", "look": "probe2", "size": [0.3, 1.0]},
 }
 
 ## --- Workstream D knobs (scripts/combat/systems.gd) ----------------------------
@@ -403,11 +422,14 @@ const BOMBS_PIERCE_SHIELDS := true
 const HALBERD_SWEEP := 12.0      # metres swept across the target (4 cells)
 const HALBERD_SWEEP_TIME := 0.6
 const HALBERD_ONE_LAYER_MULT := 0.5
-const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms (max 100): a 2x2 array burns 10 s
+const HALBERD_CUT := 0.4          # one cut takes at most this share of a room's full health: small rooms need three
+const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms, at least one (max 100): a 2x2 array burns 10 s
 const ARRAY_COOL := 8.0          # heat lost per s when not firing
 const ARRAY_FUEL_PER_EMITTER := 0.4   # gun bank per s per emitter while burning
 const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a part)
+const ARRAY_BOT_VENT := 12.0     # the same on a ship without humans: its bots walk there first
 const ARRAY_BLAST_DAMAGE := 90.0
+const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
 ## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
@@ -445,7 +467,7 @@ const HOOK_TEAR_LAUNCHER_DAMAGE := 40.0
 const TRACTOR_STRAIN := 2.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
-const HACK_BOT_CLEAR := 15.0     # ships without humans clear a hack in this long
+const HACK_BOT_CLEAR := 32.0     # ships without humans clear a hack in this long: the launcher (20 s) can switch it on once more
 const HACK_ON_TIME := 6.0        # seconds a pulse keeps the hacked parts off
 const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds
@@ -619,6 +641,7 @@ static func game_time() -> float:
 
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
+const OUTSIDE_MEND := 3.0        # times that for plating worked on from outside (EvaMend)
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships
 const PISTOL_DAMAGE := 20.0
 const PISTOL_COOLDOWN := 0.35
@@ -636,9 +659,18 @@ const RESPAWN_TIME_CLONE := 30.0   # onto a clone-cockpit ship (vision's reading
 ## In a fight: per person, one at a time.
 const RESPAWN_QUEUE := 30.0        # at a medbay (G)
 const RESPAWN_QUEUE_CLONE := 60.0  # at a clone cockpit (G: 1 min)
+## What a clone cockpit costs all the time (G: "large constant energy drain
+## even idle", "cockpit slightly worse"): battery segments per second, more on
+## a bigger ship, and a smaller share of the cockpit's Command Points.
+const CLONE_DRAIN := 0.01
+const CLONE_DRAIN_PER_CELL := 0.0004
+const CLONE_CP := 0.85
 const SHIP_REBUILD_TIME := 20.0
 ## Interior defence (FTL): doors, medbay.
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
+const LOCK_BREAK := 10.0         # seconds a boarder needs for a LOCKED door (as for an outer hatch)
+const LOCK_PASS := 1.0           # seconds its own crew wait while a LOCKED door lets them through
+const LOCK_HOLD := 1.0           # hold the door key this long to lock or unlock
 const DOOR_FIX_TIME := 2.0       # crew mend a broken door
 ## Boarding pods: the only way aboard an enemy ship.
 const POD_RANGE := 260.0

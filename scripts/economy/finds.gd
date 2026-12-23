@@ -192,6 +192,6 @@ func claim(s: Node, team: int) -> void:
 	if not is_find(s):
 		return
 	ships.erase(s.ship_id)
-	econ._ship_team.rpc(s.ship_id, team)
+	econ.capture(s, team, "find")   # nobody loses it (team 10 is not counted)
 	arena.log_event("find_claimed", {"ship": s.display_name(), "team": team})
 	econ._tell_team(team, "SHIP CLAIMED: %s is yours. Fly it home and finish the unbuilt parts at your Outpost's dock" % s.design.get("name", "it"))

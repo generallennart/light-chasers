@@ -888,6 +888,29 @@ func _gas(ship: Node, d: float, r: float, delta: float) -> void:
 		_destroy(ship, "was crushed deep in a gas giant", "crushed_in_gas")
 
 
+## Does something at this spot burn like a star does (the same places _tick
+## burns a ship)? [] or [where it comes from, can a shield hold it].
+func heat_on(pos: Vector3, sys: int) -> Array:
+	if sys < 0:
+		return []
+	var s: Dictionary = galaxy.system(sys)
+	var local: Vector3 = pos - s.offset
+	for sp in stars(s):
+		var st: Dictionary = sp[1]
+		if st.kind == "gas" or st.dps <= 0.0 or pos.distance_to(sp[0]) >= st.heat:
+			continue
+		if st.kind != "hole":
+			return [sp[0], true]
+		if absf(local.y) <= 260.0:
+			return [sp[0], false]
+	if not burn_ring_at(s, local).is_empty():
+		return [s.offset, true]
+	for p in s.planets:
+		if p[3] == "lava" and local.distance_to(p[0]) < float(p[1]) * 1.15:
+			return [s.offset + p[0], true]
+	return []
+
+
 ## Every TICK: heat, crush, harvest, features, radiation.
 func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 	var t: Dictionary = ST.T[s.type]

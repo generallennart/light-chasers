@@ -406,6 +406,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
 		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
+		if big and _plates.has(items[k][0]):
+			_draw_plate(items[k][0], x + kw + 6.0 + float(parts[k][1]) - _plate_w(items[k][0], fs), y, fs)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
@@ -421,9 +423,40 @@ func _row_parts(items: Array, fs: int) -> Array:
 		var lw := 0.0
 		for ln in str(it[1]).split("\n"):
 			lw = maxf(lw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3 if str(it[1]).find("\n") >= 0 else fs).x)
+		lw += _plate_w(it[0], fs)
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
 	return [parts, total]
+
+
+## What a key does to somebody outside stands on a filled plate joined to its
+## words, never in the key's own voice (vision, 23 Dec): key -> [words, danger].
+var _plates := {}
+var plates_drawn := {}   # guard: words -> rect
+const PLATE_AMBER := Color("ff9a1f")
+const PLATE_PALE := Color("fffbe8")
+
+
+func _plate_w(key: String, fs: int) -> float:
+	return 0.0 if not _plates.has(key) else 10.0 + 26.0 + _font.get_string_size(_plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 8.0
+
+
+## Joined to the words by a bar, a triangle (danger) or a helmet before it.
+func _draw_plate(key: String, x: float, y: float, fs: int) -> void:
+	var danger: bool = _plates[key][1]
+	var col := PLATE_AMBER if danger else PLATE_PALE
+	var r := Rect2(x + 10.0, y - fs - 4.0, _plate_w(key, fs) - 10.0, fs + 12.0)
+	draw_rect(Rect2(x + 3.0, r.get_center().y - 2.0, 8.0, 4.0), col)
+	draw_rect(r, col)
+	var m := Vector2(r.position.x + 14.0, r.get_center().y)
+	if danger:
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -9), m + Vector2(9, 7), m + Vector2(-9, 7)]), Color.BLACK)
+		draw_line(m + Vector2(0, -3.5), m + Vector2(0, 2.0), col, 2.2)
+		draw_circle(m + Vector2(0, 4.6), 1.3, col)
+	else:
+		Outside.helmet(self, m - Vector2(0, 3.5), 4.5, Color.BLACK, false)
+	draw_string(_font, Vector2(r.position.x + 26.0, y), _plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.BLACK)
+	plates_drawn[_plates[key][0]] = r
 
 
 ## The greyed SHIFT reason on the travel row, short enough to stay on one
@@ -547,6 +580,11 @@ func _row_free(r: Rect2) -> bool:
 ## line ran "...pull: no jump can").
 func _no_jump_words(why: String) -> String:
 	var w: String = why.strip_edges().trim_suffix(".")
+	if w == "No working jump drive":
+		# One line on the row (vision 23 Dec).
+		var me: Node = arena.ships.get(controller.my().get("ship", 0))
+		var has: bool = me != null and Array(me.types).any(func(t): return Defs.MODULES[t].has("jump"))
+		return "drive broken" if has else "no drive aboard"
 	# "...pull: no jump can open here" says "no jump" twice on the row.
 	var c := w.find(": ")
 	if c > 0 and w.substr(c + 2).to_lower().begins_with("no jump"):
@@ -643,6 +681,7 @@ var _jump_at := -10.0
 
 ## The SHIFT entry's words this frame (guards read it).
 static var shift_words := ""
+static var space_words := ""
 var _shift_flash := -10.0
 var _space_flash := -10.0
 var _force_charge := "--shot-jump-charge" in OS.get_cmdline_user_args()
@@ -721,6 +760,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
 		whites.append([shift, cw])
+	# Somebody on the hull: said, never blocked (vision, 23 Dec).
+	var out_there := Outside.out_words(arena, ship)
+	_plates.clear()
+	plates_drawn.clear()
+	if out_there != "":
+		for w in whites:
+			if w[0] == shift:
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[shift] = [out_there, false]
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -780,15 +828,27 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why
-				greys.append([space, "no jump: " + _no_jump_words(why)])
+				# Away from a gate the key is always the held one, allowed or
+				# not (vision 23 Dec: SPACE here, HOLD SPACE everywhere else).
+				greys.append(["HOLD " + space, "no jump: " + _no_jump_words(why)])
+	var behind := Outside.left_words(arena, ship)
+	if behind != "":
+		for w in whites:
+			if str(w[0]).ends_with(space):   # also beside "cancel the jump": there is still time
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[w[0]] = [behind, true]
+	space_words = ""
+	for e in whites + greys:
+		if str(e[0]).ends_with(space):
+			space_words = str(e[1])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()
 	if hf > 0.0:
 		var br := Rect2(cx - 90.0, y + 12.0, 180.0, 6.0)
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
-		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
-	var gcol := Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9)
+		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color("fffbe8"))
+	var gcol := Color("fffbe8") if lit else Color(0.78, 0.78, 0.78, 0.9)
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
 	var row := []
 	for pass_shift in [true, false]:
@@ -800,6 +860,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
+	_plates.clear()   # the travel row's alone
 
 
 

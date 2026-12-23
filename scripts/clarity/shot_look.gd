@@ -7,7 +7,7 @@ class_name ShotLook
 ## CombatArena._step_projectile_visuals), so noses sit at -Y.
 ## Laptop budget: unshaded, few segments, meshes and materials cached.
 ## Families: rings switch things off ("ion", "emp", "stun_emp"), balls
-## get inside ("firebomb", "breachbomb").
+## get inside ("firebomb", "breachbomb"), claws hold on ("probe", "probe2").
 
 const ION_PX := 9.0    # smallest width on a screen 720 pixels high
 const EMP_PX := 18.0
@@ -129,6 +129,56 @@ static func _turned(key: String, outlines: Array, spokes := [], seg := 24, spike
 	var m := st.commit()
 	_mesh_cache[key] = m
 	return m
+
+
+## A hacking probe (claws hold on): a dark body, four claws and a small lamp at
+## each end. Flying it reaches forward (-Y) with its claws open; gripping, its
+## claw tips lie on y = 0 and the body stands off the plating.
+static func probe_mesh(u: float, heavy: bool, gripping: bool) -> Mesh:
+	var key := "probe_%.2f_%s_%s" % [u, heavy, gripping]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var up := 1.55 if gripping else 0.0
+	var turned := func(pts: Array) -> Array:
+		return pts.map(func(p: Array) -> Array: return [p[0] * u, (p[1] + up) * u])
+	var body := [turned.call([[0.42, -1.1], [0.62, -0.7], [0.62, 0.6], [0.45, 1.0]]), 0.0, 0.0, false]
+	var tail := [turned.call([[0.45, 1.0], [0.36, 1.28], [0.0, 1.4]]), 1.0, 0.8, false]
+	var nose := [turned.call([[0.0, -1.35], [0.3, -1.25], [0.42, -1.1]]), 1.0, 0.8, false]
+	var base := _turned(key + "_body", [body, tail, nose], [], 16)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.append_from(base, 0, Transform3D.IDENTITY)
+	var dark := Color(0.0, 0.0, 0.0)
+	for q in 4:
+		var way := Vector3(cos(TAU * (q + 0.5) / 4), 0, sin(TAU * (q + 0.5) / 4))
+		var line := [[0.5, -0.3, 0.2], [1.75, 0.15, 0.22], [1.6, -1.55, 0.09]] if gripping else [[0.5, -0.5, 0.2], [1.5, -1.0, 0.22], [1.3, -2.2, 0.08]]
+		for k in 2:
+			var a: Array = line[k]
+			var b: Array = line[k + 1]
+			_bar(st, (way * a[0] + Vector3.UP * (a[1] + up)) * u, (way * b[0] + Vector3.UP * (b[1] + up)) * u, a[2] * u, b[2] * u, dark)
+		if heavy:   # armour plates between the claws
+			var flat := Vector3(cos(TAU * q / 4), 0, sin(TAU * q / 4)) * 0.95
+			_bar(st, (flat + Vector3.UP * (-0.75 + up)) * u, (flat + Vector3.UP * (0.75 + up)) * u, 0.42 * u, 0.42 * u, dark)
+	var m := st.commit()
+	_mesh_cache[key] = m
+	return m
+
+
+## A square bar from a to b, half as wide as w0 at a and w1 at b.
+static func _bar(st: SurfaceTool, a: Vector3, b: Vector3, w0: float, w1: float, col: Color) -> void:
+	var way := (b - a).normalized()
+	var u := way.cross(Vector3.UP if absf(way.y) < 0.9 else Vector3.RIGHT).normalized()
+	var v := way.cross(u)
+	st.set_color(col)
+	for q in 4:
+		var n0 := u * cos(TAU * q / 4) + v * sin(TAU * q / 4)
+		var n1 := u * cos(TAU * (q + 1) / 4) + v * sin(TAU * (q + 1) / 4)
+		st.set_normal((n0 + n1).normalized())
+		for c: Vector3 in [a + n0 * w0, b + n0 * w1, b + n1 * w1, a + n0 * w0, b + n1 * w1, a + n1 * w0]:
+			st.add_vertex(c)
+		st.set_normal(way)
+		for c: Vector3 in [b, b + n1 * w1, b + n0 * w1]:
+			st.add_vertex(c)
 
 
 static func _globe(r: float) -> Array:
@@ -385,6 +435,12 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			root.mesh = _turned("breachbomb_%.2f" % u, [_globe(u)], [], 16, points)
 			root.material_override = _solid(col, 1.3, u * 2.0, BOMB_PX + 3.0, 0.4)
 			root.extra_cull_margin = 20.0
+		"probe", "probe2":
+			# Claws hold on: a dark thing with four open claws, plainly solid.
+			var u: float = sz[0] * k * SOLID * 1.6
+			root.mesh = probe_mesh(u, look == "probe2", false)
+			root.material_override = _solid(col, 1.3, u * 1.8, BOMB_PX + (3.0 if look == "probe2" else 0.0), 0.12)
+			root.extra_cull_margin = 20.0
 		"emp", "stun_emp":
 			# EMP: a dark torpedo carried inside one wide hoop; the stun EMP is
 			# longer and has two. No flame: it is slow and you can shoot it.
@@ -416,7 +472,7 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 
 ## Weapons whose look is still owed: they borrow the laser bolt until then.
 ## Anything else without a look of its own fails the systems test.
-const LOOK_OWED := ["probe", "probe2"]
+const LOOK_OWED := []
 
 
 ## True when a weapon that fires shots has no look and would pass as a laser.

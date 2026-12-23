@@ -103,6 +103,7 @@ func _draw() -> void:
 # --- Goals: what to do next (objectives.gd) ----------------------------------------
 
 var _goals: Array = []
+var _ship_icons: Array[Rect2] = []   # the wreck marks step off them
 var _you_at := Vector2.INF   # your ship on the system map this frame
 var _goal_clock := 0.0
 var _last_main := ""
@@ -845,6 +846,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_you_at = to_map.call(map_only[2])
 	if _you_at != Vector2.INF:
 		_you_mark(_you_at, 11.0, true)
+	_draw_wrecks(sys_id, team, to_map)
 	_ml_flush()
 
 
@@ -1032,6 +1034,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			revealed[int(e[0])] = true
 	if rules.get("survey"):
 		revealed.merge(rules.survey.exact_for(team))
+	_ship_icons.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or galaxy.ship_system(s) != sys_id:
@@ -1042,6 +1045,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		var p: Vector2 = to_map.call(local)
 		var col: Color = Clarity.glow(s.team)
+		_ship_icons.append(Rect2(p - Vector2(9, 9), Vector2(18, 18)))
 		if s.design.get("base", false):
 			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
 			# Clear of the parked ships and Core drawn around it (audit 2), on a
@@ -1135,6 +1139,75 @@ func _draw_survey_on(sys_id: int, team: int, to_map: Callable, scale: float) -> 
 		for e in r.get("exact", []):
 			if int(r.by) == team and int(e[2]) == sys_id and _hazard_words(e) != "":
 				_ml(to_map.call(galaxy.local_of(e[1])), 30.0, _hazard_words(e).trim_prefix(", ").to_upper(), 12, col)
+
+
+## Sensors reach 3 km and that is 6 px here, so a wreck would always lie under
+## the ship that sees it: its mark stands beside the icons, a line to its place.
+func _draw_wrecks(sys_id: int, team: int, to_map: Callable) -> void:
+	for id in galaxy.wrecks_seen.get(team, []):
+		var w = arena.ships.get(id)
+		if w == null or not Hulk.is_wreck(w) or galaxy.ship_system(w) != sys_id:
+			continue
+		var p: Vector2 = to_map.call(galaxy.local_of(w.global_position))
+		var left := wreck_words(w)
+		var tw: float = _font.get_string_size(left, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 6.0
+		var q := wreck_spot(p, tw, _ship_icons + _ml_used)
+		if q != p:
+			var d := (q - p).normalized()
+			draw_line(p, q - d * 11.0, Color(0, 0, 0, 0.9), 3.0)
+			draw_line(p, q - d * 11.0, Hulk.MARK_COL, 1.0)
+		for ink in [[Color(0, 0, 0, 0.9), 5.0], [Hulk.MARK_COL, 2.0]]:
+			for half: PackedVector2Array in wreck_halves(q, 8.0):
+				draw_polyline(half, ink[0], ink[1], true)
+		var box := wreck_box(q, tw, p)
+		var at := Vector2(box.position.x + (3.0 if q.x < p.x - 5.0 else 25.0), q.y + 5.0)
+		draw_string_outline(_font, at, left, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
+		draw_string(_font, at, left, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Hulk.MARK_COL)
+		_ml_used.append(box)
+
+
+## Mark and word; the word stands on the side away from the wreck's place `p`.
+static func wreck_box(q: Vector2, tw: float, p: Vector2) -> Rect2:
+	return Rect2(q - Vector2(11.0 + (tw if q.x < p.x - 5.0 else 0.0), 11), Vector2(22.0 + tw, 22))
+
+
+## Its own place when that is free, else the nearest free one round it whose
+## line crosses no name (the YOU chip); failing that the nearest free one.
+static func wreck_spot(p: Vector2, tw: float, taken: Array) -> Vector2:
+	var hit := func(q: Vector2) -> bool: return taken.any(func(t: Rect2) -> bool: return t.intersects(wreck_box(q, tw, p)))
+	if not hit.call(p):
+		return p
+	var names := taken.filter(func(t: Rect2) -> bool: return not t.has_point(p))
+	var second := Vector2.INF
+	for r: float in [28.0, 40.0, 54.0, 70.0]:
+		for a: float in [0.25, 0.75, -0.25, -0.75, 0.0, 1.0, 0.5, -0.5]:
+			var q := p + Vector2.from_angle(a * PI) * r
+			if hit.call(q):
+				continue
+			if not range(1, 12).any(func(k: int) -> bool: return names.any(func(t: Rect2) -> bool: return t.has_point(p.lerp(q, k / 12.0)))):
+				return q
+			if second == Vector2.INF:
+				second = q
+	return second if second != Vector2.INF else p + Vector2(28, 28)
+
+
+## A wreck (crew's plan, vision 23 Dec): the outline of a hexagon broken in
+## two, grey, no team's colour. Ore is a filled one, so shape tells them apart.
+static func wreck_halves(p: Vector2, r: float) -> Array:
+	var out := []
+	for h in 2:
+		var pts := PackedVector2Array()
+		var apart := Vector2.from_angle(-PI / 6.0 + PI * h) * 2.5
+		for k in 4:
+			pts.append(p + apart + Vector2.from_angle(-PI * 2.0 / 3.0 + PI / 3.0 * k + PI * h) * r)
+		out.append(pts)
+	return out
+
+
+## The word (a shape alone says nothing to who never saw it, vision 23 Dec) and
+## its reactor's clock while hot.
+static func wreck_words(w: Node) -> String:
+	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else "WRECK"
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:

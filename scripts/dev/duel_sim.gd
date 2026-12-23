@@ -2,9 +2,10 @@ extends "res://scripts/dev/systems_test.gd"
 ## Class-vs-class balance harness (weapons thread). Bot crews fly and fight;
 ## each matchup runs N times from mirrored starts.
 ##   -- --offline --spectate --duel-sim="Sparrow:Sparrow;Ranger+Ranger:Vanguard"
-##      [--duel-n=4] [--duel-time=240] [--duel-gap=450]
+##      [--duel-n=4] [--duel-time=240] [--duel-gap=450] [--duel-human]
 ## Fabricator gear: "Vanguard*dense12*plate4:Vanguard" = 12 dense shells for
 ## its cannons (loaded as magazines empty) and 4 plates on its front armour.
+## --duel-human: side B turns its strongest shield to a Halberd about to fire.
 ## Prints one DUEL line per fight and a SUMMARY per matchup: wins each side,
 ## median time to the first kill, hull left on the winner.
 
@@ -55,6 +56,8 @@ func _matchup(a: Array, b: Array) -> void:
 				var s := _spawn(t, gear[0], pos, yaw)
 				sides[t].append(s)
 				_gear(s, gear)
+				if t == 1 and "--duel-human" in OS.get_cmdline_user_args():
+					sides[t][-1].set_meta("dev_shield_turn", true)
 		await _frames(2)
 		var t0: float = arena._time
 		var shots0: int = arena._next_proj_id

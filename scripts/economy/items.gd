@@ -59,6 +59,16 @@ static func per_hand(kind: String) -> float:
 	return float(KINDS.get(kind, {}).get("per_hand", 1))
 
 
+## Money and materials, one way everywhere: "318", "9,971" (vision 2026-12-23).
+static func num(v: float) -> String:
+	var t := str(absi(int(v)))
+	var at := t.length() - 3
+	while at > 0:
+		t = t.insert(at, ",")
+		at -= 3
+	return ("-" if int(v) < 0 else "") + t
+
+
 static func label(kind: String) -> String:
 	return str(KINDS.get(kind, {}).get("name", kind))
 

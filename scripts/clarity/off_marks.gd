@@ -20,19 +20,23 @@ static func status(ship: Node) -> String:
 	var out := []
 	var sh := ShipSystems.shield_off_secs(ship)
 	if sh > 0:
-		out.append("SHIELD OFF %d s" % sh)
+		out.append("SHIELD %s %d s" % ["HACKED" if Array(ship.shield_mods).all(func(i): return ship.hp[i] <= 0.0 or ShipSystems.off_cause(ship, i) == "HACK") else "OFF", sh])
 	var rest := list(ship).filter(func(e): return sh == 0 or e[0] != 0)
-	if rest.size() == 1:
-		out.append("%s OFF %d s" % [Clarity.part_name(ship.types[rest[0][1]]).to_upper(), rest[0][2]])
-	elif rest.size() > 1:
-		out.append("%d SYSTEMS OFF %d s" % [rest.size(), rest.map(func(e): return e[2]).max()])
+	for word in ["HACKED", "OFF"]:
+		var some := rest.filter(func(e): return e[3] == word)
+		if some.size() == 1:
+			out.append("%s %s %d s" % [Clarity.part_name(ship.types[some[0][1]]).to_upper(), word, some[0][2]])
+		elif some.size() > 1:
+			out.append("%d SYSTEMS %s %d s" % [some.size(), word, some.map(func(e): return e[2]).max()])
 	var st := ShipSystems.stun_secs(ship)
 	if st > 0:
 		out.append("CREW STUNNED %d s" % st)
+	if ship.array_locked:
+		out.append("BEAM ARRAY OVERHEATED")
 	return "   ".join(out)
 
 
-## [[order, part, seconds], ...], what you aim at first in front.
+## [[order, part, seconds, "OFF" or "HACKED"], ...], what you aim at first in front.
 static func list(ship: Node) -> Array:
 	var out := []
 	for m in ship.types.size():
@@ -41,7 +45,7 @@ static func list(ship: Node) -> Array:
 			continue
 		var fam := Defs.family(ship.types[m])
 		var k := ORDER.find(fam)
-		out.append([0 if fam == "shield" else (1 if Defs.MODULES[ship.types[m]].has("weapon") else (k + 2 if k >= 0 else 20)), m, secs])
+		out.append([0 if fam == "shield" else (1 if Defs.MODULES[ship.types[m]].has("weapon") else (k + 2 if k >= 0 else 20)), m, secs, ShipSystems.off_word(ship, m)])
 	out.sort()
 	return out
 
@@ -70,7 +74,7 @@ static func draw(ci: CanvasItem, font: Font, ship: Node, at: Callable, area: Rec
 			if not area.encloses(r) or used.any(func(q): return q.intersects(r)):
 				continue
 			used.append(r)
-			sign_at(ci, p, h)
+			sign_at(ci, p, h, e[3] == "HACKED")
 			drawn.append([r, ""])
 		if named and names.size() < NAMES and not alone and not (sh and e[0] == 0):
 			names.append([p, "%s %d s" % [Clarity.part_name(ship.types[e[1]]).to_upper(), e[2]]])
@@ -115,17 +119,24 @@ static func on_target(ci: CanvasItem, font: Font, ship: Node, at: Callable, brac
 			var c := mid + Vector2(dx, dy)
 			var r := Rect2(c - Vector2(11, 11), Vector2(22, 22))
 			if area.encloses(r) and not used.any(func(q): return q.intersects(r)):
-				sign_at(ci, c, 8.0)
+				sign_at(ci, c, 8.0, list(ship).all(func(e): return e[3] == "HACKED"))
 				return [[r, ""]]
 	return []
 
 
 ## The off sign: a hollow white square with the power symbol, on black. Told
-## by shape, so it reads in grey.
-static func sign_at(ci: CanvasItem, at: Vector2, h: float) -> void:
+## by shape, so it reads in grey. Hacked: its frame is dashes, like the line on
+## the part itself (art).
+static func sign_at(ci: CanvasItem, at: Vector2, h: float, hacked := false) -> void:
 	var r := Rect2(at - Vector2(h, h), Vector2(h, h) * 2.0)
 	ci.draw_rect(r.grow(2.0), Color.BLACK)
-	ci.draw_rect(r, Color.WHITE, false, 2.0)
+	if hacked:
+		var d := h * 2.0 / 5.0
+		for c0 in [[r.position, Vector2.RIGHT], [Vector2(r.end.x, r.position.y), Vector2.DOWN], [r.end, Vector2.LEFT], [Vector2(r.position.x, r.end.y), Vector2.UP]]:
+			for k in [0, 2, 4]:
+				ci.draw_line(c0[0] + c0[1] * d * k, c0[0] + c0[1] * d * (k + 1), Color.WHITE, 2.0)
+	else:
+		ci.draw_rect(r, Color.WHITE, false, 2.0)
 	var c := at + Vector2(0, h * 0.08)
 	ci.draw_arc(c, h * 0.5, -PI * 0.5 + 0.7, PI * 1.5 - 0.7, 16, Color.WHITE, maxf(1.5, h * 0.18))
 	ci.draw_line(c, c - Vector2(0, h * 0.68), Color.WHITE, maxf(1.5, h * 0.18))

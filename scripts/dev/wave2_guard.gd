@@ -1,0 +1,353 @@
+extends Node
+## What the HUD promises about the second weapon wave is what then happens
+## (vision, 23 Dec: "tell the player before the click"). Needs a display (xvfb):
+##   --offline --scenario=1 --test-mode --no-loading --my-ship=Prism|Halberdier|Hacker|Bomber --enemy-ship=Vanguard --wave2-guard[=DIR]
+## Three window sizes.
+
+const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]
+
+var arena: Node
+var dir := ""
+var ctl: Node
+var me: Node
+var foe: Node
+
+
+func _ready() -> void:
+	await get_tree().create_timer(2.0).timeout
+	ctl = arena.controller
+	var pid := multiplayer.get_unique_id()
+	me = arena.ships.get(int(arena.crew[pid].ship))
+	foe = arena.ships.get(arena._nearest_enemy(me.team, me.global_position))
+	for s in [me, foe]:
+		s.set_meta("tutorial_safe", true)
+	arena.request_seat(me.ship_id, "helm" if "probe" in me.types or "charge" in me.types else "gun1")
+	await get_tree().create_timer(0.4).timeout
+	me.target_id = foe.ship_id
+	var bad := ""
+	for size: Vector2i in SIZES:
+		get_window().size = size
+		_hold()
+		await _frames(4)
+		if "ram" in foe.types:
+			bad = await _rammed(size)
+		elif "aperture" in me.types:
+			bad = await _array(size)
+		elif "charge" in me.types:
+			bad = await _touch(size)
+		elif "probe" in me.types:
+			bad = await _hack(size)
+		else:
+			bad = await _halberd(size)
+		if bad != "":
+			break
+	print("WAVE2 GUARD %s" % ("PASS (%s)" % me.display_name() if bad == "" else "FAIL: " + bad))
+	get_tree().quit(0 if bad == "" else 1)
+
+
+var _run := {}   # ship -> its speed while flying
+var _arm := 0.0   # someone else holds K this long at the empty helm
+var _flying := false   # a ram run: nobody holds the ships
+
+
+func _process(_d: float) -> void:
+	if _flying:   # no autopilot in the way of the run
+		for s in _run:
+			s.velocity = _run[s]
+			s.ang_velocity = Vector3.ZERO
+	if _arm > 0.0:
+		me.charge_hold = _arm   # an empty helm's inputs are the host's own
+	if foe != null and not _flying:
+		_hold()
+
+
+## Both ships stand still, the foe in front of the gun.
+func _hold() -> void:
+	foe.global_position = me.global_position - me.global_basis.z * 90.0
+	var to: Vector3 = (me.global_basis.inverse() * (foe.global_position - ctl._turret_pos(me, "gun1"))).normalized()
+	ctl._aim_yaw = atan2(-to.x, -to.z)
+	ctl._aim_pitch = asin(clampf(to.y, -1.0, 1.0))
+	for i in me.types.size():
+		me.hp[i] = me.max_hp[i]
+	me.fires.clear()
+	me.breaches.clear()
+	for i in foe.cooldown.size():
+		foe.cooldown[i] = 9.0   # it does not shoot: nothing but the gun under test
+	for s in [me, foe]:
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
+		s.inputs = {}
+	for s in [me, foe]:
+		s.fuel = maxf(s.fuel, 50.0)
+		for i in s.store.size():
+			s.store[i] = s.store_max[i]
+
+
+func _head() -> String:
+	return ctl._volley_bar.head_now
+
+
+func _snap(what: String, size: Vector2i) -> void:
+	if dir != "":
+		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [dir, what, size.x])
+
+
+func _array(size: Vector2i) -> String:
+	var g: int = me.types.find("aperture")
+	me.array_heat = 0.0
+	me.array_locked = false
+	me.array_on = false
+	me.cooldown[g] = 0.0
+	await _frames(20)
+	if _head() != "CLICK: BEAM ON":
+		return "cold array reads '%s'" % _head()
+	_snap("array_cold", size)
+	ShipSystems.fire_special(me, g, -me.global_basis.z, arena)
+	me.array_heat = 70.0
+	await _frames(20)
+	_snap("array_burns", size)
+	var said := int(_head().get_slice(" IN ", 1))
+	if not _head().begins_with("BEAM ON   SHUTS DOWN IN "):
+		return "burning array reads '%s'" % _head()
+	var t0 := Defs.game_time()
+	while not me.array_locked and Defs.game_time() - t0 < 12.0:
+		await get_tree().physics_frame
+	var took := Defs.game_time() - t0
+	if absf(took - said) > 1.1:
+		return "said it shuts down in %d s, it took %.1f s" % [said, took]
+	await _frames(20)
+	_snap("array_locked", size)
+	if not _head().begins_with("OVERHEATED: HOLD "):
+		return "shut down array reads '%s'" % _head()
+	if ctl._volley_bar._white.get(g, 0.0) > 0.0 or ctl._volley_bar._was_ready:
+		return "a shut down array still looks ready"
+	if not ctl.ship_bar._sys.any(func(r): return r.word == "OVERHEATED"):
+		return "no row of the ship bar says OVERHEATED"
+	await get_tree().create_timer(1.5).timeout
+	if not me.array_locked:
+		return "it cooled by itself, and the line says hold R"
+	return ""
+
+
+func _halberd(size: Vector2i) -> String:
+	var g: int = me.types.find("halberd")
+	for e in [[0.0, "", ""], [90.0, "SHIELD HALVES IT", "HALVED"], [250.0, "SHIELD STOPS IT", "STOPPED"]]:
+		for i in foe.types.size():
+			foe.hp[i] = foe.max_hp[i]
+		foe.fires.clear()   # an older cut still burning is not this one
+		for k in foe.shield_arc_hp.size():
+			foe.shield_arc_hp[k] = e[0]
+			foe._arc_delay[k] = 99.0
+		me.cooldown[g] = 0.0
+		await _frames(12)
+		if _head().contains("SHIELD") != (e[1] != "") or (e[1] != "" and not _head().contains(e[1])):
+			return "%d shield in the way, the line reads '%s'" % [e[0], _head()]
+		if ctl._cut_line.drawn.is_empty():
+			return "no cut line over the target"
+		var cl: Array = ctl._cut_line.drawn[0]
+		if not Clarity.bracket_now().grow(30.0).has_point((cl[0] + cl[1]) * 0.5):
+			return "the cut line at %s is not on the target %s" % [cl, Clarity.bracket_now()]
+		_snap("halberd_%d" % e[0], size)
+		var hp0: float = Array(foe.hp).reduce(func(a, b): return a + b, 0.0)
+		ctl.hit_words._rows.clear()
+		ShipSystems.fire_special(me, g, ctl._aim_dir(me), arena)
+		await _frames(3)
+		var lost: float = hp0 - Array(foe.hp).reduce(func(a, b): return a + b, 0.0)
+		if (lost > 5.0) == (e[1] == "SHIELD STOPS IT"):
+			return "promised '%s', the hull lost %d" % [e[1], lost]
+		var said: String = str(ctl.hit_words._rows)
+		if e[2] != "" and not said.contains("%s BY THE SHIELD" % e[2]):
+			return "after the shot the plate says %s" % said
+		_snap("halberd_%d_after" % e[0], size)
+		await get_tree().create_timer(1.0).timeout
+	return ""
+
+
+func _hack(size: Vector2i) -> String:
+	var g: int = me.types.find("probe")
+	for s in [me, foe]:
+		s.hacks = {}
+	var th: int = foe.types.find("thruster")
+	ShipSystems.hack(arena, foe, th, {"weapon": "probe", "owner": me.ship_id, "team": me.team, "seat": "helm"})
+	th = foe.hacks.keys()[0]
+	var part := Clarity.part_name(foe.types[th]).to_upper()
+	await _frames(20)
+	_snap("hack_on", size)
+	if not OffMarks.status(foe).begins_with(part + " HACKED ") or not str(ctl._volley_bar.tiles_now.get(g, "")).contains("HACK"):
+		return "part off: the window says '%s', the tile '%s'" % [OffMarks.status(foe), ctl._volley_bar.tiles_now.get(g)]
+	foe.hacks[th][6] = 0.0
+	me.cooldown[g] = 0.0
+	await _frames(20)
+	_snap("hack_ready", size)
+	if OffMarks.status(foe) != "" or not str(ctl._volley_bar.tiles_now.get(g, "")).contains("CLICK: HACK"):
+		return "between pulses: the window says '%s', the tile '%s'" % [OffMarks.status(foe), ctl._volley_bar.tiles_now.get(g)]
+	if not ShipSystems.hack_pulse(me, arena) or foe.is_online(th):
+		return "the promised click does not switch it off"
+	# The same done to you.
+	ShipSystems.hack(arena, me, me.types.find("thruster"), {"weapon": "probe", "owner": foe.ship_id, "team": foe.team, "seat": "helm"})
+	th = me.hacks.keys()[0]
+	await _frames(20)
+	_snap("hacked_me", size)
+	var row: Array = ctl.ship_bar._sys.filter(func(r): return th in r.parts)
+	if row.is_empty() or row[0].word != "HACKED" or row[0].off_s < 4:
+		return "your row reads %s" % [row.map(func(r): return [r.name, r.word, r.off_s])]
+	me.hacks[th][6] = 0.0
+	await _frames(20)
+	_snap("probe_on_me", size)
+	row = ctl.ship_bar._sys.filter(func(r): return th in r.parts)
+	if row.is_empty() or row[0].word != "PROBE":
+		return "a probe between pulses, your row reads %s" % [row.map(func(r): return [r.name, r.word])]
+	ctl.hit_words._rows.clear()
+	for k in 200:
+		ShipSystems.crew_work(me, ShipInterior.tile_center(me.hacks[th][0]) if me.hacks.has(th) else Vector3.ZERO, 1.0 / 60.0)
+	await _frames(3)
+	if not me.hacks.is_empty() or not str(ctl.hit_words._rows).contains("PROBE TORN OFF"):
+		return "torn off, and the plate says %s" % ctl.hit_words._rows
+	_snap("torn_off", size)
+	return ""
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+
+func _key(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_K
+	e.keycode = KEY_K
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func _sum(s: Node) -> float:
+	return Array(s.hp).reduce(func(a, b): return a + b, 0.0)
+
+
+## Charges and the ram spike: both sides, the pilot and someone on foot.
+func _touch(size: Vector2i) -> String:
+	_flying = false
+	# --- The hold, stopped in time.
+	await _frames(10)
+	var hp0 := _sum(me)
+	_key(true)
+	await get_tree().create_timer(1.0).timeout
+	_snap("charge_hold", size)
+	var tile := str(ctl._volley_bar.tiles_now.get(-1, ""))
+	var n := ShipSystems.crew_in_blast(me, arena)
+	if not _head().begins_with("DETONATING   let go") or not tile.begins_with("3 CHARGES") or tile.contains("IN THE BLAST") != (n > 0):
+		return "holding K reads '%s' / '%s' with %d in reach" % [_head(), tile, n]
+	if me.charge_hold < 0.5:
+		return "the hold is not synced (%.1f)" % me.charge_hold
+	_key(false)
+	await _frames(6)
+	if me.charge_hold > 0.0 or _head().begins_with("DETONATING") or _sum(me) < hp0 - 5.0:
+		return "let go, and it does not stop"
+	# --- On foot beside the charge (someone else holds K).
+	var pid := multiplayer.get_unique_id()
+	arena.request_stand()
+	await get_tree().create_timer(1.6).timeout
+	if arena.crew[pid].walk != me.ship_id:
+		return "could not stand up"
+	_arm = 1.0
+	await _frames(20)
+	_snap("charge_foot", size)
+	var near := ShipSystems.charge_near(me, ctl._walk_pos)
+	if not _danger_said():
+		return "%.1f m from a held charge and no RUN" % near
+	var plate: Rect2 = ctl.walk_hud.run_drawn
+	if absf(plate.get_center().x - ctl.walk_hud.get_viewport_rect().size.x / 2.0) > 2.0 or plate.end.y > ctl.walk_hud.get_viewport_rect().size.y * 0.4:
+		return "RUN stands at %s, not where the eye is" % plate
+	if ctl._crew_overlay.ring_drawn < 40:
+		return "no ring on the floor (%d points)" % ctl._crew_overlay.ring_drawn
+	_arm = 0.0
+	await _frames(20)
+	if _danger_said() or ctl._crew_overlay.ring_drawn > 0:
+		return "the pilot let go, and it still says RUN"
+	# Stunned: nothing offers a key, no arrow either (builder's find).
+	ctl._walk_pos += Vector3(0, 0, me.CELL * 1.6)
+	await _frames(20)
+	var offered: String = ctl._crew_overlay.job_said
+	arena.stun_person(pid, 1.5)
+	await _frames(6)
+	_snap("stunned_foot", size)
+	if ctl._crew_overlay.job_said != "":
+		return "stunned, and an arrow says '%s'" % ctl._crew_overlay.job_said
+	if offered == "":
+		return "no arrow to test the stun on"
+	await get_tree().create_timer(1.8).timeout
+	arena.request_seat(me.ship_id, "helm")
+	await get_tree().create_timer(1.0).timeout
+	# --- The ram run: too slow, a hit that is said, a miss that is said.
+	for e in [[5.0, 0.0, "TOO SLOW", "ram_slow"], [16.0, 0.0, "HITS", "ram_hits"], [16.0, 8.0, "MISSES", "ram_miss"]]:
+		_ram_at(me, foe, 50.0, e[0], e[1])
+		await _frames(6)
+		_snap(e[3], size)
+		var w: String = ctl._volley_label.text
+		if not w.contains("RAM  ") or not w.contains(e[2]):
+			return "at %d m/s, %d m/s sideways, the pilot reads '%s'" % [e[0], e[1], w]
+		if ctl._ram_bar.drawn.size.x <= 0.0 or ctl._ram_bar.drawn.intersects(Clarity.status_block):
+			return "the ram bar lies on its words"
+	_ram_at(me, foe, 12.0, 16.0, 0.0)
+	var foe0 := _sum(foe)
+	for k in 240:
+		await get_tree().physics_frame
+	_flying = false
+	if _sum(foe) > foe0 - 20.0:
+		return "HITS, and the hull lost nothing"
+	for s in [me, foe]:
+		for i in s.hp.size():
+			s.hp[i] = s.max_hp[i]
+	if size != SIZES[-1]:   # the blast throws the pilot out: only at the end
+		return ""
+	_key(true)
+	foe.global_position = me.global_position - me.global_basis.z * 90.0
+	await get_tree().create_timer(2.6).timeout
+	_key(false)
+	if ctl._detonates == 0:
+		return "K held to the end, and nothing blew"
+	await get_tree().create_timer(1.0).timeout
+	return ""
+
+
+func _danger_said() -> bool:
+	return ctl.walk_hud.run_drawn.size.x > 300.0
+
+
+## a flies nose first at b, gap metres between the hulls.
+func _ram_at(a: Node, b: Node, gap: float, speed: float, side: float) -> void:
+	_flying = true
+	var fwd: Vector3 = -a.global_basis.z
+	var edge: float = a.radius + b.radius + gap
+	b.global_position = a.global_position + fwd * edge
+	b.velocity = Vector3.ZERO
+	_run = {a: fwd * speed + a.global_basis.x * side, b: Vector3.ZERO}
+	for s in [a, b]:
+		s.ang_velocity = Vector3.ZERO
+
+
+## The other side: a spike comes at your ship.
+func _rammed(size: Vector2i) -> String:
+	foe.look_at_from_position(foe.global_position, me.global_position)
+	for e in [[5.0, 5.0, false], [16.0, 150.0, false], [16.0, 20.0, true]]:
+		_flying = true
+		var fwd: Vector3 = -foe.global_basis.z
+		foe.global_position = me.global_position - fwd * (me.radius + foe.radius + e[1])
+		_run = {foe: fwd * e[0], me: Vector3.ZERO}
+		await _frames(4)
+		_snap("rammed_%d_%d" % [e[0], e[1]], size)
+		if ctl._incoming.text.contains("RAM") != e[2]:
+			return "%d m/s from %d m off reads '%s' (%s)" % [e[0], e[1], ctl._incoming.text, ShipSystems.ram_ahead(foe, arena)]
+	var said := float(ctl._incoming.text.get_slice("   ", 1))
+	var t0 := Defs.game_time()
+	foe.set_meta("last_harm", "")
+	while not str(foe.get_meta("last_harm", "")).begins_with("rammed") and Defs.game_time() - t0 < 6.0:
+		await get_tree().physics_frame
+	var took := Defs.game_time() - t0
+	_flying = false
+	if absf(took - said) > 0.7:
+		return "said the ram comes in %.1f s, it took %.1f s" % [said, took]
+	for s in [me, foe]:
+		for i in s.hp.size():
+			s.hp[i] = s.max_hp[i]
+	return ""
