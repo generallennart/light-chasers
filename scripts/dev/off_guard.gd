@@ -102,6 +102,12 @@ func _check(ctl: Node, me: Node, foe: Node, seat: String, pid: int) -> String:
 	var plates: Array[Rect2] = ctl.hit_words.drawn
 	for a in plates.size():
 		_n["plate"] += 1
+		if not ctl.hit_words.drawn_own[a]:
+			# The target's words stay at the target, away from your own.
+			if ctl._volley_bar.is_visible_in_tree() and seat != "helm" and ctl._volley_bar.get_global_rect().grow(ctl.hit_words.BAR_FREE - 1.0).intersects(plates[a]):
+				return "the target's plate at %s is beside your weapon bar" % plates[a]
+			if not Clarity.bracket_now().grow(75.0).intersects(plates[a]):
+				return "the target's plate at %s has left the target at %s" % [plates[a], Clarity.bracket_now()]
 		for b in a:
 			if plates[a].intersects(plates[b]):
 				return "two plates lie on each other"

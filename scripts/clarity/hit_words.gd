@@ -9,12 +9,14 @@ const LIVE := 2.4      # s a row stays (game time)
 const FADE := 0.5      # its last part
 const ROWS := 3        # newest last; older ones give way
 const FS := 14
+const BAR_FREE := 70.0   # px round your weapon bar that no other ship's words enter
 const GAP := 12.0      # px between bracket and plate
 const MIN_R := 30.0    # px half size of a far ship's bracket
 
 var arena: Node
 var controller: Node
 var drawn: Array[Rect2] = []   # guard: this frame's plates
+var drawn_own: Array[bool] = []   # guard: is it about your own ship
 var _rows := {}        # ship id -> [[text, colour, born], ...]
 var _hits := {}        # ship id -> where it was hit, in the ship's own frame
 
@@ -55,6 +57,7 @@ func _process(_d: float) -> void:
 
 func _draw() -> void:
 	drawn.clear()
+	drawn_own.clear()
 	var now := Defs.game_time()
 	for id in _rows.keys():
 		var s = arena.ships.get(id)
@@ -67,7 +70,7 @@ func _draw() -> void:
 			continue
 		var box := _ship_box(s)
 		if box.has_area():
-			_draw_rows(box, rows, now, _shots_from_left(s, box))
+			_draw_rows(box, rows, now, _shots_from_left(s, box), s == Clarity.me_ship)
 
 
 ## Shots land on the side they come from: the plate prefers the other one, so
@@ -96,7 +99,7 @@ func _ship_box(s: Node) -> Rect2:
 	return Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
-func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool) -> void:
+func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool, own: bool) -> void:
 	var f := ThemeDB.fallback_font
 	var w := 0.0
 	for r in rows:
@@ -107,6 +110,10 @@ func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool) -> void:
 	if controller._markers.is_visible_in_tree():
 		others += controller._markers.off_drawn.map(func(d: Array) -> Rect2: return d[0])   # the off sign at the bracket
 		others.append(controller._markers.part_rect.grow(3.0))
+	if not own and Clarity.at_gun and controller._volley_bar.is_visible_in_tree():
+		# Your own ship's words stand beside your weapon bar: another ship's
+		# never come near it, or only the colour tells whose they are.
+		others.append(controller._volley_bar.get_global_rect().grow(BAR_FREE))
 	var at := place(box, sz, size, func(q: Rect2) -> bool: return Clarity.under_hud(q) or q.intersects(Clarity.own_ship_rect) or others.any(func(c: Rect2) -> bool: return c.intersects(q)), right_first)
 	var a := clampf((LIVE - (now - float(rows[-1][2]))) / FADE, 0.0, 1.0)
 	# The line to the ship, from the plate's near edge.
@@ -122,23 +129,26 @@ func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool) -> void:
 		draw_string(f, at.position + Vector2(7.0, 3.0 + (FS + 5.0) * (i + 1) - 5.0), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, FS, Color(r[1], k))
 	Clarity.add_mark(at)
 	drawn.append(at)
+	drawn_own.append(own)
 
 
-## Beside the bracket where nothing else stands: one side, the other, below, above;
+## Beside the bracket where nothing else stands: one side, the other, above, below;
 ## a ship that fills the screen gets them inside its bracket's lower edge.
 static func place(box: Rect2, sz: Vector2, view: Vector2, taken: Callable, right_first := true) -> Rect2:
 	var c := box.get_center()
-	var spots: Array[Vector2] = [
-		Vector2(box.end.x + GAP, c.y - sz.y * 0.5), Vector2(box.position.x - GAP - sz.x, c.y - sz.y * 0.5),
-		Vector2(c.x - sz.x * 0.5, box.end.y + GAP), Vector2(c.x - sz.x * 0.5, box.position.y - GAP - 22.0 - sz.y)]
+	var side: Array[Vector2] = [Vector2(box.end.x + GAP, c.y - sz.y * 0.5), Vector2(box.position.x - GAP - sz.x, c.y - sz.y * 0.5)]
 	if not right_first:
-		spots = [spots[1], spots[0], spots[2], spots[3]]
-	# All four taken (names, signs, keys): a step up or down at either side,
-	# then further out; the line still joins it to the ship.
-	for out_x: float in [0.0, 50.0, 110.0]:
+		side.reverse()
+	# At the ship, always: either side, a step up or down there (a sign or the
+	# TARGET PART words may hold the middle), a little further out; only then
+	# above or below.
+	var spots: Array[Vector2] = side.duplicate()
+	for out_x: float in [0.0, 50.0]:
 		for dy: float in [-34.0, 34.0, -68.0, 68.0, 0.0]:
-			for k in 2:
-				spots.append(spots[k] + Vector2(out_x if spots[k].x > c.x else -out_x, dy))
+			for q in side:
+				spots.append(q + Vector2(out_x if q.x > c.x else -out_x, dy))
+	spots.append(Vector2(c.x - sz.x * 0.5, box.position.y - GAP - 22.0 - sz.y))
+	spots.append(Vector2(c.x - sz.x * 0.5, box.end.y + GAP))
 	for p in spots:
 		var r := Rect2(p, sz)
 		if Rect2(Vector2.ZERO, view).grow(-6.0).encloses(r) and not taken.call(r):
