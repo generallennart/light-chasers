@@ -281,7 +281,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 	# Every key row gets a dark backing, so it reads over a white-hot star
 	# too (the travel row is also a size up: G found SHIFT/SPACE the most
 	# confusing part of v0.15).
-	var back := Rect2(x - 10.0, y - fs - 8.0, total - 12.0, fs + 18.0)
+	# total ends with the 22 px gap after the last words: 10 px stay on both sides.
+	var back := Rect2(x - 10.0, y - fs - 8.0, total - 2.0, fs + 18.0)
 	if big:
 		# Its real width now known: never over the seat line, another panel,
 		# a target window or your own ship (vision r5; 1280x720 laptops).
@@ -322,7 +323,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			for fi in forms.size():
 				var lp: Array = _row_parts(forms[fi], fs)
 				var lsx: float = lcx - float(lp[1]) / 2.0
-				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 12.0, back.size.y)
+				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 2.0, back.size.y)
 				if lsx >= 8.0 and lsx + float(lp[1]) <= vw - 8.0 and _row_free(lr):
 					y += lr.position.y - back.position.y
 					items = forms[fi]
@@ -344,7 +345,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 				for sx in xs:
 					if sx < 8.0 or sx + ftotal > vw - 8.0:
 						continue
-					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 12.0, back.size.y)
+					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 2.0, back.size.y)
 					if _row_free(r) and (off >= -60.0 or not Clarity.under_marks(r)):
 						_row_last = [fi, sx + ftotal / 2.0, r.position.y]
 						items = forms[fi]
@@ -368,7 +369,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			parts = np[0]
 			total = ntotal
 			x = nsx
-			back = Rect2(nsx - 10.0, back.position.y, ntotal - 12.0, back.size.y)
+			back = Rect2(nsx - 10.0, back.position.y, ntotal - 2.0, back.size.y)
 		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
 	# Every key row is a HUD block: the bar's pointing plate and world labels

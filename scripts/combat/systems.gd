@@ -696,7 +696,9 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		if tgt and tgt.alive and arena.same_system(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
 			best = "ship:%d" % tgt.ship_id
 	if best == "":
-		_label_to_crew(arena, s, "TRACTOR: nothing in reach (%d m)" % int(w.range))
+		# Only to the person who pressed: a bot's failed try, over and over,
+		# kept this line on the pilot's screen (QA r18b, 40 s).
+		_label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: nothing in reach (%d m)" % int(w.range))
 		return false
 	s.tractor_on = best
 	s.tractor_mod = i
@@ -1447,7 +1449,7 @@ static func _fight_why(s: Node, arena: Node) -> String:
 	var g = arena.get("galaxy")
 	if g and g.in_fight(s): out += "galaxy "
 	if out == "" and now < float(s.get_meta("fight_until", -1.0)):
-		out = "linger %.1fs " % (float(s.get_meta("fight_until", -1.0)) - now)   # FIGHT_LINGER after a cause
+		out = "linger %.1f s " % (float(s.get_meta("fight_until", -1.0)) - now)   # FIGHT_LINGER after a cause
 	return out
 
 
@@ -1726,6 +1728,21 @@ static func _label_to_crew(arena: Node, s: Node, text: String) -> void:
 				client_fx(arena, Fx.NOTICE, [text])
 			else:
 				arena.sys_fx.rpc_id(peer, Fx.NOTICE, [text])
+
+
+## The people at one seat of the ship. Bots have no screen: with a bot there,
+## nobody is told. Returns who was told (guard).
+static func _label_to_seat(arena: Node, s: Node, seat: String, text: String) -> Array:
+	var told := []
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		if c.get("ship", 0) == s.ship_id and c.get("seat", "") == seat and peer < 900:
+			told.append(peer)
+			if peer == arena.multiplayer.get_unique_id():
+				client_fx(arena, Fx.NOTICE, [text])
+			else:
+				arena.sys_fx.rpc_id(peer, Fx.NOTICE, [text])
+	return told
 
 
 # --- Client visuals -------------------------------------------------------------------------

@@ -810,6 +810,85 @@ func _make_ship(data: Dictionary) -> Node:
 	return ship
 
 
+const AUDIT_SIZES := [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]
+
+
+func _guard_hud_audit(fails: Array) -> void:
+	var pc = load("res://scripts/combat/player_controller.gd")
+	var wh = load("res://scripts/clarity/walk_hud.gd")
+	var gh = load("res://scripts/galaxy/galaxy_hud.gd")
+	var eh = load("res://scripts/economy/econ_hud.gd")
+	var src := func(p: String) -> String: return FileAccess.get_file_as_string("res://scripts/" + p)
+	var font: Font = ThemeDB.fallback_font
+	# 1: Tab info lines right of the ship plan; 11 and 12: galaxy map inside its panel.
+	if pc.info_x(271.0, 110.0, Rect2(16, 98, 276, 190)) < 292.0 or pc.info_x(20.0, 400.0, Rect2(16, 98, 276, 190)) != 20.0:
+		fails.append("Tab info lines run into the ship plan")
+	for vs: Vector2 in AUDIT_SIZES:
+		var fit: Vector2 = gh.map_fit(font, vs)
+		var foot: float = font.get_multiline_string_size(gh.MAP_FOOTER, HORIZONTAL_ALIGNMENT_LEFT, fit.x, 12).y
+		if fit.y < 8.0 + foot or vs.y * 0.5 + 20.0 + fit.x * 0.5 + fit.y > vs.y or fit.x < vs.y * 0.6:
+			fails.append("galaxy map footer hangs out of its panel at %s" % vs)
+	var ends := Vector2(350, 930)
+	for x in [360.0, 640.0, 925.0]:
+		var mx: float = gh.inside_x(x, 200.0, ends)
+		if mx - 100.0 < ends.x or mx + 100.0 > ends.y:
+			fails.append("galaxy map: system words run past the map edge")
+	if not src.call("galaxy/galaxy_hud.gd").contains("_ml_used.append(best.grow(2.0))"):
+		fails.append("system map: names must step off the YOU chip")
+	# 2: the cargo boxes ("+N" behind them) end inside the store plate.
+	if eh.STORE_W - 12.0 < 335.0 + 8 * 13.0 + 2.0 + font.get_string_size("+99", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x:
+		fails.append("cargo boxes stick out of the store plate")
+	# 3, 4, 8, 13, 14: margins, the OUTSIDE window, the spacewalk mark, the yard.
+	if not src.call("combat/pilot_hud.gd").contains("total - 2.0, fs + 18.0)") or src.call("combat/pilot_hud.gd").contains("total - 12.0"):
+		fails.append("key row: the same margin on both sides of its plate")
+	if not src.call("combat/player_controller.gd").contains("out.append(_window.get_global_rect()"):
+		fails.append("room labels must step off the OUTSIDE window")
+	if not src.call("combat/markers.gd").contains("label = \"YOUR SHIP %d m\""):
+		fails.append("spacewalk: your ship is named YOUR SHIP")
+	var keep_modal: Rect2 = Clarity.modal_rect
+	Clarity.modal_rect = Rect2(120, 40, 1040, 660)
+	if not Clarity.dialog_open() or not src.call("combat/player_controller.gd").contains("if Clarity.modal_rect.size.x > 0.0 or (Clarity.supply_in_bar"):
+		fails.append("shipyard open: key rows and seat line must hide")
+	Clarity.modal_rect = keep_modal
+	# 5: a fire starting never moves another prompt, with and without a fix row.
+	var fly := ["F", "fly the ship (BRIDGE)"]
+	var door := ["E", "open this door"]
+	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]
+	var fix := ["Hold R", "REPAIR the cockpit (40%)"]
+	for c in [[[fly, door], [fly, fire, door]], [[fly, fix, door], [fly, fire, door]], [[], [fire]]]:
+		var had: bool = c[0].any(func(a): return wh.is_fix_row(a[0]))
+		var after: Array = wh.place_danger(c[1], wh.danger_on_top(false, true, had))
+		for a in c[0]:
+			if a != fix and c[0].size() - c[0].find(a) != after.size() - after.find(a):
+				fails.append("a fire starting moved the prompt '%s'" % a[1])
+		if not after.has(fire):
+			fails.append("the fire prompt is missing")
+	if wh.is_danger_row(fix[1]) or wh.is_danger_row(fly[1]) or not wh.is_danger_row(fire[1]):
+		fails.append("only the fire prompt gets the amber plate")
+	# 6, 7: one wording for the part the pilot called, one title form.
+	for f in ["combat/target_view.gd", "combat/ship_panel.gd", "combat/markers.gd"]:
+		if not src.call(f).contains("Clarity.target_part_words(") or src.call(f).contains("Declared tile") or src.call(f).contains("\"TARGET: %s"):
+			fails.append("%s: TARGET PART: X, and TARGET without a colon" % f)
+	# 10: the lock label leaves the N free.
+	if not src.call("clarity/globe.gd").contains("LABEL_OFF_N if near_n"):
+		fails.append("globe: the LOCK label must step off the N")
+	# 7, 14, 15: number, space, unit, in every string a player can read.
+	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
+	var todo := ["res://scripts"]
+	while not todo.is_empty():
+		var dir: String = todo.pop_back()
+		if dir.ends_with("/dev"):
+			continue
+		for sub in DirAccess.get_directories_at(dir):
+			todo.append(dir + "/" + sub)
+		for f in DirAccess.get_files_at(dir):
+			if not f.ends_with(".gd"):
+				continue
+			for ln in FileAccess.get_file_as_string(dir + "/" + f).split("\n"):
+				if bad.search(ln) and not (ln.contains("print(") or ln.contains("near.append(") or ln.strip_edges().begins_with("#") or ln.contains("push_") or ln.contains("_check(")):
+					fails.append("%s: a number needs a space before its unit: %s" % [f, ln.strip_edges().left(90)])
+
+
 func _on_ship_destroyed(ship: Node) -> void:
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
 	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
@@ -961,11 +1040,19 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 	_place_avatar.rpc(peer, ship_id, local)
 
 
-func _kill(peer: int) -> void:
+## `cause`: why a crew member died on their own (not with their ship), as a
+## plain key the HUD's death head turns into words (HUD thread + vision,
+## 23 Dec): air, fire, room_hit, radiation, shot:PEER, suit_air,
+## outside_hit, pod_shot, pod_rock, pod_shield, pod_missed. "" = unknown:
+## the head then says only YOU DIED, never a guess. A ship death sets its
+## own cause after this.
+func _kill(peer: int, cause := "") -> void:
 	if storage:
 		storage.drop_hands(peer)   # what they carried is lost
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
+	if cause != "":
+		crew[peer]["cause"] = cause
 	crew[peer].ship = 0
 	crew[peer].seat = ""
 	crew[peer].walk = 0
@@ -1283,7 +1370,7 @@ func shoot_crew(target: int) -> void:
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
 		log_event("crew_killed", {"by": peer, "target": target})
-		_kill(target)
+		_kill(target, "shot:%d" % peer)
 	_sync_crew.rpc(crew)
 
 
@@ -1402,7 +1489,7 @@ func crew_impact(s: Node, module: int) -> void:
 			c.hp -= Defs.CREW_IMPACT_DAMAGE
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "impact", "target": peer})
-				_kill(peer)
+				_kill(peer, "room_hit")
 	_sync_crew.rpc(crew)
 
 
@@ -1436,7 +1523,7 @@ func _hurt_crew_inside(delta: float) -> void:
 			changed = true
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "hazard", "target": peer})
-				_kill(peer)
+				_kill(peer, Hazards.crew_death_cause(ships[c.walk], avatar_pos[peer][1]))
 	_crew_sync_clock += delta
 	if changed and _crew_sync_clock > 0.25:
 		_crew_sync_clock = 0.0
@@ -1594,12 +1681,12 @@ func eva_take_scrap() -> void:
 	_sync_crew.rpc(crew)
 
 
-func eva_dies(peer: int) -> void:
+func eva_dies(peer: int, cause := "") -> void:
 	evas.erase(peer)
 	var c = crew.get(peer)
 	if c:
 		c.erase("eva")
-		_kill(peer)
+		_kill(peer, cause)
 		_sync_crew.rpc(crew)
 
 
@@ -1867,7 +1954,7 @@ func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
 	var c = crew.get(peer)
 	if c:
 		c.erase("pod")
-		_kill(peer)
+		_kill(peer, {"shot_down": "pod_shot", "rock": "pod_rock", "shield": "pod_shield", "missed": "pod_missed"}.get(why, ""))
 		_sync_crew.rpc(crew)
 
 
@@ -3223,7 +3310,7 @@ func point_defense(ship: Node, module: int) -> float:
 			pod.hp -= dmg
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
-		eva_dies(suit)
+		eva_dies(suit, "outside_hit")
 	_tracer_fx.rpc(origin, at)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
@@ -4166,6 +4253,61 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 ## and is fully lit after the rise; in a fight it goes straight on.
 ## QA r15 guard: a breach a step away (not in reach) outranks a part repair
 ## in the R row; in reach the progress row speaks; none far away.
+## HUD death head (23 Dec): a crew-only death keeps its cause on record,
+## through the real paths (fire / thin air tick, a hit on your room, suit air).
+func _crew_test_death_cause(own: Node, fails: Array) -> void:
+	var saved_c: Dictionary = crew[1].duplicate(true)
+	var saved_a = avatar_pos.get(1)
+	var saved_f: Dictionary = own.fires
+	var saved_air: Dictionary = own.air
+	var t0 := Vector3i(-999, 0, 0)
+	for t: Vector3i in Interior.tiles(own):
+		if Interior.walkable(own, t) and not Interior.severed(own, t) and own.cell_owner.has(t):
+			t0 = t
+			break
+	if t0.x == -999:
+		fails.append("death cause: no walkable tile to stand on")
+		return
+	var put := func():
+		crew[1] = saved_c.duplicate(true)
+		crew[1].walk = own.ship_id
+		crew[1].ship = own.ship_id
+		crew[1].dead = 0.0
+		crew[1].hp = 0.01
+		crew[1].erase("covered")
+		avatar_pos[1] = [own.ship_id, Interior.tile_center(t0), 0.0, ""]
+	var cases := {"fire": {t0: 1.0}, "air": {}}
+	for want in cases:
+		put.call()
+		own.fires = cases[want]
+		var a2: Dictionary = saved_air.duplicate()
+		a2[t0] = 100.0 if want == "fire" else 0.0
+		own.air = a2
+		_hurt_crew_inside(0.5)
+		if crew[1].get("cause", "") != want or crew[1].dead <= 0.0:
+			fails.append("death cause: died in %s, record says '%s'" % [want, crew[1].get("cause", "")])
+	own.fires = saved_f
+	own.air = saved_air
+	put.call()
+	crew_impact(own, own.cell_owner[t0])
+	if crew[1].get("cause", "") != "room_hit":
+		fails.append("death cause: a hit on your room left '%s'" % crew[1].get("cause", ""))
+	# A death with no known cause must clear the last one (never a stale word).
+	_kill(1)
+	if crew[1].has("cause"):
+		fails.append("death cause: an unknown death kept the last cause")
+	put.call()
+	crew[1]["eva"] = true
+	eva_dies(1, "suit_air")
+	if crew[1].get("cause", "") != "suit_air":
+		fails.append("death cause: suit air death not recorded")
+	crew[1] = saved_c
+	if saved_a != null:
+		avatar_pos[1] = saved_a
+	else:
+		avatar_pos.erase(1)
+
+
 func _crew_test_near_hazard(own: Node, fails: Array) -> void:
 	var saved_b: Dictionary = own.breaches
 	var saved_f: Dictionary = own.fires
@@ -4343,6 +4485,7 @@ func _run_crew_test() -> void:
 	_crew_test_near_hazard(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
+	_crew_test_death_cause(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
@@ -5117,6 +5260,72 @@ func _run_crew_test() -> void:
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
 			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
+	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
+	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
+		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":
+			fails.append("death screen: no words for the crew death '%s'" % k23)
+	if pcs16.death_head(true, pcs16.crew_death_words("shot:1", "RED Dana")) != "YOU DIED: shot by RED Dana" \
+			or pcs16.death_head(true, pcs16.crew_death_words("air")) != "YOU DIED: ran out of air" \
+			or pcs16.crew_death("") or pcs16.crew_death("Laser S from Dart") or not pc15.contains("if record != \"\" else \"\""):
+		fails.append("death screen: a crew death reads YOU DIED: <cause>, or only YOU DIED with none on record")
+	if pcs16.notice_below(130.0, 300.0, 600.0, 52.0, Rect2(300, 130, 680, 80)) < 210.0 or pcs16.notice_below(40.0, 300.0, 600.0, 52.0, Rect2()) != 40.0 \
+			or not pc15.contains("Net.quiet_rect())\n"):
+		fails.append("notice: below HOST NOT RESPONDING, never on it")
+	# Guard (HUD thread, QA r18b): empty guns never read as a full bar.
+	var os18 = null
+	for sid in ships:
+		if ships[sid].alive and range(ships[sid].types.size()).any(func(g): return ships[sid].hp[g] > 0.0 and ships[sid].seat_of[g] != "" and Defs.MODULES[ships[sid].types[g]].has("weapon") and Supply.shots_left(ships[sid], g).y > 0):
+			os18 = ships[sid]
+			break
+	if os18 == null:
+		fails.append("crew volleys guard: no ship with a gun that needs a store to test on")
+	else:
+		var keep18: PackedFloat32Array = PackedFloat32Array(os18.store)
+		var tested18 := 0
+		for k18 in os18.store.size():
+			os18.store[k18] = os18.store_max[k18]   # full, whatever the tests before spent
+		for q18 in os18.seats():
+			var needs18 := false
+			for g18 in os18.types.size():
+				if ControlLinks.gun_seat(os18, g18, os18.control_guns) == q18 and Defs.MODULES[os18.types[g18]].has("weapon") and Supply.shots_left(os18, g18).y > 0:
+					needs18 = true
+			if not needs18 or vbs16.seat_out(os18, q18) != "":
+				continue
+			tested18 += 1
+			for k18 in os18.store.size():
+				os18.store[k18] = 0.0
+			if not vbs16.seat_out(os18, q18) in ["NO BATTERY", "NO SHELLS", "NO MISSILES"]:
+				fails.append("crew volleys: seat %s with empty stores must say so, not show a full bar" % q18)
+			for k18 in os18.store.size():
+				os18.store[k18] = os18.store_max[k18]
+		for k18 in os18.store.size():
+			os18.store[k18] = keep18[k18]
+		if tested18 == 0 or not FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd").contains("seat_full_charge(st) if out == \"\" else 0.0"):
+			fails.append("crew volleys: the strip must read seat_out (seats tested: %d)" % tested18)
+		# A bot's failed tractor try tells nobody; a person at the seat is told.
+		var seat18 := "guard_seat"
+		if not ShipSystems._label_to_seat(self, os18, seat18, "GUARD").is_empty():
+			fails.append("tractor notice: an empty or bot seat must tell nobody")
+		var me18 := multiplayer.get_unique_id()
+		if crew.has(me18):
+			var was18 := [crew[me18].get("ship", 0), crew[me18].get("seat", "")]
+			crew[me18]["ship"] = os18.ship_id
+			crew[me18]["seat"] = seat18
+			if ShipSystems._label_to_seat(self, os18, seat18, "GUARD") != [me18]:
+				fails.append("tractor notice: the person at the tractor must be told")
+			crew[me18]["ship"] = was18[0]
+			crew[me18]["seat"] = was18[1]
+	var sys18: String = FileAccess.get_file_as_string("res://scripts/combat/systems.gd")
+	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
+		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
+	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
+	if not sv18.contains("_mark_label(font, p, r, \"FIRING AT YOU\""):
+		fails.append("FIRING AT YOU: placed clear of the TARGET name")
+	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
+		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
+	# Guards (HUD thread, audit 23 Dec): the 15 faults of the audit sheet, at
+	# the four sizes it was shot at.
+	_guard_hud_audit(fails)
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	# Guard (HUD thread, QA r18): the greyed boost reasons stay on one line.
 	for why18 in ["not while a jump charges", "not while cruising", "not while docked"]:
@@ -5152,6 +5361,10 @@ func _dev_hatch(sh: Node, peer: int) -> void:
 
 
 func _take_screenshots(prefix: String) -> void:
+	var shot_died := ""
+	for sa in OS.get_cmdline_user_args():
+		if sa.begins_with("--shot-died="):
+			shot_died = sa.trim_prefix("--shot-died=")
 	# Optional: --view=N (Clarity view), --seat=gun1, --mouse=x,y, --f=F3F4 toggles.
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--view="):
@@ -5408,6 +5621,8 @@ func _take_screenshots(prefix: String) -> void:
 					for hi in hs.hp.size():
 						hs.hp[hi] = 0.0
 					hs._check_destroyed(self)
+				elif shot_died != "":
+					_kill(me, shot_died)   # dev still: --shot-died=KEY (crew death causes)
 				elif "--shot-dead" in OS.get_cmdline_user_args():
 					# Death view test: the nearest enemy "killed" us.
 					var foe := _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)

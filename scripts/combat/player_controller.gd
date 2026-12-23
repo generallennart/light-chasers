@@ -1116,6 +1116,9 @@ func _process(delta: float) -> void:
 		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
 		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
 			_notice.offset_top = ti.end.y + 6.0
+	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
+	if _notice.text != "":
+		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
 		Clarity.notice_frame = Engine.get_process_frames()
@@ -1238,6 +1241,10 @@ func _process(delta: float) -> void:
 			_hud.custom_minimum_size.x = 0.0
 		_hud.size = Vector2.ZERO
 	_fit_left_column()
+	# On Tab the ship plan stands in the globe's place and is wider: the info
+	# lines beside it start right of it (audit 23 Dec: "Power Core O|Heading").
+	if own_panel != null and own_panel.over_globe() > 0.0:
+		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size))
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
@@ -2055,8 +2062,8 @@ func _controls_text() -> String:
 		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
 		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
 		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
-		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
-		"Chase view: Alt frees the mouse, click a tile on the target panel to declare it",
+		"Gunner in the split view: point at an enemy tile, click fires there, right click makes it the TARGET PART for the crew",
+		"Chase view: Alt frees the mouse, click a part on the target panel: it is the TARGET PART",
 		"{man}  leave the seat: walk inside, {use} use / carry power, hold {fix} fix, {man} at another station mans it",
 		"V or middle mouse ping   Wheel zoom",
 	]))
@@ -2363,9 +2370,13 @@ func _update_dead_view(me: Dictionary) -> void:
 			break
 	var ship_lives: bool = home != null
 	var how := _respawn_how(false, null)
-	var head := death_head(false, _death_cause(me))
+	# With no record and your ship alive the head says only YOU DIED: the
+	# last ship that shot at you is a guess (vision 2026-12-23).
+	var record := str(me.get("cause", ""))
+	var own := crew_death(record)
+	var head := death_head(own, _death_cause(me))
 	if ship_lives:
-		head = death_head(true, _death_cause(me)) + "   " + home.display_name() + " flies on"
+		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
 		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else ("Back aboard in %d s" if not arena.economy else how)
 	_hud.text = (head + "\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
 	# A big panel (shipyard) over the screen: the header moves below it.
@@ -2403,6 +2414,34 @@ static func death_cause(cause: String, killer := "") -> String:
 	return c
 
 
+## Vision's words for a death that was only yours (2026-12-23); the keys are
+## what arena._kill records. A shot also has a name: "shot:PEER".
+const CREW_DEATHS := {
+	"air": "ran out of air",
+	"fire": "burned in a fire",
+	"suit_air": "suit air ran out",
+	"outside_hit": "hit outside the ship",
+	"room_hit": "your room was hit",
+	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
+	"pod_shot": "your boarding pod was shot down",
+	"pod_rock": "your boarding pod hit a rock",
+	"pod_shield": "your boarding pod hit a shield",
+	"pod_missed": "your boarding pod missed and was lost",
+}
+
+
+## A record of your own death, not of your ship's: the head says YOU DIED.
+static func crew_death(cause: String) -> bool:
+	return CREW_DEATHS.has(cause) or cause.begins_with("shot:")
+
+
+## `shooter` = side word and name of who shot you, "" when they have left.
+static func crew_death_words(cause: String, shooter := "") -> String:
+	if cause.begins_with("shot:"):
+		return ("shot by " + shooter) if shooter != "" else "shot"
+	return str(CREW_DEATHS.get(cause, ""))
+
+
 ## The head line of every death screen: what happened and why.
 static func death_head(ship_lives: bool, why: String) -> String:
 	var head := "YOU DIED" if ship_lives else "YOUR SHIP WAS DESTROYED"
@@ -2411,6 +2450,8 @@ static func death_head(ship_lives: bool, why: String) -> String:
 
 func _death_cause(me: Dictionary) -> String:
 	var cause := str(me.get("cause", ""))
+	if crew_death(cause):
+		return crew_death_words(cause, _shooter_name(cause, me))
 	var killer: Node = null
 	# The last shooter counts only for a weapon death (or none on record):
 	# after a fight, a star must not be blamed on the last pirate.
@@ -2419,8 +2460,29 @@ func _death_cause(me: Dictionary) -> String:
 	return death_cause(cause, _side_name(killer, me) if killer else "")
 
 
+## "RED Dana" for the crew member who shot you, "" if they are gone.
+func _shooter_name(cause: String, me: Dictionary) -> String:
+	var peer := int(cause.get_slice(":", 1))
+	if not cause.begins_with("shot:") or not Net.players.has(peer) or not arena.crew.has(peer):
+		return ""
+	var t := int(arena.crew[peer].get("team", 0))
+	return "%s %s" % ["ally" if t == int(me.get("team", -1)) else str(Clarity.TEAM_NAMES[t % 4]), str(Net.players[peer])]
+
+
 static func incoming_shown(dead: bool, text: String) -> String:
 	return "" if dead else text
+
+
+## Left edge of the Tab info lines (three rows from top y): right of the ship plan.
+static func info_x(x: float, y: float, plan: Rect2) -> float:
+	return maxf(x, plan.end.x + 14.0) if plan.grow(4.0).intersects(Rect2(x, y - 16.0, 380.0, 66.0)) else x
+
+
+## The notice's top, moved below `block` when it would touch it.
+static func notice_below(top: float, x: float, w: float, h: float, block: Rect2) -> float:
+	if block.size.x > 0.0 and block.grow(6.0).intersects(Rect2(x, top, w, h)):
+		return block.end.y + 8.0
+	return top
 
 
 ## Where the INCOMING line goes: centred at its usual height; when a window
@@ -2694,13 +2756,14 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		lines.append("Right click: lock on   click: volley")
 	elif Clarity.split():
-		lines.append("Point at an enemy tile: click fires, right click declares it")
+		lines.append("Point at an enemy tile: click fires, right click makes it the TARGET PART")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
 	if Clarity.compact() and (_split_on() or Clarity.gun_pov):
 		# The ship bar names ship and seat and carries these keys as caps on
 		# its top line: no floating seat line (vision batch 3 B).
-		if Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open):
+		# Under the shipyard or trade panel the bar hides: no seat line either.
+		if Clarity.modal_rect.size.x > 0.0 or (Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open)):
 			return ""
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
 		return Keybinds.fmt("%s   %s   {man} leave seat   %sTab info   F1 help%s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   "),
@@ -3340,6 +3403,10 @@ func _publish_hud_blocks() -> void:
 		out.append(Clarity.status_block)
 	else:
 		Clarity.status_block = Rect2()
+	# The OUTSIDE window on foot: room labels step off it (audit 23 Dec: it
+	# cut the top off "FIRE: hold R").
+	if _window and _window.is_visible_in_tree():
+		out.append(_window.get_global_rect().grow(4.0))
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.
