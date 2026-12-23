@@ -915,6 +915,76 @@ static func _on_edge(b: Node, local: Vector3) -> bool:
 	return false
 
 
+# --- Test: --vault-hole-test: a hole you made is a way out for a Core on foot --------
+# (vision 23 Dec: a floor tile beside a hole counts as an outer room)
+
+func run_vault_hole_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	await get_tree().create_timer(3.0).timeout
+	const THIEF := 950
+	var b := home_base(1)
+	var fail := func(why: String):
+		print("VAULT HOLE TEST FAILED: ", why)
+		get_tree().quit(1)
+	# A room in the middle of the Outpost: floor on all four sides, and one of
+	# them a room whose own neighbours are no way out either.
+	var all: Dictionary = ShipInterior.tiles(b)
+	var sides: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+	var stand := Vector3i.ZERO
+	var beside := -1
+	for tile: Vector3i in all:
+		if not ShipInterior.walkable(b, tile) or not sides.all(func(d): return all.has(tile + d)):
+			continue
+		for d in sides:
+			var i: int = all[tile + d][0]
+			if i != all[tile][0] and i != vault_index(b) and not Defs.family(b.types[i]) in ["reactor", "vault"]:
+				stand = tile
+				beside = i
+		if beside >= 0:
+			break
+	if beside < 0:
+		fail.call("no inner room found in the Outpost")
+		return
+	arena.crew[THIEF] = {"team": 0, "ship": 0, "seat": "", "walk": 0, "home": -1, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var spot: Vector3 = ShipInterior.tile_center(stand)
+	var ship = arena.ships[arena.spawn_ship_at(0, "Ranger", DesignLib.get_design("Ranger"), b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, galaxy.ship_system(b))]
+	var c: Dictionary = cores[1]
+	# One second with the thief standing there; "" while the Core stays on foot.
+	var wait := func() -> String:
+		for _k in 20:
+			arena.crew[THIEF].hp = Defs.CREW_HP   # an Outpost's crew may shoot at it
+			arena.crew[THIEF].dead = 0.0
+			arena._put_on_foot(THIEF, b.ship_id, spot)
+			ship.global_position = b.global_position + Vector3(0, b.radius + 60.0, 0)
+			await get_tree().physics_frame
+		return "" if c.state == "on_foot" else str(c.state)
+	c.state = "on_foot"
+	c.was = "home"
+	c.peer = THIEF
+	c.base = b.ship_id
+	var got: String = await wait.call()
+	if got != "":
+		fail.call("an inner room with floor all round let the Core out (%s)" % got)
+		return
+	b.hp[beside] = 0.0
+	got = await wait.call()
+	if got != "":
+		fail.call("a broken room is no hole, and the Core got out beside it (%s)" % got)
+		return
+	b.ghost[beside] = 1
+	b._mark_lost(beside)
+	if not ShipInterior.part_severed(b, beside):
+		fail.call("the test made no hole")
+		return
+	got = await wait.call()
+	if got != "carried" or int(c.carrier) != ship.ship_id:
+		fail.call("beside the hole the Core is '%s', not aboard the thief's ship" % ("on_foot" if got == "" else got))
+		return
+	print("vault hole: %s beside %s, whole and broken keep the Core in, the hole lets it out" % [stand, b.types[beside]])
+	print("VAULT HOLE TEST PASSED")
+	get_tree().quit(0)
+
+
 func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	var c: Dictionary = cores[t]
 	if c.state == "broken":
