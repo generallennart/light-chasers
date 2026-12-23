@@ -89,6 +89,19 @@ static func ammo_kind(type: String) -> String:
 	return ""
 
 
+## What part type is out of when its store is empty, as the bars say it after
+## NO and LOW: "battery", "missiles", "bombs", "shells"; "" = needs no store.
+static func store_word(type: String) -> String:
+	match kind(type):
+		"energy": return "battery"
+		"ammo":
+			if is_warhead(type):
+				return "warheads"
+			var f := Defs.family(type)
+			return "bombs" if f in ["firebomb", "breachbomb"] else ("missiles" if ammo_kind(type) == "rocket" else "shells")
+	return ""
+
+
 ## Capacity of part type: segments or rounds (0 = no store).
 static func capacity(type: String) -> float:
 	var def: Dictionary = Defs.MODULES.get(type, {})
@@ -208,6 +221,8 @@ static func touching(s: Node, a: int, b: int) -> bool:
 
 
 static func can_fire(s: Node, i: int) -> bool:
+	if FabGear.armed(s, i):
+		return true   # its dense shells lie beside the magazine
 	var src := source_of(s, i)
 	if src < 0:
 		return false

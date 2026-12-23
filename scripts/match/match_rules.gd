@@ -2751,7 +2751,10 @@ func _base_falls() -> String:
 	if (cores[1].pos as Vector3).distance_to(vault_at) > 50.0:
 		return "its Core lies %.0f m from the vault" % (cores[1].pos as Vector3).distance_to(vault_at)
 	arena.crew[1] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "home": -1, "hp": Defs.CREW_HP, "dead": 0.3}
-	await get_tree().create_timer(3.0).timeout
+	for _i in 15:   # outside a fight coming back takes 10 s
+		await get_tree().create_timer(1.0).timeout
+		if not arena.crew.has(1) or float(arena.crew[1].get("dead", 0.0)) <= 0.0:
+			break
 	var c: Dictionary = arena.crew.get(1, {})
 	arena.crew.erase(1)
 	if out.has(1) or winner != -2:

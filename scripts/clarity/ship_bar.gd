@@ -281,7 +281,7 @@ func _collect() -> void:
 		var key := _group_key(i)
 		if not groups.has(key):
 			groups[key] = {"key": key, "name": _group_name(key, t), "icon": RoomArt.icon_name(t), "parts": [], "pips": [],
-				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
+				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "zap": 0, "off_s": 0, "off_by": "", "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
 			keys.append(key)
 		var g: Dictionary = groups[key]
 		g.parts.append(i)
@@ -293,24 +293,28 @@ func _collect() -> void:
 			g.gone += 1
 		elif frac <= 0.0:
 			g.broken += 1
-		elif not s.is_online(i):
+		elif not foreign and ShipSystems.probed(s, i):
+			g["probes"] = int(g.get("probes", 0)) + 1
+		if not gone and frac > 0.0 and not s.is_online(i):
 			g.off += 1
 			var why := _why_off(i)
-			if why in ["ION HIT", "HACKED"]:
+			if why in ["OFF", "HACKED"]:
 				g.zap += 1
-				g.why = why
+				if ShipSystems.off_secs(s, i) >= g.off_s:
+					g.why = why
+					g.off_s = ShipSystems.off_secs(s, i)
+					g.off_by = "" if foreign or why == "HACKED" else ShipSystems.off_cause(s, i)
 			elif g.zap == 0:
 				g.why = why
 		if not foreign and not gone and SupplyBars.has_api():
 			var kind: String = SupplyBars._systems.call("supply_kind", s, i)
 			if kind != "":
 				var v: Vector2i = SupplyBars._systems.call("shots_left", s, i)
-				var ak: String = Supply.ammo_kind(t)
-				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("warheads" if Supply.is_warhead(t) else "missiles" if ak == "rocket" else "shells")])
+				g.supply.append([v.x if frac > 0.0 else -1, v.y, Supply.store_word(t)])
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
-		"by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
+		"by": "", "you": false, "off": 0, "zap": 0, "off_s": 0, "off_by": "", "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
@@ -368,11 +372,15 @@ func _collect() -> void:
 				for i in tmap.get(t, []):
 					thin[i] = minf(float(thin.get(i, 100.0)), a)
 	for g in _sys:
+		if str(g.key) == Fabricator.PART and not foreign:
+			g["job"] = Fabricator.bar(s, g.parts)
 		g["low"] = SupplyBars.row_low(g.supply) if not g.supply.is_empty() else 0
 		g["air"] = 100.0
 		if g.has("seat"):
 			for i in g.parts:
 				g["air"] = minf(float(g.air), float(thin.get(i, 100.0)))
+		# A beam array that shut down stays down until somebody cools it by hand.
+		g["hot"] = s.array_locked and not foreign and g.parts.any(func(i): return s.types[i] == "aperture" and s.hp[i] > 0.0)
 		g["state"] = _state(g)
 		g["word"] = _trouble_word(g)
 		# Star heat on a shield arc (weapons' sun shield; clarity's words):
@@ -495,7 +503,7 @@ func _state(g: Dictionary) -> int:
 		return 4
 	if g.breaches > 0:
 		return 3
-	if g.broken > 0 or g.gone > 0 or g.low == 2:
+	if g.broken > 0 or g.gone > 0 or g.low == 2 or g.get("hot", false) or int(g.get("probes", 0)) > 0:
 		return 2
 	if float(g.get("air", 100.0)) < 5.0:
 		return 2
@@ -518,13 +526,40 @@ func _seat_lost(s: Node, seat: String) -> bool:
 	return any
 
 
+## The row's word for parts a hit switched off: "OFF 4 s · EMP", or "1 of 8
+## OFF 3 s" when only some are (the plate then has the cause: a row of numbers
+## and words was too much, vision). The cause is for your own ship only: it
+## tells the crew that repair does not help.
+static func off_row(word: String, k: int, n: int, secs: int, by: String) -> String:
+	var t := ("%d of %d %s" % [k, n, word]) if k < n else word
+	if secs <= 0:
+		return t
+	return "%s %d s%s" % [t, secs, "" if by == "" or k < n else " · " + by]
+
+
+## The bomb ward's line on the pointing plate, from ShipSystems.ward_state.
+static func ward_words(ws: Array) -> String:
+	if ws[1] == 0:
+		return ""
+	if ws[0] == 0:
+		return "BACK IN %d s" % ws[2]
+	var more := "" if ws[0] == ws[1] else ", the next one back in %d s" % ws[2]
+	return ("READY" if ws[1] == 1 else "%d of %d READY" % [ws[0], ws[1]]) + more + ": stops a fire or breach bomb"
+
+
+## The same, in a sentence, on the pointing plate.
+static func off_plate(k: int, n: int, secs: int, by: String) -> String:
+	return "%sOFF for %d s%s: back by itself, nothing to repair" % ["%d of %d " % [k, n] if n > 1 else "", secs, "" if by == "" else " (%s)" % by]
+
+
 ## Why a working part is switched off, in a word or two.
 func _why_off(i: int) -> String:
-	if i < _ship.ion_t.size() and _ship.ion_t[i] > 0.0:
-		return "ION HIT"
-	if not _ship.hacks.is_empty() and ShipSystems.hacked(_ship, i):
-		return "HACKED"
-	return "NO PILOT" if not _ship.helm_manned else "NO CREW"
+	if ShipSystems.disabled(_ship, i):
+		return ShipSystems.off_word(_ship, i)
+	# A pilot flies; a gun has a gunner and a shield nobody (vision, 23 Dec):
+	# only the pilot's own station is short of a pilot. Why a crewless ship's
+	# other rooms stand still is on the pointing plate.
+	return "NO PILOT" if _ship.types[i] in Defs.BRAINS and not _ship.helm_manned else "NO CREW"
 
 
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
@@ -544,6 +579,8 @@ func _trouble_word(g: Dictionary) -> String:
 		return "LOST"
 	if float(g.get("air", 100.0)) < 5.0:
 		return "NO AIR"
+	if g.get("hot", false):
+		return "OVERHEATED"
 	if g.low == 2:
 		return _empty_word(g)
 	if float(g.get("air", 100.0)) < 30.0:
@@ -552,6 +589,8 @@ func _trouble_word(g: Dictionary) -> String:
 		return g.why
 	if g.zap > 0:
 		return g.why   # one of several: the row adds how many
+	if int(g.get("probes", 0)) > 0:
+		return "PROBE"   # it works now, and goes off again until somebody tears it off
 	if g.low == 1:
 		# LOW what (vision r12): the same noun as the NO ... word.
 		for p in g.supply:
@@ -638,7 +677,7 @@ func _row_need(g: Dictionary) -> float:
 
 
 func _is_main(g: Dictionary) -> bool:
-	return _is_core(g) or g.word != ""
+	return _is_core(g) or g.word != "" or str(g.get("job", {}).get("word", "")) != ""   # a running job shows its seconds
 
 
 # --- Layout ----------------------------------------------------------------------
@@ -1031,6 +1070,15 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 	for f in g.pips:
 		worst = minf(worst, maxf(f, 0.0))
 	var col := OK if g.state == 0 else _ramp(worst)
+	var fill := maxf(worst, 0.08)
+	if g.key == "ward":
+		# Its line is how ready it is, not its health (damage that matters
+		# gives it a named row): full = stops the next bomb, a dim icon over a
+		# line that fills = coming back (vision, 23 Dec).
+		var ws := ShipSystems.ward_state(_ship)
+		if ws[1] > 0 and ws[0] == 0:
+			fill = maxf(ws[3], 0.04)
+			col = Color(col, 0.45)
 	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
 	draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
 	if hot:
@@ -1038,7 +1086,7 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
 	var br := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
 	draw_rect(br, Color(0, 0, 0, 0.9))
-	draw_rect(Rect2(br.position, Vector2(br.size.x * maxf(worst, 0.08), 3.0)), col)
+	draw_rect(Rect2(br.position, Vector2(br.size.x * fill, 3.0)), Color(col, 1.0))
 
 
 func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := false) -> void:
@@ -1059,7 +1107,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if dead:
 		col = Color(0.6, 0.6, 0.65)
 	# A row lost outright is the worst state and reads at least as loud as
-	# LOST 1/2 (QA r13: the grey LOST chip looked calmest).
+	# 1 of 2 LOST (QA r13: the grey LOST chip looked calmest).
 	var loud := st >= 2
 	# Urgency reads by fill and shape, not hue alone (QA r11, vision):
 	# 3 = fire / breach: the whole row filled, thick frame;
@@ -1132,17 +1180,19 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var hx := tx
 	if g.word != "":
 		# Trouble, always in this spot and this form: FIRE, BREACH, BROKEN,
-		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
+		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, OFF 4 s · EMP, HACKED.
 		var word: String = g.word
 		var waits: bool = g.has("line") and int(g.line.n) > 0 and g.broken + g.gone == n
 		if waits:
 			pass   # all of them: the room goes to the people it keeps waiting
 		elif word == "BROKEN" and n > 1:
-			word = "BROKEN %d/%d" % [g.broken, n]
+			word = "BROKEN" if g.broken == n else "%d of %d BROKEN" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
-			word = "LOST %d/%d" % [g.gone, n]
-		elif word in ["ION HIT", "HACKED"] and g.zap < n:
-			word = "%s %d/%d" % [word, g.zap, n]
+			word = "%d of %d LOST" % [g.gone, n]
+		elif word == "PROBE":
+			word = Keybinds.fmt("PROBE: hold {fix}")
+		elif word in ["OFF", "HACKED"]:
+			word = off_row(word, g.zap, n, g.off_s, g.off_by)
 		var wc := Color.WHITE if st >= 3 else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
@@ -1155,6 +1205,20 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		var wfs := 10 if f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= line2_right - hx - 2.0 else 9
 		_txt(Vector2(hx, py + 9.0), word, wfs, wc)
 		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, wfs).x + 4.0
+	elif str(g.get("job", {}).get("word", "")) != "":
+		# The fabricator: seconds and a filling bar, then READY on a pale
+		# plate, so somebody comes back for what lies there.
+		var jw: String = g.job.word
+		var jr := Rect2(hx, py - 2.0, line2_right - hx - 2.0, 12.0)
+		if jw == "READY":
+			draw_rect(jr, PALE)
+			draw_string(f, jr.position + Vector2(4.0, 10.0), jw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK)
+		else:
+			_txt(Vector2(hx, py + 8.0), jw, 10, Color.WHITE)
+			var jb := Rect2(hx + 28.0, py, maxf(10.0, line2_right - hx - 30.0), 8.0)
+			draw_rect(jb, Color(0, 0, 0, 0.9))
+			draw_rect(Rect2(jb.position, Vector2(jb.size.x * float(g.job.frac), jb.size.y)), OK)
+			draw_rect(jb, Color(1, 1, 1, 0.5), false, 1.0)
 	elif n > 0 and n <= 4:
 		for k in n:
 			var pr := Rect2(hx, py, 9.0, 8.0)   # a block, like the supply blocks
@@ -1180,7 +1244,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			draw_rect(Rect2(lr.position, Vector2(lr.size.x * g.line.frac, lr.size.y)), OK)
 	if not g.supply.is_empty() and line2_right - hx > 30.0:
 		_draw_supply(Rect2(hx + 5.0, py - 1.0, line2_right - hx - 5.0, 10.0), g, pulse)
-	elif not g.supply.is_empty() and int(g.get("sun", 0)) > 0 and _row_tag(g) == "":
+	elif not g.supply.is_empty() and (int(g.get("sun", 0)) > 0 or g.off_s > 0) and _row_tag(g) == "":
 		# Sun heat fills line 2: the battery gauge moves up beside the name
 		# instead of vanishing (vision r4), it is what keeps the arc alive.
 		var nw: float = f.get_string_size(_row_text(g), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
@@ -1232,6 +1296,13 @@ func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 		draw_rect(Rect2(x0 - 2.0, r.position.y - 1.0, x - x0 + 2.0, r.size.y + 2.0), Color(1, 1, 1, 0.4 + 0.6 * pulse), false, 1.5)
 
 
+## Read when drawn, never cached: it clears the moment the builder closes.
+func designing(e: Dictionary) -> bool:
+	if e.bot or e.foe:
+		return false
+	return controller.designing if e.you else bool(arena.crew.get(e.peer, {}).get("designing", false))
+
+
 func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var team_col: Color = Clarity.glow(_ship.team if not e.foe else (1 - _ship.team if _ship.team < 2 else 0))
 	var gone: bool = e.get("dead", false)
@@ -1269,7 +1340,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.has("air"):
 		Outside.helmet(self, Vector2(r.end.x - 13.0, r.position.y + 9.0), 4.5)
 	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2 - (18.0 if e.has("air") else 0.0)), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
-	var where: String = e.where if e.where != "" else "ABOARD"
+	var where: String = e.where if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.job != "" and e.seat == "":
@@ -1282,6 +1353,12 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = word if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
+	if designing(e):
+		# In the builder over the match: aboard, but not at the controls.
+		low = "%s · designing" % where
+		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
+			low = "designing"
+		lc = WARN
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 	if e.get("stuck", false):
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
@@ -1376,14 +1453,14 @@ func _deck_word(t) -> String:
 
 
 ## What is empty, by name (vision r12: "EMPTY must say what is empty"):
-## NO MISSILES, NO SHELLS, NO BATTERY; with "1/6" when only some of the
+## NO MISSILES, NO SHELLS, NO BATTERY; with "1 of 6" in front when only some of the
 ## row's stores of that kind are out. The plate says the same words.
 func _empty_word(g: Dictionary) -> String:
-	for what: String in ["missiles", "warheads", "shells", "battery"]:
+	for what: String in ["missiles", "warheads", "bombs", "shells", "battery"]:
 		var c := _supply_count(g, what)
 		if c[2] > 0:
 			var w: String = "NO " + str(what).to_upper()
-			return w if c[2] == c[3] else "%s %d/%d" % [w, c[2], c[3]]
+			return w if c[2] == c[3] else "%d of %d %s" % [c[2], c[3], w]
 	return "EMPTY"
 
 
@@ -1485,6 +1562,10 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
 	if g.broken > 0:
 		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if int(g.get("probes", 0)) > 0:
+		out.append(["ENEMY PROBE on it: go there, hold %s to tear it off" % fix, WARN])
+	if g.get("hot", false):
+		out.append(["OVERHEATED: go to the beam array, hold %s for %d s" % [fix, ceili(_ship.array_heat / Defs.ARRAY_VENT_RATE)], WARN])
 	if int(g.get("sun", 0)) > 0:
 		var spct: int = roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0)
 		if g.sun == 4:
@@ -1494,18 +1575,29 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append(["SUN HEAT: arc at %d %%, %s" % [spct, ["", "holding", "failing", "last charge"][g.sun]],
 				Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
 	if g.off > 0:
-		var cure: String = {"ION HIT": "an ion hit, it comes back by itself", "HACKED": "hacked, it comes back by itself",
-			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get(g.why, "not enough crew aboard (Command Points)")
-		out.append([("%d switched off: %s" % [g.off, cure]) if n > 1 else "Switched off: %s" % cure, Color(0.8, 0.82, 0.88)])
+		var cure: String = {"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
+		var rest: int = g.off - (g.zap if g.off_s > 0 else 0)
+		if g.off_s > 0 and g.why == "HACKED":
+			out.append(["%sHACKED for %d s, again and again until the probe is off" % ["%d of %d " % [g.zap, n] if n > 1 else "", g.off_s], WARN])
+		elif g.off_s > 0:
+			out.append([off_plate(g.zap, n, g.off_s, g.off_by), WARN])
+		if rest > 0:
+			out.append([("%d switched off: %s" % [rest, cure]) if n > 1 else "Switched off: %s" % cure, Color(0.8, 0.82, 0.88)])
+	if g.key == "ward":
+		var ww := ward_words(ShipSystems.ward_state(_ship))
+		if ww != "":
+			out.append([ww, OK if ww.contains("READY") else WARN])
 	if g.state <= 1 and g.off == 0:
 		var worst := 1.0
 		for f in g.pips:
 			worst = minf(worst, maxf(f, 0.0))
+		if g.key == "ward" and worst >= 0.6:
+			return out   # READY / BACK IN says it
 		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d%%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.
 	var src := SupplyBars.source_name(_ship)
-	for what: String in ["battery", "missiles", "warheads", "shells"]:
+	for what: String in ["battery", "missiles", "warheads", "bombs", "shells"]:
 		var c := _supply_count(g, what)
 		if c[3] == 0:
 			continue

@@ -98,9 +98,11 @@ func _draw() -> void:
 	_door_rings(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
+	_stunned(s, cam)
 	if s.team != me.get("team", -1):
 		_drones(s, cam)
 	_hand_shots(s, cam, me)
+	_blast_rings(s, cam)
 	_flush()
 
 
@@ -253,6 +255,9 @@ func _anchor(s: Node, cam: Camera3D, i: int, up: float):
 
 
 func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
+	# Stunned: no key does anything, so nothing offers one (the row says why).
+	var stunned: bool = arena.person_stun(multiplayer.get_unique_id()) > 0.0
+	job_said = ""
 	var carrying: bool = me.get("carry", 0) > 0
 	var holding: String = me.get("item", {}).get("kind", "")
 	var here: Vector3 = controller._walk_pos
@@ -293,6 +298,15 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 				if d < best_d:
 					best_d = d
 					best = i
+	if s.array_locked:
+		for i in s.types.size():
+			var ap = _anchor(s, cam, i, 1.95) if s.types[i] == "aperture" and s.hp[i] > 0.0 else null
+			if ap != null:
+				_label(Vector2(ap.x, ap.y - 14.0), Keybinds.fmt("OVERHEATED: hold {fix}"), 16, WANT, 4)
+	for k in s.hacks:
+		var hp3 = _anchor(s, cam, s.hacks[k][3], 1.95)
+		if hp3 != null:
+			_label(Vector2(hp3.x, hp3.y - 14.0), Keybinds.fmt("ENEMY PROBE: hold {fix}"), 16, WANT, 4)
 	for i in s.types.size():
 		var t: String = s.types[i]
 		var fam := Defs.family(t)
@@ -345,8 +359,10 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
 	elif not carrying and holding == "" and action.is_empty():
-		_next_job(s, cam, low_any, pulse, reach, troubles > 0)
-	_key_brackets(s, cam)
+		if not stunned:
+			_next_job(s, cam, low_any, pulse, reach, troubles > 0)
+	if not stunned:
+		_key_brackets(s, cam)
 	_room_names(s, cam)
 
 
@@ -432,6 +448,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 		_arrow_to(s, cam, i, word, pulse, via, true, found[i][3] if kind != "BROKEN" else null)
 		n += 1
 	return n
+
+
+var job_said := ""   # guard: the arrow's words, "" without one
 
 
 ## The nearest ladder on your deck that leads toward `deck`, null on it.
@@ -549,6 +568,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("COMMAND") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
+		job_said = word
 		_arrow_to(s, cam, pick, word, pulse, null, false, pick_spot)
 
 
@@ -928,6 +948,63 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
 ## what); enemies boarding you show theirs too, so sabotage is noticed.
+## STUNNED and the seconds over everyone frozen on this deck, you included.
+## A charge about to blow: its true 4 m reach on your deck's floor.
+var ring_drawn := 0   # guard: points of the ring on the screen
+
+func _blast_rings(s: Node, cam: Camera3D) -> void:
+	ring_drawn = 0
+	if s.charge_hold <= 0.0:
+		return
+	var deck := Interior.tile_of(controller._walk_pos).y
+	var rings := []   # [centre, radius] on this deck; several charges make one outline
+	for i in s.types.size():
+		if s.types[i] != "charge" or s.hp[i] <= 0.0:
+			continue
+		var c: Vector3 = s.cell_pos(i)
+		var dy: float = (deck - roundi(c.y / s.CELL)) * s.CELL
+		var r: float = sqrt(maxf(0.0, pow(Defs.CHARGE_RADIUS * s.CELL, 2.0) - dy * dy))
+		if r >= 0.5:
+			rings.append([Vector2(c.x, c.z), r])
+	for g in rings:
+		var c: Vector2 = g[0]
+		var r: float = g[1]
+		var pts := PackedVector2Array()
+		for k in 65:
+			var a := TAU * k / 64.0
+			var f := c + Vector2.from_angle(a) * r
+			var w: Vector3 = s.interior.global_transform * Vector3(f.x, Interior.floor_y(deck) + 0.05, f.y)
+			if cam.is_position_behind(w) or rings.any(func(o): return o != g and f.distance_to(o[0]) < o[1] - 0.05):
+				_ring_line(pts)
+				pts = PackedVector2Array()
+				continue
+			pts.append(cam.unproject_position(w))
+		_ring_line(pts)
+
+
+func _ring_line(pts: PackedVector2Array) -> void:
+	if pts.size() < 2:
+		return
+	draw_polyline(pts, Color(0, 0, 0, 0.8), 7.0, true)
+	draw_polyline(pts, Color("ff9a1f"), 3.5, true)
+	ring_drawn += pts.size()
+
+
+func _stunned(s: Node, cam: Camera3D) -> void:
+	for peer in arena.avatar_pos:
+		var e = arena.avatar_pos[peer]
+		var left: float = arena.person_stun(peer)
+		if e[0] != s.ship_id or left <= 0.0:
+			continue
+		var at: Vector3 = controller._walk_pos if peer == multiplayer.get_unique_id() else e[1]
+		if Interior.tile_of(at).y != Interior.tile_of(controller._walk_pos).y:
+			continue
+		var w: Vector3 = s.interior.global_transform * (at + Vector3(0, 1.25, 0))
+		if not cam.is_position_behind(w):
+			# White, a state like OFF; yellow is for things to do. Just over the helmet.
+			_label(cam.unproject_position(w) - Vector2(0, 22), preload("res://scripts/clarity/volley_bar.gd").stun_words(left), 16, Color.WHITE, 5)
+
+
 func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var mine := multiplayer.get_unique_id()
 	for peer in arena.avatar_pos:

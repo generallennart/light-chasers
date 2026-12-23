@@ -390,6 +390,33 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 		part.barrel.visible = not wrecked
 
 
+## Switched off from outside (ion, EMP): lamps out and the trim near black.
+## The part keeps its shape and size, unlike a broken one.
+static func set_off(part: Dictionary, off: bool) -> void:
+	var metal = part.get("metal")
+	if metal:
+		if off and not metal.has_meta("on_mat"):
+			metal.set_meta("on_mat", metal.material_override)
+			metal.material_override = off_material()
+		elif not off and metal.has_meta("on_mat"):
+			metal.material_override = metal.get_meta("on_mat")
+			metal.remove_meta("on_mat")
+	if off:
+		for k in ["glow", "plume"]:
+			if part.get(k):
+				part[k].visible = false
+
+
+static var _off_mat: StandardMaterial3D
+static func off_material() -> StandardMaterial3D:
+	if _off_mat == null:
+		_off_mat = StandardMaterial3D.new()
+		_off_mat.vertex_color_use_as_albedo = true
+		_off_mat.albedo_color = Color(0.13, 0.14, 0.17)
+		_off_mat.roughness = 0.9
+	return _off_mat
+
+
 static var _wreck_mat: StandardMaterial3D
 static func wreck_material() -> StandardMaterial3D:
 	if _wreck_mat == null:
