@@ -1192,55 +1192,12 @@ static func binary_word(holes: bool) -> String:
 const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
-static func _static_cloud(f: Dictionary) -> bool:
-	return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt" and str(f.kind) != "ion_storm"
-
-
 func _cloud_mask(sys: Dictionary) -> Array:
 	var key := int(sys.id)
 	if not _cloud_masks.has(key):
-		_cloud_masks[key] = region_mask(sys)
+		_cloud_masks[key] = Gen.region_mask(sys, CLOUD_MAP_GRID)
 	return _cloud_masks[key]
 
-
-## Which region covers each cell of the map (also the Galaxies screen's
-## pictures): [cell kinds (-1 none), kind names].
-static func region_mask(sys: Dictionary, G := CLOUD_MAP_GRID) -> Array:
-	var R := Gen.radius_of(sys)
-	var kinds: Array = []
-	var m := PackedInt32Array()
-	m.resize(G * G)
-	m.fill(-1)
-	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
-	# A disc's rock ring (variety disc pattern) is a region too: filled at
-	# its true band, openings left clear (drawn = measured).
-	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
-	for iz in G:
-		for ix in G:
-			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
-			var rho := Vector2(p.x, p.z).length()
-			for bf in rings:
-				var rs := rho - BeltField.arc_shift(bf, p)   # shattered arcs sit in or out
-				if rs > float(bf.inner) and rs < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
-					var bk := "burn" if bf.get("burn", false) else "belt"
-					var kb := kinds.find(bk)
-					if kb < 0:
-						kinds.append(bk)
-						kb = kinds.size() - 1
-					m[iz * G + ix] = kb
-			if m[iz * G + ix] >= 0:
-				continue
-			for f in fs:
-				var q: Vector3 = p
-				q.y = (f.pos as Vector3).y
-				if CloudShape.inside(f, q - (f.pos as Vector3)):
-					var k := kinds.find(str(f.kind))
-					if k < 0:
-						kinds.append(str(f.kind))
-						k = kinds.size() - 1
-					m[iz * G + ix] = k
-					break
-	return [m, kinds]
 
 
 ## The centre of the drawn map cell of `kind` nearest `near` (system-local),
@@ -1389,14 +1346,14 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
-		if _static_cloud(f):
+		if Gen.static_cloud(f):
 			# Drawn as its measured shape above; one label per kind, at the biggest.
 			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 			var nm: String = fd0.get("name", f.kind)
 			if not seen.has(nm):
 				var big: Dictionary = f
 				for g2 in sys.features:
-					if _static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
+					if Gen.static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
 						big = g2
 				seen[nm] = true
 				# The world's word for it (one name, vision), on the region itself:

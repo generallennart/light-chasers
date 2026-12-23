@@ -117,6 +117,11 @@ static func clean(data: Variant) -> Array:
 		var one := {"seed": _int(s.get("seed"), i), "type": str(s.type), "name": nm, "ly": [snappedf(clampf(at[0], -12.0, 12.0), 0.001), snappedf(clampf(at[1], -12.0, 12.0), 0.001)], "trader": s.get("trader") == true}
 		if Gen.COOL_EXTRAS.has(str(s.get("extra", ""))):
 			one["extra"] = str(s.extra)
+		if s.has("regions"):
+			var got := clean_shapes(s.regions)
+			if got[1] != "":
+				return bad.call("%s: %s" % [nm, got[1]])
+			one["regions"] = got[0]
 		out.systems.append(one)
 	for i in n:
 		for k in i:
@@ -144,6 +149,11 @@ static func clean(data: Variant) -> Array:
 			return bad.call("%s (%s) is too deadly for a home" % [out.systems[at].name, Gen.TYPES[out.systems[at].type].name])
 		out.homes.append(at)
 	out["teams"] = teams
+	if data.has("home_regions"):
+		var got := clean_shapes(data.home_regions)
+		if got[1] != "":
+			return bad.call("homes: %s" % got[1])
+		out["home_regions"] = got[0]
 	# Every system can be reached.
 	var reach := {0: true}
 	for round in n:
@@ -154,6 +164,33 @@ static func clean(data: Variant) -> Array:
 	for i in n:
 		if not reach.has(i):
 			return bad.call("no lane leads to %s" % out.systems[i].name)
+	return [out, ""]
+
+
+const SHAPES_MAX := 3
+const GAPS_MAX := 8
+
+
+## Hand-made regions as lay_shape() can take them: [shapes, ""] or [[], why].
+static func clean_shapes(list: Variant) -> Array:
+	if not (list is Array) or list.size() > SHAPES_MAX:
+		return [[], "its regions are damaged"]
+	var out: Array = []
+	for sh in list:
+		if not (sh is Dictionary) or not str(sh.get("kind", "")) in Gen.HAND_KINDS or not (sh.get("gaps", []) is Array):
+			return [[], "a region is of a kind this game does not know"]
+		for k in ["r", "w", "from", "to"]:
+			if not _num(sh.get(k)):
+				return [[], "a region is damaged"]
+		var w := clampf(float(sh.w), Gen.HAND_W[0], Gen.HAND_W[1])
+		var from := fposmod(float(sh.from), TAU)
+		var one := {"kind": str(sh.kind), "w": snappedf(w, 0.001), "r": snappedf(clampf(float(sh.r), w * 0.5, 1.0 - w * 0.5), 0.001),
+			"from": snappedf(from, 0.001), "to": snappedf(from + clampf(float(sh.to) - float(sh.from), 0.1, TAU), 0.001), "gaps": []}
+		for g in sh.get("gaps", []).slice(0, GAPS_MAX):
+			if not (g is Array) or g.size() != 2 or not _num(g[0]) or not _num(g[1]):
+				return [[], "a gap is damaged"]
+			one.gaps.append([snappedf(fposmod(float(g[0]), TAU), 0.001), snappedf(clampf(float(g[1]), 0.02, PI), 0.001)])
+		out.append(one)
 	return [out, ""]
 
 
@@ -205,8 +242,11 @@ static func _fill(r: Dictionary, dice: int) -> Dictionary:
 	var pins: Array = r.systems
 	var out := Gen.to_recipe(Gen.generate(int(r.seed), {"recipe": r, "layout_only": true}, 2), str(r.get("title", "")))
 	for i in pins.size():
-		if pins[i].has("extra") and pins[i].type == out.systems[i].type:
-			out.systems[i]["extra"] = pins[i].extra
+		for k in ["extra", "regions"]:
+			if pins[i].has(k) and pins[i].type == out.systems[i].type:
+				out.systems[i][k] = pins[i][k]
+	if r.has("home_regions"):
+		out["home_regions"] = r.home_regions
 	return out
 
 
@@ -214,6 +254,7 @@ static func set_type(recipe: Dictionary, i: int, type: String) -> Dictionary:
 	var r := recipe.duplicate(true)
 	r.systems[i].type = type
 	r.systems[i].erase("extra")
+	r.systems[i].erase("regions")
 	r.systems[i]["trader"] = float(Gen.TYPES[type].traders) >= 0.5
 	return r
 

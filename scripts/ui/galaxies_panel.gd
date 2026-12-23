@@ -243,7 +243,7 @@ static func _make(r: Dictionary) -> Array:
 	var g := Gen.generate(0, {"recipe": r}, 2)
 	var out: Array = []
 	for s in g.systems:
-		var mk: Array = Hud.region_mask(s, 72)
+		var mk: Array = Gen.region_mask(s, 72)
 		var im := Image.create(72, 72, false, Image.FORMAT_RGBA8)
 		for k in mk[0].size():
 			if mk[0][k] >= 0:

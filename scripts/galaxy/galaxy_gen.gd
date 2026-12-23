@@ -219,6 +219,23 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if (DISC_TYPES.has(str(s.type)) or is_giant(str(s.type))) and s.links.size() >= 2 and s.get("homes", []).is_empty():
 			_spread_gates(s)
+	# Fair homes: every home counts its gates the same way round, starting
+	# after the widest empty stretch. Every home is turned so its first gate
+	# stands at the same angle from its Outpost, so now the second does too
+	# (before, one team had it 0.5 radii away and the other 3.8 the long way).
+	for s in g.systems:
+		if s.homes.is_empty() or s.links.size() < 2:
+			continue
+		var ang := func(to: int) -> float: return fposmod(atan2(s.jumps[to].z, s.jumps[to].x), TAU)
+		s.links.sort_custom(func(a, b): return ang.call(a) < ang.call(b))
+		var wide := 0
+		var most := -1.0
+		for k in s.links.size():
+			var room := fposmod(float(ang.call(s.links[k])) - float(ang.call(s.links[k - 1])), TAU)
+			if room > most:
+				most = room
+				wide = k
+		s.links = s.links.slice(wide) + s.links.slice(0, wide)
 	# Merchants (Exchanges): by the type's trader odds, never in a home. The
 	# lobby's old "merchants" count, when set, still picks exactly that many.
 	var merchants := int(settings.get("merchants", -1))
@@ -361,6 +378,15 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					continue
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
 				o.features[-1]["drifted"] = true
+	if recipe.has("home_regions"):
+		g["home_regions"] = recipe.home_regions
+	for i in pins.size():
+		var ps: Dictionary = g.systems[i]
+		if pins[i].has("regions") and not ps.has("tangle"):
+			_lay_hand(ps, pins[i].regions)
+			ps["regions"] = pins[i].regions
+		elif recipe.has("home_regions") and not ps.homes.is_empty():
+			_lay_hand(ps, recipe.home_regions, float(ps.get("_turn", 0.0)))
 	for s in g.systems:
 		_stand_belts(s)
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
@@ -408,9 +434,14 @@ static func to_recipe(g: Dictionary, title := "") -> Dictionary:
 		var one := {"seed": int(s.seed), "type": str(s.type), "name": str(s.name), "ly": [snappedf(s.ly.x, 0.001), snappedf(s.ly.y, 0.001)], "trader": bool(s.merchant)}
 		if s.has("cool_extra"):
 			one["extra"] = str(s.cool_extra)
+		if s.has("regions"):
+			one["regions"] = s.regions
 		list.append(one)
-	return {"v": RECIPE_VERSION, "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
+	var out := {"v": RECIPE_VERSION, "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
 		"homes": homes, "lanes": g.lanes.map(func(l): return [int(l[0]), int(l[1])]), "systems": list}
+	if g.has("home_regions"):
+		out["home_regions"] = g.home_regions
+	return out
 
 
 ## Meteor fields: [{pos (local), radius, rate (meteors per minute per ship)}].
@@ -1399,6 +1430,213 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 		s["lane"] = best[1]
 		if float(best[1].cover) < LANE_COVER:
 			_fill_region(s, rng, gates, hubs, lo, mg, gclear, seed)
+
+
+## A cloud that stands still: part of the map's regions.
+static func static_cloud(f: Dictionary) -> bool:
+	return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt" and str(f.kind) != "ion_storm"
+
+
+## Which region covers each cell of the map (also the Galaxies screen's
+## pictures): [cell kinds (-1 none), kind names].
+static func region_mask(sys: Dictionary, G := 96) -> Array:
+	var R := radius_of(sys)
+	var kinds: Array = []
+	var m := PackedInt32Array()
+	m.resize(G * G)
+	m.fill(-1)
+	var fs: Array = sys.features.filter(func(f): return static_cloud(f))
+	# A disc's rock ring (variety disc pattern) is a region too: filled at
+	# its true band, openings left clear (drawn = measured).
+	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
+	for iz in G:
+		for ix in G:
+			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
+			var rho := Vector2(p.x, p.z).length()
+			for bf in rings:
+				var rs := rho - BeltField.arc_shift(bf, p)   # shattered arcs sit in or out
+				if rs > float(bf.inner) and rs < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
+					var bk := "burn" if bf.get("burn", false) else "belt"
+					var kb := kinds.find(bk)
+					if kb < 0:
+						kinds.append(bk)
+						kb = kinds.size() - 1
+					m[iz * G + ix] = kb
+			if m[iz * G + ix] >= 0:
+				continue
+			for f in fs:
+				var q: Vector3 = p
+				q.y = (f.pos as Vector3).y
+				if CloudShape.inside(f, q - (f.pos as Vector3)):
+					var k := kinds.find(str(f.kind))
+					if k < 0:
+						kinds.append(str(f.kind))
+						k = kinds.size() - 1
+					m[iz * G + ix] = k
+					break
+	return [m, kinds]
+
+
+# --- A region laid by hand (galaxy designer) ------------------------------------
+# The player holds one shape; the clouds are ours. A shape is
+#   {"kind": cloud kind or "belt" (rock), "r": middle of the band, "w": half its
+#    width, "from", "to": where it starts and ends (radians, to > from; a full
+#    turn = a closed shell or ring), "gaps": [[angle, half width], ...]}
+# with lengths in system radii, angles as atan2(z, x).
+
+const HAND_W := [0.05, 0.42]      # half width of a band, system radii
+const HAND_W_CLOUD := 0.1          # clouds at least this: a thinner band needs too many of them to draw
+const HAND_KINDS := ["dust", "nebula_emission", "nebula_dark", "nebula_ion", "belt"]
+
+
+## A shape's solid stretches between its ends and gaps: [[from, to], ...].
+## A closed one without gaps is one stretch of a full turn.
+static func shape_runs(sh: Dictionary) -> Array:
+	var from := float(sh.from)
+	var to := minf(float(sh.to), from + TAU)
+	var cuts: Array = []   # gaps as [start, end] past `from`
+	for g in sh.get("gaps", []):
+		var a := fposmod(float(g[0]) - from, TAU)
+		for turn in [-TAU, 0.0, TAU]:
+			cuts.append([a + turn - float(g[1]), a + turn + float(g[1])])
+	cuts.sort_custom(func(x, y): return x[0] < y[0])
+	var out: Array = []
+	var at := 0.0
+	for c in cuts:
+		if c[0] > to - from:
+			break
+		if c[0] > at:
+			out.append([from + at, from + c[0]])
+		at = maxf(at, c[1])
+	if at < to - from:
+		out.append([from + at, to])
+	# A full turn's seam is no gap.
+	if to - from > TAU - 0.02 and out.size() > 1 and out[0][0] <= from + 0.001 and out[-1][1] >= to - 0.001:
+		out[0][0] = float(out[-1][0]) - TAU
+		out.pop_back()
+	return out
+
+
+## What fills a shape: clouds, or one standing rock belt.
+static func lay_shape(s: Dictionary, sh: Dictionary) -> Array:
+	var R := radius_of(s)
+	var w := (float(sh.w) if str(sh.kind) == "belt" else maxf(float(sh.w), HAND_W_CLOUD)) * R
+	var mid := float(sh.r) * R
+	var runs := shape_runs(sh)
+	if str(sh.kind) == "belt":
+		var f := {"kind": "belt", "pos": Vector3.ZERO, "radius": mid + w, "inner": mid - w, "mid": mid, "width": 2.0 * w,
+			"stand": true, "hand": true, "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25}
+		if runs.size() != 1 or float(runs[0][1]) - float(runs[0][0]) < TAU - 0.02:
+			f["arcs"] = runs.map(func(u): return [fposmod(float(u[0]), TAU), float(u[1]) - float(u[0]), 0.0])
+		return [f]
+	# One row of clouds as thick as the band; a wide band takes two or three
+	# rows, so its clouds stay round.
+	var rows := clampi(int(ceil(w / (mid * 0.5))), 1, 3)
+	var r := w / rows * (1.18 if rows == 1 else 1.45)   # rows overlap: no hollow between them
+	var spots: Array = []   # [angle, distance, radius]
+	for row in rows:
+		var rho := mid + (0.0 if rows == 1 else lerpf(-1.0, 1.0, float(row) / float(rows - 1)) * (w - r * 0.86))
+		if rho < r * 0.5:
+			continue
+		var pad := r * 0.86 / rho   # the cloud's rim, not its middle, meets a gap
+		for u in runs:
+			var len := float(u[1]) - float(u[0])
+			if len > TAU - 0.02:
+				var k := int(ceil(TAU * rho / (r * 1.25)))
+				for i in k:
+					spots.append([TAU * i / k, rho, r])
+			elif len <= 2.0 * pad:   # shorter than one cloud: a smaller one
+				if len * 0.5 * rho > r * 0.3:
+					spots.append([(float(u[0]) + float(u[1])) * 0.5, rho, len * 0.5 * rho / 0.86])
+			else:
+				var k := maxi(1, int(ceil((len - 2.0 * pad) * rho / (r * 1.25))))
+				for i in k + 1:
+					spots.append([lerpf(float(u[0]) + pad, float(u[1]) - pad, float(i) / k), rho, r])
+	var out: Array = []
+	for i in spots.size():
+		var c: Array = spots[i]
+		out.append({"kind": str(sh.kind), "radius": float(c[2]), "pos": Vector3(cos(c[0]), 0, sin(c[0])) * float(c[1]), "region": "lane", "shape": "hand", "lobe_seed": hash([int(s.seed), str(sh.kind), i]) % 1000000007})
+	return out
+
+
+## Replaces a system's regions by hand-made shapes ([] = none at all). turn:
+## the homes' shapes are drawn once, in the frame all homes share.
+static func _lay_hand(s: Dictionary, shapes: Array, turn := 0.0) -> void:
+	s.features = s.features.filter(func(f): return str(f.get("region", "")) != "lane" and str(f.kind) != "belt")
+	s.erase("lane")
+	for sh0 in shapes:
+		var sh: Dictionary = sh0.duplicate(true)
+		sh.from = float(sh.from) - turn
+		sh.to = float(sh.to) - turn
+		sh["gaps"] = sh.get("gaps", []).map(func(g): return [float(g[0]) - turn, float(g[1])])
+		s.features.append_array(lay_shape(s, sh))
+	# Nobody arrives inside a cloud: what reaches an arrival spot shrinks.
+	for sp in arrival_spots(s):
+		for f in s.features:
+			if str(f.get("shape", "")) == "hand":
+				f.radius = minf(float(f.radius), (f.pos as Vector3).distance_to(sp) - ARRIVE_CLEAR - 200.0)
+	s.features = s.features.filter(func(f): return str(f.get("shape", "")) != "hand" or float(f.radius) > 0.02 * radius_of(s))
+	if not shapes.is_empty():
+		s["lane"] = {"kind": str(shapes[0].kind), "shape": "hand", "cover": region_coverage(s, 48, float(s.get("_home_io", -1.0)))}
+
+
+## The regions a system has, as shapes to take hold of: what the generator
+## rolled comes out as the nearest band round the star.
+static func shapes_of(s: Dictionary, turn := 0.0) -> Array:
+	var R := radius_of(s)
+	var out: Array = []
+	for f in s.features:
+		if BeltField.is_wall(f) and not f.get("burn", false):
+			var sh := {"kind": "belt", "r": (float(f.inner) + float(f.radius)) * 0.5 / R, "w": (float(f.radius) - float(f.inner)) * 0.5 / R, "from": 0.0, "to": TAU, "gaps": []}
+			var arcs: Array = f.get("arcs", []).duplicate()
+			arcs.sort_custom(func(x, y): return x[0] < y[0])
+			for k in arcs.size():
+				var end := float(arcs[k][0]) + float(arcs[k][1])
+				var next := float(arcs[(k + 1) % arcs.size()][0]) + (TAU if k == arcs.size() - 1 else 0.0)
+				if next > end:
+					sh.gaps.append([fposmod((end + next) * 0.5 + turn, TAU), (next - end) * 0.5])
+			out.append(sh)
+	var kinds := {}
+	for f in s.features:
+		if str(f.get("region", "")) == "lane" and not f.get("plug", false):
+			if not kinds.has(str(f.kind)):
+				kinds[str(f.kind)] = []
+			kinds[str(f.kind)].append(f)
+	for kind in kinds:
+		var lo := INF
+		var hi := 0.0
+		var full := PackedByteArray()
+		full.resize(180)
+		for f in kinds[kind]:
+			var rho := Vector2(f.pos.x, f.pos.z).length()
+			var rr := float(f.radius) * 0.86
+			lo = minf(lo, maxf(rho - rr, 0.0))
+			hi = maxf(hi, rho + rr)
+			var half := asin(clampf(rr / maxf(rho, 1.0), 0.0, 1.0))
+			var a := atan2(f.pos.z, f.pos.x) + turn
+			for k in 180:
+				if absf(angle_difference(TAU * (k + 0.5) / 180.0, a)) < half:
+					full[k] = 1
+		var sh := {"kind": kind, "r": (lo + hi) * 0.5 / R, "w": clampf((hi - lo) * 0.5 / R, HAND_W[0], HAND_W[1]), "from": 0.0, "to": TAU, "gaps": []}
+		var start := full.find(1)
+		var k0 := -1
+		for q in range(1, 181):
+			var k := (start + q) % 180
+			if full[k] == 0 and k0 < 0:
+				k0 = start + q
+			elif full[k] == 1 and k0 >= 0:
+				var half := TAU * (start + q - k0) / 360.0
+				sh.gaps.append([fposmod(TAU * k0 / 180.0 + half, TAU), half])
+				k0 = -1
+		if not sh.gaps.is_empty():
+			# The widest opening is the two ends, the others are gaps.
+			var big: Array = sh.gaps.reduce(func(x, y): return x if x[1] >= y[1] else y)
+			if float(big[1]) > 0.35:
+				sh.gaps.erase(big)
+				sh.from = float(big[0]) + float(big[1])
+				sh.to = float(big[0]) - float(big[1]) + TAU
+		out.append(sh)
+	return out
 
 
 ## Fair homes (vision), built for all homes at once by the first home to
@@ -4038,7 +4276,7 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 static func _stand_belts(s: Dictionary) -> void:
 	var R := radius_of(s)
 	for f in s.features.duplicate():
-		if str(f.kind) != "belt" or f.get("disc_ring", false):
+		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false):
 			continue
 		if float(f.width) < BELT_FIELD_W * R and not f.has("shards"):
 			f["field"] = true

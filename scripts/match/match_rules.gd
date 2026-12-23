@@ -2883,7 +2883,7 @@ func run_galaxy_test() -> void:
 	# map label stands on a drawn cell of that region.
 	for sy in galaxy.data.systems:
 		for f in sy.features:
-			if gh._static_cloud(f) and PhenomenaArt.REGION_NAME.has(str(f.kind)):
+			if GalaxyGen.static_cloud(f) and PhenomenaArt.REGION_NAME.has(str(f.kind)):
 				var a: Vector3 = gh._region_anchor(sy, str(f.kind), f.pos)
 				var mk: Array = gh._cloud_mask(sy)
 				var G: int = gh.CLOUD_MAP_GRID
