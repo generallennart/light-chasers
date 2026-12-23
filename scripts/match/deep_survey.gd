@@ -27,9 +27,10 @@ const HIDE_MIN := 12.0                   # rule C: minutes with no fight and no 
 const LAST_SHIPS := 2                    # rule B: ships out at most
 const LAST_SHARE := 0.25                 # rule B: armed value below this share of its best
 const GROUP := 1500.0                    # m: ships this close count as one group
-const BOT_CASH := 2.0                    # a bot team buys with Scrip >= this x the price
-const BOT_LEAD := 300.0                  # s a bot team keeps a survey area as a goal
-const BOT_REACHED := 1500.0              # m: a hunter at an area's centre has looked there
+const BOT_LEAD := 600.0                  # s a bot team keeps a survey area as a goal
+const SWEEP_STEP := 4500.0               # m between the points hunters look from (sensors reach 3 km)
+const SWEEP_MOST := 40                   # points per area at most, from the middle outwards
+const BOT_REACHED := 1500.0              # m: a hunter this near a point has looked there (nearer where sight is short)
 const TICK := 0.5
 
 var rules: Node
@@ -332,9 +333,28 @@ func _land(c: Dictionary) -> void:
 	_tell_team(by, "%s FOUND" % onn, "%d %s on your maps" % [areas.size(), ("place" if st >= 3 else "area") + ("" if areas.size() == 1 else "s")])
 	print("[survey] LANDED T%d->T%d stage %d: %d areas, r %.0f m" % [by, on, st, areas.size(), biggest])
 	if TeamBot._is_bot_team(arena, by):
-		leads[by] = {"areas": areas.duplicate(true), "until": rules.clock + knob("survey_bot_lead", BOT_LEAD)}
+		leads[by] = {"areas": _sweep(areas), "until": rules.clock + knob("survey_bot_lead", BOT_LEAD)}
 	if TeamBot._is_bot_team(arena, on) and st < 3:
 		_plan_evade(on, res)
+
+
+## The areas as points to look from, a spiral from each middle outwards: from
+## the middle alone a ship sees 3 km of an area 13 to 34 km wide (soak 23 Dec:
+## two surveys bought, nobody found).
+static func _sweep(areas: Array) -> Array:
+	var out := []
+	for a in areas:
+		var turn := 0.0
+		for k in SWEEP_MOST:
+			var d := SWEEP_STEP * turn / TAU
+			if k > 0 and d > maxf(float(a.r) - SWEEP_STEP * 0.4, 0.0):
+				break
+			var p: Dictionary = a.duplicate()
+			p.c = (a.c as Vector3) + Vector3(cos(turn), 0.0, sin(turn)) * d
+			out.append(p)
+			# Even steps along the spiral.
+			turn = TAU if k == 0 else turn + SWEEP_STEP / maxf(d, SWEEP_STEP)
+	return out
 
 
 ## The team's ships outside its hangar as groups: [{"sys", "c", "spread", "ids"}].
@@ -417,17 +437,48 @@ func _plan_evade(t: int, res: Dictionary) -> void:
 			evade[s.ship_id] = {"dest": dest, "sys": sys, "until": res.until}
 
 
+## A bot team raids an Outpost that still stands (its place is known); it pays
+## for a survey only against a team that has none left.
+func _bot_wants(on: int) -> bool:
+	return rules.home_base(on) == null
+
+
 func _bots_buy() -> void:
 	for by in rules.teams:
 		if not TeamBot._is_bot_team(arena, by):
 			continue
 		for on in rules.teams:
-			if on == by or not can_buy(by, on):
+			if on == by or not _bot_wants(on) or not can_buy(by, on):
 				continue
-			if not no_cost() and scrip(by) < price(by, on) * BOT_CASH:
+			if not no_cost() and scrip(by) < price(by, on):
 				continue
 			buy(by, on)
 			break
+
+
+## Scrip a bot team still needs for the survey it could buy now (0 = none to
+## buy, or paid for): TeamBot sells cargo for it. While its ships still look
+## through the last areas it does not save for the next one.
+func bot_short(by: int) -> float:
+	if no_cost() or rules.clock < float(ready_at.get(by, 0.0)) or not (leads.get(by, {}).get("areas", []) as Array).is_empty():
+		return 0.0
+	for on in rules.teams:
+		if on != by and _bot_wants(on) and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):
+			return maxf(0.0, price(by, on) - scrip(by))
+	return 0.0
+
+
+## How near a hunter must come before "nothing here" is true. In a glowing
+## nebula ships see 600 m: ticking a place off from 1,500 m, five hunters flew
+## to the exact spot and went home without a sight of the enemy (soak 23 Dec).
+static func reach_for(sight: float) -> float:
+	return clampf(sight * 0.5, 120.0, BOT_REACHED)
+
+
+func _sight_at(sys: int, w: Vector3) -> float:
+	if galaxy.phenomena == null:
+		return Galaxy.SENSOR_RANGE
+	return minf(Galaxy.SENSOR_RANGE * galaxy.phenomena.sensor_mult(w, sys), galaxy.phenomena.sight_limit(w, sys))
 
 
 ## A goal for MatchRules._bot_decide, or {}.
@@ -442,13 +493,22 @@ func bot_goal(s: Node) -> Dictionary:
 	var here: int = galaxy.ship_system(s)
 	var best = null
 	var best_k := INF
+	# Hunters share the points: one another ship of the team flies to comes last.
+	var taken := []
+	for id in rules._bot_state:
+		var o = arena.ships.get(id)
+		if id != s.ship_id and o != null and o.alive and o.team == s.team and str(rules._bot_state[id].get("goal", "")) == "survey_hunt":
+			taken.append(rules._bot_state[id].dest)
 	for a in lead.areas:
 		var hops: int = galaxy.route(here, int(a.sys)).size()
 		var w: Vector3 = galaxy.to_world(int(a.sys), a.c)
-		if int(a.sys) == here and s.global_position.distance_to(w) < BOT_REACHED:
+		if int(a.sys) == here and s.global_position.distance_to(w) < reach_for(_sight_at(int(a.sys), w)):
 			lead.areas.erase(a)   # looked: nothing in sight here (a fight would have taken over)
 			return bot_goal(s)
 		var k: float = hops * 1.0e7 + (s.global_position.distance_to(w) if int(a.sys) == here else 0.0)
+		var at: Vector3 = galaxy.inside(int(a.sys), w)
+		if taken.any(func(d): return at.distance_to(d) < 10.0):
+			k += 1.0e6
 		if k < best_k:
 			best_k = k
 			best = a
