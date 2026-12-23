@@ -43,6 +43,8 @@ func _init() -> void:
 			print("PROGRESS seed %d fails %d" % [seed, fails])
 		if g.systems.size() >= 3 and g.get("cool", []).is_empty():
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
+		if g.systems.size() >= 3 and Gen.rare_sources(g).is_empty():
+			print("FAIL seed %d no really rare matter in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
 		# Fair ore: fields (rich ones double) and what the rocks hold.
 		var own: Array = g.systems.filter(func(s): return not s.homes.is_empty())
 		for what in [["fields", Gen.home_ore], ["ore", Gen.home_yield]]:

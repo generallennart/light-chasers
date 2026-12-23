@@ -19,9 +19,9 @@ const DIM := Color(0.62, 0.7, 0.85)
 const GRAB := 12.0            # px round a small piece that still take it
 const MASK := 144
 const ORE_COL := [Color(0.55, 0.6, 0.68), Color(0.86, 0.9, 0.96)]   # plain, rich
-const DO := {"dust": "Slows you, and its grit hurts.", "nebula_ion": "Drains shields.", "belt": "Cruise crawls in it. The gaps are the fast way."}
+const DO := {"dust": "Slows you, and its grit hurts.", "nebula_ion": "Shields recharge slower.", "belt": "Cruise crawls in it. The gaps are the fast way."}
 ## The tray: id -> [name, what it does to a ship]. Keys 1 to 6.
-const TRAY := {"cloud": ["Cloud", "Hides ships, slows them or drains shields: you pick what it is made of."],
+const TRAY := {"cloud": ["Cloud", "Hides ships, slows them or holds back their shields: you pick what it is made of."],
 	"belt": ["Rock ring", "Cruise crawls in it. Its gaps are the fast way."],
 	"world": ["World", "Shots and ships can't pass it. You pick what kind."],
 	"ore": ["Ore field", "Rocks to mine."],

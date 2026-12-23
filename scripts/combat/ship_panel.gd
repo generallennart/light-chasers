@@ -179,7 +179,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
-	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
+	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + (_ship.mark_title() if show_target else _ship.display_name())
 	if not show_target and _ship.team != controller.my().get("team", -1):
 		title = "ENEMY SHIP  " + _ship.display_name()   # boarding: never "your ship"
 		title_col = Clarity.glow(_ship.team)

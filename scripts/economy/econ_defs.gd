@@ -194,6 +194,10 @@ const START_JUMPS := 2
 ## 75/min = a Sparrow (~280) in under 4 minutes, a Prospector in ~10.
 const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
+## A rock of rare matter holds this many times the value of a Ferrite rock of
+## its size (at most RARE_ROCK_MAX) and takes as long to cut (rare-matter-plan.md).
+const RARE_ROCK_WORTH := 2.0
+const RARE_ROCK_MAX := 800.0
 const START_FERRITE_SHARE := 0.6
 
 ## Seconds the base staff need to get a broken base medbay working, counted
@@ -229,6 +233,16 @@ const AMMO := {
 
 
 # --- Helpers --------------------------------------------------------------------
+
+## What a rock can hold: value, colour and shape of a material or of rare matter.
+static func ore_info(m: String) -> Dictionary:
+	if MATERIALS.has(m):
+		return MATERIALS[m]
+	if Items.is_rare(m):
+		var k: Dictionary = Items.KINDS[m]
+		return {"name": k.name, "value": k.value, "icon": k.shape, "color": k.color}
+	return {"name": m, "value": 1, "icon": "square", "color": MATERIALS.ferrite.color}
+
 
 static func knob(key: String, fallback):
 	return Net.settings.get(key, fallback)

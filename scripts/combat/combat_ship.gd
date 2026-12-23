@@ -346,6 +346,31 @@ func display_name() -> String:
 	return "%s %s" % [design["class"], design.name]
 
 
+## Two ships of one name in a team are told apart by a number on their marks
+## ("Ranger 1", "Ranger 2"; vision, 23 Dec). The host deals it at the spawn
+## (name_no), so every screen says the same; it stays for the ship's life.
+var name_no := 0
+
+
+func _no_text() -> String:
+	if name_no > 1:
+		return " %d" % name_no
+	if name_no == 1 and is_instance_valid(arena_node):
+		for id in arena_node.ships:
+			var o = arena_node.ships[id]
+			if o != self and o.alive and o.team == team and o.name_no > 1 and o.design.name == design.name:
+				return " 1"
+	return ""
+
+
+func mark_name() -> String:
+	return str(design.name) + _no_text()
+
+
+func mark_title() -> String:
+	return display_name() + _no_text()
+
+
 func seats() -> Array:
 	return design.seats
 
@@ -949,6 +974,8 @@ func health_fraction() -> float:
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
+	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
+		arena_node.part_broke(self, i)
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
@@ -2228,15 +2255,15 @@ func _set_ruin(i: int, q: int) -> void:
 
 
 ## Every peer: a strange warhead converted the ship. Every part is dead
-## (the host's _check_destroyed then ends it) and the hull glows violet.
+## (the host's _check_destroyed then ends it); ArtFx.strange_death draws it.
 @rpc("authority", "call_local", "reliable")
-func _strange_erase() -> void:
+func _strange_erase(at: Vector3, by: int) -> void:
+	set_meta("erased", true)   # every peer: its death is a vanishing, not a blast
+	set_meta("erased_at", to_local(at))
+	if arena_node:
+		arena_node.strange_heard(self, at, by)
 	for i in hp.size():
 		hp[i] = 0.0
-	for m in _mats:
-		m.emission_enabled = true
-		m.emission = Color("b388ff")
-		m.emission_energy_multiplier = 1.2
 
 
 ## Every peer: part i is destroyed, it flies off and leaves a hole.

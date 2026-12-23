@@ -161,6 +161,7 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 			var at: Vector3 = s.global_transform * s.cell_pos(m)
 			arena.sys_fx.rpc(Fx.EMP_BURST, [at, s.CELL])
 			_label(arena, at, "BOMB WARDED", p)
+			_heard(arena, "ward_clap", s, m, p)
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
 			return true
 	return false
@@ -221,6 +222,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
 			s._arc_delay[arc] = minf(s._arc_delay[arc], Defs.ION_MAX)
 			_label(arena, s.global_transform * s.cell_pos(gen), "ION: SHIELD STALLED", p)
+			_heard(arena, "ion_hit", s, gen, p)
 		"emp":
 			# Reaches the generator behind the arc (G): it goes dark.
 			s.shield_arc_hp[arc] = 0.0
@@ -230,20 +232,21 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 				_stun_near(s, _c(s, gen))
 			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL])
 			_label(arena, s.global_transform * s.cell_pos(gen), "EMP: SHIELD GEN OFF", p)
+			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, gen, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
 
 
 ## A projectile hit part m of ship s (after the normal damage and hazards).
 ## A strange warhead reached the hull: the whole ship turns to strange matter
 ## and is gone (no wreck to salvage); a strangelet cloud stays where it was.
-static func strange_erase(arena: Node, s: Node, at: Vector3) -> void:
+static func strange_erase(arena: Node, s: Node, at: Vector3, by := 0) -> void:
 	if not s.alive:
 		return
 	s.set_meta("erased", true)
 	s.set_meta("last_harm", "a strange warhead")
 	arena.log_event("strange_erased", {"ship": s.display_name(), "team": s.team})
 	arena.add_strange_cloud(at, int(s.system))
-	s._strange_erase.rpc()
+	s._strange_erase.rpc(at, by)
 	s._check_destroyed(arena)
 
 
@@ -253,11 +256,12 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	match w.get("effect", ""):
 		"strange":
-			strange_erase(arena, s, at)
+			strange_erase(arena, s, at, int(p.get("owner", 0)))
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
 			_label(arena, at, "ION: %s OFF" % Clarity.part_name(s.types[m]).to_upper(), p)
+			_heard(arena, "ion_hit", s, m, p)
 		"emp":
 			var c := _c(s, m)
 			for j in s.cells.size():
@@ -268,11 +272,13 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 				_stun_near(s, c)
 			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL])
 			_label(arena, at, "EMP: SYSTEMS OFF" + (" + CREW STUNNED" if w.get("stun", false) else ""), p)
+			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
 		"fire":
 			var t := _room_of(s, m)
 			Hazards._set_fire(s, t, 1.0)
 			_label(arena, at, "FIRE", p)
+			_heard(arena, "fire_hit", s, m, p)
 		"breach":
 			var t := _room_of(s, m)
 			if not s.breaches.has(t):
@@ -280,8 +286,14 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 				b[t] = 0.0
 				s.breaches = b
 			_label(arena, at, "HULL BREACH", p)
+			_heard(arena, "breach_hit", s, m, p)
 		"hack":
 			hack(arena, s, m, p)
+
+
+## What a special hit sounds like, to the crew it happens to and to the shooter.
+static func _heard(arena: Node, snd: String, s: Node, m: int, p: Dictionary) -> void:
+	arena.effect_heard.rpc(snd, s.ship_id, s.cell_pos(m), int(p.get("owner", 0)))
 
 
 static func _room_of(s: Node, m: int) -> Vector3i:
@@ -334,6 +346,10 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 	s.hacks = h
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	arena.sys_fx.rpc(Fx.HACK_ON, [at])
+	arena.effect_heard.rpc("probe_land", s.ship_id, s.cell_pos(m), p.owner)
+	arena.get_tree().create_timer(1.1).timeout.connect(func():   # it bites as soon as it is through
+		if is_instance_valid(s) and s.alive and s.hacks.has(m):
+			arena.effect_heard.rpc("probe_pulse", s.ship_id, s.cell_pos(m), p.owner))
 	_label(arena, at, "HACKED: %s%s" % [Clarity.part_name(s.types[m]).to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
 	arena.log_event("hack", {"ship": s.display_name(), "system": s.types[m], "parts": cluster.size()})
 
@@ -366,6 +382,7 @@ static func hack_pulse(owner: Node, arena: Node) -> bool:
 				h[k][6] = Defs.HACK_ON_TIME
 				any = true
 				arena.sys_fx.rpc(Fx.HACK_ON, [s.global_transform * s.cell_pos(h[k][3])])
+				arena.effect_heard.rpc("probe_pulse", s.ship_id, s.cell_pos(h[k][3]), owner.ship_id)
 		if any:
 			s.hacks = h
 	return any
@@ -396,6 +413,8 @@ static func crew_work(s: Node, local: Vector3, delta: float) -> bool:
 			var h: Dictionary = s.hacks.duplicate()
 			h[k][1] += delta / Defs.HACK_TIME
 			if h[k][1] >= 1.0:
+				if s.arena_node:
+					s.arena_node.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(h[k][3]), 0, 0.0)
 				h.erase(k)
 			s.hacks = h
 			return true
@@ -503,7 +522,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 			t.damage_shield(Defs.SHIELD_LAYER, arc)
 			mark_foe_hit(t, s.team)
 			arena._impact.rpc(entry, arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
-				minf(Defs.SHIELD_LAYER, Defs.SHIELD_LAYER * layers), t.shield_arc_hp[arc] <= 0.0)
+				minf(Defs.SHIELD_LAYER, Defs.SHIELD_LAYER * layers), t.shield_arc_hp[arc] <= 0.0, "halberd")
 			if layers >= 2:
 				blocked = true
 			else:
@@ -524,14 +543,14 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
 				arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, s.ship_id, s.team,
-					s.seat_of[i], t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0)
+					s.seat_of[i], t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0, "halberd")
 			arena._tell_shooters(s.ship_id, t.ship_id, 0)
 			arena.log_event("hit", {"weapon": "halberd", "on": "%d parts" % done.size(), "ship": t.display_name()})
 	if t == null or (t.team == s.team and not Gunnery.friendly_fire()):
 		arena.log_event("halberd_miss", {"ship": s.display_name()})
 	elif blocked:
 		arena.log_event("halberd_blocked", {"ship": s.display_name(), "on": t.display_name()})
-	arena.sys_fx.rpc(Fx.BEAM, [s.ship_id, i, a, b, Defs.HALBERD_SWEEP_TIME, blocked])
+	arena.sys_fx.rpc(Fx.BEAM, [s.ship_id, i, a, b, Defs.HALBERD_SWEEP_TIME, blocked, t.ship_id if t else 0])
 
 
 # --- Beam array ------------------------------------------------------------------------
@@ -649,6 +668,7 @@ static func array_explode(s: Node, i: int, arena: Node) -> void:
 	if s.array_mod in chain:
 		s.array_on = false
 	arena.sys_fx.rpc(Fx.BLAST, [s.global_transform * s.cell_pos(i), 2.0 * s.CELL])
+	arena.board_heard.rpc("array_burst", s.ship_id, s.cell_pos(i), 0, 0.0)
 	arena.log_event("array_exploded", {"ship": s.display_name(), "parts": chain.size()})
 	for j in chain:
 		if s.hp[j] > 0.0:
@@ -1089,6 +1109,18 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 static func charge_blast(s: Node, i: int, arena: Node) -> void:
 	var center: Vector3 = s.global_transform * s.cell_pos(i)
 	arena.sys_fx.rpc(Fx.BLAST, [center, Defs.CHARGE_RADIUS * s.CELL])
+	# Charges that go off together are one bang, a little bigger the more there are (three = full).
+	var bangs: int = s.get_meta("bangs", 0) + 1
+	s.set_meta("bangs", bangs)
+	if bangs == 1:
+		var id: int = s.ship_id
+		var at: Vector3 = s.cell_pos(i)
+		(func():
+			var n := 1
+			if is_instance_valid(s):
+				n = s.get_meta("bangs", 1)
+				s.remove_meta("bangs")
+			arena.board_heard.rpc("charge_bang", id, at, 0, 0.0, minf(0.0, 2.5 * log(n / 3.0) / log(3.0)))).call_deferred()
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	for id in arena.ships:
 		var o = arena.ships[id]
@@ -1201,7 +1233,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
 	arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
-	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0)
+	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0, "ram")
+	arena.ships_crashed.rpc(at, a.ship_id, b.ship_id, closing, b.ship_id if a_ram else (a.ship_id if b_ram else 0))
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
 		"to_a": roundi(to_a), "to_b": roundi(to_b)})
 
@@ -1425,14 +1458,13 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.jump_target = g.emergency_target(s)
 	s.set_meta("jump_emergency", true)
 	s.set_meta("ej_drive_hp", _drive_hp(s))
-	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
-	s.set_meta("jump_need", Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL))
+	s.set_meta("jump_need", emergency_secs(s, arena))
 	s.jump_charge = 0.001
 	s.jump_kind = 2
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
-		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
+		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(emergency_secs(s, arena)))
 
 
 ## Host, each tick while an emergency charge runs: false = it did not
@@ -1477,6 +1509,13 @@ static func refresh_jump_note(s: Node, arena: Node) -> void:
 		return
 	var why: String = arena.jump_allowed(s)
 	s.jump_note = why if why.begins_with("Fly to a jump point") else ""
+
+
+## How long an emergency jump charges for this ship now: longer without fuel.
+## One source for the rule and every line that names the time.
+static func emergency_secs(s: Node, arena: Node) -> float:
+	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
+	return Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL)
 
 
 static func can_jump_size(s: Node) -> String:
@@ -1864,6 +1903,7 @@ static func _draw_halberd(arena: Node, data: Array) -> void:
 	var a: Vector3 = data[2]
 	var b: Vector3 = data[3]
 	var time: float = data[4]
+	arena.halberd_heard(s, i, data[6], a, b, time, data[5])
 	var rel: int = arena.relation(s.ship_id, s.team, s.seat_of[i])
 	var col: Color = arena.shot_color(rel, s.team)
 	var beam := _beam_mesh(col, 0.35 if rel == arena.REL_ME else 0.25)

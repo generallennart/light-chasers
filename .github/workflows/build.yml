@@ -70,6 +70,10 @@ jobs:
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
           grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,black_widow,common --pirates=0 --no-bot-teams --quality=0 --shot-glare=/tmp/glare | tee /tmp/lg5.log
+          grep -q "GLARE GUARD PASS" /tmp/lg5.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,strange,common --pirates=0 --no-bot-teams --quality=0 --strange-shots=/tmp/strange | tee /tmp/lg6.log
+          grep -q "STRANGE GUARD PASS" /tmp/lg6.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
@@ -109,6 +113,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 900 tools/carry_lan.sh godot
 
+      - name: LAN late joiner (sees a strange warhead's zone that is already there)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 tools/strange_lan.sh godot
+
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 400 tools/host_leave_lan.sh godot
@@ -125,6 +133,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 900 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard
 
+      - name: Shade guard (ships that follow SHADE hide from a flare in time, the words are true)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 1200 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=3 --systems=3 --system-types=flare,flare,flare --pirates=0 --no-bot-teams --shade-guard --shade-quick
+
       - name: Sweep guard, no pilot (bots leave a jet's path, cruise steers round where it will be)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: |
@@ -138,6 +150,10 @@ jobs:
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 120 godot --headless --path . -- --offline --crew-test
+
+      - name: Far hits guard (a hit 900 m away is seen, its light covers at most a third of the ship) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
+        run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 60 -- --offline --spectate --quality=0 --boost-clip=far-hits
 
       - name: Far solid test (on Low and Medium no background shows through a ship at fight range)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
@@ -259,6 +275,11 @@ jobs:
         run: |
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=blackhole,devourer --core-need=plain,horizon,devourer,lone,edge
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=binary,cepheid --core-need=binary,cepheid,edge
+
+      - name: Deep survey guard (opens only on a beaten or hidden team, warned, staged, priced; two galaxies)
+        run: |
+          timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=3 --systems=5 | tee /tmp/sv3.log; grep -q "SURVEY TEST PASSED" /tmp/sv3.log
+          timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=8 --systems=4 | tee /tmp/sv8.log; grep -q "SURVEY TEST PASSED" /tmp/sv8.log
 
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         if: ${{ !cancelled() && matrix.part == 'econ' }}

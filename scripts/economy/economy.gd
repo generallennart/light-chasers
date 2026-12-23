@@ -312,7 +312,7 @@ func _count(team: int, key: String, amount: float) -> void:
 ## A chunk of ore broke free of a rock (Asteroids): it floats as a pickup.
 func on_rock_mined(by: Node, material: String, units: float) -> void:
 	if by != null:
-		_count(by.team, "mined", units * EconDefs.MATERIALS.get(material, {"value": 1}).value)
+		_count(by.team, "mined", units * EconDefs.ore_info(material).value)
 
 
 ## A collector or the hull took a pickup aboard.
@@ -1537,6 +1537,8 @@ func step(delta: float) -> void:
 	if _spill_clock > 1.0:
 		_spill_clock = 0.0
 		_step_wrecks()
+		if finds:
+			finds.step()
 		_clear_paid()
 		if merchants:
 			merchants.auto_turn_in()
@@ -1572,4 +1574,5 @@ func _snapshot() -> Dictionary:
 		mend[id] = _mend_time() - _mend[id]
 	return {"t": time, "mend": mend, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
-		"merchants": merchants.snapshot() if merchants else {}}
+		"merchants": merchants.snapshot() if merchants else {},
+		"finds": finds.snapshot() if finds else []}

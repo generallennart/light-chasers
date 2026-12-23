@@ -11,8 +11,8 @@ const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
-const RAD_ZONE_LINE := "RADIATION ZONE · drains shields, then hurts crew"
-const RAD_ZONE_NAME := "RADIATION ZONE"
+const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
+const RAD_ZONE_NAME := "RADIATION"
 ## A belt's one name and its world line (label, map word; vision: one name
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
@@ -249,6 +249,11 @@ static func centre(s: Dictionary) -> Node3D:
 		stl.set_meta("no_leader", true)   # sits on the disc it names
 		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
 		root.add_child(stl)
+	elif st.kind == "gas":
+		# The one thing to see here had no name (label sweep, 23 Dec).
+		var gl := label("BROWN DWARF · crushing deep inside", Vector3(0, float(st.r) * 1.05, 0), Color(0.95, 0.85, 0.7))
+		gl.set_meta("no_leader", true)
+		root.add_child(gl)
 	elif st.kind in ["hole", "white_hole"]:
 		# Vision 23 Dec: a first-timer read the hole as the gas giant beside it.
 		var words := "WHITE HOLE · pushes you outward" if st.kind == "white_hole" else ("TWO BLACK HOLES · pull you in, no way back" if float(st.binary) > 0.0 else "BLACK HOLE · pulls you in, no way back")
@@ -257,7 +262,7 @@ static func centre(s: Dictionary) -> Node3D:
 		hl.set_meta("label_first", true)
 		root.add_child(hl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
-		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * 1.5), 0), Color(1.0, 0.75, 0.45))
+		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * (2.8 if st.kind == "white_hole" else 1.5)), 0), Color(1.0, 0.75, 0.45))
 		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
 		root.add_child(hbl)
 	return root
@@ -642,6 +647,17 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 			m.set_shader_parameter("brightness", 1.0)
 			m.set_shader_parameter("tint", Vector3(col.r, col.g * 0.78, col.b * 0.6))
 	m.set_shader_parameter("flares", 0.7 if cool else 0.45)
+	var wolf := ty in ["colliding_wind", "wolf_rayet"]   # both kinds show Wolf-Rayet stars
+	if wolf:
+		# The hottest stars in the game: on the ordinary ramp they burnt out to
+		# white with orange lanes, like flaking paint. Cold ramp under white,
+		# with a burning rim and a glaring middle (vision: never a matt ball).
+		m.set_shader_parameter("hot", 1.0)
+		m.set_shader_parameter("blaze", 1.0)
+		m.set_shader_parameter("brightness", 0.85)
+		m.set_shader_parameter("cell_scale", 24.0)
+		m.set_shader_parameter("churn", 1.6)
+		m.set_shader_parameter("boil", 0.9)
 	if ty == "blue_giant":
 		# Vision: a blue giant is blue-white at every distance (up close too),
 		# never the red giant's orange fire with a violet halo.
@@ -667,7 +683,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		act.scale = Vector3.ONE * r
 		n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
-	var halo := glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7)
+	var halo := glow(r, maxf(float(st.kill), r) * (3.2 if wolf else 2.6), Color(0.72, 0.85, 1.0) if wolf else col, 1.0 if wolf else 0.7)
 	# Up at the heat band the halo would lay a flat white veil over the
 	# whole surface (vision): it fades as you close in, the surface stays.
 	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
@@ -683,7 +699,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
 		# disc (QA r6).
-		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
+		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" or wolf else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
 		n.add_child(hb)
@@ -1386,8 +1402,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(stream)
 			var txt := "COMPANION STAR · being eaten" if f.get("doomed", false) else "COMPANION STAR · feeding its partner"
 			if wide:
-				txt = "SECOND SUN"
-			n.add_child(label(txt, Vector3(0, f.heat + 120.0, 0), Color(1.0, 0.85, 0.65)))
+				txt = "SECOND SUN · burns close, kills on touch"
+			var cl := label(txt, Vector3(0, float(f.radius) * 1.05 if wide else f.heat + 120.0, 0), Color(1.0, 0.85, 0.65))
+			if wide:   # kills like the first sun, so it keeps its name like it (label sweep, 23 Dec)
+				cl.set_meta("no_leader", true)
+				cl.set_meta("label_first", true)
+			n.add_child(cl)
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))
@@ -1407,7 +1427,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label(("PRIMORDIAL" if f.kind == "primordial_bh" else "WANDERING") + " BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
 		"radiation":
 			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
-			n.add_child(label("RADIATION · cover your crew with shields", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
+			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
 		"radiation_belt":
 			var belt := MeshInstance3D.new()
 			var tm := TorusMesh.new()

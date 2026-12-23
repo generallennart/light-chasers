@@ -641,6 +641,11 @@ func _show_notice(text: String) -> void:
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
+## The big notice as the player reads it now ("" = none, or fading out).
+func notice_now() -> String:
+	return _notice.text if _notice != null and _notice.visible and _notice.modulate.a > 0.5 else ""
+
+
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false
@@ -1140,11 +1145,16 @@ func _process(delta: float) -> void:
 		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
 		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
 			_notice.offset_top = cl.end.y + 6.0
+	# Under an open map a notice shows through as ghost words: it waits.
+	_notice.visible = not Clarity.map_open
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
-		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
+		# As tall as its lines really are: the YOU plate stood on the second
+		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
+		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
@@ -1447,6 +1457,10 @@ func _physics_process(delta: float) -> void:
 		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
 			var before := _det_hold
 			_det_hold += delta
+			for k in 3:   # three ticks on the way: at once, then every third of the hold
+				var at := Defs.DETONATE_HOLD * k / 3.0
+				if before <= at and _det_hold > at:
+					arena.charge_ticked.rpc()
 			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
 				_detonates += 1
 				_show_notice("CHARGES DETONATED")
@@ -2486,7 +2500,7 @@ const CREW_DEATHS := {
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
 	"room_hit": "your room was hit",
-	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
+	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
 	"pod_shield": "your boarding pod hit a shield",
@@ -2588,6 +2602,18 @@ static func incoming_two_lines(text: String) -> String:
 
 
 var _incoming_rect := Rect2()
+const INCOMING_W := 420.0   # what world labels keep free in a fight, before the first volley
+var _incoming_keep := Rect2()   # every place the line had in this fight, together
+
+## The place world labels leave free (Clarity.incoming_keep): from the start of
+## a fight to its end, never smaller than the lines shown so far.
+static func incoming_keep(fight: bool, keep: Rect2, line: Rect2, view_w: float) -> Rect2:
+	if not fight and line.size.x <= 0.0:
+		return Rect2()
+	if keep.size.x <= 0.0:
+		keep = Rect2((view_w - INCOMING_W) / 2.0, INCOMING_Y - 2.0, INCOMING_W, 40.0)
+	return keep if line.size.x <= 0.0 else keep.merge(line)
+
 
 ## Puts the label so that its words (w wide) start at `at`; they are centred
 ## in it and it is at least 700 wide. One long line widens a label and it does
@@ -2599,6 +2625,13 @@ static func incoming_put(l: Label, at: Vector2, w: float) -> void:
 
 
 func _place_incoming() -> void:
+	_put_incoming()
+	var s = arena.ships.get(my().get("ship", 0)) if arena else null
+	_incoming_keep = incoming_keep(s != null and s.alive and ShipSystems.in_fight(s, arena), _incoming_keep, _incoming_rect, _incoming.get_viewport_rect().size.x if _incoming else 1280.0)
+	Clarity.incoming_keep = _incoming_keep
+
+
+func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming == null or _incoming.text == "":
 		return
