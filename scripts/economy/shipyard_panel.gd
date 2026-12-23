@@ -197,7 +197,14 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), LINE, false, 2.0)
 	# Header: title + team store.
 	_t(Vector2(18, 30), "SHIPYARD", TEXT, 22)
-	_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
+	# A team with no ship and no power reads its clock here too: this is where
+	# it launches the ship that stops it (the HUD's plate is behind the yard).
+	var rules = econ().arena.get("match_rules")
+	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
+	if dark.is_empty():
+		_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
+	else:
+		_t(Vector2(150, 30), str(dark[0]), Color(1, 0.8, 0.6), 18)
 	_t(Vector2(W - 84, 30), "Y closes", DIM, 13)
 	# Design over the match (MatchBuilder): why not is said before the click.
 	var wait := MatchBuilder.of(econ().arena).refusal()
