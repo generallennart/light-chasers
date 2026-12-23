@@ -2608,6 +2608,7 @@ func _physics_process(delta: float) -> void:
 			tutorial.before_simulate(s)
 		if match_rules:
 			match_rules.before_simulate(s, delta)
+			match_rules.dodge_sweep(s)
 		s.assign_control()
 		# Slow time near a black hole (galaxy): the ship's own clock runs slow
 		# (thrust, reload, recharge); crew walking and input stay normal.
