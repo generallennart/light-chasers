@@ -22,6 +22,7 @@ const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
 const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE"}
 const AIM := 1.0           # s it takes aim before the first shot: you see it first
 const STOP_AT := 6.0        # m: a watch drone comes no closer
+const GAP := 0.9            # m between two that stand: in one spot they read as one
 
 
 static func kind(s: Node, i: int) -> String:
@@ -226,6 +227,21 @@ static func way(s: Node, from: Vector3, good: Callable) -> Variant:
 	return null
 
 
+## Is `p` where another drone works, lies or is going to? One that only waits
+## steps aside by itself, unless `idle` asks for those too.
+static func _taken(s: Node, me: int, p: Vector3, idle := false) -> bool:
+	for j: int in s.house_drones:
+		var o: Dictionary = s.house_drones[j]
+		if j == me or o.get("home", false):
+			continue
+		var path: Array = _minds(s).get(j, {}).get("path", []) if o.job != "off" else []
+		if path.is_empty() and o.job == "" and not idle:
+			continue
+		if (o.at if path.is_empty() else _pos(path[-1])).distance_to(p) < GAP:
+			return true
+	return false
+
+
 # --- Host, every tick ------------------------------------------------------------
 
 static func step(arena: Node, s: Node, delta: float) -> void:
@@ -244,6 +260,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			_put(s, i, d)
 			continue
 		var m: Dictionary = _minds(s).get_or_add(i, new_mind())
+		m["me"] = i
 		m.think -= delta
 		m.wait -= delta
 		m.shot -= delta
@@ -255,6 +272,10 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			_mend(s, d, m, delta)
 		else:
 			_watch(arena, s, d, m, delta)
+		if d.job == "" and m.path.is_empty() and not d.get("home", false) and _taken(s, i, d.at, true):
+			var aside = way(s, d.at, func(p, _t): return not _taken(s, i, p, true))
+			m.path = aside if aside != null else []
+			m.rank = 9
 		_put(s, i, d)
 
 
@@ -341,12 +362,15 @@ static func _mend(s: Node, d: Dictionary, m: Dictionary, delta: float) -> void:
 			var sore := _sore_at(s, rank) if rank >= 2 else {}
 			if rank >= 2 and sore.is_empty():
 				continue
+			var goal := {"sore": sore}
 			var good := func(p: Vector3, t: Vector3i) -> bool:
+				if _taken(s, int(m.get("me", -1)), p):
+					return false
 				if rank == 0:
 					return s.fires.keys().any(func(f): return _near(p, t, f) and (f == t or ShipInterior.connected(s, t, f)))
 				if rank == 1:
 					return open.any(func(f): return _near(p, t, f) and (f == t or ShipInterior.connected(s, t, f)))
-				return sore.get(t, []).any(func(i): return ShipInterior.in_reach(s, p, i))
+				return goal.sore.get(t, []).any(func(i): return ShipInterior.in_reach(s, p, i))
 			# Two drones split the parts: one another is at counts only when
 			# nothing else is left.
 			var w = null
@@ -356,9 +380,11 @@ static func _mend(s: Node, d: Dictionary, m: Dictionary, delta: float) -> void:
 				sore = {}
 				for t: Vector3i in all:
 					sore[t] = all[t].filter(func(i): return not i in others)
-				w = way(s, d.at, func(p, t): return sore.get(t, []).any(func(i): return ShipInterior.in_reach(s, p, i)))
+				goal.sore = sore
+				w = way(s, d.at, good)
 				if w == null:
 					sore = all
+					goal.sore = all
 			if w == null:
 				w = way(s, d.at, good)
 			m.claim = -1
@@ -408,8 +434,12 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		if c.team != s.team and int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0 and arena.avatar_pos.has(p) and not c.get("covered", false):
 			foes.append(p)
 	if foes.is_empty():
-		m.path = []
+		if m.get("hunt", false):
+			m.path = []
+		m["hunt"] = false
+		_walk(s, d, m, delta)
 		return
+	m["hunt"] = true
 	var sees := func(p: Vector3, far: float) -> int:
 		for f in foes:
 			var there: Vector3 = arena.avatar_pos[f][1]
@@ -420,19 +450,22 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 	if f != int(m.get("foe", 0)):
 		m["foe"] = f
 		m.shot = maxf(m.shot, AIM)
+		m["fired"] = false
 	if f != 0:
 		var at: Vector3 = arena.avatar_pos[f][1]
 		d.yaw = atan2(d.at.x - at.x, d.at.z - at.z)
-		d.job = "shoot"
+		d.job = "shoot" if m.get("fired", false) else "aim"
 		if m.shot <= 0.0:
+			m["fired"] = true
+			d.job = "shoot"
 			m.shot = Defs.DRONE_SHOT_GAP
 			arena.bay_drone_shoots(s, d.at, f)
-		if at.distance_to(d.at) <= STOP_AT:
+		if at.distance_to(d.at) <= STOP_AT and not _taken(s, int(m.get("me", -1)), d.at):
 			m.path = []
 			return
 	if m.think <= 0.0:
 		m.think = THINK
-		var w = way(s, d.at, func(p, _t): return sees.call(p, STOP_AT) != 0)
+		var w = way(s, d.at, func(p, _t): return sees.call(p, STOP_AT) != 0 and not _taken(s, int(m.get("me", -1)), p))
 		if w == null:
 			m.think = RETHINK
 		m.path = w if w != null else []

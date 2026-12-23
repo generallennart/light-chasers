@@ -183,8 +183,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo or k.keycode != KEY_ESCAPE:
 		return
-	if GlanceSheet.any_open(get_tree()):
-		return   # the sheet closes on Esc itself
+	if GlanceSheet.any_open(get_tree()) or MatchBuilder.showing():
+		return   # the sheet (or the builder) closes on Esc itself
 	get_viewport().set_input_as_handled()
 	if _list.visible:
 		_list.visible = false

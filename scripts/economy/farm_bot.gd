@@ -96,7 +96,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var hold_value: float = econ.capacity(ship) * 15.0 * 2.0   # squares x ore per square x ~value
 	for k in econ.rock_info.size():
 		var r: Dictionary = econ.rock_info[k]
-		if r.amount <= 0.5 or r.get("kind", "rock") == "gas" or not econ.asteroids.minable(k):
+		if r.amount <= 0.5 or r.get("kind", "rock") == "gas" or not econ.asteroids.minable(k) or Items.is_rare(r.material):
 			continue
 		if here >= 0 and int(r.get("system", here)) != here:
 			continue   # galaxy: farm the system the ship is in (no blind jumps)
@@ -134,6 +134,10 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			dest = nav
 			stop = 0.0   # tangled space: fly into the throat
 		elif arena.galaxy.has_method("safe_detour"):
+			var clear: Vector3 = arena.galaxy.way_round(ship, dest)
+			if clear != dest:
+				dest = clear
+				stop = 0.0   # round the dust that would stop its cruise
 			var way: Vector3 = arena.galaxy.safe_detour(ship.global_position, dest, 400.0, ship.system)
 			if way != dest:
 				dest = way

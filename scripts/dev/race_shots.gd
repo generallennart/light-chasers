@@ -77,6 +77,18 @@ func _go() -> void:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)
 	await _still("seal_outside")
+	# A room somebody else closed, from the far end of its ladder.
+	s.sealed = {}
+	RoomSeal.step(s, 99.0)
+	for i in s.types.size():
+		var over := RoomSeal.ladders(s, i)
+		if not over.is_empty() and ShipInterior.walkable(s, over[0][1]) and Defs.family(s.types[i]) != "corridor":
+			RoomSeal.start(s, i)
+			arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(over[0][1]))
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(3.0)
+			await _still("seal_ladder")
+			break
 	# A Lanius in that room (the wall is down by then), from the corridor.
 	s.sealed = {}
 	RoomSeal.step(s, 99.0)

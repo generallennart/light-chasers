@@ -20,7 +20,7 @@ void vertex() {
 	float k = clamp(-vv.z / 40.0, 0.22, 1.0);
 	thin = 1.0;
 	if (radius > 0.0 && min_px > 0.0) {
-		float px = 2.0 * max(-vv.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+		float px = 2.0 * max(-vv.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 		float w = max(1.0, min_px * 0.5 * px / radius);
 		k *= w;
 		thin = 1.0 / w;   // the widened bolt is dimmer, the same light spread wider

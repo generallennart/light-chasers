@@ -10,8 +10,9 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
-const RAD_ZONE_LINE := "RADIATION ZONE · drains shields, then hurts crew"
-const RAD_ZONE_NAME := "RADIATION ZONE"
+const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
+const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
+const RAD_ZONE_NAME := "RADIATION"
 ## A belt's one name and its world line (label, map word; vision: one name
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
@@ -19,7 +20,11 @@ static func belt_line(f: Dictionary) -> String:
 	if f.get("burn", false):
 		return "BURNING DISC · burns you, cruise crawls, streams are clear"
 	if f.get("disc_ring", false):
-		return "ROCK RING · boulders, cruise crawls, gaps are faster"
+		return "ROCK RING · boulders, cruise crawls, openings are faster"
+	if f.get("field", false):
+		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
+	if f.get("stand", false) and not f.has("shards"):
+		return "ASTEROID BELT · cruise crawls, openings are faster"
 	if f.has("arcs") or f.has("shards"):
 		# "dense ferrite": the most pockets of any type (30-40) and ferrite
 		# 8 of its 9 material shares (system_types "shattered").
@@ -127,7 +132,7 @@ static func centre(s: Dictionary) -> Node3D:
 		"hole":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type)
+					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type, float(st.binary) * PAIR_DISC)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
@@ -145,7 +150,10 @@ static func centre(s: Dictionary) -> Node3D:
 			pnr.visibility_range_end = float(st.kill) * 9.0
 			pnr.visibility_range_end_margin = float(st.kill) * 2.0
 			pnr.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-			root.add_child(pnr)
+			if st.binary <= 0.0:   # a pair: the middle between them is not the rim
+				root.add_child(pnr)
+			else:
+				pnr.free()
 			if "jets" in t.effects:
 				# Relativistic jets out of the disc's poles (set_jets aims them
 				# and the disc every frame from the precession).
@@ -154,10 +162,15 @@ static func centre(s: Dictionary) -> Node3D:
 						var jet := MeshInstance3D.new()
 						jet.name = "Jet%d%s" % [k, "s" if sh else ""]
 						jet.mesh = _jet_mesh()
+						# The mesh's own box ends at 60 km: further out the jet was not
+						# drawn at all, though it kills to the system's edge.
+						var jr := Gen.radius_of(s) * 1.05
+						jet.custom_aabb = AABB(-Vector3.ONE * jr, Vector3.ONE * jr * 2.0)
 						var jm := ShaderMaterial.new()
 						jm.shader = JET
 						jm.set_shader_parameter("sgn", 1.0 if k == 0 else -1.0)
 						jm.set_shader_parameter("sheath", sh)
+						jm.set_shader_parameter("deadly", 1.0)   # kills at once: the most visible thing here (QA r19)
 						jm.set_shader_parameter("radius", Phenomena.JET_RADIUS)
 						jm.set_shader_parameter("seed", float(k * 7 + disc_seed(s) % 11))
 						jm.set_shader_parameter("hole_rs", 2.0 * float(st.kill) / (1.0 + sqrt(1.0 - pow(float(Phenomena.HOLE_SPIN.get(s.type, 0.6)), 2.0))))
@@ -236,8 +249,20 @@ static func centre(s: Dictionary) -> Node3D:
 		stl.set_meta("no_leader", true)   # sits on the disc it names
 		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
 		root.add_child(stl)
+	elif st.kind == "gas":
+		# The one thing to see here had no name (label sweep, 23 Dec).
+		var gl := label("BROWN DWARF · crushing deep inside", Vector3(0, float(st.r) * 1.05, 0), Color(0.95, 0.85, 0.7))
+		gl.set_meta("no_leader", true)
+		root.add_child(gl)
+	elif st.kind in ["hole", "white_hole"]:
+		# Vision 23 Dec: a first-timer read the hole as the gas giant beside it.
+		var words := "WHITE HOLE · pushes you outward" if st.kind == "white_hole" else ("TWO BLACK HOLES · pull you in, no way back" if float(st.binary) > 0.0 else "BLACK HOLE · pulls you in, no way back")
+		var hl := label(words, Vector3(0, float(st.kill) * 1.7, 0), Color(0.88, 0.9, 1.0))
+		hl.set_meta("no_leader", true)
+		hl.set_meta("label_first", true)
+		root.add_child(hl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
-		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * 1.5), 0), Color(1.0, 0.75, 0.45))
+		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * (2.8 if st.kind == "white_hole" else 1.5)), 0), Color(1.0, 0.75, 0.45))
 		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
 		root.add_child(hbl)
 	return root
@@ -259,6 +284,7 @@ const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 ## ring. Never past ~0.6 of a companion's orbit (its Roche lobe would cut it).
 # G 16:48: "the discs feel small": wide, Interstellar-style discs.
 const DISC_HEAT := {"blackhole": 6.0, "devourer": 7.0, "microquasar": 4.5, "lone_bh": 0.0, "binary_bh": 2.6}
+const PAIR_DISC := 0.8   # a pair's discs end where the partner's pull cuts them (share of half the separation)
 const DISC_GLOW := {"lone_bh": 0.55, "binary_bh": 0.85}
 
 
@@ -286,7 +312,7 @@ const FEED := {
 	"blackhole": [0.18, 0.27, 0.35, 0.20],
 	"devourer": [0.0, 0.1, 0.4, 0.5],
 	"microquasar": [0.05, 0.45, 0.4, 0.1],
-	"binary_bh": [0.25, 0.4, 0.3, 0.05],
+	"binary_bh": [0.0, 0.55, 0.45, 0.0],   # both holes of a pair show a disc (vision: you must see two)
 	"lone_bh": [1.0, 0.0, 0.0, 0.0],
 }
 static func disc_feed(seed: int, type: String) -> Array:
@@ -313,7 +339,7 @@ static func disc_seed(s: Dictionary) -> int:
 
 static func disc_radius_of(s: Dictionary, st: Dictionary, k := 0) -> float:
 	if float(st.binary) > 0.0:
-		return disc_radius(float(st.heat), disc_seed(s) * 2 + k, s.type)
+		return disc_radius(float(st.heat), disc_seed(s) * 2 + k, s.type, float(st.binary) * PAIR_DISC)
 	var orbit := 0.0
 	for f in s.features:
 		if f.kind == "companion":
@@ -621,6 +647,17 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 			m.set_shader_parameter("brightness", 1.0)
 			m.set_shader_parameter("tint", Vector3(col.r, col.g * 0.78, col.b * 0.6))
 	m.set_shader_parameter("flares", 0.7 if cool else 0.45)
+	var wolf := ty in ["colliding_wind", "wolf_rayet"]   # both kinds show Wolf-Rayet stars
+	if wolf:
+		# The hottest stars in the game: on the ordinary ramp they burnt out to
+		# white with orange lanes, like flaking paint. Cold ramp under white,
+		# with a burning rim and a glaring middle (vision: never a matt ball).
+		m.set_shader_parameter("hot", 1.0)
+		m.set_shader_parameter("blaze", 1.0)
+		m.set_shader_parameter("brightness", 0.85)
+		m.set_shader_parameter("cell_scale", 24.0)
+		m.set_shader_parameter("churn", 1.6)
+		m.set_shader_parameter("boil", 0.9)
 	if ty == "blue_giant":
 		# Vision: a blue giant is blue-white at every distance (up close too),
 		# never the red giant's orange fire with a violet halo.
@@ -646,7 +683,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		act.scale = Vector3.ONE * r
 		n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
-	var halo := glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7)
+	var halo := glow(r, maxf(float(st.kill), r) * (3.2 if wolf else 2.6), Color(0.72, 0.85, 1.0) if wolf else col, 1.0 if wolf else 0.7)
 	# Up at the heat band the halo would lay a flat white veil over the
 	# whole surface (vision): it fades as you close in, the surface stays.
 	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
@@ -662,7 +699,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
 		# disc (QA r6).
-		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
+		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" or wolf else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
 		n.add_child(hb)
@@ -1243,7 +1280,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# inside): shots, hits and target marks stay clearest (vision, regions).
 			_inside_look(ion, 0.26, 0.55)
 			n.add_child(NebulaFog.make_cap(f, Color(0.2, 0.3, 0.6), 0.62))
-			n.add_child(label(REGION_NAME["nebula_ion"] + " · drains shields", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(label(REGION_NAME["nebula_ion"] + " · shields recharge slower", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust" when f.get("shell", false) and not f.get("shed", false):
 			# Wolf-Rayet wind shell (only WR systems have dust shells): hot amber
 			# gas lit by the star's glare, combed into streaks blown outward and
@@ -1365,8 +1402,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(stream)
 			var txt := "COMPANION STAR · being eaten" if f.get("doomed", false) else "COMPANION STAR · feeding its partner"
 			if wide:
-				txt = "SECOND SUN"
-			n.add_child(label(txt, Vector3(0, f.heat + 120.0, 0), Color(1.0, 0.85, 0.65)))
+				txt = "SECOND SUN · burns close, kills on touch"
+			var cl := label(txt, Vector3(0, float(f.radius) * 1.05 if wide else f.heat + 120.0, 0), Color(1.0, 0.85, 0.65))
+			if wide:   # kills like the first sun, so it keeps its name like it (label sweep, 23 Dec)
+				cl.set_meta("no_leader", true)
+				cl.set_meta("label_first", true)
+			n.add_child(cl)
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))
@@ -1386,7 +1427,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label(("PRIMORDIAL" if f.kind == "primordial_bh" else "WANDERING") + " BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
 		"radiation":
 			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
-			n.add_child(label("RADIATION · cover your crew with shields", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
+			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
 		"radiation_belt":
 			var belt := MeshInstance3D.new()
 			var tm := TorusMesh.new()
@@ -1405,7 +1446,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(belt)
 			# Under the belt, off the planet from any side (v0.15 review: the label
 			# sat across the world it circles).
-			n.add_child(label("RADIATION BELT · hurts crew, drains shields", Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
+			n.add_child(label(RAD_BELT_LINE, Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
 
@@ -2018,7 +2059,7 @@ const BELT_BAND := preload("res://assets/shaders/belt_band.gdshader")
 ## width). Reads as a wide band from arrival: three thin stacked dust sheets
 ## (some thickness when seen low) plus far rock specks with a pixel floor,
 ## denser in clumps. The specks fade up close, where the real rocks are.
-static func belt(f: Dictionary, seed := 0) -> Node3D:
+static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 	var n := Node3D.new()
 	n.name = "Belt"
 	var inner := float(f.inner)
@@ -2032,7 +2073,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var tint: Vector3 = [Vector3(0.74, 0.64, 0.52), Vector3(0.7, 0.6, 0.5), Vector3(0.78, 0.64, 0.48)][rng.randi() % 3]
 	var pm := PlaneMesh.new()
 	pm.size = Vector2.ONE * outer * 2.1
-	var ring: bool = f.get("disc_ring", false)
+	var ring: bool = BeltField.is_wall(f)
 	var layers := ([] if ring else [0.0]) if Quality.low() else ([] if ring else [-1.0, 0.0, 1.0])
 	for ly in layers:
 		var mi := MeshInstance3D.new()
@@ -2137,7 +2178,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.
-		n.add_child(RingField.make(f, seed))
+		n.add_child(RingField.make(f, seed, sys))
 	return n
 
 
