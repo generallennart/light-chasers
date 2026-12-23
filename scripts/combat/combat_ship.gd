@@ -2185,7 +2185,11 @@ func _set_ruin(i: int, q: int) -> void:
 ## Every peer: a strange warhead converted the ship. Every part is dead
 ## (the host's _check_destroyed then ends it) and the hull glows violet.
 @rpc("authority", "call_local", "reliable")
-func _strange_erase() -> void:
+func _strange_erase(at: Vector3, by: int) -> void:
+	set_meta("erased", true)   # every peer: its death is a vanishing, not a blast
+	set_meta("erased_at", to_local(at))
+	if arena_node:
+		arena_node.strange_heard(self, at, by)
 	for i in hp.size():
 		hp[i] = 0.0
 	for m in _mats:

@@ -464,6 +464,47 @@ static func _jitter(r: float) -> Vector3:
 ## When the last ship_death's final blast goes off (seconds after the call).
 static var last_chain_time := 0.0
 
+## A ship a strange warhead reached: no fire, no pieces. It has turned violet
+## (CombatShip._strange_erase); its parts go out one by one from the hit outward
+## in `secs`, faster and faster, and nothing is left. Sound: Sfx.strange_take.
+static func strange_death(parent: Node, ship: Node3D, at: Vector3, secs: float) -> void:
+	if _headless() or parent == null or ship == null:
+		return
+	var cell: float = cell_of(ship)
+	var snap := Node3D.new()
+	parent.add_child(snap)
+	snap.global_transform = ship.global_transform
+	var vel: Vector3 = ship.get("velocity") if ship.get("velocity") != null else Vector3.ZERO
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("4a3b78")
+	mat.emission_enabled = true
+	mat.emission = Color("b388ff")
+	mat.emission_energy_multiplier = 1.2
+	var far := 0.1
+	for i in ship.types.size():
+		far = maxf(far, ship.cell_pos(i).distance_to(at))
+	for i in ship.types.size():
+		var m := MeshInstance3D.new()
+		m.mesh = Art.meshes(ship.types[i]).body
+		m.material_override = mat
+		m.position = ship.cell_pos(i)
+		m.basis = Art.facing_basis(Art.part_facing(ship, i)).scaled(Vector3.ONE * cell)
+		snap.add_child(m)
+		var u: float = clampf(ship.cell_pos(i).distance_to(at) / far, 0.0, 1.0)
+		var tw := m.create_tween()
+		tw.tween_interval(0.08 + (secs - 0.25) * (1.0 - pow(1.0 - u, 1.7)))
+		tw.tween_property(m, "scale", Vector3.ONE * cell * 0.001, 0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.tween_callback(m.queue_free)
+	var meshes_node = ship.get("_meshes")
+	if meshes_node is Array:
+		for node in meshes_node:
+			if is_instance_valid(node):
+				node.visible = false
+	var drift := snap.create_tween()
+	drift.tween_property(snap, "global_position", snap.global_position + vel * (secs + 0.3), secs + 0.3)
+	drift.tween_callback(snap.queue_free)
+
+
 static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 	if _headless() or parent == null or ship == null:
 		return 0.0

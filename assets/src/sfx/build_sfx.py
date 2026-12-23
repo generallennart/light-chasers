@@ -791,3 +791,15 @@ far("ion_hit", 2, -21.9)
 far("fire_hit", 2, -10.9)
 far("breach_hit", 2, -11.9)
 far("ward_clap", 2, -17.9)
+
+# ---- strange warhead: the one death that takes sound away (vision 2026-12-23): a clear dry crack of ice, the cracks
+# racing outward finer and faster, a breath drawn in through a chimney, cut off. The silence after it is the game's.
+def _ICE(n=26, span=0.85):
+    starts = (0.40, 0.55, 1.90, 2.50, 4.50, 4.62, 5.30)   # i_342546: single cracks
+    v = []
+    for k in range(n):
+        u = 1.0 - (1.0 - k / n) ** 1.7   # wide apart first, then ever closer
+        v.append(L(F("i", 342546), start=starts[k * 3 % 7], at=0.10 + span * u, dur=0.10 - 0.05 * u, pitch=0.8 + 1.1 * u, gain=-4 - 4 * u, hp=600, fout=0.04, snap=True))
+    return v
+out("strange_take", [[L(S("thick ice hits impacts debris bright 03"), start=0.0, dur=0.5, gain=4, hp=120, fout=0.3, snap=True), L(S("Ice,Impact,Medium,Slide_04"), start=0.18, dur=0.6, pitch=0.85, gain=0, hp=150, fout=0.35, snap=True)] + _ICE()
+    + [L(F("i", 453850), start=0.4, at=0.62, dur=0.62, pitch=1.5, gain=-5, hp=130, lp=2500, fin=0.02, fout=0.012, env=[(0, 0.02), (0.3, 0.25), (0.55, 1.0), (0.62, 1.0)])]], tilt=(0.4, 0.5))

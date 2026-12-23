@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.5, 120.0],
+	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 200.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.5, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -143,6 +143,8 @@ static func _buses() -> void:
 			AudioServer.add_bus(i)
 			AudioServer.set_bus_name(i, cat_bus(c[0], parent))
 			AudioServer.set_bus_send(i, parent)
+			if parent == BUS_OUT and c[0] == "combat":   # the strange warhead dips the fight alone
+				AudioServer.add_bus_effect(i, AudioEffectAmplify.new())
 	_apply_volumes()
 
 
@@ -439,8 +441,33 @@ static func boom(pos: Vector3, radius: float) -> void:
 
 ## A part broke off: its family's own sound (G: "more than one for any kind
 ## of tile"). Five takes per family, so a chain of break-offs never repeats.
-static func part_break(type: String, pos: Vector3, volume_db := 0.0) -> void:
-	play(break_sound(type), pos, volume_db, 0.07)
+static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false) -> void:
+	var p := play(break_sound(type), pos, volume_db, 0.07)
+	if p and own and Time.get_ticks_msec() < _strange_ms:
+		p.bus = cat_bus(category(break_sound(type)), BUS_IN)   # your own ship's damage is never lowered
+
+
+## The strange warhead's death: STRANGE_TAKE seconds of ice, then STRANGE_HUSH of
+## silence. Other fight sounds outside drop by STRANGE_DIP meanwhile; a second
+## warhead close behind adds no second dip.
+const STRANGE_TAKE := 1.24
+const STRANGE_HUSH := 0.7
+const STRANGE_DIP := -12.0
+static var _strange_ms := -1
+
+static func strange_take(pos: Vector3, aboard: bool) -> void:
+	var p := play("strange_take", pos)
+	if p == null:
+		return
+	p.bus = cat_bus("combat", BUS_BIG)
+	if aboard:   # around you, wherever you stand
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+		p.attenuation_filter_db = 0.0
+	var now := Time.get_ticks_msec()
+	if now < _strange_ms:
+		return
+	_strange_ms = now + int((STRANGE_TAKE + STRANGE_HUSH + 0.6) * 1000.0)
+	duck(STRANGE_DIP, STRANGE_TAKE + STRANGE_HUSH, 0.6, [cat_bus("combat", BUS_OUT)])
 
 
 ## One cut can break many parts at once: at most CHAIN_VOICES of them are heard,

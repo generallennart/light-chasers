@@ -3617,7 +3617,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 				if weapon == "halberd":
 					Sfx.cut_break(hs.types[module] if ok_part else "hull", pos, Defs.HALBERD_SWEEP_TIME)
 				else:
-					Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
+					Sfx.part_break(hs.types[module] if ok_part else "hull", pos, 0.0, inside >= 0.0)
 			elif weapon not in ["ram", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
 				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside)
@@ -3767,13 +3767,33 @@ func _explode(pos: Vector3, size: float, quiet := false) -> void:
 	_rumble_near(pos, size)
 
 
+## A strange warhead took a ship, the one death that takes sound away (vision
+## 2026-12-23): ice cracking outward, a breath drawn in, then silence where the
+## blast would be. Everyone within STRANGE_HEAR hears it, its crew and the
+## shooter always. Alerts, news and your own ship's damage are never lowered.
+const STRANGE_HEAR := 600.0
+
+func strange_heard(s: Node, at: Vector3, by: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var mine := _aboard()
+	var cam := get_viewport().get_camera_3d()
+	var d: float = cam.global_position.distance_to(at) if cam else 0.0
+	if mine == s.ship_id:
+		Sfx.strange_take(at, true)
+	elif d < STRANGE_HEAR or (mine != 0 and mine == by):
+		Sfx.strange_take(at, false)
+
+
 ## A ship died: the show scales with its size (ArtFx.ship_death).
 @rpc("authority", "call_local", "reliable")
 func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
-	if s and is_instance_valid(s):
+	if s and is_instance_valid(s) and s.get_meta("erased", false):
+		ArtFx.strange_death(_fx_root, s, s.get_meta("erased_at", Vector3.ZERO), Sfx.STRANGE_TAKE)
+	elif s and is_instance_valid(s):
 		# ArtFx.ship_death plays its own sound on the frames of its fx
 		# (Sfx.ship_death: pops per part family, crumble, the BAM at the
 		# breakup, the energy wave), so picture and sound stay in sync.

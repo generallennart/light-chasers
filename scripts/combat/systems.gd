@@ -239,14 +239,14 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 ## A projectile hit part m of ship s (after the normal damage and hazards).
 ## A strange warhead reached the hull: the whole ship turns to strange matter
 ## and is gone (no wreck to salvage); a strangelet cloud stays where it was.
-static func strange_erase(arena: Node, s: Node, at: Vector3) -> void:
+static func strange_erase(arena: Node, s: Node, at: Vector3, by := 0) -> void:
 	if not s.alive:
 		return
 	s.set_meta("erased", true)
 	s.set_meta("last_harm", "a strange warhead")
 	arena.log_event("strange_erased", {"ship": s.display_name(), "team": s.team})
 	arena.add_strange_cloud(at, int(s.system))
-	s._strange_erase.rpc()
+	s._strange_erase.rpc(at, by)
 	s._check_destroyed(arena)
 
 
@@ -256,7 +256,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	match w.get("effect", ""):
 		"strange":
-			strange_erase(arena, s, at)
+			strange_erase(arena, s, at, int(p.get("owner", 0)))
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])

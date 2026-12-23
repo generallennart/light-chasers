@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
+	if _mode() == "strange":
+		await _strange_clip()
+		return
 	if _mode() == "hits":
 		await _hits_clip()
 		return
@@ -520,6 +523,43 @@ func _ram_clip() -> void:
 
 ## Sound check: a Vanguard loses one part after the other to real shots from
 ## above, the bridge last, which ends it. Heard from its far end, then from outside, 45 m away.
+func _strange_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["from the third ship, 400 m", "from the shooter, 700 m", "aboard the ship it hits", "two warheads, 0.8 s apart"]:
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		var second: Node = _spawn(1, "Lancer", Vector3(60, 400, 0), 0.0) if part.begins_with("two") else null
+		var gap := 700.0 if "shooter" in part else (400.0 if "third" in part else 80.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, gap), 0.0)
+		await _frames(5)
+		arena.set_meta("snd_mine", _ship.ship_id if "aboard" in part else _hooker.ship_id)
+		var fight := func(secs: float, own: bool) -> void:   # guns around you all the while
+			for k in int(secs / 0.3):
+				var ear: Vector3 = get_viewport().get_camera_3d().global_position
+				Sfx.play(["laser_fire_m", "cannon_fire_m", "laser_fire_m"][k % 3], ear + Vector3(30.0 * (-1) ** k, 0, -40))
+				if own and k % 3 == 1:
+					Sfx.hit(ear + Vector3(0, 0, -20), 0.4, "cannon", 4.0)
+				await _phase("STRANGE WARHEAD: " + part, {}, 0.3)
+		mark.call(part + ": fight before")
+		await fight.call(2.0, false)
+		mark.call(part + ": it hits")
+		ShipSystems.strange_erase(arena, _ship, _ship.to_global(_ship.cell_pos(0)), _hooker.ship_id)
+		_ship = _hooker
+		if second:
+			await fight.call(0.8, false)
+			ShipSystems.strange_erase(arena, second, second.global_position, _hooker.ship_id)
+		elif "third" in part:
+			await fight.call(2.0, true)   # your own ship is being hit meanwhile
+		else:
+			await _phase("STRANGE WARHEAD: " + part, {}, 2.0)
+		mark.call(part + ": after")
+		await fight.call(2.5, false)
+		arena.strange_clouds.clear()
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
 func _hits_clip() -> void:
 	var mark := func(what: String) -> void:
 		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
