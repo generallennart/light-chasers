@@ -389,13 +389,17 @@ func _wave2_clip() -> void:
 		var was: Dictionary = arena.crew.get(me, {}).duplicate()
 		if part == "user":
 			# A boarder in the charge's room hears the pilot's ticks, one tile further nobody does.
-			var ch: int = _hooker.types.find("charge") 
+			var ch: int = _hooker.types.find("charge")
 			arena.crew[990] = {"team": 0, "ship": _hooker.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 			arena.crew[me] = {"team": 1, "ship": 0, "seat": "", "walk": _hooker.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-			for off in [0, 3]:
-				arena.avatar_pos[me] = [_hooker.ship_id, Interior.tile_center(_hooker.cells[ch] + Vector3i(off, 0, 0)), 0.0]
-				mark.call("boarder %d tiles from the charge" % off)
-				for k in 3:
+			var tiles := {"in the room of a charge": _hooker.cells[ch]}
+			for t in _hooker.cell_owner:
+				if Interior.can_stand(_hooker, Interior.tile_center(t)) and _hooker.types[_hooker.cell_owner[t]] != "charge":
+					tiles["in the room behind it"] = t
+			for where in tiles:
+				mark.call("boarder " + where)
+				for k in 3:   # set again every time: the walking code moves an avatar it does not own
+					arena.avatar_pos[me] = [_hooker.ship_id, Interior.tile_center(tiles[where]), 0.0]
 					arena._charge_tick(990)
 					await _frames(20)
 			arena.crew.erase(990)

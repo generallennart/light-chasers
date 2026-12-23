@@ -54,9 +54,9 @@ const MIX := {
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0],
-	"array_catch": [-5.0, 60.0], "array_loop": [-9.0, 60.0], "array_hot_loop": [-3.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-13.0, 40.0], "array_burst": [-3.0, 110.0],
+	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-16.0, 40.0], "array_burst": [-3.0, 110.0],
 	"charge_bang": [-1.0, 110.0], "charge_tick": [-3.0, 10.0],
-	"probe_launch": [-1.0, 60.0], "probe_land": [-6.0, 60.0], "probe_pulse": [-6.0, 60.0], "probe_off": [-6.0, 30.0], "sp_throat": [-8.0, 60.0],
+	"probe_launch": [-1.0, 60.0], "probe_land": [-5.0, 60.0], "probe_pulse": [-5.0, 60.0], "probe_off": [-6.0, 30.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
 }
