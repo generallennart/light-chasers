@@ -2611,11 +2611,52 @@ func run_core_fetch_test() -> void:
 			bad.append(int(turn))
 		arena.ships.erase(id)
 		s.queue_free()
+	var fell: String = await _base_falls()
+	print("core fetch: the Outpost falls with its Core inside: %s" % (fell if fell != "" else "the Core floats free, its team plays on"))
+	if fell != "":
+		bad.append("(%s)" % fell)
 	if bad.is_empty():
 		print("CORE FETCH TEST PASSED")
 	else:
 		print("CORE FETCH TEST FAILED: from %s degrees" % [bad])
 	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## An Outpost shot to a wreck with the vault whole (vision 23 Dec, G's rules):
+## the Core floats free and can be taken, and its team is not out while it has
+## a ship: a dead player comes back on that ship. Returns "" or what is wrong.
+func _base_falls() -> String:
+	var b := home_base(1)
+	var sid: int = galaxy.ship_system(b)
+	_core_home(1, b)
+	var at: Vector3 = b.global_position + Vector3(0, 0, b.radius + 1500.0)
+	arena.spawn_ship_at(1, "Ranger", with_jump_drive(DesignLib.get_design("Ranger")), at, 0.0, sid)
+	var vault_at := vault_world(b)
+	for i in b.hp.size():
+		if b.types[i] != "vault":
+			b.hp[i] = b.max_hp[i] * 0.02   # every room still answers, the hull is gone
+	b._check_destroyed(arena)
+	if b.alive:
+		return "it stands at 2 % of its hull"
+	await get_tree().create_timer(1.0).timeout
+	if cores[1].state != "dropped":
+		return "its Core is %s, not loose" % cores[1].state
+	if (cores[1].pos as Vector3).distance_to(vault_at) > 50.0:
+		return "its Core lies %.0f m from the vault" % (cores[1].pos as Vector3).distance_to(vault_at)
+	arena.crew[1] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "home": -1, "hp": Defs.CREW_HP, "dead": 0.3}
+	await get_tree().create_timer(3.0).timeout
+	var c: Dictionary = arena.crew.get(1, {})
+	arena.crew.erase(1)
+	if out.has(1) or winner != -2:
+		return "its team is out though it has a ship"
+	var on = arena.ships.get(maxi(int(c.get("ship", 0)), int(c.get("walk", 0))))
+	if float(c.get("dead", 1.0)) > 0.0 or on == null or not on.alive or on.team != 1 or is_base(on):
+		return "its dead player did not come back on the ship (%s)" % str(c)
+	var id: int = arena.spawn_ship_at(0, "Vanguard", with_jump_drive(DesignLib.get_design("Vanguard")), cores[1].pos + Vector3(0, 0, 10.0), 0.0, sid)   # on the spot: a defender near keeps a bot busy
+	var t0 := clock
+	while clock - t0 < FETCH_LIMIT and cores[1].state != "carried":
+		await get_tree().physics_frame
+	return "" if cores[1].state == "carried" and int(cores[1].carrier) == id else "nobody could take the loose Core (%s)" % cores[1].state
 
 
 # --- Test: --bots-way-test: bots cross a system whose dust stops a cruise ----------
