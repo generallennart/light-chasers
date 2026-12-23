@@ -1155,6 +1155,8 @@ func lock_cam() -> void:
 	for d in ([150.0, 200.0, 250.0, 350.0] if "--lock-near" in OS.get_cmdline_user_args() else [150.0, 200.0, 250.0, 350.0, 500.0, 660.0, 900.0]):
 		for yaw in [0.0, PI / 2.0]:
 			cases.append(["%dm_%s" % [d, "side" if yaw > 0.0 else "nose"], Vector3.FORWARD, d, yaw])
+	if in_m > 75.0 and foe.radius + ship().radius < 40.0:
+		cases.append(["75m_nose", Vector3.FORWARD, 75.0, 0.0])   # the lift over the gun bar
 	cases.append(["close_nose", Vector3.FORWARD, near, 0.0])
 	cases.append(["close_side", Vector3.FORWARD, near, PI / 2.0])
 	for d in [150.0, 500.0]:
@@ -1188,6 +1190,10 @@ func lock_cam() -> void:
 		var arrived := -1.0
 		var behind_bar := 0
 		var off := 0
+		var at0: Vector2 = _own_rect().get_center()
+		var jump := 0.0   # px your ship moved per s just as the camera came to rest: a jerk
+		var moving := false
+		var rested := 0.0
 		while there < 2.0 or (arrived < 0.0 and there < 9.0):
 			await get_tree().process_frame
 			there += get_process_delta_time()
@@ -1196,7 +1202,13 @@ func lock_cam() -> void:
 				behind_bar += 1
 			if not Rect2(Vector2.ZERO, vs).grow(6.0).encloses(now_at):
 				off += 1
-			if ctl().get("_back") == true:
+			var going: bool = ctl().get("_back") == true
+			rested = 0.0 if going or _just_faded() else rested + get_process_delta_time()
+			if moving and rested > 0.0 and rested < 0.6:
+				jump = maxf(jump, now_at.get_center().distance_to(at0) / maxf(get_process_delta_time(), 0.001))
+			moving = moving or going
+			at0 = now_at.get_center()
+			if going:
 				arrived = -1.0
 			elif arrived < 0.0 and there > 0.2:
 				arrived = there
@@ -1208,6 +1220,8 @@ func lock_cam() -> void:
 			why.append("the camera takes too long to arrive")
 		if behind_bar > 0:
 			why.append("own ship behind the gun bar on the way, %d frames" % behind_bar)
+		if jump > vs.y * 0.3:
+			why.append("the picture jerks (%d px/s) as the camera comes to rest" % jump)
 		if off > 0:
 			why.append("own ship cut off on the way, %d frames" % off)
 		if not ctl().pilot_locked():
@@ -1243,7 +1257,7 @@ func lock_cam() -> void:
 			why.append("target name on your own ship")
 		if not why.is_empty():
 			bad += 1
-		report(c[0], {"view": "pair" if pair else "far", "there_s": snappedf(arrived, 0.1), "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
+		report(c[0], {"view": "pair" if pair else "far", "there_s": snappedf(arrived, 0.1), "rest_px": roundi(jump), "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
 		await shot(c[0])
 	# A fight that hovers at the switch: no two switches within 4 s.
 	var never: bool = giant and in_m == 0.0

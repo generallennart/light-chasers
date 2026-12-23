@@ -3909,7 +3909,7 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 			_back = false
 	# On the way your ship crosses the gun bar: it goes over it, never behind it.
 	var over_bar := _bar_need(ship, _place_cam(Basis(rot), at, pilot_fov(f0), own), pilot_fov(f0)) if _back and pilot_locked() else 0.0
-	_bar_lift = lerpf(_bar_lift, over_bar, clampf(delta * 10.0, 0.0, 1.0)) if _back else 0.0
+	_bar_lift = lerpf(_bar_lift, over_bar, clampf(delta * (10.0 if over_bar > _bar_lift else 2.5), 0.0, 1.0))   # up at once, down gently
 	at.y += _bar_lift
 	_out_rot = rot
 	_out_at = at
@@ -4050,9 +4050,9 @@ func _bar_need(ship: Node, cam: Transform3D, fov: float) -> float:
 		lo = minf(lo, c.x / z)
 		hi = maxf(hi, c.x / z)
 	var px := vs.y * 0.5   # half screen heights -> px from the middle
-	if vs.x * 0.5 + hi * px < bar.position.x - 30.0 or vs.x * 0.5 + lo * px > bar.end.x + 30.0:
-		return 0.0
-	return maxf(0.0, floor_y - low)
+	# All of it while the ship touches the bar's width, none from 8 px clear of it.
+	var over := minf(vs.x * 0.5 + hi * px - bar.position.x, bar.end.x - vs.x * 0.5 - lo * px) + 8.0
+	return maxf(0.0, floor_y - low) * clampf(over / 8.0, 0.0, 1.0)
 
 
 ## A point as a camera with this lens sees it: x, y in half screen heights
