@@ -27,8 +27,8 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "drones", "drones_watch": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
-	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
+	"yard": "yard", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"collector": "collector", "refinery": "refinery", "fabricator": "fabricator", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
 ## Cosmoteer-like room colours (floor accent + icon): warm reactor, orange
@@ -845,8 +845,11 @@ const ROOM_KIT := {
 	"mining": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"collector": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
+	"fabricator": [Color(1.0, 0.86, 0.66), "cabinet", "", "", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
 	"drones_watch": [Color(1.0, 0.5, 0.32), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_fight": [Color(1.0, 0.62, 0.42), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_guard": [Color(0.5, 0.9, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -1581,6 +1584,10 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			_model(b, b.hero_model, b.acc, b.acc, hp, 0.0).set_meta("solid", true)
 		_key_light(b, f, w, h)
 		return b
+	if f == Fabricator.PART:
+		FabArt.build(b, w, h)
+		_key_light(b, f, w, h)
+		return b
 	# Station consoles: on the machine spot next to the station (front
 	# first), facing the crew member who stands on it. Seat parts get a chair
 	# on the station spot itself.
@@ -1830,7 +1837,9 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 		# one-spot models (about 1 m) grow with the cluster.
 		var big2: bool = b.kit[3] in ["crates", "rack_shelves", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
 		var k := clampf(minf(span.x, span.y) / (2.0 if big2 else 1.0), 0.6, 1.6)
-		var yaw := float(b.get("wall_yaw", 0.0))
+		if b.kit[3] == "drone_bay":
+			k = SPOT / FloorPlan.SPOT   # true size: bodies at crew scale hang from it (BayRack)
+		var yaw := 0.0 if b.kit[3] == "drone_bay" else float(b.get("wall_yaw", 0.0))
 		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
 		hm.set_meta("solid", true)
 		if b.kit[3] == "engine_block":

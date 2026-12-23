@@ -169,6 +169,23 @@ def glyph(name, ringed=True):
         line(d, [(.66, .58), (.76, .74)], .05)
         rect(d, .46, .26, .54, .36)
         rect(d, .36, .23, .64, .28, r=.02)
+    elif name == "bay_mend":      # the four drone bays say the job: a spanner
+        line(d, [(.36, .66), (.6, .42)], .12)
+        circ(d, .64, .37, .145)
+        circ(d, .34, .68, .085)
+        poly(d, [(.60, .36), (.655, .41), (.83, .26), (.74, .17)], fill=(0, 0, 0, 0))
+    elif name == "bay_watch":     # a boot: against boarders
+        poly(d, [(.36, .22), (.56, .22), (.56, .5), (.70, .56), (.76, .62), (.76, .68), (.36, .68)])
+        rect(d, .36, .72, .76, .78)
+        rect(d, .33, .22, .59, .28)
+    elif name == "bay_guard":     # a small shield
+        poly(d, [(.5, .22), (.72, .3), (.70, .54), (.5, .78), (.30, .54), (.28, .3)])
+        poly(d, [(.5, .32), (.63, .365), (.615, .51), (.5, .66)], fill=(0, 0, 0, 0))
+    elif name == "bay_fight":     # a crosshair
+        circ(d, .5, .5, .19, fill=None, outline=W, width=int(.055 * S))
+        circ(d, .5, .5, .045)
+        for x, y in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            line(d, [(.5 + x * .13, .5 + y * .13), (.5 + x * .29, .5 + y * .29)], .055)
     elif name == "charge":        # battery with a bolt
         d.rounded_rectangle([.3 * S, .3 * S, .66 * S, .7 * S], radius=.03 * S, outline=W, width=int(.04 * S))
         rect(d, .66, .43, .72, .57)
@@ -190,6 +207,10 @@ def glyph(name, ringed=True):
     elif name == "refinery":      # funnel over a bar
         poly(d, [(.26, .26), (.74, .26), (.56, .5), (.56, .6), (.44, .6), (.44, .5)])
         rect(d, .3, .66, .7, .76, r=.02)
+    elif name == "fabricator":    # press head over a hexagon
+        rect(d, .3, .2, .7, .34, r=.02)
+        rect(d, .46, .34, .54, .44)
+        poly(d, [(.5 + .2 * math.cos(math.radians(a)), .64 + .2 * math.sin(math.radians(a))) for a in range(0, 360, 60)])
     elif name == "mining":        # a clear drill cone, two grooves, pointing sideways
         rect(d, .14, .36, .28, .64)
         poly(d, [(.28, .26), (.28, .74), (.84, .5)])
@@ -322,12 +343,18 @@ OLD_ROOMS = ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket",
              "o2", "scanner", "control", "extinguisher", "hatch", "cargo", "jump"]
 NEW_R5 = ["teleporter", "emitter", "prism", "ward", "dock", "yard", "drones", "charge", "ram", "dock_spike",
           "collector", "refinery", "mining", "seeder", "tractor", "hook", "ion", "emp", "stunner", "aperture",
-          "firebomb", "breachbomb", "probe", "probe2", "booster"]
+          "firebomb", "breachbomb", "probe", "probe2", "booster", "fabricator"]
+BAYS = ["bay_mend", "bay_watch", "bay_guard", "bay_fight"]
 ALL_ROOMS = OLD_ROOMS + NEW_R5
 
 if __name__ == "__main__":
     import sys
     os.makedirs(OUT, exist_ok=True)
+    if "--bays" in sys.argv:   # only the drone bays' signs
+        for g in BAYS:
+            save(glyph(g), "icon_" + g)
+            save(bare(g), "bare_" + g)
+        sys.exit(0)
     if "--r5" in sys.argv:   # only the r5 symbols (keeps the other icons and textures untouched)
         for g in NEW_R5:
             save(glyph(g), "icon_" + g)
@@ -336,7 +363,7 @@ if __name__ == "__main__":
         print("ok r5")
         sys.exit(0)
     for g in ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
-              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear"] + NEW_R5 + ["wrench", "flame", "crack"]:
+              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear"] + NEW_R5 + BAYS + ["wrench", "flame", "crack"]:
         save(glyph(g), "icon_" + g)
     save(disc(), "disc")
     soft("soft_glow")

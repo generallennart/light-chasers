@@ -36,6 +36,10 @@ func _go() -> void:
 			await _figures(s, a.get_slice("=", 1).split(","))
 			get_tree().quit()
 			return
+		if a.begins_with("--race-wall") or a == "--race-burst":
+			await _wall_or_burst(s, a == "--race-burst")
+			get_tree().quit()
+			return
 	var foe: Node = null
 	for id in arena.ships:
 		if arena.ships[id].team != s.team:
@@ -49,7 +53,7 @@ func _go() -> void:
 			arena.avatar_pos[9500 + n] = [foe.ship_id, ShipInterior.tile_center(t), 0.0, ""]
 			n += 1
 	s.target_id = foe.ship_id
-	for m in [70, 300]:
+	for m in [35, 70, 300]:
 		for k in 30:
 			foe.global_position = s.global_position + Vector3(0.62, 0.3, -0.72).normalized() * float(m)
 			await _wait(0.1)
@@ -67,11 +71,24 @@ func _go() -> void:
 	await _wait(1.0)
 	await _still("seal_inside")
 	var part: int = s.seal_left.keys()[0]
-	var way: Array = RoomSeal.ways(s, part)[0]
+	var by := RoomSeal.ways(s, part) + RoomSeal.ladders(s, part)
+	var way: Array = by[0]
 	arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(way[1]))
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)
 	await _still("seal_outside")
+	# A room somebody else closed, from the far end of its ladder.
+	s.sealed = {}
+	RoomSeal.step(s, 99.0)
+	for i in s.types.size():
+		var over := RoomSeal.ladders(s, i)
+		if not over.is_empty() and ShipInterior.walkable(s, over[0][1]) and Defs.family(s.types[i]) != "corridor":
+			RoomSeal.start(s, i)
+			arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(over[0][1]))
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(3.0)
+			await _still("seal_ladder")
+			break
 	# A Lanius in that room (the wall is down by then), from the corridor.
 	s.sealed = {}
 	RoomSeal.step(s, 99.0)
@@ -129,6 +146,82 @@ func _go() -> void:
 			await _wait(0.5)
 			await _still("race_match")
 	get_tree().quit()
+
+
+## --race-wall[=out0|out1|in0|in1][--race-wall-end: only its last seconds]: the Crystal's wall grows, somebody leaves, it crumbles.
+## --race-burst: a Zoltan dies in the room and one beside a wall. Film either
+## with --write-movie X.avi --fixed-fps 30.
+func _wall_or_burst(s: Node, burst: bool) -> void:
+	var foe_team := 1 - int(s.team)
+	var bed: int = maxi(s.types.find("medbay"), 0)
+	if burst:
+		var here := ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[bed]))
+		arena._put_on_foot(1, s.ship_id, here)
+		var free := Vector3.RIGHT
+		for d in 16:   # the widest free way in this room
+			var way := Vector3(cos(d * TAU / 16), 0, sin(d * TAU / 16))
+			if ShipInterior.line_of_sight(s, here, here + way * 2.9) and way.z > -0.3:
+				free = way
+		for k in 3:
+			arena.crew[9700] = {"team": [s.team, foe_team, foe_team][k], "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}, "race": "zoltan"}
+			arena.avatar_pos[9700] = [s.ship_id, here + free * [1.4, 1.4, 2.3][k], 0.4, ""]
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(2.0)
+			await _still("burst_%d_before" % k)
+			Skill.burst(arena, 9700)
+			arena.crew.erase(9700)
+			arena.avatar_pos.erase(9700)
+			for f in 13:
+				await get_tree().process_frame
+				await _still("burst_%d_%02d" % [k, f])
+			await _wait(1.0)
+		return
+	var way := []
+	for i in s.types.size():
+		for w in RoomSeal.ways(s, i):
+			if (way.is_empty() or i == bed) and w[0].y == w[1].y and s.door_set.has(ShipInterior.door_key(w[0], w[1])):
+				way = w
+	var part := RoomSeal.room_at(s, way[0])
+	var a: Vector3 = ShipInterior.tile_center(way[0])
+	var b: Vector3 = ShipInterior.tile_center(way[1])
+	var out := (b - a).normalized()
+	var mid := (a + b) * 0.5
+	arena.crew[9700] = {"team": s.team, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}, "race": "crystal"}
+	for side in 2:   # you stand outside, then inside
+		for team in [s.team, foe_team]:
+			var only := ""
+			for x in OS.get_cmdline_user_args():
+				if x.begins_with("--race-wall="):
+					only = x.get_slice("=", 1)
+			if only != "" and only != "%s%d" % [["out", "in"][side], team]:
+				continue
+			arena._put_on_foot(1, s.ship_id, mid + out * (1.6 if side == 0 else -1.6))
+			arena.avatar_pos[9700] = [s.ship_id, mid - out * 1.7 + out.cross(Vector3.UP) * 0.7, atan2(-out.x, -out.z), ""]
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(1.5)
+			var n := "wall_%s_%d" % [["out", "in"][side], team]
+			RoomSeal.start(s, part, team)
+			for f in 3:
+				await _wait(0.1)
+				await _still("%s_grow%d" % [n, f])
+			await _wait(1.2)
+			await _still(n + "_shut")
+			if "--race-wall-end" in OS.get_cmdline_user_args():
+				s.seal_left[part] = 2.6
+				await _wait(4.0)
+				return
+			if side == 0:
+				for f in 14:
+					arena.avatar_pos[9700][1] = mid + out * (-1.2 + 0.2 * f)
+					await _wait(0.06)
+					if f in [4, 6, 9, 13]:
+						await _still("%s_leave%d" % [n, f])
+			for left in [1.3, 0.6, 0.15]:
+				while float(s.seal_left.get(part, 0.0)) > left:
+					await get_tree().process_frame
+				await _still("%s_left_%.1f" % [n, left])
+			await _wait(1.5)
+			await _still(n + "_gone")
 
 
 ## You are each race once, in the room with a medbay; the others stand round.

@@ -701,6 +701,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cabinet (playtest: holding it used to block every other job).
 		elif holding != "":
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
+				if holding == FabGear.PLATE and t == "armor":
+					return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
 				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			# More of the same kind fits in the arms (G answer 9).
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
@@ -754,7 +756,10 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
 	if kind == "battery":
 		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
-	return true
+	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED]:
+		return FabGear.takes(s, i, kind)
+	# Rare matter and Ferrite: only the fabricator works with them.
+	return Fabricator.room(s, i, kind) > 0
 
 
 ## The tile where a seat's console stands: the module itself.
@@ -796,7 +801,7 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
 ## A part's name in a sentence ("REPAIR the HULL PLATING"): never empty.
 static func part_name(type: String) -> String:
 	var n := module_label(type).get_slice("\n", 0)
-	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.to_upper())
+	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.replace("_", " ").to_upper())
 
 
 ## The room a body stands in, by name (G: always know where you are):
@@ -815,13 +820,13 @@ static func module_label(type: String) -> String:
 		return Clarity.part_name(type).to_upper()
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
-		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
-		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
-		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY"}.get(type, type.to_upper())
+		"charge": "CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------
@@ -1748,10 +1753,26 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
+	var bay: String = Defs.MODULES[type].get("bay", "")
+	if bay != "" and machine.has("hero_pos"):
+		var rack := BayRack.make(ship.team, bay)      # bodies at crew scale: beside the squeezed machinery
+		rack.position = node.transform * (machine.hero_pos as Vector3)
+		root.add_child(rack)
+		machine["bay_rack"] = rack
 	# Big painted symbol under the machines: the room's name at a glance.
 	var mark := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
 	mark.position += floor_center
 	root.add_child(mark)
+	if bay != "":
+		# The rack stands on the middle: the bay's sign lies in two opposite
+		# corners instead, one of them before you from any door.
+		mark.pixel_size *= 0.46
+		mark.position += Vector3(foot.x, 0, foot.y) * TILE * 0.25
+		var twin := mark.duplicate()
+		twin.position = floor_center * 2.0 - mark.position
+		twin.position.y = mark.position.y
+		root.add_child(twin)
+		mark.set_meta("twin", twin)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
 	icon.root.position = floor_center + Vector3(-TILE * 0.18 * foot.x, 0, TILE * 0.22 * foot.y)
@@ -1771,6 +1792,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		icon.root.scale = Vector3.ONE * (0.8 if foot.x * foot.y == 1 else 0.6)
 	root.add_child(icon.root)
 	icon["mark"] = mark
+	if mark.has_meta("twin"):
+		icon["mark2"] = mark.get_meta("twin")
 	# Vision r2 follow-up: where machinery hides the floor symbol (engine
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
@@ -1793,7 +1816,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type).get_slice("\n", 0) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 station", "gun2": "GUNNER 2 station", "gun3": "GUNNER 3 station", "gun4": "GUNNER 4 station"}.get(seat, "") if seat != "" else "")
 	if type in Defs.BRAINS:
-		label.text = module_label(type).get_slice("\n", 0) + "\nfly the ship here"
+		label.text = module_label(type).get_slice("\n", 0) + ("\nman the base here" if ship.design.get("base", false) else "\nfly the ship here")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 34
 	label.pixel_size = 0.006
@@ -2395,8 +2418,12 @@ func _process(delta: float) -> void:
 				gm.emission_energy_multiplier *= _wreck_glow()
 			if (m.machine as Dictionary).has("key"):
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
+		if (m.machine as Dictionary).has("bay_rack"):
+			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0)
 		if (m.machine as Dictionary).has("respawn_bed") and ship.has_method("respawn_state"):
 			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
+		if (m.machine as Dictionary).has("fab"):
+			FabArt.show(m.machine, Fabricator.state(ship, i), frac > 0.0 and Fabricator.has_power(ship, i), now)
 		# Power coming back: screens boot once (dark, dim, on), the glow
 		# strips and key light come up with the room's lamps.
 		if online and frac > 0.0 and _power_on_at.has(i):
@@ -2489,6 +2516,24 @@ func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
 	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
+## A bot that left its station (BotFix) is where it walks, not in its chair.
+func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
+	var o = ship.bot_out.get(m.seat)
+	if o == null:
+		if m.has("chair"):
+			dr.transform = m.chair
+			m.erase("chair")
+		return
+	if not i in tiles(ship).get(seat_tile(ship, m.seat), []):
+		dr.visible = false   # one body, not one at each of its guns
+	var up: Vector3 = global_transform * ((o.at as Vector3) + Vector3(0, 0.58, 0))
+	if not m.has("chair"):
+		m["chair"] = dr.transform
+		dr.global_position = up
+	dr.global_position = dr.global_position.lerp(up, 0.25)
+	dr.rotation.y = lerp_angle(dr.rotation.y, float(o.yaw), 0.2)
+
+
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
 ## where bots man empty seats; hidden when nobody mans it.
 func _update_sitter(m: Dictionary, i: int) -> void:
@@ -2517,6 +2562,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if dr != null:
 		dr.visible = (who == "DRONE" or husk) and detail >= 2
 		m["drone_live"] = who == "DRONE"
+		_bot_on_feet(m, dr, i)
 		if dr.visible:
 			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
@@ -4026,18 +4072,12 @@ func _hatch_mat() -> StandardMaterial3D:
 
 var _door_heard: Dictionary = {}     # door -> last state we played a sound for
 var _bolt_heard := {}   # door -> bolted, as last heard
-var _hum: AudioStreamPlayer3D = null
 
 
 func _update_doors() -> void:
 	# Ship sounds only while someone looks inside: doors (FTL whoosh-clunk)
 	# and the machine-room hum of the ship around you.
 	var heard := visible and is_visible_in_tree()
-	if heard and _hum == null:
-		_hum = Sfx.loop("interior_hum_loop", self)
-	elif not heard and _hum != null:
-		_hum.queue_free()
-		_hum = null
 	for k in _door_nodes:
 		var door: Node3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)

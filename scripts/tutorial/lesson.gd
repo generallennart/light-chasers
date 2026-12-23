@@ -314,12 +314,22 @@ func until(cond: Callable, limit: float) -> bool:
 ## Free flight: steer the nose toward a world point with the mouse, like a hand
 ## would (mouse deltas toward the wanted heading, capped per frame).
 func steer_to(p: Vector3, seconds: float) -> void:
-	var t0 := Time.get_ticks_msec()
-	while (Time.get_ticks_msec() - t0) / 1000.0 < seconds:
+	# Game time, and until the nose is there: on a machine that draws less than
+	# one picture a second, 1.5 real seconds were one push, and the ship set
+	# off past its goal.
+	var t := 0.0
+	while t < seconds or (nose_off(p) > 0.15 and t < seconds + 8.0):
 		if my_ship() == null:
 			return
 		aim_step(p)
-		await get_tree().process_frame
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+
+
+## Radians between the nose and a world point.
+func nose_off(p: Vector3) -> float:
+	var s := my_ship()
+	return 0.0 if s == null else (-s.global_basis.z).angle_to(p - s.global_position)
 
 
 ## One frame's worth of mouse toward a world point (for use inside until()).

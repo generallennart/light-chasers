@@ -38,7 +38,7 @@ void vertex() {
 	float dl = length(d);
 	vec2 dir = dl > 1e-3 ? d / dl : vec2(1.0, 0.0);
 	float depth = max(-p.z, 0.1);
-	float mpp = 2.0 * depth / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float mpp = 2.0 * depth / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	float wm = width_m * mix(0.3, 1.0, u);
 	float wpx = max(wm / mpp, min_px * mix(1.2, 4.5, u));
 	vec4 c = PROJECTION_MATRIX * vec4(p, 1.0);

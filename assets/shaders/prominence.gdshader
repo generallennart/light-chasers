@@ -113,7 +113,7 @@ void vertex() {
 	vec4 bv = MODELVIEW_MATRIX * vec4(c + b * w, 1.0);
 	float wm = max(length(nv.xyz - cv.xyz), length(bv.xyz - cv.xyz));   // tube radius, metres
 	float depth = max(-cv.z, 0.01);
-	float wpx = wm * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y / (2.0 * depth);
+	float wpx = wm * abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y / (2.0 * depth);
 	v_big = smoothstep(0.04, 0.16, wpx / VIEWPORT_SIZE.y);
 	v_wm = wm;
 	s_along = s;

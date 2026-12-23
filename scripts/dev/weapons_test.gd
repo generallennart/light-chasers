@@ -123,7 +123,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 16 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "16 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 14 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "14 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -496,6 +496,18 @@ func _run() -> void:
 	ShipSystems.strange_erase(arena, sw, sw.global_position)
 	_check(not sw.alive and sw.get_meta("erased", false), "a strange warhead erases the ship it reaches")
 	_check(arena.strange_clouds.size() == clouds0 + 1, "and leaves a strangelet cloud")
+	arena.strange_clouds.clear()
+	# The zone hurts nobody before its dust can be seen.
+	var near := _spawn(0, "Ranger", Vector3(0, 400, 500), 0.0)
+	await _frames(2)
+	var sum := func() -> float: return _hp(near) + Array(near.shield_arc_hp).reduce(func(m, x): return m + x, 0.0)
+	arena.add_strange_cloud(near.global_position + Vector3(0, 0, -60), int(near.system))
+	var s0: float = sum.call()
+	arena._step_strange_clouds(5.0)
+	_check(is_equal_approx(sum.call(), s0) and arena.STRANGE_SEEN > 1.0, "the strange zone is harmless until its dust shows (%.2f s)" % arena.STRANGE_SEEN)
+	arena.strange_clouds[-1].from = 0.0
+	arena._step_strange_clouds(5.0)
+	_check(sum.call() < s0, "then it eats at shield or hull")
 	arena.strange_clouds.clear()
 	_check(Defs.WEAPONS.strange_warhead.hp > 0.0 and DesignLib.is_weapon("strange_launcher"), "the warhead can be shot down and is a real weapon part")
 

@@ -10,10 +10,14 @@ var _clock := 0.0                  # game time: a notice lasts as long in a reco
 var _panel: PanelContainer
 var _list: VBoxContainer
 var _panel_clock := 0.0
+var _kit_held := 0.0
+var _post: Control                 # post_panel.gd
 var _yard: Control                 # shipyard_panel.gd
 
 const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
+const TODO := Color("fffbe8")      # a thing to do (HUD's rule: pale; a state is white)
+const KIT_HOLD := 1.0              # s
 const WARN := Color("ffb000")      # amber: never relies on red vs green
 
 
@@ -33,6 +37,10 @@ func _ready() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_yard)
+	_post = load("res://scripts/economy/post_panel.gd").new()
+	_post.hud = self
+	_post.visible = false
+	layer.add_child(_post)
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
@@ -42,6 +50,18 @@ func _ready() -> void:
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
+		if a.begins_with("--rare-shots="):
+			_rare_shots(a.trim_prefix("--rare-shots="))
+		if a.begins_with("--home-shots="):
+			_home_shots(a.trim_prefix("--home-shots="))
+		if a.begins_with("--fab-shots="):
+			FabShots.run(econ(), a.trim_prefix("--fab-shots="))
+		if a.begins_with("--fab-strange="):
+			FabShots.strange(econ(), a.trim_prefix("--fab-strange="))
+		if a.begins_with("--fab-fight="):
+			FabShots.fight(econ(), a.trim_prefix("--fab-fight="))
+		if a.begins_with("--post-shots="):
+			_post_shots(a.trim_prefix("--post-shots="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
 
@@ -112,6 +132,42 @@ func _dock_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
+## Dev: a miner at a rock of each rare matter in this galaxy, from 300 m, whole
+## and being cut: PREFIX_neutronium_far.png, _whole.png, _cut.png ...
+func _rare_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me: int = multiplayer.get_unique_id()
+	var g = e.arena.galaxy
+	for m in Items.RARE + ["ferrite"]:
+		# The candidate with the most rocks around it: a rare rock among many.
+		var at := -1
+		var crowd := -1
+		for k in e.rock_info.size():
+			var kr: float = e.arena.rocks[k][1]
+			if e.rock_info[k].material != m or kr < 9.0 or kr > 25.0 or not g.system(e.rock_sys(k)).homes.is_empty():
+				continue
+			var near := 0
+			for q in e.arena.rocks:
+				near += 1 if e.arena.rocks[k][0].distance_to(q[0]) < 400.0 else 0
+			if near > crowd:
+				crowd = near
+				at = k
+		if at < 0:
+			continue
+		var r: float = e.arena.rocks[at][1]
+		for away in [300.0, 46.0]:
+			var pos: Vector3 = e.arena.rocks[at][0] + Vector3(0, -4, r + away)
+			var id: int = e.arena.spawn_design(int(_me().team), "Gleaner", pos, 0.0, 0, {}, e.rock_sys(at))
+			e.arena._put_in_seat(me, id, "helm")
+			e.arena._sync_crew(e.arena.crew)
+			for shot in (1 if away > 100.0 else 2):
+				await get_tree().create_timer(6.0 if shot == 0 else 9.0).timeout
+				get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, m, "far" if away > 100.0 else ["whole", "cut"][shot]])
+		print("rare shot: %s, rock %.0f m, %d rocks around it, %d pieces left of %d" % [m, r, crowd, int(e.rock_info[at].amount), int(e.rock_info[at].start)])
+	get_tree().quit(0)
+
+
 ## Dev: open the shipyard on the Wayfarer and save one shot per
 ## print-button state: PREFIX_full.png, PREFIX_partial.png, PREFIX_short.png.
 func _yard_shots(prefix: String) -> void:
@@ -160,6 +216,111 @@ func _yard_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
+## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
+func _post_shots(prefix: String) -> void:
+	var snap := func(what: String, wait := 1.2):
+		await get_tree().create_timer(wait).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
+		print("post shot: ", what, "  ", _kit_line())
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var arena: Node = e.arena
+	var posts: FieldPosts = e.posts
+	var g = arena.galaxy
+	var me := _me()
+	var home: Node = e.yard_of(int(me.team))
+	var s: Node = arena.ships[me.ship]
+	e.set_materials(home, {"ferrite": 900.0, "volatiles": 500.0})
+	_yard.open()
+	_yard.category = _yard.BASE_KIT
+	_yard._user_picked = true
+	await snap.call("1yard")
+	_yard.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	e.clear_materials(s)
+	posts.kits[home.ship_id] = 1
+	g.place(s, g.ship_system(home), home.global_position + home.global_basis.x * (home.radius + 30.0))
+	await snap.call("2load")
+	print(posts.load_kit(s))
+	var sys: int = g.ship_system(s)
+	g.place(s, sys, g.jump_point(sys, int(g.system(sys).links[0])) + Vector3(1900, 0, 0))
+	await snap.call("3why_not")
+	arena.match_rules._hud.map_mode = 1
+	await snap.call("4map")
+	arena.match_rules._hud.map_mode = 0
+	for k in 400:
+		var at: Vector3 = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (2000.0 + 150.0 * k)
+		if posts.refusal(s.team, at, sys) == "":
+			g.place(s, sys, at)
+			break
+	s.velocity = Vector3.ZERO
+	await snap.call("5unfold")
+	var p := posts.unfold(s)
+	if p == null:
+		print("post shot: ", posts.unfold_refusal(s))
+	for k in 250:
+		posts.step(0.1)
+	await snap.call("6unfolding", 2.0)
+	posts.finish(p)
+	await snap.call("7stands", 1.5)
+	g.place(s, sys, p.global_position + p.global_basis.x * (p.radius + 30.0))
+	await get_tree().create_timer(1.0).timeout
+	_post.open()
+	await snap.call("8plate")
+	for what in ["guns", "shield", "refinery"]:
+		posts.buy(p, what)
+	posts.finish(p)
+	posts.buy(p, "medbay")
+	await snap.call("9plate_grown")
+	_post.visible = false
+	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
+	await snap.call("10grown", 2.0)
+	get_tree().quit(0)
+
+
+## Dev: the yard with the base's market (--passive-money) in the states of
+## BUY THE REST, and the store plate on foot in the base: PREFIX_rest.png ...
+func _home_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var team: int = _me().team
+	var yard = e.yard_of(team)
+	if yard == null or e.home == null:
+		push_warning("home shots: no yard, or no --passive-money")
+		get_tree().quit(1)
+		return
+	var cost: Dictionary = e.quote(team, "Wayfarer").cost
+	_yard.open()
+	_yard.category = "Allrounder"
+	_yard.selected = "Wayfarer"
+	_yard._user_picked = true
+	for st in [["full", 1.1, 340.0, 600.0], ["rest", 0.85, 640.0, 600.0], ["market", 0.7, 3000.0, 90.0], ["scrip", 0.7, 120.0, 600.0], ["broke", 0.7, 0.0, 600.0]]:
+		e.set_materials(yard, {"ferrite": cost.ferrite * st[1], "volatiles": cost.volatiles * st[1]})
+		e.merchants.scrip[team] = st[2]
+		e.home.can_sell[team] = st[3]
+		await get_tree().create_timer(0.8).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, st[0]])
+	_yard.visible = false
+	var me: int = multiplayer.get_unique_id()
+	e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
+	e.arena.crew[me].ship = 0
+	e.arena.crew[me].seat = ""
+	e.arena.request_seat.rpc_id(1, yard.ship_id, "crew")
+	var with := []
+	for n in ["", "Mara", "Kim", "Tom"]:
+		if n != "":
+			var p := 900 + with.size()
+			with.append(p)
+			Net.players[p] = n
+			e.arena.crew[p] = {"team": team, "ship": 0, "seat": "", "walk": yard.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+			e.home.home_for[p] = 99.0
+		e.home.home_for[me] = 99.0
+		await get_tree().create_timer(0.8).timeout
+		get_viewport().get_texture().get_image().save_png("%s_plate%d.png" % [prefix, with.size()])
+	print("home shots: ", prefix)
+	get_tree().quit(0)
+
+
 func econ() -> Node:
 	return view.econ
 
@@ -174,16 +335,19 @@ func notice(text: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible)):
-			var open: bool = not (_panel.visible or _yard.visible) and event.keycode == KEY_Y
+		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible or _post.visible)):
+			var open: bool = not (_panel.visible or _yard.visible or _post.visible) and event.keycode == KEY_Y
 			_panel.visible = false
 			_yard.visible = false
+			_post.visible = false
 			if open:
 				var me := _me()
 				var s = econ().arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 				if not _docked_station(s).is_empty():
 					_panel.visible = true   # trade at a merchant
 					_refresh_panel()
+				elif _post.post() != null:
+					_post.open()
 				else:
 					_yard.open()
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -193,14 +357,61 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_N and _me().get("seat", "") == "helm":
 			econ().toggle_mining.rpc_id(1, _me().ship)
 			get_viewport().set_input_as_handled()
+		elif event.physical_keycode == Keybinds.key("kit") and _kit_line()[0] == "load":
+			econ().post_action.rpc_id(1, "load")
+			get_viewport().set_input_as_handled()
+
+
+## What the helm is told about a base kit: [state, words], ["", ""] = nothing.
+func _kit_line() -> Array:
+	var me := _me()
+	if me.get("seat", "") != "helm":
+		return ["", ""]
+	return view.snap.get("kit_lines", {}).get(me.get("ship", 0), ["", ""])
+
+
+## Unfolding is for good: the key is held.
+func _step_kit(delta: float) -> void:
+	var held: bool = _kit_line()[0] == "unfold" and not _yard.visible and not _post.visible \
+			and DisplayServer.get_name() != "headless" and Input.is_physical_key_pressed(Keybinds.key("kit"))
+	if not held:
+		_kit_held = 0.0
+	elif _kit_held < KIT_HOLD:
+		_kit_held += delta
+		if _kit_held >= KIT_HOLD:
+			econ().post_action.rpc_id(1, "unfold")
+
+
+## The kit's line, where the guidance line stands: key cap, words, and the
+## hold filling it from the left.
+func _draw_kit_line(line: Array) -> void:
+	var todo: bool = line[0] in ["load", "unfold"]
+	var words: String = line[1]
+	var cap := ("HOLD " if line[0] == "unfold" else "") + Keybinds.label("kit")   # said as elsewhere: HOLD SHIFT
+	var cw := _font.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14.0 if todo else 0.0
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + cw + (8.0 if todo else 0.0)
+	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
+	var box := Rect2(at.x - 10, at.y - 19, w + 20, 28)
+	draw_rect(box, Color(0.03, 0.04, 0.07, 0.8))
+	if _kit_held > 0.0:
+		draw_rect(Rect2(box.position, Vector2(box.size.x * minf(_kit_held / KIT_HOLD, 1.0), box.size.y)), Color(TODO, 0.3))
+	if todo:
+		var c := Rect2(at.x, at.y - 16, cw, 22)
+		draw_rect(c, TODO, false, 1.5)
+		_text(Vector2(c.position.x + 7, at.y), cap, TODO, 15)
+	_text(Vector2(at.x + (cw + 8.0 if todo else 0.0), at.y), words, WARN if line[0] == "stopped" else TODO if todo else Color.WHITE, 16)
 
 
 func _process(delta: float) -> void:
 	_clock += delta
 	queue_redraw()
+	_step_kit(delta)
+	if Clarity.map_open:   # nothing lies across an open map: its news waits
+		for n in _notices:
+			n[1] += delta
 	# Big panels over the view (shipyard, trade): the HUD keeps its header clear.
 	var modal := Rect2()
-	for c in [_yard, _panel]:
+	for c in [_yard, _panel, _post]:
 		if c != null and c.is_visible_in_tree():
 			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
 	Clarity.modal_rect = modal
@@ -216,7 +427,7 @@ func _process(delta: float) -> void:
 func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 	var scrip: float = float(view.snap.get("merchants", {}).get("scrip", {}).get(me.team, 0.0))
 	_list.add_child(_wrap_label(str(st[0]).to_upper(), Color("e8e4d8"), 20))
-	_list.add_child(_wrap_label("Your team: %d Scrip.   Y or Esc closes." % int(scrip), Color("d8d4c8")))
+	_list.add_child(_wrap_label("Your team: %s Scrip.   Y or Esc closes." % Items.num(scrip), Color("d8d4c8")))
 	_list.add_child(_wrap_label("Selling takes goods out of THIS ship's storage. Bought goods go into it, so fly them home to use them. This Exchange pays extra for %s and sells %s cheap." % [Items.label(st[2]), Items.label(st[3])], DIM, 13))
 	_list.add_child(_wrap_label("Ore is raw, as mined: it sells for less. Refine it at your Outpost (dock and unload) to get full-value Ferrite or Volatiles.", DIM, 13))
 	var held: Dictionary = Storage.current.view(s.ship_id) if Storage.current else {}
@@ -243,7 +454,7 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		name.text = Items.label(kind).capitalize() if Items.label(kind) == Items.label(kind).to_lower() else Items.label(kind)
 		name.custom_minimum_size = Vector2(150, 0)
 		grid.add_child(name)
-		for txt in ["%d" % int(have), "%.2f" % sp, ("%.2f" % bp) if bp > 0.0 else "not sold"]:
+		for txt in [Items.num(have), "%.2f" % sp, ("%.2f" % bp) if bp > 0.0 else "not sold"]:
 			var c := Label.new()
 			c.text = txt
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -272,7 +483,7 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 			prog = "   ·   your team: %d" % int(q[5].get(me.team, 0))
 		elif q[1] == "survey":
 			prog = "   ·   your team: %d / %d s" % [int(q[5].get(me.team, 0.0)), int(Merchants.SURVEY_TIME)]
-		_list.add_child(_wrap_label("%s   ·   %d Scrip   ·   %d:%02d left%s%s" % [q[2], int(q[3]), int(left) / 60, int(left) % 60, prog,
+		_list.add_child(_wrap_label("%s   ·   %s Scrip   ·   %d:%02d left%s%s" % [q[2], Items.num(q[3]), int(left) / 60, int(left) % 60, prog,
 			"   ·   dock here with the goods to turn in" if q[1] == "deliver" else ""]))
 	var next_q: float = float(st[7]) if st.size() > 7 else -1.0
 	if next_q >= 0.0:
@@ -307,9 +518,13 @@ func _icon(at: Vector2, m: String, size: float, raw := false) -> void:
 
 ## Scrip: a ringed coin (shape, not colour, tells it apart).
 func _scrip_icon(at: Vector2, size: float) -> void:
+	_scrip_icon_on(self, at, size)
+
+
+func _scrip_icon_on(c: CanvasItem, at: Vector2, size: float) -> void:
 	var col := Color("d8d4c8")
-	draw_arc(at, size * 0.5, 0.0, TAU, 20, col, 2.0)
-	draw_circle(at, size * 0.18, col)
+	c.draw_arc(at, size * 0.5, 0.0, TAU, 20, col, 2.0)
+	c.draw_circle(at, size * 0.18, col)
 
 
 ## Any item's icon: shape first, colour second (colourblind rule).
@@ -405,7 +620,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 		else:
 			step = "Guard your farmers, or raid: find the enemy Outpost (M: map) and break its vault"
 	var vs := get_viewport_rect().size
-	if step != "":
+	if step != "" and _kit_line()[0] == "":
 		var w := _font.get_string_size(step, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 		var at := Vector2(vs.x * 0.5 - w * 0.5, 70)
 		draw_rect(Rect2(at.x - 10, at.y - 18, w + 20, 26), Color(0.03, 0.04, 0.07, 0.6))
@@ -434,6 +649,102 @@ func _docked_station(s) -> Array:
 	return []
 
 
+## The camera you look through: the split view's big one when it is on (the
+## viewport's own camera then stands somewhere else).
+func _view_cam() -> Camera3D:
+	var pc = econ().arena.get("controller")
+	if pc != null and pc._split_on() and not pc._split._cams.is_empty():
+		return pc._split._cams[0]
+	return get_viewport().get_camera_3d()
+
+
+const ROCK_NAME_RANGE := 600.0
+var _aim_rock := -1          # the ore rock the nose points at
+var _aim_rock_t := 0.0
+
+## What the rock ahead is made of, beside the aim: "FERRITE ROCK", or
+## "RARE · Neutronium" (the spikes say rare from afar, this says which).
+func _draw_rock_name(s: Node3D) -> void:
+	if s.target_id != 0:
+		return   # a fight: the target's own labels stand there
+	var e := econ()
+	var from: Vector3 = s.global_position
+	var nose: Vector3 = -s.global_basis.z
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _aim_rock_t > 0.15:
+		_aim_rock_t = now
+		_aim_rock = -1
+		var best := ROCK_NAME_RANGE
+		var g = e.arena.get("galaxy")
+		var here: int = g.ship_system(s) if g != null else -1
+		for i in mini(e.rock_info.size(), e.arena.rocks.size()):
+			var info: Dictionary = e.rock_info[i]
+			if float(info.amount) <= 0.5 or int(info.get("system", here)) != here:
+				continue
+			var to: Vector3 = e.arena.rocks[i][0] - from
+			var along := to.dot(nose)
+			if along <= 0.0 or along > best:
+				continue
+			# Far rocks are small on screen: a little help beyond their edge.
+			if (to - nose * along).length() < float(e.arena.rocks[i][1]) + along * 0.02:
+				best = along
+				_aim_rock = i
+	if _aim_rock < 0 or _aim_rock >= e.rock_info.size():
+		return
+	var m := str(e.rock_info[_aim_rock].material)
+	var rare := Items.is_rare(m)
+	if not rare and not EconDefs.MATERIALS.has(m):
+		return
+	var at: Vector3 = e.arena.rocks[_aim_rock][0]
+	var d := maxf(from.distance_to(at) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+	var cam := _view_cam()
+	if cam == null or cam.is_position_behind(at):
+		return
+	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
+	words += "  " + Clarity.metres(d)
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	# Beside the aim, on a side where no star or world lies behind the name
+	# (clarity: a plain name must not lie on another body). It stays there as
+	# long as it can, so it does not hop.
+	var aim := cam.unproject_position(from + nose * maxf(from.distance_to(at), 1.0))
+	var spots := [Vector2(64, -36), Vector2(-64 - w, -36), Vector2(64, 30), Vector2(-64 - w, 30), Vector2(-w * 0.5, -80)]
+	var discs := _body_discs(cam)
+	var free := func(k: int) -> bool:
+		var r := Rect2(aim + spots[k] + Vector2(-6, -16), Vector2(w + 12, 22))
+		return not discs.any(func(d): return Galaxy.disc_hits(d, r))
+	if not free.call(_rock_name_spot):
+		for k in spots.size():
+			if free.call(k):
+				_rock_name_spot = k
+				break
+	var p: Vector2 = aim + spots[_rock_name_spot]
+	var box := Rect2(p + Vector2(-6, -16), Vector2(w + 12, 22))
+	Clarity.add_block(box)   # region labels step clear
+	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
+	_text(p, words, TEXT, 15)
+
+
+var _rock_name_spot := 0
+
+## Stars and worlds on screen, as boxes round their discs.
+func _body_discs(cam: Camera3D) -> Array[Rect2]:
+	var g = econ().arena.get("galaxy")
+	if g == null or g.phenomena == null:
+		return []
+	var pc = econ().arena.controller
+	var out: Array[Rect2] = g._star_discs(cam, pc._split if pc != null and pc._split_on() else null)
+	var sy: Dictionary = g.system(g.view_system)
+	for pl in sy.planets:
+		var c: Vector3 = sy.offset + GalaxyGen.planet_pos(pl, g.phenomena.clock())
+		if cam.is_position_behind(c):
+			continue
+		var at := cam.unproject_position(c)
+		var edge := cam.unproject_position(c + cam.global_basis.y * float(pl[1]))
+		var px := at.distance_to(edge)
+		out.append(Rect2(at - Vector2(px, px), Vector2(px, px) * 2.0))
+	return out
+
+
 ## A world marker: diamond + label + distance on screen; an arrow on a ring
 ## around the crosshair when it is behind you or off screen.
 func _marker(world: Vector3, label: String, dist: float, col: Color, strong := false) -> void:
@@ -441,7 +752,7 @@ func _marker(world: Vector3, label: String, dist: float, col: Color, strong := f
 	# text-over-text (tutorial thread, system map at 1280x720).
 	if Clarity.map_open:   # set by galaxy_hud for both maps
 		return
-	var cam := get_viewport().get_camera_3d()
+	var cam := _view_cam()
 	if cam == null:
 		return
 	var vs := get_viewport_rect().size
@@ -485,7 +796,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 	x += _text(Vector2(x, y), label, DIM, 14) + 10
 	for m in EconDefs.SLICE:
 		_icon(Vector2(x + 7, y - 5), m, 13)
-		x += 18 + _text(Vector2(x + 18, y), "%d" % int(ref.get(m, 0.0)))
+		x += 18 + _text(Vector2(x + 18, y), Items.num(ref.get(m, 0.0)))
 		x += 14
 	var any_raw := false
 	for m in EconDefs.SLICE:
@@ -496,7 +807,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 		for m in EconDefs.SLICE:
 			if raw.get(m, 0.0) >= 1.0:
 				_icon(Vector2(x + 6, y - 5), m, 11, true)
-				x += 16 + _text(Vector2(x + 16, y), "%d" % int(raw[m]), DIM, 14) + 10
+				x += 16 + _text(Vector2(x + 16, y), Items.num(raw[m]), DIM, 14) + 10
 	return x
 
 
@@ -534,6 +845,10 @@ func _draw() -> void:
 	if not mine_e.is_empty():
 		rows = 3
 	var docked = econ().arena.ships.get(sid)
+	if docked != null and econ().is_base(docked):   # inside your base: its cargo IS the team store
+		docked = null
+		mine_e = []
+		rows = 2
 	var is_docked: bool = docked != null and econ().docked_base(docked) != null
 	# A gun ship's rounds take a row of their own: the cargo boxes hang into
 	# the right end of it.
@@ -553,15 +868,39 @@ func _draw() -> void:
 	var map_open: bool = gh != null and gh.get("map_mode") != null and int(gh.map_mode) != 0
 	# G 2026-12-09: store, cargo and fuel show on Tab, unobtrusive (and in
 	# the places where they matter: at a yard, the shipyard panel, the map).
-	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed
+	# Money by itself (home_market.gd) shows to whoever stands at home, too.
+	var income: Array = snap.get("home", {}).get(team, [])
+	var my_id := multiplayer.get_unique_id()
+	var at_home: bool = not income.is_empty() and my_id in income[1]
+	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed or at_home
 	# The yard has its own store line and print queue: this block would only
 	# show half cut behind it (vision 2026-12-23).
-	if _yard.visible:
+	if _yard.visible or _post.visible:
 		Clarity.top_reserved = 0.0
 		_draw_notices()
 		return
+	var kit := _kit_line()
+	if kit[0] != "" and not map_open:   # also in calm flight, when the block below is one line
+		_draw_kit_line(kit)
+	if not map_open and not _panel.visible and docked != null and me.get("seat", "") == "helm":
+		_draw_rock_name(docked)
 	if not full:
 		Clarity.top_reserved = 0.0
+		_draw_jobs_and_notices(snap, team)
+		return
+	if not income.is_empty():
+		rows += 1   # Scrip gets a row of its own
+	var owed := int(snap.get("owed", {}).get(team, 0.0))
+	if owed > 0:
+		rows += 1
+	if Clarity.modal_rect.intersects(Rect2(x - 12, 4, STORE_W, 8 + rows * 19)):
+		# The open panel shows the store itself; half a plate beside it reads as broken.
+		Clarity.top_reserved = 0.0
+		_draw_jobs_and_notices(snap, team)
+		return
+	if map_open and x - 12 + STORE_W > gh.map_left_edge(get_viewport_rect().size):
+		# The same beside an open map; the globe under it keeps its place.
+		Clarity.top_reserved = 12.0 + rows * 19.0
 		_draw_jobs_and_notices(snap, team)
 		return
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
@@ -570,11 +909,21 @@ func _draw() -> void:
 	_row(x, y, "TEAM STORE", ref, raw)
 	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
-	if econ().arena.get("galaxy") != null:
+	if not income.is_empty():
+		y += 19
+		_scrip_icon(Vector2(x + 6, y - 5), 12)
+		var names: Array = (income[1] as Array).map(func(p): return "you" if p == my_id else str(Net.players.get(p, "Pilot %d" % p)))
+		var xm := x + 18.0 + _text(Vector2(x + 18, y), scrip_text(scrip, true), TEXT, 14) + 14.0
+		var iw := income_words(float(income[0]), names, HomeMarket.HOME_PER_MIN, x - 12 + STORE_W - 10.0 - xm, _font)
+		_text(Vector2(xm, y), iw[0], WARN if iw[1] else DIM, 13)
+	elif econ().arena.get("galaxy") != null:
 		_scrip_icon(Vector2(x + 342, y - 5), 12)
-		_text(Vector2(x + 352, y), "%d" % int(scrip), TEXT, 14)
+		_text(Vector2(x + 352, y), scrip_text(scrip, Clarity.informed), TEXT, 14)
 	else:
 		_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
+	if owed > 0:
+		y += 19
+		_text(Vector2(x, y), owed_words(owed), WARN, 13)
 	# My ship's cargo, magazines and miners.
 	if not mine_e.is_empty():
 		var e: Array = mine_e
@@ -610,7 +959,7 @@ func _draw() -> void:
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
-			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: shipyard", DIM, 13)
+			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
@@ -631,6 +980,37 @@ const PRINT_SIZE := 15
 ## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
 ## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
+
+
+## Yellow is for what needs you: good news from home reads in the plain tone.
+static func notice_col(t: String) -> Color:
+	return TEXT if t.begins_with("HOME:") else WARN
+
+
+## Start money the full store could not take yet.
+static func owed_words(n: int) -> String:
+	return "+%d start money: follows as you spend" % n
+
+
+## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara
+## at home", warning?]. Names while they fit in w px, else how many are home.
+static func income_words(team_rate: float, home: Array, each: float, w: float, font: Font) -> Array:
+	if team_rate <= 0.0:
+		return ["+0 a minute:  your base has no working dock", true]
+	var extra := int(each) * home.size()
+	var t := "+%d a minute" % (int(team_rate) + extra)
+	if home.is_empty():
+		return [t, false]
+	t += ":  +%d team, +%d " % [int(team_rate), extra]
+	var who := "%s at home" % " and ".join(home)
+	if home.size() > 2 or font.get_string_size(t + who, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > w:
+		who = "for %d at home" % home.size()
+	return [t + who, false]
+
+
+## The coin says it in play; holding Tab adds the word the yard uses.
+static func scrip_text(scrip: float, tab: bool) -> String:
+	return "%s Scrip" % Items.num(scrip) if tab else Items.num(scrip)
 
 
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
@@ -665,6 +1045,9 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 func _draw_notices() -> void:
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
+	if Clarity.map_open:
+		_notice_rects = []
+		return
 	var ny := get_viewport_rect().size.y * 0.3
 	var rects: Array = []
 	var vw := get_viewport_rect().size.x
@@ -694,7 +1077,7 @@ func _draw_notices() -> void:
 		draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.82))
 		for l in lines:
 			var lw := _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			_text(Vector2(vw * 0.5 - lw * 0.5, ny), l, WARN, 18)
+			_text(Vector2(vw * 0.5 - lw * 0.5, ny), l, notice_col(str(n[0])), 18)
 			ny += 24
 		Clarity.add_block(box)
 		rects.append(box)

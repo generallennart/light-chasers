@@ -2,12 +2,15 @@ name: Bomber
 const: BOMBER
 category: Test
 size: 
-note: Suicide bomber: ram spikes and three explosive charges. Ram the target, hold K to blow it all up.
+note: Suicide ship: ram spikes, three charges and a front shield to get there. Job: ram the target, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.
 deck 0:
-V V V 
-! ! ! 
-h H h 
-h R R 
-h R R 
-T T T 
-T T T 
+. V V V . 
+. ! ! ! . 
+# h H h # 
+# R R h ~ 
+# R R h # 
+# SfSfh # 
+h SfSfh h 
+h SfSfh h 
+T T T T T 
+T T T T T 

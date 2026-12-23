@@ -43,6 +43,10 @@ const RamBar := preload("res://scripts/clarity/ram_bar.gd")
 var _ram_bar: Control
 var walk_hud: Control      # guards read its rows
 var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
+const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and hold {fix} to defuse it"
+var _charges_off := 0
+var _det_blocked := false
+var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
@@ -220,6 +224,10 @@ func _ready() -> void:
 	gs.arena = arena
 	gs.controller = self
 	layer.add_child(gs)
+	var wind_line := preload("res://scripts/clarity/wind_line.gd").new()
+	wind_line.arena = arena
+	wind_line.name = "WindLine"
+	arena.add_child.call_deferred(wind_line)
 	_cut_line = preload("res://scripts/clarity/cut_line.gd").new()
 	_cut_line.arena = arena
 	_cut_line.controller = self
@@ -678,6 +686,16 @@ func _show_notice(text: String) -> void:
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
+## The big notice as the player reads it now ("" = none, or fading out).
+func notice_now() -> String:
+	return _notice.text if _notice != null and _notice.visible and _notice.modulate.a > 0.5 else ""
+
+
+## The key row at a free pilot's seat. A base does not fly.
+static func helm_row(ship: Node) -> String:
+	return ("{man}: MAN the %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
+
+
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false
@@ -840,6 +858,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_use_first = true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
 		_kc_skip = true   # skip the killcam
+	elif _is_key(event, "shells") and (_my().get("seat", "") != "" or _my().get("walk", 0) != 0):
+		_call("switch_shells")
 	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
 		# Doors from anywhere only from a manned control room (G answer 28).
 		_call("lockdown", [_my().get("ship", 0)])
@@ -1051,8 +1071,11 @@ func _station_alerts() -> void:
 			# The broken thing is the station, not the person: "GUN 1", and the
 			# pilot room by its own name (matches the volley strip; audit 2).
 			var nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
-			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
-				else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
+			# Why the array is gone is said once; the strip below says the station
+			# is broken anyway (QA r21: this line hid the reason from its gunner).
+			if not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
+				_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
+					else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
 	_loss_alerts(sh)
 
@@ -1250,11 +1273,16 @@ func _process(delta: float) -> void:
 		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
 		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
 			_notice.offset_top = cl.end.y + 6.0
+	# Under an open map a notice shows through as ghost words: it waits.
+	_notice.visible = not Clarity.map_open
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
-		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
+		# As tall as its lines really are: the YOU plate stood on the second
+		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
+		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
@@ -1345,6 +1373,11 @@ func _process(delta: float) -> void:
 		col_layout = false   # dead: the death lines always sit top left at full size (QA r15, s_85)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
+	# Dead with the shipyard open: the one line stands whole in the strip above
+	# the panel, never half under it (vision 23 Dec).
+	var modal := Clarity.modal_rect
+	if _dead_since >= 0.0 and modal.size.x > 0.0 and modal.position.y < 140.0:
+		_hud.position = Vector2(20, dead_strip_y(modal.position.y, _hud.get_combined_minimum_size().y))
 	# The seat line never lies on the globe (small windows with the ship card
 	# up): the ship bar names your ship and seat as well.
 	_hud.modulate.a = 0.0 if (col_layout and _globe.visible and _globe.size.x > 40.0 and _globe.size.y > 40.0 and _globe.get_global_rect().grow(-20.0).intersects(_hud.get_global_rect())) else 1.0
@@ -1427,9 +1460,9 @@ func _update_volley_label() -> void:
 		if full >= 1.0:
 			lines.append("VOLLEY READY  click to fire" if not nothing_to_shoot(ship) else "GUNS READY")
 		elif first >= 1.0:
-			lines.append("[%s] %d%%   some guns ready" % [bar, roundi(full * 100)])
+			lines.append("[%s] %d %%   some guns ready" % [bar, roundi(full * 100)])
 		else:
-			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
+			lines.append("[%s] %d %% charging" % [bar, roundi(full * 100)])
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			lines[0] += "   FIRES WHEN CHARGED" if full < 1.0 else "   FIRING"
 		var simple := Clarity.compact()
@@ -1437,7 +1470,7 @@ func _update_volley_label() -> void:
 		var strip := []
 		for st in ship.seats():
 			var c: float = ship.seat_full_charge(st)
-			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d%%" % roundi(c * 100)])
+			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d %%" % roundi(c * 100)])
 		if not simple or strip.size() > 1:
 			lines.append("   ".join(strip))
 		if not simple:
@@ -1559,9 +1592,17 @@ func _physics_process(delta: float) -> void:
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
-		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
+		var k_down: bool = Input.is_physical_key_pressed(KEY_K)
+		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
+			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
+			_charges_off = ship.charges_off
+		if k_down and not _det_blocked and ship.count_alive("charge") > 0:
 			var before := _det_hold
 			_det_hold += delta
+			for k in 3:   # three ticks on the way: at once, then every third of the hold
+				var at := Defs.DETONATE_HOLD * k / 3.0
+				if before <= at and _det_hold > at:
+					arena.charge_ticked.rpc()
 			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
 				_detonates += 1
 				_show_notice("CHARGES DETONATED")
@@ -1595,6 +1636,15 @@ func _physics_process(delta: float) -> void:
 	else:
 		arena.submit_input.rpc_id(1, ship.ship_id, seat, input)
 	_update_view(ship, seat)
+
+
+## What your seat sends while you design: hold still, no shot, no jump. The
+## counters keep their values: only a change of one means a press.
+func _idle_input(ship: Node, seat: String) -> Dictionary:
+	if seat == "helm":
+		return {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false, "volley": _volley,
+			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates}
+	return {"aim": _aim_dir(ship), "volley": _volley, "tractor": 0.0, "reel": 0.0}
 
 
 var _door_key: Variant = null   # door the use key went down at
@@ -1671,13 +1721,6 @@ func _through_lock(ship: Node, from: Vector3, to: Vector3, delta: float) -> Vect
 ## The host has counted: the door you lean on lets you through once.
 func lock_opens(k: Vector4i) -> void:
 	_pass_ok = k
-## What your seat sends while you design: hold still, no shot, no jump. The
-## counters keep their values: only a change of one means a press.
-func _idle_input(ship: Node, seat: String) -> Dictionary:
-	if seat == "helm":
-		return {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false, "volley": _volley,
-			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates}
-	return {"aim": _aim_dir(ship), "volley": _volley, "tractor": 0.0, "reel": 0.0}
 
 
 func _walk(ship: Node, delta: float) -> void:
@@ -1897,7 +1940,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var force: float = float(ev[3]) if ev.size() > 3 else -1.0
 	var acts := []
 	if force >= 0.0:
-		acts.append(["", "FORCING THE HATCH %d%%   you cannot fight back, they have been warned" % roundi(force * 100.0)])
+		acts.append(["", "FORCING THE HATCH %d %%   you cannot fight back, they have been warned" % roundi(force * 100.0)])
 	elif not way.is_empty():
 		var foe: bool = way.ship.team != me.get("team", -1)
 		var via: String = "hatch" if way.hatch else "hole"
@@ -2113,6 +2156,12 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			_hold_t = 0.0
 		_hold_t += delta
 		return {"frac": minf(_hold_t / MatchRules.CORE_GRAB_TIME, 1.0), "label": "TAKING THE CORE", "kind": "energy"}
+	if key_down(Keybinds.key("fix")) and not friendly and target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0:
+		if _hold_key != "defuse:%d" % target:
+			_hold_key = "defuse:%d" % target
+			_hold_t = 0.0
+		_hold_t += delta
+		return {"frac": minf(_hold_t / Defs.DEFUSE_TIME, 1.0), "label": "DEFUSING THE CHARGE", "kind": "defuse"}
 	_hold_key = ""
 	_hold_t = 0.0
 	if not key_down(Keybinds.key("fix")):
@@ -2135,6 +2184,10 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 					"secs": (Defs.LOCK_BREAK if ship.door_locked(near[0]) else Defs.DOOR_HP / Defs.SABOTAGE_RATE) / Skill.rate(me, "fight") * (1.0 - hurt)}
 			if hurt > 0.0 and ship.team == me.get("team", -1) and not ship.door_work[near[0]][1]:
 				return {"frac": 1.0 - hurt, "label": "MENDING THE DOOR", "kind": "repair"}
+	if friendly:
+		var work: Array = ShipSystems.work_now(ship, _walk_pos)
+		if not work.is_empty():   # what R really does here: the host works on this before any repair
+			return {"frac": work[1], "label": work[0], "kind": "repair"}
 	if target >= 0:
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
@@ -2177,7 +2230,10 @@ func _on_boarding_spot() -> bool:
 	for e in arena.docks_view:
 		if e[0] == ws.ship_id and Vector3i(e[1]) == tile:
 			return true
-	return ws.team == _my().get("team", -1) and Boarding.part_at(ws, tile) >= 0
+	var part := Boarding.part_at(ws, tile)
+	if part >= 0 and FabGear.takes(ws, part, str(_my().get("item", {}).get("kind", ""))):
+		return false   # a seed in your hands goes into the empty seeder (hold)
+	return ws.team == _my().get("team", -1) and part >= 0
 
 
 func _on_pod_bay() -> bool:
@@ -2244,6 +2300,8 @@ func _fire_pistol() -> void:
 	var bay := -1
 	if ws != null and ws.team != me.get("team", -1):
 		for i: int in ws.house_drones:
+			if OutDrones.is_out(ws.house_drones[i].kind):
+				continue
 			var at: Vector3 = ws.house_drones[i].at
 			var d3 := aim_on(_camera.global_position, fwd, ws.interior.global_transform * at, ws.interior.global_basis.y.normalized(), 0.5)
 			if d3 > best_dot and Interior.line_of_sight(ws, _walk_pos, at):
@@ -2272,19 +2330,52 @@ static func sabotage_why(s: Node, i: int) -> String:
 	return ""
 
 
+## The fabricator says what it makes, needs and holds while you stand at it.
+func _fab_line(ship: Node, me: Dictionary) -> String:
+	if ship.count_alive(Fabricator.PART) == 0:
+		return ""
+	for i in ship.types.size():
+		if Fabricator.is_fab(ship, i) and Interior.in_reach(ship, _walk_pos, i):
+			return Fabricator.line(ship, i, str(me.get("item", {}).get("kind", "")))
+	return ""
+
+
+## More of it, one line each: strange matter's warning and switch, or an empty
+## seeder you stand at.
+func _fab_more(ship: Node, me: Dictionary) -> Array:
+	var holding := str(me.get("item", {}).get("kind", ""))
+	for i in ship.types.size():
+		if Fabricator.is_fab(ship, i) and Interior.in_reach(ship, _walk_pos, i):
+			return Fabricator.strange_lines(ship, i, holding)
+		if FabGear.seedless(ship, i) and ship.hp[i] > 0.0 and holding != FabGear.SEED and Interior.in_reach(ship, _walk_pos, i):
+			return ["SEEDER EMPTY: needs a Strange seed"]
+	return []
+
+
 func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
 	var friendly: bool = Hulk.ours(ship, me.team)
 	var hulk: bool = ship.wreck >= 0.0
+	# One {fix} row, for what {fix} does now: a boarder's live charge, then a shut
+	# door, then the part (combat_arena.work's order).
+	var shut: Array = [] if friendly else Interior.work_door(ship, _walk_pos)
+	var defuses: bool = not friendly and target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0
+	var breaks_door: bool = not defuses and not shut.is_empty() and ship.doors.get(shut[0], 0) == Interior.DOOR_CLOSED
+	if breaks_door:
+		target = -1
 	# SIMPLE: only what you can act on right here; the rest is in F1 help.
 	var brief := Clarity.compact()
+	var armed: bool = not friendly and ship.team != Finds.TEAM and ship.count_alive("charge") > 0
+	if armed and _aboard_told != ship.ship_id:
+		_show_notice(Keybinds.fmt(CHARGES_ABOARD))
+	_aboard_told = ship.ship_id if armed else (0 if friendly else _aboard_told)
 	var lines := []
 	if brief:
-		lines.append("INSIDE  %s %s   health %d   air %d%%%s   F1 help" % ["your" if friendly else "ENEMY SHIP", ship.display_name(), roundi(me.hp),
+		lines.append("INSIDE  %s %s   health %d   air %d %%%s   F1 help" % ["your" if friendly else "ENEMY SHIP", ship.display_name(), roundi(me.hp),
 			roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
 	else:
 		lines.append("INSIDE  %s %s   Your health %d" % ["your" if friendly else "ENEMY SHIP (boarding)", ship.display_name(), roundi(me.hp)])
-	if not brief: lines.append("Hull %d%%   Shield %d   Reactor %s   Oxygen %d%%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
+	if not brief: lines.append("Hull %d %%   Shield %d   Reactor %s   Oxygen %d %%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
 		roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
@@ -2308,7 +2399,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			facing = other_d < 0.5 or nose.dot(Vector3(to.x, 0, to.z).normalized()) > Hazards.FACING_DOT
 		hz = Hazards.near_label(ship, _walk_pos, other_d, facing)
 	if friendly and not brief:
-		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
+		lines.append("Gun power %d %%   Shield power %d %%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if hulk:
 		# Aboard a wreck: the one thing between you and the ship (Hulk.needs).
 		var tl := Hulk.take_line(ship, int(me.team), _walk_pos)
@@ -2318,7 +2409,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly and not hulk:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append("{man}: fly the ship (%s)" % Clarity.brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	# At a ladder: one row naming where each key takes you (G split F from
 	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
 	var lt := Interior.tile_of(_walk_pos)
@@ -2350,6 +2441,14 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append(vault)
 	if not use.is_empty():
 		lines.append(use.text)
+	var fab_line := _fab_line(ship, me) if friendly else ""
+	if fab_line.contains("ready: take") and use.get("do", "") == "econ_take":
+		fab_line = ""   # the E line above says it
+	var fab_more := _fab_more(ship, me) if friendly else []
+	if fab_line != "" or not fab_more.is_empty():
+		if fab_line != "":
+			lines.append(fab_line)
+		lines.append_array(fab_more)
 	elif on_hatch:
 		# The door prompt read here before, but {use} on a hatch takes you
 		# outside (AT A GLANCE review: the picture must show what E does).
@@ -2367,10 +2466,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
 		elif friendly and ship.part_gone(target):
 			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
+		elif not friendly and ship.types[target] == "charge" and ship.hp[target] > 0.0:
+			lines.append("Hold {fix}: DEFUSE the charge" + (": it calls the blast off" if ship.charge_hold > 0.0 else ""))
 		else:
 			# One value, said once (QA r11: 2% over the head, 1% here): while
 			# the key is held the bar over your head carries the number.
-			var pct := "" if key_down(Keybinds.key("fix")) else " (%d%%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
+			var pct := "" if key_down(Keybinds.key("fix")) else " (%d %%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
 			var why := sabotage_why(ship, target) if not friendly else ""
 			if why != "":
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
@@ -2407,19 +2508,18 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if not door.is_empty():
 				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 	else:
-		var door: Array = Interior.work_door(ship, _walk_pos)
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: sabotage") or str(l).begins_with("Hold {fix}: break the")
 		if taking:
 			# One thing to do while you take the ship: stay (capture_hud says it).
 			lines = lines.filter(func(l): return not fix_line.call(l))
-		elif not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
+		elif breaks_door:
 			# R breaks the door first (arena.work order), so it is the only R line.
 			lines = lines.filter(func(l): return not fix_line.call(l))
 			if key_down(Keybinds.key("fix")):
-				lines.append("Hold {fix}: BREAK THIS %sDOOR" % ("LOCKED " if ship.door_locked(door[0]) else ""))   # the bar over your head counts
-			elif ship.door_locked(door[0]):
-				lines.append("Hold {fix}: BREAK THIS LOCKED DOOR (%d s)" % ceili(Defs.LOCK_BREAK / Skill.rate(me, "fight") * (1.0 - float(ship.door_work.get(door[0], [0, false])[0]) / 100.0)))
+				lines.append("Hold {fix}: BREAK THIS %sDOOR" % ("LOCKED " if ship.door_locked(shut[0]) else ""))   # the bar over your head counts
+			elif ship.door_locked(shut[0]):
+				lines.append("Hold {fix}: BREAK THIS LOCKED DOOR (%d s)" % ceili(Defs.LOCK_BREAK / Skill.rate(me, "fight") * (1.0 - float(ship.door_work.get(shut[0], [0, false])[0]) / 100.0)))
 			else:
 				lines.append("Hold {fix}: BREAK THIS DOOR (%d s)" % roundi(Defs.DOOR_HP / Defs.SABOTAGE_RATE / Skill.rate(me, "fight")))
 		var est: String = arena.nearest_free_seat(ship, _walk_pos)
@@ -2818,7 +2918,12 @@ func _update_dead_view(me: Dictionary) -> void:
 	var mr := Clarity.modal_rect
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
-		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
+		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
+
+
+## Top of the dead player's one line above a panel that starts at `top`.
+static func dead_strip_y(top: float, h: float) -> float:
+	return maxf(0.0, top - h - 3.0)
 
 
 const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
@@ -2870,7 +2975,8 @@ const CREW_DEATHS := {
 	"blown_hit": "blown out, then hit outside the ship",
 	"room_hit": "your room was hit",
 	"charge": "a demolition charge went off beside you",
-	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
+	"charge_ship": "the ship you boarded blew itself up with its charges",
+	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
 	"pod_shield": "your boarding pod hit a shield",
@@ -2973,8 +3079,36 @@ static func incoming_two_lines(text: String) -> String:
 
 var _incoming_rect := Rect2()
 var hit_words: Control   # what effect weapons did, beside the ship
+const INCOMING_W := 420.0   # what world labels keep free in a fight, before the first volley
+var _incoming_keep := Rect2()   # every place the line had in this fight, together
+
+## The place world labels leave free (Clarity.incoming_keep): from the start of
+## a fight to its end, never smaller than the lines shown so far.
+static func incoming_keep(fight: bool, keep: Rect2, line: Rect2, view_w: float) -> Rect2:
+	if not fight and line.size.x <= 0.0:
+		return Rect2()
+	if keep.size.x <= 0.0:
+		keep = Rect2((view_w - INCOMING_W) / 2.0, INCOMING_Y - 2.0, INCOMING_W, 40.0)
+	return keep if line.size.x <= 0.0 else keep.merge(line)
+
+
+## Puts the label so that its words (w wide) start at `at`; they are centred
+## in it and it is at least 700 wide. One long line widens a label and it does
+## not shrink by itself: every later line then stood too far right, across the
+## target window (QA R19).
+static func incoming_put(l: Label, at: Vector2, w: float) -> void:
+	l.reset_size()
+	l.position = Vector2(at.x + w / 2.0 - l.size.x / 2.0, at.y)
+
 
 func _place_incoming() -> void:
+	_put_incoming()
+	var s = arena.ships.get(my().get("ship", 0)) if arena else null
+	_incoming_keep = incoming_keep(s != null and s.alive and ShipSystems.in_fight(s, arena), _incoming_keep, _incoming_rect, _incoming.get_viewport_rect().size.x if _incoming else 1280.0)
+	Clarity.incoming_keep = _incoming_keep
+
+
+func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming == null or _incoming.text == "":
 		return
@@ -3001,11 +3135,7 @@ func _place_incoming() -> void:
 			w = w2
 			h = 76.0
 			at = at2
-	# Its words are centred in the label, and a long line made the label wider
-	# than its 700 for good: the next short line stood 50 px to the right, on
-	# the target window (real EMP still, 23 Dec). So: the width it has now.
-	_incoming.size = Vector2(700.0, 0.0)
-	_incoming.position = Vector2(at.x + w / 2.0 - _incoming.size.x / 2.0, at.y)
+	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
 
 
@@ -3187,7 +3317,7 @@ func _kc_hide() -> void:
 func _hud_text(ship: Node, seat: String) -> String:
 	var lines := []
 	lines.append("%s   seat: %s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)])
-	lines.append("Hull %d%%   Shield %d / %d   Gun power %d%%   Shield power %d%%   Reactor %s" % [
+	lines.append("Hull %d %%   Shield %d / %d   Gun power %d %%   Shield power %d %%   Reactor %s" % [
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
 		roundi(ship.fuel), roundi(ship.shield_power), "OK" if ship.has_power() else "DOWN"])
 	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
@@ -3197,7 +3327,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		# The split view shows hull and parts in its headers: keep this short.
 		lines = [lines[0]]
 	if not ship.fires.is_empty() or not ship.breaches.is_empty() or ship.oxygen < 60.0:
-		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d%%  ({man} to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
+		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d %%  ({man} to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
 	lines.append("{man}  leave the seat (walk, repair, inside the ship)")
 	if seat == "control":
 		lines.append(("CONTROL ROOM: {lockdown} lock down / open all doors" if ship.control_manned("doors") else "CONTROL ROOM is offline (broken or no Command Points)"))
@@ -3274,7 +3404,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if cut >= 0 and jnote.ends_with("s left"):
 				left = "  ·  " + jnote.substr(cut + 2)
 				jnote = jnote.substr(0, cut)
-			out.append("JUMP CHARGING %d%%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
+			out.append("JUMP CHARGING %d %%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
@@ -3337,7 +3467,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if ship.seat_of[i] == seat and ship.types[i] == "aperture":
 				dps = maxf(dps, ShipSystems.array_dps(ship, i))
 		var st := Keybinds.fmt("OVERHEATED: hold {fix} at the array") if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
-		out.append("BEAM ARRAY %d/s  heat %d%%  %s" % [roundi(dps), roundi(ship.array_heat), st])
+		out.append("BEAM ARRAY %d/s  heat %d %%  %s" % [roundi(dps), roundi(ship.array_heat), st])
 	if not ship.hacks.is_empty() and Clarity.bar_h <= 0.0:   # else the ship bar's row says it
 		var names := []
 		for k in ship.hacks:

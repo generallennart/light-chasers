@@ -61,7 +61,7 @@ static func run(b: Node, fails: Array) -> void:
 	var was := BeamArray.read(l)
 	b._set_tool("prism")
 	var say: Array = b.array_view.change("prism", [[q, ""]])
-	if was.arrays[0].e == 0 and (say.size() != 2 or say[0][0] != "Beam array: 100 damage/s" or say[1][0] != "Overheats after 10 s"):
+	if was.arrays[0].e == 0 and (say.size() != 2 or say[0][0] != "Beam array: 80 damage/s" or say[1][0] != "Overheats after 10 s"):
 		fails.append("the prism that joins the array says %s" % [say])
 	# The ready-made array: five parts at their price, no fault, on a new ship.
 	b._new()
@@ -92,7 +92,7 @@ static func run(b: Node, fails: Array) -> void:
 		if more.size() != 1 or not str(more[0][0]).contains("adds nothing"):
 			fails.append("a third prism on two emitters says %s" % [more])
 		var em: Array = b.array_view.change("emitter", [[at + Vector3i(0, 0, 3), ""]])
-		if em.size() != 2 or em[0][0] != "100 → 150 damage/s" or em[1][0] != "Overheats after 10 → 7 s":
+		if em.size() != 2 or em[0][0] != "80 → 120 damage/s" or em[1][0] != "Overheats after 10 → 7 s":
 			fails.append("a third emitter says %s (%d pieces)" % [em, l2.size()])
 	b.mirror = keep
 	b._set_tool("laser")

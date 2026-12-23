@@ -6,8 +6,8 @@ class_name ClearWay
 ## holds a cruise in this system (GalaxyGen.route_len's own grid is too
 ## coarse here: beside a cloud it found no way, and a straight line went
 ## through the dust).
-## Goal order: the live objective (or its gate), the gate the nose or the
-## heading points at, else the far side of the region along the heading
+## Goal order: the live objective (or its gate), the gate or Outpost the nose
+## or the heading points at, else the far side of the region along the heading
 ## ("out of the dust"). Client side, from synced positions; body_warn draws
 ## the arrow, galaxy_hud the dashed map line.
 
@@ -356,6 +356,11 @@ static func _beside_blocked(c: Vector2i) -> bool:
 	return false
 
 
+## Local points a -> b round everything that holds a cruise (build() first).
+static func way(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
+	return _route(g, sid, sy, a, b, t)
+
+
 ## Local points a .. b round the regions, straight stretches pulled tight.
 static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
 	var ca := _to_cell(sy, a)
@@ -478,6 +483,21 @@ static func _goal_of(g, ship: Node, sid: int, sy: Dictionary, hud):
 			if c > bd:
 				bd = c
 				best = [gp, "gate"]
+	# An Outpost you fly at counts like a gate: in the enemy's home there is no
+	# gate ahead, and the way "out" led 140 km back from it (QA R19).
+	for id in g.arena.ships:
+		var b = g.arena.ships[id]
+		if not is_instance_valid(b) or not b.alive or not MatchRules.is_base(b) or g.ship_system(b) != sid:
+			continue
+		var db: Vector3 = b.global_position - ship.global_position
+		db.y = 0.0
+		if db.length() < 1.0:
+			continue
+		for h: Vector3 in heads:
+			var c := h.dot(db.normalized())
+			if c > bd:
+				bd = c
+				best = [b.global_position, "gate"]
 	return best
 
 

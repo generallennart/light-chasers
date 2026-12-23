@@ -130,6 +130,11 @@ func _run() -> void:
 	if dir == "clip":
 		await _clip(s)
 		return
+	if dir.begins_with("print:"):   # only the prints, stills to the folder after it
+		dir = dir.trim_prefix("print:")
+		await _prints()
+		_done()
+		return
 	await _wall(3.0)
 	var rules_was := str(Net.settings)
 	# 1. The yard, and in.
@@ -243,6 +248,7 @@ func _run() -> void:
 	mb.close()
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
+	await _prints()
 	# 5. Dead while designing.
 	mb.open()
 	await _wall(0.5)
@@ -256,6 +262,55 @@ func _run() -> void:
 	arena.crew[1].erase("cause")
 	mb.close()
 	_done()
+
+
+## PRINT: what you own of what it costs, what does not get printed, and the
+## strip from the order to READY (hand play 2026-12-23).
+func _prints() -> void:
+	var s := mb.ship()
+	s.set_meta("foe_hit_t", -100.0)
+	_ok(mb.open() == "", "opens to print")
+	var b = mb.builder
+	b._load("Dart")
+	b._layer_ui.visible = true
+	await _wall(1.5)
+	_ok("Ferrite" in b._price.text and "! " not in b._price.text and "NOT ATTACHED" not in b._price.text and b._test_btn.text.strip_edges() == "PRINT  (T)", "the price, nothing short: %s" % b._price.text)
+	b._load("Lighthouse")
+	b._show_price()
+	_ok("! " in b._price.text and " of " in b._price.text, "a ship too dear: how much there is: %s" % b._price.text)
+	await _snap("11-short")
+	b._load("Dart")
+	b.cells[Vector3i(20, 0, 0)] = ["hull", "", "", 0, false]
+	b._rebuild_owner()
+	b._rebuild()
+	b._show_price()
+	_ok("NOT ATTACHED: not printed" in b._price.text, "a loose part is told before you pay: %s" % b._price.text)
+	await _snap("12-loose")
+	b._load("Dart")
+	b._show_price()
+	b._print(true)
+	await _wall(2.5)
+	print("[mb] order: ", mb.print_line(), " | ", b._test_btn.text)
+	_ok("Dart: ready in " in mb.print_line() or "waits for" in mb.print_line(), "the strip follows the print")
+	_ok("ANOTHER" in b._test_btn.text, "a second one is called another")
+	await _snap("13-ordered")
+	# Without a material the yard says which one.
+	var jobs: Array = arena.economy.prints.filter(func(j): return j.peer == 1 and not j.free)
+	_ok(jobs.size() == 1, "one order in the yard")
+	if jobs.size() == 1:
+		var real: Array = jobs[0].costs.duplicate(true)
+		jobs[0].costs[mini(jobs[0].next, real.size() - 1)] = {"ferrite": 1.0e6}
+		jobs[0].work = 1.0e9
+		arena.economy._step_prints(0.0)
+		_ok(str(jobs[0].get("short", "")) == "ferrite", "a print out of ferrite names it")
+		jobs[0].costs = real
+		jobs[0].started = true
+		await _wall(2.0)
+		jobs[0].next = jobs[0].order.size()
+		await _wall(3.0)
+		_ok("Dart READY: F10" in mb.print_line(), "and says when it is ready: %s" % mb.print_line())
+		await _snap("14-ready")
+	mb.close()
 
 
 func _map() -> int:

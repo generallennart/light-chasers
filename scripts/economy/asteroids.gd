@@ -72,7 +72,7 @@ func minable(i: int) -> bool:
 	if i < 0 or i >= econ.rock_info.size() or i >= arena.rocks.size():
 		return false
 	var info: Dictionary = econ.rock_info[i]
-	return info.get("kind", "rock") == "rock" and EconDefs.MATERIALS.has(info.material) and float(info.get("start", 0.0)) > 0.0
+	return info.get("kind", "rock") == "rock" and (EconDefs.MATERIALS.has(info.material) or Items.is_rare(info.material)) and float(info.get("start", 0.0)) > 0.0
 
 
 ## The lump of rock i, built on first use:
@@ -83,7 +83,10 @@ func model(i: int) -> Dictionary:
 		return models[i]
 	var info: Dictionary = econ.rock_info[i]
 	var r0: float = arena.rocks[i][1]
-	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) if minable(i) else 0.0)
+	var rare := Items.is_rare(info.material)
+	# Rare matter: chunks and cutting time of the Ferrite rock it replaces.
+	var worth: float = float(EconDefs.ore_info(info.material).value) / (EconDefs.RARE_ROCK_WORTH if rare else 1.0)
+	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) * (worth if rare else 1.0) if minable(i) else 0.0)
 	var rng := RandomNumberGenerator.new()
 	var centre: Vector3 = arena.rocks[i][0]
 	rng.seed = hash(Vector3i(roundi(centre.x), roundi(centre.y), roundi(centre.z))) + i * 7919
@@ -133,6 +136,8 @@ func model(i: int) -> Dictionary:
 	var k_ore := 0
 	if minable(i) and amount > 0.0:
 		k_ore = clampi(roundi(total * ore_share(r0)), 1, total)
+		if rare:
+			k_ore = floori(amount / ceilf(amount / k_ore))   # whole pieces only
 		# Big rocks keep their vein in the core; small ones are ore all over.
 		var order := []
 		for j in total:
@@ -142,11 +147,12 @@ func model(i: int) -> Dictionary:
 		for q in k_ore:
 			ore[order[q][1]] = 1
 	m.per_ore = amount / maxf(k_ore, 1)
-	var value: float = EconDefs.MATERIALS.get(info.material, {"value": 1}).value
+	if rare:
+		m.per_ore = floorf(m.per_ore)
 	for j in total:
 		# Toughness: rock is quick to cut; ore takes a laser about one second
 		# per point of value it holds, so every material pays the same.
-		hp[j] = EconDefs.ORE_TOUGH_PER_VALUE * m.per_ore * value if ore[j] == 1 else EconDefs.ROCK_TOUGH * (c / EconDefs.CHUNK)
+		hp[j] = EconDefs.ORE_TOUGH_PER_VALUE * m.per_ore * worth if ore[j] == 1 else EconDefs.ROCK_TOUGH * (c / EconDefs.CHUNK)
 	m.ore = ore
 	m.hp = hp
 	m.alive = alive
@@ -255,7 +261,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				while left > 0.01:
 					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
 					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
-					econ.drift.spawn(Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
+					econ.drift.spawn(info.material if Items.is_rare(info.material) else Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
 					left -= part
 					k += 1
 				econ.on_rock_mined(by, info.material, n)
@@ -266,6 +272,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 	_shrink(i)
 	_show_break(i, j)
 	if m.left <= 0:
+		arena.rock_gone(i)
 		_crumble(i)
 
 
@@ -368,7 +375,8 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 
 
 ## An ore chunk: the lump plus studs in the material's shape (square
-## Ferrite studs, Volatiles droplets, Lumen diamonds), the cue players learn.
+## Ferrite studs, Volatiles droplets). Rare matter of any kind is a darker lump
+## with long bright spikes standing straight out, as on the uncut rock.
 ## lump: the shade of the stone between the studs.
 static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42)) -> Mesh:
 	var key := material + lump.to_html()
@@ -378,7 +386,8 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42)) -> Mesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Vertex colour = shade: the lump stays rock-dark, the studs take the
 	# material's full colour and glow (see _mat).
-	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump)
+	var rare := Items.is_rare(material)
+	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.45) if rare else lump)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
 	var stud: Mesh
@@ -390,17 +399,18 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42)) -> Mesh:
 			sm.radial_segments = 6
 			sm.rings = 3
 			stud = sm
-		"lumen":
-			var pm := PrismMesh.new()
-			pm.size = Vector3(0.26, 0.36, 0.26)
-			stud = pm
 		_:
 			var bm := BoxMesh.new()
 			bm.size = Vector3.ONE * 0.26
 			stud = bm
-	for k in 9:
+	for k in (7 if rare else 9):
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.56)
+		if rare:
+			var spike := PrismMesh.new()
+			spike.size = Vector3(0.22, rng.randf_range(0.7, 1.3), 0.22)
+			stud = spike
+			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)), d * 0.75)
 		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
 	var mesh := st.commit()
@@ -449,7 +459,7 @@ func _mat(material: String, ore: bool, tint: Color) -> Material:
 	if ore:
 		# The lump keeps the rock's own colour (baked in, see _stone), the
 		# studs are 1.0: bright ore. Little glow, or the stone turns pale.
-		var col: Color = EconDefs.MATERIALS.get(material, EconDefs.MATERIALS.ferrite).color
+		var col: Color = EconDefs.ore_info(material).color
 		m.albedo_color = _ore_colour(material, tint)
 		m.emission_enabled = true
 		m.emission = col
@@ -461,7 +471,7 @@ func _mat(material: String, ore: bool, tint: Color) -> Material:
 
 
 static func _ore_colour(material: String, tint: Color) -> Color:
-	return tint.lerp(EconDefs.MATERIALS.get(material, EconDefs.MATERIALS.ferrite).color, 0.75).lightened(0.35)
+	return tint.lerp(EconDefs.ore_info(material).color, 0.75).lightened(0.35)
 
 
 ## Vertex colour that turns the ore material back into the rock's own colour.
@@ -519,7 +529,7 @@ func _show_break(i: int, j: int) -> void:
 		var tr := mmi.multimesh.get_instance_transform(q)
 		mmi.multimesh.set_instance_transform(q, Transform3D(tr.basis.scaled(Vector3.ZERO), tr.origin))
 	# Dust puff where the chunk was (rock crumbles; ore pops free).
-	_dust(world_of(i, j), m.c * 0.08, 14, 4.0, Color(0.45, 0.43, 0.4) if m.ore[j] == 0 else EconDefs.MATERIALS.get(econ.rock_info[i].material, EconDefs.MATERIALS.ferrite).color)
+	_dust(world_of(i, j), m.c * 0.08, 14, 4.0, Color(0.45, 0.43, 0.4) if m.ore[j] == 0 else EconDefs.ore_info(econ.rock_info[i].material).color)
 
 
 func _dust(at: Vector3, grain: float, amount: int, speed: float, col: Color) -> void:

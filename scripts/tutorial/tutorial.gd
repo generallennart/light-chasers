@@ -104,7 +104,7 @@ const COURSES := [
 			"cards": [
 				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
 				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
-				["ION STORMS", "Lightning switches parts off: ION HIT. Get out and they come back.", "ion"],
+				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back.", "ion"],
 				["RADIATION", "Drains your shields, then hurts your crew. Cross it fast.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
 				["WHAT KILLS YOU", "Stars burn you; black holes pull you in, no way back. JET or PULSAR BEAM with an arrow: follow the arrow now.", "away"],
@@ -160,7 +160,7 @@ const COURSES := [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off."],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off."],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
 			]}},
@@ -220,7 +220,7 @@ const COURSES := [
 			"cards": [
 				["THREE KINDS OF PIECES", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the Beam muzzle (arrow) is where it leaves.", "pieces"],
 				["SIDE BY SIDE, OR IT DOES NOTHING", "Pieces work only while they touch. A yellow NOT JOINED marks a piece that touches no part of the array.", "joined"],
-				["MORE PRISMS: STRONGER, BUT HOTTER", "Two emitters and one prism: 75 damage a second for 20 s. Two prisms: 100 for 10 s. Then it shuts down until someone holds {fix} at it. Prisms beyond the number of emitters add nothing.", "hotter"],
+				["MORE PRISMS: STRONGER, BUT HOTTER", "Two emitters and one prism: 60 damage a second for 20 s. Two prisms: 80 for 10 s. Then it shuts down until someone holds {fix} at it. Prisms beyond the number of emitters add nothing.", "hotter"],
 				["WHAT BLOWS IT UP", "Losing the muzzle, or any piece while it is hot. The whole array goes, and hurts the rooms beside it: keep the cockpit away.", "blast"],
 			]}},
 ]

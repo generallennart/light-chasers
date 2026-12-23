@@ -33,9 +33,23 @@ const SYSTEMS_HP := 2.5
 ## runs dry first. Guard: tools/outpost_guard.sh.
 const VAULT_HP := 6.0
 
-## A base is wrecked below this share of its hull (ships: 0.35): a raid that
-## only came for the vault must not end the whole base (vision 23 Dec).
-const WRECKED_BELOW := 0.08
+## A base is wrecked below this share of its hull, the vault not counted (ships:
+## 0.35): a raid that only came for the vault must not end the whole base
+## (vision 23 Dec). Three corvettes that shoot on for minutes after the vault
+## broke level out at 7 to 12 %; at 0.08 with the tougher vault in the sum one
+## such base in eight died (R19).
+const WRECKED_BELOW := 0.04
+
+
+## Share of a base's hull left, without the vault.
+static func hull_left(base: Node) -> float:
+	var total := 0.0
+	var cur := 0.0
+	for i in base.hp.size():
+		if not base.ghost[i] and base.types[i] != "vault":
+			total += base.max_hp[i]
+			cur += base.hp[i]
+	return cur / total if total > 0.0 else 0.0
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
@@ -150,5 +164,7 @@ static func _zone_cargo(cells: Array) -> void:
 const STAFF_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
 
 
+## The one test for "is this a base" (specs/bases-plan.md): how it was made,
+## not what is left of it. A ship with its engines shot away stays a ship.
 static func is_base(ship: Node) -> bool:
-	return ship.design.get("base", false) or ship.count_alive("thruster") == 0 and ship.types.has("vault")
+	return bool(ship.design.get("base", false))

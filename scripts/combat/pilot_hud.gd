@@ -91,7 +91,7 @@ func _draw() -> void:
 		var dist: float = ship.global_position.distance_to(t.global_position)
 		var face: Vector3 = controller.pilot_face()
 		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, act)
-		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %d m (holding %d)" % [controller.face_name(face), roundi(dist), roundi(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
+		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %s (holding %s)" % [controller.face_name(face), Clarity.metres(dist), Clarity.metres(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
 		var pose_at := Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300)
 		if not controller._split_on():
 			pose_at = Vector2(mid.x + 330, mid.y + 60)
@@ -195,7 +195,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# only the words that changed are marked; the two extras (H side, R
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
-		var state := [["", "LOCKED ON: HOLDING %d m, %s" % [roundi(hr), how]]]
+		var state := [["", "LOCKED ON: HOLDING %s, %s" % [Clarity.metres(hr), how]]]
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
 		_keycaps(cx, y - 34.0, state, act)
@@ -320,7 +320,7 @@ func _miner_of(ship: Node) -> Array:
 	var e: Array = econ.view.snap.get("ships", {}).get(ship.ship_id, [])
 	if e.size() < 15 or not range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "mining" and ship.hp[i] > 0.0):
 		return []
-	return [not e[7], bool(e[14])]
+	return [not e[7], e.size() > 14 and bool(e[14])]
 
 
 func _draw_miner(cx: float, y: float) -> void:
@@ -874,7 +874,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if e.size() > 2 and e[2]:
 			greys.append([shift, "no cruise: leaving the plane, turn back %s" % ("down" if (e[1] as Vector3).y > 0.0 else "up")])
 		else:
-			greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
+			greys.append([shift, "no cruise: leaving %s, turn back to its %s" % [str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper(), g.middle_word(g.ship_system(ship))]])
 	else:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).
@@ -950,7 +950,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
+				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(ShipSystems.emergency_secs(ship, arena))]])
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why

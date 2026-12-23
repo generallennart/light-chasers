@@ -13,7 +13,7 @@ const LINE := {
 	"human": "Good at everything: starts skilled, learns fastest",
 	"engi": "Mends twice as fast, hits half as hard. Quick with loads",
 	"mantis": "Hits twice as hard, mends half as fast. Quick with empty arms",
-	"zoltan": "Its room's system uses half the energy. Bursts when it dies",
+	"zoltan": "Its room's system uses half the energy (does not add to STATION levels). Bursts when it dies",
 	"slug": "Senses the rooms enemies are in. Cannot be stunned",
 	"lanius": "Needs no air, and takes it from its room: friends too",
 	"rock": "Hard to kill, slow. Fire cannot hurt it",

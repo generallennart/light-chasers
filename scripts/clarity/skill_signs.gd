@@ -54,6 +54,10 @@ static func glyph(on: CanvasItem, c: Vector2, what: String) -> void:
 			on.draw_rect(Rect2(c + Vector2(-5.5, -4.0), Vector2(11.0, 3.6)), Color.WHITE)
 			on.draw_colored_polygon(PackedVector2Array([c + Vector2(-5.0, -0.5), c + Vector2(-1.2, -0.5), c + Vector2(-2.6, 5.0), c + Vector2(-6.0, 5.0)]), Color.WHITE)
 			on.draw_arc(c + Vector2(0.0, 0.2), 2.0, -0.4, PI * 0.8, 8, Color.WHITE, 1.2)   # trigger guard
+		"station":   # a control stick
+			on.draw_rect(Rect2(c + Vector2(-4.5, 2.4), Vector2(9.0, 2.8)), Color.WHITE)
+			on.draw_line(c + Vector2(0.0, 3.0), c + Vector2(1.8, -2.0), Color.WHITE, 2.0)
+			on.draw_circle(c + Vector2(2.1, -3.2), 2.4, Color.WHITE)
 		"carry":
 			var r := Rect2(c + Vector2(-4.5, -4.5), Vector2(9.0, 9.0))
 			on.draw_rect(r, Color.WHITE, false, 1.8)

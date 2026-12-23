@@ -33,7 +33,10 @@ const O2_FIRE_USE := 3.0           # fire burns the room's air
 const O2_FLOW := 1.2               # how fast air evens out through open doorways
 const O2_VENT_DRAIN := 25.0       # percent per second in a room with an open outer hatch
 const O2_DANGER := 20.0
-const SUFFOCATE_DAMAGE := 6.4      # crew HP per second below the danger line
+# Vision 23 Dec, one rule for everyone, seated or standing (Lanius excepted).
+# PROVISIONAL knobs.
+const SUFFOCATE_AFTER := 5.0       # seconds a room is below the danger line before it hurts
+const SUFFOCATE_TIME := 30.0       # seconds from full health to death, whoever you are
 
 
 ## A weapon hit module i: maybe start a fire or tear a breach in its room.
@@ -144,6 +147,7 @@ static func _step_air(s: Node, delta: float) -> void:
 				air[t] -= flow
 				air[n] += flow
 	s.air = air
+	note_air(s)
 	var total := 0.0
 	for t in air:
 		total += air[t]
@@ -212,13 +216,13 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.fires.has(t + d):
-			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d%% done)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else Keybinds.fmt("   bare hands are slow: an extinguisher ({use}) is 3x faster")]
+			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else "   bare hands are slow: an extinguisher is 3x faster"]
 	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.breaches.has(t + d):
-			return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d%% done)") % roundi(s.breaches[t + d] * 100)
+			return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d %% done)") % roundi(s.breaches[t + d] * 100)
 	return ""
 
 
@@ -271,9 +275,58 @@ static func crew_damage(s: Node, local: Vector3, fighting := false, suited := fa
 	var t := Interior.tile_of(local)
 	if s.fires.has(t) and not Skill.race(c).has("fireproof"):
 		dmg += FIRE_CREW_DAMAGE * clampf(float(s.fires[t]), 0.25, 1.0) * (FIRE_FIGHT_DAMAGE_MULT if fighting else 1.0)
-	if not suited and not Skill.race(c).has("airless") and s.air.get(t, 100.0) < O2_DANGER:
-		dmg += SUFFOCATE_DAMAGE * (FIRE_FIGHT_SMOKE_MULT if fighting else 1.0)
+	if not suited and breath(s, t, c).hurts:
+		dmg += Skill.top_hp(c) / SUFFOCATE_TIME * (FIRE_FIGHT_SMOKE_MULT if fighting else 1.0)
 	return dmg
+
+
+const AIR_BACK := 30.0   # under this a sealed room says AIR RETURNING
+
+## Every peer, whenever the rooms' air changed: since when each room is below
+## the danger line (ship.air_low {tile: Defs.game_time()}, never sent).
+static func note_air(s: Node) -> void:
+	var now := Defs.game_time()
+	for t in s.air:
+		if s.air[t] >= O2_DANGER:
+			s.air_low.erase(t)
+		elif not s.air_low.has(t):
+			s.air_low[t] = now
+
+
+## The one answer about the air at tile t, for the harm and for the screen, so
+## the two never disagree. Any peer.
+##   air    percent in this room
+##   hurts  c loses health from it now
+##   why    what drains it, "" = nothing does (then it hurts nobody either)
+##   back   low, and coming back
+##   left   seconds until it starts to hurt, -1 = that is not coming
+static func breath(s: Node, t: Vector3i, c := {}) -> Dictionary:
+	var out := {"air": float(s.air.get(t, 100.0)), "hurts": false, "why": "", "back": false, "left": -1.0}
+	if out.air >= AIR_LOW:
+		return out
+	out.why = _why_cached(s, t)
+	out.back = out.why == ""
+	if out.air >= O2_DANGER or out.why == "" or Skill.race(c).has("airless"):
+		return out
+	var now := Defs.game_time()
+	out.left = maxf(0.0, SUFFOCATE_AFTER - now + float(s.air_low.get_or_add(t, now)))
+	out.hurts = out.left <= 0.0
+	return out
+
+
+const AIR_LOW := 50.0      # below it the room is worth a word
+const WHY_EVERY := 0.2     # the search through the rooms, per ship and tile
+
+static func _why_cached(s: Node, t: Vector3i) -> String:
+	var memo: Dictionary = s.get_meta("air_why", {})
+	s.set_meta("air_why", memo)
+	var now := Defs.game_time()
+	var e: Array = memo.get(t, [-1.0, "", 0])
+	var stamp: int = hash(s.breaches.keys()) ^ hash(s.fires.keys())
+	if now - e[0] >= WHY_EVERY or now < e[0] or e[2] != stamp:
+		e = [now, air_reason(s, t), stamp]
+		memo[t] = e
+	return e[1]
 
 
 ## Which of crew_damage's two harms killed someone standing at `local`:
@@ -311,6 +364,13 @@ static func air_reason(s: Node, t: Vector3i) -> String:
 	var holes := {}
 	for h: Vector3i in Interior.severed_tiles(s):
 		holes[h] = true
+	var eaters := {}
+	if s.arena_node != null:
+		for p in s.arena_node.crew:
+			if Skill.race(s.arena_node.crew[p]).has("airless"):
+				var w: Array = Skill.at(s.arena_node, p)
+				if not w.is_empty() and w[0] == s.ship_id:
+					eaters[w[1]] = true
 	var seen := {t: true}
 	var todo: Array[Vector3i] = [t]
 	var head := 0
@@ -328,13 +388,26 @@ static func air_reason(s: Node, t: Vector3i) -> String:
 				return "HOLE IN THE HULL by %s is venting the air" % here
 		if s.fires.has(c):
 			return "FIRE in %s is burning the air" % here
+		if eaters.has(c):
+			return "A LANIUS in %s is breathing the air" % here
 		for d: Vector3i in Interior.NEIGHBOURS:
 			var n := c + d
 			if not seen.has(n) and s.air.has(n) and Interior.edge_open(s, c, n):
 				seen[n] = true
 				todo.append(n)
 	if o2_refill(s) <= 0.0:
-		if not s.has_power():
-			return "NO POWER: nothing makes air"
-		return "O2 GENERATOR down: nothing makes air - repair it"
+		return "NO AIR IS COMING: " + no_air_made(s)
 	return ""
+
+
+## Nothing drains the room, the ship makes no air: the true cause, because the
+## cure differs (vision, 24 Dec).
+static func no_air_made(s: Node) -> String:
+	var gens := range(s.types.size()).filter(func(i): return s.types[i] == "o2")
+	if not s.has_power():
+		return "%s has no power" % ("the ship" if gens.is_empty() else "O2 generator")
+	if gens.is_empty():
+		return "the cockpit makes the air and is broken"
+	if gens.all(func(i): return s.ghost[i]):
+		return "O2 generator is lost"
+	return "O2 generator is broken" if gens.all(func(i): return s.hp[i] <= 0.0) else "O2 generator is switched off"

@@ -7,7 +7,8 @@
 #   three Rangers  vault 80 to 330 s after their first shot
 #   one Ranger     alive after 3 min, vault not broken
 #   base crew      never aim at the bridge or reactor
-#   the base       never dies of a lost reactor
+#   the base       never dies of a lost reactor, and stands for two minutes
+#                  after its vault broke, however hard it is shot at
 # Runs four at a time; about 5 min on four cores. REPLAY=dir judges old logs.
 set -u
 GODOT=${1:-godot}
@@ -38,7 +39,11 @@ for f in "$OUT"/*.log; do
 	[ -n "$res" ] || { bad "$tag printed no result"; continue; }
 	grep -q 'SCRIPT ERROR' "$f" && bad "$tag has script errors"
 	grep '^VAULT BENCH base crew' "$f" | grep -qE 'helm|bridge|command|reactor' && bad "$tag: base crew aimed at the bridge or reactor"
-	echo "$res" | grep -q 'base alive' || bad "$tag: the base died"
+	# Taking the vault must not end the base; three ships that go on shooting
+	# at the ruin for minutes may (or a match could never end).
+	dead=$(echo "$res" | sed -nE 's/.*base dead at ([0-9]+) s.*/\1/p')
+	open=$(echo "$res" | sed -nE 's/.*: vault ([0-9]+) s.*/\1/p')
+	[ -z "$dead" ] || { [ -n "$open" ] && [ $((dead - open)) -ge 120 ]; } || bad "$tag: the base died at $dead s, vault ${open:-held}"
 	t=$(after "$f")
 	case $tag in
 	V_*) n=$((n+1))

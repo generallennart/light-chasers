@@ -80,11 +80,16 @@ func _draw() -> void:
 		return
 	_q.clear()
 	_placed.clear()
+	job_said = ""
+	arrows_drawn = 0
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
 		_edge_used.clear()
 		if not me.has("capture"):
 			_wreck_arrow(s, cam)
-	elif s.team == me.get("team", -1):
+	elif s.team != me.get("team", -1):
+		if not me.has("capture"):
+			_charge_arrow(s, cam)
+	else:
 		_systems(s, cam, me)
 		_fire_spread(s, cam)
 	# Your head on screen, every frame: a room's flame / crack badge never
@@ -165,7 +170,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		if s.house_drones.has(i) and is_instance_valid(figs[i]):
 			all.append({"seat": "bay%d" % i, "drone": figs[i], "at": s.house_drones[i].at, "bay": s.house_drones[i]})
 	for m in all:
-		var at: Vector3 = m.at if m.has("at") else Interior.tile_center(Interior.seat_tile(s, str(m.seat)))
+		var at: Vector3 = m.at if m.has("at") else BotFix.spot(s, str(m.seat))
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
 			continue
 		seen = true
@@ -225,7 +230,7 @@ func note_hand_shot(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> 
 	if s != null and s.team == team and "_machines" in s.interior:
 		var ft := Interior.tile_of(from_l - Vector3(0, 0.9, 0))   # drone shots start 0.9 m above the seat body
 		for m in s.interior._machines:
-			if m != null and m.get("drone") != null and Interior.seat_tile(s, str(m.seat)) == ft:
+			if m != null and m.get("drone") != null and Interior.tile_of(BotFix.spot(s, str(m.seat))) == ft:
 				_drone_fired[str(m.seat)] = _t
 
 
@@ -462,7 +467,10 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 	return n
 
 
+var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
+
+
 ## The nearest ladder on your deck that leads toward `deck`, null on it.
 func _ladder_to(s: Node, deck: int) -> Variant:
 	var here: Vector3 = controller._walk_pos
@@ -516,6 +524,24 @@ static func wreck_job(s: Node, here: Vector3) -> Array:
 		return []
 	var away := Hulk.where(s, i, here)
 	return [i, word if away == "" else word.get_slice(":", 0) + ":" + away.replace(" (", " ").replace(")", "")]
+
+
+## A boarder in a ship with charges: the way to the nearest one. At it, the
+## {fix} row says the same, so the arrow goes.
+func _charge_arrow(s: Node, cam: Camera3D) -> void:
+	if arena.person_stun(multiplayer.get_unique_id()) > 0.0:
+		return
+	var here: Vector3 = controller._walk_pos
+	var pick := -1
+	var best := INF
+	for i in s.types.size():
+		var d := Interior.tile_center(s.cells[i]).distance_to(here)
+		if s.types[i] == "charge" and s.hp[i] > 0.0 and d < best:
+			best = d
+			pick = i
+	if pick >= 0 and Interior.work_target(s, here, false) != pick:
+		job_said = Keybinds.fmt("CHARGE: hold {fix} to defuse it")
+		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
 
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
@@ -600,8 +626,9 @@ func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
 	return false
 
 
-## Brackets on the machine each key would act on, with its key cap (FTL's
-## "what happens if I press it", without reading the HUD).
+## Brackets on the machine a key would act on (FTL's "what happens if I press
+## it"); which key does what stands in the rows below (vision, 24 Dec: bare
+## caps on the floor said nothing).
 func _key_brackets(s: Node, cam: Camera3D) -> void:
 	var done := {}
 	for k in ["man", "use", "fix"]:
@@ -631,17 +658,6 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 					draw_line(c, c - Vector2(cx * 14.0, 0), col, 2.5)
 					draw_line(c, c - Vector2(0, cy * 14.0), col, 2.5)
 			done[i] = 0
-		# Key cap at the bracket's lower-left corner, stacked if keys share it.
-		var cap: Vector2 = p + Vector2(-r - 4.0 + done[i] * 26.0, r * 0.7 + 6.0)
-		done[i] = done[i] + 1
-		var box := Rect2(cap, Vector2(22, 22))
-		# Under the prompt panel the cap only clutters: the prompt names the key.
-		if Clarity.under_hud(box):
-			continue
-		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
-		draw_rect(box, col, false, 2.0)
-		_placed.append(box)
-		_label(cap + Vector2(11, 16), Keybinds.label(k), 15, Color.WHITE, 9, true)
 
 
 ## The reactor's rack: one battery pip per ready battery; the next one fills.
@@ -761,7 +777,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	var lift := 0.0
 	if inside:
 		lift = arrow_lift(p)
-		inside = lift >= 0.0
+		inside = lift >= 0.0 and p.y - lift > 88.0   # else its words stand over the top edge, and the arrow goes with them
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 - lift + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
@@ -774,7 +790,8 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3, false, func():
 			draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(pts, WANT)
-			draw_polyline(rim, Color.BLACK, 1.5, true))
+			draw_polyline(rim, Color.BLACK, 1.5, true)
+			arrows_drawn += 1)
 		# Name tags over seated figures give way to this prompt (vision r3).
 		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
 		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
@@ -826,7 +843,8 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		_label(at - d * back + Vector2(0, 5), word, 14, WANT, 3, false, func():
 			draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
-			draw_polyline(trim, Color.BLACK, 1.5, true))
+			draw_polyline(trim, Color.BLACK, 1.5, true)
+			arrows_drawn += 1)
 
 
 ## Over your head: the bar of what you are holding a key for.
@@ -875,10 +893,18 @@ func _seal_rings(s: Node, cam: Camera3D) -> void:
 		for w: Array in RoomSeal.ways(s, part):
 			if w[0].y == at.y:
 				_ring(s, cam, Interior.door_key(w[0], w[1]), left / RoomSeal.SECS, DoorMark.CRYSTAL, "CRYSTAL WALL %d s" % ceili(left))
+		for w: Array in RoomSeal.ladders(s, part):
+			if w[1].y == at.y:
+				_ring_at(s, cam, RoomSeal.ladder_at(s, w[1], w[0]), left / RoomSeal.SECS, DoorMark.CRYSTAL, "CRYSTAL WALL %d s" % ceili(left))
 
 
 func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: String, swell := -1.0) -> void:
-	var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + Vector3(0, 1.3, 0))
+	_ring_at(s, cam, Interior.door_mid(k), f, col, words, swell)
+
+
+## `foot`: the spot on the floor it stands over, in the ship.
+func _ring_at(s: Node, cam: Camera3D, foot: Vector3, f: float, col: Color, words: String, swell := -1.0) -> void:
+	var w: Vector3 = s.interior.global_transform * (foot + Vector3(0, 1.3, 0))
 	if cam.is_position_behind(w):
 		return
 	var p := cam.unproject_position(w)

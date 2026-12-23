@@ -131,6 +131,9 @@ var locked_doors: Dictionary = {}
 ## tiles a Lanius takes the air of, and health lost to standing hazards.
 var thrift: Dictionary = {}
 var air_eaters: Dictionary = {}
+var air_low: Dictionary = {}    # tile -> since when its air is below the danger line (Hazards.note_air)
+var shots_saved: Dictionary = {}   # synced: gun -> 0..1 of a free shot its gunner has saved up (Supply.use)
+var bot_out: Dictionary = {}    # synced: bots away from their station (BotFix)
 var worn: Dictionary = {}
 var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
 var seal_left: Dictionary = {}    # {part: seconds}
@@ -233,6 +236,7 @@ var tractor_mod := -1                   # synced: the tractor part holding
 var hook_on := ""
 var hook_mod := -1
 var hook_len := 0.0
+var tractor_push := false               # synced: it pushes (Q held) instead of pulling
 var tractor_time := 0.0
 var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
@@ -251,6 +255,11 @@ var last_fired := -100.0                # host: when this ship last fired a weap
 var battle_left := 0.0
 var _jump_seen := 0
 var _det_seen := 0
+## A Halberd winding up, for every screen: [] or [seconds left, muzzle, one end
+## of the cut, the other, ship id it meets (0 = none), gun part].
+var wind: Array = []
+var _wind_t := {}                       # host: gun part -> seconds left
+var charges_off := 0                    # synced: counts blasts called off by a boarder at a charge
 var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
 
 # Host-only simulation state.
@@ -317,7 +326,7 @@ func setup(data: Dictionary) -> void:
 			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
-		cooldown.append(randf() * 0.3)
+		cooldown.append(float(Defs.WEAPONS.halberd.charge) if types[types.size() - 1] == "halberd" else randf() * 0.3)   # no Halberd starts a fight charged (vision 23 Dec)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
 		ion_emp.append(0)
@@ -376,6 +385,8 @@ func cell_return() -> bool:
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
+	if FieldPost.is_post(self):
+		return FieldPost.NAME
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -386,7 +397,7 @@ var name_no := 0
 
 
 func _no_text() -> String:
-	if name_no > 1:
+	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
@@ -464,6 +475,8 @@ func respawn_state() -> Dictionary:
 			_rs.left = 1.0 if _rs.progress >= 0.0 else -1.0
 			_rs.waiting = int(RespawnBed.DEV_STATE[1]) + (1 if _rs.left >= 0.0 else 0)
 	return _rs
+
+
 var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
 var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
 
@@ -673,6 +686,8 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if design.has("places"):
+		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -815,8 +830,8 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":house_drones", ":drone_rack"]:
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1060,6 +1075,8 @@ func health_fraction() -> float:
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
+	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
+		arena_node.part_broke(self, i)
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
@@ -1141,7 +1158,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
 		# Pilot away on autopilot: "demands slightly more energy" (G).
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta)
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta, Skill.lasts(self, "helm") if boosting else 1.0)
 	if not piloted:
 		# Near a black hole nothing slows a falling ship (galaxy sets "free_fall").
 		if not has_meta("free_fall"):
@@ -1260,15 +1277,21 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if w.has("kind"):
 			# Beams, beam arrays and tractors act at once, no projectile.
+			if w.kind == "beam":
+				if not _wind_t.has(i):
+					_wind_t[i] = Defs.HALBERD_WIND   # the cut comes when it is wound up (ShipSystems._step_wind)
+				continue
 			if ShipSystems.fire_special(self, i, dir, arena):
 				cooldown[i] = w.charge
 				Supply.use(self, i)
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
-		Supply.use(self, i)
+		var dense := FabGear.spend(self, i)
+		if not dense:
+			Supply.use(self, i)
 		last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1297,7 +1320,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
 			for bi in barrels:
 				var off := side * (float(bi) - (barrels - 1) * 0.5) * 2.0 if barrels > 1 else Vector3.ZERO
-				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m])
+				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
 
 
 # --- Pilot assists (lock-on and free flight) -------------------------------------
@@ -1390,23 +1413,25 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	if not want:
 		set_meta("boost_told", false)
 	boosting = want and why == ""
+	var longer := Skill.lasts(self, "helm")
 	for i in types.size():
 		if Defs.family(types[i]) != "booster":
 			continue
 		var d: Dictionary = Defs.MODULES[types[i]]
+		var burst: float = float(d.burst) * longer
 		if not boost_t.has(i):
-			boost_t[i] = float(d.burst)
+			boost_t[i] = burst
 		if float(boost_cd.get(i, 0.0)) > 0.0:
 			boost_cd[i] = float(boost_cd[i]) - delta
 			if boost_cd[i] <= 0.0:
 				boost_cd[i] = 0.0
-				boost_t[i] = float(d.burst)
+				boost_t[i] = burst
 			continue
 		if boosting and _booster_ready(i):
 			boost_t[i] = float(boost_t[i]) - delta
 			# One battery segment per full burst.
 			if i < store_max.size() and store_max[i] > 0.0:
-				store[i] = maxf(0.0, store[i] - delta / float(d.burst) * float(thrift.get(i, 1.0)))
+				store[i] = maxf(0.0, store[i] - delta / float(d.burst) * minf(float(thrift.get(i, 1.0)), 1.0 / longer))
 			if boost_t[i] <= 0.0:
 				boost_cd[i] = float(d.recharge)
 	var rest := 0.0
@@ -1845,7 +1870,7 @@ func count_brains() -> int:
 
 
 func cp_supply() -> int:
-	var helm_cp := 0
+	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm_manned:
 		for i in types.size():
 			if hp[i] > 0.0:
@@ -1997,6 +2022,7 @@ func _unpack_air() -> void:
 			out[t] = air_bytes[n] / 2.55
 			n += 1
 	air = out
+	Hazards.note_air(self)
 
 
 func _unpack_doors() -> void:
@@ -2381,15 +2407,15 @@ func _set_ruin(i: int, q: int) -> void:
 
 
 ## Every peer: a strange warhead converted the ship. Every part is dead
-## (the host's _check_destroyed then ends it) and the hull glows violet.
+## (the host's _check_destroyed then ends it); ArtFx.strange_death draws it.
 @rpc("authority", "call_local", "reliable")
-func _strange_erase() -> void:
+func _strange_erase(at: Vector3, by: int) -> void:
+	set_meta("erased", true)   # every peer: its death is a vanishing, not a blast
+	set_meta("erased_at", to_local(at))
+	if arena_node:
+		arena_node.strange_heard(self, at, by)
 	for i in hp.size():
 		hp[i] = 0.0
-	for m in _mats:
-		m.emission_enabled = true
-		m.emission = Color("b388ff")
-		m.emission_energy_multiplier = 1.2
 
 
 ## Every peer: part i is destroyed, it flies off and leaves a hole.
@@ -2637,7 +2663,8 @@ func _check_destroyed(arena: Node) -> void:
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
 	# room shuts things down, only wrecking the whole structure ends it.
 	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
-	if health_fraction() < (Outpost.WRECKED_BELOW if design.get("base", false) else 0.35) or heart_gone:
+	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else health_fraction() < 0.35
+	if wrecked or heart_gone:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)
