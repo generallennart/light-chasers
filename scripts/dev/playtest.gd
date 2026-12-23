@@ -1480,7 +1480,7 @@ func _kill_case(how: String) -> bool:
 		if int(t * 2.0) != int((t - dt) * 2.0):
 			line.append(roundi(sec))
 			sec = 0.0
-	if over > 0.0:
+	if over > 1.5:   # (deg/s; frame times at 4 fps are not exact)
 		why.append("the camera turns too fast")
 	if held_turn > 8.0:
 		why.append("the held key turned the ship")
