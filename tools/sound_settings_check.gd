@@ -25,12 +25,12 @@ func _init() -> void:
 	var had := FileAccess.file_exists(Sfx.SETTINGS_PATH)
 	var backup := FileAccess.get_file_as_bytes(Sfx.SETTINGS_PATH) if had else PackedByteArray()
 	Sfx._buses()
-	for parent in [Sfx.BUS_OUT, Sfx.BUS_IN, Sfx.BUS_BIG]:
+	for parent in [Sfx.BUS_OUT, Sfx.BUS_IN, Sfx.BUS_BIG, Sfx.BUS_NEWS]:
 		for c in Sfx.CATEGORIES:
 			var b := AudioServer.get_bus_index(Sfx.cat_bus(c[0], parent))
 			check(b > AudioServer.get_bus_index(parent) and AudioServer.get_bus_send(b) == parent, "bus %s sends into %s" % [Sfx.cat_bus(c[0], parent), parent])
 	for pair in [["cannon_fire_m", "combat"], ["hit_hull", "combat"], ["death_bam_l", "combat"], ["sp_thunder", "space"], ["sp_star_loop", "space"],
-			["alert_fire", "alerts"], ["low_energy", "alerts"], ["door", "crew"], ["fire_loop", "crew"], ["ui_hover", "crew"]]:
+			["alert_fire", "alerts"], ["low_energy", "alerts"], ["core_taken_good", "alerts"], ["team_out_bad", "alerts"], ["door", "crew"], ["fire_loop", "crew"], ["ui_hover", "crew"]]:
 		check(Sfx.category(pair[0]) == pair[1], "%s is %s" % pair)
 	# Save / load.
 	Sfx.set_volume("space", -12.0)

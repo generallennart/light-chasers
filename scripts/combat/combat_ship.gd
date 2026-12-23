@@ -181,6 +181,7 @@ var cruise_state := 0
 var cruise_cap := -1.0                  # host: <0 = no excess noted yet
 var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
 var normal_top := 0.0                   # host: top speed without cruise
+var own_top := 0.0  # host: top speed from thrust/mass alone (no cruise, no environment; galaxy.cruise_floor)
 ## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
 ## each booster's burst left and rest time (part index -> seconds).
 var boosting := false
@@ -225,7 +226,7 @@ var _det_seen := 0
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
 var _last_volley: Dictionary = {}   # seat -> volley counter already fired
-var _queued: Array = []             # [delay, module, dir] shots of a burst still to fire
+var _queued: Array = []             # [delay, module, dir, pilot scatter] shots of a burst still to fire
 var radius := 4.0
 ## seat -> latest input dictionary (set by Arena from players or bots)
 var inputs: Dictionary = {}
@@ -278,6 +279,8 @@ func setup(data: Dictionary) -> void:
 		# digs to reach the vault). Systems keep their normal HP.
 		if design.has("structure_hp") and c[0] in STRUCTURE_PARTS:
 			m *= float(design.structure_hp)
+		elif design.has("systems_hp"):
+			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)
@@ -377,6 +380,7 @@ func control_link_range(kind: String) -> int:
 # --- Visuals ------------------------------------------------------------------
 
 var _win: Node3D = null
+var _far_hull: FarHull = null   # solid plating at range on Low and Medium
 
 
 func _build_visuals() -> void:
@@ -398,12 +402,16 @@ func _build_visuals() -> void:
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
 			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
-		_detail_range(part.root, part.body, Quality.detail_range())
+		if FarHull.fits(types[i]):
+			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
 		_meshes.append(node)
+
+	_far_hull = FarHull.make(self, Quality.detail_range())
+	add_child(_far_hull)
 
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
@@ -482,6 +490,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		var node: Node3D = _meshes[i]
 		node.visible = true
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	if _far_hull:
+		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 
@@ -516,6 +526,8 @@ func set_view_team(my_team: int) -> void:
 ## One module's look: team colour, darker when damaged, a black crumpled
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
+	if _far_hull:
+		_far_hull.mark(i)
 	var friend := team == _view_team or _view_team < 0
 	var hull := Clarity.hull(team)
 	var base: Color = Defs.MODULES[types[i]].color
@@ -1039,7 +1051,7 @@ func simulate(delta: float, arena: Node) -> void:
 			set("aim_" + g, gi.aim)
 	if not has_power():
 		return
-	var spread := Defs.HELM_SPREAD_PER_MODULE * mass
+	var spread := Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, mass - Defs.HELM_SPREAD_FREE)
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
 	for seat in seats():
@@ -1085,8 +1097,6 @@ func simulate(delta: float, arena: Node) -> void:
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
 			continue
-		if seat == "helm" and spread > 0.0:
-			dir = (dir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
 		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
@@ -1110,7 +1120,7 @@ func simulate(delta: float, arena: Node) -> void:
 		Supply.use(self, i)
 		last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1123,7 +1133,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var qdir: Vector3 = q[2]
 			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
 			# standing far off misses more and closing in is rewarded.
-			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
+			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
@@ -1158,6 +1168,9 @@ var hold_set := false
 ## inside reach a distance set by hand is held, backing off if need be.
 func hold_yields(dist: float) -> bool:
 	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
+## Cannot move itself: a station, or a ship with no working thruster.
+func is_stuck() -> bool:
+	return bool(design.get("base", false)) or thrust_by_dir().values().all(func(v): return float(v) <= 0.0)
 ## What the helm is doing, for the crew's HUD: "" free, "lock" orbiting.
 var helm_mode := ""
 var helm_face := Vector3.ZERO
@@ -1431,6 +1444,7 @@ var manned_seats := PackedStringArray()
 func _cruise_bleed(base_accel: float, arena: Node, delta: float) -> void:
 	var env: float = float(arena.env_thrust_mult(self)) if arena.has_method("env_thrust_mult") else 1.0
 	normal_top = base_accel * env / Defs.DAMPING
+	own_top = base_accel / Defs.DAMPING
 	if cruise_state == 2 or cruise_state == 0:
 		cruise_cap = -1.0
 		return
@@ -2069,6 +2083,8 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	var overkill := maxf(0.0, amount - hp[i])
 	if v <= 0.0 and has_meta("tutorial_safe") and Defs.family(types[i]) in ["reactor", "helm", "bridge", "command"]:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
+	elif v <= 0.0 and has_meta("tutorial_guns") and Defs.family(types[i]) == "laser":
+		v = 1.0   # the lesson's only gun: a lucky hit broke it and its charge started over
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
@@ -2318,6 +2334,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		for j in g:
 			var piece: Node3D = _meshes[j].duplicate()
 			piece.position = cell_pos(j) - centre
+			FarHull.keep_detail(piece)
 			chunk.add_child(piece)
 		chunk.vel = vel
 		chunk.spin = spin
@@ -2350,6 +2367,7 @@ func _shed_shard(i: int) -> void:
 	var piece: Node3D = _meshes[i].duplicate()
 	piece.transform = Transform3D.IDENTITY
 	piece.scale = Vector3.ONE * 0.8
+	FarHull.keep_detail(piece)
 	shard.add_child(piece)
 	var out_dir: Vector3 = (global_basis * cell_pos(i)).normalized() if cell_pos(i).length() > 0.1 else global_basis.y
 	shard.vel = velocity + (out_dir + Vector3(randf_range(-0.4, 0.4), randf_range(-0.2, 0.6), randf_range(-0.4, 0.4))).normalized() * randf_range(5.0, 9.0)
@@ -2405,6 +2423,14 @@ func _blast(i: int, radius_cells: float, damage: float, arena: Node) -> void:
 				_hurt(j, damage * (1.0 - d / (radius_cells + 0.5)), arena)
 
 
+## The living enemy this ship is locked on, or null.
+func enemy_target() -> Node:
+	if arena_node == null or target_id == 0:
+		return null
+	var t = arena_node.ships.get(target_id)
+	return t if t != null and is_instance_valid(t) and t.alive and t.team != team else null
+
+
 func _check_destroyed(arena: Node) -> void:
 	if not alive:
 		return
@@ -2412,7 +2438,10 @@ func _check_destroyed(arena: Node) -> void:
 	# (heart) the ship is out. Also out when most of it is wrecked.
 	if has_meta("tutorial_safe"):
 		return
-	if health_fraction() < 0.35 or count_brains() == 0 or count_alive("reactor") == 0:
+	# A home base is no ship (vision 23 Dec): losing its reactor or command
+	# room shuts things down, only wrecking the whole structure ends it.
+	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
+	if health_fraction() < (Outpost.WRECKED_BELOW if design.get("base", false) else 0.35) or heart_gone:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)

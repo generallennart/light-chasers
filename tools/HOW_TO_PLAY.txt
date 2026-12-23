@@ -193,7 +193,7 @@ GUNNER:  mouse aims the turret, left click fires a volley
 VOLLEYS: guns charge up (bar at the bottom of the screen). One click fires
          EVERY charged gun of your seat at once. Wait for "VOLLEY READY" to
          hit hard. C toggles autofire (fires the moment the volley is ready).
-         Shots that point close to the declared tile are steered onto it.
+         Shots that point close to the target part are steered onto it.
 TEAM COLOURS: blue and red (yellow and grey when there are more teams).
 YOUR SHOTS ARE WHITE-HOT and bigger, your crewmates' a pale team colour,
          everyone else's in their team colour (enemy trails are dashed).

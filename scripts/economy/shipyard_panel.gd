@@ -193,6 +193,9 @@ func _draw() -> void:
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
 	_icon(Vector2(hx + 7, 52), "volatiles", 13)
 	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
+	var door := _outpost_to_enter(me)
+	if door != null:
+		_button(Rect2(W - 292, 40, 280, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	_draw_categories(Rect2(12, 80, 160, 380))
 	_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
@@ -200,6 +203,18 @@ func _draw() -> void:
 	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478, 400, 150), me)
 	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+
+
+## Your Outpost, when you are docked at it and not inside it yet.
+func _outpost_to_enter(me: Dictionary) -> Node:
+	var arena: Node = econ().arena
+	if arena.match_rules == null:
+		return null
+	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	for id in arena.ships:
+		if arena.match_rules.can_walk_in(here, arena.ships[id]):
+			return arena.ships[id]
+	return null
 
 
 func _draw_categories(r: Rect2) -> void:
@@ -251,7 +266,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
 	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
-	_t(r.position + Vector2(112, 80), "%d value · %ds" % [int(q.value), int(q.time)], DIM, 12)
+	_t(r.position + Vector2(112, 80), "%d value · %d s" % [int(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -284,7 +299,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_silhouette(Rect2(r.position + Vector2(75, 54), Vector2(120, 92)), d)
 	var y := r.position.y + 164
 	var lines := [
-		"Value %d  ·  prints in %ds" % [int(q.value), int(q.time)],
+		"Value %d  ·  prints in %d s" % [int(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
 		"Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)],
 	]
@@ -313,11 +328,11 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var can: bool = q.ok
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
-	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NOT ENOUGH TO LAUNCH IT")
+	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NEED MORE MATERIALS")
 	if not can:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
-		_wrap(Vector2(b.position.x, b.position.y - 22), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
+		_wrap(Vector2(b.position.x, clampf(y + 6, b.position.y - 16, b.position.y - 6)), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
 	# Fit the button (vision: no clipped words); shrink, never cut.
 	var fs := 15
 	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

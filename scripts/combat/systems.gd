@@ -696,7 +696,9 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		if tgt and tgt.alive and arena.same_system(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
 			best = "ship:%d" % tgt.ship_id
 	if best == "":
-		_label_to_crew(arena, s, "TRACTOR: nothing in reach (%d m)" % int(w.range))
+		# Only to the person who pressed: a bot's failed try, over and over,
+		# kept this line on the pilot's screen (QA r18b, 40 s).
+		_label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: nothing in reach (%d m)" % int(w.range))
 		return false
 	s.tractor_on = best
 	s.tractor_mod = i
@@ -1261,6 +1263,8 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			for b in near:
 				zones.append([off + b[0], float(b[1]) + s.radius * 0.5, "an asteroid"])
 	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius, ph.ship_system(s))
+	if here.is_empty() and spd >= 5.0 and _cruise_sweep(s, ph, zones, spd, dt):
+		return
 	if not here.is_empty():
 		# Inside: kill the inward motion and shove out.
 		var out_dir: Vector3 = here[1]
@@ -1313,6 +1317,40 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		# Boxed in: brake.
 		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
 	s.jump_note = "Steering round %s" % label
+
+
+## Cruise also keeps out of where a jet WILL be (vision 23 Dec): the check
+## above sees the jet where it stands now, but it sweeps sideways faster than
+## many ships fly. When this course meets it within CRUISE_SWEEP_LOOK s, the
+## velocity bends to the nearest heading that does not. True = steering.
+const CRUISE_SWEEP_LOOK := 12.0
+static func _cruise_sweep(s: Node, ph, zones: Array, spd: float, dt: float) -> bool:
+	var sy: Dictionary = ph.system(ph.ship_system(s))
+	if ph.phenomena == null or not "jets" in ph.phenomena.effects(sy) or "--sweep-no-steer" in OS.get_cmdline_user_args():
+		return false
+	var local: Vector3 = s.global_position - sy.offset
+	var now: float = ph.phenomena.clock()
+	var extra: float = Phenomena.JET_RADIUS * 3.0   # clear of the hot sheath too
+	if SweepWarn.next_hit(sy, local, s.velocity, s.radius, now, CRUISE_SWEEP_LOOK, extra).is_empty():
+		return false
+	var dir: Vector3 = s.velocity / spd
+	var side: Vector3 = dir.cross(Vector3.UP)
+	if side.length() < 0.1:
+		side = dir.cross(Vector3.RIGHT)
+	side = side.normalized()
+	var up: Vector3 = side.cross(dir).normalized()
+	var reach: float = maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN)
+	for deg in [6.0, 12.0, 25.0, 45.0, 75.0, 110.0]:
+		for k in 8:
+			var a := TAU * k / 8.0
+			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + (side * cos(a) + up * sin(a)) * sin(deg_to_rad(deg))).normalized()
+			if SweepWarn.next_hit(sy, local, cand * spd, s.radius, now, CRUISE_SWEEP_LOOK, extra).is_empty() \
+					and _path_hit(ph, zones, s.global_position, cand, reach, s.radius, ph.ship_system(s)) < 0.0:
+				s.velocity = dir.slerp(cand, minf(1.0, CRUISE_TURN * dt / maxf(dir.angle_to(cand), 0.01))).normalized() * spd
+				s.set_meta("cruise_detour", [cand, Engine.get_physics_frames()])
+				s.jump_note = "Steering clear of a jet's path"
+				return true
+	return false
 
 
 ## Distance along dir to the first dangerous point (sampled), or -1.
@@ -1447,7 +1485,7 @@ static func _fight_why(s: Node, arena: Node) -> String:
 	var g = arena.get("galaxy")
 	if g and g.in_fight(s): out += "galaxy "
 	if out == "" and now < float(s.get_meta("fight_until", -1.0)):
-		out = "linger %.1fs " % (float(s.get_meta("fight_until", -1.0)) - now)   # FIGHT_LINGER after a cause
+		out = "linger %.1f s " % (float(s.get_meta("fight_until", -1.0)) - now)   # FIGHT_LINGER after a cause
 	return out
 
 
@@ -1505,14 +1543,17 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 ## under grit speed; inside dust a cruise will not start. Hand flight above
 ## Phenomena.GRIT_SPEED stays possible and hurts (grit builds over seconds).
 ## Returns true when the cruise key must count as let go.
-const DUST_NOTE := "CRUISE STOPPED: dust ahead, grit hurts above %d m/s"   # notice voice (clarity)
+const DUST_NOTE := "CRUISE STOPPED: dust ahead. Clear way: follow the arrow"   # notice voice (clarity)
 const DUST_SAFE := 36.0           # brake target, m/s (under Phenomena.GRIT_SPEED)
 const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~1.3 s
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
-static func dust_note() -> String:
-	return DUST_NOTE % int(Phenomena.GRIT_SPEED)
+## A carbon star's dust is soot (one name everywhere: label, plate, note).
+static func dust_note(soot := false) -> String:
+	return DUST_NOTE.replace("dust", "soot") if soot else DUST_NOTE
+static func is_dust_note(n: String) -> bool:
+	return n == dust_note() or n == dust_note(true)
 static func dust_ahead(g, s: Node, t: float) -> int:
 	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
 	var sys: Dictionary = g.system(g.ship_system(s))
@@ -1536,7 +1577,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 	var t: float = g.phenomena.clock() if g.get("phenomena") else 0.0
 	var moving: bool = s.cruise_state in [1, 2] or s.has_meta("dust_brake")
 	if not held and not moving:
-		if s.jump_note == dust_note():
+		if is_dust_note(s.jump_note):
 			s.jump_note = ""
 		return false
 	var d := dust_ahead(g, s, t)
@@ -1546,7 +1587,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 	elif now - float(s.get_meta("dust_seen", -100.0)) > DUST_HOLD:
 		# Clear for DUST_HOLD s (turned away, or past it): cruise may go again.
 		s.remove_meta("dust_brake")
-		if s.jump_note == dust_note() and not held:
+		if is_dust_note(s.jump_note) and not held:
 			s.jump_note = ""
 		return false
 	if s.cruise_state == 2:
@@ -1565,8 +1606,8 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 			s.velocity *= maxf(DUST_SAFE / spd, exp(-DUST_BRAKE * delta))
 		elif d == 0:
 			s.remove_meta("dust_brake")
-	if s.jump_note == "" or s.jump_note == dust_note() or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
-		s.jump_note = dust_note()
+	if s.jump_note == "" or is_dust_note(s.jump_note) or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
+		s.jump_note = dust_note(str(g.system(g.ship_system(s)).get("type", "")) == "carbon_star")
 	return true
 
 
@@ -1723,6 +1764,21 @@ static func _label_to_crew(arena: Node, s: Node, text: String) -> void:
 				client_fx(arena, Fx.NOTICE, [text])
 			else:
 				arena.sys_fx.rpc_id(peer, Fx.NOTICE, [text])
+
+
+## The people at one seat of the ship. Bots have no screen: with a bot there,
+## nobody is told. Returns who was told (guard).
+static func _label_to_seat(arena: Node, s: Node, seat: String, text: String) -> Array:
+	var told := []
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		if c.get("ship", 0) == s.ship_id and c.get("seat", "") == seat and peer < 900:
+			told.append(peer)
+			if peer == arena.multiplayer.get_unique_id():
+				client_fx(arena, Fx.NOTICE, [text])
+			else:
+				arena.sys_fx.rpc_id(peer, Fx.NOTICE, [text])
+	return told
 
 
 # --- Client visuals -------------------------------------------------------------------------

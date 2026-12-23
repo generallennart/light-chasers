@@ -118,6 +118,9 @@ static func notice_now() -> Rect2:
 ## lines) this frame: notices step below them (QA r14).
 static var tab_info_rect := Rect2()
 static var tab_info_frame := -10
+## The Core lines under the globe (top right on foot): notices step below them.
+static var core_line_rect := Rect2()
+static var core_line_frame := -10
 static var top_plate_frame := -10
 static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
 static var travel_row_frame := -10
@@ -218,6 +221,12 @@ static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
 			if (e[0] as Vector3).distance_to(world) <= metres:
 				return e[1]
 	return Rect2()
+
+
+## The main goal's piece on screen (diamond or edge arrow + words), from
+## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
+static var goal_rect := Rect2()
+static var goal_rect_frame := -10
 
 
 static func add_mark(r: Rect2) -> void:
@@ -331,7 +340,14 @@ static var _dialog_frame := -10
 static func dialog_up() -> void:
 	_dialog_frame = Engine.get_process_frames()
 static func dialog_open() -> bool:
-	return Engine.get_process_frames() - _dialog_frame <= 2
+	return Engine.get_process_frames() - _dialog_frame <= 2 or modal_rect.size.x > 0.0   # shipyard, trade panel
+
+
+## The part the pilot called for every gun (vision 23 Dec): one wording in the
+## gun window, under the bracket and in the Tab plan. Never "AIMING AT": a
+## gunner may aim elsewhere.
+static func target_part_words(type: String) -> String:
+	return "TARGET PART: " + part_name(type).to_upper()
 
 
 static func card_rect() -> Rect2:

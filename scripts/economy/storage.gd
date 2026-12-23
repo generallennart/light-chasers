@@ -175,6 +175,17 @@ func _layout(ship: Node, st: Dictionary) -> Dictionary:
 	return {"zones": zs, "taken": taken, "free": free, "short": short}
 
 
+## Empty storages a base holds back from `kind` (see room_for).
+func _base_keeps(ship: Node, kind: String, lay: Dictionary) -> int:
+	if kind == "core" or lay.zones.size() < 4 or not "dock" in ship.types or ship.has_family("thruster"):
+		return 0
+	var n := 0
+	for m in EconDefs.SLICE:
+		if m != kind and not lay.taken.has(m):
+			n += 1
+	return n
+
+
 ## How much is held, in squares (fractional: 1.5 = one and a half squares).
 func fill(ship: Node) -> float:
 	var f := 0.0
@@ -185,7 +196,8 @@ func fill(ship: Node) -> float:
 
 
 ## How many more of a kind fit: the rest of the storages it already fills
-## plus every empty storage.
+## plus every empty storage. A base keeps an empty storage each for Ferrite and
+## Volatiles: one material filling every room would end all printing for good.
 func room_for(ship: Node, kind: String) -> float:
 	var lay := _layout(ship, store(ship.ship_id))
 	var cap := Items.per_square(kind)
@@ -193,7 +205,8 @@ func room_for(ship: Node, kind: String) -> float:
 	var sq := 0
 	for zi in lay.taken.get(kind, []):
 		sq += lay.zones[zi].squares
-	for zi in lay.free:
+	var kept := _base_keeps(ship, kind, lay)
+	for zi in lay.free.slice(0, maxi(0, lay.free.size() - kept)):   # keeps the smallest
 		sq += lay.zones[zi].squares
 	return maxf(0.0, sq * cap - have)
 
@@ -413,19 +426,119 @@ func item_label(peer: int) -> String:
 
 # --- Skirmish stock ---------------------------------------------------------------
 
-## Without the economy ships start with ammo in storage: one square of shells
-## per cannon-family gun and of rockets per rocket-family gun, as room allows.
+## Seconds of steady fire a ship's magazines and hold carry at the start, and
+## the least a gun gets in the hold (vision 23 Dec: a Vanguard's guns fell
+## silent after 9 shells and 4 missiles).
+const STOCK_SECS := 180.0
+const STOCK_SQUARES := 4
+
+
+## Rounds the hold needs so every gun of this ammo kind can fire for STOCK_SECS.
+static func stock_need(ship: Node, kind: String) -> int:
+	var n := 0
+	for i in ship.types.size():
+		if Supply.ammo_kind(ship.types[i]) != kind or ship.ghost[i]:
+			continue
+		var w: Dictionary = Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon]
+		var rounds := ceili(STOCK_SECS / float(w.charge)) - int(Supply.capacity(ship.types[i]))
+		n += maxi(rounds, STOCK_SQUARES * Items.per_square(kind))
+	return n
+
+
+## Without the economy ships start with rounds in storage for every shell and
+## missile gun, as room allows. A hold too small for both is split so that the
+## worse supplied kind gets as much as possible (a storage holds one kind).
 func stock_default(ship: Node) -> void:
 	_stocked[ship.ship_id] = true
-	var want := {}
-	for t in ship.types:
-		var f: String = Defs.family(t)
-		if f == "cannon":
-			want["shell"] = want.get("shell", 0) + 1
-		elif f == "rocket":
-			want["rocket"] = want.get("rocket", 0) + 1
+	var want := stock_targets(ship)
 	for kind in want:
-		put(ship, kind, want[kind] * Items.per_square(kind))
+		put(ship, kind, want[kind])
+
+
+## Seconds until the first gun of this kind has emptied its magazine.
+static func runs_dry(ship: Node, kind: String) -> float:
+	var t := INF
+	for i in ship.types.size():
+		if Supply.ammo_kind(ship.types[i]) == kind and not ship.ghost[i]:
+			t = minf(t, Supply.capacity(ship.types[i]) * float(Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon].charge))
+	return t
+
+
+## Rooms of n that spare rounds may take in a match with cargo: half of them,
+## and always one left free (G: a room holds one kind; vision 23 Dec).
+static func round_rooms(n: int) -> int:
+	return mini(ceili(n / 2.0), n - 1) if n > 1 else 0
+
+
+## What a dock loads, {"shell": n, "rocket": n}: one kind per room, the kind
+## whose guns run dry first gets the first room. A one-room ship gets none.
+func dock_targets(ship: Node) -> Dictionary:
+	var zs := zones(ship)
+	var may := round_rooms(zs.size())
+	var need := {}
+	for kind in ["shell", "rocket"]:
+		var n := stock_need(ship, kind)
+		if n > 0:
+			need[kind] = n
+	if may == 0 or need.is_empty():
+		return {}
+	var kinds: Array = need.keys()
+	kinds.sort_custom(func(a, b): return runs_dry(ship, a) < runs_dry(ship, b))
+	var rooms := {}
+	for r in may:
+		# First a room for each kind, then more for the one furthest from enough.
+		var pick := ""
+		var least := 1.0
+		for kind in kinds:
+			var got: float = rooms.get(kind, 0) * int(zs[r].squares) * Items.per_square(kind) / float(need[kind])
+			if got < least:
+				least = got
+				pick = kind
+		if pick == "":
+			break
+		rooms[pick] = rooms.get(pick, 0) + 1
+	# Rooms fill in the order of Items.ORDER: shells take the first ones.
+	var out := {}
+	var at := 0
+	for kind in ["shell", "rocket"]:
+		if not rooms.has(kind):
+			continue
+		var sq := 0
+		for k in rooms[kind]:
+			sq += int(zs[at].squares)
+			at += 1
+		out[kind] = float(mini(sq * Items.per_square(kind), need[kind]))
+	return out
+
+
+## The spare rounds a ship starts a skirmish with (no cargo there, so the
+## whole hold may be used): {"shell": n, "rocket": n}.
+func stock_targets(ship: Node) -> Dictionary:
+	var shells := stock_need(ship, "shell")
+	var rockets := stock_need(ship, "rocket")
+	var squares := squares_total(ship)
+	var out := {}
+	if shells > 0 and rockets > 0:
+		var best := -1.0
+		var best_shells := 0.0
+		var best_rockets := 0.0
+		var total := float(squares * Items.per_square("shell"))
+		var sq := 0
+		for z in zones(ship):
+			sq += int(z.squares)
+			var n := minf(minf(sq * Items.per_square("shell"), total), shells)
+			var left := (total / Items.per_square("shell") - sq) * Items.per_square("rocket")
+			var worst := minf(n / shells, minf(left, rockets) / rockets)
+			if worst > best:
+				best = worst
+				best_shells = n
+				best_rockets = minf(left, rockets)
+		out = {"shell": best_shells, "rocket": best_rockets}
+	elif shells > 0:
+		out = {"shell": minf(squares * Items.per_square("shell"), shells)}
+	elif rockets > 0:
+		out = {"rocket": minf(squares * Items.per_square("rocket"), rockets)}
+	return out
 
 
 # --- Ticking ------------------------------------------------------------------------

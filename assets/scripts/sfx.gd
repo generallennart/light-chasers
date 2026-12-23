@@ -2,7 +2,7 @@ class_name Sfx
 ## Sound effects (assets/sfx/*.wav): recorded library sounds (CC0 / CC BY, see
 ## assets/LICENSES.md), layered and levelled by assets/src/sfx/build_sfx.py.
 ##
-##   Sfx.play("cannon_fire", world_pos)       3D one-shot
+##   Sfx.play("hook_bite", world_pos)         3D one-shot
 ##   Sfx.ui("ui_volley_ready")                flat (HUD) one-shot
 ##   Sfx.loop("fire_loop", node)              looping 3D sound on a node
 ##
@@ -13,11 +13,11 @@ const DIR := "res://assets/sfx/"
 const MAX_VOICES := 6
 ## Per sound: base volume (dB) and how far it carries (unit size, metres).
 const MIX := {
-	"laser_fire": [-6.0, 60.0], "cannon_fire": [-2.0, 90.0], "rocket_launch": [-4.0, 80.0],
+	"laser_fire": [-6.0, 60.0], "rocket_launch": [-4.0, 80.0],
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "pod_launch": [-4.0, 60.0], "hit_hull": [-7.0, 70.0],
+	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -41,6 +41,15 @@ const MIX := {
 	"cruise_charge": [-4.0, 40.0], "cruise_engage": [-6.0, 40.0], "cruise_wind": [-7.0, 40.0],
 	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
+	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
+	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-1.0, 60.0], "door_broken": [-4.0, 14.0],
+	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
+	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
+	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
+	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
+	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
+	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
+	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -48,13 +57,17 @@ static var enabled := true
 ## (0 = not at all, 1 = through a thick hull). Space is film-style audible.
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
-const INSIDE := ["door", "door_close", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
+const INSIDE := ["door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
 	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop"]
+const NEWS_DB := -3.0
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
 ## The ship-death BAM gets its own bus so everything else can duck under it.
 const BUS_BIG := "SfxBig"
+## Match-wide news (Sfx.news): never muffled by a hull, never ducked.
+const BUS_NEWS := "SfxNews"
 static var _inside := false
+static var _news_free_ms := 0
 static var _rumble_ms := 0
 static var _alert_ms: Dictionary = {}
 ## Last time (ms) a combat sound or an alert played: SpaceSound ducks its beds under them.
@@ -74,7 +87,7 @@ const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -95,7 +108,7 @@ static func _ok() -> bool:
 static func _buses() -> void:
 	if AudioServer.get_bus_index(BUS_OUT) != -1:
 		return
-	for name in [BUS_OUT, BUS_IN, BUS_BIG]:
+	for name in [BUS_OUT, BUS_IN, BUS_BIG, BUS_NEWS]:
 		var i := AudioServer.bus_count
 		AudioServer.add_bus(i)
 		AudioServer.set_bus_name(i, name)
@@ -115,7 +128,7 @@ static func _buses() -> void:
 	AudioServer.add_bus_effect(0, lim)
 	# Category child buses (after their parents: Godot only sends to buses
 	# on its left). Each sends into its main bus, so muffle + ducks still apply.
-	for parent in [BUS_OUT, BUS_IN, BUS_BIG]:
+	for parent in [BUS_OUT, BUS_IN, BUS_BIG, BUS_NEWS]:
 		for c in CATEGORIES:
 			var i := AudioServer.bus_count
 			AudioServer.add_bus(i)
@@ -239,13 +252,13 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 
 
 ## A flat sound for the HUD (alarms, ready chimes, clicks).
-static func ui(name: String, volume_db := 0.0) -> void:
+static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	if not _ok():
-		return
+		return null
 	var s := stream(name)
 	var root := _root()
 	if s == null or root == null:
-		return
+		return null
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = volume_db - 4.0
@@ -254,6 +267,86 @@ static func ui(name: String, volume_db := 0.0) -> void:
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("ui:" + name, p)
+	return p
+
+
+## How a sound somewhere in your own ship reaches you: quieter and duller with
+## distance (m) through its rooms, so you can tell where to run.
+const HULL_REACH := 60.0
+
+static func hull_db(dist: float) -> float:
+	return -12.0 * clampf((dist - 5.0) / HULL_REACH, 0.0, 1.0)
+
+
+## Sets a player to sound like that (call again as you walk).
+static func set_hull(p: AudioStreamPlayer3D, base_db: float, dist: float) -> void:
+	var k := clampf((dist - 5.0) / HULL_REACH, 0.0, 1.0)
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED   # distance through the ship, not from the camera
+	p.volume_db = base_db + hull_db(dist)
+	# Godot scales the filter by (1 - loudness): undo that to get up to -20 dB of the top end.
+	p.attenuation_filter_cutoff_hz = lerpf(5000.0, 1200.0, k)
+	p.attenuation_filter_db = -20.0 * k / maxf(1.0 - db_to_linear(minf(p.volume_db, 0.0)), 0.25)
+
+
+## A one-shot aboard your ship, heard anywhere in it (also from the helm).
+static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, volume_db := 0.0) -> AudioStreamPlayer3D:
+	var p := play(name, pos, volume_db, 0.0, parent)
+	if p == null:
+		return null
+	p.bus = cat_bus(category(name), BUS_IN)
+	p.max_db = 0.0
+	# Boarders arriving have a "_far" version of every take: as dull, but never
+	# quieter than a light volley, however long the ship (vision). Fade to it.
+	if ResourceLoader.exists(DIR + name + "_far.wav"):
+		stream(name + "_far")
+		var take: int = maxi(0, (_streams[name] as Array).find(p.stream))
+		var k := clampf((dist - 5.0) / HULL_REACH, 0.0, 1.0)
+		var f := p.duplicate() as AudioStreamPlayer3D
+		f.stream = _streams[name + "_far"][take]
+		for q: AudioStreamPlayer3D in [p, f]:
+			q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+			q.attenuation_filter_db = 0.0
+			q.volume_db = MIX[name][0] + volume_db + linear_to_db(maxf(1.0 - k if q == p else k, 0.001))
+		p.get_parent().add_child(f)
+		f.global_position = pos
+		f.finished.connect(f.queue_free)
+		f.play()
+	else:
+		set_hull(p, MIX[name][0] + volume_db, dist)
+	if OS.has_environment("SFX_LOG"):
+		print("SFX hull %s %.0f m vol %.1f dull %.0f" % [name, dist, p.volume_db, p.attenuation_filter_db])
+	return p
+
+
+## Match-wide news, heard the same wherever you are ("core_taken",
+## "core_delivered", "core_home", "team_out"). mood: 1 good for you (bright),
+## -1 bad for you (lower, darker), 0 between other teams (plain, 6 dB under).
+## The fight steps back 5 dB for a second under it.
+static func news(name: String, mood: int) -> void:
+	if not _ok():
+		return
+	var take := name + ("_bad" if mood < 0 else "_good")
+	var s := stream(take)
+	var root := _root()
+	if s == null or root == null:
+		return
+	# Two pieces of news at once (taken and delivered in one go) play one after the other.
+	var wait := _news_free_ms - Time.get_ticks_msec()
+	if wait > 0:
+		root.get_tree().create_timer(wait / 1000.0 + 0.02).timeout.connect(news.bind(name, mood))
+		return
+	_news_free_ms = Time.get_ticks_msec() + int(s.get_length() * 700.0)
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = NEWS_DB - (6.0 if mood == 0 else 0.0)
+	p.bus = cat_bus("alerts", BUS_NEWS)
+	root.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	duck(-5.0 if mood != 0 else -2.0, 1.0, 0.8)
+	alert_last_ms = Time.get_ticks_msec()
+	if OS.has_environment("SFX_LOG"):
+		print("SFX %.2f news %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, take, p.volume_db])
 
 
 ## A looping sound that follows a node (fire in a room, thruster hum).
@@ -416,7 +509,7 @@ static func alert(name: String, volume_db := 0.0) -> void:
 static func category(name: String) -> String:
 	if name.begins_with("sp_") or name == "ambient_space":
 		return "space"
-	if name in ALERTS or name.begins_with("alert_"):
+	if name in ALERTS or name.begins_with("alert_") or name.ends_with("_good") or name.ends_with("_bad"):
 		return "alerts"
 	if name in INSIDE or name in CREW_EXTRA:
 		return "crew"
@@ -486,7 +579,7 @@ static func _apply_volumes() -> void:
 	AudioServer.set_bus_mute(0, mdb <= MUTE_DB)
 	for c in CATEGORIES:
 		var db := get_volume(c[0])
-		for parent in [BUS_OUT, BUS_IN, BUS_BIG]:
+		for parent in [BUS_OUT, BUS_IN, BUS_BIG, BUS_NEWS]:
 			var b := AudioServer.get_bus_index(cat_bus(c[0], parent))
 			if b != -1:
 				AudioServer.set_bus_volume_db(b, db)
@@ -508,6 +601,8 @@ static func preload_combat() -> int:
 			continue
 		var base := f2.get_basename().get_slice("~", 0)
 		if category(base) in ["combat", "alerts"]:
+			names[base] = true
+		elif base.ends_with("_far"):
 			names[base] = true
 	for base in names:
 		stream(base)

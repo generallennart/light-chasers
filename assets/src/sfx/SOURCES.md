@@ -19,6 +19,18 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Alexander Kopeikin - Black Metal | dry hard metal impact with rust debris 20.wav |
 | GDC 2016 | Alexander Kopeikin - Black Metal | dry rusty metal impact with collapse 08.wav |
 | GDC 2016 | Alexander Kopeikin - Black Metal | heavy sheet metal low groan 13.wav |
+| GDC 2018 | RZ Post - The Creepy Door | Creepy Door, Metal,Door,Medium,Impact_01.wav |
+| GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Barrel_Bolt_Lock_Loose_Handling_03.wav |
+| GDC 2023 | Rogue Waves - Druid Magic | ELECZap_Bug zapper zapping, electricity, crackle,_RogueWaves_DruidMagic_37.wav |
+| GDC 2023 | Justsoundeffects - Industrial Robot | MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav |
+| GDC 2020 | 344 Audio - Practical Doors | Exterior Metal Door Gate Bolt Latch 7.wav |
+| GDC 2016 | Bottle Rocket Fx - Impact Collection | Impact_Drum Hit_03.wav |
+| GDC 2019 | Baxter Audio - IMPACT | 03 Hit Big Drum.wav |
+| GDC 2019 | Pole Position - Tiger II | tiger_ii_t29_var_sfx_hatch_close_slam_and_open_tracking_MKH60.wav |
+| GDC 2024 | Pole Position - The Metal Hit Sweeteners Library | Spade - HIT - Drumstick - Ring - Mute.wav |
+| GDC 2017 | SoundBits - The Blacksmith | Metal_Chain_Hit_10.wav |
+| GDC 2017 | SoundBits - The Blacksmith | Metal_Plate_Hit_02_06.wav |
+| GDC 2023 | BluezoneCorp - Building Collapse | Bluezone_BC0275_building_collapse_debris_falling_rock_008.wav |
 | GDC 2016 | Bottle Rocket Fx - Impact Collection | Impact_Boom_Distorted_02.wav |
 | GDC 2016 | Fascinated Sound - The Gun Locker SFX Pack | Automatic Cannon - MK44 - 03 - Single Shot with Report 03.wav |
 | GDC 2017 | Alexander Kopeikin - Black Metal | dry hard sheet metal movement 05.wav |
@@ -146,8 +158,16 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2023 | 344 Audio - Cymbals From Hell | Bowed Alien Metals 02.wav |
 | GDC 2016 | Hzandbits - Urban Winds | Wind,Ext,Urban,Metal,Signpost,Distinct clanking,Howling,Nervous.Mono.wav |
 | GDC 2023 | Justsoundeffects - Metal Movements | METLFric_Metal Squeal 02_JSE_MM_Stereo.wav |
+| GDC 2020 | PMSFX - Rocky Impacts | PM_RI_Source_92 Rocks Impact Hit Single Stone.wav, PM_RI_Source_53 Rocks Impact Hit Single Stone.wav |
+| GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_015.wav, Bluezone_BC0297_stone_impact_041.wav |
+| GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Smash Rock On Debris_RBD 04.wav |
+| GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
+
+Read the page of every file before using it: the CC0 tag alone is not enough. Dropped 2026-12-23 for that: 366091 (mix with a
+CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence mixed in), 829068 (AI-generated), 151624 (generated noise added).
 
 | Id | Author | Title | What it is |
 |---|---|---|---|
@@ -173,14 +193,11 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [730041](https://freesound.org/s/730041/) | reg7783 | hobby rocket blastoff | hobby rocket F engine |
 | [840511](https://freesound.org/s/840511/) | qubodup | Rocket Launch | firework rocket |
 | [40158](https://freesound.org/s/40158/) | moxobna | crash.wav | metal |
-| [151624](https://freesound.org/s/151624/) | qubodup | Clank Car Crash Collision | metal |
-| [177556](https://freesound.org/s/177556/) | Hugofski | massive explosion | explosion |
 | [207322](https://freesound.org/s/207322/) | animationIsaac | Short Explosion.wav | explosion |
 | [237375](https://freesound.org/s/237375/) | squareal | Car Crash | metal |
 | [238289](https://freesound.org/s/238289/) | LoafDV | Long Metal Creak | metal |
 | [244983](https://freesound.org/s/244983/) | ani_music | ANI Big Pipe Hit | metal |
 | [265247](https://freesound.org/s/265247/) | AnthonyChan0 | Civilian Stun Gun 1/2 second zap | electric |
-| [366091](https://freesound.org/s/366091/) | bevibeldesign | Huge Explosion Part 1 - Shockwave | explosion |
 | [401628](https://freesound.org/s/401628/) | studiomandragore | Explosion (Pas).wav | explosion |
 | [431174](https://freesound.org/s/431174/) | Blankened | Fireball Explosion.wav | explosion |
 | [445775](https://freesound.org/s/445775/) | DDT197 | Metal thud.WAV | metal |
@@ -192,7 +209,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [335891](https://freesound.org/s/335891/) | Yoyodaman234 | Bamboo Creaking in Wind | wood creak |
 | [397620](https://freesound.org/s/397620/) | laft2k | Wood Creaking.wav | wood creak |
 | [234550](https://freesound.org/s/234550/) | Electroviolence | Bonfire 2 | fire |
-| [829068](https://freesound.org/s/829068/) | JSK_Productions | Afterburner (Close, Screamer, Quick Onset) | boost |
+| [162242](https://freesound.org/s/162242/) | surrey_film | Eurofighter afterburner woomph | boost |
 | [413312](https://freesound.org/s/413312/) | TiesWijnen | Afterburner | boost |
 | [260555](https://freesound.org/s/260555/) | LookIMadeAThing | Basic Fire Whoosh 2 | boost |
 | [453408](https://freesound.org/s/453408/) | kyles | blowtorch light and run flame good detail on off2 | boost |
@@ -211,3 +228,20 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [522690](https://freesound.org/s/522690/) | julianmateo_ | Electricity, Arcs, Sparks, long | jump |
 | [438494](https://freesound.org/s/438494/) | craigsmith | G32-10-Massive Electrical Discharges | jump |
 | [644035](https://freesound.org/s/644035/) | Szntndr | kontaktorok (contactors) | jump |
+| [685765](https://freesound.org/s/685765/) | J3TTF | Blocked Vacuum Cleaner + Rundown (Henry Hoover) | jump lost |
+| [644245](https://freesound.org/s/644245/) | fractionalist | Steel Spring Bear Trap | hook bite |
+| [386197](https://freesound.org/s/386197/) | ldezem | Leg vise - Hit | hook bite |
+| [351430](https://freesound.org/s/351430/) | Kinoton | Neon Lamp, Switch On, Hum | tractor grab |
+| [188063](https://freesound.org/s/188063/) | skinnytecboy | Lift Door bangs.wav | door broken |
+| [657769](https://freesound.org/s/657769/) | Tom_Kaszuba | Snapping clip sound. | tractor grab |
+| [814976](https://freesound.org/s/814976/) | AudioPapkin | Closing large metal door-001 | core |
+| [814881](https://freesound.org/s/814881/) | AudioPapkin | Closing large metal door-003 | core |
+| [477129](https://freesound.org/s/477129/) | mycompasstv | anchor raising | core |
+| [541029](https://freesound.org/s/541029/) | AudioPapkin | Very low frequency impact.wav | core |
+| [367125](https://freesound.org/s/367125/) | Jofae | Air Hiss | teleporter, spacewalk |
+| [131302](https://freesound.org/s/131302/) | reg7783 | release_air_pffft.wav | pod launch |
+| [614062](https://freesound.org/s/614062/) | magnuswaker | Heavy Metal Impact | docking spike |
+| [454148](https://freesound.org/s/454148/) | kyles | ratchet pulley winch pull metal plastic junk slide rattle.flac | docking spike |
+| [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
+| [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
+| [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |

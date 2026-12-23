@@ -314,9 +314,12 @@ func _draw() -> void:
 		draw_rect(r, Color(Clarity.TARGET, 0.3 + 0.25 * pulse))
 		draw_rect(r.grow(1.5), Color(0, 0, 0, 0.9), false, 5.0)
 		draw_rect(r, Clarity.TARGET, false, 3.0)
-		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % Clarity.part_name(_ship.types[mine.target_module]).to_upper()) if _ship.hp[mine.target_module] > 0.0 else ("Declared tile %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
+		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
-		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+		var roof := Gunnery.roof_gun_words(_ship, mine)
+		if roof != "":
+			draw_string(font, Vector2(10, _base.y - 36), roof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
+		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
 		_draw_doors(font)
 	if not show_target:
@@ -590,7 +593,7 @@ func _draw_shields(now: float) -> void:
 				# Reboot countdown at the middle of the rim, kept inside the map.
 				var mid := c + Vector2.from_angle(ang) * rad
 				mid = mid.clamp(Vector2(14, 56), _base - Vector2(14, 30))
-				var txt := "%ds" % left
+				var txt := "%d s" % left
 				draw_circle(mid, 10.0, Color(0.05, 0.04, 0.12, 0.9))
 				draw_arc(mid, 10.0, 0, TAU, 16, Color(0.6, 0.5, 1.0, 0.8), 1.0)
 				draw_string(ThemeDB.fallback_font, mid + Vector2(-9, 4), txt, HORIZONTAL_ALIGNMENT_CENTER, 18, 11, Color.WHITE)

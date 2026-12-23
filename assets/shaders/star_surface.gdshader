@@ -12,6 +12,7 @@ uniform float seed = 0.0;
 uniform float cell_scale = 58.0;  // granule count (giants: few huge convection cells)
 uniform float churn = 1.0;        // how fast the cells boil
 uniform float flares = 0.5;       // bright active regions that flash
+uniform float hot = 0.0;          // 1 = blue-white star (blue giant): cold ramp, never orange
 global uniform float lc_detail;    // Graphics High = 1: fine second granule layer (perf thread)
 
 varying vec3 o;
@@ -57,6 +58,12 @@ void fragment() {
 	float gran = 1.0 - smoothstep(0.05, 0.95, g);      // bright cell middles
 	gran = gran * 0.75 + (1.0 - smoothstep(0.2, 0.8, g2)) * 0.25;
 	float lanes = smoothstep(0.55, 0.85, g);             // dark sinking lanes between cells
+	// From far away the granules are finer than a pixel and would pepper the
+	// disc with dark dots (they read as rocks in front of it): they fade into
+	// their mean brightness first.
+	float sharp = 1.0 - smoothstep(0.22, 0.6, length(fwidth(q)));
+	gran = mix(0.45, gran, sharp);
+	lanes = mix(0.18, lanes, sharp);
 	float large = n3(p * 5.0 + t) * 0.6 + n3(p * 11.0 - t * 1.4) * 0.4;
 	// Spots: a few dark blotches with a lighter penumbra.
 	float sp = n3(p * 3.2 + vec3(seed * 1.7)) * 0.65 + n3(p * 7.0) * 0.35;
@@ -92,15 +99,16 @@ void fragment() {
 	// Darker plasma is cooler and redder: lanes and spots burn orange, not
 	// grey, so even a white star reads as fire up close.
 	float dark = clamp(1.0 - lum / max(brightness * 0.95, 0.01), 0.0, 1.0);
-	col *= mix(vec3(1.0), vec3(1.0, 0.58, 0.3), dark * 0.95);
+	col *= mix(vec3(1.0), mix(vec3(1.0, 0.58, 0.3), vec3(0.62, 0.7, 1.0), hot), dark * 0.95);
 	// Up close: an emissive heat ramp, never brown (vision v2: "orange
 	// peel / leather"). Cells white-hot to yellow, lanes orange; HDR over 1
 	// so the bloom and the limb corona stay.
 	float hh = clamp(lum / max(brightness * 1.05, 0.01), 0.0, 1.0);
-	vec3 lane_c = vec3(1.0, 0.45, 0.1) * 1.05;
-	vec3 cell_c = mix(vec3(1.0, 0.82, 0.42), vec3(1.0, 0.97, 0.9), smoothstep(0.62, 0.95, hh));
+	// Hot (blue giant): lanes deep blue, cells blue-white to white.
+	vec3 lane_c = mix(vec3(1.0, 0.45, 0.1), vec3(0.32, 0.46, 1.0), hot) * 1.05;
+	vec3 cell_c = mix(mix(vec3(1.0, 0.82, 0.42), vec3(0.56, 0.72, 1.0), hot), mix(vec3(1.0, 0.97, 0.9), vec3(0.82, 0.9, 1.0), hot), smoothstep(0.62, 0.95, hh));
 	vec3 heat = mix(lane_c, cell_c, smoothstep(0.3, 0.78, hh)) * (1.0 + 0.7 * hh) * mix(vec3(1.0), tint, 0.35);
 	col = mix(col, heat * limb * mix(1.0, brightness, 0.5), max(close, 0.6 * (1.0 - smoothstep(rad * 2.0, rad * 8.0, dist))));
-	col = mix(col, col * vec3(1.0, 0.75, 0.55), (1.0 - mu) * 0.5);   // warmer rim
+	col = mix(col, col * mix(vec3(1.0, 0.75, 0.55), vec3(0.75, 0.85, 1.0), hot), (1.0 - mu) * 0.5);   // warmer rim (hot: bluer)
 	ALBEDO = col;
 }
