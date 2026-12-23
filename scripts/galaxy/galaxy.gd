@@ -57,6 +57,7 @@ var surveyed: Dictionary = {}
 var survey_data: Dictionary = {}
 ## Synced: team -> Array of enemy ship ids that team's sensors see now.
 var contacts: Dictionary = {}
+var wrecks_seen: Dictionary = {}   # team -> ids of the wrecks its sensors see now (every peer; no memory, like ships)
 ## Host: ship_id -> {"t": seconds left, "to": system}
 var jumping: Dictionary = {}
 ## Synced: ship_id -> seconds left of a fallback jump charge.
@@ -1165,14 +1166,22 @@ func sensor_range(s: Node) -> float:
 
 func _update_contacts() -> void:
 	var out := {}
+	var hulks := {}
 	for t in data.teams:
 		out[t] = []
+		hulks[t] = []
 	var list: Array = arena.ships.values()
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
 		var r := sensor_range(s)
 		for e in list:
+			# Wrecks apart from contacts: nobody is fought, blocked or chased by one.
+			if Hulk.is_wreck(e) and not e.ship_id in hulks[s.team] and ship_system(e) == ship_system(s):
+				var dw: float = s.global_position.distance_to(e.global_position)
+				if dw <= r and (phenomena == null or dw <= phenomena.sight_limit(e.global_position, ship_system(e))):
+					hulks[s.team].append(e.ship_id)
+				continue
 			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team] or ship_system(e) != ship_system(s):
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
@@ -1183,6 +1192,7 @@ func _update_contacts() -> void:
 			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):
 				out[s.team].append(e.ship_id)
 	contacts = out
+	wrecks_seen = hulks
 	# A lock never reaches what your team can't sense: other systems are
 	# 40 km away, and a target that left sensor range is lost.
 	for s in list:
@@ -1194,12 +1204,13 @@ func _update_contacts() -> void:
 	jump_left = {}
 	for id in jumping:
 		jump_left[id] = jumping[id].t
-	_sync_contacts.rpc(out, jump_left)
+	_sync_contacts.rpc(out, jump_left, hulks)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync_contacts(c: Dictionary, j: Dictionary) -> void:
+func _sync_contacts(c: Dictionary, j: Dictionary, w: Dictionary) -> void:
 	contacts = c
+	wrecks_seen = w
 	jump_left = j
 
 

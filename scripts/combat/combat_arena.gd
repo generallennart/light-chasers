@@ -849,6 +849,36 @@ func _make_ship(data: Dictionary) -> Node:
 const AUDIT_SIZES := [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]
 
 
+## A target's words in the globe against N, E, S and W: a target every 5
+## degrees round, near and on the rim, on 8 headings, small and big globe.
+func _guard_globe_letters(fails: Array) -> void:
+	var g = load("res://scripts/clarity/globe.gd").new()
+	add_child(g)
+	g.set_process(false)
+	var hits := 0
+	var naive := 0
+	for setup in [[300.0, "1 LOCK", 40], [300.0, "! 2  LOCK", 40], [520.0, "1 Ranger 668 m  LOCK", 34]]:
+		g._box.size = Vector2(setup[0], setup[0])
+		for head in 8:
+			g._root.basis = Basis(Vector3.UP, head * TAU / 8.0)
+			var letters: Array = g.letter_boxes()
+			for a in 72:
+				for d in [0.5, 0.8, 0.92]:
+					var at: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 72.0) * d
+					for off in [g.label_offset(at, setup[1], setup[2], 0), Vector2(26, 10)]:
+						var box: Rect2 = g.text_box(at, setup[1], setup[2], off, false)
+						if letters.any(func(l: Rect2) -> bool: return l.intersects(box)):
+							if off == Vector2(26, 10):
+								naive += 1
+							if off == g.label_offset(at, setup[1], setup[2], 0):
+								hits += 1
+	g.queue_free()
+	if hits > 0:
+		fails.append("globe: a target's words lie on a compass letter in %d places" % hits)
+	if naive == 0:
+		fails.append("globe: the letter check measured nothing")
+
+
 func _guard_hud_audit(fails: Array) -> void:
 	var pc = load("res://scripts/combat/player_controller.gd")
 	var wh = load("res://scripts/clarity/walk_hud.gd")
@@ -906,8 +936,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		if not src.call(f).contains("Clarity.target_part_words(") or src.call(f).contains("Declared tile") or src.call(f).contains("\"TARGET: %s"):
 			fails.append("%s: TARGET PART: X, and TARGET without a colon" % f)
 	# 10: the lock label leaves the N free.
-	if not src.call("clarity/globe.gd").contains("LABEL_OFF_N if near_n"):
-		fails.append("globe: the LOCK label must step off the N")
+	_guard_globe_letters(fails)
 	# 7, 14, 15: number, space, unit, in every string a player can read.
 	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
 	var todo := ["res://scripts"]

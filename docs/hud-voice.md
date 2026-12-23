@@ -259,3 +259,4 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Travel row: `HOLD SPACE` away from a gate, allowed or not: `no jump: drive broken`, `no jump: no drive aboard`.
 - A medbay that broke off: `NO RESPAWN  VANGUARD MEDBAY is lost`, `after the fight you wake at the BRIDGE`. Out of a fight with no station: `RESPAWN  VANGUARD BRIDGE`, `no medbay works, so this takes longer`, then `RESPAWNED at the bridge of Frigate Vanguard`: never a medbay that is gone.
 - `R pick another place` shows only when your team has another place.
+- System map, a wreck your sensors see: `WRECK  58 s` while its reactor is hot, `WRECK` once it is shut down, beside a broken grey hexagon. The sensor globe shows the same sign and words (with its distance when the globe is big).
