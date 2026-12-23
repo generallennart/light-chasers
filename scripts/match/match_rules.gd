@@ -1303,6 +1303,38 @@ func _raid_ready(t: int, prev: String) -> bool:
 	return have >= (need * 0.5 if prev == "raid" else need)
 
 
+## A ship no human flies gets out of a jet's swept path before the beam comes
+## (vision 23 Dec), by the way the pilots' arrow shows, whatever it was doing.
+## Ships in cruise bend round it themselves (ShipSystems._cruise_sweep).
+const DODGE_EVERY := 0.25   # s between looks
+func dodge_sweep(s: Node) -> void:
+	if galaxy == null or galaxy.phenomena == null or not s.alive or s.stowed or is_base(s):
+		return
+	if arena.seat_taken(s.ship_id, "helm") or s.has_meta("test_helm") or s.has_meta("dev_helm") or s.has_meta("coast") or int(s.cruise_state) == 2:
+		return
+	var sys: Dictionary = galaxy.system(galaxy.ship_system(s))
+	if sys.is_empty() or not "jets" in galaxy.phenomena.effects(sys):
+		return
+	if s.team == Finds.TEAM or arena.crew_outside(s.ship_id) or "--sweep-no-steer" in OS.get_cmdline_user_args():
+		return
+	var way: Dictionary = s.get_meta("dodge", {})
+	if way.is_empty() or clock >= float(way.t) or clock < float(way.t) - DODGE_EVERY * 2.0:
+		way = {"t": clock + DODGE_EVERY, "side": float(way.get("side", 0.0)), "dir": Vector3.ZERO}
+		var pw := SweepWarn.power(s)
+		var on: bool = way.side != 0.0
+		var hit := SweepWarn.next_hit(sys, s.global_position - sys.offset, s.velocity, s.radius, clock,
+				SweepWarn.ahead_for(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1]), SweepWarn.STILL if on else 0.0)
+		if hit.is_empty():
+			way.side = 0.0
+		else:
+			if not on:
+				way.side = 1.0 if float(hit.off) + s.velocity.dot(hit.out) * 3.0 >= 0.0 else -1.0
+			way.dir = (hit.out as Vector3) * float(way.side)
+		s.set_meta("dodge", way)
+	if way.dir != Vector3.ZERO:
+		s.inputs["helm"] = {"pilot": 1, "lock": false, "volley": s.inputs.get("helm", {}).get("volley", 0), "heading": way.dir, "move": Vector3(0, 0, -1)}
+
+
 ## Helm input toward a point, like Bot.think's helm but to a place.
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var cruise_min := 1500.0
@@ -3854,7 +3886,8 @@ func run_sweep_guard() -> void:
 	var fails := 0 if not sy.is_empty() else 1
 	if not sy.is_empty():
 		var R := GalaxyGen.radius_of(sy)
-		for c in [["Dart", 0.3, false], ["Dart", 0.12, true], ["Dart", 0.6, true], ["Vanguard", 0.12, true], ["Vanguard", 0.5, true], ["Citadel", 0.3, true], ["Lighthouse", 0.3, true], ["Lighthouse", 0.7, true]]:
+		# (--sweep-auto: only the bot and cruise flights)
+		for c in [] if "--sweep-auto" in OS.get_cmdline_user_args() else [["Dart", 0.3, false], ["Dart", 0.12, true], ["Dart", 0.6, true], ["Vanguard", 0.12, true], ["Vanguard", 0.5, true], ["Citadel", 0.3, true], ["Lighthouse", 0.3, true], ["Lighthouse", 0.7, true]]:
 			var id: int = arena.spawn_ship_at(0, c[0], {}, sy.offset + Vector3(0, 0, R * 0.7), 0.0, int(sy.id))
 			await get_tree().create_timer(0.3).timeout
 			var s = arena.ships[id]
@@ -3891,8 +3924,89 @@ func run_sweep_guard() -> void:
 			print("SWEEP GUARD %s: %s at %.0f km, %s, warned %.0f s ahead (needs %.0f), %s, %.0f m off the path" % ["ok" if ok else "FAIL", c[0], d / 1000.0, "follows the arrow" if c[2] else "stays", warned, SweepWarn.time_out(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1]) if is_instance_valid(s) else 0.0, "alive" if lives else "destroyed", absf(off)])
 			if lives:
 				galaxy.place(s, int(sy.id), sy.offset + Vector3(0, 0, R * 0.8))
+		# All at once: they fly in different places and do not mind each other.
+		var got: Array = []
+		var flights: Array = [_sweep_bot.bind(sy, "Lighthouse", 0.5, got), _sweep_bot.bind(sy, "Vanguard", 0.12, got),
+				_sweep_cruise.bind(sy, "Dart", 0.4, got), _sweep_cruise.bind(sy, "Vanguard", 0.25, got)]
+		for a in OS.get_cmdline_user_args():   # --sweep-only=0..3: one of them (they run side by side in CI)
+			if a.begins_with("--sweep-only="):
+				flights = [flights[int(a.trim_prefix("--sweep-only="))]]
+		for f in flights:
+			f.call()
+		while got.size() < flights.size():
+			await get_tree().physics_frame
+		fails += got.count(false)
 	print("SWEEP GUARD %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	get_tree().quit(0 if fails == 0 else 1)
+
+
+## A ship the bots fly, left in the jet's swept path, gets out by itself.
+func _sweep_bot(sy: Dictionary, design: String, share: float, got: Array) -> void:
+	var R := GalaxyGen.radius_of(sy)
+	var id: int = arena.spawn_ship_at(0, design, {}, sy.offset + Vector3(0, 0, R * 0.7), 0.0, int(sy.id))
+	await get_tree().create_timer(0.3).timeout
+	var s = arena.ships[id]
+	var pw: Array = SweepWarn.power(s)
+	var arrive := clock + SweepWarn.ahead_for(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1]) + 3.0
+	var at: Vector3 = PhenomenaArt.jet_dir_at(sy, arrive, share, 0) * R * share
+	galaxy.place(s, int(sy.id), sy.offset + at)
+	s.look_at(sy.offset + at * 2.0, Vector3.UP)
+	s.velocity = Vector3.ZERO
+	while clock < arrive + 6.0 and is_instance_valid(s) and s.alive:
+		await get_tree().physics_frame
+	var lives: bool = is_instance_valid(s) and s.alive
+	var want: bool = not "--sweep-no-steer" in OS.get_cmdline_user_args()
+	print("SWEEP GUARD [%.0f s] %s: bot %s at %.0f km, %s, moved %.0f m" % [clock, "ok" if lives == want else "FAIL", design, R * share / 1000.0, "alive" if lives else "destroyed", s.global_position.distance_to(sy.offset + at) if lives else 0.0])
+	if lives:
+		galaxy.place(s, int(sy.id), sy.offset + Vector3(0, 0, R * 0.8))
+	got.append(lives == want)
+
+
+## A pilot in cruise, in the plane, on a straight course that meets the jet in
+## 8 s: cruise steers clear of the beam and its hot sheath.
+func _sweep_cruise(sy: Dictionary, design: String, share: float, got: Array) -> void:
+	var R := GalaxyGen.radius_of(sy)
+	var id: int = arena.spawn_ship_at(0, design, {}, sy.offset + Vector3(0, 0, R * 0.7), 0.0, int(sy.id))
+	await get_tree().create_timer(0.3).timeout
+	var s = arena.ships[id]
+	s.set_meta("test_helm", {"pilot": 1, "lock": false, "volley": 0, "heading": Vector3.FORWARD, "move": Vector3.ZERO})
+	# When a jet next lies near the plane, where ships travel.
+	var arrive := clock + 9.0
+	var flat := INF
+	for k in 300:
+		var y := absf(PhenomenaArt.jet_dir_at(sy, clock + 9.0 + k * 0.5, share, 0).y)
+		if y < flat - 0.001:
+			flat = y
+			arrive = clock + 9.0 + k * 0.5
+		if flat < 0.12:
+			break
+	while clock < arrive - 8.0:
+		await get_tree().physics_frame
+	var meet: Vector3 = PhenomenaArt.jet_dir_at(sy, arrive, share, 0) * R * share
+	var dir := Vector3(-meet.z, 0, meet.x).normalized()
+	if absf(SweepWarn.jet_look(sy, 0, meet - dir * 24000.0, clock, 0.0)[1]) < 8.0:
+		dir = -dir   # come from ahead of the beam, not from behind it
+	galaxy.place(s, int(sy.id), sy.offset + meet - dir * 24000.0)
+	s.look_at(sy.offset + meet, Vector3.UP)
+	s.cruise_state = 2
+	s.velocity = dir * 3000.0
+	var due := SweepWarn.next_hit(sy, s.global_position - sy.offset, s.velocity, s.radius, clock, 12.0)
+	var close := INF
+	var steered := false
+	while clock < arrive + 4.0 and is_instance_valid(s) and s.alive:
+		s.set_meta("test_helm", {"pilot": 1, "lock": false, "volley": 0, "heading": dir, "move": Vector3(0, 0, -1), "cruise": true})
+		var local: Vector3 = s.global_position - sy.offset
+		var jd: Vector3 = PhenomenaArt.jet_dir_at(sy, clock, local.length() / R, 0)
+		if local.dot(jd) > 0.0:
+			close = minf(close, (local - jd * local.dot(jd)).length())
+		steered = steered or "jet's path" in str(s.jump_note)
+		await get_tree().physics_frame
+	var lives: bool = is_instance_valid(s) and s.alive
+	var ok: bool = lives and not due.is_empty() and steered and close >= Phenomena.JET_RADIUS * Phenomena.JET_SHEATH
+	print("SWEEP GUARD %s: %s in cruise, %.0f degrees off the plane, course meets the jet in %s s, %s, %s, never nearer than %.0f m" % ["ok" if ok else "FAIL", design, rad_to_deg(flat), "%.1f" % due.eta if not due.is_empty() else "no", "steers clear" if steered else "flies on", "alive" if lives else "destroyed", close])
+	if lives:
+		galaxy.place(s, int(sy.id), sy.offset + Vector3(0, 0, R * 0.8))
+	got.append(ok)
 
 
 ## --shot-sweep=SECONDS[,sheath][,ship=NAME]: your ship in a sweeping beam's path, that many

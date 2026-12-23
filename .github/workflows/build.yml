@@ -89,6 +89,15 @@ jobs:
       - name: Sweep guard (ships that follow the arrow get out of a jet's path)
         run: timeout 900 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard
 
+      - name: Sweep guard, no pilot (bots leave a jet's path, cruise steers round where it will be)
+        run: |
+          pids=()
+          for k in 0 1 2 3; do
+            timeout 900 godot --headless --path . --fixed-fps 12 -- --offline --galaxy --spectate --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard --sweep-auto --sweep-only=$k &
+            pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p"; done
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
