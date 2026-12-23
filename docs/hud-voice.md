@@ -157,7 +157,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - A part at zero health is `BROKEN` (crew fix it by hand); a part blown off is `LOST`; `DESTROYED` is only ever a whole ship (`YOUR SHIP WAS DESTROYED`, `TARGET DESTROYED`).
 - Hit notes and the volley line: `-90 REACTOR`, `LASER S BROKEN`, `LASER S LOST`. Declared tile: `Declared tile BROKEN: click another` / `... LOST: ...`.
 - Room arrows: a fire or hull breach arrow points at the burning tile or the hole itself; none while you stand on it (your HOLD R row says it). An arrow is drawn only with its words.
-- Death view: `YOUR SHIP WAS DESTROYED` while the camera holds on your ship's breakup (3 s, game time), then `KILLCAM  killed by X  (click: skip)` with REPLAY, then `WATCHING  Ally  (Q / E: other ally)`.
+- Death view: `YOUR SHIP WAS DESTROYED` while the camera holds on your ship's breakup (3 s, game time), then `KILLCAM  killed by X  (click: skip)` with REPLAY, then `WATCHING ally: Frigate Vanguard` (the Q E keys stand under the respawn plate).
 - QA r13 (vision's rulings): loudest first on a bar row: FIRE / BREACH (whole row filled), then LOST (heavy frame, black icon cell, the icon under a white X; never a wrench, no hand can fix it), then BROKEN, then NO x / LOW x. A lost station carries no BOT tag; its bot's chip reads `BOT  NO STATION`.
 - Weapon bar: a gun with nothing loaded is never called ready. Its tile goes dark with `CHEAP ROCKETS  NO MISSILES` (or `NO SHELLS`, `NO BATTERY`) and the head line speaks only for the guns that can fire. With nothing loaded at the whole seat the head says `NO MISSILES: carry missiles from a storage room`, `NO BATTERY: fetch a battery at the REACTOR`, or `NOTHING LOADED AT THIS SEAT` when kinds are mixed. `CHARGING` stops at 99 %; at 100 it reads READY.
 - Every pilot key row and the on-foot title plate are HUD blocks: the big notice line starts beside the title plate, never under it.
@@ -226,3 +226,9 @@ A number is said once: while R is held the bar over your head shows the percent 
 - One part, one name: CHECKS, cards and status use the tile's name (`DesignLib.PART_NAMES`): `Cockpit`, `Power core`, `The gunner's Laser S is buried`. A guard runs every preset and every part.
 - A mark on screen blinks in place; the grid moves only for a spot outside the picture, by as little as it takes. What a Fix added blinks twice.
 - Mirror keeps copying medbays and O2 generators; the first time per ship: `One medbay is enough: right-click the second to save its cost.` / `One O2 generator is enough: ...`
+
+## Respawning on the HUD (respawn-hud, vision 23 Dec)
+- One plate bottom centre while dead, where the gun bar is while you live: big seconds (`about` under them while someone is ahead of you), `RESPAWN  VANGUARD MEDBAY`, `2nd in line` / `you are next`, the line as name chips, yours white. Keys under it: `R pick another place (OUTPOST 6 s)`, `Q E other ally`. The place in brackets is named only when it takes you now and is quicker.
+- Nothing counts down: a cross, never a frozen number. `NO RESPAWN  VANGUARD MEDBAY is broken` / `NO RESPAWN  LANCER CLONE COCKPIT has no energy`, then `your crew can repair it` / `your crew can bring it a battery`, or `nobody is aboard to repair it`.
+- Places (R): `PICK WHERE TO RESPAWN`, left of the plate, seconds in their own column.
+- Ship bar: MEDBAY is a fixed row: `2 IN LINE  14 s` in a fight, `1 BACK IN 6 s` out of one, `BROKEN  2 IN LINE`. Without a medbay the COCKPIT row says `CLONE COCKPIT`, with people waiting `CLONE  1 IN LINE  38 s`: the word CLONE never leaves, since that battery always falls.
