@@ -162,10 +162,13 @@ var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 ## synced: attach part -> [tile, tear-off progress, age, part, owner id, [cluster parts], seconds on]
 var hacks: Dictionary = {}:
 	set(v):
-		var before := _hack_on_key()
 		hacks = v
-		if _hack_on_key() != before:
+		# Against what was painted last: the host changes the entries in place.
+		var now := _hack_on_key()
+		if now != _hacks_shown:
+			_hacks_shown = now
 			_repaint_all()
+var _hacks_shown := "[]"
 var stun: Dictionary = {}               # seat -> seconds without control (every peer: stun_bytes)
 var stun_bytes: PackedByteArray = []:   # synced: stun in tenths of a second, in seats() order
 	set(v):
@@ -627,15 +630,8 @@ func _paint(i: int) -> void:
 		if _barrels[i]:
 			_barrels[i].visible = true
 		m.next_pass = _ink
-		if ShipSystems.hacked(self, i):
-			# HACKED: pulled in, with a violet glow (brightness + shape).
-			node.scale = Vector3.ONE * 0.8
-			m.albedo_color = Color(0.12, 0.14, 0.2)
-			m.emission_enabled = true
-			m.emission = Color("d9a6e6")
-			m.emission_energy_multiplier = 1.4
-			return
-		# ION / EMP: dead dark at full size, with a thin line that runs down.
+		# ION / EMP / HACK: dead dark at full size, with a thin line that runs
+		# down (in crawling dashes for a hack).
 		node.scale = Vector3.ONE
 		Art.set_wrecked(_parts[i], false)
 		Art.set_off(_parts[i], true)

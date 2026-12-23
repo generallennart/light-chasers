@@ -204,7 +204,7 @@ func _run() -> void:
 	for k in b.shield_arc_hp.size():
 		b.shield_arc_hp[k] = 0.0
 		b._arc_delay[k] = 99.0
-	ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var fx := ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
 	var hit := 0
 	var hp1 := 0.0
 	for i in b.hp.size():
@@ -212,6 +212,10 @@ func _run() -> void:
 		if b.hp[i] < b.max_hp[i]:
 			hit += 1
 	_check(hit >= 2, "Halberd sweep hits %d parts (%.0f damage)" % [hit, hp0 - hp1])
+	var same := true   # the cut drawn on the hull lies on the parts it damaged, and on no other
+	for i in b.hp.size():
+		same = same and (b.hp[i] < b.max_hp[i]) == (i in fx[8])
+	_check(same and fx[7].is_empty(), "the Halberd's cut lies where the blade did its damage")
 	# Two layers stop it.
 	pr = await _pair("Halberdier", "Redoubt", 80.0)
 	a = pr[0]
@@ -220,10 +224,11 @@ func _run() -> void:
 	hp0 = 0.0
 	for v in b.hp:
 		hp0 += v
-	ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	fx = ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
 	hp1 = 0.0
 	for v in b.hp:
 		hp1 += v
+	_check(fx[6].is_empty() and not fx[7].is_empty(), "stopped by the shield, it draws its line there and no cut on the hull")
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
 
 	# --- Beam array: burns, heats, chain blows.
@@ -246,6 +251,8 @@ func _run() -> void:
 	for v in b.hp:
 		hp1 += v
 	_check(a.array_on and hp0 - hp1 > 50.0 and a.array_heat > 0.0, "beam array burns: %.0f damage in 1 s, heat %.0f" % [hp0 - hp1, a.array_heat])
+	var met = b.hull_entry(a.global_position, a.array_end + (a.array_end - a.global_position).normalized() * 0.5)
+	_check(met != null and met.distance_to(a.array_end) < 1.5, "the array's beam ends on the near side of the hull")
 	var em: int = _find(a, "emitter")
 	a._hurt(em, 999.0, arena)
 	var dead := 0
