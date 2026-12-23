@@ -67,6 +67,9 @@ func _ready() -> void:
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return
+	if _mode() == "board":
+		await _board_clip()
+		return
 	if _mode() == "grab":
 		await _grab_clip()
 		return
@@ -108,12 +111,100 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
 			return a.trim_prefix("--boost-clip=")
 	return "chase"
+
+
+## Sound check: a boarding, through the real boarding code. You are at the helm
+## of the boarded Lancer, (on foot where the boarders come in, 55 m away in
+## a long ship, or aboard the attackers). Volleys in between are the level reference.
+func _board_clip() -> void:
+	await _clear()
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var bd := DesignLib.normalize(load("res://scripts/dev/weapons_test.gd").W_DESIGNS["Wall"])
+	var front := []
+	for c in bd.cells:
+		if c[0] == "hull" and c[3] == 0:
+			front.append(c)
+	front[0][0] = "teleporter"
+	front[1][0] = "dock_spike"
+	front[1][5] = "front"
+	for part in ["beside", "helm", "far", "attacker"]:
+		await _clear()
+		_ship = _spawn(1, "Lancer", Vector3(0, 400, -45), 0.0)
+		var bid: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": bid, "team": 0, "design": "BoardTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+		_hooker = arena.ships[bid]
+		await _frames(5)
+		_hooker.target_id = _ship.ship_id
+		var peer := 990
+		var ready := func(tile: Vector3i) -> void:
+			arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": bid, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+			arena.avatar_pos[peer] = [bid, Interior.tile_center(tile), 0.0]
+			_ship.shield_hp = 0.0
+		var tp: int = _hooker.types.find("teleporter")
+		var spk: int = _hooker.types.find("dock_spike")
+		var helm: int = maxi(0, _ship.seat_of.find("helm"))
+		arena.set_meta("snd_mine", bid if part == "attacker" else _ship.ship_id)
+		var ear := func(spot: Vector3) -> void:
+			arena.set_meta("snd_ear", _ship.cell_pos(helm) if part == "helm" else (spot if part == "beside" else (spot + Vector3(0, 0, 55) if part == "far" else _hooker.cell_pos(tp))))
+		var volley := func() -> void:
+			mark.call("%s: volley" % part)
+			for i in _ship.types.size():
+				if Defs.MODULES[_ship.types[i]].has("weapon"):
+					Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+		var words := {"helm": "you are at the helm", "beside": "you stand where they come in", "far": "you are 55 m away in a long ship", "attacker": "you are aboard the attacker"}
+		await _phase(words[part], {}, 1.0)
+		volley.call()
+		await _phase(words[part], {}, 1.5)
+		ready.call(_hooker.cells[tp])
+		_hooker.store[tp] = _hooker.store_max[tp]
+		ear.call(Interior.tile_center(Boarding._target_tile(_ship, _hooker.target_module)))
+		mark.call("%s: teleporter" % part)
+		arena.use_boarding_as(peer)
+		await _phase("TELEPORTER: %s" % words[part], {}, 2.5)
+		ready.call(_hooker.cells[tp])
+		var p := {"pos": _ship.global_position + _ship.global_basis.z * _ship.radius, "team": 0, "sys": -1}
+		ear.call(Interior.tile_center(Interior.edge_tile(_ship, Vector3(0, 0, 1))))
+		mark.call("%s: pod off" % part)
+		arena._pod_visual.rpc(peer, _hooker.global_position, 0, true, -1)
+		arena.board_heard.rpc("pod_launch", bid, _hooker.cell_pos(tp), 0, 0.0)
+		await _phase("POD: %s" % words[part], {}, 1.5)
+		mark.call("%s: pod lands" % part)
+		arena._land_pod(peer, p, _ship)
+		await _phase("POD LANDS: %s" % words[part], {}, 2.5)
+		volley.call()
+		await _phase(words[part], {}, 1.0)
+		ready.call(_hooker.cells[spk])
+		ear.call(_ship.cell_pos(0) if part != "beside" and part != "far" else _ship.cell_pos(0))
+		mark.call("%s: spike" % part)
+		arena.use_boarding_as(peer)
+		await _phase("DOCKING SPIKE: %s" % words[part], {}, 2.5)
+		arena.docks.clear()
+		# A hatch forced for 4 s, then given up: the sound must stop at once.
+		arena.crew[peer].walk = 0
+		var at: Vector3 = _ship.global_position + _ship.global_basis.x * (_ship.radius * 0.6)
+		ear.call(_ship.global_transform.affine_inverse() * at)
+		mark.call("%s: forcing a hatch" % part)
+		for k in 240:
+			arena._eva_view = {peer: [at, 0, 60.0, k / 600.0, -1]}
+			await _phase("FORCING A HATCH: %s" % words[part], {}, 1.0 / 60.0)
+		arena._eva_view = {}
+		mark.call("%s: forcing stopped" % part)
+		await _phase("stopped: %s" % words[part], {}, 1.0)
+		arena.board_heard("eva_out", bid if part == "attacker" else _ship.ship_id, arena.get_meta("snd_ear"), 0, 0.0)
+		mark.call("%s: spacewalk out, in" % part)
+		await _phase("SPACEWALK OUT: %s" % words[part], {}, 1.8)
+		arena.board_heard("eva_in", bid if part == "attacker" else _ship.ship_id, arena.get_meta("snd_ear"), 0, 0.0)
+		await _phase("AND BACK IN: %s" % words[part], {}, 1.8)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
 
 
 ## Sound check: own volley (level reference), a hook biting your hull, a tractor

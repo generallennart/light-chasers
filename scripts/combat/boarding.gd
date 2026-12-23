@@ -118,6 +118,8 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 		if s.store_max[i] > 0.0:
 			s.store[i] -= 1.0
 		var to := _target_tile(t, s.target_module)
+		arena.board_heard.rpc("tele_out", s.ship_id, s.cell_pos(i), peer, 0.0)
+		arena.board_heard.rpc("tele_in", t.ship_id, Interior.tile_center(to), peer, 0.3)
 		arena._put_on_foot(peer, t.ship_id, Interior.tile_center(to))
 		arena.beam_fx.rpc(t.global_transform * Interior.tile_center(to))
 		arena.log_event("teleported", {"peer": peer, "on": t.display_name()})
@@ -173,7 +175,8 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	arena.docks.append({"a": s.ship_id, "b": t.ship_id, "a_tile": a_tile, "b_tile": b_tile,
 		"until": arena._time + SPIKE_OPEN, "rel": s.global_basis.inverse() * rel,
 		"rot": s.global_basis.inverse() * t.global_basis})
-	arena._explode.rpc(hit_world, 0.9)
+	arena._explode.rpc(hit_world, 0.9, true)
+	arena.board_heard.rpc("spike_hit", t.ship_id, t.cell_pos(m), peer, 0.0)
 	arena.log_event("spike_docked", {"ship": s.display_name(), "on": t.display_name()})
 	arena._warn_team(t.team, "ALARM", "DOCKING SPIKE: boarders can cross for %d s!" % int(SPIKE_OPEN))
 	arena._warn_team(s.team, "SPIKE", "Docked! Cross at the spike for %d s" % int(SPIKE_OPEN))
