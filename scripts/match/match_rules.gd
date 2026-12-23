@@ -19,7 +19,7 @@ extends Node
 ##   - Pirates never touch a Core.
 ## Ships: no free starters (G). Every player starts in a ship; the base also
 ## holds spare ships (51% of the team's players, rounded). A dead player
-## respawns at a clone bay and takes a spare or joins a teammate.
+## respawns at a medbay and takes a spare or joins a teammate.
 ## A team is out with no ships and no bases left, or when its Core broke.
 ## Last team standing wins.
 
@@ -648,7 +648,7 @@ func _shipless(c: Dictionary) -> bool:
 		return true
 	var sh = arena.ships.get(int(c.get("ship", 0)))
 	var wk = arena.ships.get(int(c.get("walk", 0)))
-	# Waking at the clone bay puts you on the Outpost: still shipless.
+	# Waking at the medbay puts you on the Outpost: still shipless.
 	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
 
 
@@ -1895,7 +1895,7 @@ func run_hangar_test() -> void:
 
 # --- Bench: --camp-bench=Design:N (a camped team's comeback) --------------------
 ## Team 0 is wiped, then an enemy group parks off its Outpost and stays\n## (Design:N[,Design:N][@metres][+hold], default 900 m; +hold keeps the
-## spare waiting 90 s, like a player still at the clone bay).
+## spare waiting 90 s, like a player still at the medbay).
 ## Prints every 20 s what team 0 gets out and how long it lives, for 8 minutes.
 ## Compare with --no-hangar (spares parked in the open, launched anywhere).
 ##   godot --headless --fixed-fps 20 --path . -- --offline --spectate --galaxy

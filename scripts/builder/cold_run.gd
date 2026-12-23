@@ -7,6 +7,9 @@ extends Node
 ## Prints COLDRUN lines: game time + what the player does or reads.
 ## --coldrun-match: cold run 4, from Save to flying that ship in a match
 ## (Skirmish picker, then the Galaxy match shipyard).
+## --coldrun-respawn: cold run 6, a ship without a medbay (Lancer), an old one
+## with a clone bay (name it with --coldrun-old=NAME), a small one that grows,
+## save and fly. Stills with --coldrun-snaps=DIR.
 ## --coldrun-big: cold run 3, a first-timer who wants a bigger ship (second
 ## deck, shield, gunner gun, medbay, Doors once, a target that fights back).
 
@@ -147,6 +150,9 @@ func _run() -> void:
 	b = get_meta("builder")
 	if "--coldrun-big" in OS.get_cmdline_user_args():
 		await _run_big()
+		return
+	if "--coldrun-respawn" in OS.get_cmdline_user_args():
+		await _run_respawn()
 		return
 	if "--coldrun-tools" in OS.get_cmdline_user_args():
 		await _run_tools()
@@ -814,3 +820,156 @@ func _run_tools() -> void:
 	await _wait(2.0)
 	_log("end")
 	get_tree().quit(0)
+
+
+var _snaps := ""
+var _snap_n := 0
+
+func _snap(what: String) -> void:
+	if _snaps == "":
+		return
+	_snap_n += 1
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%02d-%s.png" % [_snaps, _snap_n, what])
+
+
+## Picks a ship in the design list, as a player does.
+func _load_ship(n: String) -> void:
+	var lp: OptionButton = b._load_pick
+	await _click(lp.get_global_rect().get_center())
+	await _wait(1.0)
+	await _snap("list")
+	lp.get_popup().hide()
+	for i in lp.item_count:
+		if lp.get_item_text(i) == n:
+			lp.select(i)
+			lp.item_selected.emit(i)
+			await _wait(0.8)
+			await _answer_unsaved_if("discard")
+			await _wait(0.8)
+			_log("loaded %s: status '%s'; class %s; CHECKS %s" % [n, _status(), DesignLib.class_of(b._design().cells), _issue_tags()])
+			return
+	_log("!! %s is not in the design list" % n)
+
+
+func _answer_unsaved_if(a: String) -> void:
+	if b._unsaved_dlg and b._unsaved_dlg.visible:
+		await _answer_unsaved(a)
+
+
+## The line of CHECKS that names a kind: is it on screen, is it folded away?
+func _line_state(kind: String) -> String:
+	for i in b._issues.size():
+		if b._issues[i].kind == kind:
+			var shown: bool = b._checks.get_parsed_text().contains(str(b._issues[i].tag))
+			return "%s, spelled out in CHECKS: %s, text '%s'" % [b._issues[i].tag, shown, b._issues[i].text]
+	return "none"
+
+
+func _run_respawn() -> void:
+	var old := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--coldrun-snaps="):
+			_snaps = a.trim_prefix("--coldrun-snaps=")
+		if a.begins_with("--coldrun-old="):
+			old = a.trim_prefix("--coldrun-old=")
+	await _wait(1.0)
+	_log("cold open (respawn): class %s, CHECKS %s, NO MEDBAY: %s" % [DesignLib.class_of(b._design().cells), _issue_tags(), _line_state("no_medbay")])
+	# 1. The small first ship grows: when does NO MEDBAY first speak?
+	await _press("Weapons")
+	await _wait(0.5)
+	await _tile("laser")
+	await _wait(0.8)
+	var said := false
+	for z in [-2, 1]:
+		await _place_try("laser pair at row %d" % z, Vector3i(1, 0, z))
+		await _wait(0.8)
+	await _press("Defence")
+	await _wait(0.5)
+	await _tile("shield")
+	await _wait(0.8)
+	await _place_try("shield", Vector3i(2, 0, -1))
+	await _wait(1.0)
+	said = _line_state("no_medbay") != "none"
+	_log("grown to %s: NO MEDBAY %s; CHECKS %s; status '%s'" % [DesignLib.class_of(b._design().cells), _line_state("no_medbay"), _issue_tags(), _status()])
+	await _snap("grown")
+	if said:
+		await _fix_by_click("no_medbay")
+	# 2. A preset without a medbay.
+	await _load_ship("Lancer")
+	await _wait(2.0)
+	await _snap("lancer")
+	_log("Lancer: %s" % _line_state("no_medbay"))
+	for i in b._issues.size():
+		if b._issues[i].kind == "no_medbay" and not b._issues[i].cells.is_empty():
+			await _move(_cell(b._issues[i].cells[0]))
+			await _wait(1.5)
+			await _snap("hover-mark")
+			_log("hovers the NO MEDBAY mark on the grid: card '%s'" % _card_hint())
+			await _click(_cell(b._issues[i].cells[0]))
+			await _wait(1.5)
+			await _snap("click-mark")
+			_log("clicks it: status '%s', %s" % [_status(), _line_state("no_medbay")])
+			await _key(KEY_Z)
+			await _wait(0.5)
+			break
+	await _fix_by_click("no_medbay")
+	# What is this new room? Hover it.
+	for c in b._design().cells:
+		if c[0] == "medbay_s":
+			await _move(_cell(Vector3i(c[1], c[2], c[3])))
+			await _wait(1.5)
+			await _snap("hover-medbay")
+			_log("hovers the new Medbay S: card '%s'" % _card_hint())
+	await _press("Save")
+	await _wait(1.5)
+	_log("Save: status '%s', name '%s'" % [_status(), b._name_edit.text])
+	# 3. An old ship with a clone bay.
+	if old != "":
+		await _load_ship(old)
+		await _wait(1.5)
+		await _snap("old")
+		_log("unsaved after loading an old ship: %s" % b._is_unsaved())
+		await _press("Crew & sensors")
+		await _wait(1.5)
+		await _snap("crew-tiles")
+		_log("looks for its clone bay under Crew & sensors: status now '%s'" % _status())
+	# 4. Fly it.
+	await _press("TEST FLIGHT")
+	await _wait(1.0)
+	var dlg = b._fly_dlg if is_instance_valid(b) else null
+	if dlg and dlg.visible:
+		_log("!! problems dialog: " + dlg.text.replace("\n", " / "))
+		await _snap("problems")
+		await _click(dlg.buttons["fly"].get_global_rect().get_center())
+	var t := 0.0
+	while t < 20.0 and get_tree().current_scene and get_tree().current_scene.scene_file_path.contains("builder"):
+		await _wait(0.25)
+		t += 0.25
+	await _wait(5.0)
+	_log("in the test flight (%s)" % (get_tree().current_scene.scene_file_path if get_tree().current_scene else "?"))
+	await _snap("flight")
+	_log("end")
+	get_tree().quit(0)
+
+
+## Clicks Fix on a CHECKS line the way a player must: open the tips if they are
+## folded, find the word Fix, click it.
+func _fix_by_click(kind: String) -> void:
+	var clicks := 0
+	if not b._checks.get_parsed_text().contains("NO MEDBAY"):
+		_log("the line is folded under the tips: opens them")
+		b._on_check_meta("tips:1")
+		clicks += 1
+		await _wait(1.5)
+	await _snap("tips")
+	for i in b._issues.size():
+		if b._issues[i].kind == kind:
+			if b._issues[i].fix.is_empty():
+				_log("!! %s has no Fix here: '%s'" % [kind, b._issues[i].text])
+				return
+			b._on_check_meta("fix:%d" % i)
+			break
+	await _wait(1.5)
+	await _snap("fixed")
+	_log("pressed Fix after %d clicks: status '%s'; CHECKS %s; class %s" % [clicks, _status(), _issue_tags(), DesignLib.class_of(b._design().cells)])

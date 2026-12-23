@@ -12,7 +12,7 @@ const SCREEN_COL := Color(0.35, 0.68, 0.86)
 const GLOW_LEVEL := 1.1
 ## Per-model lamp level: the shield emitter's core stays a coloured glow
 ## so the spinning ring is what the eye takes (vision r3).
-const LAMP_LEVEL := {"emitter": 0.42}
+const LAMP_LEVEL := {"emitter": 0.42, "respawn_arch": 0.95, "respawn_bed": 0.9, "queue_mark": 0.95}
 
 static var _meshes: Dictionary = {}   # name -> {suffix: Mesh}
 static var _body: StandardMaterial3D

@@ -335,7 +335,6 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		if total <= 0.01:
 			return false
 		var fade := lerpf(1.0, EconDefs.WRECK_FADE_TO, clampf((time - w.born) / EconDefs.WRECK_LIFE, 0.0, 1.0))
-		fade *= salvage_rate(ship.team, w.team)
 		var share := minf(1.0, value / total)
 		# Cosmoteer: the laser cuts pieces loose; they float free as
 		# salvage pickups that collectors (or crew on EVA) bring aboard.
@@ -343,7 +342,7 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		for m in w.pool:
 			var take: float = w.pool[m] * share
 			w.pool[m] -= take
-			loose[m] = loose.get(m, 0.0) + take * fade
+			loose[m] = loose.get(m, 0.0) + take * fade * wreck_rate(ship.team, w, m)
 			if loose[m] >= EconDefs.SALVAGE_PICKUP or w.pool[m] <= 0.01:
 				var n: float = loose[m]
 				loose[m] = 0.0
@@ -461,6 +460,7 @@ func _step_bases(delta: float) -> void:
 			continue
 		if is_base(s):
 			_refine(s, delta)
+			_mend_medbay(s, delta)
 			continue
 		var b := docked_base(s)
 		if b == null:
@@ -470,6 +470,55 @@ func _step_bases(delta: float) -> void:
 		_rearm_at_dock(s)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
+
+
+## Base staff mend ONE medbay when a base has no working one, once the base is
+## out of a fight (vision 2026-12-23). Nothing else repairs a base's own parts,
+## so without this a team whose players are all dead could never wake again.
+## Free, and only at the end of the job: a raid that starts again resets it.
+var _mend := {}   # base ship_id -> seconds worked
+
+
+func _mend_medbay(b: Node, delta: float) -> void:
+	var i := -1
+	var works := false
+	for k in b.types.size():
+		if Defs.family(b.types[k]) == "medbay":
+			works = works or b.hp[k] > 0.0
+			i = k if i < 0 else i
+	if works:
+		i = -1
+	if i < 0 or ShipSystems.in_fight(b, arena) or _enemy_aboard(b):
+		_mend.erase(b.ship_id)
+		return
+	if not _mend.has(b.ship_id):
+		_tell_team(b.team, "BASE MEDBAY BROKEN: the base staff mend it in %d s" % roundi(_mend_time()))
+	_mend[b.ship_id] = _mend.get(b.ship_id, 0.0) + delta
+	if _mend[b.ship_id] >= _mend_time():
+		_mend.erase(b.ship_id)
+		b.set_module_hp.rpc(i, b.max_hp[i])
+		_tell_team(b.team, "BASE MEDBAY WORKS AGAIN: mended by the base staff")
+		arena.log_event("base_medbay_mended", {"team": b.team})
+
+
+func _mend_time() -> float:
+	return maxf(0.1, float(EconDefs.knob("econ_medbay_mend_time", EconDefs.MEDBAY_MEND_TIME)))
+
+
+func _enemy_aboard(b: Node) -> bool:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.walk == b.ship_id and c.team != b.team and c.dead <= 0.0:
+			return true
+	return false
+
+
+## Seconds until the staff have a base's medbay working, -1 when they are not
+## at it. Every peer can ask (labels on the base's row).
+func medbay_mend_left(base_id: int) -> float:
+	if multiplayer.is_server():
+		return _mend_time() - _mend[base_id] if _mend.has(base_id) else -1.0
+	return float(view.snap.get("mend", {}).get(base_id, -1.0))
 
 
 ## Squares a refining base keeps free for refined output when ships unload ore.
@@ -718,7 +767,10 @@ func yard_of(team: int) -> Node:
 
 ## What a design costs and how much of it the team can pay right now.
 func quote(team: int, design_name: String) -> Dictionary:
-	var d := DesignLib.get_design(design_name)
+	return quote_design(team, DesignLib.get_design(design_name))
+
+
+func quote_design(team: int, d: Dictionary) -> Dictionary:
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
@@ -810,7 +862,55 @@ func request_print_code(code: String) -> void:
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		_tell(peer, last_refused)
 		return
-	order_print(c.team, DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer))), peer)
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var key := DesignLib.take_remote(d, who)
+	if order_print(c.team, key, peer) and not DesignLib.is_preset(key):
+		_share_design(int(c.team), key, who, peer)
+
+
+## TEAM DESIGNS (vision 2026-12-23): every ship a player's own design was
+## printed from, for their team's yard. Name here -> maker, on each PC.
+var team_designs := {}
+var _shared: Array = []               # host: [team, name, maker, peer, code]
+
+
+func _share_design(team: int, key: String, who: String, peer: int) -> void:
+	for x in _shared:
+		if x[0] == team and x[1] == key:
+			return
+	var row := [team, key, who, peer, DesignLib.to_code(DesignLib.get_design(key))]
+	_shared.append(row)
+	for p in arena.crew:
+		if arena.crew[p].team == team:
+			_send_design(p, row)
+
+
+func _send_design(p: int, row: Array) -> void:
+	if p != row[3] and (p == multiplayer.get_unique_id() or p in multiplayer.get_peers()):
+		_team_design.rpc_id(p, row[2], row[4])
+
+
+## A yard opens: what the team printed before you joined or changed sides.
+@rpc("any_peer", "call_local", "reliable")
+func ask_team_designs() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	for x in _shared:
+		if x[0] == int(c.team):
+			_send_design(peer, x)
+
+
+@rpc("authority", "call_local", "reliable")
+func _team_design(who: String, code: String) -> void:
+	var got: Array = DesignLib.read_code(code)
+	if got[1] == "":
+		team_designs[DesignLib.take_remote(got[0], who)] = who
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -827,6 +927,22 @@ func request_print(design_name: String) -> void:
 		_tell(peer, "The yard can't print %s: the host does not have that ship." % design_name)
 		return
 	order_print(c.team, design_name, peer)
+
+
+## Share of a wreck's material m a salvager gets back. Hull and parts pay by
+## who built the ship; cargo and loaded ammo by who owned it when it died
+## (vision 2026-12-23: a captor's own ore must not shrink for a reason nobody
+## can see). The two are cut in proportion, so the mix stays the same however
+## much was already taken.
+func wreck_rate(salvager_team: int, w: Dictionary, m: String) -> float:
+	return lerpf(salvage_rate(salvager_team, w.team), salvage_rate(salvager_team, int(w.get("cargo_team", w.team))),
+		float(w.get("cargo_part", {}).get(m, 0.0)))
+
+
+## The team that built a ship, however often it changed hands. Its wreck pays
+## by this team, so nobody takes a ship to scrap it at the own-wreck rate.
+static func builder_team(s: Node) -> int:
+	return int(s.get_meta("built_by", s.team))
 
 
 func salvage_rate(salvager_team: int, wreck_team: int) -> float:
@@ -1230,13 +1346,20 @@ func on_ship_destroyed(s: Node) -> void:
 		return
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
-		if s.ghost[i] == 1:
-			continue
-		EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
-		if EconDefs.AMMO.has(s.types[i]):
+		if s.ghost[i] != 1 and EconDefs.AMMO.has(s.types[i]):
 			EconDefs.add_to(pool, EconDefs.AMMO[s.types[i]].cost, Supply.shots_left(s, i).x)
+	var cargo := pool.duplicate()
+	for i in s.types.size():
+		if s.ghost[i] != 1:
+			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
 	_count(s.team, "lost", EconDefs.design_value(s.design))
-	add_wreck(s.global_position, s.radius, pool, s.team, s)
+	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
+	if builder_team(s) != s.team:
+		var part := {}
+		for m in cargo:
+			part[m] = float(cargo[m]) / maxf(float(pool[m]), 0.001)
+		wrecks[wid]["cargo_team"] = s.team
+		wrecks[wid]["cargo_part"] = part
 	mining_off.erase(s.ship_id)
 	parked.erase(s.ship_id)
 
@@ -1255,6 +1378,10 @@ func _ship_team(ship_id: int, team: int) -> void:
 	var s = arena.ships.get(ship_id)
 	if s == null:
 		return
+	# Its wreck still counts as the builders' (builder_team). Nobody built an
+	# abandoned find for a team, so its claimer owns it fully.
+	if s.team != team and s.team != Finds.TEAM and not s.has_meta("built_by"):
+		s.set_meta("built_by", s.team)
 	s.team = team
 	s._view_team = -999   # next set_view_team repaints it in its new colours
 
@@ -1483,7 +1610,10 @@ func _snapshot() -> Dictionary:
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]
 		wl[id] = [w.pos, w.radius, EconDefs.value_of(w.pool)]
-	return {"t": time, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	var mend := {}
+	for id in _mend:
+		mend[id] = _mend_time() - _mend[id]
+	return {"t": time, "mend": mend, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],

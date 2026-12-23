@@ -26,7 +26,7 @@ const ACCENT := Color("9fd8ff")
 const WARN := Color("ffb000")
 var _before_survey := "Allrounder"     # the ship kind to go back to
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
-const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs"]
+const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs"]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
 	"Allrounder": "A bit of everything: guns, shields, some cargo.",
@@ -36,6 +36,7 @@ const ROLE := {
 	"Boarding": "Delivers crew into enemy ships.",
 	"Frame": "Bare frames to fill in later at a dock.",
 	"Your designs": "Ships you saved in the builder.",
+	"Team designs": "Ships your teammates designed and printed this match.",
 	"Deep survey": "Find a team that is beaten or hiding. They are told at once.",
 }
 
@@ -49,6 +50,7 @@ func _ready() -> void:
 func open() -> void:
 	visible = true
 	size = Vector2(W, H + _market_h())
+	econ().ask_team_designs.rpc_id(1)
 	position = ((get_viewport_rect().size - size) * 0.5).floor()
 	if not _user_picked:
 		_default_pick()
@@ -76,7 +78,7 @@ func _default_pick() -> void:
 	var best := ""
 	var best_key := Vector2(INF, INF)
 	for cat in CATEGORY_ORDER:
-		if cat == "Frame" or cat == "Your designs":
+		if cat in ["Frame", "Your designs", "Team designs"]:
 			continue
 		for n in _designs(cat):
 			var d := DesignLib.get_design(n)
@@ -171,6 +173,8 @@ func _me() -> Dictionary:
 func _designs(cat: String) -> Array:
 	if cat == "Your designs":
 		return DesignLib.names().filter(func(n): return not DesignLib.is_preset(n) and n != "Outpost")
+	if cat == "Team designs":
+		return econ().team_designs.keys()
 	var out := []
 	for n in Designs.CATEGORIES.get(cat, []):
 		if DesignLib.names().has(n):
@@ -190,7 +194,12 @@ func _draw() -> void:
 	# Header: title + team store.
 	_t(Vector2(18, 30), "SHIPYARD", TEXT, 22)
 	_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
-	_t(Vector2(W - 120, 30), "Y closes", DIM, 13)
+	_t(Vector2(W - 84, 30), "Y closes", DIM, 13)
+	# Design over the match (MatchBuilder): why not is said before the click.
+	var wait := MatchBuilder.of(econ().arena).refusal()
+	_design_button(Rect2(W - 282, 12, 186, 28), "DESIGN A SHIP", wait == "", "")
+	if wait != "":
+		_wrap(Vector2(W - 282, 58), wait, 270.0, WARN, 12)
 	var have: Dictionary = econ().team_refined(me.team)
 	var hx := 18.0
 	_icon(Vector2(hx + 7, 52), "ferrite", 13)
@@ -459,6 +468,8 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_silhouette(Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
 	var q: Dictionary = econ().quote(team, n)
 	var cls: String = DesignLib.class_of(d.cells)
+	if category == "Team designs":
+		cls += "  by " + str(econ().team_designs.get(n, "?"))
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
@@ -493,8 +504,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var q: Dictionary = econ().quote(team, selected)
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
 	_t(r.position + Vector2(12, 46), "%s · %s" % [DesignLib.class_of(d.cells), _crew_text(st.seats.size())], ACCENT, 13)
-	_silhouette(Rect2(r.position + Vector2(75, 54), Vector2(120, 92)), d)
-	var y := r.position.y + 164
+	_silhouette(Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
+	var y := r.position.y + 138
 	var lines := [
 		"Value %d  ·  prints in %d s" % [int(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
@@ -521,8 +532,12 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	# Buying what is missing goes before the ship's description when both don't fit.
 	var rest_h := _draw_rest(r, team, selected, cost)
 	var note: String = d.get("note", "")
-	if rest_h <= 0.0 or y + 8 + _lines(note, r.size.x - 24, 12) * 16 < r.end.y - rest_h:
-		y = _wrap(Vector2(r.position.x + 12, y + 8), note, r.size.x - 24, DIM, 12)
+	# Whole sentences while they fit above the buttons.
+	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
+	while note != "" and _font.get_multiline_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 12).y > room:
+		var cut := note.trim_suffix(".").rfind(". ")
+		note = note.substr(0, cut + 1) if cut > 0 else ""
+	y = _wrap(Vector2(r.position.x + 12, y + 8), note, r.size.x - 24, DIM, 12)
 	# Print button.
 	var b := Rect2(r.position.x + 12, r.end.y - 48, r.size.x - 24, 38)
 	var can: bool = q.ok
@@ -532,7 +547,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if not can and rest_h <= 0.0:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
-		_wrap(Vector2(b.position.x, clampf(y + 6, b.position.y - 16, b.position.y - 6)), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
+		_wrap(Vector2(b.position.x, b.position.y - 46), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
 	# Fit the button (vision: no clipped words); shrink, never cut.
 	var fs := 15
 	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -543,6 +558,21 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if can:
 		var nn := selected
 		_hits.append([b, func(): econ().ask_print(nn)])
+	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "CHANGE THIS SHIP", MatchBuilder.of(econ().arena).refusal() == "", selected)
+
+
+## Opens the builder over the match: `change` = the ship to start from. Grey
+## while your ship is in trouble.
+func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
+	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
+	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
+	var fs := 12 if b.size.y < 26.0 else 14
+	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, TEXT if can else DIM, fs)
+	if can:
+		_hits.push_front([b, func():
+			if MatchBuilder.of(econ().arena).open(change) == "":
+				visible = false])
 
 
 func _draw_take(r: Rect2, me: Dictionary) -> void:

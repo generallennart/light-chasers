@@ -19,7 +19,7 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tra
 	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2), "control_l": Vector3i(2, 1, 2),
 	# multi-cell rooms (builder-3d sizes): one model spans the whole footprint
 	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
-	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "clone": Vector3i(1, 1, 2), "medbay": Vector3i(2, 1, 2),
+	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "medbay": Vector3i(2, 1, 2),
 	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
@@ -361,6 +361,33 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 		part.plume.visible = not wrecked
 	if part.barrel:
 		part.barrel.visible = not wrecked
+
+
+## Switched off from outside (ion, EMP): lamps out and the trim near black.
+## The part keeps its shape and size, unlike a broken one.
+static func set_off(part: Dictionary, off: bool) -> void:
+	var metal = part.get("metal")
+	if metal:
+		if off and not metal.has_meta("on_mat"):
+			metal.set_meta("on_mat", metal.material_override)
+			metal.material_override = off_material()
+		elif not off and metal.has_meta("on_mat"):
+			metal.material_override = metal.get_meta("on_mat")
+			metal.remove_meta("on_mat")
+	if off:
+		for k in ["glow", "plume"]:
+			if part.get(k):
+				part[k].visible = false
+
+
+static var _off_mat: StandardMaterial3D
+static func off_material() -> StandardMaterial3D:
+	if _off_mat == null:
+		_off_mat = StandardMaterial3D.new()
+		_off_mat.vertex_color_use_as_albedo = true
+		_off_mat.albedo_color = Color(0.13, 0.14, 0.17)
+		_off_mat.roughness = 0.9
+	return _off_mat
 
 
 static var _wreck_mat: StandardMaterial3D
