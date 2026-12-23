@@ -638,3 +638,23 @@ out("eva_out", [[L(F("bo", 367125), dur=1.3, pitch=0.8, hp=250, lp=6000, fin=0.0
 out("eva_in", [[L(S("Exterior Metal Door Gate Bolt Latch 7"), dur=0.25, pitch=0.8, hp=200, notch=(256.0, 862.0), gain=-2, fout=0.1, snap=True),
     L(F("bo", 367125), at=0.15, dur=0.75, pitch=0.9, rev=True, hp=300, lp=5000, gain=-6, fin=0.15, fout=0.1),
     L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=1.2, at=0.88, dur=0.3, pitch=0.6, hp=200, fout=0.15, snap=True)]], tilt=(0.6, 0.5))
+# Boarders arriving, as heard at the far end of the ship: the same takes with the top end gone (shelf -20 dB from 1.2 kHz)
+# but held at a light volley's level, so a fight never masks them (vision; tools/cue_check.py guards it). at = loudest
+# tenth of a second in the file; with the cue's level in Sfx.MIX it lands at -17.9 dB. Sfx.through_hull fades to these.
+def far(name, takes, at):
+    if ONLY and name + "_far" not in ONLY:
+        return
+    for i in range(takes):
+        suf = "" if i == 0 else "~%d" % (i + 1)
+        r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", os.path.join(OUT, name + suf + ".wav"), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
+        x = np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64)
+        q = (np.fft.rfftfreq(len(x), 1.0 / SR) / 1200.0) ** 4
+        x = np.fft.irfft(np.fft.rfft(x) * np.sqrt((1 + 0.01 * q) / (1 + q)), len(x))
+        w = int(0.1 * SR)
+        for _ in range(6):
+            x = limit(x * 10 ** ((at - 10 * np.log10(np.convolve(x ** 2, np.ones(w) / w, 'same').max() + 1e-12)) / 20), 10 ** (-1.0 / 20))
+        write(name + "_far" + suf, x)
+    print(name + "_far", takes)
+far("pod_land", 2, -16.9)
+far("spike_hit", 2, -13.9)
+far("tele_in", 2, -13.9)
