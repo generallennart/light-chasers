@@ -61,6 +61,9 @@ jobs:
             grep -q "AUTOPLAY PASS" /tmp/d$n.log
           done
 
+      - name: Event sounds (heard on small speakers; bad news darker than good)
+        run: python3 tools/cue_check.py
+
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 
@@ -89,6 +92,9 @@ jobs:
 
       - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
         run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test
+
+      - name: Bots haul with a human aboard (5 game minutes at an Outpost)
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --bot-haul-test
 
       - name: Weapons test in a galaxy (cross-system missiles come out of the far gate)
         run: timeout 300 godot --headless --path . -- --offline --spectate --weapons-test --galaxy --seed=3
@@ -128,6 +134,8 @@ jobs:
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+      - name: Core visibility test (its own team's carried Core never reaches an enemy's screen or network data; a stolen one shows to all)
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
       - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)
         run: |
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=blackhole,devourer --core-need=plain,horizon,devourer,lone,edge

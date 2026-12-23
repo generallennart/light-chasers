@@ -220,9 +220,20 @@ func run(r: Node) -> void:
 		sv.ready_at.erase(0)
 		if rules.cores[1].state != "carried":
 			return _fail("setup: the hugger does not carry the Core (%s)" % rules.cores[1].state)
-		await _survey(3, DeepSurvey.PRICES[2])
+		if rules._core_leak(0, 1) != "":
+			return _fail("before the survey the hidden Core leaks: %s" % rules._core_leak(0, 1))
+		var hr := await _survey(3, DeepSurvey.PRICES[2])
 		if _failed:
 			return
+		if not hr.areas.any(func(a): return a.core and int(a.sys) == plain):
+			return _fail("the survey misses a Core hidden on a sun-hugger")
+		if rules.cores_for(0)[1].state != "carried" or rules._state(0).cores[1].state != "carried":
+			return _fail("a third survey does not show the hidden Core")
+		if rules._state(1).survey.results[0].has("exact"):
+			return _fail("the found team is sent the buyer's exact list")
+		sv.results.clear()
+		if rules._core_leak(0, 1) != "":
+			return _fail("after the survey the Core stays visible: %s" % rules._core_leak(0, 1))
 		var limit := Defs.game_time() + 60.0
 		while not hug.done and Defs.game_time() < limit:
 			await get_tree().physics_frame

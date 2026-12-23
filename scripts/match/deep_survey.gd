@@ -257,9 +257,12 @@ func _land(c: Dictionary) -> void:
 	var areas := []
 	var ids := []
 	var biggest := 0.0
-	# The Core: shown to everyone already once out of its vault; a vaulted
-	# one sits on the Outpost, which the survey points at too.
+	# The Core, wherever its team has it: in a vault (the Outpost, a place of
+	# its own) or aboard one of the ships (G 23 Dec: hidden until stolen or
+	# the lategame scanner sees it). A stolen or loose one shows to all anyway.
 	var vault_at: Node = rules.home_base(on) if str(rules.cores.get(on, {}).get("state", "")) == "home" else null
+	var cr: Dictionary = rules.cores.get(on, {})
+	var carrier := int(cr.get("carrier", 0)) if str(cr.get("state", "")) == "carried" else 0
 	for g in groups(on):
 		var sys: int = g.sys
 		var R: float = GalaxyGen.radius_of(galaxy.system(sys))
@@ -279,7 +282,7 @@ func _land(c: Dictionary) -> void:
 				and galaxy.local_of(vault_at.global_position).distance_to(centre) <= maxf(r, 2.0 * GROUP)
 		if with_core:
 			vault_at = null
-		areas.append({"sys": sys, "c": centre, "r": r, "core": with_core, "n": g.ids.size()})
+		areas.append({"sys": sys, "c": centre, "r": r, "core": with_core or carrier in g.ids, "n": g.ids.size()})
 		ids.append_array(g.ids)
 	if vault_at:
 		var vs: int = galaxy.ship_system(vault_at)
@@ -439,13 +442,16 @@ func _tell_team(t: int, title: String, text: String) -> void:
 
 # --- Sync and what each team sees ---------------------------------------------------
 
-func snapshot() -> Dictionary:
+## Only what `team` may know: other teams' surveys never leave the host.
+func snapshot(team: int) -> Dictionary:
 	var rs := []
-	for r in results:
+	for r in seen_by(team):
 		var c: Dictionary = r.duplicate()
 		c.erase("ids")
+		if int(r.by) != team:
+			c.erase("exact")
 		rs.append(c)
-	return {"charges": charges, "results": rs, "uses": uses, "ready_at": ready_at, "open": open}
+	return {"charges": charges.filter(func(c): return int(c.by) == team or int(c.on) == team), "results": rs, "uses": uses, "ready_at": ready_at, "open": open}
 
 
 func apply(st: Dictionary) -> void:
@@ -469,6 +475,11 @@ func exact_for(team: int) -> Dictionary:
 			for e in r.get("exact", []):
 				out[int(e[0])] = true
 	return out
+
+
+## A third survey by `team` of `on` is up: it sees on's Core exactly.
+func sees_core(team: int, on: int) -> bool:
+	return results.any(func(r): return int(r.by) == team and int(r.on) == on and int(r.stage) >= 3)
 
 
 ## Status lines for the HUD: [[text, team colour index]].

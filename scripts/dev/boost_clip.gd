@@ -67,6 +67,9 @@ func _ready() -> void:
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return
+	if _mode() == "grab":
+		await _grab_clip()
+		return
 	await _phase("Lancer: plain thrust", {"move": Vector3(0, 0, -1)}, 3.0)
 	await _phase("SHIFT held: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
 	await _phase("Shift let go: boosters rest", {"move": Vector3(0, 0, -1)}, 2.0)
@@ -105,12 +108,44 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
 			return a.trim_prefix("--boost-clip=")
 	return "chase"
+
+
+## Sound check: own volley (level reference), a hook biting your hull, a tractor
+## taking hold of you, and a ship door giving way with its interior in view.
+func _grab_clip() -> void:
+	_hooker = _spawn(1, "Wasp", _ship.global_position + _ship.global_basis.z * 70.0, 0.0)
+	await _phase("start", {}, 1.0)
+	for i in _ship.types.size():
+		if Defs.MODULES[_ship.types[i]].has("weapon"):
+			Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+	await _phase("own volley (level reference)", {}, 2.5)
+	for n in 2:
+		ShipSystems.hook_latch(_hooker, "", _ship, 0, arena)
+		await _phase("a hook bites your hull", {}, 1.5)
+		ShipSystems.hook_release(_hooker, arena, "clip")
+		await _phase("let go", {}, 1.0)
+	for n in 2:
+		_hooker.tractor_time = 5.0
+		_hooker.tractor_on = "ship:%d" % _ship.ship_id
+		await _phase("a tractor takes hold of you", {}, 1.5)
+		_hooker.tractor_on = ""
+		await _phase("let go", {}, 1.0)
+	if _ship.interior != null:
+		_ship.interior.visible = true
+		await _phase("inside", {}, 0.5)
+		for k in _ship.doors.keys().slice(0, 2):
+			arena._set_door(_ship, k, Interior.DOOR_CLOSED)
+			await _phase("inside: door shut", {}, 1.5)
+			arena._set_door(_ship, k, Interior.DOOR_BROKEN)
+			await _phase("inside: door broken by boarders", {}, 2.0)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
 
 
 ## A damaged, gunless Ranger runs (boosting); a bot Wasp chases and hooks it.
