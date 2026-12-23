@@ -249,6 +249,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: bash tools/econ_test.sh godot
 
+      - name: Trade test (merchants, contracts, finds; a rock keeps its size when cut and is gone when empty)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3
+
       - name: Greed test (farming-only team, Behemoth timing, informational)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: bash tools/econ_test.sh godot greed || true
