@@ -222,6 +222,7 @@ var tractor_mod := -1                   # synced: the tractor part holding
 var hook_on := ""
 var hook_mod := -1
 var hook_len := 0.0
+var tractor_push := false               # synced: it pushes (Q held) instead of pulling
 var tractor_time := 0.0
 var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
@@ -240,6 +241,11 @@ var last_fired := -100.0                # host: when this ship last fired a weap
 var battle_left := 0.0
 var _jump_seen := 0
 var _det_seen := 0
+## A Halberd winding up, for every screen: [] or [seconds left, muzzle, one end
+## of the cut, the other, ship id it meets (0 = none), gun part].
+var wind: Array = []
+var _wind_t := {}                       # host: gun part -> seconds left
+var charges_off := 0                    # synced: counts blasts called off by a boarder at a charge
 var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
 
 # Host-only simulation state.
@@ -306,7 +312,7 @@ func setup(data: Dictionary) -> void:
 			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
-		cooldown.append(randf() * 0.3)
+		cooldown.append(float(Defs.WEAPONS.halberd.charge) if types[types.size() - 1] == "halberd" else randf() * 0.3)   # no Halberd starts a fight charged (vision 23 Dec)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
 		ion_emp.append(0)
@@ -365,6 +371,8 @@ func cell_return() -> bool:
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
+	if FieldPost.is_post(self):
+		return FieldPost.NAME
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -375,7 +383,7 @@ var name_no := 0
 
 
 func _no_text() -> String:
-	if name_no > 1:
+	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
@@ -664,6 +672,8 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if design.has("places"):
+		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -806,8 +816,8 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold"]:
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1253,6 +1263,10 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if w.has("kind"):
 			# Beams, beam arrays and tractors act at once, no projectile.
+			if w.kind == "beam":
+				if not _wind_t.has(i):
+					_wind_t[i] = Defs.HALBERD_WIND   # the cut comes when it is wound up (ShipSystems._step_wind)
+				continue
 			if ShipSystems.fire_special(self, i, dir, arena):
 				cooldown[i] = w.charge
 				Supply.use(self, i)
@@ -1837,7 +1851,7 @@ func count_brains() -> int:
 
 
 func cp_supply() -> int:
-	var helm_cp := 0
+	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm_manned:
 		for i in types.size():
 			if hp[i] > 0.0:
