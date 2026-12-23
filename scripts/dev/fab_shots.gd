@@ -13,6 +13,7 @@ static func design(base := false) -> Dictionary:
 	d.cells = d.cells.filter(func(c): return not Vector3i(c[1], c[2], c[3]) in ROOM)
 	d.cells.append([Fabricator.PART, -1, 0, 0, "", "", 0, false])
 	if base:
+		d["base"] = true
 		for c in d.cells:
 			if Defs.family(c[0]) == "collector":
 				c[0] = "dock"
@@ -110,6 +111,13 @@ static func fight(econ: Node, prefix: String) -> void:
 		shot.call("flight_" + w)
 		Engine.time_scale = 1.0
 		await tree.create_timer(1.5).timeout
+	# Through bare armour into a room, as the gunner reads it.
+	for i in foe.types.size():
+		if FabGear.plated(foe, i):
+			FabGear._set_plate(foe, i, false)
+	_through(arena, s, foe, s.seat_of[guns[0]])
+	await tree.create_timer(1.0).timeout
+	shot.call("through_gunner")
 	# The same from the other end: what the crew under fire sees and reads.
 	arena._put_in_seat(me, foe.ship_id, "helm")
 	arena.crew[me].team = foe.team
@@ -125,18 +133,23 @@ static func fight(econ: Node, prefix: String) -> void:
 	shot.call("incoming")
 	Engine.time_scale = 1.0
 	await tree.create_timer(1.2).timeout
-	for i in foe.types.size():   # straight into a bare armour block with a room behind it
+	_through(arena, s, foe, "")
+	await tree.create_timer(1.0).timeout
+	shot.call("struck")
+	tree.quit(0)
+
+
+## One dense shell straight into a bare armour block with a room behind it.
+static func _through(arena: Node, s: Node, foe: Node, seat: String) -> void:
+	for i in foe.types.size():
 		var inner: int = foe.cell_owner.get(foe.cells[i] + Vector3i(0, 0, 1), -1)
 		if Defs.family(foe.types[i]) == "armor" and not FabGear.plated(foe, i) and foe.hp[i] > 0.0 and inner >= 0 and Defs.family(foe.types[inner]) != "armor":
 			var at: Vector3 = foe.global_transform * foe.cell_pos(i)
 			var dir: Vector3 = foe.global_basis * Vector3(0, 0, 1)
 			for sh in foe.shield_arc_hp.size():
 				foe.shield_arc_hp[sh] = 0.0
-			arena.fire(s, "cannon_m", at - dir * 20.0, dir * 160.0, "", true)
+			arena.fire(s, "cannon_m", at - dir * 20.0, dir * 160.0, seat, true)
 			break
-	await tree.create_timer(1.0).timeout
-	shot.call("struck")
-	tree.quit(0)
 
 
 ## Stills of the strange loads: --offline --galaxy --seed=3 --fabricator --fab-strange=PREFIX

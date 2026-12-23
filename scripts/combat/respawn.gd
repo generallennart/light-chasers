@@ -38,7 +38,7 @@ static func fighting(arena: Node, s: Node) -> bool:
 
 
 static func is_base(s: Node) -> bool:
-	return bool(s.design.get("base", false))
+	return Outpost.is_base(s)
 
 
 ## Designed without a medbay. Broken medbays never make a ship one of these.
@@ -349,7 +349,7 @@ static func wake(arena: Node, peer: int, s: Node) -> void:
 	var i: int = station(s).part
 	var at := wake_spot(s, i, _people(arena, s))
 	c.dead = 0.0
-	c.hp = Defs.CREW_HP
+	c.hp = Skill.top_hp(c)
 	c["woke"] = arena._time
 	_clear(c)
 	arena._put_on_foot(peer, s.ship_id, at)

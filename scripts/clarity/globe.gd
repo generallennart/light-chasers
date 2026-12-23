@@ -381,7 +381,7 @@ func _process(_delta: float) -> void:
 	_box.size = Vector2(d, d)
 	_caption.position = Vector2(1, d)
 	_caption.visible = Clarity.informed   # focused HUD: key hints on Tab
-	_caption.text = "SENSORS %d m   F8 %s   F9 %s" % [int(RANGE), "smaller" if big else "bigger", "heading-up" if north_up else "north-up"]
+	_caption.text = "SENSORS %s   F8 %s   F9 %s" % [Clarity.metres(RANGE), "smaller" if big else "bigger", "heading-up" if north_up else "north-up"]
 	_update_scene()
 
 
@@ -461,7 +461,7 @@ func _update_scene() -> void:
 		var n_card := cards.find(s)
 		var tag := str(n_card + 1) if n_card >= 0 else ""
 		if big:
-			tag = ("%s %s %d m" % [tag, s.mark_name(), roundi(rel.length())]).strip_edges()
+			tag = ("%s %s %s" % [tag, s.mark_name(), Clarity.metres(rel.length())]).strip_edges()
 		if shooters.has(s.ship_id):
 			tag = "! " + tag
 		if s == locked:
@@ -492,7 +492,7 @@ func _update_scene() -> void:
 			ringw.global_basis = _up_to((_cam.global_position - cw.node.global_position).normalized()).scaled(Vector3.ONE * HEX_R * 1.7)
 		nb = _stem(cw, pw, relw.length() > RANGE, Hulk.MARK_COL, nb)
 		var labw: Label3D = cw.label
-		labw.text = _map_hud.wreck_words(w) + ("  %d m" % roundi(relw.length()) if big else "") + ("  LOCK" if w == locked else "")
+		labw.text = _map_hud.wreck_words(w) + ("  " + Clarity.metres(relw.length()) if big else "") + ("  LOCK" if w == locked else "")
 		labw.position = Vector3.ZERO
 		labw.modulate = Hulk.MARK_COL.lightened(0.35)
 		labw.font_size = 38 if big else 46

@@ -74,7 +74,7 @@ const BIBLE := {
 	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6}, "hook": {"value": 45, "cp": 2},
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
 	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
-	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2},
+	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2}, "drones_watch": {"value": 75, "cp": 2}, "drones_guard": {"value": 85, "cp": 2}, "drones_fight": {"value": 138, "cp": 4},
 	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
 	"fabricator": {"value": 250, "cp": 0},
 }
@@ -121,8 +121,8 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture",
-	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "ward", "drones"]
+const LATER_PARTS := ["ion", "emp", "stunner", "halberd",
+	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "drones", "drones_watch", "drones_guard", "drones_fight"]
 
 
 static func all_parts() -> bool:
@@ -1443,7 +1443,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam muzzle", "array_kit": "Ready-made array", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
-	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
+	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Mending drone", "drones_watch": "Watch drone", "drones_guard": "Guard drone", "drones_fight": "Fighting drone",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
 	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_l": "Laser lance L",

@@ -58,6 +58,7 @@ const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
 
 var arena: Node
 var data: Dictionary = {}
+var recipe: Dictionary = {}   # this map as it started, to keep it after the match (GalaxyLib)
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
@@ -98,7 +99,7 @@ var _tangle_route_cache: Dictionary = {}      # "<index>_<step>" -> told already
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
 	settings = settings.duplicate()
-	var keep := _keeps_last_cool()
+	var keep: bool = _keeps_last_cool() and not settings.has("recipe")   # a saved galaxy stays as it is
 	if keep and not settings.has("avoid_cool"):
 		settings["avoid_cool"] = FileAccess.get_file_as_string(LAST_COOL_FILE).strip_edges() if FileAccess.file_exists(LAST_COOL_FILE) else ""
 	data = Gen.generate(seed_value, settings, players)
@@ -461,6 +462,10 @@ func _pick_notice() -> void:
 
 func _build() -> void:
 	built = true
+	# Before anything in the match changes it.
+	recipe = Gen.to_recipe(data, str(data.get("settings", {}).get("recipe", {}).get("title", "")))
+	if "--map-hash" in OS.get_cmdline_user_args():   # LAN check: every machine built the same map
+		print("[galaxy] map %d" % hash(var_to_str([data.systems, data.lanes, data.wormholes])))
 	print("[galaxy] built %d systems, seed %d, %d teams: %s" % [data.systems.size(), data.seed, data.teams, ", ".join(data.systems.map(func(x): return str(x.type)))])
 	_pick_notice.call_deferred()
 	# Sky, ambient and fill lights come from the art (WorldArt.set_mood per
@@ -1174,6 +1179,8 @@ func _sync_state(k: Dictionary, sd: Dictionary) -> void:
 
 
 func _announce_team(team: int, text: String) -> void:
+	if Net.settings.has("fly_here"):
+		return   # the editor's test flight: no match news
 	for peer in arena.crew:
 		if arena.crew[peer].team == team:
 			arena._tile_notice_to(peer, "SCOUTING", text)

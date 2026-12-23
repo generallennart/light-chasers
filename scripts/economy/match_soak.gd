@@ -47,6 +47,7 @@ var _people := 0
 var _stay := 0
 var _stay_team := 0
 var _next_crew := 0.0
+var _posts := 0
 var _hide_at := -1.0
 
 
@@ -88,7 +89,11 @@ func _beat_and_hide(rules: Node, t: float) -> void:
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--soak-people="):
+		if a.begins_with("--soak-posts="):
+			_posts = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-far="):
+			_far = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-people="):
 			_people = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-stay="):
 			_stay = int(a.get_slice("=", 1))
@@ -103,6 +108,59 @@ func _ready() -> void:
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
 	print("[soak] started, limit %d min" % int(limit_min))
+
+
+## --soak-far=N: nothing but N Prospectors of team 0, all working the richest
+## far field of the home system: what a post there is worth (--soak-posts=1)
+## against flying home.
+var _far := 0
+var _next_far := 0.0
+var _earned := -1.0   # what reached the bases as material (taken out at once: a full store stops the miners)
+var _next_sweep := 0.0
+
+func _send_miners(at: Vector3, sys: int) -> void:
+	econ.team_bots_on = false
+	econ.bank_owed.erase(0)
+	econ.clear_materials(econ.team_bases(0)[0])
+	_earned = 0.0
+	for k in _far:
+		var id: int = arena.spawn_design(0, "Prospector", at + Vector3(60 + 60 * k, 500, 0), 0.0, 0, {}, sys)
+		arena.ships[id].set_meta("farm_at", at)
+
+
+const POST_AT := 300.0
+var _post_field := Vector3.INF
+
+## --soak-posts=N: team 0 owns N field posts with a refinery, each beside the
+## richest ore field of its home system that may hold one. With --soak-far from
+## the start and free; else it pays for them at minute 5 and its miners work there.
+func _give_posts(n: int) -> void:
+	var g = arena.galaxy
+	var sys: int = g.home_system(0)
+	var worth := {}
+	for k in econ.rock_info.size():
+		var info: Dictionary = econ.rock_info[k]
+		if int(info.get("system", -1)) == sys and EconDefs.MATERIALS.has(info.material):
+			var at: Vector3 = (arena.rocks[k][0] / 1500.0).round() * 1500.0
+			worth[at] = worth.get(at, 0.0) + info.amount * EconDefs.MATERIALS[info.material].value
+	var spots := worth.keys()
+	spots.sort_custom(func(a, b): return worth[a] > worth[b])
+	if _far > 0:
+		for at: Vector3 in spots:
+			if econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":
+				_send_miners(at, sys)
+				break
+	for at: Vector3 in spots:
+		if n > 0 and econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":
+			n -= 1
+			var p: Node = econ.posts.raise(0, at + Vector3(0, 250, 0), 0.0, sys)
+			econ.posts.finish(p)
+			econ.posts.buy(p, "refinery")
+			econ.posts.finish(p)
+			if _far == 0:
+				_post_field = at
+				econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE + FieldPost.price("refinery")))
+			print("[soak] POST at a field worth %d, %d m from home" % [int(worth[at]), int(at.distance_to(econ.team_bases(0)[0].global_position))])
 
 
 func _is_spare(id: int) -> bool:
@@ -154,6 +212,32 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_fc:
 		_next_fc = t + 1.0
 		_scan_fights(t)
+	if _far == 0 and not _post_field.is_finite() and _posts > 0 and t < POST_AT:
+		pass   # a real match: the team buys its post when it can spare the money
+	elif (_posts > 0 or _far > 0) and t > 2.0:
+		_give_posts(_posts)
+		_posts = 0
+		_far = 0
+	if _earned >= 0.0 and t >= _next_sweep:
+		_next_sweep = t + 5.0
+		var got: Dictionary = econ.team_refined(0)
+		for b in econ.team_bases(0):
+			for m in got:
+				_earned += econ.store().take(b, m, got[m]) * EconDefs.MATERIALS[m].value
+		if int(t / 60.0) != int((t - 5.0) / 60.0):
+			print("[soak] PAY min %d earned %d" % [int(t / 60.0), int(_earned)])
+	if t >= _next_far and "--soak-debug" in OS.get_cmdline_user_args():
+		_next_far = t + 10.0
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.has_meta("farm_at"):
+				var home: Vector3 = econ.team_bases(0)[0].global_position
+				print("[far] t%d #%d %s home %d field %d speed %d cruise %d hold %d hp %.2f top %.0f charge %s" % [int(t), id, s.get_meta("farm_state", "?"), int(s.global_position.distance_to(home)), int(s.global_position.distance_to(s.get_meta("farm_at"))), int(s.velocity.length()), int(s.cruise_state), int(econ.used(id)), s.health_fraction(), s.own_top, str(s._thruster_list().map(func(e): return snappedf(Supply.fill(s, e[0]), 0.01)))])
+	if _post_field.is_finite():
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == 0 and FarmBot.wants(s, econ) and not s.has_meta("farm_at"):
+				s.set_meta("farm_at", _post_field)
 	if _people > 0 and t >= _next_crew:
 		_next_crew = t + 2.0
 		_seat_people()

@@ -32,6 +32,7 @@ var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
 var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
+var posts: FieldPosts = null     # bases a team builds itself (off by default, see field_posts.gd)
 var home: HomeMarket = null      # passive Scrip and the base's own market (off by default, see home_market.gd)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
@@ -233,7 +234,15 @@ func clear_materials(ship: Node) -> void:
 
 
 func is_base(ship: Node) -> bool:
-	return ship.alive and "dock" in ship.types and not ship.has_family("thruster")
+	return ship.alive and "dock" in ship.types and Outpost.is_base(ship)
+
+
+## A design that would be a base if it were printed.
+static func base_design(d: Dictionary) -> bool:
+	if d.get("base", false):
+		return true
+	var fams: Array = d.cells.map(func(c): return Defs.family(c[0]))
+	return "dock" in fams and not "thruster" in fams
 
 
 func team_bases(team: int) -> Array:
@@ -280,9 +289,13 @@ func team_can_pay(team: int, cost: Dictionary) -> bool:
 
 
 ## Takes refined material from the team's bases. Call team_can_pay first.
+## Field posts pay first: they are small, and a full one takes no more ore.
 func team_pay(team: int, cost: Dictionary) -> void:
 	var left := cost.duplicate()
-	for b in team_bases(team):
+	var from := team_bases(team)
+	if posts:
+		from = from.filter(func(b): return FieldPost.is_post(b)) + from.filter(func(b): return not FieldPost.is_post(b))
+	for b in from:
 		for m in left:
 			left[m] -= store().take(b, m, left[m])
 	_count(team, "spent", EconDefs.value_of(cost))
@@ -316,6 +329,12 @@ func _count(team: int, key: String, amount: float) -> void:
 func on_rock_mined(by: Node, material: String, units: float) -> void:
 	if by != null:
 		_count(by.team, "mined", units * EconDefs.ore_info(material).value)
+
+
+## Nothing more goes in: the last pickup was refused and no square came free
+## since. (All squares in use alone is not it: a half-filled one takes more.)
+func hold_full(s: Node) -> bool:
+	return s.has_meta("hold_full") and capacity(s) > 0.0 and store().squares_used(s) >= capacity(s)
 
 
 ## A collector or the hull took a pickup aboard.
@@ -488,7 +507,7 @@ func _mend_medbay(b: Node, delta: float) -> void:
 	var i := -1
 	var works := false
 	for k in b.types.size():
-		if Defs.family(b.types[k]) == "medbay":
+		if Defs.family(b.types[k]) == "medbay" and not FieldPosts.planned(b, k):
 			works = works or b.hp[k] > 0.0
 			i = k if i < 0 else i
 	if works:
@@ -616,6 +635,8 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 ## from the ship's own cargo (or the base storage when docked). by_team: whose
 ## crew does it; only a wreck needs it, since anyone may rebuild that.
 func allow_rebuild(s: Node, i: int, by_team := -1) -> bool:
+	if FieldPosts.planned(s, i):
+		return false   # bought as a whole at the post
 	if Hulk.is_wreck(s):
 		return _wreck_rebuild(s, i, by_team, true)
 	if is_base(s):
@@ -645,7 +666,7 @@ func allow_rebuild(s: Node, i: int, by_team := -1) -> bool:
 ## rebuild"): true when the part is already paid for or the ship (or, docked,
 ## its team's base) holds the recipe. Pays nothing; safe on every peer.
 func can_rebuild(s: Node, i: int, by_team := -1) -> bool:
-	if i < 0 or i >= s.types.size():
+	if i < 0 or i >= s.types.size() or FieldPosts.planned(s, i):
 		return false
 	if Hulk.is_wreck(s):
 		return _wreck_rebuild(s, i, by_team, false)
@@ -747,6 +768,7 @@ func _rearm_at_dock(s: Node) -> void:
 			if s.load_ammo(i, 1) < 1:
 				break
 			team_pay(s.team, cost)
+	BayDrones.refill(s, team_can_pay.bind(s.team), team_pay.bind(s.team))
 
 
 ## Spare rounds a dock puts into this ship's hold: {"shell": n, "rocket": n}.
@@ -845,6 +867,16 @@ func yard_of(team: int) -> Node:
 		if b.count_alive("yard") > 0:
 			return b
 	return null
+
+
+## The yard a job is printed at. Each yard builds one ship at a time; a job
+## whose yard is lost moves to the team's oldest working one, or waits.
+func yard_for(j: Dictionary) -> Node:
+	var y = arena.ships.get(int(j.get("yard", 0)))
+	if y == null or y.team != j.team or not is_base(y) or y.count_alive("yard") == 0:
+		y = yard_of(j.team)
+		j["yard"] = y.ship_id if y else 0
+	return y
 
 
 ## What a design costs and how much of it the team can pay right now.
@@ -1018,6 +1050,10 @@ func request_print(design_name: String) -> void:
 ## can see). The two are cut in proportion, so the mix stays the same however
 ## much was already taken.
 func wreck_rate(salvager_team: int, w: Dictionary, m: String) -> float:
+	if w.get("base", false):
+		# The same for everyone, its owner included: blowing up your old base
+		# must not pay for the next one (vision 23 Dec).
+		return float(EconDefs.knob("econ_salvage_enemy", EconDefs.SALVAGE_ENEMY))
 	return lerpf(salvage_rate(salvager_team, w.team), salvage_rate(salvager_team, int(w.get("cargo_team", w.team))),
 		float(w.get("cargo_part", {}).get(m, 0.0)))
 
@@ -1036,6 +1072,8 @@ func salvage_rate(salvager_team: int, wreck_team: int) -> float:
 	return float(EconDefs.knob("econ_salvage_enemy", EconDefs.SALVAGE_ENEMY))
 
 
+const NO_BASES := "A yard prints ships, not bases: this design has a dock and no thrusters."
+
 ## Paid print at the team's yard, one at a time per team. The frame grows
 ## part by part (critical parts first) at 20 value per second, each part paid
 ## from storage as it is built, so a Behemoth can be printed from income that
@@ -1046,6 +1084,9 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 		_tell(peer, "No shipyard: your team needs a base with a yard.")
 		return false
 	var d := DesignLib.flying(DesignLib.get_design(design_name))
+	if base_design(d):
+		_tell(peer, NO_BASES)
+		return false
 	var order := []
 	var core := 0
 	for i in d.cells.size():
@@ -1071,10 +1112,57 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 			continue
 		costs.append(EconDefs.part_cost("door") if i < 0 else _part_cost_full(d.cells[i][0]))
 	var total := EconDefs.design_value(d)
-	prints.append({"team": team, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
+	# At the yard of the base you stand in, else at the oldest.
+	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
+	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
 		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
 	return true
+
+
+## A FIELD POST KIT: printed in even slices, never launched half done.
+func order_kit(team: int, peer := -1) -> bool:
+	if posts == null or yard_of(team) == null:
+		_tell(peer, "No shipyard: your team needs a base with a yard.")
+		return false
+	var order := range(20)
+	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
+	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": Items.label(FieldPost.KIT), "peer": peer, "free": false,
+		"order": order, "costs": order.map(func(_k): return FieldPost.cost_of(FieldPost.KIT_VALUE / order.size())),
+		"core": order.size(), "next": 0, "work": 0.0, "paid": 0.0, "value": FieldPost.KIT_VALUE, "launch": false, "kit": true,
+		"left": EconDefs.print_time(FieldPost.KIT_VALUE), "total": EconDefs.print_time(FieldPost.KIT_VALUE), "started": false})
+	return true
+
+
+## Everything a player does with a field post: "print" a kit, "load" it at the
+## yard, "unfold" it (both from the helm), "buy" an addition at the post.
+@rpc("any_peer", "call_local", "reliable")
+func post_action(what: String, post_id := 0, addition := "") -> void:
+	if not multiplayer.is_server() or posts == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	if what == "print":
+		order_kit(c.team, peer)
+		return
+	var s = arena.ships.get(c.ship)
+	if what in ["load", "unfold"]:
+		if s == null or not s.alive or s.team != c.team or c.get("seat", "") != "helm":
+			return
+		var why: String = posts.load_kit(s) if what == "load" else posts.unfold_refusal(s)
+		if why != "":
+			_tell(peer, "FIELD POST: " + why)
+		elif what == "unfold":
+			posts.unfold(s)
+		return
+	var p = arena.ships.get(post_id)
+	if what == "buy" and p != null and p.alive and p.team == c.team and p.has_meta("post") \
+			and (c.get("walk", 0) == post_id or (s != null and docked_base(s) == p)):
+		posts.buy(p, addition)
 
 
 func _part_cost_full(t: String) -> Dictionary:
@@ -1128,9 +1216,10 @@ func _step_prints(delta: float) -> void:
 				prints.erase(j)
 				_finish(j)
 			continue
-		if busy.has(j.team):
-			continue
-		busy[j.team] = true
+		var yard := yard_for(j)
+		if yard == null or busy.has(yard.ship_id):
+			continue   # no working yard: it waits
+		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		j.short = ""
 		while j.next < j.order.size():
@@ -1153,6 +1242,10 @@ func _step_prints(delta: float) -> void:
 		if done or (j.launch and j.next >= j.core):
 			j.ghosts = j.order.slice(j.next)
 			prints.erase(j)
+			if j.get("kit", false):
+				posts.kits[yard.ship_id] = int(posts.kits.get(yard.ship_id, 0)) + 1
+				_tell_team(j.team, "FIELD POST KIT ready at your shipyard: dock a ship with an empty storage room and load it")
+				continue
 			_finish(j)
 
 
@@ -1173,7 +1266,7 @@ func _next_value(j: Dictionary) -> float:
 
 
 func _finish(j: Dictionary) -> void:
-	var yard := yard_of(j.team)
+	var yard := yard_for(j)
 	var at: Vector3 = arena.TEAM_SPAWNS[j.team]
 	var yaw: float = arena.TEAM_YAW[j.team]
 	if yard:
@@ -1264,6 +1357,8 @@ func _spawn_bases() -> void:
 		haulers = Haulers.new(self, merchants)
 		if HomeMarket.switched_on():
 			home = HomeMarket.new(self)
+		if FieldPost.switched_on():
+			posts = FieldPosts.new(self)
 		finds = Finds.new(self)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
@@ -1281,7 +1376,9 @@ func _spawn_bases() -> void:
 			continue
 		if arena.get("galaxy") != null:
 			continue   # galaxy matches place their own Outposts (scripts/galaxy/outpost.gd)
-		var id: int = arena.spawn_design(t, "Outpost", arena.TEAM_SPAWNS[t] + Vector3(0, 0, 60 if t == 0 else -60), arena.TEAM_YAW[t])
+		var d := DesignLib.get_design("Outpost")
+		d["base"] = true
+		var id: int = arena.spawn_design(t, "Outpost", arena.TEAM_SPAWNS[t] + Vector3(0, 0, 60 if t == 0 else -60), arena.TEAM_YAW[t], 0, d)
 		var b = arena.ships[id]
 		owner_of[id] = -1
 		_fill_bank(b)
@@ -1449,6 +1546,8 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 		# burn up; nothing is left to salvage.
 		ship_lost(s)
 		return -1
+	for k in int(store().take(s, FieldPost.KIT, 1.0)):
+		drift.spawn(FieldPost.KIT, 1.0, s.global_position, s.velocity * 0.3, sys_of(s))   # anyone may take it
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
 		if s.ghost[i] != 1 and EconDefs.AMMO.has(s.types[i]):
@@ -1459,6 +1558,8 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
 	ship_lost(s)
 	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s, draw)
+	if Outpost.is_base(s):
+		wrecks[wid]["base"] = true
 	if builder_team(s) != s.team:
 		var part := {}
 		for m in cargo:
@@ -1795,6 +1896,8 @@ func step(delta: float) -> void:
 		_step_income(_base_dt)
 		_base_dt = 0.0
 	_step_prints(delta)
+	if posts:
+		posts.step(delta)
 	if team_bots_on:
 		TeamBot.step(self, delta)
 	if merchants:
@@ -1831,7 +1934,7 @@ func _snapshot() -> Dictionary:
 		ships[id] = [st.get("ferrite_ore", 0.0), st.get("volatiles_ore", 0.0), st.get("ferrite", 0.0),
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
-			s.get_meta("dock_load", [])]
+			s.get_meta("dock_load", []), hold_full(s)]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):
@@ -1857,5 +1960,6 @@ func _snapshot() -> Dictionary:
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
+		"posts": posts.snapshot() if posts else {}, "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
 		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

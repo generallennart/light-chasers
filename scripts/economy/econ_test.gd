@@ -357,6 +357,9 @@ func _fab_gear_checks() -> void:
 	var bare: bool = FabGear.armed(s, g)
 	FabGear.bot_choice(s, seat, s)
 	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
+	FabGear.person_sits(s, s.seat_of[g], 901, arena)
+	_check(not FabGear.armed(s, g) and FabGear.dense(s, g) > 0, "a person who sits down starts on normal shells")
+	FabGear.switch_seat(s, s.seat_of[g])
 	while FabGear.spend(s, g):
 		pass
 	# Through bare armour into what is behind; a plate stops it like any shell.
@@ -378,9 +381,17 @@ func _fab_gear_checks() -> void:
 	var dense: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
 	s.hp[front] = s.max_hp[front]
 	s.hp[behind] = s.max_hp[behind]
+	w = w.duplicate()
+	w.damage = 100000.0
+	w.splash = 0.0
+	Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
+	var half: float = s.hp[behind] / s.max_hp[behind]
+	w = Defs.WEAPONS.cannon
+	s.hp[front] = s.max_hp[front]
+	s.hp[behind] = s.max_hp[behind]
 	FabGear.fit(s, front)
 	var stopped: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
-	_check(plain.size() == 1 and dense.size() >= 2 and dense[1][0] == behind and stopped.size() == 1, "a dense shell passes bare armour (%s behind it took %d, a normal shell %d), a plate stops it" % [s.types[behind], int(dense[1][1]) if dense.size() > 1 else 0, int(splash)])
+	_check(plain.size() == 1 and dense.size() >= 2 and dense[1][0] == behind and stopped.size() == 1 and absf(half - 0.5) < 0.01, "a dense shell passes bare armour (%s behind it took %d, a normal shell %d), a plate stops it, and no shell takes more than half a room" % [s.types[behind], int(dense[1][1]) if dense.size() > 1 else 0, int(splash)])
 	s._hurt(i, 1000.0, arena)
 	FabGear.step(s)
 	_check(not FabGear.plated(s, i) and s.max_hp[i] == hp0, "a block that breaks loses its plate")
@@ -723,6 +734,168 @@ func _rock_cut_check() -> void:
 	_check(seen > 0 and bad == "", "%d galaxy rocks keep their size when cut and are gone when empty %s" % [seen, bad])
 
 
+## One rule for what a base is, two yards, which base is home, base wrecks
+## (specs/bases-plan.md, section 1). A second Outpost comes and goes.
+func _base_checks() -> void:
+	var rules = arena.match_rules
+	var Panel = preload("res://scripts/economy/shipyard_panel.gd")
+	var home: Node = econ.team_bases(0)[0]
+	var ship = null
+	for id in arena.ships:
+		if ship == null and arena.ships[id].team == 0 and arena.ships[id].alive and not econ.is_base(arena.ships[id]):
+			ship = arena.ships[id]
+	var tests := [MatchRules.is_base, Respawn.is_base, Outpost.is_base, econ.is_base]
+	_check(tests.all(func(f): return f.call(home) and not f.call(ship)), "every part of the game agrees what is a base")
+	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
+	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
+	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	_check(rules.home_base(0) == home, "the base with the Core is home")
+	var sys: int = arena.galaxy.ship_system(home)
+	var two = arena.ships[arena.spawn_design(0, "Outpost", home.global_position + Vector3(0, 0, 4000), 0.0, 0, home.design.duplicate(true), sys)]
+	_check(econ.team_bases(0) == [home, two] and rules.home_base(0) == home, "a second base is a base, home stays home")
+	var was: Dictionary = rules.cores[0].duplicate()
+	rules.cores[0].base = two.ship_id
+	var moved: bool = rules.home_base(0) == two
+	rules.cores[0].state = "carried"
+	var oldest: bool = rules.home_base(0) == home
+	rules.cores[0] = was
+	_check(moved and oldest, "home is where the Core lies, else the oldest base with a vault")
+	# Two yards print side by side; a job moves when its yard is lost.
+	econ.set_materials(home, {"ferrite": 400.0, "volatiles": 200.0})
+	for k in 3:
+		econ.order_print(0, "Dart")
+	econ.prints[1].yard = two.ship_id
+	econ._step_prints(1.0)
+	var side: Array = econ.prints.map(func(j): return j.work + j.paid > 0.0)
+	var yards := {}
+	for k in two.types.size():
+		if two.types[k] == "yard":
+			yards[k] = two.hp[k]
+			two.hp[k] = 0.0
+	var to: Node = econ.yard_for(econ.prints[1])
+	for k in yards:
+		two.hp[k] = yards[k]
+	econ.prints.clear()
+	_check(side == [true, true, false] and to == home, "each yard prints one ship at a time, and a lost yard's job moves to the other")
+	var w := {"team": 0, "base": true}
+	_check(econ.wreck_rate(0, w, "ferrite") == EconDefs.SALVAGE_ENEMY and econ.wreck_rate(1, w, "ferrite") == EconDefs.SALVAGE_ENEMY, "a base's wreck pays its owner no more than anyone else")
+	arena.ships.erase(two.ship_id)
+	two.queue_free()
+
+
+## FIELD POST (specs/field-post-plan.md): kit, where, unfolding, additions, loss.
+func _post_checks() -> void:
+	var posts: FieldPosts = econ.posts
+	var g = arena.galaxy
+	var rules = arena.match_rules
+	var home: Node = econ.team_bases(0)[0]
+	var sys: int = g.ship_system(home)
+	econ.set_materials(home, {"ferrite": 500.0, "volatiles": 250.0})
+	econ.order_kit(0)
+	var had := EconDefs.value_of(econ.team_refined(0))
+	for k in 45:
+		econ._step_prints(1.0)
+	_check(econ.prints.is_empty() and posts.kits.get(home.ship_id, 0) == 1 and absf(had - EconDefs.value_of(econ.team_refined(0)) - FieldPost.KIT_VALUE) < 1.0, "the yard prints a kit for %d" % int(FieldPost.KIT_VALUE))
+	var s = arena.ships[arena.spawn_design(0, "Gleaner", home.global_position + home.global_basis.x * (home.radius + 30.0), 0.0, 0, {}, sys)]
+	econ.clear_materials(s)
+	Storage.current.put(s, "ferrite", 99999.0)
+	var full: String = posts.load_refusal(s)
+	econ.clear_materials(s)
+	var offered: Array = posts.helm_lines().get(s.ship_id, ["", ""])
+	_check(full.contains("empty storage room") and posts.load_kit(s) == "" and posts.carries(s) and posts.kits[home.ship_id] == 0 and posts.load_refusal(s) != "", "a docked ship loads it into one empty storage room")
+	var said: Array = posts.helm_lines().get(s.ship_id, ["", ""])
+	_check(offered[0] == "load" and said[0] == "no", "the helm is offered the kit, then told why it may not unfold here (%s)" % said[1])
+	var near: String = posts.unfold_refusal(s)
+	var gate: Vector3 = g.jump_point(sys, int(g.system(sys).links[0]))
+	var no_gate: String = posts.refusal(0, gate + Vector3(0, 1900, 0), sys)
+	var foe: Node = econ.team_bases(1)[0]
+	var no_foe: String = posts.refusal(0, foe.global_position + Vector3(0, 4000, 0), g.ship_system(foe))
+	print("[econ] post refusals: ", [near, no_gate, no_foe])
+	_check(near.contains("your own base") and no_gate == "too near a gate, 1,900 m of 3,500 m" and no_foe.contains("an enemy base"), "not beside a gate, an enemy base or the own one, with numbers")
+	# The nearest free spot, from home outwards.
+	var at := Vector3.INF
+	for k in 400:
+		var tryp: Vector3 = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (2000.0 + 150.0 * k)
+		if posts.refusal(0, tryp, sys) == "":
+			at = tryp
+			break
+	g.place(s, sys, at)
+	s.velocity = Vector3.FORWARD * 60.0
+	var fast: String = posts.unfold_refusal(s)
+	s.velocity = Vector3.ZERO
+	var p: Node = posts.unfold(s)
+	if p == null:
+		_check(false, "a slow carrier unfolds the post (%s)" % posts.unfold_refusal(s))
+		return
+	_check(fast.contains("slow down") and not posts.carries(s) and econ.is_base(p) and p.count_alive("cargo") == 0 and p.count_alive("dock") == 1, "a slow carrier unfolds it: a frame with a dock")
+	for k in 300:
+		posts.step(0.1)
+	var half: float = posts.snapshot()[p.ship_id].done
+	g.place(s, sys, at + Vector3(0, 3000, 0))
+	for k in 100:
+		posts.step(0.1)
+	var told: Array = posts.helm_lines().get(s.ship_id, ["", ""])
+	var held: bool = told[0] == "stopped" and absf(posts.snapshot()[p.ship_id].done - half) < 0.01 and posts.snapshot()[p.ship_id].stopped
+	g.place(s, sys, at)
+	for k in 320:
+		posts.step(0.1)
+	_check(absf(half - 0.5) < 0.1 and held and not p.get_meta("post").kit and p.count_alive("cargo") == 16, "it stands after 60 s; the work waits while the carrier is away (%d %% at 30 s)" % int(half * 100))
+	var bare: int = FieldPost.parts_of(p.design, "medbay")[0]
+	p.heal_module(bare, 9999.0)
+	econ._mend_medbay(p, 999.0)
+	_check(p.ghost[bare] == 1 and FieldPosts.hidden(p, bare) and not econ.can_rebuild(p, bare), "a place nobody bought is not there and nobody can build it by hand")
+	had = EconDefs.value_of(econ.team_refined(0))
+	var ok: bool = posts.buy(p, "guns") and posts.buy(p, "guns") and not posts.buy(p, "guns")
+	for what in ["shield", "shield", "medbay", "refinery"]:
+		ok = posts.buy(p, what) and ok
+	ok = ok and not posts.buy(p, "storage")
+	var paid := 0.0
+	for k in 750:
+		if k % 100 == 0:
+			paid += had - EconDefs.value_of(econ.team_refined(0))
+			econ.set_materials(home, {"ferrite": 600.0, "volatiles": 200.0})
+			had = EconDefs.value_of(econ.team_refined(0))
+		posts.step(0.1)
+	paid += had - EconDefs.value_of(econ.team_refined(0))
+	var want := 2.0 * FieldPost.price("guns") + 2.0 * FieldPost.price("shield") + FieldPost.price("medbay") + FieldPost.price("refinery")
+	_check(ok and absf(paid - want) < 1.0 and p.count_alive("medbay") == 1 and p.count_alive("laser") == 6, "six places, paid part by part (%d of %d)" % [int(paid), int(want)])
+	p.lost.resize(p.types.size())
+	for i in FieldPost.parts_of(p.design, "medbay"):
+		p.hp[i] = 0.0
+		p.ghost[i] = 1
+		p.lost[i] = 1
+	_check(posts.buy_refusal(p, "medbay") == "" and posts.used(p).size() == 5, "a lost addition can be bought again")
+	econ.set_materials(home, {"ferrite": 100.0})
+	Storage.current.put(p, "ferrite", 50.0)
+	econ.team_pay(0, {"ferrite": 60.0})
+	_check(Storage.current.count(p, "ferrite") == 0.0 and Storage.current.count(home, "ferrite") == 90.0, "the store of a post is spent first")
+	# Beaten and hiding: everyone sees it.
+	var gone := []
+	for id in arena.ships:
+		if arena.ships[id].team == 0 and arena.ships[id].alive and arena.ships[id] != p:
+			gone.append(id)
+			arena.ships[id].alive = false
+	rules._step_reveals()
+	var shown: Array = rules.reveal_pos.get(0, [])
+	rules._step_dark(0)
+	var clock: bool = rules.dark_ends.has(0)
+	var survey: String = rules.survey.rule(1, 0) if rules.survey != null else "A"
+	for id in gone:
+		arena.ships[id].alive = true
+	rules._step_dark(0)
+	rules._step_reveals()
+	_check(shown.size() == 1 and shown[0][0] == p.ship_id and not rules.reveal_pos.has(0) and survey == "A" and clock, "a team left with nothing but a post is on every map, can be surveyed and has its last five minutes")
+	# The carrier dies: the kit floats.
+	Storage.current.put(s, FieldPost.KIT, 1.0)
+	var before: Array = econ.drift.items.keys()
+	econ.on_ship_destroyed(s)
+	var loose: Array = econ.drift.items.keys().filter(func(k): return not k in before and econ.drift.items[k].kind == FieldPost.KIT)
+	_check(loose.size() == 1, "a carrier's kit floats free when it dies")
+	for x in [s, p]:
+		arena.ships.erase(x.ship_id)
+		x.queue_free()
+
+
 func _trade_test() -> void:
 	var t: float = econ.time
 	if t < 2.0:
@@ -730,6 +903,9 @@ func _trade_test() -> void:
 	var m: Merchants = econ.merchants
 	if _phase == 0:
 		_rock_cut_check()
+		_base_checks()
+		if econ.posts:
+			_post_checks()
 		_check(Supply.ammo_kind("strange_launcher") == "" and Supply.ammo_kind("rocket_l") == "rocket" and EconDefs.value_of(EconDefs.AMMO.strange_launcher.cost) == 730.0
 			and EconDefs.AMMO.values().all(func(a): return a.cost.keys().all(func(k): return EconDefs.MATERIALS.has(k))),
 			"a strange warhead is loaded at a dock for its own price, never from the hold as a rocket")
@@ -822,6 +998,16 @@ func _trade_test() -> void:
 		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
 		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
 		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		# A find with a piece of strange matter: listed as long as the piece is there, and it waits.
+		econ.finds.open({"kind": "derelict", "pos": fp - arena.galaxy.system(arena.galaxy.ship_system(s)).offset, "tier": 1, "seed": 9, "strange": 1}, arena.galaxy.system(arena.galaxy.ship_system(s)), 0)
+		var trail: Dictionary = econ.finds.placed[-1]
+		econ.wrecks.erase(trail.id)
+		var waits: bool = econ.drift.items.has(trail.piece) and econ.time + 9999.0 - float(econ.drift.items[trail.piece].born) < EconDefs.PICKUP_LIFE
+		econ.finds.step()
+		var listed: bool = econ.finds.placed.has(trail)
+		econ.drift.remove(trail.piece)
+		econ.finds.step()
+		_check(waits and listed and not econ.finds.placed.has(trail), "a piece of strange matter beside a find waits for whoever comes, and leaves the map when taken")
 		# The galaxy's own finds: out when a team scouts, listed until used up.
 		var spot := -1
 		for k in arena.galaxy.system_count():

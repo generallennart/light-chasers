@@ -127,7 +127,21 @@ var doors: Dictionary = {}
 ## Drawn with a bolt exactly while it holds. Synced inside door_bytes (+3).
 var locked_doors: Dictionary = {}
 ## Damage boarders did to shut doors {Vector4i: [percent, being broken now]}.
-var door_work: Dictionary = {}
+## Host (Skill): parts a Zoltan stands at {part: share of energy they use},
+## tiles a Lanius takes the air of, and health lost to standing hazards.
+var thrift: Dictionary = {}
+var air_eaters: Dictionary = {}
+var air_low: Dictionary = {}    # tile -> since when its air is below the danger line (Hazards.note_air)
+var shots_saved: Dictionary = {}   # synced: gun -> 0..1 of a free shot its gunner has saved up (Supply.use)
+var bot_out: Dictionary = {}    # synced: bots away from their station (BotFix)
+var worn: Dictionary = {}
+var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
+var seal_left: Dictionary = {}    # {part: seconds}
+## {door key: game time} when somebody last walked out through that wall, on
+## every peer, for its picture: the wall itself never opens (RoomSeal.note).
+var seal_out: Dictionary = {}
+var wearing := false   # what hurts right now is the system itself
+var door_work: Dictionary = {}   # the second value is how fast (Skill), or false
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -222,6 +236,7 @@ var tractor_mod := -1                   # synced: the tractor part holding
 var hook_on := ""
 var hook_mod := -1
 var hook_len := 0.0
+var tractor_push := false               # synced: it pushes (Q held) instead of pulling
 var tractor_time := 0.0
 var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
@@ -240,6 +255,11 @@ var last_fired := -100.0                # host: when this ship last fired a weap
 var battle_left := 0.0
 var _jump_seen := 0
 var _det_seen := 0
+## A Halberd winding up, for every screen: [] or [seconds left, muzzle, one end
+## of the cut, the other, ship id it meets (0 = none), gun part].
+var wind: Array = []
+var _wind_t := {}                       # host: gun part -> seconds left
+var charges_off := 0                    # synced: counts blasts called off by a boarder at a charge
 var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
 
 # Host-only simulation state.
@@ -306,7 +326,7 @@ func setup(data: Dictionary) -> void:
 			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
-		cooldown.append(randf() * 0.3)
+		cooldown.append(float(Defs.WEAPONS.halberd.charge) if types[types.size() - 1] == "halberd" else randf() * 0.3)   # no Halberd starts a fight charged (vision 23 Dec)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
 		ion_emp.append(0)
@@ -365,6 +385,8 @@ func cell_return() -> bool:
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
+	if FieldPost.is_post(self):
+		return FieldPost.NAME
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -375,7 +397,7 @@ var name_no := 0
 
 
 func _no_text() -> String:
-	if name_no > 1:
+	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
@@ -664,6 +686,8 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if design.has("places"):
+		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -806,8 +830,8 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold"]:
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1134,7 +1158,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
 		# Pilot away on autopilot: "demands slightly more energy" (G).
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta)
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta, Skill.lasts(self, "helm") if boosting else 1.0)
 	if not piloted:
 		# Near a black hole nothing slows a falling ship (galaxy sets "free_fall").
 		if not has_meta("free_fall"):
@@ -1188,7 +1212,7 @@ func simulate(delta: float, arena: Node) -> void:
 			set("aim_" + g, gi.aim)
 	if not has_power():
 		return
-	var spread := Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, mass - Defs.HELM_SPREAD_FREE)
+	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
 	for seat in seats():
@@ -1253,6 +1277,10 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if w.has("kind"):
 			# Beams, beam arrays and tractors act at once, no projectile.
+			if w.kind == "beam":
+				if not _wind_t.has(i):
+					_wind_t[i] = Defs.HALBERD_WIND   # the cut comes when it is wound up (ShipSystems._step_wind)
+				continue
 			if ShipSystems.fire_special(self, i, dir, arena):
 				cooldown[i] = w.charge
 				Supply.use(self, i)
@@ -1278,7 +1306,11 @@ func simulate(delta: float, arena: Node) -> void:
 			# standing far off misses more and closing in is rewarded.
 			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
 			if sp > 0.0:
-				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+				if seat_of[m] == "helm":   # a disc, no wider than the ring in the pilot's sight
+					var right := qdir.cross(global_basis.y if absf(qdir.dot(global_basis.y)) < 0.9 else global_basis.x).normalized()
+					qdir = (qdir + right.rotated(qdir, randf() * TAU) * sqrt(randf()) * sp).normalized()
+				else:
+					qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
 			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
 			if not has_meta("base"):
@@ -1385,23 +1417,25 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	if not want:
 		set_meta("boost_told", false)
 	boosting = want and why == ""
+	var longer := Skill.lasts(self, "helm")
 	for i in types.size():
 		if Defs.family(types[i]) != "booster":
 			continue
 		var d: Dictionary = Defs.MODULES[types[i]]
+		var burst: float = float(d.burst) * longer
 		if not boost_t.has(i):
-			boost_t[i] = float(d.burst)
+			boost_t[i] = burst
 		if float(boost_cd.get(i, 0.0)) > 0.0:
 			boost_cd[i] = float(boost_cd[i]) - delta
 			if boost_cd[i] <= 0.0:
 				boost_cd[i] = 0.0
-				boost_t[i] = float(d.burst)
+				boost_t[i] = burst
 			continue
 		if boosting and _booster_ready(i):
 			boost_t[i] = float(boost_t[i]) - delta
 			# One battery segment per full burst.
 			if i < store_max.size() and store_max[i] > 0.0:
-				store[i] = maxf(0.0, store[i] - delta / float(d.burst))
+				store[i] = maxf(0.0, store[i] - delta / float(d.burst) * minf(float(thrift.get(i, 1.0)), 1.0 / longer))
 			if boost_t[i] <= 0.0:
 				boost_cd[i] = float(d.recharge)
 	var rest := 0.0
@@ -1579,6 +1613,9 @@ var manned_seats := PackedStringArray()
 ## Seats whose drone (bot crew body) was killed, synced: those seats run no
 ## bot any more (capture route B; arena.shoot_drone).
 var drones_down := PackedStringArray()
+## Drones walking aboard and the bodies left per drone bay, synced: BayDrones.
+var house_drones := {}
+var drone_rack := {}
 
 
 ## After cruise ends, nothing kept a ship at cruise speed except slow damping,
@@ -1722,6 +1759,22 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	return true
 
 
+## What the ship's size adds to the scatter of its pilot's guns, in radians.
+func helm_scatter() -> float:
+	return minf(Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, float(total_cells) - Defs.HELM_SPREAD_FREE), Defs.HELM_SPREAD_MAX)
+
+
+## How far off its line a bolt of the pilot's guns can go, in radians: the
+## widest of them. The ring in the pilot's sight is this wide at the target.
+func pilot_scatter() -> float:
+	var wide := 0.0
+	for i in types.size():
+		var def: Dictionary = Defs.MODULES[types[i]]
+		if seat_of[i] == "helm" and hp[i] > 0.0 and def.has("weapon") and not Defs.WEAPONS[def.weapon].has("kind"):
+			wide = maxf(wide, float(Defs.WEAPONS[def.weapon].get("spread", 0.0)))
+	return wide + Defs.GUN_SPREAD + helm_scatter()
+
+
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
@@ -1837,7 +1890,7 @@ func count_brains() -> int:
 
 
 func cp_supply() -> int:
-	var helm_cp := 0
+	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm_manned:
 		for i in types.size():
 			if hp[i] > 0.0:
@@ -1912,6 +1965,11 @@ func assign_control() -> void:
 		for i in types.size():
 			if hp[i] > 0.0 and seat_of[i] in manned_seats:
 				online[i] = 1
+	if not helm_manned and crew_aboard > 0:
+		# Everybody up and fighting a fire: the drones inside still help (vision).
+		for i in types.size():
+			if hp[i] > 0.0 and Defs.MODULES[types[i]].get("bay", "") in ["mend", "watch"]:
+				online[i] = 1
 	cp_used = used
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
@@ -1984,6 +2042,7 @@ func _unpack_air() -> void:
 			out[t] = air_bytes[n] / 2.55
 			n += 1
 	air = out
+	Hazards.note_air(self)
 
 
 func _unpack_doors() -> void:
@@ -2266,6 +2325,8 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
 	elif v <= 0.0 and has_meta("tutorial_guns") and Defs.family(types[i]) == "laser":
 		v = 1.0   # the lesson's only gun: a lucky hit broke it and its charge started over
+	if wearing:
+		worn[i] = float(worn.get(i, 0.0)) + hp[i] - v
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})

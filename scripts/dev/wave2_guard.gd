@@ -25,12 +25,24 @@ func _ready() -> void:
 	await get_tree().create_timer(0.4).timeout
 	me.target_id = foe.ship_id
 	var bad := ""
+	if "--pilot-ring" in OS.get_cmdline_user_args():   # still: the pilot's ring over a ship 150 m off
+		arena.request_seat(me.ship_id, "helm")
+		get_window().size = Vector2i(1920, 1080)
+		for d in [150.0, 75.0]:
+			_far = d
+			await get_tree().create_timer(2.0).timeout
+			_snap("ring_%s_%d" % [me.design.name, d], Vector2i(1920, 1080))
+			print("RING %s %d m: %.1f degrees, %d px" % [me.design.name, d, rad_to_deg(me.pilot_scatter()), ctl._split.pilot_ring])
+		get_tree().quit()
+		return
 	for size: Vector2i in SIZES:
 		get_window().size = size
 		_hold()
 		await _frames(4)
 		if "ram" in foe.types:
 			bad = await _rammed(size)
+		elif "halberd" in foe.types:
+			bad = await _aimed(size)
 		elif "aperture" in me.types:
 			bad = await _array(size)
 		elif "charge" in me.types:
@@ -45,8 +57,10 @@ func _ready() -> void:
 	get_tree().quit(0 if bad == "" else 1)
 
 
+var _far := 0.0   # m, 0 = as the weapon needs it
 var _run := {}   # ship -> its speed while flying
 var _arm := 0.0   # someone else holds K this long at the empty helm
+var _aboard := false   # you stand in the other ship, and its pilot holds K
 var _flying := false   # a ram run: nobody holds the ships
 
 
@@ -56,14 +70,19 @@ func _process(_d: float) -> void:
 			s.velocity = _run[s]
 			s.ang_velocity = Vector3.ZERO
 	if _arm > 0.0:
-		me.charge_hold = _arm   # an empty helm's inputs are the host's own
+		(foe if _aboard else me).charge_hold = _arm   # an empty helm's inputs are the host's own
 	if foe != null and not _flying:
 		_hold()
 
 
 ## Both ships stand still, the foe in front of the gun.
 func _hold() -> void:
-	foe.global_position = me.global_position - me.global_basis.z * 90.0
+	foe.global_position = me.global_position - me.global_basis.z * (_far if _far > 0.0 else 200.0 if "halberd" in foe.types else 90.0)
+	if "halberd" in foe.types:
+		foe.look_at(me.global_position)
+		foe.target_id = me.ship_id
+		for g in ["gun1", "gun2", "gun3", "gun4"]:
+			foe.set("aim_" + g, (me.global_position - foe.global_position).normalized())
 	var to: Vector3 = (me.global_basis.inverse() * (foe.global_position - ctl._turret_pos(me, "gun1"))).normalized()
 	ctl._aim_yaw = atan2(-to.x, -to.z)
 	ctl._aim_pitch = asin(clampf(to.y, -1.0, 1.0))
@@ -140,7 +159,10 @@ func _halberd(size: Vector2i) -> String:
 			foe._arc_delay[k] = 99.0
 		me.cooldown[g] = 0.0
 		await _frames(12)
-		if _head().contains("SHIELD") != (e[1] != "") or (e[1] != "" and not _head().contains(e[1])):
+		# The shield may cover only a part of the 12 m: then the line and the plate say that.
+		var part: String = str(e[1]).trim_suffix("IT") + "A PART"
+		var partly: bool = e[1] != "" and _head().contains(part)
+		if _head().contains("SHIELD") != (e[1] != "") or (e[1] != "" and not partly and not _head().contains(e[1])):
 			return "%d shield in the way, the line reads '%s'" % [e[0], _head()]
 		if ctl._cut_line.drawn.is_empty():
 			return "no cut line over the target"
@@ -153,14 +175,77 @@ func _halberd(size: Vector2i) -> String:
 		ShipSystems.fire_special(me, g, ctl._aim_dir(me), arena)
 		await _frames(3)
 		var lost: float = hp0 - Array(foe.hp).reduce(func(a, b): return a + b, 0.0)
-		if (lost > 5.0) == (e[1] == "SHIELD STOPS IT"):
+		if (lost > 5.0) == (e[1] == "SHIELD STOPS IT" and not partly):
 			return "promised '%s', the hull lost %d" % [e[1], lost]
 		var said: String = str(ctl.hit_words._rows)
-		if e[2] != "" and not said.contains("%s BY THE SHIELD" % e[2]):
+		if e[2] != "" and not said.contains(("PARTLY " if partly else "") + "%s BY THE SHIELD" % e[2]):
 			return "after the shot the plate says %s" % said
 		_snap("halberd_%d_after" % e[0], size)
 		await get_tree().create_timer(1.0).timeout
 	return ""
+
+
+## The pilot a Halberd winds up at reads it 3 s ahead: the INCOMING line, and
+## in the world a line from the gun and one where the cut will be.
+func _aimed(size: Vector2i) -> String:
+	var g: int = foe.types.find("halberd")
+	var line: Node = arena.find_child("WindLine", false, false)
+	foe._wind_t = {g: Defs.HALBERD_WIND}
+	await _frames(6)
+	for at in [2.4, 0.6]:
+		var t0 := Defs.game_time()
+		while float(foe.wind[0] if not foe.wind.is_empty() else 0.0) > at and Defs.game_time() - t0 < 4.0:
+			await get_tree().process_frame
+		await _frames(1)
+		if not ctl._incoming.text.begins_with("INCOMING  Halberd ") or not ctl._incoming.text.ends_with(" s: turn a shield to it"):
+			return "%.1f s before the cut the pilot reads '%s' (wind %s)" % [at, ctl._incoming.text, foe.wind]
+		if line == null or line.drawn != 2:
+			return "no line from the Halberd to the spot it will cut"
+		if line.cut_at.size() < 4:
+			return "the cut is marked at %d points" % line.cut_at.size()
+		for q: Vector3 in line.cut_at:   # on the ship or its shield, not in empty space
+			if q.distance_to(me.global_position) > me.radius * 1.6 or (me.shield_blocks(foe.global_position, me.global_position).is_empty() and me.hull_entry(q - (foe.global_position - q).normalized() * -0.5, q - (foe.global_position - q).normalized() * 3.0) == null):
+				return "the cut mark floats %.0f m from the ship's middle" % q.distance_to(me.global_position)
+		_snap("aimed_%d" % roundi(at * 10.0), size)
+	if size == SIZES[0]:
+		await _outside()
+	await get_tree().create_timer(1.6).timeout
+	if ctl._incoming.text != "" or line.drawn != 0:
+		return "the cut is done, and the warning stays: '%s'" % ctl._incoming.text
+	return ""
+
+
+## The same from outside: line, cut and ship in one picture; behind a shield and without.
+func _outside() -> void:
+	var g: int = foe.types.find("halberd")
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	arena.add_child(cam)
+	var layers := get_tree().root.find_children("*", "CanvasLayer", true, false).filter(func(n): return n.visible)
+	var arcs: Array = Array(me.shield_arc_hp)
+	for with in [false, true]:
+		foe._wind_t = {g: 1.2}
+		for i in arcs.size():
+			me.shield_arc_hp[i] = me.shield_arc_max[i] if with and "shield_arc_max" in me else (arcs[i] if with else 0.0)
+		for n in layers:
+			n.visible = false
+		ctl._split.set_process(false)
+		ctl.set_process(false)
+		get_viewport().disable_3d = false
+		cam.make_current()
+		var to: Vector3 = (foe.global_position - me.global_position).normalized()
+		cam.global_position = me.global_position + to * 38.0 + to.cross(Vector3.UP) * 24.0 + Vector3(0, 17, 0)
+		cam.look_at(me.global_position + to * 8.0)
+		await _frames(5)
+		_snap("aimed_outside_shield" if with else "aimed_outside", SIZES[0])
+		get_viewport().disable_3d = true
+		for n in layers:
+			n.visible = true
+		ctl._split.set_process(true)
+		ctl.set_process(true)
+		foe._wind_t = {}
+		await _frames(4)
+	cam.queue_free()
 
 
 func _hack(size: Vector2i) -> String:
@@ -254,7 +339,7 @@ func _touch(size: Vector2i) -> String:
 	_snap("charge_foot", size)
 	var near := ShipSystems.charge_near(me, ctl._walk_pos)
 	if not _danger_said():
-		return "%.1f m from a held charge and no RUN" % near
+		return "%.1f m from a held charge and no warning" % near
 	var plate: Rect2 = ctl.walk_hud.run_drawn
 	if absf(plate.get_center().x - ctl.walk_hud.get_viewport_rect().size.x / 2.0) > 2.0 or plate.end.y > ctl.walk_hud.get_viewport_rect().size.y * 0.4:
 		return "RUN stands at %s, not where the eye is" % plate
@@ -302,7 +387,7 @@ func _touch(size: Vector2i) -> String:
 		return ""
 	_key(true)
 	foe.global_position = me.global_position - me.global_basis.z * 90.0
-	await get_tree().create_timer(2.6).timeout
+	await get_tree().create_timer(Defs.DETONATE_HOLD + 0.6).timeout
 	_key(false)
 	if ctl._detonates == 0:
 		return "K held to the end, and nothing blew"
@@ -350,4 +435,38 @@ func _rammed(size: Vector2i) -> String:
 	for s in [me, foe]:
 		for i in s.hp.size():
 			s.hp[i] = s.max_hp[i]
-	return ""
+	return await _boarder(size) if size == SIZES[-1] else ""
+
+
+## You aboard a ship with charges, while its pilot holds K: how long, and what to do.
+func _boarder(size: Vector2i) -> String:
+	var c: int = foe.types.find("charge")
+	var near: Vector3i = ShipInterior.nearest_walkable(foe, foe.cells[c])
+	var at: Vector3 = ShipInterior.open_spot(foe, near, ShipInterior.tile_center(foe.cells[c]))
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, at)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(1.0).timeout
+	_snap("boarder_enters", size)
+	# From another room an arrow leads to the nearest charge.
+	var helm: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(foe, "helm"))
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, helm)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(0.6).timeout
+	_snap("boarder_next_room", size)
+	if not ctl._crew_overlay.job_said.begins_with("CHARGE: hold ") or ctl._crew_overlay.arrows_drawn != 1:
+		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, at)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(0.4).timeout
+	_aboard = true
+	_arm = 1.0
+	await _frames(20)
+	_snap("boarder_charge", size)
+	var want := _charge_words()
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nhold " % roundi(Defs.DETONATE_HOLD - 1.0)) and want.ends_with("to defuse it")
+	_arm = 0.0
+	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
+
+
+func _charge_words() -> String:
+	return preload("res://scripts/clarity/walk_hud.gd").charge_words(foe, true)
