@@ -25,8 +25,7 @@ const ENEMY := Color("e66a00")
 const LOCK := Clarity.TARGET
 const WARN := Color("ffffff")
 const BEADS := 600
-const N_AT := Vector3(0, 0.01, -0.86)   # where the N stands on the rim
-const LABEL_OFF_N := 84
+const LABEL_PX := 0.0022              # size of one font pixel in the globe
 
 static var big := false
 ## SIMPLE view starts without the globe (one view per job); F8 brings it.
@@ -47,6 +46,7 @@ var _sun: MeshInstance3D
 var _beads: MultiMeshInstance3D
 var _caption: Label
 var _contacts := {}           # ship_id -> {node, body, ring, label, stem, pad, mat}
+var _letters: Array = []      # Label3D of N, E, S, W
 var _cones: Array = []
 var _oct: ArrayMesh
 var _ghosts: Array = []       # extra radar copies of enemies in Tangled space
@@ -252,6 +252,7 @@ func _build_plane() -> void:
 		l.modulate = Color(1, 1, 1, 1.0 if is_n else 0.6)
 		l.position = e[1] * 0.86 + Vector3(0, 0.01, 0)
 		_root.add_child(l)
+		_letters.append(l)
 
 
 ## Octahedron (spiky diamond) for enemies, flat shaded.
@@ -492,7 +493,7 @@ func _update_scene() -> void:
 		labw.text = _map_hud.wreck_words(w) + ("  %d m" % roundi(relw.length()) if big else "") + ("  LOCK" if w == locked else "")
 		labw.position = Vector3.ZERO
 		labw.modulate = Hulk.MARK_COL.lightened(0.35)
-		labw.font_size = 34 if big else 40
+		labw.font_size = 38 if big else 46
 		_hits.append([_cam.unproject_position(cw.node.global_position), 16.0, w])
 	# Labels of ships that sit close together on screen stack downward.
 	var placed: Array = []
@@ -505,8 +506,7 @@ func _update_scene() -> void:
 				k2 += 1
 		# Clear of the N on the rim: a target dead ahead of a ship flying
 		# north sits on the letter (audit 23 Dec, "1 LOCK" over the N).
-		var near_n: bool = _cam.unproject_position(_root.global_transform * N_AT).distance_to(h[0]) < 26.0
-		lab2.offset = Vector2(26 + (LABEL_OFF_N if near_n else 0), 10 - 46 * k2)
+		lab2.offset = label_offset(c2.node.global_position, lab2.text, lab2.font_size, k2, 58.0 if Hulk.is_wreck(h[2]) else 26.0)
 		placed.append(h[0])
 	for k in range(ng, _ghosts.size()):
 		(_ghosts[k] as Node3D).visible = false
@@ -662,6 +662,40 @@ func _contact(s: Node) -> Dictionary:
 	var c := {"node": node, "body": body, "ring": ring, "stem": stem, "pad": pad, "label": lab, "mat": mat}
 	_contacts[s.ship_id] = c
 	return c
+
+
+## Where words drawn in the globe lie on screen. Offset in font pixels, y up,
+## as Label3D counts it; centred for the compass letters.
+func text_box(at: Vector3, txt: String, fs: int, off: Vector2, centred: bool) -> Rect2:
+	var depth: float = -(_cam.global_transform.affine_inverse() * at).z
+	var k: float = _box.size.y / (2.0 * tan(deg_to_rad(_cam.fov) * 0.5) * maxf(depth, 0.1)) * LABEL_PX
+	var w: float = ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var h: float = fs * 0.76   # height of capitals and digits
+	var x: float = off.x - (w * 0.5 if centred else 0.0)
+	return Rect2(_cam.unproject_position(at) + Vector2(x, -off.y - h * 0.5) * k, Vector2(w, h) * k)
+
+
+## Screen boxes of N, E, S and W as they stand now.
+func letter_boxes() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for l: Label3D in _letters:
+		out.append(text_box(_root.global_transform * l.position, l.text, l.font_size, Vector2.ZERO, true))
+	return out
+
+
+## A contact's words stand right of it, k rows down, and step to the first
+## place that is clear of the compass letters (audit 23 Dec, "1 LOCK" over N).
+func label_offset(at: Vector3, txt: String, fs: int, k: int, dx := 26.0) -> Vector2:
+	var base := Vector2(dx, 10 - 46 * k)
+	if txt == "":
+		return base
+	var left: float = -2.0 * dx - ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var letters := letter_boxes()
+	for step: Vector2 in [Vector2.ZERO, Vector2(84, 0), Vector2(left, 0), Vector2(0, -46), Vector2(0, 46), Vector2(left, -46), Vector2(left, 46)]:
+		var box := text_box(at, txt, fs, base + step, false).grow(1.0)
+		if not letters.any(func(r: Rect2) -> bool: return r.intersects(box)):
+			return base + step
+	return base
 
 
 ## Click a contact: lock it (anyone aboard). Returns true if handled.

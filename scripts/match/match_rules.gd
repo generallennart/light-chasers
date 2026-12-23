@@ -2713,6 +2713,13 @@ func run_galaxy_test() -> void:
 			galaxy._update_contacts()
 			if (ws.ship_id in galaxy.wrecks_seen[0]) == far or ws.ship_id in galaxy.contacts[0]:
 				return fail.call("a wreck %s: on the map %s, a contact %s" % ["out of sight" if far else "60 m off", ws.ship_id in galaxy.wrecks_seen[0], ws.ship_id in galaxy.contacts[0]])
+			var gl := Globe.new()   # the sensor globe shows the same wrecks
+			gl.arena = arena
+			gl._mine = ship
+			var on_globe: bool = ws in gl.wrecks()
+			gl.free()
+			if on_globe == far:
+				return fail.call("a wreck %s: on the globe %s" % ["out of sight" if far else "60 m off", on_globe])
 		var gw = preload("res://scripts/galaxy/galaxy_hud.gd")
 		if gw.wreck_words(ws) != "WRECK  42 s":
 			return fail.call("a hot wreck's mark says '%s'" % gw.wreck_words(ws))
@@ -3661,7 +3668,7 @@ func take_galaxy_shots(prefix: String) -> void:
 		var mw = arena.ships.get(int(arena.crew[multiplayer.get_unique_id()].ship))
 		var nw := 0
 		for ws in arena.ships.values():
-			if mw != null and nw < 2 and ws.team != mw.team and ws.alive and not is_base(ws):
+			if mw != null and nw < (1 if "--shot-one-wreck" in OS.get_cmdline_user_args() else 2) and ws.team != mw.team and ws.alive and not is_base(ws):
 				galaxy.place(ws, int(mw.system), mw.global_position + Vector3(900.0 - 1800.0 * nw, 0.0, -900.0))
 				ws.alive = false
 				Hulk.start(arena, ws)
