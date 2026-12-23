@@ -336,7 +336,8 @@ func _solve_aboard() -> void:
 				return not _outside()   # just out: the suit's place comes a moment later
 			var at: Vector3 = _their_hatch()
 			_look_suit(_round_own_hull(at))
-			return (_suit_pos() as Vector3).distance_to(at) < Eva.ENTER_DIST * 0.9, 60.0)
+			return ctl()._eva_entry().get("ship") == them(), 60.0)   # the game offers its way in
+		await wait(0.3)
 		key(KEY_W, false)
 		await tap(Keybinds.key("use"))
 		await until(_aboard, Eva.FORCE_TIME + 6.0)
