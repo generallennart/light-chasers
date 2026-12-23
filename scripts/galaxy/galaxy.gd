@@ -1031,6 +1031,9 @@ func _process(delta: float) -> void:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
 				star.position = bp[k]
+				var hole := star.get_child(0) as MeshInstance3D if star.get_node_or_null("HoleWatch") else null
+				if hole:
+					(hole.material_override as ShaderMaterial).set_shader_parameter("partner", bp[1 - k] - bp[k])
 	var ws: Array = data.get("wormholes", [])
 	for i in mini(ws.size(), _worm_nodes.size()):
 		var w: Dictionary = ws[i]

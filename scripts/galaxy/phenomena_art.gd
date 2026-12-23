@@ -131,7 +131,7 @@ static func centre(s: Dictionary) -> Node3D:
 		"hole":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type)
+					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type, float(st.binary) * PAIR_DISC)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
@@ -263,6 +263,7 @@ const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 ## ring. Never past ~0.6 of a companion's orbit (its Roche lobe would cut it).
 # G 16:48: "the discs feel small": wide, Interstellar-style discs.
 const DISC_HEAT := {"blackhole": 6.0, "devourer": 7.0, "microquasar": 4.5, "lone_bh": 0.0, "binary_bh": 2.6}
+const PAIR_DISC := 0.8   # a pair's discs end where the partner's pull cuts them (share of half the separation)
 const DISC_GLOW := {"lone_bh": 0.55, "binary_bh": 0.85}
 
 
@@ -290,7 +291,7 @@ const FEED := {
 	"blackhole": [0.18, 0.27, 0.35, 0.20],
 	"devourer": [0.0, 0.1, 0.4, 0.5],
 	"microquasar": [0.05, 0.45, 0.4, 0.1],
-	"binary_bh": [0.25, 0.4, 0.3, 0.05],
+	"binary_bh": [0.0, 0.55, 0.45, 0.0],   # both holes of a pair show a disc (vision: you must see two)
 	"lone_bh": [1.0, 0.0, 0.0, 0.0],
 }
 static func disc_feed(seed: int, type: String) -> Array:
@@ -317,7 +318,7 @@ static func disc_seed(s: Dictionary) -> int:
 
 static func disc_radius_of(s: Dictionary, st: Dictionary, k := 0) -> float:
 	if float(st.binary) > 0.0:
-		return disc_radius(float(st.heat), disc_seed(s) * 2 + k, s.type)
+		return disc_radius(float(st.heat), disc_seed(s) * 2 + k, s.type, float(st.binary) * PAIR_DISC)
 	var orbit := 0.0
 	for f in s.features:
 		if f.kind == "companion":
