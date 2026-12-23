@@ -125,8 +125,14 @@ func _hands() -> int:
 		var R := Gen.radius_of(h)
 		var flat := func(v: Vector3) -> Vector2: return Vector2(v.x, v.z) / R
 		var again: Dictionary = Gen.to_recipe(n).systems[i]
-		if h.has("cool_extra") and not got[0].systems.any(func(q): return q.has("extra")):
-			again.erase("extra")   # moving things took the only cool thing away: it got a new one
+		var want: Dictionary = got[0].systems[i].duplicate(true)
+		if again.get("extra", "") != want.get("extra", ""):
+			# What was moved left the old cool thing no room (or took the only one
+			# away): it got another. Saved once more, nothing may change.
+			var twice := Gen.to_recipe(Gen.generate(0, {"recipe": Gen.to_recipe(n)}, 2))
+			if again.has("extra") and var_to_str(twice.systems[i]) == var_to_str(again):
+				again.erase("extra")
+				want.erase("extra")
 		var asked := {"gate": absf(angle_difference(atan2(h.jumps[to].z, h.jumps[to].x), 1.25)) < 0.002,
 			"world": flat.call(h.planets[0][0]).distance_to(Vector2(0.3, -0.4)) < 0.002 and absf(float(h.planets[0][1]) / float(s.planets[0][1]) - 1.5) < 0.01,
 			"ore": h.pockets.is_empty() or flat.call(h.pockets[0].pos).distance_to(Vector2(-0.5, 0.5)) < 0.002,
@@ -138,7 +144,7 @@ func _hands() -> int:
 			"region": Gen.shapes_of(h).any(func(x): return x.kind == "dust" and absf(float(x.r) - 0.55) < 0.05),
 			"belt": h.features.any(func(f): return f.get("hand", false) and BeltField.is_wall(f)),
 			"homes": n.systems.all(func(x): return x.homes.is_empty() or x.has("tangle") or Gen.shapes_of(x).any(func(y): return y.kind == "nebula_ion")),
-			"again": var_to_str(again) == var_to_str(got[0].systems[i])}
+			"again": var_to_str(again) == var_to_str(want)}
 		for what in asked:
 			if not asked[what]:
 				print("FAIL hands %d (%s): %s" % [k, h.type, what]); bad += 1
