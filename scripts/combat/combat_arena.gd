@@ -190,6 +190,8 @@ func _ready() -> void:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
 	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_wind_cross()
+	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_sweep_guard()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:

@@ -567,6 +567,14 @@ static func arc_report(arena_node: Node) -> void:
 		arena_node._next_ship_id += 1
 		arena_node._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": d, "slot": 0, "pos": base, "yaw": 0.0})
 		var s = arena_node.ships[id]
+		# Every preset can get out of a jet's path in the time the
+		# warning gives it (SweepWarn; vision 23 Dec).
+		var pw: Array = SweepWarn.power(s)
+		var sweep_s := SweepWarn.time_out(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1])
+		if "--sweep-report" in OS.get_cmdline_user_args():
+			print("SWEEP %-16s out in %5.1f s, push %5.1f m/s2, turn %.2f rad/s" % [name, sweep_s, pw[0], pw[1].x])
+		if sweep_s + SweepWarn.REACT > SweepWarn.WARN_MAX and s.has_family("thruster"):
+			problems.append("ERROR needs %.0f s to leave a sweeping beam's path" % sweep_s)
 		var n := 0
 		var cover_sum := 0.0
 		for i in s.types.size():
