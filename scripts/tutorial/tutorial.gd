@@ -107,7 +107,7 @@ const COURSES := [
 				["ION STORMS", "Lightning switches parts off: ION HIT. Get out and they come back.", "ion"],
 				["RADIATION", "Drains your shields, then hurts your crew. Cross it fast.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
-				["STARS", "The plate at the top warns CAUTION, then DANGER. Stars burn close and kill on touch.", "away"],
+				["WHAT KILLS YOU", "Stars burn you; black holes pull you in, no way back. JET or PULSAR BEAM with an arrow: follow the arrow now.", "away"],
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
 		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
@@ -543,6 +543,7 @@ func keep_playing() -> void:
 func _process(delta: float) -> void:
 	for l in lessons:
 		l.tick(delta)
+	ClearWay.lesson_words = ""
 	if free_play or act < 0 or step_i < 0 or step_i >= steps.size() or not _entered:
 		return
 	# (The skipped acts' contract pays out a moment after the drill begins.)
@@ -560,6 +561,13 @@ func _process(delta: float) -> void:
 		p = clampf(float((st.progress as Callable).call()), 0.0, 1.0)
 	var ok: bool = _card_ok if st.get("card", false) else bool((st.check as Callable).call())
 	var where = (st.marker as Callable).call() if st.has("marker") else null
+	# "way": [words, spot]: the way out of a hazard is the game's own CLEAR
+	# WAY arrow, not the tutor's marker (vision 23 Dec: one family).
+	if st.has("way"):
+		var spot = (st.way[1] as Callable).call()
+		if spot is Vector3:
+			ClearWay.lesson_words = str(st.way[0])
+			ClearWay.lesson_point = spot
 	hud.update_step(p, where, _t_step >= STUCK_HINT)
 	if ok and _t_step >= float(st.get("min_time", 0.4)):
 		_log.append({"act": act, "step": step_i, "id": st.get("id", ""), "seconds": snappedf(_t_step, 0.1)})
@@ -601,6 +609,9 @@ func _autoplay() -> void:
 			print("[tutorial] two arrows at %s %s" % [acts[a].id, st.get("id", "?")])
 			if str(course.get("id", "")) in ["crew", "eva"]:
 				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
+		# Guard (vision 23 Dec): the way out is the CLEAR WAY arrow.
+		if st.has("way") and step_i == i and ClearWay.plate() != "CLEAR WAY · " + str(st.way[0]):
+			fails.append("%s/%s no CLEAR WAY arrow" % [acts[a].id, st.get("id", "?")])
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
 		if sheet_shots != "" and st.has("sheet"):
 			_sheet_shot(a, i, st)
