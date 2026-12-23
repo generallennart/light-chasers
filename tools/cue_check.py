@@ -29,7 +29,7 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop", "hand_shot", "hand_shot_drone"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB

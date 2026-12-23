@@ -641,14 +641,14 @@ out("eva_in", [[L(S("Exterior Metal Door Gate Bolt Latch 7"), dur=0.25, pitch=0.
 # Boarders arriving, as heard at the far end of the ship: the same takes with the top end gone (shelf -20 dB from 1.2 kHz)
 # but held at a light volley's level, so a fight never masks them (vision; tools/cue_check.py guards it). at = loudest
 # tenth of a second in the file; with the cue's level in Sfx.MIX it lands at -17.9 dB. Sfx.through_hull fades to these.
-def far(name, takes, at, cut=1200.0):
+def far(name, takes, at):
     if ONLY and name + "_far" not in ONLY:
         return
     for i in range(takes):
         suf = "" if i == 0 else "~%d" % (i + 1)
         r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", os.path.join(OUT, name + suf + ".wav"), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
         x = np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64)
-        q = (np.fft.rfftfreq(len(x), 1.0 / SR) / cut) ** 4
+        q = (np.fft.rfftfreq(len(x), 1.0 / SR) / 1200.0) ** 4
         x = np.fft.irfft(np.fft.rfft(x) * np.sqrt((1 + 0.01 * q) / (1 + q)), len(x))
         w = int(0.1 * SR)
         for _ in range(6):
@@ -714,10 +714,8 @@ NAIL = [(F("hg", 131304), 0.18, 1.0), (F("hg", 362329), 0.0, 1.05), (F("hg", 583
 def nail(f, t, p, sat):
     return [L(f, start=t, dur=0.28, pitch=p, hp=180, sat=sat, fout=0.15, snap=True), L(F("hg", 185515), dur=0.25, pitch=1.2, gain=-9, hp=800, fout=0.15, snap=True)]
 out("hand_shot", [nail(f, t, p, 12) for f, t, p in NAIL], tilt=(0.55, 0.6))
-far("hand_shot", 5, -16.5, 1000.0)
 # A drone's is the same tool a quarter lower: a person or a machine, by ear.
 out("hand_shot_drone", [nail(f, t, p * 0.72, sat) for (f, t, p), sat in zip(NAIL, (16, 2, 2))], tilt=(0.55, 0.6))
-far("hand_shot_drone", 3, -16.5, 900.0)
 # You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
 out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
     for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))

@@ -1176,7 +1176,7 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 	if not Interior.line_of_sight(s, avatar_pos[peer][1], at):
 		return
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
-	_hand_shot_fx.rpc(ship_id, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), at + Vector3(0, 0.9, 0), c.team)
+	_hand_shot_fx.rpc(ship_id, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), at + Vector3(0, 0.9, 0), c.team, 0, peer)
 	var key := [ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - Defs.PISTOL_DAMAGE
 	log_event("drone_shot", {"by": peer, "ship": s.display_name(), "seat": seat, "hp": _drone_hp[key]})
@@ -1204,7 +1204,7 @@ func _step_drones(_delta: float) -> void:
 			if _time < float(_drone_shot.get(key, 0.0)):
 				continue
 			_drone_shot[key] = _time + Defs.DRONE_SHOT_GAP
-			_hand_shot_fx.rpc(s.ship_id, Interior.tile_center(st) + Vector3(0, 0.9, 0), me + Vector3(0, 1.0, 0), s.team, p, true)
+			_hand_shot_fx.rpc(s.ship_id, Interior.tile_center(st) + Vector3(0, 0.9, 0), me + Vector3(0, 1.0, 0), s.team, p)
 			if not c.has("drone_told"):
 				# Once per boarding: who is shooting you and what to do.
 				c["drone_told"] = true
@@ -1219,6 +1219,14 @@ func _step_drones(_delta: float) -> void:
 			_sync_crew.rpc(crew)
 
 
+## A shot in the next room is louder than one at the far end, however small the
+## ship: the whole fall (Sfx.hull_db) happens over this ship's length.
+func _hand_reach(s: Node, from_l: Vector3) -> float:
+	var span: float = maxf(2.0 * float(s.radius), 12.0)
+	return 5.0 + Sfx.HULL_REACH * maxf(_ear_in(s).distance_to(from_l) - 3.0, 0.0) / span
+
+
+const HAND_OWN_DB := -3.0   # your own shot: you know you fired
 const HAND_HIT_DB := -3.0   # you are hit: louder than the shot itself, it means "move"
 
 ## Every peer: a hand weapon shot inside a ship (pistol or drone): a thin
@@ -1226,12 +1234,13 @@ const HAND_HIT_DB := -3.0   # you are hit: louder than the shot itself, it means
 ## sparks where it lands. In the shooter team's glow colour; yours are
 ## near-white (G's shot rule: your own shots fffbe8).
 @rpc("authority", "call_local", "unreliable")
-func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, drone := false) -> void:
+func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, by := 0) -> void:   # by: the peer who shot, 0 = a drone
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
 	if s and _aboard() == ship_id:   # heard all over that ship, and nowhere else
-		Sfx.through_hull("hand_shot_drone" if drone else "hand_shot", s.to_global(from_l), _ear_in(s).distance_to(from_l), s)
+		var mine_db := HAND_OWN_DB if by == multiplayer.get_unique_id() else 0.0
+		Sfx.through_hull("hand_shot_drone" if by == 0 else "hand_shot", s.to_global(from_l), _hand_reach(s, from_l), s, mine_db)
 		if victim != 0 and victim == multiplayer.get_unique_id():
 			Sfx.ui("hand_hit", HAND_HIT_DB + 4.0)   # ui() takes 4 off
 	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
@@ -1838,7 +1847,7 @@ func shoot_crew(target: int) -> void:
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
 	if t.get("covered", false):
 		return   # still under the loading cover: cannot be hurt
-	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team, target)
+	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team, target, peer)
 	t.hp -= Defs.PISTOL_DAMAGE
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
@@ -4949,6 +4958,35 @@ func _run_smoke_test() -> void:
 ##               (the real respawn line) and that stops the take.
 ##   wake-owner  owners' side of the same.
 ##   pirate      a drone-crewed (team 4) ship: shoot its drones, take it.
+##   pirate-hits the same while shots land on that ship, then hand guns alone:
+##               an enemy's and a drone's in your room and at the far end.
+func _dev_hits_on_foot(en: Node, me: int) -> void:
+	var say := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var weapons := ["rocket_m", "cannon", "rocket_l", "rocket_m", "cannon"]   # three alone, two in the gun fight
+	for k in weapons.size():
+		get_tree().create_timer([1.0, 2.2, 3.4, 7.5, 9.5][k]).timeout.connect(func():
+			say.call("%s lands on this ship" % weapons[k])
+			var m: int = en.types.size() / 2
+			_impact(en.to_global(en.cell_pos(m)), IMPACT_HULL, 0, 0, "gun1", en.ship_id, m, 60.0, false, weapons[k]))
+	var far := func(on: bool) -> Vector3:
+		var here := _ear_in(en)
+		if not on:
+			return here + Vector3(0, 1.0, -2.5)
+		var best := here
+		for i in en.types.size():
+			if en.cell_pos(i).distance_to(here) > best.distance_to(here):
+				best = en.cell_pos(i)
+		return best
+	for k in 4:
+		for n in 3:
+			get_tree().create_timer(17.0 + k * 3.0 + n * 0.8).timeout.connect(func():
+				var from: Vector3 = far.call(k >= 2)
+				if n == 0:
+					say.call("%s, %s (%.0f m)" % ["a drone's shot" if k % 2 else "an enemy's shot", "far end" if k >= 2 else "your room", from.distance_to(_ear_in(en))])
+				_hand_shot_fx(en.ship_id, from, from + Vector3(1, 0, 0), 4, 0, 0 if k % 2 else 990))
+
+
 func _dev_capture_clip(me: int, mode: String) -> void:
 	var en: Node = null
 	for id in _sorted_ship_ids():
@@ -4959,7 +4997,7 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 		push_warning("--shot-capture: no enemy ship")
 		return
 	en.velocity = Vector3.ZERO
-	if mode == "pirate":
+	if mode.begins_with("pirate"):
 		# Pirate-style: the ship is crewed by drones only (team 4 always has
 		# bots); you stand in its cockpit, shoot every drone, then take it.
 		_ship_team.rpc(en.ship_id, 4)
@@ -4967,8 +5005,10 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 		var helm4 := Interior.open_spot(en, ht4, Interior.tile_center(ht4))
 		_put_on_foot(me, en.ship_id, Interior.tile_center(Interior.nearest_walkable(en, ht4 + Vector3i(0, 0, 2))))
 		_sync_crew.rpc(crew)
+		if mode == "pirate-hits":
+			_dev_hits_on_foot(en, me)
 		var gap4 := 1.0   # readable in the clip: one shot, see it land
-		var went := {"helm": false}
+		var went := {"helm": mode == "pirate-hits"}   # that one listens, it takes nothing
 		for k in 12:
 			get_tree().create_timer(5.0 + k * gap4).timeout.connect(func():
 				var left := drone_seats(en)
