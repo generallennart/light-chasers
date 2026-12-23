@@ -38,6 +38,16 @@ func _expect(what: String, ok: bool) -> void:
 		_bad.append("%s (plate %s)" % [what, Clarity.plate_names])
 
 
+## Its name stands in the world: among the galaxy's labels, or body_warn's in a duel.
+func _named() -> bool:
+	if arena.galaxy:
+		return arena.galaxy.label_texts().any(func(t: String) -> bool: return t.begins_with(StrangeZone.NAME))
+	for n in arena.find_children("*", "Control", true, false):
+		if n.get("zone_names"):
+			return true
+	return false
+
+
 func _go() -> void:
 	await _wait(5.0)
 	_s = arena.ships[arena.crew[1].ship]
@@ -57,9 +67,13 @@ func _go() -> void:
 	await _wait(5.0)
 	_expect("150 s zone after 6 s", z.world_line().ends_with("150 s left"))
 	_expect("no plate outside", not StrangeZone.NAME in Clarity.plate_names)
+	_expect("harm waits for the words", absf(float(arena.strange_clouds[-1].get("from", 0.0)) - float(arena.strange_clouds[-1].until) + z.life - z.wait) < 0.01)
+	_expect("ring on the globe", arena.controller._globe != null and arena.controller._globe._zones.any(func(m: Node3D) -> bool: return m.visible))
+	_expect("named in the world at 300 m", _named())
 	await _still("300m")
 	_put(c + Vector3(500, 120, 860), c, sys)
 	await _wait(2.0)
+	_expect("named in the world at 1 km", _named())
 	await _still("1000m")
 	_put(c + Vector3(20, 5, 60), c, sys)
 	await _wait(2.0)

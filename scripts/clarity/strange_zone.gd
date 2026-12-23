@@ -62,11 +62,8 @@ func _process(dt: float) -> void:
 	visible = Clarity.view_sys < 0 or sys < 0 or sys == Clarity.view_sys
 	if speaks():
 		label.text = world_line()
-	# Without a galaxy nobody places the label: it stands by itself, and goes
-	# while the plate says it.
 	if Clarity.view_sys < 0:
-		var cam := get_viewport().get_camera_3d()
-		label.visible = speaks() and cam != null and cam.global_position.distance_to(global_position) < NEAR and not NAME in Clarity.plate_names
+		label.visible = false   # no galaxy to place it: body_warn draws the plate (_draw_zone_names)
 
 
 ## The zones that speak in ship s's system, nearest first.

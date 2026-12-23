@@ -110,7 +110,8 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | binary centre swept ring (system map only) | map: `SUNS SWING HERE`; two black holes: `THE HOLES TURN · safe side moves` | - | GalaxyHud.binary_word |
 | pulsar beam | `PULSAR BEAM · strips all shields`; plate while it comes for you: `PULSAR BEAM · here in 9 s · strips all shields` | PULSAR BEAM (whole disc pale, the beam now, an arc for its next 10 s) | SweepWarn.PULSAR_LINE |
 | ion storm | `ION STORM · switches parts off` | ION STORM | - |
-| strangelet haze | `STRANGELETS · convert unshielded parts` | STRANGELETS | - |
+| strangelet haze | `STRANGELETS · convert unshielded parts`, the YOU plate inside says the same | STRANGELETS | - |
+| zone a strange warhead leaves (140 m round the hit, StrangeZone) | `STRANGELETS · convert any ship's unshielded parts, 120 s left` from 2 km, never before its dust; YOU plate inside: `STRANGELETS · convert unshielded parts, 120 s left`; a violet ring on the globe | - | same rule as the haze, so the same name; steps of 10 s, single seconds at the end |
 | ejecta fan (white hole) | `EJECTA · pushes you out, boulders` | EJECTA | not built |
 | eaten-world streams | `DEBRIS STREAM · boulders, pulls inward` | DEBRIS STREAM | not built |
 | jets (microquasar) | `JET · destroys any ship it touches`; plate: `JET · here in 12 s · destroys any ship it touches` while it comes for you, `JET · burns shields off, get away from the beam` in its hot sheath or end lobe | JET (the wedge it sweeps, dashed edge; the beam now; arrowheads its way round) | SweepWarn.JET_LINE |

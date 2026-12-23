@@ -72,6 +72,8 @@ jobs:
           grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,black_widow,common --pirates=0 --no-bot-teams --quality=0 --shot-glare=/tmp/glare | tee /tmp/lg5.log
           grep -q "GLARE GUARD PASS" /tmp/lg5.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,strange,common --pirates=0 --no-bot-teams --quality=0 --strange-shots=/tmp/strange | tee /tmp/lg6.log
+          grep -q "STRANGE GUARD PASS" /tmp/lg6.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
