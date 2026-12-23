@@ -329,3 +329,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.
+
+## What beats a special part (builder cards, vision 24 Dec)
+- One yellow line, only on special parts: `BEATS IT: two shield layers. One halves it.` (Halberd), `BEATS IT: shoot any piece while it glows: it all blows up.` (beam array), `BEATS IT: a second bomb within 12 s.` (ward), `BEATS IT: point defence, or a Bomb ward.` (fire and breach bombs). Plain guns carry none.
+- Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
