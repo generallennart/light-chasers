@@ -17,7 +17,7 @@ extends RefCounted
 ## Host-authoritative; clients read the snapshot ("home").
 
 const TEAM_PER_MIN := 110.0     # Scrip per team
-const HOME_PER_MIN := 35.0      # Scrip per person at home
+const HOME_PER_MIN := 20.0      # Scrip per person at home
 const HOME_AFTER := 10.0        # seconds at home before it counts
 const BUY_AT := 1.5             # the base charges 150 % of value...
 const SELL_AT := 0.5            # ...and pays 50 %
