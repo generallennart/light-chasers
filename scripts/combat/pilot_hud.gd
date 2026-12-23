@@ -185,7 +185,33 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
 		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
-		_keycaps(cx, y, FLY_ROW, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()), false, LOCK_ROW)
+		# A key held since the target died waits to be let go: say it at that key.
+		var row := FLY_ROW.duplicate()
+		var like := LOCK_ROW.duplicate()
+		var waits := false
+		for slot in [[2, ["move_left", "move_right"]], [3, ["move_down", "move_up"]], [-1, ["Z", "X"]]]:
+			var w: String = controller.waiting_keys(slot[1])
+			if w == "":
+				continue
+			waits = true
+			var it := [FLY_ROW[slot[0]][0] if slot[0] >= 0 else "Z X", "let go of %s to steer" % w, Color("f0e442")]
+			if slot[0] >= 0:
+				row[slot[0]] = it
+			else:
+				row.append(it)
+				like.append(it)
+		# The row grows to the right only: nothing before that key moves, and its
+		# left end stays clear of the ship bar.
+		if waits:
+			var was: Array = _row_parts(FLY_ROW, 14)[0]
+			var now: Array = _row_parts(row, 14)[0]
+			var held_to: Array = _row_parts(like, 14)[0]
+			for k in now.size():
+				var old := 0.0
+				if k < was.size():
+					old = was[k][0] + maxf(was[k][1], held_to[k][1]) + 28.0
+				cx += (now[k][0] + maxf(now[k][1], held_to[k][1]) + 28.0 - old) / 2.0
+		_keycaps(cx, y, row, Color(1, 1, 1, 0.8 if waits else 0.8 * Clarity.hint_alpha()), false, like)
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
