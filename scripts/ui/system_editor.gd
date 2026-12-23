@@ -913,7 +913,7 @@ func _build() -> void:
 		map.queue_redraw())
 	cen.add_child(map)
 	_say_l = _wrap(panel._label(cen, "", 15), 200)
-	_say_l.custom_minimum_size.y = 44
+	_say_l.custom_minimum_size.y = 52   # two lines, so the map never jumps
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size.x = 290
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1019,7 +1019,7 @@ func _fill_checks() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_button(h, "fix%d" % k, "Fix", func(): fix(k), "Ctrl+Z takes it back.").disabled = _fixing >= 0
-		_wrap(panel._label(_checks, str(m.text).trim_prefix("NO WAY OUT: "), 14), 280)
+		_wrap(panel._label(_checks, str(m.text).trim_prefix("NO WAY OUT: ").left(1).to_upper() + str(m.text).trim_prefix("NO WAY OUT: ").substr(1), 14), 280)
 	panel._label(_checks, "", 6)
 	panel._label(_checks, "THIS SYSTEM", 13, DIM)
 	if s.has("lane"):
