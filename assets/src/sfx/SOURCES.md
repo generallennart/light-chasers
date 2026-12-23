@@ -163,6 +163,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Smash Rock On Debris_RBD 04.wav |
 | GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
+| GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
+| GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
+| GDC 2020 | Matt Script - Electric Lawn Mower | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -245,3 +248,12 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
 | [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
 | [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |
+| [189630](https://freesound.org/s/189630/) | elliott.klein | Spark | EMP, stun EMP and ion hits |
+| [327511](https://freesound.org/s/327511/) | DavidFrbr | Turning off a vacuum cleaner OWI.wav | EMP hit |
+| [484157](https://freesound.org/s/484157/) | TemperMode | fluorescent light flickering 1.wav | stun EMP hit |
+| [396470](https://freesound.org/s/396470/) | kev_durr | Electric Sparks.wav | ion hit |
+| [118198](https://freesound.org/s/118198/) | MegaPenguin13 | Bottle Smash.aif | fire bomb |
+| [483322](https://freesound.org/s/483322/) | craigsmith | R28-08-Torch or Molotov Cocktail.wav | fire bomb |
+| [455339](https://freesound.org/s/455339/) | The-Sacha-Rush | Electric Screwdriver Drilling Metal | breach bomb |
+| [162356](https://freesound.org/s/162356/) | donjmyers | book_heavy_noise.WAV | bomb ward |
+| [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | EMP launch |
