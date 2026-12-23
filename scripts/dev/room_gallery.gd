@@ -5,7 +5,7 @@ extends Node3D
 ## a ship. --states shows one room OK, damaged, broken, on fire and breached.
 
 const TYPES := ["helm", "bridge", "reactor", "thruster", "shield", "laser", "laser_m", "cannon_m", "rocket_m", "pd",
-	"medbay", "clone", "pod", "o2", "scanner", "deep_scanner", "extinguisher", "hatch", "cargo", "storage_l", "mining", "control", "control_l"]
+	"medbay", "medbay_s", "pod", "o2", "scanner", "deep_scanner", "extinguisher", "hatch", "cargo", "storage_l", "mining", "control", "control_l"]
 const T := ShipInterior.TILE
 
 
@@ -80,7 +80,7 @@ func _portraits(types: PackedStringArray, close: bool) -> void:
 		var type := types[k]
 		var pos := Vector3(k * T * 8.0, 0, 0)
 		_room(type, state, pos, true)
-		var size: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+		var size: Vector3i = _size(type)
 		var span := maxf(size.x, size.z) * T
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--zoom="):
@@ -104,7 +104,11 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 	floor_m.albedo_color = RoomArt.floor_color(type) if RoomArt.pale_floors else Color("3a3f4a").lerp(RoomArt.accent(type), 0.16)
 	if look:
 		RoomLook.deck(floor_m, T)
-	var size: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+	var size: Vector3i = _size(type)
+	var rows := []
+	if type == "medbay_s" and not Defs.MODULES.has(type):
+		rows = FloorPlan.PLANS[type]
+		type = "medbay"
 	var span := Vector2(size.x, size.z) * T
 	var f := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -129,6 +133,9 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 	var m: Dictionary
 	if RoomArt.PLAN_ART and Doorways.walkable_type(type):
 		var plan := FloorPlan.of_part(type, size, 0, "")
+		for k in rows.size():
+			for i in rows[k].length():
+				plan[Vector2i(i, k)] = rows[k][i]
 		if look:
 			for zz in size.z * 3:
 				var row := ""
@@ -170,6 +177,10 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 	add_child(light)
 	var frac: float = {"ok": 1.0, "damaged": 0.4, "broken": 0.0}.get(state, 1.0)
 	RoomArt.set_working(m, frac, true, 0.0)
+	if m.has("respawn_bed"):
+		# --respawn=PROGRESS,WAITING (-1 = nobody forming)
+		var rp := RespawnBed.DEV_STATE if RespawnBed.DEV_STATE.size() == 2 else PackedStringArray(["-1", "0"])
+		(m.respawn_bed as RespawnBed).show_state(frac > 0.0, float(rp[0]), int(rp[1]), true)
 	RoomArt.set_icon_state(m_icon_state(icon), state, 0.0)
 	if state == "broken":
 		var sp := RoomArt.sparks()
@@ -237,3 +248,8 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 
 func m_icon_state(icon: Dictionary) -> Dictionary:
 	return icon
+
+
+## medbay_s (1x2, builder's) is drawn from its floor plan before the part exists.
+static func _size(type: String) -> Vector3i:
+	return Defs.MODULES.get(type, {}).get("size", Vector3i(1, 1, 2) if type == "medbay_s" else Vector3i.ONE)
