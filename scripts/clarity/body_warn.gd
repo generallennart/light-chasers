@@ -276,6 +276,8 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.belt_line(bf)
 		elif Phenomena.giant_rad_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO)) >= 0.0:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
+		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
+			_burn_line = rad_belt_line(ms)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
@@ -345,6 +347,13 @@ func _fog() -> void:
 	if _region == "" and not (ms and ms.alive):
 		_region = _region_at(g, at, sys)
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
+
+
+## The world label plus the number it is about: how much shield is left.
+static func rad_belt_line(ship: Node) -> String:
+	if ship.shield_max <= 0.0 or ship.shield_hp <= 0.0:
+		return PhenomenaArt.RAD_BELT_LINE.replace("drains shields, then hurts crew", "no shields, it hurts your crew")
+	return PhenomenaArt.RAD_BELT_LINE.replace("drains shields", "drains shields (%d%% left)" % ceili(100.0 * ship.shield_hp / ship.shield_max))
 
 
 ## From this share of the plane's limit the plate shows the height against it.

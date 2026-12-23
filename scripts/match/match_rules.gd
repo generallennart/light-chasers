@@ -2825,6 +2825,9 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
+	var rad: String = await _radiation_check(ship)
+	if rad != "":
+		return fail.call(rad)
 	# Guard (vision 19 Dec): before team 0 leaves home, no card or map
 	# names or marks another team's home; an enemy home's card reads like
 	# any unvisited system ("not scouted" rows).
@@ -3152,6 +3155,36 @@ func run_galaxy_test() -> void:
 ## gate, so the test stays short); each must arrive with ship.system set to
 ## the new system and never be seen out of step with it (system_mismatches).
 ## "" = pass.
+## Guard (vision 23 Dec): a radiation belt drains a working shield. The
+## recharge used to make good every point, so the bar stayed full.
+func _radiation_check(near: Node) -> String:
+	var sid: int = galaxy.ship_system(near)
+	var sy: Dictionary = galaxy.system(sid)
+	var at: Vector3 = near.global_position + Vector3(0, 400, 0)
+	var s = arena.ships.get(arena.spawn_design(0, "Vanguard", at, 0.0, 0, {}, sid))
+	if s == null:
+		return "radiation: no test ship"
+	for i in 60:   # generators up and full
+		await get_tree().physics_frame
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = s.arc_max(a)
+	var full: float = s.shield_arc_hp[0]
+	var belt := {"kind": "radiation_belt", "pos": s.global_position - sy.offset - Vector3(4000, 0, 0), "inner": 2000.0, "radius": 6000.0}
+	sy.features.append(belt)
+	await get_tree().create_timer(5.0).timeout
+	var line: String = preload("res://scripts/clarity/body_warn.gd").rad_belt_line(s) if galaxy.phenomena.in_radiation_belt(sy, s.global_position - sy.offset) else ""
+	sy.features.erase(belt)
+	var left: float = s.shield_arc_hp[0]
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+	if full <= 0.0 or full - left < Phenomena.BELT_SHIELD * 3.5:
+		return "a radiation belt took %.0f of %.0f shield HP in 5 s" % [full - left, full]
+	if not "% left" in line:
+		return "no plate line inside a radiation belt ('%s')" % line
+	print("galaxy: radiation belt drains a working shield (%.0f of %.0f HP in 5 s)" % [full - left, full])
+	return ""
+
+
 func _npc_travel_check() -> String:
 	var pir: Node = arena.get_node_or_null("Pirates")
 	var sent := []   # [ship, to, what]
