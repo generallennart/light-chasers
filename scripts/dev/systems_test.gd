@@ -137,6 +137,15 @@ func _pilot_scatter() -> void:
 		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
 
 
+## The lead ring's line: from the bracket's edge to the ring, none when near.
+func _lead_tie() -> void:
+	var box := Rect2(100, 100, 80, 60)
+	var far := LeadRing.tie(Vector2(400, 130), box)
+	_check(LeadRing.tie(Vector2(140, 130), box).is_empty() and LeadRing.tie(Vector2(195, 130), box).is_empty() and far.size() == 2
+		and far[0].is_equal_approx(Vector2(180, 130)) and far[1].is_equal_approx(Vector2(390, 130)),
+		"a lead ring far from its target is tied to it: %s" % [far])
+
+
 func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
@@ -475,6 +484,7 @@ func _run() -> void:
 	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
 
 	await _pilot_scatter()
+	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
 	pr = await _pair("Prism", "Vanguard", 70.0)
@@ -883,7 +893,8 @@ func _fighting_drone() -> void:
 		v.force_update_transform()
 		for gun: String in v.seats():
 			var got := BotBrain.think(v, gun, arena) if gun != "helm" else {}
-			if got.has("aim") and (got.aim as Vector3).angle_to(there - v.global_position) < 0.3:
+			# Its ring runs ahead of it, up to 0.4 at full speed.
+			if got.has("aim") and (got.aim as Vector3).angle_to(there - v.global_position) < 0.6:
 				aims += 1
 	a.alive = true
 	_check(aims > 0, "a gunner bot with nothing better to shoot aims at the drone (%d of its views)" % aims)

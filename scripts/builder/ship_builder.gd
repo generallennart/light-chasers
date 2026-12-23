@@ -1450,6 +1450,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		if DesignLib.has_nozzle(tool):
 			var pw := push_word([tool, _hover.x, _hover.y, _hover.z, "", f, rot, false])
 			rows.append([("Auto picked: pushes the ship %s" if f == "" else "Pushes the ship %s") % pw, Color(1, 1, 1, 0.92), 13, ""])
+		if why == "" and _scatters(tool, seat):
+			rows.append([SCATTER, Color(1, 1, 1, 0.92), 13, ""])
 		var held := []
 		if DesignLib.is_weapon(tool):
 			held.append("fired by " + DesignLib.SEAT_NAMES.get(seat, "").to_lower())
@@ -1484,6 +1486,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			rows.append([txt, Color(1, 1, 1, 0.92), 15 if looking else 13, ""])
 		else:
 			rows.push_front([txt.trim_prefix("Here: "), Color(1, 1, 1, 0.92), 15, ""])   # the room first, then what a click does
+		if looking and not he[4] and _scatters(he[0], he[1]):
+			rows.append([SCATTER, WARN, 13, ""])
 		if looking and not he[4] and he[0] != "hull" and _best_for(he[0]) != "":
 			var ar: Array = array_view.about(ho)
 			if not ar.is_empty() and not array_view.told():
@@ -3009,7 +3013,7 @@ static func _num(v: float) -> String:
 static func weapon_effect(t: String) -> String:
 	match t:
 		"halberd":
-			return "Cuts %s m across: %d to every room. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage)]
+			return "Cuts %s m across, %d a room, after a %s s wind-up. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
 		"charge":
@@ -4018,6 +4022,7 @@ func _set_tool(t: String) -> void:
 	if Defs.MODULES.get(t, {}).has("bay"):   # the whole help, and what beats it
 		help = Keybinds.fmt(PART_HELP[t]) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[Defs.MODULES[t].bay]]
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
+	_scatter_note()
 	_tool_icon.visible = true
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
@@ -4060,8 +4065,39 @@ func _parts_mode() -> void:
 		_door_box.button_pressed = false
 
 
+## Why gunner seats pay (weapons and vision, 24 Dec): said once the pilot's
+## scatter has reached its cap, whatever size that is.
+const SCATTER := "Pilot guns scatter on a ship this big: add gunner seats."
+
+
+## Is that true for this gun, fired from this seat, on the ship as it stands?
+## Homing missiles steer themselves.
+func _scatters(t: String, s: String) -> bool:
+	if s != "helm" or not DesignLib.is_weapon(t):
+		return false
+	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
+	if w.get("kind", "") != "" or w.has("homing"):
+		return false
+	return is_equal_approx(Defs.helm_scatter(_owner.values().filter(func(a): return not cells[a][4]).size()), Defs.HELM_SPREAD_MAX)
+
+
+## The same words on the card of the gun in the hand.
+func _scatter_note() -> void:
+	if _tool_card == null:
+		return
+	var say := "[color=#f0e442]%s[/color]" % SCATTER
+	var was := _tool_card.text
+	var bare := was.replace("\n" + say, "").replace(say, "")
+	var want := bare
+	if not _hand_empty and not door_mode and not array_view.kit and _scatters(tool, seat):
+		want = bare + ("" if bare.ends_with("\n") else "\n") + say
+	if want != was:
+		_tool_card.text = want
+
+
 func _set_seat(s: String, pick := true) -> void:
 	seat = s
+	_scatter_note()
 	for k in _seat_buttons:
 		_seat_buttons[k].button_pressed = k == s
 	if not pick:
@@ -4273,6 +4309,7 @@ func _refresh_info_now() -> void:
 	_ed_dirty = true
 	if _stats == null:
 		return
+	_scatter_note()
 	var d := _design()
 	var st := DesignLib.stats(DesignLib.flying(d))   # the numbers of the ship you will fly
 	var ck := DesignLib.check(d)
@@ -6528,6 +6565,7 @@ func _selftest() -> void:
 	_selftest_wave1(fails)
 	load("res://scripts/builder/array_test.gd").run(self, fails)
 	_selftest_marks(fails)
+	_selftest_scatter(fails)
 	_selftest_swap(fails)
 	_selftest_drones(fails)
 	_selftest_out_drones(fails)
@@ -6758,6 +6796,25 @@ func _selftest_wave1(fails: Array) -> void:
 
 
 ## Piled marks: no two badges touch, whatever the spots; one alone stays home.
+## Pilot guns on a big ship say why gunner seats pay, by the size the game
+## itself counts; small ships, gunner seats and homing missiles stay silent.
+func _selftest_scatter(fails: Array) -> void:
+	for n in ["Ranger", "Lancer", "Vanguard"]:
+		_load(n)
+		var ship = load("res://scripts/combat/combat_ship.gd").new()
+		ship.setup({"id": 94, "team": 0, "design": n, "design_data": _design(), "pos": Vector3.ZERO})
+		var big: bool = is_equal_approx(ship.helm_scatter(), Defs.HELM_SPREAD_MAX)
+		ship.free()
+		if big != (n != "Ranger"):
+			fails.append("scatter: %s counts as big: %s" % [n, big])
+		for c in [["laser", "helm", big], ["laser", "gun1", false], ["rocket", "helm", false], ["cannon", "helm", big]]:
+			_set_tool(c[0])
+			_set_seat(c[1])
+			if _tool_card.text.contains(SCATTER) != c[2] or _tool_card.text.count(SCATTER) > 1:
+				fails.append("scatter: %s, %s from %s says it: %s" % [n, c[0], c[1], not c[2]])
+	_set_seat("helm")
+
+
 func _selftest_marks(fails: Array) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6

@@ -190,7 +190,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Every pilot key row and the on-foot title plate are HUD blocks: the big notice line starts beside the title plate, never under it.
 
 ## Builder (ship_builder, Build School)
-- Who fires a gun: picking P says `New weapons go to: PILOT. Big ships want gunner seats.` (one status line); the P button's tooltip says it in full: `Pilot guns scatter more the bigger the ship. Big ships want gunner seats.` Gunner seats say `New weapons go to: GUNNER 1.`
+- Who fires a gun: picking P says `New weapons go to: PILOT. Big ships want gunner seats.` (one status line); the P button's tooltip says it in full: `Pilot guns scatter more the bigger the ship. Big ships want gunner seats.` Once the pilot's scatter has reached its cap (65 cells: Lancer and Vanguard, not Ranger) the gun's card and the card at the mouse give the reason: `Pilot guns scatter on a ship this big: add gunner seats.` (not for homing missiles). Gunner seats say `New weapons go to: GUNNER 1.`
 - The status line under the grid is one line, never a line about a ship that is not there: a lesson's opening line replaces the builder's "new ship" line.
 - Door mode is `Doors (D)` everywhere (button, status, grid legend `DOORS (D): ...`).
 - Grid marks (standing tag rules): badges never stack, they step outward from the midline; a tag sits on its badge's side (midline badges: away from the nearest badge), nearer its own badge than any other, off the hull first, and only when no such spot exists it moves with a leader that stays clear of every other badge. Tags keep off FRONT, room and door symbols and the key legend; in a lesson the step's tag is placed first.

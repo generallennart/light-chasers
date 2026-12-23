@@ -168,10 +168,7 @@ func _draw() -> void:
 			var lead: Vector3 = aim_point + (tgt.velocity - my_ship.velocity) * (dist / speed)
 			if not cam.is_position_behind(lead):
 				lead_p = cam.unproject_position(lead)
-				draw_arc(lead_p, 7.0, 0, TAU, 16, Color(0, 0, 0, 0.7), 4.5)
-				draw_arc(lead_p, 7.0, 0, TAU, 16, TARGET, 2.0)
-				draw_line(lead_p + Vector2(-11, 0), lead_p + Vector2(-4, 0), TARGET, 2.0)
-				draw_line(lead_p + Vector2(11, 0), lead_p + Vector2(4, 0), TARGET, 2.0)
+				LeadRing.draw(self, lead_p, Clarity.bracket_now(), TARGET)
 		if has_tile and not cam.is_position_behind(aim_point):
 			var tp := cam.unproject_position(aim_point)
 			var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)

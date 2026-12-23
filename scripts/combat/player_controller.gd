@@ -3105,6 +3105,11 @@ static func incoming_two_lines(text: String) -> String:
 	var parts := text.split("  ", false)
 	if parts.size() < 3:
 		return text
+	# With an advice at its end ("0.8 s: turn a shield to it") the advice is the
+	# second line: "turn a shield to it / Halberd" said it backwards (QA r24).
+	var cut := text.find(": ")
+	if cut > 0:
+		return text.left(cut) + "\n" + text.substr(cut + 2)
 	var items := []
 	for i in range(1, parts.size() - 1):
 		items.append(parts[i].strip_edges())
