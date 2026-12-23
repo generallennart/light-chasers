@@ -6189,6 +6189,7 @@ func _selftest() -> void:
 	await _selftest_decks(fails)
 	_selftest_twins(fails)
 	_selftest_run3(fails)
+	await _selftest_range_line(fails)
 	await _selftest_run5(fails)
 	_selftest_respawn(fails)
 	_selftest_run6(fails)
@@ -6539,6 +6540,32 @@ func _selftest_run3(fails: Array) -> void:
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
 		fails.append("Redoubt with one storage room: no NO SPARE ROUNDS tip")
 	_selftest_r16(fails)
+
+
+## The range line (vision 23 Dec): seen with the gun in the hand, still seen as
+## the slim row when the cursor's card docks in its strip, never clipped.
+func _selftest_range_line(fails: Array) -> void:
+	_load("Vanguard")
+	_set_tool("laser_l")
+	_ed_fit()
+	_card_hold = false
+	for slim in [false, true]:
+		_hover_ok = slim
+		if slim:   # a room in the middle of a wide ship: the card finds no free grid beside it
+			_hover = Vector3i(0, 0, 0)
+		RangeLine.shown = ""
+		_ed.queue_redraw()
+		await RenderingServer.frame_post_draw
+		if slim and not _card_docked:
+			fails.append("range line: the card did not dock on Vanguard, the slim row is untested (grid %s, hover %s %s)" % [_ed.size, _hover_ok, _cell_rect(_hover)])
+		if RangeLine.shown != ("slim" if slim else "full"):
+			fails.append("range line: '%s', wanted %s" % [RangeLine.shown, "slim" if slim else "full"])
+		if RangeLine.bar.size.x < 50.0 or not Rect2(Vector2.ZERO, _ed.size).encloses(RangeLine.bar):
+			fails.append("range line: bar %s leaves the grid %s" % [RangeLine.bar, _ed.size])
+	_hover_ok = false
+	for want in [[480.0, 1000.0], [1000.0, 1000.0], [1001.0, 1250.0], [1400.0, 1500.0]]:   # grows, never clips
+		if RangeLine.right_end(want[0]) != want[1]:
+			fails.append("range line: a reach of %d m ends the line at %d m" % [want[0], RangeLine.right_end(want[0])])
 
 
 ## Cold run 5 guards (vision 2026-12-23): More tools, Skin off, ghosts,

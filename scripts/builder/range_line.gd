@@ -7,10 +7,13 @@ extends RefCounted
 
 const H := 58.0
 const SLIM := 21.0
-const FULL := 1000.0                    # metres at the right end
+const LEAST := 1000.0                   # metres at the right end, more when a gun reaches further
 const FIGHT := Vector2(150.0, 200.0)    # where fights belong (Defs, vision 10 Dec)
 const HELD := Color("ffd9a0")
 const PALE := Color(0.8, 0.86, 0.95)
+
+static var shown := ""       # what the last frame drew: "full" or "slim" (the builder test reads it)
+static var bar := Rect2()    # and where its bar stood
 
 
 ## Metres a part shoots, 0 = it is no gun.
@@ -18,6 +21,18 @@ static func reach(t: String) -> float:
 	if not DesignLib.is_weapon(t):
 		return 0.0
 	return float(Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {}).get("range", 0.0))
+
+
+## Metres at the right end of the line: 1,000, or the next 250 past the longest reach.
+static func full(held: String, types: Array) -> float:
+	var far := reach(held)
+	for t: String in types:
+		far = maxf(far, reach(t))
+	return right_end(far)
+
+
+static func right_end(far: float) -> float:
+	return maxf(LEAST, ceilf(far / 250.0) * 250.0)
 
 
 ## The ship's other kinds of guns, nearest first: [[name, metres], ...].
@@ -45,19 +60,22 @@ static func draw(c: Control, held: String, types: Array) -> void:
 	c.draw_rect(box, Color(0.02, 0.03, 0.05, 0.93))
 	c.draw_rect(box, Color(0.45, 0.65, 1.0, 0.35), false, 1.0)
 	var x0 := box.position.x + 12.0
-	var k := (box.size.x - 40.0) / FULL
+	var end_m := full(held, types)
+	var k := (box.size.x - 40.0) / end_m
 	var axis := box.end.y - 17.0
 	c.draw_rect(Rect2(x0 + FIGHT.x * k, box.position.y + 2, (FIGHT.y - FIGHT.x) * k, axis - box.position.y - 2), Color(PALE, 0.16))
-	c.draw_line(Vector2(x0, axis), Vector2(x0 + FULL * k, axis), Color(PALE, 0.7), 1.0)
-	for m in [0, 250, 500, 750, 1000]:
+	c.draw_line(Vector2(x0, axis), Vector2(x0 + end_m * k, axis), Color(PALE, 0.7), 1.0)
+	for m in range(0, int(end_m) + 1, 250 if end_m <= 1500.0 else 500):
 		var s: String = "%d m" % m
 		var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		c.draw_line(Vector2(x0 + m * k, axis - 3), Vector2(x0 + m * k, axis + 3), Color(PALE, 0.7), 1.0)
 		c.draw_string(font, Vector2(clampf(x0 + m * k - w * 0.5, x0 - 6.0, box.end.x - w - 4.0), axis + 13), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(PALE, 0.8))
 	# The gun in question: a thick bar with its name and number.
 	var far := reach(held)
-	var end := x0 + minf(far, FULL) * k
-	c.draw_rect(Rect2(x0, box.position.y + 6, end - x0, 11), HELD)
+	var end := x0 + far * k
+	shown = "full"
+	bar = Rect2(x0, box.position.y + 6, end - x0, 11)
+	c.draw_rect(bar, HELD)
 	var say := "%s  %d m" % [DesignLib._plain(held), roundi(far)]
 	var sw := font.get_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	if end + 6.0 + sw < box.end.x - 4.0:
@@ -70,7 +88,7 @@ static func draw(c: Control, held: String, types: Array) -> void:
 	var last := []   # [names, first x, last x]
 	var groups := []
 	for o in others(types, held):
-		var x: float = x0 + minf(o[1], FULL) * k
+		var x: float = x0 + float(o[1]) * k
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x, axis), Vector2(x - 4, axis - 6), Vector2(x + 4, axis - 6)]), Color.WHITE)
 		var w := font.get_string_size(o[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		if not last.is_empty() and x - w * 0.5 < (last[1] + last[2]) * 0.5 + font.get_string_size(_label(last[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x * 0.5 + 8.0:
@@ -94,13 +112,16 @@ static func draw_slim(c: Control, held: String, types: Array, y: float) -> void:
 	var box := Rect2(8, y - SLIM, c.size.x - 16, SLIM)
 	c.draw_rect(box, Color(0.02, 0.03, 0.05, 0.94))
 	var x0 := box.position.x + 8.0
-	var k := (box.size.x - 16.0) / FULL
-	var end := x0 + minf(reach(held), FULL) * k
+	var end_m := full(held, types)
+	var k := (box.size.x - 16.0) / end_m
+	var end := x0 + reach(held) * k
 	c.draw_rect(Rect2(x0 + FIGHT.x * k, box.position.y, (FIGHT.y - FIGHT.x) * k, SLIM), Color(PALE, 0.22))
-	c.draw_line(Vector2(x0, box.end.y - 5), Vector2(x0 + FULL * k, box.end.y - 5), Color(PALE, 0.6), 1.0)
-	c.draw_rect(Rect2(x0, box.end.y - 9, end - x0, 4), HELD)
+	c.draw_line(Vector2(x0, box.end.y - 5), Vector2(x0 + end_m * k, box.end.y - 5), Color(PALE, 0.6), 1.0)
+	shown = "slim"
+	bar = Rect2(x0, box.end.y - 9, end - x0, 4)
+	c.draw_rect(bar, HELD)
 	for o in others(types, held):
-		var x: float = x0 + minf(o[1], FULL) * k
+		var x: float = x0 + float(o[1]) * k
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x, box.end.y - 1), Vector2(x - 3, box.end.y - 7), Vector2(x + 3, box.end.y - 7)]), Color.WHITE)
 	var say := "%s  %d m" % [DesignLib._plain(held), roundi(reach(held))]
 	_name(c, font, say, end, box.position.y + 10.0, x0 + FIGHT.y * k + 4.0, box.end.x, HELD)
