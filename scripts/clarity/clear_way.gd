@@ -327,7 +327,9 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 			if rho < lo:
 				# Never closed: a wide pair's homes lie inside this reach, and
 				# a ship walled in there got a straight line through the dust.
-				_grid.set_point_weight_scale(c, COST_STAR)
+				# Dust in here still counts as dust (a ship beside a cloud was
+				# led along its edge and held there, seed 1).
+				_grid.set_point_weight_scale(c, COST_STAR + (COST_IN if _mask[z * N + x] == 1 else 0.0))
 				_mask[z * N + x] = 3
 			elif rho > R * 1.08:
 				_grid.set_point_weight_scale(c, COST_NEAR)
@@ -361,7 +363,7 @@ static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float
 	var ids := _grid.get_id_path(ca, cb, true)
 	var raw: Array = [a]
 	for k in range(1, ids.size() - 1):
-		raw.append(_at_cell(sy, ids[k]))
+		raw.append(_at_cell(sy, ids[k]) + Vector3(0.0, a.y, 0.0))   # flown, so tested, at the ship's height
 	raw.append(b)
 	var out: Array = [a]
 	var at := 0
@@ -399,15 +401,20 @@ static func _seg_clear(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: f
 		var m: int = _mask[c.y * N + c.x]
 		if m == 3:
 			# By the star: only on the way out of there, or in to a goal there.
-			if (lead and q.length() >= a.length()) or (q.length() >= b.length() and _mask[eb.y * N + eb.x] == 3):
+			var way: bool = (lead and q.length() >= a.length()) or (q.length() >= b.length() and _mask[eb.y * N + eb.x] == 3)
+			if way and not _in_any(g, sid, sy, q, t):
 				continue
 			return false
-		if m == 0 or (m == 2 and not wide):
+		if m == 0:
 			lead = false
-		elif not lead:
+		elif m == 1 and not lead or m == 2 and wide and not lead:
 			return false
-		elif m == 1 and _in_any(g, sid, sy, q, t):
+		elif _in_any(g, sid, sy, q, t):
+			# Rim cells are free by their middle only: a line across the
+			# cloud's edge there holds a stopped ship again and again.
 			return false
+		elif m == 2 and not wide:
+			lead = false
 	return true
 
 

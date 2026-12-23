@@ -114,30 +114,39 @@ func _dock_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
-## Dev: a miner at the first rock of each rare matter in this galaxy, whole and
-## being cut: PREFIX_neutronium_0.png, _1.png ...
+## Dev: a miner at a rock of each rare matter in this galaxy, from 300 m, whole
+## and being cut: PREFIX_neutronium_far.png, _whole.png, _cut.png ...
 func _rare_shots(prefix: String) -> void:
 	await get_tree().create_timer(5.0).timeout
 	var e = econ()
 	var me: int = multiplayer.get_unique_id()
 	var g = e.arena.galaxy
 	for m in Items.RARE + ["ferrite"]:
+		# The candidate with the most rocks around it: a rare rock among many.
 		var at := -1
+		var crowd := -1
 		for k in e.rock_info.size():
-			if e.rock_info[k].material == m and e.arena.rocks[k][1] > 11.0 and e.arena.rocks[k][1] < 25.0 and g.system(e.rock_sys(k)).homes.is_empty():
+			var kr: float = e.arena.rocks[k][1]
+			if e.rock_info[k].material != m or kr < 9.0 or kr > 25.0 or not g.system(e.rock_sys(k)).homes.is_empty():
+				continue
+			var near := 0
+			for q in e.arena.rocks:
+				near += 1 if e.arena.rocks[k][0].distance_to(q[0]) < 400.0 else 0
+			if near > crowd:
+				crowd = near
 				at = k
-				break
 		if at < 0:
 			continue
 		var r: float = e.arena.rocks[at][1]
-		var pos: Vector3 = e.arena.rocks[at][0] + Vector3(0, -4, r + 46.0)
-		var id: int = e.arena.spawn_design(int(_me().team), "Gleaner", pos, 0.0, 0, {}, e.rock_sys(at))
-		e.arena._put_in_seat(me, id, "helm")
-		e.arena._sync_crew(e.arena.crew)
-		for shot in 2:
-			await get_tree().create_timer(8.0 if shot == 0 else 5.0).timeout
-			get_viewport().get_texture().get_image().save_png("%s_%s_%d.png" % [prefix, m, shot])
-		print("rare shot: %s, rock %.0f m, %d pieces left of %d" % [m, r, int(e.rock_info[at].amount), int(e.rock_info[at].start)])
+		for away in [300.0, 46.0]:
+			var pos: Vector3 = e.arena.rocks[at][0] + Vector3(0, -4, r + away)
+			var id: int = e.arena.spawn_design(int(_me().team), "Gleaner", pos, 0.0, 0, {}, e.rock_sys(at))
+			e.arena._put_in_seat(me, id, "helm")
+			e.arena._sync_crew(e.arena.crew)
+			for shot in (1 if away > 100.0 else 2):
+				await get_tree().create_timer(6.0 if shot == 0 else 9.0).timeout
+				get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, m, "far" if away > 100.0 else ["whole", "cut"][shot]])
+		print("rare shot: %s, rock %.0f m, %d rocks around it, %d pieces left of %d" % [m, r, crowd, int(e.rock_info[at].amount), int(e.rock_info[at].start)])
 	get_tree().quit(0)
 
 
@@ -463,6 +472,66 @@ func _docked_station(s) -> Array:
 	return []
 
 
+## The camera you look through: the split view's big one when it is on (the
+## viewport's own camera then stands somewhere else).
+func _view_cam() -> Camera3D:
+	var pc = econ().arena.get("controller")
+	if pc != null and pc._split_on() and not pc._split._cams.is_empty():
+		return pc._split._cams[0]
+	return get_viewport().get_camera_3d()
+
+
+const ROCK_NAME_RANGE := 600.0
+var _aim_rock := -1          # the ore rock the nose points at
+var _aim_rock_t := 0.0
+
+## What the rock ahead is made of, beside the aim: "FERRITE ROCK", or
+## "RARE · Neutronium" (the spikes say rare from afar, this says which).
+func _draw_rock_name(s: Node3D) -> void:
+	if s.target_id != 0:
+		return   # a fight: the target's own labels stand there
+	var e := econ()
+	var from: Vector3 = s.global_position
+	var nose: Vector3 = -s.global_basis.z
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _aim_rock_t > 0.15:
+		_aim_rock_t = now
+		_aim_rock = -1
+		var best := ROCK_NAME_RANGE
+		var g = e.arena.get("galaxy")
+		var here: int = g.ship_system(s) if g != null else -1
+		for i in mini(e.rock_info.size(), e.arena.rocks.size()):
+			var info: Dictionary = e.rock_info[i]
+			if float(info.amount) <= 0.5 or int(info.get("system", here)) != here:
+				continue
+			var to: Vector3 = e.arena.rocks[i][0] - from
+			var along := to.dot(nose)
+			if along <= 0.0 or along > best:
+				continue
+			# Far rocks are small on screen: a little help beyond their edge.
+			if (to - nose * along).length() < float(e.arena.rocks[i][1]) + along * 0.02:
+				best = along
+				_aim_rock = i
+	if _aim_rock < 0 or _aim_rock >= e.rock_info.size():
+		return
+	var m := str(e.rock_info[_aim_rock].material)
+	var rare := Items.is_rare(m)
+	if not rare and not EconDefs.MATERIALS.has(m):
+		return
+	var at: Vector3 = e.arena.rocks[_aim_rock][0]
+	var d := maxf(from.distance_to(at) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+	var cam := _view_cam()
+	if cam == null or cam.is_position_behind(at):
+		return
+	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
+	words += "  %d m" % int(d)
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var p := cam.unproject_position(from + nose * maxf(from.distance_to(at), 1.0)) + Vector2(64, -58)
+	var box := Rect2(p + Vector2(-6, -16), Vector2(w + 12, 22))
+	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
+	_text(p, words, TEXT if rare else DIM, 15)
+
+
 ## A world marker: diamond + label + distance on screen; an arrow on a ring
 ## around the crosshair when it is behind you or off screen.
 func _marker(world: Vector3, label: String, dist: float, col: Color, strong := false) -> void:
@@ -470,7 +539,7 @@ func _marker(world: Vector3, label: String, dist: float, col: Color, strong := f
 	# text-over-text (tutorial thread, system map at 1280x720).
 	if Clarity.map_open:   # set by galaxy_hud for both maps
 		return
-	var cam := get_viewport().get_camera_3d()
+	var cam := _view_cam()
 	if cam == null:
 		return
 	var vs := get_viewport_rect().size
@@ -583,6 +652,8 @@ func _draw() -> void:
 	# G 2026-12-09: store, cargo and fuel show on Tab, unobtrusive (and in
 	# the places where they matter: at a yard, the shipyard panel, the map).
 	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed
+	if not map_open and not _panel.visible and docked != null and me.get("seat", "") == "helm":
+		_draw_rock_name(docked)
 	if not full:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)

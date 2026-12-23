@@ -14,7 +14,9 @@ extends Node3D
 ##
 ## Every machine builds the same lumps from the rock index and position
 ## (deterministic), so only breaks travel over the network. A rock keeps its
-## smooth look until it is first cut; then it switches to its chunks.
+## smooth look until it is first cut; then it switches to its chunks, in the
+## same shape, size and colour. With the last ore gone the rest falls apart:
+## no rock is left standing that has nothing in it.
 ## Chunk offsets are in world axes from the rock's centre.
 
 var econ: Node
@@ -89,7 +91,14 @@ func model(i: int) -> Dictionary:
 	var centre: Vector3 = arena.rocks[i][0]
 	rng.seed = hash(Vector3i(roundi(centre.x), roundi(centre.y), roundi(centre.z))) + i * 7919
 	var m := {"pts": [], "at": {}, "lat": [], "c": c, "r0": r0}
-	var n := ceili(r0 / c)
+	# A galaxy rock is a stretched ball (slab, shard, spire): the lump fills it.
+	var skin = info.get("skin")
+	var unskin := Basis.IDENTITY
+	if skin is Basis:
+		c = clampf(c * pow(absf((skin as Basis).determinant()) / (r0 * r0 * r0), 1.0 / 3.0), 1.5, maxf(1.5, r0))
+		m.c = c
+		unskin = (skin as Basis).inverse()
+	var n := ceili(r0 * (1.25 if skin is Basis else 1.0) / c)
 	# Lumpy: the surface radius wobbles with direction.
 	var bumps: Array = []
 	for k in 5:
@@ -99,7 +108,11 @@ func model(i: int) -> Dictionary:
 			for z in range(-n, n + 1):
 				var p := Vector3(x, y, z) * c
 				var limit := r0 * 0.92
-				if p.length() > 0.01:
+				if skin is Basis:
+					# Half a chunk sticks out past the outermost centres.
+					var e := (unskin * p).length()
+					limit = p.length() / maxf(e, 0.001) - c * 0.3
+				elif p.length() > 0.01:
 					var d := p.normalized()
 					for b in bumps:
 						limit += r0 * b[1] * maxf(0.0, d.dot(b[0])) - r0 * 0.06
@@ -252,8 +265,14 @@ func _break(i: int, j: int, by: Node = null) -> void:
 					left -= part
 					k += 1
 				econ.on_rock_mined(by, info.material, n)
+	if m.ore_left <= 0:
+		# Empty: what is left falls apart, for ships and shots too.
+		m.alive.fill(0)
+		m.left = 0
 	_shrink(i)
 	_show_break(i, j)
+	if m.left <= 0:
+		_crumble(i)
 
 
 ## The collision sphere follows what is left of the lump.
@@ -263,13 +282,25 @@ func _shrink(i: int) -> void:
 	for j in m.pts.size():
 		if m.alive[j] == 1:
 			r = maxf(r, m.pts[j].length() + m.c * 0.6)
-	arena.rocks[i][1] = maxf(r, 0.01) if m.left > 0 else 0.01
+	arena.rocks[i][1] = clampf(r, 0.01, m.r0) if m.left > 0 else 0.01   # never bigger than before the cut
 
 
 @rpc("authority", "call_remote", "reliable")
 func _broken(i: int, j: int) -> void:
 	if i >= 0 and i < econ.rock_info.size() and minable(i):
 		_break(i, j)
+
+
+## The worked-out rest shrinks away in a cloud of dust.
+func _crumble(i: int) -> void:
+	if _headless or not _views.has(i):
+		return
+	var m := model(i)
+	for mmi in _views[i]:
+		var tw := create_tween()
+		tw.tween_property(mmi, "scale", Vector3.ONE * 0.01, 1.2).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.tween_callback(mmi.hide)
+	_dust(arena.rocks[i][0], m.r0 * 0.15, 60, float(m.r0) * 0.5, Color(0.45, 0.43, 0.4))
 
 
 ## A joining player gets every chunk broken so far.
@@ -343,17 +374,19 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 
 
 ## An ore chunk: the lump plus studs in the material's shape (square
-## Ferrite studs, Volatiles droplets). Rare matter of any kind is a near-black lump
+## Ferrite studs, Volatiles droplets). Rare matter of any kind is a darker lump
 ## with long bright spikes standing straight out, as on the uncut rock.
-static func ore_mesh(material: String) -> Mesh:
-	if _ore_meshes.has(material):
-		return _ore_meshes[material]
+## lump: the shade of the stone between the studs.
+static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42)) -> Mesh:
+	var key := material + lump.to_html()
+	if _ore_meshes.has(key):
+		return _ore_meshes[key]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Vertex colour = shade: the lump stays rock-dark, the studs take the
 	# material's full colour and glow (see _mat).
 	var rare := Items.is_rare(material)
-	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, Color.WHITE * (0.12 if rare else 0.42))
+	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.45) if rare else lump)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
 	var stud: Mesh
@@ -380,7 +413,7 @@ static func ore_mesh(material: String) -> Mesh:
 		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
 	var mesh := st.commit()
-	_ore_meshes[material] = mesh
+	_ore_meshes[key] = mesh
 	return mesh
 
 
@@ -403,9 +436,15 @@ static func _append_shaded(st: SurfaceTool, mesh: Mesh, tr: Transform3D, shade: 
 func _rock_tint(i: int) -> Color:
 	var node = arena.rock_nodes[i] if i < arena.rock_nodes.size() else null
 	if node != null and is_instance_valid(node):
-		for c in node.get_children():
+		# Galaxy rocks hold the model one level down; studs are not the stone.
+		var todo: Array = node.get_children()
+		while not todo.is_empty():
+			var c: Node = todo.pop_front()
+			if c.has_meta("stud"):
+				continue
 			if c is MeshInstance3D and c.material_override is StandardMaterial3D:
 				return (c.material_override as StandardMaterial3D).albedo_color
+			todo.append_array(c.get_children())
 	return Color(0.43, 0.41, 0.38)
 
 
@@ -417,17 +456,28 @@ func _mat(material: String, ore: bool, tint: Color) -> Material:
 	m.vertex_color_use_as_albedo = true
 	m.roughness = 1.0
 	if ore:
-		# Lump vertices are shaded 0.42 (rare: 0.12), studs 1.0: bright ore. The glow
-		# falls on the lump too, so it stays low or the lump turns pale.
+		# The lump keeps the rock's own colour (baked in, see _stone), the
+		# studs are 1.0: bright ore. Little glow, or the stone turns pale.
 		var col: Color = EconDefs.ore_info(material).color
-		m.albedo_color = tint.lerp(col, 0.75).lightened(0.35)
+		m.albedo_color = _ore_colour(material, tint)
 		m.emission_enabled = true
 		m.emission = col
-		m.emission_energy_multiplier = 0.12 if Items.is_rare(material) else 0.18
+		m.emission_energy_multiplier = 0.05
 	else:
 		m.albedo_color = tint
 	_mats[key] = m
 	return m
+
+
+static func _ore_colour(material: String, tint: Color) -> Color:
+	return tint.lerp(EconDefs.ore_info(material).color, 0.75).lightened(0.35)
+
+
+## Vertex colour that turns the ore material back into the rock's own colour.
+static func _stone(material: String, tint: Color) -> Color:
+	var o := _ore_colour(material, tint).srgb_to_linear()
+	var t := tint.srgb_to_linear()
+	return Color(t.r / maxf(o.r, 0.01), t.g / maxf(o.g, 0.01), t.b / maxf(o.b, 0.01)) * 0.82
 
 
 ## First cut: the smooth rock gives way to its chunks.
@@ -441,7 +491,7 @@ func _ensure_view(i: int) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = ore_mesh(info.material) if ore else chunk_mesh()
+		mm.mesh = ore_mesh(info.material, _stone(info.material, _rock_tint(i))) if ore else chunk_mesh()
 		var idx := []
 		for j in m.pts.size():
 			if (m.ore[j] == 1) == ore:
@@ -478,26 +528,30 @@ func _show_break(i: int, j: int) -> void:
 		var tr := mmi.multimesh.get_instance_transform(q)
 		mmi.multimesh.set_instance_transform(q, Transform3D(tr.basis.scaled(Vector3.ZERO), tr.origin))
 	# Dust puff where the chunk was (rock crumbles; ore pops free).
+	_dust(world_of(i, j), m.c * 0.08, 14, 4.0, Color(0.45, 0.43, 0.4) if m.ore[j] == 0 else EconDefs.ore_info(econ.rock_info[i].material).color)
+
+
+func _dust(at: Vector3, grain: float, amount: int, speed: float, col: Color) -> void:
 	var fx := CPUParticles3D.new()
 	fx.one_shot = true
 	fx.emitting = true
-	fx.amount = 14
+	fx.amount = amount
 	fx.lifetime = 1.4
 	fx.explosiveness = 0.9
 	fx.spread = 180.0
-	fx.initial_velocity_min = 1.5
-	fx.initial_velocity_max = 4.0
+	fx.initial_velocity_min = speed * 0.4
+	fx.initial_velocity_max = speed
 	fx.gravity = Vector3.ZERO
 	fx.damping_min = 1.0
 	fx.damping_max = 2.0
 	var pm := SphereMesh.new()
-	pm.radius = m.c * 0.08
-	pm.height = m.c * 0.16
+	pm.radius = grain
+	pm.height = grain * 2.0
 	pm.radial_segments = 4
 	pm.rings = 2
 	fx.mesh = pm
-	fx.color = Color(0.45, 0.43, 0.4) if m.ore[j] == 0 else EconDefs.ore_info(econ.rock_info[i].material).color
-	fx.position = world_of(i, j)
+	fx.color = col
+	fx.position = at
 	add_child(fx)
 	get_tree().create_timer(2.0).timeout.connect(fx.queue_free)
 

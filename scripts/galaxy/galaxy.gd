@@ -523,7 +523,8 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 		var moving: bool = r.size() > 7 and not (r[7] as Dictionary).is_empty()
 		arena.rocks.append([world, r[1]])
 		arena.rock_info.append({"system": s.id, "material": r[2], "amount": r[3], "max_amount": r[3],
-			"size": r[4], "pocket": r[5], "kind": "rock", "rock_kind": kind, "motion": moving, "gen_index": gi})
+			"size": r[4], "pocket": r[5], "kind": "rock", "rock_kind": kind, "motion": moving, "gen_index": gi,
+			"skin": rock_skin(r, kind) * Basis.from_scale(rock_body(r, kind))})
 		var node: Node3D = null
 		if not headless:
 			node = _rock_node(r, kind)
@@ -540,19 +541,41 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 const ROCK_SHAPES := {"slab": Vector3(1.2, 0.5, 1.05), "shard": Vector3(0.6, 0.65, 1.25),
 	"spire": Vector3(0.6, 1.25, 0.6), "round": Vector3(1.0, 0.95, 1.0)}
 
+## Turn, proportions and size of a rock: the drawn model and the lump of chunks
+## it becomes when cut (Asteroids) both follow it, on the server too.
+static func rock_skin(r: Array, kind: String) -> Basis:
+	var rk: Dictionary = SystemTypes.ROCK_KINDS.get(kind, SystemTypes.ROCK_KINDS.plain)
+	var rs := _rock_seed(r)
+	var spin := Vector3(fposmod(rs * 0.37, TAU), fposmod(rs * 0.11, TAU), fposmod(rs * 0.53, TAU))
+	return Basis.from_euler(spin) * Basis.from_scale(ROCK_SHAPES.get(rk.shape, Vector3.ONE) * float(r[1]))
+
+
+## Half the width, height and depth of the eight sculpted rocks, measured on the
+## models (assets rock_0 to rock_7, unit size), and which one this rock wears.
+const ROCK_BODIES := [Vector3(0.92, 0.77, 0.98), Vector3(0.84, 0.79, 1.0), Vector3(0.96, 0.74, 0.98), Vector3(1.0, 0.73, 0.98),
+	Vector3(0.84, 0.8, 1.0), Vector3(0.88, 0.83, 0.97), Vector3(1.0, 0.76, 0.9), Vector3(0.96, 0.65, 0.9)]
+static func rock_body(r: Array, kind: String) -> Vector3:
+	var v := posmod(_rock_seed(r), WorldArt.ROCK_VARIANTS)
+	if v >= 4 and not SystemTypes.ROCK_KINDS.get(kind, SystemTypes.ROCK_KINDS.plain).crystals:
+		v -= 4   # as WorldArt.rock picks
+	return ROCK_BODIES[v]
+
+
+static func _rock_seed(r: Array) -> int:
+	return int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
+
+
 ## A rock's look by kind (system_types ROCK_KINDS): shape first (round,
 ## slab, shard, spire, lumpy), then brightness, then a muted tint (G is
 ## colourblind: colour is never the only cue). Sculpted models from the art.
 func _rock_node(r: Array, kind: String) -> Node3D:
 	var rk: Dictionary = SystemTypes.ROCK_KINDS.get(kind, SystemTypes.ROCK_KINDS.plain)
-	var rs := int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
+	var rs := _rock_seed(r)
 	var tint: Color = Color("6f6860").lerp(rk.tint, 0.55)
 	tint = tint.lightened(rk.bright) if rk.bright > 0.0 else tint.darkened(-rk.bright)
 	var holder := Node3D.new()
 	var model := WorldArt.rock(r[1], rs, tint, rk.crystals)
-	model.scale *= ROCK_SHAPES.get(rk.shape, Vector3.ONE)   # times: it already has the rock's size
-	var spin := Vector3(fposmod(rs * 0.37, TAU), fposmod(rs * 0.11, TAU), fposmod(rs * 0.53, TAU))
-	model.rotation = spin
+	model.basis = rock_skin(r, kind)
 	holder.add_child(model)
 	return holder
 

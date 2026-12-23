@@ -39,6 +39,8 @@ func _init() -> void:
 			print("PROGRESS seed %d fails %d" % [seed, fails])
 		if g.systems.size() >= 3 and g.get("cool", []).is_empty():
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
+		if g.systems.size() >= 3 and Gen.rare_sources(g).is_empty():
+			print("FAIL seed %d no really rare matter in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
 		# Vision (fair homes): same obstacle, equal clear route first gate -> Outpost.
 		var hl: Array = []
 		for hs in g.systems:
