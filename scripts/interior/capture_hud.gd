@@ -75,9 +75,9 @@ func _draw() -> void:
 		var frac := 1.0 - left / maxf(need, 0.1)
 		if p == me_id:
 			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "TAKING THE SHIP: %s" % s.display_name(),
-				"Stay at the %s. An owner coming back aboard stops it" % Clarity.brain_word(s), frac, left, Color("fffbe8"), false)
+				("Stay at the %s. Another team coming aboard stops it" if Hulk.is_wreck(s) else "Stay at the %s. An owner coming back aboard stops it") % Clarity.brain_word(s), frac, left, Color("fffbe8"), false)
 			row += 1
-		elif s.team == my_team:
+		elif s.team == my_team and int(arena.crew[p].team) != my_team:
 			var dist := ""
 			var mine = arena.ships.get(int(me.get("ship", 0)), arena.ships.get(int(me.get("walk", 0))))
 			if mine != null and mine != s:

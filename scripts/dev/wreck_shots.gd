@@ -1,7 +1,7 @@
 extends Node
 ## Dev: stills and clips of wrecks (Hulk) from the real rules.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger
-##      --wreck-shots=DIR [--wreck-part=out|in|clip|perf] [--wreck-dist=M]
+##      --wreck-shots=DIR [--wreck-part=out|in|clip|take|takeclip|perf] [--wreck-dist=M]
 ## The kill, the clock from outside, going aboard, the shut down, the blast.
 
 var arena: Node
@@ -115,6 +115,10 @@ func _go() -> void:
 		return
 	_kill_cockpit()
 	await _wait(1.0)
+	if part.begins_with("take"):
+		await _take(part == "take")
+		get_tree().quit(0)
+		return
 	if part == "out":
 		await _still("30_the_kill")
 		await _lock()
@@ -156,6 +160,79 @@ func _go() -> void:
 		await _wait(0.6)
 		await _still("43_safe")
 	get_tree().quit(0)
+
+
+## Mend it and take it: the line at each stage, the plate, the colours coming
+## back. The film leaves out the middle of the long holds.
+func _take(stills: bool) -> void:
+	var still := func(n: String) -> void:
+		if stills:
+			await _still(n)
+	_foe.wreck = 0.0
+	_foe.last_hit = -100.0
+	var brain := -1
+	var thr := []
+	for i in _foe.types.size():
+		if Defs.family(_foe.types[i]) in Defs.BRAINS:
+			brain = i
+		elif Defs.family(_foe.types[i]) == "thruster":
+			thr.append(i)
+	arena._put_on_foot(1, _foe.ship_id, _doorway(brain))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(7.0 if stills else 3.0)   # the kill's news is gone
+	await still.call("60_cockpit_gone")
+	_press("fix", true)
+	await _wait(2.5)
+	await still.call("61_mending_the_cockpit")
+	_foe.set_module_hp.rpc(brain, _foe.max_hp[brain] * 0.42)
+	await _wait(3.0)
+	_press("fix", false)
+	_foe.set_module_hp.rpc(brain, _foe.max_hp[brain] * 0.55)
+	var kept := {}
+	for i in thr:
+		kept[i] = _foe.hp[i]
+		_foe.set_module_hp.rpc(i, 0.0)
+	await _wait(1.5)
+	await still.call("62_a_thruster_missing")
+	for i in thr:
+		_foe.set_module_hp.rpc(i, kept[i])
+	for i in _foe.types.size():
+		if i != brain and not i in thr and Defs.family(_foe.types[i]) != "reactor":
+			kept[i] = _foe.hp[i]
+			_foe.set_module_hp.rpc(i, 0.0)
+	await _wait(1.5)
+	await still.call("63_the_hull_missing")
+	for i in kept:
+		_foe.set_module_hp.rpc(i, kept[i])
+	arena._put_on_foot(1, _foe.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm")))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	await still.call("64_ready")
+	arena.request_sit()
+	await _wait(4.0)
+	await still.call("65_taking_it")
+	if arena._captures.has(1):
+		arena._captures[1].t = Defs.CAPTURE_HOLD - 2.0
+	for i in 200:
+		if _foe.alive:
+			break
+		await _wait(0.05)
+	await _wait(0.6)
+	await still.call("66_colours_running_out")
+	await _wait(3.0)
+	await still.call("67_yours")
+	_press("up", true)
+	await _wait(5.0)
+
+
+## Where a body can stand and work part i.
+func _doorway(i: int) -> Vector3:
+	for t in ShipInterior.tiles(_foe):
+		for d in ShipInterior.FLAT:
+			var p: Vector3 = ShipInterior.tile_center(t) + Vector3(d) * 0.6
+			if ShipInterior.can_stand(_foe, p) and ShipInterior.in_reach(_foe, p, i) and i in ShipInterior.tiles(_foe).get(t + d, []) and ShipInterior.links(_foe).has(Doorways.key(t, t + d)):
+				return p
+	return ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
 
 
 ## Cost of six wrecks in view: the same six ships as wrecks, alive, and gone.

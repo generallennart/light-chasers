@@ -87,6 +87,94 @@ static func aboard(arena: Node, s: Node) -> Array:
 	return arena.crew.keys().filter(func(p): return arena.crew[p].get("dead", 0.0) <= 0.0 and arena.crew[p].walk == s.ship_id)
 
 
+# --- Making it fly again (step 2) ---------------------------------------------
+
+const MEND_OTHERS := 0.5   # repair speed of anyone but its builders, until it is theirs
+const WORKS := 0.5         # a rebuilt cockpit or thruster counts from this health
+const HULL_LINE := 0.35    # below this a living ship dies (combat_ship._check_destroyed)
+
+
+static func mend_rate(s: Node, team: int) -> float:
+	return MEND_OTHERS if is_wreck(s) and team != int(s.get_meta("built_by", s.team)) else 1.0
+
+
+## The first thing between you and this wreck: [] = take it; else [what, the
+## part to work on or -1]. what: hot, cockpit, thruster, hull.
+static func needs(s: Node) -> Array:
+	if s.wreck > 0.0:
+		return ["hot", -1]
+	for want in [["cockpit", Defs.BRAINS], ["thruster", ["thruster"]]]:
+		var best := -1
+		var best_f := -1.0
+		for i in s.types.size():
+			if Defs.family(s.types[i]) in want[1]:
+				var f: float = 0.0 if s.ghost[i] else s.hp[i] / maxf(s.max_hp[i], 1.0)
+				if f > best_f:
+					best = i
+					best_f = f
+		if best >= 0 and best_f < WORKS:
+			return [want[0], best]
+	if s.health_fraction() < HULL_LINE:
+		return ["hull", -1]
+	return []
+
+
+## One line, only the first thing missing. "" while the reactor runs hot (the
+## plate says that) and for a ship.
+static func take_line(s: Node, team: int) -> String:
+	if not is_wreck(s) or s.wreck > 0.0:
+		return ""
+	var n := needs(s)
+	if n.is_empty():
+		return "READY TO TAKE: go to the %s, press {man}" % Clarity.brain_word(s)
+	if n[0] == "hull":
+		return "TO TAKE IT: mend the hull, %d%% of %d%%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
+	var part: String = "the " + Clarity.brain_word(s) if n[0] == "cockpit" else "a THRUSTER"
+	var i: int = n[1]
+	if s.ghost[i] and Economy.current and not Economy.current.can_rebuild(s, i, team):
+		var bill := []
+		var cost: Dictionary = Economy.current.rebuild_cost(s, i, team)
+		for m in cost:
+			bill.append("%d %s" % [ceili(cost[m]), EconDefs.MATERIALS[m].name])
+		return "TO TAKE IT: %s needs %s" % [part, ", ".join(bill)]
+	if s.part_gone(i) and s.battle_left > 0.0:
+		return "TO TAKE IT: rebuild %s after the fight (calm in %d s)" % [part, ceili(s.battle_left)]
+	return "TO TAKE IT: rebuild " + part
+
+
+## Host: the hold at the cockpit is done. It is a living ship again, with no
+## shields and empty guns; who owns it is the caller's business.
+static func revive(arena: Node, s: Node) -> void:
+	s.wreck = -1.0
+	s.alive = true
+	for k in ["wreck_born", "foe_hit_team", "last_harm"]:
+		s.remove_meta(k)
+	for i in s.types.size():
+		var def: Dictionary = Defs.MODULES[s.types[i]]
+		if def.has("weapon"):
+			s.cooldown[i] = Defs.WEAPONS[def.weapon].charge * (Defs.HELM_COOLDOWN_MULT if s.seat_of[i] == "helm" else 1.0)
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = 0.0
+	s.shield_hp = 0.0
+	s.velocity = Vector3.ZERO
+	arena._first_hit.erase(s.ship_id)
+	for p in aboard(arena, s):
+		arena.crew[p].erase("suit")
+
+
+## Every peer: its light goes out and the colours run from the cockpit.
+static func recolour(s: Node) -> void:
+	s.wreck = -1.0
+	s.alive = true
+	if s._hulk == null:
+		return
+	var from := Vector3.ZERO
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			from = s.cell_pos(i)
+	s._hulk.take_off(from)
+
+
 ## Host, per wreck and tick.
 static func step(arena: Node, s: Node, delta: float) -> void:
 	# One write: each one walks through every part of the ship.
@@ -94,6 +182,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 	# Perf: with nobody aboard its air may take bigger steps (six Vanguard
 	# wrecks cost as much as six living ships before).
 	var empty := aboard(arena, s).is_empty()
+	s.battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - s.last_hit))
 	Hazards.step(s, delta, arena, EMPTY_AIR if empty else 0.05)
 	if (Engine.get_physics_frames() + s.ship_id) % (30 if empty else 3) == 0:
 		s.pack_interior()

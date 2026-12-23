@@ -1007,6 +1007,11 @@ func crew_aboard_of(s: Node, team := -1) -> int:
 	return n
 
 
+## Living crew of any team but `team` aboard ship s.
+func others_aboard(s: Node, team: int) -> int:
+	return crew.values().filter(func(c): return c.team != team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id)).size()
+
+
 ## Living crew of any OTHER team aboard ship s.
 func boarders_aboard(s: Node) -> int:
 	var n := 0
@@ -1040,6 +1045,13 @@ func _update_bots_gone(s: Node) -> void:
 
 ## Why ship s cannot be taken by `team` now ("" = it can).
 func capture_block(s: Node, team: int) -> String:
+	if Hulk.is_wreck(s):
+		# Route A: anyone may, its old owners too, once it can fly.
+		if s.wreck > 0.0:
+			return "REACTOR RUNNING HOT: shut it down first"
+		if others_aboard(s, team) > 0:
+			return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
+		return Hulk.take_line(s, team) if not Hulk.needs(s).is_empty() else ""
 	if s == null or not s.alive or s.team == team or s.design.get("base", false):
 		return "no"
 	if crew_aboard_of(s) > 0:
@@ -1218,7 +1230,7 @@ func _start_capture(peer: int, s: Node) -> void:
 	_captures[peer] = {"ship": s.ship_id, "t": 0.0}
 	c["capture"] = {"ship": s.ship_id, "need": Defs.CAPTURE_HOLD}
 	log_event("capture_start", {"peer": peer, "ship": s.display_name()})
-	_warn_team(s.team, "ALARM", "an enemy is in your %s's %s. It is theirs in %d s unless you get aboard" % [s.display_name(), Clarity.brain_word(s), ceili(Defs.CAPTURE_HOLD)])
+	if s.team != c.team: _warn_team(s.team, "ALARM", "an enemy is in your %s's %s. It is theirs in %d s unless you get aboard" % [s.display_name(), Clarity.brain_word(s), ceili(Defs.CAPTURE_HOLD)])
 	_sync_crew.rpc(crew)
 
 
@@ -1232,7 +1244,7 @@ func _stop_capture(peer: int, why: String, owners := "") -> void:
 		if why != "":
 			notify_peer(peer, why)
 		var s = ships.get(int(k.ship)) if k != null else null
-		if s != null and owners != "":
+		if s != null and owners != "" and not Hulk.is_wreck(s) and s.alive:
 			_warn_team(s.team, "TAKE STOPPED", owners % s.display_name())
 		log_event("capture_stopped", {"peer": peer, "why": why})
 		_sync_crew.rpc(crew)
@@ -1243,10 +1255,10 @@ func _step_captures(delta: float) -> void:
 		var k: Dictionary = _captures[peer]
 		var c = crew.get(peer)
 		var s = ships.get(k.ship)
-		if c == null or c.get("dead", 0.0) > 0.0 or s == null or not s.alive or c.walk != k.ship or not avatar_pos.has(peer):
+		if c == null or c.get("dead", 0.0) > 0.0 or s == null or not (s.alive or Hulk.is_wreck(s)) or c.walk != k.ship or not avatar_pos.has(peer):
 			_stop_capture(peer, "", "the enemy in your %s is gone. It is still yours")
 			continue
-		if s.team == c.team:
+		if s.team == c.team and s.alive:
 			_stop_capture(peer, "")   # a teammate took it already
 			continue
 		var at := Interior.tile_center(Interior.seat_tile(s, "helm"))
@@ -1256,7 +1268,9 @@ func _step_captures(delta: float) -> void:
 			continue
 		var why := capture_block(s, c.team)
 		if why != "":
-			if crew_aboard_of(s) > 0:
+			if Hulk.is_wreck(s):
+				_stop_capture(peer, "TAKE STOPPED: " + ("another team is aboard. Kill them, then press {man} again" if others_aboard(s, c.team) > 0 else Hulk.take_line(s, c.team)))
+			elif crew_aboard_of(s) > 0:
 				var how := "came back aboard"
 				for q in crew:
 					if crew[q].team == s.team and crew[q].walk == s.ship_id and _time - float(crew[q].get("woke", -100.0)) < 3.0:
@@ -1275,13 +1289,17 @@ func _capture_ship(s: Node, peer: int) -> void:
 	var team: int = crew[peer].team
 	var old: int = s.team
 	var name: String = s.display_name()
+	var was_wreck := Hulk.is_wreck(s)
+	if was_wreck:
+		Hulk.revive(self, s)
 	for p in _captures.keys():
 		if int(_captures[p].ship) == s.ship_id:
 			_captures.erase(p)
 			crew[p].erase("capture")
 	# Its old fleet slot is lost like a destroyed ship (no refund, G 7 Dec):
 	# a skirmish rebuilds it for the old team as it would a wreck.
-	if not economy and not match_rules and not tutorial and not s.has_meta("lab_crew"):
+	# (A wreck's slot was queued when it died.)
+	if not was_wreck and not economy and not match_rules and not tutorial and not s.has_meta("lab_crew"):
 		_rebuild_queue.append({"team": old, "design": s.design_name, "slot": s.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	s.set_meta("slot", -1)
 	s.remove_meta("bots_gone")
@@ -1292,15 +1310,25 @@ func _capture_ship(s: Node, peer: int) -> void:
 	s.locked_doors = {}
 	if economy:
 		# Economy's side (cargo stays, value logs, spares/parked, both teams told).
-		economy.capture(s, team)
+		economy.capture(s, team, "wreck" if was_wreck else "captured")
+	elif old == team:
+		_warn_team(team, "SHIP BACK", "%s flies for you again. Broken parts still need repairs" % name)
 	else:
 		_ship_team.rpc(s.ship_id, team)
 		log_event("ship_captured", {"ship": name, "from": old, "to": team, "why": "captured"})
 		_warn_team(team, "CAPTURED", "%s is ours now. Broken parts still need repairs" % name)
 		_warn_team(old, "SHIP LOST", "%s was taken from you by %s" % [name, Clarity.TEAM_NAMES[team % 4]])
+	if was_wreck:
+		_wreck_taken.rpc(s.ship_id)
 	_put_in_seat(peer, s.ship_id, "helm")
 	crew[peer]["home"] = -1
 	_sync_crew.rpc(crew)
+
+
+@rpc("authority", "call_local", "reliable")
+func _wreck_taken(ship_id: int) -> void:
+	if ships.has(ship_id):
+		Hulk.recolour(ships[ship_id])
 
 
 ## A ship changes hands (capture). Everyone repaints it (same as a claimed find).
@@ -1555,7 +1583,9 @@ func request_sit() -> void:
 	if economy and economy.finds and economy.finds.is_find(s) and seat == "helm":
 		economy.finds.claim(s, c.team)
 	if s.wreck >= 0.0:
-		return   # nobody flies a wreck; taking it comes with the rebuild
+		if seat == "helm":
+			_start_capture(peer, s)   # nobody flies a wreck, but it can be taken
+		return
 	if s.team != c.team:
 		if seat == "helm":
 			_start_capture(peer, s)
@@ -1659,7 +1689,7 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if ours and ShipSystems.crew_work(s, local, delta):
 		return
 	if ours:
-		s.heal_module(module, Defs.REPAIR_RATE * delta, c.team)
+		s.heal_module(module, Defs.REPAIR_RATE * delta * Hulk.mend_rate(s, c.team), c.team)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
 
@@ -4903,6 +4933,147 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 ## Capture route B guard (specs/capture-rules.md): no take while an owner
 ## crewman lives aboard; the wipe sends the seat bots away; no respawn into a
 ## boarded ship; the cockpit hold flips the team and seats the captor.
+## Every preset, its cockpit shot away: from its hatch or the hole you can walk
+## to a spot where the reactor, and one where the lost cockpit, is in reach.
+func _crew_test_wreck_reach(fails: Array, kill: Callable) -> void:
+	var bad := []
+	for dn in DesignLib.names():
+		if DesignLib.get_design(dn).get("base", false):
+			continue
+		var w: Node = kill.call(dn, Defs.BRAINS, 600.0)
+		if w.wreck < 0.0:
+			continue   # nothing to take: its reactor went too
+		var seen := {}
+		for k in w.doors:
+			if Interior.is_hatch(k) and Interior.walkable(w, Vector3i(k.x, k.y, k.z)):
+				seen.merge(Interior.reachable(w, Vector3i(k.x, k.y, k.z)))
+		for h: Vector3i in Interior.severed_tiles(w):
+			for d in Interior.FLAT:
+				if Interior.walkable(w, h + d):
+					seen.merge(Interior.reachable(w, h + d))
+		for i in w.types.size():
+			var fam := Defs.family(w.types[i])
+			if not (fam == "reactor" or fam in Defs.BRAINS):
+				continue
+			var ok := false
+			for t in seen:
+				for d in [Vector3i.ZERO] + Interior.FLAT:
+					var p: Vector3 = Interior.tile_center(t) + Vector3(d) * 0.6
+					ok = ok or (Interior.can_stand(w, p) and Interior.in_reach(w, p, i))
+			if not ok:
+				bad.append("%s's %s" % [dn, w.types[i]])
+		Hulk.scrap(self, w)
+	if not bad.is_empty():
+		fails.append("wreck: cannot be reached from any way in: %s" % ", ".join(bad))
+
+
+## Wrecks, step 2: mend one until it can fly, and take it at its cockpit. Each
+## thing it needs blocks the take alone.
+func _crew_test_take_wreck(fails: Array, w: Node) -> void:
+	var mine: int = crew[1].team
+	var old: int = w.team
+	var id: int = w.ship_id
+	var brain := -1
+	var thrusters := []
+	for i in w.types.size():
+		w.ghost[i] = 0
+		w.hp[i] = w.max_hp[i]
+		if Defs.family(w.types[i]) in Defs.BRAINS:
+			brain = i
+		elif Defs.family(w.types[i]) == "thruster":
+			thrusters.append(i)
+	crew[1].dead = 0.0
+	crew[1].hp = Defs.CREW_HP
+	_put_on_foot(1, id, Interior.tile_center(Interior.seat_tile(w, "helm")))
+	var blocked := func(what: String, says: String) -> void:
+		var line := Hulk.take_line(w, mine)
+		request_sit()
+		if _captures.has(1):
+			fails.append("wreck take: started with %s" % what)
+			_captures.erase(1)
+			crew[1].erase("capture")
+		if says != "" and not says in line:
+			fails.append("wreck take: with %s the line reads '%s'" % [what, line])
+	w.wreck = 5.0
+	blocked.call("the reactor running hot", "")
+	w.wreck = 0.0
+	w.hp[brain] = w.max_hp[brain] * 0.4
+	blocked.call("a cockpit at 40 %", "rebuild the " + Clarity.brain_word(w))
+	# R beside it mends the cockpit, not whatever is worse next to it.
+	for i in w.types.size():
+		if i != brain:
+			w.hp[i] *= 0.2
+	if Interior.work_target(w, Interior.tile_center(Interior.seat_tile(w, "helm")), Hulk.ours(w, mine)) != brain:
+		fails.append("wreck take: R at the cockpit mends something else first")
+	for i in w.types.size():
+		if i != brain:
+			w.hp[i] = w.max_hp[i]
+	w.hp[brain] = w.max_hp[brain]
+	for i in thrusters:
+		w.hp[i] = w.max_hp[i] * 0.4
+	blocked.call("no thruster past half", "rebuild a THRUSTER")
+	w.hp[thrusters[0]] = w.max_hp[thrusters[0]]
+	var kept := []
+	for i in w.types.size():
+		if i != brain and i != thrusters[0] and Defs.family(w.types[i]) != "reactor":
+			kept.append(i)
+			w.hp[i] = 0.0
+	if w.health_fraction() < Hulk.HULL_LINE:
+		blocked.call("a hull under the line", "mend the hull")
+	else:
+		fails.append("wreck take: the guard's hull is not under the line")
+	for i in kept:
+		w.hp[i] = w.max_hp[i]
+	crew[9102] = {"team": old, "ship": 0, "seat": "", "walk": id, "hp": 1.0, "dead": 0.0, "carry": 0, "item": {}}
+	blocked.call("one of its old crew aboard", "READY TO TAKE")
+	crew[9102].dead = 5.0
+	# Strangers mend at half speed, its builders at full.
+	if Hulk.mend_rate(w, mine) != 0.5 or Hulk.mend_rate(w, old) != 1.0:
+		fails.append("wreck take: mending speed %.2f for strangers, %.2f for builders" % [Hulk.mend_rate(w, mine), Hulk.mend_rate(w, old)])
+	request_sit()
+	if not _captures.has(1):
+		fails.append("wreck take: could not start (%s)" % capture_block(w, mine))
+	for i in 60 * 5:
+		_step_captures(1.0 / 60.0)
+	crew[9102].dead = 0.0
+	_step_captures(1.0 / 60.0)
+	if _captures.has(1):
+		fails.append("wreck take: went on with another team aboard")
+	crew[9102].dead = 5.0
+	request_sit()
+	var waiting: int = _rebuild_queue.size()
+	for i in int(60 * (Defs.CAPTURE_HOLD + 0.5)):
+		_step_captures(1.0 / 60.0)
+	if not w.alive or w.wreck >= 0.0 or w.team != mine:
+		fails.append("wreck take: after the hold alive %s, clock %.1f, team %d" % [w.alive, w.wreck, w.team])
+		crew.erase(9102)
+		return
+	if crew[1].ship != id or crew[1].seat != "helm":
+		fails.append("wreck take: the captor is not in the cockpit")
+	if _rebuild_queue.size() != waiting:
+		fails.append("wreck take: its old team was given a second replacement")
+	if w.shield_hp > 0.0 or w.battle_left > 0.0 and w.cooldown.max() <= 0.0:
+		fails.append("wreck take: it starts with shields or loaded guns")
+	if Hulk.mend_rate(w, mine) != 1.0:
+		fails.append("wreck take: its new owners still mend at half speed")
+	# It is a ship: it lives on, flies and shoots.
+	for i in 60:
+		w.simulate(1.0 / 60.0, self)
+		w._check_destroyed(self)
+	if not w.alive or w.count_alive("thruster") == 0:
+		fails.append("wreck take: it died again within a second")
+	# Its old crew may take it back after the next kill.
+	w._hurt(brain, 99999.0, self)
+	w._check_destroyed(self)
+	if w.wreck <= 0.0:
+		fails.append("wreck take: killed again it leaves no wreck")
+	crew.erase(9102)
+	w.team = old
+	crew[1].ship = 0
+	crew[1].seat = ""
+	w.wreck = 0.0
+
+
 ## Wrecks (Hulk, capture route A step 1): which deaths leave one, the reactor's
 ## clock, shutting it down, suit air, and what ends it.
 func _crew_test_wrecks(fails: Array) -> void:
@@ -5005,6 +5176,10 @@ func _crew_test_wrecks(fails: Array) -> void:
 	for o in many:
 		if o.wreck >= 0.0:
 			Hulk.scrap(self, o)
+	var t: Node = kill.call("Ranger", Defs.BRAINS, 600.0)
+	_crew_test_take_wreck(fails, t)
+	Hulk.scrap(self, t)
+	_crew_test_wreck_reach(fails, kill)
 	crew[1].dead = 0.0
 	crew[1].hp = Defs.CREW_HP
 

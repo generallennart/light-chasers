@@ -568,6 +568,10 @@ static func near_cell_point(s: Node, i: int, local: Vector3) -> Vector3:
 const REPAIRED_FRAC := 0.995
 
 static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := false) -> int:
+	if friendly and s.wreck == 0.0:
+		var need := Hulk.needs(s)   # aboard a wreck: what stands between you and it first
+		if need.size() == 2 and need[1] >= 0 and in_reach(s, local, need[1]):
+			return need[1]
 	var best := -1
 	var best_score := INF
 	for i in s.cells.size():

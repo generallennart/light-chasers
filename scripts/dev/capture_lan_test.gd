@@ -104,12 +104,50 @@ func _host() -> void:
 			s._hurt(i, 99999.0, arena)
 			s.ghost[i] = 1
 		arena.economy._rebuild_paid[Vector2i(id, lost[0])] = true
+		await _wait(4.0)
+	# Step 2: only the cockpit is missing now; the client mends it and takes it.
+	s.last_hit = -100.0   # the calm after a fight has its own guard
+	for i in s.types.size():
+		if not Defs.family(s.types[i]) in Defs.BRAINS:
+			s.set_module_hp.rpc(i, s.max_hp[i])
+	arena.crew[1].dead = 5.0
+	arena._put_on_foot(foe, id, _doorway(s, _brain(s)))   # the room itself has no floor now
+	arena._sync_crew.rpc(arena.crew)
+	var theirs: int = arena.crew[foe].team
+	if s.team == theirs:   # it was theirs when it died: its first team took it back
+		s.set_meta("built_by", 1 - theirs)
+	if arena.economy:
+		await _wait(6.0)
+		for m in ["ferrite", "volatiles"]:
+			print("CAPTURE host puts %d %s into the wreck's hold" % [arena.economy.store().put(s, m, 90.0), m])
+	if not await _until(func(): return Hulk.needs(s).is_empty(), 60.0):
+		await _end("the client did not mend the cockpit (%s)" % Hulk.take_line(s, theirs))
+		return
+	arena._put_on_foot(foe, id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	arena._sync_crew.rpc(arena.crew)
+	if not await _until(func(): return is_instance_valid(s) and s.alive and s.wreck < 0.0, Defs.CAPTURE_HOLD + 40.0):
+		await _end("the client did not mend and take the wreck (%s)" % Hulk.take_line(s, theirs))
+		return
 	await _wait(2.0)
-	await _end("" if is_instance_valid(s) and s.wreck == 0.0 else "the safe wreck did not stay")
+	await _end("" if s.alive and s.team == theirs and arena.crew[foe].ship == id else "the taken wreck did not stay theirs")
 
 
 func _thrusters(s: Node) -> Array:
 	return range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "thruster")
+
+
+func _brain(s: Node) -> int:
+	return range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in Defs.BRAINS)[0]
+
+
+## Where a body can stand and work part i.
+func _doorway(s: Node, i: int) -> Vector3:
+	for t in Interior.tiles(s):
+		for d in Interior.FLAT:
+			var p: Vector3 = Interior.tile_center(t) + Vector3(d) * 0.6
+			if Interior.can_stand(s, p) and Interior.in_reach(s, p, i):
+				return p
+	return Interior.tile_center(Interior.seat_tile(s, "helm"))
 
 
 func _reactor(s: Node) -> int:
@@ -182,4 +220,38 @@ func _client() -> void:
 			await _end("an unpaid part reads as payable with nothing in range")
 			return
 		print("CAPTURE paid list seen by the client (wreck's hold: %d Ferrite)" % hold)
+	# Mend its cockpit (hold R), then F, as a player would.
+	var brain := _brain(w)
+	var here := func() -> Vector3: return arena.avatar_pos.get(me, [0, Vector3.ZERO])[1]
+	if not await _until(func(): return w.hp[brain] <= 0.0 and w.health_fraction() > 0.5 and arena.crew[me].walk == id and Interior.in_reach(w, here.call(), brain), 25.0):
+		await _end("not at its broken cockpit")
+		return
+	if arena.economy:   # first it says what it costs, the host then fills the hold
+		var bill := Hulk.take_line(w, mine)
+		if not "needs" in bill or not "Ferrite" in bill:
+			await _end("nothing to pay with, and the line reads '%s'" % bill)
+			return
+		print("CAPTURE line without material: %s" % bill)
+		await _until(func(): return not "needs" in Hulk.take_line(w, mine), 20.0)
+	var said := Hulk.take_line(w, mine)
+	if not said.begins_with("TO TAKE IT: rebuild the"):
+		await _end("the line at a broken cockpit reads '%s'" % said)
+		return
+	var t0 := Time.get_ticks_msec()
+	if not await _until(func():
+		arena.work.rpc_id(1, id, brain, 0.1)
+		return Hulk.take_line(w, mine).begins_with("READY"), 40.0):
+		await _end("mending the cockpit did not make it ready (%s, %d of %d)" % [Hulk.take_line(w, mine), w.hp[brain], w.max_hp[brain]])
+		return
+	print("CAPTURE cockpit mended in %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
+	if not await _until(func(): return arena.nearest_free_seat(w, here.call()) == "helm", 5.0):
+		await _end("no seat in the mended cockpit")
+		return
+	arena.request_sit.rpc_id(1)
+	if not await _until(func(): return arena.crew[me].has("capture"), 3.0):
+		await _end("the take of the wreck did not start")
+		return
+	if not await _until(func(): return w.alive and w.wreck < 0.0 and w._hulk == null and arena.crew[me].seat == "helm", Defs.CAPTURE_HOLD + 8.0):
+		await _end("the mended wreck is not a ship here (alive %s, clock %.1f, seat '%s')" % [w.alive, w.wreck, arena.crew[me].seat])
+		return
 	await _end("")

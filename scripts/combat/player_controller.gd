@@ -1526,7 +1526,7 @@ func _walk(ship: Node, delta: float) -> void:
 	else:
 		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw, job)
 		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw, job]
-	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1), _my().get("carry", 0) > 0)
+	var target: int = Interior.work_target(ship, _walk_pos, Hulk.ours(ship, int(_my().get("team", -1))), _my().get("carry", 0) > 0)
 	# Working (R) or using (G) turns you to face the machine.
 	if (not _headless or bot_drive) and (key_down(Keybinds.key("fix")) or key_down(Keybinds.key("use"))):
 		var job_part: int = target if key_down(Keybinds.key("fix")) else (_crew_overlay.keys.get("use", -1) if _crew_overlay else -1)
@@ -1599,7 +1599,7 @@ func _man_here() -> bool:
 	if ws == null:
 		return false
 	var st: String = arena.nearest_free_seat(ws, _walk_pos)
-	if st == "" or (ws.team != _my().get("team", -1) and st != "helm"):
+	if st == "" or ((ws.team != _my().get("team", -1) or ws.wreck >= 0.0) and st != "helm"):
 		return false   # on an enemy ship only its cockpit (capture, route B)
 	if Interior.climb(ws, _walk_pos, 1) == _walk_pos:
 		return true   # no ladder up here
@@ -2014,6 +2014,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 		hz = Hazards.near_label(ship, _walk_pos, other_d, facing)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
+	if hulk:
+		# Aboard a wreck: the one thing between you and the ship (Hulk.needs).
+		var tl := Hulk.take_line(ship, int(me.team))
+		if tl != "" and not me.has("capture"):
+			var at_helm: bool = arena.nearest_free_seat(ship, _walk_pos) == "helm"
+			lines.append("{man}: take the %s (%d s)" % [ship.display_name(), roundi(Defs.CAPTURE_HOLD)] if at_helm and Hulk.needs(ship).is_empty() else tl)
 	if friendly and not hulk:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
