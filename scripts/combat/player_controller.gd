@@ -1040,8 +1040,11 @@ func _station_alerts() -> void:
 			# The broken thing is the station, not the person: "GUN 1", and the
 			# pilot room by its own name (matches the volley strip; audit 2).
 			var nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
-			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
-				else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
+			# Why the array is gone is said once; the strip below says the station
+			# is broken anyway (QA r21: this line hid the reason from its gunner).
+			if not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
+				_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
+					else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
 	_loss_alerts(sh)
 
