@@ -83,7 +83,7 @@ func _go() -> void:
 		var t0: float = Time.get_ticks_msec() / 1000.0
 		var k := 0.0
 		while k < 1.0:
-			k += get_process_delta_time() / 20.0
+			k += get_process_delta_time() / 26.0
 			var e := smoothstep(0.0, 1.0, k)
 			var b := _pair()
 			# In along a lane, past the bowl, out over the arm's first turn.
@@ -92,6 +92,9 @@ func _go() -> void:
 			await get_tree().process_frame
 		print("WIND FILM done ", t0)
 		get_tree().quit()
+		return
+	if "--wind-perf" in OS.get_cmdline_user_args():
+		await _perf()
 		return
 	for n in names:
 		_hud(n.begins_with("play"))
@@ -132,3 +135,31 @@ func _hud(on: bool) -> void:
 	for l in get_tree().root.find_children("*", "Label3D", true, false):
 		(l as Label3D).visible = on
 	_s.visible = on
+
+
+## --wind-perf: the frame with and without the dust arm, Low and High. Ratios
+## only mean something on the machine that printed the adapter's name.
+func _perf() -> void:
+	print("WIND PERF on ", RenderingServer.get_video_adapter_name())
+	var arm: MeshInstance3D = get_tree().root.find_child("Arm", true, false)
+	var spots := {"gate": [(_sys.jumps.values()[0] as Vector3) * 0.985, Vector3.ZERO], "lane": [_spot(2.2, 0.5), _spot(3.0, 0.5)],
+		"wall": [_spot(4.2, 0.5), Vector3.ZERO], "inside": [_spot(2.6, 1.0), _spot(3.2, 1.0)]}
+	for lv in [Quality.LOW, Quality.HIGH]:
+		Quality.set_level(lv)
+		(arm.material_override as ShaderMaterial).set_shader_parameter("steps", 26 if Quality.low() else 44)
+		(arm.material_override as ShaderMaterial).set_shader_parameter("fine", 0 if Quality.low() else 1)
+		for n in spots:
+			_aim(spots[n][0] + Vector3(0, 300, 0), spots[n][1], true)
+			await get_tree().create_timer(2.0).timeout
+			var ms: Array = []
+			for on in [true, false]:
+				arm.layers = Clarity.LAYER_FAR if on else 0
+				for i in 3:
+					await get_tree().process_frame
+				var t0 := Time.get_ticks_usec()
+				for i in 14:
+					await get_tree().process_frame
+				ms.append((Time.get_ticks_usec() - t0) / 14000.0)
+			arm.layers = Clarity.LAYER_FAR
+			print("WIND PERF %s %s: %.0f ms with the arm, %.0f without (%+.0f %%)" % [Quality.NAMES[lv], n, ms[0], ms[1], (ms[0] / ms[1] - 1.0) * 100.0])
+	get_tree().quit()

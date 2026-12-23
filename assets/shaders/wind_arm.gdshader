@@ -21,7 +21,7 @@ uniform int hole_n = 0;
 uniform vec4 holes[6];           // x, z, half width, length toward the centre
 uniform vec4 stars[2];           // the pair: place, radius
 uniform vec3 hot : source_color = vec3(1.0, 0.66, 0.34);
-uniform vec3 cold : source_color = vec3(0.60, 0.36, 0.22);
+uniform vec3 cold : source_color = vec3(0.70, 0.42, 0.26);
 uniform float thick = 0.00042;   // optical depth per metre of full dust
 uniform int steps = 44;
 uniform int fine = 1;
@@ -35,7 +35,7 @@ uniform sampler3D noise_tex : repeat_enable, filter_linear;
 const float TAU_ = 6.2831853;
 const float FRAY = 1.12;          // the frayed edge ends here (half thicknesses)
 const float BULGE = 2600.0;      // and its billows (m)
-const float TOP = 1.0;           // the same for the ragged top and foot (half heights)
+const float TOP = 0.84;          // the highest crests (half heights); ships are turned back at 0.8
 
 varying vec3 wpos;
 varying vec3 origin;
@@ -114,7 +114,7 @@ void fragment() {
 	float hz = sqrt(a);
 	float acc = 0.0;
 	vec3 col = vec3(0.0);
-	float jit = tn(d * 140.0).g * 0.6 + tn(d * 37.0).b * 0.4;
+	float jit = tn(d * 31.0).g * 0.5 + tn(d * 11.0).b * 0.5;
 	bool fresh = true;
 	int taken = 0;   // samples in the dust; strides over clear lanes are nearly free
 	for (int i = 0; i < 220; i++) {
@@ -137,8 +137,20 @@ void fragment() {
 		}
 		// A ray running along the arm takes longer strides than one across it.
 		float across = abs(dot(d.xz, p.xz)) / max(rho, 1.0);
-		float dt = clamp(s.y * 0.24 / max(across, 0.4), 450.0, 3600.0);
-		if (fresh) { t += dt * jit * 0.5; fresh = false; p = o + d * t; s = arm(p.xz); }
+		float dt = clamp(s.y * 0.28 / max(across, 0.4), 450.0, 3600.0);
+		if (fresh) {
+			// Back to where the ray really entered: strides overshoot by a different
+			// amount from one column of pixels to the next, which drew seams.
+			vec2 b2 = p.xz - d.xz * 150.0;
+			vec3 s2 = arm(b2);
+			float before = abs(s2.x) - s2.y * FRAY - BULGE;
+			float rate = (before - out_d) / 150.0;
+			if (rate > 0.02 && out_d < 60.0) t -= clamp((60.0 - out_d) / rate, 0.0, 700.0 / hz);
+			t += dt * jit * 0.5;
+			fresh = false;
+			p = o + d * t;
+			s = arm(p.xz);
+		}
 		float seen = 2.0;   // distance to the nearest opening, in its radii
 		for (int k = 0; k < 6; k++) {
 			if (k >= hole_n) break;
@@ -146,7 +158,7 @@ void fragment() {
 			vec2 inward = -normalize(holes[k].xy);
 			seen = min(seen, length(h - inward * clamp(dot(h, inward), 0.0, holes[k].w)) / holes[k].z);
 		}
-		if (seen > 0.4 && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0) {
+		if (seen > 0.4 && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
 			float e = s.x / s.y;                    // -1 inner face, +1 outer face
 			float yk = p.y / arm_half_h;
 			// The pattern belongs to the dust: along the arm by when it was made,
@@ -168,11 +180,10 @@ void fragment() {
 			float body = 1.0 - smoothstep(edge - 350.0, edge + 450.0, abs(s.x));
 			// Top and foot: torn plumes, no ruled line.
 			vec4 pl = tn(vec3(q.x / 5200.0, q.y / 15000.0, q.z / 5200.0) + 7.0);
-			// Solid as high as a ship may fly (half of it), then torn crests, then a
-			// thin veil up to where the rule ends.
+			// Solid as high as a ship may fly (half of it), then torn crests.
 			float ay = abs(yk);
 			float crest = 0.5 + 0.3 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
-			body *= mix(1.0 - smoothstep(crest - 0.07, crest + 0.03, ay), 1.0 - smoothstep(0.85, 1.0, ay), 0.05);
+			body *= 1.0 - smoothstep(crest - 0.07, crest + 0.03, ay);
 			// Both ends of the arm come apart the same way.
 			body *= smoothstep(0.0, 1500.0, s.z - arm_r0 + 5000.0 * n1.b + 1500.0 * (n2.g - 0.5));
 			body *= 1.0 - smoothstep(0.0, 8000.0 * (0.25 + pl.b), s.z - arm_r1);
@@ -186,7 +197,7 @@ void fragment() {
 			// Light: from the pair, on the side that faces it, and through the dust.
 			float far_k = smoothstep(arm_r0, arm_r1, s.z);
 			float side = 0.5 - 0.5 * clamp(e * 1.15 + rag * 0.8, -1.0, 1.0);
-			float lit = mix(0.92, 0.66, sqrt(far_k)) * (0.72 + 0.6 * side * side) * (0.42 + 0.7 * clump) * mix(0.6, 1.3, billow);
+			float lit = mix(0.92, 1.0, sqrt(far_k)) * (0.72 + 0.6 * side * side) * (0.42 + 0.7 * clump) * mix(0.6, 1.3, billow);
 			if (al > 0.003) taken++;
 			if (t > at.x) al *= 1.0 - glare.x;
 			if (t > at.y) al *= 1.0 - glare.y;
