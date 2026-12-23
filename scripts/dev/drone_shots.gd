@@ -1,7 +1,7 @@
 extends Node
 ## Dev: stills of the drones out of a bay, from the real rules. Two storage
 ## rooms of the own ship become bays (no preset has one yet).
-## --drone-out instead shows the guard drone outside: 60, 150 and 300 m, with
+## --drone-out instead shows the guard drone outside: 25, 60 and 150 m, with
 ## missiles from ahead and from behind.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --drone-shots=DIR
 
@@ -155,24 +155,43 @@ func _out() -> void:
 		if arena.ships[id].team != s.team:
 			foe = arena.ships[id]
 	var bay: int = s.types.find("drones_guard")
-	BayDrones.start(arena, s, bay)
+	for i in s.types.size():   # the bay needs its Command Points: nobody else is aboard here
+		if Defs.MODULES[s.types[i]].has("weapon"):
+			s.hp[i] = 0.0
+	await _wait(0.5)
+	print("[drone] started: ", BayDrones.start(arena, s, bay))
+	arena.controller.set_process(false)
+	arena.controller.set_physics_process(false)
+	# The game draws the world in windows of its own; here the main picture does it.
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		n.visible = false
+	arena.controller._split.set_process(false)
+	for i in foe.types.size():   # it only stands there
+		if Defs.MODULES[foe.types[i]].has("weapon"):
+			foe.hp[i] = 0.0
 	var cam := Camera3D.new()
 	cam.far = 20000.0
 	arena.add_child(cam)
-	for far: float in [60.0, 150.0, 300.0]:
+	get_viewport().disable_3d = false
+	for far: float in [25.0, 60.0, 150.0]:
 		for side: float in [-1.0, 1.0]:
 			var from: Vector3 = s.global_position + Vector3(20, 0, 260.0 * side)
 			for k in 3:
 				arena.fire(foe, "rocket", from + Vector3(k * 6.0, 0, 0), (s.global_position - from).normalized() * 70.0, "gun1")
 			var t := 0.0
-			while t < 5.0:
+			var left := 0.0
+			while t < 6.0:
 				cam.make_current()
 				cam.global_position = s.global_position + Vector3(0.8, 0.45, 0.35 * side).normalized() * (s.radius + far)
 				cam.look_at(s.global_position)
 				await get_tree().process_frame
 				t += get_process_delta_time()
-				if s.house_drones.has(bay) and s.house_drones[bay].job == "shoot":
+				var now := 0.0
+				for id in arena._projectiles:
+					now += float(arena._projectiles[id].hp) if arena._projectiles[id].weapon == "rocket" else 0.0
+				if now < left:   # it has just hit one: the shot is in the picture
 					break
+				left = now
 			await _still("guard_%d_%s" % [int(far), "ahead" if side < 0.0 else "behind"])
 	print("[drone] guard left: ", s.house_drones.has(bay))
 	get_tree().quit(0)

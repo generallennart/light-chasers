@@ -4336,7 +4336,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 		return 0.0
 	if not drone.is_empty():
 		BayDrones.hurt(self, drone[0], drone[1], dmg, 0)
-		_tracer_fx.rpc(origin, at)
+		_tracer_fx.rpc(origin, at, spot != null)
 		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	var reach := maxf(burst, 0.5)
 	for id in _projectiles:
@@ -4352,7 +4352,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
 		eva_dies(suit, "outside_hit")
-	_tracer_fx.rpc(origin, at)
+	_tracer_fx.rpc(origin, at, spot != null)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
 
@@ -5281,8 +5281,10 @@ func _rumble_near(pos: Vector3, size: float) -> void:
 
 
 @rpc("authority", "call_local", "unreliable")
-func _tracer_fx(a: Vector3, b: Vector3) -> void:
+func _tracer_fx(a: Vector3, b: Vector3, from_drone := false) -> void:
 	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
+	if from_drone:   # small and out by itself: without a line nobody sees who shot
+		OutDrones.streak(_fx_root, a, b)
 
 
 func _flash(pos: Vector3, color: Color, size: float, time: float, spikes := 0.0) -> void:
