@@ -317,10 +317,68 @@ func _trade_test() -> void:
 					"a captured ship flips team with its cargo; old team logs it lost once (%d), new team captured" % int(dv))
 				econ.capture(v, 0)
 				_check(absf(econ.stats[1].get("lost", 0.0) - lost1 - dv) < 0.5, "capturing again by the same team changes nothing")
+				_wreck_checks(v)
 			_finish()
 
 
 # --- Loop test --------------------------------------------------------------------
+
+## Route A: ship w (built by team 1, flown by team 0) dies with its reactor
+## alive. Pay order, 1x for the builders and 1.5x for others, no material made.
+func _wreck_checks(w: Node) -> void:
+	var st: Node = econ.store()
+	var i := 0   # a part of one material: small holds are one room, one kind
+	while EconDefs.part_cost(w.types[i]).size() > 1:
+		i += 1
+	var cost := EconDefs.part_cost(w.types[i])
+	var lost0: float = econ.stats[0].get("lost", 0.0)
+	econ.ship_lost(w)
+	w.alive = false
+	w.wreck = 0.0
+	w.ghost[i] = 1
+	w.hp[i] = 0.0
+	var worth := EconDefs.value_of(cost)
+	_check(absf(EconDefs.value_of(econ.rebuild_cost(w, i, 1)) - worth) < 0.01 and absf(EconDefs.value_of(econ.rebuild_cost(w, i, 0)) - worth * EconDefs.CAPTURE_REBUILD_MULT) < 0.01,
+		"wreck: its builders pay the recipe for a part (%s), others 1.5x" % w.types[i])
+	# A helper ship of the takers alongside, and everything else out of range.
+	var h: Node = arena.ships[arena.spawn_design(0, "Gleaner", w.global_position + Vector3(0, 0, w.radius + 60.0), 0.0, 0, {}, econ.sys_of(w))]
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != w and o != h:
+			o.global_position += Vector3(0, 90000, 0)
+	for o in [w, h]:
+		for k in st.store(o.ship_id).keys():
+			st.take(o, k, 1e9)
+	var need: Dictionary = econ.rebuild_cost(w, i, 0)
+	_check(not econ.can_rebuild(w, i, 0) and not econ.allow_rebuild(w, i, 0), "wreck: nothing in range, nothing rebuilt")
+	var a: String = need.keys()[0]
+	st.put(w, a, float(cost[a]))   # enough for the builders, not for the takers
+	for m in need:
+		st.put(h, m, need[m] * 2.0)
+	var sum := func() -> float:
+		var v := 0.0
+		for m in need:
+			v += (st.count(w, m) + st.count(h, m)) * EconDefs.MATERIALS[m].value
+		return v
+	var had: float = sum.call()
+	_check(econ.can_rebuild(w, i, 0) and sum.call() == had, "wreck: asking pays nothing")
+	var ok: bool = econ.allow_rebuild(w, i, 0)
+	_check(ok and st.count(w, a) == 0.0 and absf(st.count(h, a) - (need[a] * 2.0 - (need[a] - float(cost[a])))) < 0.01
+			and absf(had - sum.call() - EconDefs.value_of(need)) < 0.01, "wreck: its own hold pays first, the ship alongside the rest (%d value)" % int(EconDefs.value_of(need)))
+	had = sum.call()
+	_check(econ.allow_rebuild(w, i, 1) and sum.call() == had, "wreck: a paid part stays paid, for the other team too")
+	w.ghost[i] = 0
+	w.hp[i] = w.max_hp[i]
+	w.alive = true
+	w.wreck = -1.0
+	econ.capture(w, 0, "wreck")
+	_check(absf(econ.stats[0].get("lost", 0.0) - lost0 - EconDefs.design_value(w.design)) < 0.5 and econ.stats[0].get("reclaimed", 0.0) > 0.0 and not w.has_meta("lost_logged"),
+		"wreck: owners taking it back log it lost once and reclaimed")
+	econ.ship_lost(w)
+	var lost1: float = econ.stats[0].get("lost", 0.0)
+	econ.capture(w, 1, "wreck")
+	_check(w.team == 1 and absf(econ.stats[0].get("lost", 0.0) - lost1) < 0.5, "wreck: another team taking it does not log the loss twice")
+
 
 func _econ_test() -> void:
 	var t: float = econ.time
