@@ -104,7 +104,7 @@ func _draw() -> void:
 	# --- Status, top left -------------------------------------------------------
 	var x := 18.0
 	var y := 14.0 + Clarity.top_reserved
-	var title: String = ("INSIDE  your " if info.friendly else "BOARDING  enemy ") + ship.display_name()
+	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  enemy ")) + ship.display_name()
 	# Where exactly (G: the player always knows where they are).
 	var room := ShipInterior.room_here(ship, controller._walk_pos)
 	if room != "":
@@ -157,10 +157,11 @@ func _draw() -> void:
 		var hx := x + 182.0 if stack else x + 190.0 + 176.0
 		if hx + hw <= limit:
 			_text(Vector2(hx, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
-	var air: float = ship.oxygen / 100.0
+	var hulk: bool = ship.wreck >= 0.0   # you breathe your suit there
+	var air: float = Hulk.suit(controller.my()) / Eva.AIR_SECS if hulk else ship.oxygen / 100.0
 	if stack:
 		y += 20.0
-	_bar(Vector2(x if stack else x + 190.0, y), "AIR", air, Color("7fd0ff"), ship.oxygen < Hazards.O2_DANGER)
+	_bar(Vector2(x if stack else x + 190.0, y), "SUIT AIR" if hulk else "AIR", air, Color("7fd0ff"), air < 0.25 if hulk else ship.oxygen < Hazards.O2_DANGER)
 	y += 26.0
 	var here_t := ShipInterior.tile_of(controller._walk_pos)
 	_room_air = float(ship.air.get(here_t, 100.0)) if info.friendly else 100.0

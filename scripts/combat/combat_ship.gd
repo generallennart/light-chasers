@@ -47,6 +47,9 @@ var cooldown: PackedFloat32Array = []
 var shield_hp := 0.0
 var shield_max := 0.0
 var alive := true
+## A wreck people can go aboard (Hulk has the rules): -1 = no, > 0 = seconds
+## until its reactor blows, 0 = shut down and safe. Synced.
+var wreck := -1.0
 var aim_gun1 := Vector3.FORWARD
 var aim_control := Vector3.FORWARD   # control room aiming its linked guns (ControlLinks)
 ## Host, this tick: the control room fires its linked guns (ControlLinks).
@@ -752,7 +755,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1435,7 +1438,7 @@ static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
 
 func lock_ok(arena: Node) -> bool:
 	var t = arena.ships.get(target_id)
-	return t != null and t.alive and t.team != team and arena.same_system(self, t)
+	return Hulk.boardable(t, team) and arena.same_system(self, t)
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
@@ -1723,6 +1726,8 @@ func _unpack_charges() -> void:
 # --- Control (command points) ------------------------------------------------
 
 func is_online(i: int) -> bool:
+	if wreck >= 0.0:
+		return false
 	# Same as ShipSystems.disabled(), inlined: this runs thousands of times a second.
 	if i < online.size() and online[i] != 1:
 		return false

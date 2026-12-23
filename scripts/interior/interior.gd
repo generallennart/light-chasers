@@ -609,6 +609,10 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var arms_full: bool = c.get("carry", 0) >= Defs.CARRY_LOADS
 	var item: Dictionary = c.get("item", {})
 	var holding: String = item.get("kind", "")
+	if s.wreck >= 0.0:
+		# A wreck gives and takes nothing; its reactor can be shut down.
+		var r := Hulk.reactor_here(s, local) if s.wreck > 0.0 else -1
+		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE REACTOR"}
 	var econ: Storage = Storage.current
 	var order := []
 	var broken_sink := -1
@@ -1839,6 +1843,8 @@ var dev_off := {}
 
 ## A room without power: built, not broken, not online (ship bar "off").
 func room_off(i: int) -> bool:
+	if ship.wreck >= 0.0 and Defs.family(ship.types[i]) == "reactor":
+		return false   # the one thing still running aboard a wreck
 	return ship.hp[i] > 0.0 and (not ship.is_online(i) or dev_off.has(i))
 
 

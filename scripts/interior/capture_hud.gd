@@ -13,6 +13,8 @@ var _font: Font
 var _seen: Dictionary = {}   # taker peer -> local time their take was first seen
 var _t := 0.0
 
+var _hot: Node = null   # the wreck you are aboard, while its reactor runs away
+
 const PLATE_W := 560.0
 const PLATE_H := 96.0
 
@@ -32,7 +34,9 @@ func _process(delta: float) -> void:
 	for p in arena.crew:
 		if arena.crew[p].has("capture") and not _seen.has(p):
 			_seen[p] = _t
-	visible = not _seen.is_empty() and not Clarity.map_open
+	var here = arena.ships.get(int(controller.my().get("walk", 0)))
+	_hot = here if here != null and here.wreck > 0.0 else null
+	visible = not (_seen.is_empty() and _hot == null) and not Clarity.map_open
 	if visible:
 		queue_redraw()
 
@@ -54,6 +58,13 @@ func _draw() -> void:
 		if lines.end.x > (size_v.x - PLATE_W) / 2.0 - 12.0:
 			top = maxf(top, lines.end.y + 14.0)
 	var row := 0
+	if _hot != null:
+		# Aboard a wreck: the clock, and the two ways out of it.
+		var end: bool = _hot.wreck <= Hulk.WARN
+		_plate(Vector2(size_v.x / 2.0, top), "REACTOR BLOWS: GET OUT" if end else "REACTOR RUNNING HOT",
+			Keybinds.fmt("or hold {use} at the reactor for %d s to shut it down" % roundi(Hulk.SHUT)) if end else Keybinds.fmt("Hold {use} at the reactor for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT)),
+			_hot.wreck / Hulk.MELT, _hot.wreck, Color("d55e00"), end, 6)
+		row += 1
 	for p in _seen:
 		var cap: Dictionary = arena.crew[p].capture
 		var s = arena.ships.get(int(cap.get("ship", 0)))
@@ -101,7 +112,7 @@ static func owner_title(ship_name: String, team: int) -> String:
 
 ## A plate: dark, outlined, title, a bar that fills with the seconds left in
 ## big type at its end, and the line saying what stops it / what to do.
-func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, col: Color, alarm: bool) -> void:
+func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, col: Color, alarm: bool, ticks := ceili(Defs.CAPTURE_HOLD)) -> void:
 	var r := Rect2(c - Vector2(PLATE_W / 2.0, 0.0), Vector2(PLATE_W, PLATE_H))
 	Clarity.add_block(r)
 	draw_rect(r, Color(0.02, 0.03, 0.06, 0.88))
@@ -122,7 +133,7 @@ func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, co
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(frac, 0.0, 1.0), bar.size.y)), Color("fffbe8") if not alarm else col.lightened(0.25))
 	draw_rect(bar, Color(0.7, 0.72, 0.78), false, 1.5)
 	# Ticks: one per second, so the count reads without the number too.
-	var n := ceili(Defs.CAPTURE_HOLD)
+	var n := ticks
 	for k in range(1, n):
 		var x: float = bar.position.x + bar.size.x * float(k) / float(n)
 		draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), Color(0, 0, 0, 0.7), 1.5)

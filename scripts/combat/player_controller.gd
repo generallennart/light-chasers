@@ -550,7 +550,7 @@ func _ping_crosshair() -> void:
 	var hit_ship = null
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or not s.visible or not Clarity.here(s):
+		if not (s.alive or s.wreck >= 0.0) or not s.visible or not Clarity.here(s):
 			continue
 		var t: float = _ray_sphere(from, dir, s.global_position, s.radius)
 		if t > 0.0 and t < best_t:
@@ -597,7 +597,7 @@ func _lock_target() -> void:
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if s.team != me.team and s.alive and s.visible and arena.same_system(s, arena.ships[on_ship]):
+			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -614,7 +614,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != me.team and s.alive and s.visible and Clarity.here(s):
+		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -1189,7 +1189,7 @@ func _process(delta: float) -> void:
 		# Gun view: no empty "No target" window (gun_sight says what to do).
 		var me_s = arena.ships.get(_my().get("ship", 0))
 		var tg = arena.ships.get(me_s.target_id) if me_s else null
-		_target_view.visible = _target_view.visible and tg != null and tg.alive
+		_target_view.visible = _target_view.visible and tg != null and (tg.alive or tg.wreck >= 0.0)
 	# The target cards replace the target panel in the split views.
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
@@ -1633,7 +1633,7 @@ func _carry_miss(branch: String) -> void:
 
 func _on_own_hatch() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
-	return ws != null and ws.team == _my().get("team", -1) and Eva.hatch_here(ws, _walk_pos) != null
+	return ws != null and Hulk.ours(ws, int(_my().get("team", -1))) and Eva.hatch_here(ws, _walk_pos) != null
 
 
 func _eva_pos() -> Variant:
@@ -1847,7 +1847,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	# Taking an enemy ship at its cockpit (capture route B): a bar that fills
 	# over Defs.CAPTURE_HOLD (the host decides; this only shows it).
 	# (Taking a ship shows on the big plate only: capture_hud, vision r2.)
-	var friendly: bool = ship.team == me.get("team", -1)
+	var friendly: bool = Hulk.ours(ship, int(me.get("team", -1)))
 	if key_down(Keybinds.key("use")) and friendly:
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
 		var need: float = use.get("time", 0.0)
@@ -1858,7 +1858,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_t = 0.0
 			_hold_t += delta
 			var what: String = Interior.part_name(ship.types[use.module])
-			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what}.get(use.do, "USING")
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR"}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	_hold_key = ""
@@ -1884,9 +1884,9 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 func _key_targets(ship: Node, target: int) -> Dictionary:
 	var out := {}
 	var me := _my()
-	var friendly: bool = ship.team == me.get("team", -1)
+	var friendly: bool = Hulk.ours(ship, int(me.get("team", -1)))
 	if friendly:
-		var st: String = arena.nearest_free_seat(ship, _walk_pos)
+		var st: String = arena.nearest_free_seat(ship, _walk_pos) if ship.wreck < 0.0 else ""
 		if st != "":
 			var mods: Array = Interior.tiles(ship).get(Interior.seat_tile(ship, st), [])
 			if not mods.is_empty():
@@ -1979,7 +1979,8 @@ static func sabotage_why(s: Node, i: int) -> String:
 
 func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
-	var friendly: bool = ship.team == me.team
+	var friendly: bool = Hulk.ours(ship, me.team)
+	var hulk: bool = ship.wreck >= 0.0
 	# SIMPLE: only what you can act on right here; the rest is in F1 help.
 	var brief := Clarity.compact()
 	var lines := []
@@ -2013,7 +2014,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		hz = Hazards.near_label(ship, _walk_pos, other_d, facing)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
-	if friendly:
+	if friendly and not hulk:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
 			lines.append("{man}: fly the ship (%s)" % Clarity.brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
@@ -3096,7 +3097,9 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_lock_on = false
 		_set_heading_from(ship)
 		var gone = arena.ships.get(ship.target_id)
-		if gone == null or not gone.alive:
+		if gone != null and gone.wreck >= 0.0:
+			pass   # the news line names the wreck and its chance
+		elif gone == null or not gone.alive:
 			_show_notice("TARGET DESTROYED   (right click: lock the next one)")
 		else:
 			_show_notice("Lock lost: back to free flight (right click locks again)")

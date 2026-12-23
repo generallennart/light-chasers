@@ -914,7 +914,11 @@ func _guard_hud_audit(fails: Array) -> void:
 func _on_ship_destroyed(ship: Node) -> void:
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
 	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
-	_ship_death_fx.rpc(ship.ship_id, ship.global_position, ship.radius)
+	var stays := Hulk.stays(self, ship)
+	if stays:
+		_wreck_fx.rpc(ship.ship_id)
+	else:
+		_ship_death_fx.rpc(ship.ship_id, ship.global_position, ship.radius)
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
@@ -927,12 +931,31 @@ func _on_ship_destroyed(ship: Node) -> void:
 	if ship.has_meta("lab_crew"):
 		pass
 	elif economy:
-		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
+		if stays:
+			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
+		else:
+			economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+	if stays:
+		Hulk.start(self, ship)
+		return
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
 			ship.queue_free())
+
+
+## The death of a ship that stays as a wreck: a burst at each lost cockpit and
+## the lights go; the hull holds.
+@rpc("authority", "call_local", "reliable")
+func _wreck_fx(ship_id: int) -> void:
+	var s = ships.get(ship_id)
+	if s == null or DisplayServer.get_name() == "headless":
+		return
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			_explode(s.global_transform * s.cell_pos(i), s.CELL * 1.6)
+			return
 
 
 # --- Crew and seats -------------------------------------------------------------
@@ -1527,6 +1550,8 @@ func request_sit() -> void:
 	# An abandoned ship (galaxy find) is yours once you sit in its cockpit.
 	if economy and economy.finds and economy.finds.is_find(s) and seat == "helm":
 		economy.finds.claim(s, c.team)
+	if s.wreck >= 0.0:
+		return   # nobody flies a wreck; taking it comes with the rebuild
 	if s.team != c.team:
 		if seat == "helm":
 			_start_capture(peer, s)
@@ -1620,15 +1645,16 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	delta = minf(delta, 0.1)
 	# Fire, then breach, then a broken door, then the part (G's FIX order).
 	# Hazards first: a breach in a room with no machine in reach still seals.
-	if s.team == c.team and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
+	var ours := Hulk.ours(s, c.team)
+	if ours and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
 	if _work_door(c, s, local, delta):
 		return
 	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
-	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
+	if ours and ShipSystems.crew_work(s, local, delta):
 		return
-	if s.team == c.team:
+	if ours:
 		s.heal_module(module, Defs.REPAIR_RATE * delta)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
@@ -1652,7 +1678,7 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 		for i in s.cells.size():
 			if s.types[i] == "vault" and Interior.in_reach(s, local, i) and match_rules.boarder_work(peer, s, i, delta):
 				return
-	if s.team != c.team:
+	if not Hulk.ours(s, c.team):
 		return
 	var a: Dictionary = Interior.use_action(s, local, c, crew, peer)
 	if a.is_empty() or a.module < 0:
@@ -1679,6 +1705,8 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	var m: int = a.module
 	var econ: Storage = storage
 	match a.do:
+		"shut_down":
+			Hulk.shut_down(self, s, peer)
 		"plug":
 			var t: String = Defs.family(s.types[m])
 			if s.has_method("cell_sink_add"):
@@ -1756,7 +1784,7 @@ func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
 	var k: Vector4i = found[0]
 	var state: int = s.doors.get(k, Interior.DOOR_OPEN)
 	var key := [s.ship_id, k]
-	if s.team != c.team and state == Interior.DOOR_CLOSED:
+	if not Hulk.ours(s, c.team) and state == Interior.DOOR_CLOSED:
 		_door_hp[key] = _door_hp.get(key, Defs.DOOR_HP) - Defs.SABOTAGE_RATE * delta
 		if _door_hp[key] <= 0.0:
 			_door_hp.erase(key)
@@ -1880,9 +1908,14 @@ func _hurt_crew_inside(delta: float) -> void:
 			evas[peer]["blown"] = true
 			changed = true
 			continue
-		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
+		var suited: bool = vs.wreck >= 0.0 and Hulk.breathe(vs, c, avatar_pos[peer][1], delta)
+		if vs.wreck >= 0.0 and Hulk.suit(c) < Eva.AIR_SECS:
+			changed = true   # the suit's bar
+		elif c.has("suit"):
+			c.erase("suit")
+		var dmg: float = Hazards.crew_damage(vs, avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire", suited)
 		var heal := _medbay_heal_at(ships[c.walk], avatar_pos[peer][1])
-		if heal > 0.0 and ships[c.walk].team == c.team and c.hp < Defs.CREW_HP:
+		if heal > 0.0 and vs.alive and vs.team == c.team and c.hp < Defs.CREW_HP:
 			c.hp = minf(Defs.CREW_HP, c.hp + heal * delta)
 			changed = true
 		if dmg > 0.0 and not c.get("covered", false):
@@ -1929,6 +1962,8 @@ func eva_start(peer: int, pos: Vector3, vel: Vector3, from: Node = null) -> void
 	var c = crew.get(peer)
 	if c == null:
 		return
+	var suit := Hulk.suit(c) if Hulk.is_wreck(from) else Eva.AIR_SECS   # no fresh air aboard a wreck
+	c.erase("suit")
 	c.walk = 0
 	c.ship = 0
 	c.seat = ""
@@ -1937,7 +1972,7 @@ func eva_start(peer: int, pos: Vector3, vel: Vector3, from: Node = null) -> void
 	var sys := -1
 	if galaxy:
 		sys = galaxy.ship_system(from) if from != null else galaxy.system_of(pos)
-	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team, "sys": sys,
+	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": suit, "team": c.team, "sys": sys,
 		"from": from.ship_id if from != null and from.team == c.team else 0}
 	log_event("eva_out", {"peer": peer})
 	_sync_crew.rpc(crew)
@@ -1954,7 +1989,7 @@ func eva_exit() -> void:
 		return
 	var s = ships[c.walk]
 	var k = Eva.hatch_here(s, avatar_pos[peer][1])
-	if k == null or s.team != c.team:
+	if k == null or not Hulk.ours(s, c.team):
 		return
 	# E held while coming in must not throw you straight back out.
 	if _time - float(c.get("eva_in_at", -99.0)) < 1.0:
@@ -1987,7 +2022,7 @@ func eva_enter_as(peer: int) -> void:
 	if ways.is_empty():
 		return
 	var w: Dictionary = ways[0]
-	if w.ship.team != e.team and w.hatch and not e.has("forcing"):
+	if not Hulk.ours(w.ship, e.team) and w.hatch and not e.has("forcing"):
 		# G 2026-12-10: boarding by an enemy hatch takes a long, visible
 		# forced entry; you cannot fight back meanwhile. Defenders are told
 		# when it STARTS. Finishes in Eva.step, then comes back here.
@@ -1999,6 +2034,8 @@ func eva_enter_as(peer: int) -> void:
 		return
 	if e.has("forcing") and float(e.forcing.t) < float(e.forcing.need):
 		return   # still working the hatch
+	if Hulk.is_wreck(w.ship):
+		crew[peer]["suit"] = float(e.air)
 	evas.erase(peer)
 	crew[peer].erase("eva")
 	crew[peer]["eva_in_at"] = _time
@@ -2011,7 +2048,7 @@ func eva_enter_as(peer: int) -> void:
 	if w.hatch:
 		board_heard.rpc("eva_in", w.ship.ship_id, land, peer, 0.0)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
-	if w.ship.team != e.team:
+	if not Hulk.ours(w.ship, e.team):
 		# An enemy came in by hand: the hatch is left open (the room vents
 		# until someone shuts it) and the defenders are told where.
 		if w.hatch and w.ship.doors.get(w.key, Interior.DOOR_CLOSED) == Interior.DOOR_CLOSED:
@@ -2244,7 +2281,7 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	# Everyone near sees it coming: the enemy crews get the alarm.
 	for id in ships:
 		var s = ships[id]
-		if s.team != c.team and s.alive and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
+		if Hulk.boardable(s, c.team) and s != home and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
 			_warn_team(s.team, "ALARM", "BOARDING POD incoming!")
 			break
 	_sync_crew.rpc(crew)
@@ -2271,7 +2308,7 @@ func _step_pods(delta: float) -> void:
 		var best := INF
 		for id in ships:
 			var s = ships[id]
-			if s.team == p.team or not s.alive or not _shot_in(p, s):
+			if not Hulk.boardable(s, p.team) or not _shot_in(p, s):
 				continue
 			var to: Vector3 = s.global_position - p.pos
 			var d := to.length()
@@ -2296,7 +2333,7 @@ func _step_pods(delta: float) -> void:
 			continue
 		for id in ships:
 			var t = ships[id]
-			if t.team == p.team or not t.alive or id == p.home or not _shot_in(p, t):
+			if not Hulk.boardable(t, p.team) or id == p.home or not _shot_in(p, t):
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
 			if closest.distance_to(t.global_position) > t.shield_radius():
@@ -2864,6 +2901,9 @@ func _physics_process(delta: float) -> void:
 	_boost_sounds()
 	_update_avatars()
 	_update_eva_nodes()
+	if DisplayServer.get_name() != "headless":
+		for id in ships:
+			Hulk.look(ships[id], delta)
 	if not multiplayer.is_server():
 		return
 	_time += delta
@@ -2873,6 +2913,9 @@ func _physics_process(delta: float) -> void:
 		var s = ships[id]
 		if s.has_meta("covered"):
 			continue   # loading in: nobody flies or fires it yet
+		if s.wreck >= 0.0:
+			Hulk.step(self, s, delta)
+			continue
 		if not _has_human(id) and lab_crew(s) != "empty" and not s.has_meta("bots_gone") and not (_bots_allowed(s.team, s) and drone_seats(s).is_empty()):
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
@@ -3452,7 +3495,7 @@ func _step_projectiles(delta: float) -> void:
 			var s = ships[sid]
 			# Full friendly fire (G): shots hit allies like enemies; only the
 			# ship that fired is safe (its guns cannot shoot through it).
-			if not s.alive or not _shot_in(p, s) or s.ship_id == p.owner or (s.team == p.team and not Gunnery.friendly_fire()):
+			if not (s.alive or s.wreck >= 0.0) or not _shot_in(p, s) or s.ship_id == p.owner or (s.team == p.team and s.wreck < 0.0 and not Gunnery.friendly_fire()):
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
@@ -4856,6 +4899,105 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 ## Capture route B guard (specs/capture-rules.md): no take while an owner
 ## crewman lives aboard; the wipe sends the seat bots away; no respawn into a
 ## boarded ship; the cockpit hold flips the team and seats the captor.
+## Wrecks (Hulk, capture route A step 1): which deaths leave one, the reactor's
+## clock, shutting it down, suit air, and what ends it.
+func _crew_test_wrecks(fails: Array) -> void:
+	var kill := func(design: String, families: Array, at: float) -> Node:
+		var id: int = _next_ship_id
+		_next_ship_id += 1
+		_spawner.spawn({"id": id, "team": 1, "design": design, "design_data": DesignLib.get_design(design), "slot": 0, "pos": Vector3(at, 1900, 0), "yaw": 0.0})
+		var sh = ships[id]
+		for i in sh.types.size():
+			if Defs.family(sh.types[i]) in families:
+				sh._hurt(i, 99999.0, self)
+		sh._check_destroyed(self)
+		return sh
+	var tick := func(sh: Node, secs: float) -> void:
+		for i in int(secs * 20.0):
+			if sh.wreck >= 0.0:
+				Hulk.step(self, sh, 0.05)
+	crew[1].dead = 0.0
+	crew[1].erase("suit")
+	# No reactor, no wreck; a dead cockpit leaves one, and left alone it blows.
+	if kill.call("Ranger", ["reactor"], 0.0).wreck >= 0.0:
+		fails.append("wreck: a ship without a reactor stayed as a wreck")
+	var a: Node = kill.call("Ranger", Defs.BRAINS, 400.0)
+	if a.alive or a.wreck != Hulk.MELT or a.count_alive("reactor") == 0:
+		fails.append("wreck: a cockpit kill does not leave a wreck running hot (alive %s, clock %.1f)" % [a.alive, a.wreck])
+	tick.call(a, Hulk.MELT - 1.0)
+	if a.wreck <= 0.0 or a.count_alive("reactor") == 0:
+		fails.append("wreck: blew before its time")
+	tick.call(a, 2.0)
+	if a.wreck >= 0.0 or a.count_alive("reactor") > 0:
+		fails.append("wreck: nobody shut it down and it did not blow (clock %.1f)" % a.wreck)
+	# Shut down from inside, by an enemy of its owners: safe for good.
+	var b: Node = kill.call("Ranger", Defs.BRAINS, 800.0)
+	var r := -1
+	for i in b.types.size():
+		if Defs.family(b.types[i]) == "reactor":
+			r = i
+	var hatch: Variant = null
+	for k in b.doors:
+		if Interior.is_hatch(k):
+			hatch = k
+	if crew[1].team == b.team or Eva.entries(self, crew[1].team, Eva.hatch_outside(b, hatch), Eva.ENTER_DIST).is_empty():
+		fails.append("wreck: no way in by its hatch")
+	_put_on_foot(1, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, b.cells[r])))
+	for i in 30 * 4:
+		use_item(b.ship_id, 1.0 / 30.0, i == 0)
+	if b.wreck <= 0.0:
+		fails.append("wreck: shut down in under %d s" % roundi(Hulk.SHUT))
+	use_item(b.ship_id, 1.0 / 30.0, true)   # let go and pressed again: from the start
+	for i in 30 * 4:
+		use_item(b.ship_id, 1.0 / 30.0, false)
+	if b.wreck <= 0.0:
+		fails.append("wreck: a broken-off hold counted on")
+	for i in 40:
+		use_item(b.ship_id, 1.0 / 30.0, false)
+	if b.wreck != 0.0:
+		fails.append("wreck: holding use at the reactor did not shut it down (clock %.1f)" % b.wreck)
+	tick.call(b, Hulk.MELT + 5.0)
+	if b.wreck != 0.0 or b.count_alive("reactor") == 0:
+		fails.append("wreck: a safe wreck did not stay")
+	# No air aboard: the suit lasts, health holds, then it does not.
+	var none := {}
+	for t in Interior.tiles(b):
+		none[t] = 0.0
+	b.air = none
+	crew[1].hp = Defs.CREW_HP
+	for i in 200:
+		_hurt_crew_inside(0.1)
+	if crew[1].hp < Defs.CREW_HP or absf(Hulk.suit(crew[1]) - (Eva.AIR_SECS - 20.0)) > 1.0:
+		fails.append("wreck: 20 s without air: health %d, suit %.0f s" % [crew[1].hp, Hulk.suit(crew[1])])
+	crew[1]["suit"] = 0.0
+	_hurt_crew_inside(1.0)
+	if crew[1].hp >= Defs.CREW_HP:
+		fails.append("wreck: an empty suit does not hurt")
+	b.wreck = -1.0   # the same room on a ship: no suit, it hurts at once
+	crew[1].hp = Defs.CREW_HP
+	_hurt_crew_inside(1.0)
+	if crew[1].hp >= Defs.CREW_HP or crew[1].has("suit"):
+		fails.append("wreck: suit air works aboard a ship too")
+	b.wreck = 0.0
+	# Its reactor shot: scrap, with whoever is aboard.
+	b._hurt(r, 99999.0, self)
+	tick.call(b, 0.1)
+	if b.wreck >= 0.0 or crew[1].dead <= 0.0:
+		fails.append("wreck: a shot reactor did not end it")
+	# Never more than MAX.
+	var many := []
+	for i in Hulk.MAX + 1:
+		many.append(kill.call("Dart", Defs.BRAINS, 1200.0 + 200.0 * i))
+	var left: int = many.filter(func(o): return o.wreck >= 0.0).size()
+	if left != Hulk.MAX or many[0].wreck >= 0.0:
+		fails.append("wreck: %d stay at once, the oldest %s" % [left, "stayed" if many[0].wreck >= 0.0 else "went"])
+	for o in many:
+		if o.wreck >= 0.0:
+			Hulk.scrap(self, o)
+	crew[1].dead = 0.0
+	crew[1].hp = Defs.CREW_HP
+
+
 func _crew_test_capture(fails: Array) -> void:
 	var cid: int = _next_ship_id
 	_next_ship_id += 1
@@ -6771,6 +6913,7 @@ func _run_crew_test() -> void:
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	_crew_test_capture(fails)
+	_crew_test_wrecks(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)

@@ -22,6 +22,8 @@ var _shafts: MeshInstance3D
 var _dead: Array[bool] = []   # parts already lost when it became a wreck
 var _charred: PackedByteArray = []   # while the new colour runs: 1 = not reached yet
 var _lit := 0.0
+var glow := 1.0               # crew's rule (Hulk): swells while the reactor runs hot, 1 = steady
+var _shown := -1.0
 var _t := -1.0
 var _from := Vector3.ZERO
 var _far := 1.0
@@ -268,8 +270,11 @@ func take_off(from: Vector3) -> void:
 func _process(dt: float) -> void:
 	if _lit < 1.0 and _open.mesh != null:
 		_lit = minf(1.0, _lit + dt / SWELL)
+	var now := smoothstep(0.0, 1.0, _lit) * glow
+	if _open.mesh != null and absf(now - _shown) > 0.004:
+		_shown = now
 		for mi in [_open, _shafts]:
-			(mi.material_override as ShaderMaterial).set_shader_parameter("lit", smoothstep(0.0, 1.0, _lit))
+			(mi.material_override as ShaderMaterial).set_shader_parameter("lit", now)
 	if _t < 0.0:
 		return
 	_t += dt

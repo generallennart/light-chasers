@@ -248,7 +248,7 @@ func _watch_target_leave() -> void:
 		_tw_id = 0
 		return
 	var t = arena.ships.get(mine.target_id)
-	if t == null or not is_instance_valid(t) or not t.alive:
+	if t == null or not is_instance_valid(t) or not (t.alive or t.wreck >= 0.0):
 		_tw_id = 0
 		return
 	var sy: int = g.ship_system(t)

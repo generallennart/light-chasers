@@ -59,12 +59,12 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: in
 		var s = arena.ships[id]
 		if not _in_sys(arena, s, sys):
 			continue
-		if not s.alive or s.interior == null or s.global_position.distance_to(near) > s.radius + max_d + 4.0:
+		if not (s.alive or s.wreck >= 0.0) or s.interior == null or s.global_position.distance_to(near) > s.radius + max_d + 4.0:
 			continue
 		for k in s.doors:
 			if not Interior.is_hatch(k):
 				continue
-			if s.team != team and (ENEMY_HATCH_ENTRY == "never" or (ENEMY_HATCH_ENTRY == "open_or_broken" and s.doors[k] == Interior.DOOR_CLOSED)):
+			if not Hulk.ours(s, team) and (ENEMY_HATCH_ENTRY == "never" or (ENEMY_HATCH_ENTRY == "open_or_broken" and s.doors[k] == Interior.DOOR_CLOSED)):
 				continue
 			# A hatch blown away is a hole now (QA r5: entering there threw you
 			# straight back out); the hole list below covers it.
@@ -73,7 +73,7 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: in
 			var p := hatch_outside(s, k)
 			if p.distance_to(near) <= max_d:
 				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true, "key": k})
-		if s.team != team and not ENEMY_HOLE_ENTRY:
+		if not Hulk.ours(s, team) and not ENEMY_HOLE_ENTRY:
 			continue
 		for h: Vector3i in Interior.severed_tiles(s):
 			var p2: Vector3 = s.global_transform * (s.interior.transform * Interior.tile_center(h))
@@ -93,7 +93,7 @@ static func frame_ship(arena: Node, pos: Vector3, sys: int = -1) -> Node:
 	var best_d := FRAME_RANGE
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or not _in_sys(arena, s, sys):
+		if not (s.alive or s.wreck >= 0.0) or not _in_sys(arena, s, sys):
 			continue
 		var d: float = s.global_position.distance_to(pos) - s.radius
 		if d < best_d:

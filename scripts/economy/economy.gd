@@ -1167,19 +1167,24 @@ func add_spares(team: int, target: int) -> void:
 const BURN_WINDOW := 3.0   # seconds after the last star/disc heat that a death counts as burned up
 
 
+## A ship is lost once, however long its wreck stays (Hulk).
+func ship_lost(s: Node) -> void:
+	if not s.has_meta("lost_logged"):
+		s.set_meta("lost_logged", true)
+		_count(s.team, "lost", EconDefs.design_value(s.design))
+	mining_off.erase(s.ship_id)
+	parked.erase(s.ship_id)
+
+
 func on_ship_destroyed(s: Node) -> void:
 	if s.get_meta("erased", false):
 		# Strange warhead: the ship became strange matter, nothing to salvage.
-		_count(s.team, "lost", EconDefs.design_value(s.design))
-		mining_off.erase(s.ship_id)
-		parked.erase(s.ship_id)
+		ship_lost(s)
 		return
 	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < BURN_WINDOW:
 		# G 2026-12-10: flying into a sun denies the resources. Hull and cargo
 		# burn up; nothing is left to salvage.
-		_count(s.team, "lost", EconDefs.design_value(s.design))
-		mining_off.erase(s.ship_id)
-		parked.erase(s.ship_id)
+		ship_lost(s)
 		return
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
@@ -1189,7 +1194,7 @@ func on_ship_destroyed(s: Node) -> void:
 	for i in s.types.size():
 		if s.ghost[i] != 1:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
-	_count(s.team, "lost", EconDefs.design_value(s.design))
+	ship_lost(s)
 	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
 	if builder_team(s) != s.team:
 		var part := {}
@@ -1197,8 +1202,6 @@ func on_ship_destroyed(s: Node) -> void:
 			part[m] = float(cargo[m]) / maxf(float(pool[m]), 0.001)
 		wrecks[wid]["cargo_team"] = s.team
 		wrecks[wid]["cargo_part"] = part
-	mining_off.erase(s.ship_id)
-	parked.erase(s.ship_id)
 
 
 ## Galaxy: put a rare find into the world (see finds.gd). find = {kind:
@@ -1231,6 +1234,7 @@ func capture(s: Node, new_team: int, why := "captured") -> void:
 		_count(old, "lost", value)
 	_count(new_team, "captured", value)
 	_count(new_team, "captured_cargo", cargo)
+	s.remove_meta("lost_logged")   # from now on it is the new team's to lose
 	parked.erase(s.ship_id)
 	mining_off.erase(s.ship_id)
 	var rules = arena.get("match_rules")

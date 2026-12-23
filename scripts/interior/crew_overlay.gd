@@ -791,7 +791,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var t := Interior.tile_of(here)
 	var fire: bool = s.fires.has(t)
-	var thin: bool = s.air.get(t, 100.0) < Hazards.O2_DANGER
+	var thin: bool = s.air.get(t, 100.0) < Hazards.O2_DANGER and not (s.wreck >= 0.0 and Hulk.suit(me) > 0.0)
 	var hp: float = clampf(float(me.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0)
 	var boarding: bool = s.team != me.get("team", -1)
 	var low: bool = hp < LOW_HEALTH
