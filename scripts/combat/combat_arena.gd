@@ -282,6 +282,10 @@ func _ready() -> void:
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
 		add_child(bc)
+	if DEV_FIGHT_TRACE:
+		var ft: Node = load("res://scripts/dev/fight_trace.gd").new()
+		ft.arena = self
+		add_child(ft)
 	if "--duel-open-test" in OS.get_cmdline_user_args():
 		var dt: Node = load("res://scripts/dev/duel_open_test.gd").new()
 		dt.arena = self
@@ -721,7 +725,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -2508,7 +2512,9 @@ func leave_body() -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _sender()
-	if Respawn.leave_block(self, peer) != "":
+	var why := Respawn.leave_block(self, peer)
+	if why != "":
+		notify_peer(peer, "No respawn elsewhere: %s" % why)
 		return
 	log_event("left_body", {"peer": peer})
 	_kill(peer, "left")
@@ -2740,6 +2746,7 @@ func _has_human(ship_id: int) -> bool:
 	return false
 
 
+static var DEV_FIGHT_TRACE := " ".join(OS.get_cmdline_user_args()).contains("--fight-trace=")
 var _respawn_lines := {}      # host: ship id -> {order: [peers], left: s of the head}
 var _respawn_sync_t := 0.0
 
@@ -4347,6 +4354,32 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	own.types[stations[0]] = "medbay"
 	if Respawn.clone_cockpit(own) or Respawn.station(own).why != "broken":
 		fails.append("respawn: broken medbays turned the ship into a clone cockpit")
+	# One fight test for all (vision 23 Dec): a long-range opening counts for
+	# the ship shot at, a lull in sight does not end it, distance does.
+	fight.call(false)
+	for id in ships:
+		var foe = ships[id]
+		if foe.team == own.team or not foe.alive or not ShipSystems.fight_foe(own, foe):
+			continue
+		var was = foe.get_meta("last_fire", -100.0)
+		foe.global_position = own.global_position + Vector3(900, 0, 0)
+		foe.set_meta("foe_hit_t", -100.0)
+		foe.set_meta("last_fire", Defs.game_time() - 1.0)
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: shot at from 900 m is no fight")
+		foe.set_meta("last_fire", Defs.game_time() - 20.0)
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: a 20 s lull with the enemy in sight ended the fight")
+		foe.set_meta("last_fire", Defs.game_time() - 30.0)
+		if ShipSystems.in_fight(own, self):
+			fails.append("fight test: an idle ship 900 m off is a fight")
+		foe.set_meta("last_fire", Defs.game_time() - 1.0)
+		foe.global_position = own.global_position + Vector3(1500, 0, 0)
+		if ShipSystems.in_fight(own, self):
+			fails.append("fight test: broken off to 1500 m is still a fight")
+		foe.set_meta("last_fire", was)
+		foe.global_position = own.global_position + Vector3(90000, 0, 0)
+		break
 	# The way out by the Esc menu: only out of a fight.
 	dead2.call([a])
 	crew[a].dead = 0.0

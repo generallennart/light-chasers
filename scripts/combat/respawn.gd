@@ -84,7 +84,8 @@ static func enter_time(s: Node) -> float:
 static func offer(arena: Node, peer: int, s: Node) -> Dictionary:
 	var c: Dictionary = arena.crew[peer]
 	var out := {"id": s.ship_id, "st": "", "eta": 0.0, "n": 0}
-	var fight := fighting(arena, s)
+	# Clients don't see every shot, so the host says which ships are fighting.
+	var fight: bool = fighting(arena, s) if arena.multiplayer.is_server() else s.ship_id in c.get("rs", {}).get("fights", [])
 	if fight and not is_base(s) and int(c.get("last_ship", 0)) != s.ship_id:
 		out.st = "closed"
 		return out
@@ -244,6 +245,14 @@ static func step(arena: Node, delta: float) -> void:
 		changed = changed or was.get("to", 0) != o.id or was.get("st", "") != o.st
 		c.dead = maxf(0.05, float(o.eta))
 	changed = _step_lines(arena, lines, delta) or changed
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		if c.has("rs"):
+			var f := []
+			for s in places(arena, peer):
+				if fighting(arena, s):
+					f.append(s.ship_id)
+			c.rs["fights"] = f
 	arena._respawn_sync_t += delta
 	if changed or (arena._respawn_sync_t >= 0.5 and arena.crew.values().any(func(c): return float(c.get("dead", 0.0)) > 0.0)):
 		arena._respawn_sync_t = 0.0

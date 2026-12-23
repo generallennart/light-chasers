@@ -415,6 +415,8 @@ const HOOK_HOLD_BASE := 60.0
 ## ours in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
 const FIGHT_RANGE := 480.0
 const FIGHT_MEMORY := 8.0
+const FIGHT_HOLD := 25.0    # ... or this long, while a foe is within FIGHT_SIGHT
+const FIGHT_SIGHT := 1200.0
 ## Cruise can't be started inside a fight (vision 2026-12-16, provisional;
 ## settle with galaxy + controls). Running cruise continues while held.
 const CRUISE_FIGHT_LOCK := true
