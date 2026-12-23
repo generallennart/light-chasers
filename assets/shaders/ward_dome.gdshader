@@ -30,6 +30,6 @@ void fragment() {
 	float fade = 1.0 - smoothstep(0.45, 1.0, t);
 	// Too small for its lines: a plain bright cap with a hard rim instead.
 	float tiny = smoothstep(0.12, 0.4, fwidth(ring));
-	float cap = 0.45 + 1.1 * smoothstep(1.0, 1.25, down);
+	float cap = 0.16 + 1.5 * smoothstep(0.95, 1.2, down);
 	ALBEDO = tint * mix(line * 1.5 + 0.10, cap, tiny) * lit * fade * smoothstep(1.55, 1.3, down);
 }
