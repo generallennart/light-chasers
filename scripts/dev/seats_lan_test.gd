@@ -100,6 +100,7 @@ func _client() -> void:
 	if not await _until(func(): return arena.crew[me].get("away", false), 10.0):
 		await _end("I never see that I am away")
 		return
+	await _wait(0.6)   # long enough for the host's own look at it
 	arena.still_here.rpc_id(1)
 	if not await _until(func(): return not arena.crew[me].has("away"), 5.0):
 		await _end("my input does not bring me back")
