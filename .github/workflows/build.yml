@@ -68,6 +68,10 @@ jobs:
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
           grep -q "OUTSIDE GUARD PASS" /tmp/outside.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
+          grep -q "ROOM GUARD PASS" /tmp/room.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
+          grep -q "MINER GUARD PASS" /tmp/miner.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
@@ -106,9 +110,17 @@ jobs:
       - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
-          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover"; do
+          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover" "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near"; do
             RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
             grep -q "LOCK CAM PASS" /tmp/lock_cam.log
+          done
+
+      - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          for a in "--my-ship=Vanguard" "--my-ship=Mosquito --kill-side" "--my-ship=Vanguard --kill-far --kill-side"; do
+            RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=5 $a" tools/playtest.sh godot kill_cam 3 | tee /tmp/kill_cam.log
+            grep -q "KILL CAM PASS" /tmp/kill_cam.log
           done
 
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
@@ -142,6 +154,9 @@ jobs:
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 60 godot --headless --path . -- --announce-test
+
+      - name: Yellow is only ever the yellow team
+        run: python3 tools/yellow_check.py
 
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

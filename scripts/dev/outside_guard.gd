@@ -78,7 +78,7 @@ func _suit() -> String:
 	await _frames(3)
 	_snap("suit_hint")
 	var rows := _rows()
-	if rows.is_empty() or not str(rows[-1][0]).begins_with("mend the ") or not str(rows[-1][0]).contains("45%"):
+	if rows.is_empty() or not str(rows[-1][0]).begins_with("mend the ") or not str(rows[-1][0]).contains("45 %"):
 		return "a hurt plate in reach, the rows read %s" % [rows]
 	for a in rows:
 		if not ctl.walk_hud.get_viewport_rect().encloses(a[1]) or (a[1] as Rect2).intersects(Clarity.top_plate):

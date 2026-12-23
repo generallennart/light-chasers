@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "fabricator": "fabricator", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -847,6 +847,9 @@ const ROOM_KIT := {
 	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
 	"fabricator": [Color(1.0, 0.86, 0.66), "cabinet", "", "", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_watch": [Color(1.0, 0.5, 0.32), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_fight": [Color(1.0, 0.62, 0.42), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_guard": [Color(0.5, 0.9, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -1220,11 +1223,32 @@ static func breach(size_m: float) -> Node3D:
 
 ## A crew member: the art thread's spacer (Art.avatar, 1.8 m, faces -Z,
 ## origin at the body centre as the walking code stores it).
-static func crew_figure(team: int) -> Node3D:
-	var av: Dictionary = Art.avatar(team)
+## race: a key of Skill.RACES.
+static func crew_figure(team: int, race := "human") -> Node3D:
+	var av: Dictionary = Art.avatar(team, race)
 	var root: Node3D = av.root
 	root.set_meta("av", av)
+	root.set_meta("race", race)
 	return root
+
+
+## The figure becomes somebody of another race; the node, its place and what
+## else hangs on it (a name tag) stay.
+static func figure_race(fig: Node3D, team: int, race: String) -> void:
+	if fig.get_meta("race", "human") == race:
+		return
+	var now := crew_figure(team, race)
+	var old: Dictionary = fig.get_meta("av", {})
+	for k in ["upper", "leg_l", "leg_r"]:
+		(old[k] as Node3D).free()
+	for ch in now.get_children():
+		now.remove_child(ch)
+		fig.add_child(ch)
+	var av: Dictionary = now.get_meta("av")
+	av.root = fig
+	fig.set_meta("av", av)
+	fig.set_meta("race", race)
+	now.free()
 
 
 ## An NPC crew drone (not a person; art DroneArt): same origin and facing
@@ -1333,6 +1357,7 @@ static func _sit_work(fig: Node3D, av: Dictionary, t: float, since_hit: float) -
 			n.rotation.x = k2[1]
 			if k2[0].begins_with("arm"):
 				n.rotation.z = k2[2]
+	CrewArt.fit_race(av)
 
 
 ## Hands-on work while R is held (rooms-alive r2, vision: "put the reach
@@ -1370,6 +1395,7 @@ static func _stand_work(fig: Node3D, av: Dictionary, pose: String, t: float) -> 
 			Art.avatar_pose(av, t * 9.0, 0.0, "extinguish")
 			up.rotation.y = 0.28 * sin(t * 1.5 + o)
 			up.rotation.x = -0.12
+	CrewArt.fit_race(av)
 
 
 static func _arm(av: Dictionary, side: String, ax: float, fore: float, z: float) -> void:
@@ -1811,7 +1837,9 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 		# one-spot models (about 1 m) grow with the cluster.
 		var big2: bool = b.kit[3] in ["crates", "rack_shelves", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
 		var k := clampf(minf(span.x, span.y) / (2.0 if big2 else 1.0), 0.6, 1.6)
-		var yaw := float(b.get("wall_yaw", 0.0))
+		if b.kit[3] == "drone_bay":
+			k = SPOT / FloorPlan.SPOT   # true size: bodies at crew scale hang from it (BayRack)
+		var yaw := 0.0 if b.kit[3] == "drone_bay" else float(b.get("wall_yaw", 0.0))
 		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
 		hm.set_meta("solid", true)
 		if b.kit[3] == "engine_block":

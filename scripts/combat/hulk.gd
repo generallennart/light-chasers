@@ -293,6 +293,8 @@ static func suit(c: Dictionary) -> float:
 
 ## Host: breathe for delta aboard wreck s. True while the suit still holds.
 static func breathe(s: Node, c: Dictionary, local: Vector3, delta: float) -> bool:
+	if Skill.race(c).has("airless"):
+		return true
 	if s.air.get(ShipInterior.tile_of(local), 100.0) < Hazards.O2_DANGER:
 		c["suit"] = maxf(0.0, suit(c) - delta)
 	elif c.has("suit"):

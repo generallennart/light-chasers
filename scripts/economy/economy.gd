@@ -331,6 +331,12 @@ func on_rock_mined(by: Node, material: String, units: float) -> void:
 		_count(by.team, "mined", units * EconDefs.ore_info(material).value)
 
 
+## Nothing more goes in: the last pickup was refused and no square came free
+## since. (All squares in use alone is not it: a half-filled one takes more.)
+func hold_full(s: Node) -> bool:
+	return s.has_meta("hold_full") and capacity(s) > 0.0 and store().squares_used(s) >= capacity(s)
+
+
 ## A collector or the hull took a pickup aboard.
 func on_collected(s: Node, kind: String, n: float) -> void:
 	s.remove_meta("hold_full")
@@ -762,6 +768,7 @@ func _rearm_at_dock(s: Node) -> void:
 			if s.load_ammo(i, 1) < 1:
 				break
 			team_pay(s.team, cost)
+	BayDrones.refill(s, team_can_pay.bind(s.team), team_pay.bind(s.team))
 
 
 ## Spare rounds a dock puts into this ship's hold: {"shell": n, "rocket": n}.
@@ -1927,7 +1934,7 @@ func _snapshot() -> Dictionary:
 		ships[id] = [st.get("ferrite_ore", 0.0), st.get("volatiles_ore", 0.0), st.get("ferrite", 0.0),
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
-			s.get_meta("dock_load", [])]
+			s.get_meta("dock_load", []), hold_full(s)]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):
