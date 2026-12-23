@@ -41,7 +41,7 @@ void fragment() {
 	float blade = smoothstep(1.0, 1.0 - soft * 1.5, x);
 	float core = smoothstep(0.42, 0.30 - soft, x);
 	float sleeve = pow(max(1.0 - x, 0.0), 0.7);
-	float streak = 0.75 + 0.5 * n1(along * 0.09 - TIME * 1.6 + 7.0 * floor(across * 2.0 + 2.0));
+	float streak = 0.55 + 0.9 * n1(along * 0.09 - TIME * 1.6 + 7.0 * floor(across * 2.0 + 2.0));
 	vec3 b = mix(tint, vec3(1.0), 0.75 * smoothstep(0.75, 0.2, x)) * blade * 1.6;
 	vec3 c = tint * sleeve * streak * 1.1 + vec3(1.0) * core * 1.1;
 	ALBEDO = mix(b, c, steady) * strength;

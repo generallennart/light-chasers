@@ -5,7 +5,7 @@ class_name CutBeams
 const BEAM := preload("res://assets/shaders/beam.gdshader")
 const SHEET := preload("res://assets/shaders/beam_sheet.gdshader")
 const BLADE_WIDTH := 0.5     # m
-const TRAIL := 0.45          # share of the sweep the flat of the blade spans
+const TRAIL := 1.0          # share of the sweep the flat of the blade spans
 const FAR := AABB(Vector3.ONE * -4000.0, Vector3.ONE * 8000.0)
 
 static var _strip: ArrayMesh

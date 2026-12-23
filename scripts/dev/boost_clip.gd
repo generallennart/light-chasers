@@ -284,6 +284,9 @@ func _looks() -> void:
 			if w == "states":
 				await _look_states("%s/states_%03d" % [out, int(d)])
 				continue
+			if w == "beams":
+				await _look_beams(d)
+				continue
 			if w in ["halberd", "halberd2", "array"]:
 				await _look_cut(w, "%s/%s_%03d" % [out, w, int(d)], blue)
 				continue
@@ -321,6 +324,34 @@ func _looks() -> void:
 				await _snap("%s/%s_%03d_6torn" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## A blade that sweeps beside a column that stays, on two ships at that distance:
+## record it with --write-movie. The Halberd fires every 3 s, the array for 8 s.
+func _look_beams(d: float) -> void:
+	_look_from = Vector3(0.0, 0.7, 0.7).normalized() * d
+	_look_at = Vector3(20, 0, 0)
+	var two: Node = _spawn(1, "Ranger", _ship.global_position + Vector3(95, 0, 0), 0.0)
+	var guns := []
+	for k in 2:
+		var on: Node = [_ship, two][k]
+		for a in on.shield_arc_hp.size():
+			on.shield_arc_hp[a] = 0.0
+			on._arc_delay[a] = 60.0
+		var s: Node = _spawn(0, ["Halberdier", "Prism"][k], on.global_position + Vector3(-55, 8, 0), 0.0)
+		s.look_at(on.global_position)
+		var i: int = s.types.find(["halberd", "aperture"][k])
+		s.seat_of[i] = "helm"
+		guns.append([s, i])
+	await _secs(1.0)
+	guns[1][0].array_mod = guns[1][1]
+	guns[1][0].array_on = true
+	for k in 3:
+		var h: Node = guns[0][0]
+		ShipSystems._fire_halberd(h, guns[0][1], -h.global_basis.z, Defs.WEAPONS.halberd, arena)
+		await _secs(3.0)
+	guns[1][0].array_on = false
+	await _secs(2.0)
 
 
 ## The hidden weapons that cut: a Halberd or a beam array on a real ship at that
