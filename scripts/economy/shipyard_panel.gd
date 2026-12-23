@@ -24,6 +24,8 @@ const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
 const ACCENT := Color("9fd8ff")
 const WARN := Color("ffb000")
+var _before_survey := "Allrounder"     # the ship kind to go back to
+const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
 const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs"]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
@@ -35,6 +37,7 @@ const ROLE := {
 	"Frame": "Bare frames to fill in later at a dock.",
 	"Your designs": "Ships you saved in the builder.",
 	"Team designs": "Ships your teammates designed and printed this match.",
+	"Deep survey": "Find a team that is beaten or hiding. They are told at once.",
 }
 
 
@@ -201,14 +204,41 @@ func _draw() -> void:
 	_icon(Vector2(hx + 7, 52), "ferrite", 13)
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
 	_icon(Vector2(hx + 7, 52), "volatiles", 13)
-	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
+	hx += 18 + _t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15) + 16
+	if _survey() != null:
+		# The survey costs Scrip: same coin as on the store plate, with its name.
+		draw_arc(Vector2(hx + 7, 52), 6.0, 0.0, TAU, 20, Color("d8d4c8"), 2.0)
+		draw_circle(Vector2(hx + 7, 52), 2.2, Color("d8d4c8"))
+		_t(Vector2(hx + 18, 57), "%d Scrip" % int(_survey().scrip(me.team)), TEXT, 15)
+	var door := _outpost_to_enter(me)
+	if door != null:
+		_button(Rect2(W - 292, 40, 280, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	_draw_categories(Rect2(12, 80, 160, 380))
-	_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
-	_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
+	if category == SURVEY and _survey() != null:
+		_draw_survey(Rect2(182, 80, W - 194, 380), me.team)
+	else:
+		_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
+		_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
 	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478, 400, 150), me)
-	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+	if _survey() != null:
+		_draw_queue(Rect2(424, 478, 326, 150), me.team)
+		_draw_survey_box(Rect2(766, 478, W - 778, 150), me.team)
+	else:
+		_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+
+
+## Your Outpost, when you are docked at it and not inside it yet.
+func _outpost_to_enter(me: Dictionary) -> Node:
+	var arena: Node = econ().arena
+	if arena.match_rules == null:
+		return null
+	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	for id in arena.ships:
+		if arena.match_rules.can_walk_in(here, arena.ships[id]):
+			return arena.ships[id]
+	return null
 
 
 func _draw_categories(r: Rect2) -> void:
@@ -231,6 +261,65 @@ func _draw_categories(r: Rect2) -> void:
 			selected = l[0] if not l.is_empty() else ""])
 		y += 38
 	_t(Vector2(r.position.x, r.end.y - 6), "", DIM, 12)
+
+
+func _survey() -> DeepSurvey:
+	var rules = econ().arena.get("match_rules")
+	return rules.survey if rules != null else null
+
+
+## The survey's own place on the yard: it is no kind of ship. Says at a glance
+## whether one is open and on whom; the button turns the upper half to it.
+func _draw_survey_box(r: Rect2, team: int) -> void:
+	var sv := _survey()
+	draw_line(r.position - Vector2(8, 0), Vector2(r.position.x - 8, r.end.y), Color(LINE, 0.6), 1.0)
+	_t(r.position + Vector2(0, 14), "DEEP SURVEY", DIM, 13)
+	var open_on := []
+	var charging := false
+	for on in sv.rules.teams:
+		if on != team and not sv.rules.out.has(on):
+			charging = charging or sv.shut_why(team, on) == "charging"
+			if str(sv.open.get(sv.key(team, on), "")) != "":
+				open_on.append(Clarity.TEAM_NAMES[on % 4])
+	var line := "Charging" if charging else ("Ready: " + ", ".join(open_on) if not open_on.is_empty() else "Not ready yet")
+	_t(r.position + Vector2(0, 40), line, ACCENT if charging or not open_on.is_empty() else DIM, 15)
+	_wrap(r.position + Vector2(0, 62), "Finds a team that is beaten or hiding.", r.size.x, DIM, 13)
+	var back := category == SURVEY
+	_button(Rect2(r.position + Vector2(0, 92), Vector2(r.size.x, 32)), "Back to the ships" if back else "Look at the survey", func():
+		category = _before_survey if back else SURVEY
+		_user_picked = true)
+	if not back:
+		_before_survey = category
+
+
+## One row per enemy team: what the next survey shows, its price, and either
+## the button or in plain words why it is shut.
+func _draw_survey(r: Rect2, team: int) -> void:
+	var sv := _survey()
+	_t(r.position + Vector2(0, 14), ROLE[SURVEY], DIM, 13)
+	var y := r.position.y + 26.0
+	for on in sv.rules.teams:
+		if on == team:
+			continue
+		var row := Rect2(r.position.x, y, r.size.x, 108)
+		var ok := sv.can_buy(team, on)
+		draw_rect(row, Color(1, 1, 1, 0.07 if ok else 0.03))
+		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
+		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
+		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
+		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
+			"free" if sv.no_cost() else "%d Scrip" % int(sv.price(team, on))], TEXT if ok else DIM, 14)
+		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
+		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
+		if ok:
+			var target: int = on
+			_button(b, "Send survey", func(): sv.request.rpc_id(1, target))
+		else:
+			draw_rect(b, Color(LINE, 0.4), false, 1.0)
+			var word := sv.shut_word(team, on)
+			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			_t(b.position + Vector2((b.size.x - ww) * 0.5, 22), word, DIM, 13)
+		y += 116.0
 
 
 func _draw_cards(r: Rect2, team: int) -> void:

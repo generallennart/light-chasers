@@ -180,7 +180,11 @@ const PRINT_VALUE_PER_S := 20.0
 const SPARE_SHARE := 0.51
 ## Starting and spare ships alternate through this list.
 const START_SHIPS := ["Gleaner", "Wayfarer"]
-const START_BANK := 1500
+## Was 1500 until every part had a real price (23 Dec 2026, vision).
+const START_BANK := 1750
+## Share of the base's storage the starting bank may fill. Rough homes get up to
+## twice the bank, more than an Outpost holds; the rest follows as room frees up.
+const BANK_FILL := 0.75
 ## Starting ships and spares come with fuel for this many jumps in their
 ## tanks (no cargo needed); after that a jump burns refined Volatiles.
 const START_JUMPS := 2
@@ -190,6 +194,10 @@ const START_JUMPS := 2
 ## 75/min = a Sparrow (~280) in under 4 minutes, a Prospector in ~10.
 const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
+## A rock of rare matter holds this many times the value of a Ferrite rock of
+## its size (at most RARE_ROCK_MAX) and takes as long to cut (rare-matter-plan.md).
+const RARE_ROCK_WORTH := 2.0
+const RARE_ROCK_MAX := 800.0
 const START_FERRITE_SHARE := 0.6
 
 ## Seconds the base staff need to get a broken base medbay working, counted
@@ -220,11 +228,21 @@ const AMMO := {
 	"rocket":   {"name": "rocket", "cost": {"ferrite": 6, "volatiles": 9}},
 	"rocket_m": {"name": "missile salvo", "cost": {"ferrite": 15, "volatiles": 22}},
 	"rocket_l": {"name": "HE missile", "cost": {"ferrite": 36, "volatiles": 54}},
-	"strange_launcher": {"name": "Strange warhead", "cost": {"ferrite": 30, "exotics": 70}},
+	"strange_launcher": {"name": "Strange warhead", "cost": {"ferrite": 310, "volatiles": 210}},
 }
 
 
 # --- Helpers --------------------------------------------------------------------
+
+## What a rock can hold: value, colour and shape of a material or of rare matter.
+static func ore_info(m: String) -> Dictionary:
+	if MATERIALS.has(m):
+		return MATERIALS[m]
+	if Items.is_rare(m):
+		var k: Dictionary = Items.KINDS[m]
+		return {"name": k.name, "value": k.value, "icon": k.shape, "color": k.color}
+	return {"name": m, "value": 1, "icon": "square", "color": MATERIALS.ferrite.color}
+
 
 static func knob(key: String, fallback):
 	return Net.settings.get(key, fallback)

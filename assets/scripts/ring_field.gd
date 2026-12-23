@@ -4,13 +4,18 @@ extends MeshInstance3D
 ## the main camera at START (where BeltBoulders' real rocks end), drawn by
 ## ring_field.gdshader as a deep field of separate rocks + dust. Nothing
 ## nearer than START is painted. Child of the belt node (ring centre).
+## A standing asteroid belt uses the same field, loose and grey.
 
 const START := 3000.0       # = BeltBoulders.REACH
+const BELT_STONE := Color(0.50, 0.49, 0.47)
+const BELT_FILL := Color(0.085, 0.084, 0.084)   # BeltBoulders gives the real ones the same
 
 var ring: Dictionary = {}
 
 
-static func make(f: Dictionary, seed: int) -> RingField:
+## `sys` (the system) only for a belt: its star and worlds, whose light drowns
+## the rocks in front of them.
+static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 	var n := RingField.new()
 	n.name = "RingField"
 	n.ring = f
@@ -37,12 +42,37 @@ static func make(f: Dictionary, seed: int) -> RingField:
 	m.set_shader_parameter("dust_steps", 8 if Quality.low() else 14)
 	var arcs: Array = f.get("arcs", [])
 	var av := PackedVector4Array()
+	var shift := 0.0
 	for a in arcs:
-		av.append(Vector4(float(a[0]), float(a[1]), 0.0, 0.0))
+		av.append(Vector4(float(a[0]), float(a[1]), float(a[2]), 0.0))
+		shift = maxf(shift, absf(float(a[2])))
 	while av.size() < 8:
 		av.append(Vector4.ZERO)
 	m.set_shader_parameter("arc_n", mini(arcs.size(), 8))
 	m.set_shader_parameter("arc_data", av)
+	m.set_shader_parameter("shift_max", shift)
+	if not f.get("disc_ring", false):
+		# An asteroid belt: a fence with gates, not a wall with a door (vision
+		# 23 Dec). Grey stone, hardly any dust, thinning out to both edges, so
+		# the star and the far side show through between the rocks.
+		m.set_shader_parameter("loose", 1.0)
+		m.set_shader_parameter("arc_soft", BeltField.ARC_SOFT)
+		m.set_shader_parameter("core_h", BeltField.CORE_H)
+		m.set_shader_parameter("edge_k", BeltField.EDGE_K)
+		var bodies := PackedVector4Array()
+		if not sys.is_empty():
+			bodies.append(Vector4(0, 0, 0, float(GalaxyGen.star_of(sys).r) * 2.6))
+			for p in sys.get("planets", []):
+				if bodies.size() < 6 and float(p[1]) > 1500.0:
+					bodies.append(Vector4(p[0].x, p[0].y, p[0].z, float(p[1]) * 2.6))
+		m.set_shader_parameter("body_n", bodies.size())
+		while bodies.size() < 6:
+			bodies.append(Vector4.ZERO)
+		m.set_shader_parameter("body", bodies)
+		m.set_shader_parameter("tint", BELT_STONE)
+		m.set_shader_parameter("fill", BELT_FILL)
+		m.set_shader_parameter("dust_col", Color(0.44, 0.44, 0.45))
+		m.set_shader_parameter("dust_k", 0.0004)
 	n.material_override = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.layers = Clarity.LAYER_FAR
@@ -63,8 +93,9 @@ func _process(_dt: float) -> void:
 		return
 	var m := material_override as ShaderMaterial
 	m.set_shader_parameter("ring_origin", par.global_position)
-	m.set_shader_parameter("steps", 18 if Quality.low() else 44)
-	m.set_shader_parameter("dust_steps", 6 if Quality.low() else 12)
+	var disc: bool = ring.get("disc_ring", false)   # a belt's haze is thinner: fewer steps do
+	m.set_shader_parameter("steps", (18 if disc else 15) if Quality.low() else 44)
+	m.set_shader_parameter("dust_steps", (6 if disc else 4) if Quality.low() else 12)
 	m.set_shader_parameter("fine", 0 if Quality.low() else 1)
 	var vh: float = float(mv.get("rect", Rect2(0, 0, 1280, 720)).size.y) if mv.has("rect") else 720.0
 	m.set_shader_parameter("px_rad", 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / maxf(vh, 1.0))

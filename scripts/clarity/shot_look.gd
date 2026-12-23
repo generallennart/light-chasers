@@ -296,7 +296,7 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			var r: float = (sz[0] if sz else 0.3) * k * 1.5   # G: shots "a bit massive"
 			root.mesh = _ball(r)
 			root.material_override = _iron(col)
-			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8), r * 3.6)
+			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8, 1.6, r * 0.8, 3.0), r * 3.6)
 		"missile":
 			# Missile: a solid body (lit, so it reads as an object) with a
 			# glowing nose and band in the shooter's colour; ArtFx adds exhaust.

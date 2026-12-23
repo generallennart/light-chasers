@@ -68,6 +68,16 @@ func _physics_process(_delta: float) -> void:
 		var first: float = float(_fights[0][0]) / 60.0 if not _fights.is_empty() else -1.0
 		print("[soak] FIGHTS bot-vs-bot %d (first at min %.1f, %.2f per 10 min); pirate fights %d" % [_fights.size(), first, _fights.size() * 600.0 / maxf(t, 1.0), _pirate_fights])
 		print("[soak] EDGE NPC ship-seconds past %.1f radii: %d (furthest %.2f radii: %s)" % [Galaxy.EDGE_WARN, _edge_out, _edge_max, _edge_who])
+		if rules != null and rules.get("survey"):
+			var sv = rules.survey
+			print("[soak] SURVEY open minutes (all team pairs) A %.1f, B %.1f, C %.1f; bought %d" % [sv.open_secs.A / 60.0, sv.open_secs.B / 60.0, sv.open_secs.C / 60.0, sv.bought.size()])
+			for b in sv.bought:
+				var nf := -1.0
+				for f in _fights:
+					if float(f[0]) / 60.0 >= float(b[0]):
+						nf = float(f[0]) / 60.0 - float(b[0])
+						break
+				print("[soak] SURVEY T%d->T%d at min %.1f (rule %s, stage %d), next fight %s" % [b[1], b[2], b[0], b[3], b[4], "%.1f min later" % nf if nf >= 0.0 else "none"])
 		for f in _fights:
 			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
@@ -122,7 +132,7 @@ func _report(t: float) -> void:
 					var g = arena.galaxy
 					var tg = arena.ships.get(s.target_id)
 					print("  [raid] T%d %s sys %d -> %d dist %d v %d jump_note '%s' target %s thr %d" % [team, s.design.get("name", "?"),
-						g.ship_system(s), g.system_of(bs.dest), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
+						g.ship_system(s), int(bs.get("sys", -1)), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
 						str(s.get("jump_note")), (tg.design.get("name", "?") + " " + str(int(tg.global_position.distance_to(s.global_position))) + "m") if tg else "-",
 						s.count_alive("thruster")])
 				if FarmBot.wants(s, econ):

@@ -4,7 +4,7 @@ class_name Outpost
 ## so it can be shot, boarded, sabotaged and repaired like any ship.
 ##
 ## Home advantage is modest on purpose (G): it shoots a bit (2 side lasers, 2
-## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS friendly ships within 1 km.
+## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS docked friendly ships.
 ## Economy parts (cargo, refinery, dock, yard) come from the economy branch;
 ## where a part type does not exist yet it is built as hull, so the shape and
 ## the inside stay the same either way.
@@ -16,23 +16,40 @@ const NAME := "Outpost"
 ## like Supply.BOT_HAUL_TIME 9 s for a bot playing a player's part). Lobby
 ## "base_staff_haul". Tuned with --vault-bench (2026-12-09).
 const STAFF_HAUL_TIME := 9.0
-const SHIELDS := 4   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
+const SHIELDS := 4   # all four sides (vision 23 Dec; 2 = front and back only). Lobby "outpost_shields".
 const VAULT_ARMOR := true
 ## Multiplier on the HP of the Outpost's plain structure (hull, armour, cargo,
 ## refinery, dock, yard, medbay); lobby "outpost_structure".
 ## Provisional, tuned with --vault-bench toward a 3k raid in 3-4 min.
 const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min of siege (was ~6 at 1.0); 2 Darts hold
 
-## Multiplier on everything else (vault, reactor, command rooms, guns, shield
-## generators): lobby "outpost_systems". An undefended vault takes one stocked
-## Vanguard, or three Rangers, a few minutes, and one Ranger can't break it
-## (vision 23 Dec). A frigate carries about 3 min of rounds, so above ~3 it
-## runs dry first. Guard: tools/outpost_guard.sh.
+## Multiplier on everything else (reactor, command rooms, guns, shield
+## generators): lobby "outpost_systems".
 const SYSTEMS_HP := 2.5
+## The vault's own multiplier: lobby "outpost_vault". Vision's rule 23 Dec: one
+## frigate alone needs clearly more than 2 minutes from its first shot (at 2.5
+## a well-aimed Vanguard took 58 s), and three corvettes still manage it. A
+## frigate carries 3 to 4 min of rounds (Storage.STOCK_SECS), so above ~7 it
+## runs dry first. Guard: tools/outpost_guard.sh.
+const VAULT_HP := 6.0
 
-## A base is wrecked below this share of its hull (ships: 0.35): a raid that
-## only came for the vault must not end the whole base (vision 23 Dec).
-const WRECKED_BELOW := 0.08
+## A base is wrecked below this share of its hull, the vault not counted (ships:
+## 0.35): a raid that only came for the vault must not end the whole base
+## (vision 23 Dec). Three corvettes that shoot on for minutes after the vault
+## broke level out at 7 to 12 %; at 0.08 with the tougher vault in the sum one
+## such base in eight died (R19).
+const WRECKED_BELOW := 0.04
+
+
+## Share of a base's hull left, without the vault.
+static func hull_left(base: Node) -> float:
+	var total := 0.0
+	var cur := 0.0
+	for i in base.hp.size():
+		if not base.ghost[i] and base.types[i] != "vault":
+			total += base.max_hp[i]
+			cur += base.hp[i]
+	return cur / total if total > 0.0 else 0.0
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
@@ -113,7 +130,8 @@ static func design() -> Dictionary:
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
-	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
+		"vault_hp": float(Net.settings.get("outpost_vault", VAULT_HP)), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per

@@ -394,6 +394,8 @@ static func dry_word(ship: Node, g: int) -> String:
 	var sl: Vector2i = Supply.shots_left(ship, g)
 	if sl.y <= 0 or sl.x > 0:
 		return ""
+	if Supply.is_warhead(ship.types[g]):
+		return "NO WARHEAD"
 	return "NO " + Supply.store_word(ship.types[g]).to_upper()
 
 

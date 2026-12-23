@@ -58,6 +58,7 @@ func _init(g: Node = null) -> void:
 
 func _enter_tree() -> void:
 	_inst = self
+	process_priority = 95   # after Ear has moved: the beds ride with it
 
 
 func _exit_tree() -> void:
@@ -70,9 +71,7 @@ func _ph() -> Node:
 
 
 func _listener() -> Variant:
-	var vp := get_viewport()
-	var cam := vp.get_camera_3d() if vp else null
-	return cam.global_position if cam else null
+	return Ear.at(self)
 
 
 ## 0 beyond reach, 1 at `inner` and closer; eased so the last stretch rises fast.
@@ -240,7 +239,7 @@ func _warnings(L: Vector3) -> void:
 	var a: Dictionary = ph.alert(sys)
 	if a.is_empty():
 		return
-	var left: float = float(a.until) - Time.get_ticks_msec() / 1000.0
+	var left: float = float(a.until) - Defs.game_time()
 	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
 	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
 		_warn_done[key] = true

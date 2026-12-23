@@ -709,7 +709,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if e.size() > 2 and e[2]:
 			greys.append([shift, "no cruise: leaving the plane, turn back %s" % ("down" if (e[1] as Vector3).y > 0.0 else "up")])
 		else:
-			greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
+			greys.append([shift, "no cruise: leaving %s, turn back to its %s" % [str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper(), g.middle_word(g.ship_system(ship))]])
 	else:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).
@@ -776,7 +776,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
+				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(ShipSystems.emergency_secs(ship, arena))]])
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why

@@ -14,6 +14,10 @@ extends Node
 const Hud := preload("res://scripts/tutorial/tutor_hud.gd")
 const SAVE := "user://tutorial.cfg"
 const SEED := 4242
+## Lobby settings the galaxy generator reads (a course with its own seed drops them).
+const GEN_KNOBS := ["avoid_cool", "extra_features", "home_boost", "home_type", "hostility", "lab_start", "lethal_systems",
+	"merchants", "meteor_fields", "meteor_rate", "players_scale", "retrograde_chance", "separate_starts", "system_bans",
+	"system_pick", "system_pick_types", "system_weights", "varied_homes", "wormhole_kind", "wormholes"]
 
 ## The acts, in story order.
 const ACTS := [
@@ -88,17 +92,22 @@ const COURSES := [
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
 				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
 			]}},
-	{"id": "hazards", "title": "SPACE AND HAZARDS", "prefix": 4,
-		"blurb": "Read a hazard's label, fly slowly through a cloud, approach a star until it warns you, and get away.",
-		"done": "You can read space: labels, clouds, the star warning. Next: BOARDING AND EVA.",
-		"acts": [{"id": "drill_hazards", "title": "SPACE AND HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
-		"length": "5 min",
+	{"id": "hazards", "title": "HAZARDS", "prefix": 4,
+		# A generated galaxy that holds them all (vision: by seed, nothing
+		# placed): system 3 has the rock ring, systems 1 and 4 the five hazards.
+		"galaxy": {"seed": 327, "types": ["common", "common", "common", "protoplanetary", "common"]},
+		"blurb": "Take a rock ring by its opening, meet a dust edge, then in and out of a nebula, an ion storm, radiation, rocks and a star's heat.",
+		"done": "You can read space: the label, the map, the way round and the way out. Next: BOARDING AND EVA.",
+		"acts": [{"id": "drill_hazards", "title": "HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
+		"length": "7 min",
 		"sheet": {"sub": "what's out there, and how the game tells you",
 			"cards": [
-				["LABELS", "Every hazard has a label: NAME · what it does. Hazard labels always show, even in a crowd.", "label"],
-				["CLOUDS", "Dust slows you and its grit hurts at speed; nebulae blind you. Inside, cruise won't build up: go in slowly.", "out"],
-				["METEOR FIELDS", "A field throws rocks across its whole area: light ships die there. Shields and point defence stop them; go round, or go in shielded.", "meteor"],
-				["STARS", "The plate at the top warns CAUTION, then DANGER, and counts the distance. Stars burn close and kill on touch.", "away"],
+				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
+				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
+				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back.", "ion"],
+				["RADIATION", "Drains your shields, then hurts your crew. Cross it fast.", "radiation"],
+				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
+				["WHAT KILLS YOU", "Stars burn you; black holes pull you in, no way back. JET or PULSAR BEAM with an arrow: follow the arrow now.", "away"],
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
 		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
@@ -293,6 +302,15 @@ func configure(settings: Dictionary) -> void:
 	settings.teams = 2
 	settings.systems = 3
 	settings.galaxy_seed = SEED
+	if course.has("galaxy"):
+		settings.galaxy_seed = int(course.galaxy.seed)
+		settings.systems = (course.galaxy.types as Array).size()
+		settings.system_types = (course.galaxy.types as Array).duplicate()
+		# The seed only gives this map with the generator's own defaults: a
+		# lobby choice from an earlier match must not change it.
+		for k in settings.keys():
+			if str(k).begins_with("abundance_") or k in GEN_KNOBS:
+				settings.erase(k)
 	settings.economy = true
 	settings.pirates = 1
 	settings.bots = 1               # the other team plays (far away) once you're free
@@ -419,6 +437,11 @@ func _next_act(i: int) -> void:
 	lesson.set_meta("set_up", true)
 	steps = lesson.steps()
 	step_i = -1
+	if act == _start_act:
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--tutorial-step="):   # dev: open the drill at this step id
+				var at: int = steps.map(func(st): return str(st.get("id", ""))).find(a.trim_prefix("--tutorial-step="))
+				step_i = maxi(at, 0) - 1
 	hud.set_chapter(act, acts[act].title, steps.size())
 	_next()
 
@@ -463,6 +486,14 @@ func _next() -> void:
 		(st.enter as Callable).call()
 	_entered = true
 	hud.show_step(step_i, st)
+
+
+## A drill skips Flight School's first acts: their notices ("CONTRACT DONE")
+## are not this lesson's news.
+func _drop_prefix_notices() -> void:
+	var v = arena.economy.view if arena.economy else null
+	if v and is_instance_valid(v) and v.hud:
+		v.hud._notices.clear()
 
 
 func card_continue() -> void:
@@ -512,8 +543,12 @@ func keep_playing() -> void:
 func _process(delta: float) -> void:
 	for l in lessons:
 		l.tick(delta)
+	ClearWay.lesson_words = ""
 	if free_play or act < 0 or step_i < 0 or step_i >= steps.size() or not _entered:
 		return
+	# (The skipped acts' contract pays out a moment after the drill begins.)
+	if not course.is_empty() and act == _start_act and step_i <= 1:
+		_drop_prefix_notices()
 	var st := step()
 	_t_step += delta
 	if _done_t >= 0.0:
@@ -526,6 +561,13 @@ func _process(delta: float) -> void:
 		p = clampf(float((st.progress as Callable).call()), 0.0, 1.0)
 	var ok: bool = _card_ok if st.get("card", false) else bool((st.check as Callable).call())
 	var where = (st.marker as Callable).call() if st.has("marker") else null
+	# "way": [words, spot]: the way out of a hazard is the game's own CLEAR
+	# WAY arrow, not the tutor's marker (vision 23 Dec: one family).
+	if st.has("way"):
+		var spot = (st.way[1] as Callable).call()
+		if spot is Vector3:
+			ClearWay.lesson_words = str(st.way[0])
+			ClearWay.lesson_point = spot
 	hud.update_step(p, where, _t_step >= STUCK_HINT)
 	if ok and _t_step >= float(st.get("min_time", 0.4)):
 		_log.append({"act": act, "step": step_i, "id": st.get("id", ""), "seconds": snappedf(_t_step, 0.1)})
@@ -567,6 +609,10 @@ func _autoplay() -> void:
 			print("[tutorial] two arrows at %s %s" % [acts[a].id, st.get("id", "?")])
 			if str(course.get("id", "")) in ["crew", "eva"]:
 				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
+		# Guard (vision 23 Dec): the way out is the CLEAR WAY arrow.
+		# (Up to 3 s: a drill opened at this step is still behind the cover.)
+		if st.has("way") and step_i == i and not await lessons[0].until(func(): return ClearWay.plate() == "CLEAR WAY · " + str(st.way[0]), 3.0):
+			fails.append("%s/%s no CLEAR WAY arrow" % [acts[a].id, st.get("id", "?")])
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
 		if sheet_shots != "" and st.has("sheet"):
 			_sheet_shot(a, i, st)
@@ -597,7 +643,9 @@ func _autoplay() -> void:
 	if not course.is_empty() and me and is_instance_valid(me):
 		if not me.fires.is_empty():
 			fails.append("end/ship on fire")
-		elif str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
+		if lesson and lesson.has_method("hazard_now") and lesson.hazard_now() != "":
+			fails.append("end/ship left in %s" % lesson.hazard_now())
+		if str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
 			me.fires = {me.cells[0]: 1.0}   # what the star's heat does
 			var hit := -1
 			for i in me.types.size():

@@ -54,11 +54,13 @@ func _init(the_arena: Node) -> void:
 	arena = the_arena
 	name = "Economy"
 	current = self
+	Supply.warhead_at_dock = true
 
 
 func _exit_tree() -> void:
 	if current == self:
 		current = null
+		Supply.warhead_at_dock = false
 
 
 func _ready() -> void:
@@ -310,7 +312,7 @@ func _count(team: int, key: String, amount: float) -> void:
 ## A chunk of ore broke free of a rock (Asteroids): it floats as a pickup.
 func on_rock_mined(by: Node, material: String, units: float) -> void:
 	if by != null:
-		_count(by.team, "mined", units * EconDefs.MATERIALS.get(material, {"value": 1}).value)
+		_count(by.team, "mined", units * EconDefs.ore_info(material).value)
 
 
 ## A collector or the hull took a pickup aboard.
@@ -1188,13 +1190,34 @@ func home_boost(team: int) -> float:
 	return float(g.system(g.home_system(team)).get("home_boost", 0.0))
 
 
+var bank_owed := {}   # team -> value of the starting bank that did not fit yet
+
 ## The starting bank sits in the Outpost's cargo bays.
 func _fill_bank(b: Node) -> void:
 	var bank := start_bank() * (1.0 + home_boost(b.team))
-	var f := bank * EconDefs.START_FERRITE_SHARE
 	clear_materials(b)
-	store().put(b, "ferrite", f)
-	store().put(b, "volatiles", (bank - f) / EconDefs.MATERIALS.volatiles.value)
+	bank_owed[b.team] = bank
+	_pay_bank(b)
+
+
+## Puts what is still owed of the starting bank into the base, always in the
+## same mix, as far as EconDefs.BANK_FILL of its storage goes.
+func _pay_bank(b: Node) -> void:
+	var owed: float = bank_owed.get(b.team, 0.0)
+	if owed <= 0.0:
+		return
+	var f_share := EconDefs.START_FERRITE_SHARE
+	var v_share: float = (1.0 - f_share) / EconDefs.MATERIALS.volatiles.value
+	var per_value: float = f_share / Items.per_square("ferrite") + v_share / Items.per_square("volatiles")
+	var space: float = store().squares_total(b) * EconDefs.BANK_FILL - store().squares_used(b)
+	var pay: float = minf(owed, space / per_value)
+	if pay < 1.0 and pay < owed:
+		return
+	var got: float = store().put(b, "volatiles", pay * v_share) * EconDefs.MATERIALS.volatiles.value
+	got += store().put(b, "ferrite", pay * f_share)
+	bank_owed[b.team] = maxf(0.0, owed - got) if got > 0.0 else owed
+	if bank_owed[b.team] < 0.5:
+		bank_owed.erase(b.team)
 
 
 ## A player joins: their starting ship is ready at once, and the base gets
@@ -1478,6 +1501,7 @@ func _step_income(delta: float) -> void:
 			if b.count_alive("dock") > 0:
 				var got := store().put(b, "ferrite", f) + store().put(b, "volatiles", v) * EconDefs.MATERIALS.volatiles.value
 				_count(t, "income", got)
+				_pay_bank(b)
 				break
 
 
@@ -1513,6 +1537,8 @@ func step(delta: float) -> void:
 	if _spill_clock > 1.0:
 		_spill_clock = 0.0
 		_step_wrecks()
+		if finds:
+			finds.step()
 		_clear_paid()
 		if merchants:
 			merchants.auto_turn_in()
@@ -1548,4 +1574,5 @@ func _snapshot() -> Dictionary:
 		mend[id] = _mend_time() - _mend[id]
 	return {"t": time, "mend": mend, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
-		"merchants": merchants.snapshot() if merchants else {}}
+		"merchants": merchants.snapshot() if merchants else {},
+		"finds": finds.snapshot() if finds else []}

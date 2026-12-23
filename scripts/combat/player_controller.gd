@@ -133,6 +133,9 @@ func _ready() -> void:
 	_camera.fov = 75
 	add_child(_camera)
 	_camera.make_current()
+	var ear := Ear.new()
+	ear.controller = self
+	add_child(ear)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_hud = Label.new()
@@ -644,6 +647,11 @@ func _show_notice(text: String) -> void:
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
+## The big notice as the player reads it now ("" = none, or fading out).
+func notice_now() -> String:
+	return _notice.text if _notice != null and _notice.visible and _notice.modulate.a > 0.5 else ""
+
+
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false
@@ -1119,7 +1127,7 @@ func _process(delta: float) -> void:
 				break
 	if seat_snd != _seat_sound and _camera:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
-			Sfx.play("man_station", _camera.global_position)
+			Sfx.play("man_station", Ear.at(self))   # at your own ear
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
 		_seat_sound = seat_snd
@@ -1192,11 +1200,20 @@ func _process(delta: float) -> void:
 		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
 		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
 			_notice.offset_top = ti.end.y + 6.0
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.core_line_frame <= 2:
+		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
+		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
+			_notice.offset_top = cl.end.y + 6.0
+	# Under an open map a notice shows through as ghost words: it waits.
+	_notice.visible = not Clarity.map_open
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
-		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
+		# As tall as its lines really are: the YOU plate stood on the second
+		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
+		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
@@ -1499,6 +1516,10 @@ func _physics_process(delta: float) -> void:
 		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
 			var before := _det_hold
 			_det_hold += delta
+			for k in 3:   # three ticks on the way: at once, then every third of the hold
+				var at := Defs.DETONATE_HOLD * k / 3.0
+				if before <= at and _det_hold > at:
+					arena.charge_ticked.rpc()
 			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
 				_detonates += 1
 				_show_notice("CHARGES DETONATED")
@@ -1808,6 +1829,8 @@ func _use_hits_door() -> bool:
 		return false
 	if Interior.nearest_door(ws, _walk_pos, 2.2).is_empty():
 		return false
+	if arena.match_rules and arena.match_rules.vault_prompt(ws, _walk_pos, _my().get("team", -1)) != "":
+		return false   # at your vault USE is for the Core; own crew pass doors anyway
 	var ua: Dictionary = Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id())
 	return ua.get("module", -1) < 0
 
@@ -1914,6 +1937,13 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
+	if key_down(Keybinds.key("use")) and arena.match_rules and (not friendly or Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()).is_empty()) \
+			and arena.match_rules.vault_prompt(ship, _walk_pos, me.get("team", -1)) != "":
+		if _hold_key != "core" or _use_first:
+			_hold_key = "core"
+			_hold_t = 0.0
+		_hold_t += delta
+		return {"frac": minf(_hold_t / MatchRules.CORE_GRAB_TIME, 1.0), "label": "TAKING THE CORE", "kind": "energy"}
 	_hold_key = ""
 	_hold_t = 0.0
 	if not key_down(Keybinds.key("fix")):
@@ -2064,7 +2094,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var at: String = str(use.get("do", "")) + "@" + (Defs.family(ship.types[m]) if m >= 0 and m < ship.types.size() else "")
 		if str(use.get("do", "")) in q or at in q:
 			use = {}
+	var vault: String = arena.match_rules.vault_prompt(ship, _walk_pos, me.get("team", -1)) if use.is_empty() and arena.match_rules else ""
 	var on_hatch: bool = friendly and use.is_empty() and _on_own_hatch()
+	if vault != "":
+		lines.append(vault)
 	if not use.is_empty():
 		lines.append(use.text)
 	elif on_hatch:
@@ -2100,7 +2133,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch else []
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKDOWN · your crew pass, boarders must break it")
@@ -2178,6 +2211,9 @@ func _fit_left_column() -> void:
 		_status_h = 0.0
 	var sup_h: float = supply_bars.size.y + 8.0 if supply_bars.visible else 0.0
 	var limit: float = _hud.position.y - 6.0
+	if Clarity.map_open and arena.galaxy != null:
+		# The map takes the room beside the globe and the bars below are away.
+		limit = get_viewport().get_visible_rect().size.y - 12.0
 	if Clarity.under_globe + _status_h + sup_h <= limit:
 		_last_ug = Clarity.under_globe
 		return
@@ -2525,7 +2561,7 @@ const CREW_DEATHS := {
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
 	"room_hit": "your room was hit",
-	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
+	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
 	"pod_shield": "your boarding pod hit a shield",
@@ -2628,8 +2664,36 @@ static func incoming_two_lines(text: String) -> String:
 
 var _incoming_rect := Rect2()
 var hit_words: Control   # what effect weapons did, beside the ship
+const INCOMING_W := 420.0   # what world labels keep free in a fight, before the first volley
+var _incoming_keep := Rect2()   # every place the line had in this fight, together
+
+## The place world labels leave free (Clarity.incoming_keep): from the start of
+## a fight to its end, never smaller than the lines shown so far.
+static func incoming_keep(fight: bool, keep: Rect2, line: Rect2, view_w: float) -> Rect2:
+	if not fight and line.size.x <= 0.0:
+		return Rect2()
+	if keep.size.x <= 0.0:
+		keep = Rect2((view_w - INCOMING_W) / 2.0, INCOMING_Y - 2.0, INCOMING_W, 40.0)
+	return keep if line.size.x <= 0.0 else keep.merge(line)
+
+
+## Puts the label so that its words (w wide) start at `at`; they are centred
+## in it and it is at least 700 wide. One long line widens a label and it does
+## not shrink by itself: every later line then stood too far right, across the
+## target window (QA R19).
+static func incoming_put(l: Label, at: Vector2, w: float) -> void:
+	l.reset_size()
+	l.position = Vector2(at.x + w / 2.0 - l.size.x / 2.0, at.y)
+
 
 func _place_incoming() -> void:
+	_put_incoming()
+	var s = arena.ships.get(my().get("ship", 0)) if arena else null
+	_incoming_keep = incoming_keep(s != null and s.alive and ShipSystems.in_fight(s, arena), _incoming_keep, _incoming_rect, _incoming.get_viewport_rect().size.x if _incoming else 1280.0)
+	Clarity.incoming_keep = _incoming_keep
+
+
+func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming == null or _incoming.text == "":
 		return
@@ -2656,11 +2720,7 @@ func _place_incoming() -> void:
 			w = w2
 			h = 76.0
 			at = at2
-	# Its words are centred in the label, and a long line made the label wider
-	# than its 700 for good: the next short line stood 50 px to the right, on
-	# the target window (real EMP still, 23 Dec). So: the width it has now.
-	_incoming.size = Vector2(700.0, 0.0)
-	_incoming.position = Vector2(at.x + w / 2.0 - _incoming.size.x / 2.0, at.y)
+	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
 
 
