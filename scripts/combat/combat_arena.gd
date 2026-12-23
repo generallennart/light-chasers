@@ -168,6 +168,10 @@ func _ready() -> void:
 			var ct: Node = load("res://scripts/dev/carry_test.gd").new()
 			ct.arena = self
 			add_child(ct)
+		if a.begins_with("--home-test="):
+			var ht: Node = load("res://scripts/dev/home_test.gd").new()
+			ht.arena = self
+			add_child(ht)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
 			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
