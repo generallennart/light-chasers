@@ -56,7 +56,7 @@ static func covering_arcs(t: Node, world: Vector3, to = null) -> Array:
 ## "" if part i on ship s may beam into t now, else why not.
 static func teleport_block(s: Node, i: int, t: Node) -> String:
 	var tp: Dictionary = Defs.MODULES[s.types[i]].teleport
-	if t == null or not t.alive or t.team == s.team or (Gunnery.arena and not Gunnery.arena.same_system(s, t)):
+	if not Hulk.boardable(t, s.team) or (Gunnery.arena and not Gunnery.arena.same_system(s, t)):
 		return "No enemy locked: the pilot must lock a target"
 	var origin: Vector3 = s.global_transform * s.cell_pos(i)
 	if origin.distance_to(t.global_position) > float(tp.range):
@@ -98,6 +98,9 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 		for side in [["a", "a_tile", "b", "b_tile"], ["b", "b_tile", "a", "a_tile"]]:
 			if d[side[0]] == s.ship_id and Vector3i(d[side[1]]) == tile and arena.ships.has(d[side[2]]):
 				var other: Node = arena.ships[d[side[2]]]
+				if other.sealed.has(Vector3i(d[side[3]])):
+					arena._tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
+					return
 				arena._put_on_foot(peer, other.ship_id, Interior.tile_center(Vector3i(d[side[3]])))
 				if other.team != s.team:
 					arena._warn_team(other.team, "ALARM", "BOARDERS coming through the docking spike!")
@@ -117,7 +120,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 			return
 		if s.store_max[i] > 0.0:
 			s.store[i] -= 1.0
-		var to := _target_tile(t, s.target_module)
+		var to := RoomSeal.beside(t, _target_tile(t, s.target_module))
 		arena.board_heard.rpc("tele_out", s.ship_id, s.cell_pos(i), peer, 0.0)
 		arena.board_heard.rpc("tele_in", t.ship_id, Interior.tile_center(to), peer, 0.3)
 		arena._put_on_foot(peer, t.ship_id, Interior.tile_center(to))
@@ -134,7 +137,7 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	if arena._time < s.get_meta("spike_ready_at", 0.0):
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "Reloading the spike")
 		return
-	if t == null or not t.alive or t.team == s.team or not arena.same_system(s, t):
+	if not Hulk.boardable(t, s.team) or not arena.same_system(s, t):
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "No enemy locked: the pilot must lock a target")
 		return
 	for d in arena.docks:
@@ -160,7 +163,7 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	var cell: Vector3i = t.last_ray_cell
 	t.damage_module(m, float(sp.damage), 0.0, arena)
 	ShipSystems.mark_foe_hit(t, s.team)
-	if not t.alive:
+	if not t.alive and t.wreck < 0.0:
 		return
 	var b_tile: Vector3i = Interior.nearest_walkable(t, cell)
 	var a_tile: Vector3i = Interior.tile_of(s.cell_pos(i))

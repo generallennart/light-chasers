@@ -19,7 +19,7 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tra
 	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2), "control_l": Vector3i(2, 1, 2),
 	# multi-cell rooms (builder-3d sizes): one model spans the whole footprint
 	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
-	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "clone": Vector3i(1, 1, 2), "medbay": Vector3i(2, 1, 2),
+	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "medbay": Vector3i(2, 1, 2),
 	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
@@ -80,6 +80,33 @@ static func part_mesh(type: String, _footprint := Vector3i.ONE) -> Mesh:
 
 static func native(type: String) -> Vector3i:
 	return NATIVE.get(type, Vector3i.ONE)
+
+
+## A ship changed hands: its parts' shared paints (plating, bare metal, lamps,
+## engine plumes) become the new team's. A part a wreck look has covered
+## (HulkLook, meta "hulk_was") changes underneath.
+static func reteam(n: Node, from: int, to: int) -> void:
+	if n is ThrusterPlume:
+		(n as ThrusterPlume).set_team(to)
+		return
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		var under := mi.has_meta("hulk_was")
+		var was = mi.get_meta("hulk_was") if under else mi.material_override
+		var now: Material = null
+		if was == glow_material(from):
+			now = glow_material(to)
+		elif was == metal_material(from):
+			now = metal_material(to)
+		elif was == hull_paint(from):
+			now = hull_paint(to)
+		if now != null:
+			if under:
+				mi.set_meta("hulk_was", now)
+			else:
+				mi.material_override = now
+	for c in n.get_children():
+		reteam(c, from, to)
 
 
 ## Bare-metal material per team (shared): gunmetal, tinted toward the team
@@ -363,6 +390,33 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 		part.barrel.visible = not wrecked
 
 
+## Switched off from outside (ion, EMP): lamps out and the trim near black.
+## The part keeps its shape and size, unlike a broken one.
+static func set_off(part: Dictionary, off: bool) -> void:
+	var metal = part.get("metal")
+	if metal:
+		if off and not metal.has_meta("on_mat"):
+			metal.set_meta("on_mat", metal.material_override)
+			metal.material_override = off_material()
+		elif not off and metal.has_meta("on_mat"):
+			metal.material_override = metal.get_meta("on_mat")
+			metal.remove_meta("on_mat")
+	if off:
+		for k in ["glow", "plume"]:
+			if part.get(k):
+				part[k].visible = false
+
+
+static var _off_mat: StandardMaterial3D
+static func off_material() -> StandardMaterial3D:
+	if _off_mat == null:
+		_off_mat = StandardMaterial3D.new()
+		_off_mat.vertex_color_use_as_albedo = true
+		_off_mat.albedo_color = Color(0.13, 0.14, 0.17)
+		_off_mat.roughness = 0.9
+	return _off_mat
+
+
 static var _wreck_mat: StandardMaterial3D
 static func wreck_material() -> StandardMaterial3D:
 	if _wreck_mat == null:
@@ -440,8 +494,8 @@ const AVATAR_SCALE := CrewArt.AVATAR_SCALE
 ## A crew member (1.8 m, origin at the body centre, faces -Z): work suit with
 ## team plates, wraparound visor, elbows and knees. Returns {root, upper,
 ## torso, arm_l/r, fore_l/r, leg_l/r, shin_l/r, hand_l, hand_r, carry}.
-static func avatar(team: int) -> Dictionary:
-	return CrewArt.avatar(team)
+static func avatar(team: int, race := "human") -> Dictionary:
+	return CrewArt.avatar(team, race)
 
 
 ## Walk / work cycle. mode "" | "carry" | "shoulder" | "plug" | "repair" | "extinguish" | "sit".

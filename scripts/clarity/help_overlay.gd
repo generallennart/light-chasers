@@ -11,7 +11,7 @@ var arena: Node
 var _font: Font
 
 const KEY_COL := Color("dfe8f5")
-const ACCENT := Color("f0e442")
+const ACCENT := Clarity.ACT
 const PANEL := Color(0.02, 0.04, 0.08, 0.82)
 
 

@@ -10,6 +10,7 @@ var econ: Node                     # Economy
 var snap: Dictionary = {}
 var _beam_nodes: Array = []
 var _wreck_nodes: Dictionary = {}  # id -> Node3D
+var _adopted: Dictionary = {}      # ids whose node Scrap moves
 var _rock_dull: StandardMaterial3D
 var _rock_mats: Dictionary = {}
 var _rocks_dressed := false
@@ -135,7 +136,8 @@ func _process(_delta: float) -> void:
 		return
 	_draw_beams()
 	for id in _wreck_nodes:
-		_wreck_nodes[id].rotate_y(0.02 * _delta)
+		if not _adopted.has(id):
+			_wreck_nodes[id].rotate_y(0.02 * _delta)
 
 
 # --- Mining beams ---------------------------------------------------------------
@@ -328,7 +330,7 @@ static func wreck_tag(radius: float) -> Label3D:
 	tag.font_size = 48
 	tag.modulate = Color("d8d4c8", 0.8)
 	tag.name = "Tag"
-	tag.text = "WRECK"
+	tag.text = "SCRAP"   # WRECK = a hull you can take (hud-voice)
 	tag.add_to_group("world_labels")   # galaxy declutter places it (clarity)
 	return tag
 
@@ -384,9 +386,18 @@ static func _scorched_metal() -> StandardMaterial3D:
 
 @rpc("authority", "call_local", "reliable")
 func wreck_removed(id: int) -> void:
+	if not econ.arena.scraps.is_empty():
+		Scrap.drop_wreck(econ.arena, id)
 	if _wreck_nodes.has(id):
 		_wreck_nodes[id].queue_free()
 		_wreck_nodes.erase(id)
+		_adopted.erase(id)
+
+
+## A piece of a dead ship (Scrap) is this wreck's picture.
+func adopt_wreck(id: int, node: Node3D) -> void:
+	_wreck_nodes[id] = node
+	_adopted[id] = true
 
 
 func wreck_value(id: int) -> float:
@@ -396,5 +407,8 @@ func wreck_value(id: int) -> float:
 
 @rpc("authority", "call_local", "reliable")
 func notice(text: String) -> void:
+	var ctl = econ.arena.controller
+	if ctl:
+		ctl.said.emit(text)   # the strip over the builder says it too
 	if hud:
 		hud.notice(text)

@@ -409,10 +409,95 @@ func _trade_test() -> void:
 			if h:
 				econ.finds.claim(h, 0)
 				_check(h.team == 0 and not econ.finds.ships.has(h.ship_id), "sitting in its cockpit claims it for the team")
+			# Capture (route B economy side): a team-1 ship with cargo changes hands.
+			var v = null
+			for vid in arena.ships:
+				var o = arena.ships[vid]
+				if o.alive and o.team == 1 and not econ.is_base(o):
+					v = o
+					break
+			if v == null:
+				_check(false, "capture: no team-1 ship to take")
+			else:
+				for k in Storage.current.store(v.ship_id).keys():
+					Storage.current.take(v, k, 1e9)
+				Storage.current.put(v, "ferrite", 20)
+				var lost1: float = econ.stats[1].get("lost", 0.0)
+				var cap0: float = econ.stats[0].get("captured", 0.0)
+				var dv: float = EconDefs.design_value(v.design)
+				econ.capture(v, 0)
+				_check(v.team == 0 and Storage.current.count(v, "ferrite") == 20.0
+						and absf(econ.stats[1].get("lost", 0.0) - lost1 - dv) < 0.5
+						and absf(econ.stats[0].get("captured", 0.0) - cap0 - dv) < 0.5
+						and econ.stats[0].get("captured_cargo", 0.0) >= 20.0,
+					"a captured ship flips team with its cargo; old team logs it lost once (%d), new team captured" % int(dv))
+				econ.capture(v, 0)
+				_check(absf(econ.stats[1].get("lost", 0.0) - lost1 - dv) < 0.5, "capturing again by the same team changes nothing")
+				_wreck_checks(v)
 			_finish()
 
 
 # --- Loop test --------------------------------------------------------------------
+
+## Route A: ship w (built by team 1, flown by team 0) dies with its reactor
+## alive. Pay order, 1x for the builders and 1.5x for others, no material made.
+func _wreck_checks(w: Node) -> void:
+	var st: Node = econ.store()
+	var i := 0   # a part of one material: small holds are one room, one kind
+	while EconDefs.part_cost(w.types[i]).size() > 1:
+		i += 1
+	var cost := EconDefs.part_cost(w.types[i])
+	var lost0: float = econ.stats[0].get("lost", 0.0)
+	econ.ship_lost(w)
+	w.alive = false
+	w.wreck = 0.0
+	w.ghost[i] = 1
+	w.hp[i] = 0.0
+	var worth := EconDefs.value_of(cost)
+	_check(absf(EconDefs.value_of(econ.rebuild_cost(w, i, 1)) - worth) < 0.01 and absf(EconDefs.value_of(econ.rebuild_cost(w, i, 0)) - worth * EconDefs.CAPTURE_REBUILD_MULT) < 0.01,
+		"wreck: its builders pay the recipe for a part (%s), others 1.5x" % w.types[i])
+	# A helper ship of the takers alongside, and everything else out of range.
+	var h: Node = arena.ships[arena.spawn_design(0, "Gleaner", w.global_position + Vector3(0, 0, w.radius + 60.0), 0.0, 0, {}, econ.sys_of(w))]
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != w and o != h:
+			o.global_position += Vector3(0, 90000, 0)
+	for o in [w, h]:
+		for k in st.store(o.ship_id).keys():
+			st.take(o, k, 1e9)
+	var need: Dictionary = econ.rebuild_cost(w, i, 0)
+	_check(not econ.can_rebuild(w, i, 0) and not econ.allow_rebuild(w, i, 0), "wreck: nothing in range, nothing rebuilt")
+	var a: String = need.keys()[0]
+	st.put(w, a, float(cost[a]))   # enough for the builders, not for the takers
+	for m in need:
+		st.put(h, m, need[m] * 2.0)
+	var sum := func() -> float:
+		var v := 0.0
+		for m in need:
+			v += (st.count(w, m) + st.count(h, m)) * EconDefs.MATERIALS[m].value
+		return v
+	var had: float = sum.call()
+	_check(econ.can_rebuild(w, i, 0) and sum.call() == had, "wreck: asking pays nothing")
+	var ok: bool = econ.allow_rebuild(w, i, 0)
+	_check(ok and st.count(w, a) == 0.0 and absf(st.count(h, a) - (need[a] * 2.0 - (need[a] - float(cost[a])))) < 0.01
+			and absf(had - sum.call() - EconDefs.value_of(need)) < 0.01, "wreck: its own hold pays first, the ship alongside the rest (%d value)" % int(EconDefs.value_of(need)))
+	had = sum.call()
+	_check(econ.allow_rebuild(w, i, 1) and sum.call() == had, "wreck: a paid part stays paid, for the other team too")
+	_check(Vector2i(w.ship_id, i) in econ._snapshot().paid, "wreck: other players hear which parts are paid")
+	w.ghost[i] = 0
+	w.hp[i] = w.max_hp[i]
+	w.alive = true
+	w.wreck = -1.0
+	_check(Economy.standing({0: 100.0, 1: 96.0}, 0) == "level" and Economy.standing({0: 100.0, 1: 90.0}, 0) == "ahead" and Economy.standing({0: 100.0, 1: 90.0, 2: 200.0}, 0) == "behind"
+		and econ.team_worth(w).get(w.team, 0.0) <= econ.team_worth().get(w.team, 0.0) and econ.value_left(w) > 0.0, "a taken ship's log line knows who was ahead")
+	econ.capture(w, 0, "wreck")
+	_check(absf(econ.stats[0].get("lost", 0.0) - lost0 - EconDefs.design_value(w.design)) < 0.5 and econ.stats[0].get("reclaimed", 0.0) > 0.0 and not w.has_meta("lost_logged"),
+		"wreck: owners taking it back log it lost once and reclaimed")
+	econ.ship_lost(w)
+	var lost1: float = econ.stats[0].get("lost", 0.0)
+	econ.capture(w, 1, "wreck")
+	_check(w.team == 1 and absf(econ.stats[0].get("lost", 0.0) - lost1) < 0.5, "wreck: another team taking it does not log the loss twice")
+
 
 func _econ_test() -> void:
 	var t: float = econ.time
@@ -549,6 +634,8 @@ func _econ_test() -> void:
 					s.damage_module(k, 10000.0, 0.0, arena)
 			_t0 = t
 			_phase = 11
+		12:
+			_step_mend(t)
 		11:
 			var c: Dictionary = arena.crew[77]
 			if c.dead <= 0.0 and (c.walk != 0 or c.ship != 0):
@@ -582,10 +669,92 @@ func _econ_test() -> void:
 					arena.crew[1] = keep
 				else:
 					arena.crew.erase(1)
-				_finish()
+				# Scrap follows the builder: a taken ship is no 95% wreck.
+				var taken = arena.ships[spare]
+				_check(Economy.builder_team(taken) == 0, "a ship its own team built is scrapped at the own rate")
+				econ._ship_team(spare, 1)
+				_check(taken.team == 1 and econ.salvage_rate(1, Economy.builder_team(taken)) == EconDefs.SALVAGE_ENEMY and econ.salvage_rate(0, Economy.builder_team(taken)) == EconDefs.SALVAGE_OWN, "a taken ship scraps at the enemy rate for its taker, at the own rate for its builders")
+				# Its hull pays by the builder, its cargo by whoever flew it.
+				econ.clear_materials(taken)
+				var ore: float = Storage.current.put(taken, "ferrite", 40.0)
+				var hull := {}
+				for k in taken.types.size():
+					if taken.ghost[k] != 1:
+						EconDefs.add_to(hull, EconDefs.part_cost(taken.types[k]))
+				var ammo_f := 0.0
+				for k in taken.types.size():
+					if EconDefs.AMMO.has(taken.types[k]) and taken.ghost[k] != 1:
+						ammo_f += float(EconDefs.AMMO[taken.types[k]].cost.get("ferrite", 0.0)) * Supply.shots_left(taken, k).x
+				var known: Array = econ.wrecks.keys()
+				econ.on_ship_destroyed(taken)
+				var tw := {}
+				for wk in econ.wrecks.keys():
+					if not wk in known:
+						tw = econ.wrecks[wk].duplicate(true)
+						# In two pieces (Scrap): nothing lost, nothing made, paid alike.
+						var id2: int = econ.split_wreck(wk, taken, HulkLook.groups(taken))
+						var halves := [econ.wrecks[wk], econ.wrecks[id2]]
+						var same := true
+						for m in tw.pool:
+							var got := 0.0
+							var paid := 0.0
+							for h in halves:
+								got += h.pool.get(m, 0.0)
+								paid += h.pool.get(m, 0.0) * econ.wreck_rate(1, h, m)
+							same = same and absf(got - tw.pool[m]) < 0.01 and absf(paid - tw.pool[m] * econ.wreck_rate(1, tw, m)) < 0.01
+						_check(same and EconDefs.value_of(halves[1].pool) > 1.0, "a wreck in two pieces holds and pays what the whole one did (%d + %d)" % [int(EconDefs.value_of(halves[0].pool)), int(EconDefs.value_of(halves[1].pool))])
+						econ.wrecks.erase(id2)
+						econ.wrecks.erase(wk)
+				var fe: float = tw.pool.ferrite
+				var taker_gets: float = fe * econ.wreck_rate(1, tw, "ferrite")
+				var builder_gets: float = fe * econ.wreck_rate(0, tw, "ferrite")
+				var own_f := ore + ammo_f
+				_check(ore > 0.0 and absf(fe - own_f - hull.ferrite) < 0.1 and absf(taker_gets - (own_f * 0.95 + hull.ferrite * 0.35)) < 0.1 and absf(builder_gets - (own_f * 0.35 + hull.ferrite * 0.95)) < 0.1,
+					"a taken ship's wreck: the taker's own %d Ferrite pays 95%%, the hull's %d pays 35%%" % [int(own_f), int(hull.ferrite)])
+				econ._ship_team(spare, 2)
+				econ._ship_team(spare, 0)
+				_check(Economy.builder_team(taken) == 0, "the builder stays the same however often a ship changes hands")
+				# Destroy every medbay of the base, in a fight.
+				var yb = econ.yard_of(0)
+				for k in yb.types.size():
+					if yb.types[k] == "medbay":
+						yb.damage_module(k, 1.0e5, 0.0, arena)
+				yb.set_meta("foe_hit_t", Defs.game_time())
+				_ids.base = yb.ship_id
+				_t0 = t
+				_phase = 12
 			elif t - _t0 > 30.0:
 				_check(false, "a player who lost their ship respawns inside the base")
 				_finish()
+
+
+func _step_mend(t: float) -> void:
+	var b = arena.ships.get(_ids.base)
+	if b == null or not b.alive:
+		_check(false, "the base survives losing its medbay")
+		_finish()
+		return
+	var works: bool = b.count_alive("medbay") > 0
+	if t - _t0 < 25.0:
+		b.set_meta("foe_hit_t", Defs.game_time())   # still under attack
+		if works or econ.medbay_mend_left(b.ship_id) >= 0.0:
+			_check(false, "no medbay mending while the base is in a fight")
+			_finish()
+	elif not works and ShipSystems.in_fight(b, arena):
+		_ids["quiet"] = t   # the other base is in sight, so the lull still counts as the fight
+		if econ.medbay_mend_left(b.ship_id) >= 0.0:
+			_check(false, "no medbay mending in a lull with the foe in sight")
+			_finish()
+	elif works:
+		var lull: float = float(_ids.get("quiet", _t0)) - _t0 - 25.0
+		var took: float = t - float(_ids.get("quiet", _t0))
+		_check(absf(lull - Defs.FIGHT_HOLD) < 2.0, "with the foe in sight the fight ends %.0f s after the last hit" % lull)
+		_check(absf(took - EconDefs.MEDBAY_MEND_TIME) < 2.0, "base staff mend one medbay %.0f s after the fight, none during it" % took)
+		_check(econ.medbay_mend_left(b.ship_id) < 0.0, "the mending countdown ends with the job")
+		_finish()
+	elif t - _t0 > 90.0:
+		_check(false, "base staff mend a broken medbay out of a fight")
+		_finish()
 
 
 func _find(design: String) -> int:

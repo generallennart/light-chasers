@@ -78,6 +78,17 @@ static func ammo_kind(type: String) -> String:
 	return ""
 
 
+## What part type is out of when its store is empty, as the bars say it after
+## NO and LOW: "battery", "missiles", "bombs", "shells"; "" = needs no store.
+static func store_word(type: String) -> String:
+	match kind(type):
+		"energy": return "battery"
+		"ammo":
+			var f := Defs.family(type)
+			return "bombs" if f in ["firebomb", "breachbomb"] else ("missiles" if ammo_kind(type) == "rocket" else "shells")
+	return ""
+
+
 ## Capacity of part type: segments or rounds (0 = no store).
 static func capacity(type: String) -> float:
 	var def: Dictionary = Defs.MODULES.get(type, {})
@@ -219,7 +230,7 @@ static func cost(s: Node, i: int) -> float:
 static func use(s: Node, i: int) -> void:
 	var src := source_of(s, i)
 	if src >= 0 and s.store_max[src] > 0.0:
-		s.store[src] = maxf(0.0, s.store[src] - cost(s, i))
+		s.store[src] = maxf(0.0, s.store[src] - cost(s, i) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0))
 
 
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every
@@ -236,7 +247,7 @@ static func thrust_drain(s: Node, usage: float, delta: float) -> void:
 		usage *= TRAVEL_DRAIN_SHARE
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
-			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta)
+			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta * float(s.thrift.get(i, 1.0)))
 
 
 const TRAVEL_RANGE := 1500.0
@@ -271,7 +282,7 @@ static func has_charge(s: Node, i: int) -> bool:
 static func shield_draw(s: Node, i: int, want_hp: float) -> float:
 	if s.store_max[i] <= 0.0:
 		return want_hp
-	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0)
+	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0) / float(s.thrift.get(i, 1.0))
 	var can: float = s.store[i] * per
 	var got := minf(want_hp, can)
 	s.store[i] = maxf(0.0, s.store[i] - got / per)
@@ -296,6 +307,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		_bot_haul(s, delta)
 	else:
 		_bot_help(s, delta, arena)
+	_clone_drain(s, delta, arena)
 	var has_storage := false
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0:
@@ -328,6 +340,16 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 					break
 			if not fed and not has_storage and SELF_RELOAD_TIME > 0.0:
 				s.store[i] = minf(cap, s.store[i] + delta / SELF_RELOAD_TIME)
+
+
+## A clone cockpit's tank lives off the cockpit battery, always. Empty stops
+## the pilot guns and the respawn, never the ship.
+static func _clone_drain(s: Node, delta: float, arena: Node) -> void:
+	if arena.tutorial and not arena.tutorial.free_play:
+		return   # Flight School and the drills teach other things
+	var i := cockpit_of(s)
+	if i >= 0 and s.store[i] > 0.0:
+		s.store[i] = maxf(0.0, s.store[i] - Respawn.drain(s) * delta)
 
 
 ## Seats a bot sits in on a ship with players aboard.

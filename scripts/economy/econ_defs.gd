@@ -53,8 +53,8 @@ const RECIPES := {
 	"pd_l":     {"ferrite": 40, "lumen": 15},
 	"hook":     {"ferrite": 30, "lumen": 5},
 	"tractor":  {"ferrite": 80, "lumen": 20},
-	"clone":    {"ferrite": 20, "biomass": 20},
 	"medbay":   {"ferrite": 20, "biomass": 15},
+	"medbay_s": {"ferrite": 12, "biomass": 9},
 	"o2":       {"ferrite": 20, "lumen": 5},
 	"extinguisher": {"ferrite": 5},
 	"hatch":    {"ferrite": 10},
@@ -89,7 +89,7 @@ const RECIPES := {
 	"ion":      {"ferrite": 30, "lumen": 15},
 	"emp":      {"ferrite": 30, "lumen": 15},
 	"stunner":  {"ferrite": 40, "lumen": 15},
-	"halberd":  {"ferrite": 70, "lumen": 20},
+	"halberd":  {"ferrite": 230, "lumen": 70},   # the strongest single gun (vision 23 Dec)
 	"emitter":  {"ferrite": 30, "lumen": 15},
 	"prism":    {"ferrite": 25, "lumen": 20},
 	"aperture": {"ferrite": 30, "lumen": 10},
@@ -196,12 +196,18 @@ const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
 const START_FERRITE_SHARE := 0.6
 
+## Seconds the base staff need to get a broken base medbay working, counted
+## while the base is out of a fight (vision 2026-12-23).
+const MEDBAY_MEND_TIME := 20.0
+
 # --- Salvage --------------------------------------------------------------------
 const WRECK_LIFE := 1200.0
 const WRECK_FADE_TO := 0.5
 ## Share of a wreck's full value (paid parts, cargo, loaded ammo) a salvager
 ## gets back. G: your own wreck returns nearly everything; anyone else gets
 ## a decreased but still good return (knob econ_salvage_enemy).
+## Rebuilding a wreck to take it (route A): what anyone but its builders pays.
+const CAPTURE_REBUILD_MULT := 1.5
 const SALVAGE_OWN := 0.95
 const SALVAGE_ENEMY := 0.35
 const SALVAGE_DERELICT := 0.6   # galaxy finds: nobody's wreck (vision 2026-12-10)

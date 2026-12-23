@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "drones": "drones", "drones_watch": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -846,6 +846,7 @@ const ROOM_KIT := {
 	"collector": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_watch": [Color(1.0, 0.5, 0.32), "cabinet", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -1219,11 +1220,42 @@ static func breach(size_m: float) -> Node3D:
 
 ## A crew member: the art thread's spacer (Art.avatar, 1.8 m, faces -Z,
 ## origin at the body centre as the walking code stores it).
-static func crew_figure(team: int) -> Node3D:
-	var av: Dictionary = Art.avatar(team)
+## race: a key of Skill.RACES.
+static func crew_figure(team: int, race := "human") -> Node3D:
+	var av: Dictionary = Art.avatar(team, race)
 	var root: Node3D = av.root
 	root.set_meta("av", av)
+	root.set_meta("race", race)
 	return root
+
+
+## The figure becomes somebody of another race; the node, its place and what
+## else hangs on it (a name tag) stay.
+static func figure_race(fig: Node3D, team: int, race: String) -> void:
+	if fig.get_meta("race", "human") == race:
+		return
+	var now := crew_figure(team, race)
+	var old: Dictionary = fig.get_meta("av", {})
+	for k in ["upper", "leg_l", "leg_r"]:
+		(old[k] as Node3D).free()
+	for ch in now.get_children():
+		now.remove_child(ch)
+		fig.add_child(ch)
+	var av: Dictionary = now.get_meta("av")
+	av.root = fig
+	fig.set_meta("av", av)
+	fig.set_meta("race", race)
+	now.free()
+
+
+## An NPC crew drone (not a person; art DroneArt): same origin and facing
+## as crew_figure, for the seat. drone_pose(fig, "work"|"broken", t).
+static func drone_figure(team: int) -> Node3D:
+	return DroneArt.figure(team)
+
+
+static func drone_pose(fig: Node3D, state: String, t: float) -> void:
+	DroneArt.pose(fig, state, t)
 
 
 ## Pose a crew figure with art's modes: pose "walk"/"idle" (speed in m/s),
@@ -1322,6 +1354,7 @@ static func _sit_work(fig: Node3D, av: Dictionary, t: float, since_hit: float) -
 			n.rotation.x = k2[1]
 			if k2[0].begins_with("arm"):
 				n.rotation.z = k2[2]
+	CrewArt.fit_race(av)
 
 
 ## Hands-on work while R is held (rooms-alive r2, vision: "put the reach
@@ -1359,6 +1392,7 @@ static func _stand_work(fig: Node3D, av: Dictionary, pose: String, t: float) -> 
 			Art.avatar_pose(av, t * 9.0, 0.0, "extinguish")
 			up.rotation.y = 0.28 * sin(t * 1.5 + o)
 			up.rotation.x = -0.12
+	CrewArt.fit_race(av)
 
 
 static func _arm(av: Dictionary, side: String, ax: float, fore: float, z: float) -> void:
@@ -1458,20 +1492,12 @@ static func _kerb(b: Dictionary, pos: Vector3) -> void:
 		_box(b, pos + Vector3(-0.22 + i * 0.22, 0.02, 0), Vector3(0.05, 0.02, 0.78), _kerb_top)
 
 
-static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
-	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
-	b.root.name = "Machinery"
-	var f := Defs.family(type)
-	_room_mood(b, f)
-	var at := func(sp: Vector2i) -> Vector3:
-		return Vector3((sp.x - (w - 1) * 0.5) * SPOT, 0.0, (sp.y - (h - 1) * 0.5) * SPOT)
-	var is_x := func(sp: Vector2i) -> bool:
-		return plan.get(sp, ".") == "x"
-	# Clusters of machine spots (4-neighbour).
+## Clusters of machine spots (4-neighbour), in reading order.
+static func _clusters(plan: Dictionary) -> Array:
 	var seen := {}
-	var clusters := []
+	var out := []
 	for sp: Vector2i in plan:
-		if not is_x.call(sp) or seen.has(sp):
+		if plan[sp] != "x" or seen.has(sp):
 			continue
 		var cl := []
 		var todo := [sp]
@@ -1481,10 +1507,58 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			cl.append(c)
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var n: Vector2i = c + d
-				if is_x.call(n) and not seen.has(n):
+				if plan.get(n, ".") == "x" and not seen.has(n):
 					seen[n] = true
 					todo.append(n)
-		clusters.append(cl)
+		out.append(cl)
+	return out
+
+
+## The side of a two-spot bank its wall is on (ZERO = no wall behind it).
+static func _bank_wall(plan: Dictionary, bank: Array) -> Vector2i:
+	var wall := Vector2i.ZERO
+	for c: Vector2i in bank:
+		for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+			if not plan.has(c + d):
+				wall = d
+	return wall
+
+
+## Where a respawned person gets off the medbay's respawn bed (the marked
+## frame beside it), ship-local metres on the floor. Vector3.INF = this part
+## has no such bed. Pure plan maths: the host asks without any visuals.
+static func wake_spot(ship: Node, part: int) -> Vector3:
+	var type: String = ship.types[part]
+	if Defs.family(type) != "medbay" or not PLAN_ART:
+		return Vector3.INF
+	var size: Vector3i = ship.sizes[part]
+	var base: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+	var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
+	var plan := FloorPlan.of_part(type, size, rot, ship.facing_of[part] if part < ship.facing_of.size() else "")
+	for cl: Array in _clusters(plan):
+		if cl.size() != 2:
+			continue
+		var wall := _bank_wall(plan, cl)
+		var at := (Vector2(cl[0]) + Vector2(cl[1])) * 0.5 - Vector2(wall) * 1.0
+		at -= Vector2(size.x * FloorPlan.SPOTS - 1, size.z * FloorPlan.SPOTS - 1) * 0.5
+		var mid := Vector3.ZERO
+		var tiles: Array = ship.cells_of(part)
+		for t: Vector3i in tiles:
+			mid += ShipInterior.tile_center(t)
+		return mid / tiles.size() + Vector3(at.x, 0, at.y) * FloorPlan.SPOT
+	return Vector3.INF
+
+
+static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
+	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
+	b.root.name = "Machinery"
+	var f := Defs.family(type)
+	_room_mood(b, f)
+	var at := func(sp: Vector2i) -> Vector3:
+		return Vector3((sp.x - (w - 1) * 0.5) * SPOT, 0.0, (sp.y - (h - 1) * 0.5) * SPOT)
+	var is_x := func(sp: Vector2i) -> bool:
+		return plan.get(sp, ".") == "x"
+	var clusters := _clusters(plan)
 	var stations := []
 	for sp: Vector2i in plan:
 		if plan[sp] == "s":
@@ -1574,16 +1648,26 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			var a1: Vector3 = at.call(cl3[1])
 			var mid := (a0 + a1) * 0.5
 			var along := (a1 - a0).normalized()
-			var wall := Vector2i.ZERO
-			for c: Vector2i in cl3:
-				for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
-					if not plan.has(c + d):
-						wall = d
+			var wall := _bank_wall(plan, cl3)
 			var out := Vector3(wall.x, 0, wall.y)
 			if out == Vector3.ZERO:
 				out = Vector3(along.z, 0, -along.x)
 			# Model: length on x, crew side +z -> +z points away from the wall.
 			var yaw := atan2(-out.x, -out.z)
+			if not b.has("respawn_bed") and RoomModels.has("respawn_bed"):
+				# The first bed is the respawn bed (respawn stations).
+				var rb := RespawnBed.make(b.team)
+				rb.position = mid + out * 0.08
+				rb.rotation.y = yaw
+				rb.set_meta("solid", true)
+				b.root.add_child(rb)
+				b["respawn_bed"] = rb
+				if mini(w, h) == 3:
+					# 1x2 room: the symbol fills the middle, the line lies in
+					# the clear floor past it, on the side away from the station.
+					var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
+					rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
+				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue
 		if k == hero:

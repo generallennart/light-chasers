@@ -11,7 +11,7 @@ extends Control
 ##    the way, BLOCKED (shape + word, never colour alone).
 
 const SIGHT := Color("fffbe8")   # your own shots' colour (clarity rule)
-const BAD := Color("f0e442")
+const BAD := Clarity.ACT
 const FAR := 600.0               # crosshair distance with no target
 
 var arena: Node

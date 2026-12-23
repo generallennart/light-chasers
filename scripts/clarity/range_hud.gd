@@ -45,7 +45,7 @@ func _draw() -> void:
 				var big := Clarity.hit_confirm_broke
 				var r: float = (20.0 if not big else 26.0) + (1.0 - k) * 14.0
 				var ln: float = 9.0 if not big else 13.0
-				var col := Color(1, 1, 1, k) if not big else Color(Color("f0e442"), k)
+				var col := Color(1, 1, 1, k) if not big else Color(Clarity.ACT, k)
 				for a in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:
 					var d := Vector2.from_angle(a)
 					draw_line(p + d * r, p + d * (r + ln), Color(0, 0, 0, 0.8 * k), 5.0 if big else 4.0)
@@ -134,7 +134,7 @@ func _draw_jumps(mine: Node) -> void:
 			_jump_rate[id] = (c - float(last[0])) / (now - float(last[1]))
 			_jump_seen[id] = [c, now]
 		var enemy: bool = mine != null and s.team != mine.team
-		var col := Color("f0e442") if enemy else Clarity.glow(s.team)
+		var col := Clarity.ACT if enemy else Clarity.glow(s.team)
 		# Rings round the drive parts: the part to shoot.
 		for i in s.types.size():
 			if s.ghost[i] or s.hp[i] <= 0.0 or float(Defs.MODULES.get(s.types[i], {}).get("jump", 0)) <= 0.0:
@@ -191,7 +191,7 @@ func _draw_hooks(mine: Node) -> void:
 		if p == null:
 			continue
 		var ours: bool = mine != null and o == mine
-		var col := Color("f0e442") if ours or (mine and o.team != mine.team) else Clarity.glow(o.team)
+		var col := Clarity.ACT if ours or (mine and o.team != mine.team) else Clarity.glow(o.team)
 		var r := 9.0
 		for w in [[Color(0, 0, 0, 0.8), 5.0], [col, 2.5]]:
 			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), w[0], false, w[1])
@@ -202,7 +202,7 @@ func _draw_hooks(mine: Node) -> void:
 		var strain: float = clampf(float(s.get("hook_strain") if s.get("hook_strain") != null else 0.0), 0.0, 1.0)
 		if strain > 0.02:
 			var ar := r + 13.0
-			var sc := Color("f0e442").lerp(Color("d55e00"), clampf((strain - 0.4) / 0.5, 0.0, 1.0))
+			var sc := Color.WHITE.lerp(Color("d55e00"), clampf((strain - 0.4) / 0.5, 0.0, 1.0))
 			if strain > 0.75:
 				sc.a = 0.6 + 0.4 * sin(Time.get_ticks_msec() / 1000.0 * 12.0)
 			draw_arc(p, ar, 0, TAU, 40, Color(0, 0, 0, 0.55), 6.0)

@@ -66,8 +66,8 @@ static func _set_fire(s: Node, t: Vector3i, v: float) -> void:
 
 
 ## Host, every physics tick.
-static func step(s: Node, delta: float, arena: Node) -> void:
-	if not s.alive:
+static func step(s: Node, delta: float, arena: Node, air_every := 0.05) -> void:
+	if not s.alive and s.wreck < 0.0:
 		return
 	# No floor, no fire: a hole to space (destroyed pathway) ends fires and
 	# breaches on it.
@@ -99,7 +99,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 				_set_fire(s, t, 0.0)
 	# Perf: air runs at 20 Hz per ship with the time it missed.
 	s.air_dt += delta
-	if s.air_dt >= 0.05:
+	if s.air_dt >= air_every:
 		_step_air(s, s.air_dt)
 		s.air_dt = 0.0
 
@@ -112,7 +112,7 @@ static func _step_air(s: Node, delta: float) -> void:
 	# Calm ship (air made, no fires, breaches or open hatches, air full):
 	# nothing to do. Saves a lot on big ships and bases.
 	var holes := Interior.severed_tiles(s)
-	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and holes.is_empty() and s.oxygen >= 99.99:
+	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and holes.is_empty() and s.air_eaters.is_empty() and s.oxygen >= 99.99:
 		return
 	# Rooms open onto a destroyed pathway vent like a breach.
 	for h: Vector3i in holes:
@@ -130,6 +130,7 @@ static func _step_air(s: Node, delta: float) -> void:
 			v -= O2_BREACH_DRAIN * delta
 		if vents.has(t):
 			v -= O2_VENT_DRAIN * delta
+		v -= float(s.air_eaters.get(t, 0.0)) * delta
 		if s.fires.has(t):
 			v -= O2_FIRE_USE * delta
 		air[t] = clampf(v, 0.0, 100.0)
@@ -154,7 +155,7 @@ static func _step_air(s: Node, delta: float) -> void:
 ## one, a working helm keeps a sealed cockpit's worth of air going (G's
 ## 5-tile shuttle has no O2 room).
 static func o2_refill(s: Node) -> float:
-	if not s.has_power():
+	if s.wreck >= 0.0 or not s.has_power():
 		return 0.0
 	var rate := 0.0
 	var has_gen := false
@@ -265,12 +266,12 @@ static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := 
 const FIRE_FIGHT_DAMAGE_MULT := 0.25
 const FIRE_FIGHT_SMOKE_MULT := 0.5
 
-static func crew_damage(s: Node, local: Vector3, fighting := false) -> float:
+static func crew_damage(s: Node, local: Vector3, fighting := false, suited := false, c := {}) -> float:
 	var dmg := 0.0
 	var t := Interior.tile_of(local)
-	if s.fires.has(t):
+	if s.fires.has(t) and not Skill.race(c).has("fireproof"):
 		dmg += FIRE_CREW_DAMAGE * clampf(float(s.fires[t]), 0.25, 1.0) * (FIRE_FIGHT_DAMAGE_MULT if fighting else 1.0)
-	if s.air.get(t, 100.0) < O2_DANGER:
+	if not suited and not Skill.race(c).has("airless") and s.air.get(t, 100.0) < O2_DANGER:
 		dmg += SUFFOCATE_DAMAGE * (FIRE_FIGHT_SMOKE_MULT if fighting else 1.0)
 	return dmg
 

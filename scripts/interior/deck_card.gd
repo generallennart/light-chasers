@@ -8,7 +8,7 @@ extends Control
 
 const CARD_W := 0.34
 const CARD_H := 0.56
-const LADDER_COL := Color(1.0, 0.95, 0.55)
+const LADDER_COL := Clarity.ACT
 const WALL_COL := Color(0.86, 0.93, 1.0, 0.95)
 
 var controller: Node
@@ -101,7 +101,8 @@ func _draw() -> void:
 		lo = Vector2(minf(lo.x, t.x), minf(lo.y, t.z))
 		hi = Vector2(maxf(hi.x, t.x), maxf(hi.y, t.z))
 	var area := Rect2(card.position + Vector2(14, maxf(66.0, sy - card.position.y + 8.0)), Vector2.ZERO)
-	area.size = card.end - Vector2(14, 14) - area.position
+	var gap := PeopleSeen.gap(arena, s, int(controller.my().get("team", -1)))
+	area.size = card.end - Vector2(14, 14 if gap == "" else 36) - area.position
 	var span := hi - lo + Vector2.ONE
 	var c := minf(area.size.x / span.x, area.size.y / span.y)
 	var org := area.position + (area.size - span * c) / 2.0 - lo * c
@@ -136,6 +137,20 @@ func _draw() -> void:
 			var a := rc.get_center() + Vector2(d.x, d.z) * c * 0.5
 			var along := Vector2(absf(d.z), absf(d.x)) * c * 0.5
 			draw_line(a - along, a + along, WALL_COL, w)
+	# Doors: closed bar, LOCKED bar with a block, open gap, broken X.
+	for k: Vector4i in ShipInterior.door_edges(s):
+		if k.y != _deck or ShipInterior.is_hatch(k):
+			continue
+		var ab: Array = ShipInterior.door_tiles(k)
+		var mid: Vector2 = ((cell.call(ab[0]) as Rect2).get_center() + (cell.call(ab[1]) as Rect2).get_center()) * 0.5
+		var across := Vector2(ab[1].x - ab[0].x, ab[1].z - ab[0].z).normalized()
+		DoorMark.draw(self, mid, across.orthogonal() * clampf(c * 0.3, 5.0, 14.0), s.doors.get(k, ShipInterior.DOOR_OPEN), s.door_locked(k), s.door_work.get(k, []), RoomAlarm.swell(arena, k) if s.door_work.has(k) else 1.0)
+	for part: int in s.seal_left:
+		for w2: Array in RoomSeal.ways(s, part):
+			if w2[0].y == _deck:
+				var a2: Vector2 = (cell.call(w2[0]) as Rect2).get_center()
+				var b2: Vector2 = (cell.call(w2[1]) as Rect2).get_center()
+				DoorMark.spikes(self, (a2 + b2) * 0.5, (b2 - a2).orthogonal().normalized() * clampf(c * 0.3, 5.0, 14.0))
 	# System symbols, one per room.
 	for i in s.types.size():
 		var ci: Vector3i = s.cells[i]
@@ -157,6 +172,11 @@ func _draw() -> void:
 			var wt: Texture2D = RoomArt.tex("icon_wrench")
 			if wt:
 				draw_texture_rect(wt, Rect2(pr.get_center() + Vector2(e * 0.15, -e * 0.55), Vector2(e, e) * 0.45), false, Color(1, 1, 1))
+	for part: int in Skill.breathless(controller.arena, s, int(controller.my().get("team", -1))):
+		var c0: Vector3i = s.cells[part]
+		if c0.y == _deck:
+			var sz0: Vector3i = s.sizes[part]
+			DoorMark.no_air(self, org + Vector2(c0.x + sz0.x * 0.5, c0.z + sz0.z) * c - Vector2(0, 8.0))
 	# Fire / breach on that deck.
 	for pair in [[s.fires, "icon_flame", Color("ff9a1f")], [s.breaches, "icon_crack", Color("7fd0ff")]]:
 		var tx: Texture2D = RoomArt.tex(pair[1])
@@ -191,13 +211,24 @@ func _draw() -> void:
 		var k := -1.0 if _deck > _mine else 1.0   # arrow up on screen = climb up
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, k * e * 0.8), m + Vector2(-e * 0.6, -k * e * 0.3), m + Vector2(e * 0.6, -k * e * 0.3)]), Color(0.1, 0.08, 0.0))
 	# Crew on that deck.
+	var team := int(controller.my().get("team", -1))
+	if gap != "":
+		_text(Vector2(card.position.x + 14, card.end.y - 12), gap, 13, Color("fffbe8"))
+	for part: int in arena.sensed.get(s.ship_id, {}):
+		if s.cells[part].y == _deck:
+			DoorMark.room(self, Rect2(org + Vector2(s.cells[part].x, s.cells[part].z) * c, Vector2(s.sizes[part].x, s.sizes[part].z) * c), arena.sensed[s.ship_id][part])
 	if "avatar_pos" in arena:
 		for peer in arena.avatar_pos:
 			var ap: Array = arena.avatar_pos[peer]
 			if int(ap[0]) != s.ship_id:
 				continue
 			var lp: Vector3 = ap[1]
-			if ShipInterior.tile_of(lp).y != _deck:
+			if ShipInterior.tile_of(lp).y != _deck or not arena.crew.has(peer):
+				continue
+			if arena.crew[peer].team != team:
+				# An enemy is never a dot like your own: the same body as the Slug's mark.
+				if PeopleSeen.level(arena, s, team, peer) == PeopleSeen.SPOT:
+					DoorMark.person(self, org + Vector2(lp.x, lp.z) / ShipInterior.TILE * c + Vector2(c, c) * 0.5, clampf(c * 0.45, 8.0, 12.0))
 				continue
 			draw_circle(org + Vector2(lp.x, lp.z) / ShipInterior.TILE * c + Vector2(c, c) * 0.5, maxf(4.0, c * 0.2), Color(1, 1, 1))
 	# You are here, projected onto that deck.
