@@ -220,6 +220,12 @@ static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
 	return Rect2()
 
 
+## The main goal's piece on screen (diamond or edge arrow + words), from
+## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
+static var goal_rect := Rect2()
+static var goal_rect_frame := -10
+
+
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _marks_frame:
@@ -331,7 +337,14 @@ static var _dialog_frame := -10
 static func dialog_up() -> void:
 	_dialog_frame = Engine.get_process_frames()
 static func dialog_open() -> bool:
-	return Engine.get_process_frames() - _dialog_frame <= 2
+	return Engine.get_process_frames() - _dialog_frame <= 2 or modal_rect.size.x > 0.0   # shipyard, trade panel
+
+
+## The part the pilot called for every gun (vision 23 Dec): one wording in the
+## gun window, under the bracket and in the Tab plan. Never "AIMING AT": a
+## gunner may aim elsewhere.
+static func target_part_words(type: String) -> String:
+	return "TARGET PART: " + part_name(type).to_upper()
 
 
 static func card_rect() -> Rect2:

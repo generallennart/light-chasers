@@ -275,6 +275,18 @@ static func crew_damage(s: Node, local: Vector3, fighting := false) -> float:
 	return dmg
 
 
+## Which of crew_damage's two harms killed someone standing at `local`:
+## "fire" when the tile burns (fire hurts more per second), else "air" when
+## the air is thin, else "" (unknown: the death head never guesses).
+static func crew_death_cause(s: Node, local: Vector3) -> String:
+	var t := Interior.tile_of(local)
+	if s.fires.has(t):
+		return "fire"
+	if s.air.get(t, 100.0) < O2_DANGER:
+		return "air"
+	return ""
+
+
 ## Ships with no human aboard have a weak drone crew that slowly fights
 ## fires and seals breaches (players do it much faster).
 static func bot_crew(s: Node, delta: float) -> void:
