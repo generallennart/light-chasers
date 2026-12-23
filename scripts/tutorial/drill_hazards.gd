@@ -50,6 +50,7 @@ var _hit := false           # a rock struck you at this stop
 var _guard := 0.0           # shields + parts a moment ago
 var _drone_go := Vector3.ZERO
 var _gap_out := Vector3.ZERO
+var _gap_edge := Vector3.ZERO   # outer corner of the rock beside that opening
 var _gap_in := Vector3.ZERO
 var _gap_seen := false
 
@@ -291,6 +292,7 @@ func _ring_start() -> void:
 				if tut.world(pl[0]).distance_to(p) < float(pl[1]) * 4.0:
 					ok = false
 		if ok:
+			_gap_edge = tut.world(Vector3(cos(mid + gap * 0.5), 0.0, sin(mid + gap * 0.5)) * float(f.radius))
 			_stop_at(tut.world(side * (float(f.radius) + 3000.0)), _gap_out)
 			return
 
@@ -378,6 +380,41 @@ func _ion_off() -> bool:
 	return false
 
 
+var _rad_mid := Vector3.ZERO
+var _rad_world := Vector3.ZERO
+
+## Where the "YOU are in ..." plate stands now (it steps down for a notice).
+func _you_plate() -> Array:
+	var w := get_viewport().get_visible_rect().size.x
+	for r: Rect2 in Clarity._extra + Clarity._extra_prev:
+		if absf(r.get_center().x - w * 0.5) < 3.0 and r.size.x > 200.0 and r.position.y > 150.0 and r.end.y < 300.0:
+			return [r.position.x, r.position.y - 2.0, r.end.x, r.end.y + 2.0]
+	return [495, 191, 785, 223]
+
+
+## The sheet's still: one of the two lasers hit (a strike picks any part).
+func _ion_pose() -> void:
+	var s := my_ship()
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "laser" and s.hp[i] > 0.0:
+			ShipSystems.ion(s, i, 6.0)
+			break
+	await wait(0.4)
+
+
+## The sheet's still: in the middle of the belt, its world ahead, a quarter
+## of the shield gone (the crossing itself is over in a few frames).
+func _rad_pose() -> void:
+	var s := my_ship()
+	_stop_at(_rad_mid, _rad_world)
+	for k in 2:
+		for a in s.shield_arc_hp.size():
+			s.shield_arc_hp[a] = s.arc_max(a) * 0.76
+		await wait(0.5)
+		place(s, _rad_mid)
+	await frames(2)
+
+
 ## A straight line through the belt that stays clear of the world inside it.
 func _radiation_start() -> void:
 	tut.home_sys = TOUR_B
@@ -397,6 +434,8 @@ func _radiation_start() -> void:
 	var along := side.cross(Vector3.UP)
 	var mid := c + side * lerpf(float(f.inner), float(f.radius), 0.75)
 	_out_dir = along
+	_rad_mid = mid
+	_rad_world = c
 	var from := _edge(mid, -along)
 	_stop_at(from - along * OFF, mid)
 
@@ -503,12 +542,6 @@ func _warn_level() -> int:
 		return -1
 	var w: Dictionary = _warn.get("_w")
 	return int(w.get("level", -1)) if not w.is_empty() else -1
-
-
-## The warning plate (body_warn draws it top centre, under the tutor card).
-func _plate_rect() -> Array:
-	var vs: Vector2 = get_viewport().get_visible_rect().size
-	return [Rect2(vs.x * 0.5 - 190.0, vs.y * 0.27, 380.0, 44.0)]
 
 
 ## The last card but one: what the star's heat did (QA r11: the drill names
@@ -634,12 +667,12 @@ func steps() -> Array:
 		{"id": "close", "text": "Close the map ({M} twice).",
 			"check": func(): return _maps() == 0,
 			"solve": func(): await _press_map_until(0)},
-		{"id": "ring", "sheet": 1.0, "sheet_out": [], "text": "Cruise crawls inside the rock. Go **round to the opening** and through it: {W} + {CRUISE}.",
+		{"id": "ring", "sheet": 1.0, "sheet_pre": func(): await sheet_cam(_gap_edge, _gap_out, 5000.0), "sheet_post": sheet_cam_off, "sheet_out": [], "text": "Cruise crawls inside the rock. Go **round to the opening** and through it: {W} + {CRUISE}.",
 			"check": _through_ring,
 			"marker": _gap_mark, "label": "OPENING",
 			"hint": "Point at the marker first: cruise turns wide. Let go of {CRUISE} before you turn.",
 			"solve": func(): await _cruise_to(_gap_mark, _through_ring, 300.0), "limit": 320.0},
-		{"id": "dust", "sheet": 0.1, "sheet_keep": ["keys", "labels", "notice"], "sheet_pre": func(): await until(_dust_stopped, 200.0), "text": "Keep cruising toward the star. Dust lies ahead: cruise **stops at its edge**, because grit hurts at speed.",
+		{"id": "dust", "sheet": 0.1, "sheet_keep": ["keys"], "sheet_out": [{"to": "hazards/dust", "box": [36, 266, 516, 480], "above": [304, 590, 816, 628]}], "sheet_pre": func(): await until(_dust_stopped, 200.0), "text": "Keep cruising toward the star. Dust lies ahead: cruise **stops at its edge**, because grit hurts at speed.",
 			"check": _dust_stopped,
 			"marker": func(): return _star_c, "label": "STAR",
 			"solve": func(): await _cruise_to(func(): return _star_c, _dust_stopped, 200.0), "limit": 220.0},
@@ -662,7 +695,7 @@ func steps() -> Array:
 			"solve": func(): await until(_drone_lost, 30.0)},
 		{"id": "neb_out", "text": "Leave by the nearest edge.", "check": _clear_now, "marker": _way_out, "label": "OUT",
 			"solve": _leave, "limit": 140.0},
-		{"id": "ion_in", "sheet": 0.1, "sheet_keep": ["labels"], "sheet_pre": func(): await until(_ion_off, 90.0), "enter": _ion_start, "text": "An **ion storm**. Fly in and wait for the lightning: it switches parts off.",
+		{"id": "ion_in", "sheet": 0.1, "sheet_pre": func(): await until(func(): return _was_in, 90.0), "sheet_moment": _ion_pose, "sheet_out": func(): return [{"to": "hazards/ion", "box": [16, 572, 292, 672], "above": _you_plate()}], "enter": _ion_start, "text": "An **ion storm**. Fly in and wait for the lightning: it switches parts off.",
 			"check": func(): return _was_in and _ion_off(),
 			"marker": func(): return null if _was_in else _exit - _out_dir * 300.0, "label": "",
 			"hint": "The ship bar, bottom left, says ION HIT.",
@@ -673,14 +706,14 @@ func steps() -> Array:
 				await _leave()
 				await until(func(): return not _ion_off(), 20.0),
 			"limit": 160.0},
-		{"id": "met_in", "sheet": 1.0, "sheet_out": [{"to": "hazards/rocks", "box": [840, 120, 1220, 500], "pair": ["ring", [320, 60, 700, 440]], "caption_size": 28, "captions": ["use the opening", "cruise out"]}], "enter": _meteor_start, "text": "A **meteor field**. Fly in until a rock hits you.",
+		{"id": "met_in", "sheet": 1.0, "sheet_hide": ["aim"], "sheet_out": [{"to": "hazards/rocks", "box": [510, 235, 870, 595], "pair": ["ring", [445, 20, 825, 400]], "caption_size": 28, "captions": ["use the opening", "cruise out"]}], "enter": _meteor_start, "text": "A **meteor field**. Fly in until a rock hits you.",
 			"check": func(): return _hit,
 			"marker": func(): return null if _was_in else _exit - _out_dir * 300.0, "label": "",
 			"solve": func(): await _fly_to(_exit - _out_dir * 1500.0, func(): return _hit, 90.0), "limit": 110.0},
 		{"id": "met_out", "text": "Rocks keep coming, and the field turns with you in it. Shields only buy time. Turn round and **cruise out**: {W} + {CRUISE}.",
 			"check": _clear_now, "marker": _way_out, "label": "OUT",
 			"solve": func(): await _leave(true), "limit": 140.0},
-		{"id": "rad", "sheet": 0.2, "sheet_keep": ["labels", "notice"], "sheet_pre": func(): await until(func(): return _was_in and my_ship().shield_hp < my_ship().shield_max * 0.8, 60.0), "enter": _radiation_start, "text": "A **radiation belt** drains shields, then hurts your crew. Cross it fast: {W} + {CRUISE}, out the far side.",
+		{"id": "rad", "sheet": 3.0, "sheet_hide": ["aim"], "sheet_moment": _rad_pose, "sheet_out": [{"to": "hazards/radiation", "box": [386, 182, 894, 436]}], "enter": _radiation_start, "text": "A **radiation belt** drains shields, then hurts your crew. Cross it fast: {W} + {CRUISE}, out the far side.",
 			"check": _clear_now, "marker": _way_out, "label": "FAR SIDE",
 			"solve": func(): await _cruise_to(_way_out, _clear_now, 120.0, 0.0), "limit": 140.0},
 		{"id": "belt", "enter": _belt_start, "text": "You're in an **asteroid belt**: ore to mine, but cruise crawls and there is no way over it. Leave by the **opening**: {W} + {CRUISE}.",
@@ -694,7 +727,7 @@ func steps() -> Array:
 			"marker": func(): return _star_c, "label": "STAR",
 			"hint": "Stars burn what comes close and kill on touch. The plate counts the distance down.",
 			"solve": func(): await _fly_to(_star_c, func(): return _warn_level() >= 2 and _to_star() < STAR_OFF - 150.0, 120.0), "limit": 140.0},
-		{"id": "away", "sheet": 0.3, "sheet_focus": _plate_rect, "text": "Close enough. Turn round and **cruise away** until the warning is gone: {W} + {CRUISE}.",
+		{"id": "away", "sheet": 0.3, "sheet_out": [{"to": "hazards/away", "box": [436, 184, 846, 390]}], "text": "Close enough. Turn round and **cruise away** until the warning is gone: {W} + {CRUISE}.",
 			"check": func(): return _warn_level() < 1 and _to_star() > 1300.0,
 			"solve": func():
 				var s := my_ship()

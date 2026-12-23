@@ -488,6 +488,14 @@ func _next() -> void:
 	hud.show_step(step_i, st)
 
 
+## A drill skips Flight School's first acts: their notices ("CONTRACT DONE")
+## are not this lesson's news.
+func _drop_prefix_notices() -> void:
+	var v = arena.economy.view if arena.economy else null
+	if v and is_instance_valid(v) and v.hud:
+		v.hud._notices.clear()
+
+
 func card_continue() -> void:
 	if step().get("card", false):
 		_card_ok = true
@@ -537,6 +545,9 @@ func _process(delta: float) -> void:
 		l.tick(delta)
 	if free_play or act < 0 or step_i < 0 or step_i >= steps.size() or not _entered:
 		return
+	# (The skipped acts' contract pays out a moment after the drill begins.)
+	if not course.is_empty() and act == _start_act and step_i <= 1:
+		_drop_prefix_notices()
 	var st := step()
 	_t_step += delta
 	if _done_t >= 0.0:
