@@ -48,7 +48,7 @@ const MIX := {
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
 	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
-	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-3.7, 30.0], "hand_shot_drone": [-5.8, 30.0], "take_drop": [-3.0, 40.0],
+	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-1.2, 30.0], "hand_shot_drone": [-2.8, 30.0], "take_drop": [-3.0, 40.0],
 	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-6.0, 25.0],
 	# Weapons that switch off, burn and let the air out (vision 23 Dec, wave 1): their launch, and what a hit does to you.
 	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
@@ -554,7 +554,7 @@ static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0) -> void
 	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), inside)
 
 
-const ABOARD_HITS := 3.0   # through your own hull
+const ABOARD_HITS := {"hit_hull": 7.3, "hit_missile": 4.5, "": 3.0}   # through your own hull; a shell and a missile stay over a pistol in your room
 const FAR_SIZZLE := 3.0    # distance takes the top end, and a sizzle has nothing else
 
 static func _hit(snd: String, pos: Vector3, db: float, inside: float) -> void:
@@ -563,7 +563,7 @@ static func _hit(snd: String, pos: Vector3, db: float, inside: float) -> void:
 	var heavy := snd == "hit_heavy" and db > BLAST_UNDER
 	if heavy:
 		duck(-6.0, 0.35, 0.5)
-	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
+	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS.get(snd, ABOARD_HITS[""])) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
 	if heavy and p:
 		p.bus = cat_bus("combat", BUS_BIG)
 

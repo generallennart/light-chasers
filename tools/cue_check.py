@@ -60,6 +60,8 @@ MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # a light volley (loudest tenth of a second with the game's level, dB).
 ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse"]
 MIN_ABOARD = -19.0
+# Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
+FOOT = -3.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB
 MIN_APART = 0.25
@@ -124,10 +126,12 @@ def loudest(x, sr):
     return 10.0 * math.log10(best / n + 1e-12)
 
 
+SFX = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "scripts", "sfx.gd")).read()
+
+
 def level(name):
     """The cue's level (dB) in Sfx.MIX."""
-    sfx = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "scripts", "sfx.gd")).read()
-    return float(re.search(r'"%s": \[(-?[\d.]+)' % name, sfx).group(1))
+    return float(re.search(r'"%s": \[(-?[\d.]+)' % name, SFX).group(1))
 
 
 def opening(path, t0=0.0, t1=0.15):
@@ -204,6 +208,15 @@ def main():
         for path in sorted(glob.glob(os.path.join(root, name + "*.wav"))):
             lv = loudest(*load(path)) + level(name)
             check(lv >= MIN_ABOARD, "%s aboard: %.1f dB" % (os.path.basename(path), lv))
+    # On foot: a shot in your own room, and a shell on your hull (a middling hit) with what Sfx._hit adds.
+    middling = 8.0 * 0.35 / 0.5 - 7.0
+    aboard = lambda name: float(re.search(r'const ABOARD_HITS := \{.*?"%s": ([\d.]+)' % name, SFX).group(1))
+    for name, more in (("hand_shot", 0.0), ("hand_shot_drone", 0.0), ("hit_hull", aboard("hit_hull") + middling), ("hit_missile", aboard("hit_missile") + middling)):
+        for path in sorted(glob.glob(os.path.join(root, name + ".wav")) + glob.glob(os.path.join(root, name + "~*.wav"))):
+            lv = loudest(*load(path)) + level(name) + more + FOOT
+            check(lv >= MIN_ABOARD, "%s on foot aboard: %.1f dB" % (os.path.basename(path), lv))
+        check(not os.path.exists(os.path.join(root, name + "_far.wav")), "%s falls over the ship's length (no far version holding it up)" % name)
+    check(re.search(r"return -12\.0 \* clampf\(\(dist - 5\.0\) / HULL_REACH", SFX) is not None, "a sound falls 12 dB through the hull")
     print("FAILS: %d" % fails)
     return 1 if fails else 0
 

@@ -240,8 +240,8 @@ out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.
 
 # ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
 HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
-out("hit_hull", [[L(h, dur=0.7, hp=120, fout=0.35), L(S("explosion_large_no_tail_03"), dur=0.5, pitch=1.2, gain=-7, fout=0.25),
-        L(F("m", 587443), start=r, dur=0.6, gain=-14, hp=800, at=0.05, fout=0.3)] for h, r in zip(HULL, (0.03, 2.45, 4.59, 7.98, 10.82))], tilt=(0.55, 0.5))
+out("hit_hull", [[L(h, dur=d, hp=180, fout=d / 2), L(S("explosion_large_no_tail_03"), dur=0.3, pitch=1.2, gain=-7, hp=130, fout=0.2),
+        L(F("m", 587443), start=r, dur=0.5, gain=-14, hp=800, at=0.05, fout=0.3)] for h, r, d in zip(HULL, (0.03, 2.45, 4.59, 7.98, 10.82), (0.3, 0.7, 0.3, 0.26, 0.7))], tilt=(0.55, 0.5))
 # What hit you, by ear (vision 2026-12-23): hit_hull above is the cannon shell's. A laser is a drop on a hot plate and
 # its sizzle, no body; a missile a real small blast; the heavy missile one deep blast with a tail.
 TINK = (15.54, 16.14, 16.51, 29.24, 57.01)
@@ -805,7 +805,7 @@ out("hulk_hum_loop", [[L(F("pt", 536509), start=20.0, dur=6.0, pitch=1.2, hp=200
 NAIL = [(F("hg", 131304), 0.18, 1.0), (F("hg", 362329), 0.0, 1.05), (F("hg", 583574), 0.18, 1.0), (F("hg", 712890), 0.0, 0.95), (S("Impact Nail Gun 01 Single Shot Compressed Air"), 0.03, 0.9)]
 def nail(f, t, p, sat):
     return [L(f, start=t, dur=0.28, pitch=p, hp=180, sat=sat, fout=0.15, snap=True), L(F("hg", 185515), dur=0.25, pitch=1.2, gain=-9, hp=800, fout=0.15, snap=True)]
-out("hand_shot", [nail(f, t, p, 12) for f, t, p in NAIL], tilt=(0.55, 0.6))
+out("hand_shot", [nail(f, t, p, sat) for (f, t, p), sat in zip(NAIL, (13, 3, 4, 11, 12))], tilt=(0.55, 0.6))
 # A drone's is the same tool a quarter lower: a person or a machine, by ear.
 out("hand_shot_drone", [nail(f, t, p * 0.72, sat) for (f, t, p), sat in zip(NAIL, (16, 2, 2))], tilt=(0.55, 0.6))
 # You are hit: a thump on the body and gear, over everything else in the room, because it means "move".

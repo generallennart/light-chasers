@@ -1301,7 +1301,7 @@ func _hand_reach(s: Node, from_l: Vector3) -> float:
 	return 5.0 + Sfx.HULL_REACH * maxf(ear.distance_to(from_l) - 3.0, 0.0) / (span - 3.0)
 
 
-const HAND_OWN_DB := -3.0   # your own shot: you know you fired
+const HAND_OWN_DB := -5.5   # your own shot: you know you fired
 const HAND_HIT_DB := -3.0   # you are hit: louder than the shot itself, it means "move"
 
 ## Every peer: a hand weapon shot inside a ship (pistol or drone): a thin
@@ -5783,6 +5783,14 @@ func _crew_test_capture(fails: Array) -> void:
 	crew[9101] = {"team": 1, "ship": 0, "seat": "", "walk": cid, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	var ht := Interior.seat_tile(cs, "helm")
 	_put_on_foot(1, cid, Interior.tile_center(ht))
+	# Hand guns by ear: full in your room, 12 dB down at the part farthest from you.
+	var ear := _ear_in(cs)
+	var falls := [0.0, 0.0]
+	for i in cs.types.size():
+		falls[1] = minf(falls[1], Sfx.hull_db(_hand_reach(cs, cs.cell_pos(i))))
+	falls[0] = Sfx.hull_db(_hand_reach(cs, ear + Vector3(0, 0, 3)))
+	if falls[0] < -0.5 or falls[1] > -11.5:
+		fails.append("hand guns by ear: %.1f dB in your room, %.1f at the far end (want 0 and -12)" % falls)
 	_update_bots_gone(cs)
 	request_sit()
 	if _captures.has(1):
