@@ -237,6 +237,12 @@ func _ready() -> void:
 	pod_hud.arena = arena
 	pod_hud.controller = self
 	layer.add_child(pod_hud)
+	_wake_fade = ColorRect.new()
+	_wake_fade.color = Color(0, 0, 0, 0)
+	_wake_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wake_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_wake_fade)
+	layer.move_child(_wake_fade, 0)   # over the world, under every word
 	respawn_picker = preload("res://scripts/combat/respawn_picker.gd").new()
 	respawn_picker.arena = arena
 	respawn_picker.controller = self
@@ -1387,6 +1393,9 @@ func _physics_process(delta: float) -> void:
 			else:
 				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
 					else ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(rs) else "RESPAWNED in the medbay of %s")) % rs.display_name())
+		if _was_dead and _wake_fade:
+			_wake_fade.color.a = 1.0
+			create_tween().tween_property(_wake_fade, "color:a", 0.0, WAKE_FADE)
 		_dead_since = -1.0
 		_was_dead = false
 		dead_watch = null
@@ -2277,6 +2286,10 @@ var _kc_armed := false   # a frame was asked for and can be read back
 ## The ship the death camera follows (sight radius is measured from it).
 var dead_watch: Node = null
 var _watch_i := 0
+## From dark space into a lit room in one frame is a flash (tools/flash_check.py):
+## waking opens your eyes over this long.
+const WAKE_FADE := 0.8
+var _wake_fade: ColorRect
 var respawn_picker: Control   # the death view's list of places to wake (R)
 
 
