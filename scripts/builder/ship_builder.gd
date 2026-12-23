@@ -504,6 +504,9 @@ var _fold_last = null   # null: take the current state without a refit (open, ne
 
 
 func _process(delta: float) -> void:
+	if _edit_left > 0.0:
+		_build_s += minf(delta, _edit_left)
+		_edit_left -= delta
 	# Opening or closing the side view moves the grid: refit once, so the
 	# ship never slides past the edge by itself (vision cold run 3).
 	if _ed and _side_folded() != _fold_last:
@@ -1072,7 +1075,14 @@ func _restore(s: Array) -> void:
 	_rebuild()
 
 
+## Seconds of real designing on this ship: runs only while edits keep coming
+## (BuildIdeas.EDIT_IDLE), so an editor left open counts nothing.
+var _build_s := 0.0
+var _edit_left := 0.0
+
+
 func _snapshot() -> void:
+	_edit_left = BuildIdeas.EDIT_IDLE
 	_undo.append(_state())
 	_redo.clear()
 	if _undo.size() > 120:
@@ -5000,6 +5010,8 @@ func _apply_design(d: Dictionary) -> void:
 	note = d.get("note", "")
 	var pt: Dictionary = d.get("paint", {})
 	paint = {"shade": int(pt.get("shade", 0)), "pattern": int(pt.get("pattern", 0))}
+	_build_s = float(d.get("build_s", 0.0))
+	_edit_left = 0.0
 	_name_edit.text = design_name
 	_set_paint("shade", paint.shade)
 
@@ -5030,6 +5042,8 @@ func _unsaved_pick() -> void:
 
 func _new() -> void:
 	_snapshot()
+	_build_s = 0.0
+	_edit_left = 0.0
 	_side_open = false
 	_fold_last = null
 	cells.clear()
@@ -5074,6 +5088,7 @@ func _save() -> bool:
 		d.name = d.name + " mk2"
 		design_name = d.name
 		_name_edit.text = d.name
+	d["build_s"] = _build_s
 	var err := DesignLib.save(d)
 	if err != "":
 		_say(err)

@@ -25,6 +25,7 @@ var arena: Node
 var rock_info: Array = []        # parallel to arena.rocks: {material, amount, start, kind}
 var wrecks: Dictionary = {}      # id -> {pos, radius, team, pool: {m: units}, born, value0}
 var prints: Array = []           # jobs, see request_print
+var ideas := BuildIdeas.new()     # building-time ideas, Test lab only
 var parked: Dictionary = {}      # ship_id -> true: spare ship waiting at base, no bot flies it
 var spares_made: Array = [0, 0]  # spare ships each team got so far
 var players_seen: Array = [0, 0] # players each team had
@@ -81,7 +82,7 @@ func _ready() -> void:
 			soak.arena = arena
 			soak.limit_min = float(a.trim_prefix("--match-soak=")) if "=" in a else 60.0
 			add_child(soak)
-		if a == "--econ-test" or a == "--greed-test" or a == "--trade-test":
+		if a == "--econ-test" or a == "--greed-test" or a == "--trade-test" or a == "--ideas-test":
 			var script = load("res://scripts/economy/econ_test.gd")
 			if script == null or not script.can_instantiate():
 				push_error("econ test script failed to load")
@@ -90,7 +91,7 @@ func _ready() -> void:
 			var t: Node = script.new()
 			t.econ = self
 			t.arena = arena
-			t.mode = {"--econ-test": "econ", "--greed-test": "greed", "--trade-test": "trade"}[a]
+			t.mode = {"--econ-test": "econ", "--greed-test": "greed", "--trade-test": "trade", "--ideas-test": "ideas"}[a]
 			team_bots_on = false
 			add_child(t)
 
@@ -681,7 +682,10 @@ func quote(team: int, design_name: String) -> Dictionary:
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
-	return {"value": value, "time": EconDefs.print_time(value), "cost": cost,
+	var base := EconDefs.print_time(value)
+	if DesignLib.has(design_name) and not DesignLib.is_preset(design_name):
+		ideas.bring(team, design_name, float(d.get("build_s", 0.0)))
+	return {"value": value, "time": base - ideas.saved(team, design_name, base), "why_fast": ideas.reason(team, design_name, base), "cost": cost,
 		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
@@ -743,13 +747,14 @@ func ask_print(design_name: String) -> void:
 	if DesignLib.is_preset(design_name) or not DesignLib.has(design_name):
 		request_print.rpc_id(1, design_name)
 	else:
-		request_print_code.rpc_id(1, DesignLib.to_code(DesignLib.get_design(design_name)))
+		var d := DesignLib.get_design(design_name)
+		request_print_code.rpc_id(1, DesignLib.to_code(d), float(d.get("build_s", 0.0)))
 
 
 ## Host: a player's own ship, as a ship code. Checked as the builder checks
 ## a ship; a refused one is answered with the reason, never dropped silently.
 @rpc("any_peer", "call_local", "reliable")
-func request_print_code(code: String) -> void:
+func request_print_code(code: String, design_seconds := 0.0) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := multiplayer.get_remote_sender_id()
@@ -765,7 +770,9 @@ func request_print_code(code: String) -> void:
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		_tell(peer, last_refused)
 		return
-	order_print(c.team, DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer))), peer)
+	var known := DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer)))
+	ideas.bring(c.team, known, design_seconds)
+	order_print(c.team, known, peer)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -817,6 +824,12 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	if yard_of(team) == null:
 		_tell(peer, "No shipyard: your team needs a base with a yard.")
 		return false
+	# Built ahead already: the order takes that hull instead of a new one.
+	for j in prints:
+		if j.team == team and j.get("ahead", false) and j.design == design_name:
+			j.ahead = false
+			j.peer = peer
+			return true
 	var d := DesignLib.get_design(design_name)
 	var order := []
 	var core := 0
@@ -843,10 +856,41 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 			continue
 		costs.append(EconDefs.part_cost("door") if i < 0 else _part_cost_full(d.cells[i][0]))
 	var total := EconDefs.design_value(d)
+	var base := EconDefs.print_time(total)
+	var saved := ideas.spend(team, design_name, base)
 	prints.append({"team": team, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
-		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
+		"left": base - saved, "total": base - saved, "started": false, "saved": saved,
+		"speed": base / maxf(base - saved, 0.001) if base > 0.0 else 1.0})
 	return true
+
+
+## Building-time idea "ahead": the yard builds this design from spare
+## materials while it has nothing else to print, and keeps it. One per team.
+func order_ahead(team: int, design_name: String, peer := -1) -> bool:
+	if not BuildIdeas.on(BuildIdeas.AHEAD) or not DesignLib.has(design_name):
+		return false
+	for j in prints:
+		if j.team == team and j.get("ahead", false):
+			_tell(peer, "The yard already builds %s ahead. Launch it first." % j.design)
+			return false
+	if not order_print(team, design_name, peer):
+		return false
+	prints[-1]["ahead"] = true
+	return true
+
+
+## Test lab only (offline), so a name is enough: no ship code travels.
+@rpc("any_peer", "call_local", "reliable")
+func request_ahead(design_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c != null:
+		order_ahead(c.team, design_name, peer)
 
 
 func _part_cost_full(t: String) -> Dictionary:
@@ -888,11 +932,16 @@ func cancel_print(index: int) -> void:
 	var j: Dictionary = prints[index]
 	if j.team != c.team or j.free or j.started:
 		return  # Parts already built are paid for: no refunds.
+	ideas.give_back(j.team, j.design, float(j.get("saved", 0.0)))
 	prints.remove_at(index)
 
 
 func _step_prints(delta: float) -> void:
 	var busy := {}
+	var ordered := {}   # teams with a real order: nothing is built ahead meanwhile
+	for j in prints:
+		if not j.free and not j.get("ahead", false):
+			ordered[j.team] = true
 	for j in prints.duplicate():
 		if j.free:
 			j.left -= delta
@@ -900,14 +949,25 @@ func _step_prints(delta: float) -> void:
 				prints.erase(j)
 				_finish(j)
 			continue
-		if busy.has(j.team):
+		var ahead: bool = j.get("ahead", false)
+		if ahead and team_bases(j.team).is_empty():
+			prints.erase(j)   # it stood in the base; no refund
+			_tell_team(j.team, "SHIP LOST WITH THE BASE: %s was being built ahead" % j.design)
 			continue
-		busy[j.team] = true
-		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
+		if ahead and ordered.has(j.team) and not j.launch:
+			continue
+		if busy.has(j.team) and not (ahead and j.launch):
+			continue
+		if not ahead:
+			busy[j.team] = true
+		var rate: float = EconDefs.print_rate() * float(j.get("speed", 1.0))
+		j.work = minf(j.work + rate * delta, rate * 2.0 + _next_value(j))
 		while j.next < j.order.size():
 			var c: Dictionary = j.costs[j.next]
 			var v := EconDefs.value_of(c)
 			if j.work < v or not team_can_pay(j.team, c):
+				break
+			if ahead and not j.launch and EconDefs.value_of(team_refined(j.team)) - v < BuildIdeas.AHEAD_RESERVE:
 				break
 			team_pay(j.team, c)
 			j.work -= v
@@ -916,9 +976,9 @@ func _step_prints(delta: float) -> void:
 			if not j.started:
 				j.started = true
 				arena.log_event("print_started", {"team": j.team, "design": j.design, "value": j.value})
-		j.left = EconDefs.print_time(j.value - j.paid)
+		j.left = EconDefs.print_time(j.value - j.paid) / float(j.get("speed", 1.0))
 		var done: bool = j.next >= j.order.size()
-		if done or (j.launch and j.next >= j.core):
+		if (done and (not ahead or j.launch)) or (j.launch and j.next >= j.core):
 			j.ghosts = j.order.slice(j.next)
 			prints.erase(j)
 			_finish(j)
@@ -1163,6 +1223,8 @@ const BURN_WINDOW := 3.0   # seconds after the last star/disc heat that a death 
 
 
 func on_ship_destroyed(s: Node) -> void:
+	if s.has_family("thruster") and builder_team(s) == s.team:
+		ideas.ship_lost(s.team, str(s.design.get("name", "")))
 	if s.get_meta("erased", false):
 		# Strange warhead: the ship became strange matter, nothing to salvage.
 		_count(s.team, "lost", EconDefs.design_value(s.design))
@@ -1399,7 +1461,8 @@ func _snapshot() -> Dictionary:
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
-			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0)])
+			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
+			j.get("ahead", false)])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]

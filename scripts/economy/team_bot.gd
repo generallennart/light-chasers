@@ -59,6 +59,11 @@ static func _think(econ: Node, t: int) -> void:
 	for j in econ.prints:
 		if j.team != t or j.free:
 			continue
+		if j.get("ahead", false):
+			# Built ahead: fly it as soon as it is whole.
+			if j.next >= j.order.size():
+				j.launch = true
+			continue
 		if j.started and j.next >= j.get("core", 0) and not j.get("launch", false):
 			if econ.time - float(j.get("bot_since", econ.time)) > LAUNCH_AFTER:
 				econ.launch_now(t, j.design)
@@ -93,6 +98,8 @@ static func _think(econ: Node, t: int) -> void:
 	if _try(econ, t, list[top], true):
 		return
 	_balance_stock(econ, t, list[top])
+	if BuildIdeas.on(BuildIdeas.AHEAD) and not econ.prints.any(func(j): return j.team == t and j.get("ahead", false)):
+		econ.order_ahead(t, list[top])
 	# Saving too long (the material mix is wrong or income is thin): settle
 	# for the next size down rather than sit on the bank.
 	var since: Dictionary = econ.get_meta("team_bot_saving", {})

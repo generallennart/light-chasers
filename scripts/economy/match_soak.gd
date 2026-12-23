@@ -42,6 +42,11 @@ func _ready() -> void:
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
 	print("[soak] started, limit %d min" % int(limit_min))
+	if BuildIdeas.on(BuildIdeas.DESIGN):
+		# Bots design nothing: give every design 10 min, as if players had.
+		for team in 4:
+			for n in DesignLib.names():
+				econ.ideas.bring(team, n, 600.0)
 
 
 func _physics_process(_delta: float) -> void:
@@ -68,6 +73,8 @@ func _physics_process(_delta: float) -> void:
 		var first: float = float(_fights[0][0]) / 60.0 if not _fights.is_empty() else -1.0
 		print("[soak] FIGHTS bot-vs-bot %d (first at min %.1f, %.2f per 10 min); pirate fights %d" % [_fights.size(), first, _fights.size() * 600.0 / maxf(t, 1.0), _pirate_fights])
 		print("[soak] EDGE NPC ship-seconds past %.1f radii: %d (furthest %.2f radii: %s)" % [Galaxy.EDGE_WARN, _edge_out, _edge_max, _edge_who])
+		for team in econ.stats.size():
+			print("[soak] PRINTED T%d %d ships" % [team, int(econ.stats[team].get("printed", 0))])
 		for f in _fights:
 			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,

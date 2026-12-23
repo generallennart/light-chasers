@@ -1281,6 +1281,10 @@ static func save(d: Dictionary) -> String:
 	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells, "paint": d.get("paint", {})}
 	if d.has("doors"):
 		clean["doors"] = d.doors
+	# Seconds really spent designing it (building-time idea, BuildIdeas). Not
+	# part of the ship code: the same ship stays the same ship.
+	if float(d.get("build_s", 0.0)) > 0.0:
+		clean["build_s"] = roundf(float(d.build_s))
 	var path := "%s/%s.json" % [save_dir(), _file_name(d.name)]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:

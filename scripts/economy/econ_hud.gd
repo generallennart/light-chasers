@@ -98,6 +98,11 @@ func _yard_shots(prefix: String) -> void:
 	_yard.category = "Allrounder"
 	_yard.selected = design
 	_yard._user_picked = true
+	# With a building-time idea on, the shots show it at work.
+	if str(Net.settings.get("lab_build_idea", "")) != "":
+		e.ideas.ship_lost(int(me.team), design)
+		e.ideas.bring(int(me.team), design, 600.0)
+		e.order_ahead(int(me.team), design, 1)
 	var cost: Dictionary = e.quote(int(me.team), design).cost
 	var states := {"full": 1.02, "short": 0.0}
 	for f in [1.02, 1.1, 1.25, 1.5, 2.0]:

@@ -291,6 +291,9 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	for l in lines:
 		_t(Vector2(r.position.x + 12, y), l, DIM, 13)
 		y += 18
+	if str(q.get("why_fast", "")) != "":
+		_t(Vector2(r.position.x + 12, y), q.why_fast, ACCENT, 12)
+		y += 18
 	var cost: Dictionary = q.cost
 	var have: Dictionary = econ().team_refined(team)
 	var cx := r.position.x + 12
@@ -368,6 +371,11 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 func _draw_queue(r: Rect2, team: int) -> void:
 	_t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
 	var jobs: Array = hud.view.snap.get("jobs", [])
+	# Test lab idea: the idle yard builds one marked ship ahead.
+	if BuildIdeas.on(BuildIdeas.AHEAD) and selected != "" \
+			and not jobs.any(func(j): return j[0] == team and not j[3] and j[10]):
+		var pick := selected
+		_button(Rect2(r.end.x - 260, r.position.y - 2, 256, 22), "Build %s ahead" % pick, func(): econ().request_ahead.rpc_id(1, pick))
 	var y := r.position.y + 24
 	var any := false
 	for k in jobs.size():
@@ -383,9 +391,11 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
 		if not j[6]:
-			txt = "%s  ·  waiting for materials" % j[1]
+			txt = "%s  ·  waiting for %smaterials" % [j[1], "spare " if j[10] else ""]
+		elif j[10] and int(j[7]) == 0:
+			txt = "%s  ·  READY IN THE YARD" % j[1]
 		else:
-			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ("  ·  built ahead" if j[10] else "")]
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0

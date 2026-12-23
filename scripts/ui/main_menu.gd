@@ -291,6 +291,7 @@ func _build_ui() -> void:
 	show_solo.call(_lab_my[0].selected)
 	_lab_seat = _lab_pick(grid, "Start as", LAB_SEATS.map(func(x): return x[0]))
 	_lab_drill = _lab_pick(grid, "Drill", LAB_DRILLS.map(func(x): return x[0]))
+	_lab_idea = _lab_pick(grid, "Building time idea (galaxy)", BuildIdeas.LAB.map(func(x): return x[0]))
 	pr.add_child(_lab_solo)
 	var go_row := HBoxContainer.new()
 	go_row.add_theme_constant_override("separation", 12)
@@ -689,7 +690,7 @@ func _card_text(parent: Control, t: String) -> void:
 func _set_mode(m: String) -> void:
 	Net.settings.erase("tutorial")
 	Net.settings.mode = m
-	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill", "lab_start"]:
+	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill", "lab_start", "lab_build_idea"]:
 		Net.settings.erase(k)   # test lab extras never leak into a normal game
 	if m == "test" and not Net.settings.has("scenario"):
 		Net.settings.scenario = Scenarios.DUEL
@@ -703,6 +704,7 @@ var _lab_where: OptionButton
 var _lab_enemies: OptionButton
 var _lab_seat: OptionButton
 var _lab_drill: OptionButton
+var _lab_idea: OptionButton   # one of three trials, never in a real match (BuildIdeas)
 var _lab_my: Array   # [OptionButton, SpinBox]
 var _lab_solo: Label   # "built for N crew" note for the picked ship
 var _lab_en: Array
@@ -768,6 +770,8 @@ func _start_lab() -> void:
 		Net.settings.bots = 0   # galaxy: the enemy team keeps its base but nobody flies it
 	Net.settings.lab_seat = LAB_SEATS[_lab_seat.selected][1]
 	Net.settings.lab_drill = LAB_DRILLS[_lab_drill.selected][1]
+	if galaxy and _lab_idea.selected > 0:
+		Net.settings.lab_build_idea = BuildIdeas.LAB[_lab_idea.selected][1]
 	if _lab_rich.button_pressed and galaxy:
 		Net.settings.econ_bank = 1000000
 		Net.settings.econ_print_mult = 50.0
