@@ -683,8 +683,6 @@ func quote(team: int, design_name: String) -> Dictionary:
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
 	var base := EconDefs.print_time(value)
-	if DesignLib.has(design_name) and not DesignLib.is_preset(design_name):
-		ideas.bring(team, design_name, float(d.get("build_s", 0.0)))
 	return {"value": value, "time": base - ideas.saved(team, design_name, base), "why_fast": ideas.reason(team, design_name, base), "cost": cost,
 		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
@@ -743,12 +741,13 @@ func _plan(team: int, d: Dictionary) -> Dictionary:
 var last_refused := ""   # the last ship code the host refused, and why (guard test)
 
 
-func ask_print(design_name: String) -> void:
+## design_time: spend my design time on this print (idea "design", Test lab).
+func ask_print(design_name: String, design_time := false) -> void:
 	if DesignLib.is_preset(design_name) or not DesignLib.has(design_name):
 		request_print.rpc_id(1, design_name)
 	else:
 		var d := DesignLib.get_design(design_name)
-		request_print_code.rpc_id(1, DesignLib.to_code(d), float(d.get("build_s", 0.0)))
+		request_print_code.rpc_id(1, DesignLib.to_code(d), float(d.get("build_s", 0.0)) if design_time else 0.0)
 
 
 ## Host: a player's own ship, as a ship code. Checked as the builder checks
@@ -771,8 +770,7 @@ func request_print_code(code: String, design_seconds := 0.0) -> void:
 		_tell(peer, last_refused)
 		return
 	var known := DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer)))
-	ideas.bring(c.team, known, design_seconds)
-	order_print(c.team, known, peer)
+	order_print(c.team, known, peer, design_seconds)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -820,7 +818,7 @@ func salvage_rate(salvager_team: int, wreck_team: int) -> float:
 ## from storage as it is built, so a Behemoth can be printed from income that
 ## would never fit in the bays at once. "Launch now" flies it as soon as the
 ## helm, reactor and thrusters exist; the rest stay ghost parts.
-func order_print(team: int, design_name: String, peer := -1) -> bool:
+func order_print(team: int, design_name: String, peer := -1, design_seconds := 0.0) -> bool:
 	if yard_of(team) == null:
 		_tell(peer, "No shipyard: your team needs a base with a yard.")
 		return false
@@ -857,10 +855,13 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 		costs.append(EconDefs.part_cost("door") if i < 0 else _part_cost_full(d.cells[i][0]))
 	var total := EconDefs.design_value(d)
 	var base := EconDefs.print_time(total)
-	var saved := ideas.spend(team, design_name, base)
+	var by_design := ideas.design_saves(peer, design_seconds, base)
+	if by_design > 0.0:
+		ideas.used[peer] = true
+	var saved := ideas.saved(team, design_name, base) + by_design
 	prints.append({"team": team, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
-		"left": base - saved, "total": base - saved, "started": false, "saved": saved,
+		"left": base - saved, "total": base - saved, "started": false, "design_time": ceili(by_design),
 		"speed": base / maxf(base - saved, 0.001) if base > 0.0 else 1.0})
 	return true
 
@@ -932,7 +933,8 @@ func cancel_print(index: int) -> void:
 	var j: Dictionary = prints[index]
 	if j.team != c.team or j.free or j.started:
 		return  # Parts already built are paid for: no refunds.
-	ideas.give_back(j.team, j.design, float(j.get("saved", 0.0)))
+	if int(j.get("design_time", 0)) > 0:
+		ideas.used.erase(j.peer)   # never begun: the player still has it
 	prints.remove_at(index)
 
 
@@ -1462,7 +1464,7 @@ func _snapshot() -> Dictionary:
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
 			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
-			j.get("ahead", false)])
+			j.get("ahead", false), int(j.get("design_time", 0))])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]

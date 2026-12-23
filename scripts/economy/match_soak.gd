@@ -42,11 +42,6 @@ func _ready() -> void:
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
 	print("[soak] started, limit %d min" % int(limit_min))
-	if BuildIdeas.on(BuildIdeas.DESIGN):
-		# Bots design nothing: give every design 10 min, as if players had.
-		for team in 4:
-			for n in DesignLib.names():
-				econ.ideas.bring(team, n, 600.0)
 
 
 func _physics_process(_delta: float) -> void:

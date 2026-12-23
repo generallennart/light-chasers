@@ -542,9 +542,9 @@ func _step_mend(t: float) -> void:
 
 
 ## Prints one design to the end in a dry run; returns the seconds it took.
-func _dry_print(design: String) -> float:
+func _dry_print(design: String, peer := -1, design_seconds := 0.0) -> float:
 	econ.set_materials(econ.yard_of(0), {"ferrite": 1500.0, "volatiles": 600.0})
-	econ.order_print(0, design)
+	econ.order_print(0, design, peer, design_seconds)
 	var n0: float = econ.stats[0].get("printed", 0.0)
 	var t := 0.0
 	while econ.stats[0].get("printed", 0.0) == n0 and t < 900.0:
@@ -562,8 +562,7 @@ func _idea_checks() -> void:
 	var base := _dry_print("Ranger")
 	var c0: float = paid.call()
 	econ.ideas.ship_lost(0, "Ranger")
-	econ.ideas.bring(0, "Ranger", 600.0)
-	var off := _dry_print("Ranger")
+	var off := _dry_print("Ranger", 501, 600.0)
 	_check(absf(off - base) < 0.5, "building-time ideas change nothing in a real match (%.0f s)" % off)
 	_check(absf(paid.call() - c0) < 0.5, "and nothing is refunded")
 	Net.settings.lab_build_idea = BuildIdeas.LOST
@@ -576,12 +575,24 @@ func _idea_checks() -> void:
 	_check(absf(other - EconDefs.print_time(EconDefs.design_value(DesignLib.get_design("Sparrow")))) < 1.0, "other designs print at the normal speed")
 	Net.settings.lab_build_idea = BuildIdeas.DESIGN
 	econ.ideas = BuildIdeas.new()
-	econ.ideas.bring(0, "Ranger", base)
-	var d1 := _dry_print("Ranger")
-	econ.ideas.bring(0, "Ranger", 600.0)
-	var d2 := _dry_print("Ranger")
-	var d3 := _dry_print("Ranger")
-	_check(absf(d1 - base * 0.25) < 1.0 and absf(d2 - base * 0.75) < 1.0 and absf(d3 - base) < 1.0, "%.0f s of designing come back once: prints of %.0f, %.0f, then %.0f s" % [base, d1, d2, d3])
+	# Cancelled before it began: the player still has it.
+	econ.set_materials(econ.yard_of(0), {})
+	econ.order_print(0, "Sparrow", 501, 600.0)
+	var spent: bool = econ.ideas.used.has(501)
+	arena.crew[1] = arena.crew.get(1, {"team": 0, "ship": 0, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0})
+	econ.cancel_print(0)
+	_check(spent and not econ.ideas.used.has(501) and econ.prints.is_empty(), "a print cancelled before it began gives the design time back")
+	var d0 := _dry_print("Ranger", 501)
+	var d1 := _dry_print("Ranger", 501, 600.0)
+	var d2 := _dry_print("Lancer", 501, 600.0)
+	var vg := EconDefs.print_time(EconDefs.design_value(DesignLib.get_design("Lancer")))
+	var d3 := _dry_print("Ranger", 502, 10.0)
+	_check(absf(d0 - base) < 1.0 and absf(d1 - base * 0.25) < 1.0, "design time speeds only the print it is spent on, by 75%% at most (%.0f s -> %.0f s)" % [d0, d1])
+	_check(absf(d2 - vg) < 1.0, "and only once per player, whatever ship comes next")
+	_check(absf(d3 - (base - 10.0)) < 1.0, "10 s of designing give 10 s back, no more")
+	_dry_print("Ranger")
+	c0 = paid.call()
+	_dry_print("Ranger", 503, 600.0)
 	_check(absf(paid.call() - c0) < 0.5, "a faster print costs the same")
 	Net.settings.lab_build_idea = BuildIdeas.AHEAD
 	econ.set_materials(econ.yard_of(0), {"ferrite": 1500.0, "volatiles": 600.0})
@@ -613,7 +624,6 @@ func _idea_bench() -> void:
 			for idea in ["", BuildIdeas.LOST, BuildIdeas.AHEAD, BuildIdeas.DESIGN]:
 				Net.settings.lab_build_idea = idea
 				econ.ideas = BuildIdeas.new()
-				econ.ideas.bring(0, design, 600.0)
 				econ.prints.clear()
 				econ.set_materials(econ.yard_of(0), {})
 				if idea == BuildIdeas.AHEAD:
@@ -622,7 +632,7 @@ func _idea_bench() -> void:
 					_income(per_min)
 				econ.ideas.ship_lost(0, design)
 				var n0: float = econ.stats[0].get("printed", 0.0)
-				econ.order_print(0, design)
+				econ.order_print(0, design, 501, 600.0)
 				var t := 0.0
 				while econ.stats[0].get("printed", 0.0) == n0 and t < 1800.0:
 					_income(per_min)

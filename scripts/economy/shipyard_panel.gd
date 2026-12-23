@@ -376,6 +376,14 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			and not jobs.any(func(j): return j[0] == team and not j[3] and j[10]):
 		var pick := selected
 		_button(Rect2(r.end.x - 260, r.position.y - 2, 256, 22), "Build %s ahead" % pick, func(): econ().request_ahead.rpc_id(1, pick))
+	# Test lab idea: my design time, once per match, on the ship I choose.
+	if BuildIdeas.on(BuildIdeas.DESIGN) and selected != "":
+		var mine := selected
+		var bs := float(DesignLib.get_design(mine).get("build_s", 0.0))
+		var q: Dictionary = econ().quote(team, mine)
+		var less: float = econ().ideas.design_saves(multiplayer.get_unique_id(), bs, q.time)
+		if q.ok and less >= 1.0:
+			_button(Rect2(r.end.x - 330, r.position.y - 2, 326, 22), "Print with my design time: %ds, not %ds (once)" % [int(q.time - less), int(q.time)], func(): econ().ask_print(mine, true))
 	var y := r.position.y + 24
 	var any := false
 	for k in jobs.size():
@@ -396,6 +404,8 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			txt = "%s  ·  READY IN THE YARD" % j[1]
 		else:
 			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ("  ·  built ahead" if j[10] else "")]
+		if int(j[11]) > 0:
+			txt += "  ·  %ds saved by design time" % int(j[11])
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0

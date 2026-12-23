@@ -101,7 +101,14 @@ func _yard_shots(prefix: String) -> void:
 	# With a building-time idea on, the shots show it at work.
 	if str(Net.settings.get("lab_build_idea", "")) != "":
 		e.ideas.ship_lost(int(me.team), design)
-		e.ideas.bring(int(me.team), design, 600.0)
+		if BuildIdeas.on(BuildIdeas.DESIGN):
+			# A saved ship of my own with 10 min of designing in it.
+			var own := DesignLib.get_design(design)
+			own.name = "Hornet"
+			own["build_s"] = 600.0
+			DesignLib.add_remote(own)
+			design = "Hornet"
+			_yard.selected = design
 		e.order_ahead(int(me.team), design, 1)
 	var cost: Dictionary = e.quote(int(me.team), design).cost
 	var states := {"full": 1.02, "short": 0.0}
@@ -123,6 +130,8 @@ func _yard_shots(prefix: String) -> void:
 			states["partial"] = f
 			break
 	for st in ["full", "partial", "short"]:
+		if st == "partial" and BuildIdeas.on(BuildIdeas.DESIGN):
+			e.ask_print(design, true)   # spent: the button goes, the queue row says so
 		var f: float = states.get(st, 0.0)
 		var have := {}
 		for m in cost:

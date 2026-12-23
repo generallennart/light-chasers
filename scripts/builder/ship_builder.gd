@@ -1078,6 +1078,8 @@ func _restore(s: Array) -> void:
 ## Seconds of real designing on this ship: runs only while edits keep coming
 ## (BuildIdeas.EDIT_IDLE), so an editor left open counts nothing.
 var _build_s := 0.0
+var _build_from := ""     # the saved ship these seconds belong to ("" = a new ship or a preset)
+var _build_had := 0.0     # seconds that ship had when loaded or last saved
 var _edit_left := 0.0
 
 
@@ -5011,6 +5013,8 @@ func _apply_design(d: Dictionary) -> void:
 	var pt: Dictionary = d.get("paint", {})
 	paint = {"shade": int(pt.get("shade", 0)), "pattern": int(pt.get("pattern", 0))}
 	_build_s = float(d.get("build_s", 0.0))
+	_build_had = _build_s
+	_build_from = "" if DesignLib.is_preset(design_name) else design_name
 	_edit_left = 0.0
 	_name_edit.text = design_name
 	_set_paint("shade", paint.shade)
@@ -5043,6 +5047,8 @@ func _unsaved_pick() -> void:
 func _new() -> void:
 	_snapshot()
 	_build_s = 0.0
+	_build_had = 0.0
+	_build_from = ""
 	_edit_left = 0.0
 	_side_open = false
 	_fold_last = null
@@ -5088,6 +5094,9 @@ func _save() -> bool:
 		d.name = d.name + " mk2"
 		design_name = d.name
 		_name_edit.text = d.name
+	# A copy under a new name keeps only what was edited since (vision 23 Dec).
+	if _build_from != "" and d.name != _build_from:
+		_build_s -= _build_had
 	d["build_s"] = _build_s
 	var err := DesignLib.save(d)
 	if err != "":
@@ -5102,6 +5111,8 @@ func _save() -> bool:
 		_say("Saved as %s (presets never change). Fly it from SKIRMISH or a galaxy shipyard (Y)." % d.name, true)
 	else:
 		_say("Saved %s. %s" % [d.name, use], true)
+	_build_from = d.name
+	_build_had = _build_s
 	_cfg_set("last_saved", d.name)
 	return true
 
