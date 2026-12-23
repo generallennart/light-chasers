@@ -868,7 +868,7 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_placed.append(r.grow(3.0))
-	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
+	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d %%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
 ## Your health over your head (vision r4: impossible to miss). Shown when

@@ -747,6 +747,11 @@ func _tick_countdown(t: int, delta: float) -> void:
 		_eliminate(t, "Core broke")
 
 
+## This person has a Core in their arms (any team's).
+func carries_core(peer: int) -> bool:
+	return cores.values().any(func(c): return str(c.state) == "on_foot" and int(c.get("peer", 0)) == peer)
+
+
 ## Boarding steal (G: "both"): an enemy on foot holds R at the vault for
 ## CORE_GRAB_TIME and carries the Core. It leaves the base when they stand
 ## on an outer tile with a ship of their team within HANDOFF_RANGE of the
@@ -777,7 +782,7 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				_core_sound(t, "core_grab")
 				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()])
 			else:
-				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d%%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
+				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d %%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
 			return true
 	if s.team != team and cores.get(s.team, {}).get("from", 0) == s.ship_id:
 		_grab[peer] = _grab.get(peer, 0.0) + delta

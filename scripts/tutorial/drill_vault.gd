@@ -18,6 +18,7 @@ const AWAY := 6000.0               # m their ships are moved off
 var _raiding := false
 var _fell := 0              # times their Core went back because you fell
 var _was := ""              # their Core's state a moment ago
+var _offers := 0            # frames you were offered to break things, their Core in your arms
 var _photo := false          # the picture of the fall is being taken
 var _before := {}           # what the raid changed, to put back
 
@@ -94,7 +95,11 @@ func _raid() -> void:
 	out = out.normalized()
 	var side: Vector3 = (_hatch_out() as Vector3) - s.global_position
 	s.rotation.y += Vector3(side.x, 0, side.z).signed_angle_to(-out, Vector3.UP)
+	# Then half way back round, so the Outpost is in the pilot's view too.
+	var nose: Vector3 = -s.global_basis.z
+	s.rotation.y += Vector3(nose.x, 0, nose.z).signed_angle_to(-out, Vector3.UP) * 0.5
 	place(s, hole + out * ACROSS - ((_hatch_out() as Vector3) - s.global_position))
+	ctl()._set_heading_from(s)   # else the stick turns the ship back to the old course
 	s.velocity = Vector3.ZERO
 	print("[vault] raid: ship %.0f m from their Outpost's centre, ways in %s" % [s.global_position.distance_to(b.global_position), str(Eva.hole_ways(b, Interior.severed_tiles(b)))])
 
@@ -184,6 +189,8 @@ func tick(_delta: float) -> void:
 	_send_off()
 	_disarm()
 	var st := str(_core(RIVAL).get("state", ""))
+	if st == "on_foot" and walking() and str(ctl().walk_info.get("acts", "")).contains("sabotage"):
+		_offers += 1
 	if st != _was:
 		if st == "on_foot" and not _order.has("in your hands"):
 			_order.append("in your hands")
@@ -343,6 +350,8 @@ func end_faults() -> PackedStringArray:
 		out.append("end/%d times there was no way to walk to the part the step names" % no_paths)
 	if ", ".join(_order) != "own out, in your hands, aboard":
 		out.append("end/order was: " + ", ".join(_order))
+	if _offers > 10:   # the row may lag a moment behind the grab
+		out.append("end/offered to sabotage with the Core in your arms (%d frames)" % _offers)
 	if "--tutorial-die" in OS.get_cmdline_user_args() and _fell != 1:
 		out.append("end/their Core went back into the vault %d times, not once" % _fell)
 	for t in [0, RIVAL]:
@@ -437,4 +446,5 @@ func _news_box() -> Dictionary:
 ## The top right corner of the yard: the button and its place.
 func _yard_box() -> Dictionary:
 	var r: Rect2 = _yard_rect()
-	return {"box": [int(r.end.x - 416), int(r.position.y), int(r.end.x), int(r.position.y + 234)]}
+	# The right column alone, whole: no words cut in half (vision).
+	return {"box": [int(r.end.x - 290), int(r.position.y + 2), int(r.end.x - 2), int(r.position.y + 259)]}

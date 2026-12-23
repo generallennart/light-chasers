@@ -2388,7 +2388,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		else:
 			# One value, said once (QA r11: 2% over the head, 1% here): while
 			# the key is held the bar over your head carries the number.
-			var pct := "" if key_down(Keybinds.key("fix")) else " (%d%%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
+			var pct := "" if key_down(Keybinds.key("fix")) else " (%d %%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
 			var why := sabotage_why(ship, target) if not friendly else ""
 			if why != "":
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
@@ -2419,8 +2419,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var door: Array = Interior.work_door(ship, _walk_pos)
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: sabotage") or str(l).begins_with("Hold {fix}: break the")
-		if taking:
+		var hauling: bool = arena.match_rules != null and arena.match_rules.carries_core(multiplayer.get_unique_id())
+		if taking or hauling:
 			# One thing to do while you take the ship: stay (capture_hud says it).
+			# With their Core in your arms: get out, so no offer to break things.
 			lines = lines.filter(func(l): return not fix_line.call(l))
 		elif not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
 			# R breaks the door first (arena.work order), so it is the only R line.
@@ -2448,7 +2450,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# newcomer must manage the whole chain).
 			lines.append("ABANDONED SHIP: nobody owns it. {man} in its cockpit to claim it for your team")
 			lines.append("Then fly it home and finish the see-through (unbuilt) parts at your Outpost's dock")
-		elif not taking:
+		elif not taking and not hauling:
 			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))
