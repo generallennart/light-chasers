@@ -55,7 +55,7 @@ static func draw(c: Control, held: String, types: Array) -> void:
 	c.draw_rect(Rect2(x0 + FIGHT.x * k, box.position.y + 2, (FIGHT.y - FIGHT.x) * k, axis - box.position.y - 2), Color(PALE, 0.16))
 	c.draw_line(Vector2(x0, axis), Vector2(x0 + FULL * k, axis), Color(PALE, 0.7), 1.0)
 	for m in [0, 250, 500, 750, 1000]:
-		var s: String = "%d m" % m
+		var s := Items.num(m) + " m"
 		var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		c.draw_line(Vector2(x0 + m * k, axis - 3), Vector2(x0 + m * k, axis + 3), Color(PALE, 0.7), 1.0)
 		c.draw_string(font, Vector2(clampf(x0 + m * k - w * 0.5, x0 - 6.0, box.end.x - w - 4.0), axis + 13), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(PALE, 0.8))
@@ -90,7 +90,7 @@ static func draw(c: Control, held: String, types: Array) -> void:
 
 ## The words at the bar: what a drone does at its end is part of the number.
 static func _say(held: String) -> String:
-	return "%s  %d m%s" % [DesignLib._plain(held), roundi(reach(held)), {"drones_fight": ", then it turns back", "drones_guard": " round it"}.get(held, "")]
+	return "%s  %s m%s" % [DesignLib._plain(held), Items.num(roundf(reach(held))), {"drones_fight": ", then it turns back", "drones_guard": " round it"}.get(held, "")]
 
 
 static func _label(names: Array) -> String:

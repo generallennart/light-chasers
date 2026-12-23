@@ -7459,6 +7459,12 @@ func _selftest_decks(fails: Array) -> void:
 ## a live ship.
 ## The reach drawn for a drone bay is where a real drone finds a way, on
 ## whole ships and with the doors of a room taken out.
+func _place_test_wall(at: Array) -> void:
+	_set_tool("hull")
+	for q in at:
+		_place(q)
+
+
 ## The bays whose drone flies outside: a way out in the builder is the way out
 ## in play, the skin leaves it open, NO WAY OUT stands exactly without one, and
 ## its Fix opens hand-laid armour.
@@ -7510,6 +7516,20 @@ func _selftest_out_drones(fails: Array) -> void:
 	else:
 		_fix_issue(n)
 		live.call(true, "after the Fix")
+		# Walled in later by another part: at once, and the armour Fix is gone.
+		var front := DroneGate.lane(_gate_at(rim), 1)
+		_place_test_wall(front)
+		live.call(false, "walled in later")
+		for q in front:
+			_do_op({"op": "remove", "at": q})
+		live.call(true, "opened again")
+		# And by the mirror copy of a part placed on the other side.
+		mirror = true
+		_place_test_wall(front.map(func(q): return Vector3i(-q.x, q.y, q.z)))
+		mirror = false
+		if not front.all(func(q): return _owner.has(q)):
+			fails.append("out drones: no mirror copy, the test proves nothing")
+		live.call(false, "walled in by the mirror copy")
 	# In the middle of the ship: a fault nothing small can mend.
 	_do_op({"op": "remove", "at": rim})
 	for q in [Vector3i(0, 0, 3), Vector3i(1, 0, 3), Vector3i(0, 0, 4), Vector3i(1, 0, 4)]:
