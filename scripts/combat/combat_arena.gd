@@ -1564,6 +1564,23 @@ func _station_part(s: Node) -> int:
 	return -1
 
 
+## Ships in the order a player is put back into them: the very ship they last
+## sat in, then its fleet slot (a rebuilt one), then the rest, so a respawn
+## never swaps your class silently. Yard ships all share one slot (QA r19, R1).
+func _seat_order(peer: int) -> Array:
+	var team: int = crew[peer].team
+	var own: int = crew[peer].get("own", 0)
+	var home: int = crew[peer].get("home", -1)
+	var rank := func(i: int) -> int:
+		if ships[i].team != team:
+			return 2
+		return 0 if i == own else (1 if home >= 0 and ships[i].get_meta("slot", 0) == home else 2)
+	var out: Array = []
+	for k in 3:
+		out += _sorted_ship_ids().filter(func(i): return rank.call(i) == k)
+	return out
+
+
 func _seat_anywhere(peer: int) -> bool:
 	var team: int = crew[peer].team
 	# Economy (G): respawn in the base; from there the player picks a spare
@@ -1575,12 +1592,7 @@ func _seat_anywhere(peer: int) -> bool:
 				var bc: Vector3i = b.cells[bm]
 				_put_on_foot(peer, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, Vector3i(bc))))
 				return true
-	# Your own ship (same fleet slot) first, so a respawn never swaps your class silently.
-	var order := _sorted_ship_ids()
-	var home: int = crew[peer].get("home", -1)
-	if home >= 0:
-		var mine := order.filter(func(i): return ships[i].team == team and ships[i].get_meta("slot", 0) == home)
-		order = mine + order.filter(func(i): return not i in mine)
+	var order := _seat_order(peer)
 	for seat_rank in DesignLib.SEAT_ORDER:
 		for id in order:
 			var s = ships[id]
@@ -7488,6 +7500,20 @@ func _run_crew_test() -> void:
 	own.last_hit = lh   # a test hit must not block the calm-rebuild check below
 	if "hit_time" in own:
 		own.hit_time = ht_saved
+	# Two ships on one fleet slot (yard prints): back into the one you sat in.
+	var two: Array = _sorted_ship_ids().slice(0, 2)
+	var was_two: Array = two.map(func(i): return [ships[i].team, ships[i].get_meta("slot", 0)])
+	for i in two:
+		ships[i].team = own.team
+		ships[i].set_meta("slot", 0)
+	for i in two:
+		crew[777]["own"] = i
+		crew[777]["home"] = 0
+		if _seat_order(777)[0] != i:
+			fails.append("a respawn does not put you back into the ship you last sat in")
+	for k in two.size():
+		ships[two[k]].team = was_two[k][0]
+		ships[two[k]].set_meta("slot", was_two[k][1])
 	var save_walk = crew[1].get("walk", 0)
 	var save_ship = crew[1].get("ship", 0)
 	crew[1]["walk"] = 0
