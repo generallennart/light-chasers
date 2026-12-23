@@ -2464,7 +2464,8 @@ func _update_dead_view(me: Dictionary) -> void:
 	# say so, and say you go back to it (QA r5).
 	# "home" is your fleet slot: your ship is the live one in that slot.
 	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
-	# Taken by boarders while you waited: say that, not "your other ship flies on".
+	# Taken by boarders while you waited: the news line says so, and "your
+	# other ship flies on" would be beside the point.
 	var taken: Node = home if home != null and home.alive and home.team != me.get("team", -1) else null
 	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
 		home = null
@@ -2483,8 +2484,6 @@ func _update_dead_view(me: Dictionary) -> void:
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
 		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
-	if taken != null and record != "left":
-		head += "  ·  your " + taken.display_name() + " was taken by " + Clarity.TEAM_NAMES[int(taken.team) % 4]
 	var lines := respawn_lines(me, wait)
 	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
 	# A big panel (shipyard) over the screen: the header moves below it.
