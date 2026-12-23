@@ -570,9 +570,7 @@ func _draw_doors(font: Font, all := true) -> void:
 			else:
 				draw_arc(p, h * 0.6, 0, TAU, 14, on, 2.0)
 			if st == Interior.DOOR_BROKEN:
-				var q := h * 0.55
-				draw_line(p + Vector2(-q, -q), p + Vector2(q, q), DoorMark.CROSS, 2.5)
-				draw_line(p + Vector2(-q, q), p + Vector2(q, -q), DoorMark.CROSS, 2.5)
+				DoorMark.cross(self, p, maxf(h * 0.75, DoorMark.MIN_CROSS))
 		else:
 			var t: Array = Interior.door_tiles(k)
 			var along := Vector2(t[1].x - t[0].x, t[1].z - t[0].z)

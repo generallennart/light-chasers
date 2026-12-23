@@ -7,7 +7,8 @@ extends RefCounted
 const LIGHT := Color("fffbe8")
 const DARK := Color(0.02, 0.03, 0.06)
 const BROKEN := Color("d55e00")
-const CROSS := Color("ff9d57")   # the broken X: light enough to read in grey
+const CROSS := Color("ffb884")   # the broken X: light enough to read in grey
+const MIN_CROSS := 5.0
 const MIN_BLOCK := 3.0   # half side in px: smaller and it reads as a thick bar
 
 
@@ -24,9 +25,7 @@ static func draw(on: CanvasItem, p: Vector2, wall: Vector2, state: int, locked: 
 		on.draw_line(p - wall, p - wall * 0.45, LIGHT, 3.0)
 		on.draw_line(p + wall * 0.45, p + wall, LIGHT, 3.0)
 	elif state == ShipInterior.DOOR_BROKEN:
-		var q := h * 0.55
-		on.draw_line(p + Vector2(-q, -q), p + Vector2(q, q), CROSS, 2.5)
-		on.draw_line(p + Vector2(-q, q), p + Vector2(q, -q), CROSS, 2.5)
+		cross(on, p, maxf(h * 0.75, MIN_CROSS))
 	else:
 		on.draw_line(p - wall, p + wall, LIGHT, 3.5)
 		if locked:
@@ -44,6 +43,16 @@ static func draw(on: CanvasItem, p: Vector2, wall: Vector2, state: int, locked: 
 		var on_now := fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.4
 		on.draw_arc(p, h + 4.0, 0.0, TAU, 20, DARK, 4.0)
 		on.draw_arc(p, h + 4.0, 0.0, TAU, 20, BROKEN if on_now else Color(BROKEN, 0.35), 2.5)
+
+
+## The X of something broken: on a dark patch, so the wall line it sits in
+## never runs through it (vision: in grey it vanished into the wall).
+static func cross(on: CanvasItem, p: Vector2, q: float) -> void:
+	var a := Vector2(q, q)
+	var b := Vector2(q, -q)
+	on.draw_rect(Rect2(p - a * 1.45, a * 2.9), DARK)
+	on.draw_line(p - a, p + a, CROSS, 3.0)
+	on.draw_line(p - b, p + b, CROSS, 3.0)
 
 
 static func _square(p: Vector2, dir: Vector2, side: Vector2, b: float) -> PackedVector2Array:
