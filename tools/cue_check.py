@@ -4,11 +4,17 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 - Every cue below, every take: a 200 Hz high-pass costs under 3 dB.
 - Every <name>_good / <name>_bad pair: the bad one's spectral centre is at
   least a quarter lower, over the whole sound and over its first second.
+- Cues that can happen together do not open alike.
 """
 import array, cmath, glob, math, os, sys, wave
 
 CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
-        "core_grab", "core_drop", "core_handoff", "core_set", "core_break"]
+        "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
+        "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in"]
+# Can happen together: their first 150 ms must differ (dB, over time and pitch).
+TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
+            ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good")]
+MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 MAX_LOSS = 3.0    # dB
 MIN_APART = 0.25
 N = 4096
@@ -56,6 +62,23 @@ def loss(p, sr):
     return 10.0 * math.log10(sum(p) / kept)
 
 
+def opening(path):
+    """The first 150 ms as a small picture: 12 bands (200 Hz to 10 kHz) by
+    steps of 1024 samples, dB under the loudest spot, floor -40."""
+    x, sr = load(path)
+    n, bands = 1024, []
+    edge = [200.0 * 50.0 ** (i / 12.0) for i in range(13)]
+    win = [0.5 - 0.5 * math.cos(2 * math.pi * i / n) for i in range(n)]
+    for s in range(0, int(0.15 * sr) - n, n // 2):
+        f = fft([a * b for a, b in zip(x[s:s + n], win)])
+        p = [abs(v) ** 2 for v in f[:n // 2]]
+        for lo, hi in zip(edge, edge[1:]):
+            i = max(1, round(lo * n / sr))
+            bands.append(sum(p[i:max(i + 1, round(hi * n / sr))]))
+    top = max(bands)
+    return [max(-40.0, 10.0 * math.log10(v / top + 1e-9)) for v in bands]
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "assets/sfx"
     fails = 0
@@ -79,6 +102,10 @@ def main():
         for what, cg, cb in (("whole", centre(spectrum(g), sr), centre(spectrum(b), sb)),
                              ("first second", centre(spectrum(g[:sr]), sr), centre(spectrum(b[:sb]), sb))):
             check(cb <= cg * (1.0 - MIN_APART), "%s, %s: good %d Hz, bad %d Hz (%.0f%% lower)" % (name, what, cg, cb, 100.0 * (1.0 - cb / cg)))
+    for a, b in TOGETHER:
+        oa, ob = (opening(os.path.join(root, n + ".wav")) for n in (a, b))
+        d = math.sqrt(sum((u - v) ** 2 for u, v in zip(oa, ob)) / len(oa))
+        check(d >= MIN_OPEN, "%s and %s open %.1f dB apart" % (a, b, d))
     print("FAILS: %d" % fails)
     return 1 if fails else 0
 

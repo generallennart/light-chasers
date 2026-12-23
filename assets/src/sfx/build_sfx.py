@@ -236,8 +236,7 @@ out("missile_launch_m", [[L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fou
 out("missile_launch_l", [[L(F("r", 730041), start=4.2, dur=2.4, pitch=0.82, fout=1.0), L(S("Potato Gun Shot Without"), dur=0.5, pitch=0.8, gain=-2, fout=0.2),
         SUB(36, dur=0.8, gain=-6, fout=0.4)]])
 out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.5, hp=150)]])
-out("pod_launch", [[L(S("heavy_metal_impact_metal_plate_medium"), dur=0.6, fout=0.3, snap=True), L(S("Potato Gun Shot Without"), at=0.08, dur=0.5, pitch=0.7, gain=-3, fout=0.25),
-        L(S("dry hard sheet metal movement 05"), start=0.5, at=0.1, dur=0.9, gain=-8, hp=300, fout=0.4), L(S("spaceship_passby_017"), at=0.25, dur=1.6, gain=-5, fin=0.2, fout=0.7)]], tilt=(0.4, 0.5))
+# (pod_launch: see Boarding at the end)
 
 # ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
 HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
@@ -610,3 +609,32 @@ out("core_handoff", [[L(S("Metal_Chain_Hit_10"), dur=0.35, pitch=0.7, hp=200, ga
 out("core_set", [[L(F("co", 541029), dur=0.9, pitch=1.4, hp=60, lp=3000, gain=-16, fout=0.6, snap=True), L(F("co", 814976), start=2.95, at=0.0, dur=0.8, pitch=0.8, hp=250, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
 out("core_break", [[L(S("dry rusty metal impact with collapse 08"), dur=1.8, pitch=0.75, hp=120, fout=1.0, snap=True, notch=(2662.0,)),
     L(S("Metal_Plate_Hit_02_06"), at=0.02, dur=0.8, pitch=0.5, hp=150, lp=4000, gain=-5, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
+# ---- Boarding (vision 2026-12-23, wave A) -------------------------------------------------------
+# Heard by the boarded crew anywhere in their ship, duller with distance (Sfx.through_hull). Never the alarm, never an
+# explosion. Pairs that can happen together open differently (tools/cue_check.py).
+# Teleporter, leaving: an electric snap (512471), then the air falling into the gap (457294, fading and dark).
+out("tele_out", [[L(F("e", 512471), dur=0.2, pitch=0.8, hp=400, fout=0.1, snap=True), L(S("ELECZap_Bug zapper"), start=0.05, at=0.01, dur=0.35, pitch=p, hp=400, gain=-6, fout=0.2),
+    L(F("c", 457294), start=9.0, at=0.06, dur=0.8, pitch=0.8 * p, hp=250, lp=3500, gain=-3, fin=0.02, env=[(0, 1), (0.25, 0.45), (0.8, 0.0)])] for p in (1.0, 0.85)], tilt=(0.6, 0.6))
+# Teleporter, arriving: the air pushed aside first, rising (an air hiss 367125 backwards), then the snap and a body landing on deck plate.
+out("tele_in", [[L(F("bo", 367125), start=0.0, dur=0.42, pitch=0.75 * p, rev=True, hp=250, lp=5000, gain=-3, fin=0.05, fout=0.01),
+    L(F("e", 512471), at=0.42, dur=0.2, pitch=0.7, hp=350, fout=0.1, snap=True), L(S("ELECZap_Bug zapper"), start=0.05, at=0.43, dur=0.3, pitch=0.8 * p, hp=400, gain=-6, fout=0.2),
+    L(F("m", 640204), start=0.15, at=0.5, dur=0.5, pitch=1.2 * p, hp=150, gain=-5, fout=0.3, snap=True)] for p in (1.0, 0.88)], tilt=(0.6, 0.6))
+# Pod launch: a bolt drawn, then a short kick of gas (a nail gun's air line let go, 131302).
+out("pod_launch", [[L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=s, dur=0.2, pitch=0.7, hp=200, gain=-3, fout=0.1, snap=True),
+    L(F("bo", 131302), start=0.24, at=0.14, dur=0.7, pitch=0.6, hp=150, lp=7000, fout=0.45, snap=True)] for s in (0.04,)], tilt=(0.6, 0.5))
+# Pod landing: sheet steel tearing open as it bores in (35279 twice, a steel frame dragged), one clang inside that, then
+# the pod's pressure let out. The tear leads: a hit alone sat as close to an ordinary hull hit as two of those do.
+out("pod_land", [[L(F("h", 35279), dur=0.8, pitch=0.6 * p, hp=250, fout=0.3), L(F("h", 35279), at=0.28, dur=0.6, pitch=0.45 * p, hp=250, gain=-2, fout=0.3),
+    L(S("steel frame dragged long 03"), start=2.0, dur=1.0, pitch=0.9 * p, hp=250, gain=-3, fin=0.03, fout=0.4), L(S("Metal_Sheets_Sledgehammer_Hit_02"), at=0.12, dur=0.5, pitch=0.7 * p, hp=200, gain=-5, fout=0.35, snap=True, notch=(108.0 * p,)),
+    L(S("MECHHydr_Hydraulic Pressure Releasing"), start=2.6, at=0.95, dur=0.55, pitch=0.9, hp=400, gain=-9, fin=0.03, fout=0.4)] for p in (1.0, 0.88)], tilt=(0.5, 0.6))
+# Docking spike: one narrow punch through plate, then a winch ratcheting the two ships together (454148).
+out("spike_hit", [[L(F("bo", 614062), dur=0.35, pitch=0.7 * p, hp=220, lp=3500, fout=0.25, snap=True, notch=(202.0 * p, 798.0 * p, 818.0 * p)), L(F("ev", 386197), dur=0.3, pitch=0.6, hp=220, lp=3000, gain=-3, fout=0.2, snap=True),
+    L(F("bo", 454148), start=2.3, at=0.3, dur=0.9, pitch=0.8 * p, hp=200, gain=-2, fin=0.02, fout=0.3)] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
+# Forcing a hatch from outside (loop while they work): a crowbar striking (443243, uneven by nature) and steel under strain.
+out("hatch_force_loop", [[L(F("bo", 443243), start=0.0, dur=9.0, pitch=0.75, hp=200, gain=0, **BED),
+    L(S("steel frame dragged long 03"), start=0.5, dur=9.0, pitch=0.8, hp=200, lp=4000, gain=-10, **BED)]], loop=True, tilt=(0.6, 0.5))
+# Spacewalk. Out: the lock's air bursting out, then quiet. In: the latch, the lock filling, the inner latch.
+out("eva_out", [[L(F("bo", 367125), dur=1.3, pitch=0.8, hp=250, lp=6000, fin=0.02, env=[(0, 1), (0.4, 0.5), (1.3, 0.0)])]], tilt=(0.6, 0.5))
+out("eva_in", [[L(S("Exterior Metal Door Gate Bolt Latch 7"), dur=0.25, pitch=0.8, hp=200, notch=(256.0, 862.0), gain=-2, fout=0.1, snap=True),
+    L(F("bo", 367125), at=0.15, dur=0.75, pitch=0.9, rev=True, hp=300, lp=5000, gain=-6, fin=0.15, fout=0.1),
+    L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=1.2, at=0.88, dur=0.3, pitch=0.6, hp=200, fout=0.15, snap=True)]], tilt=(0.6, 0.5))

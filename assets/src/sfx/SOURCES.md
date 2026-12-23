@@ -20,6 +20,10 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Alexander Kopeikin - Black Metal | dry rusty metal impact with collapse 08.wav |
 | GDC 2016 | Alexander Kopeikin - Black Metal | heavy sheet metal low groan 13.wav |
 | GDC 2018 | RZ Post - The Creepy Door | Creepy Door, Metal,Door,Medium,Impact_01.wav |
+| GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Barrel_Bolt_Lock_Loose_Handling_03.wav |
+| GDC 2023 | Rogue Waves - Druid Magic | ELECZap_Bug zapper zapping, electricity, crackle,_RogueWaves_DruidMagic_37.wav |
+| GDC 2023 | Justsoundeffects - Industrial Robot | MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav |
+| GDC 2020 | 344 Audio - Practical Doors | Exterior Metal Door Gate Bolt Latch 7.wav |
 | GDC 2016 | Bottle Rocket Fx - Impact Collection | Impact_Drum Hit_03.wav |
 | GDC 2019 | Baxter Audio - IMPACT | 03 Hit Big Drum.wav |
 | GDC 2019 | Pole Position - Tiger II | tiger_ii_t29_var_sfx_hatch_close_slam_and_open_tracking_MKH60.wav |
@@ -229,3 +233,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [814881](https://freesound.org/s/814881/) | AudioPapkin | Closing large metal door-003 | core |
 | [477129](https://freesound.org/s/477129/) | mycompasstv | anchor raising | core |
 | [541029](https://freesound.org/s/541029/) | AudioPapkin | Very low frequency impact.wav | core |
+| [367125](https://freesound.org/s/367125/) | Jofae | Air Hiss | teleporter, spacewalk |
+| [131302](https://freesound.org/s/131302/) | reg7783 | release_air_pffft.wav | pod launch |
+| [614062](https://freesound.org/s/614062/) | magnuswaker | Heavy Metal Impact | docking spike |
+| [454148](https://freesound.org/s/454148/) | kyles | ratchet pulley winch pull metal plastic junk slide rattle.flac | docking spike |
+| [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
