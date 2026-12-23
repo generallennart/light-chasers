@@ -1,7 +1,7 @@
 extends Node
 ## Dev: stills and clips of wrecks (Hulk) from the real rules.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger
-##      --wreck-shots=DIR [--wreck-part=out|in|clip]
+##      --wreck-shots=DIR [--wreck-part=out|in|clip|perf]
 ## The kill, the clock from outside, going aboard, the shut down, the blast.
 
 var arena: Node
@@ -88,6 +88,10 @@ func _go() -> void:
 		_foe.global_position = Vector3(26, 322, -62)   # beside our own ship on the screen
 		_foe.global_basis = Basis(Vector3.UP, 2.4)
 		await _wait(0.5)
+	if part == "perf":
+		await _perf()
+		get_tree().quit(0)
+		return
 	if part == "clip":
 		_kill_cockpit()
 		await _wait(1.0)
@@ -139,3 +143,54 @@ func _go() -> void:
 		await _wait(0.6)
 		await _still("43_safe")
 	get_tree().quit(0)
+
+
+## Cost of six wrecks in view: the same six ships as wrecks, alive, and gone.
+func _perf() -> void:
+	_foe.global_position = Vector3(0, 300, 4000)
+	await _wait(1.0)
+	await _cost("nothing")
+	var six := []
+	for k in 6:
+		var id: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": id, "team": 1, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0,
+			"pos": Vector3((k % 3 - 1) * 70.0, 330.0 + 50.0 * (k / 3), -160.0), "yaw": 0.6 * k})
+		six.append(arena.ships[id])
+	await _wait(1.0)
+	await _cost("six ships")
+	for s in six:
+		_foe = s
+		_kill_cockpit()
+	await _wait(4.0)
+	print("[wreck] wrecks standing %d" % six.filter(func(s): return is_instance_valid(s) and s.wreck > 0.0).size())
+	await _cost("six wrecks")
+	var parts := {
+		"look": func(): for s in six: Hulk.look(s, 0.0),
+		"rules": func(): for s in six: Hulk.step(arena, s, 1.0 / 60.0),
+		"rooms (air, fire)": func(): for s in six: Hazards.step(s, 1.0 / 60.0, arena),
+		"packing": func(): for s in six: s.pack_interior(),
+		"bumping": func(): ShipSystems.collide_ships(arena),
+	}
+	for k in parts:
+		var t0 := Time.get_ticks_usec()
+		for i in 20:
+			parts[k].call()
+		print("[wreck] six wrecks, %s: %.2f ms per tick" % [k, (Time.get_ticks_usec() - t0) / 20000.0])
+	await _still("50_six_wrecks")
+
+
+func _cost(what: String) -> void:
+	var n := 12
+	var sums := {"draw calls": 0.0, "objects": 0.0, "host tick ms": 0.0}
+	for i in n:
+		await get_tree().process_frame
+		sums["draw calls"] += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		sums["objects"] += Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)
+		var t0 := Time.get_ticks_usec()   # the engine's own timers keep a second's worst
+		arena._physics_process(1.0 / 60.0)
+		sums["host tick ms"] += (Time.get_ticks_usec() - t0) / 1000.0
+	var line := "[wreck] cost with %s:" % what
+	for k in sums:
+		line += "  %s %.1f" % [k, sums[k] / n]
+	print(line)

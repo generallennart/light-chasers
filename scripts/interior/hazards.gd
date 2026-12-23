@@ -66,7 +66,7 @@ static func _set_fire(s: Node, t: Vector3i, v: float) -> void:
 
 
 ## Host, every physics tick.
-static func step(s: Node, delta: float, arena: Node) -> void:
+static func step(s: Node, delta: float, arena: Node, air_every := 0.05) -> void:
 	if not s.alive and s.wreck < 0.0:
 		return
 	# No floor, no fire: a hole to space (destroyed pathway) ends fires and
@@ -99,7 +99,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 				_set_fire(s, t, 0.0)
 	# Perf: air runs at 20 Hz per ship with the time it missed.
 	s.air_dt += delta
-	if s.air_dt >= 0.05:
+	if s.air_dt >= air_every:
 		_step_air(s, s.air_dt)
 		s.air_dt = 0.0
 

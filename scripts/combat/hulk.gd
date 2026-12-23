@@ -89,10 +89,13 @@ static func aboard(arena: Node, s: Node) -> Array:
 
 ## Host, per wreck and tick.
 static func step(arena: Node, s: Node, delta: float) -> void:
-	s.position += s.velocity * delta
-	s.rotate_object_local(Vector3(0.3, 1.0, 0.2).normalized(), TURN * delta)
-	Hazards.step(s, delta, arena)
-	if (Engine.get_physics_frames() + s.ship_id) % 3 == 0:
+	# One write: each one walks through every part of the ship.
+	s.transform = Transform3D(s.transform.basis * Basis(Vector3(0.3, 1.0, 0.2).normalized(), TURN * delta), s.position + s.velocity * delta).orthonormalized()
+	# Perf: with nobody aboard its air may take bigger steps (six Vanguard
+	# wrecks cost as much as six living ships before).
+	var empty := aboard(arena, s).is_empty()
+	Hazards.step(s, delta, arena, EMPTY_AIR if empty else 0.05)
+	if (Engine.get_physics_frames() + s.ship_id) % (30 if empty else 3) == 0:
 		s.pack_interior()
 	if s.count_alive("reactor") == 0:
 		scrap(arena, s)   # shot, or blown with a neighbour: scrap only
@@ -100,7 +103,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 		s.wreck = maxf(0.0, s.wreck - delta)
 		if s.wreck <= 0.0:
 			_blow(arena, s)
-	elif arena._time - float(s.get_meta("wreck_born", 0.0)) > LIFE and aboard(arena, s).is_empty():
+	elif arena._time - float(s.get_meta("wreck_born", 0.0)) > LIFE and empty:
 		scrap(arena, s)
 
 
@@ -139,6 +142,8 @@ static func scrap(arena: Node, s: Node) -> void:
 
 
 # --- What everybody sees ------------------------------------------------------
+
+const EMPTY_AIR := 0.5   # seconds between air steps with nobody aboard
 
 ## A wreck you did not lock: grey bracket, named within this range (m).
 const MARK_RANGE := 600.0
