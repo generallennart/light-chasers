@@ -698,3 +698,6 @@ out("door_unbolt", [[L(S("hotel_door_metal_deadbolt_unlock_02"), start=0.57, dur
 out("door_pry_loop", [[L(S("steel frame dragged long 03"), start=2.5, dur=8.0, pitch=1.15, hp=350, notch=(768.0, 1197.0), **BED), L(F("bo", 443243), start=0.9, dur=8.0, pitch=1.05, hp=350, gain=-7, **BED)]], loop=True, tilt=(0.6, 0.6))
 far("take_throw", 4, -14.9)
 far("take_drop", 1, -14.9)
+# A wreck's reactor running hot: a generator's drone with its electric buzz on top. The game swells it with the light
+# and raises its pitch over the last minute (combat_arena._hulk_hum).
+out("hulk_hum_loop", [[L(F("pt", 536509), start=20.0, dur=6.0, pitch=1.2, hp=200, lp=3000, sat=6, notch=(656.0, 240.0, 120.0)), L(F("e", 675760), start=4.0, dur=6.0, pitch=0.35, gain=-6, hp=250, lp=2500, sat=4)]], loop=True, peak=-4.0, tilt=(0.4, 0.5))

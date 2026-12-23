@@ -36,7 +36,7 @@ const MIX := {
 	# v0.15 fight boost: ignition + afterburner roar; resting boosters tick as they cool; a soft relight when ready.
 	"boost_burst": [-14.0, 60.0], "boost_rest_loop": [-7.0, 24.0], "boost_ready": [-9.0, 30.0],
 	# Boosting against a hook: your own hull groans (level/pitch by hook_strain); a clear crack when it tears.
-	"hook_strain_loop": [-2.0, 20.0], "hook_tear": [-4.0, 60.0],
+	"hulk_hum_loop": [-5.0, 30.0], "hook_strain_loop": [-2.0, 20.0], "hook_tear": [-4.0, 60.0],
 	# Cruise (own ship only): charge spool while Shift charges, engage catch, wind-down on release.
 	"cruise_charge": [-4.0, 40.0], "cruise_engage": [-6.0, 40.0], "cruise_wind": [-7.0, 40.0],
 	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
