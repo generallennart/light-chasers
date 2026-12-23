@@ -1175,6 +1175,8 @@ func simulate(delta: float, arena: Node) -> void:
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
 			continue
+		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
+			continue   # a bot keeps the probe while a shield would throw it off
 		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge

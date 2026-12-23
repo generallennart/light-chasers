@@ -186,6 +186,39 @@ func _run() -> void:
 	_check(BotAim.holds(a, "stunner", b, arena) and not BotAim.holds(a, "emp", b, arena), "bots: stun EMP held until a boarding")
 	a.pod_loaded = true
 	_check(not BotAim.holds(a, "stunner", b, arena), "bots: stun EMP fired when a pod is ready")
+	# Hacking probes: kept while a shield would throw them off, the shield
+	# generator first, then the gun that hurts most; the lasers never wait.
+	pr = await _pair("Hacker", "Vanguard")
+	a = pr[0]
+	b = pr[1]
+	_check(BotAim.probe_waits(a, b), "bots: no probe thrown at a full shield")
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	await _frames(2)
+	_check(not BotAim.probe_waits(a, b), "bots: probe thrown once the shield is down")
+	var gen: int = BotAim._choose(a, "probe", "hack", b, arena)
+	_check(Defs.family(b.types[gen]) == "shield", "bots: probe goes for the shield generator")
+	var hk := {}
+	for i in b.types.size():
+		if Defs.family(b.types[i]) == "shield":
+			hk[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0]
+	b.hacks = hk
+	var best_gun: int = BotAim._choose(a, "probe", "hack", b, arena)
+	var top := 0.0
+	for i in b.types.size():
+		if Defs.MODULES[b.types[i]].has("weapon") and b.hp[i] > 0.0:
+			top = maxf(top, BotBrain.gun_worth(Defs.MODULES[b.types[i]].weapon))
+	_check(best_gun >= 0 and is_equal_approx(BotBrain.gun_worth(Defs.MODULES[b.types[best_gun]].weapon), top), "bots: next probe at the gun that hurts most (%s)" % b.types[best_gun])
+	var ps := ""
+	for i in a.types.size():
+		if a.types[i].begins_with("probe"):
+			a.charges[i] = 0.2
+			ps = ControlLinks.gun_seat(a, i, a.control_guns)
+		elif i < a.charges.size():
+			a.charges[i] = 1.0
+	_check(BotAim.seat_ready(a, ps), "bots: a seat's lasers do not wait for its probe")
+	_check(Defs.HACK_BOT_CLEAR > float(Defs.WEAPONS.probe2.charge) + Defs.HACK_ON_TIME, "a probe on a bot ship stays long enough to be switched on again")
 	# Guns that break nothing: leave alone, stay beside a friend.
 	pr = await _pair("Sparrow", "Ranger")
 	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
