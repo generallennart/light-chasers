@@ -2029,6 +2029,23 @@ func scene_charges() -> void:
 							sum += Defs.DOOR_HP / Defs.SABOTAGE_RATE
 					best_t = minf(best_t, sum)
 		made[str(t)] = snappedf(best_t, 0.1)
+	var bare := {}   # the same ways with every door open, and with doors that take half the time
+	var half := {}
+	for t in tiles:
+		for i in s.types.size():
+			if s.types[i] == "charge":
+				for k in reach_tiles(s, i):
+					var p := path_to(s, t, k)
+					if p.is_empty() and k != t:
+						continue
+					var sum: float = 0.8 + Defs.DEFUSE_TIME
+					var shut := 0
+					for q in maxi(p.size() - 1, 0):
+						sum += s.CELL / Interior.walk_speed(s, Interior.tile_center(p[q]))
+						shut += int(Interior.door_blocks(s, p[q], p[q + 1]))
+					bare[str(t)] = minf(bare.get(str(t), INF), snappedf(sum, 0.1))
+					half[str(t)] = minf(half.get(str(t), INF), snappedf(sum + shut * 0.5 * Defs.DOOR_HP / Defs.SABOTAGE_RATE, 0.1))
+	qa("defuse_reach_open", {"open": bare.values(), "half": half.values()})
 	qa("defuse_reach", {"door_s": Defs.DOOR_HP / Defs.SABOTAGE_RATE, "secs": made, "in_time": made.values().filter(func(v): return v <= Defs.DETONATE_HOLD).size(), "of": made.size()})
 	if "--qa-sabotage" in OS.get_cmdline_user_args():   # what the prompt offers: hold R at the charge
 		var ts := now_s()
@@ -2096,7 +2113,9 @@ func _go_defuse(s: Node, t0: float) -> void:
 			ctl()._walk_yaw = atan2(-to.x, -to.z)
 			key(KEY_W, true)   # right up to it: R takes the nearest door, not the one you face
 			var ta := now_s()
-			while now_s() - ta < 1.0 and Interior.nearest_door(s, ctl()._walk_pos, 0.75).is_empty():
+			while now_s() - ta < 1.5 and Interior.nearest_door(s, ctl()._walk_pos, 0.8) != [Interior.door_key(way[q], way[q + 1])]:
+				to = Interior.tile_center(way[q + 1]) - ctl()._walk_pos
+				ctl()._walk_yaw = atan2(-to.x, -to.z)
 				await get_tree().physics_frame
 			key(KEY_W, false)
 			var td := now_s()
