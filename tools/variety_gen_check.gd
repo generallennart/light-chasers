@@ -216,11 +216,18 @@ func _init() -> void:
 					places.append(["gate", (s.jumps[to] as Vector3).length()])
 				for p in s.planets:
 					places.append(["world", (p[0] as Vector3).length() - float(p[1])])
+				# Giants (vision 20 Dec: they must LOOK giant) are meant to fill the
+				# sky from every place: only clear of loops and of the giant's zone.
+				var big_body: bool = Gen.GIANT_BODY.has(str(s.type)) and s.homes.is_empty()
 				for pl in places:
 					var loop_angle := float(st.r) * (Space.PROM_REACH + 0.5) / maxf(float(pl[1]) - prom, 1.0)
+					if big_body:
+						if float(pl[1]) < maxf(prom, Gen.giant_zone(s)) + 2000.0:
+							print("FAIL seed %d %s %s at %d m inside the giant's loops or zone (%d m)" % [seed, s.type, pl[0], int(pl[1]), int(maxf(prom, Gen.giant_zone(s)))]); fails += 1
+						continue
 					if float(pl[1]) < inner - 1.0 or float(pl[1]) < prom + 2000.0 or loop_angle > 0.5:
 						print("FAIL seed %d %s %s at %d m (inner orbit %d, prominence reach %d, loop %.2f rad)" % [seed, s.type, pl[0], int(pl[1]), int(inner), int(prom), loop_angle]); fails += 1
-				if inner < float(st.r) * Space.INNER_ORBIT + float(st.binary) - 1.0:
+				if not big_body and inner < float(st.r) * Space.INNER_ORBIT + float(st.binary) - 1.0:
 					print("FAIL seed %d %s inner orbit capped at %.1f star radii" % [seed, s.type, inner / float(st.r)]); fails += 1
 			for r in s.rocks:
 				if (r[0] as Vector3).length() < st.kill + 200.0:
