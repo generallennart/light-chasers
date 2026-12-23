@@ -189,7 +189,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		goal_kind = "out"
 	gpos.y = local.y
 	goal = gpos + off
-	var pts := _route(sy, local, gpos)
+	var pts := _route(g, sid, sy, local, gpos, t)
 	for i in pts.size():
 		pts[i] = Vector3(pts[i].x, local.y, pts[i].z)
 	var best := 1
@@ -257,10 +257,8 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 	var t0 := Time.get_ticks_usec()
 	while _grid_i < N * N:
 		var p := _at_cell(sy, Vector2i(_grid_i % N, _grid_i / N))
-		for k: String in _kinds:
-			if blocked(g, k, sy, sid, p, t):
-				_mask[_grid_i] = 1
-				break
+		if _in_any(g, sid, sy, p, t):
+			_mask[_grid_i] = 1
 		_grid_i += 1
 		if _grid_i % 16 == 0 and Time.get_ticks_usec() - t0 > ms * 1000.0:
 			return false
@@ -292,7 +290,7 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 
 
 ## Local points a .. b round the regions, straight stretches pulled tight.
-static func _route(sy: Dictionary, a: Vector3, b: Vector3) -> Array:
+static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
 	var ca := _to_cell(sy, a)
 	var cb := _to_cell(sy, b)
 	# An end by the star or past the rim still counts as a place to be.
@@ -313,7 +311,7 @@ static func _route(sy: Dictionary, a: Vector3, b: Vector3) -> Array:
 		var to := at + 1
 		# With a cell of margin; in a narrow gap, without.
 		for wide in [true, false]:
-			while to + 1 < raw.size() and _seg_clear(sy, raw[at], raw[to + 1], wide):
+			while to + 1 < raw.size() and _seg_clear(g, sid, sy, raw[at], raw[to + 1], t, wide):
 				to += 1
 			if to > at + 1:
 				break
@@ -322,19 +320,36 @@ static func _route(sy: Dictionary, a: Vector3, b: Vector3) -> Array:
 	return out
 
 
-## Straight a -> b with no more blocked cells than where you already are.
-static func _seg_clear(sy: Dictionary, a: Vector3, b: Vector3, wide: bool) -> bool:
+## Straight a -> b clear? Your own cell may count as blocked although you
+## stand beside the cloud (a cell is over a kilometre), so until the line
+## first reaches a free cell the true shapes decide.
+static func _seg_clear(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float, wide: bool) -> bool:
 	var n := maxi(int(a.distance_to(b) / _cell(sy) * 4.0), 2)
 	var lead := true
-	for i in n + 1:
-		var c := _to_cell(sy, a.lerp(b, float(i) / n))
+	var was_in := _in_any(g, sid, sy, a, t)
+	for i in range(1, n + 1):
+		var q := a.lerp(b, float(i) / n)
+		var c := _to_cell(sy, q)
 		var m: int = _mask[c.y * N + c.x]
-		if m == 1 or (wide and m == 2) or _grid.is_point_solid(c):
-			if not lead:
-				return false
-		else:
+		if _grid.is_point_solid(c):
+			return false
+		if m == 0 or (m == 2 and not wide):
 			lead = false
-	return not lead
+		elif not lead:
+			return false
+		elif m == 1:
+			var now_in := _in_any(g, sid, sy, q, t)
+			if now_in and not was_in:
+				return false
+			was_in = now_in
+	return true
+
+
+static func _in_any(g, sid: int, sy: Dictionary, p: Vector3, t: float) -> bool:
+	for k: String in _kinds:
+		if blocked(g, k, sy, sid, p, t):
+			return true
+	return false
 
 
 ## Share of the way still ahead that lies in a region (guards).

@@ -3361,6 +3361,7 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 	var full := "--clear-way-only" in OS.get_cmdline_user_args()
 	var hp_was: PackedFloat32Array = s.hp.duplicate()   # a nova on the way is not the route's fault: healed as it flies
 	var best := 0.0        # longest cruise, s
+	var nova := false
 	var again := -1.0      # when the cruise had run 5 s
 	var plate0 := ClearWay.plate()
 	var grit := 0.0
@@ -3393,9 +3394,12 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 			break
 	cruised = best
 	if is_instance_valid(s) and not s.alive:
-		print("CLEAR WAY ship lost: %s" % str(s.get_meta("last_harm", "?")))
+		# The star's own nova kills in one hit wherever you fly: not the route.
+		var harm := str(s.get_meta("last_harm", "?"))
+		nova = harm.contains("flare")
+		print("CLEAR WAY ship lost: %s" % harm)
 	print("CLEAR WAY flown: %s after %.0f s, %.0f s in grit, %d more stops, %.1f km left" % ["there" if there else ("on the way" if not full else "NOT there"), clock - t0, grit, stops, s.global_position.distance_to(target) / 1000.0 if is_instance_valid(s) else -1.0])
-	var ok: bool = free and same and cruised >= 5.0 and through < 0.02 and (there or not full) and grit < 1.0
+	var ok: bool = free and same and cruised >= 5.0 and through < 0.02 and (there or not full or nova) and grit < 1.0
 	print("CLEAR WAY GUARD %s: point free %s, plate '%s' and stop '%s' name '%s' %s, cruising again after %.0f s, %.1f km flown" % ["PASS" if ok else "FAIL", free, plate0, note, word, same, again, s.global_position.distance_to(from) / 1000.0 if is_instance_valid(s) else 0.0])
 	return ok
 
@@ -3763,6 +3767,22 @@ func take_galaxy_shots(prefix: String) -> void:
 						var mt: int = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
 						galaxy.known[mt][int(sy.id)] = 1
 				print("[map] %s homes %s%s" % [sy.name, str(sy.homes), " cool" if sy.has("cool") else ""])
+	if "--shot-lock-base" in OS.get_cmdline_user_args():
+		# Clarity still: locked on an enemy Outpost (the hold line's words).
+		var lme: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		var ls = arena.ships.get(lme.get("ship", 0))
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if ls and o.design.get("base", false) and o.team != ls.team:
+				var lsys: int = galaxy.ship_system(o)
+				galaxy.place(ls, lsys, o.global_position + Vector3(640, 60, 0))
+				ls.look_at(o.global_position, Vector3.UP)
+				ls.velocity = Vector3.ZERO
+				ls.hold_range = 640.0
+				ls.target_id = id
+				arena.controller._lock_on = true
+				await get_tree().create_timer(2.0).timeout
+				break
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-clear-way="):
 			await _shot_clear_way(a.trim_prefix("--shot-clear-way="))

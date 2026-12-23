@@ -426,6 +426,16 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 			if goal.intersects(Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))):
 				tp.y = p.y + 40.0
 				tp.x = goal.end.x + 6.0 if p.x < size.x * 0.5 else goal.position.x - tw - 6.0
+		# Off the pilot's stick ring, like every world label: beside it, or
+		# under it when the spot itself is inside.
+		var sr := Clarity.stick_ring.grow(8.0)
+		if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and sr.intersects(Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))):
+			if sr.has_point(p):
+				tp.y = sr.end.y + 18.0
+			elif p.x < sr.get_center().x:
+				tp.x = sr.position.x - tw - 8.0
+			else:
+				tp.x = sr.end.x + 8.0
 	else:
 		var local: Vector3 = cam.global_transform.affine_inverse() * at
 		var dir := Vector2(local.x, -local.y)
