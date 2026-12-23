@@ -1410,8 +1410,7 @@ func _physics_process(delta: float) -> void:
 			if rs.design.get("base", false) and arena.economy:
 				_show_notice("RESPAWNED at %s. Press Y to %s" % [rs.display_name(), arena.economy.rejoin_hint(int(me.get("team", 0)))])
 			else:
-				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
-					else ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(rs) else "RESPAWNED in the medbay of %s")) % rs.display_name())
+				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" % rs.display_name()) if rs.design.get("base", false) else woke_words(rs))
 		if _was_dead and _wake_fade:
 			_wake_fade.color.a = 1.0
 			create_tween().tween_property(_wake_fade, "color:a", 0.0, WAKE_FADE)
@@ -2498,6 +2497,14 @@ func _update_dead_view(me: Dictionary) -> void:
 
 
 const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
+
+
+## Where you woke. With no station left you came round at the controls, so
+## the words never name a medbay that is gone (seen on a LAN client, 23 Dec).
+static func woke_words(s: Node) -> String:
+	if Respawn.station(s).part < 0:
+		return "RESPAWNED at the %s of %s" % [Clarity.brain_word(s).to_lower(), s.display_name()]
+	return ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(s) else "RESPAWNED in the medbay of %s") % s.display_name()
 
 
 ## Where and when you come back, one or two lines (Respawn has the rules).

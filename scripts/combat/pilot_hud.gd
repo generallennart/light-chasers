@@ -522,6 +522,11 @@ func _row_free(r: Rect2) -> bool:
 ## line ran "...pull: no jump can").
 func _no_jump_words(why: String) -> String:
 	var w: String = why.strip_edges().trim_suffix(".")
+	if w == "No working jump drive":
+		# One line on the row (vision 23 Dec).
+		var me: Node = arena.ships.get(controller.my().get("ship", 0))
+		var has: bool = me != null and Array(me.types).any(func(t): return Defs.MODULES[t].has("jump"))
+		return "drive broken" if has else "no drive aboard"
 	# "...pull: no jump can open here" says "no jump" twice on the row.
 	var c := w.find(": ")
 	if c > 0 and w.substr(c + 2).to_lower().begins_with("no jump"):
@@ -725,7 +730,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why
-				greys.append([space, "no jump: " + _no_jump_words(why)])
+				# Away from a gate the key is always the held one, allowed or
+				# not (vision 23 Dec: SPACE here, HOLD SPACE everywhere else).
+				greys.append(["HOLD " + space, "no jump: " + _no_jump_words(why)])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()
