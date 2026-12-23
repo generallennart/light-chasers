@@ -4158,8 +4158,8 @@ func _refresh_info_now() -> void:
 		guns.append("[color=#9fb4d0]Planned (ghosts, not built)[/color]: " + _count_parts(pl))
 	if st.guns.is_empty():
 		guns.push_front("No weapons")
-	_stats.text = "%.0f m long, %.0f m wide, %s, %s\nValue [b]%d[/b]   %s, %s%s\n%s" % [
-		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), st.value,
+	_stats.text = "%.0f m long, %.0f m wide, %s, %s\nValue [b]%s[/b]   %s, %s%s\n%s" % [
+		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), Items.num(st.value),
 		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
 		("\nRespawn: " + DesignLib.respawn_line(d)) if DesignLib.respawn_line(d) != "" else "", "\n".join(guns)]
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
@@ -5894,9 +5894,9 @@ func _show_price() -> void:
 		if roundi(q.cost[m]) > 0:
 			var has: float = q.have.get(m, 0.0)
 			if has + 0.5 >= q.cost[m]:
-				all.append("%d %s" % [roundi(q.cost[m]), Items.label(m)])
+				all.append("%s %s" % [Items.num(roundf(q.cost[m])), Items.label(m)])
 			else:
-				all.append("[color=#%s]! %d of %d %s[/color]" % [ERR.to_html(false), int(has), roundi(q.cost[m]), Items.label(m)])
+				all.append("[color=#%s]! %s of %s %s[/color]" % [ERR.to_html(false), Items.num(has), Items.num(roundf(q.cost[m])), Items.label(m)])
 	var state := []
 	if not q.full:
 		state.append("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")

@@ -279,7 +279,7 @@ func _step_surveys(delta: float) -> void:
 					econ._count(t, "contracts", 1)
 					st.quests.erase(q)
 					st.next_quest = econ.time + QUEST_GAP
-					econ._tell_team(t, "CONTRACT DONE: %s  +%d Scrip" % [q.text.get_slice(":", 0), int(q.reward)])
+					econ._tell_team(t, "CONTRACT DONE: %s  +%s Scrip" % [q.text.get_slice(":", 0), Items.num(q.reward)])
 					break
 
 
@@ -307,7 +307,7 @@ func _turn_in(ship: Node) -> void:
 			econ._count(ship.team, "contracts", 1)
 			stations[k].quests.erase(q)
 			stations[k].next_quest = econ.time + QUEST_GAP
-			econ._tell_team(ship.team, "CONTRACT DONE: %s  +%d Scrip" % [q.text, int(q.reward)])
+			econ._tell_team(ship.team, "CONTRACT DONE: %s  +%s Scrip" % [q.text, Items.num(q.reward)])
 
 
 ## Docked ships hand in deliveries on their own (host, each tick).
@@ -344,7 +344,7 @@ func on_pirate_killed(p: Node) -> void:
 				econ._count(best.team, "contracts", 1)
 				st.quests.erase(q)
 				st.next_quest = econ.time + QUEST_GAP
-				econ._tell_team(best.team, "CONTRACT DONE: %s  +%d Scrip" % [q.text, int(q.reward)])
+				econ._tell_team(best.team, "CONTRACT DONE: %s  +%s Scrip" % [q.text, Items.num(q.reward)])
 
 
 ## For the economy snapshot.

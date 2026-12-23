@@ -1500,10 +1500,10 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		return
 	if buy:
 		var got: float = merchants.buy(s, kind, n)
-		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
 	else:
 		var pay: float = merchants.sell(s, kind, n)
-		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 ## Trade at your own base (home_market.gd): n units of a kind, or with
@@ -1525,10 +1525,10 @@ func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void
 		_tell(peer, ("Bought %d value of materials" % int(got)) if got > 0.0 else "Not enough Scrip or storage room")
 	elif buy:
 		var got := home.buy(c.team, kind, n)
-		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
 	else:
 		var pay := home.sell(c.team, kind, n)
-		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 func _tell(peer: int, text: String) -> void:

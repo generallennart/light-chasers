@@ -213,7 +213,7 @@ func _draw() -> void:
 		# The survey costs Scrip: same coin as on the store plate, with its name.
 		draw_arc(Vector2(hx + 7, 52), 6.0, 0.0, TAU, 20, Color("d8d4c8"), 2.0)
 		draw_circle(Vector2(hx + 7, 52), 2.2, Color("d8d4c8"))
-		_t(Vector2(hx + 18, 57), "%d Scrip" % int(_survey().scrip(me.team)), TEXT, 15)
+		_t(Vector2(hx + 18, 57), "%s Scrip" % Items.num(_survey().scrip(me.team)), TEXT, 15)
 	var door := _outpost_to_enter(me)
 	if door != null:
 		_button(Rect2(W - 292, 40, 280, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
@@ -276,7 +276,7 @@ func _draw_market(r: Rect2, team: int) -> void:
 	_t(Vector2(x, y + 23), "at your base", DIM, 12)
 	x += 92
 	hud._scrip_icon_on(self, Vector2(x + 6, y - 5), 13)
-	_t(Vector2(x + 18, y), "%d Scrip" % int(purse), TEXT, 15)
+	_t(Vector2(x + 18, y), "%s Scrip" % Items.num(purse), TEXT, 15)
 	_t(Vector2(x, y + 23), "+%d a minute" % int(rate), DIM, 12)
 	x += 122
 	var have: Dictionary = econ().team_refined(team)
@@ -304,7 +304,7 @@ func _offer(b: Rect2, kind: String, buy: bool, works: bool, purse: float, market
 		var why := "Closed" if not works else (("Market sold out" if buy else "Market is full") if by_market < 5.0 else ("Needs more Scrip" if buy else "None in store"))
 		_choice(b, why, false, Callable())
 		return
-	_choice(b, "%s %d: %d Scrip" % ["Buy" if buy else "Sell", int(n), roundi(n * per)], true,
+	_choice(b, "%s %s: %s Scrip" % ["Buy" if buy else "Sell", Items.num(n), Items.num(roundf(n * per))], true,
 		func(): econ().request_home_trade.rpc_id(1, kind, n, buy))
 
 
@@ -434,7 +434,7 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
 		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
 		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
-			"free" if sv.no_cost() else "%d Scrip" % int(sv.price(team, on))], TEXT if ok else DIM, 14)
+			"free" if sv.no_cost() else "%s Scrip" % Items.num(sv.price(team, on))], TEXT if ok else DIM, 14)
 		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
 		if ok:
@@ -477,7 +477,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
 	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
-	_t(r.position + Vector2(112, 80), "%d value · %d s" % [int(q.value), int(q.time)], DIM, 12)
+	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -510,7 +510,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_silhouette(Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
 	var y := r.position.y + 138
 	var lines := [
-		"Value %d  ·  prints in %d s" % [int(q.value), int(q.time)],
+		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
 		"Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)],
 	]
@@ -523,7 +523,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	for m in ["ferrite", "volatiles"]:
 		_icon(Vector2(cx + 7, y + 2), m, 12)
 		var short: bool = have.get(m, 0.0) + 0.5 < cost.get(m, 0.0)
-		cx += 18 + _t(Vector2(cx + 18, y + 7), "%d" % int(cost.get(m, 0.0)), WARN if short else TEXT, 14) + 14
+		cx += 18 + _t(Vector2(cx + 18, y + 7), Items.num(cost.get(m, 0.0)), WARN if short else TEXT, 14) + 14
 	y += 22
 	# The yard fits a jump drive to a design without one (galaxy matches):
 	# say so before the click, and that it is free (cold run 4).

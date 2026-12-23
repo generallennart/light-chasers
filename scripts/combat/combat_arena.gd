@@ -6327,7 +6327,7 @@ func _run_crew_test() -> void:
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	# The store plate names its coin while Tab is held, inside the plate.
 	var eh23 = load("res://scripts/economy/econ_hud.gd")
-	if eh23.scrip_text(8600.0, true) != "8600 Scrip" or eh23.scrip_text(8600.0, false) != "8600" \
+	if eh23.scrip_text(8600.0, true) != "8,600 Scrip" or eh23.scrip_text(8600.0, false) != "8,600" \
 			or 12.0 + 352.0 + ThemeDB.fallback_font.get_string_size(eh23.scrip_text(999999.0, true), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > eh23.STORE_W - 8.0:
 		fails.append("store plate: Scrip by name on Tab, inside the plate")
 	# The money row: the parts add up, names while they fit, never past the plate.
