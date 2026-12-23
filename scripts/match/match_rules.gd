@@ -1541,14 +1541,20 @@ func _raid_together(s: Node, b: Node) -> bool:
 	var at_it := false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or o.team != s.team or is_base(o) or spares.has(id) or not (o == s or st_prev(o) in ["raid", "gather"]):
+		if not o.alive or o.team != s.team or is_base(o) or spares.has(id):
 			continue
+		var here: bool = arena.same_system(o, b)
+		# Who went in and chases a miner there is still at it (a raid was
+		# called off after 20 s because all of them did, soak 24 Dec).
+		at_it = at_it or here and st_prev(o) in ["raid", "hunt"]
+		if not (o == s or st_prev(o) in ["raid", "gather"]):
+			continue
+		if not here and ShipSystems.can_jump_size(o) != "":
+			continue   # its jump drive is shot out: nobody waits for it
 		var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
 		all += w
-		if arena.same_system(o, b):
-			at_it = at_it or st_prev(o) == "raid"   # (one that hunts there comes back to it)
-			if o.global_position.distance_to(place) < GATHER_NEAR:
-				there += w
+		if here and o.global_position.distance_to(place) < GATHER_NEAR:
+			there += w
 	if r.go:
 		if not at_it and clock - float(r.went) > 20.0:
 			r.go = false   # beaten off: the next ones gather anew
