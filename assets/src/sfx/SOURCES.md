@@ -273,3 +273,5 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [651328](https://freesound.org/s/651328/) | iliyabylich04 | Firecracker - Multiple String.wav | cannon breaking |
 | [244238](https://freesound.org/s/244238/) | chewiesmissus | Glass Smash.wav | medbay breaking |
 | [139970](https://freesound.org/s/139970/) | jessepash | Switch.Big.Power.wav | bridge breaking |
+| [592388](https://freesound.org/s/592388/) | magnuswaker | Car Crash (with Glass) | ships ramming |
+| [703247](https://freesound.org/s/703247/) | xkeril | Big falling debris (crash) | ships ramming |

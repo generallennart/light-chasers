@@ -51,7 +51,7 @@ const MIX := {
 	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
-	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
+	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
 }

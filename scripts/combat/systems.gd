@@ -1189,7 +1189,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
 	arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
-	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0)
+	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0, "ram")
+	arena.ships_crashed.rpc(at, a.ship_id, b.ship_id, closing)
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
 		"to_a": roundi(to_a), "to_b": roundi(to_b)})
 

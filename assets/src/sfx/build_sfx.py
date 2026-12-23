@@ -683,6 +683,7 @@ def far(name, takes, at):
     print(name + "_far", takes)
 far("pod_land", 2, -16.9)
 far("spike_hit", 2, -13.9)
+far("ship_ram", 3, -11.0)
 far("tele_in", 2, -13.9)
 # ---- Rocks and folded space (vision 2026-12-23, wave B) --------------------------------------
 # A shot stopped by an asteroid: one dry stone crack and a few chips, small and near. No metal, no blast under it.
@@ -691,6 +692,12 @@ out("rock_hit", [[L(S(src), start=s, dur=0.3, pitch=p, hp=300, fout=0.2, snap=Tr
 # A ship running into an asteroid: a boulder dropped on stones, then rubble let go. Heavier and lower than a shot's crack.
 out("rock_crash", [[L(S("boulder_impact_on_stones_14"), dur=0.8, pitch=0.75 * p, hp=110, fout=0.4, snap=True), L(S("Smash Rock On Debris"), start=s, at=0.05, dur=1.0, pitch=0.7 * p, hp=200, gain=-3, fout=0.5),
     L(S("rock tumble down debris long 06"), start=1.0, at=0.35, dur=1.4, pitch=0.8, hp=250, gain=-7, fin=0.1, fout=0.9)] for p, s in ((1.0, 0.0), (0.88, 1.5))], tilt=(0.6, 0.6))
+# Two ships running into each other: a grind for an instant, plates crash, then two hulls drag along and tear. No shot
+# starts with a grind, and none is that long.
+out("ship_ram", [[L(F("rm", 592388), start=s, at=0.15, dur=1.1, pitch=0.62, hp=120, fin=0.02, fout=0.6, sat=4), L(F("rm", 703247), start=0.10, at=0.15, dur=1.3, pitch=0.7 + 0.08 * i, gain=-3, fout=0.8, sat=3),
+    L(S("dry hard metal grind 09"), start=0.55 + 0.9 * i, at=0.0, dur=1.9, pitch=1.25, hp=1400, gain=-1, env=[(0, 0.03), (0.08, 0.12), (0.16, 1.0)], fout=0.9),
+    L(S(g), start=gs, at=0.3, dur=2.2, pitch=1.7, hp=220, gain=-1, fin=0.15, fout=1.1)]
+    for i, (s, g, gs) in enumerate(((0.08, "submarine deformation under pressure 07", 0.9), (0.84, "ship scraping its broadside 02", 13.3), (0.10, "ship scraping its broadside 02", 22.2)))], tilt=(0.6, 0.6))
 # Wormhole transit, for those aboard: wind drawn through a gap. It pulls harder and harder for the first half, lets go when
 # the ship comes out (3.25 s, Galaxy.WORM_TRANSIT / 2) and falls away behind you.
 WORM = [(0, 0.12), (1.5, 0.4), (3.1, 1.0), (3.4, 0.8), (4.6, 0.3), (6.5, 0.0)]

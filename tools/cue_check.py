@@ -15,7 +15,7 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
-        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge"]
+        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "ship_ram"]
 # Parts breaking: every take of these opens unlike every take of the other breaks.
 BREAKS = ["break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge"]
 # Heard at the same strength all over the ship: never under a light volley.
@@ -27,13 +27,15 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"),
             ("emp_launch", "missile_launch_s"), ("bomb_launch", "missile_launch_s"), ("emp_launch", "bomb_launch"), ("emp_hit", "ion_hit"),
             ("emp_hit", "shield_down"), ("ion_hit", "hit_shield"), ("fire_hit", "breach_hit"), ("fire_hit", "hit_hull"), ("breach_hit", "hit_hull"),
-            ("ward_clap", "hit_shield"), ("ward_clap", "shot_intercept"), ("ward_clap", "hit_hull"), ("breach_hit", "pod_land")]
+            ("ward_clap", "hit_shield"), ("ward_clap", "shot_intercept"), ("ward_clap", "hit_hull"), ("breach_hit", "pod_land"),
+            ("ship_ram", "hit_hull"), ("ship_ram", "rock_crash"), ("ship_ram", "spike_hit"), ("ship_ram", "cannon_fire_m"), ("ship_ram", "explosion_large"),
+            ("ship_ram", "break_hull"), ("ship_ram", "break_armor"), ("ship_ram", "break_rocket"), ("ship_ram", "death_crumble")]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram"]
 MIN_ABOARD = -19.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB

@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
+	if _mode() == "ram":
+		await _ram_clip()
+		return
 	if _mode() == "breaks":
 		await _breaks_clip()
 		return
@@ -120,7 +123,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -276,6 +279,41 @@ func _wave1_clip() -> void:
 			await _phase("%s: %s" % [w.to_upper(), words], {}, 5.0)
 			_ship.fires = {}
 			_ship.breaches = {}
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: a Siege Barge runs into a Lancer, slowly, then hard. Heard in the
+## Lancer, at the far end of the barge, then from outside.
+func _ram_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["rammed", "rammer", "outside"]:
+		for speed in [12.0, 30.0]:
+			await _clear()
+			_ship = _spawn(1, "Lancer", Vector3(0, 400, 0), 0.0)
+			_hooker = _spawn(0, "Siege Barge", Vector3(0, 400, 60), 0.0)
+			await _frames(5)
+			arena.set_meta("snd_mine", {"rammed": _ship.ship_id, "rammer": _hooker.ship_id, "outside": 0}[part])
+			var ear := Vector3.ZERO
+			if part == "rammer":   # the barge hits with its nose (-z): listen at its stern
+				for i in _hooker.types.size():
+					if _hooker.cell_pos(i).z > ear.z:
+						ear = _hooker.cell_pos(i)
+			arena.set_meta("snd_ear", ear)
+			var words: String = {"rammed": "you are in the ship that is rammed", "rammer": "you are at the stern of the ship that rams", "outside": "you watch from outside"}[part]
+			mark.call("%s: volley" % part)
+			for i in _ship.types.size():
+				if Defs.MODULES[_ship.types[i]].has("weapon"):
+					Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+			_label.text = "own volley (level reference)"
+			await _frames(90)
+			mark.call("%s: ram at %d m/s" % [part, int(speed)])
+			_label.text = "ships collide at %d m/s: %s" % [int(speed), words]
+			for k in 420:
+				if k < 240 and _hooker.global_position.distance_to(_ship.global_position) > _hooker.radius + _ship.radius:
+					_hooker.velocity = Vector3(0, 0, -speed)
+				await _frames(1)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

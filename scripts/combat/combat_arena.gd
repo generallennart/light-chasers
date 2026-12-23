@@ -3612,7 +3612,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
 			if broke and not (ok_part and _is_news(hs.types[module])):   # those: part_broke
 				Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
-			else:
+			elif weapon != "ram":   # two ships colliding have their own sound (ships_crashed)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
 				Sfx.hit(pos, dmg / maxf(mx, 1.0))
 		IMPACT_SHIELD:
@@ -3888,6 +3888,31 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 			Sfx.through_hull(snd, pos, d, s, 0.0 if is_inf(reach) else linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))
 	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
 		_play_near(snd, pos, 0.04, s)
+
+
+## Every peer: two ships ran into each other at `closing` m/s. The crews of both
+## hear their hulls grind wherever they stand, others from outside, nearby.
+const CRASH_HEAR := 400.0
+const CRASH_AGAIN_MS := 1000   # hulls that keep rubbing are one crash
+var _crash_ms: Dictionary = {}
+
+@rpc("authority", "call_local", "unreliable")
+func ships_crashed(at: Vector3, a_id: int, b_id: int, closing: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var now := Time.get_ticks_msec()
+	var pair := Vector2i(mini(a_id, b_id), maxi(a_id, b_id))
+	if now - int(_crash_ms.get(pair, -CRASH_AGAIN_MS)) < CRASH_AGAIN_MS:
+		return
+	_crash_ms[pair] = now
+	var db := remap(clampf(closing, Defs.RAM_MIN_SPEED, 30.0), Defs.RAM_MIN_SPEED, 30.0, -3.0, 0.0)
+	var mine = ships.get(_aboard())
+	if mine and is_instance_valid(mine) and mine.ship_id in [a_id, b_id]:
+		Sfx.through_hull("ship_ram", at, _ear_in(mine).distance_to(mine.to_local(at)), null, db)   # not in the ship: it may be gone a moment later
+		return
+	var s = ships.get(a_id)
+	if s and is_instance_valid(s) and in_view_system(galaxy.ship_system(s) if galaxy else -1):
+		_play_near("ship_ram", at, 0.04, null, CRASH_HEAR, db)
 
 
 ## Every peer: a weapon did something special to a ship (EMP, stun, ion, fire
