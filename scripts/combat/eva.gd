@@ -50,39 +50,32 @@ static func hatch_here(s: Node, local: Vector3) -> Variant:
 	return null
 
 
-## Every tile you can walk to from `from`, itself included.
-static func reach(s: Node, from: Vector3i) -> Dictionary:
-	var seen := {from: true}
-	var q: Array = [from]
-	while not q.is_empty():
-		var t: Vector3i = q.pop_back()
-		var next: Array = []
-		for f in Interior.FLAT:
-			if Interior.connected(s, t, t + f):
-				next.append(t + f)
-		for dy in [1, -1]:
-			if Interior.has_ladder(s, t, dy):
-				next.append(t + Vector3i(0, dy, 0))
-		for n in next:
-			if not seen.has(n):
-				seen[n] = true
-				q.append(n)
-	return seen
+## Holes a person can use: {hole tile: the tile you stand on after climbing in}.
+## That is the side with the most rooms to walk to. A hole that only opens into
+## a closed gun bay is left out: from in there you could go nowhere.
+## Kept until the ship loses (or regains) a part.
+static func hole_ways(s: Node, holes: Array) -> Dictionary:
+	var sig := holes.hash()
+	var kept: Array = s.get_meta("hole_ways", [])
+	if not kept.is_empty() and kept[0] == sig:
+		return kept[1]
+	var out := {}
+	for h: Vector3i in holes:
+		var most := 0
+		for d in Interior.FLAT:
+			if not Interior.walkable(s, h + d):
+				continue
+			var rooms: Dictionary = Interior.reachable(s, h + d)
+			if rooms.size() > most and rooms.keys().any(func(t): return not _gun_bay(s, t)):
+				most = rooms.size()
+				out[h] = h + d
+	s.set_meta("hole_ways", [sig, out])
+	return out
 
 
-## Where you stand after climbing in by the hole at tile h: beside it, on the
-## side with the most rooms to walk to. A cockpit's hole also touches the closed
-## gun bays next to it: dropped in there you could go nowhere.
-static func hole_landing(s: Node, h: Vector3i, fallback: Vector3i) -> Vector3i:
-	var best := fallback
-	var most := -1
-	for d in Interior.FLAT:
-		if Interior.walkable(s, h + d):
-			var n := reach(s, h + d).size()
-			if n > most:
-				most = n
-				best = h + d
-	return best
+static func _gun_bay(s: Node, t: Vector3i) -> bool:
+	var parts: Array = Interior.tiles(s).get(t, [])
+	return not parts.is_empty() and Defs.MODULES[s.types[parts[0]]].has("weapon")
 
 
 ## Ways in for someone of `team`: [{ship, tile, pos, hatch}]. Hatches are
@@ -111,14 +104,12 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: in
 				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true, "key": k})
 		if not Hulk.ours(s, team) and not ENEMY_HOLE_ENTRY:
 			continue
-		for h: Vector3i in Interior.severed_tiles(s):
+		var ways := hole_ways(s, Interior.severed_tiles(s))
+		for h: Vector3i in ways:
 			var p2: Vector3 = s.global_transform * (s.interior.transform * Interior.tile_center(h))
 			if p2.distance_to(near) > max_d:
 				continue
-			for d in Interior.FLAT:
-				if Interior.walkable(s, h + d):
-					out.append({"ship": s, "tile": h + d, "pos": p2, "hatch": false, "hole": h})
-					break
+			out.append({"ship": s, "tile": ways[h], "pos": p2, "hatch": false})
 	out.sort_custom(func(a, b): return a.pos.distance_to(near) < b.pos.distance_to(near))
 	return out
 
