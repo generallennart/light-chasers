@@ -2593,7 +2593,6 @@ static func _touches_leaders(r: Rect2, lines: Array) -> bool:
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to
 ## the hull), or they were left 20+ km behind with no way back.
-const CARRY_RANGE := Eva.CARRY_RANGE
 ## `from_sys`: the system the ship left (space-local: only suits there come
 ## along, and they take the ship's new system). -1 = any.
 func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
@@ -2605,7 +2604,7 @@ func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
 	for peer in evas:
 		var ev: Dictionary = evas[peer]
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
-		if p.distance_to(old_xf.origin) > CARRY_RANGE + s.radius:
+		if not Eva.comes_along(s, old_xf, p, int(ev.get("team", -1))):
 			continue
 		if from_sys >= 0 and int(ev.get("sys", -1)) >= 0 and int(ev.sys) != from_sys:
 			continue

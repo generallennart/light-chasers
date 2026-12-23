@@ -2700,22 +2700,42 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
-	# Guard (HUD, 23 Dec): a jump takes along who is at the hull on a spacewalk
-	# (the pilot's row promises it) and leaves who is farther off.
-	var hx := [ship.global_transform, int(ship.system), ship.velocity]
-	for near in [true, false]:
-		if Economy.current:   # the guard's jumps cost the ship nothing
-			Economy.current.jumps_left[ship.ship_id] = int(Economy.current.jumps_left.get(ship.ship_id, 0)) + 1
-		arena.evas[9901] = {"pos": ship.global_position + Vector3(0, 0, ship.radius + Eva.CARRY_RANGE * (0.1 if near else 1.1)), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 60.0, "team": 0, "sys": hx[1], "from": ship.ship_id}
-		galaxy.on_jump(ship, galaxy.system(hx[1]).links[0])
-		var along: bool = int(arena.evas[9901].sys) == int(ship.system) and (arena.evas[9901].pos as Vector3).distance_to(ship.global_position) < ship.radius + 100.0
-		var jumped: bool = int(ship.system) != hx[1]
-		arena.evas.erase(9901)
-		galaxy.place(ship, hx[1], hx[0].origin)
-		ship.global_basis = hx[0].basis
-		ship.velocity = hx[2]
-		if not jumped or along != near:
-			return fail.call("a jump (%s) %s a suit %s the hull" % [jumped, "took along" if along else "left", "at" if near else "far from"])
+	# Guard (vision, 23 Dec): a jump, by drive or wormhole, takes along its own
+	# team within 600 m (the pilot's row promises it) and anybody else only at
+	# the hull, in reach.
+	var home: Array = [ship.global_transform, int(ship.system), ship.velocity]
+	var other: int = galaxy.system(home[1]).links[0]
+	var aft := 0
+	for i in ship.types.size():
+		if ship.cell_pos(i).z > ship.cell_pos(aft).z:
+			aft = i
+	var at_hull: Vector3 = ship.cell_pos(aft) + Vector3(0, 0, ship.sizes[aft].z * Unit.CELL * 0.5 + 1.5)
+	var out_there := {9901: [Vector3(0, 0, 500), 0, true, "a teammate at 500 m"], 9902: [Vector3(0, 0, 700.0 + ship.radius), 0, false, "a teammate at 700 m"],
+		9903: [Vector3(0, 0, 300), 1, false, "an enemy at 300 m"], 9904: [at_hull, 1, true, "an enemy at the hull"]}
+	for way in ["drive", "wormhole"]:
+		for p in out_there:
+			arena.evas[p] = {"pos": ship.global_transform * (out_there[p][0] as Vector3), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 60.0, "team": out_there[p][1], "sys": home[1], "from": 0}
+		if way == "drive":
+			if Economy.current:   # the guard's jump costs the ship nothing
+				Economy.current.jumps_left[ship.ship_id] = int(Economy.current.jumps_left.get(ship.ship_id, 0)) + 1
+			galaxy.on_jump(ship, other)
+		else:
+			ship.set_meta("worm", {"from": home[1], "to": other, "exit": galaxy.jump_point(other, home[1]) - galaxy.system(other).offset, "dir": Vector3.FORWARD, "speed": 40.0, "mouth": ship.global_position, "swap": 0.0})
+			galaxy._step_transit(ship, 1.0)
+		var said := ""
+		if int(ship.system) != other:
+			said = "the %s did not jump" % way
+		for p in out_there:
+			var e: Dictionary = arena.evas[p]
+			var along: bool = int(e.sys) == other and (e.pos as Vector3).distance_to(ship.global_transform * (out_there[p][0] as Vector3)) < 1.0
+			if said == "" and along != out_there[p][2]:
+				said = "%s: %s %s" % [way, out_there[p][3], "came along" if along else "was left"]
+			arena.evas.erase(p)
+		galaxy.place(ship, home[1], home[0].origin)
+		ship.global_basis = home[0].basis
+		ship.velocity = home[2]
+		if said != "":
+			return fail.call(said)
 	# Guard (HUD, 23 Dec): a wreck is on a team's map while its sensors see it,
 	# whoever owned it, never as a contact, and not remembered.
 	for ws in arena.ships.values():

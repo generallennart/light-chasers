@@ -152,16 +152,18 @@ func _pilot() -> String:
 		return "her chip reads %s" % [chip]
 	if Outside.drawn.size() != 1:
 		return "her sign on the hull is drawn %d times" % Outside.drawn.size()
-	if not hud.shift_words.contains("DANA IS OUTSIDE"):
-		return "SHIFT says '%s'" % hud.shift_words
-	if hud.space_words.contains("BEHIND"):
-		return "she is at the hull, and SPACE says '%s'" % hud.space_words
+	if hud.plates_drawn.keys() != ["DANA IS OUTSIDE"] or hud.shift_words.contains("DANA"):
+		return "she is at the hull, the plates read %s beside '%s'" % [hud.plates_drawn, hud.shift_words]
 	_anna_at = [Vector3(0, 0, Eva.CARRY_RANGE + _me.radius + 40.0), 15.0]
 	await _wait(0.8)
 	await _frames(3)
 	_snap("pilot_far_low_air")
-	if hud.space_words != "" and not hud.space_words.contains("LEAVES DANA BEHIND"):
-		return "she is 640 m off, and SPACE says '%s'" % hud.space_words
+	if not hud.plates_drawn.has("LEAVES DANA BEHIND"):
+		return "she is 640 m off, and the plates read %s" % [hud.plates_drawn]
+	for w in hud.plates_drawn:
+		var r: Rect2 = hud.plates_drawn[w]
+		if not Clarity.travel_row_rect.grow(3.0).encloses(r) or Clarity.card_windows.any(func(c): return c.intersects(r)):
+			return "the plate '%s' at %s leaves its row %s" % [w, r, Clarity.travel_row_rect]
 	# The jump does what the row says.
 	for far: bool in [false, true]:
 		_anna_at = [Vector3(0, 0, Eva.CARRY_RANGE + _me.radius + (40.0 if far else -40.0)), 60.0]

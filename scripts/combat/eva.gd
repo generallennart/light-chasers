@@ -124,6 +124,19 @@ static func wreck_near(pos: Vector3, sys: int = -1) -> Dictionary:
 	return {}
 
 
+## Does a jump of ship s take this suit along? `xf` = the ship's place before it.
+## Its own team within CARRY_RANGE; anybody else only at the hull, in reach
+## (vision, 23 Dec: my jump never drags off an enemy mending their own ship).
+static func comes_along(s: Node, xf: Transform3D, pos: Vector3, team: int) -> bool:
+	var d: float = pos.distance_to(xf.origin) - s.radius
+	if team == s.team:
+		return d <= CARRY_RANGE
+	if d > EvaMend.REACH + Unit.CELL:
+		return false
+	var local := xf.affine_inverse() * pos
+	return range(s.types.size()).any(func(i): return not s.ghost[i] and EvaMend._off(s, i, local) <= EvaMend.REACH)
+
+
 ## Host, every physics tick.
 static func step(arena: Node, delta: float) -> void:
 	for peer in arena.evas.keys():

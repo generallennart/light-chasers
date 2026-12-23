@@ -810,7 +810,7 @@ func on_jump(ship: Node, target: int) -> void:
 		# Scenario fights have no galaxy: a short hop forward.
 		var hop: Vector3 = -ship.global_basis.z * Defs.JUMP_FAKE_DISTANCE
 		for peer in evas:   # as in the galaxy: whoever is at the hull comes along
-			if (evas[peer].pos as Vector3).distance_to(ship.global_position) <= Eva.CARRY_RANGE + ship.radius:
+			if Eva.comes_along(ship, ship.global_transform, evas[peer].pos, int(evas[peer].team)):
 				evas[peer].pos += hop
 				evas[peer].erase("frame")
 		ship.global_position += hop

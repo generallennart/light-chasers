@@ -3105,8 +3105,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if cut >= 0 and jnote.ends_with("s left"):
 				left = "  ·  " + jnote.substr(cut + 2)
 				jnote = jnote.substr(0, cut)
-			var lost := Outside.left_words(arena, ship)
-			out.append("JUMP CHARGING %d%%%s%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else "", ("\n" + lost) if lost != "" else ""])
+			out.append("JUMP CHARGING %d%%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note

@@ -4,11 +4,12 @@ extends RefCounted
 ## pilot's key rows, the sign on the hull (specs/hud-outside-repair-plan.md,
 ## vision 23 Dec). The pilot is told, never blocked.
 
+const AMBER := Color("ff9a1f")   # urgent (yellow is a team)
 const LOW := 20.0   # s of suit air left: urgent
 
 
 ## Everyone of the ship's team who went out from it: {peer, name, air, pos, far}.
-## far = a jump would leave them behind.
+## far = a jump would leave them behind (Eva.comes_along).
 static func crew_of(arena: Node, s: Node) -> Array:
 	var out := []
 	if s == null:
@@ -44,12 +45,12 @@ static func left_words(arena: Node, s: Node) -> String:
 
 
 ## Head and shoulders in a suit: a round helmet with a wide dark visor.
-static func helmet(on: CanvasItem, c: Vector2, r: float, col := Color.WHITE) -> void:
+static func helmet(on: CanvasItem, c: Vector2, r: float, col := Color.WHITE, edge := true) -> void:
 	var body := PackedVector2Array()
 	for k in 9:
 		var a := PI + PI * k / 8.0
 		body.append(c + Vector2(cos(a) * r * 1.7, r * 2.3 + sin(a) * r * 1.35))
-	for grow: float in [2.0, 0.0]:
+	for grow: float in ([2.0, 0.0] if edge else [0.0]):
 		var ink := Color(0, 0, 0, 0.85) if grow > 0.0 else col
 		var pts := body.duplicate()
 		if grow > 0.0:
@@ -57,7 +58,7 @@ static func helmet(on: CanvasItem, c: Vector2, r: float, col := Color.WHITE) -> 
 				pts[k] += (pts[k] - (c + Vector2(0, r * 1.9))).normalized() * grow
 		on.draw_colored_polygon(pts, ink)
 		on.draw_circle(c, r + grow, ink)
-	on.draw_circle(c + Vector2(0, r * 0.05), r * 0.68, Color(0.03, 0.05, 0.1))
+	on.draw_circle(c + Vector2(0, r * 0.05), r * 0.68, Color(0.03, 0.05, 0.1) if edge else Color("fffbe8"))
 	on.draw_circle(c + Vector2(-r * 0.25, -r * 0.2), r * 0.2, col)
 
 
@@ -73,7 +74,7 @@ static func signs(on: CanvasItem, where: Callable, view: Rect2, arena: Node, s: 
 		if p == null or not view.grow(-10.0).has_point(p):
 			continue
 		drawn.append(p)
-		helmet(on, p - Vector2(0, 4), 5.5, Color("f0e442") if e.air <= LOW else Color.WHITE)
+		helmet(on, p - Vector2(0, 4), 5.5, AMBER if e.air <= LOW else Color.WHITE)
 		Clarity.add_mark(Rect2(p - Vector2(11, 12), Vector2(22, 24)))
 		if Clarity.informed:
 			on.draw_string_outline(font, p + Vector2(14, 5), e.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))

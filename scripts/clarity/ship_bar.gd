@@ -1234,7 +1234,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	elif hurt:
 		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
 	elif float(e.get("air", 99.0)) <= Outside.LOW:
-		draw_rect(r.grow(1.0), Color(WARN, 0.55 + 0.45 * pulse), false, 2.5)
+		draw_rect(r.grow(1.0), Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
 		draw_rect(r, Color(1, 1, 1, 0.3) if not e.you else PALE, false, 1.0 if not e.you else 1.5)
 	if hot:
@@ -1262,7 +1262,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2 - (18.0 if e.has("air") else 0.0)), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
 	var where: String = e.where if e.where != "" else "ABOARD"
 	var low: String = where
-	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else WARN
+	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.job != "" and e.seat == "":
 		# R jobs say one short word (vision: nothing cut at 1280x720).
 		var word: String = job_word(e.kind, e.job, e.job.to_lower())
@@ -1306,7 +1306,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	elif hurt:
 		draw_rect(r, Color(BAD, 0.55 + 0.45 * pulse), false, 2.5)
 	elif float(e.get("air", 99.0)) <= Outside.LOW:
-		draw_rect(r, Color(WARN, 0.55 + 0.45 * pulse), false, 2.5)
+		draw_rect(r, Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
 		draw_rect(r, PALE if e.you else Color(1, 1, 1, 0.3), false, 1.5 if e.you else 1.0)
 	if hot:
@@ -1496,7 +1496,7 @@ func _crew_lines(e: Dictionary) -> Array:
 		out.append(["Dead, in line: this ship's station takes nobody now" if e.get("stuck", false) else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
 		return out
 	if e.has("air"):
-		out.append(["Outside in a suit, %d s of air left" % ceili(e.air), Color(1, 1, 1, 0.85) if e.air > Outside.LOW else WARN])
+		out.append(["Outside in a suit, %d s of air left" % ceili(e.air), Color(1, 1, 1, 0.85) if e.air > Outside.LOW else Outside.AMBER])
 	elif e.seat != "":
 		out.append(["%s, %s" % [str(DesignLib.SEAT_NAMES.get(e.seat, e.seat.to_upper())), e.job], Color(1, 1, 1, 0.85)])
 	else:

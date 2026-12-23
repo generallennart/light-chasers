@@ -398,6 +398,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
 		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
+		if big and _plates.has(items[k][0]):
+			_draw_plate(items[k][0], x + kw + 6.0 + float(parts[k][1]) - _plate_w(items[k][0], fs), y, fs)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
@@ -413,9 +415,40 @@ func _row_parts(items: Array, fs: int) -> Array:
 		var lw := 0.0
 		for ln in str(it[1]).split("\n"):
 			lw = maxf(lw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3 if str(it[1]).find("\n") >= 0 else fs).x)
+		lw += _plate_w(it[0], fs)
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
 	return [parts, total]
+
+
+## What a key does to somebody outside stands on a filled plate joined to its
+## words, never in the key's own voice (vision, 23 Dec): key -> [words, danger].
+var _plates := {}
+var plates_drawn := {}   # guard: words -> rect
+const PLATE_AMBER := Color("ff9a1f")
+const PLATE_PALE := Color("fffbe8")
+
+
+func _plate_w(key: String, fs: int) -> float:
+	return 0.0 if not _plates.has(key) else 10.0 + 26.0 + _font.get_string_size(_plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 8.0
+
+
+## Joined to the words by a bar, a triangle (danger) or a helmet before it.
+func _draw_plate(key: String, x: float, y: float, fs: int) -> void:
+	var danger: bool = _plates[key][1]
+	var col := PLATE_AMBER if danger else PLATE_PALE
+	var r := Rect2(x + 10.0, y - fs - 4.0, _plate_w(key, fs) - 10.0, fs + 12.0)
+	draw_rect(Rect2(x + 3.0, r.get_center().y - 2.0, 8.0, 4.0), col)
+	draw_rect(r, col)
+	var m := Vector2(r.position.x + 14.0, r.get_center().y)
+	if danger:
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -9), m + Vector2(9, 7), m + Vector2(-9, 7)]), Color.BLACK)
+		draw_line(m + Vector2(0, -3.5), m + Vector2(0, 2.0), col, 2.2)
+		draw_circle(m + Vector2(0, 4.6), 1.3, col)
+	else:
+		Outside.helmet(self, m - Vector2(0, 3.5), 4.5, Color.BLACK, false)
+	draw_string(_font, Vector2(r.position.x + 26.0, y), _plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.BLACK)
+	plates_drawn[_plates[key][0]] = r
 
 
 ## The greyed SHIFT reason on the travel row, short enough to stay on one
@@ -691,10 +724,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		whites.append([shift, cw])
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
+	_plates.clear()
+	plates_drawn.clear()
 	if out_there != "":
 		for w in whites:
 			if w[0] == shift:
-				w[1] = str(w[1]).get_slice(" (", 0) + "   " + out_there
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[shift] = [out_there, false]
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -760,8 +796,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	var behind := Outside.left_words(arena, ship)
 	if behind != "":
 		for w in whites:
-			if str(w[0]).ends_with(space) and not str(w[1]).begins_with("cancel"):
-				w[1] = str(w[1]).get_slice(" (", 0) + "   " + behind
+			if str(w[0]).ends_with(space):   # also beside "cancel the jump": there is still time
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[w[0]] = [behind, true]
 	space_words = ""
 	for e in whites + greys:
 		if str(e[0]).ends_with(space):
@@ -785,6 +822,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
+	_plates.clear()   # the travel row's alone
 
 
 

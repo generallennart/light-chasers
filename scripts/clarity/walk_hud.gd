@@ -247,7 +247,7 @@ func _draw_outside() -> void:
 	Clarity.top_plate_frame = Engine.get_process_frames()
 	_text(at + Vector2(0, 16.0), title, 18, Color(0.85, 0.93, 1.0))
 	_bar(at + Vector2(0, 26.0), "SUIT AIR", air / Eva.AIR_SECS, Color("8ccbff"), low)
-	_text(at + Vector2(176.0, 40.0), "%d s" % ceili(air), 15, Color("f0e442") if low else Color.WHITE)
+	_text(at + Vector2(176.0, 40.0), "%d s" % ceili(air), 15, Outside.AMBER if low else Color.WHITE)
 	# What saves your life stands where the eye is, large, at INCOMING's height
 	# (vision, 23 Dec, on RUN), not among the keys.
 	if low:
@@ -352,7 +352,7 @@ func _bar(p: Vector2, label: String, f: float, col: Color, low: bool) -> void:
 	_text(p + Vector2(0, 13), label, 12, Color(1, 1, 1, 0.75))
 	var r := Rect2(p + Vector2(58, 3), Vector2(110, 12))
 	draw_rect(r, Color(0.05, 0.06, 0.09, 0.85))
-	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(f, 0.0, 1.0), r.size.y)), Color("f0e442") if low else col)
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(f, 0.0, 1.0), r.size.y)), Outside.AMBER if low else col)
 	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
 	draw_rect(r, Color(1, 1, 1, (0.4 + 0.6 * pulse) if low else 0.5), false, 1.5 if low else 1.0)
 
