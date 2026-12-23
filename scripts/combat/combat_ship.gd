@@ -165,7 +165,12 @@ var hacks: Dictionary = {}:
 		hacks = v
 		if _hack_on_key() != before:
 			_repaint_all()
-var stun: Dictionary = {}               # host: seat -> seconds without control
+var stun: Dictionary = {}               # seat -> seconds without control (every peer: stun_bytes)
+var stun_bytes: PackedByteArray = []:   # synced: stun in tenths of a second, in seats() order
+	set(v):
+		stun_bytes = v
+		if is_inside_tree() and not multiplayer.is_server():
+			ShipSystems.unpack_stun(self)
 var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
@@ -685,7 +690,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1092,6 +1097,8 @@ func simulate(delta: float, arena: Node) -> void:
 		if array_on and array_mod == i and gseat in volley_seats:
 			array_on = false   # a click on a burning beam array switches it off
 			continue
+		if def.has("ward"):
+			charges[i] = 1.0 - cooldown[i] / Defs.WARD_RECHARGE
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
 		if def.has("point_defense"):
@@ -1621,7 +1628,7 @@ const _Interior := preload("res://scripts/interior/interior.gd")
 func pack_interior() -> void:
 	var cb := PackedByteArray()
 	for i in charges.size():
-		if Defs.MODULES[types[i]].has("weapon"):
+		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
 	if cb != charge_bytes:
 		charge_bytes = cb
@@ -1641,12 +1648,17 @@ func pack_interior() -> void:
 		door_bytes = d
 
 
+## Parts whose charge every peer sees: guns, and the bomb ward's recharge.
+func _charge_shown(i: int) -> bool:
+	return Defs.MODULES[types[i]].has("weapon") or Defs.MODULES[types[i]].has("ward")
+
+
 func _unpack_charges() -> void:
 	if charges.size() != types.size():
 		charges.resize(types.size())
 	var n := 0
 	for i in types.size():
-		if Defs.MODULES[types[i]].has("weapon"):
+		if _charge_shown(i):
 			charges[i] = charge_bytes[n] / 255.0 if n < charge_bytes.size() else 1.0
 			n += 1
 
