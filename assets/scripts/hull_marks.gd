@@ -67,13 +67,13 @@ func cut(i: int, a: Vector3, b: Vector3, n: Vector3, wide := 0.24) -> void:
 	if n.cross(x).length() < 0.01:
 		return
 	var z := n.cross(x).normalized() * wide
-	_put(i, Transform3D(Basis(x, n * DEEP, z), _sunk(i, (a + b) * 0.5, n)), 0.0, Color(0, 0, 1, 1))
+	_put(i, Transform3D(Basis(x, n * DEEP, z), sunk(ship, i, (a + b) * 0.5, n)), 0.0, Color(0, 0, 1, 1))
 
 
 ## Low machines don't fill their cell: the mark lies on their plating, not
 ## where the cell ends.
-func _sunk(i: int, at: Vector3, n: Vector3) -> Vector3:
-	var box := OffLines._box_of(ship, i)
+static func sunk(s: Node, i: int, at: Vector3, n: Vector3) -> Vector3:
+	var box := OffLines._box_of(s, i)
 	var ax := n.abs().max_axis_index()
 	var top: float = box.origin[ax] + n[ax] * 0.5 * (absf(box.basis.x[ax]) + absf(box.basis.y[ax]) + absf(box.basis.z[ax]))
 	at[ax] = minf(at[ax], top) if n[ax] > 0.0 else maxf(at[ax], top)
@@ -113,7 +113,7 @@ func _fit(i: int, at: Vector3, n: Vector3, r: float) -> Array:
 		hi = hi.max(Vector3(c) * Unit.CELL)
 	lo -= Vector3.ONE * Unit.CELL * 0.5
 	hi += Vector3.ONE * Unit.CELL * 0.5
-	at = _sunk(i, at, n)
+	at = sunk(ship, i, at, n)
 	var mid := at
 	var size := Vector3.ONE * DEEP
 	for k in [u, v]:

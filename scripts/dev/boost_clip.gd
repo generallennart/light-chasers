@@ -292,6 +292,10 @@ func _looks() -> void:
 			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
 			var from: Vector3 = to + Vector3(0.9, 0.5, 0.35).normalized() * 45.0
 			var speed := float(Defs.WEAPONS[weapon].speed)
+			if w.begins_with("probe"):   # seen from higher up, told to take the reactor, deep inside
+				_hooker.target_id = _ship.ship_id
+				_hooker.target_module = _ship.types.find("reactor")
+				_look_from = Vector3(0.45, 0.85, 0.5).normalized() * d
 			arena.fire(_hooker, weapon, from, (to - from).normalized() * speed, "")
 			await _secs(22.0 / speed)
 			await _snap("%s/%s_%03d_1flight" % [out, w, int(d)])
@@ -304,6 +308,17 @@ func _looks() -> void:
 				await _snap("%s/%s_%03d_2hit%d" % [out, w, int(d), k])
 			await _secs(1.5)
 			await _snap("%s/%s_%03d_3works" % [out, w, int(d)])
+			if not _ship.hacks.is_empty():   # a probe sits there: waiting, being pulled at, torn off
+				await _secs(Defs.HACK_ON_TIME)
+				await _snap("%s/%s_%03d_4waits" % [out, w, int(d)])
+				for step in [0.5, 0.9]:
+					for h in _ship.hacks:
+						_ship.hacks[h][1] = step
+					await _secs(0.5)
+				await _snap("%s/%s_%03d_5pulled" % [out, w, int(d)])
+				_ship.hacks = {}
+				await _secs(0.6)
+				await _snap("%s/%s_%03d_6torn" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

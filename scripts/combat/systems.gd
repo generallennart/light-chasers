@@ -1906,7 +1906,7 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			if ion_ship != null:
 				ArtFx.ring_wave(ion_ship, data[1], 1.1 * Unit.CELL, 0.45, true)
 		Fx.HACK_ON:
-			arena._flash(data[0], Color(0.8, 0.55, 0.85, 0.8), 1.2, 0.5)
+			pass   # HackFx lights the cables up; the part itself may lie deep inside
 		Fx.JUMP_OUT, Fx.JUMP_IN:
 			arena._flash(data[0], Color(0.85, 0.8, 1.0, 0.7), data[1] * 1.6, 0.8)
 			arena._flash(data[0], Color(1, 1, 1, 0.9), data[1] * 0.6, 0.3)
