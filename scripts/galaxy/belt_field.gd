@@ -74,6 +74,7 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 ## RING_CRUISE: crossing off the openings is possible and costly (vision:
 ## ~2-3x going round), never lethal by rule.
 const RING_CRUISE := 0.18
+const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems crawl faster in proportion
 func in_disc_ring(sys: int, local: Vector3) -> bool:
 	for f in _belts.get(sys, []):
 		if f.get("disc_ring", false):

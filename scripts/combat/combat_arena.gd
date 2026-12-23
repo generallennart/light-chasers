@@ -192,6 +192,12 @@ func _ready() -> void:
 		match_rules.run_wind_cross()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
+	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
+		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
+		tb.arena = self
+		tb.rules = match_rules
+		add_child(tb)
+		tb.run()
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
