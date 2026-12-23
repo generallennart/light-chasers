@@ -22,6 +22,7 @@ const DRONE_DIST := 160.0
 const DRONE_SPEED := 14.0   # m/s sideways once it moves (the drill moves it)
 
 var _moving := false
+var _alive_at_kill := false
 var _drift := Vector3.ZERO
 var _z0 := false
 var _aside := false   # sheet still: the gun turned past its arc
@@ -103,13 +104,33 @@ func _spawn_drone() -> void:
 
 
 func _start_moving() -> void:
+	_mend_drone()   # whole again: the moving part is the practice
+	_moving = true
+
+
+func _mend_drone() -> void:
 	var d := ship_of("drone")
 	if d:
-		d.remove_meta("tutorial_safe")
-		for i in d.types.size():   # whole again: the moving part is the practice
+		for i in d.types.size():
 			if d.max_hp[i] > 0.0:
 				d.set_module_hp.rpc(i, d.max_hp[i])
-	_moving = true
+
+
+## Now it may break. Until here it could not: your pilot shoots what you lock,
+## and had it dead in 8 s while you were still reading about the views.
+func _drone_breaks() -> void:
+	_alive_at_kill = ship_of("drone") != null and not _dead("drone")
+	var d := ship_of("drone")
+	if _alive_at_kill:
+		_mend_drone()
+		d.remove_meta("tutorial_safe")
+
+
+func end_faults() -> PackedStringArray:
+	var out := PackedStringArray()
+	if not _alive_at_kill:
+		out.append("end/the drone was dead before you were asked to break it")
+	return out
 
 
 ## Autoplay: turn the gun onto `p` (the cursor when it aims, else the
@@ -265,7 +286,7 @@ func _steps_all() -> Array:
 				await wait(0.6),
 			"check": func(): return tut._t_step > 5.0,
 			"solve": func(): await until(func(): return tut._t_step > 5.0, 10.0)},
-		{"id": "kill", "sheet_out": [{"box": [470, 270, 810, 460], "ring": [640, 366, 44]}], "sheet": 0.3,
+		{"id": "kill", "enter": _drone_breaks, "sheet_out": [{"box": [470, 270, 810, 460], "ring": [640, 366, 44]}], "sheet": 0.3,
 			"sheet_pre": func(): await until(func(): return _health("drone") < 0.55 or _dead("drone"), 30.0), "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
