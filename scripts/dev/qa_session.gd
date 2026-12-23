@@ -1786,6 +1786,102 @@ func scene_botcore() -> void:
 		await wait(0.5)
 
 
+## An Outpost shot to pieces with the Core still in its vault (vision, 23 Dec):
+## the Core must float loose and be takeable, the match must go on, a team
+## with a ship left is not out, and its crew respawns on that ship.
+func wreck_base(b: Node) -> void:
+	var v: int = arena.match_rules.vault_index(b)
+	var all := 0.0
+	for i in b.cells.size():
+		if not b.ghost[i]:
+			all += b.max_hp[i]
+	qa("fall_vault", {"vault_hp": b.hp[v], "of_all": snappedf(b.max_hp[v] / all, 0.001), "falls_below": Outpost.WRECKED_BELOW})
+	b.damage_module(v, b.hp[v] - b.max_hp[v] * 0.3, 0.0, arena)   # a whole vault alone keeps the Outpost standing
+	for near in [3.0, 0.5]:   # the rooms round the vault last
+		var n := 0
+		for i in b.cells.size():
+			if not is_instance_valid(b) or not b.alive:
+				break
+			if i == v or b.ghost[i] or b.hp[i] <= 0.0 or b.cell_gap(i, v) < near:
+				continue
+			b.damage_module(i, float(b.hp[i]) + 1.0, 0.0, arena)
+			n += 1
+			if n % 12 == 0:
+				await get_tree().physics_frame
+		var up: bool = is_instance_valid(b) and b.alive
+		qa("fall_wreck", {"near": near, "hp": snappedf(b.health_fraction(), 0.001) if up else 0.0, "alive": up, "vault_hp": b.hp[v] if up else -1.0, "core": arena.match_rules.cores[b.team].state if up else ""})
+
+
+func fall_note(kind: String, team: int, extra := {}) -> void:
+	var mr = arena.match_rules
+	var c: Dictionary = mr.cores[team]
+	var car = arena.ships.get(c.get("carrier", 0))
+	var on = arena.ships.get(int(me().get("ship", 0)))
+	var walk = arena.ships.get(int(me().get("walk", 0)))
+	var d := {"core": c.state, "carrier": car.display_name() if car else "", "d": roundi(ship().global_position.distance_to(c.pos)) if ship() else -1,
+		"out": mr.out.keys(), "winner": mr.winner, "clock": snappedf(mr.clock, 0.1), "seat": me().get("seat", ""), "dead": snappedf(float(me().get("dead", 0.0)), 0.1),
+		"on": on.display_name() if on else "", "walk": walk.display_name() if walk else ""}
+	d.merge(extra)
+	qa(kind, d)
+
+
+## --qa-fall-own = the own Outpost, else the enemy's. The player sits in a
+## Vanguard beside it.
+func scene_fall() -> void:
+	var mr = arena.match_rules
+	var mt: int = me().get("team", 0)
+	var team: int = mt if "--qa-fall-own" in OS.get_cmdline_user_args() else (mt + 1) % 2
+	var b = _base_of(team)
+	var es: int = b.system
+	var off: Vector3 = arena.galaxy.system(es).offset
+	var at: Vector3 = b.global_position + Vector3(0.3, 0, 1).normalized() * (b.radius + 250.0)
+	await scene_ship("Vanguard", es, at - off, b.global_position - off)
+	for k in arena.ships.keys():   # nobody else near: what the Core does by itself
+		var o = arena.ships[k]
+		if k != ship().ship_id and not MatchRules.is_base(o) and o.system == es:
+			o.global_position += Vector3(0, 0, 60000.0)
+	if "--qa-one-ship" in OS.get_cmdline_user_args():   # the team's last ship
+		for k in arena.ships.keys():
+			var o = arena.ships[k]
+			if k != ship().ship_id and o.team == mt and not MatchRules.is_base(o):
+				arena.ships.erase(k)
+				o.queue_free()
+	await wait(2.0)
+	fall_note("fall_before", team, {"base": b.display_name(), "base_hp": snappedf(b.health_fraction(), 0.01)})
+	await shot("fall_before")
+	await wreck_base(b)
+	fall_note("fall_gone", team, {"base_alive": is_instance_valid(b) and b.alive})
+	await shot("fall_gone")
+	for k in 5:
+		await wait(1.0)
+		fall_note("fall_after", team)
+	await shot("fall_after")
+	var t0 := now_s()
+	key(KEY_W, true)   # fly to the Core and take it
+	while now_s() - t0 < 90.0 and ship() != null and str(mr.cores[team].state) == "dropped":
+		steer_to(mr.cores[team].pos)
+		await get_tree().physics_frame
+	key(KEY_W, false)
+	fall_note("fall_taken", team, {"secs": roundi(now_s() - t0)})
+	await wait(2.0)
+	await shot("fall_taken")
+	var mine: int = ship().ship_id if ship() else 0   # die aboard: where do you come back?
+	arena._kill(multiplayer.get_unique_id(), "air")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.0)
+	fall_note("fall_dead", team)
+	await shot("fall_dead")
+	t0 = now_s()
+	while now_s() - t0 < 60.0 and float(me().get("dead", 0.0)) > 0.0:
+		await get_tree().physics_frame
+	await wait(1.0)
+	var back: int = int(me().get("ship", 0)) if int(me().get("ship", 0)) != 0 else int(me().get("walk", 0))
+	fall_note("fall_back", team, {"secs": roundi(now_s() - t0), "same_ship": back == mine})
+	await shot("fall_back")
+	await wait(10.0)
+	fall_note("fall_end", team)
+
+
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,
 ## R19): do the drawn rock, its marks and what the ship bumps into agree?
 func scene_mine() -> void:
