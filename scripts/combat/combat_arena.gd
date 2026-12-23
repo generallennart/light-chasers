@@ -637,9 +637,10 @@ static func start_gap() -> float:
 ## Host: puts a ship of a design into the world. Returns its id. data = the
 ## design dictionary (default: the named design).
 func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0, data := {}, sys := -1) -> int:
+	data = DesignLib.flying(data if not data.is_empty() else DesignLib.get_design(design))
 	var id := _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": id, "no": _name_no(team, data if not data.is_empty() else DesignLib.get_design(design)), "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
+	_spawner.spawn({"id": id, "no": _name_no(team, data), "team": team, "design": design, "design_data": data,
 		"slot": slot, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	return id
 
@@ -659,7 +660,7 @@ func _name_no(team: int, d: Dictionary) -> int:
 
 
 func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float, sys := -1) -> int:
-	var d := design_data if not design_data.is_empty() else DesignLib.get_design(design)
+	var d := DesignLib.flying(design_data if not design_data.is_empty() else DesignLib.get_design(design))
 	var id := _next_ship_id
 	_spawner.spawn({"id": id, "no": _name_no(team, d), "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	_next_ship_id += 1
@@ -9473,7 +9474,7 @@ func _run_crew_test() -> void:
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	# The store plate names its coin while Tab is held, inside the plate.
 	var eh23 = load("res://scripts/economy/econ_hud.gd")
-	if eh23.scrip_text(8600.0, true) != "8600 Scrip" or eh23.scrip_text(8600.0, false) != "8600" \
+	if eh23.scrip_text(8600.0, true) != "8,600 Scrip" or eh23.scrip_text(8600.0, false) != "8,600" \
 			or 12.0 + 352.0 + ThemeDB.fallback_font.get_string_size(eh23.scrip_text(999999.0, true), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > eh23.STORE_W - 8.0:
 		fails.append("store plate: Scrip by name on Tab, inside the plate")
 	# The money row: the parts add up, names while they fit, never past the plate.

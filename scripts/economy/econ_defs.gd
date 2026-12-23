@@ -99,6 +99,7 @@ const RECIPES := {
 	"probe2":   {"ferrite": 50, "lumen": 20},
 	"ward":     {"ferrite": 40, "lumen": 10},
 	"drones":   {"ferrite": 35, "lumen": 10},
+	"drones_watch": {"ferrite": 45, "lumen": 10},
 	"charge":   {"ferrite": 4, "volatiles": 3},
 	"ram":      {"ferrite": 20},
 	"vault":    {"ferrite": 200, "lumen": 80, "biomass": 5},
