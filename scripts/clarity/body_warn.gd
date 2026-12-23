@@ -586,6 +586,33 @@ static func plane_line(up: int) -> String:
 	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
 
 
+var _fog_last := Rect2()   # guard and memory: where the plate stood
+
+## The plate's place: top centre, else left of the target window, else lower;
+## never on a panel, a target window or the target's name (QA round 19). It
+## keeps last frame's place while that is still free and just as high.
+static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: Callable) -> Rect2:
+	var free := func(r: Rect2) -> bool:
+		return r.position.x >= 8.0 and r.end.x <= vs.x - 8.0 and not keep.any(func(k): return (k as Rect2).grow(6.0).intersects(r)) and not taken.call(r)
+	var first := vs.y * 0.13 - 21.0
+	var out := Rect2(Vector2(vs.x / 2.0 - sz.x / 2.0, first), sz)
+	for i in 12:
+		var y := first + 30.0 * i
+		var mid := vs.x / 2.0 - sz.x / 2.0
+		var xs := [mid]
+		for k: Rect2 in keep:
+			if k.position.x > vs.x * 0.4:
+				xs.append(k.position.x - 10.0 - sz.x)
+		# Back to the middle only with air around it, or it would hop.
+		if last.size == sz and absf(last.position.y - y) < 1.0 and not free.call(Rect2(Vector2(mid, y), sz).grow(24.0)):
+			xs.push_front(last.position.x)
+		for x: float in xs:
+			var r := Rect2(Vector2(x, y), sz)
+			if free.call(r):
+				return r
+	return out
+
+
 func _draw_fog() -> void:
 	if Clarity.map_open or Clarity.walking:
 		Clarity.plate_names = []
@@ -637,11 +664,11 @@ func _draw_fog() -> void:
 	var cw: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
 	var pad := cw + 18.0
 	var bw := w + pad + 12.0
-	var box := Rect2(size.x / 2.0 - bw / 2.0, size.y * 0.13 - fs - 6.0, bw, lh * lines.size() + 6.0)
-	for _i in 10:
-		if not Clarity.under_hud(box):
-			break
-		box.position.y += 30.0
+	var keep: Array = Clarity.card_windows.duplicate()
+	if Clarity.target_label_on():
+		keep.append(Clarity.target_label_rect)
+	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last))
+	_fog_last = box
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")

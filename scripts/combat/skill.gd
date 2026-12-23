@@ -255,9 +255,9 @@ static func words(c: Dictionary, what: String) -> String:
 	var more := roundi((rate(c, what) - 1.0) * 100.0)
 	match what:
 		"fix":
-			return "FIX %d: you mend %d %% faster" % [l, more]
+			return "FIX %d: you mend %d%% faster" % [l, more]
 		"fight":
-			return "FIGHT %d: you hit %d %% harder" % [l, more]
+			return "FIGHT %d: you hit %d%% harder" % [l, more]
 	return "CARRY %d: you carry %d at once" % [l, arms(c)]
 
 
@@ -279,7 +279,7 @@ static func earn(arena: Node, peer: int, what: String, points: float) -> void:
 		s[1] = 0.0
 	arena.log_event("skill_up", {"peer": peer, "what": what, "level": s[0]})
 	arena._sync_crew.rpc(arena.crew)
-	arena.notify_peer(peer, words(c, what))
+	# The one who got better reads it over their own head (SkillSigns).
 
 
 ## Death: the bars, never the levels.

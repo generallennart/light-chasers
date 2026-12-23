@@ -71,6 +71,9 @@ var _line_chips := false
 var _more := 0            # people left out of the one-line chips
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
 var _words: Dictionary = {}
+var _doors: Dictionary = {}   # RoomAlarm.doors' memory
+var _doors_of := 0            # ... of this ship
+var _loose_shot := ""         # shots in a room without a row: its name and deck
 var _nbroke: Dictionary = {}
 ## Dev screenshots: --bar-hover=sys:2 or crew:0 points at a chip without a mouse.
 var _fake := ""
@@ -119,6 +122,9 @@ func _my_ship() -> Node:
 
 func _process(delta: float) -> void:
 	_ship = _my_ship()
+	if arena != null and controller != null:
+		var mine: Dictionary = controller.my()
+		SkillSigns.watch(mine, delta, SkillSigns.urgent(arena, _ship, mine, controller.eva_air if mine.get("eva", false) else 99.0))
 	var show := _ship != null and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
 	if show and controller.my().get("eva", false):
 		show = false
@@ -304,8 +310,12 @@ func _collect() -> void:
 				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("missiles" if ak == "rocket" else "shells")])
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
+	_note_fight(groups, foreign)
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
 		"by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
+	if groups.has("hull"):   # a door into a corridor
+		loose["door"] = groups.hull.door
+		groups.erase("hull")
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
@@ -349,7 +359,7 @@ func _collect() -> void:
 	_sys = []
 	for k in keys:
 		_sys.append(groups[k])
-	if loose.fires + loose.breaches > 0:
+	if loose.fires + loose.breaches > 0 or loose.has("door"):
 		_sys.append(loose)
 	# Air as a chip of its own when the ship has no O2 room to carry it.
 	# Thin air in a room people work in (crew's words: LOW AIR under 30 %,
@@ -385,6 +395,21 @@ func _collect() -> void:
 					g["sun"] = 4
 				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge", "SUN HEAT down"][g.sun]
 				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
+		# A Crystal closed the room: a state, white and still, and only while
+		# nothing is wrong in it (vision's words, the same as at its doors).
+		for i in g.parts:
+			if g.word == "" and s.seal_left.has(i):
+				g["wall"] = ceili(s.seal_left[i])
+				g["word"] = "CRYSTAL WALL"
+		# Boarders at its door: the shortest clock of all, so it has the line
+		# while they work, over a fire too. Once through, it says so and
+		# gives way to fire and breach.
+		if g.has("door") and (not g.door.broken or int(g.state) < 3):
+			g["sun"] = 0
+			g["word"] = "DOOR BROKEN" if g.door.broken else "DOOR"
+			g["state"] = 2 if g.door.broken else 3
+		else:
+			g.erase("door")
 		# A new trouble pulses its row once: a new word, or one more part
 		# broken under the same word (QA r11: a hit must catch the eye).
 		var nb: int = int(g.broken) + int(g.gone)
@@ -441,6 +466,11 @@ func _collect() -> void:
 				e.job = ""
 				e.kind = ""
 		_crew.append(e)
+	# Who went out from here (vision, 23 Dec): still your crew, with their air.
+	if not foreign:
+		for o in Outside.crew_of(arena, s):
+			_crew.append({"peer": o.peer, "name": str(Net.players.get(o.peer, "Crew")), "you": false, "hp": clampf(float(arena.crew[o.peer].get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
+				"where": "OUTSIDE  %d s" % ceili(o.air), "tile": null, "job": "", "kind": "", "bot": false, "foe": false, "seat": "", "carry": 0, "air": o.air})
 	if not BOARDERS_ALWAYS:
 		var seen := {}
 		for e in _crew:
@@ -465,6 +495,37 @@ func _collect() -> void:
 		if a.bot != b.bot:
 			return b.bot
 		return str(a.name) < str(b.name))
+
+
+## The door boarders break belongs to the row of the room behind it, a shot to
+## the row of the room it was fired in; corridors have no row of their own.
+func _note_fight(groups: Dictionary, foreign: bool) -> void:
+	_loose_shot = ""
+	if _doors_of != _ship.ship_id:
+		_doors_of = _ship.ship_id
+		_doors.clear()
+	if foreign:
+		return
+	var row := func(t: Vector3i) -> String:
+		for i in _tile_parts(t):
+			var key := _group_key(i)
+			if groups.has(key) and i in groups[key].parts:
+				return key
+		return "hull"
+	for d in RoomAlarm.doors(arena, _ship, _doors):
+		var key: String = row.call(d.tile)
+		if key == "hull" and not groups.has(key):
+			groups[key] = {}
+		var had = groups[key].get("door")
+		if had == null or (had.broken and not d.broken) or (had.broken == d.broken and d.secs < had.secs):
+			groups[key]["door"] = d
+	for t: Vector3i in RoomAlarm.shots(arena, _ship):
+		var key: String = row.call(t)
+		if groups.has(key) and key != "hull":
+			groups[key]["shot"] = true
+		elif _loose_shot == "":
+			var dk := _deck_word(t)
+			_loose_shot = Interior.room_here(_ship, Interior.tile_center(t)) + (", " + dk.get_slice(" of", 0) if dk != "" else "")
 
 
 func _seat_room(seat: String) -> String:
@@ -882,10 +943,13 @@ func _hover() -> void:
 	var parts: Array = []
 	if _hover_kind == "sys":
 		var g: Dictionary = _sys[_hover_i]
-		parts = g.parts
-		for i in g.parts:
-			for c in _ship.cells_of(i):
-				tiles.append(c)
+		if g.has("door"):
+			tiles = Interior.door_tiles(g.door.k)   # the door itself, not the room's middle
+		else:
+			parts = g.parts
+			for i in g.parts:
+				for c in _ship.cells_of(i):
+					tiles.append(c)
 		for t in g.get("tiles", []):
 			tiles.append(t)
 	elif _hover_kind == "bots":
@@ -947,6 +1011,7 @@ func _draw() -> void:
 	var foreign: bool = _ship.team != me.get("team", -1)
 	var crew_y := -1.0
 	var sys_y := -1.0
+	head_rects.clear()
 	for r in _rects:
 		if r[1] != "sys" and crew_y < 0.0:
 			crew_y = (r[0] as Rect2).position.y
@@ -960,13 +1025,17 @@ func _draw() -> void:
 			# Not yours: said at once, in the enemy's colour.
 			_txt(Vector2(PAD, sys_y - 4.0), "ENEMY SHIP  " + _ship.design.name.to_upper(), 11, Clarity.glow(_ship.team))
 		else:
-			_txt(Vector2(PAD, sys_y - 4.0), _ship.design.name.to_upper(), 10, Color(1, 1, 1, 0.8))
+			_head(PAD, sys_y, _ship.design.name.to_upper(), Color(1, 1, 1, 0.8))
 		if _ship.oxygen < 99.5 and not foreign:
 			# Air for the whole ship, said once, on the systems line.
 			var a := "SHIP AIR %d%%" % roundi(_ship.oxygen)
 			var ac := WARN if _ship.oxygen < 50.0 else Color(1, 1, 1, 0.8)
 			var aw := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			_txt(Vector2(_base.x - PAD - aw, sys_y - 4.0), a, 10, ac)
+			_head(_base.x - PAD - aw, sys_y, a, ac)
+		if _loose_shot != "":
+			var lx: float = PAD + f.get_string_size(_ship.design.name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
+			RoomAlarm.burst(self, Vector2(lx, sys_y - 8.0), 5.5)
+			_head(lx + 9.0, sys_y, _loose_shot, Color.WHITE)
 	for r in _rects:
 		var hot: bool = r[1] == _hover_kind and r[2] == _hover_i
 		match str(r[1]):
@@ -1006,6 +1075,13 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+var head_rects: Array = []   # guard: the words on the line over the rows
+
+func _head(x: float, y: float, words: String, col: Color) -> void:
+	_txt(Vector2(x, y - 4.0), words, 10, col)
+	head_rects.append(Rect2(x, y - 14.0, ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, 12.0))
+
+
 func _draw_bot(r: Rect2, tag: String, words: String, hot: bool) -> void:
 	var f := ThemeDB.fallback_font
 	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
@@ -1031,6 +1107,8 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
+	if g.has("shot"):
+		RoomAlarm.burst(self, r.position + Vector2(23.0, 9.0), 6.0)
 	var br := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
 	draw_rect(br, Color(0, 0, 0, 0.9))
 	draw_rect(Rect2(br.position, Vector2(br.size.x * maxf(worst, 0.08), 3.0)), col)
@@ -1063,13 +1141,20 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var urg := 0
 	if loud:
 		urg = 3 if (st == 3 or st == 4) else (2 if (g.broken > 0 or g.gone > 0) else 1)
+	var breaking: bool = g.has("door") and not g.door.broken
+	# At a door the frame swells with the blows you hear; the rest stands still.
+	var glow: float = RoomAlarm.swell(arena, g.door.k) if breaking else 0.8 + 0.2 * pulse
+	if g.has("door") and not breaking:
+		urg = 2
+	if breaking:
+		pulse = 0.0
 	if urg == 3:
 		draw_rect(r, Color(0.64, 0.25, 0.0, 0.97))
 	else:
 		draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
 	if loud:
 		if urg == 3:
-			draw_rect(r.grow(1.0), Color(Color("ffb070"), 0.8 + 0.2 * pulse), false, 3.5)
+			draw_rect(r.grow(1.0), Color(Color("ffb070"), glow), false, 3.5)
 		elif urg == 2 and str(g.word) == "LOST":
 			# LOST: louder than BROKEN and a shape of its own (vision r13):
 			# a heavier frame, and the icon cell black with a white X (the
@@ -1093,7 +1178,11 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var all_off: bool = g.off > 0 and g.off == n - g.broken - g.gone
 	var right := r.end.x - 4.0
 	var f := ThemeDB.fallback_font
-	if badge != "":
+	if g.has("door"):
+		draw_circle(ir.get_center(), 11.5, Color(0, 0, 0, 0.95))
+		DoorMark.draw(self, ir.get_center(), Vector2(7.0, 0.0), Interior.DOOR_BROKEN if g.door.broken else Interior.DOOR_CLOSED, _ship.door_locked(g.door.k),
+			[_ship.door_work.get(g.door.k, [0, false])[0], false])
+	elif badge != "":
 		# While trouble lasts its mark takes the icon's place: flame, crack
 		# or wrench on a dark disc (the name beside it says which system).
 		var bc := ir.get_center()
@@ -1109,6 +1198,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		if dead or str(g.word) == "LOST":
 			draw_line(ir.position + Vector2(2, 2), ir.end - Vector2(2, 2), Color.WHITE, 3.0)
 			draw_line(Vector2(ir.position.x + 2, ir.end.y - 2), Vector2(ir.end.x - 2, ir.position.y + 2), Color.WHITE, 3.0)
+	if g.has("shot"):
+		RoomAlarm.burst(self, ir.position + Vector2(16.0, 18.0), 6.5)
 	var tag := _row_tag(g)
 	var none := tag == "NO ONE"
 	var line2_right := r.end.x - 5.0
@@ -1130,13 +1221,17 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
 		var word: String = g.word
 		var waits: bool = g.has("line") and int(g.line.n) > 0 and g.broken + g.gone == n
-		if waits:
+		if breaking:
+			word = "DOOR  %d s" % g.door.secs
+		elif word == "CRYSTAL WALL":
+			word = "CRYSTAL WALL  %d s" % g.wall
+		elif waits:
 			pass   # all of them: the room goes to the people it keeps waiting
 		elif word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
 			word = "LOST %d/%d" % [g.gone, n]
-		var wc := Color.WHITE if st >= 3 else WARN
+		var wc := Color.WHITE if st >= 3 or g.has("wall") else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
 			# in the row's own voice (the row never grows); the whole
@@ -1235,6 +1330,8 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		_dashed(r, BAD.lightened(0.2))
 	elif hurt:
 		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
+	elif float(e.get("air", 99.0)) <= Outside.LOW:
+		draw_rect(r.grow(1.0), Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
 		draw_rect(r, Color(1, 1, 1, 0.3) if not e.you else PALE, false, 1.0 if not e.you else 1.5)
 	if hot:
@@ -1257,10 +1354,23 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var tx := r.position.x + 35.0
 	var tw2 := r.size.x - 39.0
 	var top: String = e.name if not e.you else str(Net.players.get(e.peer, "You"))
-	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+	var end := r.end.x - 5.0
+	if e.has("air"):
+		Outside.helmet(self, Vector2(r.end.x - 13.0, r.position.y + 9.0), 4.5)
+		end -= 18.0
+	# On Tab all three skills take the second line; the room is on the plan
+	# then. A name is never cut to a stump for them (vision).
+	var all: bool = Clarity.informed and not e.foe and not e.bot and not gone and not e.has("air") and arena.crew.get(e.peer, {}).has("skill")
+	if not all:
+		end = _draw_skills(e, end, r.position.y + 10.0)
+	names_drawn[e.peer] = _fit(top, 12, end - tx)
+	_txt(Vector2(tx, r.position.y + 14.0), names_drawn[e.peer], 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+	if all:
+		_draw_skills(e, tx + 4.0, r.position.y + 26.0)
+		return
 	var where: String = e.where if e.where != "" else "ABOARD"
 	var low: String = where
-	var lc := Color(0.75, 0.86, 1.0)
+	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.job != "" and e.seat == "":
 		# R jobs say one short word (vision: nothing cut at 1280x720).
 		var word: String = job_word(e.kind, e.job, e.job.to_lower())
@@ -1274,6 +1384,34 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 	if e.get("stuck", false):
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
+
+
+## What this person is good at: the best alone, left of `end`; returns where
+## the words must stop. On Tab all three, from `end` on (SkillSigns).
+var names_drawn := {}    # guard: peer -> the name as cut
+var skills_drawn := {}   # guard: peer -> [[what, level], ...]
+
+func _draw_skills(e: Dictionary, end: float, y: float, short := false) -> float:
+	skills_drawn.erase(e.peer)
+	var c: Dictionary = arena.crew.get(e.peer, {})
+	if e.foe or e.bot or e.get("dead", false) or not c.has("skill"):
+		return end
+	var show := []
+	if Clarity.informed and not short and not e.has("air"):
+		for w: String in Skill.WHAT:
+			show.append([w, Skill.level(c, w)])
+		for k in show.size():
+			SkillSigns.draw_number(self, end + k * 32.0, y, show[k][0], show[k][1], e.you and SkillSigns.fresh(show[k][0]))
+	else:
+		var b := SkillSigns.best(e.peer, c)
+		if b.is_empty():
+			return end
+		show = [b]
+		end -= SkillSigns.NUMBER_W
+		SkillSigns.draw_number(self, end + 2.0, y, b[0], b[1], e.you and not short and SkillSigns.fresh(b[0]))
+		end -= 3.0
+	skills_drawn[e.peer] = show
+	return end
 
 
 ## In place of seconds: they wait, and nothing counts.
@@ -1303,6 +1441,8 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		_dashed(r, BAD.lightened(0.2))
 	elif hurt:
 		draw_rect(r, Color(BAD, 0.55 + 0.45 * pulse), false, 2.5)
+	elif float(e.get("air", 99.0)) <= Outside.LOW:
+		draw_rect(r, Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
 		draw_rect(r, PALE if e.you else Color(1, 1, 1, 0.3), false, 1.5 if e.you else 1.0)
 	if hot:
@@ -1313,6 +1453,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.get("stuck", false):
 		_cross(Vector2(end - 4.0, r.position.y + 8.5), 3.0)
 		end -= 13.0
+	end = _draw_skills(e, end, r.position.y + 8.5, true)
 	var low := word if word != "" else where
 	var ww := f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, WARN if word != "" else Color(0.75, 0.86, 1.0))
@@ -1442,6 +1583,12 @@ func _sys_lines(g: Dictionary) -> Array:
 					how = "not enough parts to rebuild"
 					break
 		out.append([("%d of %d LOST: %s" % [g.gone, n, how]) if n > 1 else "LOST: " + how, BAD.lightened(0.3)])
+	if g.has("door"):
+		out.append(["Boarders broke this door" if g.door.broken else "BOARDERS ARE BREAKING THIS DOOR: %d s" % g.door.secs, BAD.lightened(0.3)])
+	if g.has("wall"):
+		out.append(["CRYSTAL WALL: nobody gets in for %d s, those inside can leave" % g.wall, PALE])
+	if g.has("shot"):
+		out.append(["SHOTS FIRED HERE", PALE])
 	if g.fires > 0:
 		out.append(["FIRE: go there, hold %s" % fix, BAD.lightened(0.3)])
 	if g.breaches > 0:
@@ -1487,11 +1634,15 @@ func _sys_lines(g: Dictionary) -> Array:
 func _crew_lines(e: Dictionary) -> Array:
 	var out := []
 	var where: String = e.where if e.where != "" else "somewhere aboard"
+	if e.foe and e.tile == null:
+		return [["Somewhere aboard, nobody sees them now", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)]]
 	var dk := _deck_word(e.tile)
 	if e.get("dead", false):
 		out.append(["Dead, in line: this ship's station takes nobody now" if e.get("stuck", false) else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
 		return out
-	if e.seat != "":
+	if e.has("air"):
+		out.append(["Outside in a suit, %d s of air left" % ceili(e.air), Color(1, 1, 1, 0.85) if e.air > Outside.LOW else Outside.AMBER])
+	elif e.seat != "":
 		out.append(["%s, %s" % [str(DesignLib.SEAT_NAMES.get(e.seat, e.seat.to_upper())), e.job], Color(1, 1, 1, 0.85)])
 	else:
 		out.append(["In the %s%s" % [where, ("  " + dk) if dk != "" else ""], Color(1, 1, 1, 0.85)])
@@ -1504,6 +1655,15 @@ func _crew_lines(e: Dictionary) -> Array:
 	else:
 		var hc := OK if e.hp >= 0.6 else (WARN if e.hp >= 0.3 else BAD.lightened(0.3))
 		out.append(["Health %d%%%s" % [roundi(e.hp * 100), "" if e.hp >= 0.6 else ": the MEDBAY heals"], hc])
+		var c: Dictionary = arena.crew.get(e.peer, {})
+		if c.has("skill"):
+			for w: String in Skill.WHAT:
+				var t := Skill.words(c, w)
+				if not e.you:
+					t = t.replace("you mend", "mends").replace("you hit", "hits").replace("you carry", "carries")
+				elif Skill.level(c, w) < Skill.TOP:
+					t += "   (%d%% of the way to %d)" % [floori(Skill.way(c, w) * 100.0), Skill.level(c, w) + 1]
+				out.append([t, Color(1, 1, 1, 0.85)])
 	return out
 
 
