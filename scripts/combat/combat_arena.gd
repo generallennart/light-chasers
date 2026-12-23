@@ -962,6 +962,11 @@ func _guard_hud_audit(fails: Array) -> void:
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
 			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100%   Gun power 80%   Reactor DOWN", 100.0) != "Reactor DOWN":
 		fails.append("ship card: line 2 does not give way to the deck words")
+	# The lines at the weapon bar ("OFF: Laser S", "need 3 more crew aboard")
+	# are pale: this yellow belongs to a team (vision 23 Dec).
+	for f in ["res://scripts/clarity/volley_bar.gd", "res://scripts/combat/pilot_hud.gd"]:
+		if FileAccess.get_file_as_string(f).contains("1.0, 0.93, 0.6"):
+			fails.append("%s writes in the yellow team's colour" % f)
 	# The pilot's stick never lies on words: a plate across the ring's top.
 	var plate_s := Rect2(-250, -70, 500, 40)
 	var on_plate := func(p: Vector2) -> bool: return plate_s.intersects(Rect2(p, Vector2.ZERO).grow(9.0))
