@@ -5557,6 +5557,8 @@ func _run_crew_test() -> void:
 		var hw_taken := func(q: Rect2) -> bool: return hcase > 0 and q.position.x > 680.0 or hcase > 1 and q.end.x < 600.0 or hcase > 2 and q.position.y > 380.0
 		if HitWords.place(hb, Vector2(140, 44), Vector2(1280, 720), hw_taken).intersects(hb):
 			fails.append("hit words: on the ship they are about (case %d)" % hcase)
+	if HitWords.place(hb, Vector2(140, 44), Vector2(1280, 720), func(_q: Rect2) -> bool: return false, false).end.x > 600.0:
+		fails.append("hit words: shots from the right, so the plate goes left")
 	var hr: Array = HitWords.put(HitWords.put([], "EMP · SYSTEMS OFF\nCREW STUNNED", Color.WHITE, 10.0), "CREW STUNNED", Color.WHITE, 10.5)
 	if hr.size() != 2 or HitWords.put(hr, "FIRE", Color.WHITE, 13.0).size() != 1:
 		fails.append("hit words: the same words once, old rows gone")
