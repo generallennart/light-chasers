@@ -82,7 +82,9 @@ static func _aabb(n: Node, xf: Transform3D) -> AABB:
 
 ## The match Core as it rides on a carrier's back. Stand-in until art's look.
 static func core_pack(team: int) -> Node3D:
-	return Art.prop("core", Clarity.hull(team))
+	var p := Art.prop("core", Clarity.hull(team))
+	p.position.y = 0.3   # between the shoulders
+	return p
 
 
 ## Carried at the chest with both hands (else in the right hand).

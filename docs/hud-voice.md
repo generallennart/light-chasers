@@ -338,3 +338,8 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Fighting drone (weapons, 23 Dec): one line under the weapon bar when nothing more urgent stands there
 - `FIGHTING DRONE: flies to Ranger`, `FIGHTING DRONE: attacks Ranger`, `FIGHTING DRONE: comes home`, `FIGHTING DRONE: waits, Ranger is over 600 m away`, `FIGHTING DRONE: waits: nobody locked, nobody has hit us`, `OFF, its bay has no power`. When the locked ship is too far and it takes another: `attacks Ranger  ·  Lancer is over 600 m away`. The line is pale: it tells, it asks for nothing.
 - An enemy drone near a gunner's sight gets brackets in its team's colour, `FIGHTING DRONE  60 %` or `GUARD DRONE  100 %` with a bar, and a ring where to shoot.
+
+## A friend's station (crew, vision 24 Dec)
+- At a station a friend holds: `F ask Cleo for GUN 1`, then `ASKED Cleo for GUN 1`. Away or designing: `F take GUN 1, Cleo is away`. F is a key cap.
+- The friend reads, never over the weapon bar or a danger plate: `Dan wants your station: F gives it to them`. Chip: `AWAY` / `DESIGNING`.
+- A stun during a take: `PAUSED: STUNNED. It goes on by itself, nothing is lost`.
