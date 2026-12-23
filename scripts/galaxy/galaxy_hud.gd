@@ -568,10 +568,15 @@ func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
 func _under_globe_room() -> float:
 	var vs := get_viewport_rect().size
 	var right := vs.x
-	var map_left := vs.x * 0.5 - minf(vs.x, vs.y) * 0.41 - 8.0
+	var map_left := map_left_edge(vs)
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
 		right = map_left
 	return right - Clarity.under_globe_x - 14.0
+
+
+## Where an open map (system or galaxy) begins on a screen this big.
+static func map_left_edge(vs: Vector2) -> float:
+	return vs.x * 0.5 - minf(vs.x, vs.y) * 0.41 - 8.0
 
 
 ## Too long for the room: the line breaks at a word.
@@ -742,7 +747,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
 			_ml(c, rr + 4, "METEOR FIELD", 12, mc)
 			if rr < 60.0:   # a small field is a mark: no name runs into it
-				_ml_used.append(Rect2(c - Vector2(rr, rr) * 0.85, Vector2(rr, rr) * 1.7))
+				_ml_used.append(Rect2(c - Vector2(rr + 4, rr + 4), Vector2(rr + 4, rr + 4) * 2.0))
 		if sys.has("tangle"):
 			# Hollows only: where throats lead cannot be drawn on a flat map.
 			for h in sys.tangle.hollows:
@@ -1181,8 +1186,24 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	return lines
 
 
+## A line a little too long for one row breaks into two even ones, never with
+## one word alone on the second (vision 23 Dec).
+func _two_even(t: String, w: float, size: int) -> String:
+	var width := func(x: String) -> float: return _font.get_string_size(x, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var all: float = width.call(t)
+	if t.contains("\n") or all <= w or all > w * 1.9:
+		return t
+	var words := t.split(" ")
+	for k in range(1, words.size()):
+		var a := " ".join(words.slice(0, k))
+		if width.call(a) >= all * 0.5:
+			return a.strip_edges() + "\n" + " ".join(words.slice(k)).strip_edges() if width.call(a) <= w else t
+	return t
+
+
 func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Color) -> void:
 	# Measure (wrapped) and draw.
+	lines = lines.map(func(l): return [_two_even(str(l[0]), w - 20.0, l[1]), l[1], l[2]])
 	var h := 12.0
 	var heights: Array = []
 	for l in lines:
@@ -1192,6 +1213,7 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 	h = minf(h, vs.y - at.y - 10.0)
 	draw_rect(Rect2(at, Vector2(w, h)), Color(0.02, 0.03, 0.06, 0.92))
 	draw_rect(Rect2(at, Vector2(4, h)), gc)
+	_ml_used.append(Rect2(at, Vector2(w, h)))   # map words keep off the card
 	var y := at.y + 8.0
 	for i in lines.size():
 		var l: Array = lines[i]
