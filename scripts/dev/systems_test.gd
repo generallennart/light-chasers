@@ -85,6 +85,49 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 		arena.avatar_pos[id] = was_at
 
 
+## A big ship's pilot scatters more, but never beyond the cap, and every bolt
+## stays inside the ring the pilot sees (vision 23 Dec: a Vanguard hit a still
+## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
+func _pilot_scatter() -> void:
+	var share := {}
+	for who in ["Vanguard", "Lancer", "Mallet", "Ranger"]:
+		for gap in [75.0, 150.0]:
+			var pr := await _pair(who, "Ranger", gap)
+			var a: Node = pr[0]
+			var b: Node = pr[1]
+			a.look_at(b.global_position)
+			a.force_update_transform()
+			var shots := 0
+			var hits := 0
+			var worst := 0.0
+			var wide: float = a.pilot_scatter()
+			arena._projectiles.clear()
+			var lines := []
+			for round_ in 4:
+				for i in a.types.size():
+					var def: Dictionary = Defs.MODULES[a.types[i]]
+					if a.seat_of[i] != "helm" or not def.has("weapon") or Defs.WEAPONS[def.weapon].has("kind") or Defs.WEAPONS[def.weapon].type == Defs.Dmg.ROCKET:
+						continue
+					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
+					lines.append(line)
+					for k in 40:
+						a._queued.append([0.0, i, line, a.helm_scatter()])
+				await _frames(1)
+				for id in arena._projectiles:
+					var p: Dictionary = arena._projectiles[id]
+					var go: Vector3 = (p.vel - a.velocity).normalized()
+					if p.owner != a.ship_id:
+						continue
+					shots += 1
+					worst = maxf(worst, lines.map(func(l): return go.angle_to(l)).min() - 0.0005)
+					if b.raycast_module(p.pos - go * 3.0, p.pos + go * gap * 1.6) >= 0:
+						hits += 1
+				arena._projectiles.clear()
+			share["%s %d" % [who, gap]] = 100.0 * hits / maxi(shots, 1)
+			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
+	_check(share["Vanguard 75"] > 75.0 and share["Vanguard 150"] < share["Ranger 150"] - 10.0, "a frigate's pilot hits close by, and still wants gunners farther out")
+
+
 func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
@@ -419,6 +462,8 @@ func _run() -> void:
 	for i in b.hp.size():
 		fair = fair and (b.hp[i] < full[i]) == open_.has(i)
 	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
+
+	await _pilot_scatter()
 
 	# --- Beam array: burns, heats, chain blows.
 	pr = await _pair("Prism", "Vanguard", 70.0)
