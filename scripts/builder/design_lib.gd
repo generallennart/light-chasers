@@ -77,7 +77,7 @@ const BIBLE := {
 
 ## Two-letter codes used by the text layouts in designs.gd.
 const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "command", "R": "reactor", "T": "thruster",
-	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
+	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "medbay_s",
 	"M": "medbay", "O": "pod", "N": "mining", "Q": "cargo", "Y": "scanner", "Z": "deep_scanner",
 	# Control rooms (crew thread, G answer 28): doors, cameras; big one also drones, scanners, linked guns, mining.
 	"@": "control", "$": "control_l",
@@ -189,14 +189,43 @@ static func normalize(d: Dictionary) -> Dictionary:
 	for c in out.get("cells", []):
 		var e: Array = [str(c[0]), int(c[1]), int(c[2]), int(c[3]), str(c[4]) if c.size() > 4 else "",
 			str(c[5]) if c.size() > 5 else "", int(c[6]) if c.size() > 6 else 0, bool(c[7]) if c.size() > 7 else false]
-		if Defs.MODULES.has(e[0]):
+		if Defs.MODULES.has(e[0]) or e[0] == OLD_CLONE:
 			cells.append(e)
+	cells = _swap_clone_bays(cells, out)
 	out.cells = cells
 	out.seats = seats_of(cells)
 	if not out.has("name") or str(out.name) == "":
 		out.name = "Unnamed"
 	out["class"] = class_of(cells)
 	return out
+
+
+## Clone bays are gone (G 17 Dec: the medbay is the respawn station). A saved
+## ship or code that still has one loads with a Medbay S in its place: the same
+## two cells, so nothing moves and no door breaks. With a medbay aboard it
+## becomes corridor. out.clone_swap says which, for the builder's one line.
+const OLD_CLONE := "clone"
+
+static func _swap_clone_bays(cells: Array, out: Dictionary) -> Array:
+	if not cells.any(func(c): return c[0] == OLD_CLONE):
+		return cells
+	var has_med := cells.any(func(c): return Defs.family(c[0]) == "medbay" and not c[7])
+	out["clone_swap"] = "hull" if has_med else "medbay_s"
+	var res := []
+	for c in cells:
+		if c[0] != OLD_CLONE:
+			res.append(c)
+		elif has_med:
+			res.append(["hull", c[1], c[2], c[3], "", "", 0, c[7]])
+			res.append(["hull", c[1] + (1 if c[6] % 2 == 1 else 0), c[2], c[3] + (0 if c[6] % 2 == 1 else 1), "", "", 0, c[7]])
+		else:
+			res.append(["medbay_s", c[1], c[2], c[3], "", "", c[6], c[7]])
+	return res
+
+
+## A part this game can load: its own, or an old one it swaps on loading.
+static func known_part(t: String) -> bool:
+	return Defs.MODULES.has(t) or t == OLD_CLONE
 
 
 ## Text layouts: {layer_y: [rows front to back]}, two characters per cell:
@@ -1031,10 +1060,17 @@ static func check(d: Dictionary) -> Dictionary:
 			if free == 0:
 				add.call("gun_buried", ADVICE, "GUN BURIED", "Gunner %s is buried: it needs an open side to shoot." % c[0], covered(c))
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
-	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
-		# True today, no promise (vision, QA r16): a medbay heals, it is not a
-		# respawn point yet; the line must not read as a bug once one is aboard.
-		add.call("no_clone", ADVICE, "NO RESPAWN ABOARD", "the medbay heals, crew come back at the base" if n.get("medbay", 0) > 0 else "Crew come back at the base.")
+	# G 17 Dec: leaving out the medbay is a builder warning, except on shuttles
+	# (their stats line says it instead, respawn_line).
+	match respawn_kind(d):
+		"none":
+			add.call("no_medbay", ADVICE, "NO MEDBAY", "Nobody can come back at this base.")
+		"cockpit":
+			if not class_of(cells) in ["Shuttle", CLASS_BELOW]:
+				var spot = medbay_spot(d.cells) if overlaps.is_empty() else null
+				add.call("no_medbay", ADVICE, "NO MEDBAY", "Crew come back at a CLONE COCKPIT: 1 min each in a fight, no healing, and it drains the cockpit.%s" % (
+					" Fix adds a Medbay S at the marked spot." if spot != null else ""),
+					covered(spot) if spot != null else [], {"part": "medbay_s", "at": Vector3i(spot[1], spot[2], spot[3]), "rot": spot[6]} if spot != null else {})
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0
@@ -1138,6 +1174,95 @@ static func must_haves(cells: Array, issues: Array) -> Array:
 		["Doors", not (kinds.has("no_door") or kinds.has("sealed")) and not cells.is_empty()],
 		["Attached", not kinds.has("loose") and not cells.is_empty()],
 	]
+
+
+## How crew come back on this ship: "medbay", "cockpit" (a CLONE COCKPIT: no
+## medbay built) or "none" (a base without one, or no cockpit yet: ""). Ghosts
+## are only planned, so they do not count (as Respawn.clone_cockpit).
+static func respawn_kind(d: Dictionary) -> String:
+	var built: Array = d.cells.filter(func(c): return not (c.size() > 7 and c[7]))
+	if built.any(func(c): return Defs.family(c[0]) == "medbay"):
+		return "medbay"
+	if class_of(built) == "Base":
+		return "none"
+	return "cockpit" if built.any(func(c): return c[0] in Defs.BRAINS) else ""
+
+
+## The same in one plain line for the stats ("" = nothing to say yet).
+static func respawn_line(d: Dictionary) -> String:
+	match respawn_kind(d):
+		"medbay": return "medbay, %d s each in a fight" % roundi(Defs.RESPAWN_QUEUE)
+		"cockpit": return "CLONE COCKPIT, 1 min each in a fight"
+		"none": return "none, no medbay"
+	return ""
+
+
+## Where a Medbay S fits (the NO MEDBAY Fix): two free cells or armour against
+## the ship, clear of exhausts and gun lines and not out at the bow, or else
+## two corridor cells crew can do without. Every room stays reachable. The
+## snuggest, then nearest to the cockpit. A design entry, or null.
+static func medbay_spot(cells: Array):
+	var lay := Doorways._layout(cells)
+	var at: Dictionary = lay[0]
+	var types: Array = lay[1]
+	if at.is_empty():
+		return null
+	var keep := {}
+	var brain = null
+	for c in cells:
+		if has_nozzle(c[0]):
+			for q in exhaust_cells(c):
+				keep[q] = true
+		if is_weapon(c[0]):
+			# Pilot guns shoot ahead, gunners' guns the way they face.
+			var ahead := Vector3i(0, 0, -1) if str(c[4]) == "helm" else Vector3i(arc_dir_of(c).round())
+			for q in covered(c):
+				for k in range(1, 30):
+					keep[q + ahead * k] = true
+		if c[0] in Defs.BRAINS and brain == null:
+			brain = Vector3i(c[1], c[2], c[3])
+	if brain == null:
+		return null
+	var free := func(q: Vector3i) -> bool:
+		return not keep.has(q) and (not at.has(q) or types[at[q]] in ["armor", "hull"])
+	var shut: int = Doorways.unreachable(cells, Doorways.every_spot(cells)).size()
+	var best = null
+	var best_score := INF
+	var tried := {}
+	for p in at:
+		if types[at[p]] == "armor":
+			continue
+		for dv in [Vector3i.ZERO, Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			for rot in 2:
+				var step := Vector3i(1, 0, 0) if rot == 1 else Vector3i(0, 0, 1)
+				for back in 2:
+					var a: Vector3i = p + dv - step * back
+					var e := ["medbay_s", a.x, a.y, a.z, "", "", rot, false]
+					if tried.has([a, rot]) or not free.call(a) or not free.call(a + step):
+						continue
+					tried[[a, rot]] = true
+					# Prefer a spot that touches much of the ship over one that
+					# sticks out, then one near the cockpit.
+					var touch := 0
+					for q in [a, a + step]:
+						for d2 in Doorways.SIX:
+							if at.has(q + d2) and types[at[q + d2]] != "armor":
+								touch += 1
+					var walks := [a, a + step].filter(func(q): return at.has(q) and types[at[q]] == "hull").size()
+					if walks == 1:
+						continue
+					var score := Vector3(a - brain).length() - 2.0 * touch + (6.0 if walks == 2 else 0.0) + (4.0 if a.z <= brain.z else 0.0)
+					if score >= best_score:
+						continue
+					# A door must fit: try it for real.
+					var after := cells.filter(func(c): return not (c[0] in ["armor", "hull"] and Vector3i(c[1], c[2], c[3]) in [a, a + step]))
+					after.append(e)
+					var lost: Array = Doorways.unreachable(after, Doorways.every_spot(after))
+					if lost.has(after.size() - 1) or (walks == 2 and lost.size() > shut):
+						continue
+					best_score = score
+					best = e
+	return best
 
 
 ## A good free cell for the first outer hatch: outside the hull, beside a
@@ -1360,7 +1485,7 @@ static func from_code_checked(code: String) -> Array:
 	if d.cells.size() == 0 or d.cells.size() > CODE_MAX_PARTS:
 		return [{}, "the ship has no parts" if d.cells.is_empty() else "the ship has too many parts"]
 	for c in d.cells:
-		if not (c is Array) or c.size() < 4 or not (c[0] is String) or not Defs.MODULES.has(c[0]):
+		if not (c is Array) or c.size() < 4 or not (c[0] is String) or not known_part(c[0]):
 			return [{}, "the ship has a part this game does not know"]
 		for k in [1, 2, 3]:
 			if not (c[k] is float or c[k] is int) or absf(float(c[k])) > 64.0:
@@ -1437,7 +1562,7 @@ static func read_code(text: String) -> Array:
 	for c in d.cells:
 		if not (c is Array) or c.size() < 4 or not (c[0] is String):
 			return [{}, "cut"]
-		if not Defs.MODULES.has(c[0]):
+		if not known_part(c[0]):
 			return [{}, "newer"]
 	d["name"] = str(d.get("name", "Unnamed"))
 	return [normalize(d), ""]

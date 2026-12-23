@@ -244,7 +244,7 @@ var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 
 
-const STRUCTURE_PARTS := ["hull", "armor", "cargo", "refinery", "dock", "yard", "clone", "medbay"]
+const STRUCTURE_PARTS := ["hull", "armor", "cargo", "refinery", "dock", "yard", "medbay", "medbay_s"]
 
 
 func setup(data: Dictionary) -> void:
@@ -388,7 +388,7 @@ func _build_visuals() -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = DesignLib.paint_tint(def.color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 		mat.vertex_color_use_as_albedo = true   # the model's panel shading
-		if Defs.family(types[i]) in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
+		if Defs.family(types[i]) in ["helm", "bridge", "command", "reactor", "shield", "thruster"]:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
 		_mats.append(mat)
@@ -597,7 +597,7 @@ func _flash_module(i: int) -> void:
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
 	var groups := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
-		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
+		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Medbay": ["medbay"]}
 	var out := []
 	for g in groups:
 		var total := 0
@@ -911,6 +911,8 @@ func set_module_hp(i: int, value: float) -> void:
 		ruin_shown[i] = 0
 	if value > 0.0 and ghost[i]:
 		ghost[i] = 0  # The crew built it.
+		if i < design.cells.size():
+			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:

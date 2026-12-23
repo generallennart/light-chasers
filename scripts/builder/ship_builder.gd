@@ -34,13 +34,13 @@ const CATEGORIES := [
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "hook", "tractor"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
-	["Crew & sensors", ["clone", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
+	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cockpit", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
+	"pd": "Point defence", "medbay_s": "Medbay S", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
@@ -70,7 +70,7 @@ const BEST_FOR := {
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts fires", "breachbomb": "tears breaches",
 	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "goes off with a bang", "ram": "ramming",
-	"clone": "respawn aboard", "medbay": "heals crew", "o2": "air for all rooms", "extinguisher": "fights fires",
+	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "repairs by itself", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
 	"refinery": "refines cargo", "dock": "rearm and repair", "yard": "prints ships",
@@ -181,8 +181,8 @@ const PART_HELP := {
 	"rocket_l": "One slow, tough, huge missile. Hard to shoot down, wrecks a whole area.",
 	"pd_l": "2 cells: longer reach, every burst hurts all missiles, pods and probes near it.",
 	"pd": "Shoots down rockets, bombs and boarding pods nearby.",
-	"clone": "Respawn point for dead crew.",
-	"medbay": "Heals crew standing in it.",
+	"medbay_s": "Dead crew wake here, and it heals crew standing in it, half as fast as a Medbay. Every ship but a shuttle wants one of the two.",
+	"medbay": "Dead crew wake here, and it heals crew standing in it. One medbay is enough: a second is a spare if the first is shot.",
 	"o2": "Makes air for every room while it works. Without one only the cockpit makes a little air, so breaches and fire choke the crew.",
 	"extinguisher": "Cabinet with a fire extinguisher: take it with {use}, then hold {fix} at a fire to put it out 3x faster.",
 	"hatch": "{door} opens it and the room's air vents to space. Starves a fire, chokes anyone inside.",
@@ -3884,7 +3884,7 @@ func _refresh_info_now() -> void:
 	_stats.text = "%.0f m long, %.0f m wide, %s, %s\nValue [b]%d[/b]   %s, %s%s\n%s" % [
 		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), st.value,
 		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
-		"", "\n".join(guns)]
+		("\nRespawn: " + DesignLib.respawn_line(d)) if DesignLib.respawn_line(d) != "" else "", "\n".join(guns)]
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
@@ -4712,7 +4712,7 @@ const HUES := {
 	"drive": Color("e69f00"),     # orange: thrusters, boosters, jump drives
 	"defence": Color("a58cff"),   # violet: shields, point defence
 	"weapon": Color("ff6f9c"),    # reddish pink: guns, boarding
-	"crew": Color("2ec4a0"),      # bluish green: medbay, clone, O2, extinguisher
+	"crew": Color("2ec4a0"),      # bluish green: medbay, O2, extinguisher
 	"sensor": Color("e8eef5"),    # white: scanners
 	"cargo": Color("c49a6c"),     # tan: storage, mining, industry
 	"other": Color("9aa6b8"),
@@ -4725,7 +4725,7 @@ static func job_of(t: String) -> String:
 	if f in ["thruster", "booster", "jump"] or t in ["jump", "jump_l"]: return "drive"
 	if f in ["shield", "pd", "ward"]: return "defence"
 	if DesignLib.is_weapon(t) or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
-	if f in ["medbay", "clone", "o2", "extinguisher"] or t in ["medbay", "clone", "o2", "extinguisher"]: return "crew"
+	if f in ["medbay", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
 	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "factory", "yard", "dock"] or t == "cargo": return "cargo"
 	return "other"
@@ -5166,7 +5166,12 @@ func _load(n: String) -> void:
 	_load_pick.selected = names.find(n)
 	_rebuild()
 	_mark_saved()
-	_say("Loaded %s." % n)
+	_say(_clone_line(d) if d.has("clone_swap") else "Loaded %s." % n)
+
+
+## Once, when a ship saved with a clone bay opens (the part is gone).
+func _clone_line(d: Dictionary) -> String:
+	return "Clone bays are gone: %s has %s in its place." % [d.name, "corridor" if d.clone_swap == "hull" else "a Medbay S"]
 
 
 ## The design list shows the new, unsaved ship instead of the last preset
@@ -5342,7 +5347,7 @@ func _paste_design(d: Dictionary) -> void:
 	_unsaved_pick()
 	_saved_code = ""   # not in your designs yet
 	_rebuild()
-	_say("Pasted %s. Save it to keep it." % d.name)
+	_say(_clone_line(d) if d.has("clone_swap") else "Pasted %s. Save it to keep it." % d.name)
 
 
 ## TEST FLIGHT. Nothing is ever blocked (G: warn only), but serious
@@ -5469,6 +5474,17 @@ func _screenshot(path: String) -> void:
 		if a == "--ask-fly":
 			# Dev shots: press TEST FLIGHT (the problems dialog when there are any).
 			(func(): await get_tree().process_frame; _refresh_info_now(); _test()).call_deferred()
+		if a == "--fix-medbay":
+			# Dev shots: press Fix on NO MEDBAY.
+			_refresh_info_now()
+			for j in _issues.size():
+				if _issues[j].kind == "no_medbay":
+					_fix_issue(j)
+					break
+		if a.begins_with("--scroll-sheet="):
+			for n in 3:
+				await get_tree().process_frame
+			_rscroll.scroll_vertical = int(a.trim_prefix("--scroll-sheet="))
 		if a == "--fix-stops":
 			# Dev shots: press Fix on every must-fix line that has one.
 			for n in 6:
@@ -5728,9 +5744,81 @@ func _selftest() -> void:
 	_selftest_twins(fails)
 	_selftest_run3(fails)
 	await _selftest_run5(fails)
+	_selftest_respawn(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+
+
+## Respawn stations (G 17 Dec): the clone bay is gone, old ships still load
+## whole, and NO MEDBAY speaks up on ships that should have one, only there.
+func _selftest_respawn(fails: Array) -> void:
+	for t in Defs.MODULES:
+		if t == "clone" or "clone" in _pname(t).to_lower():
+			fails.append("the parts list still has a clone bay: %s" % t)
+	if DesignLib.footprint("medbay_s") != Vector3i(1, 1, 2):
+		fails.append("Medbay S is not 1x2: old clone bays no longer fit it")
+	# An old ship: the same Wasp with its Medbay S called a clone bay again.
+	for turned in [false, true]:
+		var now: Dictionary = DesignLib.get_design("Ranger" if turned else "Wasp")
+		var doors_now: Array = Doorways.of_design(now)
+		now["doors"] = Doorways.to_list(doors_now)
+		var old := now.duplicate(true)
+		for c in old.cells:
+			if c[0] == "medbay_s":
+				c[0] = "clone"
+		var got := DesignLib.read_code(DesignLib.to_code(old))
+		if got[1] != "" or got[0].get("clone_swap", "") != "medbay_s":
+			fails.append("a code with a clone bay came back as '%s', swap '%s'" % [got[1], got[0].get("clone_swap", "")])
+		elif got[0].cells != now.cells or Doorways.of_design(got[0]) != doors_now:
+			fails.append("a clone bay did not become a Medbay S in the same place")
+		if DesignLib.from_code_checked(DesignLib.to_code(old))[1] != "":
+			fails.append("a host refuses a ship with a clone bay: %s" % DesignLib.from_code_checked(DesignLib.to_code(old))[1])
+		# The same with a medbay aboard: corridor, and nothing falls off.
+		old.cells.append(["medbay", 0, 0, 40, "", "", 0, false])
+		var cor := DesignLib.normalize(old)
+		if cor.get("clone_swap", "") != "hull" or cor.cells.any(func(c): return c[0] in ["clone", "medbay_s"]) \
+				or DesignLib.owners(cor.cells).size() != DesignLib.owners(now.cells).size() + 4:
+			fails.append("a clone bay beside a medbay did not become corridor")
+	# The CHECKS line.
+	var tag := func(d: Dictionary) -> Dictionary:
+		for it in DesignLib.check(d).issues:
+			if it.kind == "no_medbay":
+				return it
+		return {}
+	for dn in DesignLib.names():
+		if not DesignLib.is_preset(dn):
+			continue
+		var d := DesignLib.get_design(dn)
+		var want: bool = DesignLib.respawn_kind(d) != "medbay" and not DesignLib.class_of(d.cells) in ["Shuttle", DesignLib.CLASS_BELOW]
+		if want == (tag.call(d) as Dictionary).is_empty():
+			fails.append("%s: NO MEDBAY %s" % [dn, "missing" if want else "on a ship that needs none"])
+	var gd := DesignLib.get_design("Ranger")
+	for c in gd.cells:
+		if Defs.family(c[0]) == "medbay":
+			c[7] = true
+	if (tag.call(gd) as Dictionary).is_empty():
+		fails.append("a medbay that is only a ghost silences NO MEDBAY")
+	# Its Fix clears it, brings no new must-fix, with Auto doors on or off.
+	for ad in [true, false]:
+		for dn in ["Lancer", "Mallet"]:
+			_apply_design(DesignLib.get_design(dn))
+			var was := auto_doors
+			auto_doors = ad
+			_refresh_info_now()
+			var at := -1
+			for i in _issues.size():
+				if _issues[i].kind == "no_medbay":
+					at = i
+			if at < 0 or _issues[at].fix.is_empty():
+				fails.append("%s: NO MEDBAY has no Fix" % dn)
+			else:
+				_fix_issue(at)
+				for it in _issues:
+					if it.kind == "no_medbay" or it.sev == DesignLib.STOP:
+						fails.append("%s after the Medbay S Fix (auto doors %s): %s %s" % [dn, ad, it.tag, it.text])
+			auto_doors = was
+	_new()
 
 
 ## ONE RULE FOR EVERY CELL: a click (mirror on) never takes out a part of
@@ -6006,14 +6094,8 @@ func _selftest_run5(fails: Array) -> void:
 
 
 ## QA r16 (vision): Doors mode lights the walls that take a door, or says in
-## one line why none does; NO RESPAWN ABOARD never reads as a bug once a
-## medbay is aboard.
+## one line why none does.
 func _selftest_r16(fails: Array) -> void:
-	var rd: Dictionary = DesignLib.get_design("Ranger").duplicate(true)
-	rd.cells.append(["medbay", 0, 0, 30, "", "", 0, false])
-	for it in DesignLib.check(rd).issues:
-		if it.tag == "NO RESPAWN ABOARD" and not str(it.text).contains("the medbay heals"):
-			fails.append("NO RESPAWN ABOARD with a medbay aboard reads: %s" % it.text)
 	_apply_design(DesignLib.get_design("Ranger"))
 	_set_layer(0)
 	door_mode = true
@@ -7096,9 +7178,19 @@ func _fix_issue(i: int) -> void:
 		_say("Added %s: crew can walk in now." % _count(it.fix.doors.size(), "door"))
 	elif it.fix.has("part"):
 		var spots: Array = [it.fix.at] + it.fix.get("also", [])
+		var med: bool = Defs.family(str(it.fix.part)) == "medbay"
 		for q in spots:
-			_do_op({"op": "place", "at": q, "e": [str(it.fix.part), "", "", 0, false]})
-		if it.fix.part == "hatch":
+			if med:   # corridor and armour placed by hand give way (the skin does by itself)
+				for u in DesignLib.covered([it.fix.part, q.x, q.y, q.z, "", "", int(it.fix.get("rot", 0))]):
+					if cells.has(u) and cells[u][0] in ["armor", "hull"] and not _auto.has(u):
+						_do_op({"op": "remove", "at": u})
+			_do_op({"op": "place", "at": q, "e": [str(it.fix.part), "", "", int(it.fix.get("rot", 0)), false]})
+		if med:
+			_reskin()
+			_redoor()
+			_medbay_doors()
+			_say("Added a Medbay S: your crew come back here, and it heals them.")
+		elif it.fix.part == "hatch":
 			var pn := _pname(str(it.fix.part)).to_lower()
 			_say("Added %s %s on the hull, where crew can reach it." % ["an" if pn.substr(0, 1) in ["a", "e", "i", "o", "u"] else "a", pn])
 		else:
@@ -7107,6 +7199,18 @@ func _fix_issue(i: int) -> void:
 	_reskin()
 	_rebuild()
 	_refresh_info_now()
+
+
+## With Auto doors off a new medbay would be shut, or shut off a room behind
+## the corridor it took: the Fix adds the doors that are missing.
+func _medbay_doors() -> void:
+	var d := _design()
+	var have: Array = Doorways.of_design(d)
+	if Doorways.unreachable(d.cells, have).is_empty():
+		return
+	for k in Doorways.complete(d.cells, have):
+		if not have.has(k):
+			_do_op({"op": "door", "k": k, "on": true})
 
 
 ## Must-have strip above the checks: a tick or a cross per thing every ship

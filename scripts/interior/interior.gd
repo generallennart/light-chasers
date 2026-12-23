@@ -725,7 +725,7 @@ static func module_label(type: String) -> String:
 		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
 		return Clarity.part_name(type).to_upper()
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
-		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
+		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
 		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
@@ -1611,7 +1611,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
 	var fam := Defs.family(type)
-	if fam in ["thruster", "helm", "bridge", "command", "clone", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1:
+	if fam in ["thruster", "helm", "bridge", "command", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1:
 		var top := _top_of_biggest(node)
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))

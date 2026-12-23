@@ -877,14 +877,23 @@ func seat_taken(ship_id: int, seat: String) -> bool:
 	return false
 
 
+## The first working medbay of a ship or base, -1 = none.
+func _station_part(s: Node) -> int:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0 and not s.ghost[i]:
+			return i
+	return -1
+
+
 func _seat_anywhere(peer: int) -> bool:
 	var team: int = crew[peer].team
 	# Economy (G): respawn in the base; from there the player picks a spare
 	# ship or joins a teammate's crew (shipyard panel, Y).
 	if economy:
 		for b in economy.team_bases(team):
-			if b.count_alive("clone") > 0:
-				var bc: Vector3i = b.cells[b.types.find("clone")]
+			var bm := _station_part(b)
+			if bm >= 0:
+				var bc: Vector3i = b.cells[bm]
 				_put_on_foot(peer, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, Vector3i(bc))))
 				return true
 	# Your own ship (same fleet slot) first, so a respawn never swaps your class silently.
@@ -901,14 +910,15 @@ func _seat_anywhere(peer: int) -> bool:
 					and not (seat_rank == "helm" and not s.has_family("thruster")):  # base guns are manned by walking there; nobody pilots a base
 				_put_in_seat(peer, id, seat_rank)
 				return true
-	# All seats taken: wake up inside, at the first friendly clone bay.
+	# All seats taken: wake up inside, at the first friendly medbay.
 	for id in _sorted_ship_ids():
 		var s = ships[id]
-		if s.team == team and s.alive and s.count_alive("clone") > 0:
-			var c: Vector3i = s.cells[s.types.find("clone")]
+		var sm := _station_part(s)
+		if s.team == team and s.alive and sm >= 0:
+			var c: Vector3i = s.cells[sm]
 			_put_on_foot(peer, id, Interior.tile_center(Interior.nearest_walkable(s, Vector3i(c))))
 			return true
-	# No clone bay either (one-seat shuttles): aboard your own ship on foot
+	# No medbay either (one-seat shuttles): aboard your own ship on foot
 	# all the same (G: an extra player is never a downside).
 	for id in order:
 		var s = ships[id]
@@ -1441,9 +1451,9 @@ func _hurt_crew_inside(delta: float) -> void:
 			changed = true
 			continue
 		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
-		var med := _medbay_at(ships[c.walk], avatar_pos[peer][1])
-		if med and ships[c.walk].team == c.team and c.hp < Defs.CREW_HP:
-			c.hp = minf(Defs.CREW_HP, c.hp + Defs.MEDBAY_HEAL * delta)
+		var heal := _medbay_heal_at(ships[c.walk], avatar_pos[peer][1])
+		if heal > 0.0 and ships[c.walk].team == c.team and c.hp < Defs.CREW_HP:
+			c.hp = minf(Defs.CREW_HP, c.hp + heal * delta)
 			changed = true
 		if dmg > 0.0 and not c.get("covered", false):
 			c.hp -= dmg * delta
@@ -1459,11 +1469,13 @@ func _hurt_crew_inside(delta: float) -> void:
 		_sync_crew.rpc(crew)
 
 
-func _medbay_at(s: Node, local: Vector3) -> bool:
+## Crew HP per second a working medbay heals at this spot (0 = none here).
+func _medbay_heal_at(s: Node, local: Vector3) -> float:
+	var best := 0.0
 	for i in Interior.tiles(s).get(Interior.tile_of(local), []):
-		if s.types[i] == "medbay" and s.hp[i] > 0.0:
-			return true
-	return false
+		if s.hp[i] > 0.0:
+			best = maxf(best, float(Defs.MODULES[s.types[i]].get("heal", 0.0)))
+	return best
 
 
 # --- Boarding pods ------------------------------------------------------------------
@@ -4869,6 +4881,13 @@ func _run_crew_test() -> void:
 	_hurt_crew_inside(1.0)
 	if crew[1].hp <= 40.0:
 		fails.append("medbay did not heal")
+	var big := float(crew[1].hp) - 40.0
+	own.types[mb] = "medbay_s"
+	crew[1].hp = 40.0
+	_hurt_crew_inside(1.0)
+	if crew[1].hp <= 40.0 or crew[1].hp - 40.0 >= big:
+		fails.append("Medbay S heals %.1f, a Medbay %.1f: want some, but less" % [crew[1].hp - 40.0, big])
+	own.types[mb] = "medbay"
 	# Seats are walked to (G): F only mans the station you stand at.
 	var far := Interior.tile_center(Interior.seat_tile(own, "helm"))
 	var gseat := ""
