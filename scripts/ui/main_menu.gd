@@ -1074,6 +1074,10 @@ func _handle_command_line() -> void:
 			var gt = load("res://scripts/dev/galaxies_test.gd").new()
 			set_meta("galaxies_test", gt)   # keeps it alive while it waits
 			gt.run(self, a.trim_prefix("--galaxies-test").trim_prefix("="))
+		elif a.begins_with("--system-editor-test"):   # [=FOLDER for stills]
+			var et = load("res://scripts/dev/system_editor_test.gd").new()
+			set_meta("system_editor_test", et)
+			et.run(self, a.trim_prefix("--system-editor-test").trim_prefix("="))
 		elif a.begins_with("--galaxy-code=") or a.begins_with("--galaxy-file="):
 			# A saved galaxy: --galaxy-code=LCG1:... or --galaxy-file=TITLE
 			var got := GalaxyLib.from_code(a.trim_prefix("--galaxy-code=")) if a.begins_with("--galaxy-code=") else GalaxyLib.load_named(a.trim_prefix("--galaxy-file="))

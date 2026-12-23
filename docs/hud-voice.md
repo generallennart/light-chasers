@@ -248,3 +248,12 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Match news (Core, TEAM OUT, prints, refusals) stand beside it in yellow, one after the other.
 - TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
 - `designing` in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
+
+## Inside a star system (Galaxies screen, CHANGE INSIDE)
+- Button `CHANGE INSIDE` under the system's picture (a double-click on the system does the same); tangled space: `Knotted space can't be changed inside.`
+- First time, once: `Drag a piece to move it, turn the wheel to size it. You never set a height: regions always fill the whole disc.` After that: `Click a piece to take it. Wheel over empty space: nearer. Middle-drag: move the view.`
+- Beside the mouse: the piece's name, what it does to a ship, what the hands can do. A piece in hand shows only the last line, the left panel has the rest. Region names are the world's own (PhenomenaArt.region_name): `Hides ships past 600 m.` / `Slows you, and its grit hurts.` / `Drains shields.` / `Cruise crawls in it. The gaps are the fast way.`
+- Left panel: `IN YOUR HAND`, `HOW LONG` (Ring, Half, Quarter), `HOW THICK`, `MADE OF`, `Open a gap`, `Remove it`; with empty hands `ADD A REGION  1 of 3`. A home adds `THIS IS A HOME: All homes share their clouds: change one and every home follows.`
+- Checks: `NO WAY OUT` (stops PLAY), `NO WAY IN`, `LONG WAY IN` (the way is dashed on the map), `REGION TOO SMALL` / `TOO BIG` (the dotted ring is where it counts), `TOO CLOSE TO THE STAR`, `ON TOP OF EACH OTHER`. Nothing wrong: `✓ Every way is open, nothing burns.`
+- Fix says what it did: `Opened a gap on the straight way. Every home follows. Ctrl+Z takes it back.` None found: `No small change helps here. Move or remove a piece by hand.`
+- Galaxies screen: `STOP: nobody can leave the home Quul. Pick it, then CHANGE INSIDE.`

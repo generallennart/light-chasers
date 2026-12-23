@@ -26,6 +26,7 @@ var pic_keys := []            # what each picture shows (a changed system's old 
 var status := ""
 var map: Control
 var ask: AskBox
+var inside: SystemEditor       # open over this screen: one system from within
 var name_edit: LineEdit
 var buttons := {}             # id -> Button, for the scripted test
 var type_rows := {}           # type -> Button
@@ -104,6 +105,18 @@ func redo() -> void:
 	_step(_redo, _undo, "Done again")
 
 
+## One system from within: its regions, worlds, gates and ore.
+func open_inside() -> void:
+	if not ready_pics() or is_instance_valid(inside) or str(recipe.systems[picked].type) == "tangle":
+		return
+	inside = SystemEditor.new(self, picked)
+	inside.closed.connect(func():
+		inside = null
+		status = ""
+		_changed())
+	add_child(inside)
+
+
 func _step(from: Array, to: Array, said: String) -> void:
 	if from.is_empty():
 		return
@@ -172,6 +185,9 @@ func save() -> bool:
 func problem() -> String:
 	var off: Array = GalaxyLib.cut_off(recipe)[0]
 	if off.is_empty():
+		for i in recipe.systems.size():
+			if _pic(i).get("stop", false):
+				return "STOP: nobody can leave the home %s. Pick it, then CHANGE INSIDE." % recipe.systems[i].name
 		return ""
 	return "STOP: no lane leads to %s. Drag from one system to another." % ", ".join(off.map(func(i): return str(recipe.systems[i].name)))
 
@@ -213,20 +229,20 @@ func _on_play() -> void:
 func _key(i: int) -> String:
 	var s: Dictionary = recipe.systems[i]
 	var home := func(k: int) -> bool: return recipe.homes.any(func(h): return int(h) == k)
-	var out := "%s|%d|%s" % [s.type, s.seed, recipe.lanes.filter(func(l): return i in [int(l[0]), int(l[1])])]
+	var out := "%s|%d|%s|%s|%s" % [s.type, s.seed, s.get("regions", ""), s.get("places", ""), recipe.lanes.filter(func(l): return i in [int(l[0]), int(l[1])])]
 	if home.call(i):   # the homes share one region, laid for all of them
 		for k in recipe.systems.size():
 			if home.call(k):
 				out += "|%d %s %d" % [k, recipe.systems[k].type, recipe.systems[k].seed]
-		out += "|%s|%d" % [recipe.lanes, recipe.home_seed]
+		out += "|%s|%d|%s" % [recipe.lanes, recipe.home_seed, recipe.get("home_regions", "")]
 	return out
 
 
 func _changed() -> void:
 	picked = clampi(picked, 0, recipe.systems.size() - 1)
 	_refresh()
-	if not is_inside_tree():
-		return
+	if not is_inside_tree() or is_instance_valid(inside):
+		return   # (the editor draws its own; the pictures follow when it closes)
 	if _busy:
 		_again = true
 		return
@@ -256,7 +272,7 @@ static func _make(r: Dictionary) -> Array:
 		var R := Gen.radius_of(s)
 		var st := Gen.star_of(s)
 		var flat := func(p: Vector3) -> Vector2: return Vector2(p.x, p.z) / R
-		out.append({"image": im, "extra": str(s.get("cool_extra", "")), "cool": str(s.get("cool", "")), "kind": str(st.kind),
+		out.append({"image": im, "stop": not s.homes.is_empty() and SystemCheck.marks(s).any(func(m): return m.stop), "extra": str(s.get("cool_extra", "")), "cool": str(s.get("cool", "")), "kind": str(st.kind),
 			"star": float(st.r) / R, "heat": float(st.heat) / R,
 			"worlds": s.planets.map(func(p): return [flat.call(Gen.planet_pos(p, 0.0)), float(p[1]) / R]),
 			"gates": s.jumps.values().map(flat), "outposts": s.get("outposts", {}).values().map(flat)})
@@ -451,6 +467,9 @@ func _map_input(e: InputEvent) -> void:
 					_say("%s: ROLL ALL %s" % [recipe.systems[h[1]].name, "leaves it alone" if kept.has(h[1]) else "changes it again"])
 				"system":
 					picked = h[1]
+					if e.double_click:
+						open_inside()
+						return
 					_drag_from = h[1]
 					_refresh()
 				_:
@@ -469,7 +488,7 @@ func _map_input(e: InputEvent) -> void:
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
-	if not e.pressed or ask.visible:
+	if not e.pressed or ask.visible or is_instance_valid(inside):
 		return
 	if e.keycode == KEY_ESCAPE:
 		leave()
@@ -634,6 +653,7 @@ func _build() -> void:
 		_picture(_sys_pic, _sys_pic.size * 0.5, 94.0, picked)
 		_sys_pic.draw_arc(_sys_pic.size * 0.5, 94.0, 0, TAU, 64, Color(0.6, 0.8, 1.0, 0.5), 1.5, true))
 	right.add_child(_sys_pic)
+	_button(right, "inside", "CHANGE INSIDE", open_inside, "", GOLD, 17)
 	_sys_line = _label(right, "", 16, Color.WHITE)
 	_sys_note = _label(right, "", 14)
 	_sys_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -725,7 +745,7 @@ func _refresh() -> void:
 	var stop := problem()
 	_status_l.text = stop if stop != "" else (status if status != "" else "Click a system to change it. Drag from one to another for a lane.")
 	_status_l.add_theme_color_override("font_color", STOP if stop != "" else Color(0.86, 0.9, 1.0))
-	_fix.visible = stop != ""
+	_fix.visible = stop != "" and not GalaxyLib.cut_off(recipe)[0].is_empty()
 	buttons.play.disabled = stop != ""
 	buttons.undo.disabled = _undo.is_empty()
 	buttons.redo.disabled = _redo.is_empty()
@@ -739,6 +759,9 @@ func _refresh() -> void:
 		_sys_name.text = str(s.name)
 	_sys_line.text = "%s  ·  danger %d of 5" % [t.name, ST.hostility(s.type)]
 	_sys_note.text = str(t.tldr)
+	var knot := str(s.type) == "tangle"
+	buttons.inside.disabled = knot or not ready_pics()
+	buttons.inside.tooltip_text = "Knotted space can't be changed inside." if knot else "Move and size its clouds, worlds, gates and ore. Double-click the system does the same."
 	var home: bool = recipe.homes.any(func(h): return int(h) == picked)
 	for c in _starts.get_children():
 		_starts.remove_child(c)
