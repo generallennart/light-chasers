@@ -1011,7 +1011,7 @@ func phase_travel(secs: float) -> void:
 			continue
 		# Hold Shift to cruise while far from the jump point (v0.15: Shift
 		# cruises, Space only jumps).
-		var want_cruise: bool = d_jp > maxf(3000.0, ship().velocity.length() * 16.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
+		var want_cruise: bool = d_jp > maxf(900.0, ship().velocity.length() * 3.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
 		if ship().jump_charge > 0.0 and not (at_gate and d_jp < gx.JUMP_RANGE):
 			qa("unwanted_jump_charge", {"here": here, "to": r[0], "charge": snappedf(ship().jump_charge, 0.01)})
 			await tap(KEY_SPACE)
@@ -1240,9 +1240,12 @@ func phase_core(secs: float) -> void:
 			_core_last = st
 			# "dropped" = the vault broke, "carried_by_me" = the Core is taken
 			# (vision R19: both timed from the first shot).
-			qa("core_state", {"state": st, "sys": c.get("sys", -1), "countdown": roundi(float(c.get("countdown", 0.0))),
+			qa("core_state", {"state": st, "carrier": arena.ships[c.carrier].display_name() if arena.ships.has(c.get("carrier", 0)) else "", "sys": c.get("sys", -1), "countdown": roundi(float(c.get("countdown", 0.0))),
 				"since_first_shot": snappedf(now_s() - _core_shot_t, 0.1) if _core_shot_t >= 0.0 else -1.0})
 			await shot("core_" + st)
+			if st == "carried":
+				await wait(2.0)
+				await shot("core_carried_2s")
 		var here: int = gx.system_of(ship().global_position)
 		match st:
 			"home", "captured":
@@ -1343,7 +1346,7 @@ func cruise_toward(p: Vector3) -> float:
 	var d := steer_to(wp)
 	if dust_guard():
 		return d
-	var want: bool = ship().global_position.distance_to(p) > maxf(3000.0, ship().velocity.length() * 16.0) \
+	var want: bool = ship().global_position.distance_to(p) > maxf(900.0, ship().velocity.length() * 3.0) \
 		and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
 	if want != _cruising:
 		_cruising = want
@@ -1736,6 +1739,9 @@ func scene_botcore() -> void:
 	var eb = _base_of(et)
 	var es: int = eb.system
 	var out: Vector3 = (gx.jump_point(es, gx.system(es).links[0]) - eb.global_position).normalized()
+	# The raid orders of minute 12 on, with this ship alone as the raid fleet.
+	Net.settings["bot_raid_minute"] = 0.0
+	Net.settings["bot_raid_value"] = 1.0
 	var id: int = arena.spawn_design(my_team, "Vanguard", eb.global_position + out * (eb.radius + 1000.0), atan2(out.x, out.z), 0, DesignLib.get_design("Vanguard"), es)
 	await wait(1.0)
 	stock_ship(arena.ships[id])
@@ -1750,11 +1756,105 @@ func scene_botcore() -> void:
 			st = str(c.state)
 			last = now_s()
 			var v: int = mr.vault_index(b) if b else -1
-			qa("botcore", {"core": st, "secs": roundi(now_s() - t0), "alive": s != null and s.alive, "hp": _hp_frac(s) if s else 0.0, "base": _hp_frac(b) if b else 0.0,
+			qa("botcore", {"core": st, "goal": str(mr._bot_state.get(id, {}).get("goal", "")), "carrier": arena.ships[c.carrier].display_name() if arena.ships.has(c.get("carrier", 0)) else "", "secs": roundi(now_s() - t0), "alive": s != null and s.alive, "hp": _hp_frac(s) if s else 0.0, "base": _hp_frac(b) if b else 0.0,
 				"vault": roundi(b.hp[v]) if v >= 0 else -1, "d": roundi(s.global_position.distance_to(b.global_position)) if s and b else -1, "sys": s.system if s else -1})
 		if s == null or not s.alive:
 			break
 		await wait(0.5)
+
+
+## Mines one ore rock on a galaxy map from the first cut to empty (vision,
+## R19): do the drawn rock, its marks and what the ship bumps into agree?
+func scene_mine() -> void:
+	var gx = arena.galaxy
+	var ec = arena.economy
+	var sys: int = _base_of(me().get("team", 0)).system
+	var pick := -1
+	var best := INF
+	for i in ec.rock_info.size():
+		if not ec.asteroids.minable(i) or int(ec.rock_info[i].get("system", -1)) != sys:
+			continue
+		var r: float = arena.rocks[i][1]
+		if ec.rock_info[i].material == "ferrite" and absf(r - 12.0) < best:
+			best = absf(r - 12.0)
+			pick = i
+	if pick < 0:
+		qa("mine", {"note": "no rock"})
+		return
+	var c: Vector3 = arena.rocks[pick][0]
+	var r0: float = arena.rocks[pick][1]
+	var dir: Vector3 = (gx.to_world(sys, Vector3.ZERO) - c).normalized()   # the sunny side
+	var at: Vector3 = c + dir * (r0 + 45.0)
+	await scene_ship("Gleaner", sys, at - gx.system(sys).offset, c - gx.system(sys).offset)
+	var node = arena.rock_nodes[pick]
+	qa("mine_rock", {"i": pick, "r": snappedf(r0, 0.1), "ore": roundi(ec.rock_info[pick].amount), "drawn": _drawn_r(pick, dir), "ship_r": ship().radius})
+	await shot("mine_before")
+	if ec.mining_off.has(ship().ship_id):
+		await tap(KEY_N)
+	var t0 := now_s()
+	var last_left := -1
+	var last_shot := -99.0
+	while now_s() - t0 < qa_secs and ship() != null and float(ec.rock_info[pick].amount) > 0.0:
+		steer_to(arena.rocks[pick][0])
+		var m: Dictionary = ec.asteroids.model(pick)
+		if m.left != last_left and (last_left < 0 or last_left - m.left >= 4):
+			last_left = m.left
+			qa("mine", {"left": m.left, "ore_left": m.ore_left, "secs": roundi(now_s() - t0), "bump_r": snappedf(arena.rocks[pick][1], 0.1), "drawn": _drawn_r(pick, dir), "hold": roundi(Storage.current.count(ship(), Items.ore("ferrite")))})
+			if now_s() - last_shot > 6.0:
+				last_shot = now_s()
+				await shot("mine")
+		if Storage.current.room_for(ship(), Items.ore("ferrite")) < 1.0:
+			qa("mine_hold_full", {"secs": roundi(now_s() - t0)})
+			await shot("mine_full")
+			Storage.current.take(ship(), Items.ore("ferrite"), 9999.0)
+		await get_tree().physics_frame
+	qa("mine_empty", {"secs": roundi(now_s() - t0), "left": ec.asteroids.model(pick).left, "bump_r": snappedf(arena.rocks[pick][1], 0.1), "drawn": _drawn_r(pick, dir), "ore": ec.rock_info[pick].amount, "studs": node != null and node.visible})
+	await shot("mine_empty")
+	# Fly into what is left: where does the ship stop?
+	key(KEY_W, true)
+	var near := INF
+	var t1 := now_s()
+	while now_s() - t1 < 40.0 and ship() != null:
+		steer_to(arena.rocks[pick][0])
+		var d: float = ship().global_position.distance_to(arena.rocks[pick][0])
+		if d < near - 0.05:
+			near = d
+		elif now_s() - t1 > 8.0 and d > near + 1.0:
+			break
+		await get_tree().physics_frame
+	key(KEY_W, false)
+	qa("mine_bump", {"closest": snappedf(near, 0.1), "bump_r": snappedf(arena.rocks[pick][1], 0.1), "ship_r": ship().radius if ship() else -1.0, "drawn": _drawn_r(pick, dir)})
+	await shot("mine_bump")
+
+
+## How far the drawn rock reaches from its middle: [towards `dir`, furthest].
+func _drawn_r(i: int, dir: Vector3) -> Array:
+	var ast = arena.economy.asteroids
+	if ast._views.has(i):
+		var m: Dictionary = ast.model(i)
+		var side := 0.0
+		var far := 0.0
+		for j in m.pts.size():
+			if m.alive[j] == 1:
+				var p: Vector3 = m.pts[j]
+				far = maxf(far, p.length() + m.c * 0.6)
+				var al := p.dot(dir)
+				if al > 0.0 and (p - dir * al).length() < m.c:
+					side = maxf(side, al + m.c * 0.6)
+		return [snappedf(side, 0.1), snappedf(far, 0.1)]
+	var node: Node3D = arena.rock_nodes[i]
+	var best := 0.0
+	var toward := 0.0
+	for ch in node.find_children("*", "MeshInstance3D", true, false):
+		if ch.has_meta("stud"):
+			continue
+		for v in ch.mesh.get_faces():
+			var w: Vector3 = ch.global_transform * v - arena.rocks[i][0]
+			best = maxf(best, w.length())
+			var al := w.dot(dir)
+			if al > 0.0 and (w - dir * al).length() < arena.rocks[i][1] * 0.25:
+				toward = maxf(toward, al)
+	return [snappedf(toward, 0.1), snappedf(best, 0.1)]
 
 
 func _run() -> void:
