@@ -328,6 +328,9 @@ func _looks() -> void:
 			if w == "touch":
 				await _look_touch("%s/touch_%03d" % [out, int(d)], d)
 				continue
+			if w == "tractor":
+				await _look_tractor("%s/tractor_%03d" % [out, int(d)])
+				continue
 			if w == "beams":
 				await _look_beams(d)
 				continue
@@ -445,6 +448,36 @@ func _look_beams(d: float) -> void:
 		await _secs(3.0)
 	guns[1][0].array_on = false
 	await _secs(2.0)
+
+
+## Our beam array burns the ship whose tractor holds us: from the side and as
+## the gunner sees it, pulling, then pushing.
+func _look_tractor(path: String) -> void:
+	var s: Node = _spawn(0, "Prism", _ship.global_position + Vector3(-20, 6, 80), 0.0)
+	s.look_at(_ship.global_position)
+	await _secs(0.5)
+	var i: int = s.types.find("aperture")
+	s.seat_of[i] = "helm"
+	var from: int = _ship.types.find("reactor")
+	var hold := func() -> void:
+		_ship.tractor_on = "ship:%d" % s.ship_id
+		_ship.tractor_mod = from
+		_ship.tractor_time = 5.0
+	get_tree().physics_frame.connect(hold)
+	var d := _look_from.length()
+	var gap: Vector3 = s.global_position - _ship.global_position
+	for step in ["0alone", "1both", "2push", "3pushalone"]:
+		_ship.inputs[_ship.seat_of[from]] = {"tractor": 1.0 if step.contains("push") else -1.0}
+		s.array_mod = i
+		s.array_on = step in ["1both", "2push"]
+		for view in ["side", "seat"]:
+			var eye: Vector3 = s.to_global(s.cell_pos(i) + Vector3(1.5, 3.5, 4.0))
+			_look_at = gap * 0.5 if view == "side" else Vector3.ZERO
+			_look_from = Vector3(0.8, 0.5, 0.2).normalized() * d if view == "side" else eye - _ship.global_position
+			await _secs(0.5)
+			await _snap("%s_%s_%s" % [path, step, view])
+	get_tree().physics_frame.disconnect(hold)
+	_ship.tractor_on = ""
 
 
 ## The hidden weapons that cut: a Halberd or a beam array on a real ship at that
