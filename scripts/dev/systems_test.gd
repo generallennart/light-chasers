@@ -124,6 +124,51 @@ func _run() -> void:
 			break
 	ShipSystems.on_hull_hit(arena, _p("stunner", a), b, h)
 	_check(ShipSystems.stunned(b, "helm"), "stun EMP stuns the pilot")
+	await _frames(2)
+	var was: float = b.stun.helm
+	b.stun = {}
+	ShipSystems.unpack_stun(b)   # what a client makes of the synced bytes
+	_check(absf(float(b.stun.get("helm", 0.0)) - was) < 0.2, "every peer sees the pilot's stun seconds (%.1f)" % was)
+
+	# --- Bots aim these by purpose (BotAim), never at random.
+	pr = await _pair("Ionizer", "Redoubt")
+	a = pr[0]
+	b = pr[1]
+	var fam := func(m: int) -> String: return Defs.family(b.types[m]) if m >= 0 else "none"
+	var ask := func(w: String) -> int: return BotAim._choose(a, w, BotAim.effect(w), b, arena)
+	_check(fam.call(ask.call("ion")) == "shield" and fam.call(ask.call("emp")) == "shield", "bots: ion and EMP go for a standing shield's generator")
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	await _frames(2)
+	var first: int = ask.call("ion")
+	_check(fam.call(first) in BotAim.GUNS, "bots: shield down, ion goes for a gun (%s)" % fam.call(first))
+	b.ion_t[first] = 5.0
+	_check(ask.call("ion") != first, "bots: never at a part that is off already")
+	b.set_meta("bot_flee", true)
+	_check(fam.call(ask.call("emp")) in BotAim.ENGINES, "bots: a runner's engines first")
+	b.set_meta("bot_flee", false)
+	_check(fam.call(ask.call("firebomb")) == "reactor", "bots: fire bombs at the reactor")
+	_check(fam.call(ask.call("breachbomb")) in BotAim.HELM, "bots: breach bombs at the helm")
+	# The stun EMP of a ship that can board waits for the boarding.
+	pr = await _pair("Needle", "Ranger")
+	a = pr[0]
+	b = pr[1]
+	a.pod_loaded = false
+	_check(BotAim.holds(a, "stunner", b, arena) and not BotAim.holds(a, "emp", b, arena), "bots: stun EMP held until a boarding")
+	a.pod_loaded = true
+	_check(not BotAim.holds(a, "stunner", b, arena), "bots: stun EMP fired when a pod is ready")
+	# Guns that break nothing: leave alone, stay beside a friend.
+	pr = await _pair("Sparrow", "Ranger")
+	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
+	for i in a.types.size():
+		if a.types[i] == "laser_lite":
+			a.hp[i] = 0.0
+	await _frames(2)
+	b = pr[1]
+	_check(BotAim.breaks_nothing(a) and BotAim.has_friend(a, arena) and BotBrain.firepower(a) > 0.0, "bots: an ion ship counts as armed beside a friend")
+	pr[0].alive = false
+	_check(not BotAim.has_friend(a, arena) and BotBrain._wants_flee(a, b, 200.0, arena), "bots: an ion ship left alone leaves")
 
 	# --- Halberd: sweeps several parts on an unshielded ship.
 	pr = await _pair("Halberdier", "Vanguard", 80.0)
@@ -327,6 +372,10 @@ func _run() -> void:
 	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "bomb ward stops a fire bomb")
 	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "the second ward stops the next one")
 	_check(not ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "a third bomb gets through while wards recharge")
+	await _frames(30)
+	b._unpack_charges()   # as a client does
+	var left: float = ShipSystems.ward_left(b, b.types.find("ward"))
+	_check(left > Defs.WARD_RECHARGE - 2.0 and left < Defs.WARD_RECHARGE, "every peer sees the ward come back in %.1f s" % left)
 	_check(not ShipSystems.ward_blocks(arena, _p("cannon", a, "helm"), b, hm), "wards ignore normal shots")
 	b.fires = {b.cells[hm]: 1.0}
 	b.set_module_hp(_find(b, "reactor"), 50.0)

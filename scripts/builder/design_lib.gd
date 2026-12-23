@@ -60,7 +60,7 @@ const BIBLE := {
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
 	"laser_lite": {"value": 45, "cp": 2}, "laser_rapid": {"value": 75, "cp": 3},
-	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_heavy": {"value": 180, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
@@ -161,8 +161,29 @@ static func has(design_name: String) -> bool:
 
 ## The design as cells, ready to spawn. Saved designs win over presets of the
 ## same name so a player can tweak a preset and keep its name.
+## Dev builds only: "Ranger@laser>ion" = the preset with one gun swapped (the last of that type;
+## cells the smaller part leaves free become hull).
+static func _swapped(spec: String) -> Dictionary:
+	var d := get_design(spec.get_slice("@", 0)).duplicate(true)
+	var from := spec.get_slice("@", 1).get_slice(">", 0)
+	var to := spec.get_slice("@", 1).get_slice(">", 1)
+	var free := []
+	for i in range(d.cells.size() - 1, -1, -1):
+		if d.cells[i][0] == from:
+			free = covered(d.cells[i])
+			d.cells[i][0] = to
+			for q in covered(d.cells[i]):
+				free.erase(q)
+			break
+	for q: Vector3i in free:
+		d.cells.append(["hull", q.x, q.y, q.z, "", ""])
+	return normalize(d)
+
+
 static func get_design(design_name: String) -> Dictionary:
 	_load_saved()
+	if "@" in design_name and OS.is_debug_build():
+		return _swapped(design_name)
 	if _saved.has(design_name):
 		return normalize(_saved[design_name])
 	if _remote.has(design_name):
@@ -1146,10 +1167,10 @@ static func check(d: Dictionary) -> Dictionary:
 		if bat > 0:
 			var vol := int(floor(bat / Supply.PILOT_VOLLEY_COST))
 			add.call("pilot_battery", ADVICE, "PILOT GUNS", "Your pilot guns fire from the cockpit's battery: %d volleys, then someone carries a fresh battery from the %s. Flying alone, that someone is you." % [vol, src])
-	# Ion and EMP switch things off and break nothing: alone they win no fight.
+	# Ion and EMP switch things off and hardly break anything: alone they win no fight.
 	var armed := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]) and Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("kind", "") != "tractor")
 	if not armed.is_empty() and armed.all(func(c): return Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("effect", "") in ["ion", "emp"]):
-		add.call("no_breaker", ADVICE, "NOTHING BREAKS THEM", "Your guns only switch things off. Add a laser, cannon or rocket.", armed.reduce(func(acc, c): return acc + covered(c), []))
+		add.call("no_breaker", ADVICE, "TOO LITTLE DAMAGE", "Your guns switch things off but hardly break anything. Add a laser, cannon or rocket.", armed.reduce(func(acc, c): return acc + covered(c), []))
 	# Every gun a gunner's: LMB at the helm fires nothing (cold run 3).
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
@@ -1339,7 +1360,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
-	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
 

@@ -121,7 +121,7 @@ func _run() -> void:
 	_check(ok, "bigger guns are better per value, cheap ones a bit worse")
 	var hidden := 0
 	for t in Defs.MODULES:
-		if Defs.MODULES[t].get("hidden", false):
+		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
 	_check(hidden == 15 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "15 later parts hidden (tractor back in), prototype parts shown")
 

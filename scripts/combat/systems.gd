@@ -132,6 +132,31 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
 	pack_ion(s)
+	pack_stun(s)
+
+
+## Seconds without control per seat, for every peer's screen.
+static func pack_stun(s: Node) -> void:
+	var b := PackedByteArray()
+	if not s.stun.is_empty():
+		for seat in s.seats():
+			b.append(clampi(ceili(float(s.stun.get(seat, 0.0)) * 10.0), 0, 255))
+	if b != s.stun_bytes:
+		s.stun_bytes = b
+
+
+static func unpack_stun(s: Node) -> void:
+	var out := {}
+	var names: Array = s.seats()
+	for k in mini(s.stun_bytes.size(), names.size()):
+		if s.stun_bytes[k] > 0:
+			out[names[k]] = s.stun_bytes[k] / 10.0
+	s.stun = out
+
+
+## Seconds until bomb ward i stops a bomb again; 0 = ready. Every peer.
+static func ward_left(s: Node, i: int) -> float:
+	return clampf(1.0 - s.charges[i], 0.0, 1.0) * Defs.WARD_RECHARGE if i < s.charges.size() else 0.0
 
 
 static func pack_ion(s: Node) -> void:
@@ -161,6 +186,7 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 			var at: Vector3 = s.global_transform * s.cell_pos(m)
 			arena.sys_fx.rpc(Fx.EMP_BURST, [at, s.CELL])
 			_label(arena, at, "BOMB WARDED", p)
+			_heard(arena, "ward_clap", s, m, p)
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
 			return true
 	return false
@@ -221,6 +247,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
 			s._arc_delay[arc] = minf(s._arc_delay[arc], Defs.ION_MAX)
 			_label(arena, s.global_transform * s.cell_pos(gen), "ION: SHIELD STALLED", p)
+			_heard(arena, "ion_hit", s, gen, p)
 		"emp":
 			# Reaches the generator behind the arc (G): it goes dark.
 			s.shield_arc_hp[arc] = 0.0
@@ -230,6 +257,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 				_stun_near(s, _c(s, gen))
 			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL])
 			_label(arena, s.global_transform * s.cell_pos(gen), "EMP: SHIELD GEN OFF", p)
+			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, gen, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
 
 
@@ -258,6 +286,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
 			_label(arena, at, "ION: %s OFF" % Clarity.part_name(s.types[m]).to_upper(), p)
+			_heard(arena, "ion_hit", s, m, p)
 		"emp":
 			var c := _c(s, m)
 			for j in s.cells.size():
@@ -268,11 +297,13 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 				_stun_near(s, c)
 			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL])
 			_label(arena, at, "EMP: SYSTEMS OFF" + (" + CREW STUNNED" if w.get("stun", false) else ""), p)
+			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
 		"fire":
 			var t := _room_of(s, m)
 			Hazards._set_fire(s, t, 1.0)
 			_label(arena, at, "FIRE", p)
+			_heard(arena, "fire_hit", s, m, p)
 		"breach":
 			var t := _room_of(s, m)
 			if not s.breaches.has(t):
@@ -280,8 +311,14 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 				b[t] = 0.0
 				s.breaches = b
 			_label(arena, at, "HULL BREACH", p)
+			_heard(arena, "breach_hit", s, m, p)
 		"hack":
 			hack(arena, s, m, p)
+
+
+## What a special hit sounds like, to the crew it happens to and to the shooter.
+static func _heard(arena: Node, snd: String, s: Node, m: int, p: Dictionary) -> void:
+	arena.effect_heard.rpc(snd, s.ship_id, s.cell_pos(m), int(p.get("owner", 0)))
 
 
 static func _room_of(s: Node, m: int) -> Vector3i:

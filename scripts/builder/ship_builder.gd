@@ -6290,10 +6290,10 @@ func _selftest_wave1(fails: Array) -> void:
 		fails.append("a ship of ion pulsers only is not told that nothing breaks them")
 	ion.cells.append(["laser", 0, 1, 0, "helm", "", 0, false])
 	if DesignLib.check(ion).issues.any(func(it): return it.kind == "no_breaker"):
-		fails.append("NOTHING BREAKS THEM although a laser is aboard")
+		fails.append("TOO LITTLE DAMAGE although a laser is aboard")
 	var tug := DesignLib.get_design("Ranger")
 	if DesignLib.check(tug).issues.any(func(it): return it.kind == "no_breaker"):
-		fails.append("NOTHING BREAKS THEM on Ranger")
+		fails.append("TOO LITTLE DAMAGE on Ranger")
 
 
 ## Piled marks: no two badges touch, whatever the spots; one alone stays home.

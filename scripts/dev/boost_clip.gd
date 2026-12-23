@@ -67,6 +67,9 @@ func _ready() -> void:
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return
+	if _mode() == "wave1":
+		await _wave1_clip()
+		return
 	if _mode() == "rocks":
 		await _rocks_clip()
 		return
@@ -114,7 +117,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -213,6 +216,63 @@ func _board_clip() -> void:
 		await _phase("SPACEWALK OUT: %s" % words[part], {}, 1.8)
 		arena.board_heard("eva_in", bid if part == "attacker" else _ship.ship_id, arena.get_meta("snd_ear"), 0, 0.0)
 		await _phase("AND BACK IN: %s" % words[part], {}, 1.8)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: ion, EMP, stun EMP, fire and breach bombs and the bomb ward. Real
+## shots from a real ship through the game's own hit rules, heard first from the
+## far end of the ship they hit, then from the ship that fired.
+func _wave1_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["hit", "shooter"]:
+		await _clear()
+		var bd := DesignLib.normalize(DesignLib.get_design("Siege Barge"))
+		for c in bd.cells:
+			if c[0] == "hull":
+				c[0] = "ward"
+				break
+		var tid: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": tid, "team": 1, "design": "WardTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, -80), "yaw": 0.0})
+		_ship = arena.ships[tid]
+		var ward: int = _ship.types.find("ward")
+		for i in _ship.types.size():   # its point defence would stop them all
+			if Defs.family(_ship.types[i]) == "pd":
+				_ship.hp[i] = 0.0
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 80), 0.0)
+		await _frames(5)
+		arena.set_meta("snd_mine", _ship.ship_id if part == "hit" else _hooker.ship_id)
+		var ear := Vector3.ZERO
+		for i in _ship.types.size():   # the shots come from +z: listen from the tile furthest from there
+			if _ship.cell_pos(i).z < ear.z:
+				ear = _ship.cell_pos(i)
+		arena.set_meta("snd_ear", ear)
+		var words := "you are in the ship that is hit, far end" if part == "hit" else "you fired it"
+		mark.call("%s: volley" % part)
+		var own: Node = _ship if part == "hit" else _hooker
+		for i in own.types.size():
+			if Defs.MODULES[own.types[i]].has("weapon"):
+				Sfx.weapon(own.types[i], own.to_global(own.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 1.5)
+		for w in ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"]:
+			_ship.shield_hp = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = 0.0
+				_ship._arc_delay[a] = 30.0
+			var aim: int = maxi(0, _ship.seat_of.find("helm"))
+			_ship.cooldown[ward] = 0.0 if w == "ward" else 99.0   # only the last shot meets a charged ward
+			var weapon: String = "firebomb" if w == "ward" else w
+			mark.call("%s: %s fired" % [part, w])
+			var from: Vector3 = _hooker.global_position - _hooker.global_basis.z * (_hooker.radius + 4.0)
+			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
+			for k in int(Defs.WEAPONS[weapon].get("burst", 1)):
+				arena.fire(_hooker, weapon, from, (to - from).normalized() * float(Defs.WEAPONS[weapon].speed), "")
+				await _phase("%s: %s" % [w.to_upper(), words], {}, 0.2)
+			await _phase("%s: %s" % [w.to_upper(), words], {}, 5.0)
+			_ship.fires = {}
+			_ship.breaches = {}
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

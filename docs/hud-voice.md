@@ -237,7 +237,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Bombs: `A sure fire in the room it hits. Shields don't stop it.` Ward tile: `stops bombs`.
 - Power is written one way everywhere: `9 per min` (card `power 9 per min`).
 - Marks that would touch line up side by side above their cells, each with a line and a dot to its own spot.
-- CHECKS: `NOTHING BREAKS THEM: Your guns only switch things off. Add a laser, cannon or rocket.` Nobody is told to defend against a weapon they have not met.
+- CHECKS: `TOO LITTLE DAMAGE: Your guns switch things off but hardly break anything. Add a laser, cannon or rocket.` Nobody is told to defend against a weapon they have not met.
 
 ## Designing over a running match (match-builder, vision 23 Dec)
 - The yard: `DESIGN A SHIP` (your last draft) and `CHANGE THIS SHIP`. Both grey with the reason under them while your ship is in trouble: `Not now: Shuttle Dart is under attack.` / `Not outside: get back into a ship first.`
