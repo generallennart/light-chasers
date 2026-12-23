@@ -1769,6 +1769,12 @@ func scene_botcore() -> void:
 		var s = arena.ships.get(id)
 		var b = arena.ships.get(eb.ship_id) if is_instance_valid(eb) else null
 		var c: Dictionary = mr.cores[et]
+		if "--qa-no-defenders" in OS.get_cmdline_user_args():
+			for k in arena.ships.keys():
+				var o = arena.ships[k]
+				if k != id and o.team != my_team and o.system == es and not MatchRules.is_base(o):
+					arena.ships.erase(k)
+					o.queue_free()
 		if str(c.state) != st or now_s() - last > 15.0:
 			st = str(c.state)
 			last = now_s()
@@ -1808,6 +1814,11 @@ func scene_mine() -> void:
 	await shot("mine_before")
 	if ec.mining_off.has(ship().ship_id):
 		await tap(KEY_N)
+	# A second ship parked right behind the rock: is it held by a rock it no longer sees?
+	var parked = null
+	if "--qa-parked" in OS.get_cmdline_user_args():
+		parked = arena.ships.get(arena.lab_spawn("Mosquito", "own", "none", c - dir * (r0 + 22.0), atan2(-dir.x, -dir.z)))
+		qa("mine_parked", {"ok": parked != null, "r": parked.radius if parked else -1.0, "d": snappedf(parked.global_position.distance_to(c), 0.1) if parked else -1.0})
 	var t0 := now_s()
 	var last_left := -1
 	var last_shot := -99.0
@@ -1827,6 +1838,18 @@ func scene_mine() -> void:
 		await get_tree().physics_frame
 	qa("mine_empty", {"secs": roundi(now_s() - t0), "left": ec.asteroids.model(pick).left, "bump_r": snappedf(arena.rocks[pick][1], 0.1), "drawn": _drawn_r(pick, dir), "ore": ec.rock_info[pick].amount, "studs": node != null and node.visible})
 	await shot("mine_empty")
+	if parked != null and is_instance_valid(parked):
+		var from: float = (parked.global_position - c).dot(dir)
+		var t2 := now_s()
+		var note := -1
+		while now_s() - t2 < 12.0:
+			parked.velocity = dir * 6.0   # straight through where the rock was
+			if int(now_s() - t2) != note:
+				note = int(now_s() - t2)
+				qa("mine_through", {"secs": note, "along": snappedf((parked.global_position - c).dot(dir), 0.1), "off": snappedf(((parked.global_position - c) - dir * (parked.global_position - c).dot(dir)).length(), 0.1), "from": snappedf(from, 0.1), "hp": snappedf(parked.health_fraction(), 0.01)})
+			await get_tree().physics_frame
+		await shot("mine_through")
+		return
 	# Fly into what is left: where does the ship stop?
 	key(KEY_W, true)
 	var near := INF
@@ -1897,13 +1920,21 @@ func scene_trip() -> void:
 			await shot("trip_way")
 		if now_s() - last > 10.0:
 			last = now_s()
-			qa("trip", {"secs": roundi(now_s() - t0), "km": snappedf(d / 1000.0, 0.1), "speed": roundi(s.velocity.length()), "note": s.jump_note, "plate": plate, "hp": snappedf(s.health_fraction(), 0.01)})
+			qa("trip", {"secs": roundi(now_s() - t0), "km": snappedf(d / 1000.0, 0.1), "speed": roundi(s.velocity.length()), "note": s.jump_note, "plate": plate, "way_goal": ClearWay.goal_kind if ClearWay.active else "", "way_off_km": snappedf(ClearWay.goal.distance_to(goal) / 1000.0, 0.1) if ClearWay.active else 0.0, "obj": _hud_goal(), "hp": snappedf(s.health_fraction(), 0.01)})
 		await get_tree().physics_frame
 		await tick("trip")
 	cruise_off()
 	key(KEY_W, false)
 	qa("trip_end", {"secs": roundi(now_s() - t0), "alive": ship() != null and alive_on_ship(), "km": snappedf(ship().global_position.distance_to(goal) / 1000.0, 0.1) if ship() else -1.0})
 	await shot("trip_end")
+
+
+## The live objective the HUD shows (what CLEAR WAY leads to first).
+func _hud_goal() -> String:
+	for h in arena.find_children("*", "", true, false):
+		if "_goals" in h:
+			return "" if h._goals.is_empty() else str(h._goals[0].get("text", "?")) + " pos=" + str(h._goals[0].get("pos")) + " sys=" + str(h._goals[0].get("sys"))
+	return "none"
 
 
 ## How far the drawn rock reaches from its middle: [towards `dir`, furthest].
