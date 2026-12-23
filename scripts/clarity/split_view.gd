@@ -28,6 +28,7 @@ const TITLE_H := 64.0       # card title bar (click to lock)
 const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
+var pilot_ring := 0.0   # guard: the pilot's ring in px
 var arena: Node
 var controller: Node
 
@@ -800,11 +801,16 @@ func _draw() -> void:
 				continue
 			var np = _project(i, nose)
 			if np != null and _rects[i].has_point(np):
+				# As wide as the bolts scatter there, so what it covers is where they
+				# go (vision 23 Dec); never so small that it is lost.
+				var edge = _project(i, nose + _cams[i].global_basis.x * reach * tan(mine.pilot_scatter()))
+				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
+				pilot_ring = ring if i == 0 else pilot_ring
 				# Dark first: on a white star the pale ring was gone (vision).
 				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:
-					draw_arc(np, 10.0, 0, TAU, 24, w[0], w[1])
+					draw_arc(np, ring, 0, TAU, 48, w[0], w[1])
 					for sx: float in [-1.0, 1.0]:
-						draw_line(np + Vector2((16.0 + w[2]) * sx, 0), np + Vector2((6.0 - w[2]) * sx, 0), w[0], w[1])
+						draw_line(np + Vector2((ring + 6.0 + w[2]) * sx, 0), np + Vector2((ring - 4.0 - w[2]) * sx, 0), w[0], w[1])
 	# Aim point, in the view you point in and in the big view.
 	if aim_point != null and controller.my().get("seat", "") != "helm":
 		for i in [0, _aim_view]:

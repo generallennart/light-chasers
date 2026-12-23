@@ -25,6 +25,16 @@ func _ready() -> void:
 	await get_tree().create_timer(0.4).timeout
 	me.target_id = foe.ship_id
 	var bad := ""
+	if "--pilot-ring" in OS.get_cmdline_user_args():   # still: the pilot's ring over a ship 150 m off
+		arena.request_seat(me.ship_id, "helm")
+		get_window().size = Vector2i(1920, 1080)
+		for d in [150.0, 75.0]:
+			_far = d
+			await get_tree().create_timer(2.0).timeout
+			_snap("ring_%s_%d" % [me.design.name, d], Vector2i(1920, 1080))
+			print("RING %s %d m: %.1f degrees, %d px" % [me.design.name, d, rad_to_deg(me.pilot_scatter()), ctl._split.pilot_ring])
+		get_tree().quit()
+		return
 	for size: Vector2i in SIZES:
 		get_window().size = size
 		_hold()
@@ -47,6 +57,7 @@ func _ready() -> void:
 	get_tree().quit(0 if bad == "" else 1)
 
 
+var _far := 0.0   # m, 0 = as the weapon needs it
 var _run := {}   # ship -> its speed while flying
 var _arm := 0.0   # someone else holds K this long at the empty helm
 var _aboard := false   # you stand in the other ship, and its pilot holds K
@@ -66,7 +77,7 @@ func _process(_d: float) -> void:
 
 ## Both ships stand still, the foe in front of the gun.
 func _hold() -> void:
-	foe.global_position = me.global_position - me.global_basis.z * (200.0 if "halberd" in foe.types else 90.0)
+	foe.global_position = me.global_position - me.global_basis.z * (_far if _far > 0.0 else 200.0 if "halberd" in foe.types else 90.0)
 	if "halberd" in foe.types:
 		foe.look_at(me.global_position)
 		foe.target_id = me.ship_id

@@ -553,6 +553,14 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 ## Cells a pilot can aim for without scatter: a small ship's first volley at a
 ## still target hits (23 Dec: it missed one time in five).
 const HELM_SPREAD_FREE := 15.0
+## It grows no further than this (1.7 degrees, reached at 65 cells; a Vanguard
+## had 3.4): a frigate's pilot hits a still ship at 75 m 8 times in 10 and at
+## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
+## longer wanted gunners.
+const HELM_SPREAD_MAX := 0.03
+## From this many cells on a pilot misses a still ship at 150 m often enough
+## that the builder says why gunner seats pay.
+const HELM_SPREAD_TELL := 40
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
