@@ -284,6 +284,9 @@ func _looks() -> void:
 			if w == "states":
 				await _look_states("%s/states_%03d" % [out, int(d)])
 				continue
+			if w == "death":
+				await _look_death(d)
+				continue
 			if w == "touch":
 				await _look_touch("%s/touch_%03d" % [out, int(d)], d)
 				continue
@@ -327,6 +330,21 @@ func _looks() -> void:
 				await _snap("%s/%s_%03d_6torn" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## Ships of three sizes die in front of the camera (flash check of a neighbour's
+## death: record with --write-movie).
+func _look_death(d: float) -> void:
+	_look_from = Vector3(0.75, 0.6, 0.35).normalized() * d
+	_look_at = Vector3(0, 0, 200)
+	for kind: String in ["Bomber", "Ranger", "Vanguard"]:
+		var s: Node = _spawn(1, kind, _ship.global_position + _look_at, 0.0)
+		await _frames(60)
+		print("DEATH %s radius %.0f at %.0f m, frame %d" % [kind, s.radius, d, Engine.get_process_frames()])
+		ArtFx.ship_death(arena._fx_root, s)
+		await _secs(ArtFx.last_chain_time + 0.4)
+		s.global_position += Vector3(0, 3000, 0)
+		await _secs(3.0)
 
 
 ## A suicide bomber: its stripes, the spike's hot edges on the way in, the ram,
