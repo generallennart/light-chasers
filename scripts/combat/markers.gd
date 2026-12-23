@@ -102,12 +102,12 @@ func _draw() -> void:
 		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
 		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
 			continue
-		var label := "%s %d m" % [s.design.name, roundi(shown)]
+		var label := "%s %d m" % [s.mark_name(), roundi(shown)]
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s.team == my_team and not s.design.get("base", false) \
 				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
 			label = "YOUR SHIP %d m" % roundi(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
-			label = "TARGET  %s  %d m" % [s.display_name(), roundi(shown)]
+			label = "TARGET  %s  %d m" % [s.mark_title(), roundi(shown)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))

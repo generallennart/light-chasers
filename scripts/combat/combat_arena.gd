@@ -531,17 +531,29 @@ static func start_gap() -> float:
 func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0, data := {}, sys := -1) -> int:
 	var id := _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
+	_spawner.spawn({"id": id, "no": _name_no(team, data if not data.is_empty() else DesignLib.get_design(design)), "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
 		"slot": slot, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	return id
 
 
 ## Galaxy matches: a ship at an exact place (design_data may be {} to use
 ## the named design). Returns its id.
+## Host: the lowest number no living ship of this name wears in the team.
+func _name_no(team: int, d: Dictionary) -> int:
+	var used := {}
+	for id in ships:
+		if ships[id].alive and ships[id].team == team and ships[id].design.name == d.get("name", ""):
+			used[ships[id].name_no] = true
+	var n := 1
+	while used.has(n):
+		n += 1
+	return n
+
+
 func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float, sys := -1) -> int:
 	var d := design_data if not design_data.is_empty() else DesignLib.get_design(design)
 	var id := _next_ship_id
-	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
+	_spawner.spawn({"id": id, "no": _name_no(team, d), "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	_next_ship_id += 1
 	return id
 
@@ -845,6 +857,7 @@ func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
 	ship.setup(data)
 	ship.system = int(data.get("sys", -1))
+	ship.name_no = int(data.get("no", 0))
 	if ship.design.get("base", false):
 		ship.design["class"] = "Base"
 	ship.set_meta("slot", data.get("slot", 0))

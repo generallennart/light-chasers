@@ -346,6 +346,31 @@ func display_name() -> String:
 	return "%s %s" % [design["class"], design.name]
 
 
+## Two ships of one name in a team are told apart by a number on their marks
+## ("Ranger 1", "Ranger 2"; vision, 23 Dec). The host deals it at the spawn
+## (name_no), so every screen says the same; it stays for the ship's life.
+var name_no := 0
+
+
+func _no_text() -> String:
+	if name_no > 1:
+		return " %d" % name_no
+	if name_no == 1 and is_instance_valid(arena_node):
+		for id in arena_node.ships:
+			var o = arena_node.ships[id]
+			if o != self and o.alive and o.team == team and o.name_no > 1 and o.design.name == design.name:
+				return " 1"
+	return ""
+
+
+func mark_name() -> String:
+	return str(design.name) + _no_text()
+
+
+func mark_title() -> String:
+	return display_name() + _no_text()
+
+
 func seats() -> Array:
 	return design.seats
 
