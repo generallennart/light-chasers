@@ -445,6 +445,10 @@ func _ready() -> void:
 			var fixing: bool = cli.has("--builder-fix") or cli.has("--builder-fix-autoplay") or Net.settings.get("builder_lesson", "") == "fix"
 			if not fixing:
 				_say("")   # START HERE says what to do; the status line waits for a click
+	_land()
+	var steps := int(_cfg_get("first_steps", 0))
+	_fs_picked = _fs_picked or steps > 0
+	_placed_by_hand = maxi(_placed_by_hand, steps - 1)
 	_render_icons()
 	_pin_held.call_deferred()
 	# Dev: break the loaded ship to show the check marks (screenshots, QA).
@@ -1073,6 +1077,7 @@ func _restore(s: Array) -> void:
 	_suppressed = s[2]
 	doors = s[3]
 	_door_off = s[4]
+	_say("")
 	_rebuild_owner()
 	_rebuild()
 
@@ -1582,6 +1587,8 @@ func _add_exhaust(node: Node3D, a: Vector3i, e: Array, sz: Vector3i, blocked: bo
 ## Build sounds, at most one every 60 ms so a drag does not machine-gun.
 var _sfx_t := 0
 func _sfx(name: String) -> void:
+	if name == "build_invalid" and _hover_ok:
+		_refuse.call_deferred(_hover)
 	var now := Time.get_ticks_msec()
 	if now - _sfx_t < 60:
 		return
@@ -2073,7 +2080,7 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 			return
 		_place(p)
 		if _first_steps_left() > 0:
-			_placed_by_hand += 1
+			_set_fs(true, _placed_by_hand + 1)
 	else:
 		if not _owner.has(p):
 			return
@@ -2399,7 +2406,7 @@ func _key(event: InputEventKey) -> void:
 		var parts: Array = _cat_parts(_cat)
 		var idx: int = 9 if k == KEY_0 else k - KEY_1
 		if idx < parts.size():
-			_fs_picked = true
+			_set_fs(true, _placed_by_hand)
 			_set_tool(parts[idx])
 	elif k == KEY_BRACKETLEFT:
 		_set_category((_cat - 1 + _categories().size()) % _categories().size())
@@ -2487,6 +2494,8 @@ func _update_hover(mouse: Vector2) -> void:
 		if _in_bounds(p):
 			_hover = p
 			_hover_ok = true
+			if _refused_at != null and _refused_at != p:
+				_say("")   # it was about the cell you left
 			_hover_door = _door_spot(p, g - Vector2(p.x, p.z)) if door_mode and view_axis == 0 else null
 			_door_frac = g - Vector2(p.x, p.z)
 			_door_v = _door_verdict(p, _door_frac) if door_mode and view_axis == 0 else {}
@@ -2853,7 +2862,7 @@ func _build_ui() -> void:
 	_parts_more.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_parts_more.visible = false
 	lbox = held   # seat and facing rows below go into the pinned part
-	_title(held, "IN YOUR HAND")
+	_hand_title = _title(held, "IN YOUR HAND")
 	var card := HBoxContainer.new()
 	held.add_child(card)
 	_tool_icon = TextureRect.new()
@@ -2954,6 +2963,7 @@ func _build_ui() -> void:
 	_door_box = _check(tbox2, "Doors (D)", door_mode, func(on):
 		door_mode = on
 		_hover_door = null
+		_show_hand()
 		_say(_door_summary() if on else "Back to placing parts."))
 	_door_box.tooltip_text = "Doors are built and paid, as in Cosmoteer: crew, air and fire pass between rooms only through a door. Corridor cells join each other freely. Auto doors add them for you."
 	var ub := Button.new()
@@ -3288,10 +3298,9 @@ func _build_ui() -> void:
 	_button(bbox, "New", func(): _ask_unsaved("Start a new ship", _new))
 	_load_pick = OptionButton.new()
 	_load_pick.custom_minimum_size = Vector2(170, 0)
-	_load_pick.item_selected.connect(func(i):
-		var n := _load_pick.get_item_text(i)
-		_ask_unsaved("Load %s" % n, _load.bind(n)))
 	bbox.add_child(_load_pick)
+	_list_button(_load_pick, "Open a ship", func(n):
+		_ask_unsaved("Load %s" % n, _load.bind(n)))
 	_button(bbox, "Save", _save)
 	_button(bbox, "Copy code", _copy_code)
 	_button(bbox, "Paste code", _paste_code)
@@ -3322,6 +3331,7 @@ func _build_ui() -> void:
 	_enemy_pick = OptionButton.new()
 	_enemy_pick.custom_minimum_size = Vector2(150, 0)
 	bbox.add_child(_enemy_pick)
+	_list_button(_enemy_pick, "Fly against", func(n): _enemy_pick.select(DesignLib.names().find(n)))
 	_mode_pick = OptionButton.new()
 	for m in ["fights back", "holds still", "flies, never shoots"]:
 		_mode_pick.add_item(m)
@@ -3329,6 +3339,7 @@ func _build_ui() -> void:
 	_mode_pick.select(int(_cfg_get("test_mode", 0)) if bool(_cfg_get("flown_once", false)) else 1)
 	_mode_pick.item_selected.connect(func(i): _cfg_set("test_mode", i))
 	bbox.add_child(_mode_pick)
+	_mode_pick.get_popup().popup_hide.connect(func(): _popup_gone = Engine.get_process_frames())
 	var tb := Button.new()
 	tb.text = "  TEST FLIGHT  (T)  "
 	tb.add_theme_color_override("font_color", WARN)
@@ -3502,7 +3513,7 @@ func _set_category(i: int) -> void:
 		b.toggle_mode = true
 		b.custom_minimum_size = Vector2(150, 40)
 		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
-		b.pressed.connect(func(): _fs_picked = true; _set_tool(t))
+		b.pressed.connect(func(): _set_fs(true, _placed_by_hand); _set_tool(t))
 		b.focus_mode = Control.FOCUS_NONE
 		b.button_pressed = t == tool
 		var row := HBoxContainer.new()
@@ -3568,6 +3579,31 @@ func _set_category(i: int) -> void:
 		_part_buttons[t] = b
 
 
+var _ship_list: ShipList
+var _list_take := Callable()
+var _popup_gone := -10   # frame a drop-down closed: the click that closed it does no more
+
+
+## The pick keeps its look, a press opens the one-page ship list instead.
+func _list_button(pick: OptionButton, title: String, take: Callable) -> void:
+	var b := Button.new()
+	b.flat = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_anchors_preset(Control.PRESET_FULL_RECT)
+	b.tooltip_text = "Every ship on one page: yours first."
+	for st in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	b.pressed.connect(func():
+		if _ship_list == null:
+			_ship_list = ShipList.new()
+			_ui.add_child(_ship_list)
+			_ship_list.picked.connect(func(n): _list_take.call(n))
+		_list_take = take
+		_ship_list.open(title, pick, pick.text))
+	pick.focus_mode = Control.FOCUS_NONE
+	pick.add_child(b)
+
+
 func _refresh_lists() -> void:
 	var names := DesignLib.names()
 	_load_pick.clear()
@@ -3582,6 +3618,10 @@ func _refresh_lists() -> void:
 
 func _set_tool(t: String) -> void:
 	tool = t
+	if door_mode and _door_box:
+		_door_box.set_pressed_no_signal(false)
+		door_mode = false
+		_hover_door = null
 	for k in _part_buttons:
 		_part_buttons[k].button_pressed = k == t
 	var cats := _categories()
@@ -3608,6 +3648,7 @@ func _set_tool(t: String) -> void:
 	elif get_viewport().get_visible_rect().size.y < 850.0:
 		help = help.get_slice(". ", 0).trim_suffix(".") + "."
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
+	_tool_icon.visible = true
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
 	# Seat and facing rows only for the parts that use them.
@@ -3622,6 +3663,31 @@ func _set_tool(t: String) -> void:
 	# Picking a part changes nothing on the ship: YOU HOLD says what it is,
 	# the status line stays for what happens (vision 2026-12-19).
 	_say("")
+
+
+var _hand_title: Label
+
+
+## Doors in the hand, or the part again: what a click makes is what the
+## panel shows and what is lit (hand play 2026-12-23).
+func _show_hand() -> void:
+	if _hand_title == null:
+		return
+	if not door_mode:
+		_set_tool(tool)
+		return
+	for k in _part_buttons:
+		_part_buttons[k].button_pressed = false
+	_tool_icon.visible = false
+	_tool_card.text = "[b]Doors[/b]\nClick a wall for a door, the middle of a room for a ladder hatch. Right-click removes. D: back to parts."
+	for n in [_seat_title, _seat_row, _facing_title, _facing_row]:
+		if n:
+			n.visible = false
+
+
+func _parts_mode() -> void:
+	if door_mode and _door_box:
+		_door_box.button_pressed = false
 
 
 func _set_seat(s: String, pick := true) -> void:
@@ -3644,8 +3710,7 @@ func _set_facing(f: String) -> void:
 
 func _set_layer(l: int) -> void:
 	layer = clampi(l, -MAX_BOUNDS.y, MAX_BOUNDS.y)
-	if door_mode:
-		_say(_door_summary())
+	_say(_door_summary() if door_mode else "")   # news from another deck is old news
 	if layer != 0 and not _side_open:
 		_side_open = true   # another deck: the side view opens and stays
 		_relayout.call_deferred()
@@ -3670,6 +3735,10 @@ func _set_peek(on: bool) -> void:
 	_paint_peek = on
 	_rebuild()
 	_place_decals()
+
+
+func _refuse(at: Vector3i) -> void:
+	_refused_at = at
 
 
 func _say_paint() -> void:
@@ -3755,8 +3824,12 @@ func _count(n: int, one: String, many := "") -> String:
 	return "%d %s" % [n, one if n == 1 else (many if many != "" else one + "s")]
 
 
+var _refused_at = null   # the cell a refusal on the status line is about
+
+
 func _say(t: String, two_lines := false) -> void:
 	_ed_dirty = true
+	_refused_at = null
 	if _status:
 		_status.tooltip_text = t
 		_status.text = _fit_status(t, two_lines)
@@ -4100,6 +4173,8 @@ func _editor_input(event: InputEvent) -> void:
 			_last_painted = Vector3i(999, 999, 999)
 			return
 		_update_hover(event.position)
+		if Engine.get_process_frames() - _popup_gone <= 1:
+			return
 		if b == MOUSE_BUTTON_MIDDLE or (b == MOUSE_BUTTON_LEFT and _space):
 			_ed_drag = 3
 		elif event.shift_pressed and _hover_ok and b in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
@@ -4737,12 +4812,15 @@ static func _hue(t: String) -> Color:
 func _open_glance() -> void:
 	if is_instance_valid(_glance):
 		return
-	# Learn brings START HERE back (closed by hand or done).
-	if bool(_cfg_get_cached("first_steps_done")) and not "--shot" in str(OS.get_cmdline_user_args()):
-		_cfg_set("first_steps_done", false)
-		_fs_picked = false
-		_placed_by_hand = 0
 	_glance = BuildGlance.open(self)
+	_glance.start_here.connect(func():
+		_cfg_set("first_steps_done", false)
+		_set_fs(false, 0)
+		_fs_fresh = true
+		if view_axis != 0:
+			_set_view(0)
+		_parts_mode()
+		_ed_fit())
 	_glance.play_school.connect(func(): _ask_unsaved("Start Build School", _start_guide))
 	_glance.play_fix.connect(func(): _ask_unsaved("Start the lesson", _start_guide.bind("fix")))
 
@@ -5153,6 +5231,8 @@ func _apply_design(d: Dictionary) -> void:
 
 
 func _load(n: String) -> void:
+	_parts_mode()
+	_fs_fresh = false
 	var d := DesignLib.get_design(n)
 	_side_open = false
 	_fold_last = null
@@ -5161,6 +5241,8 @@ func _load(n: String) -> void:
 	_redo.clear()
 	_focus()
 	_place_camera(true)
+	if is_inside_tree() and _status:
+		_refit_after_layout.call_deferred()   # the side view may have opened with it
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
 	_rebuild()
@@ -5235,6 +5317,8 @@ func _unsaved_answer(a: String) -> void:
 
 
 func _new() -> void:
+	_parts_mode()
+	_fs_fresh = true
 	_snapshot()
 	_side_open = false
 	_fold_last = null
@@ -5377,23 +5461,37 @@ func _test(anyway := false) -> void:
 		return
 	if not _save():
 		return
-	Net.settings.scenario = Scenarios.DUEL
-	# A test flight is a duel, never a galaxy match, whatever the menu last
-	# played (cold run 2026-12-19: it launched a galaxy match in a Dart).
-	if not Net.settings.has("mode_before_test"):
-		Net.settings["mode_before_test"] = str(Net.settings.get("mode", "galaxy"))
-	Net.settings.mode = "test"
-	Net.settings["test_flight"] = true
-	Net.settings.my_ship = design_name
-	Net.settings.enemy_ship = _enemy_pick.get_item_text(_enemy_pick.selected)
-	Net.settings.swap = false
-	Net.settings.bots = [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected]
+	TestFlight.begin(design_name, _enemy_pick.get_item_text(_enemy_pick.selected), [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected],
+		{"ship": design_name, "undo": _undo, "redo": _redo, "layer": layer, "tool": tool, "seat": seat, "facing": facing, "mirror": mirror})
 	if not (_guide and _guide.active()):
 		_cfg_set("flown_once", true)
+		_fs_finish()   # flown once: START HERE has done its work (vision 2026-12-23)
 		_cfg_set("test_mode", _mode_pick.selected)
 	Net.settings.builder_design = design_name
 	Net.session_started.connect(func(): LoadingScreen.go(get_tree(), ARENA), CONNECT_ONE_SHOT)
 	Net.start_offline()
+
+
+## Back from a test flight: the ship, its Undo, the deck and the part in the
+## hand as they were. Undo still reaches back to before the flight saved it.
+func _land() -> void:
+	var was := TestFlight.left
+	TestFlight.left = {}
+	TestFlight.end()
+	if was.is_empty() or was.ship != design_name:
+		return
+	_undo = was.undo
+	_redo = was.redo
+	seat = was.seat
+	mirror = was.mirror
+	_mirror_box.set_pressed_no_signal(mirror)
+	_fs_picked = true
+	_set_tool(was.tool)
+	_set_seat(was.seat, false)
+	_set_facing(was.facing)
+	if was.layer != 0:
+		_set_layer(was.layer)
+	_say("Back from your flight. %s is saved." % design_name)
 
 
 var _fly_dlg: AskBox
@@ -5423,10 +5521,16 @@ func _ask_fly(stops: Array) -> void:
 	# Names only, one line each (vision 2026-12-19 (e)): the long lines are
 	# in CHECKS, Show me goes there.
 	var lines := []
-	for it in stops.slice(0, 6):
-		lines.append("%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag))
-	if stops.size() > 6:
-		lines.append("... and %d more" % (stops.size() - 6))
+	var count := {}
+	for it in stops:
+		var l: String = "%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag)
+		if not count.has(l):
+			lines.append(l)
+		count[l] = int(count.get(l, 0)) + 1
+	var more := lines.size() - 6
+	lines = lines.slice(0, 6).map(func(l): return l if count[l] == 1 else "%s x%d" % [l, count[l]])
+	if more > 0:
+		lines.append("... and %d more" % more)
 	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\nFly anyway: test it as it is.",
 		[["show", "Show me"], ["fly", "Fly anyway"]], "show")
 	_sfx("build_invalid")
@@ -5506,7 +5610,7 @@ func _screenshot(path: String) -> void:
 		if a.begins_with("--click-cell="):
 			# Dev shots: place the held part as a click would.
 			var cx := a.trim_prefix("--click-cell=").split(",")
-			_fs_picked = true
+			_set_fs(true, _placed_by_hand)
 			_paint_at(Vector3i(int(cx[0]), int(cx[1]), int(cx[2])), true)
 			_refresh_info_now()
 		if a.begins_with("--show-mark="):
@@ -5848,6 +5952,7 @@ func _selftest_run3(fails: Array) -> void:
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
 		fails.append("Redoubt with one storage room: no NO SPARE ROUNDS tip")
 	_selftest_r16(fails)
+	await _selftest_handplay(fails)
 
 
 ## Cold run 5 guards (vision 2026-12-23): More tools, Skin off, ghosts,
@@ -6055,6 +6160,97 @@ func _selftest_run5(fails: Array) -> void:
 		fails.append("Delete asks about a ship that is not saved")
 	_cfg_set("last_saved", last)
 	_more_btn.button_pressed = false
+	_new()
+
+
+## Hand play 2026-12-23: what vanished, misled or lost work at 1280x720.
+func _selftest_handplay(fails: Array) -> void:
+	# The flight's settings never stay in the menu; its Undo comes back.
+	var before := var_to_str([Net.settings.get("mode"), Net.settings.get("bots"), Net.settings.get("my_ship"), Net.settings.get("enemy_ship")])
+	_load("Ranger")
+	_set_layer(1)
+	_place(Vector3i(9, 1, 0))
+	var undo_n := _undo.size()
+	TestFlight.begin("Ranger", "Dart", Net.BOTS_DUMMIES, {"ship": "Ranger", "undo": _undo.duplicate(), "redo": [], "layer": 1, "tool": "cannon", "seat": "gun1", "facing": "", "mirror": false})
+	if not TestFlight.on() or Net.settings.enemy_ship != "Dart":
+		fails.append("a test flight does not set up its duel")
+	_load("Ranger")
+	_land()
+	if var_to_str([Net.settings.get("mode"), Net.settings.get("bots"), Net.settings.get("my_ship"), Net.settings.get("enemy_ship")]) != before or TestFlight.on():
+		fails.append("a test flight changed the menu's Skirmish choices")
+	if _undo.size() != undo_n or layer != 1 or tool != "cannon" or seat != "gun1" or mirror:
+		fails.append("back from a flight: undo %d of %d, deck %d, %s, %s, mirror %s" % [_undo.size(), undo_n, layer, tool, seat, mirror])
+	mirror = true
+	_mirror_box.set_pressed_no_signal(true)
+	# Opening another deck, the grid or a mode wipes old news.
+	_say("old news")
+	_set_layer(0)
+	if _status.text != "":
+		fails.append("the status line keeps old news on another deck: " + _status.text)
+	_hover = Vector3i(0, 0, 0)
+	_say("Can't go here.")
+	_refuse(_hover)
+	_update_hover(_ed_origin() + Vector2(3.5, 0.5) * _ed_cs)
+	if _status.text != "" and _hover != Vector3i(0, 0, 0):
+		fails.append("a refusal stays when the cursor has left its cell")
+	# Doors in the hand look like doors; New and Load go back to parts.
+	_door_box.button_pressed = true
+	if not _tool_card.text.contains("Doors") or _part_buttons.values().any(func(b): return b.button_pressed) or _seat_row.visible:
+		fails.append("DOORS on: the panel still shows a part in the hand")
+	_load("Dart")
+	if door_mode or not _tool_card.text.contains(_pname(tool)):
+		fails.append("DOORS stays on after loading a ship")
+	# The ship list: every ship, on the screen, off the button; a click
+	# outside only closes it.
+	await get_tree().process_frame
+	var open_btn: Button = _load_pick.get_child(_load_pick.get_child_count() - 1)
+	open_btn.pressed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var lr := _ship_list._box.get_global_rect()
+	if _ship_list.rows.size() != DesignLib.names().size() or not get_viewport().get_visible_rect().encloses(lr) or lr.intersects(_load_pick.get_global_rect()):
+		fails.append("ship list: %d of %d ships, box %s, button %s" % [_ship_list.rows.size(), DesignLib.names().size(), lr, _load_pick.get_global_rect()])
+	var n_cells := cells.size()
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = Vector2(lr.end.x + 20.0, 300)
+		ev.global_position = ev.position
+		get_viewport().push_input(ev)
+		await get_tree().process_frame
+	if _ship_list.visible or cells.size() != n_cells or design_name != "Dart":
+		fails.append("a click outside the ship list does more than close it")
+	open_btn.pressed.emit()
+	_ship_list.rows["Lancer"].pressed.emit()
+	if design_name != "Lancer" or _ship_list.visible:
+		fails.append("the ship list does not load what was picked")
+	# Loaded ships are whole in view, also when their side view opens.
+	for i in 6:
+		await get_tree().process_frame
+	for p in _owner:
+		var at := _ed_origin() + Vector2(_view_xy(p)) * _ed_cs
+		if p.y == layer and not Rect2(Vector2.ZERO, _ed.size).has_point(at):
+			fails.append("a loaded ship is past the edge of the grid")
+			break
+	# START HERE: over a ship you start, not over a finished one; ticks stay.
+	var had := bool(_cfg_get("first_steps_done", false))
+	_cfg_set("first_steps_done", false)
+	if _first_steps_left() != 0:
+		fails.append("START HERE covers a finished ship")
+	_new()
+	_set_fs(false, 0)
+	_set_fs(true, 0)
+	if _first_steps_left() != 2 or int(_cfg_get("first_steps", 0)) != 1:
+		fails.append("START HERE: %d steps left after picking a part, kept %s" % [_first_steps_left(), _cfg_get("first_steps", 0)])
+	_cfg_set("first_steps", 0)
+	_cfg_set("first_steps_done", had)
+	# The problems box names a thing once.
+	var twice := {"tag": "BOXED IN", "kind": "x", "sev": DesignLib.STOP, "cells": []}
+	_ask_fly([twice, twice.duplicate()])
+	if _fly_dlg.text.count("BOXED IN") != 1 or not _fly_dlg.text.contains("BOXED IN x2"):
+		fails.append("the problems box repeats itself: " + _fly_dlg.text)
+	_fly_dlg.visible = false
 	_new()
 
 
@@ -6725,6 +6921,7 @@ static func _rect_dist(r: Rect2, p: Vector2) -> float:
 ## for anyone who skipped Build School, until they have placed a few parts.
 const FIRST_STEPS_PLACES := 3
 var _placed_by_hand := 0
+var _fs_fresh := false             # the ship on the grid was started here, not loaded
 var _first_steps_bottom := 0.0
 
 
@@ -6749,7 +6946,8 @@ func _cfg_set(k: String, v) -> void:
 
 
 func _first_steps_left() -> int:
-	if bool(_cfg_get_cached("first_steps_done")):
+	# Only over a ship you are starting, never over a finished one.
+	if bool(_cfg_get_cached("first_steps_done")) or not _fs_fresh or (_guide and _guide.active()) or door_mode or view_axis != 0:
 		return 0
 	return 3 - _fs_step()
 
@@ -6768,6 +6966,16 @@ func _fs_step() -> int:
 	return 3
 
 
+## Steps stay ticked over a visit to the menu.
+func _set_fs(got_part: bool, placed: int) -> void:
+	if got_part == _fs_picked and placed == _placed_by_hand:
+		return
+	_fs_picked = got_part
+	_placed_by_hand = placed
+	if placed < 2 and not bool(_cfg_get_cached("first_steps_done")):
+		_cfg_set("first_steps", placed + 1 if got_part else 0)
+
+
 func _fs_finish() -> void:
 	_cfg_set("first_steps_done", true)
 	# Shared first-time store (tutorial thread's FirstTime), loaded by path.
@@ -6777,7 +6985,7 @@ func _fs_finish() -> void:
 
 ## Drawn at the top of the grid while Build School is not running.
 func _draw_first_steps(ed: Control, font: Font) -> float:
-	if _first_steps_left() <= 0 or (_guide and _guide.active()) or door_mode or view_axis != 0:
+	if _first_steps_left() <= 0:
 		return 0.0
 	var lines := [
 		["1", "Pick a part on the left."],
