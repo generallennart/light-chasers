@@ -139,6 +139,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Far hits guard (a hit 900 m away is seen, its light covers at most a third of the ship) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
+        run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 60 -- --offline --spectate --quality=0 --boost-clip=far-hits
+
       - name: Far solid test (on Low and Medium no background shows through a ship at fight range)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x480 res://scripts/dev/far_solid_test.tscn

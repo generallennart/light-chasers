@@ -1057,7 +1057,7 @@ static var _flash_quad: QuadMesh
 
 ## A hit's flash of light (replaces the old flat fading spheres): white-hot
 ## core, the shooter's colour round it, short spikes for hull hits. size =
-## radius in metres; it stays at least ~10 px wide far away.
+## radius in metres; it stays a few pixels wide far away, more for a bigger hit.
 static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, life := 0.3, spikes := 1.0) -> void:
 	if _headless() or parent == null:
 		return

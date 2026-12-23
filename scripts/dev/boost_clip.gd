@@ -67,6 +67,9 @@ func _ready() -> void:
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return
+	if _mode() == "far-hits":
+		await _far_hits_guard()
+		return
 	if _mode() == "rocks":
 		await _rocks_clip()
 		return
@@ -114,7 +117,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | far-hits
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -318,12 +321,81 @@ func _flee_clip() -> void:
 	get_tree().quit(0)
 
 
+## Guard (vision 23 Dec): a hit 900 m away can be seen, but its light never
+## covers more than a third of the ship. Measured on the picture: pixels that
+## got clearly brighter, against the ship's own pixels before the hit.
+const FAR := 900.0
+const FAR_SHARE := 0.34
+
+func _far_hits_guard() -> void:
+	while LoadingScreen.active != null:
+		await get_tree().process_frame
+	_label.text = ""
+	var bad := 0
+	for w: String in ["laser", "laser_l", "cannon", "rocket"]:
+		_ship = null
+		await _clear()
+		_ship = _spawn(1, "Ranger", Vector3(0, 400, 0), 0.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 2500), 0.0)
+		await _frames(10)
+		var aim := 0
+		for i in _ship.types.size():
+			match Defs.family(_ship.types[i]):
+				"pd":
+					_ship.hp[i] = 0.0   # it would stop the shot
+				"laser", "cannon":
+					aim = i
+		for i in _ship.shield_arc_hp.size():
+			_ship.shield_arc_hp[i] = 0.0
+			_ship._arc_delay[i] = 60.0
+		await _frames(40)
+		var before := await _far_look()
+		var hull := 0
+		for v in before:
+			hull += int(v > 0.12)
+		var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
+		var from: Vector3 = to + Vector3(0.9, 0.5, 0.35).normalized() * 45.0
+		arena.fire(_hooker, w, from, (to - from).normalized() * float(Defs.WEAPONS[w].speed), "")
+		for f in 600:
+			await _frames(1)
+			if arena._projectiles.is_empty():
+				break
+		var most := 0
+		for k in 10:
+			var now := await _far_look()
+			var lit := 0
+			for i in now.size():
+				lit += int(now[i] - before[i] > 0.35)
+			most = maxi(most, lit)
+		var share := float(most) / maxf(hull, 1.0)
+		var ok := most >= 2 and share <= FAR_SHARE and hull > 40
+		bad += int(not ok)
+		print("FAR HIT %-8s ship %4d px, light %3d px = %3d %%  %s" % [w, hull, most, roundi(share * 100.0), "ok" if ok else "BAD"])
+	print("FAR HITS GUARD PASS" if bad == 0 else "FAR HITS GUARD FAIL")
+	get_tree().quit(0 if bad == 0 else 1)
+
+
+## Brightness of every pixel round the far ship (64 x 48, middle of the view).
+func _far_look() -> PackedFloat32Array:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var out := PackedFloat32Array()
+	for y in 48:
+		for x in 64:
+			out.append(img.get_pixel(img.get_width() / 2 - 32 + x, img.get_height() / 2 - 24 + y).get_luminance())
+	return out
+
+
 func _process(_delta: float) -> void:
 	if _ship == null or not is_instance_valid(_ship):
 		return
 	_cam.current = true
 	var b: Basis = _ship.global_basis
 	var m := _mode()
+	if m == "far-hits":
+		_cam.global_position = _ship.global_position + Vector3(0.75, 0.45, 0.75).normalized() * FAR
+		_cam.look_at(_ship.global_position, Vector3.UP)
+		return
 	if m.begins_with("enemy"):
 		# The chasing crew's view: from behind-side at fight distance.
 		var dist := float(m.trim_prefix("enemy"))
