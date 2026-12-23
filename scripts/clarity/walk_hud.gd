@@ -453,7 +453,7 @@ const DANGER_ICON := 26.0
 ## What the plate says: a boarder can stop it, the ship's own crew cannot.
 static func charge_words(s: Node, enemy: bool) -> String:
 	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
-	return Keybinds.fmt("CHARGES GO OFF IN %d s: hold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
+	return Keybinds.fmt("CHARGES GO OFF IN %d s\nhold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
 
 var run_drawn := Rect2()   # guard: the plate
 const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
@@ -502,21 +502,29 @@ static func place_danger(acts: Array, top: bool) -> Array:
 ## The one line here that saves a life in two seconds: large and where the eye
 ## is, at INCOMING's height (vision, 23 Dec), never among the key rows.
 func _run_plate(vs: Vector2, words: String) -> void:
-	var fs := 34 if words.length() < 30 else 26
-	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 52.0
+	var rows := words.split("\n")
+	var fs := 34 if rows.size() == 1 else 26
+	var w := 52.0
+	for row in rows:
+		w = maxf(w, _font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 52.0)
+	var h := 56.0 if rows.size() == 1 else 84.0
 	var top: float = controller.INCOMING_Y + (60.0 if controller._incoming.text != "" else 0.0)
-	var at: Vector2 = controller.incoming_place(w + 32.0, 56.0, vs.x, top, [Net.quiet_rect(), Clarity.card_rect()])
-	var r := Rect2(at, Vector2(w + 32.0, 56.0))
+	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
+	var at: Vector2 = controller.incoming_place(w + 32.0, h, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
+		Rect2(win.position, win.size) if win != null and win.visible else Rect2()])
+	var r := Rect2(at, Vector2(w + 32.0, h))
 	run_drawn = r
 	Clarity.add_block(r)
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)
-	var m := r.position + Vector2(36.0, 30.0)
+	var m := r.position + Vector2(36.0, h / 2.0 + 2.0)
 	draw_colored_polygon(PackedVector2Array([m + Vector2(0, -20), m + Vector2(20, 15), m + Vector2(-20, 15)]), COL.fire)
 	draw_line(m + Vector2(0, -8), m + Vector2(0, 5), Color.BLACK, 4.5)
 	draw_circle(m + Vector2(0, 10.5), 2.6, Color.BLACK)
-	draw_string_outline(_font, r.position + Vector2(68.0, 40.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
-	draw_string(_font, r.position + Vector2(68.0, 40.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	for k in rows.size():
+		var q := r.position + Vector2(68.0, (40.0 if rows.size() == 1 else 35.0) + 34.0 * k)
+		draw_string_outline(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
+		draw_string(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 
 ## One action: [key] what it does, centred; the first one is brightest.

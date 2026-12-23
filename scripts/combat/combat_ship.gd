@@ -371,6 +371,8 @@ func cell_return() -> bool:
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
+	if FieldPost.is_post(self):
+		return FieldPost.NAME
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -381,7 +383,7 @@ var name_no := 0
 
 
 func _no_text() -> String:
-	if name_no > 1:
+	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
@@ -670,6 +672,8 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if design.has("places"):
+		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1847,7 +1851,7 @@ func count_brains() -> int:
 
 
 func cp_supply() -> int:
-	var helm_cp := 0
+	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm_manned:
 		for i in types.size():
 			if hp[i] > 0.0:

@@ -724,10 +724,13 @@ func _update_incoming() -> void:
 		var o = arena.ships[id]
 		if o.wind.size() > 4 and int(o.wind[4]) == mine.ship_id and o.team != mine.team and o.alive:
 			incoming.append([float(o.wind[0]), Clarity.part_name("halberd")])
+			_can_shield = Array(mine.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
 			shooters[id] = true
 			last_shooter = id
 	incoming.sort()
 
+
+var _can_shield := false   # one of our shields still stands: the answer to a Halberd
 
 ## "INCOMING  3 laser  1 rocket   0.8 s" or "".
 func incoming_text() -> String:
@@ -745,4 +748,4 @@ func incoming_text() -> String:
 		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
 			nm = nm.trim_suffix("s")
 		parts.append("%d %s" % [counts[w], nm])
-	return "INCOMING  %s   %.1f s" % ["  ".join(parts), incoming[0][0]]
+	return "INCOMING  %s   %.1f s%s" % ["  ".join(parts), incoming[0][0], ": turn a shield to it" if counts.size() == 1 and counts.has("halberd") and _can_shield else ""]
