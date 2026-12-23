@@ -81,7 +81,7 @@ func _ready() -> void:
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-")):
-		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones", "drones_watch"])
+		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones_guard"] if "--drone-out" in OS.get_cmdline_user_args() else ["drones", "drones_watch"])
 	Smooth.enable(self, not "--no-smooth" in OS.get_cmdline_user_args())
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--motion-log")):
 		var ml: Node = load("res://scripts/dev/motion_log.gd").new()
@@ -1891,6 +1891,7 @@ func _step_seals(delta: float) -> void:
 	seal_wait = maxf(0.0, seal_wait - delta)
 	for id in ships:
 		if not ships[id].seal_left.is_empty():
+			RoomSeal.note(self, ships[id])
 			RoomSeal.step(ships[id], delta)
 
 
@@ -2473,6 +2474,8 @@ func eva_enter_as(peer: int) -> void:
 		return
 	if e.has("forcing") and float(e.forcing.t) < float(e.forcing.need):
 		return   # still working the hatch
+	if not w.hatch:
+		w["tile"] = Eva.hole_landing(w.ship, w.hole, w.tile)
 	if Hulk.is_wreck(w.ship):
 		crew[peer]["suit"] = float(e.air)
 	evas.erase(peer)
@@ -6025,6 +6028,46 @@ func _crew_test_skill(fails: Array) -> void:
 
 
 ## G's eight races (Skill.RACES): his numbers by the real rules.
+## Three people must beat two people and a drone (vision): the same damage,
+## everybody mending. A person here is a drone at a person's pace and work.
+func _crew_test_drone_worth(fails: Array, s: Node, mend: int, at: Vector3i) -> void:
+	var from := Interior.open_spot(s, s.cells[mend], Interior.tile_center(s.cells[mend]))
+	var parts: Array = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["reactor", "shield", "thruster", "medbay", "laser", "control", "cannon"] and s.ghost[i] == 0)
+	var took := {}
+	for team: Array in [[1, 1, 1], [1, 1, 0], [1, 1]]:
+		s.fires = {at: 1.0}
+		for i in parts:
+			s.hp[i] = 0.0
+		s.house_drones = {}
+		s.remove_meta("drone_minds")
+		for k in team.size():
+			var d := {"kind": "mend", "hp": 40.0, "at": from, "yaw": 0.0, "job": ""}
+			if team[k] == 1:
+				d.merge({"pace": 5.0, "mend": 1.0})
+			s.house_drones[mend + 1000 * k] = d
+		var t := 0.0
+		while t < 400.0 and (not s.fires.is_empty() or parts.any(func(i): return s.hp[i] < s.max_hp[i])):
+			var fire: Dictionary = s.fires
+			for k in s.house_drones.keys():
+				var d: Dictionary = s.house_drones[k].duplicate()
+				var m: Dictionary = BayDrones._minds(s).get_or_add(k, BayDrones.new_mind())
+				m.think -= 0.1
+				m.wait -= 0.1
+				BayDrones._mend(s, d, m, 0.1)
+				s.house_drones[k] = d
+			if fire.has(at) and s.fires.has(at):
+				s.fires = {at: s.fires[at]}   # no spreading: the same work for all
+			t += 0.1
+		took[team] = t
+		for i in parts:
+			s.hp[i] = s.max_hp[i]
+	print("[drones] %d parts and a fire: 3 people %.0f s, 2 and a drone %.0f s, 2 people %.0f s" % [parts.size(), took[[1, 1, 1]], took[[1, 1, 0]], took[[1, 1]]])
+	if took[[1, 1, 1]] > took[[1, 1, 0]] * 0.95:
+		fails.append("drones: 3 people take %.0f s, 2 and a drone %.0f s" % [took[[1, 1, 1]], took[[1, 1, 0]]])
+	if took[[1, 1, 0]] > took[[1, 1]] * 0.97:
+		fails.append("drones: a drone helps two people by nothing (%.0f s to %.0f s)" % [took[[1, 1]], took[[1, 1, 0]]])
+
+
 ## Drones out of a bay (BayDrones): the start costs a battery and a body, the
 ## way is walked, work is half a person's, a watch drone is crew to be cleared.
 func _crew_test_drones(fails: Array) -> void:
@@ -6131,6 +6174,18 @@ func _crew_test_drones(fails: Array) -> void:
 		BayDrones.step(self, s, dt)
 	if s.house_drones.has(mend) or BayDrones.bodies(s, mend) != BayDrones.BODIES:
 		fails.append("drones: called back, it is %s, bodies %d" % ["still out" if s.house_drones.has(mend) else "home", BayDrones.bodies(s, mend)])
+	# A ship of bots starts one itself, with a battery, once there is work.
+	s.reactor_store = 1.0
+	BayDrones.step_bots(self, s)
+	if not s.house_drones.is_empty():
+		fails.append("drones: bots start one with nothing to do")
+	s.fires = {ft: 1.0}
+	BayDrones.step_bots(self, s)
+	if not s.house_drones.has(mend) or s.reactor_store > 0.5:
+		fails.append("drones: bots with a fire: started %s, battery left %.1f" % [s.house_drones.has(mend), s.reactor_store])
+	_crew_test_drone_worth(fails, s, mend, ft)
+	s.house_drones = {}
+	s.fires = {}
 	# A dock sells bodies back.
 	s.drone_rack = {mend: 1}
 	var paid := []
@@ -6170,6 +6225,12 @@ func _crew_test_drones(fails: Array) -> void:
 
 
 func _crew_test_races(fails: Array) -> void:
+	# A shot through a Rock's shoulder 1.5 m away hits, one past it does not.
+	var pc: GDScript = load("res://scripts/combat/player_controller.gd")
+	for side in [[0.7, true], [1.0, false]]:
+		var fwd := Vector3(side[0], 0.0, -1.5).normalized()
+		if (pc.aim_on(Vector3.ZERO, fwd, Vector3(0, 0, -1.5), Vector3.UP, pc.SHOULDER.rock) > 0.97) != side[1]:
+			fails.append("races: a hand shot %.2f m beside a Rock's middle: hit should be %s" % side)
 	var keep: Dictionary = crew[1].duplicate(true)
 	var at0 = avatar_pos.get(1)
 	var c: Dictionary = crew[1]
@@ -6431,6 +6492,12 @@ func _seal_checks(fails: Array, s: Node) -> void:
 			fails.append("seal: someone walked into the closed room")
 		if not walk.call(a, b):
 			fails.append("seal: someone inside could not leave")
+		avatar_pos[1] = [s.ship_id, a, 0.0, ""]
+		RoomSeal.note(self, s)
+		avatar_pos[1] = [s.ship_id, b, 0.0, ""]
+		RoomSeal.note(self, s)
+		if not s.seal_out.has(Interior.door_key(ways[0][0], ways[0][1])):
+			fails.append("seal: nobody was noted walking out (%s)" % [s.seal_out])
 		avatar_pos[1] = [s.ship_id, b, 0.0, ""]
 		avatar_state(s.ship_id, a, 0.0)
 		if Interior.tile_of(avatar_pos[1][1]) != ways[0][1]:
@@ -6619,6 +6686,17 @@ func _crew_test_wrecks(fails: Array) -> void:
 			hatch = k
 	if crew[1].team == b.team or Eva.entries(self, crew[1].team, Eva.hatch_outside(b, hatch), Eva.ENTER_DIST).is_empty():
 		fails.append("wreck: no way in by its hatch")
+	# In by the hole where the cockpit was: you land where the reactor can be
+	# walked to, not in a closed gun bay beside the hole.
+	var holes: Array = Eva.entries(self, crew[1].team, b.global_transform * (b.interior.transform * Interior.tile_center(Vector3i(b.cells[Hulk.brain(b)]))), 12.0).filter(func(w): return w.ship == b and not w.hatch)
+	if holes.is_empty():
+		fails.append("wreck: no hole where its cockpit was")
+	else:
+		eva_start(1, holes[0].pos, Vector3.ZERO)
+		eva_enter()
+		var land := Interior.tile_of(avatar_pos[1][1]) if crew[1].walk == b.ship_id else Vector3i(99, 99, 99)
+		if not Eva.reach(b, land).has(Interior.nearest_walkable(b, b.cells[r])):
+			fails.append("wreck: in by the cockpit's hole you stand at %s, cut off from the reactor" % land)
 	_put_on_foot(1, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, b.cells[r])))
 	for i in 30 * 4:
 		use_item(b.ship_id, 1.0 / 30.0, i == 0)

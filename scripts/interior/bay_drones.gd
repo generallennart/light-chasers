@@ -97,6 +97,10 @@ static func call_back(s: Node, i: int) -> void:
 		_minds(s).erase(i)
 
 
+static func new_mind() -> Dictionary:
+	return {"path": [], "think": 0.0, "wait": 0.0, "shot": 0.0, "rank": 9}
+
+
 static func _put(s: Node, i: int, d: Dictionary) -> void:
 	var all: Dictionary = s.house_drones.duplicate()
 	all[i] = d
@@ -237,7 +241,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			d.job = "off"
 			_put(s, i, d)
 			continue
-		var m: Dictionary = _minds(s).get_or_add(i, {"path": [], "think": 0.0, "wait": 0.0, "shot": 0.0, "rank": 9})
+		var m: Dictionary = _minds(s).get_or_add(i, new_mind())
 		m.think -= delta
 		m.wait -= delta
 		m.shot -= delta
@@ -282,7 +286,7 @@ static func _walk(s: Node, d: Dictionary, m: Dictionary, delta: float) -> bool:
 	var off := Vector3(to.x - d.at.x, 0, to.z - d.at.z)
 	if off.length() > 0.02:
 		d.yaw = atan2(-off.x, -off.z)
-	d.at = (d.at as Vector3).move_toward(to, PACE * delta)
+	d.at = (d.at as Vector3).move_toward(to, float(d.get("pace", PACE)) * delta)
 	if (d.at as Vector3).distance_to(to) < 0.02:
 		m.path.remove_at(0)
 	return true
@@ -344,16 +348,37 @@ static func _mend(s: Node, d: Dictionary, m: Dictionary, delta: float) -> void:
 				if rank == 1:
 					return open.any(func(f): return _near(p, t, f) and (f == t or ShipInterior.connected(s, t, f)))
 				return sore.get(t, []).any(func(i): return ShipInterior.in_reach(s, p, i))
-			var w = way(s, d.at, good)
+			# Two drones split the parts: one another is at counts only when
+			# nothing else is left.
+			var w = null
+			var others: Array = _minds(s).values().filter(func(o): return not is_same(o, m)).map(func(o): return int(o.get("claim", -1)))
+			if rank >= 2 and others.any(func(o): return o >= 0):
+				var all := sore
+				sore = {}
+				for t: Vector3i in all:
+					sore[t] = all[t].filter(func(i): return not i in others)
+				w = way(s, d.at, func(p, t): return sore.get(t, []).any(func(i): return ShipInterior.in_reach(s, p, i)))
+				if w == null:
+					sore = all
+			if w == null:
+				w = way(s, d.at, good)
+			m.claim = -1
 			if w != null:
+				if rank >= 2:
+					var end: Vector3 = d.at if w.is_empty() else _pos(w[-1])
+					for i in sore.get(ShipInterior.tile_of(end), []):
+						if ShipInterior.in_reach(s, end, i):
+							m.claim = i
+							break
 				m.path = w
 				m.rank = rank
 				break
 			m.think = RETHINK
 	if _walk(s, d, m, delta):
 		return
+	var part: float = d.get("mend", MEND)
 	var burning: bool = not s.fires.is_empty()
-	if Hazards.work(s, d.at, delta * MEND):
+	if Hazards.work(s, d.at, delta * part):
 		d.job = "fire" if burning else "breach"
 		m.doing = 0 if burning else 1
 		return
@@ -366,9 +391,12 @@ static func _mend(s: Node, d: Dictionary, m: Dictionary, delta: float) -> void:
 	m.tick = 0.0
 	m.doing = 9
 	for rank in [2, 3]:
-		for i in _sore_at(s, rank).get(ShipInterior.tile_of(d.at), []):
+		var here: Array = _sore_at(s, rank).get(ShipInterior.tile_of(d.at), [])
+		if int(m.get("claim", -1)) in here:
+			here.push_front(m.claim)
+		for i in here:
 			if ShipInterior.in_reach(s, d.at, i):
-				s.heal_module(i, Defs.REPAIR_RATE * MEND * worth, s.team)
+				s.heal_module(i, Defs.REPAIR_RATE * part * worth, s.team)
 				d.job = "mend"
 				m.doing = rank
 				return

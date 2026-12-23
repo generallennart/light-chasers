@@ -1,6 +1,8 @@
 extends Node
 ## Dev: stills of the drones out of a bay, from the real rules. Two storage
 ## rooms of the own ship become bays (no preset has one yet).
+## --drone-out instead shows the guard drone outside: 60, 150 and 300 m, with
+## missiles from ahead and from behind.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --drone-shots=DIR
 
 var arena: Node
@@ -62,6 +64,9 @@ func _on_way(s: Node, to: Vector3, from: Vector3, far: float) -> Vector3:
 
 
 func _go() -> void:
+	if "--drone-out" in OS.get_cmdline_user_args():
+		await _out()
+		return
 	while not arena.crew.has(1) or arena.ships.size() < 2:
 		await _wait(0.2)
 	await _wait(5.0)
@@ -137,3 +142,37 @@ func _go() -> void:
 	await _still("watch_shot")
 	print("[drone] watch left: ", s.house_drones.has(watch))
 	get_tree().quit()
+
+
+## The guard drone at work, from a camera beside the ship.
+func _out() -> void:
+	while get_tree().paused or LoadingScreen.active != null:
+		await get_tree().process_frame
+	await _wait(1.0)
+	var s: Node = arena.ships[arena.crew[1].ship]
+	var foe: Node = null
+	for id in arena.ships:
+		if arena.ships[id].team != s.team:
+			foe = arena.ships[id]
+	var bay: int = s.types.find("drones_guard")
+	BayDrones.start(arena, s, bay)
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	arena.add_child(cam)
+	for far: float in [60.0, 150.0, 300.0]:
+		for side: float in [-1.0, 1.0]:
+			var from: Vector3 = s.global_position + Vector3(20, 0, 260.0 * side)
+			for k in 3:
+				arena.fire(foe, "rocket", from + Vector3(k * 6.0, 0, 0), (s.global_position - from).normalized() * 70.0, "gun1")
+			var t := 0.0
+			while t < 5.0:
+				cam.make_current()
+				cam.global_position = s.global_position + Vector3(0.8, 0.45, 0.35 * side).normalized() * (s.radius + far)
+				cam.look_at(s.global_position)
+				await get_tree().process_frame
+				t += get_process_delta_time()
+				if s.house_drones.has(bay) and s.house_drones[bay].job == "shoot":
+					break
+			await _still("guard_%d_%s" % [int(far), "ahead" if side < 0.0 else "behind"])
+	print("[drone] guard left: ", s.house_drones.has(bay))
+	get_tree().quit(0)
