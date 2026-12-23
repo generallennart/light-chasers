@@ -181,6 +181,7 @@ var cruise_state := 0
 var cruise_cap := -1.0                  # host: <0 = no excess noted yet
 var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
 var normal_top := 0.0                   # host: top speed without cruise
+var own_top := 0.0  # host: top speed from thrust/mass alone (no cruise, no environment; galaxy.cruise_floor)
 ## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
 ## each booster's burst left and rest time (part index -> seconds).
 var boosting := false
@@ -1431,6 +1432,7 @@ var manned_seats := PackedStringArray()
 func _cruise_bleed(base_accel: float, arena: Node, delta: float) -> void:
 	var env: float = float(arena.env_thrust_mult(self)) if arena.has_method("env_thrust_mult") else 1.0
 	normal_top = base_accel * env / Defs.DAMPING
+	own_top = base_accel / Defs.DAMPING
 	if cruise_state == 2 or cruise_state == 0:
 		cruise_cap = -1.0
 		return
