@@ -402,7 +402,12 @@ func respawn_state() -> Dictionary:
 	return _rs
 
 
+var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
+var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
+
+
 func _build_visuals() -> void:
+	_dressed_team = team
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
@@ -533,6 +538,10 @@ func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
+	if _dressed_team != team:
+		for n in _meshes:
+			Art.reteam(n, _dressed_team, team)
+		_dressed_team = team
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
@@ -545,6 +554,8 @@ func set_view_team(my_team: int) -> void:
 ## One module's look: team colour, darker when damaged, a black crumpled
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
+	if _hulk:
+		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
 	var hull := Clarity.hull(team)
 	var base: Color = Defs.MODULES[types[i]].color
