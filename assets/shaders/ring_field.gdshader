@@ -24,7 +24,10 @@ uniform int dust_steps = 14;
 uniform int fine = 1;            // 0 on Low: fewer noise taps
 uniform float seed = 0.0;
 uniform int arc_n = 0;
-uniform vec4 arc_data[8];         // start angle, length (rad)
+uniform float shift_max = 0.0;
+uniform vec4 arc_data[8];         // start angle, length (rad), radial shift (m)
+uniform float loose = 0.0;        // 0 = rock ring (faces, dust that closes the view); 1 = asteroid belt (thins out to its edges, clumps, seen through)
+uniform vec3 fill : source_color = vec3(0.0);   // starlight on the dark sides of a belt's rocks
 uniform vec3 tint : source_color = vec3(0.5, 0.46, 0.41);
 uniform vec3 dust_col : source_color = vec3(0.145, 0.13, 0.115);
 uniform float px_rad = 0.0009;    // one pixel in radians (set per frame)
@@ -52,23 +55,38 @@ float vn3(vec3 p) {
 }
 
 // Rocks: the same test without the ragged top (cheap, per cell).
+// Returns how much of the full rock density stands here (BeltField.keep_at).
 float in_ring_fast(vec3 q) {
 	float rho = length(q.xz);
-	if (rho < inner || rho > outer || abs(q.y) > half_h * 0.93) return 0.0;
-	if (arc_n == 0) return 1.0;
-	float a = mod(atan(q.z, q.x), 6.2831853);
-	for (int k = 0; k < 8; k++) {
-		if (k >= arc_n) break;
-		if (mod(a - arc_data[k].x, 6.2831853) <= arc_data[k].y) return 1.0;
+	if (abs(q.y) > half_h * 0.93) return 0.0;
+	float k0 = 1.0;
+	if (arc_n > 0) {
+		float a = atan(q.z, q.x);
+		k0 = 0.0;
+		for (int k = 0; k < 8; k++) {
+			if (k >= arc_n) break;
+			float into = mod(a - arc_data[k].x, 6.2831853);
+			if (into <= arc_data[k].y) {
+				rho -= arc_data[k].z;
+				k0 = loose > 0.5 ? smoothstep(0.0, 0.05, into) * smoothstep(0.0, 0.05, arc_data[k].y - into) : 1.0;
+				break;
+			}
+		}
 	}
-	return 0.0;
+	if (k0 <= 0.0 || rho < inner || rho > outer) return 0.0;
+	if (loose < 0.5) return 1.0;
+	float w = outer - inner;
+	float u = (rho - inner) / w;
+	float cl = vn3(vec3(q.x, q.y * 0.5, q.z) / w * 1.4 + 3.0) * 0.7 + vn3(q / w * 5.0) * 0.3;
+	return k0 * smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u)) * mix(0.25, 1.0, smoothstep(0.3, 0.75, cl));
 }
 
 // Ray against the ring's bounding slab + outer cylinder: [t0, t1] or none.
 vec2 ring_span(vec3 o, vec3 d) {
 	float a = dot(d.xz, d.xz);
 	float b = dot(o.xz, d.xz);
-	float c = dot(o.xz, o.xz) - outer * outer;
+	float ro = outer + shift_max;
+	float c = dot(o.xz, o.xz) - ro * ro;
 	float disc = b * b - a * c;
 	if (disc < 0.0 || a < 1e-8) return vec2(1.0, -1.0);
 	float s = sqrt(disc);
@@ -111,8 +129,9 @@ void fragment() {
 		if (hv < occ) {
 			vec3 j = h3(cpos + 7.0);
 			float r = mix(r_min, r_max, pow(fract(hv * 13.7 + j.x), 2.4));
-			vec3 c = (cpos + 0.15 + 0.7 * j) * cell;
-			if (in_ring_fast(c) > 0.5) {
+			float in_c = loose > 0.5 ? r / cell : 0.15;   // anywhere its body fits the cell: no rows
+			vec3 c = (cpos + in_c + (1.0 - 2.0 * in_c) * j) * cell;
+			{
 				// A squashed boulder (ellipsoid, own proportions): ray in its
 				// unit-sphere space.
 				vec3 sc = r * vec3(1.0, 0.55 + 0.45 * j.z, 0.65 + 0.35 * fract(j.y * 5.3));
@@ -124,7 +143,9 @@ void fragment() {
 				float h = b * b - a2 * (dot(oc, oc) - 1.0);
 				float tn = -b / a2;
 				float rad_px = r / max(tn, 1.0) / px_rad;
-				if (h > 0.0 && tn > t0) {
+				// The density test last: most rays pass most rocks by.
+				float kd = h > 0.0 && tn > t0 ? in_ring_fast(c) : 0.0;
+				if (kd > 0.0 && (loose < 0.5 || fract(hv * 57.3 + j.y) < kd)) {
 					float th = (-b - sqrt(h)) / a2;
 					if (rad_px > 1.2) {
 						if (th < hit_t) { hit_t = th; hit_n = normalize((oc + dl * th) / sc); hit_c = c; hit_id = j.y; }
@@ -148,18 +169,25 @@ void fragment() {
 		if (tt > tend) break;
 		vec3 q = o + d * tt;
 		float inr = in_ring_fast(q);
-		if (inr < 0.5) continue;
-		float nz = vn3(q / 2000.0);
+		if (inr <= 0.0) continue;
+		float nz = loose > 0.5 && fine == 0 ? 0.5 : vn3(q / 2000.0);
 		float clump = 0.45 + 1.1 * nz * (fine > 0 ? vn3(q / 650.0 + 5.0) : 0.6);
 		// Thin at the faces, ragged: the ring has no painted skin.
 		float rq = length(q.xz);
 		float depth_in = min(min(rq - inner, outer - rq), half_h * 0.93 - abs(q.y)) + (nz - 0.5) * 1800.0;
-		clump *= smoothstep(0.0, 2500.0, depth_in);
+		clump *= loose > 0.5 ? inr : smoothstep(0.0, 2500.0, depth_in);
 		float dt = dust_k * clump * dlen;
 		// Lit dust from the star side, a little brighter still backlit.
 		float lit = 0.85 + 0.3 * clamp(-dot(normalize(q), d), 0.0, 1.0);
 		dsum += trans * (1.0 - exp(-dt)) * dust_col * lit * (fine > 0 ? 0.8 + 0.4 * vn3(q / 300.0) : 1.0);
 		trans *= exp(-dt);
+	}
+	if (loose > 0.5) {
+		// Never a slab of fog, however long the look along the belt.
+		float held = 1.0 - trans;
+		float cap = 0.42 * (1.0 - exp(-held * 2.2));
+		dsum *= cap / max(held, 1e-3);
+		trans = 1.0 - cap;
 	}
 	// Specks (rocks too small to draw) dim what is behind them.
 	float spk = min(cover, 0.6);
@@ -182,14 +210,14 @@ void fragment() {
 		float limb = mix(0.45, 1.0, pow(max(dot(nb, -d), 0.0), 0.6));
 		float side = 0.75 + 0.25 * dot(nb, normalize(cross(L, vec3(0.0, 1.0, 0.0)) + vec3(0.0, 0.6, 0.0)));
 		dif *= side;
-		vec3 rock = tint * tone * (0.1 + 0.75 * dif) * limb + dust_col * (0.55 + 0.3 * tone) + tint * rim * 0.3;
+		vec3 rock = tint * tone * (0.1 + 0.75 * dif) * limb + dust_col * (0.55 + 0.3 * tone) + tint * rim * 0.3 + fill * tone * limb * side * mix(1.0, 1.8, smoothstep(4000.0, 16000.0, hit_t));
 		// Fade in past `start` (dust takes it in, no pop at the seam).
 		float fin = smoothstep(start, start + 700.0, hit_t);
 		col = dsum + trans * rock;
 		alpha = mix(1.0 - trans, 1.0, fin);
 		col = mix(dsum, col, fin);
 	} else {
-		col += trans * spk * dust_col * 0.6;
+		col += trans * spk * (dust_col * 0.6 + fill * 0.8);
 		alpha = 1.0 - trans * (1.0 - spk);
 	}
 	if (alpha < 0.004) discard;

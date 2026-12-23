@@ -296,3 +296,42 @@ static func _vnoise(p: Vector2, salt: int) -> float:
 	var iy := int(i.y)
 	return lerpf(lerpf(_hash01(ix, iy, salt), _hash01(ix + 1, iy, salt), fr.x),
 		lerpf(_hash01(ix, iy + 1, salt), _hash01(ix + 1, iy + 1, salt), fr.x), fr.y)
+
+
+## Dev stills: where to stand and look for a view of a standing belt, system
+## local: gate, gateside, open (outside an opening), outside, face, inside.
+static func view_spot(s: Dictionary, f: Dictionary, view: String) -> Array:
+	var arcs: Array = f.get("arcs", [])
+	var arc: Array = arcs[0] if not arcs.is_empty() else [0.0, TAU, 0.0]
+	var last: Array = arcs[-1] if not arcs.is_empty() else arc
+	var gap := float(arc[0]) - 0.5 * fposmod(float(arc[0]) - float(last[0]) - float(last[1]), TAU)
+	var mid := float(arc[0]) + float(arc[1]) * 0.5
+	var ob := Vector3(cos(mid), 0, sin(mid))
+	var og := Vector3(cos(gap), 0, sin(gap))
+	var out := float(f.radius) + float(arc[2])
+	var back := 2500.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-belt-back="):
+			back = float(a.trim_prefix("--shot-belt-back="))
+	match view:
+		"gate":
+			return [(s.jumps.values()[0] as Vector3) * 0.985, Vector3.ZERO]
+		"gateside":   # from the same gate toward the nearest opening
+			var g: Vector3 = (s.jumps.values()[0] as Vector3) * 0.985
+			var best := og
+			for k in arcs.size():
+				var e := float(arcs[k][0]) + float(arcs[k][1])
+				var c := e + 0.5 * fposmod(float(arcs[(k + 1) % arcs.size()][0]) - e, TAU)
+				var u := Vector3(cos(c), 0, sin(c))
+				if u.angle_to(g) < best.angle_to(g):
+					best = u
+			return [g, best * float(f.mid)]
+		"open":
+			return [og * (out + back) + Vector3(0, 150, 0), Vector3.ZERO]
+		"face":
+			var at := ob * (out + 400.0) + Vector3(0, 60, 0)
+			return [at, at + ob.cross(Vector3.UP) * 1000.0 - ob * 700.0]
+		"inside":
+			var at2 := ob * (float(f.mid) + float(arc[2]))
+			return [at2, at2 + ob.cross(Vector3.UP) * 1000.0]
+	return [ob * (out + back), Vector3.ZERO]

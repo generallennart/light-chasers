@@ -4,8 +4,11 @@ extends MeshInstance3D
 ## the main camera at START (where BeltBoulders' real rocks end), drawn by
 ## ring_field.gdshader as a deep field of separate rocks + dust. Nothing
 ## nearer than START is painted. Child of the belt node (ring centre).
+## A standing asteroid belt uses the same field, loose and grey.
 
 const START := 3000.0       # = BeltBoulders.REACH
+const BELT_STONE := Color(0.50, 0.49, 0.47)
+const BELT_FILL := Color(0.155, 0.155, 0.16)   # BeltBoulders gives the real ones the same
 
 var ring: Dictionary = {}
 
@@ -37,12 +40,24 @@ static func make(f: Dictionary, seed: int) -> RingField:
 	m.set_shader_parameter("dust_steps", 8 if Quality.low() else 14)
 	var arcs: Array = f.get("arcs", [])
 	var av := PackedVector4Array()
+	var shift := 0.0
 	for a in arcs:
-		av.append(Vector4(float(a[0]), float(a[1]), 0.0, 0.0))
+		av.append(Vector4(float(a[0]), float(a[1]), float(a[2]), 0.0))
+		shift = maxf(shift, absf(float(a[2])))
 	while av.size() < 8:
 		av.append(Vector4.ZERO)
 	m.set_shader_parameter("arc_n", mini(arcs.size(), 8))
 	m.set_shader_parameter("arc_data", av)
+	m.set_shader_parameter("shift_max", shift)
+	if not f.get("disc_ring", false):
+		# An asteroid belt: a fence with gates, not a wall with a door (vision
+		# 23 Dec). Grey stone, hardly any dust, thinning out to both edges, so
+		# the star and the far side show through between the rocks.
+		m.set_shader_parameter("loose", 1.0)
+		m.set_shader_parameter("tint", BELT_STONE)
+		m.set_shader_parameter("fill", BELT_FILL)
+		m.set_shader_parameter("dust_col", Color(0.25, 0.25, 0.255))
+		m.set_shader_parameter("dust_k", 0.00004)
 	n.material_override = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.layers = Clarity.LAYER_FAR

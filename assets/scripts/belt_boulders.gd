@@ -40,6 +40,12 @@ func _ready() -> void:
 			mat.emission_enabled = true
 			mat.emission = Color(0.075, 0.068, 0.06)
 			break
+		elif bf.get("stand", false):
+			# A standing belt: starlight fill, as on the far field's rocks.
+			mat = mat.duplicate()
+			mat.emission_enabled = true
+			mat.emission = Color(0.07, 0.07, 0.072)
+			break
 	for v in VARIANTS:
 		var mesh: Mesh = WorldArt._rock_meshes[v][0]
 		# Fit inside the body: scale by the farthest vertex, not the box.
