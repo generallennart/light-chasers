@@ -208,6 +208,9 @@ func _init() -> void:
 			if g3.systems[pick].type == g.systems[pick].type or g3.systems[pick].name != "Edited":
 				print("FAIL seed %d the edited system did not change" % seed); fails += 1
 			for s in g.systems:
+				# (The promised rare source moves when the change brings or takes one.)
+				if int(s.id) in [int(g.get("rare_put", -1)), int(g3.get("rare_put", -1))] and g.get("rare_put", -1) != g3.get("rare_put", -1):
+					continue
 				if int(s.id) != pick and g.wormholes.is_empty() and g3.cool.size() + int(pick in g.cool) >= g.cool.size() and not (g.cool == [pick]) and _print_of(s) != _print_of(g3.systems[int(s.id)]):
 					fails += 1
 					for k in s:

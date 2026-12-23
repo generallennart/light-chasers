@@ -566,19 +566,23 @@ static func _place_finds(g: Dictionary) -> void:
 	if far.is_empty():
 		return
 	for k in rng.randi_range(FINDS[0], FINDS[1]):
-		var kind: String = ["cache", "derelict", "half_ship"][_pick_index(rng, [5, 3, 2])]
-		_add_find(far[rng.randi() % far.size()], rng, kind, 0)
+		var s := _drawn(g, far, k)
+		var own := _srng(s, "find%d" % k)
+		var kind: String = ["cache", "derelict", "half_ship"][_pick_index(own, [5, 3, 2])]
+		_add_find(s, own, kind, 0)
 	if g.systems.size() < 3 or not rare_sources(g).is_empty():
 		return
-	var s: Dictionary = far[rng.randi() % far.size()]
-	var roll := rng.randi() % 3
+	var s := _drawn(g, far, "rare")
+	g["rare_put"] = int(s.id)   # the one system another one's change can touch
+	var own := _srng(s, "rare")
+	var roll := own.randi() % 3
 	if roll == 2:
-		_add_find(s, rng, "cache", 3)
+		_add_find(s, own, "cache", 3)
 		return
 	# One of its ore fields holds something better.
 	var m: String = ["neutronium", "heavy_metals"][roll]
 	var spots := _safe_pockets(s)
-	var pk: int = spots[rng.randi() % spots.size()]
+	var pk: int = spots[own.randi() % spots.size()]
 	s.pockets[pk].material = m
 	s.pockets[pk].kind = ST.KINDS_FOR[m][0]
 	for r in s.rocks:
@@ -586,6 +590,16 @@ static func _place_finds(g: Dictionary) -> void:
 			r[2] = m
 			r[6] = ST.KINDS_FOR[m][0]
 			r[3] = rare_amount(float(r[1]), m)
+
+
+## One system of the list, by a number of its own: a change to another system
+## in the designer does not deal the finds of the whole galaxy anew.
+static func _drawn(g: Dictionary, list: Array, what: Variant) -> Dictionary:
+	var best: Dictionary = list[0]
+	for s in list:
+		if hash([int(g.seed), "draw", what, int(s.id)]) > hash([int(g.seed), "draw", what, int(best.id)]):
+			best = s
+	return best
 
 
 static func _pick_index(rng: RandomNumberGenerator, weights: Array) -> int:
