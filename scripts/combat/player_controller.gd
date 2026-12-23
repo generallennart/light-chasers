@@ -1365,6 +1365,11 @@ func _process(delta: float) -> void:
 		col_layout = false   # dead: the death lines always sit top left at full size (QA r15, s_85)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
+	# Dead with the shipyard open: the one line stands whole in the strip above
+	# the panel, never half under it (vision 23 Dec).
+	var modal := Clarity.modal_rect
+	if _dead_since >= 0.0 and modal.size.x > 0.0 and modal.position.y < 140.0:
+		_hud.position = Vector2(20, dead_strip_y(modal.position.y, _hud.get_combined_minimum_size().y))
 	# The seat line never lies on the globe (small windows with the ship card
 	# up): the ship bar names your ship and seat as well.
 	_hud.modulate.a = 0.0 if (col_layout and _globe.visible and _globe.size.x > 40.0 and _globe.size.y > 40.0 and _globe.get_global_rect().grow(-20.0).intersects(_hud.get_global_rect())) else 1.0
@@ -2856,7 +2861,12 @@ func _update_dead_view(me: Dictionary) -> void:
 	var mr := Clarity.modal_rect
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
-		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
+		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
+
+
+## Top of the dead player's one line above a panel that starts at `top`.
+static func dead_strip_y(top: float, h: float) -> float:
+	return maxf(0.0, top - h - 3.0)
 
 
 const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"

@@ -13,6 +13,7 @@ static func design(base := false) -> Dictionary:
 	d.cells = d.cells.filter(func(c): return not Vector3i(c[1], c[2], c[3]) in ROOM)
 	d.cells.append([Fabricator.PART, -1, 0, 0, "", "", 0, false])
 	if base:
+		d["base"] = true
 		for c in d.cells:
 			if Defs.family(c[0]) == "collector":
 				c[0] = "dock"
