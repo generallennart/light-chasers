@@ -579,10 +579,15 @@ func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
 func _under_globe_room() -> float:
 	var vs := get_viewport_rect().size
 	var right := vs.x
-	var map_left := vs.x * 0.5 - minf(vs.x, vs.y) * 0.41 - 8.0
+	var map_left := map_left_edge(vs)
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
 		right = map_left
 	return right - Clarity.under_globe_x - 14.0
+
+
+## Where an open map (system or galaxy) begins on a screen this big.
+static func map_left_edge(vs: Vector2) -> float:
+	return vs.x * 0.5 - minf(vs.x, vs.y) * 0.41 - 8.0
 
 
 ## Too long for the room: the line breaks at a word.
