@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b8f2nwvjmx2uj"
-path="res://.godot/imported/meteor.png-2d4e0759992481fa221933b037fed54c.ctex"
+uid="uid://ciw4pcg53ha7o"
+path="res://.godot/imported/dust.png-4fd9586c116a3f846682c0d13a570a34.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/hazards/meteor.png"
-dest_files=["res://.godot/imported/meteor.png-2d4e0759992481fa221933b037fed54c.ctex"]
+source_file="res://assets/guides/hazards/dust.png"
+dest_files=["res://.godot/imported/dust.png-4fd9586c116a3f846682c0d13a570a34.ctex"]
 
 [params]
 

@@ -122,7 +122,7 @@ func _report(t: float) -> void:
 					var g = arena.galaxy
 					var tg = arena.ships.get(s.target_id)
 					print("  [raid] T%d %s sys %d -> %d dist %d v %d jump_note '%s' target %s thr %d" % [team, s.design.get("name", "?"),
-						g.ship_system(s), g.system_of(bs.dest), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
+						g.ship_system(s), int(bs.get("sys", -1)), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
 						str(s.get("jump_note")), (tg.design.get("name", "?") + " " + str(int(tg.global_position.distance_to(s.global_position))) + "m") if tg else "-",
 						s.count_alive("thruster")])
 				if FarmBot.wants(s, econ):

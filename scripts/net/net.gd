@@ -79,6 +79,9 @@ func _ready() -> void:
 			_host_leave_test.call_deferred(a.trim_prefix("--host-leave-test="))
 
 
+var _stalled_once := false   # guard: the faked hang is done
+
+
 ## Guard (tools/host_leave_lan.sh): host role leaves 5 s after a client is in;
 ## client role passes when the menu it lands on says why (want = ended|lost).
 func _host_leave_test(role: String) -> void:
@@ -89,7 +92,7 @@ func _host_leave_test(role: String) -> void:
 		await get_tree().create_timer(25.0).timeout
 		print("HOSTLEAVE host: leaving with %d players" % players.size())
 		leave()
-		await get_tree().create_timer(9.0).timeout
+		await get_tree().create_timer(15.0).timeout
 		get_tree().quit(0)
 		return
 	var want := HOST_ENDED if role == "ended" else LOST_HOST
@@ -105,9 +108,21 @@ func _host_leave_test(role: String) -> void:
 			was_in = true
 			gone_at = Time.get_ticks_msec() + (25000 if role == "ended" else 0)
 			print("HOSTLEAVE client joined at %d ms" % Time.get_ticks_msec())
+		if role == "lost" and quiet_at == 0:
+			gone_at = maxi(gone_at, _last_hang)   # the match still loading: the silence counts from there
 		if quiet_at == 0 and _quiet_label and _quiet_label.is_visible_in_tree():
 			quiet_at = Time.get_ticks_msec()
 		var sc := get_tree().current_scene
+		if role == "ended" and was_in and not _stalled_once and Time.get_ticks_msec() > gone_at - 24000:
+			# A PC that hung longer than HOST_DROP_SECS (heartbeats lost in a
+			# full socket) must not blame the host. The hang is faked: both
+			# clocks go back, and the next frame's delta is the capped one.
+			_stalled_once = true
+			var hang := int(HOST_DROP_SECS * 1000.0) + 1500
+			_last_beat = Time.get_ticks_msec() - hang
+			_last_frame = Time.get_ticks_msec() - hang
+			_step_heartbeat(0.13)
+			print("HOSTLEAVE after its own long hang: %s" % ("still in" if is_online() else "threw itself out"))
 		if was_in and players.is_empty() and sc and sc.scene_file_path.ends_with("main_menu.tscn") and sc.get("notice"):
 			await get_tree().process_frame
 			var n: Control = sc.notice
@@ -227,14 +242,24 @@ func host_quiet_secs() -> float:
 	return (Time.get_ticks_msec() - _last_beat) / 1000.0
 
 
+var _last_frame := 0   # ms, when _step_heartbeat last ran
+var _last_hang := 0    # ms, end of our own last long frame (guard)
+
+
 func _step_heartbeat(delta: float) -> void:
 	if is_online() and multiplayer.is_server() and players.size() > 1:
 		_beat_left -= delta
 		if _beat_left <= 0.0:
 			_beat_left = 0.5
 			_beat.rpc()
-	if delta > 1.0 and _last_beat != 0:
-		_last_beat = Time.get_ticks_msec()   # our own frame stalled: no verdict on the host
+	# Our own frame stalled: no verdict on the host. By the clock, because
+	# Godot cuts `delta` to 8 physics steps (0.13 s) however long a frame took.
+	var now := Time.get_ticks_msec()
+	if _last_frame != 0 and now - _last_frame > 1000 and _last_beat != 0:
+		# Each frame still counts 1 s, so a PC at 1 frame/s hears of a lost host too.
+		_last_beat = mini(now, _last_beat + now - _last_frame - 1000)
+		_last_hang = now
+	_last_frame = now
 	var q := host_quiet_secs()
 	if q >= HOST_DROP_SECS:
 		_fail(LOST_HOST)
@@ -296,7 +321,7 @@ func leave() -> void:
 	var old := multiplayer.multiplayer_peer
 	if old is ENetMultiplayerPeer and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
 		# Host: a reliable goodbye to each client (retried, unlike close()'s
-		# one-shot packet that a busy client can miss), serviced until each has it (at most 8 s),
+		# one-shot packet that a busy client can miss), serviced until each has it (at most 14 s),
 		# then closed. Clients read "The host ended the game." (QA r17).
 		for p in multiplayer.get_peers():
 			var ep: ENetPacketPeer = (old as ENetMultiplayerPeer).get_peer(p)
@@ -317,7 +342,7 @@ func leave() -> void:
 
 func _service_then_close(old: MultiplayerPeer) -> void:
 	var host := (old as ENetMultiplayerPeer).host
-	for i in 80:   # until every friend has the goodbye, at most 8 s
+	for i in 140:   # until every friend has the goodbye; ENet repeats it after about 3 and 9 s to a very slow PC
 		await get_tree().create_timer(0.1, true, false, true).timeout
 		old.poll()
 		if host == null or host.get_peers().all(func(ep): return ep.get_state() == ENetPacketPeer.STATE_DISCONNECTED):

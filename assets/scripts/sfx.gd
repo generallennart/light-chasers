@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 200.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.5, 120.0],
+	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 200.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -270,8 +270,8 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	p.finished.connect(p.queue_free)
 	p.play()
 	if OS.has_environment("SFX_LOG"):
-		var cam := p.get_viewport().get_camera_3d() if p.get_viewport() else null
-		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int(cam.global_position.distance_to(pos)) if cam else -1])
+		var ear = Ear.at(p)
+		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int((ear as Vector3).distance_to(pos)) if ear != null else -1])
 	_track(name, p)
 	if not name.begins_with("sp_"):
 		combat_ms = Time.get_ticks_msec()

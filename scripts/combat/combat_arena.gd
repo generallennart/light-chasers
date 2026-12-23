@@ -188,10 +188,24 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--galaxy-shot=") and match_rules:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
-	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args()) and match_rules:
+	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args() or "--belt-cross" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_wind_cross()
+	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_sweep_guard()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fire-line-guard"):
+			var fl: Node = load("res://scripts/dev/fire_line_guard.gd").new()
+			fl.arena = self
+			fl.dir = a.trim_prefix("--fire-line-guard").trim_prefix("=")
+			add_child(fl)
+	if "--flare-shelter" in OS.get_cmdline_user_args() and match_rules:
+		var fs: Node = load("res://scripts/dev/flare_shelter.gd").new()
+		fs.arena = self
+		fs.rules = match_rules
+		add_child(fs)
+		fs.run()
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
 		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
 		tb.arena = self
@@ -200,12 +214,21 @@ func _ready() -> void:
 		tb.run()
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
+	if "--bots-way-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_way_test()
+	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
 	if "--core-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_test()
 	if "--core-sounds" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_sounds()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--takeout-shots=") and match_rules:
+			match_rules.run_takeout_shots(a.trim_prefix("--takeout-shots="))
+	if "--core-hide-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_hide_test()
 	if "--core-clip" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_clip()
 	if "--sun-test" in OS.get_cmdline_user_args() and match_rules:
@@ -286,6 +309,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	if "--ear-check" in OS.get_cmdline_user_args():
+		var ec: Node = load("res://scripts/dev/ear_check.gd").new()
+		ec.arena = self
+		add_child(ec)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--boost-clip")):
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
@@ -652,10 +679,25 @@ const ROCK_CELL := 600.0
 const ROCK_MARGIN := 400.0
 var _rock_grid: Dictionary = {}
 var _rock_grid_size := -1
+var _rocks_left: Array = []      # test arenas: the rocks still there, once one is gone
+
+## A worked-out rock fell apart (Asteroids): nothing may meet it any more.
+## Its entry stays in `rocks` (indices are fixed), with next to no radius.
+const ROCK_GONE := 0.02
+func rock_gone(i: int) -> void:
+	_rocks_left = rocks.filter(func(rk): return float(rk[1]) > ROCK_GONE)
+	for sys in _rock_grid:
+		var grid: Dictionary = _rock_grid[sys]
+		for k in grid:
+			var cell: Array = grid[k]
+			for q in range(cell.size() - 1, -1, -1):
+				if is_same(cell[q], rocks[i]):
+					cell.remove_at(q)
+
 
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
-		return rocks
+		return rocks if _rocks_left.is_empty() else _rocks_left
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
@@ -665,7 +707,7 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
 		for i in galaxy.phenomena.movers():
-			if (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+			if float(rocks[i][1]) > ROCK_GONE and (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
 				extra.append(rocks[i])
 		extra.append_array(galaxy.phenomena.bodies_near(pos, sys))
 	if _rock_grid_size != rocks.size():
@@ -675,6 +717,8 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 			var rk: Array = rocks[gi]
 			if gi < rock_info.size() and rock_info[gi].get("motion", false):
 				continue   # moving rocks are checked directly (see above)
+			if float(rk[1]) <= ROCK_GONE:
+				continue
 			var rs: int = int(rock_info[gi].get("system", -1)) if gi < rock_info.size() else -1
 			if not _rock_grid.has(rs):
 				_rock_grid[rs] = {}
@@ -731,7 +775,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--core-hide-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1086,6 +1130,7 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
+		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
 	# Batteries in hand go back to the reactor of the ship you stood in (G
 	# v0.15), with a line saying so; only what does not fit is lost.
 	# What does not fit (store full, no working reactor) stays in your hands
@@ -1164,6 +1209,12 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
 		return
+	if seat == "crew" and match_rules and match_rules.is_base(s):
+		# Into your Outpost on foot: only from a ship docked at it.
+		var from = ships.get(crew[peer].get("ship", 0) if crew[peer].get("ship", 0) != 0 else crew[peer].get("walk", 0))
+		if not match_rules.can_walk_in(from, s):
+			notify_peer(peer, "Dock at your Outpost to walk in.")
+			return
 	if seat == "crew":
 		# G 2026-12-10: an extra player is never a downside. With every seat
 		# taken (a one-seat shuttle) you still come aboard on foot: repair,
@@ -1364,7 +1415,8 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	delta = minf(delta, 0.1)
 	if match_rules:
 		for i in s.cells.size():
-			if s.types[i] == "vault" and Interior.in_reach(s, local, i) and match_rules.boarder_work(peer, s, i, delta):
+			if s.types[i] == "vault" and Interior.in_reach(s, local, i) \
+					and (s.team != c.team or Interior.use_action(s, local, c, crew, peer).is_empty()) and match_rules.boarder_work(peer, s, i, delta):
 				return
 	if s.team != c.team:
 		return
@@ -2581,6 +2633,7 @@ func _physics_process(delta: float) -> void:
 			tutorial.before_simulate(s)
 		if match_rules:
 			match_rules.before_simulate(s, delta)
+			match_rules.dodge_sweep(s)
 		s.assign_control()
 		# Slow time near a black hole (galaxy): the ship's own clock runs slow
 		# (thrust, reload, recharge); crew walking and input stay normal.
@@ -3777,8 +3830,8 @@ func strange_heard(s: Node, at: Vector3, by: int) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var mine := _aboard()
-	var cam := get_viewport().get_camera_3d()
-	var d: float = cam.global_position.distance_to(at) if cam else 0.0
+	var ear = Ear.at(self)
+	var d: float = (ear as Vector3).distance_to(at) if ear != null else 0.0
 	if mine == s.ship_id:
 		Sfx.strange_take(at, true)
 	elif d < STRANGE_HEAR or (mine != 0 and mine == by):
@@ -4181,8 +4234,8 @@ func _hatch_force_sound() -> void:
 			Sfx.set_hull(lp, base, _ear_in(s).distance_to(s.global_transform.affine_inverse() * v[0]))
 		else:
 			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_OUT)
-			var cam := get_viewport().get_camera_3d()
-			var d: float = cam.global_position.distance_to(v[0]) if cam and peer != multiplayer.get_unique_id() else 0.0
+			var ear = Ear.at(self)
+			var d: float = (ear as Vector3).distance_to(v[0]) if ear != null and peer != multiplayer.get_unique_id() else 0.0
 			lp.volume_db = base + linear_to_db(maxf(1.0 - smoothstep(60.0, 120.0, d), 0.001))
 
 var _force_loops: Dictionary = {}   # peer -> its hatch_force_loop
@@ -4278,8 +4331,8 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
 func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> AudioStreamPlayer3D:
-	var cam := get_viewport().get_camera_3d()
-	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
+	var ear = Ear.at(self)
+	var d: float = (ear as Vector3).distance_to(pos) if ear != null else 0.0
 	if d >= reach:
 		return null
 	return Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
@@ -4349,8 +4402,8 @@ func _jump_sounds(mine: int) -> void:
 			# spinning up to escape cuts through a fight (vision: ~-32 at 250 m).
 			var extra := -6.0
 			if sid != mine:
-				var cam := get_viewport().get_camera_3d()
-				var d: float = cam.global_position.distance_to(s.global_position) if cam else 0.0
+				var ear = Ear.at(self)
+				var d: float = (ear as Vector3).distance_to(s.global_position) if ear != null else 0.0
 				extra = 10.0 * smoothstep(60.0, 250.0, d)
 			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, extra)
 			if OS.has_environment("SFX_LOG"):
@@ -5768,6 +5821,22 @@ func _run_crew_test() -> void:
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
 	if not sv18.contains("_mark_label(font, p, r, \"FIRING AT YOU\""):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
+	# Two attackers left and right of the aiming circle, and one inside it: the
+	# warning stands beside the circle whenever a place there is on offer.
+	var SV = load("res://scripts/clarity/split_view.gd")
+	var ring18 := Rect2(586, 303, 108, 108)
+	for px in [573.0, 640.0, 707.0]:
+		var wide := 110.0
+		var first: Vector2 = SV.clear_of_ring_first([Vector2(px - 14, 337), Vector2(px - 14, 404), Vector2(px + 22, 363), Vector2(px - 22 - wide, 363)] + SV.beside_ring(Vector2(px, 357), wide, 15, ring18), wide, 15, ring18)[0]
+		var pl := Rect2(first + Vector2(-4, -16), Vector2(wide + 8, 22))
+		if Vector2(640, 357).distance_to(Vector2(640, 357).clamp(pl.position, pl.end)) <= 54.0:
+			fails.append("FIRING AT YOU lies on the aiming circle (attacker at x %d)" % px)
+	if SV.side_word(Vector3(1, 2, 9)) != "behind" or SV.side_word(Vector3(-9, 2, 1)) != "left" or SV.side_word(Vector3(9, 2, -20)) != "right" or SV.side_word(Vector3(1, 5, -3)) != "above" \
+			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
+			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
+		fails.append("side line of attackers out of view: words")
+	if not sv18.contains("\"FIRING AT YOU\", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true, true)"):
+		fails.append("FIRING AT YOU: asks for a place off the aiming circle")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	# Guards (HUD thread, audit 23 Dec): the 15 faults of the audit sheet, at
