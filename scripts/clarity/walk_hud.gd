@@ -270,6 +270,9 @@ func _draw_outside() -> void:
 	for k in range(acts.size() - 1, -1, -1):
 		_action(vs.x * 0.5, by, acts[k][0], acts[k][1], k == 0, 8.0, vs.x - 8.0)
 		by -= 32.0
+	var up := SkillSigns.line(controller.my())
+	if up != "":
+		_text(Vector2((vs.x - _font.get_string_size(up, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x) / 2.0, by - 6.0), up, 18, Color.WHITE)
 
 
 ## Seated (compact views): only the trouble chips, stacked above the supply

@@ -1,10 +1,11 @@
 extends "res://scripts/dev/lock_shots.gd"
-## The ship bar tells which room boarders break into and where shots fall
-## (specs/hud-doors-shots-hold-xp-plan.md, 1 and 2). Needs a display (xvfb):
+## The ship bar tells which room boarders break into where shots fall and
+## who is good at what (specs/hud-doors-shots-hold-xp-plan.md, 1, 2 and 4). Needs a display (xvfb):
 ##   --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard[=DIR]
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]
 const RAIDER := 88
+const DANA := 77
 
 var ctl: Node
 var bar: Control
@@ -103,6 +104,8 @@ func _run() -> void:
 		bad = await _doors()
 		if bad == "":
 			bad = await _shots()
+		if bad == "":
+			bad = await _skills()
 	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -126,6 +129,18 @@ func _doors() -> String:
 		if hurt.size() != 1:
 			return "one door is attacked, %d rows say so" % hurt.size()
 		await _snap("door_" + fam)
+		# Nobody has eyes on the raider: aboard, and no more than that. (The
+		# pilot sits two rooms away; then the control room's cameras.)
+		var chip: Array = bar._crew.filter(func(e): return e.foe)
+		if chip.size() != 1 or chip[0].where != "" or chip[0].tile != null or RoomAlarm.seen(arena, _me, _spot):
+			return "an unseen boarder's chip reads %s" % [chip]
+		arena.crew[1].seat = "control"
+		await _wait(0.3)
+		chip = bar._crew.filter(func(e): return e.foe)
+		arena.crew[1].seat = "helm"
+		if chip[0].where == "" or chip[0].tile == null:
+			return "the cameras see the boarder, the chip says %s" % [chip]
+		await _wait(2.2)
 		# A fire in the same room: the door keeps the line.
 		_me.fires[d[2]] = 1.0
 		await _wait(0.3)
@@ -158,6 +173,61 @@ func _doors() -> String:
 		_me.locked_doors = {}
 	arena.crew.erase(RAIDER)
 	arena.avatar_pos.erase(RAIDER)
+	return ""
+
+
+func _tab(down: bool) -> void:
+	super(down)
+	await _wait(0.5)
+
+
+## Signs of experience (part 4 of the plan): the best skill, from level 2.
+func _skills() -> String:
+	var me: Dictionary = arena.crew[1]
+	me.skill = {"fix": [1, 0.0], "fight": [1, 0.0], "carry": [1, 0.0]}
+	Net.players[DANA] = "Dana the long-named"
+	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {},
+		"skill": {"fix": [1, 50.0], "fight": [3, 0.0], "carry": [2, 0.0]}}
+	await _wait(0.4)
+	if bar.skills_drawn.has(1) or bar.skills_drawn.get(DANA) != [["fight", 3]]:
+		return "at 1,1,1 and 1,3,2 the chips show %s" % bar.skills_drawn
+	arena.crew[DANA].skill.carry = [3, 0.0]
+	await _wait(0.3)
+	if bar.skills_drawn.get(DANA) != [["fight", 3]]:
+		return "an equal level swapped the sign (%s)" % bar.skills_drawn
+	# I get better on foot, with a fire aboard: said once it is out.
+	var spot := Vector3i((_me.cell_pos(_me.types.find("reactor")) / _me.CELL).round()) if "reactor" in _me.types else ShipInterior.seat_tile(_me, "helm")
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, spot)))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.2)
+	_me.fires[spot] = 1.0
+	me = arena.crew[1]
+	me.skill.fix = [1, 199.0]
+	Skill.earn(arena, 1, "fix", 1.0)
+	await _wait(0.2)
+	if SkillSigns.line(me) != "" and not _me.fires.is_empty():
+		return "praise during a fire"
+	_me.fires = {}
+	await _wait(0.6)
+	if SkillSigns.line(me) != "FIX 2: you mend 50% faster":
+		return "a new level is not said ('%s')" % SkillSigns.line(me)
+	await _snap("skill_up")
+	if bar.skills_drawn.get(1) != [["fix", 2]] or not SkillSigns.fresh("fix"):
+		return "my new level is not on my chip (%s)" % bar.skills_drawn
+	await _tab(true)
+	await _snap("skill_tab")
+	var all: Array = bar.skills_drawn.get(DANA, [])
+	await _tab(false)
+	if all != [["fix", 1], ["fight", 3], ["carry", 3]]:
+		return "Tab shows %s" % [all]
+	if _size == SIZES[0]:
+		await _wait(SkillSigns.SAID)
+		if SkillSigns.line(me) != "":
+			return "the line stays"
+	arena.crew.erase(DANA)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.6)
 	return ""
 
 

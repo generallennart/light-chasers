@@ -94,6 +94,9 @@ func _draw() -> void:
 		var hp2 := cam.unproject_position(hw)
 		Clarity.head_rect = Rect2(hp2 - Vector2(40, 60), Vector2(80, 110))
 		Clarity.head_frame = Engine.get_process_frames()
+	var up := SkillSigns.line(me)   # better at something: said once, where you work
+	if up != "" and not cam.is_position_behind(hw):
+		_label(cam.unproject_position(hw) - Vector2(0, 74.0 + 26.0 * SkillSigns.rise()), up, 18, Color.WHITE, 9)
 	_action_bar(s, cam)
 	_door_rings(s, cam)
 	_danger(s, cam, me)

@@ -72,6 +72,7 @@ var _more := 0            # people left out of the one-line chips
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
 var _words: Dictionary = {}
 var _doors: Dictionary = {}   # RoomAlarm.doors' memory
+var _foe_seen: Dictionary = {}   # boarder -> when somebody last saw them
 var _doors_of := 0            # ... of this ship
 var _loose_shot := ""         # shots in a room without a row: its name and deck
 var _nbroke: Dictionary = {}
@@ -122,6 +123,9 @@ func _my_ship() -> Node:
 
 func _process(delta: float) -> void:
 	_ship = _my_ship()
+	if arena != null and controller != null:
+		var mine: Dictionary = controller.my()
+		SkillSigns.watch(mine, delta, SkillSigns.urgent(arena, _ship, mine, controller.eva_air if mine.get("eva", false) else 99.0))
 	var show := _ship != null and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
 	if show and controller.my().get("eva", false):
 		show = false
@@ -449,6 +453,15 @@ func _collect() -> void:
 				e.job = "carrying %d" % e.carry
 		if foe:
 			e.name = "BOARDER"
+			# ABOARD, always; the room only while somebody sees them, and 2 s on.
+			var now := Time.get_ticks_msec() / 1000.0
+			if e.tile != null and RoomAlarm.seen(arena, s, arena.avatar_pos[p][1] if arena.avatar_pos.has(p) else Interior.tile_center(e.tile)):
+				_foe_seen[p] = now
+			if now - float(_foe_seen.get(p, -10.0)) > 2.0:
+				e.where = ""
+				e.tile = null
+				e.job = ""
+				e.kind = ""
 		_crew.append(e)
 	# Who went out from here (vision, 23 Dec): still your crew, with their air.
 	if not foreign:
@@ -1336,9 +1349,12 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var tx := r.position.x + 35.0
 	var tw2 := r.size.x - 39.0
 	var top: String = e.name if not e.you else str(Net.players.get(e.peer, "You"))
+	var end := r.end.x - 5.0
 	if e.has("air"):
 		Outside.helmet(self, Vector2(r.end.x - 13.0, r.position.y + 9.0), 4.5)
-	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2 - (18.0 if e.has("air") else 0.0)), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+		end -= 18.0
+	end = _draw_skills(e, end, r.position.y + 10.0)
+	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, end - tx), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
 	var where: String = e.where if e.where != "" else "ABOARD"
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
@@ -1355,6 +1371,35 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 	if e.get("stuck", false):
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
+
+
+## What this person is good at, left of `end`; returns where the words must
+## stop. All three as numbers on Tab, else the best alone (SkillSigns).
+var skills_drawn := {}   # guard: peer -> [[what, level], ...]
+
+func _draw_skills(e: Dictionary, end: float, y: float, short := false) -> float:
+	skills_drawn.erase(e.peer)
+	var c: Dictionary = arena.crew.get(e.peer, {})
+	if e.foe or e.bot or e.get("dead", false) or not c.has("skill"):
+		return end
+	var show := []
+	if Clarity.informed and not short:
+		for w: String in Skill.WHAT:
+			show.append([w, Skill.level(c, w)])
+		var x := end - SkillSigns.NUMBER_W * show.size() + 3.0
+		for k in show.size():
+			SkillSigns.draw_number(self, x + k * SkillSigns.NUMBER_W, y, show[k][0], show[k][1])
+		end = x - 4.0
+	else:
+		var b := SkillSigns.best(e.peer, c)
+		if b.is_empty():
+			return end
+		show = [b]
+		end -= SkillSigns.NUMBER_W
+		SkillSigns.draw_number(self, end + 2.0, y, b[0], b[1], e.you and not short and SkillSigns.fresh(b[0]))
+		end -= 3.0
+	skills_drawn[e.peer] = show
+	return end
 
 
 ## In place of seconds: they wait, and nothing counts.
@@ -1396,6 +1441,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.get("stuck", false):
 		_cross(Vector2(end - 4.0, r.position.y + 8.5), 3.0)
 		end -= 13.0
+	end = _draw_skills(e, end, r.position.y + 8.5, true)
 	var low := word if word != "" else where
 	var ww := f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, WARN if word != "" else Color(0.75, 0.86, 1.0))
@@ -1574,6 +1620,8 @@ func _sys_lines(g: Dictionary) -> Array:
 func _crew_lines(e: Dictionary) -> Array:
 	var out := []
 	var where: String = e.where if e.where != "" else "somewhere aboard"
+	if e.foe and e.tile == null:
+		return [["Somewhere aboard, nobody sees them now", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)]]
 	var dk := _deck_word(e.tile)
 	if e.get("dead", false):
 		out.append(["Dead, in line: this ship's station takes nobody now" if e.get("stuck", false) else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
@@ -1593,6 +1641,15 @@ func _crew_lines(e: Dictionary) -> Array:
 	else:
 		var hc := OK if e.hp >= 0.6 else (WARN if e.hp >= 0.3 else BAD.lightened(0.3))
 		out.append(["Health %d%%%s" % [roundi(e.hp * 100), "" if e.hp >= 0.6 else ": the MEDBAY heals"], hc])
+		var c: Dictionary = arena.crew.get(e.peer, {})
+		if c.has("skill"):
+			for w: String in Skill.WHAT:
+				var t := Skill.words(c, w)
+				if not e.you:
+					t = t.replace("you mend", "mends").replace("you hit", "hits").replace("you carry", "carries")
+				elif Skill.level(c, w) < Skill.TOP:
+					t += "   (%d%% of the way to %d)" % [floori(Skill.way(c, w) * 100.0), Skill.level(c, w) + 1]
+				out.append([t, Color(1, 1, 1, 0.85)])
 	return out
 
 
