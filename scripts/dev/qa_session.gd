@@ -1882,6 +1882,79 @@ func scene_fall() -> void:
 	fall_note("fall_end", team)
 
 
+## A hole (--qa-kind=air) or a fire (fire) opened by the script in the room of
+## a seat (--qa-at=helm|gun1). You sit at the helm and --qa-do=sit (nothing) or
+## fix (after 2 s: stand up, hold R, sit down again). Logs air, fire, health.
+func scene_hazard() -> void:
+	var kind := "air"
+	var at := "helm"
+	var what := "sit"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-kind="):
+			kind = a.trim_prefix("--qa-kind=")
+		elif a.begins_with("--qa-at="):
+			at = a.trim_prefix("--qa-at=")
+		elif a.begins_with("--qa-do="):
+			what = a.trim_prefix("--qa-do=")
+	var mine := "helm"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-me="):   # you sit here, a bot at the helm
+			mine = a.trim_prefix("--qa-me=")
+	await go_sit(mine)
+	await wait(1.0)
+	var s = ship()
+	var out_was := {}
+	var n_out := 0
+	var t: Vector3i = Interior.seat_tile(s, at)
+	if kind == "air":
+		s.breaches = {t: 0.0}
+	else:
+		s.fires = {t: 1.0}
+	var t0 := now_s()
+	var next := 0.0
+	var log := []
+	var pics := [2.0, 9.0, 16.0, 30.0]
+	var up := false
+	var fixed := -1.0
+	var back := -1.0
+	while now_s() - t0 < qa_secs and is_instance_valid(s) and s.alive:
+		var el := now_s() - t0
+		var over: bool = (s.breaches if kind == "air" else s.fires).is_empty()
+		if over and fixed < 0.0:
+			fixed = el
+			await shot("fixed")
+		if el >= next:
+			next += 1.0
+			log.append([roundi(el), roundi(float(s.air.get(t, 100.0))), snappedf(float(s.fires.get(t, 0.0)), 0.1), roundi(float(me().get("hp", -1.0))), str(me().get("seat", ""))])
+		if not pics.is_empty() and el >= pics[0]:
+			await shot("at_%d" % roundi(pics.pop_front()))
+		if float(me().get("dead", 0.0)) > 0.0:
+			break
+		var out := {}
+		for seat in s.bot_out:
+			out[seat] = s.bot_out[seat].job
+		if out != out_was:
+			out_was = out
+			qa("bots_up", {"secs": snappedf(el, 0.1), "who": out, "air": roundi(float(s.air.get(t, 100.0)))})
+			if n_out < 4:
+				n_out += 1
+				await shot("bots_up")
+		if what == "fix" and at == "helm" and not up and el > 2.0:
+			up = true
+			await tap(Keybinds.key("man"))
+			await wait(0.3)
+			key(Keybinds.key("fix"), true)
+		if up and over and back < 0.0:
+			key(Keybinds.key("fix"), false)
+			await go_sit("helm")
+			back = now_s() - t0
+		await get_tree().physics_frame
+	key(Keybinds.key("fix"), false)
+	qa("hazard_end", {"hazard": kind, "at": at, "do": what, "secs": snappedf(now_s() - t0, 0.1), "fixed_at": snappedf(fixed, 0.1), "back_in_seat": snappedf(back, 0.1), "dead": float(me().get("dead", 0.0)) > 0.0, "cause": me().get("cause", ""), "hp": roundi(float(me().get("hp", -1.0))), "fires": s.fires.size(), "holes": s.breaches.size(), "secs_air_fire_hp_seat": log})
+	await wait(0.6)
+	await shot("hazard_end")
+
+
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,
 ## R19): do the drawn rock, its marks and what the ship bumps into agree?
 func scene_mine() -> void:
