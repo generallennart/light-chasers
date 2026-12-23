@@ -60,6 +60,12 @@ float vn3(vec3 p) {
 		mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x), mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
+// The flat clumps need only the four corners.
+float vn2(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h1(vec3(i, 3.0)), h1(vec3(i + vec2(1, 0), 3.0)), f.x), mix(h1(vec3(i + vec2(0, 1), 3.0)), h1(vec3(i + 1.0, 3.0)), f.x), f.y);
+}
+
 // Rocks: the same test without the ragged top (cheap, per cell).
 // Returns how much of the full rock density stands here (BeltField.keep_at).
 float in_ring_fast(vec3 q) {
@@ -85,7 +91,7 @@ float in_ring_fast(vec3 q) {
 	if (loose < 0.5) return 1.0;
 	float w = outer - inner;
 	float u = (rho - inner) / w;
-	float cl = vn3(vec3(q.x, 0.0, q.z) / w * 1.4 + 3.0) * 0.7 + (fine > 0 ? vn3(vec3(q.x, 0.0, q.z) / w * 5.0) : 0.5) * 0.3;
+	float cl = vn2(q.xz / w * 1.4 + 3.0) * 0.7 + (fine > 0 ? vn2(q.xz / w * 5.0) : 0.5) * 0.3;
 	// Thick round the plane, thin toward the top and bottom: a body with a shape.
 	float yk = q.y / (half_h * core_h);
 	k0 *= mix(edge_k, 1.0, exp(-yk * yk));

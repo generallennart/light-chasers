@@ -93,8 +93,9 @@ func _process(_dt: float) -> void:
 		return
 	var m := material_override as ShaderMaterial
 	m.set_shader_parameter("ring_origin", par.global_position)
-	m.set_shader_parameter("steps", 18 if Quality.low() else 44)
-	m.set_shader_parameter("dust_steps", 6 if Quality.low() else 12)
+	var disc: bool = ring.get("disc_ring", false)   # a belt's haze is thinner: fewer steps do
+	m.set_shader_parameter("steps", (18 if disc else 15) if Quality.low() else 44)
+	m.set_shader_parameter("dust_steps", (6 if disc else 4) if Quality.low() else 12)
 	m.set_shader_parameter("fine", 0 if Quality.low() else 1)
 	var vh: float = float(mv.get("rect", Rect2(0, 0, 1280, 720)).size.y) if mv.has("rect") else 720.0
 	m.set_shader_parameter("px_rad", 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / maxf(vh, 1.0))

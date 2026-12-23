@@ -18,7 +18,7 @@ const THICK_OUT := 0.07         # ... fading out by here (matches the drawn band
 ## lanes you can steer for): thick round the plane, thinning to EDGE_K of that
 ## at the plane limit; its ends at an opening are cut within ARC_SOFT radians.
 const CORE_H := 0.2             # of half_h
-const EDGE_K := 0.1
+const EDGE_K := 0.2
 const ARC_SOFT := 0.02
 const CACHE_MAX := 6000
 
@@ -361,7 +361,11 @@ static func view_spot(s: Dictionary, f: Dictionary, view: String) -> Array:
 		"face":
 			var at := ob * (out + 400.0) + Vector3(0, 60, 0)
 			return [at, at + ob.cross(Vector3.UP) * 1000.0 - ob * 700.0]
-		"inside":
+		"high":   # in the belt just under the plane limit: thin, never empty
+			var at3 := ob * (float(f.mid) + float(arc[2])) + Vector3(0, half_h(f) * 0.86, 0)
+			return [at3, at3 + ob.cross(Vector3.UP) * 1000.0]
+		"inside", "inside2", "inside3":   # 2 and 3: other spots, for fair timings
+			ob = ob.rotated(Vector3.UP, 0.06 * (int(view.right(1)) - 1) if view != "inside" else 0.0)
 			var at2 := ob * (float(f.mid) + float(arc[2]))
 			return [at2, at2 + ob.cross(Vector3.UP) * 1000.0]
 	return [ob * (out + back), Vector3.ZERO]
