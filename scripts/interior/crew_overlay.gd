@@ -597,11 +597,13 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			if d < best_d:
 				best_d = d
 				pick = i
-				word = ("COMMAND SEAT: %s" if st == "helm" and s.design.get("base", false) else "FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+				# It names the place and no key: from here F does something else
+				# (vision 24 Dec: "FLY THE SHIP: F" stood beside a gun).
+				word = "TO THE COMMAND SEAT" if st == "helm" and s.design.get("base", false) else "TO THE %s: fly the ship" % SeatSwap.place(s, st) if st == "helm" else "TO %s: free station" % SeatSwap.place(s, st)
 	# Standing at that station already: its bracket carries the key and the
 	# prompt row says the words; an arrow on your own head only stacks on
 	# your health tag (vision, no-air still: three things on one figure).
-	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("COMMAND") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
+	if pick >= 0 and word.begins_with("TO ") and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
 		job_said = word
@@ -1139,7 +1141,7 @@ func _flush() -> void:
 		var w := _font.get_string_size(e[3], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		# Up first, then a little to either side: never on another label
 		# or its dark backing (vision on rooms-scars r1: FIRE: hold R lay
-		# on FREE STATION: F). No free spot: the label is dropped, never
+		# on the way to a free station). No free spot: the label is dropped, never
 		# drawn over another one.
 		# off_body labels (fire spread) also step off your own figure: head
 		# box down to the boots (clarity on fire-spread r2).
