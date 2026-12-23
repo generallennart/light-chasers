@@ -1353,8 +1353,16 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.has("air"):
 		Outside.helmet(self, Vector2(r.end.x - 13.0, r.position.y + 9.0), 4.5)
 		end -= 18.0
-	end = _draw_skills(e, end, r.position.y + 10.0)
-	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, end - tx), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+	# On Tab all three skills take the second line; the room is on the plan
+	# then. A name is never cut to a stump for them (vision).
+	var all: bool = Clarity.informed and not e.foe and not e.bot and not gone and not e.has("air") and arena.crew.get(e.peer, {}).has("skill")
+	if not all:
+		end = _draw_skills(e, end, r.position.y + 10.0)
+	names_drawn[e.peer] = _fit(top, 12, end - tx)
+	_txt(Vector2(tx, r.position.y + 14.0), names_drawn[e.peer], 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+	if all:
+		_draw_skills(e, tx + 4.0, r.position.y + 26.0)
+		return
 	var where: String = e.where if e.where != "" else "ABOARD"
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
@@ -1373,8 +1381,9 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
 
 
-## What this person is good at, left of `end`; returns where the words must
-## stop. All three as numbers on Tab, else the best alone (SkillSigns).
+## What this person is good at: the best alone, left of `end`; returns where
+## the words must stop. On Tab all three, from `end` on (SkillSigns).
+var names_drawn := {}    # guard: peer -> the name as cut
 var skills_drawn := {}   # guard: peer -> [[what, level], ...]
 
 func _draw_skills(e: Dictionary, end: float, y: float, short := false) -> float:
@@ -1383,13 +1392,11 @@ func _draw_skills(e: Dictionary, end: float, y: float, short := false) -> float:
 	if e.foe or e.bot or e.get("dead", false) or not c.has("skill"):
 		return end
 	var show := []
-	if Clarity.informed and not short:
+	if Clarity.informed and not short and not e.has("air"):
 		for w: String in Skill.WHAT:
 			show.append([w, Skill.level(c, w)])
-		var x := end - SkillSigns.NUMBER_W * show.size() + 3.0
 		for k in show.size():
-			SkillSigns.draw_number(self, x + k * SkillSigns.NUMBER_W, y, show[k][0], show[k][1])
-		end = x - 4.0
+			SkillSigns.draw_number(self, end + k * 32.0, y, show[k][0], show[k][1], e.you and SkillSigns.fresh(show[k][0]))
 	else:
 		var b := SkillSigns.best(e.peer, c)
 		if b.is_empty():

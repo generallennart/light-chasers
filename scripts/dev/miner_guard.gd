@@ -61,8 +61,22 @@ func _miner() -> String:
 	econ.store().put(_me, "ferrite_ore", 1e6)
 	_me.set_meta("hold_full", true)
 	Clarity.hint_t = 1e6   # the hints have faded: a full hold still shows
-	await _wait(0.8)
+	var mid := Rect2()
+	for i in 200:   # caught as it comes: three seconds pass quickly on a slow screen
+		await get_tree().process_frame
+		mid = hud.full_centre
+		if mid.size.x > 0.0:
+			break
 	await _snap("hold_full")
+	# At the centre too, once, for 3 s, clear of everything.
+	if mid.size.x <= 0.0 or absf(mid.get_center().x - hud.get_viewport_rect().size.x / 2.0) > 2.0:
+		return "the hold filled, and nothing says so at the centre (%s)" % mid
+	for b: Rect2 in Clarity.hud_blocks + [Clarity.travel_row_rect, Clarity.own_ship_rect]:
+		if b.intersects(mid):
+			return "HOLD FULL at the centre, %s, lies on %s" % [mid, b]
+	await _wait(hud.FULL_SAID + 0.5)
+	if hud.full_centre.size.x > 0.0:
+		return "HOLD FULL stays at the centre"
 	var r: Rect2 = hud.full_plate
 	if hud._miner != [true, true] or r.size.x <= 0.0:
 		return "a full hold is not said (%s, %s)" % [hud._miner, r]
@@ -72,6 +86,7 @@ func _miner() -> String:
 		if b.intersects(r):
 			return "HOLD FULL at %s lies on %s" % [r, b]
 	econ.store().take(_me, "ferrite_ore", 1e6)
+	hud._full_at = -100.0
 	Clarity.hint_t = 0.0
 	await _wait(0.8)
 	await _snap("hold_free")
