@@ -96,6 +96,53 @@ func _edits() -> int:
 	return bad
 
 
+## Things moved by hand: they come back where they were put, through a code,
+## and only they (and what rides on a world) moved.
+func _hands() -> int:
+	var bad := 0
+	for k in 6:
+		var g := Gen.generate(40 + k, {"systems": 4}, 2)
+		var r := Gen.to_recipe(g)
+		var i := -1
+		for s in g.systems:
+			if s.homes.is_empty() and not s.has("tangle") and not s.planets.is_empty():
+				i = int(s.id)
+		if i < 0:
+			continue
+		var s: Dictionary = g.systems[i]
+		var to := int(s.links[0])
+		r.systems[i]["regions"] = [{"kind": "dust", "r": 0.55, "w": 0.15, "from": 0.0, "to": 4.0, "gaps": [[1.5, 0.2]]}, {"kind": "belt", "r": 0.8, "w": 0.06, "from": 0.0, "to": TAU, "gaps": [[1.0, 0.2]]}]
+		r.systems[i]["places"] = {"gates": {str(to): 1.25}, "worlds": {"0": [0.3, -0.4, 1.5]}, "ore": {"0": [-0.5, 0.5]}, "nests": [[0.1, 0.6]]}
+		r["home_regions"] = [{"kind": "nebula_ion", "r": 0.5, "w": 0.15, "from": 1.0, "to": 5.0, "gaps": []}]
+		var got := Lib.from_code(Lib.to_code(r))
+		if got[1] != "":
+			print("FAIL hands %d refused: %s" % [k, got[1]]); bad += 1
+			continue
+		var n := Gen.generate(0, {"recipe": got[0]}, 2)
+		var h: Dictionary = n.systems[i]
+		var R := Gen.radius_of(h)
+		var flat := func(v: Vector3) -> Vector2: return Vector2(v.x, v.z) / R
+		var asked := {"gate": absf(angle_difference(atan2(h.jumps[to].z, h.jumps[to].x), 1.25)) < 0.002,
+			"world": flat.call(h.planets[0][0]).distance_to(Vector2(0.3, -0.4)) < 0.002 and absf(float(h.planets[0][1]) / float(s.planets[0][1]) - 1.5) < 0.01,
+			"ore": h.pockets.is_empty() or flat.call(h.pockets[0].pos).distance_to(Vector2(-0.5, 0.5)) < 0.002,
+			"nest": h.nests.size() == 1 and flat.call(h.nests[0]).distance_to(Vector2(0.1, 0.6)) < 0.002,
+			"region": Gen.shapes_of(h).any(func(x): return x.kind == "dust" and absf(float(x.r) - 0.55) < 0.05),
+			"belt": h.features.any(func(f): return f.get("hand", false) and BeltField.is_wall(f)),
+			"homes": n.systems.all(func(x): return x.homes.is_empty() or x.has("tangle") or Gen.shapes_of(x).any(func(y): return y.kind == "nebula_ion")),
+			"again": var_to_str(Gen.to_recipe(n).systems[i]) == var_to_str(got[0].systems[i])}
+		for what in asked:
+			if not asked[what]:
+				print("FAIL hands %d (%s): %s" % [k, h.type, what]); bad += 1
+	for p in [5, {"gates": 3}, {"gates": {"x": 1}}, {"gates": {"9": 1.0}}, {"worlds": {"0": [1, 2]}}, {"ore": {"0": "a"}}, {"station": [1]}, {"nests": [1]}, {"worlds": {"0": [NAN, 0, 1]}}]:
+		if Lib.clean_places(p, 4)[1] == "":
+			print("FAIL places %s were taken" % str(p)); bad += 1
+	for p in [5, [1], [{"kind": "cheese"}], [{"kind": "dust", "r": "a"}], [{"kind": "dust", "r": 0.5, "w": 0.1, "from": 0.0, "to": 1.0, "gaps": [7]}]]:
+		if Lib.clean_shapes(p)[1] == "":
+			print("FAIL shapes %s were taken" % str(p)); bad += 1
+	print("HANDS %d fails" % bad)
+	return bad
+
+
 func _init() -> void:
 	if OS.has_environment("RECIPE_CODE"):   # only a code (tools/galaxy_lan.sh)
 		print("CODE ", Lib.to_code(Gen.to_recipe(Gen.generate(int(OS.get_environment("GEN_FROM")), {"systems": 4}, 6), "LAN test")))
@@ -147,6 +194,6 @@ func _init() -> void:
 						if var_to_str(s[k]) != var_to_str(g3.systems[int(s.id)].get(k)) and not k in ["info"]:
 							print("FAIL seed %d editing system %d changed %s of %s" % [seed, pick, k, s.name])
 		print("RECIPE seed %d: %d systems, %d bytes, %s" % [seed, g.systems.size(), text.length(), "same" if same else "DIFFERS"])
-	fails += _refuses() + _edits()
+	fails += _refuses() + _edits() + _hands()
 	print("RECIPE CHECK %s (%d fails)" % ["PASS" if fails == 0 else "FAIL", fails])
 	quit(0 if fails == 0 else 1)

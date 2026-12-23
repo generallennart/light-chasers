@@ -219,6 +219,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if (DISC_TYPES.has(str(s.type)) or is_giant(str(s.type))) and s.links.size() >= 2 and s.get("homes", []).is_empty():
 			_spread_gates(s)
+	for i in pins.size():
+		if pins[i].has("places"):
+			_place_gates(g.systems[i], pins[i].places)
 	# Fair homes: every home counts its gates the same way round, starting
 	# after the widest empty stretch. Every home is turned so its first gate
 	# stands at the same angle from its Outpost, so now the second does too
@@ -387,6 +390,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			ps["regions"] = pins[i].regions
 		elif recipe.has("home_regions") and not ps.homes.is_empty():
 			_lay_hand(ps, recipe.home_regions, float(ps.get("_turn", 0.0)))
+		if pins[i].has("places") and not ps.has("tangle"):
+			_place_things(ps, pins[i].places)
+			ps["places"] = pins[i].places
 	for s in g.systems:
 		_stand_belts(s)
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
@@ -436,6 +442,8 @@ static func to_recipe(g: Dictionary, title := "") -> Dictionary:
 			one["extra"] = str(s.cool_extra)
 		if s.has("regions"):
 			one["regions"] = s.regions
+		if s.has("places"):
+			one["places"] = s.places
 		list.append(one)
 	var out := {"v": RECIPE_VERSION, "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
 		"homes": homes, "lanes": g.lanes.map(func(l): return [int(l[0]), int(l[1])]), "systems": list}
@@ -1578,6 +1586,85 @@ static func _lay_hand(s: Dictionary, shapes: Array, turn := 0.0) -> void:
 	s.features = s.features.filter(func(f): return str(f.get("shape", "")) != "hand" or float(f.radius) > 0.02 * radius_of(s))
 	if not shapes.is_empty():
 		s["lane"] = {"kind": str(shapes[0].kind), "shape": "hand", "cover": region_coverage(s, 48, float(s.get("_home_io", -1.0)))}
+
+
+## Hand-placed things (recipe systems[i].places), positions as [x, z] in
+## system radii, seen from above:
+##   gates {neighbour id: angle}   worlds {index: [x, z, size]} (1 = as rolled)
+##   ore {pocket index: [x, z]}    station [x, z]    nests [[x, z], ...] (all of them)
+## What stands on or circles a world goes with it.
+static func _place_gates(s: Dictionary, places: Dictionary) -> void:
+	var gates: Dictionary = places.get("gates", {})
+	for to in s.jumps:
+		if gates.has(str(to)):
+			var j: Vector3 = s.jumps[to]
+			var flat := Vector2(j.x, j.z).length()
+			var a := float(gates[str(to)])
+			s.jumps[to] = Vector3(cos(a) * flat, j.y, sin(a) * flat)
+
+
+static func _place_things(s: Dictionary, places: Dictionary) -> void:
+	var R := radius_of(s)
+	var worlds: Dictionary = places.get("worlds", {})
+	for key in worlds:
+		var i := int(key)
+		if i < 0 or i >= s.planets.size() or str(s.planets[i][3]) == "moon":
+			continue
+		var p: Array = s.planets[i]
+		var from: Vector3 = p[0]
+		var r0 := float(p[1])
+		var to := Vector3(float(worlds[key][0]) * R, from.y, float(worlds[key][1]) * R)
+		var k := float(worlds[key][2])
+		# Everything close to it keeps its place on or round it.
+		var near := r0 * 2.45
+		var go := func(q: Vector3) -> Vector3: return to + (q - from) * k if q.distance_to(from) < near else q
+		var last := i
+		while last + 1 < s.planets.size() and str(s.planets[last + 1][3]) == "moon":
+			last += 1
+			s.planets[last][0] = to + (s.planets[last][0] - from) * k
+			s.planets[last][1] = float(s.planets[last][1]) * k
+		p[0] = to
+		p[1] = r0 * k
+		for f in s.features:
+			if int(f.get("planet", -1)) == i:
+				f.pos = to + (f.pos - from) * k
+				f.radius = float(f.radius) * k
+				if f.has("inner"):
+					f.inner = float(f.inner) * k
+		for n in s.pockets.size():
+			var at: Vector3 = s.pockets[n].pos
+			_move_pocket(s, n, go.call(at) - at)
+		if s.has("station"):
+			s.station = go.call(s.station)
+		s["nests"] = s.get("nests", []).map(go)
+		for g in s.gas:
+			g[0] = go.call(g[0])
+		for q in s.keep:
+			if (q[0] as Vector3).distance_to(from) < 1.0:
+				q[0] = to
+				q[1] = float(q[1]) * k
+	var ore: Dictionary = places.get("ore", {})
+	for key in ore:
+		var n := int(key)
+		if n >= 0 and n < s.pockets.size():
+			var at: Vector3 = s.pockets[n].pos
+			_move_pocket(s, n, Vector3(float(ore[key][0]) * R, at.y, float(ore[key][1]) * R) - at)
+	if places.has("station") and s.has("station"):
+		s.station = Vector3(float(places.station[0]) * R, (s.station as Vector3).y, float(places.station[1]) * R)
+		s.erase("station_planet")
+	if places.has("nests"):
+		s["nests"] = places.nests.map(func(q): return Vector3(float(q[0]) * R, 0.0, float(q[1]) * R))
+
+
+static func _move_pocket(s: Dictionary, n: int, by: Vector3) -> void:
+	if by == Vector3.ZERO:
+		return
+	s.pockets[n].pos += by
+	for r in s.rocks:
+		if int(r[5]) == n:
+			r[0] += by
+			if r[7].has("c"):
+				r[7].c += by
 
 
 ## The regions a system has, as shapes to take hold of: what the generator

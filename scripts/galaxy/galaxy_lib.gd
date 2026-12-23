@@ -122,6 +122,11 @@ static func clean(data: Variant) -> Array:
 			if got[1] != "":
 				return bad.call("%s: %s" % [nm, got[1]])
 			one["regions"] = got[0]
+		if s.has("places"):
+			var got := clean_places(s.places, n)
+			if got[1] != "":
+				return bad.call("%s: %s" % [nm, got[1]])
+			one["places"] = got[0]
 		out.systems.append(one)
 	for i in n:
 		for k in i:
@@ -194,6 +199,55 @@ static func clean_shapes(list: Variant) -> Array:
 	return [out, ""]
 
 
+const PLACES_MAX := 40
+
+
+## Hand-placed things as the generator can take them: [places, ""] or [{}, why].
+static func clean_places(p: Variant, systems: int) -> Array:
+	var bad := [{}, "a hand-placed thing is damaged"]
+	if not (p is Dictionary):
+		return bad
+	var at := func(q: Variant) -> Variant:   # [x, z] inside the system, or null
+		if not (q is Array) or q.size() < 2 or not _num(q[0]) or not _num(q[1]):
+			return null
+		var v := Vector2(clampf(q[0], -1.0, 1.0), clampf(q[1], -1.0, 1.0)).limit_length(0.95)
+		return [snappedf(v.x, 0.001), snappedf(v.y, 0.001)]
+	var out := {}
+	for k in ["gates", "worlds", "ore"]:
+		if not p.has(k):
+			continue
+		if not (p[k] is Dictionary) or p[k].size() > PLACES_MAX:
+			return bad
+		var got := {}
+		for id in p[k]:
+			if not str(id).is_valid_int() or int(str(id)) < 0 or (k == "gates" and int(str(id)) >= systems):
+				return bad
+			var v: Variant = p[k][id]
+			if k == "gates":
+				if not _num(v):
+					return bad
+				got[str(int(str(id)))] = snappedf(wrapf(float(v), -PI, PI), 0.001)
+				continue
+			var q: Variant = at.call(v)
+			if q == null or (k == "worlds" and (v.size() != 3 or not _num(v[2]))):
+				return bad
+			if k == "worlds":
+				q.append(snappedf(clampf(float(v[2]), 0.5, 2.0), 0.01))
+			got[str(int(str(id)))] = q
+		out[k] = got
+	if p.has("station"):
+		out["station"] = at.call(p.station)
+		if out.station == null:
+			return bad
+	if p.has("nests"):
+		if not (p.nests is Array) or p.nests.size() > 3:
+			return bad
+		out["nests"] = p.nests.map(at)
+		if null in out.nests:
+			return bad
+	return [out, ""]
+
+
 static func _num(v: Variant) -> bool:
 	return (v is float or v is int) and is_finite(float(v))
 
@@ -242,7 +296,7 @@ static func _fill(r: Dictionary, dice: int) -> Dictionary:
 	var pins: Array = r.systems
 	var out := Gen.to_recipe(Gen.generate(int(r.seed), {"recipe": r, "layout_only": true}, 2), str(r.get("title", "")))
 	for i in pins.size():
-		for k in ["extra", "regions"]:
+		for k in ["extra", "regions", "places"]:
 			if pins[i].has(k) and pins[i].type == out.systems[i].type:
 				out.systems[i][k] = pins[i][k]
 	if r.has("home_regions"):
@@ -255,6 +309,7 @@ static func set_type(recipe: Dictionary, i: int, type: String) -> Dictionary:
 	r.systems[i].type = type
 	r.systems[i].erase("extra")
 	r.systems[i].erase("regions")
+	r.systems[i].erase("places")
 	r.systems[i]["trader"] = float(Gen.TYPES[type].traders) >= 0.5
 	return r
 
