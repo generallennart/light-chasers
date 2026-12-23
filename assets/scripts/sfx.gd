@@ -36,7 +36,7 @@ const MIX := {
 	# v0.15 fight boost: ignition + afterburner roar; resting boosters tick as they cool; a soft relight when ready.
 	"boost_burst": [-14.0, 60.0], "boost_rest_loop": [-7.0, 24.0], "boost_ready": [-9.0, 30.0],
 	# Boosting against a hook: your own hull groans (level/pitch by hook_strain); a clear crack when it tears.
-	"hook_strain_loop": [-2.0, 20.0], "hook_tear": [-4.0, 60.0],
+	"hulk_hum_loop": [-5.0, 30.0], "hook_strain_loop": [-2.0, 20.0], "hook_tear": [-4.0, 60.0],
 	# Cruise (own ship only): charge spool while Shift charges, engage catch, wind-down on release.
 	"cruise_charge": [-4.0, 40.0], "cruise_engage": [-6.0, 40.0], "cruise_wind": [-7.0, 40.0],
 	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
@@ -48,7 +48,7 @@ const MIX := {
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
 	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
 	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "take_drop": [-3.0, 40.0],
-	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-6.0, 25.0],
+	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-4.0, 25.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
@@ -246,8 +246,8 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	p.finished.connect(p.queue_free)
 	p.play()
 	if OS.has_environment("SFX_LOG"):
-		var cam := p.get_viewport().get_camera_3d() if p.get_viewport() else null
-		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int(cam.global_position.distance_to(pos)) if cam else -1])
+		var ear = Ear.at(p)
+		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int((ear as Vector3).distance_to(pos)) if ear != null else -1])
 	_track(name, p)
 	if not name.begins_with("sp_"):
 		combat_ms = Time.get_ticks_msec()
