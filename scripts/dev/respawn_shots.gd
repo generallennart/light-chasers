@@ -161,4 +161,57 @@ func _go() -> void:
 		await _skip_to(1.0)
 		await _wait(2.5)
 		await _still("10_awake_at_the_cockpit")
+	if part == "take":
+		await _take_shots()
 	get_tree().quit(0)
+
+
+func _until_awake() -> void:
+	while arena.crew[1].dead > 0.0:
+		await _wait(0.5)
+	await _wait(4.0)   # the RESPAWNED notice goes
+
+
+## Capture with respawn stations: the owner's wait and the list after the loss,
+## then the boarder's prompt at the medbay and a take a waking owner stops.
+func _take_shots() -> void:
+	await _crew_up("Vanguard")
+	_fight = true
+	var helm := Interior.tile_center(Interior.seat_tile(_own, "helm"))
+	arena.crew[950] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _die("shot:950", [901, 902])
+	arena._put_on_foot(950, _own.ship_id, helm)
+	arena._start_capture(950, _own)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(5.0)
+	await _still("20_owner_waits_too_late")
+	_skip_to(8.0)
+	await _wait(1.0)
+	await _still("20b_owner_waits_in_time")
+	arena._capture_ship(_own, 950)
+	await _wait(1.0)
+	await _still("21_ship_lost_list_opens")
+	arena.crew.erase(950)
+	_fight = false
+	await _until_awake()
+	await _crew_up("Ranger")
+	_own.set_team(1)
+	for p in [901, 902]:
+		arena.crew[p].team = 1
+	arena._put_on_foot(902, _own.ship_id, helm)
+	var med: int = Respawn.station(_own).part
+	arena._put_on_foot(1, _own.ship_id, Respawn.wake_spot(_own, med))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(2.5)
+	await _still("22_boarder_at_the_medbay")
+	arena._kill(901, "shot:1")
+	arena._kill(902, "shot:1")
+	arena._put_on_foot(1, _own.ship_id, Interior.tile_center(Interior.seat_tile(_own, "helm")))
+	arena._start_capture(1, _own)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(5.0)
+	await _still("23_taking")
+	Respawn.wake(arena, 901, _own)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	await _still("24_an_owner_woke")

@@ -48,6 +48,11 @@ func _draw() -> void:
 	var my_team: int = int(me.get("team", -1))
 	var size_v := get_viewport_rect().size
 	var top: float = Clarity.card_rect().end.y + 24.0 if Clarity.card_rect().size.y > 0.0 else size_v.y * 0.16
+	var dead: bool = float(me.get("dead", 0.0)) > 0.0
+	if dead:   # the death lines stand top left and can reach this far in
+		var lines: Rect2 = controller._hud.get_global_rect()
+		if lines.end.x > (size_v.x - PLATE_W) / 2.0 - 12.0:
+			top = maxf(top, lines.end.y + 14.0)
 	var row := 0
 	for p in _seen:
 		var cap: Dictionary = arena.crew[p].capture
@@ -67,6 +72,9 @@ func _draw() -> void:
 			if mine != null and mine != s:
 				dist = ". %s away" % _metres(mine.global_position.distance_to(s.global_position))
 			var where := "Get aboard and kill them, or it is theirs" if mine != s else ("They are in the %s. Get there and shoot them" % Clarity.brain_word(s))
+			if dead:
+				where = Respawn.take_race(arena, s, left)
+				dist = ""
 			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "ENEMY TAKING YOUR %s: %s team" % [s.display_name().to_upper(), Clarity.TEAM_NAMES[int(arena.crew[p].team) % 4]],
 				where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)), true)
 			row += 1
@@ -95,7 +103,10 @@ func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, co
 		draw_rect(Rect2(r.position, Vector2(PLATE_W, 6)), Color(col, 0.9))
 		for k in int(PLATE_W / 16.0):
 			draw_line(r.position + Vector2(k * 16.0, 6), r.position + Vector2(k * 16.0 + 6.0, 0), Color(0, 0, 0, 0.9), 2.5)
-	_text(r.position + Vector2(16, 32), title, 21, Color("fffbe8"))
+	var sz := 21   # long ship names: smaller type, never past the frame
+	while sz > 14 and _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > PLATE_W - 32.0:
+		sz -= 1
+	_text(r.position + Vector2(16, 32), title, sz, Color("fffbe8"))
 	var bar := Rect2(r.position + Vector2(16, 44), Vector2(PLATE_W - 32.0 - 70.0, 18))
 	draw_rect(bar, Color(0.12, 0.13, 0.17))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(frac, 0.0, 1.0), bar.size.y)), Color("fffbe8") if not alarm else col.lightened(0.25))
