@@ -249,14 +249,15 @@ func _looks() -> void:
 			break
 	var tid: int = arena._next_ship_id
 	arena._next_ship_id += 1
-	arena._spawner.spawn({"id": tid, "team": 1, "design": "LookTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	arena._spawner.spawn({"id": tid, "team": 0 if "--looks-blue" in OS.get_cmdline_user_args() else 1, "design": "LookTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
 	_ship = arena.ships[tid]
-	_hooker = _spawn(0, "Lancer", Vector3(0, 400, 400), 0.0)
+	var blue := "--looks-blue" in OS.get_cmdline_user_args()
+	_hooker = _spawn(1 if blue else 0, "Lancer", Vector3(0, 400, 400), 0.0)
 	var ward: int = _ship.types.find("ward")
 	for i in _ship.types.size():   # its point defence would stop them all
 		if Defs.family(_ship.types[i]) == "pd":
 			_ship.hp[i] = 0.0
-	_ship.team = 1
+	_ship.team = 0 if blue else 1
 	await _frames(5)
 	_label.text = ""
 	var aim := maxi(0, _ship.seat_of.find("helm"))

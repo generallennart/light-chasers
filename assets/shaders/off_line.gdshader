@@ -4,7 +4,7 @@ shader_type spatial;
 // runs down with the time left. Steady, never blinking.
 render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 
-uniform vec3 tint = vec3(0.62, 0.86, 1.0);
+uniform vec3 tint = vec3(0.90, 0.93, 0.97);
 varying float left;              // 0 .. 1 of the time that is left
 
 void vertex() { left = INSTANCE_CUSTOM.x; }

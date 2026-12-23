@@ -852,6 +852,66 @@ const IONIZER := {
 	},
 }
 
+const STUN_RANGER := {
+	"name": "Stun Ranger", "category": "Test", "size": "",
+	"note": "Ranger with a stun EMP and fire bombs for the pilot: the looks and sounds of both in a real fight.",
+	"facings": {"0,1,-1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . Up^fFp. . ",
+			". Tb+ H + Tb. ",
+			". + h h h + . ",
+			"TrR + h @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h h h # ",
+			"# QaQah m i # ",
+			"T QaQah QbQbT ",
+			"+ . J . QbQb+ ",
+		],
+	},
+}
+
+const WARD_RANGER := {
+	"name": "Ward Ranger", "category": "Test", "size": "",
+	"note": "Ranger with a bomb ward and no point defence, so bombs reach the ward.",
+	"facings": {"0,1,-1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . Lp^kLp. . ",
+			". Tb+ H + Tb. ",
+			". + h h h + . ",
+			"TrR + h @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h h h # ",
+			"# QaQah m i # ",
+			"T QaQah QbQbT ",
+			"+ . J . QbQb+ ",
+		],
+	},
+}
+
 const HALBERDIER := {
 	"name": "Halberdier", "category": "Test", "size": "",
 	"note": "Beam corvette: a Halberd beam (3 cells long) for the gunner that sweeps a line of rooms, pilot lasers.",
@@ -1007,7 +1067,7 @@ const ANVIL := {
 }
 
 const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
-	"Ionizer", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
+	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
 const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
-	"Ionizer": IONIZER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
+	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Outpost": OUTPOST, "Anvil": ANVIL}
