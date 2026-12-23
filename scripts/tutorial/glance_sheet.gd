@@ -24,6 +24,9 @@ const KEY_HUE := "f0e442"
 
 var course: Dictionary = {}
 var _with_play := true
+var _rows := false                   # few cards: one under the other, words beside the picture
+var _parts: Array = []               # the part of each card, on a sheet about parts
+static var only_parts: Array = []    # dev: --glance-parts=ion,emp as if only these could be built
 
 
 static func open(parent: Node, c: Dictionary, with_play := true) -> GlanceSheet:
@@ -47,9 +50,20 @@ static func courses() -> Array:
 	return load("res://scripts/tutorial/tutorial.gd").COURSES
 
 
+static func buildable(part: String) -> bool:
+	return not Defs.MODULES[part].get("hidden", false)
+
+
 ## A course about parts nobody can build yet stays off the lists.
 static func listed(c: Dictionary) -> bool:
-	return not c.get("needs", []).any(func(t): return Defs.MODULES[t].get("hidden", false))
+	return not c.has("needs") or c.needs.any(buildable)
+
+
+## The parts whose cards are shown: those that can be built. Opened for a
+## still while none can: all of them.
+static func shown_parts(c: Dictionary, can := buildable) -> Array:
+	var on: Array = c.get("needs", []).filter(can)
+	return on if not on.is_empty() else c.get("needs", [])
 
 
 static func course_by_id(id: String) -> Dictionary:
@@ -133,8 +147,12 @@ func _ready() -> void:
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sub)
 	var cards: Array = sh.get("cards", [])
+	if course.has("needs"):
+		_parts = shown_parts(course, func(t): return t in only_parts) if only_parts else shown_parts(course)
+		cards = _parts.map(func(t): return sh.cards[course.needs.find(t)])
 	var grid := GridContainer.new()
-	grid.columns = 3 if cards.size() > 4 else 2
+	_rows = cards.size() <= 3
+	grid.columns = 1 if _rows else (3 if cards.size() > 4 else 2)
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
@@ -193,11 +211,21 @@ func _card(i: int, c: Array) -> Control:
 		# words sit in the middle, a size up.
 		img.free()
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
+	elif _rows:
+		var side := HBoxContainer.new()
+		side.add_theme_constant_override("separation", 20)
+		p.remove_child(v)
+		p.add_child(side)
+		img.custom_minimum_size.x = 400
+		side.add_child(img)
+		side.add_child(v)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
 	else:
 		v.add_child(img)
 	var h := Label.new()
 	h.text = "%d  %s" % [i + 1, c[0]]
-	h.add_theme_font_size_override("font_size", 15)
+	h.add_theme_font_size_override("font_size", 18 if _rows else 15)
 	h.add_theme_color_override("font_color", HUE)
 	var stops: String = c[3] if c.size() > 3 and c[3] is String else ""
 	if stops == "":
@@ -207,7 +235,7 @@ func _card(i: int, c: Array) -> Control:
 		row.add_theme_constant_override("separation", 8)
 		v.add_child(row)
 		var tile := TextureRect.new()   # the part's own tile, as in the builder
-		tile.texture = load("res://assets/guides/%s/tile_%s.png" % [course.id, course.needs[i]])
+		tile.texture = load("res://assets/guides/%s/tile_%s.png" % [course.id, _parts[i]])
 		tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tile.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tile.custom_minimum_size = Vector2(44, 30)
@@ -218,7 +246,7 @@ func _card(i: int, c: Array) -> Control:
 	tx.fit_content = true
 	tx.scroll_active = false
 	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var fs := 16 if text_only else 13
+	var fs := 16 if text_only or _rows else 13
 	tx.add_theme_font_size_override("normal_font_size", fs)
 	tx.add_theme_font_size_override("bold_font_size", fs)
 	tx.custom_minimum_size = Vector2(200, 0)
@@ -227,7 +255,7 @@ func _card(i: int, c: Array) -> Control:
 	if stops != "":
 		var st := Label.new()
 		st.text = stops
-		st.add_theme_font_size_override("font_size", 14)
+		st.add_theme_font_size_override("font_size", 16 if _rows else 14)
 		st.add_theme_color_override("font_color", Color("8fe0b0"))
 		st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		st.custom_minimum_size = Vector2(200, 0)

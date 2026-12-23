@@ -94,7 +94,9 @@ func _looks_guard() -> void:
 	var says: Array = c.sheet.cards.map(func(k): return str(k[1]))
 	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME], [5, Defs.WARD_RECHARGE]]:
 		_check(says[k[0]].contains(" %d s" % int(k[1])), "DISRUPT sheet, card %d: %d s" % [k[0] + 1, int(k[1])])
-	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == not c.needs.any(func(t): return Defs.MODULES[t].get("hidden", false)), "DISRUPT sheet is listed only with its parts")
+	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
+	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
+	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
 
 
 func _run() -> void:

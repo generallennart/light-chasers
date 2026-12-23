@@ -980,6 +980,9 @@ func _handle_command_line() -> void:
 	# --glance=training shows the TRAINING list itself.
 	for a in args:
 		if a.begins_with("--glance="):
+			for b in args:
+				if b.begins_with("--glance-parts="):
+					GlanceSheet.only_parts = Array(b.trim_prefix("--glance-parts=").split(","))
 			_glance_dev(a.trim_prefix("--glance="), args)
 			return
 	# Offline from the command line = galaxy alone: bot teams on, unless
