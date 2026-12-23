@@ -96,7 +96,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | dust | `DUST CLOUD · slows you, grit hurts` (plate: `... grit hurts above {N} m/s`) | DUST CLOUD | Phenomena.GRIT_SPEED |
 | wind shell (Wolf-Rayet dust shell) | `STELLAR WIND · pushes you outward, slows you`; plate inside: `STELLAR WIND · pushes you outward, you see only 600 m` (one line for push + sight wall); on your ship while it pushes: three chevrons pointing the push way + `WIND` plate (end-on: `WIND · pushing you out` under the hull) | STELLAR WIND | Phenomena.in_shell_wind, WIND_SIGHT (no push number shown: m/s² reads as jargon) |
 | protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | not built |
-| ion (nova shell, ablation tail) | `ION NEBULA · drains shields` (the ablation tail reads the same) | ION NEBULA | 20 shield HP/s (phenomena _feature_tick) |
+| ion (nova shell, ablation tail) | `ION NEBULA · shields recharge slower` (the ablation tail reads the same) | ION NEBULA | takes 20 shield HP/s while generators give back 40 (small) or 120 (large), so the bar only falls without energy (phenomena _feature_tick) |
 | heat band / envelope | `HEAT BAND · burns you, can be harvested`; plate: `STAR HEAT · hull burns, facing shields hold it` | HEAT BAND | star heat radius |
 | radiation zone | `RADIATION · cover your crew with shields` | RADIATION | - |
 | solid belt | `ASTEROID BELT · mining fields, crowded flying` | ASTEROID BELT | - |

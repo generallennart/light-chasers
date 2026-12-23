@@ -1264,7 +1264,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# inside): shots, hits and target marks stay clearest (vision, regions).
 			_inside_look(ion, 0.26, 0.55)
 			n.add_child(NebulaFog.make_cap(f, Color(0.2, 0.3, 0.6), 0.62))
-			n.add_child(label(REGION_NAME["nebula_ion"] + " · drains shields", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(label(REGION_NAME["nebula_ion"] + " · shields recharge slower", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust" when f.get("shell", false) and not f.get("shed", false):
 			# Wolf-Rayet wind shell (only WR systems have dust shells): hot amber
 			# gas lit by the star's glare, combed into streaks blown outward and
