@@ -229,7 +229,7 @@ func _ready() -> void:
 	tgt.show_target = true
 	_tgt_panel = tgt
 	layer.add_child(tgt)
-	_pilot_hud = preload("res://scripts/combat/pilot_hud.gd").new()
+	_pilot_hud = PilotHud.new()
 	_pilot_hud.arena = arena
 	_pilot_hud.controller = self
 	layer.add_child(_pilot_hud)
@@ -3090,27 +3090,33 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 
 
 ## Pilot camera. G (2026-12-08): "a smooth back view". Straight behind your
-## ship's nose, a little above, horizon kept level, smoothly damped, in
-## free flight AND when locked on (the target is then shown by its marker,
-## the edge arrow and the target window, not by swinging the camera).
-## The old views keep the old cameras.
-## Lock-on framing (0..1): locked on a near enemy, the pilot camera moves
-## back along the line through your ship to the enemy, rises so your ship
-## sits above and behind, and sets its lens so the pair spans LOCK_SPAN of the
-## screen width (vision r11: see which tile your shot hit in the MAIN view),
-## always keeping both ships whole in frame. Provisional knobs.
+## ship's nose, a little above, horizon kept level, smoothly damped.
+## Locked on there are two views (vision 2026-12-23):
+## - FAR: the free-flight view, your ship just as big and low in the middle,
+##   but looking along the line to the target instead of along your nose, so
+##   the target stays on screen whatever side you show it. Bracket and target
+##   window carry the target; the camera never zooms out to fit it.
+## - PAIR (close fights): from the side and above, the lens set so the two
+##   ships span LOCK_SPAN of the width and you see which tile your shot hit.
+##   Used only while your own ship fills PAIR_OUT of the width there.
+## _tele is the blend: 0 = free/far view, 1 = pair view. Provisional knobs.
 var _tele := 0.0
-## Target width in the main view while the lock framing runs (px).
-var lock_target_px := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
+const PilotHud := preload("res://scripts/combat/pilot_hud.gd")
 const LOCK_SHIFT := 0.06
 const LOCK_SPAN := 0.76    # the two ships together span this much of the width (r5: ships and hits big)
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
 const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their distance
-const LOCK_RANGE := 700.0  # m: farther targets keep the normal chase view
+const PAIR_OUT := 0.12     # your ship narrower than this share of the width: leave the pair view
+const PAIR_IN := 0.15      # ... and it must reach this to come (back) in
+const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
+var _pair := false         # locked on in the pair view
+var _pair_hold := false    # ... with the ship that holds us in the frame
+var _pair_t := 0.0         # s until the view may switch again
+var _pair_id := 0          # the target _pair was decided for
 
 
 func pilot_fov(base: float) -> float:
@@ -3130,7 +3136,9 @@ func _holding_us(ship: Node) -> Node:
 	return null
 
 
-func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
+## The pair view of your ship and a target at en: {xf, fov, own (your ship's
+## share of the screen width)}.
+func _pair_view(ship: Node, en: Vector3, en_r: float, holder: Node) -> Dictionary:
 	var own: Vector3 = Smooth.pos(ship)
 	var to := en - own
 	var d := maxf(to.length(), 1.0)
@@ -3143,9 +3151,7 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	# of the pair; then the lens is set so the two ships span ~LOCK_SPAN of
 	# the width. Far back + narrow lens keeps your ship from looming.
 	var mid := own.lerp(en, 0.5)
-	# A ship holding us (hook or tractor) joins the frame (vision v15: it
-	# matters more than anything else on screen): three-body framing.
-	var holder := _holding_us(ship)
+	# A ship holding us (hook or tractor) joins the frame (vision v15).
 	var fit: Array = [[own, r], [en, en_r]]
 	if holder:
 		fit.append([holder.global_position, float(holder.radius)])
@@ -3169,56 +3175,95 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 		th = maxf(th, (absf(q.x) + float(e[1])) / z / LOCK_SPAN)
 		tv = maxf(tv, (absf(q.y) + float(e[1])) / z / 0.8)
 	tv = maxf(tv, th / aspect)
-	var v := 2.0 * atan(tv)
-	var want_fov := clampf(rad_to_deg(v), 10.0, 72.0)
+	var want_fov := clampf(rad_to_deg(2.0 * atan(tv)), 10.0, 72.0)
+	var th_f := maxf(tan(deg_to_rad(want_fov) * 0.5) * aspect, 0.01)
+	# Your ship's width on screen, from its cells' bounds.
+	var box := PilotHud.ship_box(ship)
+	var sxf := Smooth.xf(ship)
+	var lo := INF
+	var hi := -INF
+	for k in 8:
+		var c: Vector3 = inv * (sxf * box.get_endpoint(k) - pos)
+		var x := c.x / maxf(-c.z, 1.0) / th_f * 0.5
+		lo = minf(lo, x)
+		hi = maxf(hi, x)
 	# The ship panel and globe sit on the left: slide the pair LOCK_SHIFT of
 	# the width to the right (camera moves, lens and fit stay the same).
-	var th_f := tan(deg_to_rad(want_fov) * 0.5) * aspect
 	pos -= cb.x * (LOCK_SHIFT * 2.0 * th_f * (mid - pos).length())
-	var want := Transform3D(cb, pos)
-	# How wide the target reads in the main view (px): the split view only
-	# brings the target window back when the ship is too small to read here.
-	var qe: Vector3 = inv * (en - pos)
-	lock_target_px = en_r / maxf(-qe.z, 1.0) / maxf(th_f, 0.01) * vs.x
+	return {"xf": Transform3D(cb, pos), "fov": want_fov, "own": hi - lo}
+
+
+## Decides pair or far view for a locked target and moves the pair camera.
+func _lock_frame(ship: Node, en: Vector3, en_r: float, id: int, delta: float) -> void:
+	_pair_t = maxf(0.0, _pair_t - delta)
+	var holder := _holding_us(ship)
+	var v := _pair_view(ship, en, en_r, null)
+	if id != _pair_id:
+		# A new target: decide at once, no dwell.
+		_pair_id = id
+		_pair = float(v.own) >= PAIR_IN
+		_pair_t = PAIR_DWELL
+	elif _pair_t <= 0.0 and _pair != (float(v.own) >= (PAIR_OUT if _pair else PAIR_IN)):
+		_pair = not _pair
+		_pair_t = PAIR_DWELL
+	if holder and _pair:
+		# It joins only while your own ship stays readable; else its marker shows it.
+		var vh := _pair_view(ship, en, en_r, holder)
+		_pair_hold = float(vh.own) >= (PAIR_OUT if _pair_hold else PAIR_IN)
+		if _pair_hold:
+			v = vh
+	else:
+		_pair_hold = false
+	_pair_cam(v, delta)
+
+
+func _pair_cam(v: Dictionary, delta: float) -> void:
+	var want: Transform3D = v.xf
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0:
 		_lock_xf = want
-		_lock_fov = want_fov
+		_lock_fov = v.fov
 	else:
 		_lock_xf = Transform3D(_lock_xf.basis.slerp(want.basis, k).orthonormalized(), _lock_xf.origin.lerp(want.origin, k))
-		_lock_fov = lerpf(_lock_fov, want_fov, k)
+		_lock_fov = lerpf(_lock_fov, v.fov, k)
 
 
-## The pilot camera: chase view, blended into the lock framing while locked.
-## When the locked ship dies the framing stays on its wreck for KILL_HOLD s,
-## so the kill is the picture (G's ship-death clip standard), not a snap
-## back to a speck in the distance.
+## The pilot camera: free/far view, blended into the pair view when close.
+## When the locked ship dies the camera stays on its wreck for KILL_HOLD s
+## (pair view: framed as before; far view: it keeps facing it), so the kill
+## is the picture (G's ship-death clip standard), not a snap away.
 const KILL_HOLD := 3.5
 var _kill_hold := 0.0
 var _kill_at := Vector3.ZERO
 var _kill_r := 10.0
 var _framed_id := 0
+var _look_at = null   # where the locked target (or its fresh wreck) is, or null
 
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var t = arena.ships.get(ship.target_id)
-	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
-		and Smooth.pos(t).distance_to(Smooth.pos(ship)) < LOCK_RANGE
-	if tele_on:
+	_look_at = null
+	if pilot_locked() and t != null and t.alive:
 		_framed_id = t.ship_id
 		_kill_at = Smooth.pos(t)
 		_kill_r = float(t.radius)
 		_kill_hold = 0.0
-		_lock_frame(ship, _kill_at, _kill_r, delta)
-	elif _framed_id != 0:
-		var was = arena.ships.get(_framed_id)
-		if (was == null or not was.alive) and _tele > 0.0:
-			_kill_hold = KILL_HOLD   # it died while framed: hold on the wreck
-		_framed_id = 0
-	if _kill_hold > 0.0 and not tele_on:
+		_look_at = _kill_at
+		_lock_frame(ship, _kill_at, _kill_r, _framed_id, delta)
+	else:
+		if _framed_id != 0:
+			var was = arena.ships.get(_framed_id)
+			if was == null or not was.alive:
+				_kill_hold = KILL_HOLD   # it died while locked: hold on the wreck
+			_framed_id = 0
 		_kill_hold -= delta
-		tele_on = _kill_hold > 0.0
-		_lock_frame(ship, _kill_at, _kill_r, delta)
-	_tele = move_toward(_tele, 1.0 if tele_on else 0.0, delta * 1.6)
+		if _kill_hold > 0.0:
+			_look_at = _kill_at
+			if _pair:
+				_pair_cam(_pair_view(ship, _kill_at, _kill_r, null), delta)
+		else:
+			_pair = false
+			_pair_id = 0
+	_tele = move_toward(_tele, 1.0 if _pair and not acro else 0.0, delta * 1.6)
 	var base := _chase_cam(ship, delta)
 	if _tele <= 0.0:
 		return base
@@ -3228,15 +3273,20 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
-	var t = arena.ships.get(ship.target_id)
 	var zm: float = _zoom
-
-
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
 		var bq: Basis = Smooth.xf(ship).basis.orthonormalized() * Basis(Vector3.RIGHT, -0.16)
 		var ka := clampf(delta * 6.0, 0.0, 1.0)
 		_pilot_xform.basis = _pilot_xform.basis.slerp(bq, ka).orthonormalized()
+		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
+		return _pilot_xform
+	if _look_at != null:
+		# Far lock: the free-flight view turned to the target, so your ship
+		# keeps its size and place, and the target sits above it.
+		var lb: Basis = ship.los_basis(Smooth.pos(ship), _look_at, _pilot_xform.basis.y) * Basis(Vector3.RIGHT, -0.16)
+		var kl := clampf(delta * 5.0, 0.0, 1.0)
+		_pilot_xform.basis = _pilot_xform.basis.slerp(lb, kl).orthonormalized()
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
 	if Clarity.simple() or not Clarity.split():
@@ -3255,15 +3305,9 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 		# Position always exactly behind (no lag sideways), only the turn eases.
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
-	if pilot_locked() and t:
-		var b: Basis = ship.los_basis(Smooth.pos(ship), Smooth.pos(t), Vector3.UP)
-		var pos: Vector3 = Smooth.pos(ship) + b * (Vector3(0, r * 1.1, r * 3.2) * zm)
-		var look: Vector3 = Smooth.pos(ship).lerp(Smooth.pos(t), 0.6)
-		want = Transform3D(Basis.looking_at(look - pos, b.y), pos)
-	else:
-		var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
-		b = b * Basis(Vector3.RIGHT, -0.12)
-		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
+	var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
+	b = b * Basis(Vector3.RIGHT, -0.12)
+	want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
 	var k := clampf(delta * 8.0, 0.0, 1.0)
 	_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, k).orthonormalized(), _pilot_xform.origin.lerp(want.origin, clampf(delta * 14.0, 0.0, 1.0)))
 	if _pilot_xform.origin.distance_to(want.origin) > r * 8.0:

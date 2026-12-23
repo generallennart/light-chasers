@@ -54,6 +54,13 @@ jobs:
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         run: timeout 1600 tools/wind_guard.sh godot
 
+      - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
+        run: |
+          for sh in Vanguard Mosquito; do
+            RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 --my-ship=$sh" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_$sh.log
+            grep -q "LOCK CAM PASS" /tmp/lock_$sh.log
+          done
+
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
         run: |
           for n in 1 10; do

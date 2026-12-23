@@ -28,8 +28,6 @@ const TITLE_H := 64.0       # card title bar (click to lock)
 const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
-## Target this wide (px) in the pilot's lock view = readable there, no window.
-const LOCK_READ_PX := 70.0
 var arena: Node
 var controller: Node
 
@@ -134,12 +132,8 @@ func _layout(n_cards: int) -> void:
 			var full := Clarity.informed or aiming_window
 			var cw := floorf(vs.x * (0.42 if full else 0.30))
 			var ch := floorf(vs.y * (0.54 if full else 0.38))
-			# The pilot's lock framing shows the fight in the main view: a
-			# small inset is enough there.
-			if controller and controller._tele > 0.5 and not full \
-					and controller.my().get("seat", "") == "helm":
-				cw = floorf(vs.x * 0.2)
-				ch = floorf(vs.y * 0.26)
+			# One size in both lock views (vision 2026-12-23): it must not
+			# grow and shrink as a fight crosses between them.
 			# Never over the target itself: when the target's place on screen
 			# lies under the window's corner, the window drops to the lower
 			# right (and stays there until the upper corner is well clear).
@@ -515,7 +509,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cams[0].fov = controller.pilot_fov(70.0)
 		# Slide your ship right, clear of the ship map bottom left; far things
 		# (the aim point, the target) barely move.
-		_cams[0].h_offset = 0.0 if Clarity.simple() or controller._tele > 0.0 else -r * 0.45 * controller._zoom
+		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom * (1.0 - smoothstep(0.0, 1.0, controller._tele))
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
