@@ -38,8 +38,8 @@ const CAPTURE_HOLD := 20.0   # vision r2: 10 s left owners 70 m away no real cha
 ## alone in a skirmish keeps the gunners); "always" = as soon as the last
 ## living crew is gone;
 const CAPTURE_BOTS_LEAVE := "boarded"
-## a dead player may come back aboard a ship that has enemies on it (vision
-## guess for G's open Q1: no, back at a base clone bay / another ship).
+## a player who JOINS the match may be seated on a ship that has enemies on it.
+## (Respawns follow the station's line instead, boarders or not: respawn.gd.)
 const RESPAWN_ABOARD_WHEN_BOARDED := false
 ## Drone bodies (vision: "weak, one per seat bot, killable like FTL crew"):
 ## every bot-run seat has a drone sitting at it. Kill it and the seat stops.

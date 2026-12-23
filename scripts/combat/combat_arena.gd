@@ -897,8 +897,8 @@ func boarders_aboard(s: Node) -> int:
 	return n
 
 
-## Respawn must not put a dead player back aboard a ship with enemies on it
-## (a wipe would never end; vision's guess for G's open Q1, knob).
+## Nobody new is seated aboard a ship with enemies on it. (The dead come back
+## through its medbay's line all the same: break the medbay or be quick.)
 func _boarded_block(s: Node) -> bool:
 	return not Defs.RESPAWN_ABOARD_WHEN_BOARDED and boarders_aboard(s) > 0
 
@@ -4541,6 +4541,17 @@ func _crew_test_capture(fails: Array) -> void:
 		fails.append("capture: the captor is not in the cockpit")
 	if cs.has_meta("bots_gone"):
 		fails.append("capture: the new owners' seat bots stay barred")
+	# A take ends the ship's waiting line: its old crew comes back elsewhere.
+	crew[9101] = {"team": 1, "ship": 0, "seat": "", "walk": cid, "hp": 1.0, "dead": 0.0, "carry": 0, "item": {}}
+	cs.team = 1
+	_kill(9101, "shot:1")
+	Respawn.step(self, 0.1)
+	if crew[9101].rs.to != cid:
+		fails.append("capture: an owner killed by a boarder does not wait for the ship's own station")
+	cs.team = mine
+	Respawn.step(self, 0.1)
+	if crew[9101].rs.to == cid or _respawn_lines.has(cid) or Respawn.offers(self, 9101).any(func(o): return o.id == cid):
+		fails.append("capture: the old crew still waits for a ship that was taken")
 	_crew_test_hand_los(cs, fails)
 	crew.erase(9101)
 	crew[1].ship = 0
