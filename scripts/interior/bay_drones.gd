@@ -20,6 +20,7 @@ const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
 const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE"}
+const AIM := 1.0           # s it takes aim before the first shot: you see it first
 const STOP_AT := 6.0        # m: a watch drone comes no closer
 
 
@@ -32,14 +33,17 @@ static func bodies(s: Node, i: int) -> int:
 
 
 static func running(s: Node, i: int) -> bool:
-	return s.alive and s.wreck < 0.0 and s.hp[i] > 0.0 and s.is_online(i)
+	return s.alive and s.wreck < 0.0 and s.hp[i] > 0.0 and s.is_online(i) and s.has_power()
 
 
-## Why a sound bay is off, in the ship bar's words.
-static func _off(s: Node) -> String:
+## Why a sound bay is off, as the weapon bar says it.
+static func _off(s: Node, i: int) -> String:
 	if not s.has_power():
-		return "NO POWER"
-	return "NO PILOT" if not s.helm_manned else "NOT ENOUGH CREW ABOARD"
+		return "the ship has NO POWER"
+	if ShipSystems.disabled(s, i) and (i >= s.online.size() or s.online[i] == 1):
+		return "hit by ions or hacked"
+	var short: int = s.cp_needed() - s.cp_supply()
+	return "needs %d more crew aboard (Command Points)" % maxi(1, ceili(float(short) / float(Defs.CP_PER_PLAYER)))
 
 
 ## Living watch drones with power: crew to be cleared before a take.
@@ -67,8 +71,8 @@ static func use(s: Node, i: int, carry: int) -> Dictionary:
 		return {"do": "drone_back", "module": i, "hold": true, "time": BACK, "text": "Hold {use}: call the %s back" % what}
 	if bodies(s, i) <= 0:
 		return no.call("%s: NO BODIES LEFT, refilled at a dock" % what)
-	if not s.is_online(i):
-		return no.call("%s: THE BAY IS OFF, %s" % [what, _off(s)])
+	if not running(s, i):
+		return no.call("%s: OFF, %s" % [what, _off(s, i)])
 	if carry <= 0:
 		return no.call("%s READY, %d LEFT: bring a battery to start one" % [what, bodies(s, i)])
 	return {"do": "drone_start", "module": i, "hold": true, "time": START, "text": "Hold {use}: START the %s (1 battery)" % what}
@@ -413,6 +417,9 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 				return f
 		return 0
 	var f: int = sees.call(d.at, Defs.PISTOL_RANGE)
+	if f != int(m.get("foe", 0)):
+		m["foe"] = f
+		m.shot = maxf(m.shot, AIM)
 	if f != 0:
 		var at: Vector3 = arena.avatar_pos[f][1]
 		d.yaw = atan2(d.at.x - at.x, d.at.z - at.z)

@@ -6093,6 +6093,25 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: a battery at the bay offers %s" % [a])
 	if not BayDrones.start(self, s, mend) or BayDrones.start(self, s, mend) or BayDrones.bodies(s, mend) != BayDrones.BODIES - 1:
 		fails.append("drones: start, second start or the body count is wrong (%d bodies)" % BayDrones.bodies(s, mend))
+	# Nobody at the helm but a crew aboard: the bay still runs, not without them.
+	var was := [s.helm_manned, s.crew_aboard, s.helm_empty_for, s.manned_seats]
+	s.helm_manned = false
+	s.helm_empty_for = Defs.CP_HOLD_SECONDS
+	s.manned_seats = PackedStringArray()
+	var runs := []
+	for n in [1, 0]:
+		s.crew_aboard = n
+		s._ctl_key = []
+		s.assign_control()
+		runs.append(BayDrones.running(s, mend))
+	if runs != [true, false]:
+		fails.append("drones: no pilot, bay runs with 1 aboard / with 0: %s" % [runs])
+	s.helm_manned = was[0]
+	s.crew_aboard = was[1]
+	s.helm_empty_for = was[2]
+	s.manned_seats = was[3]
+	s._ctl_key = []
+	s.assign_control()
 	# A person may not outwork it by less than double: same fire, no walk.
 	var far := -1
 	var way_len := 0

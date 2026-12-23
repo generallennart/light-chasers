@@ -1858,6 +1858,11 @@ func assign_control() -> void:
 		for i in types.size():
 			if hp[i] > 0.0 and seat_of[i] in manned_seats:
 				online[i] = 1
+	if not helm_manned and crew_aboard > 0:
+		# Everybody up and fighting a fire: the drones inside still help (vision).
+		for i in types.size():
+			if hp[i] > 0.0 and Defs.MODULES[types[i]].get("bay", "") in ["mend", "watch"]:
+				online[i] = 1
 	cp_used = used
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)

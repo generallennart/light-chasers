@@ -124,6 +124,7 @@ func _go() -> void:
 	c.team = team + 1
 	c.hp = 100.0
 	await _stand(s, ShipInterior.tile_center(fire), s.house_drones[watch].at)
+	s.house_drones[watch].hp = 40.0
 	for k in 60:
 		await _wait(0.1)
 		c.hp = 100.0
