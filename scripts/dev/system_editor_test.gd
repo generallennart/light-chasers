@@ -104,10 +104,10 @@ func run(menu: Control, dir: String) -> void:
 		await _tray()
 		await _key(KEY_ESCAPE)
 		await _frames(3)
-	if part in ["", "fly"]:
-		await _flight(free)
 	if not part in ["hands", "tray", "fly"]:
 		await _guards(free, part)
+	if part in ["", "fly"]:
+		await _flight(free)
 	printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	_tree.quit(0 if _fails == 0 else 1)
 
@@ -398,6 +398,9 @@ func _flight(free: int) -> void:
 	_ok("your ship stands at the spot under the mouse", (Vector2(here.x, here.z) / R).distance_to(spot) < 0.03)
 	_ok("alone", others == 0)
 	_ok("it is the system as built", sys.has("regions"))
+	if DisplayServer.get_name() == "headless":
+		printerr("GALAXIES .. the way back needs a screen (no menu key in a headless match)")
+		return
 	await _still("fly")
 	_tree.root.disable_3d = true
 	await _key(KEY_ESCAPE)
