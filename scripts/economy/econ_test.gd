@@ -127,6 +127,107 @@ func _rock_near(team: int) -> Vector3:
 	return best
 
 
+## Passive Scrip, who counts as home, and the base's market (home_market.gd).
+func _home_checks() -> void:
+	var h: HomeMarket = econ.home
+	var m: Merchants = econ.merchants
+	var b: Node = h.base_of(0)
+	var keep_crew: Dictionary = arena.crew.duplicate(true)
+	var keep_store: Dictionary = econ.store().store(b.ship_id).duplicate()
+	var keep_scrip := m.team_scrip(0)
+	arena.crew.clear()
+	h.home_for.clear()
+	var earn := func(secs: float) -> float:
+		var was := m.team_scrip(0)
+		for k in roundi(secs * 10.0):
+			h.step(0.1)
+		return m.team_scrip(0) - was
+	econ.set_materials(b, {"ferrite": 300.0, "volatiles": 100.0})
+	var alone: float = earn.call(60.0)
+	_check(absf(alone - HomeMarket.TEAM_PER_MIN) < 0.5 and absf(EconDefs.value_of(econ.team_refined(0)) - 500.0) < 0.5, "a team earns %d Scrip a minute by itself, and no material" % roundi(alone))
+	var who := func(ship: int, walk: int, dead := 0.0) -> Dictionary:
+		return {"team": 0, "ship": ship, "seat": "helm" if ship else "", "walk": walk, "hp": 100.0, "dead": dead, "carry": 0}
+	var ds: int = arena.spawn_design(0, "Dart", b.global_position + Vector3(0, 0, b.radius + 40.0), 0.0, 0, {}, econ.sys_of(b))
+	var s = arena.ships[ds]
+	arena.crew[71] = who.call(0, b.ship_id)
+	arena.crew[72] = who.call(ds, 0)
+	arena.crew[73] = who.call(0, 0, 20.0)
+	var first: float = earn.call(9.5)
+	_check(h.at_home(0).is_empty() and absf(first - alone * 9.5 / 60.0) < 0.5, "coming home starts to pay after %d s" % int(HomeMarket.HOME_AFTER))
+	earn.call(1.0)
+	_check(h.at_home(0) == [71, 72, 73], "home: on foot in the base, in a docked ship, waiting to wake up")
+	var three: float = earn.call(60.0)
+	_check(absf(three - alone - 3.0 * HomeMarket.HOME_PER_MIN) < 0.5, "three at home bring %d Scrip a minute" % roundi(three))
+	s.battle_left = 5.0
+	var in_fight := h.is_home(72)
+	s.battle_left = 0.0
+	s.global_position += Vector3(0, 0, 3000)
+	var out := h.is_home(72)
+	s.global_position -= Vector3(0, 0, 3000)
+	b.battle_left = 5.0
+	var raided := h.is_home(71) or h.is_home(73)
+	b.battle_left = 0.0
+	_check(not in_fight and not out and not raided and h.is_home(72), "nobody is home in a fight, out flying, or while the base is attacked")
+	# Prices: always a loss, and an Exchange is always better.
+	m.scrip[0] = 1000.0
+	h.can_sell[0] = 600.0
+	h.can_take[0] = 600.0
+	var got := h.buy(0, "ferrite", 100.0)
+	var paid := 1000.0 - m.team_scrip(0)
+	var back := h.sell(0, "ferrite", 100.0)
+	_check(got == 100.0 and absf(paid - 150.0) < 0.1 and absf(back - 50.0) < 0.1, "100 Ferrite cost %d Scrip at the base and bring %d back" % [roundi(paid), roundi(back)])
+	var dear := []
+	for k in m.stations.size():
+		var keep_demand: Dictionary = m.stations[k].demand.duplicate()
+		for d in [0.4, 1.0, 1.6]:
+			for g in HomeMarket.GOODS:
+				m.stations[k].demand[g] = d
+				if m.buy_price(k, g) >= HomeMarket.price(g, true) or m.sell_price(k, g) <= HomeMarket.price(g, false) or m.sell_price(k, g) >= HomeMarket.price(g, true):
+					dear.append("%s at demand %.1f" % [g, d])
+		m.stations[k].demand = keep_demand
+	_check(dear.is_empty(), "an Exchange is always the better deal, whatever it wants, and base goods cannot be flown there for a profit (%s)" % ", ".join(dear))
+	# The limit, both ways.
+	econ.set_materials(b, {"ferrite": 100.0})
+	m.scrip[0] = 5000.0
+	h.can_sell[0] = 120.0
+	var cut := h.buy(0, "ferrite", 500.0)
+	var none := h.buy(0, "ferrite", 500.0)
+	_check(cut == 120.0 and none == 0.0, "the market sells what it has (%d of 500), then nothing" % int(cut))
+	arena.crew.clear()
+	earn.call(60.0)
+	_check(absf(h.left_to_buy(0) - HomeMarket.FLOW_PER_MIN) < 0.5, "a minute later it has %d value again" % roundi(h.left_to_buy(0)))
+	h.can_take[0] = 30.0
+	_check(absf(h.sell(0, "ferrite", 100.0) - 15.0) < 0.1, "it also takes only so much")
+	m.scrip[0] = 30.0
+	h.can_sell[0] = 600.0
+	_check(h.buy(0, "volatiles", 50.0) == 10.0 and m.team_scrip(0) >= 0.0 and h.buy(0, "strange_matter", 1.0) == 0.0 and h.buy(0, "ferrite", -5.0) == 0.0 and h.sell(0, "ferrite", -5.0) == 0.0, "never more than the purse holds, no rare matter, no negative amounts")
+	# BUY THE REST makes a short store pay a whole ship.
+	var cost: Dictionary = econ.quote(0, "Dart").cost
+	econ.set_materials(b, {"ferrite": floorf(cost.ferrite * 0.6), "volatiles": floorf(cost.volatiles * 0.6)})
+	m.scrip[0] = 5000.0
+	h.can_sell[0] = 600.0
+	var was_full: bool = econ.quote(0, "Dart").full
+	var rest := HomeMarket.rest_of(econ.team_refined(0), cost)
+	h.buy_rest(0, "Dart")
+	_check(not was_full and econ.quote(0, "Dart").full and absf(5000.0 - m.team_scrip(0) - rest.scrip) < 0.1, "BUY THE REST pays a Dart in full for %d Scrip" % roundi(rest.scrip))
+	# A bot team turns its Scrip into both materials by itself.
+	econ.set_materials(b, {"ferrite": 100.0, "volatiles": 100.0})
+	m.scrip[0] = 0.0
+	h.can_sell[0] = 0.0
+	econ.team_bots_on = true
+	earn.call(600.0)
+	econ.team_bots_on = false
+	var bot := EconDefs.value_of(econ.team_refined(0)) - 300.0
+	_check(absf(bot / 10.0 - HomeMarket.TEAM_PER_MIN / HomeMarket.BUY_AT) < 5.0, "a bot team buys %d value a minute with it (the old income: %d)" % [roundi(bot / 10.0), int(EconDefs.BASE_INCOME_PER_MIN)])
+	arena.ships.erase(ds)
+	s.queue_free()
+	arena.crew = keep_crew
+	h.home_for.clear()
+	m.scrip[0] = keep_scrip
+	econ.clear_materials(b)
+	econ.store().store(b.ship_id).merge(keep_store)
+
+
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
 ## The dock fills a hold with spare rounds, paid per round, and leaves the
@@ -431,6 +532,8 @@ func _trade_test() -> void:
 			Storage.current.put(s, one, float(acost[one]))
 		var has_parts: bool = acost.size() > 1 or econ.can_rebuild(s, ai)
 		_check(no_parts and has_parts and (acost.size() > 1 or Storage.current.count(s, one) == float(acost[one])), "can_rebuild: empty hold = not enough parts, recipe in hold = yes, nothing paid")
+		if econ.home:
+			_home_checks()
 		# Contracts: force a delivery contract and fill it.
 		st.quests.clear()
 		var q := {"id": 999, "kind": "deliver", "item": want, "n": 20.0, "reward": 100.0, "until": econ.time + 300.0, "text": "test delivery"}

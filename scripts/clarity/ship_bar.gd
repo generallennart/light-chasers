@@ -1141,7 +1141,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var tw2 := r.size.x - 39.0
 	var top: String = e.name if not e.you else str(Net.players.get(e.peer, "You"))
 	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
-	var where: String = e.where if e.where != "" else "?"
+	var where: String = e.where if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0)
 	if e.job != "" and e.seat == "":
