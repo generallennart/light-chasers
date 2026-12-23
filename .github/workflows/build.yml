@@ -211,6 +211,7 @@ jobs:
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
       - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
         run: |
           GEN_SEEDS=5 timeout 600 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
           tools/galaxy_lan.sh godot
