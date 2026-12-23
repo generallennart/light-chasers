@@ -1311,6 +1311,11 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			var into: float = v.dot(n)
 			if into < 0.0:
 				v = (v - n * into).normalized() * spd
+				# Flying nearly straight at it, what is left points anywhere:
+				# one boulder threw a Dart straight down out of the system at
+				# 9 km/s. Never turn further than the clear heading found.
+				if dir.angle_to(v) > dir.angle_to(best):
+					v = best * spd
 		s.velocity = v
 		s.set_meta("cruise_detour", [best, Engine.get_physics_frames()])
 	else:
