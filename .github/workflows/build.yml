@@ -275,6 +275,9 @@ jobs:
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Vault hole test (a room beside a hole you shot lets a Core on foot out; a broken room does not)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --vault-hole-test | tee /tmp/b.log; grep -q "VAULT HOLE TEST PASSED" /tmp/b.log
       - name: Bots take the Core out of a broken vault and leave with it
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-fetch-test --seed=3 | tee /tmp/cf.log; grep -q "CORE FETCH TEST PASSED" /tmp/cf.log
