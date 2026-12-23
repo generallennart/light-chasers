@@ -130,6 +130,8 @@ jobs:
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
+      - name: Pale rings (no yellow callout in the training sheets' pictures - yellow is only the yellow team)
+        run: python3 -m pip install --quiet --break-system-packages pillow && python3 tools/guides/pale_rings.py
 
       - name: Sweep guard (ships that follow the arrow get out of a jet's path)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
