@@ -810,6 +810,50 @@ def rack_shelves(b, p, g, s, k):
         box(g, (0.16, 0.06, 0.02), (0, 1.38, z + 0.29), 1.0)
 
 
+def respawn_bed(b, p, g, s, k):
+    """The medbay's respawn bed (art, respawn stations): medbed's size and
+    axes (head -X, wall -Z), but open: no curtain, no fixed arch, a lit
+    trough for the body."""
+    box(k, (1.70, 0.12, 0.70), (0, 0.06, 0), 1.0)
+    box(b, (1.88, 0.36, 0.86), (0, 0.30, 0), M, bevel=0.03, inset=0.03)
+    box(k, (1.78, 0.03, 0.76), (0, 0.495, 0), 1.0)
+    for z in (-0.40, 0.40):
+        box(b, (1.88, 0.12 if z > 0 else 0.30, 0.07), (0, 0.53 if z > 0 else 0.62, z), SEAM, bevel=0.015)                     # the arch's track
+        box(g, (1.70, 0.012, 0.02), (0, 0.595 if z > 0 else 0.775, z), 1.0)
+    for x in (-0.92, 0.92):
+        box(b, (0.08, 0.30, 0.90), (x, 0.55, 0), M, bevel=0.02)
+
+
+def respawn_arch(b, p, g, s, k):
+    """The travelling scanner arch, origin on the floor under its middle."""
+    for z in (-0.47, 0.47):
+        box(b, (0.22, 0.62, 0.09), (0, 0.86, z), M, bevel=0.02)
+        box(g, (0.23, 0.46, 0.03), (0, 0.88, z * 1.09), 1.0)
+    box(b, (0.22, 0.10, 1.03), (0, 1.19, 0), M, bevel=0.02)
+    box(g, (0.12, 0.02, 0.98), (0, 1.25, 0), 1.0)                                       # lit top: reads from above
+
+
+def respawn_body(b, p, g, s, k):
+    """The person forming, on their back, head -X; "__s" = the lit trough."""
+    box(s, (1.74, 0.02, 0.72), (0, 0.515, 0), 1.0)
+    y = 0.62
+    sphere(b, 0.135, (-0.66, y + 0.02, 0), 2, 1.0, squash=(1.1, 1.0, 0.95))
+    box(b, (0.52, 0.17, 0.38), (-0.24, y, 0), 1.0, bevel=0.07)
+    box(b, (0.22, 0.15, 0.32), (0.08, y - 0.01, 0), 1.0, bevel=0.06)
+    for z in (-1, 1):
+        cyl(b, 0.055, 0.045, 0.60, (-0.15, y - 0.02, z * 0.265), "x", 8, 1.0)
+        cyl(b, 0.085, 0.060, 0.66, (0.46, y - 0.01, z * 0.095), "x", 8, 1.0)
+        box(b, (0.09, 0.16, 0.10), (0.80, y + 0.01, z * 0.10), 1.0, bevel=0.03)
+
+
+def queue_mark(b, p, g, s, k):
+    """One waiting person: a flat figure inlaid in the floor, head -Z."""
+    cyl(g, 0.075, 0.075, 0.012, (0, 0.006, -0.165), "y", 12, 1.0)
+    box(g, (0.21, 0.012, 0.16), (0, 0.006, 0.005), 1.0)
+    for x in (-1, 1):
+        box(g, (0.085, 0.012, 0.15), (x * 0.0575, 0.006, 0.16), 1.0)
+
+
 MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
           "canopy": canopy, "canopy_split": canopy_split, "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport,
           "breech": breech, "ammo": ammo, "emitter": emitter, "emitter_ring": emitter_ring, "capbank": capbank,
@@ -819,7 +863,8 @@ MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cab
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
           "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
           "ion_coil": ion_coil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
-          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves}
+          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves,
+          "respawn_bed": respawn_bed, "respawn_arch": respawn_arch, "respawn_body": respawn_body, "queue_mark": queue_mark}
 
 
 def build(name, fn):

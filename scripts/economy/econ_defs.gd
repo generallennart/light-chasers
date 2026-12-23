@@ -53,8 +53,8 @@ const RECIPES := {
 	"pd_l":     {"ferrite": 40, "lumen": 15},
 	"hook":     {"ferrite": 30, "lumen": 5},
 	"tractor":  {"ferrite": 80, "lumen": 20},
-	"clone":    {"ferrite": 20, "biomass": 20},
 	"medbay":   {"ferrite": 20, "biomass": 15},
+	"medbay_s": {"ferrite": 12, "biomass": 9},
 	"o2":       {"ferrite": 20, "lumen": 5},
 	"extinguisher": {"ferrite": 5},
 	"hatch":    {"ferrite": 10},
@@ -191,6 +191,10 @@ const START_JUMPS := 2
 const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
 const START_FERRITE_SHARE := 0.6
+
+## Seconds the base staff need to get a broken base medbay working, counted
+## while the base is out of a fight (vision 2026-12-23).
+const MEDBAY_MEND_TIME := 20.0
 
 # --- Salvage --------------------------------------------------------------------
 const WRECK_LIFE := 1200.0

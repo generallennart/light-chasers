@@ -409,7 +409,7 @@ func inspected(i: int) -> bool:
 ## the cursor. Middle drag or Shift + right drag over a card: turn around the
 ## ship. Middle click: back to the normal view.
 func _input(event: InputEvent) -> void:
-	if not visible or cards.is_empty():
+	if MatchBuilder.showing() or not visible or cards.is_empty():
 		return
 	var mp := get_viewport().get_mouse_position()
 	var over := _view_at(mp)
@@ -1408,7 +1408,7 @@ func _own_header(font: Font) -> void:
 
 const PART_ICONS := [
 	["HULL", ""], ["Cockpit", "icon_helm"], ["Reactor", "icon_reactor"], ["Thrusters", "icon_engine"], ["Guns", "icon_laser"],
-	["Shield", "icon_shield"], ["PD", "icon_pd"], ["Jump", "icon_jump"], ["Clone bay", "icon_clone"]]
+	["Shield", "icon_shield"], ["PD", "icon_pd"], ["Jump", "icon_jump"], ["Medbay", "icon_medbay"]]
 var _icon_tex := {}
 
 

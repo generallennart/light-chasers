@@ -359,7 +359,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			_emp_drain(s)
 			if w.get("stun", false):
 				_stun_near(s, _c(s, gen))
-			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL, w.get("stun", false)])
+			arena.sys_fx.rpc(Fx.EMP_BURST, [s.ship_id, s.cell_pos(gen), 1.2 * s.CELL, w.get("stun", false)])
 			_label(arena, s.global_transform * s.cell_pos(gen), "EMP · SHIELD OFF", p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, gen, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
@@ -388,7 +388,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			strange_erase(arena, s, at)
 		"ion":
 			ion(s, m, Defs.ION_TIME)
-			arena.sys_fx.rpc(Fx.ION_HIT, [at])
+			arena.sys_fx.rpc(Fx.ION_HIT, [s.ship_id, s.to_local(at)])
 			_label(arena, at, "ION · " + off_words(s, [m]), p)
 			_heard(arena, "ion_hit", s, m, p)
 		"emp":
@@ -400,7 +400,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 					hit.append(j)
 			_emp_drain(s)
 			var dazed: bool = w.get("stun", false) and _stun_near(s, c)
-			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL, w.get("stun", false)])
+			arena.sys_fx.rpc(Fx.EMP_BURST, [s.ship_id, s.to_local(at), Defs.EMP_RADIUS * s.CELL, w.get("stun", false)])
 			_label(arena, at, "EMP · " + off_words(s, hit) + ("\nCREW STUNNED" if dazed else ""), p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
@@ -1103,20 +1103,32 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 
 
 ## One rule for Shift (v0.15, vision): in a fight Shift boosts, outside one
-## it cruises. A fight = an enemy ship (not a hauler) within FIGHT_RANGE, or
-## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
+## it cruises. The respawn stations, the HUD and the room lights ask it too.
+## A fight = a foe (not a hauler) within FIGHT_RANGE, or this ship hit / fired
+## in the last FIGHT_MEMORY s, or a foe in sight while either of us was
+## shooting or hit in the last FIGHT_HOLD s: a long-range opening is a fight
+## for the ship shot at before the first hit lands, and a lull with the enemy
+## still in sight does not end one (vision 23 Dec). Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
 	var now := Defs.game_time()
-	# Only harm from a real foe counts: a rock bump, a fire aboard, a
-	# meteor field or a sun is no fight (tutorial: a scraped asteroid
-	# latched Shift to boost for the whole trip to the Exchange).
-	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
+	var mine := now - last_action(s)
+	if mine < Defs.FIGHT_MEMORY:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and arena.same_system(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if not o.alive or not fight_foe(s, o):
+			continue
+		var d: float = o.global_position.distance_to(s.global_position)
+		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_system(s, o):
 			return true
 	return false
+
+
+## When this ship last fired or was hit by a real foe. Only that counts: a
+## rock bump, a fire aboard, a meteor field or a sun is no fight (tutorial: a
+## scraped asteroid latched Shift to boost for the whole trip to the Exchange).
+static func last_action(s: Node) -> float:
+	return maxf(float(s.get_meta("foe_hit_t", -100.0)), float(s.get_meta("last_fire", -100.0)))
 
 
 ## Whether ship o counts as a foe for the fight test: another real team or
@@ -1131,7 +1143,11 @@ static func mark_foe_hit(s: Node, team: int) -> void:
 
 
 static func fight_foe(s: Node, o: Node) -> bool:
-	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
+	return fight_foe_team(s.team, o)
+
+
+static func fight_foe_team(team: int, o: Node) -> bool:
+	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
 
 
 ## Why a ship cannot boost right now (vision: say what is wrong, never
@@ -1987,15 +2003,19 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 		Fx.BEAM:
 			_draw_halberd(arena, data)
 		Fx.EMP_BURST:
-			ArtFx.ring_wave(arena._fx_root, data[0], data[1], 1.0)
-			if data[2]:   # stun EMP: a second ring says there is more to it
-				ArtFx.ring_wave(arena._fx_root, data[0], data[1], 1.0, false, 0.4)
+			var hit_ship = arena.ships.get(data[0])
+			if hit_ship != null:   # the ring rides along with the ship it switches off
+				ArtFx.ring_wave(hit_ship, data[1], data[2], 1.0)
+				if data[3]:   # stun EMP: a second ring says there is more to it
+					ArtFx.ring_wave(hit_ship, data[1], data[2], 1.0, false, 0.4)
 		Fx.WARD_POP:
 			var home = arena.ships.get(data[1])
 			if home != null:
 				ArtFx.ward_dome(arena._fx_root, home, data[0], Clarity.glow(home.team))
 		Fx.ION_HIT:
-			ArtFx.ring_wave(arena._fx_root, data[0], 1.1 * Unit.CELL, 0.45, true)
+			var ion_ship = arena.ships.get(data[0])
+			if ion_ship != null:
+				ArtFx.ring_wave(ion_ship, data[1], 1.1 * Unit.CELL, 0.45, true)
 		Fx.HACK_ON:
 			arena._flash(data[0], Color(0.8, 0.55, 0.85, 0.8), 1.2, 0.5)
 		Fx.JUMP_OUT, Fx.JUMP_IN:

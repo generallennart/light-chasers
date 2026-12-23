@@ -2361,7 +2361,7 @@ func _declutter_labels() -> void:
 		return
 	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
-	if cam == null or Clarity.map_open or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
+	if cam == null or Clarity.map_open or Clarity.modal_rect.size.x > 0.0 or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
 		if not _flat_labels.is_empty():
 			_flat_labels = []
 			if _flat_ctl:

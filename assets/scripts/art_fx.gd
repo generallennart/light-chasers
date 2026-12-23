@@ -1084,7 +1084,7 @@ const RING_WAVE := preload("res://assets/shaders/ring_wave.gdshader")
 
 ## Rings switch things off. EMP: a cold ring grows to `radius`, the exact reach
 ## of the switch-off, and stands a moment. Ion (closing): a ring closes in on
-## the part that was hit.
+## the part that was hit. `pos` is local to `parent`, the ship that was hit.
 static func ring_wave(parent: Node, pos: Vector3, radius: float, life: float, closing := false, delay := 0.0) -> void:
 	if _headless() or parent == null:
 		return
@@ -1101,7 +1101,7 @@ static func ring_wave(parent: Node, pos: Vector3, radius: float, life: float, cl
 	mi.extra_cull_margin = radius
 	mi.visible = false
 	parent.add_child(mi)
-	mi.global_position = pos
+	mi.position = pos
 	mi.scale = Vector3.ONE * radius
 	var tw := mi.create_tween()
 	if delay > 0.0:
@@ -1135,7 +1135,7 @@ static func ward_dome(parent: Node, ship: Node3D, pos: Vector3, col: Color) -> v
 	mi.mesh = _dome
 	var m := ShaderMaterial.new()
 	m.shader = WARD_DOME
-	var tint := col.lerp(Color.WHITE, 0.45)
+	var tint := col.lerp(Color.WHITE, 0.7)   # pale: a guard, not one more blast
 	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
