@@ -69,6 +69,7 @@ func _crew_up(design: String) -> void:
 	arena._put_in_seat(1, id, "helm")
 	for p in [901, 902]:
 		arena.crew[p] = {"team": 0, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "last_ship": id}
+		arena._put_on_foot(p, id, Interior.open_spot(_own, Interior.seat_tile(_own, "helm"), Interior.tile_center(Interior.seat_tile(_own, "helm"))))
 	arena._sync_crew.rpc(arena.crew)
 
 
@@ -118,6 +119,10 @@ func _go() -> void:
 		await _skip_to(1.0)
 		await _wait(2.5)
 		await _still("05_awake_in_the_medbay")
+		arena._kill(902, "fire")
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(2.0)
+		await _still("12_teammate_in_line")
 	if part == "clip":
 		# The whole wait in one take; the line's time is moved on twice so it
 		# fits half a minute (never the last 6 s of either wake).
