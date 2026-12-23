@@ -227,6 +227,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if str(s.type) == "tangle" and s.links.size() >= 2:
 			_spread_gates(s, TANGLE_GATE_SEP)
+	var gate_angle := home_gate_angle(int(g.home_seed))
 	# Fair homes: every home counts its gates the same way round, starting
 	# after the widest empty stretch. Every home is turned so its first gate
 	# stands at the same angle from its Outpost, so now the second does too
@@ -244,6 +245,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				most = room
 				wide = k
 		s.links = s.links.slice(wide) + s.links.slice(0, wide)
+		if gate_angle < 0.0:
+			s.links.reverse()   # the mirrored layout counts the other way
 	# Merchants (Exchanges): by the type's trader odds, never in a home. The
 	# lobby's old "merchants" count, when set, still picks exactly that many.
 	var merchants := int(settings.get("merchants", -1))
@@ -299,12 +302,12 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			s["home_outpost_frac"] = frac
 			if not s.get("links", []).is_empty() and s.get("jumps", {}).has(s.links[0]):
 				var g0: Vector3 = s.jumps[s.links[0]]
-				var un := Basis(Vector3.UP, HOME_GATE_ANGLE - atan2(g0.z, g0.x)).inverse()
+				var un := Basis(Vector3.UP, gate_angle - atan2(g0.z, g0.x)).inverse()
 				var gs: Array = []
 				for to in s.links:
 					if s.jumps.has(to):
 						gs.append(un * (s.jumps[to] as Vector3) / radius_of(s))
-				home_sets.append({"name": str(s.name), "gates": gs, "io": inner_orbit(s) / radius_of(s), "lo": float(s._home_lo), "R": radius_of(s), "turn": HOME_GATE_ANGLE - atan2(g0.z, g0.x)})
+				home_sets.append({"name": str(s.name), "gates": gs, "io": inner_orbit(s) / radius_of(s), "lo": float(s._home_lo), "R": radius_of(s), "turn": gate_angle - atan2(g0.z, g0.x)})
 	for s in g.systems:
 		if not s.homes.is_empty():
 			s["_home_rmin"] = rmin
@@ -321,7 +324,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			# the same angle from its Outpost; the home region (same seed for
 			# all homes) then gives every team the same obstacle and route.
 			var g0: Vector3 = s.jumps[s.links[0]]
-			turn = HOME_GATE_ANGLE - atan2(g0.z, g0.x)
+			turn = gate_angle - atan2(g0.z, g0.x)
 		s["_turn"] = turn
 		s["_gseed"] = int(g.home_seed)   # the homes' shared region
 		_fill_system(s, srng, settings, not s.homes.is_empty())
@@ -1362,8 +1365,20 @@ const HOME_WAY_MIN := 1.2   # the way there is at least this much longer than st
 const HOME_CORNERS := 5   # turns from the Outpost to the first gate
 const HOME_TURNS_SEEN := 4   # ways walked per try, looking for one with few turns
 const HOME_CORNER_TRIES := 12   # tries spent on a straighter way once a region passes
-const HOME_GATE_ANGLE := 2.4   # rad: where every home's first gate sits, seen from its centre (Outpost at angle 0)
-const LANE_SHAPES := {"arc": 1.0, "wedge": 1.0, "band": 1.0, "half": 0.7, "spiral": 1.0}
+## Where every home's first gate sits, seen from its centre (Outpost at angle
+## 0): the same in all homes of a galaxy, another in the next galaxy, and half
+## of the galaxies are laid out the other way round. It was 2.4 rad always, and
+## home after home looked the same.
+const HOME_GATE_ANGLES := [deg_to_rad(105.0), deg_to_rad(170.0)]
+const LANE_CLOUD := {"islands": 0.66, "crescent": 0.75}   # shapes with an outline of their own need smaller clouds
+static func home_gate_angle(home_seed: int) -> float:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([home_seed, "gate angle"])
+	return r.randf_range(HOME_GATE_ANGLES[0], HOME_GATE_ANGLES[1]) * (1.0 if r.randf() < 0.5 else -1.0)
+
+
+const LANE_SHAPES := {"arc": 1.0, "wedge": 1.0, "band": 1.0, "half": 0.7, "spiral": 1.0, "twins": 1.0, "islands": 1.0, "crescent": 0.6}
+const HOME_SHAPES := {"arc": 1.0, "wedge": 0.8, "half": 0.6, "spiral": 0.8, "twins": 1.0, "islands": 1.6, "crescent": 0.5}   # (a band never fits every home)
 const LANE_KINDS := {"dust": 0.35, "nebula_emission": 0.35, "nebula_dark": 0.15, "nebula_ion": 0.15}
 
 static var _home_template := {}   # home region seed -> the first home's region (fair copies for the rest)
@@ -1897,7 +1912,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		io_max = maxf(io_max, float(hset.io))
 	var lo := maxf(maxf(reach, inner_orbit(s) * 0.6), io_max * R * 0.6)
 	var kind := _pick_weighted(rng, LANE_KINDS)
-	var shape := _pick_weighted(rng, LANE_SHAPES)
+	var shape := _pick_weighted(rng, HOME_SHAPES)
 	var before: Array = s.features.duplicate()
 	var hz := float(sets[0].get("lo", s.get("_home_lo", 0.0))) * R
 	var g00: Vector3 = (sets[0].gates[0] as Vector3) * R if not (sets[0].gates as Array).is_empty() else Vector3(-R, 0, 0)
@@ -1909,7 +1924,9 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 	var since := 0
 	for attempt in tries:
 		if attempt > 0 and attempt % 12 == 0 and best_score < 0.0:
-			shape = LANE_SHAPES.keys()[(LANE_SHAPES.keys().find(shape) + 1) % LANE_SHAPES.size()]
+			var others := HOME_SHAPES.duplicate()
+			others.erase(shape)
+			shape = _pick_weighted(rng, others)
 		var aseed := rng.randi()
 		# Crowded homes (big inner orbit, many gates) get bigger clouds as
 		# the tries of one shape go on.
@@ -2078,6 +2095,11 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		var sw := _home_swell(s, sets, best.lanes, best.info.detours, hubs, R, lo, io_max, hz, gclear)
 		best.lanes = sw[0]
 		best.info.detours = sw[1]
+		best.info.turns = 0
+		for hset in sets:
+			s.features = before + (best.lanes[str(hset.name)] as Array)
+			best.info.turns = maxi(best.info.turns, _home_corners(s, (hset.gates as Array).map(func(v): return (v as Vector3) * R), maxf(float(hset.get("lo", hz / R)), float(hset.io) * 0.6), float(hset.get("turn", 0.0))))
+		s.features = before
 	# The real cover of the pick (the re-roll above compares it).
 	var creal := INF
 	for hset in sets:
@@ -3174,7 +3196,7 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 ## pushed clear of the hubs and of these gates (never dropped unless it
 ## would leave the play ring or still touch one).
 static func _lay_lane(rng: RandomNumberGenerator, shape: String, kind: String, R: float, lo: float, gates: Array, hubs: Array, gclear: float, mg: float, aseed: int, turn := 0.0, grow := 1.0) -> Array:
-	var cr := R * rng.randf_range(0.26, 0.36) * grow
+	var cr := R * rng.randf_range(0.26, 0.36) * grow * float(LANE_CLOUD.get(shape, 1.0))
 	var centres := _shape_centres(shape, rng, R, lo, cr).map(func(v): return (v as Vector3).rotated(Vector3.UP, turn))
 	var lane: Array = []
 	var i := 0
@@ -3483,6 +3505,33 @@ static func _shape_centres(shape: String, rng: RandomNumberGenerator, R: float, 
 				for i in n:
 					var a := a0 + span * (float(i) / maxf(n - 1, 1) - 0.5)
 					out.append(Vector3(cos(a), 0, sin(a)) * rr)
+		"twins":   # two masses across from each other, a pass between them
+			var turn2 := rng.randf_range(deg_to_rad(140.0), deg_to_rad(220.0))
+			for half in 2:
+				var span := deg_to_rad(rng.randf_range(75.0, 115.0))
+				var rings := maxi(1, int(ceil((rim - inner) / (cr * 1.3))) + 1)
+				for j in rings:
+					var rr := lerpf(inner, rim, float(j) / maxf(rings - 1, 1))
+					var n := maxi(1, int(ceil(span / (cr * 1.3 / rr))) + 1)
+					for i in n:
+						var a := a0 + turn2 * half + span * (float(i) / maxf(n - 1, 1) - 0.5)
+						out.append(Vector3(cos(a), 0, sin(a)) * rr)
+		"islands":   # single clouds with ways between them all
+			for t in 220:
+				var a := rng.randf_range(0.0, TAU)
+				var p := Vector3(cos(a), 0, sin(a)) * lerpf(inner, rim, sqrt(rng.randf()))
+				if out.all(func(q): return (q as Vector3).distance_to(p) > cr * 1.75):
+					out.append(p)
+		"crescent":   # a bay: thick in its middle, thin at the horns
+			var span := deg_to_rad(rng.randf_range(210.0, 260.0))
+			var n := int(ceil(span * 0.6 * R / (cr * 1.1)))
+			for i in n + 1:
+				var u := float(i) / n * 2.0 - 1.0
+				var a := a0 + span * 0.5 * u
+				out.append(Vector3(cos(a), 0, sin(a)) * lerpf(inner, rim, 0.55 + 0.35 * u * u))
+				if absf(u) < 0.6:
+					out.append(Vector3(cos(a), 0, sin(a)) * lerpf(inner, rim, 0.95))
+					out.append(Vector3(cos(a), 0, sin(a)) * inner)
 		"band":
 			var d := Vector3(cos(a0), 0, sin(a0))
 			var side := d.cross(Vector3.UP)
