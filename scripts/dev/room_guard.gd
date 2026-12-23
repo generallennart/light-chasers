@@ -263,6 +263,45 @@ func _lost_air() -> String:
 	var said := str(_row("helm").word)
 	_thin = -1.0
 	_me.air[t] = 100.0
+	# Fire at the seat: the same plate, over the rest.
+	_me.fires = {t: 0.6}
+	await _wait(0.3)
+	var fire: Array = hud.air_drawn
+	await _snap("fire_seat")
+	_me.fires = {}
+	await _wait(0.3)
+	if fire.size() != 3 or fire[0] != "THIS ROOM: FIRE" or not str(fire[1][1]).begins_with("stand up"):
+		return "a pilot whose seat burns reads %s" % [fire]
+	# On foot at the hole: its words keep clear of the seat's key cap.
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+	arena._sync_crew.rpc(arena.crew)
+	_thin = 2.0
+	_me.breaches = {t: 0.0}
+	for q in _me.air:
+		_me.air[q] = 3.0
+	await _wait(1.0)
+	var foot: Array = hud.air_drawn
+	await _snap("no_air_foot")
+	_me.breaches = {}
+	var gen: int = _me.types.find("o2")
+	var cause := []
+	if gen >= 0:
+		var hp: float = _me.hp[gen]
+		_me.hp[gen] = 0.0
+		await _wait(0.5)
+		cause = hud.air_drawn
+		await _snap("no_air_made")
+		_me.hp[gen] = hp
+	_thin = -1.0
+	for q in _me.air:
+		_me.air[q] = 100.0
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.6)
+	if foot.size() != 3 or foot[1][1] != "seal the hull breach":
+		return "on foot without air you read %s" % [foot]
+	if gen >= 0 and (cause.size() != 3 or not str(cause[1][1]).begins_with("O2 generator is broken: go there")):
+		return "the O2 generator is broken and the plate says %s" % [cause]
 	if not hud.air_drawn.is_empty() or said != "AIR RETURNING":
 		return "sealed: the centre says %s, the cockpit's row %s" % [hud.air_drawn, said]
 	return ""

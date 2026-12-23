@@ -1127,9 +1127,19 @@ func _guard_hud_audit(fails: Array) -> void:
 	var lan_air: Dictionary = Hazards.breath(own, seat_t, {"race": "lanius"})
 	own.breaches = {}
 	var back_air: Dictionary = Hazards.breath(own, seat_t)
-	if not bad_air.hurts or bad_air.back or lan_air.hurts or Walk.air_act(bad_air.why, true)[1] != "stand up and seal the hull breach" \
+	if bad_air.left < 0.0 or bad_air.back or lan_air.hurts or Walk.air_act(bad_air.why, true)[1] != "stand up and seal the hull breach" \
 			or (Hazards.o2_refill(own) > 0.0 and (back_air.hurts or not back_air.back)):
 		fails.append("lost air: hole %s, Lanius %s, sealed %s" % [bad_air, lan_air, back_air])
+	# No air made: the true cause, and no repair key where power is the fault.
+	if Walk.air_act("O2 generator has no power", false) != ["", "O2 generator has no power: repair the reactor"] \
+			or Walk.air_act("O2 generator is broken", false, true) != [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"] \
+			or Walk.air_act("O2 generator is broken", false)[0] != "":
+		fails.append("lost air: the plate names the wrong cause")
+	if Clarity.metres(1000.4) != "1,000 m" or Clarity.metres(720.0) != "720 m":
+		fails.append("a distance reads %s" % Clarity.metres(1000.4))
+	var Bar := preload("res://scripts/clarity/ship_bar.gd")
+	if Bar.bot_words({"where": "GUN 1", "kind": "seal"}) != "SEALING · GUN 1" or Bar.bots_words([{"away": true}, {}]) != "1, 1 away":
+		fails.append("a bot away from its station: the chip's words")
 	if Walk.air_words(2.0) != "THIS ROOM: NO AIR" or Walk.air_words(14.0) != "THIS ROOM: LOW AIR 14 %":
 		fails.append("lost air: the plate's words")
 	own.breaches = keep_holes
@@ -1189,7 +1199,7 @@ func _guard_hud_audit(fails: Array) -> void:
 	if not src.call("combat/pilot_hud.gd").contains("total - 2.0, fs + 18.0)") or src.call("combat/pilot_hud.gd").contains("total - 12.0"):
 		fails.append("key row: the same margin on both sides of its plate")
 	_guard_outside_window(fails)
-	if not src.call("combat/markers.gd").contains("label = \"YOUR SHIP %d m\""):
+	if not src.call("combat/markers.gd").contains("label = \"YOUR SHIP \""):
 		fails.append("spacewalk: your ship is named YOUR SHIP")
 	var keep_modal: Rect2 = Clarity.modal_rect
 	Clarity.modal_rect = Rect2(120, 40, 1040, 660)
@@ -1498,7 +1508,7 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 		return
 	if not seat in drone_seats(s) or _time < _pistol_cd.get(peer, 0.0):
 		return
-	var at := Interior.tile_center(Interior.seat_tile(s, seat))
+	var at := BotFix.spot(s, seat)
 	if (avatar_pos[peer][1] as Vector3).distance_to(at) > Defs.PISTOL_RANGE:
 		return
 	if not Interior.line_of_sight(s, avatar_pos[peer][1], at):
@@ -1506,11 +1516,17 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
 	_hand_shot_fx.rpc(ship_id, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), at + Vector3(0, 0.9, 0), c.team)
 	var key := [ship_id, seat]
-	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - Defs.PISTOL_DAMAGE * Skill.rate(c, "fight")
 	Skill.earn(self, peer, "fight", Skill.PER_HIT)
-	log_event("drone_shot", {"by": peer, "ship": s.display_name(), "seat": seat, "hp": _drone_hp[key]})
-	if float(_drone_hp[key]) <= 0.0:
-		drone_down(s, seat, peer)
+	log_event("drone_shot", {"by": peer, "ship": s.display_name(), "seat": seat, "hp": float(_drone_hp.get(key, Defs.DRONE_HP)) - Defs.PISTOL_DAMAGE * Skill.rate(c, "fight")})
+	hurt_drone(s, seat, Defs.PISTOL_DAMAGE * Skill.rate(c, "fight"), peer)
+
+
+## Host: a bot of the crew loses health to a shot, a fire or no air.
+func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
+	var key := [s.ship_id, seat]
+	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
+	if _drone_hp[key] <= 0.0:
+		drone_down(s, seat, by)
 
 
 ## Click (pistol) at a drone out of a bay (BayDrones) in reach.
@@ -1518,7 +1534,7 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 func shoot_bay_drone(ship_id: int, bay: int) -> void:
 	if not multiplayer.is_server():
 		return
-	var peer := _sender()
+	var peer := _actor()
 	var c = crew.get(peer)
 	var s = ships.get(ship_id)
 	if c == null or s == null or c.walk != ship_id or s.team == c.team or not avatar_pos.has(peer) \
@@ -1576,16 +1592,16 @@ func _step_drones(_delta: float) -> void:
 			continue
 		var me: Vector3 = avatar_pos[p][1]
 		for seat in drone_seats(s):
-			var st := Interior.seat_tile(s, seat)
-			if st.y != Interior.tile_of(me).y or Interior.tile_center(st).distance_to(me) > Defs.PISTOL_RANGE:
+			var st := BotFix.spot(s, seat)
+			if Interior.tile_of(st).y != Interior.tile_of(me).y or st.distance_to(me) > Defs.PISTOL_RANGE:
 				continue
-			if not Interior.line_of_sight(s, Interior.tile_center(st), me):
+			if not Interior.line_of_sight(s, st, me):
 				continue
 			var key := [s.ship_id, seat]
 			if _time < float(_drone_shot.get(key, 0.0)):
 				continue
 			_drone_shot[key] = _time + Defs.DRONE_SHOT_GAP
-			if _drone_hits(s, Interior.tile_center(st) + Vector3(0, 0.9, 0), p):
+			if _drone_hits(s, st + Vector3(0, 0.9, 0), p):
 				break
 
 
@@ -2179,7 +2195,7 @@ func change_race(r: String) -> void:
 func close_room() -> void:
 	if not multiplayer.is_server():
 		return
-	var peer := _sender()
+	var peer := _actor()
 	var c = crew.get(peer)
 	if c == null or not Skill.race(c).has("seal") or c.walk == 0 or not avatar_pos.has(peer) or _time < float(_seal_ready.get(peer, 0.0)):
 		return
@@ -2699,6 +2715,9 @@ func _hurt_crew_inside(delta: float) -> void:
 	var changed := false
 	for peer in crew:
 		var c = crew[peer]
+		if c.walk == 0 and str(c.get("seat", "")) != "" and ships.has(c.ship):
+			changed = _hurt_seated(peer, c, ships[c.ship], delta) or changed
+			continue
 		if c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 			continue
 		# G 2026-12-10: on a cell that is destroyed you fly out or die. No EVA
@@ -2736,6 +2755,24 @@ func _hurt_crew_inside(delta: float) -> void:
 	if changed and _crew_sync_clock > 0.25:
 		_crew_sync_clock = 0.0
 		_sync_crew.rpc(crew)
+
+
+## Fire and no air hurt at a station as they do on foot (vision 23 Dec).
+## True = the health changed.
+func _hurt_seated(peer: int, c: Dictionary, s: Node, delta: float) -> bool:
+	if not s.alive or c.get("dead", 0.0) > 0.0 or c.get("covered", false):
+		return false
+	var at := Interior.tile_center(Interior.seat_tile(s, c.seat))
+	var dmg: float = Hazards.crew_damage(s, at, false, false, c)
+	if dmg <= 0.0:
+		return false
+	c.hp -= dmg * delta
+	if tutorial and tutorial.safe():
+		c.hp = maxf(c.hp, Defs.CREW_HP * 0.25)
+	if c.hp <= 0.0:
+		log_event("crew_killed", {"by": "hazard", "target": peer})
+		_kill(peer, Hazards.crew_death_cause(s, at))
+	return true
 
 
 ## Crew HP per second a working medbay heals at this spot (0 = none here).
@@ -3845,7 +3882,7 @@ func _physics_process(delta: float) -> void:
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
-					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) and not seat in s.drones_down else {}
+					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) and not seat in s.drones_down and not s.bot_out.has(seat) else {}
 		_update_bots_gone(s)
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
@@ -3853,7 +3890,7 @@ func _physics_process(delta: float) -> void:
 			if seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
-		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) and not "helm" in s.drones_down or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) and not "helm" in s.drones_down and not s.bot_out.has("helm") or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())
 		if tutorial:
 			tutorial.before_simulate(s)
 		if match_rules:
@@ -3869,6 +3906,7 @@ func _physics_process(delta: float) -> void:
 		if match_rules:
 			match_rules.after_simulate(s, delta)
 		Hazards.step(s, sd, self)
+		BotFix.step(self, s, sd)
 		ShipSystems.step(s, sd, self)
 		Supply.step(s, sd, self)
 		Supply.pack(s)
@@ -6912,6 +6950,95 @@ func _crew_test_drones(fails: Array) -> void:
 		avatar_pos[1] = at0
 
 
+## Fire and lost air are the same for all: seated or standing, five seconds of
+## warning, and it ends with the hole. Bots get up, mend it and sit down again.
+func _crew_test_breath(fails: Array) -> void:
+	var c: Dictionary = crew[1]
+	var keep: Dictionary = c.duplicate(true)
+	var at0 = avatar_pos.get(1)
+	var s: Node = null
+	for id in ships:
+		if ships[id].team == c.team and ships[id].alive and not ships[id].has_meta("covered") and ships[id].seats().size() > 1:
+			s = ships[id]
+			break
+	var air0: Dictionary = s.air.duplicate()
+	var low0: Dictionary = s.air_low.duplicate()
+	var hp0: PackedFloat32Array = s.hp.duplicate()
+	var seat := "helm"
+	var t := Interior.seat_tile(s, seat)
+	s.fires = {}
+	for seated in [true, false]:
+		for r in ["human", "zoltan", "lanius"]:
+			_put_on_foot(1, s.ship_id, Interior.tile_center(t))
+			c = crew[1]
+			c["race"] = r
+			c.dead = 0.0
+			c.erase("covered")
+			if seated:
+				c.walk = 0
+				c.ship = s.ship_id
+				c.seat = seat
+			var lost := []
+			for phase in ["warned", "airless", "sealed", "fire"]:
+				c.hp = Skill.top_hp(c)
+				s.air[t] = 100.0 if phase == "fire" else 0.0
+				s.breaches = {} if phase in ["sealed", "fire"] else {t: 0.0}
+				s.fires = {t: 1.0} if phase == "fire" else {}
+				s.air_low[t] = Defs.game_time() - (1.0 if phase == "warned" else 6.0)
+				_hurt_crew_inside(1.0)
+				lost.append(snappedf(1.0 - c.hp / Skill.top_hp(c), 0.001))
+			var share := 0.033
+			var want := [0.0, 0.0 if r == "lanius" else share, 0.0, 0.16 if r == "zoltan" else 0.08]
+			for k in 4:
+				if absf(lost[k] - want[k]) > 0.002:
+					fails.append("air: a %s %s loses %s of its health in a second (warned, no air, sealed, fire), wanted %s" % [r, "seated" if seated else "on foot", lost, want])
+					break
+	# Bots: nobody of flesh aboard.
+	_put_on_foot(1, 0, Vector3.ZERO)
+	crew[1].walk = 0
+	s.fires = {}
+	var down: PackedStringArray = s.drones_down.duplicate()
+	s.drones_down = PackedStringArray()
+	s.set_meta("lab_crew", "hostile")
+	if seat in drone_seats(s):
+		for harm in ["hole", "fire"]:
+			s.bot_out = {}
+			s.remove_meta("bot_fix")
+			_drone_hp.erase([s.ship_id, seat])
+			for k in s.air:
+				s.air[k] = 100.0
+			s.breaches = {t: 0.0} if harm == "hole" else {}
+			s.fires = {t: 1.0} if harm == "fire" else {}
+			var up := false
+			var secs := 0.0
+			while secs < 40.0 and (secs < 1.0 or not s.breaches.is_empty() or not s.fires.is_empty() or s.bot_out.has(seat)):
+				if harm == "hole":
+					s.air[t] = maxf(0.0, s.air[t] - 1.5) if not s.breaches.is_empty() else minf(100.0, s.air[t] + 0.5)
+				s.oxygen = 90.0
+				s.set_meta("air_why", {})
+				BotFix.step(self, s, 0.1)
+				up = up or s.bot_out.has(seat)
+				secs += 0.1
+			var left: float = _drone_hp.get([s.ship_id, seat], Defs.DRONE_HP)
+			if not up or secs >= 40.0 or seat in s.drones_down or s.bot_out.has(seat):
+				fails.append("air: a bot with a %s at its station: got up %s, %.0f s, dead %s, still up %s" % [harm, up, secs, seat in s.drones_down, s.bot_out.has(seat)])
+			print("[air] a bot and a %s at its station: back in its seat after %.1f s with %d of %d health" % [harm, secs, left, Defs.DRONE_HP])
+	else:
+		fails.append("air: no bot at the helm to test (%s)" % [drone_seats(s)])
+	s.drones_down = down
+	s.remove_meta("lab_crew")
+	s.bot_out = {}
+	s.fires = {}
+	s.breaches = {}
+	s.air = air0
+	s.air_low = low0
+	s.hp = hp0
+	s.oxygen = 100.0
+	crew[1] = keep
+	if at0 != null:
+		avatar_pos[1] = at0
+
+
 func _crew_test_races(fails: Array) -> void:
 	# A shot through a Rock's shoulder 1.5 m away hits, one past it does not.
 	var pc: GDScript = load("res://scripts/combat/player_controller.gd")
@@ -7007,7 +7134,9 @@ func _crew_test_races(fails: Array) -> void:
 	if lost[1] <= lost[0]:
 		fails.append("race: a Lanius takes %.1f %% of the air, a breach %.1f" % [lost[1], lost[0]])
 	s.air[tile] = 0.0
-	for r in [["lanius", 0.0, 8.0], ["rock", 6.4, 0.0], ["human", 6.4, 8.0]]:
+	s.breaches = {tile: 0.0}
+	s.air_low[tile] = -99.0
+	for r in [["lanius", 0.0, 8.0], ["rock", 175.0 / 30.0, 0.0], ["human", 100.0 / 30.0, 8.0]]:
 		c["race"] = r[0]
 		var none: float = Hazards.crew_damage(s, spot, false, false, c)
 		s.fires = {tile: 1.0}
@@ -7015,6 +7144,7 @@ func _crew_test_races(fails: Array) -> void:
 		s.fires = {}
 		if absf(none - r[1]) > 0.1 or absf(burnt - r[2]) > 0.1:
 			fails.append("race %s: no air hurts %.1f, fire %.1f" % [r[0], none, burnt])
+	s.breaches = {}
 	s.air[tile] = 100.0
 	# Slug: a stun passes its seat by.
 	var seat: String = s.seats()[0]
@@ -7426,6 +7556,8 @@ func _crew_test_wrecks(fails: Array) -> void:
 	for t in Interior.tiles(b):
 		none[t] = 0.0
 	b.air = none
+	for t in none:
+		b.air_low[t] = -99.0
 	crew[1].hp = Defs.CREW_HP
 	for i in 200:
 		_hurt_crew_inside(0.1)
@@ -8332,7 +8464,10 @@ func _crew_test_death_cause(own: Node, fails: Array) -> void:
 		var a2: Dictionary = saved_air.duplicate()
 		a2[t0] = 100.0 if want == "fire" else 0.0
 		own.air = a2
+		own.breaches = {t0: 0.0} if want == "air" else {}
+		own.air_low[t0] = -99.0
 		_hurt_crew_inside(0.5)
+		own.breaches = {}
 		if crew[1].get("cause", "") != want or crew[1].dead <= 0.0:
 			fails.append("death cause: died in %s, record says '%s'" % [want, crew[1].get("cause", "")])
 	own.fires = saved_f
@@ -9268,7 +9403,7 @@ func _run_crew_test() -> void:
 	# never ready and says OUT OF RANGE; the spacewalk view names your ship
 	# when no hatch is near; notices step below the Tab info lines.
 	var vb14: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
-	if not vb14.contains("and not far") or not vb14.contains("OUT OF RANGE: %d m, reach %d m"):
+	if not vb14.contains("and not far") or not vb14.contains("OUT OF RANGE: %s, reach %s"):
 		fails.append("weapon bar: a target beyond reach must read OUT OF RANGE, never ready")
 	var pc14: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
 	if not pc14.contains("eva_home_word = \"YOUR SHIP\"") or not pc14.contains("Clarity.tab_info_rect.grow"):
@@ -9574,6 +9709,7 @@ func _run_crew_test() -> void:
 	_crew_test_outside(fails)
 	_crew_test_skill(fails)
 	_crew_test_races(fails)
+	_crew_test_breath(fails)
 	_crew_test_drones(fails)
 	_crew_test_wrecks(fails)
 	if fails.is_empty():

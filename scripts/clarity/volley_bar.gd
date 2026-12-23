@@ -273,7 +273,7 @@ func _draw() -> void:
 	elif can_fire.is_empty() and not offs.is_empty():
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
-		head = "OUT OF RANGE: %d m, reach %d m" % [roundi(t_dist), roundi(reach)]
+		head = "OUT OF RANGE: %s, reach %s" % [Clarity.metres(t_dist), Clarity.metres(reach)]
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
 	if arrays.size() == guns.size() and dry.is_empty() and offs.is_empty():
 		var ah := array_head(ship, guns[0], ready)

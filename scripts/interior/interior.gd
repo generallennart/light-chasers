@@ -2516,6 +2516,24 @@ func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
 	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
+## A bot that left its station (BotFix) is where it walks, not in its chair.
+func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
+	var o = ship.bot_out.get(m.seat)
+	if o == null:
+		if m.has("chair"):
+			dr.transform = m.chair
+			m.erase("chair")
+		return
+	if not i in tiles(ship).get(seat_tile(ship, m.seat), []):
+		dr.visible = false   # one body, not one at each of its guns
+	var up: Vector3 = global_transform * ((o.at as Vector3) + Vector3(0, 0.58, 0))
+	if not m.has("chair"):
+		m["chair"] = dr.transform
+		dr.global_position = up
+	dr.global_position = dr.global_position.lerp(up, 0.25)
+	dr.rotation.y = lerp_angle(dr.rotation.y, float(o.yaw), 0.2)
+
+
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
 ## where bots man empty seats; hidden when nobody mans it.
 func _update_sitter(m: Dictionary, i: int) -> void:
@@ -2544,6 +2562,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if dr != null:
 		dr.visible = (who == "DRONE" or husk) and detail >= 2
 		m["drone_live"] = who == "DRONE"
+		_bot_on_feet(m, dr, i)
 		if dr.visible:
 			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it

@@ -203,6 +203,8 @@ func _draw() -> void:
 		_air_armed = false
 		_air_reason = Hazards.air_reason(ship, here_t)
 		_air_said_until = _t + 9.0
+	if _breath.get("why", "") != _air_reason:
+		_air_said_until = 0.0   # over, or another cause: the plate and the chips say it
 	if _t < _air_said_until and _air_reason != "":
 		var ry := y + 26.0 + 22.0
 		var a := clampf(_air_said_until - _t, 0.0, 1.0)
@@ -288,6 +290,7 @@ func _draw_seated() -> void:
 		return
 	var seat: Vector3i = ShipInterior.seat_tile(ship, controller.my().seat)
 	_breath = Hazards.breath(ship, seat, controller.my())
+	_burns = ship.fires.has(seat) and not Skill.race(controller.my()).has("fireproof")
 	_air_plate(get_viewport_rect().size, true)
 	if _breath.back:
 		_room_air = _breath.air
@@ -316,7 +319,7 @@ func _draw_seated() -> void:
 		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
 	# Standing up fixes fires and broken parts, not a hook: a held pilot reads
 	# the big line instead ("break that part or out-pull the line").
-	if fixable:
+	if fixable and air_drawn.is_empty():
 		_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
 		x += 160.0
 	Clarity.add_block(Rect2(global_position + Vector2(12.0, y - 2.0), Vector2(x - 8.0, 30.0)))
@@ -337,7 +340,7 @@ func _chips(ship: Node) -> Array:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
 	if _breath.get("back", false) and _room_air < ShipInterior.AIR_PULSE:
 		chips.append(["air", "AIR RETURNING  %d %%" % roundi(_room_air)])
-	elif _breath.get("hurts", false):
+	elif _breath.get("left", -1.0) >= 0.0:
 		pass   # the plate at the centre says it
 	elif _room_air < ShipInterior.AIR_PULSE:
 		chips.append(["air", air_words(_room_air)])
@@ -523,7 +526,7 @@ func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 84.0
 	var kw := 0.0
 	if not act.is_empty():
-		kw = _font.get_string_size(act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
+		kw = _font.get_string_size(act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0 if act[0] != "" else -10.0
 		w = maxf(w, 68.0 + kw + 10.0 + _font.get_string_size(act[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
 	var size_ := Vector2(w, 56.0 if act.is_empty() else 92.0)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect()]), size_)
@@ -538,44 +541,71 @@ func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
 	draw_string(_font, r.position + Vector2(68.0, 40.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	if not act.is_empty():
 		var kr := Rect2(r.position + Vector2(68.0, 55.0), Vector2(kw, 25.0))
-		draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
-		draw_rect(kr, Clarity.ACT, false, 1.5)
-		draw_string(_font, kr.position + Vector2(8.0, 18.0), act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Clarity.ACT)
-		_text(Vector2(kr.end.x + 10.0, kr.position.y + 19.0), act[1], 18, Clarity.ACT)
+		if act[0] != "":
+			draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
+			draw_rect(kr, Clarity.ACT, false, 1.5)
+			draw_string(_font, kr.position + Vector2(8.0, 18.0), act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Clarity.ACT)
+		_text(Vector2(kr.position.x + kw + 10.0, kr.position.y + 19.0), act[1], 18, Clarity.ACT)
 	return r
 
 
 ## The air where you are, seated or on foot (Hazards.breath), and the plate it
 ## puts at the centre while it costs you health.
 var _breath := {}
+var _burns := false       # your seat's tile is on fire, and fire hurts you
 var air_drawn := []   # guard: [words, act, rect] of the plate last frame, [] = none
 
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
-	if not _breath.get("hurts", false) or Clarity.dialog_open():
+	if _breath.is_empty() or Clarity.dialog_open():
 		return
-	var words := air_words(_breath.air)
-	var act := air_act(_breath.why, seated)
+	var words := ""
+	var act := []
+	if seated and _burns:
+		# On foot the flames are before you and the key row says it.
+		words = "THIS ROOM: FIRE"
+		act = [Keybinds.fmt("{man}").to_upper(), "stand up and put out the fire"]
+	elif _breath.left >= 0.0:
+		words = air_words(_breath.air)
+		act = air_act(_breath.why, seated, not seated and _at_o2())
+	else:
+		return
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act)]
+
+
+## In reach of a broken O2 generator: only there HOLD R mends it.
+func _at_o2() -> bool:
+	var s = arena.ships.get(controller.my().get("walk", 0))
+	return s != null and range(s.types.size()).any(func(i): return s.types[i] == "o2" and not s.ghost[i] and s.hp[i] <= 0.0 and ShipInterior.in_reach(s, controller._walk_pos, i))
 
 
 static func air_words(a: float) -> String:
 	return "THIS ROOM: NO AIR" if a < 5.0 else "THIS ROOM: LOW AIR %d %%" % roundi(a)
 
 
-## [KEY, words]: what saves you, from why the air goes.
-static func air_act(why: String, seated: bool) -> Array:
+## [KEY, words]: what saves you, from why the air goes. When the ship makes no
+## air the line names the true cause; a key stands there only if it cures it.
+static func air_act(why: String, seated: bool, at_o2 := false) -> Array:
 	var job := "get out of this room"
-	var fix := why.contains("this room")
-	if fix and why.begins_with("HULL BREACH"):
+	var cap := "W"
+	if why.contains("this room") and why.begins_with("HULL BREACH"):
 		job = "seal the hull breach"
-	elif fix and why.begins_with("FIRE"):
+		cap = "{fix}"
+	elif why.contains("this room") and why.begins_with("FIRE"):
 		job = "put out the fire"
-	else:
-		fix = false
+		cap = "{fix}"
+	elif why.begins_with("O2 generator") or why.begins_with("The "):
+		var what := why
+		if why.ends_with("has no power"):
+			what += ": repair the reactor"
+		elif why.ends_with("is broken"):
+			if at_o2:
+				return [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"]
+			what += Keybinds.fmt(": go there, hold {fix}")
+		return [Keybinds.fmt("{man}").to_upper(), "stand up. " + what] if seated else ["", what]
 	if seated:
 		return [Keybinds.fmt("{man}").to_upper(), "stand up and " + job]
-	return [Keybinds.fmt("HOLD {fix}").to_upper(), job] if fix else ["W", job]
+	return [cap if cap == "W" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
 
 
 ## One action: [key] what it does, centred; the first one is brightest.

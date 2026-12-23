@@ -165,7 +165,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		if s.house_drones.has(i) and is_instance_valid(figs[i]):
 			all.append({"seat": "bay%d" % i, "drone": figs[i], "at": s.house_drones[i].at, "bay": s.house_drones[i]})
 	for m in all:
-		var at: Vector3 = m.at if m.has("at") else Interior.tile_center(Interior.seat_tile(s, str(m.seat)))
+		var at: Vector3 = m.at if m.has("at") else BotFix.spot(s, str(m.seat))
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
 			continue
 		seen = true
@@ -225,7 +225,7 @@ func note_hand_shot(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> 
 	if s != null and s.team == team and "_machines" in s.interior:
 		var ft := Interior.tile_of(from_l - Vector3(0, 0.9, 0))   # drone shots start 0.9 m above the seat body
 		for m in s.interior._machines:
-			if m != null and m.get("drone") != null and Interior.seat_tile(s, str(m.seat)) == ft:
+			if m != null and m.get("drone") != null and Interior.tile_of(BotFix.spot(s, str(m.seat))) == ft:
 				_drone_fired[str(m.seat)] = _t
 
 
@@ -602,6 +602,8 @@ func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
 	return false
 
 
+const CAP_GAP := 48.0   # px kept free beside a key cap
+
 ## Brackets on the machine each key would act on, with its key cap (FTL's
 ## "what happens if I press it", without reading the HUD).
 func _key_brackets(s: Node, cam: Camera3D) -> void:
@@ -642,7 +644,9 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 			continue
 		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
 		draw_rect(box, col, false, 2.0)
-		_placed.append(box)
+		# Words keep a wide gap beside a cap: "HULL BREACH: hold R" with the
+		# seat's [F] right behind read "hold R F" (vision, 24 Dec).
+		_placed.append(box.grow_individual(CAP_GAP, 0.0, CAP_GAP, 0.0))
 		_label(cap + Vector2(11, 16), Keybinds.label(k), 15, Color.WHITE, 9, true)
 
 

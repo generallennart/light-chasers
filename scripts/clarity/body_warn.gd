@@ -839,7 +839,7 @@ func _draw_fog() -> void:
 	# the STELLAR WIND line when both are here.
 	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
 	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
-		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
+		lines.append("%s · you see only %s" % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":

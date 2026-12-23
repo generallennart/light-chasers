@@ -131,6 +131,8 @@ var locked_doors: Dictionary = {}
 ## tiles a Lanius takes the air of, and health lost to standing hazards.
 var thrift: Dictionary = {}
 var air_eaters: Dictionary = {}
+var air_low: Dictionary = {}    # tile -> since when its air is below the danger line (Hazards.note_air)
+var bot_out: Dictionary = {}    # synced: bots away from their station (BotFix)
 var worn: Dictionary = {}
 var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
 var seal_left: Dictionary = {}    # {part: seconds}
@@ -818,7 +820,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":house_drones", ":drone_rack"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":house_drones", ":drone_rack", ":bot_out"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -2003,6 +2005,7 @@ func _unpack_air() -> void:
 			out[t] = air_bytes[n] / 2.55
 			n += 1
 	air = out
+	Hazards.note_air(self)
 
 
 func _unpack_doors() -> void:

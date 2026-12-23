@@ -355,6 +355,8 @@ func _collect() -> void:
 		if who == "" and arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s):
 			who = "bot"
 		groups[key].by = who
+		if who == "bot" and s.bot_out.has(seat):
+			groups[key]["away"] = str(s.bot_out[seat].get("job", ""))
 		groups[key].you = me.get("ship", 0) == s.ship_id and me.get("seat", "") == seat
 		groups[key]["seat"] = seat
 	# Who waits to respawn here: on the MEDBAY row, or on the COCKPIT row of
@@ -520,6 +522,13 @@ func _collect() -> void:
 			if Clarity.seat_player(arena, s.ship_id, seat) == "":
 				_bots.append({"peer": 0, "name": "BOT", "you": false, "hp": 1.0, "where": "NO STATION" if _seat_lost(s, seat) else _seat_room(seat), "tile": Interior.seat_tile(s, seat),
 					"job": _seat_job(seat), "kind": "", "bot": true, "foe": false, "seat": seat, "carry": 0})
+				if s.bot_out.has(seat):   # up and about (BotFix)
+					var b: Dictionary = _bots[-1]
+					b["away"] = true
+					b.job = {"fire": "puts out a fire", "seal": "seals a hull breach"}.get(s.bot_out[seat].get("job", ""), "away from %s" % _seat_room(seat))
+					b.kind = str(s.bot_out[seat].get("job", ""))
+					b.where = Interior.room_here(s, BotFix.spot(s, seat))
+					b.tile = Interior.tile_of(BotFix.spot(s, seat))
 	_crew.sort_custom(func(a, b):
 		if a.you != b.you:
 			return a.you
@@ -769,7 +778,7 @@ func _row_tag(g: Dictionary) -> String:
 	if g.parts.size() > 0 and g.gone == g.parts.size():
 		return ""   # a lost station has nobody at it (its bot chip says NO STATION)
 	if g.by == "bot":
-		return "BOT"
+		return "BOT AWAY" if g.has("away") else "BOT"   # nobody works it meanwhile
 	if g.by != "":
 		return Clarity.initials(g.by)
 	return "NO ONE" if g.has("seat") else ""
@@ -792,7 +801,7 @@ func _row_need(g: Dictionary) -> float:
 	var w := 30.0 + f.get_string_size(_row_text(g), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 6.0
 	var tag := _row_tag(g)
 	if tag != "":
-		w += f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9 if tag == "NO ONE" else 10).x + 9.0
+		w += f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9 if tag in ["NO ONE", "BOT AWAY"] else 10).x + 9.0
 	return w
 
 
@@ -1012,7 +1021,7 @@ func _foot_line() -> String:
 		for g in _sys:
 			if g.fires > 0 or g.breaches > 0 or g.broken > 0:
 				hands = true
-		if hands:
+		if hands and controller.walk_hud.air_drawn.is_empty():   # the plate at the centre says it
 			out.append(Keybinds.fmt("{man}: stand up and fix"))
 	var low := 0
 	for g in _sys:
@@ -1169,13 +1178,13 @@ func _draw() -> void:
 				draw_rect(r[0], Color(0.05, 0.07, 0.11, 0.92))
 				_txt((r[0] as Rect2).position + Vector2(6, 13), "+%d more" % _more, 11, Color(1, 1, 1, 0.85))
 			"bot":
-				_draw_bot(r[0], "BOT", str(_bots[r[2]].where), hot)
+				_draw_bot(r[0], "BOT", bot_words(_bots[r[2]]), hot)
 			"drone":
 				_draw_drone(r[0], _drones[r[2]], hot, pulse)
 			"drones":
 				_draw_drones(r[0], hot, pulse)
 			"bots":
-				_draw_bot(r[0], "BOTS", "%d at their stations" % _bots.size(), hot)
+				_draw_bot(r[0], "BOTS", bots_words(_bots), hot)
 			_:
 				_draw_sys(r[0], _sys[r[2]], hot, pulse, foreign)
 	# A new trouble: one soft pulse of its row, once (a pale ring that opens
@@ -1207,6 +1216,17 @@ var head_rects: Array = []   # guard: the words on the line over the rows
 func _head(x: float, y: float, words: String, col: Color) -> void:
 	_txt(Vector2(x, y - 4.0), words, 10, col)
 	head_rects.append(Rect2(x, y - 14.0, ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, 12.0))
+
+
+## A bot's chip: its room; away from its station the job stands first.
+static func bot_words(e: Dictionary) -> String:
+	var job: String = {"fire": "FIRE", "seal": "SEALING"}.get(e.kind, "")
+	return "%s · %s" % [job, e.where] if job != "" and e.where != "" else (job if job != "" else str(e.where))
+
+
+static func bots_words(bots: Array) -> String:
+	var away := bots.filter(func(e): return e.has("away")).size()
+	return "%d at their stations" % bots.size() if away == 0 else "%d, %d away" % [bots.size() - away, away]
 
 
 func _draw_bot(r: Rect2, tag: String, words: String, hot: bool) -> void:
@@ -1397,7 +1417,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if g.has("shot"):
 		RoomAlarm.burst(self, ir.position + Vector2(16.0, 18.0), 6.5)
 	var tag := _row_tag(g)
-	var none := tag == "NO ONE"
+	var none := tag in ["NO ONE", "BOT AWAY"]
 	var line2_right := r.end.x - 5.0
 	if tag != "":
 		var ts := 9 if none else 10
@@ -1817,6 +1837,8 @@ func _sys_lines(g: Dictionary) -> Array:
 			# at this station").
 			if g.by != "":
 				out.append(["Its bot has no station until it is rebuilt" if g.by == "bot" else "%s has no station here now" % g.by, Color(1, 1, 1, 0.8)])
+		elif g.has("away"):
+			out.append(["Its bot left it: %s" % {"fire": "puts out a fire", "seal": "seals a hull breach"}.get(g.away, "on its way to air, a hole or back here"), WARN])
 		elif g.by == "bot":
 			out.append(["A bot is at this station", Color(1, 1, 1, 0.8)])
 		elif g.by != "":
@@ -1976,7 +1998,9 @@ func _crew_lines(e: Dictionary) -> Array:
 		out.append(["In the %s%s" % [where, ("  " + dk) if dk != "" else ""], Color(1, 1, 1, 0.85)])
 		if e.job != "":
 			out.append([e.job, WARN])
-	if e.bot:
+	if e.has("away"):
+		out.append(["A bot, back at its station when it is done", Color(1, 1, 1, 0.7)])
+	elif e.bot:
 		out.append(["A bot: it keeps this seat until a player takes it", Color(1, 1, 1, 0.7)])
 	elif e.foe:
 		out.append(["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)])

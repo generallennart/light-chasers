@@ -104,12 +104,12 @@ func _draw() -> void:
 		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
 		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
 			continue
-		var label := "%s %d m" % [s.mark_name(), roundi(shown)]
+		var label := "%s %s" % [s.mark_name(), Clarity.metres(shown)]
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s.team == my_team and not s.design.get("base", false) \
 				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
-			label = "YOUR SHIP %d m" % roundi(shown)   # on a spacewalk there is one ship to go back to
+			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
-			label = "%s  %s  %d m" % [Clarity.target_word(s), s.mark_title(), roundi(shown)]
+			label = "%s  %s  %s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(shown)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
@@ -449,7 +449,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	if controller.eva_home == null:
 		return
 	var w: Vector3 = controller.eva_home
-	var label := "%s  %s" % [controller.eva_home_word, ("%d m" % roundi(controller.eva_home_d)) if controller.eva_home_d < 2000.0 else ("%.1f km" % (controller.eva_home_d / 1000.0))]
+	var label := "%s  %s" % [controller.eva_home_word, Clarity.metres(controller.eva_home_d) if controller.eva_home_d < 2000.0 else ("%.1f km" % (controller.eva_home_d / 1000.0))]
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var inner := Rect2(Vector2(60, 60), size - Vector2(120, 120))
 	var behind := cam.is_position_behind(w)

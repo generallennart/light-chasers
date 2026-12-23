@@ -28,6 +28,11 @@ static var view_sys := -1
 static var view_far := 0.0
 
 
+## A distance as every sign writes it: "720 m", "1,000 m" (vision).
+static func metres(d: float) -> String:
+	return Items.num(roundf(d)) + " m"
+
+
 static func far() -> float:
 	return view_far if view_far > 0.0 else Space.FAR
 
