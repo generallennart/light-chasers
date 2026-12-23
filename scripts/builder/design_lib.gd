@@ -1009,7 +1009,7 @@ static func check(d: Dictionary) -> Dictionary:
 	for i in cells.size():
 		var c: Array = cells[i]
 		if is_weapon(c[0]) and gun_arc_deg(c[0]) < 180.0 and not (c.size() > 7 and c[7]) and gun_blocked(cells, at, i):
-			add.call("gun_into_hull", ADVICE, "GUN BLOCKED", "%s faces into its own hull: turn it (F) or move it to the edge." % c[0].capitalize(), covered(c))
+			add.call("gun_into_hull", ADVICE, "GUN BLOCKED", "%s faces into its own hull: turn it (F) or move it to the edge." % _plain(c[0]), covered(c))
 	# The heart and the brain: warn when exposed on the outer hull.
 	for c in cells:
 		if Defs.family(c[0]) in ["helm", "bridge", "command", "reactor"]:
@@ -1019,7 +1019,7 @@ static func check(d: Dictionary) -> Dictionary:
 					if not at.has(p + dv):
 						open += 1
 			if open > 0:
-				add.call("exposed", ADVICE, "EXPOSED", "%s is on the outer hull: one volley there ends the ship. Wrap it in hull or armour." % c[0].capitalize(), covered(c))
+				add.call("exposed", ADVICE, "EXPOSED", "%s is on the outer hull: one volley there ends the ship. Wrap it in hull or armour." % _plain(c[0]), covered(c))
 	# Bricks (vision + weapons sims): one shield arc that guards every gun,
 	# the brain and the reactor leaves no weak side to flank, so fights
 	# stall. A hint, not a block: presets should teach better.
@@ -1031,7 +1031,7 @@ static func check(d: Dictionary) -> Dictionary:
 			var p := Vector3i(c[1], c[2], c[3])
 			for k in range(1, 30):
 				if at.has(p + Vector3i(0, 0, -k)):
-					add.call("pilot_gun_blocked", ADVICE, "LINE BLOCKED", "Pilot %s is blocked by a part in front of it: pilot guns fire straight ahead." % c[0], covered(c) + [p + Vector3i(0, 0, -k)])
+					add.call("pilot_gun_blocked", ADVICE, "LINE BLOCKED", "The pilot's %s is blocked by a part in front of it: pilot guns fire straight ahead." % _plain(c[0]), covered(c) + [p + Vector3i(0, 0, -k)])
 					break
 	# Cosmoteer: thrusters need clear space behind the nozzle, guns need a
 	# way out of the hull.
@@ -1039,8 +1039,7 @@ static func check(d: Dictionary) -> Dictionary:
 		var p := Vector3i(c[1], c[2], c[3])
 		if has_nozzle(c[0]):
 			if exhaust_blocked(c, at, at[Vector3i(c[1], c[2], c[3])]):
-				add.call("exhaust", STOP, "EXHAUST BLOCKED", "%s points its exhaust into the ship: every nozzle needs a clear line out to space." % [
-					"Small thruster" if Defs.MODULES[c[0]].get("side_nozzle", false) else ("Booster" if Defs.family(c[0]) == "booster" else "Thruster")], covered(c) + exhaust_cells(c).filter(func(q): return at.has(q)))
+				add.call("exhaust", STOP, "EXHAUST BLOCKED", "%s points its exhaust into the ship: every nozzle needs a clear line out to space." % _plain(c[0]), covered(c) + exhaust_cells(c).filter(func(q): return at.has(q)))
 		# Big shields project from the skin: no part outward of their facing.
 		if Defs.MODULES[c[0]].get("outside", false):
 			var out := Vector3i(arc_dir_of(c).round())
@@ -1058,7 +1057,7 @@ static func check(d: Dictionary) -> Dictionary:
 				if not at.has(p + dv):
 					free += 1
 			if free == 0:
-				add.call("gun_buried", ADVICE, "GUN BURIED", "Gunner %s is buried: it needs an open side to shoot." % c[0], covered(c))
+				add.call("gun_buried", ADVICE, "GUN BURIED", "The gunner's %s is buried: it needs an open side to shoot." % _plain(c[0]), covered(c))
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	# G 17 Dec: leaving out the medbay is a builder warning, except on shuttles
 	# (their stats line says it instead, respawn_line).
@@ -1103,7 +1102,7 @@ static func check(d: Dictionary) -> Dictionary:
 			var shut := []
 			var names := {}
 			for i in lost:
-				var nm := str(cells[i][0]).capitalize().replace("_", " ")
+				var nm := _plain(cells[i][0])
 				if i in sealed and Defs.family(cells[i][0]) == "hull":
 					# A corridor nobody can walk into harms nothing aboard: advice,
 					# in plain words (vision 2026-12-19: "make room for a corridor"
@@ -1120,7 +1119,7 @@ static func check(d: Dictionary) -> Dictionary:
 				else:
 					shut.append_array(covered(cells[i]))
 					if Defs.family(cells[i][0]) != "hull":
-						names[nm.to_lower()] = true
+						names[_plain_low(cells[i][0])] = true
 			if not shut.is_empty():
 				var nl: Array = names.keys()
 				var what := ", ".join(nl.slice(0, 3)) + (" and more" if nl.size() > 3 else "")
@@ -1153,7 +1152,14 @@ static func check(d: Dictionary) -> Dictionary:
 		add.call("slow", ADVICE, "SLOW", "%d m/s. %s for a ship this size: add thrusters at the back." % [roundi(s.top_speed), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
 	if s.cp_cost > s.cp_supply:
 		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a cockpit (10)." % [s.cp_cost, s.cp_supply])
-	issues.sort_custom(func(a, b): return a.sev > b.sev)
+	# Must-fix first; then tips one click solves, tips with a place on the
+	# grid, general ones (cold run 6: the only tip with a Fix was the sixth).
+	var rank := func(it: Dictionary) -> int:
+		return 0 if it.sev == STOP else (1 if not it.fix.is_empty() else (2 if not it.cells.is_empty() else 3))
+	var sorted := []
+	for want in 4:
+		sorted.append_array(issues.filter(func(it): return rank.call(it) == want))
+	issues.assign(sorted)
 	var errors := []
 	var warnings := []
 	for it in issues:
@@ -1306,10 +1312,32 @@ static func thrust_spots(cells: Array) -> Array:
 	return out
 
 
-## A plain part name for check lines ("Laser S", "Small thruster").
+## Every part's name as the builder's tiles say it. CHECKS, cards and status
+## lines all read it here: one part, one name (cold run 6).
+const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cockpit", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
+	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
+	"pd": "Point defence", "medbay_s": "Medbay S", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
+	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
+	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
+	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
+	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
+	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
+	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
+	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
+	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
+
+
+## A part's tile name inside a sentence ("Laser S", "Small thruster"): the
+## bracket a tile may carry is left out.
 static func _plain(t: String) -> String:
-	var n: String = Defs.MODULES.get(t, {}).get("name", "")
-	return n if n != "" else t.capitalize().replace("_", " ")
+	return str(PART_NAMES.get(t, t.capitalize().replace("_", " "))).get_slice(" (", 0)
+
+
+## The same in the middle of a sentence: "power core", "laser S", "O2 generator".
+static func _plain_low(t: String) -> String:
+	var n := _plain(t)
+	return n if n.length() > 1 and n[1] != n[1].to_lower() or n.begins_with("O2") else n[0].to_lower() + n.substr(1)
 
 
 ## For a part nobody can reach: the 1x1 armour cell(s) touching it that,
