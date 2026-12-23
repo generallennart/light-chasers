@@ -3,7 +3,8 @@ shader_type spatial;
 // middle, the shooter's colour around it, with a few short spikes that
 // shoot out and die. Additive, no edge anywhere (G: "just circles").
 // Clarity: HDR <= ~3, gone in <= 0.4 s. min_px keeps it a few pixels wide
-// at range so a far hit still registers.
+// at range so a far hit still registers; min_px_per_m makes that smallest
+// size grow with the hit, so far away a rocket still beats a laser.
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform vec3 tint = vec3(1.0, 0.6, 0.25);
@@ -11,7 +12,9 @@ uniform float t = 0.0;          // 0 .. 1 over the flash
 uniform float seed = 0.0;
 uniform float energy = 2.2;
 uniform float spikes = 1.0;     // 0 = soft bloom only (shield, miss)
-uniform float min_px = 15.0;    // smallest on-screen radius, pixels
+uniform float min_px = 3.0;     // smallest on-screen radius, pixels
+uniform float min_px_per_m = 0.9;   // added to it per metre of true radius
+uniform float min_px_max = 8.0;     // and never more than this
 // Never a white-out (QA r11, flash rule): ArtFx.impact_flash sets this from
 // how much of the view the burst covers (own ship's jump arrival, a hit at the
 // camera): a burst filling the screen becomes a soft glow, not white.
@@ -26,7 +29,7 @@ void vertex() {
 	vec4 vc = VIEW_MATRIX * vec4(centre, 1.0);
 	float d = max(-vc.z, 0.1);
 	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
-	float r = max(s, min_px * px);
+	float r = max(s, min(min_px + min_px_per_m * s, min_px_max) * px);
 	grow = r / max(s, 0.001);
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(r, 0, 0, 0), vec4(0, r, 0, 0), vec4(0, 0, r, 0), vec4(0, 0, 0, 1));
