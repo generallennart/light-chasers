@@ -71,6 +71,9 @@ func _ready() -> void:
 	# (its own timeout is pushed past ours, see _on_connected_to_server); a
 	# host that went silent is dropped by _step_heartbeat with LOST_HOST.
 	multiplayer.server_disconnected.connect(func(): _fail(HOST_ENDED))
+	multiplayer.peer_packet.connect(func(id: int, data: PackedByteArray):
+		if id == 1 and not multiplayer.is_server() and data == GOODBYE.to_ascii_buffer():
+			_fail(HOST_ENDED))
 	start_listening()
 	if "--announce-test" in OS.get_cmdline_user_args():
 		run_announce_test.call_deferred()
@@ -92,7 +95,14 @@ func _host_leave_test(role: String) -> void:
 		await get_tree().create_timer(25.0).timeout
 		print("HOSTLEAVE host: leaving with %d players" % players.size())
 		leave()
-		await get_tree().create_timer(15.0).timeout
+		while _leaving:
+			await get_tree().create_timer(0.5).timeout
+		# Hosting again while a hung friend is still being told: the port is free.
+		host()
+		_leaving = multiplayer.multiplayer_peer
+		multiplayer.multiplayer_peer = null
+		print("HOSTLEAVE host hosts again: %s" % ("ok" if host() == OK else "FAIL, the port is still taken"))
+		leave()
 		get_tree().quit(0)
 		return
 	var want := HOST_ENDED if role == "ended" else LOST_HOST
@@ -156,6 +166,9 @@ func _process(delta: float) -> void:
 # --- Sessions -------------------------------------------------------------
 
 func host(port: int = GAME_PORT) -> Error:
+	if _leaving:
+		_leaving.close()
+		_leaving = null
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
@@ -320,13 +333,8 @@ func leave() -> void:
 	_last_beat = 0
 	var old := multiplayer.multiplayer_peer
 	if old is ENetMultiplayerPeer and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
-		# Host: a reliable goodbye to each client (retried, unlike close()'s
-		# one-shot packet that a busy client can miss), serviced until each has it (at most 14 s),
-		# then closed. Clients read "The host ended the game." (QA r17).
-		for p in multiplayer.get_peers():
-			var ep: ENetPacketPeer = (old as ENetMultiplayerPeer).get_peer(p)
-			if ep:
-				ep.peer_disconnect()   # reliable, sent ahead of queued state (not "later")
+		# Host: says goodbye until each client has left, then closes. Clients
+		# read "The host ended the game." (QA r17).
 		multiplayer.multiplayer_peer = null
 		_service_then_close(old)
 	else:
@@ -340,18 +348,42 @@ func leave() -> void:
 	players_changed.emit()
 
 
+## What the host sends its friends when it ends the game: a raw packet
+## (SceneMultiplayer's NETWORK_COMMAND_RAW = 3, it arrives as peer_packet).
+const GOODBYE := "lc-goodbye"
+const GOODBYE_SECS := 60.0
+var _leaving: MultiplayerPeer   # still saying goodbye; hosting again ends it (same port)
+
+
+## Said five times a second until everyone is gone. One reliable goodbye was
+## not enough: a PC that draws a frame every few seconds has a full buffer when
+## it comes, and ENet tries again only after 9 s and more at such a ping.
+## A normal PC is gone within a frame; the long wait is for one that hangs.
 func _service_then_close(old: MultiplayerPeer) -> void:
 	var host := (old as ENetMultiplayerPeer).host
-	for i in 140:   # until every friend has the goodbye; ENet repeats it after about 3 and 9 s to a very slow PC
-		await get_tree().create_timer(0.1, true, false, true).timeout
-		old.poll()
-		if host == null or host.get_peers().all(func(ep): return ep.get_state() == ENetPacketPeer.STATE_DISCONNECTED):
+	var bye := PackedByteArray([3]) + GOODBYE.to_ascii_buffer()
+	_leaving = old
+	for i in int(GOODBYE_SECS * 10.0):
+		var here := false
+		for ep: ENetPacketPeer in (host.get_peers() if host else []):
+			if ep.get_state() == ENetPacketPeer.STATE_CONNECTED:
+				here = true
+				if i % 2 == 0:
+					ep.send(0, bye, ENetPacketPeer.FLAG_UNSEQUENCED)
+		if not here:
 			break
+		if i == 0:
+			host.flush()   # out at once, also when the game closes now
+		await get_tree().create_timer(0.1, true, false, true).timeout
+		if _leaving != old:
+			return   # host() closed it
+		old.poll()
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--host-leave-test=")):
 		var st := []
 		for ep in (host.get_peers() if host else []):
 			st.append(ep.get_state())
 		print("HOSTLEAVE host peers after goodbye: %s" % str(st))
+	_leaving = null
 	old.close()
 
 
