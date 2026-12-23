@@ -1606,9 +1606,12 @@ func show_end() -> void:
 	# The flight is over: the whole display goes dark behind the board, so no
 	# label sticks out from under it cut in half (vision 23 Dec 2026).
 	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.025, 0.04, 0.97)
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(shade)
+	shade.color = Color(0.02, 0.025, 0.04)
+	shade.size = Vector2(16000, 9000)   # (this display has no size of its own; any window fits)
+	var over := CanvasLayer.new()
+	over.layer = 80   # over the store's panel, under the Esc menu
+	add_child(over)
+	over.add_child(shade)
 	_end = PanelContainer.new()
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
 	# Solid: the flight HUD goes on behind it and showed through the numbers.
@@ -1657,7 +1660,7 @@ func show_end() -> void:
 		Net.leave()
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	box.add_child(leave)
-	add_child(_end)
+	over.add_child(_end)
 	_end.set_anchors_preset(Control.PRESET_CENTER)
 	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
 	_end.custom_minimum_size = Vector2(600, 0)

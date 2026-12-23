@@ -835,14 +835,18 @@ func _refresh() -> void:
 	buttons.inside.tooltip_text = "Knotted space can't be changed inside." if knot else "Move and size its clouds, worlds, gates and ore. Double-click the system does the same."
 	var home: bool = recipe.homes.any(func(h): return int(h) == picked)
 	_type_head.text = "CHANGE IT TO" + ("  (grey: too deadly for a home)" if home else "")
-	for c in _starts.get_children():
-		_starts.remove_child(c)
-		c.queue_free()
-	_label(_starts, "Starts here:", 14)
+	# Made anew only for another number of teams: a refresh (the pictures come
+	# in from behind) would take a button away between press and release.
+	if _starts.get_child_count() != recipe.homes.size() + 1:
+		for c in _starts.get_children():
+			_starts.remove_child(c)
+			c.queue_free()
+		_label(_starts, "Starts here:", 14)
+		for h in recipe.homes.size():
+			var b := _button(_starts, "home%d" % h, Clarity.TEAM_NAMES[h], func(): set_home(h), "%s starts in this system." % Clarity.TEAM_NAMES[h], Clarity.TEAM_GLOW[h], 13)
+			b.toggle_mode = true
 	for h in recipe.homes.size():
-		var b := _button(_starts, "home%d" % h, Clarity.TEAM_NAMES[h], func(): set_home(h), "%s starts in this system." % Clarity.TEAM_NAMES[h], Clarity.TEAM_GLOW[h], 13)
-		b.toggle_mode = true
-		b.set_pressed_no_signal(int(recipe.homes[h]) == picked)
+		buttons["home%d" % h].set_pressed_no_signal(int(recipe.homes[h]) == picked)
 	for k in type_rows:
 		type_rows[k].set_pressed_no_signal(k == str(s.type))
 		type_rows[k].disabled = home and not ST.home_ok(k)
