@@ -137,29 +137,48 @@ func _hud(on: bool) -> void:
 	_s.visible = on
 
 
-## --wind-perf: the frame with and without the dust arm, Low and High. Ratios
+## --wind-perf: the frame with and without the dust, Low and High. In any other
+## system (--lab-start=TYPE) the same with its big clouds, to compare. Ratios
 ## only mean something on the machine that printed the adapter's name.
 func _perf() -> void:
-	print("WIND PERF on ", RenderingServer.get_video_adapter_name())
-	var arm: MeshInstance3D = get_tree().root.find_child("Arm", true, false)
-	var spots := {"gate": [(_sys.jumps.values()[0] as Vector3) * 0.985, Vector3.ZERO], "lane": [_spot(2.2, 0.5), _spot(3.0, 0.5)],
-		"wall": [_spot(4.2, 0.5), Vector3.ZERO], "inside": [_spot(2.6, 1.0), _spot(3.2, 1.0)]}
+	print("WIND PERF on ", RenderingServer.get_video_adapter_name(), " in ", _sys.type)
+	var root := get_tree().root
+	var arm: MeshInstance3D = root.find_child("Arm", true, false)
+	var dust: Array = [arm] if arm else []
+	var spots := {}
+	if arm:
+		spots = {"gate": [(_sys.jumps.values()[0] as Vector3) * 0.985, Vector3.ZERO], "lane": [_spot(2.2, 0.5), _spot(3.0, 0.5)],
+			"wall": [_spot(4.2, 0.5), Vector3.ZERO], "inside": [_spot(2.6, 1.0), _spot(3.2, 1.0)]}
+	else:
+		for n in root.find_children("*", "Node3D", true, false):
+			if n is NebulaFog:
+				dust.append_array(n.find_children("*", "VisualInstance3D", true, false))
+		for f: Dictionary in _sys.features:
+			if str(f.kind).begins_with("nebula") or f.kind == "dust":
+				var c: Vector3 = f.pos
+				spots["1.3 radii from a %s" % f.kind] = [c + Vector3(f.radius * 1.3, 0, 0), c]
+				spots["inside a %s" % f.kind] = [c + Vector3(f.radius * 0.4, 0, 0), c]
+				break
 	for lv in [Quality.LOW, Quality.HIGH]:
 		Quality.set_level(lv)
-		(arm.material_override as ShaderMaterial).set_shader_parameter("steps", 26 if Quality.low() else 44)
-		(arm.material_override as ShaderMaterial).set_shader_parameter("fine", 0 if Quality.low() else 1)
+		if arm:
+			(arm.material_override as ShaderMaterial).set_shader_parameter("steps", 26 if Quality.low() else 44)
+			(arm.material_override as ShaderMaterial).set_shader_parameter("fine", 0 if Quality.low() else 1)
 		for n in spots:
 			_aim(spots[n][0] + Vector3(0, 300, 0), spots[n][1], true)
 			await get_tree().create_timer(2.0).timeout
 			var ms: Array = []
+			var was: Array = dust.map(func(d): return d.layers)
 			for on in [true, false]:
-				arm.layers = Clarity.LAYER_FAR if on else 0
+				for k in dust.size():
+					dust[k].layers = was[k] if on else 0
 				for i in 3:
 					await get_tree().process_frame
 				var t0 := Time.get_ticks_usec()
 				for i in 14:
 					await get_tree().process_frame
 				ms.append((Time.get_ticks_usec() - t0) / 14000.0)
-			arm.layers = Clarity.LAYER_FAR
-			print("WIND PERF %s %s: %.0f ms with the arm, %.0f without (%+.0f %%)" % [Quality.NAMES[lv], n, ms[0], ms[1], (ms[0] / ms[1] - 1.0) * 100.0])
+			for k in dust.size():
+				dust[k].layers = was[k]
+			print("WIND PERF %s %s: %.0f ms with the dust, %.0f without (%+.0f %%)" % [Quality.NAMES[lv], n, ms[0], ms[1], (ms[0] / ms[1] - 1.0) * 100.0])
 	get_tree().quit()
