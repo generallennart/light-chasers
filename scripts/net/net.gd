@@ -372,6 +372,11 @@ func _service_then_close(old: MultiplayerPeer) -> void:
 	var host := (old as ENetMultiplayerPeer).host
 	var bye := PackedByteArray([3]) + GOODBYE.to_ascii_buffer()
 	_leaving = old
+	for ep: ENetPacketPeer in (host.get_peers() if host else []):
+		# ENet gives up on a friend that is silent for 5 s and more: a hanging
+		# PC was dropped here before it had heard the goodbye.
+		if ep.get_state() == ENetPacketPeer.STATE_CONNECTED:
+			ep.set_timeout(32, int(GOODBYE_SECS * 1000.0), int(GOODBYE_SECS * 1000.0))
 	for i in int(GOODBYE_SECS * 10.0):
 		var here := false
 		for ep: ENetPacketPeer in (host.get_peers() if host else []):

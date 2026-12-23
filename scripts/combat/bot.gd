@@ -249,6 +249,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
 
 
+## Where the seat's first working gun stands.
+static func _gun_at(ship: Node, seat: String) -> Vector3:
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and ship.hp[i] > 0.0 and Defs.MODULES[ship.types[i]].has("weapon"):
+			return ship.global_transform * ship.cell_pos(i)
+	return ship.global_position
+
+
 ## A gunner with no ship to shoot takes the nearest enemy drone its guns can
 ## bear on, or {}. Rockets are not spent on drones.
 static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
@@ -257,12 +265,13 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return {}
 	var best := {}
 	var far := minf(engage_range(ship, seat), DRONE_RANGE)
+	var gun: Vector3 = _gun_at(ship, seat)   # some metres off the ship's middle, and a drone is only hit within 2.5
 	for e in OutDrones.foes(arena, ship):
 		var at: Vector3 = OutDrones.world(e[0], e[0].house_drones[e[1]])
 		var d := at.distance_to(ship.global_position)
 		if d >= far:
 			continue
-		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, ship.global_position, Clarity.speed(w)) - ship.global_position
+		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, gun, Clarity.speed(w)) - gun
 		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 		if _clear_shot(ship, seat, aim):
 			far = d

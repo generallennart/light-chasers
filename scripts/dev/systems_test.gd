@@ -340,8 +340,30 @@ func _run() -> void:
 	var hull0 := 0.0
 	for v in a.hp:
 		hull0 += v
+	# K opens every inner door, bolted ones too, and none shuts again by itself
+	# (vision 23 Dec); outer hatches keep the air in.
+	var bolted := {}
+	var all_shut := {}
+	for k in a.doors:
+		all_shut[k] = Interior.DOOR_CLOSED
+		if not Interior.is_hatch(k):
+			bolted[k] = true
+	a.doors = all_shut
+	a.locked_doors = bolted.duplicate()
+	var doors := func(state: int) -> int: return a.doors.keys().filter(func(k): return not Interior.is_hatch(k) and a.doors[k] == state).size()
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	var shut_n: int = doors.call(Interior.DOOR_CLOSED)
+	a.inputs["helm"] = {"arming": 0.1, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(shut_n == bolted.size() and shut_n > 1 and doors.call(Interior.DOOR_OPEN) == shut_n and a.locked_doors.is_empty()
+		and a.doors.keys().all(func(k): return not Interior.is_hatch(k) or a.doors[k] == Interior.DOOR_CLOSED), "holding K opens all %d doors aboard, letting go leaves them open, hatches stay shut" % shut_n)
 	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
+	a.doors = all_shut.duplicate()   # the hardest case for the key below: a bolted door beside the charge
+	a.locked_doors = bolted.duplicate()
 	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
 	# By the key's own way (arena.work), from inside the charge's room: its locked
 	# door is within reach too and must not take the job (QA r21).
@@ -853,7 +875,7 @@ func _fighting_drone() -> void:
 	_check(OutDrones.line(arena, a).begins_with("FIGHTING DRONE: attacks "), "its crew reads whom it attacks: %s" % OutDrones.line(arena, a))
 	_check(near > 15.0 and hull > 0.0, "it comes no closer than %.0f m, and stays out of its own hull (%.0f m)" % [near, hull])
 	var n: int = arena._projectiles.size()
-	_check(n >= 15 and n <= 24, "a volley of 3 every 9 s: %d bolts in 60 s" % n)
+	_check(n >= 9 and n <= 15, "a volley of 3 every 15 s: %d bolts in 60 s" % n)
 	arena._projectiles.clear()
 	var home: Vector3 = b.global_position
 	b.global_position = a.global_position + Vector3(0, 0, -900.0)

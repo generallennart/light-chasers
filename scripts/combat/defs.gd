@@ -260,7 +260,7 @@ const MODULES := {
 	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
 	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
-	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2)},
 	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},
@@ -479,7 +479,7 @@ const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many sec
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
-const DETONATE_HOLD := 12.0      # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
+const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate. Every door aboard opens with it, so a boarder reaches a charge from anywhere (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
@@ -610,7 +610,7 @@ const REBUILD_CALM_SECS := 20.0
 ## the longest weapon/tractor/boarding reach aboard + DUEL_GAP_EXTRA apart,
 ## never under DUEL_MIN_GAP. In matches nothing spawns within an enemy's
 ## reach (or with an enemy in its own) plus SPAWN_CLEAR_MARGIN.
-const DUEL_GAP_EXTRA := 100.0   # vision 12-19 r2: longest reach + this (was 1.5x: a minute of nothing)
+const DUEL_GAP_EXTRA := 60.0    # longest reach + this (vision 19 Dec: 100). At 100 a slow frigate whose first rockets point defence stopped landed its second volley only after 32 s
 const DUEL_MIN_GAP := 400.0
 ## Builder test flight against a target that holds still (vision 2026-12-19,
 ## cold run 1): it starts inside your own guns, at this share of your
