@@ -180,7 +180,7 @@ const SPARE_SHARE := 0.51
 ## Starting and spare ships alternate through this list.
 const START_SHIPS := ["Gleaner", "Wayfarer"]
 ## Was 1500 until every part had a real price (23 Dec 2026, vision).
-const START_BANK := 1900
+const START_BANK := 1750
 ## Share of the base's storage the starting bank may fill. Rough homes get up to
 ## twice the bank, more than an Outpost holds; the rest follows as room frees up.
 const BANK_FILL := 0.75
