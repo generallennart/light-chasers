@@ -372,7 +372,7 @@ func _draw_eva_job(cam: Camera3D, font: Font) -> void:
 	var s: Node = job.ship
 	var i: int = job.part
 	var half := Vector3(s.sizes[i]) * Unit.CELL * 0.51
-	var col := Color("fffbe8") if job.why == "" else Color("f0e442")
+	var col := Color("fffbe8") if job.why == "" else Color("ffa63d")
 	var pts := []
 	for k in 8:
 		var w: Vector3 = s.global_transform * (s.cell_pos(i) + half * Vector3(1 if k & 1 else -1, 1 if k & 2 else -1, 1 if k & 4 else -1))
@@ -383,7 +383,12 @@ func _draw_eva_job(cam: Camera3D, font: Font) -> void:
 		for k in 8:
 			for b in [1, 2, 4]:
 				if not k & b:
-					draw_line(pts[k], pts[k | b], Color(0, 0, 0, 0.7) if pass_ == 0 else col, 5.0 if pass_ == 0 else 2.0)
+					var c := Color(0, 0, 0, 0.7) if pass_ == 0 else col
+					var wide := 5.0 if pass_ == 0 else 2.0
+					if job.why == "":
+						draw_line(pts[k], pts[k | b], c, wide)
+					else:   # refused: broken lines, so the shape says it too
+						draw_dashed_line(pts[k], pts[k | b], c, wide + 1.0, 9.0)
 	if not controller.eva_working:
 		return
 	var a: Node3D = arena.eva_node(multiplayer.get_unique_id())

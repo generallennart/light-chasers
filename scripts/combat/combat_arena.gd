@@ -2477,7 +2477,7 @@ func _mend_light(a: Node3D, job: Array) -> void:
 	# at a fighting distance (vision: at 150 m); beyond 210 m it shrinks.
 	var cam: Camera3D = controller._range.main_cam() if controller and controller.get("_range") else get_viewport().get_camera_3d()
 	var d: float = cam.global_position.distance_to(glow.global_position) if cam else 0.0
-	glow.scale = Vector3.ONE * clampf(d / 30.0, 1.0, 7.0)
+	glow.scale = Vector3.ONE * clampf(d / 60.0, 1.0, 3.5)
 	# ... in front of the hull it lights, not half inside it.
 	if cam and d > 30.0:
 		glow.global_position += (cam.global_position - glow.global_position) / d * 2.0
