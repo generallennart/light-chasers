@@ -112,6 +112,8 @@ func run(menu: Control, dir: String) -> void:
 	if part in ["", "load"]:
 		await _under_load()
 	if part in ["", "fly"]:
+		_p.open(GalaxyLib.fresh(9, 4, 2))   # (the parts before leave another one)
+		await _frames(3)
 		await _flight(free)
 	printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	_tree.quit(0 if _fails == 0 else 1)
