@@ -312,6 +312,14 @@ func _ready() -> void:
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
 		add_child(md)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
+		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
+		mg.arena = self
+		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--room-guard")):
+		var rg: Node = load("res://scripts/dev/room_guard.gd").new()
+		rg.arena = self
+		add_child(rg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--outside-guard")):
 		var og: Node = load("res://scripts/dev/outside_guard.gd").new()
 		og.arena = self
@@ -1267,6 +1275,7 @@ func _step_drones(_delta: float) -> void:
 ## near-white (G's shot rule: your own shots fffbe8).
 @rpc("authority", "call_local", "unreliable")
 func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> void:
+	RoomAlarm.note_shot(self, ship_id, from_l)
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
@@ -4818,6 +4827,7 @@ var _force_loops: Dictionary = {}   # peer -> its hatch_force_loop
 ## A boarder breaking a locked door open (ship.door_work, synced): everyone
 ## aboard hears it through the hull, from the door, for as long as it goes on.
 ## Never heard outside. The door plate and the ship panel show the same thing.
+var room_shots: Dictionary = {}   # ship id -> {tile: when a hand weapon was last fired there} (RoomAlarm)
 var _pry_loops: Dictionary = {}   # door -> its loop, on the ship you are in
 
 func _door_pry_sound() -> void:
@@ -7880,6 +7890,18 @@ func _run_crew_test() -> void:
 			fails.append("travel row: the greyed boost reason must fit one line (%s)" % nb18)
 	if ph19s.no_boost_words("not while a jump charges") != "no boost while jump charges":
 		fails.append("travel row: vision's words are 'no boost while jump charges'")
+	# The hazard plate keeps off the target window and the target's name (QA
+	# round 19), in every window size, and comes back to the middle.
+	var bw19 := preload("res://scripts/clarity/body_warn.gd")
+	for vs19: Vector2 in [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080)]:
+		var none19 := func(_r): return false
+		var card19 := Rect2(vs19.x * 0.63, 12.0, vs19.x * 0.36, vs19.y * 0.46)
+		var name19 := Rect2(vs19.x * 0.27, vs19.y * 0.34, 322.0, 27.0)
+		var at19: Rect2 = bw19.fog_spot(Vector2(478, 29), vs19, [card19, name19], Rect2(), none19)
+		if at19.intersects(card19) or at19.intersects(name19) or at19.position.x < 0.0:
+			fails.append("hazard plate at %s lies on the target window or its name (%s)" % [at19, vs19])
+		if absf(bw19.fog_spot(Vector2(478, 29), vs19, [], at19, none19).get_center().x - vs19.x / 2.0) > 1.0:
+			fails.append("hazard plate stays aside with the middle free")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	_crew_test_capture(fails)

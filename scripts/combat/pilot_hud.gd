@@ -149,7 +149,12 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
 	var tcx := cx   # the travel row keeps the screen's centre (under your ship)
+	_miner = _miner_of(ship)
 	cx = _fly_cx(cx, y)
+	if not _miner.is_empty():
+		var nw: float = _row_parts([MINER_WIDE], 14)[1]
+		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
+		cx -= nw / 2.0   # N is the row's last key
 	if controller.pilot_locked():
 		if Defs.PREFERRED_SPOT:
 			_draw_spot(ship, v)
@@ -244,15 +249,62 @@ const FLY_ROW := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], 
 const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RMB", "let go"]]
 
 
-## Centre for the bottom key row and its state line: the screen's centre,
-## or right of it when the row would run under a left panel (vision 19 Dec:
-## at 1280x720 the MOUSE cap was cut by the ship bar).
-func _fly_cx(cx: float, y: float) -> float:
+## A ship with a mining laser has one key more, the last (QA round 19): N says
+## the state it is in, and HOLD FULL stands on a plate joined to it, until
+## something fits again (specs/hud-doors-shots-hold-xp-plan.md, 3).
+const MINER_WIDE := ["N", "mining laser off"]
+var _miner := []          # [on, hold full], empty without a mining laser
+var full_plate := Rect2() # guard: where HOLD FULL stands
+
+
+func _miner_of(ship: Node) -> Array:
+	var econ = arena.get("economy") if arena else null
+	if econ == null or econ.view == null:
+		return []
+	var e: Array = econ.view.snap.get("ships", {}).get(ship.ship_id, [])
+	if e.size() < 14 or not range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "mining" and ship.hp[i] > 0.0):
+		return []
+	return [not e[7], bool(e[13])]
+
+
+func _draw_miner(cx: float, y: float) -> void:
+	# The hints fade once learned; a laser switched off or a full hold is a
+	# state, so it stays.
+	var a := 0.8 if _miner[1] or not _miner[0] else 0.8 * Clarity.hint_alpha()
+	_keycaps(cx, y, [["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [MINER_WIDE])
+	full_plate = Rect2()
+	if not _miner[1] or Clarity.dialog_open():
+		return
+	var words := "HOLD FULL"
+	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
+	var x: float = cx - float(_row_parts([MINER_WIDE], 14)[1]) / 2.0
+	var r := Rect2(x, y - 55.0, w, 25.0)
+	draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
+	draw_rect(r, PLATE_PALE)
+	var b := Rect2(r.position + Vector2(7.0, 6.0), Vector2(13, 13))   # a crate
+	draw_rect(b, Color.BLACK, false, 2.0)
+	draw_line(b.position, b.end, Color.BLACK, 1.5)
+	draw_line(Vector2(b.end.x, b.position.y), Vector2(b.position.x, b.end.y), Color.BLACK, 1.5)
+	draw_string(_font, Vector2(x + 26.0, r.position.y + 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
+	Clarity.add_mark(r)
+	full_plate = r
+
+
+## Width of the fly row with every key it has now.
+func _fly_w() -> float:
 	var total := 0.0
 	var a: Array = _row_parts(FLY_ROW, 14)[0]
 	var b: Array = _row_parts(LOCK_ROW, 14)[0]
 	for k in a.size():
 		total += a[k][0] + 6.0 + maxf(a[k][1], b[k][1]) + 22.0
+	return total if _miner.is_empty() else total + float(_row_parts([MINER_WIDE], 14)[1])
+
+
+## Centre for the bottom key row and its state line: the screen's centre,
+## or right of it when the row would run under a left panel (vision 19 Dec:
+## at 1280x720 the MOUSE cap was cut by the ship bar).
+func _fly_cx(cx: float, y: float) -> float:
+	var total := _fly_w()
 	var left_end := 0.0
 	for bk: Rect2 in Clarity.hud_blocks:
 		if bk.position.x < 60.0 and bk.end.x < get_viewport_rect().size.x * 0.5 and bk.position.y < y + 8.0 and bk.end.y > y - 24.0:

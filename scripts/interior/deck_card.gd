@@ -143,7 +143,7 @@ func _draw() -> void:
 		var ab: Array = ShipInterior.door_tiles(k)
 		var mid: Vector2 = ((cell.call(ab[0]) as Rect2).get_center() + (cell.call(ab[1]) as Rect2).get_center()) * 0.5
 		var across := Vector2(ab[1].x - ab[0].x, ab[1].z - ab[0].z).normalized()
-		DoorMark.draw(self, mid, across.orthogonal() * clampf(c * 0.3, 5.0, 14.0), s.doors.get(k, ShipInterior.DOOR_OPEN), s.door_locked(k), s.door_work.get(k, []))
+		DoorMark.draw(self, mid, across.orthogonal() * clampf(c * 0.3, 5.0, 14.0), s.doors.get(k, ShipInterior.DOOR_OPEN), s.door_locked(k), s.door_work.get(k, []), RoomAlarm.swell(arena, k) if s.door_work.has(k) else 1.0)
 	# System symbols, one per room.
 	for i in s.types.size():
 		var ci: Vector3i = s.cells[i]

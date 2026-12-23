@@ -13,8 +13,9 @@ const MIN_BLOCK := 3.0   # half side in px: smaller and it reads as a thick bar
 
 
 ## p = middle of the door, wall = from there to the bar's end. work = [percent
-## broken, being broken now] (CombatShip.door_work) or [].
-static func draw(on: CanvasItem, p: Vector2, wall: Vector2, state: int, locked: bool, work: Array = []) -> void:
+## broken, being broken now] (CombatShip.door_work) or []; swell = how bright
+## its alarm is now (RoomAlarm.swell).
+static func draw(on: CanvasItem, p: Vector2, wall: Vector2, state: int, locked: bool, work: Array = [], swell := 1.0) -> void:
 	if locked and state == ShipInterior.DOOR_CLOSED:
 		wall *= 1.45   # the bar must stick out on both sides of the block, also on a small plan
 	var h := wall.length()
@@ -39,10 +40,9 @@ static func draw(on: CanvasItem, p: Vector2, wall: Vector2, state: int, locked: 
 			if hurt >= 2.0 / 3.0:
 				on.draw_line(p + (dir + side) * b, p - (dir + side) * b, DARK, 1.5)
 	if not work.is_empty() and work[1]:
-		# Someone is breaking it: a ring that blinks, the same colour as the one at the door.
-		var on_now := fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.4
+		# Someone is breaking it: a ring that swells with the blows, the same colour as the one at the door.
 		on.draw_arc(p, h + 4.0, 0.0, TAU, 20, DARK, 4.0)
-		on.draw_arc(p, h + 4.0, 0.0, TAU, 20, BROKEN if on_now else Color(BROKEN, 0.35), 2.5)
+		on.draw_arc(p, h + 4.0, 0.0, TAU, 20, Color(BROKEN, swell), 2.5)
 
 
 ## The X of something broken: on a dark patch, so the wall line it sits in

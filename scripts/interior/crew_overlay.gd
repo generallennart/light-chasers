@@ -811,12 +811,11 @@ func _door_rings(s: Node, cam: Camera3D) -> void:
 		var w: Array = s.door_work[k]
 		if w[1] and k.y == deck:
 			var f: float = float(w[0]) / 100.0
-			var secs: float = Defs.LOCK_BREAK if s.door_locked(k) else Defs.DOOR_HP / Defs.SABOTAGE_RATE
 			# Whoever breaks it reads the time on their own bar, once.
-			_ring(s, cam, k, f, Color("d55e00"), "" if action.has("secs") else "BREAKS IN %d s" % ceili(secs * (1.0 - f)))
+			_ring(s, cam, k, f, Color("d55e00"), "" if action.has("secs") else "BREAKS IN %d s" % RoomAlarm.secs(s, k), RoomAlarm.swell(arena, k))
 
 
-func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: String) -> void:
+func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: String, swell := -1.0) -> void:
 	var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + Vector3(0, 1.3, 0))
 	if cam.is_position_behind(w):
 		return
@@ -824,6 +823,8 @@ func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: Str
 	draw_circle(p, 19.0, DIM)
 	draw_arc(p, 14.0, 0.0, TAU, 32, Color(1, 1, 1, 0.25), 5.0, true)
 	draw_arc(p, 14.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(f, 0.0, 1.0), 32, col, 5.0, true)
+	if swell >= 0.0:
+		draw_arc(p, 18.5, 0.0, TAU, 32, Color(col, swell), 2.5, true)   # the blows you hear
 	_placed.append(Rect2(p - Vector2(20, 20), Vector2(40, 40)))
 	if words != "":
 		_label(p + Vector2(0, -24.0), words, 16, Color.WHITE, 5)

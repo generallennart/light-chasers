@@ -71,6 +71,9 @@ var _line_chips := false
 var _more := 0            # people left out of the one-line chips
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
 var _words: Dictionary = {}
+var _doors: Dictionary = {}   # RoomAlarm.doors' memory
+var _doors_of := 0            # ... of this ship
+var _loose_shot := ""         # shots in a room without a row: its name and deck
 var _nbroke: Dictionary = {}
 ## Dev screenshots: --bar-hover=sys:2 or crew:0 points at a chip without a mouse.
 var _fake := ""
@@ -304,8 +307,12 @@ func _collect() -> void:
 				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("missiles" if ak == "rocket" else "shells")])
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
+	_note_fight(groups, foreign)
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
 		"by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
+	if groups.has("hull"):   # a door into a corridor
+		loose["door"] = groups.hull.door
+		groups.erase("hull")
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
@@ -349,7 +356,7 @@ func _collect() -> void:
 	_sys = []
 	for k in keys:
 		_sys.append(groups[k])
-	if loose.fires + loose.breaches > 0:
+	if loose.fires + loose.breaches > 0 or loose.has("door"):
 		_sys.append(loose)
 	# Air as a chip of its own when the ship has no O2 room to carry it.
 	# Thin air in a room people work in (crew's words: LOW AIR under 30 %,
@@ -385,6 +392,15 @@ func _collect() -> void:
 					g["sun"] = 4
 				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge", "SUN HEAT down"][g.sun]
 				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
+		# Boarders at its door: the shortest clock of all, so it has the line
+		# while they work, over a fire too. Once through, it says so and
+		# gives way to fire and breach.
+		if g.has("door") and (not g.door.broken or int(g.state) < 3):
+			g["sun"] = 0
+			g["word"] = "DOOR BROKEN" if g.door.broken else "DOOR"
+			g["state"] = 2 if g.door.broken else 3
+		else:
+			g.erase("door")
 		# A new trouble pulses its row once: a new word, or one more part
 		# broken under the same word (QA r11: a hit must catch the eye).
 		var nb: int = int(g.broken) + int(g.gone)
@@ -463,6 +479,37 @@ func _collect() -> void:
 		if a.bot != b.bot:
 			return b.bot
 		return str(a.name) < str(b.name))
+
+
+## The door boarders break belongs to the row of the room behind it, a shot to
+## the row of the room it was fired in; corridors have no row of their own.
+func _note_fight(groups: Dictionary, foreign: bool) -> void:
+	_loose_shot = ""
+	if _doors_of != _ship.ship_id:
+		_doors_of = _ship.ship_id
+		_doors.clear()
+	if foreign:
+		return
+	var row := func(t: Vector3i) -> String:
+		for i in _tile_parts(t):
+			var key := _group_key(i)
+			if groups.has(key) and i in groups[key].parts:
+				return key
+		return "hull"
+	for d in RoomAlarm.doors(arena, _ship, _doors):
+		var key: String = row.call(d.tile)
+		if key == "hull" and not groups.has(key):
+			groups[key] = {}
+		var had = groups[key].get("door")
+		if had == null or (had.broken and not d.broken) or (had.broken == d.broken and d.secs < had.secs):
+			groups[key]["door"] = d
+	for t: Vector3i in RoomAlarm.shots(arena, _ship):
+		var key: String = row.call(t)
+		if groups.has(key) and key != "hull":
+			groups[key]["shot"] = true
+		elif _loose_shot == "":
+			var dk := _deck_word(t)
+			_loose_shot = Interior.room_here(_ship, Interior.tile_center(t)) + (", " + dk.get_slice(" of", 0) if dk != "" else "")
 
 
 func _seat_room(seat: String) -> String:
@@ -880,10 +927,13 @@ func _hover() -> void:
 	var parts: Array = []
 	if _hover_kind == "sys":
 		var g: Dictionary = _sys[_hover_i]
-		parts = g.parts
-		for i in g.parts:
-			for c in _ship.cells_of(i):
-				tiles.append(c)
+		if g.has("door"):
+			tiles = Interior.door_tiles(g.door.k)   # the door itself, not the room's middle
+		else:
+			parts = g.parts
+			for i in g.parts:
+				for c in _ship.cells_of(i):
+					tiles.append(c)
 		for t in g.get("tiles", []):
 			tiles.append(t)
 	elif _hover_kind == "bots":
@@ -945,6 +995,7 @@ func _draw() -> void:
 	var foreign: bool = _ship.team != me.get("team", -1)
 	var crew_y := -1.0
 	var sys_y := -1.0
+	head_rects.clear()
 	for r in _rects:
 		if r[1] != "sys" and crew_y < 0.0:
 			crew_y = (r[0] as Rect2).position.y
@@ -958,13 +1009,17 @@ func _draw() -> void:
 			# Not yours: said at once, in the enemy's colour.
 			_txt(Vector2(PAD, sys_y - 4.0), "ENEMY SHIP  " + _ship.design.name.to_upper(), 11, Clarity.glow(_ship.team))
 		else:
-			_txt(Vector2(PAD, sys_y - 4.0), _ship.design.name.to_upper(), 10, Color(1, 1, 1, 0.8))
+			_head(PAD, sys_y, _ship.design.name.to_upper(), Color(1, 1, 1, 0.8))
 		if _ship.oxygen < 99.5 and not foreign:
 			# Air for the whole ship, said once, on the systems line.
 			var a := "SHIP AIR %d%%" % roundi(_ship.oxygen)
 			var ac := WARN if _ship.oxygen < 50.0 else Color(1, 1, 1, 0.8)
 			var aw := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			_txt(Vector2(_base.x - PAD - aw, sys_y - 4.0), a, 10, ac)
+			_head(_base.x - PAD - aw, sys_y, a, ac)
+		if _loose_shot != "":
+			var lx: float = PAD + f.get_string_size(_ship.design.name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
+			RoomAlarm.burst(self, Vector2(lx, sys_y - 8.0), 5.5)
+			_head(lx + 9.0, sys_y, _loose_shot, Color.WHITE)
 	for r in _rects:
 		var hot: bool = r[1] == _hover_kind and r[2] == _hover_i
 		match str(r[1]):
@@ -1004,6 +1059,13 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+var head_rects: Array = []   # guard: the words on the line over the rows
+
+func _head(x: float, y: float, words: String, col: Color) -> void:
+	_txt(Vector2(x, y - 4.0), words, 10, col)
+	head_rects.append(Rect2(x, y - 14.0, ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, 12.0))
+
+
 func _draw_bot(r: Rect2, tag: String, words: String, hot: bool) -> void:
 	var f := ThemeDB.fallback_font
 	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
@@ -1029,6 +1091,8 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
+	if g.has("shot"):
+		RoomAlarm.burst(self, r.position + Vector2(23.0, 9.0), 6.0)
 	var br := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
 	draw_rect(br, Color(0, 0, 0, 0.9))
 	draw_rect(Rect2(br.position, Vector2(br.size.x * maxf(worst, 0.08), 3.0)), col)
@@ -1061,13 +1125,20 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var urg := 0
 	if loud:
 		urg = 3 if (st == 3 or st == 4) else (2 if (g.broken > 0 or g.gone > 0) else 1)
+	var breaking: bool = g.has("door") and not g.door.broken
+	# At a door the frame swells with the blows you hear; the rest stands still.
+	var glow: float = RoomAlarm.swell(arena, g.door.k) if breaking else 0.8 + 0.2 * pulse
+	if g.has("door") and not breaking:
+		urg = 2
+	if breaking:
+		pulse = 0.0
 	if urg == 3:
 		draw_rect(r, Color(0.64, 0.25, 0.0, 0.97))
 	else:
 		draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
 	if loud:
 		if urg == 3:
-			draw_rect(r.grow(1.0), Color(Color("ffb070"), 0.8 + 0.2 * pulse), false, 3.5)
+			draw_rect(r.grow(1.0), Color(Color("ffb070"), glow), false, 3.5)
 		elif urg == 2 and str(g.word) == "LOST":
 			# LOST: louder than BROKEN and a shape of its own (vision r13):
 			# a heavier frame, and the icon cell black with a white X (the
@@ -1091,7 +1162,11 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var all_off: bool = g.off > 0 and g.off == n - g.broken - g.gone
 	var right := r.end.x - 4.0
 	var f := ThemeDB.fallback_font
-	if badge != "":
+	if g.has("door"):
+		draw_circle(ir.get_center(), 11.5, Color(0, 0, 0, 0.95))
+		DoorMark.draw(self, ir.get_center(), Vector2(7.0, 0.0), Interior.DOOR_BROKEN if g.door.broken else Interior.DOOR_CLOSED, _ship.door_locked(g.door.k),
+			[_ship.door_work.get(g.door.k, [0, false])[0], false])
+	elif badge != "":
 		# While trouble lasts its mark takes the icon's place: flame, crack
 		# or wrench on a dark disc (the name beside it says which system).
 		var bc := ir.get_center()
@@ -1107,6 +1182,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		if dead or str(g.word) == "LOST":
 			draw_line(ir.position + Vector2(2, 2), ir.end - Vector2(2, 2), Color.WHITE, 3.0)
 			draw_line(Vector2(ir.position.x + 2, ir.end.y - 2), Vector2(ir.end.x - 2, ir.position.y + 2), Color.WHITE, 3.0)
+	if g.has("shot"):
+		RoomAlarm.burst(self, ir.position + Vector2(16.0, 18.0), 6.5)
 	var tag := _row_tag(g)
 	var none := tag == "NO ONE"
 	var line2_right := r.end.x - 5.0
@@ -1128,7 +1205,9 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
 		var word: String = g.word
 		var waits: bool = g.has("line") and int(g.line.n) > 0 and g.broken + g.gone == n
-		if waits:
+		if breaking:
+			word = "DOOR  %d s" % g.door.secs
+		elif waits:
 			pass   # all of them: the room goes to the people it keeps waiting
 		elif word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken, n]
@@ -1446,6 +1525,10 @@ func _sys_lines(g: Dictionary) -> Array:
 					how = "not enough parts to rebuild"
 					break
 		out.append([("%d of %d LOST: %s" % [g.gone, n, how]) if n > 1 else "LOST: " + how, BAD.lightened(0.3)])
+	if g.has("door"):
+		out.append(["Boarders broke this door" if g.door.broken else "BOARDERS ARE BREAKING THIS DOOR: %d s" % g.door.secs, BAD.lightened(0.3)])
+	if g.has("shot"):
+		out.append(["SHOTS FIRED HERE", PALE])
 	if g.fires > 0:
 		out.append(["FIRE: go there, hold %s" % fix, BAD.lightened(0.3)])
 	if g.breaches > 0:

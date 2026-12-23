@@ -575,7 +575,7 @@ func _draw_doors(font: Font, all := true) -> void:
 			var t: Array = Interior.door_tiles(k)
 			var along := Vector2(t[1].x - t[0].x, t[1].z - t[0].z)
 			var wall := Vector2(-along.y, along.x).normalized() * h
-			DoorMark.draw(self, p, wall, st, _ship.door_locked(k), _ship.door_work.get(k, []))
+			DoorMark.draw(self, p, wall, st, _ship.door_locked(k), _ship.door_work.get(k, []), RoomAlarm.swell(arena, k) if _ship.door_work.has(k) else 1.0)
 	if all:
 		draw_string(font, Vector2(10, _base.y - 24), "Alt frees the mouse: click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 
