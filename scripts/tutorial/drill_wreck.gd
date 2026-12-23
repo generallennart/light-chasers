@@ -6,7 +6,7 @@ extends "res://scripts/tutorial/drill_take.gd"
 ## The 60 s are the match's own. Too late: it blows, you wake in your medbay,
 ## and a fresh wreck stands there with its clock at 60 s.
 
-const FAR := 70.0          # m, ship to ship
+const FAR := 58.0          # m, ship to ship
 const LEFT := 0.45         # rad
 
 var _blown := 0
@@ -265,7 +265,7 @@ func steps() -> Array:
 			"progress": _hot_text,
 			"marker": func(): return _lead(part_world(them(), _reactor())), "label": "REACTOR",
 			"hint": "Out by your hatch, straight across, in by the hole you shot or their hatch: the light shows it. Too late? The next one starts at 60 s again.",
-			"solve": _solve_shut, "limit": 150.0},
+			"solve": _solve_shut, "limit": 260.0},
 		{"id": "mend", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _need_part() >= 0 and them().hp[_need_part()] > them().max_hp[_need_part()] * 0.2, 90.0), "sheet_out": func(): return [_shot_box(_me_world(), -20.0).merged({"above": [505, 612, 775, 646]})],
 			"text": "Safe. The line below names what it needs. Go right up to that **part** and hold {FIX}.",
 			"check": func(): return _ready_seen or _taken,

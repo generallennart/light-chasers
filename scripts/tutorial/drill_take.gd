@@ -326,8 +326,9 @@ func _solve_aboard() -> void:
 			await until(walking, 5.0)
 		if not _outside():
 			await _to_own_hatch()
-			await tap(Keybinds.key("use"))
-			await until(_outside, 9.0)   # the airlock takes its time
+			if not _outside():   # USE at the last door may already have let you out
+				await tap(Keybinds.key("use"))
+			await until(_outside, 5.0)
 		# The way in may turn with a drifting wreck: look at where it is now.
 		key(KEY_W, true)
 		await until(func():
@@ -335,7 +336,7 @@ func _solve_aboard() -> void:
 				return not _outside()   # just out: the suit's place comes a moment later
 			var at: Vector3 = _their_hatch()
 			_look_suit(_round_own_hull(at))
-			return (_suit_pos() as Vector3).distance_to(at) < Eva.ENTER_DIST * 0.6, 60.0)
+			return (_suit_pos() as Vector3).distance_to(at) < Eva.ENTER_DIST * 0.9, 60.0)
 		key(KEY_W, false)
 		await tap(Keybinds.key("use"))
 		await until(_aboard, Eva.FORCE_TIME + 6.0)
@@ -536,7 +537,7 @@ func steps() -> Array:
 				await until(walking, 5.0)
 				await walk_to(my_ship(), _hatch_part(), 25.0)
 				await tap(Keybinds.key("use"))
-				await until(_outside, 9.0),
+				await until(_outside, 5.0),
 			"limit": 50.0},
 		{"id": "force", "sheet": 0.0, "sheet_keep": ["keys", "marker"], "sheet_pre": func(): await until(func(): return _forcing() > 0.35, 60.0), "sheet_out": func(): return [_shot_box(_their_hatch(), -72.0, 540.0)],
 			"text": "Fly to **their hatch** and press {USE}. Forcing it takes 10 s, and you can't shoot meanwhile.",
