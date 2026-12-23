@@ -377,6 +377,10 @@ func control_link_range(kind: String) -> int:
 # --- Visuals ------------------------------------------------------------------
 
 var _win: Node3D = null
+## The design has no medbay: its cockpit carries a clone tank (respawn
+## stations; crew sets it from the design before the visuals are built).
+var clone_cockpit := false
+var _tank: Node3D = null
 
 
 func _build_visuals() -> void:
@@ -408,6 +412,10 @@ func _build_visuals() -> void:
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
 	add_child(_win)
+	if clone_cockpit:
+		_tank = CloneTank.make(self)
+		if _tank:
+			add_child(_tank)
 
 	var sfx: Node3D = load("res://scripts/combat/systems_fx.gd").new()
 	sfx.ship = self
@@ -484,6 +492,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
+	if _tank:
+		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
 
 
 static func _set_layers(n: Node, mask: int) -> void:
