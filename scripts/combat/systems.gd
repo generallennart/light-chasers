@@ -1018,6 +1018,7 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get(seat, {})
 	if seat != "helm" and not stunned(s, seat):
 		mode = float(inp.get("tractor", -1.0))
+	s.tractor_push = mode > 0.0
 	var to: Vector3 = end[0] - s.global_position
 	var dist := to.length()
 	if dist < 0.01:
