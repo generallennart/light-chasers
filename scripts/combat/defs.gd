@@ -267,6 +267,8 @@ const MODULES := {
 	# base: ships nearby unload, refine, rearm and repair; a yard prints ships.
 	"refinery":{"hp": 150.0, "color": Color("8d8371")},
 	"dock":    {"hp": 120.0, "color": Color("5e7b8c")},
+	# Rare matter in, plates and loads out (scripts/economy/fabricator.gd).
+	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 }
 
@@ -381,8 +383,8 @@ const WEAPONS := {
 		"charge": 10.0, "range": 650.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 0.0},
 	# Beam array (Cosmoteer ion beam): emitters + prisms + aperture. Click to
 	# switch it on; it burns as long as power and heat allow (G's exception to
-	# volley pacing). Damage per s = 25 x E x (1 + 0.5 x P), P <= E.
-	"array":  {"type": Dmg.LASER, "kind": "array", "damage": 25.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
+	# volley pacing). Damage per s = 20 x E x (1 + 0.5 x P), P <= E.
+	"array":  {"type": Dmg.LASER, "kind": "array", "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 1.0, "range": 600.0, "fuel": 0.0, "dmg_vs_shield": 0.6, "splash": 0.0},
 	# Tractor: click grabs what you aim at (ships, small rocks); Q pushes,
 	# E pulls, click again lets go.

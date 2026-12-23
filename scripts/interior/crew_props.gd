@@ -87,6 +87,8 @@ static func two_hands(kind: String) -> bool:
 
 ## Builds the prop (art's models; origin = where the hands grip it).
 static func make(kind: String) -> Node3D:
+	if kind in FabArt.ITEMS:
+		return FabArt.item(kind)   # the same thing in your hands and in the tray
 	var name: String = {"cell": "cell", "battery": "cell", "extinguisher": "extinguisher", "repair_tool": "repair_tool",
 		"shell": "ammo_shell", "rocket": "ammo_rocket", "core": "core"}.get(kind, "crate")
 	var tint := Color(0, 0, 0, 0)

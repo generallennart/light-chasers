@@ -550,11 +550,11 @@ static func crew_work(s: Node, local: Vector3, delta: float) -> bool:
 			var h: Dictionary = s.hacks.duplicate()
 			h[k][1] += delta / Defs.HACK_TIME
 			if h[k][1] >= 1.0:
+				if s.arena_node:
+					s.arena_node.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(h[k][3]), 0, 0.0)
 				var by = Gunnery.arena.ships.get(h[k][4]) if Gunnery.arena else null
 				if by != null:
 					_label(Gunnery.arena, s.global_transform * s.cell_pos(h[k][3]), "PROBE TORN OFF", {"owner": by.ship_id, "team": by.team, "seat": "helm"})
-				if s.arena_node:
-					s.arena_node.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(h[k][3]), 0, 0.0)
 				h.erase(k)
 			s.hacks = h
 			return true

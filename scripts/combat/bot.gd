@@ -108,6 +108,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_module = -1
 	if target == null:
 		return {}
+	FabGear.bot_choice(ship, seat, target)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
 	if ship.has_meta("dev_hold_lock"):
@@ -144,6 +145,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# frigates show their gun deck, pilot-gun ships their nose), like the
 		# preferred-spot autopilot a human sets.
 		var side := _best_side(ship)
+		if ship.has_meta("dev_shield_turn") and _halberd_ready(target, dist):
+			side = _strongest_arc(ship)
 		var face: Vector3 = Basis(Vector3.UP, atan2(-side.x, -side.z)).inverse() * local
 		var turn := Vector3(clampf(face.y * 1.6, -1, 1), clampf(-face.x * 1.6, -1, 1), 0.0)
 		if face.z > 0.0:  # Target behind that side: swing round, the short way.
@@ -406,6 +409,24 @@ static func _weapon_for(ship: Node, seat: String) -> String:
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
 			return Defs.MODULES[ship.types[i]].weapon
 	return "laser"
+
+
+## Dev (--duel-human): a stand-in for a person who sees the Halberd's charge
+## fill and turns the strongest shield to it in the last 3 s.
+static func _halberd_ready(foe: Node, dist: float) -> bool:
+	for i in foe.types.size():
+		if foe.types[i] == "halberd" and foe.hp[i] > 0.0 and i < foe.charges.size():
+			var w: Dictionary = Defs.WEAPONS.halberd
+			return dist < float(w.range) and foe.charges[i] >= 1.0 - 3.0 / float(w.charge)
+	return false
+
+
+static func _strongest_arc(ship: Node) -> Vector3:
+	var best := -1
+	for a in ship.shield_arc_hp.size():
+		if ship.shield_arc_hp[a] > 1.0 and (best < 0 or ship.shield_arc_hp[a] > ship.shield_arc_hp[best]):
+			best = a
+	return ship.arc_dir(best) if best >= 0 else _best_side(ship)
 
 
 ## Damage per second of one gun; guns that only switch things off count by BotAim.WORTH.

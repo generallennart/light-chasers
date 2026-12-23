@@ -463,6 +463,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 
 
 var job_said := ""   # guard: the arrow's words, "" without one
+
+
 ## The nearest ladder on your deck that leads toward `deck`, null on it.
 func _ladder_to(s: Node, deck: int) -> Variant:
 	var here: Vector3 = controller._walk_pos

@@ -34,9 +34,9 @@ const CATEGORIES := [
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd"]],
 	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
-	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
+	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
+	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 ## Small headings inside a tab, over the first part of each kind.
@@ -58,14 +58,14 @@ const BEST_FOR := {
 	"cannon_l": "top-deck turret", "rocket_lite": "cheap volley", "rocket": "homing, big blast", "rocket_m": "beats point defence",
 	"rocket_l": "one huge hit", "ion": "peels shields", "emp": "switches systems off", "stunner": "stuns crew too",
 	"halberd": "strongest, 12 m cut", "hook": "stops runaways", "tractor": "grabs ships, rocks",
-	"emitter": "source, 25 damage/s", "prism": "+50 %, but hotter", "aperture": "where the beam leaves", "array_kit": "5 cells in one click",
+	"emitter": "source, 20 damage/s", "prism": "+50 %, but hotter", "aperture": "where the beam leaves", "array_kit": "5 cells in one click",
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
 	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "blows up, you too", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
-	"refinery": "refines cargo", "dock": "rearm and repair", "yard": "prints ships",
+	"refinery": "refines cargo", "fabricator": "rare matter to gear", "dock": "rearm and repair", "yard": "prints ships",
 }
 
 
@@ -211,7 +211,7 @@ const PART_HELP := {
 	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off a shield generator or everything in 1.5 cells.",
 	"stunner": "EMP torpedo that also stuns everyone in the blast for 3 s, yours too.",
 	"halberd": "The strongest single gun: one long cut across the target every 10 s. One stroke takes at most 40 % of a room.",
-	"emitter": "Each one adds 25 damage a second.",
+	"emitter": "Each one adds 20 damage a second.",
 	"prism": "Only as many prisms count as there are emitters.",
 	"aperture": "If it breaks, or any piece is lost while the array is hot, all of it blows up.",
 	"tractor": "Grabs a ship or small rock within 300 m. Pulls; hold Q to push.",
@@ -230,6 +230,7 @@ const PART_HELP := {
 	"drones": "Puts out fires, then closes breaches, then mends parts, half as fast as a person. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_watch": "Walks to boarders and shoots them. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
+	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
 	"yard": "Prints ships.",
 }
@@ -528,6 +529,9 @@ func _ready() -> void:
 			_screenshot(a.trim_prefix("--shot="))
 		elif a == "--interior":
 			interior_view = true
+		elif a == "--preset-audit":
+			PresetAudit.report()
+			get_tree().quit()
 		elif a == "--builder-selftest":
 			_selftest()
 		elif a == "--builder-coldrun":
@@ -1567,6 +1571,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			hs.append(h)
 			th += h + 3.0
 		pos = Vector2(8.0, ed.size.y - th - 4.0)
+		if _range_part() != "":
+			RangeLine.draw_slim(ed, _range_part(), _built_types(), pos.y)
 	var cpos: Vector2 = pos
 	var box := Rect2(cpos, Vector2(cw, th))
 	ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.94))
@@ -4268,6 +4274,8 @@ func _refresh_info_now() -> void:
 		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), Items.num(st.value),
 		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
 		("\nRespawn: " + DesignLib.respawn_line(d)) if DesignLib.respawn_line(d) != "" else "", "\n".join(guns)]
+	if DesignLib.pilot_volleys(d.cells) > 0:   # a rule of the game, so a number, never a warning (vision 23 Dec)
+		_stats.text += "\nPilot guns: %d volleys per battery" % DesignLib.pilot_volleys(d.cells)
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
@@ -4785,10 +4793,13 @@ func _draw_editor_now() -> void:
 			lines.append(part)
 		else:
 			lines[-1] = cand
-	for li in (lines.size() if not (_hover_ok and _card_docked) else 0):
+	var gun := "" if (_hover_ok and _card_docked) or _hover_y() > 0.0 else _range_part()   # (docked: the card draws it slim)
+	if gun != "":   # the reach of the gun in the hand takes the place of the key legend
+		RangeLine.draw(ed, gun, _built_types())
+	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
 		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
-	if not (_hover_ok and _card_docked):
+	if gun == "" and not (_hover_ok and _card_docked):
 		ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are (hidden under the
 	# Build School card).
@@ -5195,7 +5206,7 @@ static func job_of(t: String) -> String:
 	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
 	if f in ["medbay", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
-	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "factory", "yard", "dock"] or t == "cargo": return "cargo"
+	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "fabricator", "factory", "yard", "dock"] or t == "cargo": return "cargo"
 	return "other"
 
 static func _hue(t: String) -> Color:
@@ -5417,6 +5428,19 @@ func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> v
 			var p := Vector2(r.get_center().x - tw * 0.5, br.end.y + fs + 3.0)
 			ed.draw_string_outline(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 			ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _built_types() -> Array:
+	return cells.values().filter(func(e): return not e[4]).map(func(e): return e[0])
+
+
+## The gun whose reach is shown: the one pointed at, else the one in the hand.
+func _range_part() -> String:
+	if door_mode:
+		return ""
+	if _hover_ok and _owner.has(_hover) and RangeLine.reach(cells[_owner[_hover]][0]) > 0.0:
+		return cells[_owner[_hover]][0]
+	return tool if not _hand_empty and RangeLine.reach(tool) > 0.0 else ""
 
 
 ## The true reach of an explosive charge: in the hand, or pointed at.
@@ -6771,6 +6795,14 @@ func _selftest_run3(fails: Array) -> void:
 	for n in DesignLib.names():
 		if DesignLib.is_preset(n) and DesignLib.check(DesignLib.get_design(n)).issues.any(func(it): return it.kind == "no_spare_rounds"):
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
+	fails.append_array(PresetAudit.faults())
+	# The range line and the pilot guns' number (vision 23 Dec).
+	if RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon") != [["Laser S", 560.0], [DesignLib._plain("rocket_l"), 1000.0]]:
+		fails.append("range line: %s" % [RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon")])
+	if DesignLib.pilot_volleys(DesignLib.get_design("Ranger").cells) <= 0 or DesignLib.pilot_volleys(DesignLib.get_design("Prospector").cells) != 0:
+		fails.append("pilot guns: volleys per battery")
+	if not DesignLib.all_parts() and DesignLib.is_later("halberd") and "Halberdier" in DesignLib.group("Offensive"):
+		fails.append("Halberdier left the group Test before its beam can be built")
 	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
 	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] == "zb"))
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):

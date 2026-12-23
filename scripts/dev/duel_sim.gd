@@ -2,7 +2,10 @@ extends "res://scripts/dev/systems_test.gd"
 ## Class-vs-class balance harness (weapons thread). Bot crews fly and fight;
 ## each matchup runs N times from mirrored starts.
 ##   -- --offline --spectate --duel-sim="Sparrow:Sparrow;Ranger+Ranger:Vanguard"
-##      [--duel-n=4] [--duel-time=240] [--duel-gap=450]
+##      [--duel-n=4] [--duel-time=240] [--duel-gap=450] [--duel-human]
+## Fabricator gear: "Vanguard*dense12*plate4:Vanguard" = 12 dense shells for
+## its cannons (loaded as magazines empty) and 4 plates on its front armour.
+## --duel-human: side B turns its strongest shield to a Halberd about to fire.
 ## Prints one DUEL line per fight and a SUMMARY per matchup: wins each side,
 ## median time to the first kill, hull left on the winner.
 
@@ -49,7 +52,12 @@ func _matchup(a: Array, b: Array) -> void:
 				var z := (_gap * 0.5) * (1.0 if (t == 0) != flip else -1.0)
 				var pos := base + Vector3((j - (names.size() - 1) * 0.5) * 70.0, 0, z)
 				var yaw := 0.0 if z > 0.0 else PI
-				sides[t].append(_spawn(t, names[j], pos, yaw))
+				var gear: PackedStringArray = names[j].split("*")
+				var s := _spawn(t, gear[0], pos, yaw)
+				sides[t].append(s)
+				_gear(s, gear)
+				if t == 1 and "--duel-human" in OS.get_cmdline_user_args():
+					sides[t][-1].set_meta("dev_shield_turn", true)
 		await _frames(2)
 		var t0: float = arena._time
 		var shots0: int = arena._next_proj_id
@@ -60,6 +68,7 @@ func _matchup(a: Array, b: Array) -> void:
 		var winner := 2
 		while arena._time - t0 < _limit:
 			await _frames(30)
+			_load_dense(sides[0] + sides[1])
 			var alive := [0, 0]
 			for t in 2:
 				for s in sides[t]:
@@ -125,3 +134,27 @@ func _matchup(a: Array, b: Array) -> void:
 	print("SUMMARY %-22s vs %-22s  A %d  B %d  draw %d  ahead %d:%d  median kill %s s  winner hull %s%%" % ["+".join(a), "+".join(b),
 		wins[0], wins[1], wins[2], ahead[0], ahead[1], str(roundi(times[times.size() / 2])) if times else "-",
 		str(roundi(hull[hull.size() / 2] * 100.0)) if hull else "-"])
+
+
+func _gear(s: Node, gear: PackedStringArray) -> void:
+	for g in gear.slice(1):
+		if g.begins_with("dense"):
+			s.set_meta("bench_dense", int(g.trim_prefix("dense")))
+		elif g.begins_with("plate"):
+			# Front (-z) first: where a ship that faces its enemy is hit.
+			var a: Array = range(s.types.size()).filter(func(i): return FabGear.takes(s, i, "plate"))
+			a.sort_custom(func(x, y): return s.cells[x].z < s.cells[y].z)
+			for i in a.slice(0, int(g.trim_prefix("plate"))):
+				FabGear.fit(s, i)
+	_load_dense([s])
+
+
+## A loader brings the next dense shells whenever a cannon has room.
+func _load_dense(ships: Array) -> void:
+	for s in ships:
+		if not is_instance_valid(s) or not s.alive or int(s.get_meta("bench_dense", 0)) <= 0:
+			continue
+		for i in s.types.size():
+			var left := int(s.get_meta("bench_dense"))
+			if left > 0 and FabGear.takes(s, i, "dense_shell"):
+				s.set_meta("bench_dense", left - FabGear.load_dense(s, i, left))
