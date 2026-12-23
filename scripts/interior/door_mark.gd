@@ -56,6 +56,23 @@ static func cross(on: CanvasItem, p: Vector2, q: float) -> void:
 	on.draw_line(p - b, p + b, CROSS, 3.0)
 
 
+## An enemy in this room (the Slug's sight), n of them: a light body on a dark
+## disc, so it stands out on a red hull and in grey. r = the disc.
+static func person(on: CanvasItem, p: Vector2, r: float, n := 1) -> void:
+	on.draw_circle(p, r + 2.5, Color(0, 0, 0, 0.9))
+	on.draw_circle(p, r, Color(0.09, 0.03, 0.03, 0.95))
+	on.draw_circle(p - Vector2(0, r * 0.3), r * 0.3, LIGHT)
+	var body := PackedVector2Array()
+	for a in 13:
+		body.append(p + Vector2(0, r * 0.68) + Vector2(cos(PI + PI * a / 12.0) * r * 0.58, sin(PI + PI * a / 12.0) * r * 0.55))
+	on.draw_colored_polygon(body, LIGHT)
+	on.draw_arc(p, r, 0, TAU, 32, Color("ff7a5c"), 2.0)
+	if n > 1:
+		var font := ThemeDB.fallback_font
+		on.draw_string_outline(font, p + Vector2(r + 3, 5), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.9))
+		on.draw_string(font, p + Vector2(r + 3, 5), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+
+
 ## A room without air (a Lanius is in it): the words, on a light plate.
 static func no_air(on: CanvasItem, p: Vector2) -> void:
 	var font := ThemeDB.fallback_font

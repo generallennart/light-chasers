@@ -76,7 +76,7 @@ func _ready() -> void:
 	note.text = "The white mark on each bar is a Human. You can change it later at your own base."
 	if in_match:
 		note.text = "Changing race: %s" % block if block != "" else "Another race starts your experience again."
-		note.add_theme_color_override("font_color", Color("ffe9a0"))
+		note.add_theme_color_override("font_color", Color("fffbe8"))
 	box.add_child(note)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)

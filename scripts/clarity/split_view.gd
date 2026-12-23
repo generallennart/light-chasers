@@ -729,7 +729,7 @@ func _draw() -> void:
 		for c in cards.size():
 			if _rects[c + 1].size.x > 0.0:
 				_card(c, font)
-	_sensed(font)
+	_sensed()
 	_shooters(font)
 	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
 		var c := idle_rect.get_center()
@@ -805,40 +805,23 @@ func _draw() -> void:
 
 
 ## The Slug's sight (Skill.sensed): the ROOM an enemy is in, as a body in a
-## round smudge, on ships you can see and in every view that shows them big
-## enough. Rough on purpose: the room's middle, every 2 s, no name.
-func _sensed(font: Font) -> void:
+## disc, on your locked target only, in the main view and on its card, big
+## enough to read (vision, 23 Dec). Rough on purpose: the room's middle, every 2 s, no name.
+func _sensed() -> void:
 	if not arena.get("sensed"):
 		return
-	var col := Color("ff7a5c")
-	for id in arena.sensed:
-		var s = arena.ships.get(id)
-		if s == null or not s.alive or not s.visible or (s != mine and not Clarity.fog_sees(mine.global_position, s)):
+	var s: Node = arena.ships.get(int(mine.target_id))
+	if s == null or not arena.sensed.has(s.ship_id) or not s.alive or not s.visible or not Clarity.fog_sees(mine.global_position, s):
+		return
+	for i in VIEWS:
+		if _rects[i].size.x <= 0.0 or _tile_px(i, s) < 2.0:
 			continue
-		for i in VIEWS:
-			if _rects[i].size.x <= 0.0 or _tile_px(i, s) < 2.0:
+		for part: int in arena.sensed[s.ship_id]:
+			if part >= s.types.size():
 				continue
-			for part: int in arena.sensed[id]:
-				if part >= s.types.size():
-					continue
-				var p = _project(i, s.global_transform * s.cell_pos(part))
-				if p == null or not _rects[i].has_point(p):
-					continue
-				var r := clampf(_tile_px(i, s) * Unit.CELL, 12.0, 34.0)
-				# A light body on a dark disc: stands out on a red hull and in
-				# grey. Head and shoulders, cut off by the disc's lower edge.
-				draw_circle(p, r + 2.5, Color(0, 0, 0, 0.9))
-				draw_circle(p, r, Color(0.09, 0.03, 0.03, 0.95))
-				var light := Color("fffbe8")
-				draw_circle(p - Vector2(0, r * 0.3), r * 0.3, light)
-				var body := PackedVector2Array()
-				for a in 13:
-					body.append(p + Vector2(0, r * 0.68) + Vector2(cos(PI + PI * a / 12.0) * r * 0.58, sin(PI + PI * a / 12.0) * r * 0.55))
-				draw_colored_polygon(body, light)
-				draw_arc(p, r, 0, TAU, 32, col, 2.0)
-				var n: int = arena.sensed[id][part]
-				if n > 1:
-					_label(font, p + Vector2(r + 3, 5), "%d" % n, Color.WHITE, 15)
+			var p = _project(i, s.global_transform * s.cell_pos(part))
+			if p != null and _rects[i].has_point(p):
+				DoorMark.person(self, p, clampf(_tile_px(i, s) * Unit.CELL, 12.0, 34.0), arena.sensed[s.ship_id][part])
 
 
 func _tile_px(i: int, ship: Node) -> float:

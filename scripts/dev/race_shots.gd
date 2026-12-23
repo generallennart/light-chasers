@@ -42,6 +42,7 @@ func _go() -> void:
 			arena.crew[9500 + n] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 			arena.avatar_pos[9500 + n] = [foe.ship_id, ShipInterior.tile_center(t), 0.0, ""]
 			n += 1
+	s.target_id = foe.ship_id
 	for m in [70, 300]:
 		for k in 30:
 			foe.global_position = s.global_position + Vector3(0.62, 0.3, -0.72).normalized() * float(m)
