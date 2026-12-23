@@ -62,6 +62,10 @@ jobs:
           grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Hacker --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Hacker.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         run: timeout 1600 tools/wind_guard.sh godot

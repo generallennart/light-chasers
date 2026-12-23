@@ -87,6 +87,9 @@ func _draw() -> void:
 		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
 			guns.append(i)
 	var dazed: float = ship.stun.get(seat, 0.0)
+	if seat == "helm" and controller._det_hold > 0.0 and controller._det_hold < Defs.DETONATE_HOLD and dazed <= 0.0:
+		_detonate_plate(ship, controller._det_hold)
+		return
 	if guns.is_empty() and dazed > 0.0:
 		_stunned_plate(dazed)
 		return
@@ -448,6 +451,33 @@ static func stun_words(secs: float) -> String:
 
 ## A stunned seat without guns has no bar to say it on: the words alone, in
 ## the bar's place.
+## K held over live charges: this is all the pilot does now, so it takes the
+## whole bar. It fills up to the blast and says who stands in it.
+func _detonate_plate(ship: Node, held: float) -> void:
+	shows = true
+	var n: int = ship.count_alive("charge")
+	var in_it := ShipSystems.crew_in_blast(ship, arena)
+	head_now = "DETONATING   let go to stop"
+	var bar := Rect2(0.0, 12.0, W, 34.0)
+	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
+	_heat(bar, held / Defs.DETONATE_HOLD, false)
+	draw_rect(bar.grow(3), READY, false, 2.0)
+	var t := plural_charges(n) + ("   %d CREW IN THE BLAST" % in_it if in_it > 0 else "")
+	tiles_now[-1] = t
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var at := Vector2((W - w) / 2.0, bar.position.y + 23.0)
+	draw_string_outline(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color.BLACK)
+	draw_string(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, READY)
+	var hw := _font.get_string_size(head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -18.0, hw + 16.0, 23.0), Color(0.02, 0.03, 0.06, 0.86))
+	draw_string(_font, Vector2((W - hw) / 2.0, -1.0), head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, READY)
+	Clarity.add_block(Rect2(global_position + Vector2(-6.0, -18.0), Vector2(W + 12.0, 70.0)))
+
+
+static func plural_charges(n: int) -> String:
+	return "%d CHARGES" % n if n != 1 else "1 CHARGE"
+
+
 func _stunned_plate(secs: float) -> void:
 	shows = true
 	var t := stun_words(secs)

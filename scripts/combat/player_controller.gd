@@ -39,6 +39,10 @@ var _space_down_at := -1.0
 var _space_held := 0.0   # seconds held, counted per frame (max 0.1 s a frame: a hitch never turns a tap into a hold)
 var _space_hold_fired := false
 var _det_hold := 0.0      # seconds K held at the helm
+const RamBar := preload("res://scripts/clarity/ram_bar.gd")
+var _ram_bar: Control
+var walk_hud: Control      # guards read its rows
+var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
@@ -210,6 +214,9 @@ func _ready() -> void:
 	_cut_line.arena = arena
 	_cut_line.controller = self
 	layer.add_child(_cut_line)
+	_ram_bar = RamBar.new()
+	_ram_bar.controller = self
+	layer.add_child(_ram_bar)
 	_globe = preload("res://scripts/clarity/globe.gd").new()
 	_globe.arena = arena
 	_globe.controller = self
@@ -288,6 +295,7 @@ func _ready() -> void:
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
 	var wh := preload("res://scripts/clarity/walk_hud.gd").new()
+	walk_hud = wh
 	wh.controller = self
 	wh.arena = arena
 	layer.add_child(wh)
@@ -1360,6 +1368,7 @@ func _update_tile_box() -> void:
 
 func _update_volley_label() -> void:
 	var me := _my()
+	ram_now = {}
 	var lines := []
 	var extra := []   # what the volley bar does not show (compact views)
 	var ship = arena.ships.get(me.get("ship", 0))
@@ -1413,7 +1422,9 @@ func _update_volley_label() -> void:
 	_volley_label.add_theme_stylebox_override("normal", vbg if _volley_label.text.strip_edges() != "" else _vbg_none)
 	# Nothing is incoming at a ship that is gone: this runs after the dead
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
-	_incoming.text = incoming_shown(_dead_since >= 0.0, _fx.incoming_text())
+	# A ram is the bigger blow: it takes the line from the shots.
+	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING  RAM  %s   %.1f s" % [ram[1].display_name(), ram[0]] if not ram.is_empty() else _fx.incoming_text())
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
 	_place_incoming()
@@ -1507,11 +1518,10 @@ func _physics_process(delta: float) -> void:
 			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
 				_detonates += 1
 				_show_notice("CHARGES DETONATED")
-			elif _det_hold < Defs.DETONATE_HOLD:
-				_show_notice("Keep holding K to DETONATE the explosive charges (%d%%)" % roundi(_det_hold / Defs.DETONATE_HOLD * 100))
 		else:
 			_det_hold = 0.0
 		input["detonate"] = _detonates
+		input["arming"] = _det_hold
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
 		# Tractor beam: pulls by default, Q held pushes.
@@ -2974,7 +2984,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# while the travel row is not showing (it says it already; vision r5).
 		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
-		if ship.count_alive("charge") > 0:
+		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K: detonate %d charge%s" % [nc, "" if nc == 1 else "s"])
 	var has_tractor := false
@@ -3003,6 +3013,9 @@ func _systems_line(ship: Node, seat: String) -> String:
 		for k in ship.hacks:
 			names.append("%s%s" % [Clarity.part_name(ship.types[ship.hacks[k][3]]).to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])
 		out.append(Keybinds.fmt("ENEMY PROBE ON: %s (crew: hold {fix} on it)") % ", ".join(names))
+	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" and _det_hold <= 0.0 else {}
+	if not ram_now.is_empty():
+		return RamBar.words(ram_now) + ("\n" + "   ".join(out) if not out.is_empty() else "")
 	return "   ".join(out)
 
 

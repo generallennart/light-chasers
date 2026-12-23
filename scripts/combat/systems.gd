@@ -1288,6 +1288,8 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 static func _step_detonate(s: Node, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	var d: int = inp.get("detonate", 0)
+	# Everyone aboard sees the hold (HUD): it is synced from here.
+	s.charge_hold = 0.0 if stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
@@ -1320,6 +1322,34 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			o._check_destroyed(arena)
 
 
+## Metres (ship frame) from a spot to the nearest live charge aboard, INF without one.
+static func charge_near(s: Node, at: Vector3) -> float:
+	var best := INF
+	for i in s.types.size():
+		if s.types[i] == "charge" and s.hp[i] > 0.0:
+			best = minf(best, at.distance_to(s.cell_pos(i)))
+	return best
+
+
+## How many of the ship's own crew stand or sit within reach of its charges.
+static func crew_in_blast(s: Node, arena: Node) -> int:
+	var n := 0
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		if c.get("team", -1) != s.team or c.get("dead", 0.0) > 0.0:
+			continue
+		var tile: Vector3i
+		if c.get("walk", 0) == s.ship_id and arena.avatar_pos.has(peer):
+			tile = ShipInterior.tile_of(arena.avatar_pos[peer][1])
+		elif c.get("ship", 0) == s.ship_id and c.get("walk", 0) == 0 and str(c.get("seat", "")) != "":
+			tile = ShipInterior.seat_tile(s, c.seat)
+		else:
+			continue
+		if charge_near(s, Vector3(tile) * s.CELL) <= Defs.CHARGE_RADIUS * s.CELL:
+			n += 1
+	return n
+
+
 ## Called by combat_ship._hurt when part i drops to 0 HP (host).
 static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
 	var def: Dictionary = Defs.MODULES[s.types[i]]
@@ -1347,6 +1377,68 @@ static func collide_ships(arena: Node) -> void:
 	for a_i in list.size():
 		for b_i in range(a_i + 1, list.size()):
 			_collide_pair(list[a_i], list[b_i], arena)
+
+
+## The enemy a ram spike of s is flying at: {ship, speed, hits, secs}, or {}.
+## speed = closing speed (m/s), hits = the spike's own path meets that hull,
+## secs = until it does. Ahead and within RAM_SEEN only.
+const RAM_SEEN := 200.0
+
+static func ram_ahead(s: Node, arena: Node) -> Dictionary:
+	if s == null or not s.alive or not "ram" in s.types:
+		return {}
+	var spikes := []
+	for i in s.types.size():
+		if s.types[i] == "ram" and s.hp[i] > 0.0:
+			spikes.append(s.global_transform * s.cell_pos(i))
+	if spikes.is_empty():
+		return {}
+	var fwd: Vector3 = -s.global_basis.z
+	var best := {}
+	var near := INF
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.team == s.team or not arena.same_system(s, o):
+			continue
+		var to: Vector3 = o.global_position - s.global_position
+		var ahead: float = to.dot(fwd)
+		var gap: float = to.length() - s.radius - o.radius
+		if ahead <= 0.0 or gap > RAM_SEEN or gap >= near or (to - fwd * ahead).length() > s.radius + o.radius:
+			continue
+		near = gap
+		var rv: Vector3 = s.velocity - o.velocity
+		var speed := rv.length()
+		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF}
+		if speed < 0.1 or best.speed <= 0.0:
+			continue
+		var dir := rv / speed
+		for p: Vector3 in spikes:
+			# Only the stretch beside the target can meet it.
+			var mid: float = (o.global_position - p).dot(dir)
+			var from: Vector3 = p + dir * maxf(0.0, mid - o.radius)
+			var at = o.hull_entry(from, p + dir * maxf(0.0, mid + o.radius))
+			if at != null:
+				var secs: float = maxf(0.0, p.distance_to(at) - s.CELL * 0.5) / speed
+				if secs < best.secs:
+					best.secs = secs
+					best.hits = true
+					best.speed = speed
+	return best
+
+
+## The ram about to hit s: [seconds, ship], or [] (it hurts, and within 4 s).
+const RAM_WARN := 4.0
+
+static func ram_coming(s: Node, arena: Node) -> Array:
+	var out := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == s.team or not o.alive or not "ram" in o.types:
+			continue
+		var r := ram_ahead(o, arena)
+		if not r.is_empty() and r.ship == s and r.hits and r.speed >= Defs.RAM_MIN_SPEED and r.secs <= RAM_WARN and (out.is_empty() or r.secs < out[0]):
+			out = [r.secs, o]
+	return out
 
 
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
