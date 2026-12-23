@@ -11,7 +11,7 @@ void vertex() {
 	float dist = distance(at, INV_VIEW_MATRIX[3].xyz);
 	float grow = max(1.0, 0.0020 * dist / (0.35 * abs(PROJECTION_MATRIX[1][1]) * 0.5));
 	mat3 spin = mat3(vec3(cos(a), 0, sin(a)), vec3(0, 1, 0), vec3(-sin(a), 0, cos(a)));
-	VERTEX = (VIEW_MATRIX * vec4(at + spin * VERTEX * grow * smoothstep(0.0, 1.0, amount * 1.6 - 0.6 * s), 1.0)).xyz;
+	VERTEX = (VIEW_MATRIX * vec4(at + spin * VERTEX * max(grow, 2.0) * smoothstep(0.0, 1.0, amount * 1.6 - 0.6 * s), 1.0)).xyz;
 	MODELVIEW_MATRIX = mat4(1.0);
 	lit = (0.35 + 0.65 * pow(abs(sin(a)), 3.0)) * smoothstep(3.0, 12.0, dist);
 	NORMAL = vec3(0, 0, 1);

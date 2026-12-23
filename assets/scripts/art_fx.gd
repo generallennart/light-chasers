@@ -564,7 +564,7 @@ static func strange_haze(parent: Node, at: Vector3, r: float, life: float, wait:
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(n)
 	var show := func(a: float) -> void:
-		haze.set_shader_parameter("amount", a * 0.10)
+		haze.set_shader_parameter("amount", a * 0.17)
 		fleck.set_shader_parameter("amount", a)
 	show.call(0.0)
 	var tw := root.create_tween()
