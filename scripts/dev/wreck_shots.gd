@@ -104,6 +104,10 @@ func _go() -> void:
 		await _perf()
 		get_tree().quit(0)
 		return
+	if part == "scrap":
+		await _scrap()
+		get_tree().quit(0)
+		return
 	if part == "clip":
 		_kill_cockpit()
 		await _wait(1.0)
@@ -307,3 +311,20 @@ func _cost(what: String) -> void:
 	for k in sums:
 		line += "  %s %.1f" % [k, sums[k] / n]
 	print(line)
+
+
+## The reactor shot out: the blast, then two dark pieces drifting apart.
+func _scrap() -> void:
+	ShipSystems.mark_foe_hit(_foe, _me.team)
+	for i in _foe.types.size():
+		if Defs.family(_foe.types[i]) == "reactor":
+			_foe._hurt(i, 9999.0, arena)
+	_foe._check_destroyed(arena)
+	var still := "--wreck-stills" in OS.get_cmdline_user_args()
+	for secs in [0.6, 1.4, 2.0, 5.0, 8.0]:
+		await _wait(secs)
+		if still:
+			await RenderingServer.frame_post_draw
+			var t: float = arena.scraps[0].t if not arena.scraps.is_empty() else -9.0
+			get_viewport().get_texture().get_image().save_png("%s/scrap_%04.1f.png" % [_dir, maxf(t, 0.0)])
+			print("[wreck] scrap t %.1f pieces %d" % [t, arena.scraps.size()])

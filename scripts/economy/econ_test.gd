@@ -569,7 +569,20 @@ func _econ_test() -> void:
 				var tw := {}
 				for wk in econ.wrecks.keys():
 					if not wk in known:
-						tw = econ.wrecks[wk]
+						tw = econ.wrecks[wk].duplicate(true)
+						# In two pieces (Scrap): nothing lost, nothing made, paid alike.
+						var id2: int = econ.split_wreck(wk, taken, HulkLook.groups(taken))
+						var halves := [econ.wrecks[wk], econ.wrecks[id2]]
+						var same := true
+						for m in tw.pool:
+							var got := 0.0
+							var paid := 0.0
+							for h in halves:
+								got += h.pool.get(m, 0.0)
+								paid += h.pool.get(m, 0.0) * econ.wreck_rate(1, h, m)
+							same = same and absf(got - tw.pool[m]) < 0.01 and absf(paid - tw.pool[m] * econ.wreck_rate(1, tw, m)) < 0.01
+						_check(same and EconDefs.value_of(halves[1].pool) > 1.0, "a wreck in two pieces holds and pays what the whole one did (%d + %d)" % [int(EconDefs.value_of(halves[0].pool)), int(EconDefs.value_of(halves[1].pool))])
+						econ.wrecks.erase(id2)
 						econ.wrecks.erase(wk)
 				var fe: float = tw.pool.ferrite
 				var taker_gets: float = fe * econ.wreck_rate(1, tw, "ferrite")

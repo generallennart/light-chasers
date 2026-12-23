@@ -157,6 +157,8 @@ func _ready() -> void:
 				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
+	else:
+		ask_scraps.rpc_id(1)
 	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
 	if _smoke:
 		_run_smoke_test()
@@ -671,12 +673,12 @@ var _rock_grid_size := -1
 
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
-		return rocks
+		return rocks if scraps.is_empty() else rocks + Scrap.near(self, pos, sys)
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
 		sys = galaxy.system_of(pos)
-	var extra: Array = []
+	var extra: Array = [] if scraps.is_empty() else Scrap.near(self, pos, sys)
 	if galaxy.phenomena:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
@@ -921,8 +923,6 @@ func _on_ship_destroyed(ship: Node) -> void:
 	var stays := Hulk.stays(self, ship)
 	if stays:
 		_wreck_fx.rpc(ship.ship_id)
-	else:
-		_ship_death_fx.rpc(ship.ship_id, ship.global_position, ship.radius)
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
@@ -937,16 +937,46 @@ func _on_ship_destroyed(ship: Node) -> void:
 	elif economy:
 		if stays:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
-		else:
-			economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	if stays:
 		Hulk.start(self, ship)
 		return
+	_ship_blows(ship)
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
 			ship.queue_free())
+
+
+## Host: a ship is gone for good. It falls into two pieces (Scrap), or leaves
+## one knot of torn parts, and its material for salvage; no free rebuild.
+func _ship_blows(s: Node) -> void:
+	var two := Scrap.falls_apart(self, s)
+	var wid := -1
+	if economy and not s.has_meta("lab_crew"):
+		wid = economy.on_ship_destroyed(s, not two)
+	if two:
+		Scrap.start(self, s, wid)   # before the show: that hides the hull
+	_ship_death_fx.rpc(s.ship_id, s.global_position, s.radius, two)
+
+
+var scraps: Array = []   # every peer: the pieces adrift (Scrap)
+
+
+@rpc("authority", "call_local", "reliable")
+func _scrap_apart(d: Dictionary) -> void:
+	Scrap.add(self, d)
+	for p in scraps.duplicate():   # one of the two was mined out before you came
+		if d.has("left") and p.ship == d.ship and p.wid >= 0 and not p.wid in d.left:
+			Scrap.drop(self, p)
+
+
+## A client whose arena is up asks for the pieces already adrift.
+@rpc("any_peer", "reliable")
+func ask_scraps() -> void:
+	if multiplayer.is_server():
+		for d in Scrap.about(self):
+			_scrap_apart.rpc_id(_sender(), d)
 
 
 ## The death of a ship that stays as a wreck: a burst at each lost cockpit and
@@ -2931,6 +2961,8 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
+	if not scraps.is_empty():
+		Scrap.step(self, delta)
 	_ship_alerts()
 	_boost_sounds()
 	_update_avatars()
@@ -3280,11 +3312,13 @@ func _collide_rocks(s: Node) -> void:
 		if d >= reach or d < 0.01:
 			continue
 		var n := away / d
+		var scrap := not scraps.is_empty() and Scrap.owns(self, rk)
 		if rk.size() > 3 and rk[3] == "star" and galaxy and galaxy.phenomena:
 			# A sun is plasma, not a wall (G 19:03): no bounce, you burn up in it.
 			galaxy.phenomena.body_impact(s, rk, 0.0)
 			continue
-		s.global_position = rk[0] + n * reach
+		# Scrap may come loose right beside you: it pushes, it never jolts.
+		s.global_position = s.global_position.move_toward(rk[0] + n * reach, Scrap.SHOVE * get_physics_process_delta_time()) if scrap else rk[0] + n * reach
 		var into: float = -s.velocity.dot(n)
 		if rk.size() > 2 and galaxy and galaxy.phenomena:
 			# A world, star, shell plate or comet: a crash is a disaster (G).
@@ -3298,7 +3332,7 @@ func _collide_rocks(s: Node) -> void:
 				var local_hit: Vector3 = s.global_transform.affine_inverse() * (rk[0] + n * rk[1])
 				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
 				if m >= 0:
-					s.set_meta("last_harm", "hit an asteroid at %d m/s" % roundi(into))
+					s.set_meta("last_harm", "hit %s at %d m/s" % ["wreckage" if scrap else "an asteroid", roundi(into)])
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false, "asteroid")
 					board_heard.rpc("rock_crash", s.ship_id, local_hit, 0, 0.0)
@@ -4220,7 +4254,7 @@ func _explode(pos: Vector3, size: float, quiet := false) -> void:
 
 ## A ship died: the show scales with its size (ArtFx.ship_death).
 @rpc("authority", "call_local", "reliable")
-func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
+func _ship_death_fx(ship_id: int, pos: Vector3, size: float, two := false) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
@@ -4228,7 +4262,7 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		# ArtFx.ship_death plays its own sound on the frames of its fx
 		# (Sfx.ship_death: pops per part family, crumble, the BAM at the
 		# breakup, the energy wave), so picture and sound stay in sync.
-		ArtFx.ship_death(_fx_root, s)
+		ArtFx.ship_death(_fx_root, s, true, 8 if two else 40)
 		_rumble_near(pos, maxf(size, 12.0) * 0.5)
 		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
@@ -5119,6 +5153,80 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 	w.wreck = 0.0
 
 
+## Scrap: a ship without a reactor leaves two bodies that drift apart; a late
+## joiner sees them where they are.
+func _crew_test_scrap(fails: Array, kill: Callable) -> void:
+	scraps.clear()
+	var s: Node = kill.call("Ranger", ["reactor"], 1600.0)
+	if scraps.size() != 2:
+		fails.append("scrap: a ship without a reactor left %d pieces" % scraps.size())
+		return
+	var a: Dictionary = scraps[0]
+	var b: Dictionary = scraps[1]
+	var at: Vector3 = s.global_position
+	if not Scrap.near(self, at, -1).is_empty():
+		fails.append("scrap: solid before the final blast")
+	var run := func(secs: float) -> void:
+		for i in int(secs * 60.0):
+			Scrap.step(self, 1.0 / 60.0)
+	run.call(-a.t + 0.05)
+	var gap0: float = a.at.distance_to(b.at)
+	run.call(1.0)
+	var speed: float = a.at.distance_to(b.at) - gap0
+	if speed < 2.0 or speed > 3.0:
+		fails.append("scrap: drifts apart at %.1f m/s, not 2 to 3" % speed)
+	run.call(14.0)
+	var clear := INF
+	for x in a.world:
+		for y in b.world:
+			clear = minf(clear, x[0].distance_to(y[0]) - x[1] - y[1])
+	if clear < 5.0:
+		fails.append("scrap: after 15 s only %.1f m of free space between the pieces" % clear)
+	# Every square of it is solid, and what is solid is near a square.
+	var parts := 0
+	for p in [a, b]:
+		var k: int = scraps.find(p)
+		for i in p.data.groups[k]:
+			parts += 1
+			var w: Vector3 = Scrap.pose(p) * (s.cell_pos(i) - p.data.mids[k])
+			if not rocks_near(w).any(func(r): return w.distance_to(r[0]) <= r[1]):
+				fails.append("scrap: part %d (%s) is not solid" % [i, s.types[i]])
+				break
+	if parts < s.types.size() - 3:
+		fails.append("scrap: only %d of %d parts are left" % [parts, s.types.size()])
+	# A ship bounces off, and is told what it hit.
+	var other: Node = ships[crew[1].ship] if ships.has(crew[1].ship) else kill.call("Sparrow", [], 2400.0)
+	var was: Transform3D = other.global_transform
+	var ball: Array = a.world[0]
+	var out: Vector3 = (a.at - b.at).normalized()
+	for w in a.world:
+		if w[0].dot(out) > ball[0].dot(out):
+			ball = w
+	other.global_position = ball[0] + out * (ball[1] + other.radius * 0.7 - 0.2)
+	other.velocity = -out * 20.0
+	_collide_rocks(other)
+	if other.velocity.dot(out) <= 0.0 or not "wreckage" in str(other.get_meta("last_harm", "")):
+		fails.append("scrap: a ship flies through it (%s, %s)" % [other.velocity, other.get_meta("last_harm", "")])
+	other.global_transform = was
+	other.velocity = Vector3.ZERO
+	var suit := Scrap.hold_off(self, ball[0] + out * 0.3, -1)
+	if suit.distance_to(ball[0]) < ball[1]:
+		fails.append("scrap: a suit floats into it")
+	# Somebody who joins now gets the same picture, without the ship.
+	var told := Scrap.about(self)
+	var want := [Scrap.pose(a), Scrap.pose(b)]
+	scraps.clear()
+	ships.erase(s.ship_id)
+	for d in told:
+		_scrap_apart(d)
+	if told.size() != 1 or scraps.size() != 2:
+		fails.append("scrap: a late joiner is told of %d ships, %d pieces" % [told.size(), scraps.size()])
+	elif not Scrap.pose(scraps[0]).is_equal_approx(want[0]) or not Scrap.pose(scraps[1]).is_equal_approx(want[1]) or scraps[0].balls.size() != a.balls.size():
+		fails.append("scrap: a late joiner sees the pieces elsewhere")
+	ships[s.ship_id] = s
+	scraps.clear()
+
+
 ## Wrecks (Hulk, capture route A step 1): which deaths leave one, the reactor's
 ## clock, shutting it down, suit air, and what ends it.
 func _crew_test_wrecks(fails: Array) -> void:
@@ -5154,6 +5262,7 @@ func _crew_test_wrecks(fails: Array) -> void:
 	tick.call(a, 2.0)
 	if a.wreck >= 0.0 or a.count_alive("reactor") > 0:
 		fails.append("wreck: nobody shut it down and it did not blow (clock %.1f)" % a.wreck)
+	_crew_test_scrap(fails, kill)
 	# Shut down from inside, by an enemy of its owners: safe for good.
 	var b: Node = kill.call("Ranger", Defs.BRAINS, 800.0)
 	var r := -1

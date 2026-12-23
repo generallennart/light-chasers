@@ -129,6 +129,24 @@ static func edge(s: Node, parts: PackedInt32Array, centre := Vector3.ZERO) -> Mu
 	return mi
 
 
+## The stand-in for a piece of a dead ship (Scrap): charred, one draw call.
+static func piece(s: Node, parts: PackedInt32Array, centre: Vector3, radius: float) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "FarPiece"
+	mi.multimesh = _new_boxes(parts.size())
+	mi.material_override = _paint_mat()
+	for k in parts.size():
+		var n: Node3D = s._meshes[parts[k]]
+		mi.multimesh.set_instance_transform(k, Transform3D(Basis.IDENTITY, -centre) * n.transform * _box_of(s, parts[k]))
+		mi.multimesh.set_instance_color(k, Art.wreck_material().albedo_color)
+	var reach := Quality.detail_range()
+	if reach > 0.0:
+		mi.visibility_range_begin = maxf(1.0, reach - radius)
+	else:
+		mi.visible = false
+	return mi
+
+
 ## A piece that leaves the ship carries no stand-in, so it keeps its own trim.
 static func keep_detail(n: Node) -> void:
 	if n is GeometryInstance3D:

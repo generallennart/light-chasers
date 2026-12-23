@@ -72,6 +72,7 @@ static func start(arena: Node, s: Node) -> void:
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
 		arena._warn_team(by, "WRECK", line)
+	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.display_name(), "reactor blows in %d s, shut it down or lose it" % roundi(MELT))
 	# One too many: the oldest one nobody is aboard of breaks up.
 	var all: Array = arena.ships.values().filter(func(o): return o != s and is_wreck(o))
 	all.sort_custom(func(a, b): return float(a.get_meta("wreck_born", 0.0)) < float(b.get_meta("wreck_born", 0.0)))
@@ -242,9 +243,7 @@ static func scrap(arena: Node, s: Node) -> void:
 	for p in aboard(arena, s):
 		arena._kill(p, "wreck_blew")
 	arena._sync_crew.rpc(arena.crew)
-	arena._ship_death_fx.rpc(s.ship_id, s.global_position, s.radius)
-	if arena.economy:
-		arena.economy.on_ship_destroyed(s)
+	arena._ship_blows(s)
 	arena.get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(s):
 			s.queue_free())

@@ -129,7 +129,17 @@ func _host() -> void:
 		await _end("the client did not mend and take the wreck (%s)" % Hulk.take_line(s, theirs))
 		return
 	await _wait(2.0)
-	await _end("" if s.alive and s.team == theirs and arena.crew[foe].ship == id else "the taken wreck did not stay theirs")
+	if not (s.alive and s.team == theirs and arena.crew[foe].ship == id):
+		await _end("the taken wreck did not stay theirs")
+		return
+	# Step 3: without its reactor it falls into two pieces, the same for both.
+	s.global_position += Vector3(0, 900, 0)   # its blast took the ship next to it too
+	s.velocity = Vector3(6, 0, 3)
+	await _wait(0.5)
+	s._hurt(_reactor(s), 99999.0, arena)
+	s._check_destroyed(arena)
+	await _wait(9.0)
+	await _end("" if arena.scraps.size() == 2 else "no reactor left, but %d pieces" % arena.scraps.size())
 
 
 func _thrusters(s: Node) -> Array:
@@ -254,4 +264,33 @@ func _client() -> void:
 	if not await _until(func(): return w.alive and w.wreck < 0.0 and w._hulk == null and arena.crew[me].seat == "helm", Defs.CAPTURE_HOLD + 8.0):
 		await _end("the mended wreck is not a ship here (alive %s, clock %.1f, seat '%s')" % [w.alive, w.wreck, arena.crew[me].seat])
 		return
+	if not await _until(func(): return arena.scraps.size() == 2 and arena.scraps[0].t > 1.5, 12.0):
+		await _end("its two pieces are not here (%d)" % arena.scraps.size())
+		return
+	var off := _off_host()
+	# As somebody who joins now: nothing known, the ship long gone; ask.
+	for p in arena.scraps.duplicate():
+		Scrap.drop(arena, p)
+	await _wait(1.0)
+	arena.ask_scraps.rpc_id(1)
+	if not await _until(func(): return arena.scraps.size() == 2, 3.0):
+		await _end("a late joiner is not told of the pieces")
+		return
+	var late := _off_host()
+	print("CAPTURE pieces: %.2f m from where the host has them, told late %.2f m" % [off, late])
+	if off > 1.0 or late > 1.0:
+		await _end("the pieces are elsewhere than on the host")
+		return
 	await _end("")
+
+
+## Metres between a piece here and where the host has it (its wreck list).
+func _off_host() -> float:
+	var worst := 0.0
+	for p in arena.scraps:
+		var row = arena.economy.view.snap.get("wrecks", {}).get(p.wid) if arena.economy else null
+		if arena.economy and row == null:
+			return 999.0
+		if row:
+			worst = maxf(worst, p.at.distance_to(row[0]))
+	return worst

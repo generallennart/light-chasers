@@ -10,6 +10,7 @@ var econ: Node                     # Economy
 var snap: Dictionary = {}
 var _beam_nodes: Array = []
 var _wreck_nodes: Dictionary = {}  # id -> Node3D
+var _adopted: Dictionary = {}      # ids whose node Scrap moves
 var _rock_dull: StandardMaterial3D
 var _rock_mats: Dictionary = {}
 var _rocks_dressed := false
@@ -130,7 +131,8 @@ func _process(_delta: float) -> void:
 		return
 	_draw_beams()
 	for id in _wreck_nodes:
-		_wreck_nodes[id].rotate_y(0.02 * _delta)
+		if not _adopted.has(id):
+			_wreck_nodes[id].rotate_y(0.02 * _delta)
 
 
 # --- Mining beams ---------------------------------------------------------------
@@ -379,9 +381,18 @@ static func _scorched_metal() -> StandardMaterial3D:
 
 @rpc("authority", "call_local", "reliable")
 func wreck_removed(id: int) -> void:
+	if not econ.arena.scraps.is_empty():
+		Scrap.drop_wreck(econ.arena, id)
 	if _wreck_nodes.has(id):
 		_wreck_nodes[id].queue_free()
 		_wreck_nodes.erase(id)
+		_adopted.erase(id)
+
+
+## A piece of a dead ship (Scrap) is this wreck's picture.
+func adopt_wreck(id: int, node: Node3D) -> void:
+	_wreck_nodes[id] = node
+	_adopted[id] = true
 
 
 func wreck_value(id: int) -> float:

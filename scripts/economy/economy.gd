@@ -1242,16 +1242,17 @@ func ship_lost(s: Node) -> void:
 	parked.erase(s.ship_id)
 
 
-func on_ship_destroyed(s: Node) -> void:
+## Returns the wreck's id, -1 if nothing is left. draw = false: Scrap shows it.
+func on_ship_destroyed(s: Node, draw := true) -> int:
 	if s.get_meta("erased", false):
 		# Strange warhead: the ship became strange matter, nothing to salvage.
 		ship_lost(s)
-		return
+		return -1
 	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < BURN_WINDOW:
 		# G 2026-12-10: flying into a sun denies the resources. Hull and cargo
 		# burn up; nothing is left to salvage.
 		ship_lost(s)
-		return
+		return -1
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
 		if s.ghost[i] != 1 and EconDefs.AMMO.has(s.types[i]):
@@ -1261,13 +1262,52 @@ func on_ship_destroyed(s: Node) -> void:
 		if s.ghost[i] != 1:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
 	ship_lost(s)
-	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
+	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s, draw)
 	if builder_team(s) != s.team:
 		var part := {}
 		for m in cargo:
 			part[m] = float(cargo[m]) / maxf(float(pool[m]), 0.001)
 		wrecks[wid]["cargo_team"] = s.team
 		wrecks[wid]["cargo_part"] = part
+	return wid
+
+
+## A dead ship fell into two pieces (Scrap): wreck `wid` becomes the first,
+## the second is new (its id is returned). Each holds the material of its own
+## parts and half of everything else (reactor, cargo, rounds).
+func split_wreck(wid: int, s: Node, gs: Array) -> int:
+	var w: Dictionary = wrecks[wid]
+	var own := [{}, {}]
+	var size := [0.0, 0.0]
+	for k in 2:
+		var mid := Vector3.ZERO
+		for i in gs[k]:
+			EconDefs.add_to(own[k], EconDefs.part_cost(s.types[i]))
+			mid += s.cell_pos(i) / gs[k].size()
+		for i in gs[k]:
+			size[k] = maxf(size[k], s.cell_pos(i).distance_to(mid) + ShipScript.CELL)
+	var pools := [{}, {}]
+	var cargo := [{}, {}]
+	for m in w.pool:
+		var rest: float = maxf(0.0, float(w.pool[m]) - own[0].get(m, 0.0) - own[1].get(m, 0.0)) * 0.5
+		for k in 2:
+			var n: float = own[k].get(m, 0.0) + rest
+			if n <= 0.0:
+				continue
+			pools[k][m] = n
+			if w.get("cargo_part", {}).has(m):
+				cargo[k][m] = float(w.cargo_part[m]) * float(w.pool[m]) * 0.5 / n
+	var id := _next_wreck
+	_next_wreck += 1
+	wrecks[id] = w.duplicate()
+	for k in 2:
+		var x: Dictionary = wrecks[[wid, id][k]]
+		x.pool = pools[k]
+		x.radius = size[k]
+		x.value0 = EconDefs.value_of(pools[k])
+		if w.has("cargo_part"):
+			x["cargo_part"] = cargo[k]
+	return id
 
 
 ## Galaxy: put a rare find into the world (see finds.gd). find = {kind:
