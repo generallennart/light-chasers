@@ -516,7 +516,10 @@ func _why_off(i: int) -> String:
 		return "OFF"
 	if not _ship.hacks.is_empty() and ShipSystems.hacked(_ship, i):
 		return "HACKED"
-	return "NO PILOT" if not _ship.helm_manned else "NO CREW"
+	# A pilot flies; a gun has a gunner and a shield nobody (vision, 23 Dec):
+	# only the pilot's own station is short of a pilot. Why a crewless ship's
+	# other rooms stand still is on the pointing plate.
+	return "NO PILOT" if _ship.types[i] in Defs.BRAINS and not _ship.helm_manned else "NO CREW"
 
 
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
@@ -1304,7 +1307,7 @@ func _sys_lines(g: Dictionary) -> Array:
 				Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
 	if g.off > 0:
 		var cure: String = {"HACKED": "hacked, it comes back by itself",
-			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if g.why == "OFF" and not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
+			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if g.why != "HACKED" and not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
 		var rest: int = g.off - (g.zap if g.off_s > 0 else 0)
 		if g.off_s > 0:
 			out.append([off_plate(g.zap, n, g.off_s, g.off_by), WARN])

@@ -49,6 +49,19 @@ func _ready() -> void:
 					get_viewport().get_texture().get_image().save_png("%s/%s_%d_%d.png" % [dir, seat, size.x, gap])
 				if bad != "":
 					return _end("%s, %d x %d, %d m: %s" % [seat, size.x, size.y, gap, bad])
+	# A long INCOMING line, then a short one: the short one is centred again.
+	ctl._incoming.text = "INCOMING  1 Cannon M  3 Missile rack M  1 Cheap rockets  2 Laser S   0.9 s"
+	await _frames(2)
+	ctl._incoming.text = "INCOMING  1 Cannon M   0.9 s"
+	ctl._place_incoming()
+	var mid: float = ctl._incoming.position.x + ctl._incoming.size.x / 2.0
+	if absf(mid - ctl._incoming_rect.get_center().x) > 2.0:
+		return _end("INCOMING stands %d px beside its place" % (mid - ctl._incoming_rect.get_center().x))
+	# A pilot flies, a gun has a gunner: NO PILOT is only for the pilot's seat.
+	me.helm_manned = false
+	for i in me.types.size():
+		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS):
+			return _end("%s without a pilot reads %s" % [me.types[i], ctl.ship_bar._why_off(i)])
 	if _n.sign == 0 or _n.name == 0 or _n.big == 0:
 		return _end("saw %s" % _n)
 	print("OFF GUARD PASS (%d signs, %d names in the target windows, %d signs in the big view)" % [_n.sign, _n.name, _n.big])

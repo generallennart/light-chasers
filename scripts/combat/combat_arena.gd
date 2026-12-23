@@ -3733,7 +3733,11 @@ func _above_target(pos: Vector3) -> float:
 	var top := br.position.y
 	if Clarity.target_label_rect.end.y > br.position.y - 40.0 and Clarity.target_label_rect.end.y < br.get_center().y:
 		top = minf(top, Clarity.target_label_rect.position.y)
-	return maxf(0.0, at.y - maxf(top - 16.0, 40.0))
+	var y := maxf(top - 16.0, 40.0)
+	var inc: Rect2 = controller._incoming_rect
+	if inc.has_area() and y > inc.position.y - 14.0 and y < inc.end.y + 14.0:
+		y = maxf(inc.position.y - 18.0, 40.0)   # INCOMING stays readable
+	return maxf(0.0, at.y - y)
 
 
 func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0, min_px := 0.0) -> void:
@@ -5714,7 +5718,7 @@ func _take_screenshots(prefix: String) -> void:
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
 		for oa in OS.get_cmdline_user_args():
-			# --shot-off=target|own|both[:ion|emp|stunner]: a real hit of that
+			# --shot-off=target|own|both[:ion|emp|stunner]: a hit of that
 			# kind on every shot, 1.2 s before the picture.
 			if oa.begins_with("--shot-off="):
 				var ow := oa.trim_prefix("--shot-off=").split(":")
@@ -5739,9 +5743,18 @@ func _take_screenshots(prefix: String) -> void:
 						for ok in ov.types.size():
 							if ov.hp[ok] > 0.0 and ov.seat_of[ok] == str(crew[multiplayer.get_unique_id()].seat) and ov.seat_of[ok] != "":
 								at0 = ok   # your own station
-					if at0 >= 0:
+					if at0 >= 0 and ow.size() > 2:
+						# ":real" = a real shot of the other ship, 25 m out, through
+						# a shield that is down.
+						var by = ot if ov == om else om
+						ov.shield_arc_hp.fill(0.0)
+						ov._arc_delay.fill(2.0)
+						var goal: Vector3 = ov.global_transform * ov.cell_pos(at0)
+						var from: Vector3 = goal + ((by.global_position - goal).normalized() + ov.global_basis.y * 1.5).normalized() * 25.0
+						fire(by, wk, from, (goal - from).normalized() * float(Defs.WEAPONS[wk].speed) + ov.velocity, "gun1")
+					elif at0 >= 0:
 						ShipSystems.on_hull_hit(self, op, ov, at0)
-				await get_tree().create_timer(1.2).timeout
+				await get_tree().create_timer(2.0 if ow.size() > 2 else 1.2).timeout
 		if "--hits" in OS.get_cmdline_user_args() and i >= 4 and i <= 6:
 			# Dev (rooms-alive): three hits in a row on your ship (flash check).
 			var mh := multiplayer.get_unique_id()
