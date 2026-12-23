@@ -6,6 +6,9 @@ extends Node
 ##   godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate
 ##         --bots=1 --seed=4 --match-soak=60
 ##
+## --soak-hide=MIN: at that minute team 1 is beaten (no Outpost, two ships) and
+## hides far from everything with its Core aboard; does the match still end?
+##
 ## Prints "[soak] min N ..." lines and a final "[soak] END ..." line.
 
 var econ: Node
@@ -37,7 +40,49 @@ var _edge_max := 0.0
 var _edge_who := ""
 
 
+var _hide_at := -1.0
+
+
+func _beat_and_hide(rules: Node, t: float) -> void:
+	var g = arena.galaxy
+	var home: Node = rules.home_base(1)
+	var from: int = g.ship_system(home)
+	# A system that is nobody's home, at the spot farthest from every place
+	# ships come to.
+	var sys := from
+	for sy in g.data.systems:
+		if sy.homes.is_empty() and not g.no_entry(sy.id):
+			sys = sy.id
+	var spot := Vector3.ZERO
+	var best := -1.0
+	for k in 48:
+		var p: Vector3 = g.to_world(sys, Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 48.0) * GalaxyGen.radius_of(g.system(sys)) * (0.55 + 0.1 * (k % 4)))
+		var near := INF
+		for q in rules.bot_places(sys):
+			near = minf(near, p.distance_to(q))
+		if near > best:
+			best = near
+			spot = p
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if o.team == 1:
+			o.queue_free()
+			arena.ships.erase(id)
+	econ.prints = econ.prints.filter(func(j): return j.team != 1)
+	var a: int = arena.spawn_ship_at(1, "Needle", DesignLib.get_design("Needle"), spot, 0.0, sys)
+	arena.spawn_ship_at(1, "Mosquito", DesignLib.get_design("Mosquito"), spot + Vector3(200, 0, 0), 0.0, sys)
+	var c: Dictionary = rules.cores[1]
+	c.state = "carried"
+	c.carrier = a
+	c.base = 0
+	c.holder = -1
+	print("[soak] HIDE min %.1f: team 1 has no Outpost, two ships in system %d, %.0f km from any place, Core aboard" % [t / 60.0, sys, best / 1000.0])
+
+
 func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--soak-hide="):
+			_hide_at = float(arg.trim_prefix("--soak-hide="))
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
@@ -52,6 +97,9 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_cb and rules != null and rules.has_method("_armed_value"):
 		_next_cb = t + 1.0
 		_track_comebacks(rules, t)
+	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
+		_hide_at = -1.0
+		_beat_and_hide(rules, t)
 	if t >= _next_fc:
 		_next_fc = t + 1.0
 		_scan_fights(t)

@@ -237,6 +237,8 @@ func _ready() -> void:
 	if "--core-sounds" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_sounds()
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dark-shots=") and match_rules:
+			match_rules.run_dark_shots(a.trim_prefix("--dark-shots="))
 		if a.begins_with("--takeout-shots=") and match_rules:
 			match_rules.run_takeout_shots(a.trim_prefix("--takeout-shots="))
 	if "--core-hide-test" in OS.get_cmdline_user_args() and match_rules:

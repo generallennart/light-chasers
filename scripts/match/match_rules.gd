@@ -3174,6 +3174,39 @@ func run_takeout_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
+## --dark-shots=PREFIX (xvfb, player in team 0): your ships are gone and your
+## Outpost has no power: the clock as you wait, on foot and with the yard open.
+func run_dark_shots(prefix: String) -> void:
+	var shot := func(n: String) -> void:
+		await get_tree().create_timer(0.5).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, n])
+		print("dark shot: ", n, " ", dark_lines(0))
+	await get_tree().create_timer(3.0).timeout
+	var b := home_base(0)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if o.team == 0 and not is_base(o):
+			for i in o.types.size():
+				if Defs.family(o.types[i]) in ["reactor", "helm"]:
+					o.damage_module(i, 1.0e6, 0.0, arena)
+	for i in b.types.size():
+		if Defs.family(b.types[i]) == "reactor":
+			b.hp[i] = 0.0
+	await get_tree().create_timer(2.0).timeout
+	print("dark: ships left ", arena.ships.values().filter(func(o): return o.team == 0 and o.alive).map(func(o): return o.display_name()))
+	await shot.call("1_dead")
+	arena.request_seat.rpc_id(1, b.ship_id, "crew")
+	await get_tree().create_timer(4.0).timeout
+	await shot.call("2_on_foot")
+	var e := InputEventKey.new()
+	e.keycode = KEY_Y
+	e.physical_keycode = KEY_Y
+	e.pressed = true
+	Input.parse_input_event(e)
+	await shot.call("3_yard")
+	get_tree().quit(0)
+
+
 # --- Test: --core-test (G 2026-12-16: space never destroys a Core) -----------------
 # Run: --offline --spectate --core-test --seed=S --systems=7 --system-pick=TYPES
 #      [--core-need=plain,binary,cepheid,horizon,lone,devourer]
