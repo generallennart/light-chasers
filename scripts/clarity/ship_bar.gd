@@ -24,8 +24,9 @@ const CREW_W := 142.0
 const CREW_H := 38.0
 const BOT_H := 20.0
 const DRONE_H := 24.0
-const BAYS := ["drones", "drones_watch"]
-const DRONE_JOB := {"fire": "FIRE", "breach": "SEALING", "mend": "REPAIRING", "aim": "AIMING", "shoot": "SHOOTING"}
+const BAYS := ["drones", "drones_watch", "drones_guard", "drones_fight"]
+const FLYERS := ["drones_guard", "drones_fight"]
+const DRONE_JOB := {"fire": "FIRE", "breach": "SEALING", "mend": "REPAIRING", "aim": "AIMING", "shoot": "SHOOTING", "guard": "GUARDING", "fly": "FLYING"}
 const LINE_H := 18.0          # a crew chip of one line, when the bar runs out of room
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d8a0")
@@ -38,7 +39,7 @@ const BOT_CHIPS := 4
 const MINI := 31.0
 const GAP := 4.0
 ## Rows with a name: stations and what keeps the ship flying and alive.
-const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield", "helm_guns", "guns", "medbay", "drones", "drones_watch"]
+const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield", "helm_guns", "guns", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight"]
 const PAD := 6.0
 const HEAD_H := 15.0
 const REFRESH := 0.12
@@ -48,7 +49,7 @@ const BAD := Color("d55e00")
 const PALE := Color("fffbe8")
 const PLATE := Color(0.02, 0.03, 0.06, 0.84)
 const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield",
-	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "drones", "drones_watch", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
+	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
 ## Parts that are furniture or structure, not a system worth a chip.
 const SKIP := ["hull", "armor", "hatch", "extinguisher", "door", "wedge", "nose"]
 
@@ -516,8 +517,9 @@ func _collect() -> void:
 	if not foreign:
 		for i: int in s.house_drones:
 			var d: Dictionary = s.house_drones[i]
-			_drones.append({"bay": i, "kind": str(d.kind), "hp": clampf(float(d.hp) / float(BayDrones.HP[d.kind]), 0.0, 1.0), "where": Interior.room_here(s, d.at),
-				"tile": Interior.tile_of(d.at), "job": str(d.get("job", "")), "home": bool(d.get("home", false)), "off": not BayDrones.running(s, i)})
+			var out_ := OutDrones.is_out(d.kind)
+			_drones.append({"bay": i, "kind": str(d.kind), "hp": clampf(float(d.hp) / float(BayDrones.HP[d.kind]), 0.0, 1.0), "where": "OUTSIDE" if out_ else Interior.room_here(s, d.at),
+				"tile": null if out_ else Interior.tile_of(d.at), "job": str(d.get("job", "")), "home": bool(d.get("home", false)), "off": not BayDrones.running(s, i)})
 		_drones.sort_custom(func(a, b): return a.bay < b.bay)
 	# Bots at the seats nobody took: compact chips after the players.
 	_bots = []
@@ -1088,7 +1090,7 @@ func _hover() -> void:
 			tiles.append(t)
 	elif _hover_kind in ["drone", "drones"]:
 		for i in _drones.size():
-			if _hover_kind == "drones" or i == _hover_i:
+			if (_hover_kind == "drones" or i == _hover_i) and _drones[i].tile != null:
 				tiles.append(_drones[i].tile)
 	elif _hover_kind == "bots":
 		for e in _bots:
@@ -1264,7 +1266,7 @@ func _draw_drone(r: Rect2, d: Dictionary, hot: bool, pulse: float) -> void:
 		draw_rect(r, Color(1, 1, 1, 0.3), false, 1.0)
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
-	_body(Rect2(r.position + Vector2(6.0, 2.0), Vector2(15.0, 16.0)), Color(0.6, 0.6, 0.65) if d.off else OK)
+	_body(Rect2(r.position + Vector2(6.0, 2.0), Vector2(15.0, 16.0)), Color(0.6, 0.6, 0.65) if d.off else OK, OutDrones.is_out(d.kind))
 	var hr := Rect2(r.position + Vector2(4.0, 19.5), Vector2(19.0, 2.5))
 	draw_rect(hr.grow(0.5), Color(0, 0, 0, 0.9))
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x * d.hp, hr.size.y)), _ramp(d.hp))
@@ -1290,25 +1292,33 @@ func _draw_drones(r: Rect2, hot: bool, pulse: float) -> void:
 
 ## The bodies on a bay's racks, right end at x: one small drone each, an
 ## empty square for each that is missing. Several bays: one and a number.
-func _draw_bodies(x: float, y: float, b: Dictionary) -> float:
+func _draw_bodies(x: float, y: float, b: Dictionary, flies := false) -> float:
 	if b.n > 1:
 		var n := "x %d" % b.left
 		var nw := ThemeDB.fallback_font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		_txt(Vector2(x - nw, y + 9.0), n, 10, Color.WHITE)
-		_body(Rect2(x - nw - 11.0, y, 8.0, 9.0))
+		_body(Rect2(x - nw - 11.0, y, 8.0, 9.0), OK, flies)
 		return x - nw - 11.0
 	for k in BayDrones.BODIES:
 		var r := Rect2(x - 11.0 * (BayDrones.BODIES - k) + 2.0, y, 8.0, 9.0)
 		if k < b.left:
-			_body(r)
+			_body(r, OK, flies)
 		else:
 			draw_rect(Rect2(r.position + Vector2(0.5, 1.0), Vector2(7.0, 7.0)), Color(1, 1, 1, 0.5), false, 1.0)
 	return x - 11.0 * BayDrones.BODIES
 
 
-## A drone, drawn for 8 x 9 px: square head with one round eye, two legs.
-func _body(r: Rect2, col := OK) -> void:
+## A drone, drawn for 8 x 9 px: square head with one round eye, two legs; one
+## that flies outside has two swept wings instead.
+func _body(r: Rect2, col := OK, flies := false) -> void:
 	var k := r.size.x / 8.0
+	if flies:
+		var o := r.position
+		draw_rect(Rect2(o + Vector2(2.0, 0.5) * k, Vector2(4.0, 6.0) * k), col)
+		draw_circle(o + Vector2(4.0, 3.0) * k, 1.3 * k, Color(0.05, 0.07, 0.11))
+		draw_colored_polygon(PackedVector2Array([o + Vector2(2.0, 2.5) * k, o + Vector2(2.0, 6.0) * k, o + Vector2(-0.6, 8.8) * k]), col)
+		draw_colored_polygon(PackedVector2Array([o + Vector2(6.0, 2.5) * k, o + Vector2(6.0, 6.0) * k, o + Vector2(8.6, 8.8) * k]), col)
+		return
 	draw_rect(Rect2(r.position, Vector2(8.0, 6.0) * k), col)
 	draw_circle(r.position + Vector2(4.0, 3.0) * k, 1.5 * k, Color(0.05, 0.07, 0.11))
 	draw_line(r.position + Vector2(2.2, 6.0) * k, r.position + Vector2(0.6, 9.0) * k, col, 1.5 * k)
@@ -1507,7 +1517,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if g.has("bay") and st != 5:
 		var need := 26.0 if g.bay.n > 1 else 11.0 * BayDrones.BODIES
 		if hx + need <= line2_right:
-			bays_drawn[g.key] = [bay_word(g.bay) if g.word == "" else str(g.word), hx - 4.0, _draw_bodies(line2_right, py, g.bay)]
+			bays_drawn[g.key] = [bay_word(g.bay) if g.word == "" else str(g.word), hx - 4.0, _draw_bodies(line2_right, py, g.bay, g.key in FLYERS)]
 	if g.has("line"):
 		var sw := station_words(g.line, g.clone)
 		var sww := f.get_string_size(sw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
@@ -1999,17 +2009,28 @@ func _bay_lines(g: Dictionary) -> Array:
 
 
 func _drone_lines(d: Dictionary) -> Array:
-	var out := [["In the %s" % d.where if d.where != "" else "Aboard", Color(1, 1, 1, 0.85)]]
+	var flies := OutDrones.is_out(d.kind)
+	var out := [["Outside your ship" if flies else "In the %s" % d.where if d.where != "" else "Aboard", Color(1, 1, 1, 0.85)]]
 	if d.off:
 		out.append(["Stands still: %s" % BayDrones._off(_ship, d.bay) if _ship.hp[d.bay] > 0.0 else "Stands still: its bay is BROKEN", WARN])
 	elif d.home and not DRONE_JOB.has(d.job):
 		out.append(["On its way back to its bay", Color(1, 1, 1, 0.85)])
+	elif d.kind == "fight":
+		out.append([_sentence(OutDrones.line(arena, _ship)), PALE])
+	elif d.kind == "guard":
+		out.append([{"guard": "Flies to the side a missile or pod comes from", "shoot": "Shoots at a missile, pod or drone"}.get(d.job, "Circles your ship, shoots down missiles and pods"), PALE if d.job != "" else Color(1, 1, 1, 0.85)])
 	elif DRONE_JOB.has(d.job):
 		out.append([{"fire": "Puts out a fire", "breach": "Seals a hull breach", "mend": "Repairs a part", "aim": "Takes aim at a boarder", "shoot": "Shoots at a boarder"}[d.job], PALE])
 	else:
 		out.append(["Mends on its own: fire, then breaches, then parts" if d.kind == "mend" else "Walks to boarders on its own and shoots them", Color(1, 1, 1, 0.85)])
 	out.append(["Health %d %%" % roundi(d.hp * 100.0), OK if d.hp >= 0.6 else (Clarity.WORN if d.hp >= 0.4 else BAD.lightened(0.3))])
 	return out
+
+
+## "FIGHTING DRONE: flies to X" -> "Flies to X".
+func _sentence(line: String) -> String:
+	var t := line.get_slice(": ", 1)
+	return t.left(1).to_upper() + t.substr(1)
 
 
 func _crew_lines(e: Dictionary) -> Array:

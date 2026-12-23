@@ -826,7 +826,7 @@ static func module_label(type: String) -> String:
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
 		"charge": "CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
-		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY"}.get(type, type.to_upper())
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------

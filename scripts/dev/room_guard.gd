@@ -443,6 +443,16 @@ func _drones() -> String:
 				if bar.position.y + (bar._rects[i][0] as Rect2).end.y * bar._scale > _size.y:
 					bad = "a chip leaves the window: %s" % [bar._rects[i]]
 		if bad == "":
+			_me.types[a] = "drones_guard"
+			_me.house_drones = {a: {"kind": "guard", "hp": 25.0, "at": Vector3(0, 6, 0), "yaw": 0.0, "job": "guard"}}
+			await _wait(0.4)
+			await _snap("drones_fly")
+			if bar.drones_drawn.is_empty() or bar.drones_drawn[0][0] != "GUARDING · OUTSIDE" or not bar.bays_drawn.has("drones_guard"):
+				bad = "a guard drone flies, the bar shows %s, %s" % [bar.drones_drawn, bar.bays_drawn]
+			_me.types[a] = "drones"
+			_me.house_drones = mend.call({"job": "mend"})
+			await _wait(0.4)
+		if bad == "":
 			for t: Array in [["drone:0", "drone"], ["crew:1", "race"]]:
 				bar._fake = t[0]
 				await _wait(0.3)

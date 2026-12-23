@@ -35,7 +35,7 @@ const CATEGORIES := [
 	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
-	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
+	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "drones_guard", "drones_fight", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
@@ -63,7 +63,7 @@ const BEST_FOR := {
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
 	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "blows up, you too", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
-	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "scanner": "sees farther", "deep_scanner": "sees much farther",
+	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "drones_guard": "stops missiles", "drones_fight": "attacks ships", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
 	"refinery": "refines cargo", "fabricator": "rare matter to gear", "dock": "rearm and repair", "yard": "prints ships",
 }
@@ -229,6 +229,8 @@ const PART_HELP := {
 	"ward": "Stops one fire or breach bomb every 12 s.",
 	"drones": "Puts out fires, then closes breaches, then mends parts, half as fast as a person. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_watch": "Walks to boarders and shoots them. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
+	"drones_guard": "Flies round your ship and shoots down missiles, bombs, pods and drones. Not lasers or shells. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
+	"drones_fight": "Flies up to 600 m to the ship you locked, or to the nearest one that shot at you, and fires a Laser S volley every 9 s. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
 	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
@@ -3962,8 +3964,8 @@ func _set_tool(t: String) -> void:
 		help = ""
 	elif get_viewport().get_visible_rect().size.y < 850.0:
 		help = help.get_slice(". ", 0).trim_suffix(".") + "."
-	if DroneReach.kind(t) != "":   # the whole help, and what beats it
-		help = Keybinds.fmt(PART_HELP[t]) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[DroneReach.kind(t)]]
+	if Defs.MODULES.get(t, {}).has("bay"):   # the whole help, and what beats it
+		help = Keybinds.fmt(PART_HELP[t]) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[Defs.MODULES[t].bay]]
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
 	_tool_icon.visible = true
 	_tool_icon.texture = _icons.get(t)

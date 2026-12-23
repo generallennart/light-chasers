@@ -81,7 +81,7 @@ func _ready() -> void:
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-")):
-		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones", "drones_watch"])
+		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones_fight"] if "--drone-fight" in OS.get_cmdline_user_args() else ["drones_guard", "drones_fight"] if "--drone-out" in OS.get_cmdline_user_args() else ["drones", "drones_watch"])
 	Smooth.enable(self, not "--no-smooth" in OS.get_cmdline_user_args())
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--motion-log")):
 		var ml: Node = load("res://scripts/dev/motion_log.gd").new()
@@ -1566,7 +1566,7 @@ func shoot_bay_drone(ship_id: int, bay: int) -> void:
 	var c = crew.get(peer)
 	var s = ships.get(ship_id)
 	if c == null or s == null or c.walk != ship_id or s.team == c.team or not avatar_pos.has(peer) \
-			or c.get("dead", 0.0) > 0.0 or not s.house_drones.has(bay) or _time < _pistol_cd.get(peer, 0.0):
+			or c.get("dead", 0.0) > 0.0 or not s.house_drones.has(bay) or OutDrones.is_out(s.house_drones[bay].kind) or _time < _pistol_cd.get(peer, 0.0):
 		return
 	var me: Vector3 = avatar_pos[peer][1]
 	var at: Vector3 = s.house_drones[bay].at
@@ -1587,7 +1587,9 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 	var s = ships.get(ship_id)
-	if s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
+	if s != null and at.length() > s.radius and DisplayServer.get_name() != "headless":
+		ArtFx.sparks(self, s.global_transform * at, 60, 9.0, 0.8)   # one that flew outside
+	elif s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
 		ArtFx.sparks(self, s.interior.global_transform * (at + Vector3(0, 0.1, 0)), 14, 2.2, 0.45)   # the body itself falls apart (WalkerArt.fall_apart)
 
 
@@ -3468,6 +3470,7 @@ func _update_avatars() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	for id in ships:
+		OutDrones.look(ships[id])
 		if ships[id].interior and ships[id].interior.is_inside_tree():
 			BayDrones.look(ships[id])
 	for peer in _avatars.keys():
@@ -4493,6 +4496,8 @@ func _step_projectiles(delta: float) -> void:
 				sim_rock_hits += 1
 				hit = true
 				break
+		if not hit:
+			hit = OutDrones.shot_meets(self, p, from, to)
 		for sid in ships:
 			if hit:
 				break
@@ -4781,12 +4786,13 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
 ## Flak (pd_l) bursts there and hurts everything within pd_burst metres.
 ## Returns the cooldown it needs, or 0.0 if it found nothing to shoot.
-func point_defense(ship: Node, module: int) -> float:
+## `spot`: where it fires from, for a guard drone that flies (OutDrones).
+func point_defense(ship: Node, module: int, spot = null) -> float:
 	var d: Dictionary = Defs.MODULES[ship.types[module]]
 	var rng: float = d.get("pd_range", Defs.PD_RANGE)
 	var dmg: float = d.get("pd_damage", Defs.PD_DAMAGE)
 	var burst: float = d.get("pd_burst", 0.0)
-	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
+	var origin: Vector3 = ship.global_transform * ship.cell_pos(module) if spot == null else spot
 	var best := INF
 	var at := Vector3.ZERO
 	for id in _projectiles:
@@ -4813,8 +4819,20 @@ func point_defense(ship: Node, module: int) -> float:
 				best = dd
 				at = ev.pos
 				suit = peer
+	var drone := []
+	for e in OutDrones.foes(self, ship):
+		var there := OutDrones.world(e[0], e[0].house_drones[e[1]])
+		if origin.distance_to(there) < minf(rng, best):
+			best = origin.distance_to(there)
+			at = there
+			drone = e
+			suit = -1
 	if best == INF:
 		return 0.0
+	if not drone.is_empty():
+		BayDrones.hurt(self, drone[0], drone[1], dmg, 0)
+		_tracer_fx.rpc(origin, at, spot != null)
+		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	var reach := maxf(burst, 0.5)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
@@ -4822,6 +4840,8 @@ func point_defense(ship: Node, module: int) -> float:
 			p.hp -= dmg
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
+				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
+					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
 		if pod.team != ship.team and _shot_in(pod, ship) and pod.pos.distance_to(at) <= reach:
@@ -4829,7 +4849,7 @@ func point_defense(ship: Node, module: int) -> float:
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
 		eva_dies(suit, "outside_hit")
-	_tracer_fx.rpc(origin, at)
+	_tracer_fx.rpc(origin, at, spot != null)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
 
@@ -5166,6 +5186,7 @@ func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship :
 
 ## Hit markers: the crew of the ship that fired learns what their shot hit.
 func _tell_shooters(owner_ship: int, target_ship: int, kind: int) -> void:
+	OutDrones.shot_at(self, target_ship, owner_ship)
 	for peer in crew:
 		if crew[peer].ship == owner_ship:
 			if peer == multiplayer.get_unique_id():
@@ -6002,8 +6023,10 @@ func _rumble_near(pos: Vector3, size: float) -> void:
 
 
 @rpc("authority", "call_local", "unreliable")
-func _tracer_fx(a: Vector3, b: Vector3) -> void:
+func _tracer_fx(a: Vector3, b: Vector3, from_drone := false) -> void:
 	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
+	if from_drone:   # small and out by itself: without a line nobody sees who shot
+		OutDrones.streak(_fx_root, a, b)
 
 
 func _flash(pos: Vector3, color: Color, size: float, time: float, spikes := 0.0) -> void:
