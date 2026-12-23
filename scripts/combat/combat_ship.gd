@@ -2069,6 +2069,8 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	var overkill := maxf(0.0, amount - hp[i])
 	if v <= 0.0 and has_meta("tutorial_safe") and Defs.family(types[i]) in ["reactor", "helm", "bridge", "command"]:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
+	elif v <= 0.0 and has_meta("tutorial_guns") and Defs.family(types[i]) == "laser":
+		v = 1.0   # the lesson's only gun: a lucky hit broke it and its charge started over
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
