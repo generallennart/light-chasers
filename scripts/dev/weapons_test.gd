@@ -121,7 +121,7 @@ func _run() -> void:
 	_check(ok, "bigger guns are better per value, cheap ones a bit worse")
 	var hidden := 0
 	for t in Defs.MODULES:
-		if Defs.MODULES[t].get("hidden", false):
+		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
 	_check(hidden == 18 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "18 later parts hidden (tractor back in), prototype parts shown")
 
@@ -497,6 +497,18 @@ func _run() -> void:
 	_check(not sw.alive and sw.get_meta("erased", false), "a strange warhead erases the ship it reaches")
 	_check(arena.strange_clouds.size() == clouds0 + 1, "and leaves a strangelet cloud")
 	arena.strange_clouds.clear()
+	# The zone hurts nobody before its dust can be seen.
+	var near := _spawn(0, "Ranger", Vector3(0, 400, 500), 0.0)
+	await _frames(2)
+	var sum := func() -> float: return _hp(near) + Array(near.shield_arc_hp).reduce(func(m, x): return m + x, 0.0)
+	arena.add_strange_cloud(near.global_position + Vector3(0, 0, -60), int(near.system))
+	var s0: float = sum.call()
+	arena._step_strange_clouds(5.0)
+	_check(is_equal_approx(sum.call(), s0) and arena.STRANGE_SEEN > 1.0, "the strange zone is harmless until its dust shows (%.2f s)" % arena.STRANGE_SEEN)
+	arena.strange_clouds[-1].from = 0.0
+	arena._step_strange_clouds(5.0)
+	_check(sum.call() < s0, "then it eats at shield or hull")
+	arena.strange_clouds.clear()
 	_check(Defs.WEAPONS.strange_warhead.hp > 0.0 and DesignLib.is_weapon("strange_launcher"), "the warhead can be shot down and is a real weapon part")
 
 	# --- Control room (G answer 8): links unmanned guns and mining lasers.
@@ -570,6 +582,14 @@ static func arc_report(arena_node: Node) -> void:
 		arena_node._next_ship_id += 1
 		arena_node._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": d, "slot": 0, "pos": base, "yaw": 0.0})
 		var s = arena_node.ships[id]
+		# Every preset can get out of a jet's path in the time the
+		# warning gives it (SweepWarn; vision 23 Dec).
+		var pw: Array = SweepWarn.power(s)
+		var sweep_s := SweepWarn.time_out(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1])
+		if "--sweep-report" in OS.get_cmdline_user_args():
+			print("SWEEP %-16s out in %5.1f s, push %5.1f m/s2, turn %.2f rad/s" % [name, sweep_s, pw[0], pw[1].x])
+		if sweep_s + SweepWarn.REACT > SweepWarn.WARN_MAX and s.has_family("thruster"):
+			problems.append("ERROR needs %.0f s to leave a sweeping beam's path" % sweep_s)
 		var n := 0
 		var cover_sum := 0.0
 		for i in s.types.size():
@@ -841,6 +861,16 @@ func _crew_note_check() -> void:
 	var note: String = l.offline_note("helm")
 	print("  Lancer alone: %s (%d/%d CP)" % [note, l.cp_needed(), l.cp_supply()])
 	_check(note.begins_with("OFF: Rockets S needs 1 more crew aboard (Command Points)"), "a crewed preset flown alone says one more crew turns the rest on")
+	# An ion hit is never told as a lack of crew (hazard tour, 23 Dec 2026).
+	var r = arena.ships.values().filter(func(x): return x != l and x.alive and x.offline_summary() == "")
+	if not r.is_empty():
+		var zi: int = range(r[0].types.size()).filter(func(i): return ShipSystems.can_be_off(r[0], i))[0]
+		ShipSystems.ion(r[0], zi, 3.0)
+		var zn: String = r[0].offline_note("helm")
+		print("  ion hit: " + zn)
+		_check(zn.begins_with("OFF 3 s: ") and not "Command" in zn, "an ion hit part reads OFF with its seconds, not a lack of Command Points")
+	else:
+		_check(false, "a ship with everything running for the ion hit line")
 	print("  pick note: " + DesignLib.solo_note("Lancer"))
 	_check(DesignLib.solo_note("Lancer").contains("Rockets S") and DesignLib.solo_note("Sparrow") == "", "a crewed pick says what stays off flown alone; a solo ship says nothing")
 	l.alive = false

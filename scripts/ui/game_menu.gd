@@ -47,6 +47,8 @@ func _ready() -> void:
 		if b[0] == "At a glance":
 			_glance_btn = btn
 	_panel.visible = false
+	if TestFlight.on():
+		TestFlight.way_back(self)
 	add_child(_panel)
 	_build_list(sb)
 	for a in OS.get_cmdline_user_args():
@@ -183,10 +185,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo or k.keycode != KEY_ESCAPE:
 		return
-	if GlanceSheet.any_open(get_tree()):
-		return   # the sheet closes on Esc itself
+	if GlanceSheet.any_open(get_tree()) or MatchBuilder.showing():
+		return   # the sheet (or the builder) closes on Esc itself
 	get_viewport().set_input_as_handled()
-	if _list.visible:
+	if TestFlight.on():   # out of the builder: Esc is the way back into it
+		_leave()
+	elif _list.visible:
 		_list.visible = false
 		_panel.visible = true
 	elif _races != null and is_instance_valid(_races):
@@ -251,7 +255,7 @@ func open_races() -> void:
 
 func _leave() -> void:
 	get_tree().root.get_node("Net").leave()
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	get_tree().change_scene_to_file(TestFlight.BUILDER if TestFlight.on() else "res://scenes/main_menu.tscn")
 
 
 ## Host, Skirmish on a network: ships players offered for their team (cold

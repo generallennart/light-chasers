@@ -10,6 +10,7 @@ extends Node
 ## [--drone-boarder]: you, blue, aboard a red ship (--enemy-ship=Vanguard) before
 ## its watch drone: standing, then taking aim.
 ## [--drone-rack]: the bays' racks with three bodies to none, and off.
+## [--drone-fix]: a bot leaves its burning, then its holed station (BotFix).
 ## [--drone-bodies]: only the bodies, posed round you in a lit and a dark room.
 
 var arena: Node
@@ -111,6 +112,10 @@ func _go() -> void:
 			await _stand(s, mid + Vector3(1.25, 0, 0.5), mid)
 			await _wait(0.6)
 			await _still("rack_%s_side" % type)
+		get_tree().quit()
+		return
+	if "--drone-fix" in OS.get_cmdline_user_args():
+		await _fix(s)
 		get_tree().quit()
 		return
 	if "--drone-boarder" in OS.get_cmdline_user_args():
@@ -231,6 +236,42 @@ func _boarder(s: Node) -> void:
 	await _wait(0.8)
 	await _still("boarder_aim")
 	print("[drone] job ", s.house_drones[watch].job, " teams you ", arena.crew[1].team, " ship ", s.team)
+
+
+func _fix(s: Node) -> void:
+	arena.crew.erase(9600)
+	s.set_meta("lab_crew", "hostile")
+	var t := ShipInterior.seat_tile(s, "helm")
+	var mid := ShipInterior.tile_center(t)
+	var from := ShipInterior.open_spot(s, t, mid + Vector3(2.4, 0, 1.2))
+	# The far end of the same room.
+	var room := [t]
+	for q: Vector3i in room:
+		for d: Vector3i in ShipInterior.FLAT:
+			if not q + d in room and ShipInterior.walkable(s, q + d) and ShipInterior.edge_open(s, q, q + d) and Vector3(q + d - t).length() < 3.0:
+				room.append(q + d)
+	var hole: Vector3i = room[-1]
+	print("[drone] room ", room)
+	await _stand(s, from, mid)
+	await _wait(1.0)
+	await _still("fix_seat")
+	for harm in ["fire", "hole"]:
+		if harm == "fire":
+			s.fires = {t: 1.0}
+		else:
+			s.breaches = {hole: 0.0}
+			await _stand(s, ShipInterior.open_spot(s, room[2], ShipInterior.tile_center(room[2]) + Vector3(-0.6, 0, 0.5)), ShipInterior.tile_center(hole) + Vector3(0, 0, -1))
+			for k in s.air:
+				s.air[k] = 30.0
+		for k in 4:
+			await _wait(1.0)
+			await _still("fix_%s_%d" % [harm, k])
+			print("[drone] ", s.bot_out, " hp ", arena._drone_hp, " home ", t, " hole ", hole, " ", s.breaches, " air ", s.air.get(t), " ", Hazards.breath(s, t))
+			for m in s.interior._machines:
+				if m != null and m.seat == "helm" and m.get("drone") != null and (m.drone as Node3D).visible:
+					print("[drone] figure at ", s.interior.global_transform.affine_inverse() * (m.drone as Node3D).global_position)
+		await _wait(5.0)
+	await _still("fix_back")
 
 
 ## Rows: ours and the enemy's; the mending drone at work, the watch drone from

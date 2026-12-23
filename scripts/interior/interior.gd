@@ -1811,7 +1811,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type).get_slice("\n", 0) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 station", "gun2": "GUNNER 2 station", "gun3": "GUNNER 3 station", "gun4": "GUNNER 4 station"}.get(seat, "") if seat != "" else "")
 	if type in Defs.BRAINS:
-		label.text = module_label(type).get_slice("\n", 0) + "\nfly the ship here"
+		label.text = module_label(type).get_slice("\n", 0) + ("\nman the base here" if ship.design.get("base", false) else "\nfly the ship here")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 34
 	label.pixel_size = 0.006
@@ -2509,6 +2509,24 @@ func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
 	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
+## A bot that left its station (BotFix) is where it walks, not in its chair.
+func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
+	var o = ship.bot_out.get(m.seat)
+	if o == null:
+		if m.has("chair"):
+			dr.transform = m.chair
+			m.erase("chair")
+		return
+	if not i in tiles(ship).get(seat_tile(ship, m.seat), []):
+		dr.visible = false   # one body, not one at each of its guns
+	var up: Vector3 = global_transform * ((o.at as Vector3) + Vector3(0, 0.58, 0))
+	if not m.has("chair"):
+		m["chair"] = dr.transform
+		dr.global_position = up
+	dr.global_position = dr.global_position.lerp(up, 0.25)
+	dr.rotation.y = lerp_angle(dr.rotation.y, float(o.yaw), 0.2)
+
+
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
 ## where bots man empty seats; hidden when nobody mans it.
 func _update_sitter(m: Dictionary, i: int) -> void:
@@ -2537,6 +2555,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if dr != null:
 		dr.visible = (who == "DRONE" or husk) and detail >= 2
 		m["drone_live"] = who == "DRONE"
+		_bot_on_feet(m, dr, i)
 		if dr.visible:
 			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
@@ -4046,18 +4065,12 @@ func _hatch_mat() -> StandardMaterial3D:
 
 var _door_heard: Dictionary = {}     # door -> last state we played a sound for
 var _bolt_heard := {}   # door -> bolted, as last heard
-var _hum: AudioStreamPlayer3D = null
 
 
 func _update_doors() -> void:
 	# Ship sounds only while someone looks inside: doors (FTL whoosh-clunk)
 	# and the machine-room hum of the ship around you.
 	var heard := visible and is_visible_in_tree()
-	if heard and _hum == null:
-		_hum = Sfx.loop("interior_hum_loop", self)
-	elif not heard and _hum != null:
-		_hum.queue_free()
-		_hum = null
 	for k in _door_nodes:
 		var door: Node3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)

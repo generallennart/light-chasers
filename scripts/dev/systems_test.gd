@@ -81,7 +81,18 @@ func _p(weapon: String, owner: Node, seat := "gun1") -> Dictionary:
 	return {"weapon": weapon, "owner": owner.ship_id, "team": owner.team, "seat": seat}
 
 
+## Every gun has a look of its own in flight and at the hit (vision, 23 Dec):
+## none may quietly pass as a laser.
+func _looks_guard() -> void:
+	for w: String in Defs.WEAPONS:
+		var owed: bool = w in ShotLook.LOOK_OWED
+		_check(ShotLook.borrowed(w) == owed, "%s: %s" % [w, "still owed a look" if owed else "has its own look in flight"])
+		if not owed and not Defs.WEAPONS[w].has("kind") and not "laser" in w:
+			_check(ArtFx.weapon_class(w)[0] != "laser", w + ": does not hit like a laser")
+
+
 func _run() -> void:
+	_looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
 	var a = pr[0]
@@ -116,6 +127,16 @@ func _run() -> void:
 		if b.ion_t[i] > 0.0:
 			off += 1
 	_check(off >= 3 and b.fuel < fuel, "EMP on hull switches %d parts off and drains banks" % off)
+	# What the HUD says of it, on every peer: seconds, cause, the word after the hit.
+	await _frames(2)
+	var secs0 := ShipSystems.off_secs(b, r)
+	b.ion_t.fill(0.0)
+	b.ion_emp.fill(0)
+	b._unpack_ion()   # what a client makes of the synced bytes
+	_check(secs0 >= 3 and absi(ShipSystems.off_secs(b, r) - secs0) <= 1 and ShipSystems.off_cause(b, r) == "EMP", "every peer reads OFF %d s and the cause EMP" % secs0)
+	var word := ShipSystems.off_words(b, range(b.types.size()))
+	_check(word == "SYSTEMS OFF", "the word after an EMP: " + word)
+	_check(b.offline_note("helm").begins_with("OFF ") and not "Hull" in b.offline_note("helm"), "the crew's line: " + b.offline_note("helm"))
 	# --- Stunner: stations lose control.
 	var h := -1
 	for i in b.types.size():
@@ -124,6 +145,52 @@ func _run() -> void:
 			break
 	ShipSystems.on_hull_hit(arena, _p("stunner", a), b, h)
 	_check(ShipSystems.stunned(b, "helm"), "stun EMP stuns the pilot")
+	await _frames(2)
+	var was: float = b.stun.helm
+	b.stun = {}
+	ShipSystems.unpack_stun(b)   # what a client makes of the synced bytes
+	_check(absf(float(b.stun.get("helm", 0.0)) - was) < 0.2, "every peer sees the pilot's stun seconds (%.1f)" % was)
+	await _stun_people(a, b, h)
+
+	# --- Bots aim these by purpose (BotAim), never at random.
+	pr = await _pair("Ionizer", "Redoubt")
+	a = pr[0]
+	b = pr[1]
+	var fam := func(m: int) -> String: return Defs.family(b.types[m]) if m >= 0 else "none"
+	var ask := func(w: String) -> int: return BotAim._choose(a, w, BotAim.effect(w), b, arena)
+	_check(fam.call(ask.call("ion")) == "shield" and fam.call(ask.call("emp")) == "shield", "bots: ion and EMP go for a standing shield's generator")
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	await _frames(2)
+	var first: int = ask.call("ion")
+	_check(fam.call(first) in BotAim.GUNS, "bots: shield down, ion goes for a gun (%s)" % fam.call(first))
+	b.ion_t[first] = 5.0
+	_check(ask.call("ion") != first, "bots: never at a part that is off already")
+	b.set_meta("bot_flee", true)
+	_check(fam.call(ask.call("emp")) in BotAim.ENGINES, "bots: a runner's engines first")
+	b.set_meta("bot_flee", false)
+	_check(fam.call(ask.call("firebomb")) == "reactor", "bots: fire bombs at the reactor")
+	_check(fam.call(ask.call("breachbomb")) in BotAim.HELM, "bots: breach bombs at the helm")
+	# The stun EMP of a ship that can board waits for the boarding.
+	pr = await _pair("Needle", "Ranger")
+	a = pr[0]
+	b = pr[1]
+	a.pod_loaded = false
+	_check(BotAim.holds(a, "stunner", b, arena) and not BotAim.holds(a, "emp", b, arena), "bots: stun EMP held until a boarding")
+	a.pod_loaded = true
+	_check(not BotAim.holds(a, "stunner", b, arena), "bots: stun EMP fired when a pod is ready")
+	# Guns that break nothing: leave alone, stay beside a friend.
+	pr = await _pair("Sparrow", "Ranger")
+	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
+	for i in a.types.size():
+		if a.types[i] == "laser_lite":
+			a.hp[i] = 0.0
+	await _frames(2)
+	b = pr[1]
+	_check(BotAim.breaks_nothing(a) and BotAim.has_friend(a, arena) and BotBrain.firepower(a) > 0.0, "bots: an ion ship counts as armed beside a friend")
+	pr[0].alive = false
+	_check(not BotAim.has_friend(a, arena) and BotBrain._wants_flee(a, b, 200.0, arena), "bots: an ion ship left alone leaves")
 
 	# --- Halberd: sweeps several parts on an unshielded ship.
 	pr = await _pair("Halberdier", "Vanguard", 80.0)
@@ -330,6 +397,10 @@ func _run() -> void:
 	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "bomb ward stops a fire bomb")
 	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "the second ward stops the next one")
 	_check(not ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "a third bomb gets through while wards recharge")
+	await _frames(30)
+	b._unpack_charges()   # as a client does
+	var left: float = ShipSystems.ward_left(b, b.types.find("ward"))
+	_check(left > Defs.WARD_RECHARGE - 2.0 and left < Defs.WARD_RECHARGE, "every peer sees the ward come back in %.1f s" % left)
 	_check(not ShipSystems.ward_blocks(arena, _p("cannon", a, "helm"), b, hm), "wards ignore normal shots")
 
 	# --- Jump drive: Space charges, the ship jumps.
@@ -495,3 +566,39 @@ func _guard_drone() -> void:
 		if a.house_drones.has(bay):
 			BayDrones.step(arena, a, 0.05)
 	_check(not a.house_drones.has(bay) and BayDrones.bodies(a, bay) == BayDrones.BODIES - 1, "called back, it lands on its rack")
+
+
+## The stun hits the person, not the seat (vision 23 Dec): it can't be shaken
+## off by standing up, a person on foot freezes, a free seat stuns nobody.
+func _stun_people(a: Node, b: Node, h: int) -> void:
+	var put := func(peer: int, team: int, seat: String, walk: int):
+		arena.crew[peer] = {"team": team, "ship": b.ship_id if seat != "" else 0, "seat": seat, "walk": walk, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var near := Interior.tile_center(Interior.seat_tile(b, "helm"))
+	var had: Dictionary = arena.crew.duplicate(true)
+	put.call(1, b.team, "helm", 0)
+	put.call(77, a.team, "", b.ship_id)   # a boarder beside the pilot
+	put.call(78, b.team, "", b.ship_id)   # a mate far off
+	arena.avatar_pos[77] = [b.ship_id, near, 0.0]
+	arena.avatar_pos[78] = [b.ship_id, near + Vector3(0, 0, 40.0), 0.0]
+	ShipSystems.on_hull_hit(arena, _p("stunner", a), b, h)
+	_check(arena.person_stun(1) > 0.0, "stun EMP stuns the person in the seat")
+	_check(arena.person_stun(77) > 0.0 and arena.person_stun(78) == 0.0, "stun EMP stuns who stands in the blast, and nobody else")
+	arena.request_stand()
+	_check(arena.crew[1].seat == "helm", "a stunned pilot can't stand up")
+	arena.crew[77].stun = 0.2
+	arena.crew[1].stun = 0.2
+	await _frames(30)
+	arena.request_stand()
+	_check(arena.person_stun(1) == 0.0 and arena.crew[1].walk == b.ship_id, "once it wears off the pilot stands up")
+	var at: Vector3 = arena.avatar_pos[1][1]
+	arena.stun_person(1, 3.0)
+	arena.avatar_state(b.ship_id, at + Vector3(4, 0, 0), 0.0)
+	arena.request_sit()
+	_check(arena.avatar_pos[1][1] == at and arena.crew[1].seat == "", "stunned on foot: frozen, no sitting down")
+	arena.crew[1].erase("stun")
+	b.stun["helm"] = 3.0
+	arena._put_in_seat(1, b.ship_id, "helm")
+	_check(not ShipSystems.stunned(b, "helm"), "whoever sits down later is not stunned")
+	for p in [77, 78, 1]:
+		arena.avatar_pos.erase(p)
+	arena.crew = had

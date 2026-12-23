@@ -14,6 +14,12 @@ const R_MAX := 60.0
 static var density := 30.0      # candidate boulders per km^3 in a full clump (~12 per km^3 on the band on average; knob, --belt-density=)
 const THICK_IN := 0.03          # of the band width: full thickness ...
 const THICK_OUT := 0.07         # ... fading out by here (matches the drawn band)
+## A standing asteroid belt's body (vision 23 Dec: a wall with a shape and
+## lanes you can steer for): thick round the plane, thinning to EDGE_K of that
+## at the plane limit; its ends at an opening are cut within ARC_SOFT radians.
+const CORE_H := 0.2             # of half_h
+const EDGE_K := 0.2
+const ARC_SOFT := 0.02
 const CACHE_MAX := 6000
 
 var galaxy: Node
@@ -75,6 +81,39 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 ## ~2-3x going round), never lethal by rule.
 const RING_CRUISE := 0.18
 const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems crawl faster in proportion
+## Standing asteroid belts (vision 23 Dec: a fence with gates) crawl the same
+## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
+const BELT_CRUISE := 0.18           # in a band BELT_CRUISE_W wide; wider bands crawl less, so every belt costs about the same time
+const BELT_CRUISE_W := 14000.0
+
+
+## Rock that stands past the plane limit and is crossed by its openings: a
+## disc's rock ring, or a standing asteroid belt (GalaxyGen._stand_belts).
+static func is_wall(f: Dictionary) -> bool:
+	return f.get("disc_ring", false) or f.get("stand", false)
+
+
+## Cruise factor of the standing rock at a local point (1 outside it).
+func crawl_at(sys: int, local: Vector3) -> float:
+	if in_disc_ring(sys, local):
+		return RING_CRUISE
+	var f := stand_at(sys, local)
+	if not f.is_empty():
+		var k := 0.7 if f.has("shards") else 1.0   # a shattered belt is denser
+		return clampf(BELT_CRUISE * k * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35)
+	return 1.0
+
+
+## The standing belt (asteroid or shattered) a local point lies in, or {}.
+func stand_at(sys: int, local: Vector3) -> Dictionary:
+	for f in _belts.get(sys, []):
+		if f.get("stand", false):
+			var rho := Vector2(local.x, local.z).length() - arc_shift(f, local)
+			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < half_h(f) and arc_k(f, local) > 0.0:
+				return f
+	return {}
+
+
 func in_disc_ring(sys: int, local: Vector3) -> bool:
 	for f in _belts.get(sys, []):
 		if f.get("disc_ring", false):
@@ -153,11 +192,12 @@ static func arc_k(f: Dictionary, local: Vector3, margin := 0.0) -> float:
 	var rho := maxf(Vector2(local.x, local.z).length(), 1.0)
 	var m := margin / rho
 	var best := 0.0
+	var soft := ARC_SOFT if f.get("stand", false) else 0.05
 	for arc in arcs:
 		var ln: float = float(arc[1]) + 2.0 * m
 		var into := fposmod(ang - float(arc[0]) + m, TAU)   # radians past the (widened) arc's start
 		if into <= ln:
-			best = maxf(best, minf(smoothstep(0.0, 0.05, into), smoothstep(0.0, 0.05, ln - into)))
+			best = maxf(best, minf(smoothstep(0.0, soft, into), smoothstep(0.0, soft, ln - into)))
 	return best
 
 
@@ -185,10 +225,28 @@ static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -
 	var prof := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u))
 	if f.get("disc_ring", false):
 		prof = smoothstep(0.0, 0.04, u) * (1.0 - smoothstep(0.96, 1.0, u))   # a wall with faces (disc ring)
-	var thick := 1.0 - smoothstep(half_h(f) * THICK_IN / THICK_OUT if not f.has("half_h") else float(f.half_h) * 0.85, half_h(f), absf(local.y))
+	var thick := 1.0 - smoothstep(half_h(f) * THICK_IN / THICK_OUT if not f.has("half_h") else float(f.half_h) * (0.97 if f.get("stand", false) else 0.85), half_h(f), absf(local.y))
+	if f.get("stand", false):
+		var yk := local.y / (float(f.half_h) * CORE_H)
+		thick *= lerpf(EDGE_K, 1.0, exp(-yk * yk))
 	var q := Vector2(local.x, local.z) / w
 	var cl := smoothstep(0.3, 0.75, _vnoise(q * 1.4, salt) * 0.7 + _vnoise(q * 5.0, salt + 1) * 0.3)
-	return prof * thick * lerpf(0.25, 1.0, cl) * (1.0 if on_arc else arc_k(f, local))
+	var low := 0.25
+	if f.get("stand", false):
+		low = 0.35
+		cl = maxf(cl, arc_post(f, local))
+	return prof * thick * lerpf(low, 1.0, cl) * (1.0 if on_arc else arc_k(f, local))
+
+
+## 1 at the ends of a standing belt's arcs, 0 from 0.12 rad in: the ends stand
+## full like gateposts, never ragged by a thin clump, so an opening has edges.
+static func arc_post(f: Dictionary, local: Vector3) -> float:
+	var ang := fposmod(atan2(local.z, local.x), TAU)
+	for arc in f.get("arcs", []):
+		var into := fposmod(ang - float(arc[0]), TAU)
+		if into <= float(arc[1]):
+			return 1.0 - smoothstep(0.03, 0.12, minf(into, float(arc[1]) - into))
+	return 0.0
 
 
 func _cell(sys: int, fi: int, f: Dictionary, cx: int, cy: int, cz: int) -> Array:
@@ -273,3 +331,60 @@ static func _vnoise(p: Vector2, salt: int) -> float:
 	var iy := int(i.y)
 	return lerpf(lerpf(_hash01(ix, iy, salt), _hash01(ix + 1, iy, salt), fr.x),
 		lerpf(_hash01(ix, iy + 1, salt), _hash01(ix + 1, iy + 1, salt), fr.x), fr.y)
+
+
+## Dev stills: where to stand and look for a view of a standing belt, system
+## local: gate, gateside, open (outside an opening), outside, face, inside.
+static func view_spot(s: Dictionary, f: Dictionary, view: String) -> Array:
+	var arcs: Array = f.get("arcs", [])
+	var arc: Array = arcs[0] if not arcs.is_empty() else [0.0, TAU, 0.0]
+	var last: Array = arcs[-1] if not arcs.is_empty() else arc
+	# The narrowest opening: both its edges fit in a picture.
+	var open_w := INF
+	for k in arcs.size():
+		var before: Array = arcs[k - 1]
+		var g_w := fposmod(float(arcs[k][0]) - float(before[0]) - float(before[1]), TAU)
+		if g_w < open_w:
+			open_w = g_w
+			arc = arcs[k]
+			last = before
+	var gap := float(arc[0]) - 0.5 * fposmod(float(arc[0]) - float(last[0]) - float(last[1]), TAU)
+	var mid := float(arc[0]) + float(arc[1]) * 0.5
+	var ob := Vector3(cos(mid), 0, sin(mid))
+	var og := Vector3(cos(gap), 0, sin(gap))
+	var out := float(f.radius) + float(arc[2])
+	var back := 2500.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-belt-back="):
+			back = float(a.trim_prefix("--shot-belt-back="))
+	match view:
+		"gate":
+			return [(s.jumps.values()[0] as Vector3) * 0.985, Vector3.ZERO]
+		"gateside":   # from the same gate toward the nearest opening
+			var g: Vector3 = (s.jumps.values()[0] as Vector3) * 0.985
+			var best := og
+			for k in arcs.size():
+				var e := float(arcs[k][0]) + float(arcs[k][1])
+				var c := e + 0.5 * fposmod(float(arcs[(k + 1) % arcs.size()][0]) - e, TAU)
+				var u := Vector3(cos(c), 0, sin(c))
+				if u.angle_to(g) < best.angle_to(g):
+					best = u
+			return [g, best * float(f.mid)]
+		"open":
+			# Far enough back that both edges are in the picture.
+			var wide := fposmod(float(arc[0]) - float(last[0]) - float(last[1]), TAU) * out
+			return [og * (out + maxf(back, wide * 0.75)) + Vector3(0, 150, 0), Vector3.ZERO]
+		"above":   # past the plane limit, looking down on belt and opening
+			var u := Vector3(cos(gap + 0.12), 0, sin(gap + 0.12))
+			return [u * out * 1.3 + Vector3(0, half_h(f) * 1.2, 0), Vector3(cos(gap + 0.06), 0, sin(gap + 0.06)) * out * 1.06]
+		"face":
+			var at := ob * (out + 400.0) + Vector3(0, 60, 0)
+			return [at, at + ob.cross(Vector3.UP) * 1000.0 - ob * 700.0]
+		"high":   # in the belt just under the plane limit: thin, never empty
+			var at3 := ob * (float(f.mid) + float(arc[2])) + Vector3(0, half_h(f) * 0.86, 0)
+			return [at3, at3 + ob.cross(Vector3.UP) * 1000.0]
+		"inside", "inside2", "inside3":   # 2 and 3: other spots, for fair timings
+			ob = ob.rotated(Vector3.UP, 0.06 * (int(view.right(1)) - 1) if view != "inside" else 0.0)
+			var at2 := ob * (float(f.mid) + float(arc[2]))
+			return [at2, at2 + ob.cross(Vector3.UP) * 1000.0]
+	return [ob * (out + back), Vector3.ZERO]

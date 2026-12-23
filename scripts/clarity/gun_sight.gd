@@ -94,8 +94,8 @@ func _draw() -> void:
 		var b := Gunnery.can_bear(ship, i, dir)
 		if b == "":
 			ok += 1
-		elif b == "blocked":
-			why = "blocked"
+		elif b in ["blocked", "slow"]:
+			why = b
 	Clarity.gun_bears = ok > 0
 	Clarity.gun_bears_frame = Engine.get_process_frames()
 	_drone(cam, font, ship, from, dir, Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon]))
@@ -119,6 +119,9 @@ func _draw() -> void:
 			if av.length() > 40.0:
 				aim_word = ("AIM RIGHT" if av.x > 0.0 else "AIM LEFT") if absf(av.x) >= absf(av.y) else ("AIM DOWN" if av.y > 0.0 else "AIM UP")
 		var turn := _turn_word(ship, g, dir).to_lower().replace("turn ", "turns ").replace("nose ", "noses ")
+		if why == "slow":
+			_label(font, p, "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
+			return
 		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + ((": " + aim_word) if aim_word != "" else "") + "   or the pilot " + turn, BAD)
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.

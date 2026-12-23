@@ -29,10 +29,7 @@ var _host_rows: Array = []    # options the host decides: hidden while a network
 
 func _ready() -> void:
 	# Back from a builder test flight: the menu's own mode returns.
-	if Net.settings.has("mode_before_test"):
-		Net.settings.mode = Net.settings["mode_before_test"]
-		Net.settings.erase("mode_before_test")
-	Net.settings.erase("test_flight")
+	TestFlight.end()
 	_build_ui()
 	Net.games_changed.connect(_refresh_games)
 	Net.session_started.connect(_on_session_started)
@@ -1011,6 +1008,10 @@ func _handle_command_line() -> void:
 			Net.settings.base_staff_haul = float(a.trim_prefix("--base-haul="))
 		elif a.begins_with("--outpost-structure="):
 			Net.settings.outpost_structure = float(a.trim_prefix("--outpost-structure="))
+		elif a.begins_with("--outpost-vault="):
+			Net.settings.outpost_vault = float(a.trim_prefix("--outpost-vault="))
+		elif a.begins_with("--outpost-systems="):
+			Net.settings.outpost_systems = float(a.trim_prefix("--outpost-systems="))
 		elif a == "--outpost-soft-vault":
 			Net.settings.outpost_vault_armor = false
 		elif a.begins_with("--outpost-shields="):

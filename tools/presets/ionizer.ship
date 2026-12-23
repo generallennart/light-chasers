@@ -1,12 +1,25 @@
 name: Ionizer
 const: IONIZER
 category: Test
-size: 
-note: Shield breaker shuttle: two ion pulsers and an EMP for one pilot. Strips shields, does little damage itself.
+size: M
+note: Shield-breaker corvette: a gunner's two ion pulsers on top, the pilot's EMP and one Laser S below. Job: take the shields down, then the laser (or a friend) does the rest. A small medbay. Weakness: one gun that really breaks things. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+deck 1:
+. . . . . . . 
+. . . . . . . 
+. . I1. I1. . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
 deck 0:
-IpEpIp
-h H h 
-J R R 
-h R R 
-T h T 
-T . T 
+. . Lp^fEp. . 
+. TbLpH h Tb. 
+. Tbh h h Tb. 
+TrR R h SfSfTl
+TrR R h SfSfTl
+~ h h h SfSfi 
+h B B h m h h 
+T . . J . . T 
+T . . . . . T 
