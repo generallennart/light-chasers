@@ -111,6 +111,8 @@ func _run() -> void:
 			bad = await _shots()
 		if bad == "":
 			bad = await _skills()
+		if bad == "":
+			bad = await _drones()
 	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -214,7 +216,7 @@ func _skills() -> String:
 		return "praise during a fire"
 	_me.fires = {}
 	await _wait(0.6)
-	if SkillSigns.line(me) != "FIX 2: you mend 50% faster":
+	if SkillSigns.line(me) != "FIX 2: you mend 50 % faster":
 		return "a new level is not said ('%s')" % SkillSigns.line(me)
 	await _snap("skill_up")
 	if bar.skills_drawn.get(1) != [["fix", 2]] or not SkillSigns.fresh("fix"):
@@ -311,3 +313,84 @@ func _shots() -> String:
 			return "the shot's mark stays"
 	arena.room_shots.clear()
 	return ""
+
+
+const RACE_SHOW := ["human", "engi", "mantis", "zoltan", "slug", "lanius", "rock", "crystal"]
+
+## Drone bays and what is out of them, and the eight races beside the names
+## (specs/hud-drones-races-plan.md). The ship has no bay: two rooms become one.
+func _drones() -> String:
+	var rooms := range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) in ["cargo", "o2", "scanner", "medbay"] and _me.hp[i] > 0.0)
+	if rooms.size() < 2:
+		return "the test ship has no two rooms for drone bays"
+	var was := {}
+	for k in 2:
+		was[rooms[k]] = _me.types[rooms[k]]
+		_me.types[rooms[k]] = ["drones", "drones_watch"][k]
+	var a: int = rooms[0]
+	var b: int = rooms[1]
+	var hall := _find("hull")
+	var at: Vector3 = ShipInterior.tile_center(hall[2])
+	var mend := func(d: Dictionary) -> Dictionary: return {a: d.merged({"kind": "mend", "hp": 40.0, "at": at, "yaw": 0.0, "job": ""})}
+	set_physics_process(false)
+	arena.process_mode = Node.PROCESS_MODE_DISABLED   # the drones stand still, the bar goes on
+	ctl.process_mode = Node.PROCESS_MODE_ALWAYS
+	var bad := ""
+	# [racks, drones out, row's word, its chip]
+	for c: Array in [[{}, {}, "READY", ""], [{a: 2}, mend.call({}), "OUT", "MEND"], [{a: 2}, mend.call({"job": "fire"}), "OUT", "FIRE"],
+			[{a: 0}, mend.call({"job": "breach", "hp": 12.0}), "LAST ONE", "SEALING"], [{a: 1}, mend.call({"home": true}), "OUT", "GOING HOME"], [{a: 0}, {}, "NONE LEFT", ""]]:
+		_me.drone_rack = c[0]
+		_me.house_drones = c[1]
+		await _wait(0.35)
+		var g := _row("drones")
+		var drawn: Array = bar.bays_drawn.get("drones", ["", 0.0, 0.0])
+		if drawn[0] != c[2] or g.bay.left != int(c[0].get(a, BayDrones.BODIES)):
+			bad = "a bay with %s: the row says %s, bodies %s" % [c, drawn, g.get("bay")]
+		elif drawn[1] > drawn[2]:
+			bad = "'%s' runs into the bodies (%s)" % [c[2], drawn]
+		elif (c[3] == "") != bar.drones_drawn.is_empty() or (c[3] != "" and not str(bar.drones_drawn[0][0]).begins_with(c[3])):
+			bad = "%s out: the chips say %s" % [c[1], bar.drones_drawn]
+		if bad != "":
+			break
+	if bad == "":
+		_me.drone_rack = {a: 2, b: 2}
+		_me.house_drones = mend.call({"job": "mend"}).merged({b: {"kind": "watch", "hp": 60.0, "at": at, "yaw": 0.0, "job": ""}})
+		for k in RACE_SHOW.size() - 1:
+			Net.players[200 + k] = ["Ben", "Lena", "Mika", "Tom", "Alexandra", "Jo", "Kai"][k]
+			arena.crew[200 + k] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "race": RACE_SHOW[k + 1]}
+			arena.avatar_pos[200 + k] = [_me.ship_id, at, 0.0]
+		for n: int in [7, 3]:
+			for k in range(n, 7):
+				arena.crew.erase(200 + k)
+			await _wait(0.4)
+			await _snap("drones_races_%d" % n)
+			for d: Array in bar.drones_drawn:
+				if d[1] > d[2]:
+					bad = "a drone's chip is too narrow: %s" % [d]
+			if bar.drones_drawn.size() != (1 if bar._line_chips else 2):
+				bad = "two drones are out, the bar shows %s" % [bar.drones_drawn]
+			for i in bar._rects.size():
+				for j in i:
+					if (bar._rects[i][0] as Rect2).intersects(bar._rects[j][0]):
+						bad = "two chips overlap: %s, %s" % [bar._rects[i], bar._rects[j]]
+				if bar.position.y + (bar._rects[i][0] as Rect2).end.y * bar._scale > _size.y:
+					bad = "a chip leaves the window: %s" % [bar._rects[i]]
+		if bad == "":
+			for t: Array in [["drone:0", "drone"], ["crew:1", "race"]]:
+				bar._fake = t[0]
+				await _wait(0.3)
+				await _snap("tip_" + t[1])
+				if bar._tip_rect.size.x <= 0.0:
+					bad = "pointing at %s shows no plate" % t[0]
+			bar._fake = ""
+	for k in RACE_SHOW.size():
+		arena.crew.erase(200 + k)
+		arena.avatar_pos.erase(200 + k)
+	_me.house_drones = {}
+	_me.drone_rack = {}
+	for i in was:
+		_me.types[i] = was[i]
+	ctl.process_mode = Node.PROCESS_MODE_INHERIT
+	arena.process_mode = Node.PROCESS_MODE_INHERIT
+	set_physics_process(true)
+	return bad

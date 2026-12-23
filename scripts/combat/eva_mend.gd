@@ -150,4 +150,4 @@ static func line(job: Dictionary, holding: bool) -> String:
 		return "%s the %s" % ["rebuilding" if s.ghost[job.part] else "mending", name]
 	if s.ghost[job.part]:
 		return "rebuild the %s (costs parts)" % name
-	return "mend the %s   %d%%" % [name, roundi(100.0 * s.hp[job.part] / maxf(s.max_hp[job.part], 1.0))]
+	return "mend the %s   %d %%" % [name, roundi(100.0 * s.hp[job.part] / maxf(s.max_hp[job.part], 1.0))]

@@ -6579,7 +6579,7 @@ func _crew_test_skill(fails: Array) -> void:
 	# A level, the top, and death.
 	c.skill.fix = [1, 199.0]
 	Skill.earn(self, 1, "fix", 1.0)
-	if c.skill.fix[0] != 2 or c.skill.fix[1] > 1.0 or Skill.words(c, "fix") != "FIX 2: you mend 50% faster":
+	if c.skill.fix[0] != 2 or c.skill.fix[1] > 1.0 or Skill.words(c, "fix") != "FIX 2: you mend 50 % faster":
 		fails.append("skill: no level 2 at 200 points (%s, %s)" % [c.skill.fix, Skill.words(c, "fix")])
 	c.skill.fight = [4, 0.0]
 	Skill.earn(self, 1, "fight", 999.0)

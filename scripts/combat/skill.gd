@@ -256,9 +256,9 @@ static func words(c: Dictionary, what: String) -> String:
 	var more := roundi((rate(c, what) - 1.0) * 100.0)
 	match what:
 		"fix":
-			return "FIX %d: you mend %d%% faster" % [l, more]
+			return "FIX %d: you mend %d %% faster" % [l, more]
 		"fight":
-			return "FIGHT %d: you hit %d%% harder" % [l, more]
+			return "FIGHT %d: you hit %d %% harder" % [l, more]
 	return "CARRY %d: you carry %d at once" % [l, arms(c)]
 
 
