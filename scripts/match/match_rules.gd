@@ -2714,16 +2714,21 @@ func run_galaxy_test() -> void:
 			if (ws.ship_id in galaxy.wrecks_seen[0]) == far or ws.ship_id in galaxy.contacts[0]:
 				return fail.call("a wreck %s: on the map %s, a contact %s" % ["out of sight" if far else "60 m off", ws.ship_id in galaxy.wrecks_seen[0], ws.ship_id in galaxy.contacts[0]])
 		var gw = preload("res://scripts/galaxy/galaxy_hud.gd")
-		if gw.wreck_secs(ws) != "42 s":
-			return fail.call("a hot wreck's mark says '%s'" % gw.wreck_secs(ws))
+		if gw.wreck_words(ws) != "WRECK  42 s":
+			return fail.call("a hot wreck's mark says '%s'" % gw.wreck_words(ws))
 		var icon := Rect2(-9, -9, 18, 18)
-		var q1: Vector2 = gw.wreck_spot(Vector2(4, 0), 30.0, [icon])
-		var q2: Vector2 = gw.wreck_spot(Vector2(-4, 0), 0.0, [icon, gw.wreck_box(q1, 30.0)])
-		if gw.wreck_box(q1, 30.0).intersects(icon) or gw.wreck_box(q2, 0.0).intersects(icon) or gw.wreck_box(q1, 30.0).intersects(gw.wreck_box(q2, 0.0)):
+		var q1: Vector2 = gw.wreck_spot(Vector2(4, 0), 80.0, [icon])
+		var q2: Vector2 = gw.wreck_spot(Vector2(-4, 0), 50.0, [icon, gw.wreck_box(q1, 80.0, Vector2(4, 0))])
+		if gw.wreck_box(q1, 80.0, Vector2(4, 0)).intersects(icon) or gw.wreck_box(q2, 50.0, Vector2(-4, 0)).intersects(icon) or gw.wreck_box(q1, 80.0, Vector2(4, 0)).intersects(gw.wreck_box(q2, 50.0, Vector2(-4, 0))):
 			return fail.call("a wreck's mark lies under a ship's icon or another mark")
+		var chip := Rect2(-17, -31, 34, 16)   # the YOU chip over the icon
+		var q3: Vector2 = gw.wreck_spot(Vector2.ZERO, 50.0, [icon, chip, Rect2(20, -20, 90, 60), Rect2(-130, 14, 128, 60)])
+		for k in 12:
+			if chip.has_point(q3 * (k / 12.0)):
+				return fail.call("a wreck's line crosses the YOU chip")
 		ws.wreck = 0.0
-		if gw.wreck_secs(ws) != "":
-			return fail.call("a safe wreck's mark says '%s'" % gw.wreck_secs(ws))
+		if gw.wreck_words(ws) != "WRECK":
+			return fail.call("a safe wreck's mark says '%s'" % gw.wreck_words(ws))
 		ws.wreck = -1.0
 		ws.alive = true
 		galaxy.place(ws, was[0], was[1])
