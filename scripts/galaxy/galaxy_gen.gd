@@ -1617,6 +1617,9 @@ static func _lay_hand(s: Dictionary, shapes: Array, turn := 0.0) -> void:
 ## system radii, seen from above:
 ##   gates {neighbour id: angle}   worlds {index: [x, z, size]} (1 = as rolled)
 ##   ore {pocket index: [x, z]}    station [x, z]    nests [[x, z], ...] (all of them)
+##   more_worlds [[x, z, size, kind]]    more_ore [[x, z, material, rich]]
+##   no_worlds [index]    no_ore [index]   (rolled ones taken away)
+## Indices always mean what the system's own dice rolled.
 ## What stands on or circles a world goes with it.
 static func _place_gates(s: Dictionary, places: Dictionary) -> void:
 	var gates: Dictionary = places.get("gates", {})
@@ -1679,6 +1682,66 @@ static func _place_things(s: Dictionary, places: Dictionary) -> void:
 		s.erase("station_planet")
 	if places.has("nests"):
 		s["nests"] = places.nests.map(func(q): return Vector3(float(q[0]) * R, 0.0, float(q[1]) * R))
+	_take_away(s, places.get("no_worlds", []), places.get("no_ore", []))
+	var k := 0
+	for w in places.get("more_worlds", []):
+		var kind := str(w[3])
+		var pd: Dictionary = ST.PLANETS[kind]
+		var r := minf(lerpf(pd.r[0], pd.r[1], 0.5) * Space.planet(str(s.type)), _planet_cap(s, pd.r[1])) * float(w[2])
+		var at := Vector3(float(w[0]) * R, 0.0, float(w[1]) * R)
+		s.planets.append([at, r, hash([int(s.seed), "more world", k]), kind])
+		s.keep.append([at, r * 1.25 + 200.0])
+		k += 1
+	k = 0
+	for o in places.get("more_ore", []):
+		var orng := _srng(s, "more ore %d" % k)
+		_add_pocket(s, orng, Vector3(float(o[0]) * R, 0.0, float(o[1]) * R), str(o[2]), bool(o[3]), orng.randi_range(5, 8), {}, TYPES[s.type])
+		k += 1
+
+
+## Rolled worlds (with their moons, rings and belts) and ore fields that a
+## player took away; what is left closes ranks.
+static func _take_away(s: Dictionary, worlds: Array, ore: Array) -> void:
+	var gone := {}
+	var with_moons := false
+	for i in s.planets.size():
+		if str(s.planets[i][3]) != "moon":
+			with_moons = i in worlds
+		if with_moons:
+			gone[i] = true
+	if not gone.is_empty():
+		var to := {}
+		var planets: Array = []
+		for i in s.planets.size():
+			if gone.has(i):
+				var at: Vector3 = s.planets[i][0]
+				s.keep = s.keep.filter(func(q): return (q[0] as Vector3).distance_to(at) > 1.0)
+			else:
+				to[i] = planets.size()
+				planets.append(s.planets[i])
+		s.planets = planets
+		s.features = s.features.filter(func(f): return not gone.has(int(f.get("planet", -1))))
+		for f in s.features:
+			if f.has("planet"):
+				f.planet = to.get(int(f.planet), -1)
+		if s.has("station_planet"):
+			if to.has(int(s.station_planet)):
+				s.station_planet = to[int(s.station_planet)]
+			else:
+				s.erase("station_planet")
+	if ore.is_empty():
+		return
+	var left := {}
+	var pockets: Array = []
+	for n in s.pockets.size():
+		if not n in ore:
+			left[n] = pockets.size()
+			pockets.append(s.pockets[n])
+	s.pockets = pockets
+	s.rocks = s.rocks.filter(func(r): return int(r[5]) < 0 or left.has(int(r[5])))
+	for r in s.rocks:
+		if int(r[5]) >= 0:
+			r[5] = left[int(r[5])]
 
 
 static func _move_pocket(s: Dictionary, n: int, by: Vector3) -> void:

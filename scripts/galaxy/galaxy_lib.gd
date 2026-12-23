@@ -200,6 +200,9 @@ static func clean_shapes(list: Variant) -> Array:
 
 
 const PLACES_MAX := 40
+const MORE_MAX := 8   # worlds, and ore fields, added by hand to one system
+const WORLD_KINDS := ["rock", "ocean", "ice", "lava", "gas", "ice_giant", "iron", "carbon"]
+const ORE_KINDS := ["ferrite", "volatiles"]
 
 
 ## Hand-placed things as the generator can take them: [places, ""] or [{}, why].
@@ -239,6 +242,29 @@ static func clean_places(p: Variant, systems: int) -> Array:
 		out["station"] = at.call(p.station)
 		if out.station == null:
 			return bad
+	for k in ["no_worlds", "no_ore"]:
+		if p.has(k):
+			if not (p[k] is Array) or p[k].size() > PLACES_MAX or not p[k].all(func(v): return _num(v) and v >= 0):
+				return bad
+			out[k] = p[k].map(func(v): return int(v))
+	if p.has("more_worlds"):
+		if not (p.more_worlds is Array) or p.more_worlds.size() > MORE_MAX:
+			return bad
+		out["more_worlds"] = []
+		for w in p.more_worlds:
+			var q: Variant = at.call(w)
+			if q == null or w.size() != 4 or not _num(w[2]) or not (str(w[3]) in WORLD_KINDS):
+				return bad
+			out.more_worlds.append(q + [snappedf(clampf(float(w[2]), 0.5, 2.0), 0.01), str(w[3])])
+	if p.has("more_ore"):
+		if not (p.more_ore is Array) or p.more_ore.size() > MORE_MAX:
+			return bad
+		out["more_ore"] = []
+		for o in p.more_ore:
+			var q: Variant = at.call(o)
+			if q == null or o.size() != 4 or not (str(o[2]) in ORE_KINDS):
+				return bad
+			out.more_ore.append(q + [str(o[2]), o[3] is bool and o[3]])
 	if p.has("nests"):
 		if not (p.nests is Array) or p.nests.size() > 3:
 			return bad
