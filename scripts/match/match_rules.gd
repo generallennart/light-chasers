@@ -2610,6 +2610,23 @@ func run_galaxy_test() -> void:
 				if (mk[0] as PackedInt32Array)[iz * G + ix] != (mk[1] as Array).find(str(f.kind)):
 					gh.free()
 					return fail.call("map label of %s in %s is off its region" % [f.kind, sy.name])
+	# Guard (vision 23 Dec): the YOU chip and the gate names never touch,
+	# wherever you stand round a gate or an already placed name.
+	if gh._font == null:
+		gh._font = ThemeDB.fallback_font
+	for k in 24:
+		var you := Vector2(500, 400) + Vector2(cos(TAU * k / 24.0), sin(TAU * k / 24.0)) * (18.0 + 5.0 * (k % 5))
+		gh._ml_used.clear()
+		gh._ml_used.append(Rect2(you.x - 60.0, you.y - 30.0, 50.0, 15.0))   # a base's name, up left
+		var fixed: Rect2 = gh._ml_used[0]
+		var chip: Rect2 = gh._you_spot(you, 11.0, 25.0)
+		var at: Vector2 = gh._ml_spot(Vector2(500, 400), 11.0, "> Oscorpe", 12, true)
+		var nr: Rect2 = gh._ml_used[-1]
+		if chip.intersects(nr) or chip.intersects(fixed) or at == Vector2.INF:
+			gh.free()
+			return fail.call("the map's YOU chip touches a name (%d)" % k)
+	gh._ml_used.clear()
+	print("map YOU chip ok")
 	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")

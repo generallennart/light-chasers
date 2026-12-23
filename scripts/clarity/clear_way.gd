@@ -307,6 +307,14 @@ static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float
 	raw.append(b)
 	var out: Array = [a]
 	var at := 0
+	if _in_any(g, sid, sy, a, t):
+		# In it: straight to where the way leaves it, not slantwise through.
+		for k in range(1, raw.size()):
+			var c := _to_cell(sy, raw[k])
+			if _mask[c.y * N + c.x] != 1 or k == raw.size() - 1:
+				out.append(raw[k])
+				at = k
+				break
 	while at < raw.size() - 1:
 		var to := at + 1
 		# With a cell of margin; in a narrow gap, without.
@@ -326,7 +334,6 @@ static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float
 static func _seg_clear(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float, wide: bool) -> bool:
 	var n := maxi(int(a.distance_to(b) / _cell(sy) * 4.0), 2)
 	var lead := true
-	var was_in := _in_any(g, sid, sy, a, t)
 	for i in range(1, n + 1):
 		var q := a.lerp(b, float(i) / n)
 		var c := _to_cell(sy, q)
@@ -337,11 +344,8 @@ static func _seg_clear(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: f
 			lead = false
 		elif not lead:
 			return false
-		elif m == 1:
-			var now_in := _in_any(g, sid, sy, q, t)
-			if now_in and not was_in:
-				return false
-			was_in = now_in
+		elif m == 1 and _in_any(g, sid, sy, q, t):
+			return false
 	return true
 
 

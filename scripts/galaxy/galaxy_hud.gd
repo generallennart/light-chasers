@@ -94,6 +94,7 @@ func _draw() -> void:
 # --- Goals: what to do next (objectives.gd) ----------------------------------------
 
 var _goals: Array = []
+var _you_at := Vector2.INF   # your ship on the system map this frame
 var _goal_clock := 0.0
 var _last_main := ""
 var _banner_until := 0.0
@@ -469,23 +470,29 @@ func _ml_flush() -> void:
 
 
 func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
+	var c := _ml_spot(anchor, off, t, size, must)
+	if c != Vector2.INF:
+		_text_l(c, t, size, col)
+
+
+## Where a map word goes (and takes its room): the first free place round its
+## anchor, else INF, or for a `must` word a step farther out, then the first.
+func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var cands := [anchor + Vector2(off, 4), anchor + Vector2(-off - w, 4), anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0),
-		anchor + Vector2(off, 4 + size + 2), anchor + Vector2(off, 4 - size - 2), anchor + Vector2(-off - w, 4 + size + 2), anchor + Vector2(-off - w, 4 - size - 2)]
+	var cands: Array = []
+	for far in ([0.0, size + 4.0, 2.0 * size + 8.0] if must else [0.0]):
+		var o: float = off + far
+		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
+			anchor + Vector2(off, 4 + size + 2 + far), anchor + Vector2(off, 4 - size - 2 - far), anchor + Vector2(-off - w, 4 + size + 2 + far), anchor + Vector2(-off - w, 4 - size - 2 - far)])
 	for c: Vector2 in cands:
 		var r := Rect2(c.x - 2.0, c.y - size, w + 4.0, size + 3.0)
-		var clash := false
-		for u in _ml_used:
-			if u.intersects(r):
-				clash = true
-				break
-		if not clash:
+		if not _ml_used.any(func(u: Rect2): return u.intersects(r)):
 			_ml_used.append(r)
-			_text_l(c, t, size, col)
-			return
+			return c
 	if must:
 		_ml_used.append(Rect2(cands[0].x - 2.0, cands[0].y - size, w + 4.0, size + 3.0))
-		_text_l(cands[0], t, size, col)
+		return cands[0]
+	return Vector2.INF
 
 
 func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
@@ -524,6 +531,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_used.clear()
 	_ml_rings.clear()
 	_ml_q.clear()
+	_you_at = Vector2.INF
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
 	if area.size.x > 0.0:
@@ -681,6 +689,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_ml(p, 11, "> %s" % galaxy.system(to).name, 12, Color("9fd8ff"))
 	if area.size.x <= 0.0 and galaxy.type_known(team, sys_id):
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
+	if _you_at != Vector2.INF:
+		_you_mark(_you_at, 11.0, true)
 	_ml_flush()
 
 
@@ -838,7 +848,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var pts := PackedVector2Array([p + dir * 7.0, p - dir * 4.0 + side * 4.0, p - dir * 4.0 - side * 4.0])
 		draw_colored_polygon(pts, col)
 		if s == me:
-			_you_mark(p, 11.0, true)
+			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
 
 
@@ -1504,6 +1514,24 @@ func _draw_tangle_beacons(vs: Vector2) -> void:
 		row -= 18.0   # arrows behind you share a screen edge: stack the names
 
 
+## The YOU chip's place on the system map: up left, else the first corner that
+## touches no name; the names placed after it keep off the chip and ring.
+func _you_spot(p: Vector2, r: float, tw: float) -> Rect2:
+	var d := r * 0.72 + 2.0
+	var sz := Vector2(tw + 8.0, 17.0)
+	var tries := [Vector2(-d - sz.x, -d - 15.0), Vector2(-d - sz.x, d - 2.0), Vector2(d, -d - 15.0), Vector2(d, d - 2.0),
+		Vector2(-sz.x * 0.5, -r - 21.0), Vector2(-sz.x * 0.5, r + 4.0)]
+	var best := Rect2(p + tries[0], sz)
+	for o: Vector2 in tries:
+		var c := Rect2(p + o, sz)
+		if not _ml_used.any(func(u: Rect2): return u.intersects(c.grow(1.0))):
+			best = c
+			break
+	_ml_used.append(best.grow(2.0))
+	_ml_used.append(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
+	return best
+
+
 ## The same YOU mark the ship card uses: a white ring with a dark edge and a
 ## "YOU" chip, the brightest thing on the map (vision, audit 2).
 func _you_mark(p: Vector2, r: float, left := false) -> void:
@@ -1511,8 +1539,8 @@ func _you_mark(p: Vector2, r: float, left := false) -> void:
 	draw_arc(p, r + 1.0, 0, TAU, 32, Color("fffbe8"), 2.5)
 	var tw: float = _font.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var chip := Rect2(p + Vector2(r * 0.72 + 2.0, -r * 0.72 - 17.0), Vector2(tw + 8.0, 17.0))
-	if left:   # system map: names (Outpost, Core) are drawn to the right
-		chip.position.x = p.x - r * 0.72 - 2.0 - chip.size.x
+	if left:   # system map: a corner of the ring free of names
+		chip = _you_spot(p, r, tw)
 	draw_rect(chip.grow(1.0), Color(0, 0, 0, 0.9))
 	draw_rect(chip, Color("fffbe8"))
 	draw_string(_font, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)

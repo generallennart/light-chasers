@@ -1560,7 +1560,6 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	# Line of fire: a soft wedge from the edge onto the target.
 	var side := dir.orthogonal() * maxf(10.0, _tile_px(i, s) * s.radius * 0.45)
 	draw_colored_polygon(PackedVector2Array([edge, tc + side, tc - side]), Color(col, 0.06))
-	_dash_line(edge, tc + dir * (_tile_px(i, s) * s.radius * 0.9), Color(col, 0.55), 1.5)
 	# The arrow and label, pointing out toward your ship.
 	var tip := edge
 	var back := edge - dir * 18.0
@@ -1575,6 +1574,15 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 		lp.y = tip.y - 14.0
 	lp.x = clampf(lp.x, area.position.x, area.end.x - lw)
 	lp.y = clampf(lp.y, area.position.y + 12.0, area.end.y)
+	# The dashes start past the label (one showed inside it: "YOU .800 m").
+	var lr := Rect2(lp + Vector2(-4.0, -15.0), Vector2(lw + 8.0, 21.0))
+	var from := edge
+	var to: Vector2 = tc + dir * (_tile_px(i, s) * s.radius * 0.9)
+	for k in 40:
+		var q := edge.lerp(to, k / 40.0)
+		if lr.has_point(q):
+			from = edge.lerp(to, (k + 1) / 40.0)
+	_dash_line(from, to, Color(col, 0.55), 1.5)
 	_label(font, lp, label, col, 15)
 
 
