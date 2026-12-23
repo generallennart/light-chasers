@@ -164,7 +164,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		if s.house_drones.has(i) and is_instance_valid(figs[i]):
 			all.append({"seat": "bay%d" % i, "drone": figs[i], "at": s.house_drones[i].at, "bay": s.house_drones[i]})
 	for m in all:
-		var at: Vector3 = m.at if m.has("at") else Interior.tile_center(Interior.seat_tile(s, str(m.seat)))
+		var at: Vector3 = m.at if m.has("at") else BotFix.spot(s, str(m.seat))
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
 			continue
 		seen = true
@@ -224,7 +224,7 @@ func note_hand_shot(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> 
 	if s != null and s.team == team and "_machines" in s.interior:
 		var ft := Interior.tile_of(from_l - Vector3(0, 0.9, 0))   # drone shots start 0.9 m above the seat body
 		for m in s.interior._machines:
-			if m != null and m.get("drone") != null and Interior.seat_tile(s, str(m.seat)) == ft:
+			if m != null and m.get("drone") != null and Interior.tile_of(BotFix.spot(s, str(m.seat))) == ft:
 				_drone_fired[str(m.seat)] = _t
 
 
