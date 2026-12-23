@@ -129,6 +129,39 @@ func _rock_near(team: int) -> Vector3:
 
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
+## The dock fills a hold with spare rounds, paid per round, and leaves the
+## team its reserve; a miner's hold is left alone.
+func _dock_load_checks(miner: Node) -> void:
+	var b: Node = econ.team_bases(0)[0]
+	var st := Storage.current
+	var keep: Dictionary = st.store(b.ship_id).duplicate()
+	var s = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, 300, 0), 0.0)]
+	st.store(s.ship_id).clear()
+	var want: Dictionary = st.stock_targets(s)
+	econ.set_materials(b, {"ferrite": 1500, "volatiles": 600})
+	var before := EconDefs.value_of(econ.team_refined(0))
+	for k in 60:
+		econ._load_hold(s, 1.0)
+	var got: Array = s.get_meta("dock_load")
+	var paid := before - EconDefs.value_of(econ.team_refined(0))
+	_check(st.count(s, "shell") == want.shell and st.count(s, "rocket") == want.rocket and absf(paid - got[2]) < 1.0 and paid > 0.0,
+		"the dock fills a Vanguard's hold: %s" % Economy.load_line([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, got]))
+	st.store(s.ship_id).clear()
+	s.remove_meta("dock_load")
+	econ.set_materials(b, {"ferrite": 500, "volatiles": 100})
+	for k in 60:
+		econ._load_hold(s, 1.0)
+	var left := EconDefs.value_of(econ.team_refined(0))
+	_check(left >= EconDefs.DOCK_RESERVE and left < EconDefs.DOCK_RESERVE + 60.0, "a poor store keeps its reserve (%d left): %s" % [int(left), Economy.load_line([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, s.get_meta("dock_load")])])
+	econ._load_hold(miner, 5.0)
+	_check(st.count(miner, "shell") == 0.0, "a miner's hold stays free for ore")
+	st.store(s.ship_id).clear()
+	st.store(b.ship_id).clear()
+	st.store(b.ship_id).merge(keep)
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
 func _storage_checks(f: Node) -> void:
 	var st: Storage = Storage.current
 	var cells := 0
@@ -137,6 +170,13 @@ func _storage_checks(f: Node) -> void:
 			cells += f.cells_of(i).size()
 	var total := st.squares_total(f)
 	var zs: Array = st.zones(f)
+	var odd := []
+	for t in Defs.MODULES:
+		if not EconDefs.RECIPES.has(t):
+			odd.append(t + " has no recipe")
+		elif DesignLib.part_value(t) != int(DesignLib.BIBLE.get(t, {}).get("value", -1)):
+			odd.append("%s %d, bible %d" % [t, DesignLib.part_value(t), int(DesignLib.BIBLE.get(t, {}).get("value", -1))])
+	_check(odd.is_empty(), "every part has its own price, the same in yard and builder (%s)" % ", ".join(odd))
 	_check(EconDefs.value_of(EconDefs.part_cost("vault")) >= EconDefs.value_of(EconDefs.part_cost("yard")), "a lost vault costs a real price (%d value)" % int(EconDefs.value_of(EconDefs.part_cost("vault"))))
 	_check(total == cells * Items.SQUARES_PER_CELL and zs.size() >= 1, "storage: %d cargo cells form %d storage(s), %d squares" % [cells, zs.size(), total])
 	st.put(f, "ferrite", 2)
@@ -312,6 +352,7 @@ func _econ_test() -> void:
 			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
+			_dock_load_checks(arena.ships[_ids.farmer])
 			_phase = 1
 		1:
 			var f = arena.ships.get(_ids.farmer)

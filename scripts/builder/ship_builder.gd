@@ -3595,8 +3595,7 @@ func _set_tool(t: String) -> void:
 		_set_facing(fl[0])
 	var def: Dictionary = Defs.MODULES[t]
 	var sz := DesignLib.footprint(t)
-	var b: Dictionary = DesignLib.BIBLE.get(t, {})
-	var facts := ["%d x %d%s" % [sz.x, sz.z, (" x %d" % sz.y) if sz.y > 1 else ""], "%d HP" % def.hp, "value %d" % b.get("value", 0)]
+	var facts := ["%d x %d%s" % [sz.x, sz.z, (" x %d" % sz.y) if sz.y > 1 else ""], "%d HP" % def.hp, "value %d" % DesignLib.part_value(t)]
 	if def.get("cp", 0) > 0:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:

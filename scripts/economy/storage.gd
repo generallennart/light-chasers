@@ -437,12 +437,23 @@ static func stock_need(ship: Node, kind: String) -> int:
 ## worse supplied kind gets as much as possible (a storage holds one kind).
 func stock_default(ship: Node) -> void:
 	_stocked[ship.ship_id] = true
+	var want := stock_targets(ship)
+	for kind in want:
+		put(ship, kind, want[kind])
+
+
+## The spare rounds a ship should carry: {"shell": n, "rocket": n}, as far as
+## its storage rooms (counted as if empty) allow. Docks fill up to this too.
+func stock_targets(ship: Node) -> Dictionary:
 	var shells := stock_need(ship, "shell")
 	var rockets := stock_need(ship, "rocket")
-	if shells > 0 and rockets > 0 and room_for(ship, "shell") > 0.0:
+	var squares := squares_total(ship)
+	var out := {}
+	if shells > 0 and rockets > 0:
 		var best := -1.0
 		var best_shells := 0.0
-		var total := room_for(ship, "shell")
+		var best_rockets := 0.0
+		var total := float(squares * Items.per_square("shell"))
 		var sq := 0
 		for z in zones(ship):
 			sq += int(z.squares)
@@ -452,10 +463,13 @@ func stock_default(ship: Node) -> void:
 			if worst > best:
 				best = worst
 				best_shells = n
-		put(ship, "shell", best_shells)
-	else:
-		put(ship, "shell", shells)
-	put(ship, "rocket", rockets)
+				best_rockets = minf(left, rockets)
+		out = {"shell": best_shells, "rocket": best_rockets}
+	elif shells > 0:
+		out = {"shell": minf(squares * Items.per_square("shell"), shells)}
+	elif rockets > 0:
+		out = {"rocket": minf(squares * Items.per_square("rocket"), rockets)}
+	return out
 
 
 # --- Ticking ------------------------------------------------------------------------

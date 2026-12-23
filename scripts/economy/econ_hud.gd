@@ -506,7 +506,7 @@ func _draw() -> void:
 	var docked = econ().arena.ships.get(sid)
 	var is_docked: bool = docked != null and econ().docked_base(docked) != null
 	if is_docked:
-		rows = 4
+		rows = 4 if Economy.load_line(mine_e) == "" else 5
 	# Calm flight: one compact line (G's "focus on play"). The full block
 	# shows at a yard, with cargo aboard, with the shipyard panel or map
 	# open, or while Alt is held (clarity HUD pass, v1).
@@ -557,6 +557,9 @@ func _draw() -> void:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
 			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: shipyard", DIM, 13)
+			var loaded: String = Economy.load_line(e)
+			if loaded != "":
+				_text(Vector2(x, y + 38), loaded, WARN if e[13][3] else DIM, 13)
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit
