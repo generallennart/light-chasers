@@ -252,7 +252,7 @@ var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 
 
-const STRUCTURE_PARTS := ["hull", "armor", "cargo", "refinery", "dock", "yard", "clone", "medbay"]
+const STRUCTURE_PARTS := ["hull", "armor", "cargo", "refinery", "dock", "yard", "medbay", "medbay_s"]
 
 
 func setup(data: Dictionary) -> void:
@@ -414,6 +414,29 @@ func control_link_range(kind: String) -> int:
 
 var _win: Node3D = null
 var _far_hull: FarHull = null   # solid plating at range on Low and Medium
+## The clone tank on the hull of a ship designed without a medbay.
+var _tank: Node3D = null
+var _rs := {}
+var _rs_at := -1000
+
+
+## What this ship's respawn station shows, for the pictures of it (the medbay's
+## bed, the clone tank): Respawn.station_state, asked at most 5 times a second.
+func respawn_state() -> Dictionary:
+	var now := Time.get_ticks_msec()
+	if now - _rs_at >= 200 or _rs.is_empty():
+		_rs_at = now
+		if arena_node != null and "crew" in arena_node:
+			_rs = Respawn.station_state(arena_node, self)
+		else:
+			var st := Respawn.station(self)
+			_rs = {"part": st.part, "why": st.why, "progress": 0.0, "left": -1.0, "waiting": 0}
+		if RespawnBed.DEV_STATE.size() == 2 and _rs.why == "":   # --respawn=PROGRESS,WAITING for stills
+			# "run" = one person after the other, 8 s each (clips)
+			_rs.progress = fmod(Engine.get_physics_frames() / 480.0, 1.0) if RespawnBed.DEV_STATE[0] == "run" else float(RespawnBed.DEV_STATE[0])
+			_rs.left = 1.0 if _rs.progress >= 0.0 else -1.0
+			_rs.waiting = int(RespawnBed.DEV_STATE[1]) + (1 if _rs.left >= 0.0 else 0)
+	return _rs
 
 
 func _build_visuals() -> void:
@@ -425,7 +448,7 @@ func _build_visuals() -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = DesignLib.paint_tint(def.color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 		mat.vertex_color_use_as_albedo = true   # the model's panel shading
-		if Defs.family(types[i]) in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
+		if Defs.family(types[i]) in ["helm", "bridge", "command", "reactor", "shield", "thruster"]:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
 		_mats.append(mat)
@@ -449,6 +472,10 @@ func _build_visuals() -> void:
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
 	add_child(_win)
+	if Respawn.clone_cockpit(self) or CloneTank.DEV_ALWAYS:
+		_tank = CloneTank.make(self)
+		if _tank:
+			add_child(_tank)
 
 	var sfx: Node3D = load("res://scripts/combat/systems_fx.gd").new()
 	sfx.ship = self
@@ -527,6 +554,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
+	if _tank:
+		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
 
 
 static func _set_layers(n: Node, mask: int) -> void:
@@ -652,7 +681,7 @@ func _flash_module(i: int) -> void:
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
 	var groups := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
-		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
+		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Medbay": ["medbay"]}
 	var out := []
 	for g in groups:
 		var total := 0
@@ -966,6 +995,8 @@ func set_module_hp(i: int, value: float) -> void:
 		ruin_shown[i] = 0
 	if value > 0.0 and ghost[i]:
 		ghost[i] = 0  # The crew built it.
+		if i < design.cells.size():
+			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:
@@ -2388,7 +2419,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))
-			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false, [], Basis.IDENTITY, system)
+			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, Economy.builder_team(self), null, false, [], Basis.IDENTITY, system)
 			arena.drifting_wrecks.append({"id": wid, "p0": world_c, "vel": vel, "t": 0.0})
 		arena.log_event("broke_off", {"ship": display_name(), "parts": g.size()})
 		_break_away.rpc(PackedInt32Array(g), wid, vel, spin)

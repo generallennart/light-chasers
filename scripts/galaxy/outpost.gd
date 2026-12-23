@@ -19,7 +19,7 @@ const STAFF_HAUL_TIME := 9.0
 const SHIELDS := 4   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
 const VAULT_ARMOR := true
 ## Multiplier on the HP of the Outpost's plain structure (hull, armour, cargo,
-## refinery, dock, yard, clone bay, medbay); lobby "outpost_structure".
+## refinery, dock, yard, medbay); lobby "outpost_structure".
 ## Provisional, tuned with --vault-bench toward a 3k raid in 3-4 min.
 const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min of siege (was ~6 at 1.0); 2 Darts hold
 
@@ -38,7 +38,7 @@ const WRECKED_BELOW := 0.08
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser_m", "C": "laser_heavy", "D": "pd", "B": "clone", "M": "medbay",
+	"L": "laser_m", "C": "laser_heavy", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
 ## The two roof guns ("Cf", "Cb"): seat and side. Their own seats, because
@@ -52,13 +52,13 @@ const LAYERS := {
 	0: [
 		"# # # # k h h h h h k # # # # ",
 		"# D h h h h h h h h h h D # ",
-		"# h B B h F F h M M h h h # ",
+		"# h M M h F F h M M h h h # ",
 		"k h h h h h h h h h h h h k ",
 		"# h G G h # V # h G G h h # ",
 		"# L1h h h X R X h h h L2h # ",
 		"# h G G h # h # h G G h h # ",
 		"# h h h h h h h h h h h h # ",
-		"# h B B h Y Y Y h G G G h # ",
+		"# h M M h Y Y Y h G G G h # ",
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [

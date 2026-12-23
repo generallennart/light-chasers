@@ -1030,20 +1030,32 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 
 
 ## One rule for Shift (v0.15, vision): in a fight Shift boosts, outside one
-## it cruises. A fight = an enemy ship (not a hauler) within FIGHT_RANGE, or
-## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
+## it cruises. The respawn stations, the HUD and the room lights ask it too.
+## A fight = a foe (not a hauler) within FIGHT_RANGE, or this ship hit / fired
+## in the last FIGHT_MEMORY s, or a foe in sight while either of us was
+## shooting or hit in the last FIGHT_HOLD s: a long-range opening is a fight
+## for the ship shot at before the first hit lands, and a lull with the enemy
+## still in sight does not end one (vision 23 Dec). Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
 	var now := Defs.game_time()
-	# Only harm from a real foe counts: a rock bump, a fire aboard, a
-	# meteor field or a sun is no fight (tutorial: a scraped asteroid
-	# latched Shift to boost for the whole trip to the Exchange).
-	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
+	var mine := now - last_action(s)
+	if mine < Defs.FIGHT_MEMORY:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and arena.same_system(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if not o.alive or not fight_foe(s, o):
+			continue
+		var d: float = o.global_position.distance_to(s.global_position)
+		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_system(s, o):
 			return true
 	return false
+
+
+## When this ship last fired or was hit by a real foe. Only that counts: a
+## rock bump, a fire aboard, a meteor field or a sun is no fight (tutorial: a
+## scraped asteroid latched Shift to boost for the whole trip to the Exchange).
+static func last_action(s: Node) -> float:
+	return maxf(float(s.get_meta("foe_hit_t", -100.0)), float(s.get_meta("last_fire", -100.0)))
 
 
 ## Whether ship o counts as a foe for the fight test: another real team or
@@ -1058,7 +1070,11 @@ static func mark_foe_hit(s: Node, team: int) -> void:
 
 
 static func fight_foe(s: Node, o: Node) -> bool:
-	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
+	return fight_foe_team(s.team, o)
+
+
+static func fight_foe_team(team: int, o: Node) -> bool:
+	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
 
 
 ## Why a ship cannot boost right now (vision: say what is wrong, never

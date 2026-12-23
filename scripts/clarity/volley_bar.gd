@@ -38,7 +38,7 @@ func _ship() -> Node:
 
 func _process(delta: float) -> void:
 	var me: Dictionary = controller.my()
-	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0 and not Clarity.map_open
+	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0 and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
 	if not visible:
 		return
 	_pulse_t += delta
