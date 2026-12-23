@@ -17,5 +17,7 @@ void fragment() {
 	vec2 p = UV2 * 2.0 - 1.0;
 	float round_trip = atan(p.x, -p.y) / 6.2831853 + 0.5;
 	if (round_trip > left) discard;
-	ALBEDO = tint * 0.95;
+	// Far away the line would fill the part and make it the brightest thing on
+	// the ship: it dims, so the part still reads as dark.
+	ALBEDO = tint * mix(0.22, 0.95, smoothstep(6.0, 18.0, 2.0 / max(px.x, px.y)));
 }

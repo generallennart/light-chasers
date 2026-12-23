@@ -242,7 +242,7 @@ func _looks() -> void:
 	while LoadingScreen.active != null:
 		await get_tree().process_frame
 	await _clear()
-	var bd := DesignLib.normalize(DesignLib.get_design("Ranger"))
+	var bd := DesignLib.normalize(DesignLib.get_design("Redoubt" if shield else "Ranger"))
 	for c in bd.cells:
 		if c[0] == "hull":
 			c[0] = "ward"
@@ -273,6 +273,13 @@ func _looks() -> void:
 				_ship._arc_delay[a] = 0.0 if shield else 60.0
 			_ship.fires = {}
 			_ship.breaches = {}
+			for i in _ship.types.size():
+				if Defs.family(_ship.types[i]) != "pd":
+					_ship.hp[i] = _ship.max_hp[i]
+			_ship._repaint_all()
+			if w == "states":
+				await _look_states("%s/states_%03d" % [out, int(d)])
+				continue
 			_ship.cooldown[ward] = 0.0 if w == "ward" else 99.0
 			var weapon: String = "firebomb" if w == "ward" else w
 			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
@@ -281,7 +288,10 @@ func _looks() -> void:
 			arena.fire(_hooker, weapon, from, (to - from).normalized() * speed, "")
 			await _secs(22.0 / speed)
 			await _snap("%s/%s_%03d_1flight" % [out, w, int(d)])
-			await _secs(23.0 / speed - 0.02)
+			for f in 600:   # until it lands (rockets start slowly)
+				if arena._projectiles.is_empty():
+					break
+				await _frames(1)
 			for k in 4:
 				await _frames(3)
 				await _snap("%s/%s_%03d_2hit%d" % [out, w, int(d), k])
@@ -289,6 +299,25 @@ func _looks() -> void:
 			await _snap("%s/%s_%03d_3works" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## The three dark parts side by side, nearest first: no control (or power),
+## switched off by an EMP, broken. They must never be mixed up.
+func _look_states(path: String) -> void:
+	var row := []
+	for i in _ship.types.size():
+		if Defs.family(_ship.types[i]) == "thruster":
+			row.append(i)
+	row.sort_custom(func(a, b): return _ship.cells[a].x + _ship.cells[a].z > _ship.cells[b].x + _ship.cells[b].z)
+	print("states: parts ", row.map(func(i): return _ship.cells[i]))
+	ShipSystems.ion(_ship, row[1], 6.0)
+	_ship.set_module_hp(row[2], 0.0)
+	for shot in ["_0now", "_1later"]:
+		await _secs(2.0)
+		await get_tree().process_frame
+		_ship.online[row[0]] = 0
+		_ship._paint(row[0])
+		await _snap(path + shot)
 
 
 var _look_from := Vector3.ZERO
