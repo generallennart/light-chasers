@@ -246,7 +246,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
 			s._arc_delay[arc] = minf(s._arc_delay[arc], Defs.ION_MAX)
-			_label(arena, s.global_transform * s.cell_pos(gen), "ION: SHIELD STALLED", p)
+			_label(arena, s.global_transform * s.cell_pos(gen), "ION · SHIELD NOT CHARGING", p)
 			_heard(arena, "ion_hit", s, gen, p)
 		"emp":
 			# Reaches the generator behind the arc (G): it goes dark.
@@ -256,7 +256,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			if w.get("stun", false):
 				_stun_near(s, _c(s, gen))
 			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL, w.get("stun", false)])
-			_label(arena, s.global_transform * s.cell_pos(gen), "EMP: SHIELD GEN OFF", p)
+			_label(arena, s.global_transform * s.cell_pos(gen), "EMP · SHIELD OFF", p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, gen, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
 
@@ -285,7 +285,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
-			_label(arena, at, "ION: %s OFF" % Clarity.part_name(s.types[m]).to_upper(), p)
+			_label(arena, at, "ION · %s OFF" % Clarity.part_name(s.types[m]).to_upper(), p)
 			_heard(arena, "ion_hit", s, m, p)
 		"emp":
 			var c := _c(s, m)
@@ -296,7 +296,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			if w.get("stun", false):
 				_stun_near(s, c)
 			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL, w.get("stun", false)])
-			_label(arena, at, "EMP: SYSTEMS OFF" + (" + CREW STUNNED" if w.get("stun", false) else ""), p)
+			_label(arena, at, "EMP · SYSTEMS OFF" + ("\nCREW STUNNED" if w.get("stun", false) else ""), p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
 		"fire":
@@ -371,7 +371,7 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 	s.hacks = h
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	arena.sys_fx.rpc(Fx.HACK_ON, [at])
-	_label(arena, at, "HACKED: %s%s" % [Clarity.part_name(s.types[m]).to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
+	_label(arena, at, "HACKED · %s%s" % [Clarity.part_name(s.types[m]).to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
 	arena.log_event("hack", {"ship": s.display_name(), "system": s.types[m], "parts": cluster.size()})
 
 
@@ -1830,7 +1830,12 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			# Shown to the shooter's side and to the ship it happened to.
 			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
-				arena._float_text(data[0], data[1], arena.shot_color(rel, data[3]), 0.9 if rel == arena.REL_ME else 0.7)
+				var col: Color = arena.shot_color(rel, data[3])
+				var hw = arena.controller.hit_words if arena.controller else null
+				if hw and not Clarity.walking:
+					hw.add(data[0], data[1], col)   # beside the ship, never on it
+				else:
+					arena._float_text(data[0], str(data[1]).replace("\n", " · "), col, 0.7)
 
 
 static func _draw_halberd(arena: Node, data: Array) -> void:

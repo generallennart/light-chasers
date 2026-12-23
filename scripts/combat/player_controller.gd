@@ -181,6 +181,12 @@ func _ready() -> void:
 	bw.arena = arena
 	bw.controller = self
 	layer.add_child(bw)
+	hit_words = preload("res://scripts/clarity/hit_words.gd").new()
+	hit_words.arena = arena
+	hit_words.controller = self
+	hit_words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hit_words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(hit_words)
 	_markers = preload("res://scripts/combat/markers.gd").new()
 	_markers.arena = arena
 	_markers.controller = self
@@ -2522,6 +2528,7 @@ static func incoming_two_lines(text: String) -> String:
 
 
 var _incoming_rect := Rect2()
+var hit_words: Control   # what effect weapons did, beside the ship
 
 func _place_incoming() -> void:
 	_incoming_rect = Rect2()
