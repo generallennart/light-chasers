@@ -1748,10 +1748,26 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
+	var bay: String = Defs.MODULES[type].get("bay", "")
+	if bay != "" and machine.has("hero_pos"):
+		var rack := BayRack.make(ship.team, bay)      # bodies at crew scale: beside the squeezed machinery
+		rack.position = node.transform * (machine.hero_pos as Vector3)
+		root.add_child(rack)
+		machine["bay_rack"] = rack
 	# Big painted symbol under the machines: the room's name at a glance.
 	var mark := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
 	mark.position += floor_center
 	root.add_child(mark)
+	if bay != "":
+		# The rack stands on the middle: the bay's sign lies in two opposite
+		# corners instead, one of them before you from any door.
+		mark.pixel_size *= 0.46
+		mark.position += Vector3(foot.x, 0, foot.y) * TILE * 0.25
+		var twin := mark.duplicate()
+		twin.position = floor_center * 2.0 - mark.position
+		twin.position.y = mark.position.y
+		root.add_child(twin)
+		mark.set_meta("twin", twin)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
 	icon.root.position = floor_center + Vector3(-TILE * 0.18 * foot.x, 0, TILE * 0.22 * foot.y)
@@ -1771,6 +1787,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		icon.root.scale = Vector3.ONE * (0.8 if foot.x * foot.y == 1 else 0.6)
 	root.add_child(icon.root)
 	icon["mark"] = mark
+	if mark.has_meta("twin"):
+		icon["mark2"] = mark.get_meta("twin")
 	# Vision r2 follow-up: where machinery hides the floor symbol (engine
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
@@ -2395,6 +2413,8 @@ func _process(delta: float) -> void:
 				gm.emission_energy_multiplier *= _wreck_glow()
 			if (m.machine as Dictionary).has("key"):
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
+		if (m.machine as Dictionary).has("bay_rack"):
+			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0)
 		if (m.machine as Dictionary).has("respawn_bed") and ship.has_method("respawn_state"):
 			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
 		# Power coming back: screens boot once (dark, dim, on), the glow

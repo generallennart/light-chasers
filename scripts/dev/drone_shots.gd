@@ -2,6 +2,9 @@ extends Node
 ## Dev: stills of the drones out of a bay, from the real rules. Two storage
 ## rooms of the own ship become bays (no preset has one yet).
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --drone-shots=DIR
+## [--drone-boarder]: you, blue, aboard a red ship (--enemy-ship=Vanguard) before
+## its watch drone: standing, then taking aim.
+## [--drone-rack]: the bays' racks with three bodies to none, and off.
 ## [--drone-bodies]: only the bodies, posed round you in a lit and a dark room.
 
 var arena: Node
@@ -72,6 +75,29 @@ func _go() -> void:
 	arena.crew[9602] = {"team": s.team, "ship": s.ship_id, "seat": "control", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	Net.players[9602] = "Ben"
 	await _wait(1.0)
+	if "--drone-rack" in OS.get_cmdline_user_args():
+		for type in ["drones", "drones_watch"]:
+			var i: int = s.types.find(type)
+			var mid := ShipInterior.tile_center(s.cells[i]) + Vector3(1, 0, 1)
+			await _stand(s, mid + Vector3(-1.0, 0, 1.0), mid + Vector3(-0.6, 0, -1.4))
+			for left in [3, 2, 1, 0]:
+				s.drone_rack = {i: left}
+				await _wait(0.6)
+				await _still("rack_%s_%d" % [type, left])
+			s.drone_rack = {i: 2}
+			s.interior.dev_off[i] = true
+			await _wait(0.6)
+			await _still("rack_%s_off" % type)
+			s.interior.dev_off.erase(i)
+			await _stand(s, mid + Vector3(1.25, 0, 0.5), mid)
+			await _wait(0.6)
+			await _still("rack_%s_side" % type)
+		get_tree().quit()
+		return
+	if "--drone-boarder" in OS.get_cmdline_user_args():
+		await _boarder(arena.ships.values().filter(func(o): return o.team != s.team)[0])
+		get_tree().quit()
+		return
 	if "--drone-bodies" in OS.get_cmdline_user_args():
 		await _bodies(s)
 		get_tree().quit()
@@ -143,6 +169,49 @@ func _go() -> void:
 	await _still("watch_shot")
 	print("[drone] watch left: ", s.house_drones.has(watch))
 	get_tree().quit()
+
+
+func _boarder(s: Node) -> void:
+	var watch: int = s.types.find("drones_watch")
+	# You at the near end of the longest free floor, the drone 3 m ahead and
+	# a step aside, so that you do not hide it.
+	var here := Vector3.ZERO
+	var there := Vector3.ZERO
+	var best := -1
+	for t in ShipInterior.tiles(s):
+		var c := ShipInterior.tile_center(t)
+		var q := c + Vector3(1.1, 0, -2.6)
+		if not ShipInterior.walkable(s, t) or not ShipInterior.can_stand(s, c) or not ShipInterior.can_stand(s, q) or not ShipInterior.line_of_sight(s, c, q):
+			continue
+		var free := 0
+		for x in range(-3, 6):
+			for z in range(-6, 3):
+				var o := c + Vector3(x * 0.6, 0, z * 0.6)
+				if ShipInterior.can_stand(s, o) and ShipInterior.line_of_sight(s, c, o):
+					free += 1
+		if free > best:
+			best = free
+			here = c
+			there = q
+	for k in 3:                              # hands enough for its power
+		arena.crew[9610 + k] = {"team": s.team, "ship": s.ship_id, "seat": ["helm", "control", "gun1"][k], "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		Net.players[9610 + k] = ["Cleo", "Dan", "Eva"][k]
+	await _stand(s, here, here + Vector3(0, 0, -3))
+	print("[drone] started ", BayDrones.start(arena, s, watch), " ", BayDrones._off(s, watch))
+	var d: Dictionary = s.house_drones[watch].duplicate()
+	d.at = there
+	d.yaw = -2.2
+	d.job = ""
+	arena.set_physics_process(false)         # the moment before it sees you, held
+	s.house_drones = {watch: d}
+	for k in 20:
+		BayDrones.look(s)
+		await get_tree().process_frame
+	await _still("boarder_standing")
+	arena.set_physics_process(true)
+	await _wait(0.8)
+	await _still("boarder_aim")
+	print("[drone] job ", s.house_drones[watch].job, " teams you ", arena.crew[1].team, " ship ", s.team)
 
 
 ## Rows: ours and the enemy's; the mending drone at work, the watch drone from

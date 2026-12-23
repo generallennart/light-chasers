@@ -133,6 +133,9 @@ static func _to(now: Dictionary, k: String, v: float, delta: float) -> float:
 static func pose(fig: Node3D, state: String, t: float, gone: float, delta: float, going := false) -> void:
 	var now: Dictionary = fig.get_meta("now")
 	var kind: String = fig.get_meta("kind")
+	if state == "fold":      # in its nest: asleep, limbs drawn in (BayRack bakes this once)
+		_fold(fig, kind)
+		return
 	var off := _to(now, "off", 1.0 if state == "off" else 0.0, delta * 0.45)
 	var walk := _to(now, "walk", 1.0 if state == "walk" or (going and state != "off") else 0.0, delta)
 	var lit := state != "off"
@@ -145,6 +148,31 @@ static func pose(fig: Node3D, state: String, t: float, gone: float, delta: float
 		_mend(fig, now, state, t, cyc, walk, off, delta)
 	else:
 		_watch(fig, now, state, t, cyc, walk, off, delta)
+
+
+static func _fold(fig: Node3D, kind: String) -> void:
+	for mi: MeshInstance3D in fig.get_meta("lights"):
+		mi.material_override = fig.get_meta("dark")
+	fig.get_node("Body").transform = Transform3D.IDENTITY
+	for k in (4 if kind == "mend" else 2):
+		var sx := -1.0 if k % 2 == 0 else 1.0
+		var thigh: Node3D = fig.get_node("Thigh%d" % k)
+		var shin: Node3D = fig.get_node("Shin%d" % k)
+		if kind == "mend":
+			var z := 0.17 if k >= 2 else -0.14
+			_limb(thigh, shin, Vector3(sx * 0.24, 0, z), Vector3(sx * 0.34, -0.17, z * 0.4), Vector3(sx * 0.25, 1, z), LIMBS.mend_leg)
+		else:
+			var ankle := Vector3(sx * 0.3, -0.18, -0.1)
+			_limb(thigh, shin, Vector3(sx * 0.17, -0.08, 0.08), ankle, Vector3(sx * 0.5, 0.25, 1), LIMBS.watch_leg)
+			(fig.get_node("Foot%d" % k) as Node3D).transform = Transform3D(Basis.IDENTITY, ankle + Vector3(0, -0.03, -0.04))
+	if kind == "watch":
+		(fig.get_node("Body/Gun/Barrel") as Node3D).position.z = -0.02
+		(fig.get_node("Body/Gun/Barrel/Tip") as Node3D).visible = false
+		return
+	for s in 2:
+		var sx := -1.0 if s == 0 else 1.0
+		_limb(fig.get_node("ArmL" if s == 0 else "ArmR"), fig.get_node("ForeL" if s == 0 else "ForeR"), Vector3(sx * 0.2, 0.03, -0.24), Vector3(sx * 0.1, -0.12, -0.36), Vector3(sx, 0, 0.4), LIMBS.mend_arm)
+	(fig.get_node("ForeR/Tip") as Node3D).scale = Vector3.ONE * 0.45
 
 
 ## Where a foot is in its cycle: [forward -0.5..0.5, lift 0..1].

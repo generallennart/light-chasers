@@ -478,6 +478,7 @@ static func look(s: Node) -> void:
 		var f: Node3D = figs.get(i)
 		if f == null:
 			f = WalkerArt.figure(s.team, d.kind)
+			f.get_meta("now")["off"] = 1.0       # it unfolds
 			f.position = d.at
 			f.rotation.y = d.yaw
 			s.interior.add_child(f)
