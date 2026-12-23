@@ -97,6 +97,8 @@ func _exit_tree() -> void:
 
 
 func _process(dt: float) -> void:
+	if _late and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_refresh()
 	if _wheel_left > 0.0:
 		_wheel_left -= dt
 		if _wheel_left <= 0.0:
@@ -1220,9 +1222,21 @@ func _refresh() -> void:
 	_say_l.text = status if status != "" else "Click a piece to take it. Wheel over empty space: nearer. Middle-drag: move the view."
 	buttons.undo.disabled = _steps <= 0
 	buttons.redo.disabled = _redos <= 0
-	_fill_hand()
-	_fill_checks()
 	map.queue_redraw()
+	# A picture or a check that gets ready while a button is held down must not
+	# take that button away: the click would be lost. The lists wait for it.
+	_late = _clicking()
+	if not _late:
+		_fill_hand()
+		_fill_checks()
+
+
+var _late := false   # the lists wait for the mouse button
+
+
+func _clicking() -> bool:
+	var c := get_viewport().gui_get_hovered_control()
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and c is BaseButton and (_hand.is_ancestor_of(c) or _checks.is_ancestor_of(c))
 
 
 func _fill_hand() -> void:
