@@ -119,7 +119,7 @@ func roll_all() -> void:
 	if which.is_empty():
 		_say("Every system is kept. Click a lock to free one.")
 		return
-	change(GalaxyLib.reroll(recipe, which, _dice()), "Rolled %s" % ("a new galaxy" if kept.is_empty() else "all but the %d kept" % kept.size()))
+	change(GalaxyLib.reroll(recipe, which, _dice()), "Rolled %s" % ("a new galaxy" if kept.is_empty() else "all but %d kept" % kept.size()))
 
 
 func roll_one(i: int) -> void:
@@ -251,6 +251,8 @@ static func _make(r: Dictionary) -> Array:
 				im.set_pixel(k % 72, k / 72, Color(c, 0.62))
 			else:
 				im.set_pixel(k % 72, k / 72, Color(0.02, 0.03, 0.06, 0.0))
+		im.fix_alpha_edges()
+		im.resize(288, 288, Image.INTERPOLATE_CUBIC)   # round edges, not steps
 		var R := Gen.radius_of(s)
 		var st := Gen.star_of(s)
 		var flat := func(p: Vector3) -> Vector2: return Vector2(p.x, p.z) / R

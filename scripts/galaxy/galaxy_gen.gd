@@ -1619,7 +1619,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		if score >= 0.0:
 			# Passed on the quick measure: now the real one (drawn shapes, the
 			# gen check's grid) for every home; the fill can add only a little.
-			var sw := _home_swell(s, sets, lanes, dets, hubs, R, lo, io_max, hz)
+			var sw := _home_swell(s, sets, lanes, dets, hubs, R, lo, io_max, hz, gclear)
 			var swollen: bool = sw[0] != lanes
 			lanes = sw[0]
 			dets = sw[1]
@@ -1651,7 +1651,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		return {"lanes": {}, "info": {}}
 	# Last resort for crowded homes.
 	if passed == 0:
-		var sw := _home_swell(s, sets, best.lanes, best.info.detours, hubs, R, lo, io_max, hz)
+		var sw := _home_swell(s, sets, best.lanes, best.info.detours, hubs, R, lo, io_max, hz, gclear)
 		best.lanes = sw[0]
 		best.info.detours = sw[1]
 	# The real cover of the pick (the re-roll above compares it).
@@ -1671,7 +1671,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 
 ## Swells every home's clouds by the same share until they cover enough,
 ## while every route stays clear and the detours stay equal: [lanes, detours].
-static func _home_swell(s: Dictionary, sets: Array, lanes: Dictionary, dets: Array, hubs: Array, R: float, lo: float, io_max: float, hz: float) -> Array:
+static func _home_swell(s: Dictionary, sets: Array, lanes: Dictionary, dets: Array, hubs: Array, R: float, lo: float, io_max: float, hz: float, gclear: float) -> Array:
 	var before: Array = s.features
 	for step in 5:
 		var cm := INF
@@ -1687,7 +1687,10 @@ static func _home_swell(s: Dictionary, sets: Array, lanes: Dictionary, dets: Arr
 			var gates: Array = (hset.gates as Array).map(func(v): return (v as Vector3) * R)
 			var gl: Array = (lanes[str(hset.name)] as Array).map(func(c):
 				var c2: Dictionary = c.duplicate()
-				c2.radius = float(c.radius) * 1.07
+				var room := INF   # arrivals stay clear
+				for g in gates:
+					room = minf(room, Vector2(c.pos.x - g.x, c.pos.z - g.z).length() - gclear)
+				c2.radius = maxf(float(c.radius), minf(float(c.radius) * 1.07, room))
 				return c2)
 			if not _routes_clear_at(gl, gates, hubs, R, lo, float(hset.get("R", R))):
 				return [lanes, dets]
