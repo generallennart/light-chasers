@@ -1321,12 +1321,13 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
-	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
+	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
+	if crawl < 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary
 		# size (BeltField.RING_CRAWL_REF): straight costs about the same ratio.
-		m *= BeltField.RING_CRUISE * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
+		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
 	return m * env
@@ -2768,6 +2769,40 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Di
 ## hazard: b itself when the line is clear, else a waypoint beside the first
 ## hazard on the side the line already passes (margin metres clear).
 ## Tangled space: nav_local already handles routing there.
+## The next point of the clear way round this system's regions (dust, clouds,
+## rock rings, belts) for a ship bound for `dest` (world), or `dest` itself
+## when the line is open. One source for the bots and the CLEAR WAY arrow
+## (GalaxyGen.clear_way). The way is kept on the ship and refreshed when the
+## goal moves or after WAY_KEEP seconds.
+const WAY_KEEP := 15.0
+var _way_free := {}   # sys id -> route grid
+
+
+func way_round(ship: Node, dest: Vector3) -> Vector3:
+	var sd := system(ship_system(ship))
+	if sd.is_empty() or sd.has("tangle"):
+		return dest
+	var R := Gen.radius_of(sd)
+	var a: Vector3 = ship.global_position - sd.offset
+	var b: Vector3 = dest - sd.offset
+	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
+		return dest
+	if not _way_free.has(sd.id):
+		_way_free[sd.id] = Gen.clear_way_free(sd)
+	var w: Dictionary = ship.get_meta("way_round", {})
+	var now: float = arena._time
+	if w.is_empty() or int(w.sys) != int(sd.id) or (w.to as Vector3).distance_to(b) > 3000.0 or now - float(w.t) > WAY_KEEP:
+		var pts: Array = [] if Gen.line_clear(sd, a, b, _way_free[sd.id]) else Gen.clear_way(sd, a, b, _way_free[sd.id])
+		w = {"sys": int(sd.id), "to": b, "t": now, "pts": pts}
+		ship.set_meta("way_round", w)
+	var near := clampf(ship.velocity.length() * 2.0, 2500.0, 5000.0)
+	while w.pts.size() > 1 and Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < near:
+		w.pts.remove_at(0)
+	if w.pts.size() <= 1:
+		return dest
+	return sd.offset + Vector3(w.pts[0].x, a.y, w.pts[0].z)
+
+
 func safe_detour(a: Vector3, b: Vector3, margin := 400.0, in_sys := -1) -> Vector3:
 	var h := segment_hazard(a, b, margin, in_sys)
 	if h.is_empty():

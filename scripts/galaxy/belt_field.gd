@@ -75,6 +75,29 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 ## ~2-3x going round), never lethal by rule.
 const RING_CRUISE := 0.18
 const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems crawl faster in proportion
+## Standing asteroid belts (vision 23 Dec: a fence with gates) crawl the same
+## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
+const BELT_CRUISE := 0.18
+
+
+## Rock that stands past the plane limit and is crossed by its openings: a
+## disc's rock ring, or a standing asteroid belt (GalaxyGen._stand_belts).
+static func is_wall(f: Dictionary) -> bool:
+	return f.get("disc_ring", false) or f.get("stand", false)
+
+
+## Cruise factor of the standing rock at a local point (1 outside it).
+func crawl_at(sys: int, local: Vector3) -> float:
+	if in_disc_ring(sys, local):
+		return RING_CRUISE
+	for f in _belts.get(sys, []):
+		if f.get("stand", false):
+			var rho := Vector2(local.x, local.z).length() - arc_shift(f, local)
+			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < half_h(f) and arc_k(f, local) > 0.0:
+				return BELT_CRUISE
+	return 1.0
+
+
 func in_disc_ring(sys: int, local: Vector3) -> bool:
 	for f in _belts.get(sys, []):
 		if f.get("disc_ring", false):

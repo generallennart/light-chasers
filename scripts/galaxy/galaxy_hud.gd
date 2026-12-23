@@ -1010,7 +1010,7 @@ func _cloud_mask(sys: Dictionary) -> Array:
 	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
 	# A disc's rock ring (variety disc pattern) is a region too: filled at
 	# its true band, openings left clear (drawn = measured).
-	var rings: Array = sys.features.filter(func(f): return f.get("disc_ring", false))
+	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
 	for iz in G:
 		for ix in G:
 			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1

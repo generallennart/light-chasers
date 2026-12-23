@@ -77,8 +77,9 @@ const COLD_THRUST := 0.8
 const BLACKHOLE_PULL := 6.0        # m/s^2 at 1 km, falls off with distance
 const PULSAR_PERIOD := 40.0
 const PULSAR_WARN := 5.0
-const FLARE_GAP := [110.0, 320.0]
-const FLARE_WARN := 20.0
+const FLARE_GAP := [240.0, 420.0]
+const FLARE_WARN := 60.0       # vision 23 Dec: time to reach shade (--flare-shelter), rare enough to be read
+const FLARE_FLOOR := 0.25      # a star's flare never takes a part below this share: no full-hull ship dies of one
 const QUAKE_GAP := [80.0, 220.0]
 const QUAKE_WARN := 10.0
 const ERUPT_GAP := [80.0, 220.0]
@@ -1121,7 +1122,8 @@ func _crush(ship: Node, amount: float) -> void:
 
 
 ## Damage the parts that face a world point most. Returns their indices.
-func _hit_facing(ship: Node, from: Vector3, count: int, amount: float) -> Array:
+## floor_k: no part is taken below this share of its full health by this hit.
+func _hit_facing(ship: Node, from: Vector3, count: int, amount: float, floor_k := 0.0) -> Array:
 	var dir: Vector3 = ship.global_transform.basis.inverse() * (from - ship.global_position).normalized()
 	var scored: Array = []
 	for i in ship.types.size():
@@ -1132,7 +1134,11 @@ func _hit_facing(ship: Node, from: Vector3, count: int, amount: float) -> Array:
 	for k in mini(count, scored.size()):
 		var i: int = scored[k][1]
 		out.append(i)
-		ship.damage_module(i, amount, 0.0, arena)
+		var dmg := amount
+		if floor_k > 0.0:
+			dmg = minf(amount, float(ship.hp[i]) - float(ship.max_hp[i]) * floor_k)
+		if dmg > 0.0:
+			ship.damage_module(i, dmg, 0.0, arena)
 		if not ship.alive:
 			break
 	return out
@@ -1472,7 +1478,7 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 	var key := "%d:%s" % [s.id, kind]
 	var e: Dictionary = _events.get(key, {})
 	if e.is_empty():
-		e = {"next": now + randf_range(gap[0], gap[1]) * 0.6, "warned": false}
+		e = {"next": now + maxf(randf_range(gap[0], gap[1]) * 0.6, warn), "warned": false}
 		_events[key] = e
 	if not e.warned and now >= e.next - warn:
 		e.warned = true
@@ -1510,27 +1516,88 @@ func _ships_in(s: Dictionary) -> Array:
 	return out
 
 
-## Is the ship in the shadow of a planet or a big rock (seen from the star)?
-func in_shadow(s: Dictionary, ship: Node) -> bool:
-	var star: Vector3 = s.offset
-	var pos: Vector3 = ship.global_position
+## Smallest rock that shelters a ship, and how far behind it the shade reaches
+## (m). The warning says "a planet or a big rock": ring and belt boulders count.
+const SHADE_ROCK := 30.0
+const SHADE_REACH := 1500.0
+
+
+## [local centre, radius, reach behind it] of everything near `local` that can
+## shade a ship: worlds (their shadow has no end), rocks and boulders.
+func _shades(s: Dictionary, local: Vector3, range_m: float) -> Array:
+	var out: Array = []
 	for p in s.planets:
-		var c: Vector3 = s.offset + p[0]
-		if Geometry3D.get_closest_point_to_segment(c, star, pos).distance_to(c) < float(p[1]) and c.distance_to(star) < pos.distance_to(star):
-			return true
-	# Big rocks near the ship (within 1.5 km, on the star side).
-	var to_star: Vector3 = (star - pos).normalized()
+		if not Gen.planet_consumed(p, clock()):
+			out.append([Gen.planet_pos(p, clock()), float(p[1]), INF])
 	for i in arena.rocks.size():
 		var rk: Array = arena.rocks[i]
-		if float(rk[1]) < 30.0 or rk.size() > 2:
+		if float(rk[1]) < SHADE_ROCK or rk.size() > 2:
 			continue
-		var rel: Vector3 = rk[0] - pos
-		if rel.length() > 1500.0 or rel.dot(to_star) < 0.0:
+		if i < arena.rock_info.size() and int(arena.rock_info[i].get("system", s.id)) != int(s.id):
+			continue   # systems are stacked: another system's rock is not here
+		var c: Vector3 = rk[0] - s.offset
+		if c.distance_to(local) < range_m:
+			out.append([c, float(rk[1]), SHADE_REACH])
+	if galaxy.belts:
+		for b in galaxy.belts.near(int(s.id), local, range_m):
+			if float(b[1]) >= SHADE_ROCK:
+				out.append([b[0], float(b[1]), SHADE_REACH])
+	return out
+
+
+## Is the ship in the shadow of a planet or a big rock (seen from the star)?
+func in_shadow(s: Dictionary, ship: Node) -> bool:
+	var local: Vector3 = ship.global_position - s.offset
+	for sh in _shades(s, local, SHADE_REACH):
+		var c: Vector3 = sh[0]
+		if c.length() >= local.length() or c.distance_to(local) > float(sh[2]):
 			continue
-		var c := Geometry3D.get_closest_point_to_segment(rk[0], pos, pos + to_star * 1500.0)
-		if c.distance_to(rk[0]) < float(rk[1]) - ship.radius * 0.3:
+		var wide: float = float(sh[1]) - (0.0 if is_inf(sh[2]) else ship.radius * 0.3)
+		if Geometry3D.get_closest_point_to_segment(c, Vector3.ZERO, local).distance_to(c) < wide:
 			return true
 	return false
+
+
+## Nearest place in the shade for this ship: [local pos, distance, kind
+## "world"/"rock", shading body's centre, its radius], or [] when there is
+## none. Looks at every world, the rocks within range_m, and the boulders at
+## the nearest edge of a belt or rock ring.
+func shelter_for(s: Dictionary, ship: Node, range_m := 3000.0) -> Array:
+	var local: Vector3 = ship.global_position - s.offset
+	var all := _shades(s, local, range_m)
+	for f in s.features:
+		if f.kind != "belt" or galaxy.belts == null:
+			continue
+		var at := _belt_spot(f, local)
+		if at.distance_to(local) > range_m * 0.5:
+			for b in galaxy.belts.near(int(s.id), at, 1500.0):
+				if float(b[1]) >= SHADE_ROCK:
+					all.append([b[0], float(b[1]), SHADE_REACH])
+	var best: Array = []
+	for sh in all:
+		var c: Vector3 = sh[0]
+		var away := c.normalized()
+		var near_m: float = c.length() + float(sh[1]) + ship.radius + (400.0 if is_inf(sh[2]) else 40.0)
+		var far_m: float = INF if is_inf(sh[2]) else c.length() + float(sh[2]) * 0.8
+		var q: Vector3 = away * clampf(local.dot(away), near_m, far_m)
+		var d := q.distance_to(local)
+		if best.is_empty() or d < float(best[1]):
+			best = [q, d, "world" if is_inf(sh[2]) else "rock", c, float(sh[1])]
+	return best
+
+
+## The place in a belt's rock nearest to `local` (1 km in from its edges).
+static func _belt_spot(f: Dictionary, local: Vector3) -> Vector3:
+	var rho := clampf(Vector2(local.x, local.z).length(), float(f.inner) + 1000.0, float(f.radius) - 1000.0)
+	var ang := atan2(local.z, local.x)
+	var best := INF
+	var out := ang
+	for k in range(-60, 61):
+		var a2 := ang + k * TAU / 120.0
+		if absf(k) < best and BeltField.arc_k(f, Vector3(cos(a2), 0, sin(a2)) * rho) > 0.9:
+			best = absf(k)
+			out = a2
+	return Vector3(cos(out) * rho, local.y, sin(out) * rho)
 
 
 func _flare(s: Dictionary, power := 1.0) -> void:
@@ -1548,7 +1615,7 @@ func _flare(s: Dictionary, power := 1.0) -> void:
 		alive.shuffle()
 		for k in mini(roundi(3 * power), alive.size()):
 			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power)
-		var hit := _hit_facing(ship, s.offset, roundi(5 * power), 45.0 * power)
+		var hit := _hit_facing(ship, s.offset, roundi(5 * power), 45.0 * power, FLARE_FLOOR if power <= 1.0 else 0.0)
 		for i in hit.slice(0, roundi(2 * power)):
 			if not Interior.is_structure(ship.types[i]):
 				Hazards._set_fire(ship, _room_tile(ship, i), 1.0)

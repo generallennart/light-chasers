@@ -1224,7 +1224,12 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			dest = nav
 			stop = 0.0   # a throat: fly straight into it
 		else:
-			# Round stars, giants and holes, never through them (QA r8).
+			# Round regions by their openings (the CLEAR WAY points, vision)...
+			var open: Vector3 = galaxy.way_round(s, dest)
+			if open != dest:
+				dest = open
+				stop = 0.0
+			# ... and round stars, giants and holes, never through them (QA r8).
 			var way: Vector3 = galaxy.safe_detour(s.global_position, dest, 400.0, s.system)
 			if way != dest:
 				dest = way
@@ -2898,14 +2903,19 @@ func _npc_travel_check() -> String:
 func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	var ring: Dictionary = {}
 	for f in sy.features:
-		if f.get("disc_ring", false):
+		if BeltField.is_wall(f):
 			ring = f
-	var rl: float = float(sy.lane.ring) * R
+	var stand: bool = ring.get("stand", false)
+	var rl: float = float(ring.inner) - 3000.0 if stand else float(sy.lane.ring) * R
 	var out := "--wind-out" in args
 	var via_gap := "--wind-gap" in args
 	var cruise := not ("--wind-no-cruise" in args)
 	var opens: Array = []
-	for sg in sy.lane.gap_segs:
+	if stand:
+		for k in ring.arcs.size():
+			var e: float = float(ring.arcs[k][0]) + float(ring.arcs[k][1])
+			opens.append(wrapf(e + fposmod(float(ring.arcs[(k + 1) % ring.arcs.size()][0]) - e, TAU) * 0.5, -PI, PI))
+	for sg in ([] if stand else sy.lane.gap_segs):
 		if (sg[1] as Vector3).length() > rl * 1.05:
 			opens.append(atan2((sg[1] as Vector3).z, (sg[1] as Vector3).x))
 	opens.sort()
@@ -2932,6 +2942,9 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	else:
 		wps.append(u * (r_out if out else rl))
 	var start: Vector3 = u * r_arc
+	if stand and via_gap:
+		# The points the pilot's CLEAR WAY arrow and the bots use.
+		wps = GalaxyGen.clear_way(sy, start, u * rl)
 	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 	var s = arena.ships.get(me.get("ship", 0))
 	var ctl = arena.get_node("Controller")
@@ -2962,7 +2975,7 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 		var to: Vector3 = wp - loc
 		to.y = 0.0
 		var v: float = s.velocity.length()
-		if wi < wps.size() - 1 and to.length() < maxf(2500.0, v * 2.0):
+		if wi < wps.size() - 1 and to.length() < (clampf(v * 2.0, 2500.0, 5000.0) if stand else maxf(2500.0, v * 2.0)):
 			wi += 1
 			continue
 		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise}
@@ -2974,8 +2987,8 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 		if (galaxy.belts and galaxy.belts.in_band(int(sy.id), loc)) or not Phenomena.burn_ring_at(sy, loc).is_empty():
 			t_band += get_physics_process_delta_time()
 		if clock - t0 >= next_log:
-			next_log += 20.0
-			print("RING t %5.0f s  rho %7.0f m  speed %6.0f m/s  hull %.0f%%  wp %d/%d" % [clock - t0, Vector2(loc.x, loc.z).length(), v, 100.0 * _hp_sum(s) / hp0, wi + 1, wps.size()])
+			next_log += 5.0 if stand else 20.0
+			print("RING t %5.0f s  rho %7.0f m  speed %6.0f m/s  hull %.0f%%  wp %d/%d, nose %.2f way %.2f cruise %d energy %.0f %s" % [clock - t0, Vector2(loc.x, loc.z).length(), v, 100.0 * _hp_sum(s) / hp0, wi + 1, wps.size(), (-s.global_basis.z).dot(to.normalized()), s.velocity.normalized().dot(to.normalized()), s.cruise_state, float(s.get("energy")) if s.get("energy") != null else -1.0, s.jump_note])
 		if wi == wps.size() - 1 and to.length() < 1500.0:
 			var hp1: float = _hp_sum(s)
 			print("RING DONE %s %s in %.0f s (%.0f s in the ring), hull lost %.0f%%, ship %s" % ["out" if out else "in", "via opening" if via_gap else "straight", clock - t0, t_band, 100.0 * (1.0 - hp1 / hp0), s.design_name])
@@ -2999,6 +3012,15 @@ func run_wind_cross() -> void:
 	await get_tree().create_timer(6.0).timeout
 	var args := OS.get_cmdline_user_args()
 	var ring_mode := "--ring-cross" in args
+	if "--belt-cross" in args:
+		for x in galaxy.data.systems:
+			for f in x.features:
+				if f.get("stand", false) and not f.has("shards"):
+					await _ring_cross(x, GalaxyGen.radius_of(x), args)
+					return
+		print("RING no standing belt")
+		get_tree().quit(1)
+		return
 	var sy: Dictionary = {}
 	for x in galaxy.data.systems:
 		if x.homes.is_empty() and x.has("lane") and str(x.lane.get("shape", "")) == ("disc" if ring_mode else "shell"):

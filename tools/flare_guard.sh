@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Flare guard (vision 23 Dec): 14 points on a binary hole's routes and in its
+# rock ring. A ship that reaches shade within the warning is unhurt, one that
+# does not loses hull but never the ship. Dart and Gleaner, hiding and not.
+# Usage: tools/flare_guard.sh [godot]
+GODOT=${1:-godot}
+T=$(mktemp -d)
+for d in Dart Gleaner; do
+	for f in "" --shelter-fly; do
+		timeout 1200 "$GODOT" --headless --path . --fixed-fps 30 -- --offline --galaxy --spectate --seed=3 --system-types=binary_bh,binary_bh,binary_bh --no-bot-teams --pirates=0 --flare-shelter --shelter-design=$d $f > "$T/$d$f.log" 2>&1 &
+	done
+done
+wait
+BAD=0
+for f in "$T"/*.log; do
+	grep -h "^SHELTER BAD\|^SHELTER seconds\|^SHELTER DONE" "$f"
+	grep -q "^SHELTER DONE.*: 0 of" "$f" || BAD=$((BAD + 1))
+done
+[ "$BAD" -eq 0 ] && echo "FLARE GUARD PASS" || { echo "FLARE GUARD FAIL ($BAD runs, logs in $T)"; exit 1; }

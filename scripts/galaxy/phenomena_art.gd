@@ -20,6 +20,10 @@ static func belt_line(f: Dictionary) -> String:
 		return "BURNING DISC · burns you, cruise crawls, streams are clear"
 	if f.get("disc_ring", false):
 		return "ROCK RING · boulders, cruise crawls, gaps are faster"
+	if f.get("field", false):
+		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
+	if f.get("stand", false) and not f.has("shards"):
+		return "ASTEROID BELT · cruise crawls, gaps are faster"
 	if f.has("arcs") or f.has("shards"):
 		# "dense ferrite": the most pockets of any type (30-40) and ferrite
 		# 8 of its 9 material shares (system_types "shattered").
@@ -2032,7 +2036,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var tint: Vector3 = [Vector3(0.74, 0.64, 0.52), Vector3(0.7, 0.6, 0.5), Vector3(0.78, 0.64, 0.48)][rng.randi() % 3]
 	var pm := PlaneMesh.new()
 	pm.size = Vector2.ONE * outer * 2.1
-	var ring: bool = f.get("disc_ring", false)
+	var ring: bool = BeltField.is_wall(f)
 	var layers := ([] if ring else [0.0]) if Quality.low() else ([] if ring else [-1.0, 0.0, 1.0])
 	for ly in layers:
 		var mi := MeshInstance3D.new()
