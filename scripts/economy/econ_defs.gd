@@ -157,6 +157,10 @@ const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
 const START_FERRITE_SHARE := 0.6
 
+## Seconds the base staff need to get a broken base medbay working, counted
+## while the base is out of a fight (vision 2026-12-23).
+const MEDBAY_MEND_TIME := 20.0
+
 # --- Salvage --------------------------------------------------------------------
 const WRECK_LIFE := 1200.0
 const WRECK_FADE_TO := 0.5

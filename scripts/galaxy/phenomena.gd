@@ -1168,7 +1168,7 @@ func _hurt_crew(ship: Node, amount: float, why: String) -> void:
 		changed = true
 		if c.hp <= 0.0:
 			arena.log_event("crew_killed", {"by": why, "target": peer})
-			arena._kill(peer)
+			arena._kill(peer, why)
 	if changed and randf() < 0.25:
 		arena._sync_crew.rpc(arena.crew)
 

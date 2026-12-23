@@ -237,6 +237,10 @@ func _ready() -> void:
 	pod_hud.arena = arena
 	pod_hud.controller = self
 	layer.add_child(pod_hud)
+	respawn_picker = preload("res://scripts/combat/respawn_picker.gd").new()
+	respawn_picker.arena = arena
+	respawn_picker.controller = self
+	layer.add_child(respawn_picker)
 	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
 		own.position = Vector2(16, vs.y - own.size.y * own.fold - 16 - Clarity.bar_h)
@@ -676,6 +680,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var g := GlanceSheet.open_in_match(arena, GlanceSheet.id_for(self))
 		if g:
 			g.closed.connect(func(): Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+		return
+	if event is InputEventKey and _dead_since >= 0.0 and respawn_picker and respawn_picker.key(event):
+		get_viewport().set_input_as_handled()
 		return
 	if _tab_freed and event is InputEventMouseButton:
 		return   # pointing at the ship bar: a click never fires, locks or takes the mouse back
@@ -1376,7 +1383,7 @@ func _physics_process(delta: float) -> void:
 				_show_notice("RESPAWNED at %s. Press Y to %s" % [rs.display_name(), arena.economy.rejoin_hint(int(me.get("team", 0)))])
 			else:
 				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
-					else "RESPAWNED in the clone bay of %s") % rs.display_name())
+					else ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(rs) else "RESPAWNED in the medbay of %s")) % rs.display_name())
 		_dead_since = -1.0
 		_was_dead = false
 		dead_watch = null
@@ -2266,6 +2273,7 @@ var _kc_armed := false   # a frame was asked for and can be read back
 ## The ship the death camera follows (sight radius is measured from it).
 var dead_watch: Node = null
 var _watch_i := 0
+var respawn_picker: Control   # the death view's list of places to wake (R)
 
 
 func _update_dead_view(me: Dictionary) -> void:
@@ -2301,6 +2309,8 @@ func _update_dead_view(me: Dictionary) -> void:
 	if _dead_since < 0.0:
 		_dead_since = now
 		_watch_i = 0
+		if str(me.get("cause", "")) == "left" and float(me.get("dead", 0.0)) > 0.0:
+			respawn_picker.open = true   # you left your body to hop ships: straight to the list
 		# Your ship went (not only you): hold on its breakup first.
 		# Only when you were in it as it went: after a death in a boarding pod
 		# or a suit the hold showed empty space under one small line (QA r15).
@@ -2325,7 +2335,7 @@ func _update_dead_view(me: Dictionary) -> void:
 		_kc_hide()
 		# The same place and size as every death line (top left), and the
 		# next thing that happens, so the 3 s are never one stray line.
-		_hud.text = death_head(false, _death_cause(me)) + "\n" + _respawn_line(me, wait, false)
+		_hud.text = death_head(false, _death_cause(me)) + "\n" + "\n".join(respawn_lines(me, wait))
 		return
 	if _kc_play(now):
 		# The cause is on the head line (always, QA r17), not here too.
@@ -2354,34 +2364,40 @@ func _update_dead_view(me: Dictionary) -> void:
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
 	# "home" is your fleet slot: your ship is the live one in that slot.
-	var home: Node = null
-	for id in arena.ships:
+	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
+	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
+		home = null
+	for id in arena.ships if home == null else {}:
 		var hs = arena.ships[id]
 		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
 				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
 			home = hs
 			break
 	var ship_lives: bool = home != null
-	var how := _respawn_how(false, null)
 	var head := death_head(false, _death_cause(me))
-	if ship_lives:
+	if str(me.get("cause", "")) == "left":
+		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
+	elif ship_lives:
 		head = death_head(true, _death_cause(me)) + "   " + home.display_name() + " flies on"
-		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else ("Back aboard in %d s" if not arena.economy else how)
-	_hud.text = (head + "\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
+	var lines := respawn_lines(me, wait)
+	_hud.text = head + "\n" + "\n".join(lines) + ("\n" + label if label != "" else "")
 	# A big panel (shipyard) over the screen: the header moves below it.
 	# A big panel (shipyard) over the screen: one short line in the strip
 	# above it instead of three lines under it (QA r5).
 	var mr := Clarity.modal_rect
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
-		_hud.text = head.get_slice("   ", 0) + "   " + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")
+		_hud.text = head.get_slice("   ", 0) + "   " + lines[0]
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
 
 
 const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
 
 
-func _respawn_how(_ship_lives: bool, _home) -> String:
-	return "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+## Where and when you come back, one or two lines (Respawn has the rules).
+func respawn_lines(me: Dictionary, wait: float) -> Array:
+	if me.has("rs"):
+		return Respawn.plate(arena, multiplayer.get_unique_id())
+	return ["Back in %d s" % ceili(wait) if wait > 0.0 else "Waiting for a free seat..."]
 
 
 ## What killed you, in a few plain words, from the record the game keeps
@@ -2493,10 +2509,6 @@ func _place_incoming() -> void:
 	# The label is 700 wide, its words centred in it.
 	_incoming.position = Vector2(at.x + w / 2.0 - 350.0, at.y)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
-
-
-func _respawn_line(_me: Dictionary, wait: float, ship_lives: bool) -> String:
-	return (_respawn_how(ship_lives, null) % ceili(wait)) if wait > 0.0 else "Waiting for a free seat..."
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).

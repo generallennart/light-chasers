@@ -10,6 +10,9 @@ var _panel: PanelContainer
 var _settings: SettingsPanel
 var _glance_btn: Button
 var _list: PanelContainer
+var _elsewhere_btn: Button   # held: leave your body and wake somewhere else
+var _elsewhere_t := 0.0
+const ELSEWHERE_HOLD := 2.0
 
 
 func _ready() -> void:
@@ -28,12 +31,15 @@ func _ready() -> void:
 	t.text = "MENU (the match keeps running)"
 	box.add_child(t)
 	for b in [["Resume", close], ["At a glance", _open_mine], ["All AT A GLANCE sheets", _open_list],
-			["Settings", open_settings], ["Leave match", _leave]]:
+			["Settings", open_settings], ["Respawn elsewhere", Callable()], ["Leave match", _leave]]:
 		var btn := Button.new()
 		btn.name = b[0].replace(" ", "")
 		btn.text = b[0]
 		btn.custom_minimum_size = Vector2(300, 40)
-		btn.pressed.connect(b[1])
+		if b[0] == "Respawn elsewhere":
+			_elsewhere_btn = btn
+		else:
+			btn.pressed.connect(b[1])
 		box.add_child(btn)
 		if b[0] == "At a glance":
 			_glance_btn = btn
@@ -75,6 +81,27 @@ func _shot_run(prefix: String) -> void:
 	await snap.call("5_enter")
 	print("[glance-menu] sheets open: ", get_tree().get_nodes_in_group("glance_sheet").size())
 	get_tree().quit()
+
+
+## "Respawn elsewhere" is held, never clicked: it costs you 10 s and what you
+## carry. Greyed with the reason when you may not (Respawn.leave_block).
+func _process(delta: float) -> void:
+	if not _panel.visible or _elsewhere_btn == null:
+		_elsewhere_t = 0.0
+		return
+	var arena := get_parent()
+	var why := Respawn.leave_block(arena, multiplayer.get_unique_id())
+	_elsewhere_btn.disabled = why != ""
+	if why == "" and _elsewhere_btn.is_pressed():
+		_elsewhere_t += delta
+	else:
+		_elsewhere_t = 0.0
+	_elsewhere_btn.text = "Respawn elsewhere  (%s)" % why if why != "" \
+		else ("Respawn elsewhere  (hold 2 s)" if _elsewhere_t <= 0.0 else "Respawn elsewhere  (keep holding: %.1f s)" % maxf(0.0, ELSEWHERE_HOLD - _elsewhere_t))
+	if _elsewhere_t >= ELSEWHERE_HOLD:
+		_elsewhere_t = 0.0
+		close()
+		arena.controller._call("leave_body")
 
 
 ## Every sheet, two columns, Back at the foot.

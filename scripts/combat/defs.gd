@@ -613,7 +613,12 @@ const ROCK_DAMAGE_SPEED := 6.0   # impacts slower than this only bounce
 const ROCK_DAMAGE_PER_SPEED := 9.0
 const PING_TIME := 8.0
 
-const RESPAWN_TIME := 10.0
+## Respawn (scripts/combat/respawn.gd). Out of a fight: your own cooldown.
+const RESPAWN_TIME := 10.0         # onto a medbay ship or the base (G)
+const RESPAWN_TIME_CLONE := 30.0   # onto a clone-cockpit ship (vision's reading of G)
+## In a fight: per person, one at a time.
+const RESPAWN_QUEUE := 30.0        # at a medbay (G)
+const RESPAWN_QUEUE_CLONE := 60.0  # at a clone-bay cockpit (G: 1 min)
 const SHIP_REBUILD_TIME := 20.0
 ## Interior defence (FTL): doors, medbay.
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s

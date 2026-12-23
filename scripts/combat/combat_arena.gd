@@ -940,6 +940,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 			notify_peer(peer, "%s full: you still hold %d %s" % [preload("res://scripts/clarity/supply_bars.gd").source_name(stood).capitalize(), held - back, "battery" if held - back == 1 else "batteries"])
 		log_event("battery_return", {"peer": peer, "n": back, "kept": held - back})
 	crew[peer].ship = ship_id
+	crew[peer]["last_ship"] = ship_id
 	crew[peer].seat = seat
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
@@ -951,15 +952,26 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 	crew[peer].ship = 0
 	crew[peer].seat = ""
 	crew[peer].walk = ship_id
+	if ships.has(ship_id) and ships[ship_id].team == crew[peer].team:
+		crew[peer]["last_ship"] = ship_id   # yours, never the ship you board
 	avatar_pos[peer] = [ship_id, local, 0.0]
 	_place_avatar.rpc(peer, ship_id, local)
 
 
-func _kill(peer: int) -> void:
+## `cause`: why a crew member died on their own (not with their ship), as a
+## plain key the HUD's death head turns into words (HUD thread + vision,
+## 23 Dec): air, fire, room_hit, radiation, shot:PEER, suit_air,
+## outside_hit, pod_shot, pod_rock, pod_shield, pod_missed. "" = unknown:
+## the head then says only YOU DIED, never a guess. A ship death sets its
+## own cause after this.
+func _kill(peer: int, cause := "") -> void:
 	if storage:
 		storage.drop_hands(peer)   # what they carried is lost
+	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
+	if cause != "":
+		crew[peer]["cause"] = cause
 	crew[peer].ship = 0
 	crew[peer].seat = ""
 	crew[peer].walk = 0
@@ -1277,7 +1289,7 @@ func shoot_crew(target: int) -> void:
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
 		log_event("crew_killed", {"by": peer, "target": target})
-		_kill(target)
+		_kill(target, "shot:%d" % peer)
 	_sync_crew.rpc(crew)
 
 
@@ -1396,7 +1408,7 @@ func crew_impact(s: Node, module: int) -> void:
 			c.hp -= Defs.CREW_IMPACT_DAMAGE
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "impact", "target": peer})
-				_kill(peer)
+				_kill(peer, "room_hit")
 	_sync_crew.rpc(crew)
 
 
@@ -1430,7 +1442,7 @@ func _hurt_crew_inside(delta: float) -> void:
 			changed = true
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "hazard", "target": peer})
-				_kill(peer)
+				_kill(peer, Hazards.crew_death_cause(ships[c.walk], avatar_pos[peer][1]))
 	_crew_sync_clock += delta
 	if changed and _crew_sync_clock > 0.25:
 		_crew_sync_clock = 0.0
@@ -1588,12 +1600,12 @@ func eva_take_scrap() -> void:
 	_sync_crew.rpc(crew)
 
 
-func eva_dies(peer: int) -> void:
+func eva_dies(peer: int, cause := "") -> void:
 	evas.erase(peer)
 	var c = crew.get(peer)
 	if c:
 		c.erase("eva")
-		_kill(peer)
+		_kill(peer, cause)
 		_sync_crew.rpc(crew)
 
 
@@ -1861,7 +1873,7 @@ func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
 	var c = crew.get(peer)
 	if c:
 		c.erase("pod")
-		_kill(peer)
+		_kill(peer, {"shot_down": "pod_shot", "rock": "pod_rock", "shield": "pod_shield", "missed": "pod_missed"}.get(why, ""))
 		_sync_crew.rpc(crew)
 
 
@@ -2473,6 +2485,41 @@ func _dummy_crew(team: int) -> bool:
 	return true
 
 
+## Dead: which ship or base to wake on (0 = back to the default).
+@rpc("any_peer", "call_local", "reliable")
+func pick_respawn(ship_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.dead <= 0.0:
+		return
+	c.erase("pick")
+	var s = ships.get(ship_id)
+	if s != null and s in Respawn.places(self, peer) and Respawn.offer(self, peer, s).st != "closed":
+		c["pick"] = ship_id
+	_sync_crew.rpc(crew)
+
+
+## "Respawn elsewhere" (Esc menu, held): leave your body, out of a fight only
+## (G 17 Dec: how players hop ships).
+@rpc("any_peer", "call_local", "reliable")
+func leave_body() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	if Respawn.leave_block(self, peer) != "":
+		return
+	log_event("left_body", {"peer": peer})
+	_kill(peer, "left")
+	_sync_crew.rpc(crew)
+
+
+## The star system a ship is in; -1 outside a galaxy match (as evas[p].sys).
+func galaxy_system_of(s: Node) -> int:
+	return galaxy.ship_system(s) if galaxy else -1
+
+
 ## Pilot: cycle the control priority preset.
 @rpc("any_peer", "call_local", "reliable")
 func cycle_cp_mode() -> void:
@@ -2693,26 +2740,34 @@ func _has_human(ship_id: int) -> bool:
 	return false
 
 
+var _respawn_lines := {}      # host: ship id -> {order: [peers], left: s of the head}
+var _respawn_sync_t := 0.0
+
+
 func _step_respawns(delta: float) -> void:
 	var changed := false
-	for peer in crew:
-		if crew[peer].dead > 0.0:
-			crew[peer].dead -= delta
-			if crew[peer].dead <= 0.0:
-				crew[peer].dead = 0.0
-				var wait := _home_rebuild_wait(peer)
-				if wait > 0.0:
-					crew[peer].dead = wait   # your own ship is being rebuilt: respawn in it, not in a random other class
+	if tutorial:
+		# Flight School seats you itself: the old short timer.
+		for peer in crew:
+			if crew[peer].dead > 0.0:
+				crew[peer].dead -= delta
+				if crew[peer].dead <= 0.0:
+					crew[peer].dead = 0.0 if _seat_anywhere(peer) else 1.0
 					changed = true
-					continue
-				if not _seat_anywhere(peer):
-					crew[peer].dead = 1.0  # No free seat yet: try again shortly.
-				changed = true
+	else:
+		Respawn.step(self, delta)
 	for r in _rebuild_queue.duplicate():
 		if _time >= r.at:
 			_rebuild_queue.erase(r)
 			_spawn_ship(r.team, r.design, r.slot)
 			log_event("ship_rebuilt", {"team": r.team, "design": r.design})
+			# A new ship comes with its crew in their seats, like at the start
+			# of the match: only a ship that lived on has a station to wake at.
+			for peer in crew:
+				if crew[peer].dead > 0.0 and crew[peer].team == r.team and crew[peer].get("home", -1) == r.slot \
+						and crew[peer].get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
+					crew[peer].dead = 0.0
+			changed = true
 	if changed:
 		_sync_crew.rpc(crew)
 
@@ -3217,7 +3272,7 @@ func point_defense(ship: Node, module: int) -> float:
 			pod.hp -= dmg
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
-		eva_dies(suit)
+		eva_dies(suit, "outside_hit")
 	_tracer_fx.rpc(origin, at)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
@@ -4160,6 +4215,213 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 ## and is fully lit after the rise; in a fight it goes straight on.
 ## QA r15 guard: a breach a step away (not in reach) outranks a part repair
 ## in the R row; in reach the progress row speaks; none far away.
+## Respawn stations (G 17 Dec; specs/respawn-stations-rules.md): the line of a
+## ship in a fight, the cooldown out of one, broken stations, the clone
+## cockpit, who may join, the way out by the Esc menu.
+func _crew_test_respawn(own: Node, fails: Array) -> void:
+	var saved_crew: Dictionary = crew.duplicate(true)
+	var saved_pos: Dictionary = avatar_pos.duplicate(true)
+	var saved_hp: PackedFloat32Array = own.hp.duplicate()
+	var saved_types = own.types.duplicate()
+	var saved_at := {}
+	for id in ships:
+		saved_at[id] = ships[id].global_position
+		if ships[id].team != own.team:
+			ships[id].global_position += Vector3(90000, 0, 0)   # out of the fight test's reach
+	var fight := func(on: bool):
+		own.set_meta("foe_hit_t", Defs.game_time() if on else -100.0)
+		own.set_meta("last_fire", -100.0)
+	var stations := []
+	for i in own.types.size():
+		if Defs.family(own.types[i]) in Respawn.STATIONS:
+			stations.append(i)
+	if stations.is_empty():   # a test ship without one: a hull part stands in
+		var h: int = own.types.find("hull")
+		own.types[h] = "medbay"
+		stations = [h]
+	for i in stations:
+		own.hp[i] = maxf(own.hp[i], 50.0)
+	var a := 901
+	var b := 902
+	var dead2 := func(ids: Array):
+		crew = {}
+		_respawn_lines = {}
+		for p in ids:
+			crew[p] = {"team": own.team, "ship": 0, "seat": "", "walk": own.ship_id, "hp": 1.0, "dead": 0.0, "carry": 0, "item": {}, "home": -1}
+			_kill(p, "room_hit")
+	var run := func(secs: float) -> void:
+		for k in int(round(secs * 10.0)):
+			Respawn.step(self, 0.1)
+	# In a fight: 30 s each, one at a time, awake on foot aboard.
+	fight.call(true)
+	dead2.call([a, b])
+	run.call(29.0)
+	if crew[a].dead <= 0.0 or crew[b].rs.n != 2:
+		fails.append("respawn: the line did not hold 30 s with the second waiting")
+	run.call(2.0)
+	if crew[a].dead > 0.0 or crew[a].walk != own.ship_id or crew[a].seat != "":
+		fails.append("respawn: the first in line did not wake on foot aboard after 30 s")
+	if crew[b].dead <= 0.0:
+		fails.append("respawn: two people came out of the medbay at once")
+	run.call(20.0)
+	var ss := Respawn.station_state(self, own)
+	if ss.kind != "medbay" or ss.waiting != 1 or absf(ss.progress - 0.7) > 0.05 or absf(ss.left - 9.0) > 1.2:
+		fails.append("respawn: the station state art and clarity read is wrong: %s" % ss)
+	# The medbay breaks: nobody comes, and the head starts over after repair.
+	for i in stations:
+		own.hp[i] = 0.0
+	run.call(60.0)
+	if crew[b].dead <= 0.0 or crew[b].rs.st != "broken":
+		fails.append("respawn: a broken medbay still took someone in")
+	for i in stations:
+		own.hp[i] = 50.0
+	run.call(25.0)
+	if crew[b].dead <= 0.0:
+		fails.append("respawn: a repaired medbay kept the old time")
+	run.call(6.0)
+	if crew[b].dead > 0.0:
+		fails.append("respawn: a repaired medbay took nobody")
+	# The fight ends: the whole line drops to its own 10 s.
+	dead2.call([a, b])
+	run.call(12.0)
+	fight.call(false)
+	run.call(0.2)
+	if crew[a].dead > 0.0 or crew[b].dead > 0.0:
+		fails.append("respawn: the line outlived the fight")
+	dead2.call([a])
+	run.call(9.5)
+	var early: bool = crew[a].dead <= 0.0
+	run.call(1.0)
+	if early or crew[a].dead > 0.0:
+		fails.append("respawn: out of a fight it is not 10 s")
+	# In a fight only for those who were with the ship.
+	fight.call(true)
+	dead2.call([a])
+	crew[a].last_ship = 0
+	crew[a]["pick"] = own.ship_id
+	run.call(40.0)
+	if crew[a].dead <= 0.0 and crew[a].walk == own.ship_id:
+		fails.append("respawn: someone who was not aboard joined a ship in a fight")
+	# Boarders make it a fight too.
+	fight.call(false)
+	dead2.call([a])
+	crew[b] = {"team": 1 - own.team, "ship": 0, "seat": "", "walk": own.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	run.call(12.0)
+	if crew[a].dead <= 0.0:
+		fails.append("respawn: with an enemy aboard the ship must queue, not take people in 10 s")
+	# Designed without a medbay: 60 s in a fight, 30 s out of one.
+	crew.erase(b)
+	for i in stations:
+		own.types[i] = "hull"
+	if not Respawn.clone_cockpit(own):
+		fails.append("respawn: a ship without a medbay is no clone cockpit")
+	var brain := -1
+	for i in own.types.size():
+		if own.types[i] in Defs.BRAINS:
+			brain = i
+	var saved_store: PackedFloat32Array = own.store.duplicate()
+	if brain < own.store.size():
+		own.store[brain] = own.store_max[brain]
+	fight.call(true)
+	dead2.call([a])
+	run.call(58.0)
+	early = crew[a].dead <= 0.0
+	run.call(3.0)
+	if early or crew[a].dead > 0.0:
+		fails.append("respawn: the clone cockpit's line is not 60 s")
+	fight.call(false)
+	dead2.call([a])
+	run.call(28.0)
+	early = crew[a].dead <= 0.0
+	run.call(3.0)
+	if early or crew[a].dead > 0.0:
+		fails.append("respawn: entering a clone-cockpit ship is not 30 s")
+	if brain < own.store.size() and own.store_max[brain] > 0.0:
+		own.store[brain] = 0.0
+		if Respawn.station(own).why != "unpowered":
+			fails.append("respawn: a clone cockpit with an empty battery still works")
+	own.store = saved_store
+	own.types = saved_types.duplicate()
+	for i in stations:
+		own.hp[i] = 0.0
+	own.types[stations[0]] = "medbay"
+	if Respawn.clone_cockpit(own) or Respawn.station(own).why != "broken":
+		fails.append("respawn: broken medbays turned the ship into a clone cockpit")
+	# The way out by the Esc menu: only out of a fight.
+	dead2.call([a])
+	crew[a].dead = 0.0
+	crew[a].walk = own.ship_id
+	if Respawn.leave_block(self, a) != "" and not tutorial:
+		fails.append("respawn: 'Respawn elsewhere' refused out of a fight (%s)" % Respawn.leave_block(self, a))
+	fight.call(true)
+	if Respawn.leave_block(self, a) != "not in a fight":
+		fails.append("respawn: 'Respawn elsewhere' offered in a fight")
+	fight.call(false)
+	crew = saved_crew
+	avatar_pos = saved_pos
+	own.hp = saved_hp
+	own.types = saved_types
+	_respawn_lines = {}
+	for id in saved_at:
+		if ships.has(id):
+			ships[id].global_position = saved_at[id]
+
+
+## HUD death head (23 Dec): a crew-only death keeps its cause on record,
+## through the real paths (fire / thin air tick, a hit on your room, suit air).
+func _crew_test_death_cause(own: Node, fails: Array) -> void:
+	var saved_c: Dictionary = crew[1].duplicate(true)
+	var saved_a = avatar_pos.get(1)
+	var saved_f: Dictionary = own.fires
+	var saved_air: Dictionary = own.air
+	var t0 := Vector3i(-999, 0, 0)
+	for t: Vector3i in Interior.tiles(own):
+		if Interior.walkable(own, t) and not Interior.severed(own, t) and own.cell_owner.has(t):
+			t0 = t
+			break
+	if t0.x == -999:
+		fails.append("death cause: no walkable tile to stand on")
+		return
+	var put := func():
+		crew[1] = saved_c.duplicate(true)
+		crew[1].walk = own.ship_id
+		crew[1].ship = own.ship_id
+		crew[1].dead = 0.0
+		crew[1].hp = 0.01
+		crew[1].erase("covered")
+		avatar_pos[1] = [own.ship_id, Interior.tile_center(t0), 0.0, ""]
+	var cases := {"fire": {t0: 1.0}, "air": {}}
+	for want in cases:
+		put.call()
+		own.fires = cases[want]
+		var a2: Dictionary = saved_air.duplicate()
+		a2[t0] = 100.0 if want == "fire" else 0.0
+		own.air = a2
+		_hurt_crew_inside(0.5)
+		if crew[1].get("cause", "") != want or crew[1].dead <= 0.0:
+			fails.append("death cause: died in %s, record says '%s'" % [want, crew[1].get("cause", "")])
+	own.fires = saved_f
+	own.air = saved_air
+	put.call()
+	crew_impact(own, own.cell_owner[t0])
+	if crew[1].get("cause", "") != "room_hit":
+		fails.append("death cause: a hit on your room left '%s'" % crew[1].get("cause", ""))
+	# A death with no known cause must clear the last one (never a stale word).
+	_kill(1)
+	if crew[1].has("cause"):
+		fails.append("death cause: an unknown death kept the last cause")
+	put.call()
+	crew[1]["eva"] = true
+	eva_dies(1, "suit_air")
+	if crew[1].get("cause", "") != "suit_air":
+		fails.append("death cause: suit air death not recorded")
+	crew[1] = saved_c
+	if saved_a != null:
+		avatar_pos[1] = saved_a
+	else:
+		avatar_pos.erase(1)
+
+
 func _crew_test_near_hazard(own: Node, fails: Array) -> void:
 	var saved_b: Dictionary = own.breaches
 	var saved_f: Dictionary = own.fires
@@ -4337,6 +4599,8 @@ func _run_crew_test() -> void:
 	_crew_test_near_hazard(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
+	_crew_test_death_cause(own, fails)
+	_crew_test_respawn(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")

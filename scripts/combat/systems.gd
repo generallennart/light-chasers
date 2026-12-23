@@ -912,7 +912,11 @@ static func mark_foe_hit(s: Node, team: int) -> void:
 
 
 static func fight_foe(s: Node, o: Node) -> bool:
-	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
+	return fight_foe_team(s.team, o)
+
+
+static func fight_foe_team(team: int, o: Node) -> bool:
+	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
 
 
 ## Why a ship cannot boost right now (vision: say what is wrong, never
