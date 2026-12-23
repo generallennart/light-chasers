@@ -12,8 +12,8 @@ extends Node
 ##   arena.economy            this node, or null
 ##   on_ship_destroyed(ship)  wreck instead of the free 20 s rebuild
 ##   Guns' ammo lives in Supply (weapons); docks refill it, paid per round
-##   allow_rebuild(ship, i)   rebuilding a destroyed or ghost part costs its recipe
-##   can_rebuild(ship, i)     same check without paying (for LOST labels)
+##   allow_rebuild(ship, i, by_team)   rebuilding a destroyed or ghost part costs its recipe
+##   can_rebuild(ship, i, by_team)     same check without paying (for LOST labels)
 ##   on_mined(ship, kind, index, value)   the mining laser (or any later tool)
 
 const ShipScript := preload("res://scripts/combat/combat_ship.gd")
@@ -592,8 +592,11 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 
 
 ## Crew rebuilding a destroyed or ghost part in the field pay its recipe once,
-## from the ship's own cargo (or the base storage when docked).
-func allow_rebuild(s: Node, i: int) -> bool:
+## from the ship's own cargo (or the base storage when docked). by_team: whose
+## crew does it; only a wreck needs it, since anyone may rebuild that.
+func allow_rebuild(s: Node, i: int, by_team := -1) -> bool:
+	if Hulk.is_wreck(s):
+		return _wreck_rebuild(s, i, by_team, true)
 	if is_base(s):
 		var key0 := Vector2i(s.ship_id, i)
 		if _rebuild_paid.has(key0):
@@ -620,9 +623,11 @@ func allow_rebuild(s: Node, i: int) -> bool:
 ## Read-only twin of allow_rebuild for labels ("LOST: not enough parts to
 ## rebuild"): true when the part is already paid for or the ship (or, docked,
 ## its team's base) holds the recipe. Pays nothing; safe on every peer.
-func can_rebuild(s: Node, i: int) -> bool:
+func can_rebuild(s: Node, i: int, by_team := -1) -> bool:
 	if i < 0 or i >= s.types.size():
 		return false
+	if Hulk.is_wreck(s):
+		return _wreck_rebuild(s, i, by_team, false)
 	if _rebuild_paid.has(Vector2i(s.ship_id, i)):
 		return true
 	var cost := EconDefs.part_cost(s.types[i])
@@ -631,6 +636,60 @@ func can_rebuild(s: Node, i: int) -> bool:
 	if can_pay(hold(s.ship_id).ref, cost):
 		return true
 	return docked_base(s) != null and team_can_pay(s.team, cost)
+
+
+## What `team` pays for a destroyed part of wreck s: its builders the recipe,
+## anyone else more (specs/economy-medbay-and-hulk-pay.md, B2).
+func rebuild_cost(s: Node, i: int, team: int) -> Dictionary:
+	var cost := EconDefs.part_cost(s.types[i]).duplicate()
+	if Hulk.is_wreck(s) and team != builder_team(s):
+		var mult := float(EconDefs.knob("capture_rebuild_mult", EconDefs.CAPTURE_REBUILD_MULT))
+		for m in cost:
+			cost[m] *= mult
+	return cost
+
+
+## Whose storage pays for a wreck, in this order (B3): the wreck's own hold,
+## the team's ships within dock range, nearest first, then its base in range.
+func _wreck_payers(s: Node, team: int) -> Array:
+	var ships := []
+	var bases := []
+	for id in _sorted_ids():
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.team != team or not same_sys(sys_of(o), sys_of(s)):
+			continue
+		if o.global_position.distance_to(s.global_position) > EconDefs.DOCK_RANGE + o.radius + s.radius:
+			continue
+		(bases if is_base(o) else ships).append(o)
+	ships.sort_custom(func(a, b): return a.global_position.distance_squared_to(s.global_position) < b.global_position.distance_squared_to(s.global_position))
+	return [s] + ships + bases
+
+
+## Pays for one part of a wreck (or only says whether it could). The payers add
+## up. A part once paid stays paid, whoever paid it (B4).
+func _wreck_rebuild(s: Node, i: int, team: int, pay: bool) -> bool:
+	var key := Vector2i(s.ship_id, i)
+	if _rebuild_paid.has(key):
+		return true
+	if team < 0:
+		return false
+	var left := rebuild_cost(s, i, team)
+	var takes := []
+	for o in _wreck_payers(s, team):
+		for m in left:
+			var n: float = minf(left[m], store().count(o, m))
+			if n > 0.0:
+				takes.append([o, m, n])
+				left[m] -= n
+	for m in left:
+		if left[m] > 0.001:
+			return false
+	if pay:
+		for t in takes:
+			store().take(t[0], t[1], t[2])
+		_count(team, "wreck_spent", EconDefs.value_of(rebuild_cost(s, i, team)))
+		_rebuild_paid[key] = true
+	return true
 
 
 func _clear_paid() -> void:
@@ -1221,16 +1280,26 @@ func spawn_find(find: Dictionary) -> int:
 ##   (its storage, which stays aboard: the winner's profit, rule B6);
 ## - broken parts stay broken; rebuild credits already paid are dropped,
 ##   so the captor pays recipes like on its own ships.
+## A rebuilt wreck (why "wreck"; the crew code sets it alive first): its loss was
+## logged at its death, so not again here, and parts already paid stay paid.
+## Its old owners may take it back too: that logs "reclaimed" instead.
 ## Both teams are told at once (rule B5).
 func capture(s: Node, new_team: int, why := "captured") -> void:
 	if not multiplayer.is_server() or s == null or not s.alive:
 		return
 	var old: int = s.team
-	if old == new_team:
+	var wreck := why == "wreck"
+	if old == new_team and not wreck:
 		return
 	var value: float = EconDefs.design_value(s.design)
 	var cargo: float = EconDefs.value_of(_materials_of(store().store(s.ship_id)))
-	if old >= 0 and old < 8:
+	if old == new_team:
+		_count(old, "reclaimed", value)
+		s.remove_meta("lost_logged")
+		arena.log_event("ship_reclaimed", {"ship": s.display_name(), "team": old, "value": snappedf(value, 1.0)})
+		_tell_team(old, "SHIP BACK: %s flies for you again. Broken parts still need repairs" % s.display_name())
+		return
+	if old >= 0 and old < 8 and not s.has_meta("lost_logged"):
 		_count(old, "lost", value)
 	_count(new_team, "captured", value)
 	_count(new_team, "captured_cargo", cargo)
@@ -1241,7 +1310,7 @@ func capture(s: Node, new_team: int, why := "captured") -> void:
 	if rules != null and "spares" in rules:
 		rules.spares.erase(s.ship_id)
 	for k in _rebuild_paid.keys():
-		if k.x == s.ship_id:
+		if k.x == s.ship_id and not wreck:
 			_rebuild_paid.erase(k)
 	var name: String = s.display_name()
 	_ship_team.rpc(s.ship_id, new_team)

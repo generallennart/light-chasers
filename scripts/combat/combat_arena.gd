@@ -1659,7 +1659,7 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if ours and ShipSystems.crew_work(s, local, delta):
 		return
 	if ours:
-		s.heal_module(module, Defs.REPAIR_RATE * delta)
+		s.heal_module(module, Defs.REPAIR_RATE * delta, c.team)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
 

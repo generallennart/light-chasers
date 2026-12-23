@@ -969,13 +969,14 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 	return best
 
 
-func heal_module(i: int, amount: float) -> void:
+## by_team: whose crew mends it (matters aboard a wreck, which anyone may rebuild).
+func heal_module(i: int, amount: float, by_team := -1) -> void:
 	# Lost (destroyed, broken-off) parts are not rebuilt mid battle (G).
 	if part_gone(i) and battle_left > 0.0:
 		return
 	# Economy: rebuilding a destroyed or ghost part costs its recipe once.
 	# Broken parts are fixed by hand for free; destroyed ones need materials.
-	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i):
+	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i, by_team):
 		return
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
 	if hp[i] <= 0.0 and ruin.size() == types.size():

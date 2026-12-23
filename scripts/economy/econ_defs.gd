@@ -167,6 +167,8 @@ const WRECK_FADE_TO := 0.5
 ## Share of a wreck's full value (paid parts, cargo, loaded ammo) a salvager
 ## gets back. G: your own wreck returns nearly everything; anyone else gets
 ## a decreased but still good return (knob econ_salvage_enemy).
+## Rebuilding a wreck to take it (route A): what anyone but its builders pays.
+const CAPTURE_REBUILD_MULT := 1.5
 const SALVAGE_OWN := 0.95
 const SALVAGE_ENEMY := 0.35
 const SALVAGE_DERELICT := 0.6   # galaxy finds: nobody's wreck (vision 2026-12-10)
