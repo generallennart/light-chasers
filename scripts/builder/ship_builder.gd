@@ -63,7 +63,7 @@ const BEST_FOR := {
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
 	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "goes off with a bang", "ram": "ramming",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
-	"hatch": "a way on and off", "drones": "a drone that repairs", "drones_watch": "a drone against boarders", "scanner": "sees farther", "deep_scanner": "sees much farther",
+	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
 	"refinery": "refines cargo", "dock": "rearm and repair", "yard": "prints ships",
 }
@@ -227,8 +227,8 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"probe2": "Armoured hacking probe: reaches the 3 parts nearest where it sticks.",
 	"ward": "Stops one fire or breach bomb every 12 s.",
-	"drones": "A battery starts one drone: it walks to fires, breaches and broken parts, half as fast as a person.",
-	"drones_watch": "A battery starts one drone: it walks to boarders and shoots them.",
+	"drones": "Puts out fires, then closes breaches, then mends parts, half as fast as a person. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
+	"drones_watch": "Walks to boarders and shoots them. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
 	"yard": "Prints ships.",
@@ -1460,6 +1460,10 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		keep = _view_rect(_hover)
 		if _hand_empty:
 			rows.append(["Your hand is empty: pick a part on the left.", Color(1, 1, 1, 0.8), 13, ""])
+	var bay := _bay_reach()
+	if not bay.is_empty():
+		var bw := DroneReach.words(bay.reach, bay.list)
+		rows.append([bw[0], Color(1, 1, 1, 0.92) if bw[1] else WARN, 13, "" if bw[1] else "warn"])
 	var hi := _issue_at(_hover)
 	if hi >= 0:
 		var it: Dictionary = _issues[hi]
@@ -1959,13 +1963,38 @@ func _reskin_cells() -> void:
 	_open_skin()
 
 
-## Before the click (vision 2026-12-19 (a)): would this part end up where
-## no crew can walk (hand-placed armour, a dead end)? The auto skin opens by
-## itself, so only what it cannot fix warns. "" when fine. Cached per spot.
+var _bx_bay := {}                 # the held drone bay, tried where the mouse is
+var _bay_key := ""
+var _bay_val := {}
+
+
+## The drone bay you point at or hold over a spot that takes it: {kind,
+## reach, list}, {} when there is none.
+func _bay_reach() -> Dictionary:
+	if door_mode or not _hover_ok or _on_badge >= 0:
+		return {}
+	if _owner.has(_hover):
+		var a: Vector3i = _owner[_hover]
+		var e: Array = cells[a]
+		if DroneReach.kind(e[0]) != "" and not e[4]:
+			var k := "%s|%d|%d" % [a, _rev, doors.hash()]
+			if k != _bay_key:
+				_bay_key = k
+				_bay_val = {"kind": DroneReach.kind(e[0]), "reach": DroneReach.of(_built(), doors.keys(), DesignLib.covered(_entry(a, e))), "list": _built()}
+			return _bay_val
+	var sz := DesignLib.footprint(tool, rot)
+	if _hand_empty or ghost_brush or DroneReach.kind(tool) == "" or _why_not(_hover, sz, "") != "" or not _touches_ship(_hover, sz):
+		return {}
+	return _bx_bay if _boxed_after(_hover, sz, "") == "" else {}
+
+
 var _bx_key := ""
 var _bx_val := ""
 
 
+## Before the click (vision 2026-12-19 (a)): would this part end up where
+## no crew can walk (hand-placed armour, a dead end)? The auto skin opens by
+## itself, so only what it cannot fix warns. "" when fine. Cached per spot.
 func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 	if ghost_brush or not Doorways.walkable_type(tool) or Defs.family(tool) in ["hull", "armor"] or _owner.is_empty():
 		return ""
@@ -2000,6 +2029,10 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 	var me: int = list[1].find(p)
 	var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
 	var boxed := me >= 0 and me in sealed
+	_bx_bay = {}
+	if DroneReach.kind(tool) != "" and me >= 0:
+		var ways: Array = Doorways.complete(list[0], doors.keys(), _door_off.keys()) if auto_doors else doors.keys()
+		_bx_bay = {"kind": DroneReach.kind(tool), "reach": DroneReach.of(list[0], ways, mine.keys()), "list": list[0]}
 	var by_hand := false
 	if boxed:
 		for q in mine:
@@ -3855,6 +3888,8 @@ func _set_tool(t: String) -> void:
 		help = ""
 	elif get_viewport().get_visible_rect().size.y < 850.0:
 		help = help.get_slice(". ", 0).trim_suffix(".") + "."
+	if DroneReach.kind(t) != "":   # the whole help, and what beats it
+		help = Keybinds.fmt(PART_HELP[t]) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[DroneReach.kind(t)]]
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
 	_tool_icon.visible = true
 	_tool_icon.texture = _icons.get(t)
@@ -4561,6 +4596,9 @@ func _draw_editor_now() -> void:
 				_draw_part(a, cells[a], gz, 1.0)
 	else:
 		_draw_doors()
+	var bay := _bay_reach()
+	if not bay.is_empty():
+		DroneReach.draw(_ed, bay.reach, layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
 	_draw_room_tags()
 	_draw_find()
@@ -6299,6 +6337,7 @@ func _selftest() -> void:
 	_selftest_wave1(fails)
 	_selftest_marks(fails)
 	_selftest_swap(fails)
+	_selftest_drones(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 
@@ -7217,6 +7256,53 @@ func _selftest_decks(fails: Array) -> void:
 ## Doors (Doorways): auto doors join a new ship's rooms, the door tool
 ## removes and builds them with real clicks, and they survive save, code and
 ## a live ship.
+## The reach drawn for a drone bay is where a real drone finds a way, on
+## whole ships and with the doors of a room taken out.
+func _selftest_drones(fails: Array) -> void:
+	var shut := 0
+	for n in ["Vanguard", "Reclaimer", "Lighthouse"]:
+		var d: Dictionary = DesignLib.get_design(n).duplicate(true)
+		var bay := -1
+		for i in d.cells.size():   # a medbay is as big as a bay
+			if d.cells[i][0] == "medbay" and bay < 0:
+				bay = i
+				d.cells[i][0] = "drones"
+		if bay < 0:
+			fails.append("drones: %s has no room for the test bay" % n)
+			continue
+		var all: Array = Doorways.of_design(d)
+		for cut in [false, true]:
+			var ways := all.duplicate()
+			if cut:   # the first room with doors that is not the bay
+				var room := -1
+				for i in d.cells.size():
+					var own := DesignLib.covered(d.cells[i])
+					if i != bay and Defs.family(d.cells[i][0]) in ["reactor", "shield"] and all.any(func(k): return Doorways.cells_of(k).any(func(c): return c in own)):
+						room = i
+						break
+				var gone := DesignLib.covered(d.cells[room]) if room >= 0 else []
+				ways = all.filter(func(k): return not Doorways.cells_of(k).any(func(c): return c in gone))
+			d["doors"] = Doorways.to_list(ways)
+			var ship = load("res://scripts/combat/combat_ship.gd").new()
+			ship.setup({"id": 96, "team": 0, "design": n, "design_data": d, "pos": Vector3.ZERO})
+			var r := DroneReach.of(d.cells, ways, DesignLib.covered(d.cells[bay]))
+			shut += r.rooms.size()
+			var from: Vector3 = ShipInterior.tile_center(ShipInterior.nearest_walkable(ship, ship.cells[bay]))
+			var been := {}   # one search over the whole ship, noting every tile
+			BayDrones.way(ship, from, func(_p, t):
+				been[t] = true
+				return false)
+			for i in ship.types.size():
+				if not ship.cells_of(i).any(func(c): return ShipInterior.walkable(ship, c)):
+					continue
+				var goes: bool = ship.cells_of(i).any(func(c): return been.has(c))
+				if goes == (i in r.rooms):
+					fails.append("drones: %s%s: %s at %s, drawn %s, a real drone %s" % [n, " cut" if cut else "", ship.types[i], ship.cells[i], "out of reach" if goes else "in reach", "gets there" if goes else "does not"])
+			ship.free()
+	if shut < 2:
+		fails.append("drones: taking out doors cut no room off, the test proves nothing")
+
+
 func _selftest_doors(fails: Array) -> void:
 	_new()
 	_set_layer(0)
