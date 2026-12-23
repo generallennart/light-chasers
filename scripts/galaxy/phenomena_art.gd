@@ -149,7 +149,10 @@ static func centre(s: Dictionary) -> Node3D:
 			pnr.visibility_range_end = float(st.kill) * 9.0
 			pnr.visibility_range_end_margin = float(st.kill) * 2.0
 			pnr.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-			root.add_child(pnr)
+			if st.binary <= 0.0:   # a pair: the middle between them is not the rim
+				root.add_child(pnr)
+			else:
+				pnr.free()
 			if "jets" in t.effects:
 				# Relativistic jets out of the disc's poles (set_jets aims them
 				# and the disc every frame from the precession).
@@ -240,6 +243,13 @@ static func centre(s: Dictionary) -> Node3D:
 		stl.set_meta("no_leader", true)   # sits on the disc it names
 		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
 		root.add_child(stl)
+	elif st.kind in ["hole", "white_hole"]:
+		# Vision 23 Dec: a first-timer read the hole as the gas giant beside it.
+		var words := "WHITE HOLE · throws you back" if st.kind == "white_hole" else ("TWO BLACK HOLES · pull you in, no way back" if float(st.binary) > 0.0 else "BLACK HOLE · pulls you in, no way back")
+		var hl := label(words, Vector3(0, float(st.kill) * 1.7, 0), Color(0.88, 0.9, 1.0))
+		hl.set_meta("no_leader", true)
+		hl.set_meta("label_first", true)
+		root.add_child(hl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
 		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * 1.5), 0), Color(1.0, 0.75, 0.45))
 		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
