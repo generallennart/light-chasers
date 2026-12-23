@@ -7,7 +7,8 @@ class_name Gunnery
 ## Public (also reachable as ShipSystems.gun_dir / can_bear / predict_hit):
 ##   gun_dir(ship, i) -> Vector3        ship-local facing of gun i
 ##   arc_deg(type) -> float             half-angle of its cone
-##   can_bear(ship, i, dir) -> String   "" fires, "arc" out of arc, "blocked"
+##   can_bear(ship, i, dir) -> String   "" fires, "slow" can't follow a target
+##                                      this small, "arc" out of arc, "blocked"
 ##   predict_hit(ship, i, dir) -> Dictionary  {point, ship_id, module, ally,
 ##       own_block, rock, shield, in_arc, enemy}
 ##   bearing(ship, seat, aim) -> Vector2i  guns that can fire / guns of the seat
@@ -93,11 +94,32 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 	return -1
 
 
-## "" = gun i can fire along dir; "arc" = outside its cone; "blocked" = one of
+## A gun with "tracks" turns too slowly for ships of any other class. Never
+## true without a target: a gunner may still shoot into the open.
+static func too_slow_for(s: Node, i: int, target: Node) -> bool:
+	var tracks: Array = Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("tracks", [])
+	return target != null and not tracks.is_empty() and not target.design.get("base", false) \
+		and not str(target.design.get("class", "")) in tracks
+
+
+## A base's slow roof lasers: do they shoot at us? Players must see why a
+## corvette is spared (vision 23 Dec). "" without such guns alive.
+static func roof_gun_words(target: Node, mine: Node) -> String:
+	if target == null or mine == null:
+		return ""
+	for i in target.types.size():
+		if target.types[i] == "laser_heavy" and target.hp[i] > 0.0:
+			return "ROOF LASERS: too slow to hit a ship this small" if too_slow_for(target, i, mine) else "ROOF LASERS: can hit a ship your size"
+	return ""
+
+
+## "" = gun i can fire along dir; "slow" = can't follow a target this small; "arc" = outside its cone; "blocked" = one of
 ## our own parts is in the way (Cosmoteer: guns never shoot through you).
 static func can_bear(s: Node, i: int, dir: Vector3) -> String:
 	if dir.length() < 0.0001:
 		return "arc"
+	if too_slow_for(s, i, s.enemy_target()):
+		return "slow"
 	if not in_arc(s, i, dir):
 		return "arc"
 	if blocker(s, i, dir) >= 0:

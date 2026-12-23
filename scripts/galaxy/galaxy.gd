@@ -1973,7 +1973,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		if th.get("exit_only", false):
 			_tangle_tell(s, "stairs", "NO WAY BACK", "This mouth only lets you in: fly into it and you come straight back out of it. Find another throat.")
 		elif eh.get("heart", false):
-			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich exotic rock here.")
+			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich rock here.")
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
 		return

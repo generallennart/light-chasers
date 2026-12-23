@@ -1118,6 +1118,10 @@ func _process(delta: float) -> void:
 		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
 		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
 			_notice.offset_top = ti.end.y + 6.0
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.core_line_frame <= 2:
+		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
+		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
+			_notice.offset_top = cl.end.y + 6.0
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
@@ -1715,6 +1719,8 @@ func _use_hits_door() -> bool:
 		return false
 	if Interior.nearest_door(ws, _walk_pos, 2.2).is_empty():
 		return false
+	if arena.match_rules and arena.match_rules.vault_prompt(ws, _walk_pos, _my().get("team", -1)) != "":
+		return false   # at your vault USE is for the Core; own crew pass doors anyway
 	var ua: Dictionary = Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id())
 	return ua.get("module", -1) < 0
 
@@ -1821,6 +1827,13 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
+	if key_down(Keybinds.key("use")) and arena.match_rules and (not friendly or Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()).is_empty()) \
+			and arena.match_rules.vault_prompt(ship, _walk_pos, me.get("team", -1)) != "":
+		if _hold_key != "core" or _use_first:
+			_hold_key = "core"
+			_hold_t = 0.0
+		_hold_t += delta
+		return {"frac": minf(_hold_t / MatchRules.CORE_GRAB_TIME, 1.0), "label": "TAKING THE CORE", "kind": "energy"}
 	_hold_key = ""
 	_hold_t = 0.0
 	if not key_down(Keybinds.key("fix")):
@@ -1971,7 +1984,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var at: String = str(use.get("do", "")) + "@" + (Defs.family(ship.types[m]) if m >= 0 and m < ship.types.size() else "")
 		if str(use.get("do", "")) in q or at in q:
 			use = {}
+	var vault: String = arena.match_rules.vault_prompt(ship, _walk_pos, me.get("team", -1)) if use.is_empty() and arena.match_rules else ""
 	var on_hatch: bool = friendly and use.is_empty() and _on_own_hatch()
+	if vault != "":
+		lines.append(vault)
 	if not use.is_empty():
 		lines.append(use.text)
 	elif on_hatch:
@@ -2007,7 +2023,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch else []
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKDOWN · your crew pass, boarders must break it")
@@ -2085,6 +2101,9 @@ func _fit_left_column() -> void:
 		_status_h = 0.0
 	var sup_h: float = supply_bars.size.y + 8.0 if supply_bars.visible else 0.0
 	var limit: float = _hud.position.y - 6.0
+	if Clarity.map_open and arena.galaxy != null:
+		# The map takes the room beside the globe and the bars below are away.
+		limit = get_viewport().get_visible_rect().size.y - 12.0
 	if Clarity.under_globe + _status_h + sup_h <= limit:
 		_last_ug = Clarity.under_globe
 		return

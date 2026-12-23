@@ -32,7 +32,12 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 			out.append(_g("core", "RETAKE YOUR CORE: it is loose in %s" % _sys(galaxy, mine), mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE"))
 		"carried":
 			var cs = arena.ships.get(mine.carrier)
-			if cs and cs == me:
+			if cs and mine.get("from", 0) != 0:
+				# Taken out of the vault to hide it: nothing to fetch or bring
+				# home. The Core line says where it is; teammates see the ship.
+				if cs != me and cs.ship_id != arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("own", 0):
+					out.append(_g("core", "GUARD YOUR CORE: aboard %s" % cs.display_name(), cs.global_position, ours, galaxy.ship_system(cs), "YOUR CORE"))
+			elif cs and cs == me:
 				# You are the one carrying it (the line used to say "ESCORT ...
 				# (carried by <your own ship>)" with the mark on yourself). The
 				# words say what YOU do, the mark is where it goes.

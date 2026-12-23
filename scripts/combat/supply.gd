@@ -344,7 +344,7 @@ static func bot_hands(s: Node, arena: Node) -> int:
 
 static func _bot_help(s: Node, delta: float, arena: Node) -> void:
 	var t: float = float(s.get_meta("bot_haul_t", 0.0)) + delta * bot_hands(s, arena)
-	if t < BOT_HELP_TIME:
+	if t < BOT_HELP_TIME or "--no-bot-help" in OS.get_cmdline_user_args():
 		s.set_meta("bot_haul_t", t)
 		return
 	var i := _emptiest(s, true)
