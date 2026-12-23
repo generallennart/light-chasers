@@ -617,6 +617,13 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 			m.set_shader_parameter("brightness", 1.0)
 			m.set_shader_parameter("tint", Vector3(col.r, col.g * 0.78, col.b * 0.6))
 	m.set_shader_parameter("flares", 0.7 if cool else 0.45)
+	if ty == "blue_giant":
+		# Vision: a blue giant is blue-white at every distance (up close too),
+		# never the red giant's orange fire with a violet halo.
+		m.set_shader_parameter("hot", 1.0)
+		# Not a white wall: held under the red giant's disc lightness so the
+		# blue reads and team hulls with dark edges hold on it.
+		m.set_shader_parameter("brightness", 0.82)
 	body.material_override = m
 	body.scale = Vector3.ONE * r
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -651,7 +658,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
 		# disc (QA r6).
-		var hb := glow(r, float(st.heat) * 1.15, col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
+		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
 		n.add_child(hb)
