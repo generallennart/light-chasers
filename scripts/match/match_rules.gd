@@ -3006,6 +3006,13 @@ func run_team_dark_test() -> void:
 		fail.call("the enemy's network data tells of the clock")
 		return
 	print("team dark: ", dark_lines(1))
+	# The dead can act on it: a dark Outpost still wakes its crew.
+	arena.crew[778] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "hp": 0.0, "dead": 0.3, "carry": 0, "item": {}}
+	await get_tree().create_timer(1.5).timeout
+	if int(arena.crew[778].get("walk", 0)) != b.ship_id:
+		fail.call("a dark Outpost wakes nobody: %s" % arena.crew[778])
+		return
+	arena.crew.erase(778)
 	power.call(true)
 	await get_tree().create_timer(1.0).timeout
 	if not dark_ends.is_empty():
