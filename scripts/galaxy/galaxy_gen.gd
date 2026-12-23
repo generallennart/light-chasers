@@ -1566,7 +1566,7 @@ const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust
 ## Giants (vision 19 Dec, option B): heat band out to this share of the
 ## system radius; it counts as region cover, and the shell (shed dust arcs)
 ## stands outside it with the exchange outside the shell.
-const GIANT_HEAT := {"red_giant": 0.45, "tzo": 0.38}
+const GIANT_HEAT := {"red_giant": 0.45, "tzo": 0.56}
 ## Giant bodies (vision 20 Dec "giants do not look giant"): the star's own
 ## radius as a share of the system radius (any sun is ~0.07 R). Kept well
 ## inside the heat/radiation zone so that zone still has depth.
