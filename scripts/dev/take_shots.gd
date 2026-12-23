@@ -1,7 +1,7 @@
 extends "res://scripts/dev/wreck_shots.gd"
 ## Dev: stills of a ship being taken, seen from OUTSIDE (TakeLook, TakeWords).
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger
-##      --take-shots=DIR [--take-dist=M] [--take-cases=crew,taking,third,...]
+##      --take-shots=DIR [--take-dist=M] [--take-cases=crew,taking,third,...] [--take-bright]
 ## You are the pilot who brought the boarders; "third" gives the take to a team
 ## that is neither yours nor the ship's, "gun" looks from a gun seat.
 
@@ -64,6 +64,18 @@ func _go() -> void:
 	_me.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 300, 0))
 	_foe.global_transform = Transform3D(Basis(Vector3.UP, 2.4), Vector3(0, 300, 0) + Vector3(0.36, 0.3, -0.88).normalized() * dist)
 	_foe.velocity = Vector3.ZERO
+	if "--take-bright" in OS.get_cmdline_user_args():   # the worst ground for the words: a bright world behind
+		var ball := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1700.0
+		sm.height = 3400.0
+		var mt := StandardMaterial3D.new()
+		mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mt.albedo_color = Color(0.93, 0.9, 0.8)
+		sm.material = mt
+		ball.mesh = sm
+		arena.add_child(ball)
+		ball.global_position = _me.global_position + (_foe.global_position - _me.global_position).normalized() * 2600.0
 	await _wait(0.5)
 	for c: String in cases:
 		if c == "film":

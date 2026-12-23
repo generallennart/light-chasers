@@ -106,6 +106,8 @@ func _plate(id: int, box: Rect2, t: Dictionary) -> void:
 	var others: Array = Clarity.card_windows + controller._split._names_placed + controller._markers._names_placed
 	var at := Rect2()
 	for p: Vector2 in [Vector2(c.x - sz.x * 0.5, box.end.y + GAP), Vector2(c.x - sz.x * 0.5, box.end.y + GAP + 24.0),
+			# pushed aside by a window at the screen's edge: under the bracket's near corner
+			Vector2(box.end.x - sz.x, box.end.y + GAP), Vector2(box.position.x, box.end.y + GAP),
 			Vector2(box.end.x + GAP, c.y - sz.y * 0.5), Vector2(box.position.x - GAP - sz.x, c.y - sz.y * 0.5),
 			Vector2(c.x - sz.x * 0.5, box.position.y - GAP - 24.0 - sz.y), Vector2(c.x - sz.x * 0.5, box.end.y - sz.y - 6.0)]:
 		var r := Rect2(p, sz)
@@ -117,9 +119,10 @@ func _plate(id: int, box: Rect2, t: Dictionary) -> void:
 		if t.crew == 0:
 			return   # no room: the ship itself still shows it
 		at = Rect2(Vector2(clampf(c.x - sz.x * 0.5, 6.0, size.x - sz.x - 6.0), clampf(box.end.y - sz.y - 6.0, 6.0, size.y * 0.6)), sz)
-	draw_rect(at, Color(0.02, 0.03, 0.06, 0.86))
-	if t.crew > 0:   # a pale edge: this one is about your own people
-		draw_rect(at, Color(INK, 0.9), false, 1.5)
+	draw_rect(at, Color(0.02, 0.03, 0.06, 0.9))
+	# A pale edge, so the plate shows on black sky too; stronger when it is
+	# about your own people.
+	draw_rect(at, Color(INK, 0.9 if t.crew > 0 else 0.4), false, 1.5 if t.crew > 0 else 1.0)
 	var x := at.position.x + 8.0
 	if fig > 0.0:
 		figure(self, Vector2(x + 7.0, at.position.y + 4.0), FS + 2.0)
