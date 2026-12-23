@@ -128,8 +128,8 @@ func _case(design: String, team: int, what: String) -> Node3D:
 		mid /= g.size()
 		var piece := Node3D.new()
 		root.add_child(piece)
-		piece.position = mid * 1.0 + mid.normalized() * ship.CELL * 1.4
-		piece.rotation = Vector3(0.25, 0.2, -0.3) * (1.0 if mid.z + mid.x > 0.0 else -1.0)
+		piece.position = mid * 1.0 + mid.normalized() * ship.CELL * 2.0
+		piece.rotation = Vector3(0.25, 0.2, -0.3) if root.get_child_count() == 1 else Vector3(0.3, -0.5, 0.15)
 		for i in g:
 			var c: Node3D = ship._meshes[i].duplicate()
 			c.position = ship.cell_pos(i) - mid
