@@ -292,7 +292,7 @@ func _arm_room(peer: int, kind: String) -> float:
 	if c == null or c.get("carry", 0) > 0:
 		return 0.0
 	var it: Dictionary = c.get("item", {})
-	var cap := Items.per_hand(kind) * Defs.CARRY_LOADS
+	var cap := Items.per_hand(kind) * Skill.arms(c)
 	if it.is_empty():
 		return cap
 	if it.get("kind", "") != kind:

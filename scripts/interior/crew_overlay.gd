@@ -812,6 +812,7 @@ func _door_rings(s: Node, cam: Camera3D) -> void:
 		if w[1] and k.y == deck:
 			var f: float = float(w[0]) / 100.0
 			var secs: float = Defs.LOCK_BREAK if s.door_locked(k) else Defs.DOOR_HP / Defs.SABOTAGE_RATE
+			secs /= float(w[1])
 			# Whoever breaks it reads the time on their own bar, once.
 			_ring(s, cam, k, f, Color("d55e00"), "" if action.has("secs") else "BREAKS IN %d s" % ceili(secs * (1.0 - f)))
 

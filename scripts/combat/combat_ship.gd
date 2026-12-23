@@ -127,7 +127,7 @@ var doors: Dictionary = {}
 ## Drawn with a bolt exactly while it holds. Synced inside door_bytes (+3).
 var locked_doors: Dictionary = {}
 ## Damage boarders did to shut doors {Vector4i: [percent, being broken now]}.
-var door_work: Dictionary = {}
+var door_work: Dictionary = {}   # the second value is how fast (Skill), or false
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.

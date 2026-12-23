@@ -610,7 +610,7 @@ static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 ##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
 static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
 	var carrying: bool = c.get("carry", 0) > 0
-	var arms_full: bool = c.get("carry", 0) >= Defs.CARRY_LOADS
+	var arms_full: bool = c.get("carry", 0) >= Skill.arms(c)
 	var item: Dictionary = c.get("item", {})
 	var holding: String = item.get("kind", "")
 	if s.wreck >= 0.0:
@@ -640,7 +640,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
 			# Arms not full: more batteries from the reactor (G answer 9).
 			if not arms_full and t == "reactor" and ok and (s.cell_source_ready(i) if s.has_method("cell_source_ready") else true):
-				return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Defs.CARRY_LOADS]}
+				return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Skill.arms(c)]}
 			continue
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
