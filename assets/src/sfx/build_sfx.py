@@ -827,6 +827,12 @@ out("door_unbolt", [[L(S("hotel_door_metal_deadbolt_unlock_02"), start=0.57, dur
 out("door_pry_loop", [[L(S("steel frame dragged long 03"), start=2.5, dur=8.0, pitch=1.15, hp=350, notch=(768.0, 1197.0), **BED), L(F("bo", 443243), start=0.9, dur=8.0, pitch=1.05, hp=350, gain=-7, **BED)]], loop=True, tilt=(0.6, 0.6))
 far("take_throw", 4, -14.9)
 far("take_drop", 1, -14.9)
+# Your own ship's drive, heard only from aboard it: two gas burners, a dark one under every push (and alone while
+# cruising) and a bright one that comes in as you push harder (scripts/combat/own_ship_sound.gd).
+out("flight_low_loop", [[L(F("q", 243763), start=3.0, dur=6.4, pitch=0.9, hp=130, lp=1000)]], loop=True, peak=-6.0, tilt=(0.5, 0.4))
+out("flight_high_loop", [[L(F("q", 778358), start=3.0, dur=6.0, pitch=0.8, hp=200, lp=4500)]], loop=True, peak=-6.0, tilt=(0.4, 0.5))
+# The ship at rest around you, at your seat and (fuller) on foot: a ferry's engine heard from the stairs above it.
+out("ship_hum_loop", [[L(F("q", 74915), start=6.0, dur=12.4, pitch=0.75, hp=120, lp=1600, notch=(198.0, 247.0, 296.0, 399.0, 645.0, 706.0, 797.0, 2231.0, 3198.0, 6396.0))]], loop=True, peak=-6.0, tilt=(0.5, 0.3))
 # A wreck's reactor running hot: a generator's drone with its electric buzz on top. The game swells it with the light
 # and raises its pitch over the last minute (combat_arena._hulk_hum).
 out("hulk_hum_loop", [[L(F("pt", 536509), start=20.0, dur=6.0, pitch=1.2, hp=200, lp=3000, sat=6, notch=(656.0, 240.0, 120.0)), L(F("e", 675760), start=4.0, dur=6.0, pitch=0.35, gain=-6, hp=250, lp=2500, sat=4)]], loop=True, peak=-4.0, tilt=(0.4, 0.5))

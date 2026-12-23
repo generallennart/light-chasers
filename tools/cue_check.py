@@ -20,7 +20,7 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off",
         "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take",
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
-        "hulk_hum_loop"]
+        "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
 HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
 HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",

@@ -3987,18 +3987,12 @@ func _hatch_mat() -> StandardMaterial3D:
 
 var _door_heard: Dictionary = {}     # door -> last state we played a sound for
 var _bolt_heard := {}   # door -> bolted, as last heard
-var _hum: AudioStreamPlayer3D = null
 
 
 func _update_doors() -> void:
 	# Ship sounds only while someone looks inside: doors (FTL whoosh-clunk)
 	# and the machine-room hum of the ship around you.
 	var heard := visible and is_visible_in_tree()
-	if heard and _hum == null:
-		_hum = Sfx.loop("interior_hum_loop", self)
-	elif not heard and _hum != null:
-		_hum.queue_free()
-		_hum = null
 	for k in _door_nodes:
 		var door: Node3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)
