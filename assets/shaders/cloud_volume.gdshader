@@ -43,6 +43,9 @@ uniform float shell = 0.0;
 // Wolf-Rayet wind shell: structure combed outward from the star (streaks along
 // the radial) and drifting slowly outward, so the gas shows the push.
 uniform float wind = 0.0;
+// Red giant shed shell: the star's cast-off outer layers, nested thin arcs
+// round the star (onion layers), sooty rust, lit on the star side.
+uniform float shed = 0.0;
 uniform vec3 shell_teal = vec3(0.5, 0.74, 0.69);
 uniform int steps = 8;
 uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
@@ -152,7 +155,17 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 	haze = hz * (0.18 + 0.32 * ridge * n2) * mix(0.1, 1.0, lanes) * mix(1.0, 0.6, wisp);
 	float f2 = 1.0 - abs(2.0 * mid.a - 1.0);
 	float fil = pow(f2, mix(7.0, 5.0, crisp)) * (1.0 - smoothstep(0.75, 1.15, r)) * (1.0 - base * 0.6);
-	return max(v * mix(base, sqrt(base), 0.5), fil * 0.75) * mix(1.0, 0.5, wisp);
+	float outd = max(v * mix(base, sqrt(base), 0.5), fil * 0.75) * mix(1.0, 0.5, wisp);
+	if (shed > 0.0) {
+		// Nested layers: density banded by distance from the star, the bands
+		// bent a little by the noise (puffs, not rings drawn with a compass).
+		float rs = length(c - star_obj) * 4.0 + (n1 - 0.5) * 1.4 + (n2 - 0.5) * 0.5;
+		float band = 0.5 + 0.5 * sin(rs * 6.2831853);
+		band = smoothstep(0.35, 0.95, band);
+		outd *= mix(1.0, 0.12 + 1.5 * band, shed);
+		haze *= mix(1.0, 0.35 + 0.9 * band, shed);
+	}
+	return outd;
 }
 
 float h1(float x) { return fract(sin(x * 91.7) * 43758.5453); }
@@ -262,7 +275,7 @@ void fragment() {
 			// From afar (map, gates) the body takes more light so a dust region reads
 			// as strongly as an ion or glowing one, in grey too (vision regions r2):
 			// light, not more cover. Up close it stays a dark, dull body.
-			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * 2.4 * rim * rim;
+			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * mix(2.4, 1.3, shed) * rim * rim;
 		}
 		if (rim_lit > 0.0) {
 			float edge = smoothstep(0.62, 0.97, rq + (n_rim(q) - 0.5) * 0.3) * (1.0 - smoothstep(0.98, 1.14, rq));

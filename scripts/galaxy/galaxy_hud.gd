@@ -605,7 +605,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		for k in 64:
 			if k % 2 == 0:
 				draw_arc(centre, rz, TAU * k / 64.0, TAU * (k + 1) / 64.0, 4, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
-		_ml(centre + Vector2(0, rz * 0.6), 4.0, "RADIATION", 12, Color(0.7, 0.85, 1.0, 0.9))
+		_ml(centre + Vector2(0, rz * 0.6), 4.0, PhenomenaArt.RAD_ZONE_NAME, 12, Color(0.7, 0.85, 1.0, 0.9))
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))
