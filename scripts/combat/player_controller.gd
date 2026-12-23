@@ -1435,6 +1435,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_det_hold = 0.0
 		input["detonate"] = _detonates
+		input["arming"] = clampf(_det_hold / Defs.DETONATE_HOLD, 0.0, 1.0)   # the charges' lamps, seen from close by
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
 		# Tractor beam: pulls by default, Q held pushes.

@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -651,7 +651,7 @@ static func _halberd_burst(arena: Node, t: Node, m: int, wait: float, d: Array) 
 	if wait > 0.02:
 		await arena.get_tree().create_timer(wait).timeout
 	if is_instance_valid(arena) and is_instance_valid(t):
-		arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, d[0], d[1], d[2], d[3], d[4], d[5], d[6])
+		arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, d[0], d[1], d[2], d[3], d[4], d[5], d[6], "halberd")
 
 
 # --- Beam array ------------------------------------------------------------------------
@@ -752,6 +752,8 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 					t.damage_module(m, dps * delta, 0.0, arena)
 					if randf() < 0.05 * delta:
 						Hazards.on_hit(t, m, "laser")
+				else:
+					end = muzzle + dir * w.range   # past the ship, through a gap: nothing stops it
 	s.array_end = end
 
 
@@ -1176,6 +1178,7 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 
 static func _step_detonate(s: Node, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
+	s.arming = inp.get("arming", 0.0)
 	var d: int = inp.get("detonate", 0)
 	if d == s._det_seen:
 		return
@@ -1192,7 +1195,7 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 ## shields or not (the blast is already inside them).
 static func charge_blast(s: Node, i: int, arena: Node) -> void:
 	var center: Vector3 = s.global_transform * s.cell_pos(i)
-	arena.sys_fx.rpc(Fx.BLAST, [center, Defs.CHARGE_RADIUS * s.CELL])
+	arena.sys_fx.rpc(Fx.CHARGE, [center, Defs.CHARGE_RADIUS * s.CELL])
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	for id in arena.ships:
 		var o = arena.ships[id]
@@ -1298,8 +1301,13 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	a.damage_module(ia, to_a, 1.5, arena)
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
-	arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
-	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0)
+	if a_ram:
+		arena.sys_fx.rpc(Fx.RAM, [at, n, b.ship_id, ib, closing])
+	if b_ram:
+		arena.sys_fx.rpc(Fx.RAM, [at, -n, a.ship_id, ia, closing])
+	if not a_ram and not b_ram:
+		arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
+	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0, "ram" if a_ram or b_ram else "")
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
 		"to_a": roundi(to_a), "to_b": roundi(to_b)})
 
@@ -1912,6 +1920,10 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			arena._flash(data[0], Color(1, 1, 1, 0.9), data[1] * 0.6, 0.3)
 			if arena.has_method("_jump_fx_sound"):
 				arena._jump_fx_sound(kind == Fx.JUMP_OUT, data[0])
+		Fx.CHARGE:
+			TouchFx.blast(arena, data[0], data[1])
+		Fx.RAM:
+			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])
 		Fx.BLAST:
 			arena._flash(data[0], Color(1.0, 0.65, 0.25, 0.85), data[1], 0.7)
 			arena._flash(data[0], Color(1.0, 0.95, 0.8, 0.95), data[1] * 0.45, 0.3)

@@ -284,6 +284,9 @@ func _looks() -> void:
 			if w == "states":
 				await _look_states("%s/states_%03d" % [out, int(d)])
 				continue
+			if w == "touch":
+				await _look_touch("%s/touch_%03d" % [out, int(d)], d)
+				continue
 			if w == "beams":
 				await _look_beams(d)
 				continue
@@ -324,6 +327,51 @@ func _looks() -> void:
 				await _snap("%s/%s_%03d_6torn" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## A suicide bomber: its stripes, the spike's hot edges on the way in, the ram,
+## the armed lamps, three charges going off.
+func _look_touch(path: String, d: float) -> void:
+	_look_from = Vector3(0.75, 0.6, 0.35).normalized() * d
+	_look_at = Vector3(0, 0, 14)
+	var s: Node = _spawn(0, "Bomber", _ship.global_position + Vector3(0, 0, 60), 0.0)
+	_look_at = Vector3(0, 0, 60)
+	await _frames(5)
+	await _snap(path + "_0still")
+	_look_at = Vector3(0, 0, 26)
+	for id in arena.ships:
+		arena.ships[id].inputs = {}
+	s.velocity = Vector3(0, 0, -28)
+	await _secs(0.7)
+	await _snap(path + "_1fast")
+	var hp0: float = Array(_ship.hp).reduce(func(a, b): return a + b, 0.0)
+	for f in 240:
+		s.velocity.z = minf(s.velocity.z, -26.0)
+		await _frames(1)
+		if Array(_ship.hp).reduce(func(a, b): return a + b, 0.0) < hp0:
+			break
+	var touching: Vector3 = s.global_position - _ship.global_position
+	for k in 3:
+		await _secs(0.08)
+		await _snap("%s_2ram%d" % [path, k])
+	s.velocity = Vector3.ZERO
+	await _secs(1.5)
+	# Back against the enemy: that is where a bomber blows itself up.
+	# The seat's own (empty) keys are written every step: hold K just before the picture is drawn.
+	var arm := func() -> void:
+		s.global_position = _ship.global_position + touching + Vector3(0, 0, 0.6)
+		s.velocity = Vector3.ZERO
+		s.arming = 0.8
+		TouchFx.tend(s, arena)
+	RenderingServer.frame_pre_draw.connect(arm)
+	await _frames(4)
+	await _snap(path + "_3armed")
+	RenderingServer.frame_pre_draw.disconnect(arm)
+	s.inputs["helm"] = {"arming": 0.0, "detonate": s._det_seen + 1}
+	for k in 6:
+		await _secs([0.03, 0.08, 0.15, 0.25, 0.3, 1.5][k])
+		await _snap("%s_4blast%d" % [path, k])
+	_look_at = Vector3.ZERO
 
 
 ## A blade that sweeps beside a column that stays, on two ships at that distance:
