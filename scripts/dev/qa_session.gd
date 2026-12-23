@@ -13,6 +13,7 @@ var shot_every := 20.0
 var _t0 := 0
 var _last_shot := -999.0
 var _last_sample := -999.0
+var _last_inc := -999.0
 var stats := {"phases": {}, "deaths": 0, "kills": 0, "walk_stuck": 0, "unreachable": 0, "cells_delivered": 0,
 	"cells_taken": 0, "fires_out": 0, "repairs": 0, "no_battery_source": 0, "no_sink": 0, "fps_min": 999, "fps_sum": 0, "fps_n": 0,
 	"seat_fail": 0, "issues": []}
@@ -28,6 +29,10 @@ func _ready() -> void:
 			qa_secs = float(a.trim_prefix("--qa-secs="))
 		if a == "--qa-travel-only":
 			travel_only = true
+		if a == "--qa-stay":
+			stay = true
+		if a == "--qa-dive":
+			dive = true
 		if a.begins_with("--qa-shot-every="):
 			shot_every = float(a.trim_prefix("--qa-shot-every="))
 
@@ -84,6 +89,14 @@ func tick(tag: String) -> void:
 	if t - _last_shot >= shot_every:
 		_last_shot = t
 		await shot(tag)
+	# INCOMING lives under a second: slow to one step a frame while it is up.
+	if t - _last_inc > 6.0 and ctl()._fx.incoming_text() != "" and alive_on_ship():
+		_last_inc = t
+		var was := Engine.max_physics_steps_per_frame
+		Engine.max_physics_steps_per_frame = 1
+		qa("incoming", {"text": ctl()._fx.incoming_text()})
+		await shot("incoming")
+		Engine.max_physics_steps_per_frame = was
 
 
 func _enemies() -> Array:
@@ -105,13 +118,16 @@ func alive_on_ship() -> bool:
 func wait_respawn(limit: float) -> bool:
 	var t := now_s()
 	var tried_y := false
+	var last_y := -999.0
+	var printed := false
 	while now_s() - t < limit:
 		if me().get("ship", 0) != 0 and ship() != null:
 			return true
 		# Galaxy: back at base on foot. A player reads "Y: take a spare ship
 		# or join a teammate's crew", opens the shipyard and clicks a ship.
-		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null and me().get("walk", 0) != 0:
+		if (not tried_y or (printed and now_s() - last_y > 15.0)) and now_s() - t > 12.0 and arena.galaxy != null and me().get("walk", 0) != 0:
 			tried_y = true
+			last_y = now_s()
 			await tap(KEY_Y)
 			await wait(1.0)
 			await shot("shipyard")
@@ -125,11 +141,15 @@ func wait_respawn(limit: float) -> bool:
 				if picked != "":
 					break
 				await wait(0.5)
-			if picked == "":
+			if picked == "" and not printed:
 				qa("shipyard_buttons", {"seen": _button_texts()})
-			qa("shipyard", {"picked": picked})
-			if picked == "":
-				issue("after death in galaxy: the shipyard (Y) offers no spare ship and no crew to join")
+				# No spare and no seat: a player prints the selected design.
+				var pr := await _click_yard_rect(38.0)
+				printed = pr != ""
+				qa("shipyard_print", {"clicked": pr})
+				if not printed:
+					issue("after death in galaxy: the shipyard (Y) offers no spare, no seat and no PRINT")
+			qa("shipyard", {"picked": picked, "printed": printed})
 			await wait(1.0)
 			await tap(KEY_Y)
 		await tick("respawn")
@@ -140,6 +160,12 @@ func wait_respawn(limit: float) -> bool:
 ## The shipyard panel draws its "TAKE A SHIP" rows itself (26 px high rects in
 ## _hits): click the bottom one like a player would (parked spare is listed last).
 func _click_yard_take_row() -> String:
+	return await _click_yard_rect(26.0)
+
+
+## Clicks the lowest drawn shipyard rect of a given height (26 = TAKE row,
+## 38 = PRINT button) with a real mouse click.
+func _click_yard_rect(h_px: float) -> String:
 	var stack: Array = [get_tree().root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -147,7 +173,7 @@ func _click_yard_take_row() -> String:
 			var best: Rect2 = Rect2()
 			for h in n._hits:
 				var rc: Rect2 = h[0]
-				if is_equal_approx(rc.size.y, 26.0) and rc.position.y > best.position.y:
+				if is_equal_approx(rc.size.y, h_px) and rc.position.y > best.position.y:
 					best = rc
 			if best.size.y == 0.0:
 				return ""
@@ -260,6 +286,17 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 		if here == next:
 			idx += 1
 			continue
+		# The ship changes under us (a tile becomes a hole, a door breaks):
+		# plan again when the next step stops being walkable.
+		var adj: bool = Vector3(next - here).length() < 1.01
+		if not Interior.walkable(s, next) or (adj and not Interior.connected(s, here, next)):
+			var np := path_to(s, here, goal)
+			qa("replan", {"at": str(here), "next": str(next), "ok": not np.is_empty()})
+			if np.is_empty():
+				break
+			p = np
+			idx = 1
+			continue
 		if next.y != here.y:
 			# Step onto the ladder spot first: at the tile centre F/C may pick the seat.
 			var lower: Vector3i = here if next.y > here.y else next
@@ -316,6 +353,33 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 	return my_tile() == goal
 
 
+## Walkable tiles on the module's own deck from which it is in reach, nearest first.
+func reach_tiles(s: Node, i: int) -> Array:
+	var t: Vector3i = s.cells[i]
+	var c := []
+	for k in Interior.tiles(s):
+		if k.y != t.y or not Interior.walkable(s, k):
+			continue
+		if Interior.in_reach(s, Interior.open_spot(s, k, Interior.tile_center(k)), i):
+			c.append(k)
+	c.sort_custom(func(a, b): return Vector3(a - t).length() < Vector3(b - t).length())
+	return c
+
+
+## Walks to the module and checks the game offers to plug there; tries the
+## next tile in reach when it does not (a wall between, out of reach).
+func walk_to_plug(s: Node, i: int) -> void:
+	var cands := reach_tiles(s, i)
+	if cands.is_empty():
+		cands = [tile_of_module(s, i)]
+	for k in cands.slice(0, 3):
+		await walk_to(k, 15.0, "carry")
+		var a: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+		if a.get("do", "") == "plug":
+			return
+		qa("plug_spot_retry", {"tile": str(k), "offer": a.get("text", "")})
+
+
 func tile_of_module(s: Node, i: int) -> Vector3i:
 	var t: Vector3i = s.cells[i]
 	if Interior.walkable(s, t):
@@ -353,6 +417,63 @@ func nearest_module(s: Node, cond: Callable) -> int:
 
 # --- Phases -----------------------------------------------------------------------
 
+var _last_pilot_locked := true
+
+
+## Flies at the nearest hole like a curious player, logging distance, speed,
+## infall and how it ends.
+var _past_pole := false
+
+
+func phase_dive() -> void:
+	var gx = arena.galaxy
+	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	var sys: int = gx.system_of(ship().global_position)
+	var hs: Array = gx.phenomena.holes(gx.system(sys))
+	var best = null
+	for h in hs:
+		if not h.white and (best == null or h.pos.distance_to(ship().global_position) < best.pos.distance_to(ship().global_position)):
+			best = h
+	if best == null:
+		qa("dive", {"note": "no hole in system %d" % sys})
+		return
+	qa("dive_start", {"dist": roundi(best.pos.distance_to(ship().global_position)), "horizon": roundi(best.horizon), "photon": roundi(best.ph_pro)})
+	var t0 := now_s()
+	var t_in := -1.0
+	var last := -99.0
+	var shots_at := [50000.0, 20000.0, 8000.0, 3000.0, 1500.0, 800.0, 400.0, 200.0]
+	key(KEY_W, true)
+	while now_s() - t0 < 600.0 and alive_on_ship() and ship() != null:
+		var d: float = best.pos.distance_to(ship().global_position)
+		# Come in over the pole (the hot disc lies in the equator), then drop.
+		var pole: Vector3 = best.pos + best.axis.normalized() * maxf(4000.0, float(best.horizon) * 2.5)
+		if not _past_pole and ship().global_position.distance_to(pole) < 800.0:
+			_past_pole = true
+			qa("dive_pole", {"dist": roundi(d)})
+		var aim: Vector3 = best.pos if _past_pole else pole
+		_cruising = ship().global_position.distance_to(aim) > 3000.0
+		key(KEY_SPACE, _cruising)
+		steer_to(aim)
+		if not shots_at.is_empty() and d < shots_at[0]:
+			shots_at.pop_front()
+			await shot("dive_%dm" % int(d))
+		if ship().has_meta("infall") and t_in < 0.0:
+			t_in = now_s()
+			key(KEY_SPACE, false)
+			qa("horizon_crossed", {"dist": roundi(d), "speed": roundi(ship().velocity.length())})
+			await shot("dive_horizon")
+		if now_s() - last > 3.0:
+			last = now_s()
+			qa("dive_leg", {"dist": roundi(d), "speed": roundi(ship().velocity.length()), "note": ship().jump_note, "infall": ship().has_meta("infall"), "hull": snappedf(ship().health_fraction(), 0.01)})
+		await get_tree().physics_frame
+		await tick("dive")
+	key(KEY_W, false)
+	key(KEY_SPACE, false)
+	await shot("dive_end")
+	qa("dive_end", {"alive": alive_on_ship(), "secs": roundi(now_s() - t0), "inside_s": roundi(now_s() - t_in) if t_in >= 0.0 else -1})
+
+
 func phase_pilot(secs: float) -> void:
 	if me().get("seat", "") != "helm":
 		if not await go_sit("helm"):
@@ -360,6 +481,7 @@ func phase_pilot(secs: float) -> void:
 	var t0 := now_s()
 	var locked := false
 	var volleys := 0
+	_tab_done_phase = false
 	key(KEY_D, true)
 	while now_s() - t0 < secs and alive_on_ship():
 		var s = ship()
@@ -371,6 +493,7 @@ func phase_pilot(secs: float) -> void:
 			await wait(0.3)
 		# Close in to ~200 m while orbiting (D held) to get round its front shield.
 		var tg = target()
+		locked = locked or ctl().pilot_locked()
 		if ctl().pilot_locked() and tg != null:
 			var far: bool = s.global_position.distance_to(tg.global_position) > 220.0
 			if far != _closing:
@@ -379,6 +502,11 @@ func phase_pilot(secs: float) -> void:
 		if s.seat_full_charge("helm") >= 1.0 and target() != null and nose_error() < 15.0:
 			await click(MOUSE_BUTTON_LEFT)
 			volleys += 1
+		# Mid-fight a person holds Tab and points at the worst room on the
+		# ship bar to read it (vision R12: Tab pointing used in a fight).
+		if not _tab_done_phase and now_s() - t0 > 12.0:
+			_tab_done_phase = true
+			await tab_point_worst()
 		# A person wiggles W/S and Q/E now and then.
 		if int(now_s()) % 9 == 0:
 			key(KEY_Q, true)
@@ -390,7 +518,14 @@ func phase_pilot(secs: float) -> void:
 	if _closing:
 		_closing = false
 		key(KEY_W, false)
-	qa("phase", {"name": "pilot", "secs": roundi(now_s() - t0), "locked": locked, "volleys": volleys})
+	var info := {"name": "pilot", "secs": roundi(now_s() - t0), "locked": locked, "volleys": volleys}
+	if not locked and ship() != null:
+		var near := []
+		for e in _enemies_near(1500.0):
+			near.append([e.display_name(), roundi(e.global_position.distance_to(ship().global_position)), e.visible, e.team, e.is_visible_in_tree()])
+		info["near_unlocked"] = near
+	_last_pilot_locked = locked
+	qa("phase", info)
 
 
 func go_sit(seat: String) -> bool:
@@ -441,7 +576,7 @@ func phase_crew(secs: float) -> void:
 			var t1 := now_s()
 			key(Keybinds.key("fix"), true)
 			var trace: Array = []
-			while now_s() - t1 < 12.0 and is_instance_valid(s) and (s.fires.has(spot) or s.breaches.has(spot)):
+			while now_s() - t1 < 12.0 and is_instance_valid(s) and alive_on_ship() and (s.fires.has(spot) or s.breaches.has(spot)):
 				await get_tree().physics_frame
 				await tick("fix_hazard")
 				if is_instance_valid(s):
@@ -452,6 +587,9 @@ func phase_crew(secs: float) -> void:
 			key(Keybinds.key("fix"), false)
 			qa("fix_trace", {"tile": str(spot), "ticks": trace.size(), "trace": trace})
 			if not is_instance_valid(s):
+				break
+			if not alive_on_ship():
+				qa("died_fixing", {"tile": str(spot), "before": snappedf(f0, 0.01), "fires": s.fires.size(), "o2": me().get("o2", -1)})
 				break
 			if s.fires.has(spot) or s.breaches.has(spot):
 				qa("hazard_not_cleared", {"tile": str(spot), "me": str(my_tile()), "before": snappedf(f0, 0.01),
@@ -494,7 +632,7 @@ func phase_crew(secs: float) -> void:
 				"sink": s.types[sink] if sink >= 0 else "", "store": snappedf(float(s.store[sink]), 0.01) if sink >= 0 else -1.0,
 				"store_max": snappedf(float(s.store_max[sink]), 0.01) if sink >= 0 else -1.0})
 			issue("still carrying a battery after pressing use at the system that wanted it")
-			await walk_to(tile_of_module(s, sink), 15.0, "carry")
+			await walk_to_plug(s, sink)
 			await plug()
 			if me().get("carry", 0) > 0:
 				break
@@ -519,7 +657,7 @@ func phase_crew(secs: float) -> void:
 		if sink < 0:
 			issue("took a battery but nothing wants it any more")
 			continue
-		await walk_to(tile_of_module(s, sink), 15.0, "carry")
+		await walk_to_plug(s, sink)
 		await plug()
 		if me().get("carry", 0) == 0:
 			stats.cells_delivered += 1
@@ -535,6 +673,8 @@ func phase_crew(secs: float) -> void:
 ## world point, holds W. Returns the distance left.
 var _steer_frame := -1
 var _closing := false
+var stay := false          # --qa-stay: never leave the start system (fight where we are)
+var dive := false          # --qa-dive: fly into the nearest black hole and log the fall
 var travel_only := false   # --qa-travel-only: just fly the route (navigation checks)
 var _last_hollow := -1
 
@@ -550,40 +690,285 @@ func steer_to(p: Vector3) -> float:
 	if Engine.get_process_frames() == _steer_frame:
 		return s.global_position.distance_to(p)
 	_steer_frame = Engine.get_process_frames()
-	var to: Vector3 = (p - s.global_position).normalized()
-	var want_yaw := atan2(-to.x, -to.z)
-	var want_pitch := asin(clampf(to.y, -1.0, 1.0))
-	var dyaw := wrapf(want_yaw - ctl()._head_yaw, -PI, PI)
-	var dpitch: float = want_pitch - ctl()._head_pitch
+	# v0.16 free flight is a stick: a drag pulls the nose (closed loop,
+	# the game's own helper for scripted drivers).
 	var e := InputEventMouseMotion.new()
-	e.relative = Vector2(-dyaw, -dpitch) / ctl().AIM_SENS
-	e.relative = e.relative.limit_length(60.0)
+	if ctl().has_method("stick_toward") and not ctl().pilot_locked():
+		# Closed loop like a hand, but under xvfb one drawn frame is many
+		# physics ticks: scale the pull by the turn the ship makes in one
+		# frame so it doesn't swing past the target every frame.
+		var dt: float = clampf(now_s() - _steer_t, 0.016, 1.0)
+		_steer_t = now_s()
+		var lim: float = s.turn_limits(s.turn_thrusters(), float(s.types.size())).x
+		var loc: Vector3 = s.global_basis.inverse() * (p - s.global_position).normalized()
+		# Pitch by asin: with the point behind the ship an atan2 pitch reads
+		# ~180 deg and tips the ship nose-up instead of turning it round.
+		var err := Vector2(atan2(loc.x, -loc.z), -asin(clampf(loc.y, -1.0, 1.0)))
+		var gain: float = maxf(0.6, lim * dt * 2.5)
+		var want: Vector2 = (err / gain).limit_length(1.0) * ctl().STICK_PX
+		e.relative = want - ctl()._stick_px
+	else:
+		var to: Vector3 = (p - s.global_position).normalized()
+		var dyaw := wrapf(atan2(-to.x, -to.z) - ctl()._head_yaw, -PI, PI)
+		var dpitch: float = asin(clampf(to.y, -1.0, 1.0)) - ctl()._head_pitch
+		e.relative = (Vector2(-dyaw, -dpitch) / ctl().AIM_SENS).limit_length(60.0)
 	Input.parse_input_event(e)
 	return s.global_position.distance_to(p)
 
 
 ## Galaxy: fly lane by lane toward the enemy home system, jumping with Space.
+var _visited := {}
+var _tab_done_phase := false
+var _no_clicks := "--qa-no-clicks" in OS.get_cmdline_user_args()
+
+
+## Hold Tab, move the mouse onto the worst system chip of the ship bar, read
+## it for 2 s (shots), let go. Logs what the bar showed.
+func tab_point_worst() -> void:
+	var bar = ctl().get("ship_bar")
+	if bar == null or not bar.visible:
+		qa("tab_point", {"note": "no ship bar"})
+		return
+	key(KEY_TAB, true)
+	await wait(0.4)
+	var best = null
+	var best_state := -1
+	for r in bar._rects:
+		if r[1] == "sys" and int(r[2]) < bar._sys.size():
+			var st: int = int(bar._sys[int(r[2])].get("state", 0))
+			if st > best_state:
+				best_state = st
+				best = r
+	if best == null:
+		key(KEY_TAB, false)
+		qa("tab_point", {"note": "no system chips"})
+		return
+	var at: Vector2 = bar.position + (best[0] as Rect2).get_center() * bar._scale
+	get_viewport().warp_mouse(at)
+	var ev := InputEventMouseMotion.new()
+	ev.position = at
+	ev.relative = Vector2(1, 0)
+	Input.parse_input_event(ev)
+	await wait(1.0)
+	qa("tab_point", {"mouse_mode": Input.mouse_mode, "chip": str(bar._sys[int(best[2])].get("key", "")), "state": best_state, "hover": [bar._hover_kind, bar._hover_i]})
+	await shot("tab_point")
+	await wait(1.0)
+	await shot("tab_point2")
+	key(KEY_TAB, false)
+	await wait(0.4)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+var _steer_t := 0.0
+
+## Dust grit hurts above 40 m/s (Phenomena.GRIT_SPEED): a player who has
+## died to it once slows down before a dust cloud. True while it holds the
+## ship below grit speed (Shift and W released, S braking).
+var _dust_slow := false
+
+
+func _dust_at(p: Vector3) -> bool:
+	var gx = arena.galaxy
+	if gx == null or gx.phenomena == null:
+		return false
+	var sy: Dictionary = gx.system(gx.system_of(p))
+	var local: Vector3 = p - sy.offset
+	for f in sy.features:
+		if str(f.get("kind", "")) == "dust" and f.has("pos"):
+			if CloudShape.inside(f, local - GalaxyGen.feature_pos(f, gx.phenomena.clock())):
+				return true
+	return false
+
+
+## Route round dust (a player looks at the map and flies round the cloud):
+## a coarse grid A* over the system plane at the ship's height. Cells in
+## dust (one cell of margin) or near the star are closed.
+var _plan: Array = []
+var _plan_key := ""
+const NAV_N := 56
+
+
+func _dust_dicts(sy: Dictionary) -> Array:
+	return sy.features.filter(func(f): return str(f.get("kind", "")) == "dust" and f.has("pos"))
+
+
+func _line_dusty(a: Vector3, b: Vector3) -> bool:
+	for i in 48:
+		if _dust_at(a.lerp(b, float(i) / 47.0)):
+			return true
+	return false
+
+
+func plan_route(from: Vector3, to: Vector3) -> Array:
+	var gx = arena.galaxy
+	var sid: int = gx.system_of(from)
+	var sy: Dictionary = gx.system(sid)
+	var dust := _dust_dicts(sy)
+	if _raw_dust or dust.is_empty() or not _line_dusty(from, to):
+		return [to]
+	var R: float = GalaxyGen.radius_of(sy) * 1.15
+	var cell := 2.0 * R / NAV_N
+	var y: float = (from - sy.offset).y
+	var clk: float = gx.phenomena.clock()
+	var closed := PackedByteArray()
+	closed.resize(NAV_N * NAV_N)
+	for f in dust:
+		var fp: Vector3 = GalaxyGen.feature_pos(f, clk)
+		var reach: float = float(f.get("radius", 0.0)) * 2.5 + cell
+		for j in NAV_N:
+			for i in NAV_N:
+				var c := Vector3(-R + (i + 0.5) * cell, y, -R + (j + 0.5) * cell)
+				if closed[j * NAV_N + i] == 1 or (reach > 0.0 and Vector2(c.x - fp.x, c.z - fp.z).length() > reach):
+					continue
+				for o in [Vector3.ZERO, Vector3(cell * 0.6, 0, 0), Vector3(-cell * 0.6, 0, 0), Vector3(0, 0, cell * 0.6), Vector3(0, 0, -cell * 0.6)]:
+					if CloudShape.inside(f, c + o - fp):
+						closed[j * NAV_N + i] = 1
+						break
+	for j in NAV_N:
+		for i in NAV_N:
+			var c := Vector2(-R + (i + 0.5) * cell, -R + (j + 0.5) * cell)
+			if c.length() < 0.22 * R / 1.15:
+				closed[j * NAV_N + i] = 1
+	var lf: Vector3 = from - sy.offset
+	var lt: Vector3 = to - sy.offset
+	var si := Vector2i(clampi(int((lf.x + R) / cell), 0, NAV_N - 1), clampi(int((lf.z + R) / cell), 0, NAV_N - 1))
+	var gi := Vector2i(clampi(int((lt.x + R) / cell), 0, NAV_N - 1), clampi(int((lt.z + R) / cell), 0, NAV_N - 1))
+	closed[si.y * NAV_N + si.x] = 0
+	closed[gi.y * NAV_N + gi.x] = 0
+	# Dijkstra on 8 neighbours (small grid).
+	var dist := {si: 0.0}
+	var prev := {}
+	var open := [si]
+	while not open.is_empty():
+		var bi := 0
+		for k in open.size():
+			if dist[open[k]] < dist[open[bi]]:
+				bi = k
+		var u: Vector2i = open[bi]
+		open.remove_at(bi)
+		if u == gi:
+			break
+		for dv in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1), Vector2i(1,1), Vector2i(1,-1), Vector2i(-1,1), Vector2i(-1,-1)]:
+			var v: Vector2i = u + dv
+			if v.x < 0 or v.y < 0 or v.x >= NAV_N or v.y >= NAV_N or closed[v.y * NAV_N + v.x] == 1:
+				continue
+			var nd: float = dist[u] + Vector2(dv).length()
+			if nd < dist.get(v, INF):
+				if not dist.has(v):
+					open.append(v)
+				dist[v] = nd
+				prev[v] = u
+	if not dist.has(gi):
+		qa("nav", {"note": "no way round the dust", "sys": sid})
+		return [to]
+	var cells := [gi]
+	while cells[0] != si:
+		cells.push_front(prev[cells[0]])
+	var pts := []
+	var last_dir := Vector2i.ZERO
+	for k in range(1, cells.size()):
+		var dv: Vector2i = cells[k] - cells[k - 1]
+		if dv != last_dir and k > 1:
+			var c: Vector2i = cells[k - 1]
+			pts.append(sy.offset + Vector3(-R + (c.x + 0.5) * cell, y, -R + (c.y + 0.5) * cell))
+		last_dir = dv
+	pts.append(to)
+	var detour := 0.0
+	var a := from
+	for q in pts:
+		detour += a.distance_to(q)
+		a = q
+	qa("nav", {"sys": sid, "waypoints": pts.size(), "straight_km": snappedf(from.distance_to(to) / 1000.0, 0.1), "route_km": snappedf(detour / 1000.0, 0.1)})
+	return pts
+
+
+## Next point to steer at on the way to p (round dust when needed).
+func nav_to(p: Vector3) -> Vector3:
+	var s = ship()
+	if s == null:
+		return p
+	if "--qa-way" in OS.get_cmdline_user_args():   # only the game's own arrow, like a player
+		return ClearWay.point if ClearWay.active else p
+	var key_s := "%d:%d:%d" % [arena.galaxy.system_of(s.global_position), roundi(p.x / 500.0), roundi(p.z / 500.0)]
+	if key_s != _plan_key:
+		_plan_key = key_s
+		_plan = plan_route(s.global_position, p)
+	while _plan.size() > 1 and s.global_position.distance_to(_plan[0]) < maxf(2500.0, s.velocity.length() * 3.0):
+		_plan.pop_front()
+	return _plan[0] if not _plan.is_empty() else p
+
+
+var _raw_dust := "--qa-raw-dust" in OS.get_cmdline_user_args()   # let the game's own cruise stop act
+
+
+func dust_guard() -> bool:
+	if _raw_dust:
+		return false
+	var s = ship()
+	if s == null:
+		return false
+	var v: Vector3 = s.velocity
+	var ahead: Vector3 = s.global_position + v * 4.0
+	var risk: bool = _dust_at(s.global_position) or (v.length() > 30.0 and _dust_at(ahead))
+	if risk != _dust_slow:
+		_dust_slow = risk
+		qa("dust_slow", {"on": risk, "speed": roundi(v.length())})
+		if not risk:
+			key(KEY_S, false)
+			key(KEY_W, true)
+	if not risk:
+		return false
+	if _cruising:
+		_cruising = false
+		key(KEY_SHIFT, false)
+	var fast: bool = v.length() > 32.0
+	key(KEY_W, not fast)
+	key(KEY_S, fast)
+	return true
+
+
+
 func phase_travel(secs: float) -> void:
 	var gx = arena.galaxy
-	if gx == null or ship() == null:
+	if gx == null:
 		return
+	# After crew/EVA we are on foot (ship() is null until we sit): sit first.
 	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	if ship() == null:
+		return
+	var cant: String = ShipSystems.can_jump_size(ship())
+	if cant != "":
+		qa("travel", {"note": "ship cannot jump: " + cant})
 		return
 	if ctl().pilot_locked():
 		await click(MOUSE_BUTTON_RIGHT)
 	var t0 := now_s()
 	var my_team: int = me().get("team", 0)
-	var goal := -1
-	for t in 4:
+	var goal := goal_override
+	var here0: int = gx.system_of(ship().global_position)
+	_visited[here0] = true
+	for t in (4 if goal < 0 else 0):
 		if t != my_team and gx.has_method("home_system"):
 			var h: int = gx.home_system(t)
-			if h >= 0 and h != gx.system_of(ship().global_position):
+			if h >= 0 and h != here0 and not _visited.has(h):
 				goal = h
+				break
+	# Seen the enemy home already: tour systems we have not visited yet.
+	if goal < 0 and goal_override < 0:
+		for i in gx.system_count():
+			if not _visited.has(i) and not gx.route(here0, i).is_empty():
+				goal = i
+				break
+	if goal < 0 and goal_override < 0:
+		_visited.clear()
+		_visited[here0] = true
+		for i in gx.system_count():
+			if i != here0 and not gx.route(here0, i).is_empty():
+				goal = i
 				break
 	var jumps := 0
 	key(KEY_W, true)
 	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
-		if not travel_only and not _enemies_near(1500.0).is_empty():
+		if not travel_only and _last_pilot_locked and not _enemies_near(1500.0).is_empty():
 			qa("contact", {"enemies": _enemies_near(1500.0).size(), "system": gx.system_of(ship().global_position)})
 			break
 		var here: int = gx.system_of(ship().global_position)
@@ -619,10 +1004,19 @@ func phase_travel(secs: float) -> void:
 				break
 			key(KEY_W, true)
 			continue
-		var d := steer_to(jp)
+		var wp := nav_to(jp)
+		var d := steer_to(wp)
+		var d_jp: float = ship().global_position.distance_to(jp)
+		if dust_guard():
+			await get_tree().physics_frame
+			await tick("travel_dust")
+			continue
 		# Hold Shift to cruise while far from the jump point (v0.15: Shift
 		# cruises, Space only jumps).
-		var want_cruise := d > 1500.0
+		var want_cruise: bool = d_jp > maxf(900.0, ship().velocity.length() * 3.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
+		if ship().jump_charge > 0.0 and not (at_gate and d_jp < gx.JUMP_RANGE):
+			qa("unwanted_jump_charge", {"here": here, "to": r[0], "charge": snappedf(ship().jump_charge, 0.01)})
+			await tap(KEY_SPACE)
 		if want_cruise != _cruising:
 			_cruising = want_cruise
 			key(KEY_SHIFT, want_cruise)
@@ -632,8 +1026,8 @@ func phase_travel(secs: float) -> void:
 				"vel_off_deg": roundi(rad_to_deg(ship().velocity.angle_to(jp - ship().global_position))) if ship().velocity.length() > 1.0 else -1,
 				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
 				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
-				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "mouse": Input.mouse_mode})
-		if at_gate and gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
+				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "stick": [snappedf(ctl().stick.x, 0.01), snappedf(ctl().stick.y, 0.01)], "edge_block": ship().has_meta("edge_block"), "mouse": Input.mouse_mode})
+		if at_gate and gx.jump_allowed(ship()) == "" and d_jp < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
 				key(KEY_SHIFT, false)
@@ -641,11 +1035,15 @@ func phase_travel(secs: float) -> void:
 			key(KEY_W, false)
 			await tap(KEY_SPACE)
 			var tj := now_s()
-			while now_s() - tj < 90.0 and gx.system_of(ship().global_position) == here and alive_on_ship():
+			while now_s() - tj < 90.0 and ship() != null and gx.system_of(ship().global_position) == here and alive_on_ship():
 				await get_tree().physics_frame
 				await tick("jump_charge")
+			if ship() == null:
+				return
 			if gx.system_of(ship().global_position) != here:
 				jumps += 1
+				_last_pilot_locked = true
+				_visited[gx.system_of(ship().global_position)] = true
 				qa("jumped", {"from": here, "to": gx.system_of(ship().global_position), "charge_s": snappedf(now_s() - tj, 0.1)})
 				await shot("arrived")
 			else:
@@ -680,7 +1078,8 @@ var _last_travel_log := -99.0
 func _enemies_near(r: float) -> Array:
 	var out := []
 	for e in _enemies():
-		if ship() and e.global_position.distance_to(ship().global_position) < r:
+		# Only ships the player can see (and lock): hidden ones are beyond sight.
+		if ship() and e.visible and e.global_position.distance_to(ship().global_position) < r:
 			out.append(e)
 	return out
 
@@ -785,35 +1184,977 @@ func phase_gunner(secs: float) -> void:
 	qa("phase", {"name": "gunner", "seat": gun_seat, "secs": roundi(now_s() - t0), "volleys": volleys})
 
 
+## Every AT A GLANCE sheet the way a player reaches it in a match: Esc, the
+## sheet list, a real mouse click on each row, a still, Esc back to the list.
+## --qa-core (vision R17): play a match to a Core capture attempt. Fly to
+## the enemy home, attack its Outpost until the vault breaks and the Core
+## drops loose, fly into the Core to take it aboard, then fly it home.
+var goal_override := -1
+var _core_last := ""
+
+
+func _base_of(team: int) -> Node:
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if b.alive and b.team == team and MatchRules.is_base(b):
+			return b
+	return null
+
+
+var _core_shot_t := -1.0   # game time of the first volley at the Outpost
+
+
+func _hp_frac(s: Node) -> float:
+	var a := 0.0
+	var m := 0.0
+	for i in s.hp.size():
+		a += maxf(0.0, s.hp[i])
+		m += s.max_hp[i]
+	return snappedf(a / maxf(1.0, m), 0.001)
+
+
+func phase_core(secs: float) -> void:
+	var gx = arena.galaxy
+	var mr = arena.get("match_rules")
+	if gx == null or mr == null:
+		return
+	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	var my_team: int = me().get("team", 0)
+	var et := -1
+	for t in mr.cores:
+		if int(t) != my_team and not mr.out.has(t):
+			et = int(t)
+			break
+	if et < 0:
+		qa("core", {"note": "no enemy core"})
+		return
+	var t0 := now_s()
+	var fired := 0
+	var last_log := -99.0
+	travel_only = true
+	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
+		var c: Dictionary = mr.cores[et]
+		var st := str(c.state)
+		if st == "carried" and int(c.get("carrier", 0)) == ship().ship_id:
+			st = "carried_by_me"
+		if st != _core_last:
+			_core_last = st
+			# "dropped" = the vault broke, "carried_by_me" = the Core is taken
+			# (vision R19: both timed from the first shot).
+			qa("core_state", {"state": st, "carrier": arena.ships[c.carrier].display_name() if arena.ships.has(c.get("carrier", 0)) else "", "sys": c.get("sys", -1), "countdown": roundi(float(c.get("countdown", 0.0))),
+				"since_first_shot": snappedf(now_s() - _core_shot_t, 0.1) if _core_shot_t >= 0.0 else -1.0})
+			await shot("core_" + st)
+			if st == "carried":
+				await wait(2.0)
+				await shot("core_carried_2s")
+		var here: int = gx.system_of(ship().global_position)
+		match st:
+			"home", "captured":
+				var b = arena.ships.get(c.base)
+				if b == null:
+					await wait(1.0)
+					continue
+				var bsys: int = gx.ship_system(b)
+				if here != bsys:
+					goal_override = bsys
+					await phase_travel(minf(120.0, secs - (now_s() - t0)))
+					goal_override = -1
+					if not alive_on_ship() or ship() == null:
+						return
+					key(KEY_W, false)
+					continue
+				var d: float = ship().global_position.distance_to(b.global_position) - b.radius
+				var aim: float = rad_to_deg((-ship().global_basis.z).angle_to(b.global_position - ship().global_position))
+				if not ctl().pilot_locked() and aim < 8.0 and d < 900.0:
+					await click(MOUSE_BUTTON_RIGHT)
+					qa("core_lock", {"locked": ctl().pilot_locked(), "target": target().display_name() if target() else "", "d": roundi(d)})
+				if d > 3000.0:
+					if ctl().pilot_locked():
+						await click(MOUSE_BUTTON_RIGHT)
+					cruise_toward(b.global_position)
+					if now_s() - last_log > 10.0:
+						last_log = now_s()
+						qa("core_approach", {"d": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": _cruising})
+					await get_tree().physics_frame
+					await tick("core")
+					continue
+				cruise_off()
+				if not ctl().pilot_locked():
+					steer_to(b.global_position)
+				key(KEY_W, d > 350.0)
+				key(KEY_S, d < 150.0)
+				if s_full() and aim < 12.0 and d < 700.0:
+					await click(MOUSE_BUTTON_LEFT)
+					fired += 1
+					if _core_shot_t < 0.0:
+						_core_shot_t = now_s()
+						qa("core_first_shot", {"d": roundi(d)})
+				if now_s() - last_log > 10.0:
+					last_log = now_s()
+					var v: int = mr.vault_index(b)
+					qa("core_attack", {"d": roundi(d), "aim": roundi(aim), "fired": fired, "base_hp": _hp_frac(b),
+						"vault_hp": snappedf(b.hp[v], 1.0) if v >= 0 else -1, "locked": ctl().pilot_locked(), "ship_hp": _hp_frac(ship())})
+			"dropped":
+				if ctl().pilot_locked():
+					await click(MOUSE_BUTTON_RIGHT)
+				var cs: int = int(c.get("sys", -1))
+				if here != cs:
+					goal_override = cs
+					await phase_travel(minf(120.0, secs - (now_s() - t0)))
+					goal_override = -1
+					continue
+				var d2: float = ship().global_position.distance_to(c.pos)
+				if d2 > 3000.0:
+					cruise_toward(c.pos)
+					await get_tree().physics_frame
+					await tick("core")
+					continue
+				cruise_off()
+				d2 = steer_to(c.pos)
+				key(KEY_W, d2 > 60.0)
+				key(KEY_S, d2 < 40.0 and ship().velocity.length() > 20.0)
+				if now_s() - last_log > 10.0:
+					last_log = now_s()
+					qa("core_chase", {"d": roundi(d2), "speed": roundi(ship().velocity.length())})
+			"carried_by_me":
+				key(KEY_S, false)
+				var home: int = gx.home_system(my_team)
+				if here != home:
+					goal_override = home
+					await phase_travel(minf(120.0, secs - (now_s() - t0)))
+					goal_override = -1
+					continue
+				var ob = _base_of(my_team)
+				if ob == null:
+					break
+				var d3 := cruise_toward(ob.global_position)
+				if now_s() - last_log > 10.0:
+					last_log = now_s()
+					qa("core_home", {"d": roundi(d3 - ob.radius), "speed": roundi(ship().velocity.length())})
+			_:
+				await wait(1.0)
+		await get_tree().physics_frame
+		await tick("core")
+	key(KEY_W, false)
+	key(KEY_S, false)
+	travel_only = false
+	qa("phase", {"name": "core", "secs": roundi(now_s() - t0), "fired": fired, "state": _core_last})
+
+
+## Far legs inside a system: steer by the route, cruise when lined up.
+func cruise_toward(p: Vector3) -> float:
+	var wp := nav_to(p)
+	var d := steer_to(wp)
+	if dust_guard():
+		return d
+	var want: bool = ship().global_position.distance_to(p) > maxf(900.0, ship().velocity.length() * 3.0) \
+		and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
+	if want != _cruising:
+		_cruising = want
+		key(KEY_SHIFT, want)
+	key(KEY_S, false)
+	key(KEY_W, true)
+	return d
+
+
+func cruise_off() -> void:
+	if _cruising:
+		_cruising = false
+		key(KEY_SHIFT, false)
+
+
+## Test-lab shortcut (the "rich" lab: bank and fast prints): print a real
+## ship at the yard, then take its helm like the yard's "Join X as PILOT".
+func core_ship(name: String) -> void:
+	var eco = arena.economy
+	if eco == null:
+		return
+	Net.settings.econ_bank = 1000000
+	var my_team: int = me().get("team", 0)
+	if "--qa-core-near" in OS.get_cmdline_user_args():
+		# Straight to the Outpost fight: the ship appears 1 km out on the last
+		# clear leg of the route from the gate (print and travel are timed in
+		# other runs).
+		var gx = arena.galaxy
+		var eb = _base_of((my_team + 1) % 2)
+		var es: int = eb.system
+		var pts := plan_route(gx.jump_point(es, gx.system(es).links[0]), eb.global_position)
+		var from: Vector3 = pts[pts.size() - 2] if pts.size() > 1 else gx.jump_point(es, gx.system(es).links[0])
+		var out: Vector3 = (from - eb.global_position).normalized()
+		var nid: int = arena.spawn_design(my_team, name, eb.global_position + out * (eb.radius + 1000.0), atan2(out.x, out.z), 0, DesignLib.get_design(name), es)
+		await wait(1.0)
+		stock_ship(arena.ships[nid])
+		arena._put_in_seat(multiplayer.get_unique_id(), nid, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		await wait(2.0)
+		qa("core_ship", {"ship": name, "id": nid, "near": true, "sys": es, "me": me().get("seat", "")})
+		await shot("core_ship")
+		return
+	var b = _base_of(my_team)
+	# The design's whole bill, as a rich lab team would have it in its bays.
+	var bill := {}
+	for c in DesignLib.get_design(name).cells:
+		EconDefs.add_to(bill, eco._part_cost_full(c[0]), 1)
+	for m in bill:
+		eco.team_store(my_team, m, float(bill[m]) * 1.1)
+	qa("core_ship", {"bill": bill, "have": eco.team_refined(my_team)})
+	eco.request_print(name)
+	qa("core_ship", {"print": name})
+	var t0 := now_s()
+	var id := -1
+	while now_s() - t0 < 400.0 and id < 0:
+		await wait(1.0)
+		if int(now_s() - t0) % 10 == 0:
+			# Bays are small: top the bill up as the frame uses it.
+			for m in bill:
+				if float(eco.team_refined(my_team).get(m, 0.0)) < float(bill[m]) * 0.2:
+					eco.team_store(my_team, m, float(bill[m]) * 0.5)
+		if int(now_s() - t0) % 20 == 0:
+			var js: Array = eco.prints.filter(func(j): return j.team == my_team)
+			qa("core_ship_wait", {"prints": js.map(func(j): return [j.design, j.started, snappedf(j.left, 1.0), j.next]),
+				"have": eco.team_refined(my_team), "next_cost": js[0].costs[js[0].next] if not js.is_empty() and js[0].next < js[0].costs.size() else {}})
+		for k in arena.ships:
+			var s = arena.ships[k]
+			if s and s.alive and s.team == my_team and str(s.design.get("name", "")) == name:
+				id = k
+	if id < 0:
+		qa("core_ship", {"note": "print never finished"})
+		return
+	await wait(3.0)
+	var old_s = ship()
+	if old_s != null and Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--lab-start=")):
+		# Lab start: the printed ship joins the starter where the lab put it
+		# (a rich team that brought its frigate along), so the run skips the home leg.
+		var ns = arena.ships[id]
+		ns.system = old_s.system
+		ns.global_position = old_s.global_position + old_s.global_basis.x * 120.0
+		ns.global_basis = old_s.global_basis
+		ns.velocity = Vector3.ZERO
+		qa("core_ship_moved", {"sys": ns.system})
+	arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(2.0)
+	var bots := []
+	for p in arena.crew:
+		if arena.crew[p].get("ship", -1) == id:
+			bots.append([p, arena.crew[p].get("seat", "")])
+	qa("core_ship", {"ship": name, "id": id, "secs": roundi(now_s() - t0), "crew": bots, "me": me().get("seat", "")})
+	await shot("core_ship")
+
+
+func s_full() -> bool:
+	return ship() != null and ship().seat_full_charge("helm") >= 1.0
+
+
+func glance_all() -> void:
+	await wait(3.0)
+	tap(KEY_ESCAPE)
+	await wait(1.0)
+	var gm: Node = null
+	for n in get_tree().root.find_children("GameMenu", "", true, false):
+		gm = n
+	if gm == null:
+		issue("no GameMenu in the match")
+		return
+	await shot("esc_menu")
+	gm._open_list()
+	await wait(1.0)
+	await shot("sheet_list")
+	var rows: Array = []
+	for b in gm._list.find_children("*", "Button", true, false):
+		if b.name != "Back":
+			rows.append(b)
+	qa("glance_rows", {"n": rows.size(), "titles": rows.map(func(b): return b.text)})
+	for b in rows:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		var c: Vector2 = b.get_global_rect().get_center()
+		Input.warp_mouse(c)
+		var mv := InputEventMouseMotion.new()
+		mv.position = c
+		Input.parse_input_event(mv)
+		Input.flush_buffered_events()
+		await frames(2)
+		await click_here(MOUSE_BUTTON_LEFT)
+		Input.flush_buffered_events()
+		await wait(1.5)
+		var open := get_tree().get_nodes_in_group("glance_sheet").size()
+		qa("glance_open", {"row": b.text, "open": open})
+		await shot("sheet_" + str(b.text).to_lower().replace(" ", "_").left(24))
+		tap(KEY_ESCAPE)
+		await wait(1.0)
+		if not gm._list.visible:
+			gm._open_list()
+			await wait(0.5)
+
+
+# --- Scenes (--qa-scene=NAME): set the ship down where one thing happens, then play it ---
+
+## A set-down ship never docked, so its hold would be empty: give it what its
+## own base would load (Storage.dock_targets).
+func stock_ship(s: Node) -> void:
+	var st = Storage.current
+	if st == null:
+		return
+	var want: Dictionary = st.dock_targets(s)
+	for m in want:
+		st.put(s, m, want[m])
+	qa("stocked", {"ship": s.display_name(), "rounds": st.store(s.ship_id)})
+
+
+## Seats me at the helm of a fresh ship at a spot (system-local).
+func scene_ship(design: String, sys: int, local: Vector3, look: Vector3) -> Node:
+	var gx = arena.galaxy
+	var d := (look - local).normalized()
+	var id: int = arena.spawn_design(me().get("team", 0), design, gx.to_world(sys, local), atan2(-d.x, -d.z), 0, DesignLib.get_design(design), sys)
+	await wait(0.5)
+	arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.0)
+	qa("scene_ship", {"ship": design, "sys": gx.system(sys).name, "type": gx.system(sys).type, "seat": me().get("seat", "")})
+	return arena.ships.get(id)
+
+
+## Through a wormhole (--wormholes=1 --wormhole-kind=permanent).
+func scene_worm() -> void:
+	var gx = arena.galaxy
+	var w: Dictionary = gx.data.wormholes[0]
+	var off := Vector3(1, 0, 0.3).normalized() * 900.0
+	await scene_ship("Mosquito", w.a, w.pos_a + off, w.pos_a)
+	key(KEY_W, true)
+	var t0 := now_s()
+	var out_t := -1.0
+	var was := {}
+	while now_s() - t0 < 150.0 and ship() != null and (out_t < 0.0 or now_s() - out_t < 12.0):
+		var s = ship()
+		var end: Vector3 = w.pos_b if out_t >= 0.0 else w.pos_a
+		var d: float = (s.global_position - gx.to_world(s.system, end)).length()
+		if out_t < 0.0:
+			steer_to(gx.to_world(w.a, w.pos_a))
+		var st := {"transit": s.has_meta("worm"), "sys": s.system}
+		if st != was:
+			was = st
+			qa("worm", {"transit": st.transit, "sys": st.sys, "d": roundi(d), "speed": roundi(s.velocity.length()), "clip_s": snappedf(Engine.get_process_frames() / 30.0, 0.1)})
+			await shot("worm_change")
+			if not st.transit and now_s() - t0 > 2.0 and (s.system != w.a or d > 1.0e4):
+				out_t = now_s()
+		await get_tree().physics_frame
+		await tick("worm")
+	key(KEY_W, false)
+
+
+## A standing belt between me and a gate: fly straight at the gate on cruise,
+## then do what the CLEAR WAY arrow says.
+func scene_belt() -> void:
+	var gx = arena.galaxy
+	var kind := "belt"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-belt="):
+			kind = a.trim_prefix("--qa-belt=")
+	for sy in gx.data.systems:
+		if not kind in ClearWay.kinds_in(sy) or sy.links.is_empty():
+			continue
+		var R: float = GalaxyGen.radius_of(sy)
+		var clk: float = gx.phenomena.clock()
+		for to in sy.links:
+			var gate: Vector3 = sy.jumps[to]
+			for i in 48:
+				# Inside the belt's inner edge, the belt between me and the gate.
+				var dir := Vector3(cos(TAU * i / 48.0), 0, sin(TAU * i / 48.0))
+				if dir.dot(gate.normalized()) < 0.75:
+					continue
+				var hit := -1.0
+				for k in range(20, 100):
+					if ClearWay.blocked(gx, kind, sy, int(sy.id), dir * R * k / 100.0, clk):
+						hit = R * k / 100.0
+						break
+				if hit < 0.0 or hit > gate.length() * 0.9:
+					continue
+				var dusty := false
+				for k in 30:
+					dusty = dusty or ClearWay.blocked(gx, "dust", sy, int(sy.id), (dir * (hit - 5000.0)).lerp(gate, k / 60.0), clk)
+				if dusty:
+					continue
+				var from: Vector3 = dir * (hit - 5000.0)
+				await scene_ship("Ranger", sy.id, from, gate)
+				qa("belt", {"kind": kind, "sys": sy.name, "belt_at_km": snappedf(hit / 1000.0, 0.1), "gate_km": snappedf(from.distance_to(gate) / 1000.0, 0.1)})
+				await _fly_belt(kind, sy, gate)
+				return
+	qa("belt", {"note": "no %s in this galaxy" % kind})
+
+
+func _fly_belt(kind: String, sy: Dictionary, gate: Vector3) -> void:
+	var gx = arena.galaxy
+	var t0 := now_s()
+	var last := {}
+	var last_log := -99.0
+	var in_s := 0.0
+	var arrow_t := -1.0
+	var tick_t := now_s()
+	key(KEY_W, true)
+	while now_s() - t0 < qa_secs and ship() != null:
+		var s = ship()
+		var at: Vector3 = s.global_position - sy.offset
+		var goal: Vector3 = ClearWay.point if ClearWay.active else sy.offset + gate
+		var d := steer_to(goal)
+		var ang: float = rad_to_deg((-s.global_basis.z).angle_to(goal - s.global_position))
+		var want: bool = ang < (60.0 if _cruising else 25.0)
+		if want != _cruising:
+			_cruising = want
+			key(KEY_SHIFT, want)
+		var inside: bool = ClearWay.blocked(gx, kind, sy, int(sy.id), at, gx.phenomena.clock())
+		if inside:
+			in_s += now_s() - tick_t
+		tick_t = now_s()
+		var st := {"in": inside, "arrow": ClearWay.active, "plate": ClearWay.plate()}
+		if st != last:
+			last = st
+			if ClearWay.active and arrow_t < 0.0:
+				arrow_t = now_s() - t0
+			qa("belt_change", {"in": inside, "plate": st.plate, "goal_kind": ClearWay.goal_kind, "speed": roundi(s.velocity.length()), "r_km": snappedf(at.length() / 1000.0, 0.1), "left_km": snappedf(at.distance_to(gate) / 1000.0, 0.1)})
+			await shot("belt_change")
+		if now_s() - last_log > 5.0:
+			last_log = now_s()
+			qa("belt_fly", {"speed": roundi(s.velocity.length()), "cruise": s.get("cruise"), "ang": roundi(ang), "to_point_km": snappedf(d / 1000.0, 0.1), "left_km": snappedf(at.distance_to(gate) / 1000.0, 0.1), "in": inside, "note": s.jump_note, "hp": snappedf(s.health_fraction(), 0.01)})
+		if at.distance_to(gate) < 4000.0:
+			break
+		await get_tree().physics_frame
+		await tick("belt")
+	cruise_off()
+	key(KEY_W, false)
+	qa("belt_end", {"secs": roundi(now_s() - t0), "in_belt_s": roundi(in_s), "arrow_after_s": snappedf(arrow_t, 0.1), "left_km": snappedf((ship().global_position - sy.offset).distance_to(gate) / 1000.0, 0.1) if ship() else -1.0})
+	await shot("belt_end")
+
+
+## A microquasar's jet coming round: wait in its path, then leave by the mark
+## (--qa-jet-ignore: stay and see what the death screen says).
+func scene_jet() -> void:
+	var gx = arena.galaxy
+	for sy in gx.data.systems:
+		if sy.type != "microquasar":
+			continue
+		var R: float = GalaxyGen.radius_of(sy)
+		var best := Vector3.INF
+		var best_e := INF
+		var best_k := 0
+		for ring in [0.35, 0.45, 0.55, 0.65]:
+			for i in 6000:
+				for h in [0.0]:
+					var p := Vector3(cos(TAU * i / 6000.0), h, sin(TAU * i / 6000.0)) * R * float(ring)
+					for k in 2:
+						var j: Array = SweepWarn.jet_look(sy, k, p, gx.phenomena.clock(), 60.0)
+						if absf(float(j[0])) < 40.0 and absf(float(j[1]) - 45.0) < best_e:
+							best_e = absf(float(j[1]) - 45.0)
+							best = p
+							best_k = k
+		if best == Vector3.INF:
+			qa("jet", {"note": "no spot in the swept path"})
+			return
+		# --qa-jet-look: nose towards where the jet comes from.
+		var look: Vector3 = best * 1.2
+		if "--qa-jet-look" in OS.get_cmdline_user_args():
+			look = PhenomenaArt.jet_dir_at(sy, gx.phenomena.clock() + 25.0, best.length() / R, best_k) * best.length()
+		await scene_ship("Ranger", sy.id, best, look)
+		var t0 := now_s()
+		var last := {}
+		var leave := not "--qa-jet-ignore" in OS.get_cmdline_user_args()
+		while now_s() - t0 < 130.0:
+			if ship() == null or not alive_on_ship():
+				qa("jet_dead", {"t": roundi(now_s() - t0), "last_harm": str(me().get("last_harm", ""))})
+				for i in 4:
+					await shot("jet_dead")
+					await wait(1.0)
+				return
+			var st := {"active": SweepWarn.active, "kind": SweepWarn.kind}
+			if st != last:
+				last = st
+				qa("jet", {"active": st.active, "kind": st.kind, "eta": snappedf(SweepWarn.eta, 0.1) if SweepWarn.eta < 1e6 else -1.0, "t": roundi(now_s() - t0)})
+				await shot("jet_change")
+			if leave and SweepWarn.active:
+				steer_to(SweepWarn.point)
+				key(KEY_W, true)
+				if not _cruising:
+					_cruising = true
+					key(KEY_SHIFT, true)
+			elif _cruising:
+				cruise_off()
+				key(KEY_W, false)
+			if not leave and "--qa-jet-look" in OS.get_cmdline_user_args():
+				# A player who turns to look for it.
+				var here_l: Vector3 = ship().global_position - gx.to_world(sy.id, Vector3.ZERO)
+				var jp: Vector3 = PhenomenaArt.jet_dir_at(sy, gx.phenomena.clock(), here_l.length() / R, best_k) * here_l.length()
+				steer_to(gx.to_world(sy.id, jp))
+			await get_tree().physics_frame
+			await tick("jet")
+		qa("jet_end", {"alive": true, "hp": snappedf(ship().health_fraction(), 0.01)})
+		return
+
+
+## A fight inside a region cloud (--qa-in=shell): both ships start inside it.
+func scene_fight() -> void:
+	var gx = arena.galaxy
+	for sy in gx.data.systems:
+		for f in sy.features:
+			if not f.get("shell", false):
+				continue
+			var p := Vector3.INF
+			for i in 60:
+				var q: Vector3 = f.pos + Vector3(cos(i * 2.4), 0, sin(i * 2.4)) * float(f.radius) * (i / 60.0) * 0.8
+				if CloudShape.inside(f, q - f.pos) and CloudShape.inside(f, q + Vector3(320, 0, 0) - f.pos):
+					p = q
+					break
+			if p == Vector3.INF:
+				continue
+			await scene_ship("Ranger", sy.id, p, p + Vector3(320, 0, 0))
+			var eid: int = arena.spawn_design((int(me().get("team", 0)) + 1) % 2, "Ranger", gx.to_world(sy.id, p + Vector3(320, 0, 0)), PI * 0.5, 0, DesignLib.get_design("Ranger"), sy.id)
+			qa("fight", {"in": f.kind, "type": sy.type, "enemy": eid})
+			_last_pilot_locked = true
+			var t0 := now_s()
+			while now_s() - t0 < qa_secs and ship() != null and arena.ships.has(eid) and arena.ships[eid].alive:
+				await phase_pilot(minf(60.0, qa_secs - (now_s() - t0)))
+				await get_tree().physics_frame
+			var e = arena.ships.get(eid)
+			qa("fight_end", {"secs": roundi(now_s() - t0), "me_alive": ship() != null, "enemy_alive": e != null and e.alive,
+				"dist": roundi(ship().global_position.distance_to(e.global_position)) if ship() and e else -1,
+				"hp": _hp_frac(ship()) if ship() else 0.0, "ehp": _hp_frac(e) if e else 0.0})
+			await shot("fight_end")
+			return
+	qa("fight", {"note": "no shell"})
+
+
+## Enemy ships at growing distances in open space, straight ahead and lit.
+func scene_range() -> void:
+	var gx = arena.galaxy
+	var sys: int = ship().system
+	var at: Vector3 = ship().global_position - gx.system(sys).offset + Vector3(0, 900, 0)
+	var ahead := at.normalized().cross(Vector3.UP).normalized()
+	var side := ahead.cross(Vector3.UP)
+	await scene_ship("Ranger", sys, at, at + ahead * 100.0)
+	var k := 0
+	for d in [150, 300, 600, 1000, 1500, 2500, 4000]:
+		var a: float = (k - 3) * 0.13
+		var p: Vector3 = at + (ahead * cos(a) + side * sin(a)) * float(d)
+		var id: int = arena.spawn_design((int(me().get("team", 0)) + 1) % 2, ["Ranger", "Vanguard"][k % 2], gx.to_world(sys, p), atan2(-side.x, -side.z), 0, DesignLib.get_design(["Ranger", "Vanguard"][k % 2]), sys)
+		arena.ships[id].set_meta("lab_crew", "empty")
+		k += 1
+	await wait(3.0)
+	for i in 3:
+		await shot("range")
+		await wait(1.0)
+
+
+## A bot-only frigate against the enemy Outpost while I sit at home.
+func scene_botcore() -> void:
+	var gx = arena.galaxy
+	var mr = arena.match_rules
+	var my_team: int = me().get("team", 0)
+	var et := (my_team + 1) % 2
+	var eb = _base_of(et)
+	var es: int = eb.system
+	var out: Vector3 = (gx.jump_point(es, gx.system(es).links[0]) - eb.global_position).normalized()
+	# The raid orders of minute 12 on, with this ship alone as the raid fleet.
+	Net.settings["bot_raid_minute"] = 0.0
+	Net.settings["bot_raid_value"] = 1.0
+	var far := 200.0 if "--qa-vault-low" in OS.get_cmdline_user_args() else 1000.0
+	var id: int = arena.spawn_design(my_team, "Vanguard", eb.global_position + out * (eb.radius + far), atan2(out.x, out.z), 0, DesignLib.get_design("Vanguard"), es)
+	await wait(1.0)
+	stock_ship(arena.ships[id])
+	var eb_ship = arena.ships[eb.ship_id]
+	if "--qa-vault-low" in OS.get_cmdline_user_args():   # straight to the fetch
+		eb_ship.hp[mr.vault_index(eb_ship)] = 1.0
+	var t0 := now_s()
+	var last := -99.0
+	var st := ""
+	while now_s() - t0 < qa_secs:
+		var s = arena.ships.get(id)
+		var b = arena.ships.get(eb.ship_id) if is_instance_valid(eb) else null
+		var c: Dictionary = mr.cores[et]
+		if "--qa-no-defenders" in OS.get_cmdline_user_args():
+			for k in arena.ships.keys():
+				var o = arena.ships[k]
+				if k != id and o.team != my_team and o.system == es and not MatchRules.is_base(o):
+					arena.ships.erase(k)
+					o.queue_free()
+		if str(c.state) != st or now_s() - last > 15.0:
+			st = str(c.state)
+			last = now_s()
+			var v: int = mr.vault_index(b) if b else -1
+			qa("botcore", {"core": st, "goal": str(mr._bot_state.get(id, {}).get("goal", "")), "carrier": arena.ships[c.carrier].display_name() if arena.ships.has(c.get("carrier", 0)) else "", "secs": roundi(now_s() - t0), "alive": s != null and s.alive, "hp": _hp_frac(s) if s else 0.0, "base": _hp_frac(b) if b else 0.0,
+				"vault": roundi(b.hp[v]) if v >= 0 else -1, "d": roundi(s.global_position.distance_to(b.global_position)) if s and b else -1, "sys": s.system if s else -1})
+		if s == null or not s.alive:
+			break
+		await wait(0.5)
+
+
+## An Outpost shot to pieces with the Core still in its vault (vision, 23 Dec):
+## the Core must float loose and be takeable, the match must go on, a team
+## with a ship left is not out, and its crew respawns on that ship.
+func wreck_base(b: Node) -> void:
+	var v: int = arena.match_rules.vault_index(b)
+	var all := 0.0
+	for i in b.cells.size():
+		if not b.ghost[i]:
+			all += b.max_hp[i]
+	qa("fall_vault", {"vault_hp": b.hp[v], "of_all": snappedf(b.max_hp[v] / all, 0.001), "falls_below": Outpost.WRECKED_BELOW})
+	b.damage_module(v, b.hp[v] - b.max_hp[v] * 0.3, 0.0, arena)   # a whole vault alone keeps the Outpost standing
+	for near in [3.0, 0.5]:   # the rooms round the vault last
+		var n := 0
+		for i in b.cells.size():
+			if not is_instance_valid(b) or not b.alive:
+				break
+			if i == v or b.ghost[i] or b.hp[i] <= 0.0 or b.cell_gap(i, v) < near:
+				continue
+			b.damage_module(i, float(b.hp[i]) + 1.0, 0.0, arena)
+			n += 1
+			if n % 12 == 0:
+				await get_tree().physics_frame
+		var up: bool = is_instance_valid(b) and b.alive
+		qa("fall_wreck", {"near": near, "hp": snappedf(b.health_fraction(), 0.001) if up else 0.0, "alive": up, "vault_hp": b.hp[v] if up else -1.0, "core": arena.match_rules.cores[b.team].state if up else ""})
+
+
+func fall_note(kind: String, team: int, extra := {}) -> void:
+	var mr = arena.match_rules
+	var c: Dictionary = mr.cores[team]
+	var car = arena.ships.get(c.get("carrier", 0))
+	var on = arena.ships.get(int(me().get("ship", 0)))
+	var walk = arena.ships.get(int(me().get("walk", 0)))
+	var d := {"core": c.state, "carrier": car.display_name() if car else "", "d": roundi(ship().global_position.distance_to(c.pos)) if ship() else -1,
+		"out": mr.out.keys(), "winner": mr.winner, "clock": snappedf(mr.clock, 0.1), "seat": me().get("seat", ""), "dead": snappedf(float(me().get("dead", 0.0)), 0.1),
+		"on": on.display_name() if on else "", "walk": walk.display_name() if walk else ""}
+	d.merge(extra)
+	qa(kind, d)
+
+
+## --qa-fall-own = the own Outpost, else the enemy's. The player sits in a
+## Vanguard beside it.
+func scene_fall() -> void:
+	var mr = arena.match_rules
+	var mt: int = me().get("team", 0)
+	var team: int = mt if "--qa-fall-own" in OS.get_cmdline_user_args() else (mt + 1) % 2
+	var b = _base_of(team)
+	var es: int = b.system
+	var off: Vector3 = arena.galaxy.system(es).offset
+	var at: Vector3 = b.global_position + Vector3(0.3, 0, 1).normalized() * (b.radius + 250.0)
+	await scene_ship("Vanguard", es, at - off, b.global_position - off)
+	for k in arena.ships.keys():   # nobody else near: what the Core does by itself
+		var o = arena.ships[k]
+		if k != ship().ship_id and not MatchRules.is_base(o) and o.system == es:
+			o.global_position += Vector3(0, 0, 60000.0)
+	if "--qa-one-ship" in OS.get_cmdline_user_args():   # the team's last ship
+		for k in arena.ships.keys():
+			var o = arena.ships[k]
+			if k != ship().ship_id and o.team == mt and not MatchRules.is_base(o):
+				arena.ships.erase(k)
+				o.queue_free()
+	await wait(2.0)
+	fall_note("fall_before", team, {"base": b.display_name(), "base_hp": snappedf(b.health_fraction(), 0.01)})
+	await shot("fall_before")
+	await wreck_base(b)
+	fall_note("fall_gone", team, {"base_alive": is_instance_valid(b) and b.alive})
+	await shot("fall_gone")
+	for k in 5:
+		await wait(1.0)
+		fall_note("fall_after", team)
+	await shot("fall_after")
+	var t0 := now_s()
+	key(KEY_W, true)   # fly to the Core and take it
+	while now_s() - t0 < 90.0 and ship() != null and str(mr.cores[team].state) == "dropped":
+		steer_to(mr.cores[team].pos)
+		await get_tree().physics_frame
+	key(KEY_W, false)
+	fall_note("fall_taken", team, {"secs": roundi(now_s() - t0)})
+	await wait(2.0)
+	await shot("fall_taken")
+	var mine: int = ship().ship_id if ship() else 0   # die aboard: where do you come back?
+	arena._kill(multiplayer.get_unique_id(), "air")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.0)
+	fall_note("fall_dead", team)
+	await shot("fall_dead")
+	t0 = now_s()
+	while now_s() - t0 < 60.0 and float(me().get("dead", 0.0)) > 0.0:
+		await get_tree().physics_frame
+	await wait(1.0)
+	var back: int = int(me().get("ship", 0)) if int(me().get("ship", 0)) != 0 else int(me().get("walk", 0))
+	fall_note("fall_back", team, {"secs": roundi(now_s() - t0), "same_ship": back == mine})
+	await shot("fall_back")
+	await wait(10.0)
+	fall_note("fall_end", team)
+
+
+## Mines one ore rock on a galaxy map from the first cut to empty (vision,
+## R19): do the drawn rock, its marks and what the ship bumps into agree?
+func scene_mine() -> void:
+	var gx = arena.galaxy
+	var ec = arena.economy
+	var sys: int = _base_of(me().get("team", 0)).system
+	var pick := -1
+	var best := INF
+	for i in ec.rock_info.size():
+		if not ec.asteroids.minable(i) or int(ec.rock_info[i].get("system", -1)) != sys:
+			continue
+		var r: float = arena.rocks[i][1]
+		if ec.rock_info[i].material == "ferrite" and absf(r - 12.0) < best:
+			best = absf(r - 12.0)
+			pick = i
+	if pick < 0:
+		qa("mine", {"note": "no rock"})
+		return
+	var c: Vector3 = arena.rocks[pick][0]
+	var r0: float = arena.rocks[pick][1]
+	var dir: Vector3 = (gx.to_world(sys, Vector3.ZERO) - c).normalized()   # the sunny side
+	var at: Vector3 = c + dir * (r0 + 45.0)
+	await scene_ship("Gleaner", sys, at - gx.system(sys).offset, c - gx.system(sys).offset)
+	var node = arena.rock_nodes[pick]
+	qa("mine_rock", {"i": pick, "r": snappedf(r0, 0.1), "ore": roundi(ec.rock_info[pick].amount), "drawn": _drawn_r(pick, dir), "ship_r": ship().radius})
+	await shot("mine_before")
+	if ec.mining_off.has(ship().ship_id):
+		await tap(KEY_N)
+	# A second ship parked right behind the rock: is it held by a rock it no longer sees?
+	var parked = null
+	if "--qa-parked" in OS.get_cmdline_user_args():
+		parked = arena.ships.get(arena.lab_spawn("Mosquito", "own", "none", c - dir * (r0 + 22.0), atan2(-dir.x, -dir.z)))
+		qa("mine_parked", {"ok": parked != null, "r": parked.radius if parked else -1.0, "d": snappedf(parked.global_position.distance_to(c), 0.1) if parked else -1.0})
+	var t0 := now_s()
+	var last_left := -1
+	var last_shot := -99.0
+	while now_s() - t0 < qa_secs and ship() != null and float(ec.rock_info[pick].amount) > 0.0:
+		steer_to(arena.rocks[pick][0])
+		var m: Dictionary = ec.asteroids.model(pick)
+		if m.left != last_left and (last_left < 0 or last_left - m.left >= 4):
+			last_left = m.left
+			qa("mine", {"left": m.left, "ore_left": m.ore_left, "secs": roundi(now_s() - t0), "bump_r": snappedf(arena.rocks[pick][1], 0.1), "drawn": _drawn_r(pick, dir), "hold": roundi(Storage.current.count(ship(), Items.ore("ferrite")))})
+			if now_s() - last_shot > 6.0:
+				last_shot = now_s()
+				await shot("mine")
+		if Storage.current.room_for(ship(), Items.ore("ferrite")) < 1.0:
+			qa("mine_hold_full", {"secs": roundi(now_s() - t0)})
+			await shot("mine_full")
+			Storage.current.take(ship(), Items.ore("ferrite"), 9999.0)
+		await get_tree().physics_frame
+	qa("mine_empty", {"secs": roundi(now_s() - t0), "left": ec.asteroids.model(pick).left, "bump_r": snappedf(arena.rocks[pick][1], 0.1), "drawn": _drawn_r(pick, dir), "ore": ec.rock_info[pick].amount, "studs": node != null and node.visible})
+	await shot("mine_empty")
+	if parked != null and is_instance_valid(parked):
+		var from: float = (parked.global_position - c).dot(dir)
+		var t2 := now_s()
+		var note := -1
+		while now_s() - t2 < 12.0:
+			parked.velocity = dir * 6.0   # straight through where the rock was
+			if int(now_s() - t2) != note:
+				note = int(now_s() - t2)
+				qa("mine_through", {"secs": note, "along": snappedf((parked.global_position - c).dot(dir), 0.1), "off": snappedf(((parked.global_position - c) - dir * (parked.global_position - c).dot(dir)).length(), 0.1), "from": snappedf(from, 0.1), "hp": snappedf(parked.health_fraction(), 0.01)})
+			await get_tree().physics_frame
+		await shot("mine_through")
+		return
+	# Fly into what is left: where does the ship stop?
+	key(KEY_W, true)
+	var near := INF
+	var t1 := now_s()
+	while now_s() - t1 < 40.0 and ship() != null:
+		steer_to(arena.rocks[pick][0])
+		var d: float = ship().global_position.distance_to(arena.rocks[pick][0])
+		if d < near - 0.05:
+			near = d
+		elif now_s() - t1 > 8.0 and d > near + 1.0:
+			break
+		await get_tree().physics_frame
+	key(KEY_W, false)
+	qa("mine_bump", {"closest": snappedf(near, 0.1), "bump_r": snappedf(arena.rocks[pick][1], 0.1), "ship_r": ship().radius if ship() else -1.0, "drawn": _drawn_r(pick, dir)})
+	await shot("mine_bump")
+
+
+## One leg of the frigate trip (--qa-trip=0 from the own Outpost, 1.. from
+## the arrival gate of that system on the route), following the game's own
+## arrow. Ends at the next system or, in the enemy home, 1 km from its Outpost.
+func scene_trip() -> void:
+	var gx = arena.galaxy
+	var mt: int = me().get("team", 0)
+	var eb = _base_of((mt + 1) % 2)
+	var hb = _base_of(mt)
+	var path: Array = [hb.system] + gx.route(hb.system, eb.system)
+	var n := 0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-trip="):
+			n = int(a.trim_prefix("--qa-trip="))
+	var sys: int = path[n]
+	var at: Vector3 = hb.global_position + Vector3(400, 0, 0)
+	var o: Vector3 = gx.to_world(sys, Vector3.ZERO)
+	if n > 0:
+		at = gx.jump_point(sys, path[n - 1])
+		at += (o - at).normalized() * gx.JUMP_ARRIVE_IN
+	var goal: Vector3 = gx.jump_point(sys, path[n + 1]) if n + 1 < path.size() else eb.global_position
+	var off: Vector3 = gx.system(sys).offset
+	await scene_ship("Vanguard", sys, at - off, goal - off)
+	var near: float = 600.0 if n + 1 < path.size() else eb.radius + 1000.0
+	qa("trip_start", {"sys": gx.system(sys).name, "type": gx.system(sys).type, "leg": n, "of": path.size() - 1, "km": snappedf(at.distance_to(goal) / 1000.0, 0.1)})
+	if "--qa-trip-scan" in OS.get_cmdline_user_args():   # what holds the cruise along the straight line
+		var s0 = ship()
+		for i in 41:
+			s0.global_position = at.lerp(goal, i / 40.0)
+			qa("scan", {"km": roundi(s0.global_position.distance_to(goal) / 1000.0), "shadow": gx.phenomena.shadow_why(s0.global_position, sys), "cloud": gx._in_cloud_region(s0),
+				"burn": not Phenomena.burn_ring_at(gx.system(sys), s0.global_position - off).is_empty(), "band": gx.belts.in_band(sys, s0.global_position - off, 1500.0), "grit": Phenomena.grit_at(gx.system(sys), s0.global_position - off, gx.phenomena.clock()), "soot": gx.phenomena.soot_at(s0.global_position, sys) if gx.phenomena.has_method("soot_at") else null})
+		return
+	var t0 := now_s()
+	var last := -99.0
+	var plate := ""
+	key(KEY_W, true)
+	while now_s() - t0 < qa_secs and ship() != null and alive_on_ship():
+		var s = ship()
+		var d: float = s.global_position.distance_to(goal)
+		if d < near:
+			break
+		var wp := nav_to(goal)
+		steer_to(wp)
+		var ang: float = rad_to_deg((-s.global_basis.z).angle_to(wp - s.global_position))
+		var want: bool = d > maxf(900.0, s.velocity.length() * 3.0) and ang < (75.0 if _cruising else 30.0)
+		if want != _cruising:
+			_cruising = want
+			key(KEY_SHIFT, want)
+		if ClearWay.plate() != plate:
+			plate = ClearWay.plate()
+			qa("trip_way", {"plate": plate, "secs": roundi(now_s() - t0), "km": snappedf(d / 1000.0, 0.1)})
+			await shot("trip_way")
+		if now_s() - last > 10.0:
+			last = now_s()
+			qa("trip", {"secs": roundi(now_s() - t0), "km": snappedf(d / 1000.0, 0.1), "speed": roundi(s.velocity.length()), "note": s.jump_note, "plate": plate, "way_goal": ClearWay.goal_kind if ClearWay.active else "", "way_off_km": snappedf(ClearWay.goal.distance_to(goal) / 1000.0, 0.1) if ClearWay.active else 0.0, "obj": _hud_goal(), "hp": snappedf(s.health_fraction(), 0.01)})
+		await get_tree().physics_frame
+		await tick("trip")
+	cruise_off()
+	key(KEY_W, false)
+	qa("trip_end", {"secs": roundi(now_s() - t0), "alive": ship() != null and alive_on_ship(), "km": snappedf(ship().global_position.distance_to(goal) / 1000.0, 0.1) if ship() else -1.0})
+	await shot("trip_end")
+
+
+## The live objective the HUD shows (what CLEAR WAY leads to first).
+func _hud_goal() -> String:
+	for h in arena.find_children("*", "", true, false):
+		if "_goals" in h:
+			return "" if h._goals.is_empty() else str(h._goals[0].get("text", "?")) + " pos=" + str(h._goals[0].get("pos")) + " sys=" + str(h._goals[0].get("sys"))
+	return "none"
+
+
+## How far the drawn rock reaches from its middle: [towards `dir`, furthest].
+func _drawn_r(i: int, dir: Vector3) -> Array:
+	var ast = arena.economy.asteroids
+	if ast._views.has(i):
+		var m: Dictionary = ast.model(i)
+		var side := 0.0
+		var far := 0.0
+		for j in m.pts.size():
+			if m.alive[j] == 1:
+				var p: Vector3 = m.pts[j]
+				far = maxf(far, p.length() + m.c * 0.6)
+				var al := p.dot(dir)
+				if al > 0.0 and (p - dir * al).length() < m.c:
+					side = maxf(side, al + m.c * 0.6)
+		return [snappedf(side, 0.1), snappedf(far, 0.1)]
+	var node: Node3D = arena.rock_nodes[i]
+	var best := 0.0
+	var toward := 0.0
+	for ch in node.find_children("*", "MeshInstance3D", true, false):
+		if ch.has_meta("stud"):
+			continue
+		for v in ch.mesh.get_faces():
+			var w: Vector3 = ch.global_transform * v - arena.rocks[i][0]
+			best = maxf(best, w.length())
+			var al := w.dot(dir)
+			if al > 0.0 and (w - dir * al).length() < arena.rocks[i][1] * 0.25:
+				toward = maxf(toward, al)
+	return [snappedf(toward, 0.1), snappedf(best, 0.1)]
+
+
 func _run() -> void:
 	await wait(2.0)
 	_t0 = Time.get_ticks_msec()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await wait(0.5)
+	# The match runs under the loading cover: note what happened before it
+	# lifted, and if we already died there, wait for the respawn.
+	var cover_t := now_s()
+	while LoadingScreen.active != null and is_instance_valid(LoadingScreen.active) and now_s() - cover_t < 90.0:
+		await get_tree().physics_frame
+	qa("cover_lifted", {"game_t": snappedf(now_s(), 0.1), "have_ship": ship() != null})
+	var w0 := now_s()
+	while ship() == null and now_s() - w0 < 40.0:
+		await get_tree().physics_frame
 	if ship() == null:
 		print("QA FAIL: no ship")
 		get_tree().quit(1)
 		return
 	var start_ship: String = ship().display_name()
 	qa("start", {"ship": start_ship, "seat": me().get("seat", ""), "secs": qa_secs})
+	if "--qa-glance" in OS.get_cmdline_user_args():
+		await glance_all()
+		print("QA DONE {\"glance\": true}")
+		get_tree().quit(0)
+		return
+	if "--qa-idle" in OS.get_cmdline_user_args():
+		# Sit at the helm, lock the enemy (right click only), never click to
+		# fire or skip: the death, killcam and breakup run untouched.
+		await click(MOUSE_BUTTON_RIGHT)
+		while now_s() < qa_secs:
+			await get_tree().physics_frame
+		print("QA DONE {\"idle\": true}")
+		get_tree().quit(0)
+		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-scene="):
+			await call("scene_" + a.trim_prefix("--qa-scene="))
+			print("QA DONE {\"scene\": \"%s\"}" % a.trim_prefix("--qa-scene="))
+			get_tree().quit(0)
+			return
+	if "--qa-core" in OS.get_cmdline_user_args():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--qa-core-ship="):
+				await core_ship(a.trim_prefix("--qa-core-ship="))
+		while now_s() < qa_secs:
+			if not alive_on_ship() or ship() == null:
+				stats.deaths += 1
+				qa("dead", {"core": _core_last})
+				await shot("dead")
+				if not await wait_respawn(150.0):
+					break
+				continue
+			await phase_core(qa_secs - now_s())
+			if _core_last == "captured":
+				break
+		print("QA DONE ", JSON.stringify({"core": _core_last, "deaths": stats.deaths, "secs": roundi(now_s())}))
+		get_tree().quit(0)
+		return
 	var my_kills_before := 0
 	var round_n := 0
 	while now_s() < qa_secs:
 		round_n += 1
+		# Blown out through a hole (or left outside): get back in like a player.
+		if me().get("eva", false) and me().get("dead", 0.0) <= 0.0:
+			qa("outside", {"air": snappedf(float(arena.evas.get(multiplayer.get_unique_id(), {}).get("air", -1.0)), 0.1)})
+			await shot("outside")
+			var to := now_s()
+			while me().get("eva", false) and me().get("dead", 0.0) <= 0.0 and now_s() - to < 60.0:
+				await tap(Keybinds.key("use"))
+				await wait(1.0)
+			qa("outside_end", {"back_in": not me().get("eva", false), "secs": roundi(now_s() - to)})
+			continue
 		if not alive_on_ship() or ship() == null and (walk_ship() == null or walk_ship().design.get("base", false)):
 			stats.deaths += 1
 			qa("dead", {"round": round_n})
 			await shot("dead")
-			if not await wait_respawn(40.0):
-				issue("no respawn within 40 s")
+			var lim := 150.0 if arena.galaxy != null else 40.0
+			if not await wait_respawn(lim):
+				issue("no respawn within %d s" % int(lim))
 				break
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
 		var e0 := _enemies().size()
-		if travel_only and arena.galaxy != null:
+		if dive and arena.galaxy != null:
+			await phase_dive()
+			break
+		if travel_only and arena.galaxy != null and (ship() == null or ShipSystems.can_jump_size(ship()) == ""):
 			await phase_travel(qa_secs - now_s())
 			continue
-		if arena.galaxy != null and _enemies_near(1500.0).is_empty():
+		# Travel on when nothing is near, or when what is "near" could not be
+		# locked last time (hidden by the sight radius, a structure, ...).
+		if arena.galaxy != null and not stay and (_enemies_near(1500.0).is_empty() or not _last_pilot_locked):
 			await phase_travel(minf(150.0, qa_secs - now_s()))
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs:
