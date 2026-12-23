@@ -30,6 +30,7 @@ const MIX := {
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 	# v4: every part family breaks with its own sound; ship deaths in beats.
 	"break_hull": [-2.0, 100.0], "break_armor": [-2.0, 110.0], "break_weapon": [-2.0, 100.0], "break_thruster": [-2.0, 100.0],
+	"break_laser": [-2.0, 100.0], "break_cannon": [-2.0, 100.0], "break_rocket": [-2.0, 100.0], "break_medbay": [-3.0, 100.0], "break_bridge": [-1.0, 120.0],
 	"break_shield": [-2.0, 100.0], "break_storage": [-2.0, 90.0], "break_machine": [-3.0, 90.0],
 	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [3.0, 400.0], "death_bam_l": [7.0, 700.0],
 	"death_wave": [0.0, 400.0],
@@ -160,12 +161,12 @@ static func _apply_inside(on: bool) -> void:
 
 ## Everything but the BAM bus dips by db, holds, then recovers (a ship
 ## breaking owns the mix for a moment).
-static func duck(db: float, hold: float, release: float) -> void:
+static func duck(db: float, hold: float, release: float, buses := [BUS_OUT, BUS_IN]) -> void:
 	var root := _root()
 	if root == null:
 		return
 	var amps: Array = []
-	for bus in [BUS_OUT, BUS_IN]:
+	for bus: String in buses:
 		var b := AudioServer.get_bus_index(bus)
 		var fx := AudioServer.get_bus_effect(b, AudioServer.get_bus_effect_count(b) - 1)
 		if fx is AudioEffectAmplify:
@@ -211,15 +212,19 @@ static func _track(name: String, p: Node) -> void:
 	while list.size() >= MAX_VOICES:
 		var old = list.pop_front()
 		if is_instance_valid(old):
-			# Fade the stolen voice out (a hard cut clicks and chops a tail).
-			if old.is_inside_tree():
-				var tw: Tween = old.create_tween()
-				tw.tween_property(old, "volume_db", -60.0, 0.08)
-				tw.tween_callback(old.queue_free)
-			else:
-				old.queue_free()
+			_fade_out(old, 0.08)
 	list.append(p)
 	_voices[name] = list
+
+
+## Fade a stolen voice out (a hard cut clicks and chops a tail).
+static func _fade_out(p: Node, secs: float) -> void:
+	if not p.is_inside_tree():
+		p.queue_free()
+		return
+	var tw: Tween = p.create_tween()
+	tw.tween_property(p, "volume_db", -60.0, secs)
+	tw.tween_callback(p.queue_free)
 
 
 ## A sound at a world position. pitch_var: random pitch spread (+-).
@@ -421,7 +426,11 @@ static func break_sound(type: String) -> String:
 		return "reactor_blast"
 	if fam in ["armor", "thruster", "shield"]:
 		return "break_" + fam
-	if d.has("weapon") or fam in ["laser", "cannon", "rocket", "pd"]:
+	if fam in Defs.BRAINS:
+		return "break_bridge"   # the one break to recognise
+	if fam in ["laser", "cannon", "rocket", "medbay"]:
+		return "break_" + fam
+	if d.has("weapon") or fam == "pd":
 		return "break_weapon"
 	if fam in ["cargo", "storage_l", "vault", "collector", "refinery"] or type.begins_with("storage"):
 		return "break_storage"
@@ -436,6 +445,23 @@ static func hit(pos: Vector3, frac: float) -> void:
 	play("hit_hull", pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), 0.07)
 
 
+## A pop in a ship's death. At most CHAIN_VOICES ring at once: the oldest makes
+## way, so every pop is heard to start and the chain stays a chain (vision).
+const CHAIN_VOICES := 3
+static var _chain: Array = []
+
+static func _chain_pop(type: String, pos: Vector3, volume_db: float) -> void:
+	var p := play(break_sound(type), pos, volume_db, 0.07)
+	if p == null:
+		return
+	_chain = _chain.filter(func(x): return is_instance_valid(x) and x.playing)
+	while _chain.size() >= CHAIN_VOICES:
+		_fade_out(_chain.pop_front(), 0.12)
+	_chain.append(p)
+	if OS.has_environment("SFX_LOG"):
+		print("SFX chain: %d pops ringing" % _chain.size())
+
+
 ## A ship dies, FTL-style, on the same clock as ArtFx.ship_death's picture:
 ## each cook-off pops with its part's break sound, the hull groans and
 ## crumbles under them, then one huge BAM as it separates (size by stakes)
@@ -447,7 +473,7 @@ static func ship_death(pops: Array, heart: Vector3, chain_time: float, stakes: f
 	var tree := Engine.get_main_loop() as SceneTree
 	var pop_db := -1.0 - minf(pops.size(), 24.0) * 0.15   # many pops: each a bit smaller
 	for pp in pops:
-		tree.create_timer(maxf(pp[0], 0.0)).timeout.connect(part_break.bind(pp[1], pp[2], pop_db))
+		tree.create_timer(maxf(pp[0], 0.0)).timeout.connect(_chain_pop.bind(pp[1], pp[2], pop_db))
 	if chain_time >= 0.7:
 		var c := play("death_crumble", heart, clampf(-7.0 + stakes * 3.0, -7.0, 1.0), 0.04)
 		if c:

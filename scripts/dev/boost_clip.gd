@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
+	if _mode() == "breaks":
+		await _breaks_clip()
+		return
 	if _mode() == "rocks":
 		await _rocks_clip()
 		return
@@ -117,7 +120,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -273,6 +276,55 @@ func _wave1_clip() -> void:
 			await _phase("%s: %s" % [w.to_upper(), words], {}, 5.0)
 			_ship.fires = {}
 			_ship.breaches = {}
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: a Vanguard loses one part after the other to real shots from
+## above, the bridge last, which ends it. Heard from its far end, then from 90 m off.
+func _breaks_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["aboard", "outside"]:
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 90), 0.0)
+		await _frames(5)
+		arena.set_meta("snd_mine", _ship.ship_id if part == "aboard" else _hooker.ship_id)
+		var words := "you are aboard" if part == "aboard" else "you watch from 90 m"
+		mark.call("%s: volley" % part)
+		var own: Node = _ship if part == "aboard" else _hooker
+		for i in own.types.size():
+			if Defs.MODULES[own.types[i]].has("weapon"):
+				Sfx.weapon(own.types[i], own.to_global(own.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 2.0)
+		for fam in ["laser", "cannon", "rocket", "hull", "medbay", "bridge"]:
+			var aim := -1
+			for i in _ship.types.size():
+				if Defs.family(_ship.types[i]) == fam and _ship.hp[i] > 0.0:
+					aim = i
+			_ship.shield_hp = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = 0.0
+				_ship._arc_delay[a] = 30.0
+			_ship.hp[aim] = 1.0
+			mark.call("%s: %s" % [part, fam])
+			_label.text = "%s breaks: %s" % [fam.to_upper(), words]
+			# Another part may cover it from above: try its cells, then from below.
+			var tries := []
+			for up in [1.0, -1.0]:
+				tries.append([_ship.cell_pos(aim), up])
+				for c in _ship.cells_of(aim):
+					tries.append([Vector3(c) * Unit.CELL, up])
+			for t in tries:
+				var up: Vector3 = _ship.global_basis.y * t[1]
+				arena.fire(_hooker, "laser", _ship.to_global(t[0]) + up * 25.0, -up * float(Defs.WEAPONS.laser.speed), "")
+				await _frames(20)
+				if not is_instance_valid(_ship) or _ship.hp[aim] <= 0.0:
+					break
+			await _frames(int((2.5 if fam != "bridge" else 8.0) * Engine.physics_ticks_per_second))
+			if is_instance_valid(_ship) and _ship.hp[aim] > 0.0:
+				print("BREAKS CLIP: the %s did not break" % fam)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

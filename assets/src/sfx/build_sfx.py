@@ -371,6 +371,32 @@ out("break_storage", [[L(t, start=s, dur=0.8, pitch=0.9, lp=3000, fout=0.4, snap
 SPARK = [(F("e", 572431), 0.53), (S("electric_crackling_001"), 1.10), (F("e", 265247), 0.2), (F("e", 512471), 0.0), (F("e", 675760), 0.55)]
 out("break_machine", [[L(c, dur=0.7, fout=0.35, snap=True), L(sp, start=ss, at=0.03, dur=0.6, gain=-6, hp=1200, fout=0.3), L(SMALL_BLAST[(i + 2) % 5], dur=0.5, gain=-9, fout=0.25, snap=True)]
     for i, (c, (sp, ss)) in enumerate(zip([S("bullet_impact_metal_heavy_08"), S("METLImpt_Metal Impact-03"), S("metal_various_015"), F("m", 151624), S("Metal Tool Drawer Punch 03")], SPARK))], tilt=(0.5, 0.6))
+# guns by kind (vision, 23 Dec): laser = its tubes shatter, then the charge crawls away; cannon = shells cook off one
+# by one; missile rack = one rocket burns loose and pops. Point defence, hooks and tractors keep break_weapon.
+TUBE = [(F("bk", 558969), 0.0), (S("Rupture - Bulb_Impact_03"), 0.0), (S("BC0274_glass_impact_break_small_014"), 0.0), (S("Glass,Shards,Smash"), 0.0)]
+out("break_laser", [[L(g, start=gs, dur=0.6, hp=2500, fout=0.3, snap=True), L(S("BC0274_glass_impact_break_small_014"), dur=0.4, gain=-3, hp=2500, fout=0.2, snap=True),
+        L(F("bk", 210878), start=0.3 + 1.1 * i, at=0.16, dur=0.7, gain=0, hp=500, fin=0.02, fout=0.45), L(SMALL_BLAST[(i + 1) % 5], at=0.16, dur=0.4, gain=-10, fout=0.2, snap=True)]
+    for i, (g, gs) in enumerate(TUBE)], tilt=(0.5, 0.5))
+CUT = [(0.0, 1.0), (0.07, 1.0), (0.12, 0.0)]   # a gap after the first stroke
+COOK = [(0.0, 0.17, 0.41, 0.52, 0.83), (0.0, 0.24, 0.35, 0.68, 0.78), (0.0, 0.13, 0.30, 0.62, 0.90), (0.0, 0.28, 0.46, 0.57, 0.88)]
+out("break_cannon", [[L(SMALL_BLAST[(i + 2 * k) % 5], at=t, dur=0.35, env=None if k else CUT, pitch=1.15 - 0.07 * k, gain=(0, -4, -2, -6, -4)[k], lp=2600 if k else 1300, fout=0.2, snap=True) for k, t in enumerate(ts)]
+        + [L(F("bk", 651328), start=(0.02, 1.95, 4.95, 6.13)[i], at=ts[1], dur=0.9, pitch=0.6, gain=-9, hp=300, fout=0.4),
+           L(S("steel bulkhead hit, low 01"), at=ts[1], dur=0.7, pitch=0.9 + 0.06 * i, gain=-5, fout=0.4, snap=True)]
+    for i, ts in enumerate(COOK)], tilt=(0.6, 0.7))
+LOOSE = [(F("bk", 140726), 0.0, 0.62), (F("bk", 140725), 0.08, 0.6), (S("Whistling Firecracker 08"), 0.0, 0.6), (F("bk", 140726), 0.05, 0.5)]
+out("break_rocket", [[L(w, start=s, dur=0.75, pitch=p, gain=-3, hp=350, fin=0.14, fout=0.2), L(F("bk", (441500, 441499)[i % 2]), start=0.02, dur=0.85, pitch=1.0 + 0.1 * i, gain=0, hp=250, fin=0.2, fout=0.25),
+        L(HISS[i][0], start=HISS[i][1], at=0.15, dur=0.65, gain=-6, hp=900, fin=0.1, fout=0.3), L(SMALL_BLAST[(i + 3) % 5], at=0.8, dur=0.45, gain=-3, pitch=1.2, fout=0.25, snap=True)]
+    for i, (w, s, p) in enumerate(LOOSE)], peak=-5.5, tilt=(0.5, 0.6))
+# medbay: a steel tray goes over, bottles break, their contents run out
+out("break_medbay", [[L(S("MUG_Metal_TV_Tray_Drops"), start=t, dur=0.8, hp=600, lp=5000, fout=0.35, snap=True), L(b, start=bs, at=0.16, dur=0.6, gain=-2, hp=500, fout=0.3, snap=True),
+        L(S("Burst,glass,release,bottle,spray"), start=0.55 + 0.3 * i, at=0.3, dur=0.9, gain=-7, hp=300, fin=0.05, fout=0.5), L(SMALL_BLAST[(i + 2) % 5], at=0.16, dur=0.4, gain=-12, fout=0.2, snap=True)]
+    for i, (t, (b, bs)) in enumerate(zip((0.05, 8.1, 11.8), [(S("Glass,Pint Glass,Break"), 0.0), (S("glass_bottle_smash_005"), 0.0), (F("bk", 244238), 0.28)]))], tilt=(0.5, 0.5))
+# bridge or cockpit, the one break to recognise: the screens burst, then three panels drop out one after the other, lower
+# each time, and nothing follows.
+out("break_bridge", [[L(S("PaverTV"), start=0.08, dur=0.4, env=CUT, pitch=0.8 + 0.06 * i, fout=0.1, sat=8, snap=True), L(SPARK[i][0], start=SPARK[i][1], at=0.16, dur=0.2, gain=-6, hp=900, fout=0.1),
+        L(S("Impact 045"), dur=0.4, env=CUT, gain=-5, lp=900, fout=0.1, snap=True)]
+        + [L(F("bk", 139970), start=1.38, at=t, dur=0.2, pitch=q, gain=g, fout=0.1, sat=8, snap=True) for t, q, g in ((0.36, 1.25, 0), (0.56, 1.0, 1), (0.80, 0.78, 3))]
+    for i in range(3)], tilt=(0.5, 0.5))
 # reactors: two more takes beside v3's
 REACTOR_SIG = lambda: [L(S("electricity_surge_discharge_electrical_arc_crackling_002"), dur=0.8, gain=-4, hp=800, fout=0.4, snap=True),
                        L(S("Weapon Power Down 04"), dur=1.4, pitch=0.65, gain=-5, hp=150, fout=0.6)]

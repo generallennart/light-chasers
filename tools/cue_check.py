@@ -14,7 +14,12 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
-        "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap"]
+        "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
+        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge"]
+# Parts breaking: every take of these opens unlike every take of the other breaks.
+BREAKS = ["break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge"]
+# Heard at the same strength all over the ship: never under a light volley.
+SHIP_WIDE = ["break_medbay", "break_bridge"]
 # Can happen together: their first 150 ms must differ (dB, over time and pitch).
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
@@ -154,6 +159,16 @@ def main():
             check(min(lv) >= MIN_ABOARD, "%s aboard: near %.1f, half way %.1f, far %.1f dB" % ((os.path.basename(near),) + tuple(lv)))
             r = centre(spectrum(b), sr) / centre(spectrum(a), sr)
             check(r <= MAX_FAR_BRIGHT, "%s far is %.0f%% as bright as near" % (os.path.basename(near), 100 * r))
+    takes = {}
+    for path in sorted(glob.glob(os.path.join(root, "break_*.wav")) + glob.glob(os.path.join(root, "reactor_blast*.wav"))):
+        takes.setdefault(os.path.basename(path)[:-4].split("~")[0], []).append(opening(path))
+    for a in BREAKS:
+        d, b = min((math.sqrt(sum((u - v) ** 2 for u, v in zip(x, y)) / len(x)), n) for n in takes if n != a for x in takes[a] for y in takes[n])
+        check(d >= MIN_OPEN, "%s opens %.1f dB or more from any other break (nearest %s)" % (a, d, b))
+    for name in SHIP_WIDE:
+        for path in sorted(glob.glob(os.path.join(root, name + "*.wav"))):
+            lv = loudest(*load(path)) + level(name)
+            check(lv >= MIN_ABOARD, "%s aboard: %.1f dB" % (os.path.basename(path), lv))
     print("FAILS: %d" % fails)
     return 1 if fails else 0
 

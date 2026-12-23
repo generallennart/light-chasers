@@ -3610,7 +3610,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			# Sound by what the shot did: its part family's break sound, or a
 			# hit as loud as the share of the part it took (glance .. big chunk).
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
-			if broke:
+			if broke and not (ok_part and _is_news(hs.types[module])):   # those: part_broke
 				Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
 			else:
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
@@ -3904,6 +3904,26 @@ func effect_heard(snd: String, ship_id: int, local: Vector3, by: int) -> void:
 		Sfx.ui(snd, float(Sfx.MIX[snd][0]) + CONFIRM_DB + 4.0)   # ui() takes 4 off
 	else:
 		board_heard(snd, ship_id, local, 0, 0.0)
+
+
+## Parts whose loss the whole crew must know: the bridge or cockpit (it is the
+## ship) and the medbay (where you wake up).
+func _is_news(type: String) -> bool:
+	return Defs.family(type) == "medbay" or Defs.family(type) in Defs.BRAINS
+
+
+## Every peer: part i of ship s just broke, whatever broke it. For the parts
+## above everyone aboard hears it at full strength wherever they stand, the
+## guns stepping back a moment; outside it is a break like any other.
+func part_broke(s: Node, i: int) -> void:
+	if DisplayServer.get_name() == "headless" or not _is_news(s.types[i]):
+		return
+	var pos: Vector3 = s.to_global(s.cell_pos(i))
+	if _aboard() == s.ship_id:
+		Sfx.duck(-6.0, 0.8, 0.5, [Sfx.BUS_OUT])
+		Sfx.through_hull(Sfx.break_sound(s.types[i]), pos, 0.0, null)   # not in the ship: it may be gone a moment later
+	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
+		Sfx.part_break(s.types[i], pos)
 
 
 ## The ship you are aboard: on foot, or at a seat (0 = none).

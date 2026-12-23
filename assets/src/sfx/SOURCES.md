@@ -166,6 +166,13 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
 | GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
 | GDC 2020 | Matt Script - Electric Lawn Mower | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |
+| GDC 2016 | SoundMorph - RUPTURE | Rupture - Bulb_Impact_03.wav |
+| GDC 2023 | BluezoneCorp - Broken Glass | Bluezone_BC0274_glass_impact_break_small_014.wav |
+| GDC 2017 | Chris Skyes - Shards Broken Glass | Glass,Shards,Smash,Medium Impact,Lots of Large Shards.wav |
+| GDC 2017 | Griffin Sound Design - Mugs | MUG_Metal_TV_Tray_Drops_Series002.wav |
+| GDC 2017 | Eiravaein Sound - Burst | Burst,glass,release,bottle,spray,jet,fizz,cistern,full,stifle.wav |
+| GDC 2020 | Eiravaein Works - 48Kilos | PaverTV,side,CRTTV,concretepaver,drop,impact,obliterate,glass,plastic,metal,shatter,crush,contained,dense.wav |
+| GDC 2015 | Membrans - Firecrackers Sound Pack 01 | Whistling Firecracker 08.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -257,3 +264,12 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [455339](https://freesound.org/s/455339/) | The-Sacha-Rush | Electric Screwdriver Drilling Metal | breach bomb |
 | [162356](https://freesound.org/s/162356/) | donjmyers | book_heavy_noise.WAV | bomb ward |
 | [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | EMP launch |
+| [558969](https://freesound.org/s/558969/) | sandb1ns | Fluorescent Lightbulb Break.wav | laser breaking |
+| [210878](https://freesound.org/s/210878/) | Sclolex | highvoltagearc.wav | laser breaking |
+| [140726](https://freesound.org/s/140726/) | j1987 | tiny_rocket.wav | missile rack breaking |
+| [140725](https://freesound.org/s/140725/) | j1987 | whistlingrocket_3.wav | missile rack breaking |
+| [441500](https://freesound.org/s/441500/) | LilMati | Rocket 02.wav | missile rack breaking |
+| [441499](https://freesound.org/s/441499/) | LilMati | Rocket 01.wav | missile rack breaking |
+| [651328](https://freesound.org/s/651328/) | iliyabylich04 | Firecracker - Multiple String.wav | cannon breaking |
+| [244238](https://freesound.org/s/244238/) | chewiesmissus | Glass Smash.wav | medbay breaking |
+| [139970](https://freesound.org/s/139970/) | jessepash | Switch.Big.Power.wav | bridge breaking |
