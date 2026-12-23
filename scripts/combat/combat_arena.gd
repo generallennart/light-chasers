@@ -292,6 +292,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	if "--ear-check" in OS.get_cmdline_user_args():
+		var ec: Node = load("res://scripts/dev/ear_check.gd").new()
+		ec.arena = self
+		add_child(ec)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--boost-clip")):
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
@@ -4532,8 +4536,8 @@ func _hatch_force_sound() -> void:
 			Sfx.set_hull(lp, base, _ear_in(s).distance_to(s.global_transform.affine_inverse() * v[0]))
 		else:
 			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_OUT)
-			var cam := get_viewport().get_camera_3d()
-			var d: float = cam.global_position.distance_to(v[0]) if cam and peer != multiplayer.get_unique_id() else 0.0
+			var ear = Ear.at(self)
+			var d: float = (ear as Vector3).distance_to(v[0]) if ear != null and peer != multiplayer.get_unique_id() else 0.0
 			lp.volume_db = base + linear_to_db(maxf(1.0 - smoothstep(60.0, 120.0, d), 0.001))
 
 var _force_loops: Dictionary = {}   # peer -> its hatch_force_loop
@@ -4629,8 +4633,8 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
 func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> void:
-	var cam := get_viewport().get_camera_3d()
-	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
+	var ear = Ear.at(self)
+	var d: float = (ear as Vector3).distance_to(pos) if ear != null else 0.0
 	if d >= reach:
 		return
 	Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
@@ -4700,8 +4704,8 @@ func _jump_sounds(mine: int) -> void:
 			# spinning up to escape cuts through a fight (vision: ~-32 at 250 m).
 			var extra := -6.0
 			if sid != mine:
-				var cam := get_viewport().get_camera_3d()
-				var d: float = cam.global_position.distance_to(s.global_position) if cam else 0.0
+				var ear = Ear.at(self)
+				var d: float = (ear as Vector3).distance_to(s.global_position) if ear != null else 0.0
 				extra = 10.0 * smoothstep(60.0, 250.0, d)
 			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, extra)
 			if OS.has_environment("SFX_LOG"):
