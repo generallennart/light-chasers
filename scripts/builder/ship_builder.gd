@@ -5816,6 +5816,15 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# No room for spare rounds: said from corvette up, gone with a 2nd room,
+	# and on none of our own ships.
+	for n in DesignLib.names():
+		if DesignLib.is_preset(n) and DesignLib.check(DesignLib.get_design(n)).issues.any(func(it): return it.kind == "no_spare_rounds"):
+			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
+	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
+	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] == "zb"))
+	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
+		fails.append("Redoubt with one storage room: no NO SPARE ROUNDS tip")
 	_selftest_r16(fails)
 
 
