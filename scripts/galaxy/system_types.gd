@@ -367,7 +367,7 @@ const T := {
 		"rocks": {"plain": 2, "iron": 2, "geode": 2},
 		"planets": [0, 1], "pkinds": {"rock": 1, "gas": 1},
 		"features": {}, "effects": ["pull", "dilation", "inspiral"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
-	"colliding_wind": {"name": "Colliding-wind binary", "group": "extreme", "real": "two Wolf-Rayet stars whose winds collide into a spiral of dust (e.g. WR 104, Apep)", "weight": 1, "home": false, "mood": "nebula", "rare": true,
+	"colliding_wind": {"name": "Colliding-wind binary", "group": "extreme", "real": "two Wolf-Rayet stars whose winds collide into a spiral of dust (e.g. WR 104, Apep)", "weight": 1, "home": false, "mood": "wind_pair", "rare": true,
 		"tldr": "Two star winds: lethal everywhere",
 		"desc": "Two of the most violent stars there are orbit each other, and where their winds collide they forge a pinwheel of hot dust. Hard radiation fills the whole system and drains shields everywhere; when they are down it burns the crew. The wind blows every ship outward. Rich in dust-forged ore for whoever can stand it. Real astronomers watch WR 104 because one day it may fire a gamma-ray burst.",
 		"star": Color("cdb8ff"), "light": 1.5,

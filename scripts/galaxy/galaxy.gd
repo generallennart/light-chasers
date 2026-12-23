@@ -1070,6 +1070,9 @@ func _process(delta: float) -> void:
 	var vs := system(view_system)
 	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
 		var bp: Array = Gen.binary_pos(vs, now)
+		var wp := _centre_nodes[view_system].get_node_or_null("WindPair") as WindPair
+		if wp:
+			wp.update(now)
 		for k in 2:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:

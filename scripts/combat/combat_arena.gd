@@ -204,6 +204,11 @@ func _ready() -> void:
 			sl.arena = self
 			sl.role = a.trim_prefix("--strange-lan=")
 			add_child(sl)
+		if a.begins_with("--wind-look="):
+			var wl: Node = load("res://scripts/dev/wind_look.gd").new()
+			wl.arena = self
+			wl.arg = a.trim_prefix("--wind-look=")
+			add_child(wl)
 		if a.begins_with("--strange-shots="):
 			var ss: Node = load("res://scripts/dev/strange_shots.gd").new()
 			ss.arena = self

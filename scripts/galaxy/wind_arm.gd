@@ -33,7 +33,9 @@ static func make(s: Dictionary) -> Dictionary:
 	if s.get("station") is Vector3:
 		spots.append(s.station)
 	var holes: Array = spots.slice(0, HOLES_MAX).map(func(p): return Vector4(p.x, p.z, R * OPEN, R * STEP * OPEN_IN))
-	var a := {"r0": float(GalaxyGen.star_of(s).binary), "r1": R * END, "step": R * STEP, "w0": R * float(THICK[0]), "w1": R * float(THICK[1]),
+	# Begins where the small star's own heat ends: closer in, the dust stood
+	# inside the star and hid the shock it comes from.
+	var a := {"r0": float(GalaxyGen.star_of(s).binary) + float(GalaxyGen.pair_star(s, 1).heat), "r1": R * END, "step": R * STEP, "w0": R * float(THICK[0]), "w1": R * float(THICK[1]),
 		"half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25, "id": float(s.get("id", 0)), "holes": holes}
 	return {"kind": "dust", "arm": a, "region": "arm", "pos": Vector3.ZERO, "radius": float(a.r1) + float(a.w1)}
 
@@ -73,7 +75,7 @@ static func at(a: Dictionary, local: Vector3, t: float) -> float:
 	var r0: float = a.r0
 	var r1: float = a.r1
 	var step: float = a.step
-	var u := (rho - r0) / step - (angle(a, t) - atan2(local.z, local.x)) / TAU
+	var u := (rho - r0) / step - fposmod((angle(a, t) - atan2(local.z, local.x)) / TAU, 1.0)
 	var d := (u - maxf(roundf(u), 0.0)) * step
 	var rc := rho - d   # the arm's middle there
 	if rc < r0 or rc > r1:
