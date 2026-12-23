@@ -105,14 +105,14 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | feeding hole burning disc (burn_ring, disc_ring + burn) | `BURNING DISC · burns you, cruise crawls, streams are clear`; plate inside the same (Phenomena.burn_ring_at) | BURNING DISC | PhenomenaArt.belt_line |
 | blue giant radiation zone (Gen.giant_zone, Phenomena.giant_rad_at) | `RADIATION ZONE · drains shields, then hurts crew` on the zone edge where you look; plate inside the same | RADIATION ZONE | PhenomenaArt.RAD_ZONE_LINE / RAD_ZONE_NAME |
 | binary centre swept ring (system map only) | map: `SUNS SWING HERE`; two black holes: `THE HOLES TURN · safe side moves` | - | GalaxyHud.binary_word |
-| pulsar beams | `PULSAR BEAM · sweeps round, hits hard` | PULSAR BEAM | not built |
+| pulsar beams | `PULSAR BEAM · strips all shields` | PULSAR BEAM | not built |
 | flare reach | `FLARE REACH · flares hit shields` | FLARE REACH | not built |
 | magnetar field | `MAGNETAR FIELD · switches parts off` | MAGNETAR FIELD | not built |
 | ion storm | `ION STORM · switches parts off` | ION STORM | - |
 | strangelet haze | `STRANGELETS · convert unshielded parts` | STRANGELETS | - |
 | ejecta fan (white hole) | `EJECTA · pushes you out, boulders` | EJECTA | not built |
 | eaten-world streams | `DEBRIS STREAM · boulders, pulls inward` | DEBRIS STREAM | not built |
-| jet lobes | `JET · burns, keep out of its line` | JET | not built |
+| jet lobes | `JET · destroys any ship it touches` | JET | not built |
 - The yellow-star lane names its own kind (one of the above), never a generic "cloud".
 - Moving regions: the map draws a pale outline of their full reach (or an arrow along the sweep) with the same word; the word never moves with the sweep.
 - Differences that must read (vision): DUST CLOUD (grit at speed), SOOT CLOUD (blind), STELLAR WIND (push), DUST DISC (rocks). Same verb means the same rule everywhere: "slows you" = thrust cut, "drains shields" = steady shield loss, "switches parts off" = parts stop until repaired or the field passes.
