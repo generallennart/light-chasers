@@ -2609,13 +2609,17 @@ func _declutter_labels() -> void:
 				if dr.size.x > 24.0 and disc_hits(dr, Rect2(it[5] - Vector2(3, 3), Vector2(6, 6))):
 					it[5] = null
 					break
-		# A far system's name on a star's disc reads as that star's name.
-		if it[1].has_meta("label_last") and discs.any(func(dr: Rect2) -> bool: return dr.size.x > 24.0 and disc_hits(dr, r0)):
+		var on_disc := func(q: Rect2) -> bool: return discs.any(func(dr: Rect2) -> bool: return dr.size.x > 24.0 and disc_hits(dr, q))
+		var no_dot: bool = it[5] == null and hazard and not str(it[1].text).get_slice(" · ", 0) in DISC_NAMES and on_disc.call(Rect2(it[3] - Vector2(3, 3), Vector2(6, 6)))
+		# A plain name on a star's disc reads as that star's name: it hides
+		# until the disc is clear. Only a jump point steps aside instead.
+		if not hazard and not it[1].has_meta("compass") and not str(it[1].text).begins_with("JUMP") and it[1].text != "POINT OF NO RETURN" and on_disc.call(r0):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
-		if hazard:
+		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0)
+		if hazard or plain_disc:
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
 			for kk in range(0, 7):
@@ -2658,7 +2662,7 @@ func _declutter_labels() -> void:
 				clash = true
 			# Hazard plates never on a star's disc (the STAR line names it
 			# from above; it is lifted off its own dot already).
-			if hazard and not clash and not str(it[1].text).begins_with("STAR"):
+			if (hazard or plain_disc) and not clash and not str(it[1].text).begins_with("STAR"):
 				for dr: Rect2 in discs:
 					if disc_hits(dr, r):
 						clash = true
@@ -2683,7 +2687,7 @@ func _declutter_labels() -> void:
 			if not clash and _touches_leaders(r, kept_lines):
 				clash = true
 			if not clash:
-				var lead = it[5] if it[5] != null else (it[3] if dv != Vector2.ZERO else null)
+				var lead = it[5] if it[5] != null else (it[3] if dv != Vector2.ZERO and not no_dot else null)
 				# Nor through a HUD row: its line was dropped there and left a
 				# dot alone, far from its label (label sweep, 23 Dec). A dot
 				# that lies under the HUD itself keeps its edge tick.
@@ -2693,7 +2697,7 @@ func _declutter_labels() -> void:
 					clash = true
 			if not clash:
 				if dv != Vector2.ZERO:
-					if it[5] == null:
+					if it[5] == null and not no_dot:
 						it[5] = it[3]   # leader back to where it belongs
 					it[3] = it[3] + dv
 				break
