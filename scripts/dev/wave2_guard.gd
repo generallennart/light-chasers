@@ -198,7 +198,7 @@ func _aimed(size: Vector2i) -> String:
 			await get_tree().process_frame
 		await _frames(1)
 		if not ctl._incoming.text.begins_with("INCOMING  Halberd ") or not ctl._incoming.text.replace("\n", ": ").ends_with(" s: turn a shield to it"):
-			return "%.1f s before the cut the pilot reads '%s' (wind %s)" % [at, ctl._incoming.text, foe.wind]
+			return "%.1f s before the cut the pilot reads '%s' (wind %s, shields %s)" % [at, ctl._incoming.text, foe.wind, me.shield_arc_hp]
 		if line == null or line.drawn != 2:
 			return "no line from the Halberd to the spot it will cut"
 		if line.cut_at.size() < 4:
