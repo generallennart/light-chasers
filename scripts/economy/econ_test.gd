@@ -176,8 +176,16 @@ func _home_checks() -> void:
 	var paid := 1000.0 - m.team_scrip(0)
 	var back := h.sell(0, "ferrite", 100.0)
 	_check(got == 100.0 and absf(paid - 150.0) < 0.1 and absf(back - 50.0) < 0.1, "100 Ferrite cost %d Scrip at the base and bring %d back" % [roundi(paid), roundi(back)])
-	_check(HomeMarket.BUY_AT > Merchants.BUY_MARKUP and HomeMarket.SELL_AT < Merchants.SELL_SHARE and Merchants.SELL_SHARE * Merchants.WANT_FACTOR < HomeMarket.BUY_AT,
-		"an Exchange is the better price for most goods, and base goods cannot be flown there for a profit")
+	var dear := []
+	for k in m.stations.size():
+		var keep_demand: Dictionary = m.stations[k].demand.duplicate()
+		for d in [0.4, 1.0, 1.6]:
+			for g in HomeMarket.GOODS:
+				m.stations[k].demand[g] = d
+				if m.buy_price(k, g) >= HomeMarket.price(g, true) or m.sell_price(k, g) <= HomeMarket.price(g, false) or m.sell_price(k, g) >= HomeMarket.price(g, true):
+					dear.append("%s at demand %.1f" % [g, d])
+		m.stations[k].demand = keep_demand
+	_check(dear.is_empty(), "an Exchange is always the better deal, whatever it wants, and base goods cannot be flown there for a profit (%s)" % ", ".join(dear))
 	# The limit, both ways.
 	econ.set_materials(b, {"ferrite": 100.0})
 	m.scrip[0] = 5000.0

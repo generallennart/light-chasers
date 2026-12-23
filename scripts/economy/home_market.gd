@@ -8,8 +8,9 @@ extends RefCounted
 ## Replaces the material trickle (EconDefs.BASE_INCOME_PER_MIN): a team with a
 ## working dock earns Scrip, plus some for each person at home. Its base trades
 ## Ferrite and Volatiles for Scrip at a loss, a limited amount per minute; an
-## Exchange (merchants.gd) is the better price, except for buying the one
-## material it wants itself (182 %).
+## Exchange (merchants.gd) is always the better price: while this is on, it
+## asks EXCHANGE_MAX of value at most and pays between
+## EXCHANGE_MIN and EXCHANGE_PAYS_MAX.
 ##
 ## Off unless Net.settings.passive_money or --passive-money, and only in
 ## matches with Exchanges (the Scrip purse lives in Merchants).
@@ -20,6 +21,9 @@ const HOME_PER_MIN := 35.0      # Scrip per person at home
 const HOME_AFTER := 10.0        # seconds at home before it counts
 const BUY_AT := 1.5             # the base charges 150 % of value...
 const SELL_AT := 0.5            # ...and pays 50 %
+const EXCHANGE_MAX := 1.4       # one rule to remember (vision, 23 Dec): home is handy,
+const EXCHANGE_MIN := 0.55      # the Exchange is the better deal, whatever it wants or has too much of
+const EXCHANGE_PAYS_MAX := 1.3  # ...but never so much that base goods sell there at a profit
 const FLOW_PER_MIN := 120.0     # value the market takes in and hands out per minute, each way
 const FLOW_MAX := 600.0         # ...and saves up at most
 const GOODS := ["ferrite", "volatiles"]
@@ -29,7 +33,8 @@ var econ: Node
 var home_for := {}              # peer -> seconds at home so far
 var can_sell := {}              # team -> value the market can still hand out
 var can_take := {}              # team -> value it can still take in
-var extra_home := 0             # soak only: this many more people at home in every team
+var extra_home := {}            # soak only: team -> this many more people at home
+var soak_rate := HOME_PER_MIN   # soak only: try another rate per person
 var _greeted := {}              # peer -> true
 
 
@@ -40,8 +45,11 @@ static func switched_on() -> bool:
 func _init(the_econ: Node) -> void:
 	econ = the_econ
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--soak-home-rate="):
+			soak_rate = float(a.get_slice("=", 1))
 		if a.begins_with("--soak-home="):
-			extra_home = int(a.trim_prefix("--soak-home="))
+			for t in 8:
+				extra_home[t] = int(a.trim_prefix("--soak-home="))
 
 
 static func price(kind: String, buy: bool) -> float:
@@ -88,7 +96,7 @@ func at_home(team: int) -> Array:
 
 
 func per_min(team: int) -> float:
-	return TEAM_PER_MIN + HOME_PER_MIN * (at_home(team).size() + extra_home) if base_of(team) != null else 0.0
+	return TEAM_PER_MIN + soak_rate * (at_home(team).size() + int(extra_home.get(team, 0))) if base_of(team) != null else 0.0
 
 
 func step(delta: float) -> void:

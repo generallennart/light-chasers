@@ -239,23 +239,31 @@ func _draw_market(r: Rect2, team: int) -> void:
 	x += 122
 	var have: Dictionary = econ().team_refined(team)
 	for m in HomeMarket.GOODS:
-		var worth: float = EconDefs.MATERIALS[m].value
 		_icon(Vector2(x + 7, y - 4), m, 13)
-		var step: float = HomeMarket.STEP
-		var bp: float = step * HomeMarket.price(m, true)
-		var sp: float = step * HomeMarket.price(m, false)
-		var kind: String = m
-		var b := Rect2(x + 20, r.position.y + 6, 142, 24)
-		_choice(b, "Buy %d: %d Scrip" % [int(step), int(bp)], works and purse >= bp and float(home[2]) >= step * worth,
-			func(): econ().request_home_trade.rpc_id(1, kind, step, true))
-		_choice(Rect2(b.position + Vector2(150, 0), b.size), "Sell %d: %d Scrip" % [int(step), int(sp)], works and have.get(m, 0.0) >= step and float(home[3]) >= step * worth,
-			func(): econ().request_home_trade.rpc_id(1, kind, step, false))
-		x += 330
+		var b := Rect2(x + 20, r.position.y + 6, 146, 24)
+		_offer(b, m, true, works, purse, float(home[2]), have.get(m, 0.0))
+		_offer(Rect2(b.position + Vector2(154, 0), b.size), m, false, works, purse, float(home[3]), have.get(m, 0.0))
+		x += 338
 	x = r.position.x + 224
 	if not works:
 		_t(Vector2(x, y + 23), "CLOSED: your base has no working dock", WARN, 12)
 		return
-	_t(Vector2(x, y + 23), "Can sell goods worth %d and take %d, +%d a minute. You pay 150 %%, you get 50 %%. An Exchange is mostly better." % [int(home[2]), int(home[3]), int(HomeMarket.FLOW_PER_MIN)], DIM, 12)
+	_t(Vector2(x, y + 23), "Market still sells goods worth %d, still buys %d (+%d a minute). You pay 150 %%, you get 50 %%. An Exchange is always the better deal." % [int(home[2]), int(home[3]), int(HomeMarket.FLOW_PER_MIN)], DIM, 12)
+
+
+## One market button: up to STEP units, fewer when purse, market or store hold
+## fewer, and the reason instead of a price when there is nothing to trade.
+func _offer(b: Rect2, kind: String, buy: bool, works: bool, purse: float, market: float, have: float) -> void:
+	var per := HomeMarket.price(kind, buy)
+	var by_market := floorf(market / float(EconDefs.MATERIALS[kind].value))
+	var by_us := floorf(purse / per) if buy else floorf(have)
+	var n := minf(HomeMarket.STEP, minf(by_market, by_us))
+	if not works or n < 5.0:
+		var why := "Closed" if not works else (("Market sold out" if buy else "Market is full") if by_market < 5.0 else ("Needs more Scrip" if buy else "None in store"))
+		_choice(b, why, false, Callable())
+		return
+	_choice(b, "%s %d: %d Scrip" % ["Buy" if buy else "Sell", int(n), roundi(n * per)], true,
+		func(): econ().request_home_trade.rpc_id(1, kind, n, buy))
 
 
 ## A button that is dim and dead while `on` is false.
@@ -270,7 +278,7 @@ func _choice(b: Rect2, label: String, on: bool, f: Callable) -> void:
 
 
 ## BUY THE REST: what the store still lacks for this ship, in one click, with
-## the price at the cheapest Exchange beside it. Returns the block's height.
+## the reason and the wait when not all of it can be had. Returns the block's height.
 func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary) -> float:
 	var home := _home(team)
 	if home.is_empty() or float(home[0]) <= 0.0:
@@ -287,41 +295,21 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary) -> float:
 	if not whole:
 		var rate: float = float(home[0]) + HomeMarket.HOME_PER_MIN * home[1].size()
 		if by_market < by_scrip:
-			why = "The market has %d of the %d value. The rest in %s." % [int(by_market), int(rest.value), _wait((rest.value - by_market) / HomeMarket.FLOW_PER_MIN * 60.0)]
+			why = "The market has %d of the %d value you need. It restocks the rest in %s." % [int(by_market), int(rest.value), _wait((rest.value - by_market) / HomeMarket.FLOW_PER_MIN * 60.0)]
 		else:
-			why = "The rest costs %d Scrip, you have %d. Enough in %s." % [int(rest.scrip), int(purse), _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)]
-	var far := _exchange_price(rest.units)
-	var note := ""
-	if far > 0.0:
-		note = "At an Exchange about %d, if you fly there." % int(far) if far < rest.scrip else "An Exchange would ask more (%d)." % int(far)
+			why = "The rest costs %d Scrip, you have %d. You earn that in %s." % [int(rest.scrip), int(purse), _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)]
 	var b := Rect2(r.position.x + 12, r.end.y - 92, r.size.x - 24, 32)
-	var label := "BUY THE REST: %d SCRIP" % int(rest.scrip) if whole else ("BUY A PART: %d SCRIP" % int(got * HomeMarket.BUY_AT) if got >= 10.0 else "BUY THE REST: %d SCRIP" % int(rest.scrip))
+	var label := "BUY THE REST: %d SCRIP" % int(rest.scrip) if whole else (("BUY WHAT %s: %d SCRIP" % ["IT HAS" if by_market < by_scrip else "YOU CAN", int(got * HomeMarket.BUY_AT)]) if got >= 10.0 else "BUY THE REST: %d SCRIP" % int(rest.scrip))
 	_choice(b, label, got >= 10.0, func(): econ().request_home_trade.rpc_id(1, "", 0.0, true, design))
-	var lines := 0
-	for l in [note, why]:
-		if l != "":
-			lines += _lines(l, r.size.x - 24, 12)
-	var y := b.position.y - 6 - (lines - 1) * 16
-	for l in [why, note]:
-		if l != "":
-			y = _wrap(Vector2(b.position.x, y), l, b.size.x, DIM, 12)
+	if why == "":
+		return 92.0 + 6.0
+	var lines := _lines(why, r.size.x - 24, 12)
+	_wrap(Vector2(b.position.x, b.position.y - 6 - (lines - 1) * 16), why, b.size.x, DIM, 12)
 	return 92.0 + 6.0 + lines * 16.0
 
 
 static func _wait(secs: float) -> String:
 	return "%d s" % ceili(secs) if secs < 90.0 else "%d min" % ceili(secs / 60.0)
-
-
-## What the missing units cost at the cheapest Exchange (0 = none known).
-func _exchange_price(units: Dictionary) -> float:
-	var best := 0.0
-	for st in hud.view.snap.get("merchants", {}).get("stations", []):
-		var sum := 0.0
-		for m in units:
-			sum += float(units[m]) * float(st[4].get(m, [0.0])[0])
-		if best <= 0.0 or sum < best:
-			best = sum
-	return best
 
 
 func _lines(s: String, width: float, sz: int) -> int:
