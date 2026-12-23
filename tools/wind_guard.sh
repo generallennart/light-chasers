@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Wolf-Rayet shell crossing guard (vision 19 Dec): a Dart cruising straight
-# in through the wall takes 2-3.5x the gap route; straight out is never
-# slower than the gap route. Four headless runs in parallel (~3 min).
+# in through the wall takes 2-3.5x the gap route; straight out takes at most
+# 1.5x the gap route (vision 23 Dec 2026: the wind helps you leave; before,
+# with a gap route of 63 s, it was "never slower"). Four headless runs in parallel (~3 min).
 # Usage: tools/wind_guard.sh [godot] [design]
 GODOT=${1:-godot}
 DESIGN=${2:-}
@@ -23,7 +24,7 @@ python3 - "$IN" "$ING" "$OUT" "$OUTG" <<'P'
 import sys
 i, ig, o, og = map(float, sys.argv[1:])
 r = i / ig
-ok = 2.0 <= r <= 3.5 and o <= og
-print("WIND GUARD %s: in/gap %.2f (2-3.5), out %.0f <= gap %.0f" % ("PASS" if ok else "FAIL", r, o, og))
+ok = 2.0 <= r <= 3.5 and o <= og * 1.5
+print("WIND GUARD %s: in/gap %.2f (2-3.5), out %.0f, gap %.0f (at most 1.5x)" % ("PASS" if ok else "FAIL", r, o, og))
 sys.exit(0 if ok else 1)
 P
