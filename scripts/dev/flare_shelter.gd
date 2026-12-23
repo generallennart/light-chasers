@@ -8,7 +8,8 @@ extends Node
 ## Run: --offline --galaxy --spectate --pirates=0 --no-bot-teams --seed=N
 ##      --system-types=T,T,T --fixed-fps 30 --flare-shelter
 ##      [--shelter-design=Dart] [--shelter-fly|--shelter-face] [--shelter-warn=S] [--shelter-points=N]
-## Exit 1 when any ship died, or a ship in the shade was hurt (shade out of
+## --shelter-face: nose to the star, shields up; G's rule: the shield takes it.
+## Exit 1 when any ship died, a shielded one was hurt, or a ship in the shade was hurt (shade out of
 ## reach within the warning costs hull, vision 23 Dec: never the ship).
 
 const REACT := 3.0
@@ -153,7 +154,7 @@ func run() -> void:
 		var alive: bool = s != null and is_instance_valid(s) and s.alive
 		var hull := 100.0 * _hp(s) / float(r.hp0) if alive else 0.0
 		var early: bool = float(r.get("died", 1.0)) < 0.0   # flew into something before the flare: not its doing
-		var bad: bool = (not alive and not early) or (r.hide and r.shaded and hull < 85.0)
+		var bad: bool = (not alive and not early) or (r.hide and r.shaded and hull < 85.0) or (face and float(r.get("arc", 0.0)) > 100.0 and hull < 95.0)
 		fails += int(bad)
 		print("SHELTER %s %-5s %-6s shade %s %5.0f m, in shade after %s, %s, hull %3.0f%%%s" % ["BAD " if bad else "ok  ", r.where, "hides" if r.hide else "flies", r.kind, r.far, ("%4.1f s" % r.t_shade) if r.t_shade >= 0.0 else "never", "alive" if alive else "DEAD %.0f s after" % float(r.get("died", 0.0)), hull, "" if alive else " (%s, %.0f km from the star, its reach %.0f km)" % [r.get("harm", "?"), float(r.get("rho", 0.0)) / 1000.0, GalaxyGen.star_reach(sy) / 1000.0]])
 	if face:

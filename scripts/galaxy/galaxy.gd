@@ -2223,6 +2223,22 @@ static func disc_hits(dr: Rect2, r: Rect2) -> bool:
 	return q.length() < 1.0
 
 
+const HOLE_DARK := 2.6   # the dark disc a hole shows, in horizon radii (5.2 M)
+
+## Is a point hidden behind a black hole's dark disc? A label there reads as
+## the hole's own name (vision 23 Dec: "GAS GIANT" on a black hole).
+func _behind_hole(from: Vector3, p: Vector3) -> bool:
+	if phenomena == null or view_system >= data.systems.size():
+		return false
+	for st in phenomena.stars(data.systems[view_system]):
+		if str(st[1].kind) != "hole":
+			continue
+		var c: Vector3 = st[0]
+		if from.distance_to(p) > from.distance_to(c) and Geometry3D.get_closest_point_to_segment(c, from, p).distance_to(c) < float(st[1].kill) * HOLE_DARK:
+			return true
+	return false
+
+
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
@@ -2231,6 +2247,8 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	for st in phenomena.stars(data.systems[view_system]):
 		var c: Vector3 = st[0]
 		var r: float = float(st[1].r) * 1.08   # disc plus its rim glow
+		if str(st[1].kind) == "hole":
+			r = float(st[1].kill) * HOLE_DARK
 		var d: float = cp.distance_to(c)
 		if d <= r or cam.is_position_behind(c):
 			continue
@@ -2380,6 +2398,10 @@ func _declutter_labels() -> void:
 		# What it names: the parent node (feature, star) or an explicit spot.
 		var par: Node3D = l.get_parent() as Node3D
 		var body: Vector3 = par.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and par else (par.global_position if par and par != _roots[view_system] else l.global_position)
+		if not l.has_meta("label_first") and _behind_hole(cam.global_position, body):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		var bp = null
 		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)

@@ -1322,10 +1322,10 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 	var name := str(s.name)
 	if not _home_template.has(tkey) or not (_home_template[tkey].lanes as Dictionary).has(name):
 		var built := _home_build(s, hubs, reach, seed)
-		for again in 3:
+		for again in 8:   # (seed 200 of the check needs the 5th or later)
 			# A crowded set of homes where no try reached the cover: roll the
 			# whole region again (other kind, shape and numbers).
-			if built.lanes.is_empty() or float(built.info.get("cover", 0.0)) >= 0.36:   # the fill adds up to ~0.1
+			if built.lanes.is_empty() or float(built.info.get("cover", 0.0)) >= 0.385:   # the fill adds up to ~0.1, in a small home sometimes nothing
 				break
 			var b2 := _home_build(s, hubs, reach, hash([seed, "again", again]))
 			if not b2.lanes.is_empty() and float(b2.info.get("cover", 0.0)) > float(built.info.get("cover", 0.0)):
@@ -3798,8 +3798,10 @@ static func _belt_open(s: Dictionary) -> bool:
 ## ring), and big shards (120-450 m bodies) sit near the broken ends.
 ## bf.arcs = [[start angle, length, radial shift m]], bf.shards = [[local pos, r]].
 static func _shatter(s: Dictionary, bf: Dictionary, rng: RandomNumberGenerator) -> void:
-	var n := rng.randi_range(3, 4)
-	var gap_total := rng.randf_range(0.32, 0.45) * TAU
+	# Vision 23 Dec: crossing it must matter, so three quarters of the ring
+	# are rock and every gate faces rock, with a broken end in view beside it.
+	var n := rng.randi_range(4, 5)
+	var gap_total := rng.randf_range(0.22, 0.28) * TAU
 	var cuts: Array = []
 	for k in n:
 		cuts.append(rng.randf_range(0.6, 1.4))
@@ -3816,6 +3818,23 @@ static func _shatter(s: Dictionary, bf: Dictionary, rng: RandomNumberGenerator) 
 		var ln: float = (TAU - gap_total) * cuts[k] / cut_sum
 		arcs.append([fposmod(a, TAU), ln, rng.randf_range(-0.45, 0.45) * w])
 		a += ln + gap_total * gaps[k] / g_sum
+	var best_t := 0.0
+	var best_m := -INF
+	for k in 72:
+		var m := INF   # the worst gate: how far inside its arc (radians, enough at BELT_OPEN_OFF)
+		for to in s.jumps:
+			var ja := atan2(s.jumps[to].z, s.jumps[to].x)
+			var gm := -1.0
+			for arc in arcs:
+				var into := fposmod(ja - float(arc[0]) - k * TAU / 72.0, TAU)
+				if into < float(arc[1]):
+					gm = minf(minf(into, float(arc[1]) - into), BELT_OPEN_OFF)
+			m = minf(m, gm)
+		if m > best_m + 0.001:
+			best_m = m
+			best_t = k * TAU / 72.0
+	for arc in arcs:
+		arc[0] = fposmod(float(arc[0]) + best_t, TAU)
 	bf.arcs = arcs
 	var shards: Array = []
 	for arc in arcs:

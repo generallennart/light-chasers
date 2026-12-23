@@ -16,6 +16,8 @@ for c in "cataclysmic 2" "lbv 3"; do
 	set -- $c
 	timeout 1200 "$GODOT" --headless --path . --fixed-fps 30 -- --offline --galaxy --spectate --seed=$2 --system-types=$1,$1,$1 --no-bot-teams --pirates=0 --flare-shelter --shelter-design=Dart --shelter-fly > "$T/$1.log" 2>&1 &
 done
+# G: shields protect the hull. A Vanguard nose-on keeps its hull in a flare.
+timeout 1200 "$GODOT" --headless --path . --fixed-fps 30 -- --offline --galaxy --spectate --seed=3 --system-types=binary_bh,binary_bh,binary_bh --no-bot-teams --pirates=0 --flare-shelter --shelter-design=Vanguard --shelter-face --shelter-points=4 > "$T/face.log" 2>&1 &
 wait
 BAD=0
 for f in "$T"/*.log; do
