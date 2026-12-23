@@ -35,7 +35,7 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 			if cs and mine.get("from", 0) != 0:
 				# Taken out of the vault to hide it: nothing to fetch or bring
 				# home. The Core line says where it is; teammates see the ship.
-				if cs != me:
+				if cs != me and cs.ship_id != arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("own", 0):
 					out.append(_g("core", "GUARD YOUR CORE: aboard %s" % cs.display_name(), cs.global_position, ours, galaxy.ship_system(cs), "YOUR CORE"))
 			elif cs and cs == me:
 				# You are the one carrying it (the line used to say "ESCORT ...

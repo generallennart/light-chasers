@@ -1120,6 +1120,8 @@ func _process(delta: float) -> void:
 		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
 		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
 			_notice.offset_top = cl.end.y + 6.0
+	# Under an open map a notice shows through as ghost words: it waits.
+	_notice.visible = not Clarity.map_open
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
 		Clarity.notice_frame = Engine.get_process_frames()
@@ -2096,6 +2098,9 @@ func _fit_left_column() -> void:
 		_status_h = 0.0
 	var sup_h: float = supply_bars.size.y + 8.0 if supply_bars.visible else 0.0
 	var limit: float = _hud.position.y - 6.0
+	if Clarity.map_open and arena.galaxy != null:
+		# The map takes the room beside the globe and the bars below are away.
+		limit = get_viewport().get_visible_rect().size.y - 12.0
 	if Clarity.under_globe + _status_h + sup_h <= limit:
 		_last_ug = Clarity.under_globe
 		return

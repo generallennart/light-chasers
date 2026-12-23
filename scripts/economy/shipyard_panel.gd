@@ -24,8 +24,9 @@ const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
 const ACCENT := Color("9fd8ff")
 const WARN := Color("ffb000")
+var _before_survey := "Allrounder"     # the ship kind to go back to
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
-const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", SURVEY]
+const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs"]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
 	"Allrounder": "A bit of everything: guns, shields, some cargo.",
@@ -195,6 +196,9 @@ func _draw() -> void:
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
 	_icon(Vector2(hx + 7, 52), "volatiles", 13)
 	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
+	var door := _outpost_to_enter(me)
+	if door != null:
+		_button(Rect2(W - 292, 40, 280, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	_draw_categories(Rect2(12, 80, 160, 380))
 	if category == SURVEY and _survey() != null:
@@ -204,13 +208,29 @@ func _draw() -> void:
 		_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
 	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478, 400, 150), me)
-	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+	if _survey() != null:
+		_draw_queue(Rect2(424, 478, 326, 150), me.team)
+		_draw_survey_box(Rect2(766, 478, W - 778, 150), me.team)
+	else:
+		_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+
+
+## Your Outpost, when you are docked at it and not inside it yet.
+func _outpost_to_enter(me: Dictionary) -> Node:
+	var arena: Node = econ().arena
+	if arena.match_rules == null:
+		return null
+	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	for id in arena.ships:
+		if arena.match_rules.can_walk_in(here, arena.ships[id]):
+			return arena.ships[id]
+	return null
 
 
 func _draw_categories(r: Rect2) -> void:
 	var y := r.position.y
 	for cat in CATEGORY_ORDER:
-		if _designs(cat).is_empty() and not (cat == SURVEY and _survey() != null):
+		if _designs(cat).is_empty():
 			continue
 		var row := Rect2(r.position.x, y, r.size.x, 34)
 		var on: bool = cat == category
@@ -232,6 +252,30 @@ func _draw_categories(r: Rect2) -> void:
 func _survey() -> DeepSurvey:
 	var rules = econ().arena.get("match_rules")
 	return rules.survey if rules != null else null
+
+
+## The survey's own place on the yard: it is no kind of ship. Says at a glance
+## whether one is open and on whom; the button turns the upper half to it.
+func _draw_survey_box(r: Rect2, team: int) -> void:
+	var sv := _survey()
+	draw_line(r.position - Vector2(8, 0), Vector2(r.position.x - 8, r.end.y), Color(LINE, 0.6), 1.0)
+	_t(r.position + Vector2(0, 14), "DEEP SURVEY", DIM, 13)
+	var open_on := []
+	var charging := false
+	for on in sv.rules.teams:
+		if on != team and not sv.rules.out.has(on):
+			charging = charging or sv.shut_word(team, on) == "CHARGING"
+			if str(sv.open.get(sv.key(team, on), "")) != "":
+				open_on.append(Clarity.TEAM_NAMES[on % 4])
+	var line := "Charging" if charging else ("Open: " + ", ".join(open_on) if not open_on.is_empty() else "Not open yet")
+	_t(r.position + Vector2(0, 40), line, ACCENT if charging or not open_on.is_empty() else DIM, 15)
+	_wrap(r.position + Vector2(0, 62), "Finds a team that is beaten or hiding.", r.size.x, DIM, 13)
+	var back := category == SURVEY
+	_button(Rect2(r.position + Vector2(0, 92), Vector2(r.size.x, 32)), "Back to the ships" if back else "Look at the survey", func():
+		category = _before_survey if back else SURVEY
+		_user_picked = true)
+	if not back:
+		_before_survey = category
 
 
 ## One row per enemy team: what the next survey shows, its price, and either
@@ -377,19 +421,6 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	ids.sort()
 	var y := r.position.y + 24
 	var any := false
-	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
-	for id in ids:
-		var ob = arena.ships[id]
-		if arena.match_rules == null or not arena.match_rules.can_walk_in(here, ob):
-			continue
-		var ib := Rect2(r.position.x, y, r.size.x, 26)
-		draw_rect(ib, Color(1, 1, 1, 0.05))
-		draw_rect(ib, Color(LINE, 0.6), false, 1.0)
-		_t(ib.position + Vector2(10, 18), "Walk into the %s (your Core's vault, repairs)" % ob.design.name, TEXT, 13)
-		var bid: int = id
-		_hits.append([ib, func(): arena.request_seat.rpc_id(1, bid, "crew")])
-		y += 30
-		any = true
 	for id in ids:
 		var s = arena.ships[id]
 		if not s.alive or s.team != me.team or econ().is_base(s) or me.get("ship", 0) == id:
