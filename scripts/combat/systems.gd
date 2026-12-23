@@ -810,12 +810,12 @@ static func array_power(s: Node, i: int) -> Vector2i:
 ## Seconds of burning left in array i before it shuts itself down.
 static func array_secs(s: Node, i: int) -> float:
 	var ep := array_power(s, i)
-	return (100.0 - s.array_heat) / (Defs.ARRAY_HEAT_PER_EP * maxf(1.0, ep.x * ep.y))
+	return BeamArray.secs(ep.x, ep.y, s.array_heat)
 
 
 static func array_dps(s: Node, i: int) -> float:
 	var ep := array_power(s, i)
-	return Defs.WEAPONS.array.damage * ep.x * (1.0 + 0.5 * ep.y)
+	return BeamArray.dps(ep.x, ep.y)
 
 
 static func _step_array(s: Node, delta: float, arena: Node) -> void:
@@ -840,9 +840,9 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	var w: Dictionary = Defs.WEAPONS.array
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
 	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena)
-	var dps: float = w.damage * ep.x * (1.0 + 0.5 * ep.y)
+	var dps := BeamArray.dps(ep.x, ep.y)
 	s.fuel = maxf(0.0, s.fuel - Defs.ARRAY_FUEL_PER_EMITTER * ep.x * delta)
-	s.array_heat = minf(100.0, s.array_heat + Defs.ARRAY_HEAT_PER_EP * maxf(1.0, ep.x * ep.y) * delta)
+	s.array_heat = minf(100.0, s.array_heat + BeamArray.heat(ep.x, ep.y) * delta)
 	if s.array_heat >= 100.0:
 		s.array_locked = true
 		s.array_on = false

@@ -944,12 +944,13 @@ const HALBERDIER := {
 
 const PRISM := {
 	"name": "Prism", "category": "Test", "size": "",
-	"note": "Beam array corvette: 2 emitters + 2 prisms feed one aperture (100 dmg/s while it burns). Fragile: a heavy hit on the aperture blows the array.",
+	"note": "Beam array ship: 2 emitters and 2 prisms feed one muzzle (100 damage a second for 10 s). Shoot the muzzle, or any piece while it glows, and the whole array blows up.",
 	"layers": {
 		0: [
 			"# A1# ",
 			"# q # ",
 			"e q e ",
+			"~ + h ",
 			"h H h ",
 			"R + B ",
 			"+ + + ",
