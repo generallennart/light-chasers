@@ -69,7 +69,8 @@ func _run() -> void:
 	_hp[_me] = _me.hp.duplicate()
 	_hp[_foe] = _foe.hp.duplicate()
 	await _frames(5)
-	await click(MOUSE_BUTTON_RIGHT)
+	if not "--range-nolock" in OS.get_cmdline_user_args():
+		await click(MOUSE_BUTTON_RIGHT)
 	await _frames(20)
 	_yaw = float(_arg("--range-yaw", "0.7"))
 	_pitch = float(_arg("--range-pitch", "0.35"))
