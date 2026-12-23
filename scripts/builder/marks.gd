@@ -49,6 +49,7 @@ static func draw(on: CanvasItem, homes: Array[Vector2], marks: Array, top: float
 	# Each tag tries its badge's side (from the midline) then the other side,
 	# on the badge's line, then a line below or above; a spot is taken only if
 	# it is clear and nearer its own badge than any other (vision 2026-12-19).
+	var view := Rect2(Vector2.ZERO, (on as Control).size) if on is Control else Rect2(-1e6, -1e6, 2e6, 2e6)
 	var fs := 12
 	var drawn := {}
 	var badges: Array[Vector2] = []
@@ -84,7 +85,7 @@ static func draw(on: CanvasItem, homes: Array[Vector2], marks: Array, top: float
 					for slide in [0.0, 12.0, 24.0, 40.0, 60.0, 80.0, 100.0]:
 						var x0: float = tg.bc.x + tg.br + 8.0 + slide if sx > 0.0 else tg.bc.x - tg.br - 8.0 - tw - slide
 						var tr := Rect2(Vector2(x0, tg.bc.y + fs * 0.38 + dy - fs), Vector2(tw, fs + 3))
-						if blocks.any(func(o): return o.intersects(tr)):
+						if not view.encloses(tr) or blocks.any(func(o): return o.intersects(tr)):   # never cut off at the edge
 							continue
 						if off_ship and hull.any(func(o): return o.intersects(tr)):
 							continue
