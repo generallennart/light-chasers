@@ -114,6 +114,8 @@ class ShotRules extends Node:
 	var real: Node
 	func home_base(team: int) -> Node:
 		return real.home_base(team)
+	func cores_for(_team: int) -> Dictionary:
+		return cores
 
 
 func _shot_rules() -> ShotRules:
@@ -136,8 +138,9 @@ func _shot_rules() -> ShotRules:
 		elif s.team != team and foe == null:
 			foe = s
 	var other := -1
-	for t in rules.cores:
-		sr.cores[t] = (rules.cores[t] as Dictionary).duplicate()
+	var known: Dictionary = rules.cores_for(_my_team())
+	for t in known:
+		sr.cores[t] = (known[t] as Dictionary).duplicate()
 		if int(t) != team and other < 0:
 			other = int(t)
 	var who: Node = me if _shot_core.begins_with("carry") else (foe if _shot_core == "thief" else mate)
@@ -369,8 +372,9 @@ func _draw_status(vs: Vector2) -> void:
 		# And a HUD block, so world labels step clear of the clock line and
 		# the Core line too (stills: HEAT BAND lay over "Survey Data").
 		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, 66.0)))
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
+	var known_cores: Dictionary = rules.cores_for(_my_team())
+	for t in known_cores:
+		var c: Dictionary = known_cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
 		var txt := ""
 		match str(c.state):
@@ -782,9 +786,10 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
-		if c.state == "broken":
+	var known_cores: Dictionary = rules.cores_for(_my_team())
+	for t in known_cores:
+		var c: Dictionary = known_cores[t]
+		if c.state in ["broken", "hidden"]:
 			continue
 		# Your own Core always; a stolen Core is visible to everyone.
 		if int(t) != team and c.state == "home":
@@ -1344,9 +1349,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			draw_string(_font, p + Vector2(-14, y + 4), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
 		if seen > 0:
 			draw_string(_font, p + Vector2(4, y + 4), "%d" % seen, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff4a1c"))
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
-		if c.state == "broken" or (int(t) != team and c.state == "home"):
+	var known_cores: Dictionary = rules.cores_for(_my_team())
+	for t in known_cores:
+		var c: Dictionary = known_cores[t]
+		if c.state in ["broken", "hidden"] or (int(t) != team and c.state == "home"):
 			continue
 		var p: Vector2 = pos.call(galaxy.system(Galaxy.core_system(galaxy, c)))
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
@@ -1413,7 +1419,7 @@ func show_end() -> void:
 func _next_step(team: int) -> String:
 	# G 2026-12-09 (Q37): no goal panel or step line in matches, "only when
 	# the Core is gone". So: one line, only while your own Core is away.
-	var c = rules.cores.get(team, rules.cores.get(str(team), null))
+	var c = rules.cores_for(team).get(team, null)
 	if c == null:
 		return ""
 	if str(c.state) in ["dropped", "carried", "captured", "on_foot"]:

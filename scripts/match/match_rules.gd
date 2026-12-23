@@ -100,11 +100,43 @@ func _ready() -> void:
 @rpc("any_peer", "reliable")
 func _request_state() -> void:
 	if multiplayer.is_server():
-		_sync.rpc_id(multiplayer.get_remote_sender_id(), _state())
+		var peer := multiplayer.get_remote_sender_id()
+		_sync.rpc_id(peer, _state(_peer_team(peer)))
 
 
-func _state() -> Dictionary:
-	return {"clock": clock, "teams": teams, "cores": cores, "out": out, "winner": winner,
+func _peer_team(peer: int) -> int:
+	return int(arena.crew.get(peer, {}).get("team", -1))
+
+
+## Every player gets the match as their own team may know it (cores_for).
+func _sync_all() -> void:
+	for peer in multiplayer.get_peers():
+		_sync.rpc_id(peer, _state(_peer_team(peer)))
+
+
+## G 23 Dec: a Core is "hidden until stolen": while its OWN team carries it,
+## no other team's map, line, marker or network data says where it is.
+## Everything that shows a Core to a player reads cores_for, never `cores`.
+func core_hidden_from(team: int, t: int) -> bool:
+	var c: Dictionary = cores.get(t, {})
+	if team == t or str(c.get("state", "")) != "carried":
+		return false
+	var s = arena.ships.get(c.carrier)
+	return s != null and s.team == t
+
+
+func cores_for(team: int) -> Dictionary:
+	var seen := {}
+	for t in cores:
+		seen[t] = cores[t]
+		if core_hidden_from(team, t):
+			seen[t] = {"state": "hidden", "base": 0, "carrier": 0, "pos": Vector3.ZERO, "sys": -1,
+				"countdown": countdown_time(), "holder": -1}
+	return seen
+
+
+func _state(team: int) -> Dictionary:
+	return {"clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
 		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats}
 
 
@@ -528,7 +560,7 @@ func step(delta: float) -> void:
 	_clock_sync -= delta
 	if _clock_sync <= 0.0:
 		_clock_sync = 0.5
-		_sync.rpc(_state())
+		_sync_all()
 
 
 func on_jump(_ship: Node, _from: int, _to: int) -> void:
@@ -859,7 +891,10 @@ func _try_pickup(t: int) -> void:
 		c.carrier = best.ship_id
 		_core_sound(t, "core_grab")
 		if c.holder >= 0:
-			_announce_all("CORE", "%s retook their Core" % Clarity.TEAM_NAMES[t % 4])
+			for peer in arena.crew:
+				var own: bool = _peer_team(peer) == t
+				arena._tile_notice_to(peer, "CORE", "Your team has its Core back. It is off enemy maps." if own \
+						else "%s retook their Core. It is off your maps." % Clarity.TEAM_NAMES[t % 4])
 		c.holder = -1
 		c.countdown = countdown_time()
 		return
@@ -916,7 +951,8 @@ func _try_deliver(t: int, carrier: Node) -> void:
 ## The team that lost its Core: ships revealed every 60 s for 10 s.
 func _step_reveals() -> void:
 	for t in cores:
-		var lost: bool = cores[t].state != "home" and cores[t].state != "broken" and not out.has(t)
+		# Carried by its own team it is not lost, and the reveal would point at it.
+		var lost: bool = cores[t].state != "home" and cores[t].state != "broken" and not out.has(t) and not core_hidden_from(-1, t)
 		if not lost:
 			revealed_until.erase(t)
 			reveal_pos.erase(t)
@@ -999,7 +1035,7 @@ func _check_elimination() -> void:
 	if left.size() <= 1:
 		winner = left[0] if left.size() == 1 else -1
 		arena.log_event("match_won", {"team": winner, "minutes": snappedf(clock / 60.0, 0.1)})
-		_sync.rpc(_state())
+		_sync_all()
 		_show_end()
 
 
@@ -2078,6 +2114,75 @@ func run_sun_test() -> void:
 		elif died:
 			return fail.call("cruise flew into the star")
 	print("SUN TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --core-hide-test (G 23 Dec: hidden until stolen) --------------------------
+
+## What a team is told about Core t, on this machine and over the network:
+## "" if nothing gives it away, else what did.
+func _core_leak(team: int, t: int) -> String:
+	var sent: Dictionary = _state(team)
+	var c: Dictionary = sent.cores[t]
+	if c.state != "hidden" or int(c.carrier) != 0 or c.pos != Vector3.ZERO or int(c.sys) != -1:
+		return "network data %s" % str(c)
+	if sent.revealed.has(t) or sent.reveal_pos.has(t):
+		return "the reveal of its team's ships"
+	for g in Objectives.compute(arena, galaxy, self, team, null):
+		if Clarity.TEAM_NAMES[t % 4] in str(g.text) + str(g.mark):
+			return "goal '%s'" % g.text
+	return ""
+
+
+func run_core_hide_test() -> void:
+	var fail := func(why: String):
+		print("CORE HIDE TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(2.0).timeout
+	# No screen, line or marker may read the raw table (host player = a team).
+	for f in ["res://scripts/galaxy/galaxy_hud.gd", "res://scripts/galaxy/objectives.gd"]:
+		var src := FileAccess.get_file_as_string(f)
+		if src.contains("rules.cores[") or src.contains("in rules.cores:") or src.contains("rules.cores.get("):
+			return fail.call("%s reads rules.cores directly" % f)
+	var t := 1
+	var c: Dictionary = cores[t]
+	var spot := Vector3(GalaxyGen.inner_orbit(galaxy.system(0)) * 1.5, 0, 0)
+	var own_id: int = arena.spawn_ship_at(t, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(0, spot), 0.0, 0)
+	var thief_id: int = arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(0, spot + Vector3(0, 0, 9000)), 0.0, 0)
+	await get_tree().physics_frame
+	var own = arena.ships[own_id]
+	var thief = arena.ships[thief_id]
+	# Loose: everyone sees it (that is how it gets fought over).
+	c.state = "carried"
+	c.carrier = own_id
+	c.sys = 0
+	_drop_core(t, own.global_position + Vector3(0, 0, 3000), "test")
+	await get_tree().create_timer(1.5).timeout
+	if cores_for(0)[t].state != "dropped" or not reveal_pos.has(t):
+		return fail.call("a loose Core must show to everyone")
+	# Its own team picks it up by touching it: gone from enemy eyes at once.
+	own.global_position = c.pos
+	await get_tree().create_timer(1.0).timeout
+	if c.state != "carried" or c.carrier != own_id:
+		return fail.call("setup: the owner did not pick it up (%s)" % c.state)
+	var until := clock + 65.0   # past the next minute's reveal
+	while clock < until:
+		var leak := _core_leak(0, t)
+		if leak != "":
+			return fail.call("an owner-carried Core leaks to the enemy: %s" % leak)
+		if cores_for(t)[t].state != "carried" or _state(t).cores[t].carrier != own_id:
+			return fail.call("the owners lost sight of their own Core")
+		await get_tree().physics_frame
+	print("core hide: owner-carried for 65 s, nothing sent or shown to the enemy; owners see it")
+	# Stolen: shows to everyone.
+	c.carrier = thief_id
+	await get_tree().create_timer(1.5).timeout
+	for team in [0, t]:
+		var k: Dictionary = _state(team).cores[t]
+		if k.state != "carried" or int(k.carrier) != thief_id or (k.pos as Vector3).distance_to(thief.global_position) > 50.0:
+			return fail.call("a stolen Core does not show to team %d: %s" % [team, str(k)])
+	print("core hide: stolen, shown to both teams")
+	print("CORE HIDE TEST PASSED")
 	get_tree().quit(0)
 
 
