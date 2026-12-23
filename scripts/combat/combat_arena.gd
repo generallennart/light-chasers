@@ -3261,9 +3261,27 @@ func _ask_strange_clouds() -> void:
 		_strange_cloud_fx.rpc_id(multiplayer.get_remote_sender_id(), c.pos, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME, int(c.sys), age)
 
 
+## How long each zone has been there, by the host's clock. A game that stalls
+## (a slow PC while it loads) loses seconds, or reads its first word about the
+## zone late, and would show it longer than it hurts.
+const STRANGE_TELL := 2.0   # s
+var _strange_tell := 0.0
+
+@rpc("authority", "call_local", "reliable")   # unreliable ones are dropped just after a stall
+func _strange_age(at: Vector3, sys: int, age: float) -> void:
+	var z := StrangeZone.find(self, at, sys)
+	if z:
+		z.set_age(age)
+
+
 func _step_strange_clouds(delta: float) -> void:
 	if strange_clouds.is_empty():
 		return
+	_strange_tell -= delta
+	if _strange_tell <= 0.0:
+		_strange_tell = STRANGE_TELL
+		for c in strange_clouds:
+			_strange_age.rpc(c.pos, int(c.sys), _time - (float(c.until) - Defs.STRANGE_CLOUD_TIME))
 	var ph = galaxy.get("phenomena") if galaxy else null
 	for c in strange_clouds.duplicate():
 		if _time > float(c.until):
@@ -3289,7 +3307,7 @@ func _step_strange_clouds(delta: float) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _strange_cloud_fx(at: Vector3, r: float, life: float, sys: int, age: float) -> void:
-	if StrangeZone.has_one(self, at, sys):
+	if StrangeZone.find(self, at, sys) != null:
 		return   # asked for just as it was made
 	var zone := StrangeZone.make(_fx_root, at, r, life, STRANGE_SEEN, sys, age)   # its words come with the dust too
 	if DisplayServer.get_name() == "headless":

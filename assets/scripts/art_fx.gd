@@ -598,6 +598,7 @@ static func strange_haze(parent: Node, at: Vector3, r: float, life: float, wait:
 	tw.tween_interval(wait)
 	tw.tween_method(show, 0.0, 1.0, 2.5)
 	tw.tween_interval(maxf(life - wait - 2.5 - 6.0, 0.1))
+	root.set_meta("tween", tw)   # StrangeZone.set_age moves it on after a stall
 	tw.tween_method(show, 1.0, 0.0, 6.0)
 	tw.tween_callback(root.queue_free)
 

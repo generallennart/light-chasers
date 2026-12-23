@@ -49,8 +49,8 @@ func _ready() -> void:
 
 func open() -> void:
 	visible = true
-	size = Vector2(W, H + _market_h())
 	econ().ask_team_designs.rpc_id(1)
+	size = Vector2(W, H + _market_h())
 	position = ((get_viewport_rect().size - size) * 0.5).floor()
 	if not _user_picked:
 		_default_pick()
