@@ -3890,6 +3890,22 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 		_play_near(snd, pos, 0.04, s)
 
 
+## Every peer: a weapon did something special to a ship (EMP, stun, ion, fire
+## or breach bomb, bomb ward). Its crew hear it through the hull wherever they
+## stand; whoever fired gets a quieter confirmation at any distance (`by` =
+## their ship); others only close by.
+const CONFIRM_DB := -16.0
+
+@rpc("authority", "call_local", "reliable")
+func effect_heard(snd: String, ship_id: int, local: Vector3, by: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if by != 0 and by != ship_id and _aboard() == by:
+		Sfx.ui(snd, float(Sfx.MIX[snd][0]) + CONFIRM_DB + 4.0)   # ui() takes 4 off
+	else:
+		board_heard(snd, ship_id, local, 0, 0.0)
+
+
 ## The ship you are aboard: on foot, or at a seat (0 = none).
 func _aboard() -> int:
 	var c: Dictionary = crew.get(multiplayer.get_unique_id(), {})
