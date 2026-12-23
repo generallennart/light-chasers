@@ -27,6 +27,7 @@ const STEP := 0.5           # s, travel time estimate
 
 static var active := false          # a blast is coming at your system
 static var arrow := false           # a shelter in reach: the way mark stands
+static var at_helm := false        # you fly it: the plate names the key
 static var safe := false            # in the shade now
 static var event := ""              # FLARE / NOVA / GIANT ERUPTION
 static var due := -1.0              # s until it is here
@@ -165,10 +166,12 @@ static func near_side(spot: Vector3, c: Vector3, cr: float, local: Vector3) -> V
 ## a jump only if one can start here and be gone in time, a shield only if it
 ## has one up (the arcs facing the star take the blast, Phenomena._flare).
 static func _else_words(g, ship: Node) -> String:
+	if int(ship.jump_kind) == 2 and float(ship.jump_charge) > 0.0:
+		return "you are jumping out"
 	var out: Array = []
 	var wait: float = ShipSystems.emergency_secs(ship, g.arena)
 	if due > wait + JUMP_SPARE and g.emergency_allowed(ship) == "" and ShipSystems.can_jump_size(ship) == "":
-		out.append("jump out")
+		out.append("HOLD %s to jump out" % Keybinds.label("jump").to_upper() if at_helm else "jump out")
 	if float(ship.shield_hp) > 0.0:
 		out.append("turn your best shield to the star")
 	return " or ".join(out) if not out.is_empty() else "it will burn your hull"

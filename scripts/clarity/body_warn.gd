@@ -413,6 +413,7 @@ func _shade() -> void:
 	if s == null or float(me.get("dead", 0.0)) > 0.0:
 		ShadeWay.clear()
 		return
+	ShadeWay.at_helm = controller.my().get("seat", "") == "helm"
 	ShadeWay.update(arena.get("galaxy"), s)
 
 
