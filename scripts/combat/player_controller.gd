@@ -1527,6 +1527,8 @@ func _walk(ship: Node, delta: float) -> void:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		if bot_drive:
 			input = bot_move
+		if arena.person_stun(multiplayer.get_unique_id()) > 0.0:
+			input = Vector2.ZERO   # stunned: frozen where you stand
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
 		# The body turns toward where it walks (the camera stays on the mouse),
 		# so strafing does not slide a figure sideways; idle keeps its facing.
