@@ -1,0 +1,50 @@
+class_name DoorMark
+extends RefCounted
+## One look for a door on every ship plan (vision 23 Dec): closed is a solid
+## bar, LOCKED the same bar with a square block in its middle, open a gap,
+## broken an X. Told apart by shape alone, so it works in grey.
+
+const LIGHT := Color("fffbe8")
+const DARK := Color(0.02, 0.03, 0.06)
+const BROKEN := Color("d55e00")
+const CROSS := Color("ff9d57")   # the broken X: light enough to read in grey
+const MIN_BLOCK := 3.0   # half side in px: smaller and it reads as a thick bar
+
+
+## p = middle of the door, wall = from there to the bar's end. work = [percent
+## broken, being broken now] (CombatShip.door_work) or [].
+static func draw(on: CanvasItem, p: Vector2, wall: Vector2, state: int, locked: bool, work: Array = []) -> void:
+	if locked and state == ShipInterior.DOOR_CLOSED:
+		wall *= 1.45   # the bar must stick out on both sides of the block, also on a small plan
+	var h := wall.length()
+	var dir := wall / maxf(h, 0.01)
+	var side := dir.orthogonal()
+	on.draw_line(p - wall, p + wall, DARK, 6.0)
+	if state == ShipInterior.DOOR_OPEN:
+		on.draw_line(p - wall, p - wall * 0.45, LIGHT, 3.0)
+		on.draw_line(p + wall * 0.45, p + wall, LIGHT, 3.0)
+	elif state == ShipInterior.DOOR_BROKEN:
+		var q := h * 0.55
+		on.draw_line(p + Vector2(-q, -q), p + Vector2(q, q), CROSS, 2.5)
+		on.draw_line(p + Vector2(-q, q), p + Vector2(q, -q), CROSS, 2.5)
+	else:
+		on.draw_line(p - wall, p + wall, LIGHT, 3.5)
+		if locked:
+			var b := maxf(h * 0.36, MIN_BLOCK)
+			on.draw_colored_polygon(_square(p, dir, side, b + 1.5), DARK)
+			on.draw_colored_polygon(_square(p, dir, side, b), LIGHT)
+			# The same cracks as on the bolt itself: one from a third, two from two thirds.
+			var hurt: float = float(work[0]) / 100.0 if not work.is_empty() else 0.0
+			if hurt >= 1.0 / 3.0:
+				on.draw_line(p + (dir - side) * b, p + (side - dir) * b, DARK, 1.5)
+			if hurt >= 2.0 / 3.0:
+				on.draw_line(p + (dir + side) * b, p - (dir + side) * b, DARK, 1.5)
+	if not work.is_empty() and work[1]:
+		# Someone is breaking it: a ring that blinks, the same colour as the one at the door.
+		var on_now := fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.4
+		on.draw_arc(p, h + 4.0, 0.0, TAU, 20, DARK, 4.0)
+		on.draw_arc(p, h + 4.0, 0.0, TAU, 20, BROKEN if on_now else Color(BROKEN, 0.35), 2.5)
+
+
+static func _square(p: Vector2, dir: Vector2, side: Vector2, b: float) -> PackedVector2Array:
+	return PackedVector2Array([p + (dir + side) * b, p + (dir - side) * b, p - (dir + side) * b, p + (side - dir) * b])

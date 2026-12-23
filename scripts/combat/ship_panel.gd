@@ -337,6 +337,8 @@ func _draw() -> void:
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
 		_draw_doors(font)
+	else:
+		_draw_doors(font, false)
 	if not show_target:
 		_draw_deck_marks()
 		_draw_pointed()
@@ -547,14 +549,18 @@ func _door_at(pos: Vector2):
 
 ## Shapes, not colour alone (deutan/protan): closed = solid bar or filled
 ## ring, open = gap between two stubs or hollow ring, broken = X.
-func _draw_doors(font: Font) -> void:
-	var hover = _door_at(get_local_mouse_position() / _scale)
-	var on := Color("fffbe8")
-	var dim := Color(0.02, 0.03, 0.06)
+## From the control room: every door, to click. Else only the doors that say
+## something on the deck shown: LOCKED, broken, or being broken by boarders.
+func _draw_doors(font: Font, all := true) -> void:
+	var hover = _door_at(get_local_mouse_position() / _scale) if all else null
+	var on := DoorMark.LIGHT
+	var dim := DoorMark.DARK
 	for k: Vector4i in Interior.door_edges(_ship):
 		var p := _door_px(k)
 		var st: int = _ship.doors.get(k, Interior.DOOR_OPEN)
-		var h: float = _cell * (0.3 if k.y == 0 else 0.22)
+		if not all and (k.y != view_deck() or Interior.is_hatch(k) or not (st == Interior.DOOR_BROKEN or _ship.door_locked(k) or _ship.door_work.has(k))):
+			continue
+		var h: float = _cell * (0.3 if k.y == 0 or not all else 0.22)
 		if k == hover:
 			draw_circle(p, h + 4.0, Color(1.0, 0.85, 0.1, 0.45))
 		if Interior.is_hatch(k):
@@ -563,21 +569,17 @@ func _draw_doors(font: Font) -> void:
 				draw_circle(p, h * 0.6, on)
 			else:
 				draw_arc(p, h * 0.6, 0, TAU, 14, on, 2.0)
+			if st == Interior.DOOR_BROKEN:
+				var q := h * 0.55
+				draw_line(p + Vector2(-q, -q), p + Vector2(q, q), DoorMark.CROSS, 2.5)
+				draw_line(p + Vector2(-q, q), p + Vector2(q, -q), DoorMark.CROSS, 2.5)
 		else:
 			var t: Array = Interior.door_tiles(k)
 			var along := Vector2(t[1].x - t[0].x, t[1].z - t[0].z)
 			var wall := Vector2(-along.y, along.x).normalized() * h
-			draw_line(p - wall, p + wall, dim, 6.0)
-			if st == Interior.DOOR_CLOSED:
-				draw_line(p - wall, p + wall, on, 3.5)
-			elif st == Interior.DOOR_OPEN:
-				draw_line(p - wall, p - wall * 0.45, on, 3.0)
-				draw_line(p + wall * 0.45, p + wall, on, 3.0)
-		if st == Interior.DOOR_BROKEN:
-			var q := h * 0.55
-			draw_line(p + Vector2(-q, -q), p + Vector2(q, q), Color("d55e00"), 2.5)
-			draw_line(p + Vector2(-q, q), p + Vector2(q, -q), Color("d55e00"), 2.5)
-	draw_string(font, Vector2(10, _base.y - 24), "CONTROL ROOM: Alt frees the mouse, click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+			DoorMark.draw(self, p, wall, st, _ship.door_locked(k), _ship.door_work.get(k, []))
+	if all:
+		draw_string(font, Vector2(10, _base.y - 24), "Alt frees the mouse: click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 
 
 ## Physical shields seen from above: each generator's cap as an arc of its
