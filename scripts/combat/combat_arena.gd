@@ -2105,7 +2105,7 @@ func work(ship_id: int, module: int, delta: float) -> void:
 			and Interior.in_reach(s, local, module):
 		ShipSystems.defuse(s, module, delta, self)
 		return
-	if _work_door(c, s, local, delta):
+	if _work_door(c, s, local, float(avatar_pos[peer][2]), delta):
 		return
 	# A probe or a hot array needs no damaged part beside you: `module` is only
 	# the part to mend, -1 on a whole ship (QA r20: neither job could be done).
@@ -2239,8 +2239,8 @@ var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
 
 ## Doors under R: boarders hack through a closed door in reach; the crew
 ## mend a broken one. Returns true if the press went to a door.
-func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
-	var found := Interior.work_door(s, local)
+func _work_door(c: Dictionary, s: Node, local: Vector3, yaw: float, delta: float) -> bool:
+	var found := Interior.work_door(s, local, yaw)
 	if found.is_empty():
 		return false
 	var k: Vector4i = found[0]
@@ -6473,6 +6473,15 @@ func _crew_test_outside(fails: Array) -> void:
 		w.doors = d
 		if Interior.work_door(w, at) != [others[0]]:
 			fails.append("door: R at an open door does not find the shut one beside it")
+			break
+		# Two shut ones in reach: the one you look at, though the other is nearer.
+		d[k] = Interior.DOOR_CLOSED
+		w.doors = d
+		var far := Interior.door_mid(others[0])
+		var stand := at + (far - at) * 0.4
+		var look := atan2(-(far - stand).x, -(far - stand).z)
+		if Interior.work_door(w, stand, look) != [others[0]] or Interior.work_door(w, stand, look + PI) != [k] or Interior.work_door(w, stand) != [k]:
+			fails.append("door: R does not take the door you face")
 			break
 	w.doors = was
 	if tried == 0:

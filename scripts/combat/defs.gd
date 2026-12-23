@@ -244,7 +244,7 @@ const MODULES := {
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
-	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
+	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3)},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0},
@@ -477,7 +477,7 @@ const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a 
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
-const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
+const DETONATE_HOLD := 12.0      # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
@@ -556,9 +556,16 @@ const HELM_SPREAD_FREE := 15.0
 ## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
 ## longer wanted gunners.
 const HELM_SPREAD_MAX := 0.03
-## From this many cells on a pilot misses a still ship at 150 m often enough
-## that the builder says why gunner seats pay.
-const HELM_SPREAD_TELL := 40
+## What a ship of this many cells adds to its pilot guns' scatter, in radians.
+static func helm_spread(cells: int) -> float:
+	return minf(HELM_SPREAD_PER_MODULE * maxf(0.0, cells - HELM_SPREAD_FREE), HELM_SPREAD_MAX)
+
+
+## At the full scatter the builder says why gunner seats pay (vision 23 Dec).
+static func helm_spread_full(cells: int) -> bool:
+	return helm_spread(cells) >= HELM_SPREAD_MAX
+
+
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).

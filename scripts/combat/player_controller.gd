@@ -1759,7 +1759,11 @@ func _walk(ship: Node, delta: float) -> void:
 	if (not _headless or bot_drive) and (key_down(Keybinds.key("fix")) or key_down(Keybinds.key("use"))):
 		var job_part: int = target if key_down(Keybinds.key("fix")) else (_crew_overlay.keys.get("use", -1) if _crew_overlay else -1)
 		var face_at: Variant = null
-		if a.has("tile") and key_down(Keybinds.key("fix")):
+		var ours_here := Hulk.ours(ship, int(_my().get("team", -1)))
+		var door: Array = Interior.work_door(ship, _walk_pos, _face_yaw) if key_down(Keybinds.key("fix")) and not ours_here else []
+		if not door.is_empty() and str(a.get("label", "")).begins_with("BREAKING"):
+			face_at = Interior.door_mid(door[0])   # the door you break, or the facing would pick another
+		elif a.has("tile") and key_down(Keybinds.key("fix")):
 			face_at = Interior.tile_center(a.tile)   # the fire or breach you work on
 		elif job_part >= 0 and job_part < ship.cells.size():
 			# The machine itself: for a multi-cell part its nearest cell on
@@ -2176,7 +2180,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			if ship.breaches.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
 				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach", "tile": t + d}
 	# A door in reach takes R before the part does (arena._work_door).
-	var near: Array = Interior.work_door(ship, _walk_pos)
+	var near: Array = Interior.work_door(ship, _walk_pos, _face_yaw)
 	if not near.is_empty():
 		var hurt: float = float(ship.door_work.get(near[0], [0, false])[0]) / 100.0
 		if ship.doors.get(near[0], 0) == Interior.DOOR_CLOSED:
@@ -2324,7 +2328,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var hulk: bool = ship.wreck >= 0.0
 	# One {fix} row, for what {fix} does now: a boarder's live charge, then a shut
 	# door, then the part (combat_arena.work's order).
-	var shut: Array = [] if friendly else Interior.work_door(ship, _walk_pos)
+	var shut: Array = [] if friendly else Interior.work_door(ship, _walk_pos, _face_yaw)
 	var defuses: bool = not friendly and target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0
 	var breaks_door: bool = not defuses and not shut.is_empty() and ship.doors.get(shut[0], 0) == Interior.DOOR_CLOSED
 	if breaks_door:

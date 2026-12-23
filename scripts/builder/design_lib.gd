@@ -121,7 +121,7 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner", "halberd", 
+const LATER_PARTS := ["ion", "emp", "stunner",
 	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "drones"]
 
 
