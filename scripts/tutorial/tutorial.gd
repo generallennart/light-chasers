@@ -290,6 +290,7 @@ func configure(settings: Dictionary) -> void:
 		elif a.begins_with("--tutorial-act="):
 			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, acts.size() - 1)
 	settings.mode = "galaxy"
+	settings.erase("recipe")
 	settings.teams = 2
 	settings.systems = 3
 	settings.galaxy_seed = SEED

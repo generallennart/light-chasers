@@ -97,7 +97,7 @@ var _tangle_route_cache: Dictionary = {}      # "<index>_<step>" -> told already
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
 	settings = settings.duplicate()
-	var keep := _keeps_last_cool()
+	var keep: bool = _keeps_last_cool() and not settings.has("recipe")   # a saved galaxy stays as it is
 	if keep and not settings.has("avoid_cool"):
 		settings["avoid_cool"] = FileAccess.get_file_as_string(LAST_COOL_FILE).strip_edges() if FileAccess.file_exists(LAST_COOL_FILE) else ""
 	data = Gen.generate(seed_value, settings, players)
@@ -460,6 +460,8 @@ func _pick_notice() -> void:
 
 func _build() -> void:
 	built = true
+	if "--map-hash" in OS.get_cmdline_user_args():   # LAN check: every machine built the same map
+		print("[galaxy] map %d" % hash(var_to_str([data.systems, data.lanes, data.wormholes])))
 	print("[galaxy] built %d systems, seed %d, %d teams: %s" % [data.systems.size(), data.seed, data.teams, ", ".join(data.systems.map(func(x): return str(x.type)))])
 	_pick_notice.call_deferred()
 	# Sky, ambient and fill lights come from the art (WorldArt.set_mood per

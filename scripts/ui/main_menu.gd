@@ -187,6 +187,7 @@ func _build_ui() -> void:
 	var opts := GridContainer.new()
 	opts.columns = 2
 	gx.add_child(opts)
+	_galaxy_row(opts)
 	var tl := Label.new()
 	tl.text = "Teams:"
 	opts.add_child(tl)
@@ -196,6 +197,7 @@ func _build_ui() -> void:
 	_teams.selected = clampi(int(Net.settings.get("teams", 2)) - 2, 0, 2)
 	_teams.item_selected.connect(func(i): Net.settings.teams = i + 2)
 	opts.add_child(_teams)
+	_show_teams()
 	var pl := Label.new()
 	pl.text = "Pirates:"
 	opts.add_child(pl)
@@ -328,6 +330,53 @@ func _build_ui() -> void:
 	row.add_child(host_btn)
 	net.add_child(row)
 	_refresh_fleet()
+
+
+## Which galaxy to play: a new random one, or one saved earlier (GalaxyLib).
+## The host's choice travels to everyone in Net.settings.recipe.
+var _galaxy_opt: OptionButton
+
+func _galaxy_row(opts: GridContainer) -> void:
+	var l := Label.new()
+	l.text = "Galaxy:"
+	opts.add_child(l)
+	_galaxy_opt = OptionButton.new()
+	_galaxy_opt.fit_to_longest_item = false
+	_galaxy_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_galaxy_opt.tooltip_text = "Random: a new galaxy every match.\nOr one you saved: the same systems and lanes every time. Friends who join get it from you."
+	_galaxy_opt.item_selected.connect(_pick_galaxy)
+	opts.add_child(_galaxy_opt)
+	_refresh_galaxies()
+
+
+func _refresh_galaxies() -> void:
+	_galaxy_opt.clear()
+	_galaxy_opt.add_item("Random")
+	var cur := str(Net.settings.get("recipe", {}).get("title", ""))
+	for t in GalaxyLib.names():
+		_galaxy_opt.add_item(t)
+		if t == cur:
+			_galaxy_opt.selected = _galaxy_opt.item_count - 1
+
+
+func _pick_galaxy(i: int) -> void:
+	Net.settings.erase("recipe")
+	if i > 0:
+		var got := GalaxyLib.load_named(_galaxy_opt.get_item_text(i))
+		if got[1] == "":
+			Net.settings.recipe = got[0]
+		else:
+			_status.text = "%s can't be played: %s." % [_galaxy_opt.get_item_text(i), got[1]]
+			_galaxy_opt.selected = 0
+	_show_teams()
+
+
+## A saved galaxy brings its number of teams.
+func _show_teams() -> void:
+	var saved: bool = Net.settings.has("recipe")
+	_teams.disabled = saved
+	_teams.selected = clampi(int(Net.settings.recipe.teams if saved else Net.settings.get("teams", 2)) - 2, 0, 2)
+	_teams.tooltip_text = "Set by the saved galaxy." if saved else ""
 
 
 ## Testing option (G 2026-12-16): choose which kinds of systems a galaxy
@@ -756,6 +805,7 @@ func _start_lab() -> void:
 	_set_mode("galaxy" if galaxy else "test")
 	if _lab_where.selected == 2:
 		Net.settings.lab_start = "tangle"
+		Net.settings.erase("recipe")   # a saved galaxy may have no tangled space
 	var names := DesignLib.names()
 	Net.settings.scenario = Scenarios.DUEL
 	Net.settings.swap = false
@@ -996,6 +1046,13 @@ func _handle_command_line() -> void:
 			_name_edit.text = a.trim_prefix("--name=")
 		elif a == "--galaxy":
 			Net.settings.mode = "galaxy"
+		elif a.begins_with("--galaxy-code=") or a.begins_with("--galaxy-file="):
+			# A saved galaxy: --galaxy-code=LCG1:... or --galaxy-file=TITLE
+			var got := GalaxyLib.from_code(a.trim_prefix("--galaxy-code=")) if a.begins_with("--galaxy-code=") else GalaxyLib.load_named(a.trim_prefix("--galaxy-file="))
+			if got[1] == "":
+				Net.settings.recipe = got[0]
+			else:
+				push_error("saved galaxy: " + got[1])
 		elif a == "--bring-own":
 			Net.bring_own = true
 		elif a == "--no-ff":

@@ -159,6 +159,11 @@ jobs:
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
+      - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
+        run: |
+          GEN_SEEDS=5 timeout 600 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
+          tools/galaxy_lan.sh godot
+
       - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
         run: |
           GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd

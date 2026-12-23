@@ -53,6 +53,8 @@ static func system_count(settings: Dictionary, players: int) -> int:
 
 
 static func team_count(settings: Dictionary) -> int:
+	if settings.get("recipe", {}).has("teams"):
+		return clampi(int(settings.recipe.teams), 2, 4)   # a saved galaxy brings its teams
 	return clampi(int(settings.get("teams", 2)), 2, 4)
 
 
@@ -69,7 +71,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var n := pins.size() if not pins.is_empty() else system_count(settings, players)
-	var teams := int(recipe.get("teams", team_count(settings)))
+	var teams := team_count(settings)
 	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": []}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
