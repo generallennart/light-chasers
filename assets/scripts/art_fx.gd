@@ -512,6 +512,8 @@ static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 		for node in meshes_node:
 			if is_instance_valid(node):
 				node.visible = false
+	if ship.get("_far_hull"):   # the plain far plating too, or an unharmed ship stands in its own fire
+		ship._far_hull.visible = false
 	# Chain reaction: parts cook off one after another.
 	var chain_time := clampf(0.25 + stakes * 1.6, 0.25, 4.5)
 	var pops := int(clampf(n * 0.3, 1, 24))
