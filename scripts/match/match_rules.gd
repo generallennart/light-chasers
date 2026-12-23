@@ -19,7 +19,7 @@ extends Node
 ##   - Pirates never touch a Core.
 ## Ships: no free starters (G). Every player starts in a ship; the base also
 ## holds spare ships (51% of the team's players, rounded). A dead player
-## respawns at a clone bay and takes a spare or joins a teammate.
+## respawns at a medbay and takes a spare or joins a teammate.
 ## A team is out with no ships and no bases left, or when its Core broke.
 ## Last team standing wins.
 
@@ -96,6 +96,8 @@ func _ready() -> void:
 		layer.layer = 5
 		add_child(layer)
 		layer.add_child(_hud)
+		if Net.settings.has("fly_here"):
+			_say_way_back(layer)
 	if not multiplayer.is_server():
 		_request_state.rpc_id(1)
 
@@ -229,11 +231,12 @@ func _spawn_teams() -> void:
 		var side := inward.cross(Vector3.UP).normalized()
 		var base_r: float = arena.ships[base_id].radius
 		var row := []
-		for k in per_team:
-			var d: String = STARTERS[k % STARTERS.size()]
+		var fly: bool = Net.settings.has("fly_here")   # the editor's test flight: your ship and nobody else
+		for k in per_team if not fly else (1 if t == 0 else 0):
+			var d: String = STARTERS[k % STARTERS.size()] if not fly else str(Net.settings.get("my_ship", STARTERS[0]))
 			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw, sys))
 		_lay_out(row, op, inward, side, base_r, 1.0)
-		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0))   # rough home help
+		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0)) if not fly else 0   # rough home help
 		var parked := []
 		for k in n_spare:
 			var d: String = STARTERS[(k + 1) % STARTERS.size()]
@@ -250,6 +253,9 @@ func _spawn_teams() -> void:
 ## Test lab "Where: start in <type>" (settings lab_start, CLI --lab-start=TYPE):
 ## team 0's flying ships start just inside a jump gate of that system.
 func _lab_start() -> void:
+	if Net.settings.has("fly_here"):
+		_fly_here()
+		return
 	var want := str(Net.settings.get("lab_start", ""))
 	if want == "":
 		return
@@ -271,6 +277,56 @@ func _lab_start() -> void:
 			k += 1
 		arena.log_event("lab_start", {"system": sy.name, "type": want, "ships": k})
 		return
+
+
+## Top middle, all flight long: this is a try, and Esc ends it.
+func _say_way_back(layer: CanvasLayer) -> void:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		var f := ThemeDB.fallback_font
+		var a := "TRYING %s" % str(galaxy.system(int(Net.settings.fly_here.sys)).name).to_upper() if Net.settings.has("fly_here") and galaxy.built else "TRYING YOUR SYSTEM"
+		var b := "back to the editor"
+		var wa := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var wb := f.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var w := wa + wb + 96.0
+		var x := (c.size.x - w) * 0.5
+		c.draw_rect(Rect2(x, 4, w, 30), Color(0.02, 0.035, 0.07, 0.85))
+		c.draw_string(f, Vector2(x + 12, 25), a, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("8ccbff"))
+		c.draw_rect(Rect2(x + wa + 28, 8, 42, 22), Color.WHITE, false, 1.5)
+		c.draw_string(f, Vector2(x + wa + 28, 25), "Esc", HORIZONTAL_ALIGNMENT_CENTER, 42, 15, Color.WHITE)
+		c.draw_string(f, Vector2(x + wa + 80, 25), b, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE))
+	layer.add_child(c)
+	c.resized.connect(c.queue_redraw)
+
+
+## The star system editor's FLY HERE: your ship at the spot you pointed at,
+## or just inside the system's first gate, looking at the star.
+func _fly_here() -> void:
+	var want: Dictionary = Net.settings.fly_here
+	var sy: Dictionary = galaxy.system(int(want.sys))
+	var at: Vector3
+	if want.get("at") != null:
+		at = Vector3(want.at[0], 0.0, want.at[1]) * Gen.radius_of(sy)
+		var clear := Gen.star_reach(sy) * 1.1 + 500.0
+		if at.length() < clear:
+			at = (at.normalized() if at.length() > 1.0 else Vector3.RIGHT) * clear
+		for p in sy.planets:
+			var off: Vector3 = at - Gen.planet_pos(p, 0.0)
+			if off.length() < float(p[1]) + 1500.0:
+				at = Gen.planet_pos(p, 0.0) + (off.normalized() if off.length() > 1.0 else Vector3.RIGHT) * (float(p[1]) + 1500.0)
+	else:
+		var gate: Vector3 = sy.jumps.values()[0] if not sy.jumps.is_empty() else Vector3(Gen.radius_of(sy) * 0.8, 0, 0)
+		at = gate - gate.normalized() * Galaxy.JUMP_ARRIVE_IN
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == 0 and not spares.has(id) and not MatchRules.is_base(s):
+			galaxy.place(s, sy.id, galaxy.to_world(sy.id, at))
+			s.look_at(s.global_position - at.normalized(), Vector3.UP)
+			s.velocity = Vector3.ZERO
+			arena.log_event("fly_here", {"system": sy.name})
+			return
 
 
 ## Puts a row of freshly spawned ships beside the Outpost (dir 1 in front,
@@ -614,7 +670,7 @@ func _shipless(c: Dictionary) -> bool:
 		return true
 	var sh = arena.ships.get(int(c.get("ship", 0)))
 	var wk = arena.ships.get(int(c.get("walk", 0)))
-	# Waking at the clone bay puts you on the Outpost: still shipless.
+	# Waking at the medbay puts you on the Outpost: still shipless.
 	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
 
 
@@ -1819,7 +1875,7 @@ func run_hangar_test() -> void:
 
 # --- Bench: --camp-bench=Design:N (a camped team's comeback) --------------------
 ## Team 0 is wiped, then an enemy group parks off its Outpost and stays\n## (Design:N[,Design:N][@metres][+hold], default 900 m; +hold keeps the
-## spare waiting 90 s, like a player still at the clone bay).
+## spare waiting 90 s, like a player still at the medbay).
 ## Prints every 20 s what team 0 gets out and how long it lives, for 8 minutes.
 ## Compare with --no-hangar (spares parked in the open, launched anywhere).
 ##   godot --headless --fixed-fps 20 --path . -- --offline --spectate --galaxy
@@ -4794,6 +4850,10 @@ func take_galaxy_shots(prefix: String) -> void:
 				_hud.shot_sys = int(sy.id)
 			break
 		await get_tree().create_timer(5.0).timeout
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-jet="):
+			_shot_jet(a.trim_prefix("--shot-jet=").split_floats(","))
+			await get_tree().create_timer(5.0).timeout
 	var look := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-centre="):
@@ -4994,3 +5054,40 @@ func _shot_belt(view: String) -> void:
 			_hud.shot_sys = int(sy.id)
 		break
 	await get_tree().create_timer(5.0).timeout
+
+
+## Look check: --shot-jet=FRAC,DIST rides DIST metres ahead of the first
+## microquasar's sweeping jet, at FRAC of the system radius, nose on the jet.
+## --shot-jet=FRAC,MISS,SECS stands still instead: the jet passes MISS metres
+## off in SECS seconds (clips).
+func _shot_jet(v: PackedFloat64Array) -> void:
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	for sy in galaxy.data.systems:
+		if s == null or not sy.homes.is_empty() or sy.type != "microquasar":
+			continue
+		var R := GalaxyGen.radius_of(sy)
+		if v.size() > 2:
+			var hit: Vector3 = PhenomenaArt.jet_dir_at(sy, clock + v[2], v[0]) * R * v[0]
+			var from: Vector3 = PhenomenaArt.jet_dir_at(sy, clock + v[2] - 1.0, v[0]) * R * v[0]
+			var off := (hit - from).cross(hit).normalized()
+			galaxy.place(s, sy.id, sy.offset + hit + off * v[1])
+			s.look_at(sy.offset + from - off * v[1], Vector3.UP)
+			s.velocity = Vector3.ZERO
+			s.set_meta("shot_hold", s.global_position)
+			return
+		var hold := func():
+			if not is_instance_valid(s):
+				return
+			var at: Vector3 = PhenomenaArt.jet_dir_at(sy, clock, v[0]) * R * v[0]
+			var next: Vector3 = PhenomenaArt.jet_dir_at(sy, clock + 0.2, v[0]) * R * v[0]
+			var p: Vector3 = sy.offset + at + (next - at).normalized() * v[1]
+			s.set_meta("shot_hold", p)
+			s.global_position = p
+			s.look_at(sy.offset + at + at.normalized() * v[1] * 0.35, Vector3.UP)
+			s.velocity = Vector3.ZERO
+		galaxy.place(s, sy.id, sy.offset + PhenomenaArt.jet_dir_at(sy, clock, v[0]) * R * v[0])
+		hold.call()
+		get_tree().physics_frame.connect(hold)
+		print("[shot] jet of %s: R %.0f m, sweeps %.0f m/s here" % [sy.name, R, R * v[0] * sin(Phenomena.JET_CONE) * TAU / Phenomena.JET_PERIOD])
+		return
