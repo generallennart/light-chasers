@@ -1770,10 +1770,10 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 			# A crowded set of homes where no try reached the cover: roll the
 			# whole region again (other kind, shape and numbers). From the 5th
 			# on also tries that look too thin at first.
-			if float(built.info.get("cover", 0.0)) >= 0.385:   # the fill adds up to ~0.1, in a small home sometimes nothing
+			if _home_rank(built) >= HOME_COVER_BUILT:
 				break
 			var b2 := _home_build(s, hubs, reach, hash([seed, "again", again]), 180, again < 4)
-			if not b2.lanes.is_empty() and float(b2.info.get("cover", 0.0)) > float(built.info.get("cover", 0.0)):
+			if not b2.lanes.is_empty() and _home_rank(b2) > _home_rank(built):
 				built = b2
 		_home_template[tkey] = built
 		if _home_template.size() > 16:
@@ -1805,6 +1805,15 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 		print("HOME %s after fill cover %.2f detour %.3f build %s" % [name, float(s.lane.cover), _home_detour(s, own_gates, Basis()), str(tp.info.get("detours", []))])
 		var _ls: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
 		print("HOMEL %s n %d %s" % [name, _ls.size(), " ".join(_ls.map(func(f): return "%.2f@%.2f/%.2f" % [f.radius / radius_of(s), Vector2(f.pos.x, f.pos.z).length() / radius_of(s), atan2(f.pos.z, f.pos.x)]))])
+
+
+const HOME_COVER_BUILT := 0.385   # enough before the fill, which adds up to ~0.1, in a small home sometimes nothing
+
+
+## How good a built home region is: enough cover, then a way out that is easy to follow.
+static func _home_rank(built: Dictionary) -> float:
+	var enough := minf(float(built.info.get("cover", 0.0)), HOME_COVER_BUILT)
+	return enough - (0.03 if int(built.info.get("turns", 0)) > HOME_CORNERS + 2 else 0.0)
 
 
 static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tries := 180, strict := true) -> Dictionary:
@@ -1995,7 +2004,9 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "turns": turns, "lo": lo / R}}
 		if passed > 0:
 			since += 1
-		if score >= 0.0 or since > HOME_CORNER_TRIES:
+		# 8 turns and more fail the check: look on longer than for a mere 6 or 7
+		# (then _home_region rolls the whole region again).
+		if score >= 0.0 or since > HOME_CORNER_TRIES * (1 if int(best.info.turns) <= HOME_CORNERS + 2 else 3):
 			break
 	if best.is_empty():
 		return {"lanes": {}, "info": {}}
@@ -2841,7 +2852,9 @@ static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: f
 	var feats0: Array = s.features.duplicate()
 	var best_score := -1.0
 	var best_state: Array = []
-	for t in FILL_TRIES:
+	for t in FILL_TRIES * 3:
+		if t >= FILL_TRIES and best_state and float(best_state[3].cover) >= FILL_COVER_MIN:
+			break   # only a fill that is still too thin gets the extra tries
 		s.features = feats0.duplicate()
 		_fill_try(s, gates, hubs, reach, rng)
 		var sc := _fill_score(s, gates, reach)

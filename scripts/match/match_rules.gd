@@ -3119,8 +3119,8 @@ static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Arr
 			return "%s leaves the map" % names[i][0]
 		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
 			return "%s lies on a gate, the YOU mark or a beam" % names[i][0]
-		if off_belts and float(names[i][2]) > 0.0:
-			return "%s lies on a belt" % names[i][0]
+		if off_belts and float(names[i][2]) > 1.0:   # (placing allows a quarter px²)
+			return "%s lies on a belt (%d of %d px²)" % [names[i][0], roundi(names[i][2]), roundi((names[i][1] as Rect2).get_area())]
 		for j in i:
 			if (names[i][1] as Rect2).intersects(names[j][1]):
 				return "%s lies on %s" % [names[i][0], names[j][0]]
