@@ -2958,7 +2958,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 				dps = maxf(dps, ShipSystems.array_dps(ship, i))
 		var st := Keybinds.fmt("OVERHEATED: hold {fix} at the array") if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
 		out.append("BEAM ARRAY %d/s  heat %d%%  %s" % [roundi(dps), roundi(ship.array_heat), st])
-	if not ship.hacks.is_empty():
+	if not ship.hacks.is_empty() and Clarity.bar_h <= 0.0:   # else the ship bar's row says it
 		var names := []
 		for k in ship.hacks:
 			names.append("%s%s" % [Clarity.part_name(ship.types[ship.hacks[k][3]]).to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])

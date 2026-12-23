@@ -71,11 +71,50 @@ static func ion(s: Node, i: int, secs: float, emp := false) -> void:
 ## Whole seconds until part i comes back by itself; 0 = not switched off by a
 ## hit. Every peer. The one source for every OFF on the HUD.
 static func off_secs(s: Node, i: int) -> int:
-	return ceili(s.ion_t[i] - 0.05) if i < s.ion_t.size() and s.hp[i] > 0.0 and s.ion_t[i] > 0.05 else 0
+	if s.hp[i] <= 0.0:
+		return 0
+	return maxi(_ion_secs(s, i), _hack_secs(s, i))
 
 
-## What switched it off, for its own crew: "ION" or "EMP".
+static func _ion_secs(s: Node, i: int) -> int:
+	return maxi(0, ceili(s.ion_t[i] - 0.05)) if i < s.ion_t.size() else 0
+
+
+static func _hack_secs(s: Node, i: int) -> int:
+	var most := 0.0
+	for k in s.hacks:
+		if i in s.hacks[k][5]:
+			most = maxf(most, s.hacks[k][6])
+	return maxi(0, ceili(most - 0.05))
+
+
+## A probe sits on it: off now or not, it can be switched off again until
+## somebody tears the probe off.
+static func probed(s: Node, i: int) -> bool:
+	return s.hacks.keys().any(func(k): return i in s.hacks[k][5])
+
+
+## Where ship s has a probe on an enemy: [enemy, part, seconds it is off, parts it reaches] or [].
+static func probe_out(s: Node, arena: Node) -> Array:
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == s.team or not o.alive:
+			continue
+		for k in o.hacks:
+			if o.hacks[k][4] == s.ship_id:
+				return [o, o.hacks[k][3], _hack_secs(o, o.hacks[k][3]), o.hacks[k][5].size()]
+	return []
+
+
+## The state's word: HACKED needs hands (tear the probe off), OFF ends by itself.
+static func off_word(s: Node, i: int) -> String:
+	return "HACKED" if off_cause(s, i) == "HACK" else "OFF"
+
+
+## What switched it off, for its own crew: "ION", "EMP" or "HACK", whichever lasts longer.
 static func off_cause(s: Node, i: int) -> String:
+	if _hack_secs(s, i) > _ion_secs(s, i):
+		return "HACK"
 	return "EMP" if i < s.ion_emp.size() and s.ion_emp[i] == 1 else "ION"
 
 
@@ -540,6 +579,9 @@ static func crew_work(s: Node, local: Vector3, delta: float) -> bool:
 			var h: Dictionary = s.hacks.duplicate()
 			h[k][1] += delta / Defs.HACK_TIME
 			if h[k][1] >= 1.0:
+				var by = Gunnery.arena.ships.get(h[k][4]) if Gunnery.arena else null
+				if by != null:
+					_label(Gunnery.arena, s.global_transform * s.cell_pos(h[k][3]), "PROBE TORN OFF", {"owner": by.ship_id, "team": by.team, "seat": "helm"})
 				h.erase(k)
 			s.hacks = h
 			return true
@@ -1970,8 +2012,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			# Shown to the shooter's side and to the ship it happened to.
 			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
-				# A stopped bomb is good news for one side: no shooter's colour.
-				var col: Color = Color.WHITE if data[1] == "BOMB STOPPED" else arena.shot_color(rel, data[3])
+				# A stopped bomb, a torn off probe: good news for one side, no shooter's colour.
+				var col: Color = Color.WHITE if data[1] in ["BOMB STOPPED", "PROBE TORN OFF"] else arena.shot_color(rel, data[3])
 				var hw = arena.controller.hit_words if arena.controller else null
 				if hw and not Clarity.walking:
 					hw.add(data[0], data[1], col)   # beside the ship, never on it

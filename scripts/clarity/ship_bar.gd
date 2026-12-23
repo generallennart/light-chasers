@@ -288,15 +288,17 @@ func _collect() -> void:
 			g.gone += 1
 		elif frac <= 0.0:
 			g.broken += 1
-		elif not s.is_online(i):
+		elif not foreign and ShipSystems.probed(s, i):
+			g["probes"] = int(g.get("probes", 0)) + 1
+		if not gone and frac > 0.0 and not s.is_online(i):
 			g.off += 1
 			var why := _why_off(i)
 			if why in ["OFF", "HACKED"]:
 				g.zap += 1
-				g.why = why
-				if ShipSystems.off_secs(s, i) > g.off_s:
+				if ShipSystems.off_secs(s, i) >= g.off_s:
+					g.why = why
 					g.off_s = ShipSystems.off_secs(s, i)
-					g.off_by = "" if foreign else ShipSystems.off_cause(s, i)
+					g.off_by = "" if foreign or why == "HACKED" else ShipSystems.off_cause(s, i)
 			elif g.zap == 0:
 				g.why = why
 		if not foreign and not gone and SupplyBars.has_api():
@@ -477,7 +479,7 @@ func _state(g: Dictionary) -> int:
 		return 4
 	if g.breaches > 0:
 		return 3
-	if g.broken > 0 or g.gone > 0 or g.low == 2 or g.get("hot", false):
+	if g.broken > 0 or g.gone > 0 or g.low == 2 or g.get("hot", false) or int(g.get("probes", 0)) > 0:
 		return 2
 	if float(g.get("air", 100.0)) < 5.0:
 		return 2
@@ -528,10 +530,8 @@ static func off_plate(k: int, n: int, secs: int, by: String) -> String:
 
 ## Why a working part is switched off, in a word or two.
 func _why_off(i: int) -> String:
-	if i < _ship.ion_t.size() and _ship.ion_t[i] > 0.0:
-		return "OFF"
-	if not _ship.hacks.is_empty() and ShipSystems.hacked(_ship, i):
-		return "HACKED"
+	if ShipSystems.disabled(_ship, i):
+		return ShipSystems.off_word(_ship, i)
 	# A pilot flies; a gun has a gunner and a shield nobody (vision, 23 Dec):
 	# only the pilot's own station is short of a pilot. Why a crewless ship's
 	# other rooms stand still is on the pointing plate.
@@ -565,6 +565,8 @@ func _trouble_word(g: Dictionary) -> String:
 		return g.why
 	if g.zap > 0:
 		return g.why   # one of several: the row adds how many
+	if int(g.get("probes", 0)) > 0:
+		return "PROBE"   # it works now, and goes off again until somebody tears it off
 	if g.low == 1:
 		# LOW what (vision r12): the same noun as the NO ... word.
 		for p in g.supply:
@@ -1073,6 +1075,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = "BROKEN" if g.broken == n else "%d of %d BROKEN" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
 			word = "%d of %d LOST" % [g.gone, n]
+		elif word == "PROBE":
+			word = Keybinds.fmt("PROBE: hold {fix}")
 		elif word in ["OFF", "HACKED"]:
 			word = off_row(word, g.zap, n, g.off_s, g.off_by)
 		var wc := Color.WHITE if st >= 3 else WARN
@@ -1320,6 +1324,8 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
 	if g.broken > 0:
 		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if int(g.get("probes", 0)) > 0:
+		out.append(["ENEMY PROBE on it: go there, hold %s to tear it off" % fix, WARN])
 	if g.get("hot", false):
 		out.append(["OVERHEATED: go to the beam array, hold %s for %d s" % [fix, ceili(_ship.array_heat / Defs.ARRAY_VENT_RATE)], WARN])
 	if int(g.get("sun", 0)) > 0:
@@ -1331,10 +1337,11 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append(["SUN HEAT: arc at %d %%, %s" % [spct, ["", "holding", "failing", "last charge"][g.sun]],
 				Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
 	if g.off > 0:
-		var cure: String = {"HACKED": "hacked, it comes back by itself",
-			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if g.why != "HACKED" and not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
+		var cure: String = {"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
 		var rest: int = g.off - (g.zap if g.off_s > 0 else 0)
-		if g.off_s > 0:
+		if g.off_s > 0 and g.why == "HACKED":
+			out.append(["%sHACKED for %d s, again and again until the probe is off" % ["%d of %d " % [g.zap, n] if n > 1 else "", g.off_s], WARN])
+		elif g.off_s > 0:
 			out.append([off_plate(g.zap, n, g.off_s, g.off_by), WARN])
 		if rest > 0:
 			out.append([("%d switched off: %s" % [rest, cure]) if n > 1 else "Switched off: %s" % cure, Color(0.8, 0.82, 0.88)])

@@ -68,12 +68,14 @@ func _process(delta: float) -> void:
 ## detonate") sits where every other ship has its weapons (vision 19 Dec).
 var shows := false
 var head_now := ""   # guard: the line over the bar
+var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
 
 
 func _draw() -> void:
 	shows = false
 	head_now = ""
+	tiles_now.clear()
 	note_rect = Rect2()
 	var ship := _ship()
 	if ship == null:
@@ -108,6 +110,9 @@ func _draw() -> void:
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
+	# A probe of yours sits on an enemy: the launcher's click now switches that
+	# part off instead of throwing another one.
+	var probe := ShipSystems.probe_out(ship, arena)
 	# Halberds: what the shield in the line of fire will do to the cut.
 	var cuts := {}
 	for g in guns:
@@ -201,15 +206,21 @@ func _draw() -> void:
 		var nm: String = full_nm
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
 		if offs.has(g):
-			tail = "  OFF %d s" % offs[g]
+			tail = "  %s %d s" % [ShipSystems.off_word(ship, g), offs[g]]
 		elif hot.has(g):
 			tail = "  OVERHEATED" if ship.array_locked else ("  HEAT" if guns.size() == 1 or not ship.array_on else "  HEAT, %d s left" % ceili(ShipSystems.array_secs(ship, g)))
+		elif probe.size() > 0 and Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon].get("effect", "") == "hack" and alive:
+			tail = "  " + probe_words(probe, on and c >= 1.0)
 		elif cuts.has(g) and guns.size() > 1:
 			tail = "  " + ShipSystems.halberd_word(cuts[g])
-		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, full_nm, Defs.family(ship.types[g]).to_upper()]:
+		var short := ""   # a narrow tile: the target window names the part
+		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
+			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
+		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break
+		tiles_now[g] = nm
 		# The name reads at every charge level (vision r13: "CHEAP CANN" on
 		# the fill, "ON" dark on dark): dark on the full pale tile, else
 		# white with a dark edge that holds on the fill and on the empty part.
@@ -357,7 +368,7 @@ func _draw() -> void:
 		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
 	elif note == "" and ship.offline_summary() != "":
 		note = ship.offline_note(seat)
-		if head.begins_with("OFF BY ") and note.begins_with("OFF ") and not note.contains(" need"):
+		if (head.begins_with("OFF BY ") or head.begins_with("HACKED")) and (note.begins_with("OFF ") or note.begins_with("HACKED")) and not note.contains(" need"):
 			note = ""   # the head has said it
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
@@ -401,6 +412,14 @@ func _heat(r: Rect2, f: float, last: bool) -> void:
 		draw_rect(r.grow(1.0), Color(READY, 0.35 + 0.65 * absf(sin(_pulse_t * PI * 1.5))), false, 3.0)
 
 
+## The launcher's tile once its probe has landed.
+static func probe_words(probe: Array, ready: bool) -> String:
+	var part := Clarity.part_name(probe[0].types[probe[1]]).to_upper() + (" +%d" % (probe[3] - 1) if probe[3] > 1 else "")
+	if probe[2] > 0:
+		return "HACKING %s %d s" % [part, probe[2]]
+	return ("CLICK: HACK %s" if ready else "PROBE ON %s") % part
+
+
 ## The line over a beam array's tile.
 static func array_head(ship: Node, g: int, ready: bool) -> String:
 	if ship.array_locked:
@@ -418,6 +437,8 @@ static func array_head(ship: Node, g: int, ready: bool) -> String:
 ## The one line about it at a gun; the tiles say which gun and how long. The
 ## same hit stood here four times (vision, 23 Dec).
 static func off_head(n: int, by: String) -> String:
+	if by == "HACK":
+		return Keybinds.fmt("HACKED: hold {fix} at the probe")
 	return "OFF BY %s, back by %s" % [by, "itself" if n == 1 else "themselves"]
 
 

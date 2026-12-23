@@ -1,7 +1,7 @@
 extends Node
 ## What the HUD promises about the second weapon wave is what then happens
 ## (vision, 23 Dec: "tell the player before the click"). Needs a display (xvfb):
-##   --offline --scenario=1 --test-mode --no-loading --my-ship=Prism|Halberdier --enemy-ship=Vanguard --wave2-guard[=DIR]
+##   --offline --scenario=1 --test-mode --no-loading --my-ship=Prism|Halberdier|Hacker --enemy-ship=Vanguard --wave2-guard[=DIR]
 ## Three window sizes.
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]
@@ -21,7 +21,7 @@ func _ready() -> void:
 	foe = arena.ships.get(arena._nearest_enemy(me.team, me.global_position))
 	for s in [me, foe]:
 		s.set_meta("tutorial_safe", true)
-	arena.request_seat(me.ship_id, "gun1")
+	arena.request_seat(me.ship_id, "helm" if "probe" in me.types else "gun1")
 	await get_tree().create_timer(0.4).timeout
 	me.target_id = foe.ship_id
 	var bad := ""
@@ -31,6 +31,8 @@ func _ready() -> void:
 		await _frames(4)
 		if "aperture" in me.types:
 			bad = await _array(size)
+		elif "probe" in me.types:
+			bad = await _hack(size)
 		else:
 			bad = await _halberd(size)
 		if bad != "":
@@ -142,6 +144,50 @@ func _halberd(size: Vector2i) -> String:
 			return "after the shot the plate says %s" % said
 		_snap("halberd_%d_after" % e[0], size)
 		await get_tree().create_timer(1.0).timeout
+	return ""
+
+
+func _hack(size: Vector2i) -> String:
+	var g: int = me.types.find("probe")
+	for s in [me, foe]:
+		s.hacks = {}
+	var th: int = foe.types.find("thruster")
+	ShipSystems.hack(arena, foe, th, {"weapon": "probe", "owner": me.ship_id, "team": me.team, "seat": "helm"})
+	th = foe.hacks.keys()[0]
+	var part := Clarity.part_name(foe.types[th]).to_upper()
+	await _frames(20)
+	_snap("hack_on", size)
+	if not OffMarks.status(foe).begins_with(part + " HACKED ") or not str(ctl._volley_bar.tiles_now.get(g, "")).contains("HACK"):
+		return "part off: the window says '%s', the tile '%s'" % [OffMarks.status(foe), ctl._volley_bar.tiles_now.get(g)]
+	foe.hacks[th][6] = 0.0
+	me.cooldown[g] = 0.0
+	await _frames(20)
+	_snap("hack_ready", size)
+	if OffMarks.status(foe) != "" or not str(ctl._volley_bar.tiles_now.get(g, "")).contains("CLICK: HACK"):
+		return "between pulses: the window says '%s', the tile '%s'" % [OffMarks.status(foe), ctl._volley_bar.tiles_now.get(g)]
+	if not ShipSystems.hack_pulse(me, arena) or foe.is_online(th):
+		return "the promised click does not switch it off"
+	# The same done to you.
+	ShipSystems.hack(arena, me, me.types.find("thruster"), {"weapon": "probe", "owner": foe.ship_id, "team": foe.team, "seat": "helm"})
+	th = me.hacks.keys()[0]
+	await _frames(20)
+	_snap("hacked_me", size)
+	var row: Array = ctl.ship_bar._sys.filter(func(r): return th in r.parts)
+	if row.is_empty() or row[0].word != "HACKED" or row[0].off_s < 4:
+		return "your row reads %s" % [row.map(func(r): return [r.name, r.word, r.off_s])]
+	me.hacks[th][6] = 0.0
+	await _frames(20)
+	_snap("probe_on_me", size)
+	row = ctl.ship_bar._sys.filter(func(r): return th in r.parts)
+	if row.is_empty() or row[0].word != "PROBE":
+		return "a probe between pulses, your row reads %s" % [row.map(func(r): return [r.name, r.word])]
+	ctl.hit_words._rows.clear()
+	for k in 200:
+		ShipSystems.crew_work(me, ShipInterior.tile_center(me.hacks[th][0]) if me.hacks.has(th) else Vector3.ZERO, 1.0 / 60.0)
+	await _frames(3)
+	if not me.hacks.is_empty() or not str(ctl.hit_words._rows).contains("PROBE TORN OFF"):
+		return "torn off, and the plate says %s" % ctl.hit_words._rows
+	_snap("torn_off", size)
 	return ""
 
 

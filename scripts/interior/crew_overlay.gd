@@ -189,6 +189,10 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			var ap = _anchor(s, cam, i, 1.95) if s.types[i] == "aperture" and s.hp[i] > 0.0 else null
 			if ap != null:
 				_label(Vector2(ap.x, ap.y - 14.0), Keybinds.fmt("OVERHEATED: hold {fix}"), 16, WANT, 4)
+	for k in s.hacks:
+		var hp3 = _anchor(s, cam, s.hacks[k][3], 1.95)
+		if hp3 != null:
+			_label(Vector2(hp3.x, hp3.y - 14.0), Keybinds.fmt("ENEMY PROBE: hold {fix}"), 16, WANT, 4)
 	for i in s.types.size():
 		var t: String = s.types[i]
 		var fam := Defs.family(t)
