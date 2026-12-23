@@ -5204,8 +5204,20 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 		work(s.ship_id, -1, 1.0 / 60.0)
 	if absf(float(s.door_work.get(k, [0, false])[0]) - 50.0) > 3.0 or not s.door_work[k][1]:
 		fails.append("lock: after 5 of 10 s its damage reads %s" % [s.door_work.get(k)])
-	# Nobody mends it or locks it anew while he is at it.
+	# His chip says what the line over his head says.
+	var says := func(from: Vector3, part: int) -> String:
+		controller._walk_pos = from
+		controller.bot_keys[Keybinds.key("fix")] = true
+		var act: Dictionary = controller._crew_action(s, part, 0.0)
+		controller.bot_keys.erase(Keybinds.key("fix"))
+		return preload("res://scripts/clarity/ship_bar.gd").job_word(act.get("kind", ""), act.get("label", ""))
+	var off := Vector3(900, 0, 900)   # no door in reach
+	var words := [says.call(at, -1), says.call(off, 0)]
 	s.team = mine
+	words.append(says.call(off, 0))
+	if words != ["BREAKING A DOOR", "SABOTAGING", "REPAIRING"]:
+		fails.append("lock: the chips say %s" % [words])
+	# Nobody mends it or locks it anew while he is at it.
 	work(s.ship_id, -1, 0.1)
 	if float(_door_hurt.get([s.ship_id, k], 0.0)) < 0.49:
 		fails.append("lock: mended while a boarder breaks it")

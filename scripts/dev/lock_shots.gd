@@ -93,4 +93,24 @@ func _go() -> void:
 			await _wait(7.0)
 			_press("fix", false)
 			await _still("boarder_5_broken")
+			await _sabotage(s)
 	get_tree().quit(0)
+
+
+## The boarder at a machine: the chip names the same work as the line.
+func _sabotage(s: Node) -> void:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) != "shield":
+			continue
+		for t: Vector3i in ShipInterior.tiles(s):
+			var at: Vector3 = ShipInterior.tile_center(t)
+			if ShipInterior.can_stand(s, at) and ShipInterior.nearest_door(s, at, 1.6).is_empty() and i in ShipInterior.tiles(s)[t]:
+				arena._put_on_foot(1, s.ship_id, at)
+				arena._sync_crew.rpc(arena.crew)
+				await _wait(2.0)
+				_press("fix", true)
+				await _wait(1.5)
+				await _still("boarder_6_sabotage")
+				_press("fix", false)
+				return
+	print("[lock] no machine to sabotage")

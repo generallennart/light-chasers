@@ -55,7 +55,7 @@ var controller: Node
 var _ship: Node
 var _sys: Array = []      # [{key, name, icon, parts, pips, state, by, you, fires, breaches, lines}]
 var _bots: Array = []     # bots at seats (compact chips, or one BOTS n chip)
-const JOB_WORD := {"breach": "SEALING", "repair": "REPAIRING", "fix": "REPAIRING", "fire": "FIRE"}
+const JOB_WORD := {"breach": "SEALING", "fix": "REPAIRING", "fire": "FIRE"}
 var _crew: Array = []     # [{peer, name, you, hp, where, tile, job, kind, bot, foe, seat}]
 var _rects: Array = []    # [[Rect2 (unscaled), "sys"|"crew", index]]
 var _hover_kind := ""
@@ -1256,7 +1256,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var lc := Color(0.75, 0.86, 1.0)
 	if e.job != "" and e.seat == "":
 		# R jobs say one short word (vision: nothing cut at 1280x720).
-		var word: String = JOB_WORD.get(e.kind, e.job.to_lower())
+		var word: String = job_word(e.kind, e.job, e.job.to_lower())
 		low = "%s · %s" % [where, word]
 		# Never an ellipsis ("COCKPIT · carryin…"): when both do not fit,
 		# your own chip keeps the job (the top line says where you are),
@@ -1277,6 +1277,16 @@ func _cross(c: Vector2, k: float) -> void:
 		draw_line(c - d, c + d, Color.WHITE, 2.0)
 
 
+## A chip's word for work held with R: the verb of the line over the head
+## itself (REPAIRING, BUILDING, MENDING, SABOTAGING), so both always say the
+## same. `other` = what it says for work without a word.
+static func job_word(kind: String, label: String, other := "") -> String:
+	if kind == "repair":
+		var verb := label.get_slice(" ", 0)
+		return "BREAKING A DOOR" if verb == "BREAKING" else verb
+	return JOB_WORD.get(kind, other)
+
+
 ## One line: name left, place right, health as a thin bar under both.
 func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var f := ThemeDB.fallback_font
@@ -1291,7 +1301,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if hot:
 		draw_rect(r.grow(1.0), PALE, false, 2.0)
 	var where: String = (str(e.where) if e.where != "" else "ABOARD").replace("COMMAND DECK", "COMMAND")
-	var word: String = JOB_WORD.get(e.kind, "") if e.seat == "" else ""
+	var word: String = job_word(e.kind, e.job) if e.seat == "" else ""
 	var end := r.end.x - 5.0
 	if e.get("stuck", false):
 		_cross(Vector2(end - 4.0, r.position.y + 8.5), 3.0)
