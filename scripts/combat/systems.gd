@@ -125,7 +125,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		if s.stun[seat] <= 0.0:
 			s.stun.erase(seat)
 	_step_hacks(s, delta, arena)
-	_step_repair_drones(s, delta, arena)
+	BayDrones.step(arena, s, delta)
 	_step_jump(s, delta, arena)
 	_step_detonate(s, arena)
 	_step_tractor(s, delta, arena)
@@ -164,40 +164,6 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
 			return true
 	return false
-
-
-## Repair drone bay (placeholder until real drones): while on, its drone puts
-## out a fire, seals a breach or mends the most damaged part.
-static func _step_repair_drones(s: Node, delta: float, arena: Node) -> void:
-	var n := 0
-	for i in s.types.size():
-		if Defs.MODULES[s.types[i]].get("repair_drone", false) and s.hp[i] > 0.0 and s.is_online(i):
-			n += 1
-	if n == 0:
-		return
-	var rate := delta * n
-	if not s.fires.is_empty():
-		var t = s.fires.keys()[0]
-		Hazards._set_fire(s, t, s.fires[t] - rate / Hazards.EXTINGUISH_TIME_TOOL * Defs.DRONE_WORK_MULT)
-		return
-	if not s.breaches.is_empty():
-		var b: Dictionary = s.breaches.duplicate()
-		var t2 = b.keys()[0]
-		b[t2] += rate / Hazards.PATCH_TIME * Defs.DRONE_WORK_MULT
-		if b[t2] >= 1.0:
-			b.erase(t2)
-		s.breaches = b
-		return
-	var worst := -1
-	var worst_f := 1.0
-	for i in s.types.size():
-		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
-			var f: float = s.hp[i] / s.max_hp[i]
-			if f < worst_f:
-				worst_f = f
-				worst = i
-	if worst >= 0:
-		s.heal_module(worst, Defs.DRONE_REPAIR * rate)
 
 
 ## Should this projectile meet shield arcs at all, and how strong must they be?

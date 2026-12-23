@@ -153,12 +153,14 @@ func _drones(s: Node, cam: Camera3D) -> void:
 	var col: Color = team_mark_col(s.team)
 	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
 	var seen := false
-	for m in s.interior._machines:
-		if m == null:
-			continue
-		if not m.get("drone_live", false) or m.get("drone") == null:
-			continue
-		var at := Interior.tile_center(Interior.seat_tile(s, str(m.seat)))
+	# Those at a station, then those out of a bay that walk (BayDrones).
+	var all: Array = s.interior._machines.filter(func(m): return m != null and m.get("drone_live", false) and m.get("drone") != null)
+	var figs: Dictionary = s.interior.get_meta("bay_figs", {})
+	for i in figs:
+		if s.house_drones.has(i) and is_instance_valid(figs[i]):
+			all.append({"seat": "bay%d" % i, "drone": figs[i], "at": s.house_drones[i].at})
+	for m in all:
+		var at: Vector3 = m.at if m.has("at") else Interior.tile_center(Interior.seat_tile(s, str(m.seat)))
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
 			continue
 		seen = true

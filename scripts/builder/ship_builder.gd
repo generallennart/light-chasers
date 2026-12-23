@@ -34,7 +34,7 @@ const CATEGORIES := [
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "hook", "tractor"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
-	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
+	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
@@ -60,7 +60,7 @@ const BEST_FOR := {
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts fires", "breachbomb": "tears breaches",
 	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "goes off with a bang", "ram": "ramming",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
-	"hatch": "a way on and off", "drones": "repairs by itself", "scanner": "sees farther", "deep_scanner": "sees much farther",
+	"hatch": "a way on and off", "drones": "a drone that repairs", "drones_watch": "a drone against boarders", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
 	"refinery": "refines cargo", "dock": "rearm and repair", "yard": "prints ships",
 }
@@ -211,7 +211,8 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"probe2": "Armoured hacking probe: reaches the 3 parts nearest where it sticks.",
 	"ward": "Stops one fire or breach bomb every 12 s.",
-	"drones": "Repair drones: put out fires, seal breaches, mend parts while switched on.",
+	"drones": "A battery starts one drone: it walks to fires, breaches and broken parts, half as fast as a person.",
+	"drones_watch": "A battery starts one drone: it walks to boarders and shoots them.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
 	"yard": "Prints ships.",

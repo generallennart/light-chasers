@@ -1967,7 +1967,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_t = 0.0
 			_hold_t += delta
 			var what: String = Interior.part_name(ship.types[use.module])
-			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR"}.get(use.do, "USING")
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR", "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	_hold_key = ""
@@ -2075,7 +2075,17 @@ func _fire_pistol() -> void:
 				if d2 > best_dot and Interior.line_of_sight(ws, _walk_pos, seat_at):
 					best_dot = d2
 					drone = str(m.get("seat", ""))
-	if drone != "":
+	var bay := -1
+	if ws != null and ws.team != me.get("team", -1):
+		for i: int in ws.house_drones:
+			var at: Vector3 = ws.house_drones[i].at
+			var d3: float = (ws.interior.global_transform * at - _camera.global_position).normalized().dot(fwd)
+			if d3 > best_dot and Interior.line_of_sight(ws, _walk_pos, at):
+				best_dot = d3
+				bay = i
+	if bay >= 0:
+		_call("shoot_bay_drone", [ws.ship_id, bay])
+	elif drone != "":
 		_call("shoot_drone", [ws.ship_id, drone])
 	elif best != 0:
 		_call("shoot_crew", [best])

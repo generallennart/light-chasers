@@ -80,6 +80,8 @@ func _ready() -> void:
 	Gunnery.arena = self
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-")):
+		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones", "drones_watch"])
 	Smooth.enable(self, not "--no-smooth" in OS.get_cmdline_user_args())
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--motion-log")):
 		var ml: Node = load("res://scripts/dev/motion_log.gd").new()
@@ -308,6 +310,11 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/race_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-shots=")):
+		var dr: Node = load("res://scripts/dev/drone_shots.gd").new()
+		dr.arena = self
+		dr.name = "DroneShots"
+		add_child(dr)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--lock-shots=")):
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
@@ -1145,6 +1152,8 @@ func capture_block(s: Node, team: int) -> String:
 		return "ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(s)
 	if _bots_allowed(s.team, s):
 		return "Not yet: hold on, its crew is leaving"   # same tick as the wipe
+	if BayDrones.guards(s) > 0:
+		return "ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(s)
 	return ""
 
 
@@ -1232,6 +1241,58 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 		drone_down(s, seat, peer)
 
 
+## Click (pistol) at a drone out of a bay (BayDrones) in reach.
+@rpc("any_peer", "reliable")
+func shoot_bay_drone(ship_id: int, bay: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	var s = ships.get(ship_id)
+	if c == null or s == null or c.walk != ship_id or s.team == c.team or not avatar_pos.has(peer) \
+			or c.get("dead", 0.0) > 0.0 or not s.house_drones.has(bay) or _time < _pistol_cd.get(peer, 0.0):
+		return
+	var me: Vector3 = avatar_pos[peer][1]
+	var at: Vector3 = s.house_drones[bay].at
+	if me.distance_to(at) > Defs.PISTOL_RANGE or not Interior.line_of_sight(s, me, at):
+		return
+	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
+	_hand_shot_fx.rpc(ship_id, me + Vector3(0, 1.1, 0), at + Vector3(0, 0.4, 0), c.team)
+	Skill.earn(self, peer, "fight", Skill.PER_HIT)
+	BayDrones.hurt(self, s, bay, Defs.PISTOL_DAMAGE * Skill.rate(c, "fight"), peer)
+
+
+## Host: a watch drone at `from` hits boarder p.
+func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
+	_drone_hits(s, from + Vector3(0, 0.4, 0), p)
+
+
+## Every peer: a drone out of a bay burst.
+@rpc("authority", "call_local", "reliable")
+func bay_drone_gone(ship_id: int, at: Vector3) -> void:
+	var s = ships.get(ship_id)
+	if s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
+		ArtFx.sparks(self, s.interior.global_transform * (at + Vector3(0, 0.3, 0)), 40, 5.0, 0.6)
+
+
+## Host: one drone shot at crew p. True when it killed them.
+func _drone_hits(s: Node, from: Vector3, p: int) -> bool:
+	var c: Dictionary = crew[p]
+	_hand_shot_fx.rpc(s.ship_id, from, (avatar_pos[p][1] as Vector3) + Vector3(0, 1.0, 0), s.team)
+	if not c.has("drone_told"):
+		# Once per boarding: who is shooting you and what to do.
+		c["drone_told"] = true
+		notify_peer(p, "DRONES ARE SHOOTING YOU: the marked DRONE. Click it, 2 hits or more")
+	c.hp = float(c.hp) - Defs.DRONE_DAMAGE
+	log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
+	var dead: bool = c.hp <= 0.0
+	if dead:
+		log_event("crew_killed", {"by": "drone", "target": p})
+		_kill(p)
+	_sync_crew.rpc(crew)
+	return dead
+
+
 ## Host: drones shoot boarders on their own deck in range (weak, slow).
 func _step_drones(_delta: float) -> void:
 	for p in crew.keys():
@@ -1252,19 +1313,8 @@ func _step_drones(_delta: float) -> void:
 			if _time < float(_drone_shot.get(key, 0.0)):
 				continue
 			_drone_shot[key] = _time + Defs.DRONE_SHOT_GAP
-			_hand_shot_fx.rpc(s.ship_id, Interior.tile_center(st) + Vector3(0, 0.9, 0), me + Vector3(0, 1.0, 0), s.team)
-			if not c.has("drone_told"):
-				# Once per boarding: who is shooting you and what to do.
-				c["drone_told"] = true
-				notify_peer(p, "DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each")
-			c.hp = float(c.hp) - Defs.DRONE_DAMAGE
-			log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
-			if c.hp <= 0.0:
-				log_event("crew_killed", {"by": "drone", "target": p})
-				_kill(p)
-				_sync_crew.rpc(crew)
+			if _drone_hits(s, Interior.tile_center(st) + Vector3(0, 0.9, 0), p):
 				break
-			_sync_crew.rpc(crew)
 
 
 ## Every peer: a hand weapon shot inside a ship (pistol or drone): a thin
@@ -1992,6 +2042,11 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 			c.carry = int(c.get("carry", 0)) + 1
 		"take_ext":
 			c["item"] = {"kind": "extinguisher", "n": 1, "ship": s.ship_id, "from": m}
+		"drone_start":
+			if BayDrones.start(self, s, m):
+				c.carry = maxi(0, int(c.get("carry", 0)) - 1)
+		"drone_back":
+			BayDrones.call_back(s, m)
 		"put_ext":
 			c["item"] = {}
 		"econ_take":
@@ -2938,6 +2993,9 @@ func _place_name_tag(a: Node3D) -> void:
 func _update_avatars() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	for id in ships:
+		if ships[id].interior and ships[id].interior.is_inside_tree():
+			BayDrones.look(ships[id])
 	for peer in _avatars.keys():
 		var c = crew.get(peer)
 		var gone: bool = not is_instance_valid(_avatars[peer])   # went with its ship
@@ -5929,6 +5987,150 @@ func _crew_test_skill(fails: Array) -> void:
 
 
 ## G's eight races (Skill.RACES): his numbers by the real rules.
+## Drones out of a bay (BayDrones): the start costs a battery and a body, the
+## way is walked, work is half a person's, a watch drone is crew to be cleared.
+func _crew_test_drones(fails: Array) -> void:
+	var c: Dictionary = crew[1]
+	var keep: Dictionary = c.duplicate(true)
+	var at0 = avatar_pos.get(1)
+	var s: Node = null
+	for id in ships:
+		if ships[id].team == c.team and ships[id].alive and not ships[id].has_meta("covered"):
+			s = ships[id]
+			break
+	var locked: Dictionary = s.locked_doors.duplicate()
+	s.locked_doors = {}
+	s.fires = {}
+	s.breaches = {}
+	for i in s.types.size():
+		if s.ghost[i] == 0:
+			s.hp[i] = s.max_hp[i]
+	# Two free rooms of this ship become bays.
+	var free: Array = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "cargo" and Interior.walkable(s, s.cells[i]) and BayDrones.way(s, Interior.tile_center(s.cells[i]), func(_p, t): return t == Interior.seat_tile(s, "helm")) != null)
+	if free.size() < 2:
+		fails.append("drones: no two rooms to turn into bays")
+		return
+	var old := [s.types[free[0]], s.types[free[1]]]
+	var mend: int = free[0]
+	var watch: int = free[1]
+	s.types[mend] = "drones"
+	s.types[watch] = "drones_watch"
+	c["race"] = "human"
+	c.item = {}
+	_put_on_foot(1, s.ship_id, Interior.open_spot(s, s.cells[mend], Interior.tile_center(s.cells[mend])))
+	c = crew[1]
+	c.dead = 0.0
+	c.carry = 0
+	var act := func() -> Dictionary: return Interior.use_action(s, avatar_pos[1][1], c, crew, 1)
+	if act.call().get("do", "") == "drone_start":
+		fails.append("drones: one starts without a battery")
+	c.carry = 1
+	var a: Dictionary = act.call()
+	if a.get("do", "") != "drone_start" or int(a.get("module", -1)) != mend:
+		fails.append("drones: a battery at the bay offers %s" % [a])
+	if not BayDrones.start(self, s, mend) or BayDrones.start(self, s, mend) or BayDrones.bodies(s, mend) != BayDrones.BODIES - 1:
+		fails.append("drones: start, second start or the body count is wrong (%d bodies)" % BayDrones.bodies(s, mend))
+	# A person may not outwork it by less than double: same fire, no walk.
+	var far := -1
+	var way_len := 0
+	for i in s.types.size():
+		var t: Vector3i = s.cells[i]
+		if Interior.walkable(s, t):
+			var w = BayDrones.way(s, s.house_drones[mend].at, func(_p, u): return u == t)
+			if w != null and w.size() > way_len:
+				way_len = w.size()
+				far = i
+	var ft: Vector3i = s.cells[far]
+	s.fires = {ft: 1.0}
+	var steps := 0
+	var dt := 0.05
+	var began := -1
+	while s.fires.has(ft) and steps < 2400:
+		s.fires = {ft: s.fires[ft]}
+		var before: Vector3 = s.house_drones[mend].at
+		BayDrones.step(self, s, dt)
+		var now: Vector3 = s.house_drones[mend].at
+		if Vector2(now.x - before.x, now.z - before.z).length() > 4.0 * dt and is_equal_approx(now.y, before.y):
+			fails.append("drones: it jumped %.2f m in one step" % now.distance_to(before))
+			break
+		if not Interior.can_stand(s, now):
+			fails.append("drones: it stands inside something at %s" % now)
+			break
+		if s.house_drones[mend].job == "fire" and began < 0:
+			began = steps
+		steps += 1
+	var took := (steps - began) * dt
+	var alone: float = Hazards.EXTINGUISH_TIME * 2.0   # never more than half a person
+	if s.fires.has(ft) or began < way_len * FloorPlan.SPOT / BayDrones.PACE / dt * 0.8:
+		fails.append("drones: the fire %d spots away: out %s, began after %d steps" % [way_len, not s.fires.has(ft), began])
+	elif absf(took - alone) > 0.6:
+		fails.append("drones: a fire took it %.1f s, wanted %.1f" % [took, alone])
+	# No power: it stands still.
+	var on: PackedByteArray = s.online.duplicate()
+	s.fires = {s.cells[mend]: 1.0}
+	s.online[mend] = 0
+	var still: Vector3 = s.house_drones[mend].at
+	for k in 40:
+		BayDrones.step(self, s, dt)
+	if s.house_drones[mend].at != still or s.house_drones[mend].job != "off":
+		fails.append("drones: it walks without power")
+	s.online = on
+	s.fires = {}
+	# A broken part gets mended, half as fast as a person.
+	s.hp[far] = 0.0
+	for k in 2400:
+		BayDrones.step(self, s, dt)
+		if s.hp[far] >= s.max_hp[far]:
+			break
+	if s.hp[far] < s.max_hp[far]:
+		fails.append("drones: a broken %s is not mended (%d / %d)" % [s.types[far], s.hp[far], s.max_hp[far]])
+	# Called back: home, body on the rack.
+	c.carry = 0
+	if act.call().get("do", "") != "drone_back":
+		fails.append("drones: it cannot be called back (%s)" % [act.call()])
+	BayDrones.call_back(s, mend)
+	for k in 1200:
+		BayDrones.step(self, s, dt)
+	if s.house_drones.has(mend) or BayDrones.bodies(s, mend) != BayDrones.BODIES:
+		fails.append("drones: called back, it is %s, bodies %d" % ["still out" if s.house_drones.has(mend) else "home", BayDrones.bodies(s, mend)])
+	# A dock sells bodies back.
+	s.drone_rack = {mend: 1}
+	var paid := []
+	for k in 5:
+		BayDrones.refill(s, func(_x): return true, func(x): paid.append(x))
+	if BayDrones.bodies(s, mend) != 3 or paid.size() != 2:
+		fails.append("drones: a dock made %d bodies for %d payments" % [BayDrones.bodies(s, mend), paid.size()])
+	# The watch drone: walks to a boarder, shoots, must be cleared.
+	BayDrones.start(self, s, watch)
+	crew[9402] = c.duplicate(true)
+	crew[9402].merge({"team": c.team + 1, "ship": -5, "walk": s.ship_id, "dead": 0.0, "hp": 100.0}, true)
+	avatar_pos[9402] = [s.ship_id, Interior.open_spot(s, ft, Interior.tile_center(ft)), 0.0]
+	var hit := 0
+	while crew[9402].hp > 80.0 and hit < 1600:
+		BayDrones.step(self, s, dt)
+		hit += 1
+	if crew[9402].hp > 80.0:
+		fails.append("drones: the watch drone never shot the boarder")
+	if BayDrones.guards(s) != 1:
+		fails.append("drones: a watch drone does not count as crew to be cleared")
+	BayDrones.hurt(self, s, watch, 59.0, 9402)
+	if not s.house_drones.has(watch):
+		fails.append("drones: a watch drone died before 60")
+	BayDrones.hurt(self, s, watch, 2.0, 9402)
+	if s.house_drones.has(watch) or BayDrones.guards(s) != 0 or BayDrones.bodies(s, watch) != 2:
+		fails.append("drones: shot down, yet %s, bodies %d" % ["still there" if s.house_drones.has(watch) else "gone", BayDrones.bodies(s, watch)])
+	crew.erase(9402)
+	avatar_pos.erase(9402)
+	s.types[mend] = old[0]
+	s.types[watch] = old[1]
+	s.house_drones = {}
+	s.drone_rack = {}
+	s.locked_doors = locked
+	crew[1] = keep
+	if at0 != null:
+		avatar_pos[1] = at0
+
+
 func _crew_test_races(fails: Array) -> void:
 	var keep: Dictionary = crew[1].duplicate(true)
 	var at0 = avatar_pos.get(1)
@@ -8384,6 +8586,7 @@ func _run_crew_test() -> void:
 	_crew_test_outside(fails)
 	_crew_test_skill(fails)
 	_crew_test_races(fails)
+	_crew_test_drones(fails)
 	_crew_test_wrecks(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")

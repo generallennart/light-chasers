@@ -640,6 +640,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var econ: Storage = Storage.current
 	var order := []
 	var broken_sink := -1
+	var bay := {}   # a drone bay that can only say why not
 	for i in s.cells.size():
 		if in_reach(s, local, i):
 			order.append([_reach_dist(s, local, i), i])
@@ -648,6 +649,13 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		var i: int = e[1]
 		var t: String = Defs.family(s.types[i])
 		var ok: bool = s.hp[i] > 0.0
+		if holding == "" and BayDrones.kind(s, i) != "":
+			var b := BayDrones.use(s, i, int(c.get("carry", 0)))
+			if b.get("do", "") != "":
+				return b
+			if bay.is_empty():
+				bay = b
+			continue
 		if carrying:
 			# Energy sinks: per-system batteries (weapons thread) answer
 			# cell_sink_wants(i); until then the shared gun / shield banks.
@@ -682,6 +690,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+	if not bay.is_empty():
+		return bay
 	if carrying and broken_sink >= 0:
 		# QA r4: a broken part takes no battery; say why instead of the
 		# generic "walk to ..." line.
@@ -787,7 +797,7 @@ static func module_label(type: String) -> String:
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
 		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
-		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY"}.get(type, type.to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------
