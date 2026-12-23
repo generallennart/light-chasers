@@ -424,6 +424,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		_ensure_cool(g, settings)
 	else:
 		_saved_cool(g, pins, settings)
+	g.cool.sort()
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
