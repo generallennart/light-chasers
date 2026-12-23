@@ -194,13 +194,15 @@ static func item(kind: String) -> Node3D:
 	return root
 
 
-## The same plate on a hull, for a cell of `cell` metres, facing +y.
-static func hull_plate(cell: float) -> Node3D:
+## A Neutronium plate on the outside of an armour block, facing up (+y): one
+## flat pale slab over the whole face with a single dark weld across it.
+## Nothing round and no rim, or a row of them reads as ports or thrusters
+## (vision). small = on a sloped block, whose flat faces are not whole squares.
+static func hull_plate(cell: float, small := false) -> Node3D:
 	var b := {"root": Node3D.new(), "metal": null}
-	var r := cell * 0.47
-	RoomArt._cyl(b, Vector3(0, cell * 0.03, 0), r, cell * 0.1, _plate_mat(), Vector3.ZERO, r * 0.93, 6)
-	RoomArt._cyl(b, Vector3(0, cell * 0.035, 0), r * 0.74, cell * 0.1, _metal(Color(0.05, 0.055, 0.07), 0.7), Vector3.ZERO, -1.0, 6)
-	RoomArt._cyl(b, Vector3(0, cell * 0.04, 0), r * 0.56, cell * 0.1, _plate_mat(), Vector3.ZERO, -1.0, 6)
+	var w := cell * (0.5 if small else 0.95)
+	RoomArt._box(b, Vector3(0, cell * 0.03, 0), Vector3(w, cell * 0.1, w), _plate_mat())
+	RoomArt._box(b, Vector3(0, cell * 0.035, 0), Vector3(w * 1.2, cell * 0.1, cell * 0.07), _metal(Color(0.05, 0.055, 0.07), 0.7), Vector3(0, PI / 4.0, 0))
 	return b.root
 
 

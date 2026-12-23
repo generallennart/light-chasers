@@ -1119,8 +1119,9 @@ func simulate(delta: float, arena: Node) -> void:
 				Supply.use(self, i)
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
-		Supply.use(self, i)
 		var dense := FabGear.spend(self, i)
+		if not dense:
+			Supply.use(self, i)
 		last_fired = Defs.game_time()
 		for b in int(w.burst):
 			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense])

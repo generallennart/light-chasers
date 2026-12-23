@@ -1054,7 +1054,7 @@ static func check(d: Dictionary) -> Dictionary:
 				var j: int = at.get(p + dv, -1)
 				beside = beside or (j >= 0 and Defs.family(cells[j][0]) == "cargo")
 		if not beside:
-			add.call("fab_alone", ADVICE, "NO STORAGE BESIDE IT", "The fabricator has no storage room beside it: somebody must carry its Ferrite by hand.", covered(c))
+			add.call("fab_alone", ADVICE, "NO STORAGE BESIDE IT", "No storage room touches the fabricator, so somebody must carry its Ferrite to it by hand. Put a storage room against one of its sides, on the same deck.", covered(c))
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0

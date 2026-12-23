@@ -122,6 +122,19 @@ static func _ball(r: float) -> Mesh:
 	return _mesh_cache[key]
 
 
+## A solid mark at least min_px across at any distance (span = its true width).
+static func _far_mark(col: Color, span: float, min_px: float) -> ShaderMaterial:
+	var key := "far_%s_%.2f_%.0f" % [col.to_html(), span, min_px]
+	if not _mat_cache.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://assets/shaders/far_mark.gdshader")
+		m.set_shader_parameter("color", col)
+		m.set_shader_parameter("span", span)
+		m.set_shader_parameter("min_px", min_px)
+		_mat_cache[key] = m
+	return _mat_cache[key]
+
+
 ## Cannonball iron: dark, lit, with a faint ember glow in the shooter's colour.
 const IRON := preload("res://assets/shaders/iron_ball.gdshader")
 static func _iron(col: Color) -> Material:
@@ -168,17 +181,23 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 	root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var hot := col.lerp(Color.WHITE, 0.65)
 	if dense:
-		# Dense shell (fabricator): a long black dart with a white-hot point and
-		# a thin, straight, long line behind it. The normal shell is a round
-		# ball with a short fat tail: told apart by shape, not colour.
-		var dr: float = (sz[0] if sz else 0.3) * k * 0.75
+		# Dense shell (fabricator): a black dart with a bright cross of fins and
+		# a double wake, two long thin lines side by side. The normal shell is
+		# a round ball with one short fat tail. The cross tells it apart head
+		# on, the double line from the side, both without colour and at 150 m
+		# (vision: two pale dots are not enough for the crew under fire).
+		var dr: float = maxf((sz[0] if sz else 0.3) * k, 0.42) * 0.75
 		root.mesh = _spindle(dr * 1.1, dr * 13.0, 10)
 		root.material_override = _iron(col)
 		_part(root, _spindle(dr * 0.8, dr * 4.0, 10), _glow(Color.WHITE, 3.0), -dr * 6.4)
-		_part(root, _spindle(dr * 0.42, dr * 44.0, 8), _bolt_glow(col.lerp(Color.WHITE, 0.4), 1.0), dr * 26.0)
+		var pale := col.lerp(Color.WHITE, 0.45)
 		for a in 2:
-			var fin := _part(root, _box(Vector3(dr * 4.6, dr * 2.6, dr * 0.3)), _body(col), dr * 5.0)
+			var fin := _part(root, _box(Vector3(dr * 8.0, dr * 1.4, dr * 0.6)), _far_mark(pale, dr * 8.0, 17.0), dr * 5.0)
 			fin.rotation.y = a * PI / 2.0
+			for side in [-1.0, 1.0]:
+				# Wakes from all four fin tips: two of them show from any side.
+				var wake := _part(root, _spindle(dr * 0.4, dr * 70.0, 8), _bolt_glow(pale, 1.1, 1.0, dr * 0.4, 1.8), dr * 40.0)
+				wake.position += Vector3(side * dr * 3.8, 0, 0).rotated(Vector3.UP, a * PI / 2.0)
 		root.set_meta("look", "dense")
 		root.set_meta("col", col)
 		return root

@@ -4,13 +4,14 @@ extends RefCounted
 ##
 ## NEUTRONIUM PLATE: bolted by hand from inside onto one armour block, which
 ## then has twice its hit points until it breaks. Seen from outside by both
-## sides: a pale hexagon with a dark seam on every open face.
+## sides: a pale flat slab with a dark weld across it on every open face.
 ## DENSE SHELLS: rounds for cannons. Bare armour does not stop them: the shell
 ## leaves a hole in the block (DENSE_HOLE of its damage) and strikes what is
 ## behind with all of it. Shields stop them, and so does a neutronium plate.
-## A gun fires its dense rounds first, then normal shells again.
+## The gunner switches between them and normal shells (key "shells").
 ##
-## Host state on the ship: meta "plates" {module: true}, "dense" {module: n}.
+## Host state on the ship: meta "plates" {module: true}, "dense" {module: n},
+## "dense_on" {module: true}.
 ## Clients get both with the economy snapshot, late joiners too.
 
 const PLATE := "plate"
@@ -19,7 +20,7 @@ const DENSE := "dense_shell"
 const PLATE_HP := 1.0
 ## Share of a dense shell's damage that a bare armour block takes.
 const DENSE_HOLE := 0.35
-const WARN := "DENSE SHELLS go through your ARMOUR: shields and Neutronium plates stop them"
+const WARN := "Dense shells go through your armour. Shields and Neutronium plates stop them."
 const WARN_GAP := 60.0
 
 
@@ -77,22 +78,20 @@ static func step(s: Node) -> void:
 
 
 # --- Dense shells -----------------------------------------------------------------
+# They lie in a small rack at the gun, one magazine at most, beside the normal
+# shells: the magazine and its pips keep their meaning. The gunner chooses what
+# is fired (vision: the rarest rounds in the game are never spent unasked).
 
 static func dense(s: Node, i: int) -> int:
 	return int(s.get_meta("dense", {}).get(i, 0)) if s.has_meta("dense") else 0
 
 
-## Normal shells that no longer fit in the magazine go back to the hold.
+## Puts up to n dense shells into gun i's rack. Returns how many it took.
 static func load_dense(s: Node, i: int, n: int) -> int:
 	if not takes(s, i, DENSE):
 		return 0
-	var cap := int(Supply.capacity(s.types[i]))
-	var k := mini(n, cap - dense(s, i))
+	var k := mini(n, int(Supply.capacity(s.types[i])) - dense(s, i))
 	_set_dense(s, i, dense(s, i) + k)
-	var total: float = s.store[i] + k
-	if total > cap and Storage.current:
-		Storage.current.put(s, "shell", floorf(total - cap))
-	s.store[i] = minf(cap, total)
 	return k
 
 
@@ -103,14 +102,49 @@ static func _set_dense(s: Node, i: int, n: int) -> void:
 	else:
 		all.erase(i)
 	s.set_meta("dense", all)
+	if n <= 0:
+		_set_armed(s, i, false)   # the last one is gone: normal shells again
+
+
+## Is gun i set to dense shells, with one there to fire?
+static func armed(s: Node, i: int) -> bool:
+	return s.has_meta("dense_on") and s.get_meta("dense_on").has(i)
+
+
+static func _set_armed(s: Node, i: int, on: bool) -> void:
+	if on == armed(s, i):
+		return
+	var all: Dictionary = s.get_meta("dense_on", {}).duplicate()
+	if on:
+		all[i] = true
+	else:
+		all.erase(i)
+	s.set_meta("dense_on", all)
+
+
+## The gunner at `seat` switches every cannon there that has dense shells.
+static func switch_seat(s: Node, seat: String) -> void:
+	var guns := range(s.types.size()).filter(func(i): return s.seat_of[i] == seat and dense(s, i) > 0)
+	var on := not guns.any(func(i): return armed(s, i))
+	for i in guns:
+		_set_armed(s, i, on)
+
+
+## A seat without a human: dense shells against armour, normal ones otherwise.
+static func bot_choice(s: Node, seat: String, foe: Node) -> void:
+	if not s.has_meta("dense"):
+		return
+	var armoured: bool = foe != null and range(foe.types.size()).any(func(k): return foe.hp[k] > 0.0 and Defs.family(foe.types[k]) == "armor")
+	for i in s.types.size():
+		if s.seat_of[i] == seat:
+			_set_armed(s, i, armoured and dense(s, i) > 0)
 
 
 ## Host: gun i fires. True if this round is a dense one (and is then spent).
 static func spend(s: Node, i: int) -> bool:
-	var n := dense(s, i)
-	if n <= 0:
+	if not armed(s, i):
 		return false
-	_set_dense(s, i, n - 1)
+	_set_dense(s, i, dense(s, i) - 1)
 	return true
 
 
@@ -126,10 +160,42 @@ static func warn(s: Node, arena: Node) -> void:
 			arena.notify_peer(peer, WARN)
 
 
-## The words on a gun's tile: "3 DENSE", or "".
+## The words on a gun's tile: what is left while dense shells are fired, else
+## what the key would switch to ("" without any).
 static func tile_word(s: Node, i: int) -> String:
 	var n := dense(s, i)
-	return "%d DENSE" % n if n > 0 else ""
+	if n <= 0:
+		return ""
+	return "DENSE  %d LEFT" % n if armed(s, i) else "%d DENSE" % n
+
+
+## Draws them at the right end of a gun's tile, behind the key's cap or, while
+## they are fired, behind the dart (volley_bar.gd). Returns the width used.
+static func draw_tile(on: Control, font: Font, r: Rect2, s: Node, i: int, ink: Color) -> float:
+	var word := tile_word(s, i)
+	if word == "":
+		return 0.0
+	var ww := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var dark := Color(0.03, 0.04, 0.07)
+	var key := Keybinds.label("shells")
+	var kw := 26.0 if armed(s, i) else maxf(20.0, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0)
+	var x := r.end.x - ww - 8.0
+	var mid := r.position.y + r.size.y * 0.5
+	if ink.get_luminance() > 0.5:
+		on.draw_string_outline(font, Vector2(x, r.position.y + 20), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, dark)
+	on.draw_string(font, Vector2(x, r.position.y + 20), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
+	x -= kw + 6.0
+	if armed(s, i):
+		# The dart: a long point with a cross bar at its tail, as in flight.
+		on.draw_colored_polygon(PackedVector2Array([Vector2(x + 2, mid - 2.5), Vector2(x + 18, mid - 2.5), Vector2(x + 26, mid), Vector2(x + 18, mid + 2.5), Vector2(x + 2, mid + 2.5)]), ink)
+		on.draw_line(Vector2(x + 5, mid - 7), Vector2(x + 5, mid + 7), ink, 3.0)
+	else:
+		var cap := Rect2(x, mid - 10, kw, 20)
+		on.draw_rect(cap, dark)
+		on.draw_rect(cap, Color.WHITE, false, 1.5)
+		var lw := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		on.draw_string(font, Vector2(x + (kw - lw) * 0.5, mid + 4.5), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	return ww + kw + 20.0
 
 
 # --- Snapshot ---------------------------------------------------------------------
@@ -137,7 +203,7 @@ static func tile_word(s: Node, i: int) -> String:
 static func pack(s: Node) -> Array:
 	var p: Dictionary = s.get_meta("plates", {})
 	var d: Dictionary = s.get_meta("dense", {})
-	return [] if p.is_empty() and d.is_empty() else [p.keys(), d]
+	return [] if p.is_empty() and d.is_empty() else [p.keys(), d, s.get_meta("dense_on", {})]
 
 
 static func unpack(s: Node, data: Array) -> void:
@@ -148,10 +214,12 @@ static func unpack(s: Node, data: Array) -> void:
 				_set_plate(s, i, false)
 	for i in p:
 		_set_plate(s, i, true)
-	if data.size() > 1:
+	if data.size() > 2:
 		s.set_meta("dense", data[1])
+		s.set_meta("dense_on", data[2])
 	elif s.has_meta("dense"):
 		s.remove_meta("dense")
+		s.remove_meta("dense_on")
 
 
 # --- Looks ------------------------------------------------------------------------
@@ -186,7 +254,7 @@ static func _plate_node(s: Node, i: int) -> Node3D:
 		# Wedges and noses slope: only their flat top and bottom take a plate.
 		if not open or (shaped and d.y == 0):
 			continue
-		var face := FabArt.hull_plate(s.CELL)
+		var face := FabArt.hull_plate(s.CELL, shaped)
 		face.position = Vector3(d) * s.CELL * 0.5
 		# The plate is built facing up (+y): turn it to the open side.
 		var up := Vector3(d)

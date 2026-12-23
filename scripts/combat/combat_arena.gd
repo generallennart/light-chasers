@@ -1571,6 +1571,30 @@ func _may_work_door(peer: int, s: Node, k) -> bool:
 	return Interior.tile_of(at).y == (k as Vector4i).y and Vector2(mid.x - at.x, mid.z - at.z).length() <= Interior.REACH
 
 
+## A gunner switches their own seat between normal and dense shells.
+@rpc("any_peer", "reliable")
+func switch_shells() -> void:
+	if not multiplayer.is_server():
+		return
+	var c = crew.get(_sender())
+	var s = ships.get(c.get("ship", 0)) if c != null else null
+	if s == null or str(c.get("seat", "")) == "":
+		return
+	FabGear.switch_seat(s, c.seat)
+	_shells_switched.rpc(s.ship_id, FabGear.pack(s))
+
+
+@rpc("authority", "call_local", "reliable")
+func _shells_switched(ship_id: int, gear: Array) -> void:
+	var s = ships.get(ship_id)
+	if s == null:
+		return
+	if not multiplayer.is_server():
+		FabGear.unpack(s, gear)   # at once, not with the next snapshot
+	if int(crew.get(multiplayer.get_unique_id(), {}).get("ship", 0)) == ship_id:
+		Sfx.ui("click")
+
+
 ## Lockdown: closes every door, or opens them all if they are all closed
 ## already. Door control is the defenders' edge (FTL), but only from a
 ## manned control room (G answer 28).

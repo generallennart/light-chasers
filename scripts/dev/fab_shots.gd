@@ -80,10 +80,21 @@ static func fight(econ: Node, prefix: String) -> void:
 		econ.get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, name])
 		print("fab shot ", name, " foe at ", s.global_position.distance_to(foe.global_position), " guns ", guns.map(func(i): return FabGear.tile_word(s, i)))
 	shot.call("plates")
+	# Plates beside a row of thrusters: the same ship seen from its stern corner.
+	for i in foe.types.size():
+		FabGear.fit(foe, i)
+	foe.rotation.y = 0.6
+	await tree.create_timer(1.5).timeout
+	shot.call("stern")
+	foe.rotation.y = PI
+	await tree.create_timer(0.5).timeout
 	arena._put_in_seat(me, s.ship_id, s.seat_of[guns[0]])
 	arena._sync_crew(arena.crew)
 	await tree.create_timer(2.5).timeout
 	shot.call("gun_tile")
+	arena.switch_shells()
+	await tree.create_timer(0.6).timeout
+	shot.call("gun_tile_dense")
 	# A dense and a normal shell side by side, the clock nearly stopped
 	# (aimed over the target: it is needed whole below).
 	for w in ["cannon", "cannon_m", "cannon_l"]:
@@ -105,7 +116,7 @@ static func fight(econ: Node, prefix: String) -> void:
 	for d in 2:
 		var from: Vector3 = s.global_position + Vector3(-9.0 + 18.0 * d, 7, -16)
 		arena.fire(s, "cannon_m", from, (foe.global_position - from).normalized() * 160.0, "", d == 0)
-	await tree.create_timer(0.55).timeout
+	await tree.create_timer(0.3).timeout
 	Engine.time_scale = 0.02
 	await tree.create_timer(0.5, true, false, true).timeout
 	shot.call("incoming")

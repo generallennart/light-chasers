@@ -237,13 +237,27 @@ func _fab_gear_checks() -> void:
 	# Dense shells: 4 into a full magazine, the shells they push out go to the hold.
 	var g: int = range(s.types.size()).filter(func(k): return Supply.ammo_kind(s.types[k]) == "shell")[0]
 	var cap := int(Supply.capacity(s.types[g]))
-	s.store[g] = cap
+	var seat: String = s.seat_of[g]
+	s.store[g] = 0.0
 	var took: int = FabGear.load_dense(s, g, 9)
+	var unasked: bool = FabGear.spend(s, g) or Supply.can_fire(s, g)
 	var word := FabGear.tile_word(s, g)
-	var first: bool = FabGear.spend(s, g)
-	for k in cap:
-		FabGear.spend(s, g)
-	_check(took == cap and first and s.store[g] == cap and st.count(s, "shell") == cap and word == "%d DENSE" % cap and FabGear.dense(s, g) == 0, "a cannon takes only what fits, fires dense rounds first (%s), the others go back to the hold" % word)
+	FabGear.switch_seat(s, seat)
+	var word2 := FabGear.tile_word(s, g)
+	var gear: Array = FabGear.pack(s)
+	var fires: bool = Supply.can_fire(s, g)
+	var shots := 0
+	while FabGear.spend(s, g):
+		shots += 1
+	_check(took == cap and not unasked and fires and shots == cap and FabGear.dense(s, g) == 0 and not FabGear.armed(s, g) and s.store[g] == 0.0 and FabGear.tile_word(s, g) == "" and gear[2].has(g),
+		"dense shells lie beside the magazine and are fired only when the gunner switches (%s, then %s), then it is normal shells again" % [word, word2])
+	FabGear.load_dense(s, g, 2)
+	FabGear.bot_choice(s, seat, null)
+	var bare: bool = FabGear.armed(s, g)
+	FabGear.bot_choice(s, seat, s)
+	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
+	while FabGear.spend(s, g):
+		pass
 	# Through bare armour into what is behind; a plate stops it like any shell.
 	var w: Dictionary = Defs.WEAPONS.cannon
 	var front := -1
