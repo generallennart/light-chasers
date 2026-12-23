@@ -255,6 +255,9 @@ func _touch(size: Vector2i) -> String:
 	var near := ShipSystems.charge_near(me, ctl._walk_pos)
 	if not _danger_said():
 		return "%.1f m from a held charge and no RUN" % near
+	var plate: Rect2 = ctl.walk_hud.run_drawn
+	if absf(plate.get_center().x - ctl.walk_hud.get_viewport_rect().size.x / 2.0) > 2.0 or plate.end.y > ctl.walk_hud.get_viewport_rect().size.y * 0.4:
+		return "RUN stands at %s, not where the eye is" % plate
 	if ctl._crew_overlay.ring_drawn < 40:
 		return "no ring on the floor (%d points)" % ctl._crew_overlay.ring_drawn
 	_arm = 0.0
@@ -296,7 +299,7 @@ func _touch(size: Vector2i) -> String:
 
 
 func _danger_said() -> bool:
-	return ctl.walk_hud.said.has("CHARGE GOING OFF: RUN")
+	return ctl.walk_hud.run_drawn.size.x > 300.0
 
 
 ## a flies nose first at b, gap metres between the hulls.
