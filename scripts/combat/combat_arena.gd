@@ -1150,7 +1150,7 @@ func _step_captures(delta: float) -> void:
 				var how := "came back aboard"
 				for q in crew:
 					if crew[q].team == s.team and crew[q].walk == s.ship_id and _time - float(crew[q].get("woke", -100.0)) < 3.0:
-						how = "woke in the MEDBAY" if not Respawn.clone_cockpit(s) else "woke at the CLONE COCKPIT"
+						how = "woke in the " + Respawn.station_word(s)
 				_stop_capture(peer, "TAKE STOPPED: an owner %s. Kill them, then press {man} again" % how, "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
 			else:
 				_stop_capture(peer, why, "your %s is still yours")

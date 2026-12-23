@@ -1969,7 +1969,7 @@ static func sabotage_why(s: Node, i: int) -> String:
 		for k in s.types.size():
 			if k != i and s.hp[k] > 0.0 and not s.ghost[k] and Defs.family(s.types[k]) in Respawn.STATIONS:
 				return ""   # another one still takes people in
-		return "no respawn aboard"
+		return "stops respawns aboard"
 	return ""
 
 
