@@ -13,9 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [38d3c7847374c5584a87d779d3e8155b8d9471ef]
-        rate: [20, 15]
-        seed: [3, 9, 11, 17]
+        ref: [ce187b98a9dde40a52d31d1b68010ad14a713362]
+        fight: ["Ranger*dense6:Ranger", "Vanguard*dense6:Vanguard", "Vanguard*dense12:Vanguard"]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,5 +28,5 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 3300 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=45 --passive-money --soak-people=4 --soak-stay=4 --soak-stay-team=0 --soak-home-rate=${{ matrix.rate }} > soak.log 2>&1 || true
-          grep -aE "^\[soak\] (min (5|10|15|20|25|30|35|40|45) |STATS|END|DOWN)|SCRIPT ERROR|\[match\]" soak.log | cut -c1-700
+          timeout 1500 godot --headless --fixed-fps 60 --path . -- --offline --spectate --duel-sim="${{ matrix.fight }}" --duel-n=10 --duel-time=240 > duel.log 2>&1 || true
+          grep -E "^DUEL|^SUMMARY|SCRIPT ERROR" duel.log
