@@ -40,7 +40,7 @@ const PAD := 6.0
 const HEAD_H := 15.0
 const REFRESH := 0.12
 const OK := Color("8ccbff")
-const WARN := Color("f0e442")
+const WARN := Clarity.ACT   # go and do something
 const BAD := Color("d55e00")
 const PALE := Color("fffbe8")
 const PLATE := Color(0.02, 0.03, 0.06, 0.84)
@@ -1012,10 +1012,7 @@ func _hover() -> void:
 func _ramp(f: float) -> Color:
 	if f <= 0.0:
 		return Color(0.15, 0.12, 0.12)
-	var col := OK.lerp(WARN, clampf((1.0 - f) * 2.0, 0.0, 1.0))
-	if f < 0.5:
-		col = WARN.lerp(BAD, clampf((0.5 - f) * 2.0, 0.0, 1.0))
-	return col
+	return Clarity.wear(f)
 
 
 func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
@@ -1073,7 +1070,7 @@ func _draw() -> void:
 		if _ship.oxygen < 99.5 and not foreign:
 			# Air for the whole ship, said once, on the systems line.
 			var a := "SHIP AIR %d%%" % roundi(_ship.oxygen)
-			var ac := WARN if _ship.oxygen < 50.0 else Color(1, 1, 1, 0.8)
+			var ac := Clarity.AMBER if _ship.oxygen < 50.0 else Color(1, 1, 1, 0.8)
 			var aw := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 			_head(_base.x - PAD - aw, sys_y, a, ac)
 		if _loose_shot != "":
@@ -1288,7 +1285,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = Keybinds.fmt("PROBE: hold {fix}")
 		elif word in ["OFF", "HACKED"]:
 			word = off_row(word, g.zap, n, g.off_s, g.off_by)
-		var wc := Color.WHITE if st >= 3 or g.has("wall") else WARN
+		var wc := Color.WHITE
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
 			# in the row's own voice (the row never grows); the whole
@@ -1450,7 +1447,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		low = "%s · designing" % where
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = "designing"
-		lc = WARN
+		lc = Color.WHITE
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 	if e.get("stuck", false):
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
@@ -1766,7 +1763,7 @@ func _crew_lines(e: Dictionary) -> Array:
 	elif e.foe:
 		out.append(["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)])
 	else:
-		var hc := OK if e.hp >= 0.6 else (WARN if e.hp >= 0.3 else BAD.lightened(0.3))
+		var hc := OK if e.hp >= 0.6 else (Clarity.WORN if e.hp >= 0.3 else BAD.lightened(0.3))
 		out.append(["Health %d%%%s" % [roundi(e.hp * 100), "" if e.hp >= 0.6 else ": the MEDBAY heals"], hc])
 		var c: Dictionary = arena.crew.get(e.peer, {})
 		if c.has("skill"):

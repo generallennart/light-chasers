@@ -221,7 +221,7 @@ func _draw() -> void:
 		# On the title line when it fits there (line 2 belongs to the numbers).
 		var dk_top: bool = 10.0 + font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14.0 < tx
 		_dk_line2 = not dk_top
-		draw_string(font, Vector2(tx, 20 if dk_top else 38), dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f0e442") if _peek() != -999 else Color(1, 1, 1, 0.8))
+		draw_string(font, Vector2(tx, 20 if dk_top else 38), dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ACT if _peek() != -999 else Color(1, 1, 1, 0.8))
 	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
 	var o2_on: bool = not show_target and _ship.oxygen < 100.0
 	# Hull % only on Tab (G: no winning bar; read damage from the tiles).
@@ -237,7 +237,7 @@ func _draw() -> void:
 	# and never under the deck words.
 	if o2_on and Clarity.bar_h <= 0.0 and not _dk_line2 and (Clarity.informed or _ship.oxygen < 50.0):
 		# O2 follows the line it belongs to, so it can never sit on top of it.
-		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
+		var oc := Clarity.AMBER if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		var ox := 10.0 + font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
 		draw_string(font, Vector2(ox, 38), "O2 %d%%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
 	var now := Time.get_ticks_msec() / 1000.0
@@ -282,11 +282,9 @@ func _draw() -> void:
 			if pass_layer == 1:
 				r = r.grow(-5)
 			var frac: float = _ship.hp[i] / _ship.max_hp[i]
-			# Colour-blind safe ramp: light blue (healthy) -> yellow -> dark
+			# Colour-blind safe ramp: light blue (healthy) -> pale -> dark
 			# vermillion (nearly gone) -> black with a white X (destroyed).
-			var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - frac) * 2.0, 0, 1))
-			if frac < 0.5:
-				col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - frac) * 2.0, 0, 1))
+			var col := Clarity.wear(frac)
 			if frac <= 0.0:
 				col = Color(0.15, 0.12, 0.12)
 			var off: bool = frac > 0.0 and not _ship.is_online(i)
@@ -348,7 +346,7 @@ func _draw() -> void:
 		draw_rect(r, Color(Clarity.TARGET, 0.3 + 0.25 * pulse))
 		draw_rect(r.grow(1.5), Color(0, 0, 0, 0.9), false, 5.0)
 		draw_rect(r, Clarity.TARGET, false, 3.0)
-		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
+		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
 	if show_target:
 		var roof := Gunnery.roof_gun_words(_ship, mine)
 		if roof != "":
@@ -459,7 +457,7 @@ func _draw_deck_marks() -> void:
 	if m == -999:
 		return
 	var vd := view_deck()
-	var lad := Color("f0e442")
+	var lad := Clarity.ACT
 	for t: Vector3i in Interior.tiles(_ship):
 		if t.y != vd:
 			continue
@@ -581,7 +579,7 @@ func _draw_doors(font: Font, all := true) -> void:
 			continue
 		var h: float = _cell * (0.3 if k.y == 0 or not all else 0.22)
 		if k == hover:
-			draw_circle(p, h + 4.0, Color(1.0, 0.85, 0.1, 0.45))
+			draw_circle(p, h + 4.0, Color(Clarity.ACT, 0.45))
 		if Interior.is_hatch(k):
 			draw_circle(p, h * 0.75, dim)
 			if st == Interior.DOOR_CLOSED:
@@ -708,7 +706,7 @@ func _draw_cut_off(font: Font) -> void:
 			hx = 10.0 + hl * (minf(46.0, (_base.x - 20.0) / hl - 4.0) + 4.0) + 8.0
 			txt = "HATCHED = cut off"
 		if hx + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x <= _base.x - 6.0:
-			draw_string(font, Vector2(hx, 54.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f0e442"))
+			draw_string(font, Vector2(hx, 54.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.8))
 
 
 func _dashed_rect(r: Rect2, col: Color) -> void:

@@ -120,7 +120,7 @@ func _draw() -> void:
 	if my_ship and me.get("seat", "") != "":
 		Outside.signs(self, func(w): return null if cam.is_position_behind(w) else cam.unproject_position(w), Rect2(Vector2.ZERO, size), arena, my_ship)
 
-	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
+	# Damaged parts of your own ship: pale under 60%, red under 25%, X when broken.
 	if my_ship:
 		for i in my_ship.types.size():
 			if my_ship.ghost[i]:
@@ -132,7 +132,7 @@ func _draw() -> void:
 			if cam.is_position_behind(world):
 				continue
 			var p := cam.unproject_position(world)
-			var c := Color("d55e00") if frac < 0.25 else Color("f0e442")
+			var c := Color("d55e00") if frac < 0.25 else Clarity.WORN
 			if frac <= 0.0:
 				draw_line(p + Vector2(-6, -6), p + Vector2(6, 6), c, 2.0)
 				draw_line(p + Vector2(-6, 6), p + Vector2(6, -6), c, 2.0)

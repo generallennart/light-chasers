@@ -238,7 +238,7 @@ func _draw() -> void:
 			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color(0.04, 0.05, 0.08))
 		else:
 			draw_string_outline(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, 4, Color(0.02, 0.03, 0.06, 0.95 if alive else 0.5))
-			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color("f0e442") if offs.has(g) or (hot.has(g) and ship.array_locked) else Color(1, 1, 1, 0.95 if alive else 0.5))
+			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color(1, 1, 1, 0.95 if alive else 0.5))
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0) * clampf(_pulse_t / READY_FADE, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 2.0 * flash)

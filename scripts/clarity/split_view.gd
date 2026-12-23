@@ -886,10 +886,10 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		if p == null or not _rects[i].has_point(p):
 			continue
 		if critical and frac > 0.0:
-			var cc := Color(1.0, 0.85, 0.2) if Defs.family(ship.types[m]) == "reactor" else Color(0.5, 0.95, 1.0)
+			var cc := Clarity.ACT if Defs.family(ship.types[m]) == "reactor" else Color(0.5, 0.95, 1.0)
 			var d := k + 3.0
 			var dia := PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)])
-			# Black edge: the yellow reactor diamond must not melt into red
+			# Black edge: the reactor diamond must not melt into red
 			# panels, which turn olive for deutan/protan eyes.
 			draw_polyline(dia, Color.BLACK, 5.0)
 			draw_polyline(dia, cc, 2.0)
@@ -1125,7 +1125,7 @@ func _brackets(font: Font) -> void:
 # --- SIMPLE view ---------------------------------------------------------------
 # G 2026-12-08: "very difficult to even know what you're targeting and where
 # it is in proportion to you". One unmissable answer in the main view:
-# your TARGET gets big yellow brackets, its name and distance, and a line
+# your TARGET gets big pale brackets, its name and distance, and a line
 # from your ship to it; off screen, a big arrow on the edge points to it.
 # Other ships in sight get small brackets in their team colour (or a small
 # edge arrow). Ships beyond the sight radius are not shown at all.
@@ -1598,19 +1598,17 @@ func _parts_icons(at: Vector2, ship: Node, font: Font) -> void:
 		if age < CHIP_FLASH_S:
 			var k := 1.0 - age / CHIP_FLASH_S
 			draw_rect(r.grow(3.0 + 3.0 * k), Color(1, 1, 1, 0.55 * k))
-			draw_rect(r.grow(2.0), Color("f0e442"), false, 2.0 + 2.0 * k * (0.5 + 0.5 * sin(age * 18.0)))
+			draw_rect(r.grow(2.0), Clarity.ACT, false, 2.0 + 2.0 * k * (0.5 + 0.5 * sin(age * 18.0)))
 		if g[0] == "HULL":
 			var f: float = g[2] / 100.0
-			var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - f) * 2.0, 0, 1))
-			if f < 0.5:
-				col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - f) * 2.0, 0, 1))
+			var col := Clarity.wear(f)
 			draw_rect(Rect2(r.position + Vector2(4, 16), Vector2((r.size.x - 8) * f, 5)), col)
 			_label(font, r.position + Vector2(4, 13), "HULL %d%%" % g[2], Color(1, 1, 1, 0.9), 11)
 		else:
 			var ok: int = g[2]
 			var total: int = g[3]
 			var tex := _icon(g[1])
-			var tint := Color(1, 1, 1, 0.95) if ok == total else (Color("f0e442") if ok > 0 else Color(1, 1, 1, 0.4))
+			var tint := Color(1, 1, 1, 0.95) if ok == total else (Clarity.WORN if ok > 0 else Color(1, 1, 1, 0.4))
 			if ok == 0:
 				draw_rect(r, Color(0, 0, 0, 0.92))
 			if tex:
@@ -1636,7 +1634,7 @@ func _card(c: int, font: Font) -> void:
 	var hr := _rects[i]
 	var locked: bool = mine.target_id == s.ship_id
 	var firing: bool = controller._fx.shooters.has(s.ship_id)
-	var bg := Color(0.25, 0.2, 0.0, 0.75) if locked else Color(0, 0, 0, 0.6)
+	var bg := Color(0.2, 0.19, 0.17, 0.75) if locked else Color(0, 0, 0, 0.6)
 	if hover_card == c:
 		bg = bg.lightened(0.15)
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)

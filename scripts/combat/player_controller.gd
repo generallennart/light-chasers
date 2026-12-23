@@ -1473,7 +1473,7 @@ func _update_volley_label() -> void:
 	if ready and not _was_ready:
 		Clarity.sound("ui_volley_ready")
 	_was_ready = ready
-	_volley_label.modulate = Color.WHITE if ready else Color("f0e442")   # never blue on an orange star
+	_volley_label.modulate = Color.WHITE if ready else Color(1, 1, 1, 0.75)   # never blue on an orange star
 
 
 func _physics_process(delta: float) -> void:
@@ -3135,7 +3135,7 @@ func _kc_play(now: float) -> bool:
 		var tag := Label.new()
 		tag.text = "REPLAY"
 		tag.add_theme_font_size_override("font_size", 28)
-		tag.add_theme_color_override("font_color", Color("f0e442"))
+		tag.add_theme_color_override("font_color", Clarity.ACT)
 		tag.add_theme_color_override("font_outline_color", Color.BLACK)
 		tag.add_theme_constant_override("outline_size", 8)
 		tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -3144,7 +3144,7 @@ func _kc_play(now: float) -> bool:
 		_kc_rect.add_child(tag)
 		var frame := ReferenceRect.new()
 		frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		frame.border_color = Color("f0e442")
+		frame.border_color = Clarity.ACT
 		frame.border_width = 4.0
 		frame.editor_only = false
 		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE

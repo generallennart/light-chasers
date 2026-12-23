@@ -474,7 +474,7 @@ func _watch_frame_rate() -> void:
 		var l := Label.new()
 		l.text = "Running slow (%d FPS). Main menu > Graphics: Low makes the game smoother." % Engine.get_frames_per_second()
 		l.add_theme_font_size_override("font_size", 16)
-		l.add_theme_color_override("font_color", Color(1.0, 0.92, 0.6))
+		l.add_theme_color_override("font_color", Clarity.ACT)
 		l.add_theme_color_override("font_outline_color", Color.BLACK)
 		l.add_theme_constant_override("outline_size", 4)
 		l.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)

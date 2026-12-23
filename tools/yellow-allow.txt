@@ -1,0 +1,11 @@
+# Yellows that are not the HUD speaking (tools/yellow_check.py): path[:text on the line]<TAB>reason
+scripts/clarity/clarity.gd:const TEAM_	the yellow team itself
+scripts/clarity/clarity_fx.gd:ramp.set_color	a spark's hot start, not a sign
+scripts/clarity/globe.gd:sun_mat	a sun on the globe
+scripts/clarity/ship_bar.gd:const AMMO	shells and missiles: sand, small blocks beside their own sign
+scripts/combat/defs.gd	the parts' own paint
+scripts/interior/interior.gd:var col := Color(0.9, 0.75, 0.2)	the way painted on the corridor floor
+scripts/interior/room_art.gd	room machines, light and floor paint
+scripts/galaxy/galaxy_hud.gd:for pair in	measuring picture for developers only
+scripts/galaxy/system_types.gd	stars and rocks
+scripts/economy/items.gd:heavy_metals	the material's own colour

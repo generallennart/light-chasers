@@ -8,7 +8,7 @@ extends Control
 
 const CARD_W := 0.34
 const CARD_H := 0.56
-const LADDER_COL := Color(1.0, 0.95, 0.55)
+const LADDER_COL := Clarity.ACT
 const WALL_COL := Color(0.86, 0.93, 1.0, 0.95)
 
 var controller: Node

@@ -743,7 +743,7 @@ func _draw() -> void:
 	# line over the rooms unless something is closing or deadly.
 	if lvl == 0 and controller.my().get("walk", 0) != 0 and not Clarity.informed and float(_w.d) >= 0.0:
 		return
-	var col: Color = [Color(1, 1, 1, 0.85), Color("f0e442"), Color("ff9a1f")][lvl]
+	var col: Color = [Color(1, 1, 1, 0.85), Clarity.ACT, Color("ff9a1f")][lvl]
 	var d: float = _w.d
 	var text: String
 	if d < 0.0:

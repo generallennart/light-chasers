@@ -75,7 +75,7 @@ func _draw() -> void:
 	if not controller._split_on():
 		tx = mid.x
 	var white := Color(1, 1, 1, 0.9)
-	var yellow := Color("f0e442")
+	var act := Clarity.ACT
 	if Clarity.simple() or not controller._split_on():
 		_draw_simple(ship, v, rect, white)
 		return
@@ -86,11 +86,11 @@ func _draw() -> void:
 			var s := 26.0
 			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 				var corner: Vector2 = tp + c * s
-				draw_line(corner, corner - Vector2(c.x * 10, 0), yellow, 3.0)
-				draw_line(corner, corner - Vector2(0, c.y * 10), yellow, 3.0)
+				draw_line(corner, corner - Vector2(c.x * 10, 0), act, 3.0)
+				draw_line(corner, corner - Vector2(0, c.y * 10), act, 3.0)
 		var dist: float = ship.global_position.distance_to(t.global_position)
 		var face: Vector3 = controller.pilot_face()
-		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, yellow)
+		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, act)
 		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %d m (holding %d)" % [controller.face_name(face), roundi(dist), roundi(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
 		var pose_at := Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300)
 		if not controller._split_on():
@@ -117,8 +117,8 @@ func _draw() -> void:
 func _draw_pose(c: Vector2, face: Vector3) -> void:
 	var b := Basis.from_euler(face)
 	draw_circle(c, 46.0, Color(0, 0, 0, 0.45))
-	draw_line(c, c + Vector2(0, -44), Color("f0e442"), 2.0)
-	_text(c + Vector2(0, -50), "target", 12, Color("f0e442"))
+	draw_line(c, c + Vector2(0, -44), Clarity.ACT, 2.0)
+	_text(c + Vector2(0, -50), "target", 12, Clarity.ACT)
 	# Top-down: the ship's nose arrow projected on the plane.
 	var nose := b * Vector3.FORWARD
 	var right := b * Vector3.RIGHT
@@ -175,13 +175,13 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# a second key set mid-flight): the same keys stay in the same places,
 		# only the words that changed are marked; the two extras (H side, R
 		# nose) show on Tab and in F1 help. Above it: one state line.
-		var yel := Color("f0e442")
+		var act := Clarity.ACT
 		var state := [["", "LOCKED ON: HOLDING %d m, %s" % [roundi(hr), how]]]
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
-		_keycaps(cx, y - 34.0, state, yel)
+		_keycaps(cx, y - 34.0, state, act)
 		var ha := 0.8 * Clarity.hint_alpha()
-		var mark := Color(yel, ha)
+		var mark := Color(act, ha)
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
@@ -191,7 +191,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if not Clarity.sheet_no_aim:
 			_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
-			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
+			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Clarity.ACT)
 		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
 		_keycaps(cx, y, FLY_ROW, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()), false, LOCK_ROW)
 
@@ -204,7 +204,7 @@ func _draw_spot(ship: Node, v: Array) -> void:
 	var sp: Vector3 = controller.spot
 	if t == null or sp.z <= 0.0:
 		return
-	var yel := Color("f0e442")
+	var act := Clarity.ACT
 	var pin = _project(v, CombatShip.spot_point(t, sp))
 	var edit: bool = controller.spot_edit
 	if edit:
@@ -215,15 +215,15 @@ func _draw_spot(ship: Node, v: Array) -> void:
 			var p = _project(v, CombatShip.spot_point(t, Vector3(a, 0.0, sp.z)))
 			if p == null:
 				if ring.size() > 1:
-					_poly(ring, Color(yel, 0.45))
+					_poly(ring, Color(act, 0.45))
 				ring = PackedVector2Array()
 			else:
 				ring.append(p)
 			var q = _project(v, CombatShip.spot_point(t, Vector3(sp.x, -1.4 + 2.8 * k / 48.0, sp.z)))
 			if q != null:
 				arc.append(q)
-		_poly(ring, Color(yel, 0.45))
-		_poly(arc, Color(yel, 0.25))
+		_poly(ring, Color(act, 0.45))
+		_poly(arc, Color(act, 0.25))
 		# Its nose: where "ahead of it" is.
 		var tp = _project(v, t.global_position)
 		var fp = _project(v, CombatShip.spot_point(t, Vector3(0.0, 0.0, sp.z)))
@@ -231,16 +231,16 @@ func _draw_spot(ship: Node, v: Array) -> void:
 			draw_line(tp, fp, Color(1, 1, 1, 0.35), 1.5)
 			_text(fp + Vector2(0, -8), "ITS NOSE", 12, Color(1, 1, 1, 0.7))
 		if tp != null and pin != null:
-			draw_line(tp, pin, Color(yel, 0.8), 2.0)
+			draw_line(tp, pin, Color(act, 0.8), 2.0)
 	if pin != null:
 		# A pin, not a ring: the pilot has exactly one circle (the nose).
 		var s := 9.0 if edit else 6.0
 		var tri := PackedVector2Array([pin + Vector2(-s, -s * 1.6), pin + Vector2(s, -s * 1.6), pin])
 		draw_colored_polygon(tri, Color.BLACK)
 		tri = PackedVector2Array([pin + Vector2(-s + 2.0, -s * 1.6 + 1.5), pin + Vector2(s - 2.0, -s * 1.6 + 1.5), pin + Vector2(0, -2.0)])
-		draw_colored_polygon(tri, Color(yel, 1.0 if edit else 0.75))
+		draw_colored_polygon(tri, Color(act, 1.0 if edit else 0.75))
 		if edit:
-			_text(pin + Vector2(0, -s * 1.6 - 8.0), controller.spot_name(), 16, yel)
+			_text(pin + Vector2(0, -s * 1.6 - 8.0), controller.spot_name(), 16, act)
 
 
 func _poly(pts: PackedVector2Array, col: Color) -> void:
@@ -747,11 +747,11 @@ func _draw_mouse_trace(c: Vector2) -> void:
 	for e in tr:
 		var p: Vector2 = c + (e[1] as Vector2) * k
 		if prev != null:
-			draw_line(prev, p, Color(1, 0.85, 0.2, 0.25 + 0.6 * (1.0 - (now - float(e[0])) / 1.5)), 3.0)
+			draw_line(prev, p, Color(1, 1, 1, 0.25 + 0.6 * (1.0 - (now - float(e[0])) / 1.5)), 3.0)
 		prev = p
 	var m: Vector2 = c + controller._stick_px * k
 	var arrow := PackedVector2Array([m, m + Vector2(0, 22), m + Vector2(6, 16), m + Vector2(11, 25), m + Vector2(14, 23), m + Vector2(9, 14), m + Vector2(17, 14)])
-	draw_colored_polygon(arrow, Color(1, 0.85, 0.2, 0.95))
+	draw_colored_polygon(arrow, Color(1, 1, 1, 0.95))
 	draw_polyline(arrow + PackedVector2Array([m]), Color(0, 0, 0, 0.9), 1.5)
 
 

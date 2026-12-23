@@ -24,7 +24,7 @@ const COL := {
 	"breach": Color("7fd0ff"),
 	"broken": Color(1, 1, 1),
 	"air": Color("7fd0ff"),
-	"held": Color("f0e442"),
+	"held": Color.WHITE,
 	"holding": Color("8ccbff"),
 }
 var _tex := {}
@@ -419,7 +419,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 		else:
 			_text(b.position + Vector2(6, 16), words, 12, Color(1, 1, 1, 0.9))
 		if d == peek:
-			draw_rect(b.grow(2.0), Color(1.0, 0.95, 0.55), false, 2.0)
+			draw_rect(b.grow(2.0), Clarity.ACT, false, 2.0)
 		if trouble.has(d) and _tex.has(trouble[d]):
 			draw_texture_rect(_tex[trouble[d]], Rect2(Vector2(at.x + w + 6.0, y + 2.0), Vector2(18, 18)), false, COL[trouble[d]])
 		y += h + 4.0

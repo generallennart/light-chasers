@@ -105,6 +105,9 @@ jobs:
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         run: timeout 60 godot --headless --path . -- --announce-test
 
+      - name: Yellow is only ever the yellow team
+        run: python3 tools/yellow_check.py
+
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         run: python3 tools/voice_check.py
 

@@ -39,7 +39,7 @@ var _a := 1.0   # alpha multiplier for the bar being drawn
 const RIGHT_COLUMN := 350.0   # px kept clear on the right (OUTSIDE inset)
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d9a8")
-const WANT := Color("f0e442")
+const WANT := Clarity.ACT
 const FIRE_SPREAD_LABELS := 2   # vision: at most two on screen, nearest first
 const FIRE_SPREAD_UP := 0.9     # m above the doorway floor: reads as "this door", not the far wall
 const BODY_BELOW_HEAD := 70.0   # px: own figure below the head box, kept clear by off_body labels
@@ -707,7 +707,7 @@ func _health(c: Vector2, f: float) -> void:
 	var w := 46.0
 	var r := Rect2(c.x - w / 2.0 + 6.0, c.y - 3.0, w, 6.0)
 	draw_rect(r.grow(2.0), DIM)
-	var col := Color("8ccbff").lerp(Color("f0e442"), clampf((0.8 - f) / 0.4, 0.0, 1.0)).lerp(Color("d55e00"), clampf((0.4 - f) / 0.4, 0.0, 1.0))
+	var col := Clarity.wear(f)
 	if f > 0.0:
 		draw_rect(Rect2(r.position, Vector2(w * f, 6.0)), col)
 	# Cross = health (shape, not colour).
@@ -916,17 +916,14 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 
 ## Your health over your head (vision r4: impossible to miss). Shown when
 ## hurt, in danger, or aboard an enemy ship; bar in the health ramp
-## 8ccbff -> f0e442 -> d55e00, frame pulsing when low or in fire/thin air.
+## (Clarity.wear), frame pulsing when low or in fire/thin air.
 ## Below LOW_HEALTH a one-time notice says what to do (per life).
 const LOW_HEALTH := 0.35
 var _low_told := false
 
 
 static func health_col(f: float) -> Color:
-	f = clampf(f, 0.0, 1.0)
-	if f > 0.5:
-		return Color("f0e442").lerp(Color("8ccbff"), (f - 0.5) * 2.0)
-	return Color("d55e00").lerp(Color("f0e442"), f * 2.0)
+	return Clarity.wear(f)
 
 
 func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
@@ -1044,7 +1041,7 @@ func _stunned(s: Node, cam: Camera3D) -> void:
 			continue
 		var w: Vector3 = s.interior.global_transform * (at + Vector3(0, 1.25, 0))
 		if not cam.is_position_behind(w):
-			# White, a state like OFF; yellow is for things to do. Just over the helmet.
+			# White, a state like OFF; pale is for things to do. Just over the helmet.
 			_label(cam.unproject_position(w) - Vector2(0, 22), preload("res://scripts/clarity/volley_bar.gd").stun_words(left), 16, Color.WHITE, 5)
 
 
@@ -1065,7 +1062,7 @@ func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		var p := cam.unproject_position(w)
 		var f := clampf(float(job.frac), 0.0, 1.0)
 		var foe: bool = arena.crew.get(peer, {}).get("team", -1) != me.get("team", -1)
-		var col: Color = WANT if foe else {"energy": ENERGY, "ammo": AMMO, "fire": Color("ff9a1f"), "breach": Color("7fd0ff")}.get(job.kind, Color("fffbe8"))
+		var col: Color = Clarity.glow(int(arena.crew[peer].team)) if foe else {"energy": ENERGY, "ammo": AMMO, "fire": Color("ff9a1f"), "breach": Color("7fd0ff")}.get(job.kind, Color("fffbe8"))
 		var r := Rect2(p.x - 40.0, p.y - 4.0, 80.0, 7.0)
 		draw_rect(r.grow(2.0), DIM)
 		draw_rect(Rect2(r.position, Vector2(80.0 * f, 7.0)), col)
@@ -1136,7 +1133,7 @@ func _flush() -> void:
 		if at.is_finite():
 			var plate := label_rect(at, w, sz).grow(3.0)
 			_placed.append(plate)
-			# Dark backing: yellow prompts over pale FTL floors (vision).
+			# Dark backing: pale prompts over pale FTL floors (vision).
 			draw_rect(plate, Color(0, 0, 0, 0.55))
 			_text_at(at, e[3], sz, e[5])
 			if (e[6] as Callable).is_valid():

@@ -12,7 +12,7 @@ var controller: Node
 
 const STEP := 0.1
 const SAFE := Color("8ccbff")
-const WARN := Color("f0e442")
+const WARN := Clarity.ACT
 const BAD := Color("d55e00")
 
 var _seen_at := -1.0

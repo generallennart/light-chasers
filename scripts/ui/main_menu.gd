@@ -138,7 +138,7 @@ func _build_ui() -> void:
 	_net_note = Label.new()
 	_net_note.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_net_note.custom_minimum_size = Vector2(200, 0)
-	_net_note.add_theme_color_override("font_color", Color("ffe9a0"))
+	_net_note.add_theme_color_override("font_color", Clarity.ACT)
 	_net_note.visible = false
 	sk.add_child(_net_note)
 	var bots_row := HBoxContainer.new()
@@ -440,7 +440,7 @@ func _tutorial_card(box: Container) -> void:
 	var Tut = load("res://scripts/tutorial/tutorial.gd")
 	var done: Array = Tut.done_chapters()
 	var fresh := done.is_empty()
-	var tc := _card(box, Color("f0e442") if fresh else Color("8ccbff"), 0.0)
+	var tc := _card(box, Clarity.ACT if fresh else Color("8ccbff"), 0.0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	tc.add_child(row)
@@ -452,7 +452,7 @@ func _tutorial_card(box: Container) -> void:
 	t.add_theme_font_size_override("font_size", 22)
 	left.add_child(t)
 	_card_text(left, "A short story, alone and offline (5-10 minutes): fix your damaged ship, do a mining job, trade at the Exchange, build a gun and beat a pirate. Then the match simply carries on.")
-	var go := _big_button(row, "START" if fresh else "PLAY AGAIN", Color("f0e442") if fresh else Color("8ccbff"), 30)
+	var go := _big_button(row, "START" if fresh else "PLAY AGAIN", Clarity.ACT if fresh else Color("8ccbff"), 30)
 	go.custom_minimum_size = Vector2(240, 84)
 	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	go.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
