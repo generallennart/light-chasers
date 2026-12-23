@@ -377,10 +377,29 @@ func control_link_range(kind: String) -> int:
 # --- Visuals ------------------------------------------------------------------
 
 var _win: Node3D = null
-## The design has no medbay: its cockpit carries a clone tank (respawn
-## stations; crew sets it from the design before the visuals are built).
-var clone_cockpit := false
+## The clone tank on the hull of a ship designed without a medbay.
 var _tank: Node3D = null
+var _rs := {}
+var _rs_at := -1000
+
+
+## What this ship's respawn station shows, for the pictures of it (the medbay's
+## bed, the clone tank): Respawn.station_state, asked at most 5 times a second.
+func respawn_state() -> Dictionary:
+	var now := Time.get_ticks_msec()
+	if now - _rs_at >= 200 or _rs.is_empty():
+		_rs_at = now
+		if arena_node != null and "crew" in arena_node:
+			_rs = Respawn.station_state(arena_node, self)
+		else:
+			var st := Respawn.station(self)
+			_rs = {"part": st.part, "why": st.why, "progress": 0.0, "left": -1.0, "waiting": 0}
+		if RespawnBed.DEV_STATE.size() == 2 and _rs.why == "":   # --respawn=PROGRESS,WAITING for stills
+			# "run" = one person after the other, 8 s each (clips)
+			_rs.progress = fmod(Engine.get_physics_frames() / 480.0, 1.0) if RespawnBed.DEV_STATE[0] == "run" else float(RespawnBed.DEV_STATE[0])
+			_rs.left = 1.0 if _rs.progress >= 0.0 else -1.0
+			_rs.waiting = int(RespawnBed.DEV_STATE[1]) + (1 if _rs.left >= 0.0 else 0)
+	return _rs
 
 
 func _build_visuals() -> void:
@@ -412,7 +431,7 @@ func _build_visuals() -> void:
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
 	add_child(_win)
-	if clone_cockpit:
+	if Respawn.clone_cockpit(self) or CloneTank.DEV_ALWAYS:
 		_tank = CloneTank.make(self)
 		if _tank:
 			add_child(_tank)

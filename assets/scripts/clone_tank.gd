@@ -5,12 +5,10 @@ extends Node3D
 ## upright glass capsule in a dark clamp, cold pale white, no barrel, no dish:
 ## not a gun and not a shield generator. Looks: clone_glass.gdshader.
 ##
-## Crew owns the rules. The ship offers
-##   clone_cockpit : bool              the design has this tank
-##   clone_state() -> Dictionary       {"working": bool (not broken), "energy": bool,
-##                                      "progress": 0..1, or -1 = nobody forming}
-## and spot() is the one place that says where the tank stands, for the picture
-## and for its hit shape (a hit on the tank is a hit on the cockpit).
+## Crew owns the rules (Respawn.clone_cockpit, Respawn.station_state); the ship
+## hands the state on as respawn_state(). spot() is the one place that says
+## where the tank stands, for the picture and for its hit shape (a hit on the
+## tank is a hit on the cockpit; it stands R x TALL, times its scale).
 
 const R := 0.62           # m, glass
 const FOOT := 0.42        # m, clamp height below the glass
@@ -29,6 +27,9 @@ var _frame: MeshInstance3D
 var _mat: ShaderMaterial
 var _up := 1.0
 var _bracket := false
+var _p := -1.0
+var manual := false                  # dev stills set the state themselves
+static var DEV_ALWAYS := false       # dev stills: a tank on any design
 
 static var _shader: Shader
 static var _frame_mat: StandardMaterial3D
@@ -149,10 +150,17 @@ func _ready() -> void:
 	_glass.mesh = _cached("glass")
 
 
-func _process(_dt: float) -> void:
-	if ship != null and is_instance_valid(ship) and ship.has_method("clone_state"):
-		var st: Dictionary = ship.clone_state()
-		set_state(bool(st.get("working", true)), float(st.get("progress", -1.0)), bool(st.get("energy", true)))
+func _process(dt: float) -> void:
+	if manual or ship == null or not is_instance_valid(ship):
+		return
+	var st: Dictionary = ship.respawn_state()
+	var want: float = st.progress if float(st.left) >= 0.0 else -1.0
+	# The state comes twice a second: glide between, jump for a new person.
+	if want < 0.0 or _p < 0.0 or want < _p - 0.05:
+		_p = want
+	else:
+		_p = move_toward(_p, want, maxf(absf(want - _p) * 3.0, 0.01) * dt)
+	set_state(st.why != "broken", _p, st.why != "unpowered")
 
 
 ## progress: 0..1 = someone is forming, -1 = nobody.

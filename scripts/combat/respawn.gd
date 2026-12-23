@@ -311,6 +311,9 @@ static func wake_spot(s: Node, part: int) -> Vector3:
 	if part < 0:
 		var t0 := Interior.seat_tile(s, "helm")
 		return Interior.open_spot(s, t0, Interior.tile_center(t0))
+	var bed := RoomArt.wake_spot(s, part)   # the marked frame beside the respawn bed
+	if bed != Vector3.INF and Interior.can_stand(s, bed):
+		return bed
 	for t: Vector3i in s.cells_of(part):
 		if Interior.walkable(s, t):
 			var p := Interior.open_spot(s, t, Interior.tile_center(t))

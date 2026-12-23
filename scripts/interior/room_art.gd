@@ -1458,20 +1458,12 @@ static func _kerb(b: Dictionary, pos: Vector3) -> void:
 		_box(b, pos + Vector3(-0.22 + i * 0.22, 0.02, 0), Vector3(0.05, 0.02, 0.78), _kerb_top)
 
 
-static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
-	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
-	b.root.name = "Machinery"
-	var f := Defs.family(type)
-	_room_mood(b, f)
-	var at := func(sp: Vector2i) -> Vector3:
-		return Vector3((sp.x - (w - 1) * 0.5) * SPOT, 0.0, (sp.y - (h - 1) * 0.5) * SPOT)
-	var is_x := func(sp: Vector2i) -> bool:
-		return plan.get(sp, ".") == "x"
-	# Clusters of machine spots (4-neighbour).
+## Clusters of machine spots (4-neighbour), in reading order.
+static func _clusters(plan: Dictionary) -> Array:
 	var seen := {}
-	var clusters := []
+	var out := []
 	for sp: Vector2i in plan:
-		if not is_x.call(sp) or seen.has(sp):
+		if plan[sp] != "x" or seen.has(sp):
 			continue
 		var cl := []
 		var todo := [sp]
@@ -1481,10 +1473,58 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			cl.append(c)
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var n: Vector2i = c + d
-				if is_x.call(n) and not seen.has(n):
+				if plan.get(n, ".") == "x" and not seen.has(n):
 					seen[n] = true
 					todo.append(n)
-		clusters.append(cl)
+		out.append(cl)
+	return out
+
+
+## The side of a two-spot bank its wall is on (ZERO = no wall behind it).
+static func _bank_wall(plan: Dictionary, bank: Array) -> Vector2i:
+	var wall := Vector2i.ZERO
+	for c: Vector2i in bank:
+		for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+			if not plan.has(c + d):
+				wall = d
+	return wall
+
+
+## Where a respawned person gets off the medbay's respawn bed (the marked
+## frame beside it), ship-local metres on the floor. Vector3.INF = this part
+## has no such bed. Pure plan maths: the host asks without any visuals.
+static func wake_spot(ship: Node, part: int) -> Vector3:
+	var type: String = ship.types[part]
+	if Defs.family(type) != "medbay" or not PLAN_ART:
+		return Vector3.INF
+	var size: Vector3i = ship.sizes[part]
+	var base: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+	var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
+	var plan := FloorPlan.of_part(type, size, rot, ship.facing_of[part] if part < ship.facing_of.size() else "")
+	for cl: Array in _clusters(plan):
+		if cl.size() != 2:
+			continue
+		var wall := _bank_wall(plan, cl)
+		var at := (Vector2(cl[0]) + Vector2(cl[1])) * 0.5 - Vector2(wall) * 1.0
+		at -= Vector2(size.x * FloorPlan.SPOTS - 1, size.z * FloorPlan.SPOTS - 1) * 0.5
+		var mid := Vector3.ZERO
+		var tiles: Array = ship.cells_of(part)
+		for t: Vector3i in tiles:
+			mid += ShipInterior.tile_center(t)
+		return mid / tiles.size() + Vector3(at.x, 0, at.y) * FloorPlan.SPOT
+	return Vector3.INF
+
+
+static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
+	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
+	b.root.name = "Machinery"
+	var f := Defs.family(type)
+	_room_mood(b, f)
+	var at := func(sp: Vector2i) -> Vector3:
+		return Vector3((sp.x - (w - 1) * 0.5) * SPOT, 0.0, (sp.y - (h - 1) * 0.5) * SPOT)
+	var is_x := func(sp: Vector2i) -> bool:
+		return plan.get(sp, ".") == "x"
+	var clusters := _clusters(plan)
 	var stations := []
 	for sp: Vector2i in plan:
 		if plan[sp] == "s":
@@ -1574,16 +1614,21 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			var a1: Vector3 = at.call(cl3[1])
 			var mid := (a0 + a1) * 0.5
 			var along := (a1 - a0).normalized()
-			var wall := Vector2i.ZERO
-			for c: Vector2i in cl3:
-				for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
-					if not plan.has(c + d):
-						wall = d
+			var wall := _bank_wall(plan, cl3)
 			var out := Vector3(wall.x, 0, wall.y)
 			if out == Vector3.ZERO:
 				out = Vector3(along.z, 0, -along.x)
 			# Model: length on x, crew side +z -> +z points away from the wall.
 			var yaw := atan2(-out.x, -out.z)
+			if not b.has("respawn_bed") and RoomModels.has("respawn_bed"):
+				# The first bed is the respawn bed (respawn stations).
+				var rb := RespawnBed.make(b.team)
+				rb.position = mid + out * 0.08
+				rb.rotation.y = yaw
+				rb.set_meta("solid", true)
+				b.root.add_child(rb)
+				b["respawn_bed"] = rb
+				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue
 		if k == hero:

@@ -2192,6 +2192,8 @@ func _process(delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		RoomArt.set_working(m.machine, frac, online, now)
+		if (m.machine as Dictionary).has("respawn_bed") and ship.has_method("respawn_state"):
+			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
 		# Power coming back: screens boot once (dark, dim, on), the glow
 		# strips and key light come up with the room's lamps.
 		if online and frac > 0.0 and _power_on_at.has(i):

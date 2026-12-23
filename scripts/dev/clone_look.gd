@@ -18,6 +18,9 @@ func _ready() -> void:
 		_spots()
 		return
 	WorldArt.build(self, {"mood": "deep", "seed": 3, "sun_dir": Vector3(0.4, 0.7, 0.6)})
+	if "--bench" in OS.get_cmdline_user_args():
+		await _bench()
+		return
 	var cam := Camera3D.new()
 	cam.fov = 55.0
 	cam.far = 100000.0
@@ -33,6 +36,7 @@ func _ready() -> void:
 				await get_tree().process_frame
 			for st in opt.states.split(","):
 				if tank:
+					tank.manual = true
 					tank.set_state(st != "broken", 0.6 if st in ["forming"] else -1.0, st != "noenergy")
 					tank.visible = st != "none"
 				for m in opt.dists.split(","):
@@ -50,7 +54,7 @@ func _ready() -> void:
 
 func _ship(design: String, team: int) -> Node3D:
 	var ship := CombatShip.new()
-	ship.clone_cockpit = true
+	CloneTank.DEV_ALWAYS = true
 	ship.setup({"id": 1, "team": team, "design": design, "pos": Vector3.ZERO})
 	add_child(ship)
 	ship.set_view_team(0)
@@ -62,11 +66,52 @@ func _ship(design: String, team: int) -> Node3D:
 	return ship
 
 
+## What eight tanks cost: the same eight ships with and without, on Low.
+func _bench() -> void:
+	Quality.set_level(0)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var cam := Camera3D.new()
+	cam.far = 100000.0
+	add_child(cam)
+	cam.make_current()
+	cam.position = Vector3(0, 60, 150)
+	cam.look_at(Vector3.ZERO, Vector3.UP)
+	var ships := []
+	for k in 8:
+		var s := _ship("Ranger", k % 4)
+		s.position = Vector3((k % 4 - 1.5) * 50.0, 0, (k / 4 - 0.5) * 60.0)
+		s._tank.manual = true
+		s._tank.set_state(true, 0.6)
+		ships.append(s)
+	for i in 40:
+		await get_tree().process_frame
+	var sum := [0.0, 0.0]
+	var draws := [0, 0]
+	for round_i in 10:
+		for on in 2:
+			for s in ships:
+				s._tank.visible = on == 1
+			for i in 3:
+				await get_tree().process_frame
+			var t0 := Time.get_ticks_usec()
+			for i in 12:
+				await get_tree().process_frame
+			sum[on] += (Time.get_ticks_usec() - t0) / 12000.0
+			draws[on] = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	print("BENCH Low, 8 Rangers: without %.1f ms (%d draws), with %.1f ms (%d draws)" % [sum[0] / 10.0, draws[0], sum[1] / 10.0, draws[1]])
+	get_tree().quit()
+
+
 ## Where the tank lands on every preset.
 func _spots() -> void:
 	for d in Designs.ORDER:
 		var ship := _ship(d, 0)
 		var sp := CloneTank.spot(ship)
 		print("SPOT ", d, " ", sp.get("dir", "NONE"), " cell ", sp.get("cell", ""), " x", sp.get("scale", 0))
+		for i in ship.types.size():
+			if Defs.family(ship.types[i]) == "medbay":
+				var w := RoomArt.wake_spot(ship, i)
+				print("WAKE ", d, " part ", i, " ", w, " " , "ok" if w != Vector3.INF and ShipInterior.can_stand(ship, w) else "BLOCKED")
 		ship.free()
 	get_tree().quit()
