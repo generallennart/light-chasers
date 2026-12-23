@@ -466,6 +466,16 @@ func _trade_test() -> void:
 		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
 		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
 		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		# A find with a piece of strange matter: listed as long as the piece is there, and it waits.
+		econ.finds.open({"kind": "derelict", "pos": fp - arena.galaxy.system(arena.galaxy.ship_system(s)).offset, "tier": 1, "seed": 9, "strange": 1}, arena.galaxy.system(arena.galaxy.ship_system(s)), 0)
+		var trail: Dictionary = econ.finds.placed[-1]
+		econ.wrecks.erase(trail.id)
+		var waits: bool = econ.drift.items.has(trail.piece) and econ.time + 9999.0 - float(econ.drift.items[trail.piece].born) < EconDefs.PICKUP_LIFE
+		econ.finds.step()
+		var listed: bool = econ.finds.placed.has(trail)
+		econ.drift.remove(trail.piece)
+		econ.finds.step()
+		_check(waits and listed and not econ.finds.placed.has(trail), "a piece of strange matter beside a find waits for whoever comes, and leaves the map when taken")
 		# The galaxy's own finds: out when a team scouts, listed until used up.
 		var spot := -1
 		for k in arena.galaxy.system_count():

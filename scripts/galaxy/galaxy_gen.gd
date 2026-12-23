@@ -555,6 +555,11 @@ static func rare_amount(rad: float, m: String) -> float:
 ## the really rare kinds, a rock field or a big cache, a different one from
 ## match to match (vision, 23 Dec: findable by scouting).
 const FINDS := [1, 3]
+## In this share of galaxies (3 or more systems) three finds each have one piece
+## of strange matter beside them: together one strange warhead. So a crew that
+## finds one piece knows there are two more (vision, 23 Dec: 1 match in 8 to 10).
+const STRANGE_MATCH := 0.11
+const STRANGE_PIECES := 3   # what a warhead needs (specs/fabricator-strange-loads-plan.md)
 const REALLY_RARE := ["heavy_metals", "neutronium", "axion_condensate", "antimatter", "strange_matter"]
 
 static func _place_finds(g: Dictionary) -> void:
@@ -563,19 +568,28 @@ static func _place_finds(g: Dictionary) -> void:
 	var far: Array = g.systems.filter(func(s): return s.homes.is_empty() and not s.has("tangle") and not _safe_pockets(s).is_empty())
 	for s in g.systems:
 		s["finds"] = []
+	# Knotted space takes no wreck or cache (they could lie in a wall), but its
+	# ore can be the rare source when there is no other neutral system.
+	var knots := far.is_empty()
+	if knots:
+		far = g.systems.filter(func(s): return s.homes.is_empty() and not _safe_pockets(s).is_empty())
 	if far.is_empty():
 		return
-	for k in rng.randi_range(FINDS[0], FINDS[1]):
+	var count := 0 if knots else rng.randi_range(FINDS[0], FINDS[1])
+	var strange: bool = not knots and g.systems.size() >= 3 and rng.randf() < STRANGE_MATCH
+	for k in maxi(count, STRANGE_PIECES) if strange else count:
 		var s := _drawn(g, far, k)
 		var own := _srng(s, "find%d" % k)
 		var kind: String = ["cache", "derelict", "half_ship"][_pick_index(own, [5, 3, 2])]
 		_add_find(s, own, kind, 0)
+		if strange and k < STRANGE_PIECES:
+			s.finds[-1]["strange"] = 1
 	if g.systems.size() < 3 or not rare_sources(g).is_empty():
 		return
 	var s := _drawn(g, far, "rare")
 	g["rare_put"] = int(s.id)   # the one system another one's change can touch
 	var own := _srng(s, "rare")
-	var roll := own.randi() % 3
+	var roll := own.randi() % (2 if knots else 3)
 	if roll == 2:
 		_add_find(s, own, "cache", 3)
 		return

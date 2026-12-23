@@ -11,6 +11,7 @@ const ST := preload("res://scripts/galaxy/system_types.gd")
 func _init() -> void:
 	var fails := 0
 	var gen_ms: Array = []
+	var strange_n := 0
 	var counts := {}
 	var feats := {}
 	var worm := 0
@@ -45,6 +46,13 @@ func _init() -> void:
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
 		if g.systems.size() >= 3 and Gen.rare_sources(g).is_empty():
 			print("FAIL seed %d no really rare matter in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
+		var pieces := 0
+		for s in g.systems:
+			for f in s.finds:
+				pieces += int(f.get("strange", 0))
+		strange_n += int(pieces > 0)
+		if pieces != 0 and pieces != Gen.STRANGE_PIECES:
+			print("FAIL seed %d finds hold %d pieces of strange matter, a warhead needs %d" % [seed, pieces, Gen.STRANGE_PIECES]); fails += 1
 		# Fair ore: fields (rich ones double) and what the rocks hold.
 		var own: Array = g.systems.filter(func(s): return not s.homes.is_empty())
 		for what in [["fields", Gen.home_ore], ["ore", Gen.home_yield]]:
@@ -413,6 +421,7 @@ func _init() -> void:
 		home_ratio.sort()
 		print("HOMES %d galaxies, extra route the region costs, spread between homes (system radii): median %.3f, worst %.3f" % [home_ratio.size(), home_ratio[home_ratio.size() / 2], home_ratio[-1]])
 	print("COOL first standouts over 200 galaxies: %s" % str(cool_count))
+	print("STRANGE MATTER for one warhead in the finds of %d of %d galaxies" % [strange_n, gen_ms.size()])
 	gen_ms.sort()
 	if not gen_ms.is_empty():
 		print("GEN TIME per galaxy (ms): median %d, 95%% %d, worst %d" % [gen_ms[gen_ms.size() / 2], gen_ms[int(gen_ms.size() * 0.95)], gen_ms[-1]])
