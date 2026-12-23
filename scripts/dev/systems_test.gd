@@ -48,10 +48,29 @@ const TEST_DESIGNS := {
 }
 
 
+## "Ranger@laser>ion": the preset with one gun swapped (the last of that type;
+## cells the smaller part leaves free become hull).
+func _swapped(spec: String) -> Dictionary:
+	var d := DesignLib.get_design(spec.get_slice("@", 0)).duplicate(true)
+	var from := spec.get_slice("@", 1).get_slice(">", 0)
+	var to := spec.get_slice("@", 1).get_slice(">", 1)
+	var free := []
+	for i in range(d.cells.size() - 1, -1, -1):
+		if d.cells[i][0] == from:
+			free = DesignLib.covered(d.cells[i])
+			d.cells[i][0] = to
+			for q in DesignLib.covered(d.cells[i]):
+				free.erase(q)
+			break
+	for q: Vector3i in free:
+		d.cells.append(["hull", q.x, q.y, q.z, "", ""])
+	return DesignLib.normalize(d)
+
+
 func _spawn(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
 	var id: int = arena._next_ship_id
 	arena._next_ship_id += 1
-	var d := DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design)
+	var d := DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else (_swapped(design) if "@" in design else DesignLib.get_design(design))
 	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
 	var s = arena.ships[id]
 	return s
