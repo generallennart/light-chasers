@@ -885,6 +885,8 @@ func nav_to(p: Vector3) -> Vector3:
 	var s = ship()
 	if s == null:
 		return p
+	if "--qa-way" in OS.get_cmdline_user_args():   # only the game's own arrow, like a player
+		return ClearWay.point if ClearWay.active else p
 	var key_s := "%d:%d:%d" % [arena.galaxy.system_of(s.global_position), roundi(p.x / 500.0), roundi(p.z / 500.0)]
 	if key_s != _plan_key:
 		_plan_key = key_s
@@ -1840,6 +1842,68 @@ func scene_mine() -> void:
 	key(KEY_W, false)
 	qa("mine_bump", {"closest": snappedf(near, 0.1), "bump_r": snappedf(arena.rocks[pick][1], 0.1), "ship_r": ship().radius if ship() else -1.0, "drawn": _drawn_r(pick, dir)})
 	await shot("mine_bump")
+
+
+## One leg of the frigate trip (--qa-trip=0 from the own Outpost, 1.. from
+## the arrival gate of that system on the route), following the game's own
+## arrow. Ends at the next system or, in the enemy home, 1 km from its Outpost.
+func scene_trip() -> void:
+	var gx = arena.galaxy
+	var mt: int = me().get("team", 0)
+	var eb = _base_of((mt + 1) % 2)
+	var hb = _base_of(mt)
+	var path: Array = [hb.system] + gx.route(hb.system, eb.system)
+	var n := 0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-trip="):
+			n = int(a.trim_prefix("--qa-trip="))
+	var sys: int = path[n]
+	var at: Vector3 = hb.global_position + Vector3(400, 0, 0)
+	var o: Vector3 = gx.to_world(sys, Vector3.ZERO)
+	if n > 0:
+		at = gx.jump_point(sys, path[n - 1])
+		at += (o - at).normalized() * gx.JUMP_ARRIVE_IN
+	var goal: Vector3 = gx.jump_point(sys, path[n + 1]) if n + 1 < path.size() else eb.global_position
+	var off: Vector3 = gx.system(sys).offset
+	await scene_ship("Vanguard", sys, at - off, goal - off)
+	var near: float = 600.0 if n + 1 < path.size() else eb.radius + 1000.0
+	qa("trip_start", {"sys": gx.system(sys).name, "type": gx.system(sys).type, "leg": n, "of": path.size() - 1, "km": snappedf(at.distance_to(goal) / 1000.0, 0.1)})
+	if "--qa-trip-scan" in OS.get_cmdline_user_args():   # what holds the cruise along the straight line
+		var s0 = ship()
+		for i in 41:
+			s0.global_position = at.lerp(goal, i / 40.0)
+			qa("scan", {"km": roundi(s0.global_position.distance_to(goal) / 1000.0), "shadow": gx.phenomena.shadow_why(s0.global_position, sys), "cloud": gx._in_cloud_region(s0),
+				"burn": not Phenomena.burn_ring_at(gx.system(sys), s0.global_position - off).is_empty(), "band": gx.belts.in_band(sys, s0.global_position - off, 1500.0), "grit": Phenomena.grit_at(gx.system(sys), s0.global_position - off, gx.phenomena.clock()), "soot": gx.phenomena.soot_at(s0.global_position, sys) if gx.phenomena.has_method("soot_at") else null})
+		return
+	var t0 := now_s()
+	var last := -99.0
+	var plate := ""
+	key(KEY_W, true)
+	while now_s() - t0 < qa_secs and ship() != null and alive_on_ship():
+		var s = ship()
+		var d: float = s.global_position.distance_to(goal)
+		if d < near:
+			break
+		var wp := nav_to(goal)
+		steer_to(wp)
+		var ang: float = rad_to_deg((-s.global_basis.z).angle_to(wp - s.global_position))
+		var want: bool = d > maxf(900.0, s.velocity.length() * 3.0) and ang < (75.0 if _cruising else 30.0)
+		if want != _cruising:
+			_cruising = want
+			key(KEY_SHIFT, want)
+		if ClearWay.plate() != plate:
+			plate = ClearWay.plate()
+			qa("trip_way", {"plate": plate, "secs": roundi(now_s() - t0), "km": snappedf(d / 1000.0, 0.1)})
+			await shot("trip_way")
+		if now_s() - last > 10.0:
+			last = now_s()
+			qa("trip", {"secs": roundi(now_s() - t0), "km": snappedf(d / 1000.0, 0.1), "speed": roundi(s.velocity.length()), "note": s.jump_note, "plate": plate, "hp": snappedf(s.health_fraction(), 0.01)})
+		await get_tree().physics_frame
+		await tick("trip")
+	cruise_off()
+	key(KEY_W, false)
+	qa("trip_end", {"secs": roundi(now_s() - t0), "alive": ship() != null and alive_on_ship(), "km": snappedf(ship().global_position.distance_to(goal) / 1000.0, 0.1) if ship() else -1.0})
+	await shot("trip_end")
 
 
 ## How far the drawn rock reaches from its middle: [towards `dir`, furthest].
