@@ -1891,6 +1891,12 @@ func run_cruise_test() -> void:
 	ship.set_meta("test_helm", helm.call(true))
 	for k in 30:
 		await get_tree().physics_frame
+	for k in 300:   # a loaded machine can take longer to get there
+		if ship.cruise:
+			break
+		await get_tree().physics_frame
+	if not ship.cruise:
+		return fail.call("a held key in calm space did not start a cruise")
 	ship.set_meta("last_fire", Defs.game_time())
 	for k in 20:
 		await get_tree().physics_frame

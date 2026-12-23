@@ -4912,7 +4912,7 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 		if Defs.family(s.types[i]) in Respawn.STATIONS:
 			med = i
 	if med >= 0:
-		if controller != null and controller.sabotage_why(s, med) != "no respawn aboard":
+		if controller != null and controller.sabotage_why(s, med) != "stops respawns aboard":
 			fails.append("sabotage: the last medbay does not say what breaking it does")
 		var was: float = s.hp[med]
 		s.hp[med] = 0.0
