@@ -136,12 +136,11 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 				out.title = "NO RESPAWN  %s %s" % [at, "is lost" if lost else ("is broken" if st == "broken" else "has no energy")]
 				if mend >= 0.0:
 					out.title = "NO RESPAWN  %s back in %d s" % [at, Respawn._secs(mend)]
-				elif lost:
-					out.line = "it can only be rebuilt after the fight"
-				elif Respawn._friend_aboard(a, s):
+				elif not lost and Respawn._friend_aboard(a, s):
 					out.line = "your crew can repair it" if st == "broken" else "your crew can bring it a battery"
 				else:
-					out.line = "nobody is aboard to repair it" if st == "broken" else "nobody is aboard to charge it"
+					# Nobody can mend it now: say what comes instead.
+					out.line = "after the fight you wake at the %s" % Clarity.brain_word(s)
 				if place != "":
 					out.line = place if out.line == "" or n > 2 else out.line
 			"queue":

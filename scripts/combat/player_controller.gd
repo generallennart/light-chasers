@@ -2541,6 +2541,7 @@ const CREW_DEATHS := {
 	"fire": "burned in a fire",
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
+	"blown_hit": "blown out, then hit outside the ship",
 	"room_hit": "your room was hit",
 	"radiation": "killed by radiation",
 	"pod_shot": "your boarding pod was shot down",

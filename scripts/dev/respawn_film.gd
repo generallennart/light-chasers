@@ -25,6 +25,7 @@ func _ready() -> void:
 		RenderingServer.set_deferred("render_loop_enabled", false)
 	match _mode:
 		"fight": _fight()
+		"lost": _lost()
 		"host": _host()
 		"client": _client()
 
@@ -106,6 +107,34 @@ func _fight() -> void:
 	await _wait(1.6)
 	await _still("4_awake")
 	_say("awake on foot in the %s of ship %d, in a fight: %s" % [Interior.room_here(_own(), arena.avatar_pos[1][1]) if _own() else "?", int(_me().get("walk", 0)), _own() != null and Respawn.fighting(arena, _own())])
+	get_tree().quit(0)
+
+
+## The words for a ship whose medbay broke off (staged; the waits are the
+## game's): --offline --test-mode --no-enemies --scenario=1 --my-ship=Vanguard --respawn-film=lost:DIR
+func _lost() -> void:
+	await _wait(3.0)
+	var s := _own()
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Respawn.STATIONS:
+			s._destroy_part.rpc(i)
+	arena._kill(1, "fire")
+	arena._sync_crew.rpc(arena.crew)
+	for k in 30:   # a fight, by the last hit from a foe
+		s.set_meta("foe_hit_t", Defs.game_time())
+		await _wait(0.2)
+	await _still("1_medbay_lost")
+	_say(_plate())
+	s.set_meta("foe_hit_t", -100.0)
+	s.set_meta("last_fire", -100.0)
+	await _wait(3.0)
+	await _still("2_bridge_plate")
+	_say(_plate())
+	while float(_me().get("dead", 0.0)) > 0.0:
+		await _wait(0.5)
+	await _wait(1.6)
+	await _still("3_woke_at_the_bridge")
+	_say("awake in %s" % Interior.room_here(_own(), arena.avatar_pos[1][1]))
 	get_tree().quit(0)
 
 
