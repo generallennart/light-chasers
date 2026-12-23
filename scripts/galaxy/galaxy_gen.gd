@@ -222,6 +222,11 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for i in pins.size():
 		if pins[i].has("places"):
 			_place_gates(g.systems[i], pins[i].places)
+			_spread_gates(g.systems[i], PLACED_GATE_SEP)
+	# Each gate of Tangled space has its own hollow, with void between them.
+	for s in g.systems:
+		if str(s.type) == "tangle" and s.links.size() >= 2:
+			_spread_gates(s, TANGLE_GATE_SEP)
 	# Fair homes: every home counts its gates the same way round, starting
 	# after the widest empty stretch. Every home is turned so its first gate
 	# stands at the same angle from its Outpost, so now the second does too
@@ -2550,10 +2555,12 @@ static func _group_ore(s: Dictionary) -> int:
 
 
 const DISC_GATE_SEP := deg_to_rad(100.0)
-static func _spread_gates(s: Dictionary) -> void:
+const TANGLE_GATE_SEP := deg_to_rad(25.0)
+const PLACED_GATE_SEP := deg_to_rad(12.0)   # two gates placed by hand never stand on each other
+static func _spread_gates(s: Dictionary, at_least := DISC_GATE_SEP) -> void:
 	var ids: Array = s.links.filter(func(t): return s.jumps.has(t))
 	var n := ids.size()
-	var sep := minf(DISC_GATE_SEP, TAU / n * 0.92)
+	var sep := minf(at_least, TAU / n * 0.92)
 	var ang: Array = ids.map(func(t): return atan2((s.jumps[t] as Vector3).z, (s.jumps[t] as Vector3).x))
 	for it in 60:
 		var moved := false
