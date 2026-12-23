@@ -4487,7 +4487,11 @@ static func _stand_belts(s: Dictionary) -> void:
 	for f in s.features.duplicate():
 		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false):
 			continue
-		if float(f.width) < BELT_FIELD_W * R and not f.has("shards"):
+		# Inside a star's shell a tall belt would stand in the wall and across
+		# its gaps: rock crawl and wind together held a Dart at 32 m/s for ten
+		# minutes. The shell is the region there; the belt stays thin.
+		var in_shell: bool = str(s.get("lane", {}).get("shape", "")) == "shell"
+		if (in_shell or float(f.width) < BELT_FIELD_W * R) and not f.has("shards"):
 			f["field"] = true
 			continue
 		f["stand"] = true

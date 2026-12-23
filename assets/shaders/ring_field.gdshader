@@ -178,7 +178,8 @@ void fragment() {
 				if (kd > 0.0 && (loose < 0.5 || (fract(hv * 57.3 + j.y) < kd && (glare <= 0.0 || fract(hv * 91.7 + j.z) > glare * 0.995)))) {
 					float th = (-b - sqrt(h)) / a2;
 					if (rad_px > 1.2) {
-						if (th < hit_t) { hit_t = th; hit_n = normalize((oc + dl * th) / sc); hit_c = c; hit_id = j.y; }
+						// Nearer than `start` stand the real rocks.
+						if (th < hit_t && th > start) { hit_t = th; hit_n = normalize((oc + dl * th) / sc); hit_c = c; hit_id = j.y; }
 					} else {
 						cover += 0.35;   // a speck: a little of the pixel
 					}
@@ -191,12 +192,19 @@ void fragment() {
 		cpos += m * stp;
 		tmax += m * tdel;
 	}
-	float tend = min(hit_t, t1);
+	// A rock still fading in just past `start` is part see-through: the haze
+	// behind it must be there, or it is a black hole punched in the belt.
+	bool fresh = hit_t < start + 700.0;
+	float tend = fresh ? t1 : min(hit_t, t1);
 	// Dust in front of the hit (or along the whole ray if none).
 	for (int k = 0; k < 24; k++) {
 		if (k >= dust_steps) break;
-		float tt = t0 + (float(k) + jit) * dlen;
-		if (tt > tend) break;
+		// The last stretch counts only as far as the rock (no pepper on rocks
+		// nearer than one step).
+		float seg = t0 + float(k) * dlen;
+		if (seg >= tend) break;
+		float share = min((tend - seg) / dlen, 1.0);
+		float tt = seg + jit * share * dlen;
 		vec3 q = o + d * tt;
 		float inr = in_ring_fast(q);
 		if (inr <= 0.0) continue;
@@ -206,7 +214,7 @@ void fragment() {
 		float rq = length(q.xz);
 		float depth_in = min(min(rq - inner, outer - rq), half_h * 0.93 - abs(q.y)) + (nz - 0.5) * 1800.0;
 		clump *= loose > 0.5 ? inr : smoothstep(0.0, 2500.0, depth_in);
-		float dt = dust_k * clump * dlen;
+		float dt = dust_k * clump * dlen * share;
 		// Lit dust from the star side, a little brighter still backlit.
 		float lit = 0.85 + 0.3 * clamp(-dot(normalize(q), d), 0.0, 1.0);
 		dsum += trans * (1.0 - exp(-dt)) * dust_col * lit * (fine > 0 ? (loose > 0.5 ? 0.7 + 0.6 * vn3(q / 260.0) : 0.8 + 0.4 * vn3(q / 300.0)) : 1.0);
@@ -248,7 +256,7 @@ void fragment() {
 		if (loose > 0.5) rock /= 1.0 + dot(rock, vec3(0.2126, 0.7152, 0.0722)) / 1.0;   // the palest one still carries an amber word
 		// Fade in past `start` (dust takes it in, no pop at the seam).
 		float fin = smoothstep(start, start + 700.0, hit_t);
-		col = dsum + trans * rock;
+		col = fresh ? rock : dsum + trans * rock;
 		if (loose > 0.5) {
 			// Near ones stand out, far ones sink into the haze and get finer.
 			float rp = 60.0 * (0.3 + 0.7 * hit_id) / hit_t / px_rad;
