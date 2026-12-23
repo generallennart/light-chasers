@@ -1346,6 +1346,7 @@ func capture(s: Node, new_team: int, why := "captured") -> void:
 		return
 	var value: float = EconDefs.design_value(s.design)
 	var cargo: float = EconDefs.value_of(_materials_of(store().store(s.ship_id)))
+	var worth := team_worth(s)
 	if old == new_team:
 		_count(old, "reclaimed", value)
 		s.remove_meta("lost_logged")
@@ -1367,11 +1368,49 @@ func capture(s: Node, new_team: int, why := "captured") -> void:
 			_rebuild_paid.erase(k)
 	var name: String = s.display_name()
 	_ship_team.rpc(s.ship_id, new_team)
-	arena.log_event("ship_captured", {"ship": name, "from": old, "to": new_team, "value": snappedf(value, 1.0), "cargo": snappedf(cargo, 1.0), "why": why})
+	arena.log_event("ship_captured", {"ship": name, "from": old, "to": new_team, "value": snappedf(value, 1.0), "cargo": snappedf(cargo, 1.0), "why": why,
+		"left": snappedf(value_left(s), 1.0), "standing": standing(worth, new_team), "worth": worth})
 	if old >= 0 and old < 4:
 		_tell_team(old, "SHIP LOST: %s was taken from you by %s" % [name, Clarity.TEAM_NAMES[new_team % 4]])
 	if new_team >= 0 and new_team < 4 and why != "find":
 		_tell_team(new_team, "SHIP CAPTURED: %s is yours, with its cargo (%d value). Broken parts still need repairs" % [name, int(cargo)])
+
+
+## What each team has: its living ships at the value of the parts still there,
+## plus the refined material in its bases. `without`: the ship that changes hands, or
+## its own value would tip the scale. For the log only (vision 23 Dec: do the
+## teams that are ahead take most of the wrecks?).
+func team_worth(without: Node = null) -> Dictionary:
+	var out := {}
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != without and o.alive and o.team >= 0 and o.team < 4 and not is_base(o):
+			out[o.team] = out.get(o.team, 0.0) + value_left(o)
+	for t in 4:
+		if out.has(t) or not team_bases(t).is_empty():
+			out[t] = roundf(out.get(t, 0.0) + EconDefs.value_of(team_refined(t)))
+	return out
+
+
+## The recipes of a ship's parts that are not destroyed.
+func value_left(s: Node) -> float:
+	var v := 0.0
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and not s.ghost[i]:
+			v += EconDefs.value_of(EconDefs.part_cost(s.types[i]))
+	return v
+
+
+## "ahead", "behind" or "level" (within 5 %) of the best other team.
+static func standing(worth: Dictionary, team: int) -> String:
+	var mine: float = worth.get(team, 0.0)
+	var best := 0.0
+	for t in worth:
+		if t != team:
+			best = maxf(best, worth[t])
+	if absf(mine - best) <= 0.05 * maxf(mine, best):
+		return "level"
+	return "ahead" if mine > best else "behind"
 
 
 ## A ship changes hands (a claimed abandoned ship). Everyone repaints it.

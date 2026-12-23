@@ -1800,7 +1800,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		if not foe:
 			acts.append([Keybinds.label("use"), "go in (%s)" % via])
 		else:
-			acts.append([Keybinds.label("use"), "%s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME) if way.hatch else "climb in, a horrible idea", via, way.ship.display_name()]])
+			acts.append([Keybinds.label("use"), "%s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME / Skill.rate(me, "fight")) if way.hatch else "climb in, a horrible idea", via, way.ship.display_name()]])
 	elif not Eva.wreck_near(at, arena.my_outside_system()).is_empty():
 		var held: Dictionary = me.get("item", {})
 		acts.append(["Hold " + Keybinds.label("use"), "gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")])
@@ -2019,7 +2019,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 		if ship.doors.get(near[0], 0) == Interior.DOOR_CLOSED:
 			if not friendly:
 				return {"frac": hurt, "label": "BREAKING THE LOCKED DOOR" if ship.door_locked(near[0]) else "BREAKING THE DOOR", "kind": "repair",
-					"secs": (Defs.LOCK_BREAK if ship.door_locked(near[0]) else Defs.DOOR_HP / Defs.SABOTAGE_RATE) * (1.0 - hurt)}
+					"secs": (Defs.LOCK_BREAK if ship.door_locked(near[0]) else Defs.DOOR_HP / Defs.SABOTAGE_RATE) / Skill.rate(me, "fight") * (1.0 - hurt)}
 			if hurt > 0.0 and ship.team == me.get("team", -1) and not ship.door_work[near[0]][1]:
 				return {"frac": 1.0 - hurt, "label": "MENDING THE DOOR", "kind": "repair"}
 	if target >= 0:
@@ -2261,9 +2261,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if key_down(Keybinds.key("fix")):
 				lines.append("Hold {fix}: BREAK THIS %sDOOR" % ("LOCKED " if ship.door_locked(door[0]) else ""))   # the bar over your head counts
 			elif ship.door_locked(door[0]):
-				lines.append("Hold {fix}: BREAK THIS LOCKED DOOR (%d s)" % ceili(Defs.LOCK_BREAK * (1.0 - float(ship.door_work.get(door[0], [0, false])[0]) / 100.0)))
+				lines.append("Hold {fix}: BREAK THIS LOCKED DOOR (%d s)" % ceili(Defs.LOCK_BREAK / Skill.rate(me, "fight") * (1.0 - float(ship.door_work.get(door[0], [0, false])[0]) / 100.0)))
 			else:
-				lines.append("Hold {fix}: BREAK THIS DOOR (%d s)" % roundi(Defs.DOOR_HP / Defs.SABOTAGE_RATE))
+				lines.append("Hold {fix}: BREAK THIS DOOR (%d s)" % roundi(Defs.DOOR_HP / Defs.SABOTAGE_RATE / Skill.rate(me, "fight")))
 		var est: String = arena.nearest_free_seat(ship, _walk_pos)
 		if est == "helm" and ship.team != Finds.TEAM:
 			# Capture route B (vision wording): the cockpit of an enemy ship.

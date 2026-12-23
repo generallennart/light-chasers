@@ -1056,6 +1056,12 @@ func team_count() -> int:
 	return match_rules.teams if match_rules else 2
 
 
+## Crew experience (Skill): bars to send, and whose they are by name.
+var skills_dirty := false
+var skills_clock := 0.0
+var skills_of: Dictionary = {}
+
+
 func _add_crew(peer: int) -> void:
 	_joined_at[peer] = _time
 	var counts := []
@@ -1069,6 +1075,7 @@ func _add_crew(peer: int) -> void:
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	crew[peer]["skill"] = Skill.fresh(crew[peer])
 	if not (economy and economy.on_join(peer)):
 		_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "team": team})
@@ -1228,7 +1235,8 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
 	_hand_shot_fx.rpc(ship_id, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), at + Vector3(0, 0.9, 0), c.team)
 	var key := [ship_id, seat]
-	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - Defs.PISTOL_DAMAGE
+	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - Defs.PISTOL_DAMAGE * Skill.rate(c, "fight")
+	Skill.earn(self, peer, "fight", Skill.PER_HIT)
 	log_event("drone_shot", {"by": peer, "ship": s.display_name(), "seat": seat, "hp": _drone_hp[key]})
 	if float(_drone_hp[key]) <= 0.0:
 		drone_down(s, seat, peer)
@@ -1563,6 +1571,7 @@ func _kill(peer: int, cause := "") -> void:
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
 	crew[peer].carry = 0
+	Skill.died(crew[peer])
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
 	crew[peer].erase("pod")
@@ -1834,18 +1843,27 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	# Fire, then breach, then a broken door, then the part (G's FIX order).
 	# Hazards first: a breach in a room with no machine in reach still seals.
 	var ours := Hulk.ours(s, c.team)
-	if ours and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
+	var fix := Skill.rate(c, "fix")
+	if ours and Hazards.work(s, local, delta * fix, c.get("item", {}).get("kind", "") == "extinguisher"):
+		Skill.earn(self, peer, "fix", delta * Skill.PER_SEC)
 		return
-	if _work_door(c, s, local, delta):
+	if _work_door(c, s, local, delta * (fix if ours else Skill.rate(c, "fight"))):
+		Skill.earn(self, peer, "fix" if ours else "fight", delta * Skill.PER_SEC)
 		return
 	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
-	if ours and ShipSystems.crew_work(s, local, delta):
+	if ours and ShipSystems.crew_work(s, local, delta * fix):
+		Skill.earn(self, peer, "fix", delta * Skill.PER_SEC)
 		return
+	var had: float = s.hp[module]
 	if ours:
-		s.heal_module(module, Defs.REPAIR_RATE * delta * Hulk.mend_rate(s, c.team), c.team)
+		s.heal_module(module, Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), c.team)
+		if s.hp[module] > had:
+			Skill.earn(self, peer, "fix", delta * Skill.PER_SEC)
 	else:
-		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
+		s.damage_module(module, Defs.SABOTAGE_RATE * delta * Skill.rate(c, "fight"), 0.0, self)
+		if had > 0.0:
+			Skill.earn(self, peer, "fight", delta * Skill.PER_SEC)
 
 
 ## USE (G), one physics tick while held (first tick = the press): pick up,
@@ -1907,10 +1925,11 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 				s.pod_loaded = true
 			c.carry = maxi(0, int(c.get("carry", 0)) - 1)
 			log_event("cell_delivered", {"peer": peer, "to": t})
+			Skill.earn(self, peer, "carry", Skill.PER_LOAD)
 		"take_cell":
 			if c.get("item", {}).get("kind", "") == "extinguisher":
 				c["item"] = {}   # stowed back in its cabinet
-			if int(c.get("carry", 0)) >= Defs.CARRY_LOADS:
+			if int(c.get("carry", 0)) >= Skill.arms(c):
 				return
 			if s.has_method("cell_source_take") and not s.cell_source_take(m):
 				return
@@ -1927,6 +1946,8 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 		"econ_put":
 			if not (econ and econ.put_down(peer, s, m)):
 				return
+			if Defs.family(s.types[m]) != "cargo":   # out of a store and back in is no work
+				Skill.earn(self, peer, "carry", Skill.PER_LOAD)
 	_sync_crew.rpc(crew)
 
 
@@ -1950,7 +1971,8 @@ func shoot_crew(target: int) -> void:
 	if t.get("covered", false):
 		return   # still under the loading cover: cannot be hurt
 	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team)
-	t.hp -= Defs.PISTOL_DAMAGE
+	t.hp -= Defs.PISTOL_DAMAGE * Skill.rate(c, "fight")
+	Skill.earn(self, peer, "fight", Skill.PER_HIT)
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
 		log_event("crew_killed", {"by": peer, "target": target})
@@ -1962,6 +1984,7 @@ var _crew_sync_clock := 0.0
 var _door_hurt: Dictionary = {}   # [ship_id, Vector4i] -> 0..1 broken (host)
 var _door_hit: Dictionary = {}    # same key -> when a boarder last worked it (host)
 var _door_told: Dictionary = {}   # same key -> its owners were told
+var _door_rate: Dictionary = {}  # [ship_id, Vector4i] -> how fast its breaker works (Skill)
 var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
 
 
@@ -1978,9 +2001,10 @@ func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
 		var locked: bool = s.door_locked(k)
 		if locked and not _door_told.has(key):
 			_door_told[key] = true
-			_warn_team(s.team, "BOARDERS AT THE %s DOOR" % _behind_door(s, k, local), "through in %d s" % ceili(Defs.LOCK_BREAK * (1.0 - _door_hurt.get(key, 0.0))))
+			_warn_team(s.team, "BOARDERS AT THE %s DOOR" % _behind_door(s, k, local), "through in %d s" % ceili(Defs.LOCK_BREAK / Skill.rate(c, "fight") * (1.0 - _door_hurt.get(key, 0.0))))
 		_door_hurt[key] = _door_hurt.get(key, 0.0) + delta / (Defs.LOCK_BREAK if locked else Defs.DOOR_HP / Defs.SABOTAGE_RATE)
 		_door_hit[key] = _time
+		_door_rate[key] = Skill.rate(c, "fight")   # the countdown everyone reads
 		if _door_hurt[key] >= 1.0:
 			_set_door(s, k, Interior.DOOR_BROKEN)
 			_door_hurt.erase(key)
@@ -2022,7 +2046,7 @@ func _behind_door(s: Node, k: Vector4i, local: Vector3) -> String:
 ## What everyone sees of door k's damage; sent in steps of 2 %.
 func _show_door_work(s: Node, k: Vector4i) -> void:
 	var key := [s.ship_id, k]
-	var now: Array = [int(_door_hurt.get(key, 0.0) * 50.0) * 2, door_attacked(s, k)]
+	var now: Array = [int(_door_hurt.get(key, 0.0) * 50.0) * 2, float(_door_rate.get(key, 1.0)) if door_attacked(s, k) else false]
 	if s.door_work.get(k, [0, false]) == now:
 		return
 	var d: Dictionary = s.door_work.duplicate()
@@ -2307,7 +2331,7 @@ func eva_enter_as(peer: int) -> void:
 		# G 2026-12-10: boarding by an enemy hatch takes a long, visible
 		# forced entry; you cannot fight back meanwhile. Defenders are told
 		# when it STARTS. Finishes in Eva.step, then comes back here.
-		var secs: float = Eva.FORCE_TIME * float(Eva.FORCE_RACE_MULT.get(str(crew[peer].get("race", "")), 1.0))
+		var secs: float = Eva.FORCE_TIME * float(Eva.FORCE_RACE_MULT.get(str(crew[peer].get("race", "")), 1.0)) / Skill.rate(crew[peer], "fight")
 		e["forcing"] = {"ship": w.ship.ship_id, "key": w.key, "t": 0.0, "need": secs}
 		var room := Interior.module_label(Defs.family(w.ship.types[Interior.tiles(w.ship)[w.tile][0]])).get_slice("\n", 0)
 		_warn_team(w.ship.team, "BOARDER", "Enemy is FORCING A HATCH into the %s (%d s)! Shoot them outside" % [room, ceili(secs)])
@@ -2362,7 +2386,7 @@ func eva_take_scrap() -> void:
 			best = m
 	if best == "":
 		return
-	var cap := Items.per_hand(best) * Defs.CARRY_LOADS
+	var cap := Items.per_hand(best) * Skill.arms(c)
 	var have: float = float(item.get("n", 0.0))
 	var n := minf(minf(float(pool[best]), Items.per_hand(best)), cap - have)
 	if n <= 0.0:
@@ -3321,6 +3345,7 @@ func _physics_process(delta: float) -> void:
 	Boarding.step(self, delta)
 	_hurt_crew_inside(delta)
 	Eva.step(self, delta)
+	Skill.step(self, delta)
 	_step_captures(delta)
 	_step_door_work()
 	_step_lock_waits()
@@ -5740,6 +5765,110 @@ func _crew_test_scrap(fails: Array, kill: Callable) -> void:
 	scraps.clear()
 
 
+## Crew experience (Skill): every number of the plan by the real rules.
+func _crew_test_skill(fails: Array) -> void:
+	var c: Dictionary = crew[1]
+	var keep: Dictionary = c.duplicate(true)
+	var at0 = avatar_pos.get(1)
+	c["skill"] = Skill.fresh(c)
+	if Skill.level(c, "fix") != 1 or not is_equal_approx(Skill.rate(c, "fix"), 1.25) or Skill.arms(c) != 5:
+		fails.append("skill: a new Human starts at level 1 (%s)" % [c.skill])
+	if Skill.rate({}, "fix") != 1.0 or Skill.arms({}) != Defs.CARRY_LOADS:
+		fails.append("skill: a record without it is not today's baseline")
+	var s: Node = null
+	for id in ships:
+		if ships[id].team == c.team and ships[id].alive and not ships[id].has_meta("covered"):
+			s = ships[id]
+			break
+	# Work at a part in reach, one second at each level.
+	s.fires = {}
+	s.breaches = {}
+	s.hacks = {}
+	var part := -1
+	var spot := Vector3.ZERO
+	for t in Interior.tiles(s):
+		var p := Interior.tile_center(t)
+		if not Interior.can_stand(s, p) or not Interior.nearest_door(s, p, 1.7).is_empty():
+			continue
+		for i in s.types.size():
+			if s.max_hp[i] >= 80.0 and s.hp[i] > 0.0 and Interior.in_reach(s, p, i):
+				part = i
+				spot = p
+				break
+		if part >= 0:
+			break
+	_put_on_foot(1, s.ship_id, spot)
+	for l in [1, 4]:
+		c = crew[1]
+		c.skill.fix = [l, 0.0]
+		s.set_module_hp(part, 1.0)
+		for i in 60:
+			work(s.ship_id, part, 1.0 / 60.0)
+		var want: float = Defs.REPAIR_RATE * (1.0 + 0.25 * l)
+		if absf(s.hp[part] - 1.0 - want) > 1.0:
+			fails.append("skill: FIX %d mends %.1f a second, wanted %.1f" % [l, s.hp[part] - 1.0, want])
+		if l == 1 and absf(c.skill.fix[1] - 1.5) > 0.05:
+			fails.append("skill: a second of repair gave a Human %.2f points, wanted 1.5" % c.skill.fix[1])
+	# Nothing broken, nothing earned.
+	c.skill.fix = [1, 0.0]
+	s.set_module_hp(part, s.max_hp[part])
+	for i in 60:
+		work(s.ship_id, part, 1.0 / 60.0)
+	if c.skill.fix[1] > 0.0:
+		fails.append("skill: working on a whole part earns points")
+	# A level, the top, and death.
+	c.skill.fix = [1, 199.0]
+	Skill.earn(self, 1, "fix", 1.0)
+	if c.skill.fix[0] != 2 or c.skill.fix[1] > 1.0 or Skill.words(c, "fix") != "FIX 2: you mend 50 % faster":
+		fails.append("skill: no level 2 at 200 points (%s, %s)" % [c.skill.fix, Skill.words(c, "fix")])
+	c.skill.fight = [4, 0.0]
+	Skill.earn(self, 1, "fight", 999.0)
+	if c.skill.fight != [4, 0.0]:
+		fails.append("skill: past the top (%s)" % [c.skill.fight])
+	c.skill.carry = [2, 150.0]
+	# Hand weapons: the plan's table, a level 4 Human needs 3 shots for 100.
+	var foe := {"team": 1 - int(c.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	crew[9301] = foe
+	avatar_pos[9301] = [s.ship_id, spot, 0.0, ""]
+	for n in [[4, 3], [1, 4]]:
+		c.skill.fight = [n[0], 0.0]
+		foe.hp = Defs.CREW_HP
+		var shots := 0
+		while foe.hp > 0.0 and foe.walk != 0 and shots < 12:
+			_pistol_cd.erase(1)
+			shoot_crew(9301)
+			shots += 1
+		if shots != n[1]:
+			fails.append("skill: FIGHT %d needs %d shots, the plan says %d" % [n[0], shots, n[1]])
+		foe.walk = s.ship_id
+		foe.dead = 0.0
+		avatar_pos[9301] = [s.ship_id, spot, 0.0, ""]
+	crew.erase(9301)
+	avatar_pos.erase(9301)
+	_kill(1)
+	if c.skill.carry != [2, 0.0] or c.skill.fix != [2, 0.0]:
+		fails.append("skill: death must take the points and leave the level (%s)" % [c.skill])
+	# Somebody drops out and comes back under the same name.
+	var names: Dictionary = Net.players.duplicate()
+	Net.players[9302] = "Skill Test"
+	crew[9302] = {"team": c.team, "ship": 0, "seat": "", "walk": 0, "hp": 1.0, "dead": 0.0, "skill": {"fix": [3, 5.0], "fight": [0, 0.0], "carry": [0, 0.0]}}
+	Skill.step(self, 9.0)
+	crew.erase(9302)
+	Net.players[9303] = "Skill Test"
+	crew[9303] = {"team": c.team, "ship": 0, "seat": "", "walk": 0, "hp": 1.0, "dead": 0.0, "skill": {"fix": [1, 0.0], "fight": [1, 0.0], "carry": [1, 0.0]}}
+	Skill.step(self, 9.0)
+	if Skill.level(crew[9303], "fix") != 3:
+		fails.append("skill: levels are lost when somebody drops out and comes back")
+	crew.erase(9303)
+	Net.players = names
+	skills_of.erase("Skill Test")
+	crew[1] = keep
+	if at0 == null:
+		avatar_pos.erase(1)
+	else:
+		avatar_pos[1] = at0
+
+
 ## Mending from outside (EvaMend): plating three times as fast as inside,
 ## machines not at all, not in a star's heat, holding on to a moving hull.
 func _crew_test_outside(fails: Array) -> void:
@@ -6664,6 +6793,21 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(6.0)
 	if crew[b].dead > 0.0:
 		fails.append("respawn: a repaired medbay took nobody")
+	# Your last ship first, then the nearest to where you died, whatever its
+	# number: a lower one far away must not win.
+	var two := []
+	for k in 2:
+		two.append(_next_ship_id)
+		_spawner.spawn({"id": _next_ship_id, "team": own.team, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0,
+			"pos": own.global_position + Vector3(0, 17000.0 if k == 0 else 2000.0, 0), "yaw": 0.0})
+		_next_ship_id += 1
+	dead2.call([a])
+	var order: Array = Respawn.places(self, a).map(func(s): return s.ship_id)
+	if order[0] != own.ship_id or order.find(two[1]) > order.find(two[0]):
+		fails.append("respawn: the order is %s, last ship %d, near %d, far %d" % [order, own.ship_id, two[1], two[0]])
+	for id in two:
+		ships[id].free()
+		ships.erase(id)
 	# The fight ends: the whole line drops to its own 10 s.
 	dead2.call([a, b])
 	run.call(12.0)
@@ -6998,6 +7142,7 @@ func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
 	await get_tree().process_frame
+	crew[1].erase("skill")   # the plain numbers first; _crew_test_skill has its own
 	var fails := []
 	# Death view guard (vision r12): own ship's breakup held first, then the
 	# killcam, then allies, all on game seconds (the clock is physics delta).
@@ -7906,6 +8051,7 @@ func _run_crew_test() -> void:
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	_crew_test_capture(fails)
 	_crew_test_outside(fails)
+	_crew_test_skill(fails)
 	_crew_test_wrecks(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")

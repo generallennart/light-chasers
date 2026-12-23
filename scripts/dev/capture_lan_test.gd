@@ -167,6 +167,7 @@ func _host() -> void:
 	# Outside: the client hangs on the hull and mends a plate (EvaMend).
 	var o := _outside(s)
 	s.set_module_hp.rpc(o[0], 1.0)
+	arena.crew[foe].skill.fix = [1, 199.0]   # one second of work short of a level
 	arena.eva_start(foe, s.global_transform * (o[1] as Vector3), s.velocity, s)
 	if not await _until(func(): return arena.evas.get(foe, {}).has("mend"), 10.0):
 		await _end("the client does not mend from outside")
@@ -388,6 +389,9 @@ func _client() -> void:
 		worked[0] = worked[0] or arena._eva_view.get(me, []).size() > 5
 		return w.hp[o] >= w.max_hp[o], 10.0) or not worked[0]:
 		await _end("mending from outside: %d of %d here, seen at work %s" % [w.hp[o], w.max_hp[o], worked[0]])
+		return
+	if not await _until(func(): return Skill.level(arena.crew[me], "fix") == 2, 3.0):
+		await _end("the level I earned is not here (%s)" % [arena.crew[me].get("skill")])
 		return
 	print("CAPTURE plate mended from outside, %d to %d in %.1f s" % [low, w.hp[o], (Time.get_ticks_msec() - m0) / 1000.0])
 	if not await _until(func(): return arena.scraps.size() == 2 and arena.scraps[0].t > 1.5, 20.0):
