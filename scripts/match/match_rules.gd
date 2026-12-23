@@ -4274,8 +4274,9 @@ func _shot_sweep(what: String) -> void:
 	print("[shot] sweep: no microquasar or pulsar in this galaxy")
 
 
-## --shot-place=TYPE,OUT: your ship in the first system of that type, OUT of
-## its radius from the star, nose past the star (stills of the plate lines).
+## --shot-place=TYPE,OUT[,UP]: your ship in the first system of that type, OUT of
+## its radius from the star (UP: at that share of the plane's height limit),
+## nose past the star (stills of the plate lines).
 func _shot_place(what: String) -> void:
 	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 	var s = arena.ships.get(me.get("ship", 0))
@@ -4283,8 +4284,10 @@ func _shot_place(what: String) -> void:
 		if s == null or str(sy.type) != what.get_slice(",", 0):
 			continue
 		var spot := Vector3(0.94, 0.12, 0.32).normalized() * GalaxyGen.radius_of(sy) * float(what.get_slice(",", 1))
+		if what.get_slice_count(",") > 2:
+			spot.y = GalaxyGen.radius_of(sy) * Galaxy.PLANE_H * float(what.get_slice(",", 2))
 		galaxy.place(s, int(sy.id), sy.offset + spot)
-		s.look_at(sy.offset + Vector3(0, spot.length() * 0.2, 0), Vector3.UP)
+		s.look_at(sy.offset + (Vector3(0, spot.length() * 0.2, 0) if what.get_slice_count(",") < 3 else spot * Vector3(0, 1, 0)), Vector3.UP)
 		s.velocity = Vector3.ZERO
 		s.set_meta("shot_hold", s.global_position)
 		if _hud:
