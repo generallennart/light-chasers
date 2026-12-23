@@ -163,17 +163,29 @@ func _bodies(s: Node) -> void:
 		if free > best:
 			best = free
 			room = c
-	await _stand(s, room + Vector3(0, 0, 1.0), room + Vector3(0, 0, -3))
+	await _stand(s, room, room + Vector3(0, 0, -3))
 	var states := [["mend", "mend", Vector3(-1.4, 0, -0.9)], ["watch", "stand", Vector3(0.1, 0, -1.3)], ["watch", "aim", Vector3(1.4, 0, -0.7)], ["mend", "off", Vector3(-1.1, 0, 0.6)], ["watch", "off", Vector3(1.2, 0, 0.7)]]
-	# --drone-dark --room-state=reactor:off = in a room whose lights are out.
+	# --drone-dark = in the reactor room with all lights out.
 	for dark in ["--drone-dark" in OS.get_cmdline_user_args()]:
 		if dark:
+			for i in s.types.size():
+				s.interior.dev_off[i] = true
 			var core: int = s.types.find("reactor")
-			room = ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[core]))
+			var spots := []
+			for t in ShipInterior.tiles(s):
+				if core in ShipInterior.tiles(s)[t]:
+					for x in 5:
+						for z in 5:
+							var q := ShipInterior.tile_center(t) + Vector3((x - 2) * 0.4, 0, (z - 2) * 0.4)
+							if ShipInterior.can_stand(s, q) and spots.all(func(o): return o.distance_to(q) > 1.45):
+								spots.append(q)
+			spots.sort_custom(func(l, r): return l.z < r.z)
+			room = spots.pop_back()
+			states = [["watch", "stand"], ["mend", "mend"], ["watch", "aim"], ["mend", "off"], ["watch", "off"]].slice(0, spots.size())
+			for k in states.size():
+				states[k].append(spots[k] - room)
 			await _stand(s, room, room + Vector3(0, 0, -3))
 			await _wait(1.5)
-			for q in states:
-				q[2] = ShipInterior.open_spot(s, ShipInterior.tile_of(room + q[2]), room + q[2]) - room
 		for team in 2:
 			var figs := []
 			for q in states:

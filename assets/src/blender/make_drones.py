@@ -63,9 +63,10 @@ def watch():
     def body(s, p, g, v):
         box(s, (0.34, 0.32, 0.56), (0, 0, 0.06), DARKS, 0.06)
         box(s, (0.24, 0.2, 0.12), (0, 0.0, 0.36), BLACK, 0.03)
-        box(g, (0.2, 0.045, 0.03), (0, 0.05, 0.43), 1.0)                        # a light behind: its eye faces away from you
+        box(g, (0.24, 0.07, 0.03), (0, 0.05, 0.43), 1.0)                       # a light behind: its eye faces away from you
         for sx in (-1, 1):                                                      # two shoulder shields, tilted so that they show from above and behind
             box(p, (0.17, 0.05, 0.58), (0.255 * sx, 0.165, 0.08), PLATE, 0.018, rot=eul(0.0, 0, -0.62 * sx))
+            box(g, (0.032, 0.02, 0.5), (0.185 * sx, 0.232, 0.08), 1.0)          # a lit line on each: found at once in a dark room, also in grey
             box(p, (0.05, 0.22, 0.46), (0.315 * sx, 0.0, 0.08), PLATE, 0.018)
             box(p, (0.15, 0.13, 0.05), (0.2 * sx, 0.07, 0.38), PLATE, 0.015, rot=eul(-0.45, 0, 0))
         cyl(s, 0.11, 0.11, 0.1, (0, 0.18, 0.02), "y", 12, SEAM)
