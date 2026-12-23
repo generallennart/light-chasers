@@ -163,6 +163,28 @@ func _dock_load_checks(miner: Node) -> void:
 	s.queue_free()
 
 
+## Every mineral a system card names can be mined, and every ore rock cut
+## (found 23 Dec 2026: one ore rock in four refused the laser).
+func _ore_checks() -> void:
+	var dead := {}
+	var named := {}
+	var n := 0
+	for sd in range(1000, 1020):
+		var g := GalaxyGen.generate(sd, {"teams": 2, "systems": 4}, 6)
+		for s in g.systems:
+			for r in s.rocks:
+				n += 1
+				if not str(r[2]) in ["", "strange_matter"] and not EconDefs.MATERIALS.has(r[2]):
+					dead[r[2]] = int(dead.get(r[2], 0)) + 1
+			var card: Dictionary = s.info
+			for m in card.common + card.uncommon + card.rare:
+				if not EconDefs.MATERIALS.has(m):
+					named[m] = true
+			if not card.rare_matter.is_empty():
+				named["rare_matter"] = true
+	_check(n > 1000 and dead.is_empty() and named.is_empty(), "20 galaxies: every ore rock can be mined, no card names more (%d rocks, dead %s, named %s)" % [n, dead, named.keys()])
+
+
 ## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
 ## every storage, Volatiles had no room, and the team never printed a ship.
 func _base_room_checks(b: Node) -> void:
@@ -376,6 +398,7 @@ func _econ_test() -> void:
 			var bank: Dictionary = econ.team_refined(0)
 			_check(econ.yard_of(0) != null, "team 0 has an Outpost with a shipyard")
 			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
+			_ore_checks()
 			_base_room_checks(econ.team_bases(0)[0])
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])

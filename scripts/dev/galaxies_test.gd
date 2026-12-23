@@ -72,7 +72,8 @@ func _pics() -> void:
 func _shot(name: String) -> void:
 	if _dir == "":
 		return
-	await _pics()
+	if is_instance_valid(_p):   # not in the match
+		await _pics()
 	await RenderingServer.frame_post_draw
 	_tree.root.get_texture().get_image().save_png("%s/%s.png" % [_dir, name])
 
@@ -140,6 +141,8 @@ func run(menu: Control, dir: String) -> void:
 	# Homes.
 	await _click(_on_map(_p.at(free)))
 	await _press("home0")
+	if int(_p.recipe.homes[0]) != free:
+		printerr("GALAXIES .. home stays: picked %d, wanted %d, '%s'" % [_p.picked, free, _p.status])
 	_ok("a team's home moves (or says why not)", int(_p.recipe.homes[0]) == free or _p.status.begins_with("Too deadly"))
 	await _press("teams4")
 	_ok("4 teams, 4 homes", _p.recipe.homes.size() == 4 and _p.recipe.systems.size() == 4)
@@ -170,8 +173,45 @@ func run(menu: Control, dir: String) -> void:
 	else:
 		await _press("open Test galaxy")
 	await _shot("6_saved")
-	printerr("GALAXIES TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
-	if _fails > 0 or not "--map-hash" in OS.get_cmdline_user_args():
-		_tree.quit(0 if _fails == 0 else 1)
-		return
+	_tree.root.set_meta("galaxies_test", self)   # the menu that held it goes away
 	await _press("play")
+	await _kept(saved)
+	printerr("GALAXIES TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+	_tree.quit(0 if _fails == 0 else 1)
+
+
+## In the match: it is that galaxy, and the end board keeps the map (needs a
+## screen: headless matches build no HUD).
+func _kept(types: Array) -> void:
+	var rules: Node = null
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 120000:   # by the clock: headless frames fly past
+		await _frames(1)
+		var ar := _tree.current_scene
+		if ar and ar.get("match_rules") and ar.get("galaxy") and ar.galaxy.built and Time.get_ticks_msec() - t0 > 3000:
+			rules = ar.match_rules
+			break
+	_ok("PLAY starts a match", rules != null)
+	if rules == null:
+		return
+	var galaxy: Node = _tree.current_scene.galaxy
+	var now: Array = galaxy.data.systems.map(func(s): return [str(s.type), str(s.name), int(s.seed)])
+	_ok("in the galaxy picked", str(now) == str(types))
+	if str(now) != str(types):
+		printerr("GALAXIES .. %s instead of %s" % [now, types])
+	if rules._hud == null:
+		return
+	GalaxyLib.remove("Test galaxy")
+	rules.winner = 0
+	rules._show_end()
+	await _frames(30)
+	var row: Node = rules._hud._end.find_child("Keep", true, false)
+	await _shot("7_end")
+	row.get_node("Name").text = "Played"
+	await _click(row.get_node("Save").get_global_rect().get_center())
+	await _frames(10)
+	await _shot("8_kept")
+	var got := GalaxyLib.load_named("Played")
+	_ok("the end board keeps the map", got[1] == "")
+	if got[1] == "":
+		_ok("the same map", GalaxyGen.generate(0, {"recipe": got[0]}, 2).systems.map(func(s): return hash(var_to_str(s.rocks.size())) + int(s.seed)) == galaxy.data.systems.map(func(s): return hash(var_to_str(s.rocks.size())) + int(s.seed)))

@@ -9,14 +9,16 @@ class_name SystemEdit
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TITLES := {"no_way_out": "NO WAY OUT", "no_way_in": "NO WAY IN", "long_way": "LONG WAY IN", "in_burn": "TOO CLOSE TO THE STAR",
-	"overlap": "ON TOP OF EACH OTHER", "region_small": "REGION TOO SMALL", "region_big": "REGION TOO BIG"}
+	"overlap": "ON TOP OF EACH OTHER", "region_small": "REGION TOO SMALL", "region_big": "REGION TOO BIG",
+	"homes_way": "HOMES NOT EQUAL", "homes_cover": "HOMES NOT EQUAL"}
 const GAP := 0.14             # half width of a new gap, radians
 
 
 ## The real system behind a recipe, and what is wrong with it. ~0.5 s: call it in a worker.
 static func look(recipe: Dictionary, i: int) -> Dictionary:
-	var s: Dictionary = Gen.generate(0, {"recipe": recipe.duplicate(true)}, 2).systems[i]
-	return {"s": s, "marks": SystemCheck.marks(s)}
+	var g := Gen.generate(0, {"recipe": recipe.duplicate(true)}, 2)
+	var s: Dictionary = g.systems[i]
+	return {"s": s, "marks": SystemCheck.marks(s) + (SystemCheck.homes_equal(g) if is_home(recipe, i) else [])}
 
 
 static func is_home(recipe: Dictionary, i: int) -> bool:
@@ -173,14 +175,15 @@ static func add_gap(sh: Dictionary, at: float, half: float) -> void:
 ## The change that takes a mark away: {"recipe", "said", "flash": [[kind, id]]},
 ## or {} when none was found. Tried on the real system, so it never says fixed
 ## for what the check still rejects and never brings a new mark. In a worker.
-static func fix(recipe: Dictionary, i: int, s: Dictionary, mark: Dictionary) -> Dictionary:
-	var was := SystemCheck.marks(s)
+static func fix(recipe: Dictionary, i: int, s: Dictionary, was: Array, mark: Dictionary) -> Dictionary:
 	var tries: Array
 	match str(mark.kind):
 		"no_way_out", "no_way_in", "long_way":
 			tries = _gap_tries(recipe, i, s, mark)
 		"region_small", "region_big":
 			tries = _size_tries(recipe, i, s, mark)
+		"homes_way", "homes_cover":
+			tries = _home_tries(recipe)
 		_:
 			tries = _place_tries(recipe, i, s, mark)
 	var good: Array = []   # [how many marks are left, order, try]
@@ -304,6 +307,25 @@ static func _size_tries(recipe: Dictionary, i: int, s: Dictionary, mark: Diction
 			if not flash.is_empty():
 				out.append({"shapes": list, "recipe": with_shapes(recipe, i, s, list), "flash": flash,
 					"said": "Made the clouds smaller" if not small else ("Made the clouds bigger" + (", with gaps at the gates" if open > 0.0 else ""))})
+	return out
+
+
+## What was changed in one home only goes back to what all homes share.
+static func _home_tries(recipe: Dictionary) -> Array:
+	var out: Array = []
+	for what in [["gates"], ["regions"], ["gates", "regions"], ["gates", "regions", "all"]]:
+		var r := recipe.duplicate(true)
+		for h in recipe.homes:
+			var one: Dictionary = r.systems[int(h)]
+			if "gates" in what and one.has("places"):
+				one.places.erase("gates")
+			if "regions" in what:
+				one.erase("regions")
+		if "all" in what:
+			r.erase("home_regions")
+		if var_to_str(r) != var_to_str(recipe):
+			out.append({"recipe": r, "flash": [], "said": {1: "Put the homes' gates back" if what[0] == "gates" else "All homes share their clouds again",
+				2: "All homes share clouds and gates again", 3: "Put every home's clouds and gates back"}[what.size()]})
 	return out
 
 

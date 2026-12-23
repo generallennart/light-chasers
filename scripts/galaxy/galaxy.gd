@@ -58,6 +58,7 @@ const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
 
 var arena: Node
 var data: Dictionary = {}
+var recipe: Dictionary = {}   # this map as it started, to keep it after the match (GalaxyLib)
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
@@ -460,6 +461,8 @@ func _pick_notice() -> void:
 
 func _build() -> void:
 	built = true
+	# Before anything in the match changes it.
+	recipe = Gen.to_recipe(data, str(data.get("settings", {}).get("recipe", {}).get("title", "")))
 	if "--map-hash" in OS.get_cmdline_user_args():   # LAN check: every machine built the same map
 		print("[galaxy] map %d" % hash(var_to_str([data.systems, data.lanes, data.wormholes])))
 	print("[galaxy] built %d systems, seed %d, %d teams: %s" % [data.systems.size(), data.seed, data.teams, ", ".join(data.systems.map(func(x): return str(x.type)))])
@@ -1973,7 +1976,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		if th.get("exit_only", false):
 			_tangle_tell(s, "stairs", "NO WAY BACK", "This mouth only lets you in: fly into it and you come straight back out of it. Find another throat.")
 		elif eh.get("heart", false):
-			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich exotic rock here.")
+			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich rock here.")
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
 		return

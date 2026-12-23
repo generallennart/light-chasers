@@ -60,7 +60,7 @@ const BIBLE := {
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
 	"laser_lite": {"value": 45, "cp": 2}, "laser_rapid": {"value": 75, "cp": 3},
-	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8}, "laser_heavy": {"value": 180, "cp": 5},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
@@ -1339,7 +1339,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
-	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
 

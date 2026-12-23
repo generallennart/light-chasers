@@ -214,6 +214,26 @@ func _flush() -> void:
 		_commit("Sized")
 
 
+## FLY HERE at the spot under the mouse, else at the first gate.
+func fly(by_mouse := false) -> void:
+	_flush()
+	var q := _off_map(_mouse)
+	panel.fly_off([q.x, q.y] if by_mouse and _mouse.x > -900.0 and q.length() < 0.97 else null)
+
+
+## What a flight must not lose, and back again.
+func keep() -> Dictionary:
+	return {"steps": _steps, "redos": _redos, "zoom": _zoom, "pan": _pan}
+
+
+func take_back(k: Dictionary) -> void:
+	_steps = k.steps
+	_redos = k.redos
+	_zoom = k.zoom
+	_pan = k.pan
+	_say("Back from your flight.")
+
+
 func leave() -> void:
 	_flush()
 	closed.emit()
@@ -619,7 +639,8 @@ func fix(k: int) -> void:
 	var r := recipe().duplicate(true)
 	var m: Dictionary = marks[k]
 	var now := s
-	_task = WorkerThreadPool.add_task(func(): _fixed.call_deferred(SystemEdit.fix(r, index, now, m)), false, "system fix")
+	var was := marks
+	_task = WorkerThreadPool.add_task(func(): _fixed.call_deferred(SystemEdit.fix(r, index, now, was, m)), false, "system fix")
 
 
 func _fixed(got: Dictionary) -> void:
@@ -652,6 +673,8 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		undo()
 	elif e.ctrl_pressed and (e.keycode == KEY_Y or e.keycode == KEY_Z):
 		redo()
+	elif e.keycode == KEY_T and not e.echo and not e.ctrl_pressed:
+		fly(true)
 	elif e.keycode in [KEY_DELETE, KEY_BACKSPACE]:
 		remove(held)
 	else:
@@ -887,6 +910,7 @@ func _build() -> void:
 	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(top, "undo", "Undo", undo, "Ctrl+Z")
 	_button(top, "redo", "Redo", redo, "Ctrl+Y")
+	_button(top, "fly", "FLY HERE (T)", fly, "Try this system in your own ship, alone. Esc brings you back.\nT with the mouse on the map: you start at that spot.", GOLD, 17)
 	_button(top, "back", "Back to the galaxy (Esc)", leave, "", Color("4fd18b"))
 	var mid := panel._row(v, 10)
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -940,7 +964,7 @@ func _refresh() -> void:
 	if map == null:
 		return
 	var sys: Dictionary = recipe().systems[index]
-	_head.text = "%s   %s · danger %d" % [str(sys.name).to_upper(), Gen.TYPES[sys.type].name, ST.hostility(sys.type)]
+	_head.text = "%s   %s · %s" % [str(sys.name).to_upper(), Gen.TYPES[sys.type].name, ST.level_words(str(sys.type))]
 	_say_l.text = status if status != "" else "Click a piece to take it. Wheel over empty space: nearer. Middle-drag: move the view."
 	buttons.undo.disabled = _steps <= 0
 	buttons.redo.disabled = _redos <= 0
@@ -992,8 +1016,15 @@ func _fill_hand() -> void:
 		_button(_hand, "add_ring", "Rock ring", func(): add_region("belt"), "Cruise crawls in it. Its gaps are the fast way.").disabled = shapes.size() >= GalaxyLib.SHAPES_MAX
 	if SystemEdit.is_home(recipe(), index):
 		panel._label(_hand, "", 6)
-		panel._label(_hand, "THIS IS A HOME", 13, GOLD)
+		panel._label(_hand, "THIS IS A HOME", 13, DIM)
 		_wrap(panel._label(_hand, "All homes share their clouds: change one and every home follows." if SystemEdit.shared(recipe(), index) else "Its clouds are its own. The other homes don't follow.", 14), 225)
+
+
+## A check's line without the title that stands over it already.
+static func _plain(t: String) -> String:
+	for head in ["NO WAY OUT: ", "HOMES NOT EQUAL: "]:
+		t = t.trim_prefix(head)
+	return t.left(1).to_upper() + t.substr(1)
 
 
 func _fill_checks() -> void:
@@ -1019,7 +1050,7 @@ func _fill_checks() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_button(h, "fix%d" % k, "Fix", func(): fix(k), "Ctrl+Z takes it back.").disabled = _fixing >= 0
-		_wrap(panel._label(_checks, str(m.text).trim_prefix("NO WAY OUT: ").left(1).to_upper() + str(m.text).trim_prefix("NO WAY OUT: ").substr(1), 14), 280)
+		_wrap(panel._label(_checks, _plain(str(m.text)), 14), 280)
 	panel._label(_checks, "", 6)
 	panel._label(_checks, "THIS SYSTEM", 13, DIM)
 	if s.has("lane"):

@@ -32,7 +32,18 @@ func _ready() -> void:
 	if Net.settings.has("mode_before_test"):
 		Net.settings.mode = Net.settings["mode_before_test"]
 		Net.settings.erase("mode_before_test")
+	if Net.settings.has("recipe_before"):   # ... and so do its galaxy and bots
+		if Net.settings.recipe_before.is_empty():
+			Net.settings.erase("recipe")
+		else:
+			Net.settings.recipe = Net.settings.recipe_before
+		Net.settings.bots = Net.settings.bots_before
+		Net.settings.erase("recipe_before")
+		Net.settings.erase("bots_before")
+	for k in ["lab_my_count", "lab_enemy_count"] if Net.settings.has("fly_here") else []:
+		Net.settings.erase(k)
 	Net.settings.erase("test_flight")
+	Net.settings.erase("fly_here")
 	_build_ui()
 	Net.games_changed.connect(_refresh_games)
 	Net.session_started.connect(_on_session_started)
@@ -43,6 +54,8 @@ func _ready() -> void:
 		show_notice(Net.last_fail)
 		Net.last_fail = ""
 	_handle_command_line()
+	if not GalaxiesPanel.flown.is_empty():   # back from FLY HERE: the editor as you left it
+		_open_galaxies()
 
 
 func _build_ui() -> void:
@@ -379,8 +392,25 @@ func _open_galaxies() -> GalaxiesPanel:
 		Net.settings.recipe = recipe
 		_set_mode("galaxy")
 		_start_host())
+	gp.fly.connect(_fly_here)
 	add_child(gp)
 	return gp
+
+
+## The star system editor's FLY HERE: your ship alone in that system. Leaving
+## opens the editor again.
+func _fly_here(recipe: Dictionary, sys: int, at: Variant) -> void:
+	if not Net.settings.has("mode_before_test"):
+		Net.settings["mode_before_test"] = str(Net.settings.get("mode", "galaxy"))
+	_set_mode("galaxy")
+	Net.settings["recipe_before"] = Net.settings.get("recipe", {})
+	Net.settings.recipe = recipe
+	Net.settings.lab_my_count = 1
+	Net.settings.lab_enemy_count = 0
+	Net.settings["bots_before"] = Net.settings.get("bots", 1)
+	Net.settings.bots = 0
+	Net.settings["fly_here"] = {"sys": sys, "at": at}
+	_start_offline()
 
 
 func _pick_galaxy(i: int) -> void:
@@ -762,7 +792,7 @@ func _card_text(parent: Control, t: String) -> void:
 func _set_mode(m: String) -> void:
 	Net.settings.erase("tutorial")
 	Net.settings.mode = m
-	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill", "lab_start"]:
+	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill", "lab_start", "fly_here"]:
 		Net.settings.erase(k)   # test lab extras never leak into a normal game
 	if m == "test" and not Net.settings.has("scenario"):
 		Net.settings.scenario = Scenarios.DUEL
@@ -1099,6 +1129,8 @@ func _handle_command_line() -> void:
 			Net.settings.base_staff_haul = float(a.trim_prefix("--base-haul="))
 		elif a.begins_with("--outpost-structure="):
 			Net.settings.outpost_structure = float(a.trim_prefix("--outpost-structure="))
+		elif a.begins_with("--outpost-systems="):
+			Net.settings.outpost_systems = float(a.trim_prefix("--outpost-systems="))
 		elif a == "--outpost-soft-vault":
 			Net.settings.outpost_vault_armor = false
 		elif a.begins_with("--outpost-shields="):

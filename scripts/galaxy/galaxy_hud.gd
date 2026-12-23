@@ -395,7 +395,8 @@ func _draw_status(vs: Vector2) -> void:
 				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
 				var cs = arena.ships.get(c.carrier)
-				txt = "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
+				txt = "YOUR CORE is aboard %s: hidden from enemies, ship flies slower" % ("your ship" if cs == _my_ship() or cs.ship_id == _me().get("own", 0) else cs.display_name()) \
+						if cs and int(t) == team and cs.team == team else "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
 			"captured":
 				txt = "%s CORE held by %s" % [tn, Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
@@ -408,6 +409,9 @@ func _draw_status(vs: Vector2) -> void:
 			# A Core line is match news, not a caption: draw it on a dark plate
 			# with a team-colour stripe so it reads over any planet or star.
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
+		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
+				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), "The vault takes it back once you have been %d km away" % int(rules.TAKEOUT_AWAY / 1000.0), Clarity.glow(int(t)), false)
 	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
@@ -415,7 +419,7 @@ func _draw_status(vs: Vector2) -> void:
 		nxt = ""   # Flight School says what to do; the match's NEXT line waits
 	if nxt != "":
 		# Wrapped to the screen edge (walking puts this column top right).
-		var room: float = get_viewport_rect().size.x - Clarity.under_globe_x - 14.0
+		var room := _under_globe_room()
 		var line_t := ""
 		for w in ("NEXT: " + nxt).split(" "):
 			var trial: String = (line_t + " " + w).strip_edges()
@@ -561,7 +565,33 @@ func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
 
 ## Core status as a plate: dark backing, team stripe, larger text when the
 ## Core is out of a vault. Returns the height used.
+## Room for the lines under the globe: up to the screen's edge, or up to an
+## open map (it covers the middle; words must not run behind it).
+func _under_globe_room() -> float:
+	var vs := get_viewport_rect().size
+	var right := vs.x
+	var map_left := vs.x * 0.5 - minf(vs.x, vs.y) * 0.41 - 8.0
+	if map_mode != 0 and Clarity.under_globe_x < map_left:
+		right = map_left
+	return right - Clarity.under_globe_x - 14.0
+
+
+## Too long for the room: the line breaks at a word.
 func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
+	var room := _under_globe_room() - 12.0
+	var fs := 16 if loud else 14
+	if _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		var a := ""
+		var rest := ""
+		for w in t.split(" "):
+			var trial: String = (a + " " + w).strip_edges()
+			if rest != "" or (a != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room):
+				rest += (" " if rest != "" else "") + w
+			else:
+				a = trial
+		if rest != "":
+			var used := _core_chip(p, a, col, loud) - 4.0
+			return used + _core_chip(p + Vector2(0, used), rest, col, loud)
 	var size := 16 if loud else 14
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var h := float(size) + 10.0
@@ -570,7 +600,11 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
 	draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
 	# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
 	# touched "BLUE CORE is loose").
-	Clarity.add_block(Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0, h)))
+	var block := Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0, h))
+	Clarity.add_block(block)
+	var now := Engine.get_process_frames()
+	Clarity.core_line_rect = Clarity.core_line_rect.merge(block) if Clarity.core_line_frame == now else block
+	Clarity.core_line_frame = now
 	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
 	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
 	return h + 4.0
@@ -895,6 +929,13 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			draw_rect(Rect2(p + Vector2(20, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
 			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 			_ml_used.append(Rect2(p.x + 21.0, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
+			if not mine and s.count_alive("vault") > 0:
+				# The place, never what is inside it (the Core may be elsewhere).
+				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
+				var vw: float = _font.get_string_size(vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				draw_rect(Rect2(p + Vector2(20, 2), Vector2(vw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+				draw_string(_font, p + Vector2(23, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+				_ml_used.append(Rect2(p.x + 21.0, p.y + 2.0, vw + 4.0, 15.0))
 			continue
 		var f: Vector3 = -s.global_basis.z
 		var dir := Vector2(f.x, f.z).normalized()
@@ -919,7 +960,7 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
-		if c.state in ["broken", "hidden"]:
+		if c.state in ["broken", "hidden", "vault"]:
 			continue
 		# Your own Core always; a stolen Core is visible to everyone.
 		if int(t) != team and c.state == "home":
@@ -927,14 +968,15 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		if Galaxy.core_system(galaxy, c) != sys_id:
 			continue
 		var p: Vector2 = to_map.call((c.pos - galaxy.system(sys_id).offset))
+		var word: String = "YOUR CORE" if int(t) == team else "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4]
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
 		# At home it sits on the Outpost, whose name is drawn just above:
 		# both pushed right of the parked ships, on backings (audit 2).
 		if c.state == "home":
-			var cw: float = _font.get_string_size("%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var cw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			draw_rect(Rect2(p + Vector2(20, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-		draw_string(_font, p + Vector2(23 if c.state == "home" else 11, 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
-		_ml_used.append(Rect2(p.x + (21.0 if c.state == "home" else 9.0), p.y + 2.0, _font.get_string_size("%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
+		draw_string(_font, p + Vector2(23 if c.state == "home" else 11, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+		_ml_used.append(Rect2(p.x + (21.0 if c.state == "home" else 9.0), p.y + 2.0, _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
 
 
 func _height_tick(p: Vector2, y: float, col: Color) -> void:
@@ -1543,7 +1585,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
-		if c.state in ["broken", "hidden"] or (int(t) != team and c.state == "home"):
+		if c.state in ["broken", "hidden", "vault"] or (int(t) != team and c.state == "home"):
 			continue
 		var p: Vector2 = pos.call(galaxy.system(Galaxy.core_system(galaxy, c)))
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
@@ -1562,6 +1604,13 @@ func show_end() -> void:
 		return
 	_end = PanelContainer.new()
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Solid: the flight HUD goes on behind it and showed through the numbers.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
+	sb.border_color = Color.WHITE if rules.winner < 0 else Clarity.glow(rules.winner)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(18)
+	_end.add_theme_stylebox_override("panel", sb)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	_end.add_child(box)
@@ -1594,6 +1643,7 @@ func show_end() -> void:
 			if k == 0:
 				l.add_theme_color_override("font_color", Clarity.glow(t))
 			grid.add_child(l)
+	box.add_child(_keep_row())
 	var leave := Button.new()
 	leave.text = "Back to the menu"
 	leave.pressed.connect(func():
@@ -1607,6 +1657,39 @@ func show_end() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Keep the map you just played. Only here: during a match the file would show
+## you every home and system your team has not found.
+func _keep_row() -> Control:
+	var row := HBoxContainer.new()
+	row.name = "Keep"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var said := Label.new()
+	said.name = "Said"
+	var title := str(galaxy.recipe.get("title", ""))
+	if title != "" and title in GalaxyLib.names():
+		said.text = "Galaxy: %s (in your galaxies)" % title
+		row.add_child(said)
+		return row
+	var edit := LineEdit.new()
+	edit.name = "Name"
+	edit.max_length = GalaxyLib.TITLE_MAX
+	edit.custom_minimum_size = Vector2(260, 36)
+	edit.text = title if title != "" else "Galaxy of %s" % galaxy.data.systems[0].name
+	var save := Button.new()
+	save.name = "Save"
+	save.text = "Save this galaxy"
+	save.pressed.connect(func():
+		var name := edit.text.strip_edges()
+		var why := ("you already have a galaxy with this name" if name in GalaxyLib.names() else GalaxyLib.save(galaxy.recipe, name))
+		said.text = "Saved: play it again with Galaxy in the menu" if why == "" else "Not saved: " + why
+		edit.visible = why != ""
+		save.visible = why != "")
+	for n in [edit, save, said]:
+		row.add_child(n)
+	return row
+
+
 func _next_step(team: int) -> String:
 	# G 2026-12-09 (Q37): no goal panel or step line in matches, "only when
 	# the Core is gone". So: one line, only while your own Core is away.
@@ -1617,6 +1700,8 @@ func _next_step(team: int) -> String:
 		var cd: float = float(c.get("countdown", 0.0))
 		if c.get("holder", -1) >= 0 and cd > 0.0:
 			return "your Core was taken: get it back within %d:%02d" % [int(cd) / 60, int(cd) % 60]
+		if c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team == team:
+			return "" if c.get("from", 0) != 0 else "bring your Core home to its vault"
 		return "your Core is out of its vault: get it back"
 	return ""
 

@@ -99,7 +99,9 @@ func run(menu: Control, dir: String) -> void:
 		await _still("1_open")
 		await _hands()
 		await _homes()
-	if part != "hands":
+	if part in ["", "fly"]:
+		await _flight(free)
+	if part != "hands" and part != "fly":
 		await _guards(free, part)
 	printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	_tree.quit(0 if _fails == 0 else 1)
@@ -255,6 +257,11 @@ func _guards(free: int, part: String) -> void:
 		"in_burn": [free, SystemEdit.with_place(whole, free, "worlds", wk, [burn, 0.0, 1.0])],
 		"overlap": [home, SystemEdit.with_place(whole, home, "worlds", hw, [op.x, op.y, 1.0])],
 	}
+	# One home's gates moved to its Outpost's side: the others have them farther.
+	var uneven := whole
+	for to in hs.jumps:
+		uneven = SystemEdit.with_place(uneven, home, "gates", str(to), op.angle() + 0.1 * int(to))
+	cases["homes_way"] = [home, uneven]
 	for kind: String in cases:
 		if part != "" and (cases.keys().find(kind) < 3) != (part == "marks1"):
 			continue
@@ -285,3 +292,72 @@ func _guards(free: int, part: String) -> void:
 			await _pics()
 			_ok("a home nobody can leave blocks PLAY", _p.buttons.play.disabled and _p.problem().contains("nobody can leave"))
 			await _still("mark_no_play")
+
+
+## FLY HERE and back: the spot pointed at, alone, and the editor as it was.
+func _flight(free: int) -> void:
+	_tree.root.set_meta("system_editor_test", self)   # the menu that held it goes away
+	await _open(free)
+	await _click(_at(_body(0)))
+	await _button("half")
+	await _wait()
+	var recipe := var_to_str(_p.recipe)
+	var spot := Vector2(0.1, 0.55)
+	await _mouse(_at(spot), null)
+	var mine: Variant = Net.settings.get("mode", "")
+	await _key(KEY_T)
+	var ar: Node = null
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 120000:
+		await _frames(1)
+		var now := _tree.current_scene
+		if now and now.get("galaxy") and now.galaxy.built and now.get("ships") and not now.ships.is_empty() and Time.get_ticks_msec() - t0 > 3000:
+			ar = now
+			break
+	_ok("T starts a flight after %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0), ar != null)
+	if ar == null:
+		return
+	_tree.root.disable_3d = false
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000:
+		await _frames(1)
+	var ship: Node3D = null
+	var others := 0
+	for id in ar.ships:
+		var q = ar.ships[id]
+		if MatchRules.is_base(q) or ar.match_rules.spares.has(id):
+			continue
+		if q.team == 0 and ship == null:
+			ship = q
+		else:
+			others += 1
+	var sys: Dictionary = ar.galaxy.data.systems[free]
+	var here: Vector3 = ship.global_position - sys.offset
+	var R := SystemEdit.Gen.radius_of(sys)
+	_ok("your ship stands at the spot under the mouse", (Vector2(here.x, here.z) / R).distance_to(spot) < 0.03)
+	_ok("alone", others == 0)
+	_ok("it is the system as built", sys.has("regions"))
+	await _still("fly")
+	_tree.root.disable_3d = true
+	await _key(KEY_ESCAPE)
+	t0 = Time.get_ticks_msec()
+	_p = null
+	while Time.get_ticks_msec() - t0 < 60000 and _p == null:
+		await _frames(1)
+		if _tree.current_scene:
+			for c in _tree.current_scene.get_children():
+				if c is GalaxiesPanel:
+					_p = c
+	_ok("Esc: the editor again", _p != null and is_instance_valid(_p.inside))
+	if _p == null or not is_instance_valid(_p.inside):
+		return
+	_e = _p.inside
+	await _wait()
+	_ok("with everything as it was", var_to_str(_p.recipe) == recipe and _e._steps == 1 and str(Net.settings.get("mode", "")) == str(mine) and not Net.settings.has("fly_here"))
+	await _still("fly_back")
+	await _key(KEY_Z, true)
+	_ok("Ctrl+Z still works", not _p.recipe.systems[free].has("regions"))
+	await _key(KEY_ESCAPE)
+	await _frames(3)
+	await _pics()
+	_ok("the pictures come back too", _p.ready_pics())

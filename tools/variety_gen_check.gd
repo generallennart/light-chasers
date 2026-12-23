@@ -223,9 +223,9 @@ func _init() -> void:
 						print("FAIL seed %d %s fill: %s" % [seed, s.type, why]); fails += 1
 			# The galaxy designer's list (one source): nothing rolled may carry
 			# a mark that says a place is shut, burning or on top of another.
-			for m in Check.marks(s):
+			for m in Check.marks(s) + (Check.homes_equal(g) if int(s.id) == 0 else []):
 				marks_n[m.kind] = int(marks_n.get(m.kind, 0)) + 1
-				if m.stop or m.kind in ["no_way_in", "in_burn", "overlap"]:
+				if m.stop or m.kind in ["no_way_in", "in_burn", "overlap", "homes_way", "homes_cover"]:
 					print("FAIL seed %d %s %s: %s" % [seed, s.name, s.type, m.text]); fails += 1
 			if not s.has("tangle"):
 				var why := _cloud_block(s, reach)
