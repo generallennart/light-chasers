@@ -910,8 +910,8 @@ static func _on_edge(b: Node, local: Vector3) -> bool:
 	var tile: Vector3i = ShipInterior.tile_of(local)
 	var all: Dictionary = ShipInterior.tiles(b)
 	for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
-		if not all.has(tile + d):
-			return true
+		if not all.has(tile + d) or ShipInterior.severed(b, tile + d):
+			return true   # the outer wall, or a hole shot in it
 	return false
 
 
