@@ -1122,7 +1122,9 @@ func _simple_marks(font: Font) -> void:
 				var own: Rect2 = Clarity.own_ship_rect
 				var above := lp
 				var below := p + Vector2(-r, r + 30.0)
-				var spots: Array[Vector2] = [above, below]
+				# Above but ending at the bracket's right side, when the target
+				# window is in the way of the usual place.
+				var spots: Array[Vector2] = [above, p + Vector2(r - tw, -r - 10), below]
 				if own.size.x > 0.0 and own.get_center().y < p.y:
 					spots = [below, above]
 				spots.append(p + Vector2(r + 12.0, 7.0))

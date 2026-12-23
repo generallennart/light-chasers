@@ -1117,21 +1117,27 @@ func lock_cam() -> void:
 	var free := _own_size()
 	var free_rect: Rect2 = _own_rect()
 	await shot("free")
-	var edge := 0.0      # m: where the pair view is as wide as mid-hysteresis
-	var in_m := 0.0      # ... comes in / goes out, at this ship and target
+	# Where the view switches, from the bots' own fight distance (one knob).
+	var pref: float = 0.0
+	var in_m := 0.0
 	var out_m := 0.0
+	var foe = arena.ships[_pin.foe]
 	if ctl().has_method("_pair_view"):
-		for d in range(20, 900):
-			var f: float = ctl()._pair_view(ship(), Smooth.pos(ship()) + Vector3.FORWARD * d, arena.ships[_pin.foe].radius, null).own
-			if f >= ctl().PAIR_IN:
+		pref = BotBrain.preferred_range(foe, ship())
+		var d := 20.0
+		while d < 900.0:
+			var own_share: float = ctl()._pair_view(ship(), Smooth.pos(ship()) + Vector3.FORWARD * d, foe.radius, null).own
+			var fight: bool = d <= pref * ctl().PAIR_FIGHT
+			if own_share >= ctl().PAIR_IN or (fight and own_share >= ctl().PAIR_FIGHT_IN):
 				in_m = d
-			if f >= 0.135:
-				edge = d
-			if f >= ctl().PAIR_OUT:
+			if own_share >= ctl().PAIR_OUT or (fight and own_share >= ctl().PAIR_FIGHT_OUT):
 				out_m = d
+			d += 1.0
+	var edge := (in_m + out_m) * 0.5
+	report("switch", {"you": ship().display_name(), "target": foe.display_name(), "bots_fight_at_m": roundi(pref), "in_m": in_m, "out_m": out_m})
 	var cases := []
 	var near: float = in_m * 0.8 if in_m > 0.0 else ship().radius * 4.0   # well inside the pair view
-	for d in [150.0, 350.0, 500.0, 660.0, 900.0]:
+	for d in ([150.0, 200.0, 250.0, 350.0] if "--lock-near" in OS.get_cmdline_user_args() else [150.0, 200.0, 250.0, 350.0, 500.0, 660.0, 900.0]):
 		for yaw in [0.0, PI / 2.0]:
 			cases.append(["%dm_%s" % [d, "side" if yaw > 0.0 else "nose"], Vector3.FORWARD, d, yaw])
 	cases.append(["close_nose", Vector3.FORWARD, near, 0.0])
@@ -1141,6 +1147,10 @@ func lock_cam() -> void:
 		cases.append(["%dm_below" % d, Vector3(0.05, -1, -0.05).normalized(), d, 0.0])
 		cases.append(["%dm_behind" % d, Vector3(0.0, 0.1, 1).normalized(), d, 0.0])
 	var bad := 0
+	# The close view must hold through the whole band bots fight in.
+	if in_m < pref or out_m < pref * (1.0 + BotBrain.BAND_SHARE):
+		bad += 1
+		print("[playtest] BAD: the close view does not cover the bots' fight distance")
 	if "--lock-hover" in OS.get_cmdline_user_args():
 		cases = []   # only the switch
 	for c in cases:
@@ -1162,7 +1172,7 @@ func lock_cam() -> void:
 		if str(c[0]).begins_with("close") and not pair:
 			why.append("no pair view up close")
 		if pair:
-			if own.size.x / vs.x < 0.12:
+			if own.size.x / vs.x < 0.06:
 				why.append("own ship too small")
 		else:
 			if _own_size() < free * 0.9:
@@ -1182,6 +1192,11 @@ func lock_cam() -> void:
 				why.append("bracket or name cut off")
 		if ctl()._split._holders[1].visible and ctl()._split._rects[1].intersects(own):
 			why.append("target window over your own ship")
+		var bar: Rect2 = ctl()._volley_bar.get_global_rect()
+		if own.intersects(bar.grow_side(SIDE_TOP, 20.0)):
+			why.append("volley bar over your own ship")
+		if mark.size.x > 0.0 and own.intersects(Clarity.target_label_rect):
+			why.append("target name on your own ship")
 		if not why.is_empty():
 			bad += 1
 		report(c[0], {"view": "pair" if pair else "far", "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
@@ -1213,7 +1228,7 @@ func lock_cam() -> void:
 	var ok: bool = edge > 0.0 and n >= 1 and gap >= 3.9 and cut == 0
 	if not ok:
 		bad += 1
-	report("hover", {"edge_m": roundi(edge), "in_m": in_m, "out_m": out_m, "switches": n, "own_cut_off_frames": cut, "min_gap_s": snappedf(gap, 0.1) if n > 1 else -1, "ok": ok})
+	report("hover", {"edge_m": roundi(edge), "switches": n, "own_cut_off_frames": cut, "min_gap_s": snappedf(gap, 0.1) if n > 1 else -1, "ok": ok})
 	print("LOCK CAM %s  %s  free %s" % ["PASS" if bad == 0 else "FAIL (%d)" % bad, ship().display_name(), free_rect.size.round()])
 
 

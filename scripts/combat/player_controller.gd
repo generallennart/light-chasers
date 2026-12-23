@@ -3098,7 +3098,8 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 ##   window carry the target; the camera never zooms out to fit it.
 ## - PAIR (close fights): from the side and above, the lens set so the two
 ##   ships span LOCK_SPAN of the width and you see which tile your shot hit.
-##   Used only while your own ship fills PAIR_OUT of the width there.
+##   Used while your own ship stays readable there, and always through the
+##   distance bots fight at (BotBrain.preferred_range) plus a margin.
 ## _tele is the blend: 0 = free/far view, 1 = pair view. Provisional knobs.
 var _tele := 0.0
 var _lock_xf := Transform3D()
@@ -3110,8 +3111,11 @@ const LOCK_SPAN := 0.76    # the two ships together span this much of the width 
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
 const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their distance
-const PAIR_OUT := 0.12     # your ship narrower than this share of the width: leave the pair view
-const PAIR_IN := 0.15      # ... and it must reach this to come (back) in
+const PAIR_IN := 0.095     # your ship at least this share of the width there: the pair view comes in
+const PAIR_OUT := 0.075    # ... narrower than this it goes (Vanguard on a Ranger: 243 m in, 320 m out)
+const PAIR_FIGHT := 1.35   # x BotBrain.preferred_range: inside this a fight is on, so the pair view
+const PAIR_FIGHT_IN := 0.07    # holds down to these smaller shares (a shuttle against a frigate)
+const PAIR_FIGHT_OUT := 0.06
 const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
 const PAIR_GLIDE := 1.0    # 1/s: the change between the views takes this long
 var _pair := false         # locked on in the pair view
@@ -3194,23 +3198,34 @@ func _pair_view(ship: Node, en: Vector3, en_r: float, holder: Node) -> Dictionar
 	return {"xf": Transform3D(cb, pos), "fov": want_fov, "own": hi - lo}
 
 
+## Does the pair view fit now? Looser when it is already on (hysteresis).
+func _pair_fits(ship: Node, t: Node, own: float, on: bool) -> bool:
+	if own >= (PAIR_OUT if on else PAIR_IN):
+		return true
+	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
+	return d <= BotBrain.preferred_range(t, ship) * PAIR_FIGHT and own >= (PAIR_FIGHT_OUT if on else PAIR_FIGHT_IN)
+
+
 ## Decides pair or far view for a locked target and moves the pair camera.
-func _lock_frame(ship: Node, en: Vector3, en_r: float, id: int, delta: float) -> void:
+func _lock_frame(ship: Node, t: Node, delta: float) -> void:
 	_pair_t = maxf(0.0, _pair_t - delta)
+	var en := Smooth.pos(t)
+	var en_r := float(t.radius)
+	var id: int = t.ship_id
 	var holder := _holding_us(ship)
 	var v := _pair_view(ship, en, en_r, null)
 	if id != _pair_id:
 		# A new target: decide at once, no dwell.
 		_pair_id = id
-		_pair = float(v.own) >= PAIR_IN
+		_pair = _pair_fits(ship, t, v.own, false)
 		_pair_t = PAIR_DWELL
-	elif _pair_t <= 0.0 and _pair != (float(v.own) >= (PAIR_OUT if _pair else PAIR_IN)):
+	elif _pair_t <= 0.0 and _pair != _pair_fits(ship, t, v.own, _pair):
 		_pair = not _pair
 		_pair_t = PAIR_DWELL
 	if holder and _pair:
 		# It joins only while your own ship stays readable; else its marker shows it.
 		var vh := _pair_view(ship, en, en_r, holder)
-		_pair_hold = float(vh.own) >= (PAIR_OUT if _pair_hold else PAIR_IN)
+		_pair_hold = float(vh.own) >= (PAIR_FIGHT_OUT if _pair_hold else PAIR_FIGHT_IN)
 		if _pair_hold:
 			v = vh
 	else:
@@ -3249,7 +3264,7 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 		_kill_r = float(t.radius)
 		_kill_hold = 0.0
 		_look_at = _kill_at
-		_lock_frame(ship, _kill_at, _kill_r, _framed_id, delta)
+		_lock_frame(ship, t, delta)
 	else:
 		if _framed_id != 0:
 			var was = arena.ships.get(_framed_id)
@@ -3266,6 +3281,8 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 			_pair_id = 0
 	_tele = move_toward(_tele, 1.0 if _pair and not acro else 0.0, delta * PAIR_GLIDE)
 	var base := _chase_cam(ship, delta)
+	_far_lift = lerpf(_far_lift, _bar_overlap(ship, base) if _look_at != null else 0.0, clampf(delta * 4.0, 0.0, 1.0))
+	base.origin -= base.basis.y * _far_lift
 	if _tele <= 0.0:
 		return base
 	# Glide between the views by where your ship is ON SCREEN and how big, not
@@ -3280,6 +3297,26 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var z := exp(-at.z) / tn
 	var rot := base.basis.orthonormalized().slerp(_lock_xf.basis.orthonormalized(), k)
 	return Transform3D(rot, own - rot * Vector3(at.x * tn * z, at.y * tn * z, -z))
+
+
+## Far lock: how far (m) the camera must drop so that your ship, drawn that
+## much higher, clears the volley bar and its title line.
+var _far_lift := 0.0
+const BAR_TITLE := 26.0   # px the bar's title line and a gap take above it
+
+func _bar_overlap(ship: Node, cam: Transform3D) -> float:
+	if _volley_bar == null or not _volley_bar.visible or not _volley_bar.shows:
+		return 0.0
+	var h := get_viewport().get_visible_rect().size.y
+	var tn := tan(deg_to_rad(70.0 if _split_on() else 75.0) * 0.5)
+	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_TITLE) / h * 2.0   # -1 bottom, 1 top
+	var inv := cam.affine_inverse() * Smooth.xf(ship)
+	var box := PilotHud.ship_box(ship)
+	var need := 0.0
+	for k in 8:
+		var c: Vector3 = inv * box.get_endpoint(k)
+		need = maxf(need, floor_y * maxf(-c.z, 1.0) * tn - c.y)
+	return need
 
 
 ## A point as a camera with this lens sees it: x, y in half screen heights
