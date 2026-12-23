@@ -375,6 +375,8 @@ static func solo_note(design_name: String) -> String:
 			if not l.is_empty():
 				order.append(l.pop_front())
 	order.append_array(groups.pod)
+	if _clone(cells):
+		brain = roundi(brain * Defs.CLONE_CP)
 	var budget := brain + Defs.CP_PER_PLAYER
 	var used := 0
 	var off := {}
@@ -391,6 +393,12 @@ static func solo_note(design_name: String) -> String:
 		names.append(("%dx %s" % [off[t], Clarity.part_name(t)]) if off[t] > 1 else Clarity.part_name(t))
 	return "%s is built for %d crew. Flown alone, %s stay%s off (Command Points)." % [
 		design_name, crew_n, ", ".join(names), "s" if names.size() == 1 and off.values()[0] == 1 else ""]
+
+
+## No medbay built: the cockpit doubles as a CLONE COCKPIT and gives fewer
+## Command Points (CombatShip.cp_supply).
+static func _clone(cells: Array) -> bool:
+	return respawn_kind({"cells": cells}) == "cockpit"
 
 
 static func seats_of(cells: Array) -> Array:
@@ -538,6 +546,8 @@ static func stats(d: Dictionary) -> Dictionary:
 		brain_cp = maxi(brain_cp, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
 		if is_weapon(c[0]):
 			guns[c[4]] = guns.get(c[4], []) + [c[0]]
+	if _clone(cells):
+		brain_cp = roundi(brain_cp * Defs.CLONE_CP)
 	var seats := seats_of(cells)
 	var tiles := owners(cells).size()
 	var mass := float(maxi(tiles, 1))

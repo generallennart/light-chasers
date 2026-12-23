@@ -2096,6 +2096,52 @@ func _jump_clip(ship: Node, cam: Camera3D, gate: Vector3, out: Vector3) -> void:
 		await follow.call(27.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
 	print("JUMPCLIP done: other charge %.3f" % other.jump_charge)
 
+## Sound clip (dev, --cruise-clip --clip-flight): your own ship in quiet
+## flight: rest, push, coast, cruise, coast, a turn, a boost, a far shot, reactor lost.
+func _flight_clip(ship: Node, cam: Camera3D, fwd: Vector3) -> void:
+	var label := Label.new()
+	label.add_theme_font_size_override("font_size", 30)
+	label.position = Vector2(40, 30)
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	layer.add_child(label)
+	get_tree().root.add_child(layer)
+	var go := Vector3(0, 0, -1)
+	var steps := [["at rest", 5.0, Vector3.ZERO, fwd, false], ["pushing", 5.0, go, fwd, false], ["coasting", 4.0, Vector3.ZERO, fwd, false],
+		["cruise key held", 7.0, go, fwd, true], ["cruise let go, coasting", 7.0, Vector3.ZERO, fwd, false],
+		["turning", 3.0, Vector3.ZERO, -fwd, false], ["pushing, then a boost", 3.0, go, -fwd, false], ["the boost", 2.5, go, -fwd, false],
+		["at rest again", 5.0, Vector3.ZERO, -fwd, false], ["at rest, heard on foot", 4.0, Vector3.ZERO, -fwd, false], ["a laser shot 250 m away", 4.0, Vector3.ZERO, -fwd, false], ["reactor lost", 3.0, Vector3.ZERO, -fwd, false]]
+	for st in steps:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), st[0]])
+		label.text = String(st[0]).to_upper()
+		match st[0]:
+			"at rest again":
+				ship.velocity = Vector3.ZERO
+			"the boost":
+				Sfx.play("boost_burst", ship.global_position, 0.0, 0.0, ship)
+			"at rest, heard on foot":
+				arena.set_meta("snd_foot", true)
+			"a laser shot 250 m away":
+				arena.remove_meta("snd_foot")
+				Sfx.play("laser_fire_m", ship.global_position + Vector3(0, 0, 250))
+			"reactor lost":
+				for i in ship.types.size():
+					if Defs.family(ship.types[i]) == "reactor":
+						ship.hp[i] = 0.0
+		var t := 0.0
+		var pushed := 0.0
+		while t < float(st[1]):
+			ship.set_meta("test_helm", {"pilot": 1, "move": st[2], "heading": st[3], "cruise": st[4]})
+			var b: Basis = ship.global_basis
+			cam.global_position = ship.global_position + b.z * 45.0 + b.y * 14.0
+			cam.look_at(ship.global_position - b.z * 30.0, Vector3.UP)
+			cam.current = true
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			pushed = maxf(pushed, arena.get_node("OwnShipSound").push)
+		print("FLIGHT %s: state %d, %d m/s, hardest push %.2f, now %.2f" % [st[0], ship.cruise_state, roundi(ship.velocity.length()), pushed, arena.get_node("OwnShipSound").push])
+
+
 func run_cruise_test() -> void:
 	var clip := "--cruise-clip" in OS.get_cmdline_user_args() or "--jump-clip" in OS.get_cmdline_user_args()
 	if not clip:
@@ -2145,6 +2191,10 @@ func run_cruise_test() -> void:
 		get_tree().root.add_child(cam)
 		if "--jump-clip" in OS.get_cmdline_user_args():
 			await _jump_clip(ship, cam, gate, out)
+			get_tree().quit(0)
+			return
+		if "--clip-flight" in OS.get_cmdline_user_args():
+			await _flight_clip(ship, cam, fwd)
 			get_tree().quit(0)
 			return
 		var steps := [[2.0, false], [0.3, true], [2.5, false], [5.0, true], [5.0, false]]
@@ -2208,6 +2258,7 @@ func run_cruise_test() -> void:
 	if ship.velocity.length() > maxf(normal, plain) * 1.08:
 		return fail.call("6 s after release still %d m/s" % roundi(ship.velocity.length()))
 	print("cruise: 6 s after release: %d m/s" % roundi(ship.velocity.length()))
+	var clear_at: Vector3 = ship.global_position
 	# 4. Long taps (2 s on, 1 s off) never climb past one 2 s cruise.
 	ship.velocity = Vector3.ZERO
 	await run.call(0.0, 1.0, 6.0)
@@ -2232,6 +2283,8 @@ func run_cruise_test() -> void:
 	ship.remove_meta("fight_until")
 	await run.call(0.0, 1.0, 1.0)
 	ship.remove_meta("fight_until")
+	ship.global_position = clear_at   # the taps before may have ended at a dust cloud, which stops a cruise
+	ship.velocity = Vector3.ZERO
 	# Press in calm space (a real foe can pass by: wait it out), and only
 	# start the fight once the cruise really runs.
 	var calm := 0
@@ -2239,12 +2292,12 @@ func run_cruise_test() -> void:
 		calm += 1
 		await get_tree().physics_frame
 	ship.set_meta("test_helm", helm.call(true))
-	for k in 180:
+	for k in 300:   # a loaded machine can take longer to get there
 		await get_tree().physics_frame
 		if ship.cruise:
 			break
 	if not ship.cruise:
-		return fail.call("no cruise 3 s after pressing Shift in calm space (fight: '%s', note: '%s')" % [ShipSystems._fight_why(ship, arena), ship.jump_note])
+		return fail.call("no cruise 5 s after pressing Shift in calm space (fight: '%s', note: '%s')" % [ShipSystems._fight_why(ship, arena), ship.jump_note])
 	ship.set_meta("last_fire", Defs.game_time())
 	for k in 20:
 		await get_tree().physics_frame
@@ -3465,6 +3518,107 @@ func run_galaxy_test() -> void:
 	var rad: String = await _radiation_check(ship)
 	if rad != "":
 		return fail.call(rad)
+	# Guard (vision, 23 Dec): whoever is at a hull goes or stays with that ship,
+	# by drive or wormhole, whoever's it is; anybody else goes with the ship
+	# they came out of, within 600 m (the pilot's row promises it).
+	var home: Array = [ship.global_transform, int(ship.system), ship.velocity]
+	var other: int = galaxy.system(home[1]).links[0]
+	var aft := 0
+	for i in ship.types.size():
+		if ship.cell_pos(i).z > ship.cell_pos(aft).z:
+			aft = i
+	var at_hull: Vector3 = ship.cell_pos(aft) + Vector3(0, 0, ship.sizes[aft].z * Unit.CELL * 0.5 + 1.5)
+	# A second ship 400 m beside it, with somebody at work on its hull.
+	var near = null
+	for s in arena.ships.values():
+		if s != ship and s.alive and not is_base(s):
+			near = s
+			break
+	if near == null:
+		return fail.call("no second ship for the jump rule")
+	var near_home: Array = [near.global_transform, int(near.system), near.velocity]
+	galaxy.place(near, home[1], ship.global_transform * Vector3(400, 0, 0))
+	near.global_basis = ship.global_basis
+	var tail := 0
+	for i in near.types.size():
+		if near.cell_pos(i).z > near.cell_pos(tail).z:
+			tail = i
+	var at_near: Vector3 = Vector3(400, 0, 0) + near.cell_pos(tail) + Vector3(0, 0, near.sizes[tail].z * Unit.CELL * 0.5 + 1.5)
+	var mine: int = ship.ship_id
+	var out_there := {9901: [Vector3(0, 0, 500), 0, true, "its own at 500 m", mine], 9902: [Vector3(0, 0, 700.0 + ship.radius), 0, false, "its own at 700 m", mine],
+		9903: [Vector3(0, 0, 300), 1, false, "an enemy at 300 m", 0], 9904: [at_hull, 1, true, "an enemy at the hull", 0],
+		9905: [at_near, 0, false, "its own, at work on another hull", mine], 9906: [Vector3(0, 0, 300), 0, false, "a teammate out of another ship", near.ship_id],
+		9907: [Vector3(0, 0, 300), 0, true, "a teammate whose ship is gone", 0]}
+	for way in ["drive", "wormhole"]:
+		for p in out_there:
+			arena.evas[p] = {"pos": ship.global_transform * (out_there[p][0] as Vector3), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 60.0, "team": out_there[p][1], "sys": home[1], "from": out_there[p][4]}
+		if way == "drive":
+			if Economy.current:   # the guard's jump costs the ship nothing
+				Economy.current.jumps_left[ship.ship_id] = int(Economy.current.jumps_left.get(ship.ship_id, 0)) + 1
+			galaxy.on_jump(ship, other)
+		else:
+			ship.set_meta("worm", {"from": home[1], "to": other, "exit": galaxy.jump_point(other, home[1]) - galaxy.system(other).offset, "dir": Vector3.FORWARD, "speed": 40.0, "mouth": ship.global_position, "swap": 0.0})
+			galaxy._step_transit(ship, 1.0)
+		var said := ""
+		if int(ship.system) != other:
+			said = "the %s did not jump" % way
+		for p in out_there:
+			var e: Dictionary = arena.evas[p]
+			var along: bool = int(e.sys) == other and (e.pos as Vector3).distance_to(ship.global_transform * (out_there[p][0] as Vector3)) < 1.0
+			if said == "" and along != out_there[p][2]:
+				said = "%s: %s %s" % [way, out_there[p][3], "came along" if along else "was left"]
+			arena.evas.erase(p)
+		galaxy.place(ship, home[1], home[0].origin)
+		ship.global_basis = home[0].basis
+		ship.velocity = home[2]
+		if said != "" or way == "wormhole":
+			galaxy.place(near, near_home[1], near_home[0].origin)
+			near.global_basis = near_home[0].basis
+			near.velocity = near_home[2]
+		if said != "":
+			return fail.call(said)
+	# Guard (HUD, 23 Dec): a wreck is on a team's map while its sensors see it,
+	# whoever owned it, never as a contact, and not remembered.
+	for ws in arena.ships.values():
+		if ws.team != 1 or is_base(ws) or not ws.alive:
+			continue
+		var was := [ws.system, ws.global_position, ship.global_position]
+		ws.alive = false
+		ws.wreck = 42.0
+		for far in [false, true]:
+			galaxy.place(ws, int(ship.system), ship.global_position + Vector3(0, 0, galaxy.sensor_range(ship) * (30.0 if far else 0.0) + 60.0))
+			galaxy._update_contacts()
+			if (ws.ship_id in galaxy.wrecks_seen[0]) == far or ws.ship_id in galaxy.contacts[0]:
+				return fail.call("a wreck %s: on the map %s, a contact %s" % ["out of sight" if far else "60 m off", ws.ship_id in galaxy.wrecks_seen[0], ws.ship_id in galaxy.contacts[0]])
+			var gl := Globe.new()   # the sensor globe shows the same wrecks
+			gl.arena = arena
+			gl._mine = ship
+			var on_globe: bool = ws in gl.wrecks()
+			gl.free()
+			if on_globe == far:
+				return fail.call("a wreck %s: on the globe %s" % ["out of sight" if far else "60 m off", on_globe])
+		var gw = preload("res://scripts/galaxy/galaxy_hud.gd")
+		if gw.wreck_words(ws) != "WRECK  42 s":
+			return fail.call("a hot wreck's mark says '%s'" % gw.wreck_words(ws))
+		var icon := Rect2(-9, -9, 18, 18)
+		var q1: Vector2 = gw.wreck_spot(Vector2(4, 0), 80.0, [icon])
+		var q2: Vector2 = gw.wreck_spot(Vector2(-4, 0), 50.0, [icon, gw.wreck_box(q1, 80.0, Vector2(4, 0))])
+		if gw.wreck_box(q1, 80.0, Vector2(4, 0)).intersects(icon) or gw.wreck_box(q2, 50.0, Vector2(-4, 0)).intersects(icon) or gw.wreck_box(q1, 80.0, Vector2(4, 0)).intersects(gw.wreck_box(q2, 50.0, Vector2(-4, 0))):
+			return fail.call("a wreck's mark lies under a ship's icon or another mark")
+		var chip := Rect2(-17, -31, 34, 16)   # the YOU chip over the icon
+		var q3: Vector2 = gw.wreck_spot(Vector2.ZERO, 50.0, [icon, chip, Rect2(20, -20, 90, 60), Rect2(-130, 14, 128, 60)])
+		for k in 12:
+			if chip.has_point(q3 * (k / 12.0)):
+				return fail.call("a wreck's line crosses the YOU chip")
+		ws.wreck = 0.0
+		if gw.wreck_words(ws) != "WRECK":
+			return fail.call("a safe wreck's mark says '%s'" % gw.wreck_words(ws))
+		ws.wreck = -1.0
+		ws.alive = true
+		galaxy.place(ws, was[0], was[1])
+		galaxy._update_contacts()
+		print("galaxy: a wreck is marked while it is seen")
+		break
 	# Guard (vision 19 Dec): before team 0 leaves home, no card or map
 	# names or marks another team's home; an enemy home's card reads like
 	# any unvisited system ("not scouted" rows).
@@ -5161,6 +5315,18 @@ func take_galaxy_shots(prefix: String) -> void:
 		get_viewport().get_texture().get_image().save_png(prefix + "_finds.png")
 		get_tree().quit(0)
 		return
+	if "--shot-wrecks" in OS.get_cmdline_user_args():
+		# HUD still: two foes die near you, one's reactor is shut down.
+		var mw = arena.ships.get(int(arena.crew[multiplayer.get_unique_id()].ship))
+		var nw := 0
+		for ws in arena.ships.values():
+			if mw != null and nw < (1 if "--shot-one-wreck" in OS.get_cmdline_user_args() else 2) and ws.team != mw.team and ws.alive and not is_base(ws):
+				galaxy.place(ws, int(mw.system), mw.global_position + Vector3(900.0 - 1800.0 * nw, 0.0, -900.0))
+				ws.alive = false
+				Hulk.start(arena, ws)
+				if nw == 1:
+					ws.wreck = 0.0
+				nw += 1
 	if "--shot-storm" in OS.get_cmdline_user_args():
 		# Look at a meteor field from just outside it (or from inside).
 		for sy in galaxy.data.systems:

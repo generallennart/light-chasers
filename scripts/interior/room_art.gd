@@ -1226,6 +1226,16 @@ static func crew_figure(team: int) -> Node3D:
 	return root
 
 
+## An NPC crew drone (not a person; art DroneArt): same origin and facing
+## as crew_figure, for the seat. drone_pose(fig, "work"|"broken", t).
+static func drone_figure(team: int) -> Node3D:
+	return DroneArt.figure(team)
+
+
+static func drone_pose(fig: Node3D, state: String, t: float) -> void:
+	DroneArt.pose(fig, state, t)
+
+
 ## Pose a crew figure with art's modes: pose "walk"/"idle" (speed in m/s),
 ## "sit", "work" (repair), "carry", "plug" (amount = push depth 0..1) or
 ## "extinguish". t = time in seconds.
@@ -1628,6 +1638,11 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				rb.set_meta("solid", true)
 				b.root.add_child(rb)
 				b["respawn_bed"] = rb
+				if mini(w, h) == 3:
+					# 1x2 room: the symbol fills the middle, the line lies in
+					# the clear floor past it, on the side away from the station.
+					var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
+					rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
 				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue

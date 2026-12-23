@@ -179,11 +179,29 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
-	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + (_ship.mark_title() if show_target else _ship.display_name())
-	if not show_target and _ship.team != controller.my().get("team", -1):
-		title = "ENEMY SHIP  " + _ship.display_name()   # boarding: never "your ship"
-		title_col = Clarity.glow(_ship.team)
-	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
+	var title: String = (Clarity.target_word(_ship) + "  " + _ship.mark_title()) if show_target else "YOUR SHIP  " + _ship.display_name()
+	# Boarding (capture review r1): the ship you walk is someone else's until
+	# it is taken. Say whose (clarity's words), in their colour, with a
+	# striped band across the top (shape + word, never colour alone).
+	var foe: bool = not show_target and controller != null and _ship.team != int(controller.my().get("team", _ship.team))
+	if foe:
+		var find: bool = _ship.team == Finds.TEAM
+		var tc: Color = Color(0.7, 0.72, 0.76) if find else Clarity.hull(_ship.team)
+		if tc.get_luminance() < 0.35:
+			# A dark hull colour (pirates 1f2b27) would vanish on the dark card:
+			# use that team's glow instead, which every team has bright.
+			tc = Clarity.glow(_ship.team)
+		draw_rect(Rect2(Vector2.ZERO, Vector2(_base.x, 5)), tc)
+		var tw: float = font.get_string_size(("ABANDONED SHIP  " if find else "ENEMY SHIP  ") + _ship.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		draw_rect(Rect2(4, 7, tw + 12.0, 19), Color(0, 0, 0, 0.75))
+		for k in int(_base.x / 14.0):
+			draw_line(Vector2(k * 14.0, 5), Vector2(k * 14.0 + 5.0, 0), Color(0, 0, 0, 0.8), 2.0)
+		title = ("ABANDONED SHIP  " if find else "ENEMY SHIP  ") + _ship.display_name()
+		title_col = tc.lightened(0.35)
+		if title_col.get_luminance() < 0.55:
+			title_col = title_col.lightened(0.5)
+		draw_string_outline(font, Vector2(10, 21), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.95))
+	draw_string(font, Vector2(10, 20 + (1 if foe else 0)), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var dk := deck_words()
 	if dk != "":
 		# Second line, right edge: which deck the plan below shows.
@@ -322,6 +340,8 @@ func _draw() -> void:
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
 		_draw_doors(font)
+	else:
+		_draw_doors(font, false)
 	if not show_target:
 		_draw_deck_marks()
 		_draw_pointed()
@@ -532,14 +552,18 @@ func _door_at(pos: Vector2):
 
 ## Shapes, not colour alone (deutan/protan): closed = solid bar or filled
 ## ring, open = gap between two stubs or hollow ring, broken = X.
-func _draw_doors(font: Font) -> void:
-	var hover = _door_at(get_local_mouse_position() / _scale)
-	var on := Color("fffbe8")
-	var dim := Color(0.02, 0.03, 0.06)
+## From the control room: every door, to click. Else only the doors that say
+## something on the deck shown: LOCKED, broken, or being broken by boarders.
+func _draw_doors(font: Font, all := true) -> void:
+	var hover = _door_at(get_local_mouse_position() / _scale) if all else null
+	var on := DoorMark.LIGHT
+	var dim := DoorMark.DARK
 	for k: Vector4i in Interior.door_edges(_ship):
 		var p := _door_px(k)
 		var st: int = _ship.doors.get(k, Interior.DOOR_OPEN)
-		var h: float = _cell * (0.3 if k.y == 0 else 0.22)
+		if not all and (k.y != view_deck() or Interior.is_hatch(k) or not (st == Interior.DOOR_BROKEN or _ship.door_locked(k) or _ship.door_work.has(k))):
+			continue
+		var h: float = _cell * (0.3 if k.y == 0 or not all else 0.22)
 		if k == hover:
 			draw_circle(p, h + 4.0, Color(1.0, 0.85, 0.1, 0.45))
 		if Interior.is_hatch(k):
@@ -548,21 +572,15 @@ func _draw_doors(font: Font) -> void:
 				draw_circle(p, h * 0.6, on)
 			else:
 				draw_arc(p, h * 0.6, 0, TAU, 14, on, 2.0)
+			if st == Interior.DOOR_BROKEN:
+				DoorMark.cross(self, p, maxf(h * 0.75, DoorMark.MIN_CROSS))
 		else:
 			var t: Array = Interior.door_tiles(k)
 			var along := Vector2(t[1].x - t[0].x, t[1].z - t[0].z)
 			var wall := Vector2(-along.y, along.x).normalized() * h
-			draw_line(p - wall, p + wall, dim, 6.0)
-			if st == Interior.DOOR_CLOSED:
-				draw_line(p - wall, p + wall, on, 3.5)
-			elif st == Interior.DOOR_OPEN:
-				draw_line(p - wall, p - wall * 0.45, on, 3.0)
-				draw_line(p + wall * 0.45, p + wall, on, 3.0)
-		if st == Interior.DOOR_BROKEN:
-			var q := h * 0.55
-			draw_line(p + Vector2(-q, -q), p + Vector2(q, q), Color("d55e00"), 2.5)
-			draw_line(p + Vector2(-q, q), p + Vector2(q, -q), Color("d55e00"), 2.5)
-	draw_string(font, Vector2(10, _base.y - 24), "CONTROL ROOM: Alt frees the mouse, click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+			DoorMark.draw(self, p, wall, st, _ship.door_locked(k), _ship.door_work.get(k, []))
+	if all:
+		draw_string(font, Vector2(10, _base.y - 24), "Alt frees the mouse: click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 
 
 ## Physical shields seen from above: each generator's cap as an arc of its

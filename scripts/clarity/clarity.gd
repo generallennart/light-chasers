@@ -406,6 +406,13 @@ static func all_blocks() -> Array[Rect2]:
 	return out
 
 
+## This frame's add_block rects (empty when stale).
+static func extra_blocks() -> Array[Rect2]:
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		return _extra
+	return []
+
+
 ## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
@@ -806,3 +813,11 @@ static func panel_env(world: World3D) -> Environment:
 		_panel_env.fog_enabled = false
 		_panel_env.volumetric_fog_enabled = false
 	return _panel_env
+
+
+## What a locked ship is called before its name: a wreck is no target
+## (vision 23 Dec). WRECK = can be taken, SCRAP = only its material.
+static func target_word(s: Node) -> String:
+	if s == null or s.get("_hulk") == null:
+		return "TARGET"
+	return "WRECK" if s.count_alive("reactor") > 0 else "SCRAP"

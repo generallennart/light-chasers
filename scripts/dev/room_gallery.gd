@@ -105,7 +105,7 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 	if look:
 		RoomLook.deck(floor_m, T)
 	var size: Vector3i = _size(type)
-	var rows := []
+	var rows: Array = []
 	if type == "medbay_s" and not Defs.MODULES.has(type):
 		rows = FloorPlan.PLANS[type]
 		type = "medbay"
