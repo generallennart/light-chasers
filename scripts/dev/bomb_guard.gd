@@ -52,7 +52,7 @@ func _ready() -> void:
 		if ShipSystems.ward_state(s)[0] != 0 or ShipSystems.ward_state(s)[2] < 10:
 			return _end("the ward stopped one and is still ready: %s" % [ShipSystems.ward_state(s)])
 		if not s.fires.is_empty():
-			return _end("a fire from a stopped bomb")
+			return _end("a fire from a stopped bomb: %s on %s" % [s.fires, s.design_name])
 		await _frames(8)
 		_shot("stopped_%s" % ("own" if mine else "target"))
 		if mine:
@@ -108,6 +108,9 @@ func _place(me: Node, foe: Node) -> void:
 	foe.global_position = me.global_position - me.global_basis.z * 150.0
 	for s in [me, foe]:
 		s.velocity = Vector3.ZERO
+		for i in s.types.size():   # only the thrown bombs fly: a cannon's own fire once read as the bomb's
+			if DesignLib.is_weapon(s.types[i]):
+				s.cooldown[i] = 9.0
 
 
 func _throw(what: String, by: Node, on: Node) -> void:

@@ -2,7 +2,7 @@ name: Dart
 const: DART
 category: Offensive
 size: S
-note: Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage. Job: burst a weak spot. Weakness: dies to anything, runs dry fast.
+note: Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage. Job: burst a weak spot. Weakness: dies to anything, runs dry fast, brakes slowly.
 deck 0:
 cp^f^fup
 cpH * up
