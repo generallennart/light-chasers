@@ -132,6 +132,15 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 		draw_line(c - r2.normalized() * 12.0, c + r2.normalized() * 12.0, col, 2.0)
 
 
+## What the lock's hold does about the target's own moves. A station (or a
+## ship with no thrust left) never closes in, so the line never says it might
+## (QA r18b, at the Outpost).
+static func hold_words(ship: Node, target: Node, dist: float) -> String:
+	if target != null and target.is_stuck():
+		return "IT CANNOT MOVE"
+	return "LETS IT CLOSE IN" if ship.hold_yields(dist) else "BACKS OFF IF IT CLOSES"
+
+
 ## SIMPLE view (and chase): the camera sits behind your nose, so draw where
 ## you steer (a small cross where the mouse aim points) and where the nose
 ## points now (a ring); one line of keys at the bottom, nothing else. The
@@ -149,7 +158,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# Which hold (vision 19 Dec): a ship that backs off by itself says so.
 		var tt = arena.ships.get(ship.target_id) if arena else null
 		var dd: float = ship.global_position.distance_to(tt.global_position) if tt else hr
-		var how := "LETS IT CLOSE IN" if ship.hold_yields(dd) else "BACKS OFF IF IT CLOSES"
+		var how := hold_words(ship, tt, dd)
 		# Vision 19 Dec (builder's cold run: the lock swapped the whole row for
 		# a second key set mid-flight): the same keys stay in the same places,
 		# only the words that changed are marked; the two extras (H side, R

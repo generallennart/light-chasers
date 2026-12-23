@@ -2634,6 +2634,22 @@ func run_galaxy_test() -> void:
 		if ship.has_meta("edge_block"):
 			ship.remove_meta("edge_block")
 		print("plane words ok")
+	# Guard (QA r18b, vision): the lock line never says a station might close
+	# in, and still says it of a ship that can.
+	var ph := preload("res://scripts/combat/pilot_hud.gd")
+	var n_base := 0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		var hw: String = ph.hold_words(ship, o, 1.0e9)
+		if o.design.get("base", false):
+			n_base += 1
+			if "CLOSE" in hw:
+				return fail.call("the lock line lets a station close in: '%s'" % hw)
+	if n_base == 0 or ph.hold_words(ship, ship, 1.0e9) != "LETS IT CLOSE IN":
+		return fail.call("lock line check: %d stations, own ship '%s'" % [n_base, ph.hold_words(ship, ship, 1.0e9)])
+	print("lock line on stations ok (%d)" % n_base)
 	# Guard (vision 19 Dec): world labels keep off the target/card windows.
 	var keep_cards: Array[Rect2] = Clarity.card_windows
 	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
@@ -3338,8 +3354,10 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 	var hull0: float = maxf(Array(s.hp).reduce(func(x, y): return x + y, 0.0), 1.0)
 	# The whole way with --clear-way-only; 60 s of it in the many-seed guard.
 	var full := "--clear-way-only" in OS.get_cmdline_user_args()
-	s.set_meta("tutorial_safe", true)   # a nova on the way is not the route's fault
+	var hp_was: PackedFloat32Array = s.hp.duplicate()   # a nova on the way is not the route's fault: healed as it flies
 	var best := 0.0        # longest cruise, s
+	var again := -1.0      # when the cruise had run 5 s
+	var plate0 := ClearWay.plate()
 	var grit := 0.0
 	var stops := 0
 	var was := true
@@ -3347,6 +3365,7 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 	while clock - t0 < (900.0 if full else 60.0) and is_instance_valid(s) and s.alive:
 		if bare:
 			ClearWay.update(arena, s, _hud)
+		s.hp = hp_was.duplicate()
 		if ClearWay.active:
 			aim = ClearWay.point
 		elif s.global_position.distance_to(aim) < 1500.0:
@@ -3355,6 +3374,8 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 		await get_tree().physics_frame
 		cruised = cruised + get_physics_process_delta_time() if s.cruise_state == 2 else 0.0
 		best = maxf(best, cruised)
+		if again < 0.0 and cruised >= 5.0:
+			again = clock - t0
 		if s.has_meta("dust_brake") and not was:
 			stops += 1
 		was = s.has_meta("dust_brake")
@@ -3366,13 +3387,11 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 			there = true
 			break
 	cruised = best
-	if is_instance_valid(s):
-		s.remove_meta("tutorial_safe")
 	if is_instance_valid(s) and not s.alive:
 		print("CLEAR WAY ship lost: %s" % str(s.get_meta("last_harm", "?")))
 	print("CLEAR WAY flown: %s after %.0f s, %.0f s in grit, %d more stops, %.1f km left" % ["there" if there else ("on the way" if not full else "NOT there"), clock - t0, grit, stops, s.global_position.distance_to(target) / 1000.0 if is_instance_valid(s) else -1.0])
 	var ok: bool = free and same and cruised >= 5.0 and through < 0.02 and (there or not full) and grit < 1.0
-	print("CLEAR WAY GUARD %s: point free %s, plate '%s' and stop '%s' name '%s' %s, cruising again after %.0f s, %.1f km flown" % ["PASS" if ok else "FAIL", free, ClearWay.plate(), note, word, same, clock - t0, s.global_position.distance_to(from) / 1000.0 if is_instance_valid(s) else 0.0])
+	print("CLEAR WAY GUARD %s: point free %s, plate '%s' and stop '%s' name '%s' %s, cruising again after %.0f s, %.1f km flown" % ["PASS" if ok else "FAIL", free, plate0, note, word, same, again, s.global_position.distance_to(from) / 1000.0 if is_instance_valid(s) else 0.0])
 	return ok
 
 
@@ -3440,6 +3459,10 @@ func _shot_clear_way(what: String) -> void:
 			preload("res://scripts/combat/pilot_hud.gd").shot_dust_stop = true
 		if _hud:
 			_hud.shot_sys = sid
+		var t0 := Time.get_ticks_usec()
+		while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
+			pass
+		print("[shot] grid of %s ready after %d more ms, kinds %s" % [sy.name, (Time.get_ticks_usec() - t0) / 1000, ClearWay.kinds_in(sy)])
 		await get_tree().create_timer(5.0).timeout
 		print("[shot] clear way %.0f%% in a region, %s in %s (%s): '%s' %s, goal %s, crawl line '%s'" % [ClearWay.share_blocked(galaxy) * 100.0, k, sy.name, sy.type, ClearWay.plate(), "up" if ClearWay.active else "MISSING", ClearWay.goal_kind, ClearWay.crawl_line()])
 		return

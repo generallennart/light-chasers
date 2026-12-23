@@ -205,6 +205,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 static var _grid_key := ""
 static var _mask := PackedByteArray()
 static var _grid_i := 0
+static var _kinds: Array = []
 static var _grid: AStarGrid2D = null
 
 
@@ -221,6 +222,24 @@ static func _at_cell(sy: Dictionary, c: Vector2i) -> Vector3:
 	return Vector3((c.x + 0.5 - N * 0.5) * _cell(sy), 0.0, (c.y + 0.5 - N * 0.5) * _cell(sy))
 
 
+## The region kinds a system has at all (the others need no test).
+static func kinds_in(sy: Dictionary) -> Array:
+	var out: Array = []
+	for f in sy.features:
+		var k := ""
+		if Phenomena.grit_cloud(sy, f):
+			k = "dust"
+		elif f.get("burn", false):
+			k = "disc"
+		elif f.get("disc_ring", false):
+			k = "ring"
+		elif f.get("shell", false):
+			k = "wind"
+		if k != "" and not k in out:
+			out.append(k)
+	return out
+
+
 ## True when the grid of this system is ready.
 static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 	var key := "%d|%d" % [g.get_instance_id(), sid]
@@ -230,12 +249,13 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		_mask.fill(0)
 		_grid_i = 0
 		_grid = null
+		_kinds = kinds_in(sy)
 	if _grid != null:
 		return true
 	var t0 := Time.get_ticks_usec()
 	while _grid_i < N * N:
 		var p := _at_cell(sy, Vector2i(_grid_i % N, _grid_i / N))
-		for k in ["dust", "ring", "disc", "wind"]:
+		for k: String in _kinds:
 			if blocked(g, k, sy, sid, p, t):
 				_mask[_grid_i] = 1
 				break
