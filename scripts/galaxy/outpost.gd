@@ -16,7 +16,7 @@ const NAME := "Outpost"
 ## like Supply.BOT_HAUL_TIME 9 s for a bot playing a player's part). Lobby
 ## "base_staff_haul". Tuned with --vault-bench (2026-12-09).
 const STAFF_HAUL_TIME := 9.0
-const SHIELDS := 2   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
+const SHIELDS := 4   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
 const VAULT_ARMOR := true
 ## Multiplier on the HP of the Outpost's plain structure (hull, armour, cargo,
 ## refinery, dock, yard, clone bay, medbay); lobby "outpost_structure".
@@ -26,13 +26,13 @@ const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min o
 ## Multiplier on everything else (vault, reactor, command rooms, guns, shield
 ## generators): lobby "outpost_systems". Vision 23 Dec: one Vanguard needs
 ## 3-4 min to an undefended vault and leaves clearly hurt (--vault-human).
-const SYSTEMS_HP := 1.0
+const SYSTEMS_HP := 5.0
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser_m", "C": "cannon_m", "D": "pd", "B": "clone", "M": "medbay",
+	"L": "laser_m", "C": "cannon", "D": "pd", "B": "clone", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
 ## The two big guns on the roof: seat and side ("Cf", "Cb").
@@ -82,6 +82,10 @@ static func design() -> Dictionary:
 				var part: String = CODES.get(code[0], "")
 				if part == "":
 					continue
+				if code[0] in "LC":   # bench: --outpost-guns=laser,cannon_m
+					for a in OS.get_cmdline_user_args():
+						if a.begins_with("--outpost-guns="):
+							part = a.trim_prefix("--outpost-guns=").split(",")[0 if code[0] == "L" else 1]
 				# Lobby "outpost_vault_armor" off: inner armour (around the
 				# vault and command) is plain hull. Outer skin stays armour.
 				if part == "armor" and not bool(Net.settings.get("outpost_vault_armor", VAULT_ARMOR)) \

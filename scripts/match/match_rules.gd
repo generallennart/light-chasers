@@ -1381,6 +1381,12 @@ func run_vault_bench(spec: String) -> void:
 		for k in by:
 			print("PARTS %s x%d: %s" % [k, by[k].size(), "; ".join(by[k].slice(0, 12))])
 		print("PARTS total %d, radius %.0f, cells %d" % [b0.types.size(), b0.radius, b0.total_cells])
+	# --vault-stock: holds carry the rounds a skirmish ship starts with (a
+	# normally stocked ship); without it a printed ship's hold is empty.
+	if "--vault-stock" in OS.get_cmdline_user_args():
+		for id in ids:
+			Storage.current.stock_default(arena.ships[id])
+			print("VAULT BENCH stocked %s: %s" % [arena.ships[id].display_name(), str(Storage.current.store(id))])
 	# --vault-human: one player at the first raider's helm (flown by the bot
 	# pilot's stick), bots in its other seats, so only the bots haul.
 	var human = arena.ships.get(ids[0]) if "--vault-human" in OS.get_cmdline_user_args() else null
@@ -1390,6 +1396,9 @@ func run_vault_bench(spec: String) -> void:
 		var stc := Supply.storage()
 		print("VAULT BENCH human aboard: %s, bots hauling %d, hold %s" % [str(arena._has_human(human.ship_id)), Supply.bot_hands(human, arena), str(stc.store(human.ship_id)) if stc else "-"])
 	var last_log := 0.0
+	var notes := []   # when the human's ship lost something that matters
+	var gone := {}
+	var hurt := {}
 	var t0 := clock
 	var vi := vault_index(b0)
 	var vault_at := -1.0
@@ -1400,6 +1409,15 @@ func run_vault_bench(spec: String) -> void:
 			await get_tree().physics_frame
 			if human and is_instance_valid(human) and human.alive:
 				human.set_meta("test_helm", Bot.think(human, "helm", arena))
+				for k in human.types.size():
+					if human.hp[k] <= 0.0 and not gone.has(k) and not human.ghost[k]:
+						gone[k] = true
+						if Defs.family(human.types[k]) in ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command", "tractor"]:
+							notes.append("%s %.0f s" % [human.types[k], clock - t0])
+				for q in [0.9, 0.75, 0.5]:
+					if human.health_fraction() < q and not hurt.has(q):
+						hurt[q] = clock - t0
+						notes.append("HULL<%d%% %.0f s" % [q * 100, clock - t0])
 		if human and is_instance_valid(human) and clock - last_log > (10.0 if clock - t0 < 200.0 else 30.0) and is_instance_valid(b0):
 			last_log = clock
 			var sh := 0.0
@@ -1412,6 +1430,7 @@ func run_vault_bench(spec: String) -> void:
 			for k in b0.types.size():
 				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
 					bg.append("%s %.1f" % [b0.types[k], b0.store[k]])
+			print("VAULT   helm %s aim-z %.2f clear %s best side %s" % [str(human.get_meta("test_helm", {})) + str(human.is_online(human.types.find("laser"))) + " charge %.2f" % human.seat_full_charge("helm"), ((human.global_basis.inverse() * (b0.global_position - human.global_position)).normalized()).z, str(Bot._clear_shot(human, "helm", -human.global_basis.z)), str(Bot._best_side(human))])
 			print("VAULT   reactor %d command %d power %s; ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base hits on us shield/hull %d" % [b0.count_alive("reactor"), b0.count_brains(), str(b0.has_power()), sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), arena.sim_shield_hits])
 			var dry := []
 			for k in human.types.size():
@@ -1420,6 +1439,7 @@ func run_vault_bench(spec: String) -> void:
 			print("VAULT t %.0f s dist %.0f m base %d%% vault %d%% ship %d%% guns %s" % [clock - t0, human.global_position.distance_to(b0.global_position), roundi(b0.health_fraction() * 100), roundi(b0.hp[vi] / b0.max_hp[vi] * 100), roundi(human.health_fraction() * 100), ", ".join(dry)])
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
+			notes.append("VAULT at hull %d%%" % (roundi(human.health_fraction() * 100) if human and is_instance_valid(human) else -1))
 		if _bench_first < 0.0 and is_instance_valid(b0) and (b0.health_fraction() < 0.999 or _shields_hit(b0)):
 			_bench_first = clock
 		if base_at < 0.0 and (not is_instance_valid(b0) or not b0.alive):
@@ -1448,6 +1468,7 @@ func run_vault_bench(spec: String) -> void:
 			total += b0.max_hp[i]
 			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
 	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	print("VAULT BENCH story: ", ", ".join(notes))
 	print("VAULT BENCH first shot on base at %.0f s; vault %s after it" % [_bench_first - t0 if _bench_first > 0.0 else -1.0,
 		("%.0f s" % (vault_at - (_bench_first - t0))) if vault_at >= 0.0 and _bench_first > 0.0 else "-"])
 	print("VAULT BENCH damage to base hull %d of %d HP (%.1f HP/s over %.0f s)" % [int(lost), int(total), lost / maxf(1.0, secs), secs])
