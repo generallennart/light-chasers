@@ -287,12 +287,29 @@ static func set_hull(p: AudioStreamPlayer3D, base_db: float, dist: float) -> voi
 
 ## A one-shot aboard your ship, heard anywhere in it (also from the helm).
 static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, volume_db := 0.0) -> AudioStreamPlayer3D:
-	var p := play(name, pos, volume_db, 0.04, parent)
+	var p := play(name, pos, volume_db, 0.0, parent)
 	if p == null:
 		return null
 	p.bus = cat_bus(category(name), BUS_IN)
 	p.max_db = 0.0
-	set_hull(p, MIX[name][0] + volume_db, dist)
+	# Boarders arriving have a "_far" version of every take: as dull, but never
+	# quieter than a light volley, however long the ship (vision). Fade to it.
+	if ResourceLoader.exists(DIR + name + "_far.wav"):
+		stream(name + "_far")
+		var take: int = maxi(0, (_streams[name] as Array).find(p.stream))
+		var k := clampf((dist - 5.0) / HULL_REACH, 0.0, 1.0)
+		var f := p.duplicate() as AudioStreamPlayer3D
+		f.stream = _streams[name + "_far"][take]
+		for q: AudioStreamPlayer3D in [p, f]:
+			q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+			q.attenuation_filter_db = 0.0
+			q.volume_db = MIX[name][0] + volume_db + linear_to_db(maxf(1.0 - k if q == p else k, 0.001))
+		p.get_parent().add_child(f)
+		f.global_position = pos
+		f.finished.connect(f.queue_free)
+		f.play()
+	else:
+		set_hull(p, MIX[name][0] + volume_db, dist)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX hull %s %.0f m vol %.1f dull %.0f" % [name, dist, p.volume_db, p.attenuation_filter_db])
 	return p
@@ -581,6 +598,8 @@ static func preload_combat() -> int:
 			continue
 		var base := f2.get_basename().get_slice("~", 0)
 		if category(base) in ["combat", "alerts"]:
+			names[base] = true
+		elif base.ends_with("_far"):
 			names[base] = true
 	for base in names:
 		stream(base)

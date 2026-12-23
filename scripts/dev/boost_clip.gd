@@ -120,8 +120,8 @@ static func _mode() -> String:
 
 
 ## Sound check: a boarding, through the real boarding code. You are at the helm
-## of the boarded Lancer, (on foot where the boarders come in, 55 m away in
-## a long ship, or aboard the attackers). Volleys in between are the level reference.
+## of the boarded Lancer, (on foot where the boarders come in, at the far end of
+## the longest preset, or aboard the attackers). Volleys in between are the level reference.
 func _board_clip() -> void:
 	await _clear()
 	var mark := func(what: String) -> void:
@@ -136,7 +136,7 @@ func _board_clip() -> void:
 	front[1][5] = "front"
 	for part in ["beside", "helm", "far", "attacker"]:
 		await _clear()
-		_ship = _spawn(1, "Lancer", Vector3(0, 400, -45), 0.0)
+		_ship = _spawn(1, "Lighthouse" if part == "far" else "Lancer", Vector3(0, 400, -45 if part != "far" else -85), 0.0)
 		var bid: int = arena._next_ship_id
 		arena._next_ship_id += 1
 		arena._spawner.spawn({"id": bid, "team": 0, "design": "BoardTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
@@ -152,14 +152,21 @@ func _board_clip() -> void:
 		var spk: int = _hooker.types.find("dock_spike")
 		var helm: int = maxi(0, _ship.seat_of.find("helm"))
 		arena.set_meta("snd_mine", bid if part == "attacker" else _ship.ship_id)
+		var far_cell := func(spot: Vector3) -> Vector3:   # the tile furthest from where they come in
+			var best := spot
+			for i in _ship.types.size():
+				if _ship.cell_pos(i).distance_to(spot) > best.distance_to(spot):
+					best = _ship.cell_pos(i)
+			print("BOARDCLIP far listener %.0f m away" % best.distance_to(spot))
+			return best
 		var ear := func(spot: Vector3) -> void:
-			arena.set_meta("snd_ear", _ship.cell_pos(helm) if part == "helm" else (spot if part == "beside" else (spot + Vector3(0, 0, 55) if part == "far" else _hooker.cell_pos(tp))))
+			arena.set_meta("snd_ear", _ship.cell_pos(helm) if part == "helm" else (spot if part == "beside" else (far_cell.call(spot) if part == "far" else _hooker.cell_pos(tp))))
 		var volley := func() -> void:
 			mark.call("%s: volley" % part)
 			for i in _ship.types.size():
 				if Defs.MODULES[_ship.types[i]].has("weapon"):
 					Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
-		var words := {"helm": "you are at the helm", "beside": "you stand where they come in", "far": "you are 55 m away in a long ship", "attacker": "you are aboard the attacker"}
+		var words := {"helm": "you are at the helm", "beside": "you stand where they come in", "far": "you are at the far end of the longest ship (Lighthouse)", "attacker": "you are aboard the attacker"}
 		await _phase(words[part], {}, 1.0)
 		volley.call()
 		await _phase(words[part], {}, 1.5)
