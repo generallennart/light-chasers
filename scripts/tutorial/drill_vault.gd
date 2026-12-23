@@ -70,13 +70,7 @@ func _raid() -> void:
 	ids["them"] = b.ship_id
 	_before = {"hp": b.hp.duplicate(), "drones": b.drones_down.duplicate(), "sys": tut.home_sys, "ships": {}}
 	tut.home_sys = arena.galaxy.home_system(RIVAL)
-	for id in arena.ships:
-		var o = arena.ships[id]
-		if o.team == RIVAL and o != b and o.alive and not o.stowed:
-			_before.ships[id] = o.global_position
-			var off: Vector3 = o.global_position - b.global_position
-			off.y = 0.0
-			place(o, o.global_position + off.normalized() * AWAY)
+	_send_off()
 	b.set_module_hp.rpc(_vault(b), b.max_hp[_vault(b)])
 	for i in b.types.size():
 		if Vector3i(b.cells[i]) == HOLE:
@@ -102,6 +96,24 @@ func _raid() -> void:
 	place(s, hole + out * ACROSS - ((_hatch_out() as Vector3) - s.global_position))
 	s.velocity = Vector3.ZERO
 	print("[vault] raid: ship %.0f m from their Outpost's centre, ways in %s" % [s.global_position.distance_to(b.global_position), str(Eva.hole_ways(b, Interior.severed_tiles(b)))])
+
+
+## Their ships are away, also the ones their yard prints meanwhile: one flew
+## into your parked ship in a test.
+func _send_off() -> void:
+	var b := them()
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team != RIVAL or o == b or not o.alive or o.stowed:
+			continue
+		var off: Vector3 = o.global_position - b.global_position
+		if off.length() > AWAY * 0.5:
+			o.velocity = Vector3.ZERO
+			continue
+		if not _before.ships.has(id):
+			_before.ships[id] = o.global_position
+		off.y = 0.0
+		place(o, b.global_position + (off.normalized() if off.length() > 1.0 else Vector3.BACK) * AWAY)
 
 
 ## Their guns and shield generators stay broken for the lesson.
@@ -168,6 +180,7 @@ func tick(_delta: float) -> void:
 		_order.append("own out")
 	if not _raiding:
 		return
+	_send_off()
 	_disarm()
 	var st := str(_core(RIVAL).get("state", ""))
 	if st != _was:
@@ -175,9 +188,20 @@ func tick(_delta: float) -> void:
 			_order.append("in your hands")
 		elif st == "home" and _was == "on_foot":
 			_fell += 1
+			if tut.step().get("id", "") == "carry":
+				_again()   # "you carry it" is no longer true: across once more
 		elif st == "carried" and not _order.has("aboard"):
 			_order.append("aboard" if _was == "on_foot" else "aboard without a carrier")
 		_was = st
+
+
+## You fell with it: the lesson goes back to the crossing.
+func _again() -> void:
+	for i in tut.steps.size():
+		if tut.steps[i].id == "cross":
+			tut.step_i = i - 1
+			tut._next()
+			return
 
 
 # --- What the steps ask ----------------------------------------------------------
@@ -216,11 +240,6 @@ func _outer_world() -> Vector3:
 ## 0..1 of the 5 s at a vault.
 func _grab_frac() -> float:
 	return clampf(float(_rules()._grab.get(multiplayer.get_unique_id(), 0.0)) / _rules().CORE_GRAB_TIME, 0.0, 1.0)
-
-
-## Carrying it: out. Fallen: it is back in the vault, so there first.
-func _carry_mark() -> Variant:
-	return _lead(_outer_world() if _theirs() == "on_foot" else part_world(them(), _vault(them())))
 
 
 func _yard_panel() -> Control:
@@ -301,16 +320,16 @@ func _fall_once() -> void:
 
 
 func _solve_carry() -> void:
-	for tries in 5:
-		if _theirs() == "carried":
-			return
-		if _theirs() != "on_foot":
-			await _solve_theirs()
-		await _fall_once()
-		if _theirs() == "on_foot" and _aboard():
-			await _open_way(_outer())
-			await _walk_tile(_outer())
-			await until(func(): return _theirs() != "on_foot", 3.0)
+	await _open_way(_outer())
+	if tut.sheet_shots != "" and _aboard():   # the picture: on the way, the hole ahead
+		var path := tile_path(them(), Interior.tile_of(my_local()), _outer())
+		await _walk_tile(path[maxi(path.size() - 3, 0)])
+		await beat()
+	await _fall_once()
+	if _theirs() != "on_foot" or not _aboard():
+		return   # fallen: the lesson is back at the crossing
+	await _walk_tile(_outer())
+	await until(func(): return _theirs() != "on_foot", 3.0)
 
 
 func end_faults() -> PackedStringArray:
@@ -379,13 +398,13 @@ func steps() -> Array:
 			"marker": func(): return _lead(part_world(them(), _vault(them()))), "label": func(): return _lead_word("THEIR VAULT"),
 			"hint": "Drones sit at their guns and shoot: click to shoot back. If they get you, you wake in your own medbay; come across again.",
 			"solve": _solve_theirs, "limit": 90.0},
-		{"id": "carry", "sheet": 0.0, "sheet_keep": ["notice"], "sheet_pre": func(): await until(func(): return _died and _theirs() == "on_foot" and _aboard() and Interior.tile_of(my_local()).x < -2, 150.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+		{"id": "carry", "sheet": 0.0, "sheet_keep": ["notice"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
 			"text": "You carry it, and everyone knows. Take it to the **outer room** by the hole: your ship is close, so it goes aboard.",
 			"check": func(): return _theirs() == "carried",
 			"skip": func():
 				_skip_grab()
 				_stand(them(), _outer()),
-			"marker": _carry_mark, "label": func(): return _lead_word("OUTER ROOM" if _theirs() == "on_foot" else "THEIR VAULT"),
+			"marker": func(): return _outer_world(), "label": "OUTER ROOM",
 			"hint": "Your ship must be within 150 m. If you fall or leave without it near, the Core goes back into their vault.",
 			"solve": _solve_carry, "limit": 150.0},
 		{"id": "end", "card": true, "title": "THEIR CORE IS ABOARD",
