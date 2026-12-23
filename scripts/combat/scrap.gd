@@ -57,7 +57,10 @@ static func start(arena: Node, s: Node, wid: int) -> void:
 			dead.append(i)
 	var spin := []
 	for k in 2:
-		spin.append(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * SPIN * randf_range(0.7, 1.2))
+		# Mostly round the line between them: a long piece never swings back
+		# into the gap.
+		var off := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * 0.35
+		spin.append((apart * (1.0 if k == 0 else -1.0) + off).normalized() * SPIN * randf_range(0.7, 1.2))
 	arena._scrap_apart.rpc({"ship": s.ship_id, "design_name": s.design_name, "design": design, "team": s.team, "dead": dead,
 		"xf": s.global_transform, "vel": s.velocity, "apart": apart, "groups": gs, "mids": mids, "spin": spin,
 		"wids": wids, "lead": ArtFx.chain_time(s.types.size()), "t": -ArtFx.chain_time(s.types.size()), "sys": s.system})
@@ -225,10 +228,20 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 		HulkLook.char_all(c)
 	_melt(root)
 	root.add_child(FarHull.piece(s, g, mid, p.r))
-	root.add_child(FarHull.edge(s, g, mid))
+	root.add_child(FarHull.edge(s, g, mid, true))
+	if named:
+		var tag: Label3D = load("res://scripts/economy/econ_view.gd").wreck_tag(p.r)
+		if arena.galaxy == null:   # there the declutter sizes and places it
+			tag.fixed_size = true
+			tag.pixel_size = 0.0006
+			tag.no_depth_test = true
+			tag.outline_size = 14
+			tag.render_priority = 22
+			tag.outline_render_priority = 21
+			tag.position = Vector3.ZERO
+			tag.offset = Vector2(0, 70)
+		root.add_child(tag)
 	if p.wid >= 0 and arena.economy and arena.economy.view:
-		if named:
-			root.add_child(load("res://scripts/economy/econ_view.gd").wreck_tag(p.r))
 		arena.economy.view.adopt_wreck(p.wid, root)
 	return root
 
@@ -243,13 +256,31 @@ static func _melt(root: Node3D) -> void:
 	for k in by:
 		var mi := MeshInstance3D.new()
 		mi.mesh = by[k].commit()
-		mi.material_override = k[0]
+		mi.material_override = _ashen(k[0])
 		if k[2] > 0.0:
 			mi.visibility_range_end = k[2]
 		root.add_child(mi)
 	for c in models:
 		root.remove_child(c)
 		c.free()
+
+
+## The same soot, lighter: a dark ship says "wreck", a dark rock in your way
+## says nothing (vision: what is solid must be seen).
+static func _ashen(m: Material) -> Material:
+	if not m is StandardMaterial3D:
+		return m
+	if not _ash.has(m):
+		var a: StandardMaterial3D = m.duplicate()
+		a.albedo_color = m.albedo_color.lerp(FarHull.ASH, 0.75)
+		a.emission_enabled = true
+		a.emission = FarHull.ASH_LIGHT
+		a.emission_energy_multiplier = 1.0
+		_ash[m] = a
+	return _ash[m]
+
+
+static var _ash := {}
 
 
 static func _gather(n: Node, xf: Transform3D, by: Dictionary) -> void:

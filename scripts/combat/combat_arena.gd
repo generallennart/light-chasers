@@ -5182,6 +5182,8 @@ func _crew_test_scrap(fails: Array, kill: Callable) -> void:
 			clear = minf(clear, x[0].distance_to(y[0]) - x[1] - y[1])
 	if clear < 5.0:
 		fails.append("scrap: after 15 s only %.1f m of free space between the pieces" % clear)
+	if FarHull.ASH.get_luminance() < 0.3 or not FarHull.edge(s, a.data.groups[0], a.data.mids[0], true).material_override.get_shader_parameter("tint").get_luminance() > 0.4:
+		fails.append("scrap: too dark to be seen against space")
 	# Every square of it is solid, and what is solid is near a square.
 	var parts := 0
 	for p in [a, b]:

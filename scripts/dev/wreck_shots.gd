@@ -96,6 +96,8 @@ func _go() -> void:
 	if part != "in":
 		_foe.global_position = Vector3(26, 322, -62)   # beside our own ship on the screen
 		_foe.global_basis = Basis(Vector3.UP, 2.4)
+		if part == "scrap":
+			_foe.global_position = Vector3(10, 320, -64)
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--wreck-dist="):
 				_foe.global_position = _me.global_position + (_foe.global_position - _me.global_position).normalized() * float(a.trim_prefix("--wreck-dist="))
@@ -342,13 +344,56 @@ func _scrap() -> void:
 			_foe._hurt(i, 9999.0, arena)
 	_foe._check_destroyed(arena)
 	var still := "--wreck-stills" in OS.get_cmdline_user_args()
-	for secs in [0.6, 1.4, 2.0, 5.0, 8.0]:
-		await _wait(secs)
+	arena._rebuild_queue.clear()
+	for secs in ([2.0, 15.0] if still else [2.0, 7.0, 15.0]):
+		while arena.scraps[0].t < secs:
+			await get_tree().process_frame
 		if still:
 			await RenderingServer.frame_post_draw
 			var t: float = arena.scraps[0].t if not arena.scraps.is_empty() else -9.0
 			get_viewport().get_texture().get_image().save_png("%s/scrap_%04.1f.png" % [_dir, maxf(t, 0.0)])
 			print("[wreck] scrap t %.1f pieces %d" % [t, arena.scraps.size()])
+	if still:
+		await _between()
+
+
+## A small ship flies through the gap by the real rules: nothing stops it.
+func _between() -> void:
+	await _wait(8.0)
+	var a: Dictionary = arena.scraps[0]
+	var b: Dictionary = arena.scraps[1]
+	# The middle of the gap, as a pilot would aim: where they come closest.
+	var mid := Vector3.ZERO
+	var gap := INF
+	for x in a.world:
+		for y in b.world:
+			var d: float = x[0].distance_to(y[0]) - x[1] - y[1]
+			if d < gap:
+				gap = d
+				mid = x[0] + (y[0] - x[0]).normalized() * (x[1] + d * 0.5)
+	var view := get_viewport().get_camera_3d().global_position
+	var way: Vector3 = (b.at - a.at).normalized().cross((view - mid).normalized()).normalized()
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": id, "team": _me.team, "design": "Dart", "design_data": DesignLib.get_design("Dart"), "slot": 1, "pos": mid - way * 40.0, "yaw": 0.0})
+	var s: Node = arena.ships[id]
+	s.global_basis = Basis.looking_at(way, (view - mid).normalized())
+	print("[wreck] free gap %.0f m at its narrowest, the ship is %.0f m wide" % [gap, s.radius * 1.4])
+	var hit := false
+	for k in 48:
+		s.velocity = way * 20.0
+		await get_tree().physics_frame
+		hit = hit or s.has_meta("last_harm")
+		if (s.global_position - mid).dot(way) >= 0.0:
+			break
+	for k in 300:
+		s.velocity = way * 20.0
+		await get_tree().physics_frame
+		if (s.global_position - mid).dot(way) >= 0.0:
+			break
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/scrap_between.png" % _dir)
+	print("[wreck] in the gap: off the line %.1f m, hit something %s" % [((s.global_position - mid) - way * (s.global_position - mid).dot(way)).length(), hit or s.has_meta("last_harm")])
 
 
 const DOOR_SECS := 1.0     # to see a door and open it
