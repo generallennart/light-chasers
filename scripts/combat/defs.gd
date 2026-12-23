@@ -257,6 +257,7 @@ const MODULES := {
 	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
 	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
+	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
 	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},

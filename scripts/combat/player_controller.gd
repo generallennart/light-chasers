@@ -2100,8 +2100,10 @@ static func aim_on(eye: Vector3, fwd: Vector3, at: Vector3, up: Vector3, wide: f
 	return dot
 
 
-## Shoulder width of a crew figure from its middle (Rock and Crystal broad).
-const SHOULDER := {"rock": 0.75, "crystal": 0.65}
+## Shoulder of a crew figure from its middle, a hand's width of margin on top.
+static func shoulder(race: String) -> float:
+	return CrewArt.GIRTH.get(race, CrewArt.GIRTH.human).x + 0.1
+
 
 func _fire_pistol() -> void:
 	var me := _my()
@@ -2113,7 +2115,7 @@ func _fire_pistol() -> void:
 		if c.team != me.team and c.walk == me.walk and arena.avatar_pos.has(p):
 			var ship = arena.ships[me.walk]
 			var world: Vector3 = ship.interior.global_transform * (arena.avatar_pos[p][1] as Vector3)
-			var d := aim_on(_camera.global_position, fwd, world, ship.interior.global_basis.y.normalized(), SHOULDER.get(str(c.get("race", "")), 0.5))
+			var d := aim_on(_camera.global_position, fwd, world, ship.interior.global_basis.y.normalized(), shoulder(str(c.get("race", ""))))
 			if d > best_dot and Interior.line_of_sight(ship, _walk_pos, arena.avatar_pos[p][1]):
 				best_dot = d
 				best = p

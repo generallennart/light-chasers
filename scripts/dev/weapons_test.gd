@@ -123,7 +123,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false):
 			hidden += 1
-	_check(hidden == 17 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "17 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 18 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "18 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)

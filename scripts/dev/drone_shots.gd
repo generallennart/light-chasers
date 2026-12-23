@@ -3,6 +3,9 @@ extends Node
 ## rooms of the own ship become bays (no preset has one yet).
 ## --drone-out instead shows the guard drone outside: 25, 60 and 150 m, with
 ## missiles from ahead and from behind.
+## --drone-fight shows whom the fighting drone goes for, each time as the pilot
+## sees it and from above: nobody hit us, the nearer one did, the pilot locks
+## the farther one, that one is too far.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --drone-shots=DIR
 
 var arena: Node
@@ -64,6 +67,9 @@ func _on_way(s: Node, to: Vector3, from: Vector3, far: float) -> Vector3:
 
 
 func _go() -> void:
+	if "--drone-fight" in OS.get_cmdline_user_args():
+		await _fight()
+		return
 	if "--drone-out" in OS.get_cmdline_user_args():
 		await _out()
 		return
@@ -129,6 +135,7 @@ func _go() -> void:
 	c.team = team + 1
 	c.hp = 100.0
 	await _stand(s, ShipInterior.tile_center(fire), s.house_drones[watch].at)
+	s.house_drones[watch].hp = 40.0
 	for k in 60:
 		await _wait(0.1)
 		c.hp = 100.0
@@ -194,4 +201,70 @@ func _out() -> void:
 				left = now
 			await _still("guard_%d_%s" % [int(far), "ahead" if side < 0.0 else "behind"])
 	print("[drone] guard left: ", s.house_drones.has(bay))
+	get_tree().quit(0)
+
+
+func _fight() -> void:
+	while get_tree().paused or LoadingScreen.active != null:
+		await get_tree().process_frame
+	await _wait(1.0)
+	var s: Node = arena.ships[arena.crew[1].ship]
+	var foes := []
+	for id in arena.ships:
+		if arena.ships[id].team != s.team:
+			foes.append(arena.ships[id])
+	foes.append(arena.ships[arena.spawn_design(foes[0].team, "Lancer", s.global_position + Vector3(230, 0, -330), 0.0)])
+	var near: Node = foes[0]
+	var far: Node = foes[1]
+	near.global_position = s.global_position + Vector3(-190, 0, -240)
+	for f in foes:   # they stand there: this is about the drone
+		for i in f.types.size():
+			if Defs.MODULES[f.types[i]].has("weapon") or Defs.family(f.types[i]) in ["thruster", "shield"]:
+				f.hp[i] = 0.0
+	for i in s.types.size():
+		if Defs.MODULES[s.types[i]].has("weapon"):
+			s.hp[i] = 0.0
+	var bay: int = s.types.find("drones_fight")
+	await _wait(0.5)
+	s.target_id = 0
+	print("[drone] started: ", BayDrones.start(arena, s, bay))
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	cam.fov = 60.0
+	arena.add_child(cam)
+	var layers := get_tree().root.find_children("*", "CanvasLayer", true, false).filter(func(n): return n.visible)
+	for step: Array in [["1_nobody", 0, false], ["2_hit_by_near", 0, true], ["3_lock_far", far.ship_id, true], ["4_too_far", far.ship_id, true]]:
+		if step[2]:
+			OutDrones.shot_at(arena, s.ship_id, near.ship_id)
+		s.target_id = step[1]
+		if step[0].begins_with("4"):
+			far.global_position = s.global_position + Vector3(230, 0, -800)
+		var t := 0.0
+		var secs := 16.0 if step[2] else 5.0
+		RenderingServer.render_loop_enabled = false   # nobody looks while it flies
+		while t < secs + 10.0:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			s.target_id = step[1]
+			if t > secs and (s.house_drones[bay].job == "shoot" or int(s.house_drones[bay].get("foe", 0)) == 0):
+				break
+		RenderingServer.render_loop_enabled = true
+		await _wait(0.1)
+		print("[drone] %s: %s" % [step[0], OutDrones.line(arena, s)])
+		await _still(step[0] + "_pilot")
+		for n in layers:
+			n.visible = false
+		arena.controller._split.set_process(false)
+		arena.controller.set_process(false)
+		get_viewport().disable_3d = false
+		cam.make_current()
+		cam.global_position = s.global_position + Vector3(20, 520, 60)
+		cam.look_at(s.global_position + Vector3(20, 0, -170))
+		await _wait(0.1)
+		await _still(step[0] + "_above")
+		get_viewport().disable_3d = true
+		for n in layers:
+			n.visible = true
+		arena.controller._split.set_process(true)
+		arena.controller.set_process(true)
 	get_tree().quit(0)
