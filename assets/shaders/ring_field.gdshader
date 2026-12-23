@@ -211,6 +211,7 @@ void fragment() {
 		float side = 0.75 + 0.25 * dot(nb, normalize(cross(L, vec3(0.0, 1.0, 0.0)) + vec3(0.0, 0.6, 0.0)));
 		dif *= side;
 		vec3 rock = tint * tone * (0.1 + 0.75 * dif) * limb + dust_col * (0.55 + 0.3 * tone) + tint * rim * 0.3 + fill * tone * limb * side * mix(1.0, 1.35, smoothstep(4000.0, 16000.0, hit_t));
+		if (loose > 0.5) rock *= 0.84;   // marks and amber words keep 3:1 on the lightest of them
 		// Fade in past `start` (dust takes it in, no pop at the seam).
 		float fin = smoothstep(start, start + 700.0, hit_t);
 		col = dsum + trans * rock;

@@ -44,7 +44,8 @@ func _ready() -> void:
 			# A standing belt: starlight fill, as on the far field's rocks.
 			mat = mat.duplicate()
 			mat.emission_enabled = true
-			mat.emission = Color(0.04, 0.04, 0.04)
+			mat.emission = Color(0.055, 0.055, 0.056)
+			mat.albedo_color = mat.albedo_color.darkened(0.12)
 			break
 	for v in VARIANTS:
 		var mesh: Mesh = WorldArt._rock_meshes[v][0]
