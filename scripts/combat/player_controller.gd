@@ -3844,7 +3844,7 @@ var _look_at = null   # where the locked target (or its fresh wreck) is, or null
 ## Knobs; tools/flash_check.py on --playtest=kill_cam decides.
 const BACK_TURN := 40.0         # deg/s, also when you lock on
 const BACK_TURN_STEER := 60.0   # ... when you steer: you need to see ahead
-const FADE_ANGLE := 75.0       # deg (the close view of a target ahead is ~70 round): locking on to something farther round than this fades over instead ...
+const FADE_ANGLE := 75.0         # deg (the close view of a target ahead is ~70 round): locking on to something farther round than this fades over instead ...
 const FADE_TIME := 0.4         # ... in this many seconds (turning that far takes 2 to 4 s)
 const BACK_EASE := 80.0         # deg/s2 it picks up speed with
 const BACK_MIN := 1.0           # s at least, for the change of place and lens
@@ -3854,7 +3854,7 @@ var _back_k := 0.0       # 0 = the view as it was, 1 = there
 var _back_all := 0.0     # deg to turn in all
 var _back_speed := 0.0
 var _back_fov := 70.0    # the old view's lens ...
-var view_fade := true    # (off: scripted clips that compare the two)
+var fade_angle := FADE_ANGLE   # (scripted clips compare others)
 var _cut := false        # the old view is being copied: the next frame shows the new one
 var cut_frame := -10     # when that was (guards)
 var _bar_lift := 0.0     # half screen heights your ship is raised by to clear the gun bar on the way
@@ -3885,7 +3885,7 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var own := Smooth.pos(ship)
 	var rot := want.basis.get_rotation_quaternion()
 	var at := _on_screen(want, _view_fov(f0), own)
-	if _back and _back_all <= 0.0 and view_fade and pilot_locked() and _split_on() and rad_to_deg(_out_rot.angle_to(rot)) > FADE_ANGLE:
+	if _back and _back_all <= 0.0 and pilot_locked() and _split_on() and rad_to_deg(_out_rot.angle_to(rot)) > fade_angle:
 		_cut = true
 		_split.hold_view()
 		rot = _out_rot

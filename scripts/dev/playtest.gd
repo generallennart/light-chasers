@@ -1511,11 +1511,16 @@ func volleys() -> void:
 	var settled := "--settled" in OS.get_cmdline_user_args()
 	_pin_start()
 	_pin.dist = 75.0
+	if "--kill-rocks" in OS.get_cmdline_user_args():
+		var spot := _rocky_spot()
+		_belt(spot[0])
+		_pin.merge({"at": spot[0], "dir": spot[1]}, true)
 	await wait(2.0)
 	var foe = arena.ships[_pin.foe]
 	var shots := 0
 	var hits := 0
 	var off := 0.0
+	var fired := 0.0
 	var line := []
 	for k in n:
 		Supply.fill_all(ship())
@@ -1540,6 +1545,7 @@ func volleys() -> void:
 				if not old.has(id) and int(arena._proj_nodes[id].get_meta("owner", 0)) == ship().ship_id:
 					old.append(id)
 					mine += 1
+					fired += 1.0
 					off += rad_to_deg((arena._proj_nodes[id].get_meta("vel") as Vector3).angle_to(foe.global_position - ship().global_position))
 			var b: Dictionary = ctl()._fx._batch
 			if not b.is_empty() and not is_same(b, was):
@@ -1549,17 +1555,20 @@ func volleys() -> void:
 		line.append("%d/%d" % [got.x, got.y])
 		print("[playtest] volley %d: %d/%d hit, %d fired, fps %d" % [k + 1, got.x, got.y, mine, Engine.get_frames_per_second()])
 		await click(MOUSE_BUTTON_RIGHT)   # let go: the next lock swings again
-	report("volleys", {"hits": hits, "shots": shots, "each": " ".join(line)})
+	report("volleys", {"hits": hits, "shots": shots, "off_nose_deg": snappedf(off / maxf(fired, 1.0), 0.01), "each": " ".join(line)})
 
 
 ## Clip: locking on to a target 50 deg off, behind you and above you, among
-## rocks. --no-fade: the camera turns all the way instead of fading over.
+## rocks. --no-fade: the camera turns all the way instead of fading over;
+## --fade-more: it fades from 30 deg on.
 func lock_around() -> void:
 	_pin_start()
 	var spot := _rocky_spot()
 	_belt(spot[0])
 	if "--no-fade" in OS.get_cmdline_user_args():
-		ctl().view_fade = false
+		ctl().fade_angle = 999.0
+	if "--fade-more" in OS.get_cmdline_user_args():
+		ctl().fade_angle = 30.0
 	var d: Vector3 = spot[1]
 	for c in [["50 deg off", d.rotated(Vector3.UP, 0.87)], ["behind", (-d + Vector3.UP * 0.1).normalized()], ["above", (Vector3.UP + d * 0.05).normalized()]]:
 		if ctl().pilot_locked():
