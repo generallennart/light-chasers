@@ -5,11 +5,13 @@ extends SceneTree
 ## (tools/gen_check.sh runs it in 4 shards). Env: GEN_SEEDS=n, GEN_FROM=first
 ## seed, GEN_PART=sweep|cool|tangle (one part), GEN_TYPE=T (quick, one type).
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const Check := preload("res://scripts/galaxy/system_check.gd")
 const ST := preload("res://scripts/galaxy/system_types.gd")
 
 func _init() -> void:
 	var fails := 0
 	var gen_ms: Array = []
+	var strange_n := 0
 	var counts := {}
 	var feats := {}
 	var worm := 0
@@ -18,6 +20,9 @@ func _init() -> void:
 	var cover_stats := {}
 	var cool_count := {}
 	var home_ratio: Array = []
+	var home_turns: Array = []
+	var second: Array = []     # spread of the ways to the second gate between teams
+	var marks_n := {}
 	var disc_arr: Array = []   # disc systems: arrival distance outside the rock ring (m)
 	var belts_n := [0, 0]   # standing belts, rock fields
 	var n_seeds := int(OS.get_environment("GEN_SEEDS")) if OS.has_environment("GEN_SEEDS") else 200
@@ -41,6 +46,13 @@ func _init() -> void:
 			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
 		if g.systems.size() >= 3 and Gen.rare_sources(g).is_empty():
 			print("FAIL seed %d no really rare matter in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
+		var pieces := 0
+		for s in g.systems:
+			for f in s.finds:
+				pieces += int(f.get("strange", 0))
+		strange_n += int(pieces > 0)
+		if pieces != 0 and pieces != Gen.STRANGE_PIECES:
+			print("FAIL seed %d finds hold %d pieces of strange matter, a warhead needs %d" % [seed, pieces, Gen.STRANGE_PIECES]); fails += 1
 		# Fair ore: fields (rich ones double) and what the rocks hold.
 		var own: Array = g.systems.filter(func(s): return not s.homes.is_empty())
 		for what in [["fields", Gen.home_ore], ["ore", Gen.home_yield]]:
@@ -49,11 +61,23 @@ func _init() -> void:
 				print("FAIL seed %d homes differ in %s: %s" % [seed, what[0], got]); fails += 1
 		# Vision (fair homes): same obstacle, equal clear route first gate -> Outpost.
 		var hl: Array = []
+		var to2: Array = []
+		for hs in g.systems:
+			if not hs.homes.is_empty() and hs.links.size() == 2 and not hs.get("outposts", {}).is_empty():
+				var o2: Vector3 = hs.outposts.values()[0]
+				to2.append(Check._length(o2, Gen.clear_way(hs, o2, hs.jumps[hs.links[1]])) / Gen.radius_of(hs))
+		if to2.size() >= 2:
+			second.append(to2.max() - to2.min())
 		for hs in g.systems:
 			if not hs.homes.is_empty() and hs.has("lane") and not hs.get("links", []).is_empty():
 				var lof := float(hs.get("_home_lo", 0.0))   # each home's own real hazard (vision: no measure closes a gap the pilot sees open)
 				var g0: Vector3 = hs.jumps[hs.links[0]]
 				var op: Vector3 = hs.outposts[hs.homes[0]] if hs.has("outposts") and hs.outposts.has(hs.homes[0]) else Vector3.ZERO
+				# Vision: the first trip home to gate is easy to follow (about 5 turns).
+				var hw := Gen.clear_way(hs, op, hs.jumps[hs.links[0]])
+				home_turns.append(hw.size() - 1)
+				if hw.is_empty() or hw.size() - 1 > 7:
+					print("FAIL seed %d %s the way to the home gate has %d turns (vision: about 5; -1 = no way)" % [seed, hs.name, hw.size() - 1]); fails += 1
 				# Measure in the aligned frame (the grid walk is axis-aligned).
 				var un := Basis(Vector3.UP, float(hs.get("_turn", 0.0))).inverse()
 				var al: Dictionary = hs.duplicate()
@@ -213,6 +237,12 @@ func _init() -> void:
 					var why := fill_why(s)
 					if why != "":
 						print("FAIL seed %d %s fill: %s" % [seed, s.type, why]); fails += 1
+			# The galaxy designer's list (one source): nothing rolled may carry
+			# a mark that says a place is shut, burning or on top of another.
+			for m in Check.marks(s) + (Check.homes_equal(g) if int(s.id) == 0 else []):
+				marks_n[m.kind] = int(marks_n.get(m.kind, 0)) + 1
+				if m.stop or m.kind in ["no_way_in", "in_burn", "overlap", "homes_cover", "homes_way"]:
+					print("FAIL seed %d %s %s: %s" % [seed, s.name, s.type, m.text]); fails += 1
 			if not s.has("tangle"):
 				var why := _cloud_block(s, reach)
 				if why != "":
@@ -269,6 +299,10 @@ func _init() -> void:
 				var i: Dictionary = s.info
 				print("%-12s %-20s | %s | common %s uncommon %s rare %s (%s) | traders %s | pirates %s | planets %s | hazards %d feats %d" % [s.type, i.type_name, i.tldr, i.common, i.uncommon, i.rare, i.amount, i.traders, i.pirates, i.planets, i.hazards.size(), i.features.size()])
 	print("types rolled: ", counts)
+	print("designer marks on rolled systems: ", marks_n)
+	if not second.is_empty():
+		second.sort()
+		print("HOMES way to the second gate, spread between teams (system radii): median %.2f, 90%% %.2f, worst %.2f" % [second[second.size() / 2], second[int(second.size() * 0.9)], second[-1]])
 	print("features: ", feats)
 	print("home types: ", homes)
 	print("belts: %d standing, %d rock fields" % belts_n)
@@ -380,10 +414,14 @@ func _init() -> void:
 		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
 	for k in sizes:
 		print("SIZE %-14s %s" % [k, sizes[k]])
+	if not home_turns.is_empty():
+		home_turns.sort()
+		print("HOMES turns to the first gate: median %d, most %d, over 5: %d of %d" % [home_turns[home_turns.size() / 2], home_turns[-1], home_turns.filter(func(t): return t > 5).size(), home_turns.size()])
 	if not home_ratio.is_empty():
 		home_ratio.sort()
 		print("HOMES %d galaxies, extra route the region costs, spread between homes (system radii): median %.3f, worst %.3f" % [home_ratio.size(), home_ratio[home_ratio.size() / 2], home_ratio[-1]])
 	print("COOL first standouts over 200 galaxies: %s" % str(cool_count))
+	print("STRANGE MATTER for one warhead in the finds of %d of %d galaxies" % [strange_n, gen_ms.size()])
 	gen_ms.sort()
 	if not gen_ms.is_empty():
 		print("GEN TIME per galaxy (ms): median %d, 95%% %d, worst %d" % [gen_ms[gen_ms.size() / 2], gen_ms[int(gen_ms.size() * 0.95)], gen_ms[-1]])
