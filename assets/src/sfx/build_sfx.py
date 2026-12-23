@@ -701,3 +701,29 @@ far("take_drop", 1, -14.9)
 # A wreck's reactor running hot: a generator's drone with its electric buzz on top. The game swells it with the light
 # and raises its pitch over the last minute (combat_arena._hulk_hum).
 out("hulk_hum_loop", [[L(F("pt", 536509), start=20.0, dur=6.0, pitch=1.2, hp=200, lp=3000, sat=6, notch=(656.0, 240.0, 120.0)), L(F("e", 675760), start=4.0, dur=6.0, pitch=0.35, gain=-6, hp=250, lp=2500, sat=4)]], loop=True, peak=-4.0, tilt=(0.4, 0.5))
+# ---- Weapons that switch off, burn and let the air out (vision 2026-12-23, weapons wave 1) ------
+# EMP launch: a tube coughs (a canister's air let go), no rocket burn. Bombs: a heavy lever thrown, the same cough lower.
+out("emp_launch", [[L(S("QuickAirReleaseSuckIn"), start=0.0, dur=0.6, pitch=0.55 * p, hp=130, lp=5000, fout=0.35, snap=True), L(F("st", 130153), start=0.04, at=0.0, dur=0.3, pitch=0.5 * p, hp=150, gain=-5, fout=0.15, snap=True)] for p in (1.0, 0.9)], tilt=(0.6, 0.5))
+out("bomb_launch", [[L(S("Designed Mega Steam Lever"), start=0.0, dur=0.6, pitch=0.7 * p, hp=120, fout=0.3, snap=True), L(S("QuickAirReleaseSuckIn"), start=0.0, at=0.16, dur=0.6, pitch=0.4 * p, hp=120, lp=3500, gain=-3, fout=0.35, snap=True)] for p in (1.0, 0.88)], tilt=(0.6, 0.5))
+# EMP and stun EMP hit: the same hard spark. EMP: a motor cut off, running down to nothing (327511, a real one switched off).
+# Stun: the machines keep running but choke, on and off (the mower's motor, cut by hand), over a lamp that can't catch (484157).
+SLAP = lambda p: [L(F("wv", 189630), dur=0.3, pitch=0.55 * p, hp=250, fout=0.2, snap=True), L(S("Electric_Arc_Reverberant_Shock_Long_05"), start=1.0, dur=0.3, pitch=0.8 * p, hp=250, gain=-5, fout=0.2)]
+STUTTER = [(0.0, 0.0), (0.12, 0.0), (0.13, 1.0), (0.2, 1.0), (0.21, 0.0), (0.29, 0.0), (0.3, 1.0), (0.42, 1.0), (0.43, 0.0), (0.49, 0.0), (0.5, 1.0), (0.55, 1.0), (0.56, 0.0), (0.7, 0.0), (0.71, 0.9), (0.85, 0.9), (0.86, 0.0), (1.0, 0.0), (1.01, 0.7), (1.08, 0.7), (1.09, 0.0), (1.3, 0.0)]
+out("emp_hit", [SLAP(p) + [L(F("wv", 327511), start=6.9, at=0.06, dur=1.9, pitch=0.66 * p, hp=200, gain=-2, fin=0.02, env=[(0, 1), (0.6, 0.7), (1.9, 0.0)])] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
+out("stun_hit", [SLAP(p) + [L(S("Electric_Mower_Engine_Isolated_running_turn_on_off"), start=1.8, dur=1.3, pitch=1.1 * p, hp=250, gain=-2, env=STUTTER), L(F("wv", 484157), start=0.45, at=0.2, dur=1.1, pitch=1.0 * p, hp=400, gain=-7, fout=0.3)] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
+# Ion hit: real high-voltage sparks (396470) crawling over the part, thinning out.
+out("ion_hit", [[L(F("wv", 396470), start=s, dur=0.9, pitch=0.6, hp=300, env=[(0, 1), (0.18, 0.8), (0.2, 0.1), (0.3, 0.1), (0.31, 0.7), (0.4, 0.6), (0.42, 0.05), (0.58, 0.05), (0.59, 0.45), (0.7, 0.35), (0.9, 0)]), L(F("wv", 189630), dur=0.15, pitch=0.9, hp=400, gain=-4, fout=0.1, snap=True)] for s in (2.0, 6.0)], tilt=(0.6, 0.6))
+# Fire bomb: a bottle breaks, the fire catches (a torch swung past the microphone, 483322).
+out("fire_hit", [[L(S(g) if isinstance(g, str) else F("wv", g), start=gs, dur=0.7, pitch=0.8, hp=250, fout=0.4, snap=True), L(F("wv", 483322), start=s, at=0.18, dur=1.3, pitch=0.9, hp=130, gain=-1, fin=0.12, fout=0.7)] for g, gs, s in (("glass_bottle_smash_005", 0.0, 12.6), (118198, 0.3, 15.2))], tilt=(0.6, 0.6))
+# Breach bomb: a drill bites, one dull blow, the air tears out. Escaping air is right here: it is a real breach.
+out("breach_hit", [[L(F("wv", 455339), start=s, dur=0.28, pitch=0.5, hp=200, lp=2200, fout=0.04), L(S("Metal_Sheets_Sledgehammer_Hit_02"), at=0.26, dur=0.5, pitch=0.5 * p, hp=120, gain=0, fout=0.3, snap=True),
+    L(S("Steam Blast,Tube or Pipe"), start=0.2, at=0.36, dur=1.5, pitch=0.7 * p, hp=300, gain=-3, fin=0.03, fout=1.1)] for s, p in ((13.3, 1.0), (15.6, 0.9))], tilt=(0.6, 0.6))
+# Bomb ward: one clean dull clap (a big book slapped on the floor, 162356). 20 ms of quiet first: the engine fades a 3D
+# sound in over its first few milliseconds, which would eat the clap.
+out("ward_clap", [[L(F("wv", 162356), start=s, at=0.02, dur=0.45, pitch=p, hp=130, lp=6000, fout=0.3, snap=True)] for s, p in ((1.62, 0.75), (1.62, 0.84))], tilt=(0.6, 0.6))
+far("emp_hit", 2, -11.9)
+far("stun_hit", 2, -12.9)
+far("ion_hit", 2, -21.9)
+far("fire_hit", 2, -10.9)
+far("breach_hit", 2, -11.9)
+far("ward_clap", 2, -17.9)

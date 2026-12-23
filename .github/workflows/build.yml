@@ -56,9 +56,32 @@ jobs:
           grep -q "MINER GUARD PASS" /tmp/miner.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
+          grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Vanguard --off-guard | tee /tmp/lg5.log
+          grep -q "OFF GUARD PASS" /tmp/lg5.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship="Ward Ranger" --enemy-ship="Ward Ranger" --bomb-guard | tee /tmp/lg6.log
+          grep -q "BOMB GUARD PASS" /tmp/lg6.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Hacker --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Hacker.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         run: timeout 1600 tools/wind_guard.sh godot
+
+      - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
+        run: |
+          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover"; do
+            RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
+            grep -q "LOCK CAM PASS" /tmp/lock_cam.log
+          done
 
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
         run: |
@@ -85,6 +108,9 @@ jobs:
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         run: python3 tools/voice_check.py
 
+      - name: Sweep guard (ships that follow the arrow get out of a jet's path)
+        run: timeout 900 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
@@ -107,6 +133,8 @@ jobs:
 
       - name: Bots haul with a human aboard (5 game minutes at an Outpost)
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --bot-haul-test
+      - name: Rounds guard (every preset can fire its shell and missile guns for 3 minutes in a skirmish)
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --rounds-test
 
       - name: Weapons test in a galaxy (cross-system missiles come out of the far gate)
         run: timeout 300 godot --headless --path . -- --offline --spectate --weapons-test --galaxy --seed=3
@@ -144,8 +172,16 @@ jobs:
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
+      - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
+        run: timeout 2400 tools/travel_guard.sh godot
+
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+      - name: Outpost guard (an undefended base holds for minutes, hurts a frigate, does not swat one corvette)
+        run: bash tools/outpost_guard.sh godot
+
+      - name: Core visibility test (its own team's carried Core never reaches an enemy's screen or network data; a stolen one shows to all)
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
       - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)
         run: |
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=blackhole,devourer --core-need=plain,horizon,devourer,lone,edge

@@ -467,9 +467,11 @@ func _step_bases(delta: float) -> void:
 			continue
 		var b := docked_base(s)
 		if b == null:
+			s.remove_meta("dock_load")
 			continue
 		_unload(s, b, delta)
 		_rearm_at_dock(s)
+		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
 
 
@@ -734,6 +736,86 @@ func _rearm_at_dock(s: Node) -> void:
 			team_pay(s.team, cost)
 
 
+## Spare rounds a dock puts into this ship's hold: {"shell": n, "rocket": n}.
+## A miner carries none, its hold is for ore. Same on every peer.
+func spares_for(s: Node) -> Dictionary:
+	return {} if "mining" in s.types else store().dock_targets(s)
+
+
+## Material price of one spare round of a kind for this ship: what its guns'
+## rounds cost, averaged by how fast each fires, but cheap bulk: a full load
+## costs at most SPARES_SHARE of the ship's own value (vision 23 Dec).
+func spare_cost(s: Node, kind: String) -> Dictionary:
+	var want := spares_for(s)
+	var full := 0.0
+	for k in want:
+		full += want[k] * EconDefs.value_of(_gun_round_cost(s, k))
+	var out := _gun_round_cost(s, kind)
+	if full > 0.0:
+		if not s.has_meta("design_value"):
+			s.set_meta("design_value", EconDefs.design_value(s.design))
+		var f := minf(1.0, EconDefs.SPARES_SHARE * float(s.get_meta("design_value")) / full)
+		for m in out:
+			out[m] *= f
+	return out
+
+
+static func _gun_round_cost(s: Node, kind: String) -> Dictionary:
+	var sum := 0.0
+	var out := {}
+	for t in s.types:
+		if Supply.ammo_kind(t) == kind and EconDefs.AMMO.has(t):
+			var w: float = 1.0 / float(Defs.WEAPONS[Defs.MODULES[t].weapon].charge)
+			sum += w
+			EconDefs.add_to(out, EconDefs.AMMO[t].cost, w)
+	for m in out:
+		out[m] /= sum
+	return out
+
+
+## The dock fills the hold with spare rounds, paid per round, once the guns
+## are full (vision 23 Dec: before, nothing in a galaxy match ever put a round
+## into a hold). The team keeps DOCK_RESERVE for its next ship.
+## Meta "dock_load": [shells, missiles, {material: paid}, 1 = store too low].
+func _load_hold(s: Node, delta: float) -> void:
+	var want := spares_for(s)
+	if want.is_empty():
+		return
+	var got: Array = s.get_meta("dock_load", [0, 0, {}, 0])
+	var due: float = float(s.get_meta("dock_load_due", 0.0)) + EconDefs.DOCK_ROUNDS_PER_S * delta
+	got[3] = 0
+	for kind in want:
+		var cost := spare_cost(s, kind)
+		while not cost.is_empty() and store().count(s, kind) + 1.0 <= want[kind] + 0.001 and store().room_for(s, kind) >= 1.0:
+			if EconDefs.value_of(team_refined(s.team)) - EconDefs.value_of(cost) < EconDefs.DOCK_RESERVE or not team_can_pay(s.team, cost):
+				got[3] = 1
+				break
+			if due < 1.0:
+				break
+			due -= 1.0
+			team_pay(s.team, cost)
+			store().put(s, kind, 1.0)
+			got[0 if kind == "shell" else 1] += 1
+			EconDefs.add_to(got[2], cost)
+	s.set_meta("dock_load_due", minf(due, 1.0))
+	s.set_meta("dock_load", got)
+
+
+## The dock line about spare rounds: [words, {material: paid} to show after
+## them, true = trouble], or [] when there is nothing to say.
+static func load_words(got: Array) -> Array:
+	if got.is_empty():
+		return []
+	if got[3]:
+		return ["Store too low for spare rounds (keeps %d for a new ship)" % EconDefs.DOCK_RESERVE, {}, true]
+	var bits := []
+	if got[0] > 0:
+		bits.append("%d spare shell%s" % [got[0], "" if got[0] == 1 else "s"])
+	if got[1] > 0:
+		bits.append("%d spare missile%s" % [got[1], "" if got[1] == 1 else "s"])
+	return [] if bits.is_empty() else [" and ".join(bits) + " loaded for", got[2], false]
+
+
 func ammo_summary(s: Node) -> Vector2i:
 	var out := Vector2i.ZERO
 	for i in s.types.size():
@@ -754,7 +836,10 @@ func yard_of(team: int) -> Node:
 
 ## What a design costs and how much of it the team can pay right now.
 func quote(team: int, design_name: String) -> Dictionary:
-	var d := DesignLib.get_design(design_name)
+	return quote_design(team, DesignLib.get_design(design_name))
+
+
+func quote_design(team: int, d: Dictionary) -> Dictionary:
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)
 	var plan := _plan(team, d)
@@ -842,7 +927,55 @@ func request_print_code(code: String) -> void:
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		_tell(peer, last_refused)
 		return
-	order_print(c.team, DesignLib.take_remote(d, str(Net.players.get(peer, "Pilot %d" % peer))), peer)
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var key := DesignLib.take_remote(d, who)
+	if order_print(c.team, key, peer) and not DesignLib.is_preset(key):
+		_share_design(int(c.team), key, who, peer)
+
+
+## TEAM DESIGNS (vision 2026-12-23): every ship a player's own design was
+## printed from, for their team's yard. Name here -> maker, on each PC.
+var team_designs := {}
+var _shared: Array = []               # host: [team, name, maker, peer, code]
+
+
+func _share_design(team: int, key: String, who: String, peer: int) -> void:
+	for x in _shared:
+		if x[0] == team and x[1] == key:
+			return
+	var row := [team, key, who, peer, DesignLib.to_code(DesignLib.get_design(key))]
+	_shared.append(row)
+	for p in arena.crew:
+		if arena.crew[p].team == team:
+			_send_design(p, row)
+
+
+func _send_design(p: int, row: Array) -> void:
+	if p != row[3] and (p == multiplayer.get_unique_id() or p in multiplayer.get_peers()):
+		_team_design.rpc_id(p, row[2], row[4])
+
+
+## A yard opens: what the team printed before you joined or changed sides.
+@rpc("any_peer", "call_local", "reliable")
+func ask_team_designs() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	for x in _shared:
+		if x[0] == int(c.team):
+			_send_design(peer, x)
+
+
+@rpc("authority", "call_local", "reliable")
+func _team_design(who: String, code: String) -> void:
+	var got: Array = DesignLib.read_code(code)
+	if got[1] == "":
+		team_designs[DesignLib.take_remote(got[0], who)] = who
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -1603,7 +1736,8 @@ func _snapshot() -> Dictionary:
 		var a := ammo_summary(s)
 		ships[id] = [st.get("ferrite_ore", 0.0), st.get("volatiles_ore", 0.0), st.get("ferrite", 0.0),
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
-			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0), hold_full(s)]
+			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
+			s.get_meta("dock_load", []), hold_full(s)]
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,

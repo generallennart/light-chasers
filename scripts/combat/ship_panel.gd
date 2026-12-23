@@ -158,6 +158,18 @@ func view_deck() -> int:
 	return m if m != -999 else 0
 
 
+## Numbers are three spaces apart: whole ones go from the end until it fits; a
+## source that is DOWN goes last.
+static func fit_line2(font: Font, line: String, room: float) -> String:
+	var bits := Array(line.split("   ", false))
+	while not bits.is_empty() and font.get_string_size("   ".join(bits), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > room:
+		if bits.size() > 1 and str(bits[-1]).ends_with("DOWN"):
+			bits.remove_at(0)
+		else:
+			bits.pop_back()
+	return "   ".join(bits)
+
+
 ## "DECK 2 of 3", or "SEEING DECK 1 (below)" while peeking; "" on one deck.
 func deck_words() -> String:
 	var m := _my_deck()
@@ -179,7 +191,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
-	var title: String = (Clarity.target_word(_ship) + "  " if show_target else "YOUR SHIP  ") + _ship.display_name()
+	var title: String = (Clarity.target_word(_ship) + "  " if show_target else "YOUR SHIP  ") + (_ship.mark_title() if show_target else _ship.display_name())
 	# Boarding (capture review r1): the ship you walk is someone else's until
 	# it is taken. Say whose (clarity's words), in their colour, with a
 	# striped band across the top (shape + word, never colour alone).
@@ -216,6 +228,10 @@ func _draw() -> void:
 	var line2: String = "" if not Clarity.informed else ("%s%s %d%%   %s %s" % [("Hull %d%%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
 	if not Clarity.informed and not _ship.has_power():
 		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
+	if _dk_line2 and dk != "":
+		# The deck stands on this line too: say less, never one over the other
+		# ("Reactor OK" lay on "DECK 1 of 2", builder's find 23 Dec).
+		line2 = fit_line2(font, line2, _base.x - 20.0 - 14.0 - font.get_string_size(dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 	# The ship bar says SHIP AIR already; the card says it only without a bar
 	# and never under the deck words.
@@ -334,6 +350,9 @@ func _draw() -> void:
 		draw_rect(r, Clarity.TARGET, false, 3.0)
 		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
+		var roof := Gunnery.roof_gun_words(_ship, mine)
+		if roof != "":
+			draw_string(font, Vector2(10, _base.y - 36), roof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
 		_draw_doors(font)

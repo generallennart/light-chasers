@@ -73,13 +73,28 @@ func _face_me(from: Vector3) -> float:
 	return atan2(-d.x, -d.z)
 
 
+## A first fight: the scout weaves, but no faster than a new pilot can follow.
+const SCOUT_SPEED := 14.0
+
 func before_simulate(s: Node) -> void:
-	if s != my_ship() or tut.free_play or tut.act != 4:
+	if s == ship_of("scout") and not tut.free_play and _dist_to("scout") < 200.0:
+		s.velocity = (s.velocity as Vector3).limit_length(SCOUT_SPEED)
+	if s != my_ship() or tut.act != 4:
 		return
+	if tut.free_play:
+		s.remove_meta("tutorial_guns")   # from here on it is a ship like any other
+		return
+	s.set_meta("tutorial_guns", true)
 	# Mock fight: nothing of yours drops below a third while you learn.
 	for i in s.types.size():
 		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * FLOOR:
 			s.set_module_hp.rpc(i, s.max_hp[i] * FLOOR)
+
+
+func _dist_to(role: String) -> float:
+	var s := my_ship()
+	var d := ship_of(role)
+	return s.global_position.distance_to(d.global_position) if s and d else INF
 
 
 func _locked_on(role: String) -> bool:
@@ -136,7 +151,7 @@ func _spawn_scout() -> void:
 
 
 func _spawn_buoy() -> void:
-	var p := _clear_spot(170.0, -0.4)
+	var p := _clear_spot(95.0, -0.4)   # near: at 170 m the starter laser missed the 6 m buoy more often than not
 	var b := _spawn_pirate("buoy", BUOY, p, _face_me(p))
 	# It can't break before you've flown round it (stray hits, splash).
 	if b:
@@ -224,7 +239,11 @@ func _hold_fire_until(cond: Callable, limit: float) -> void:
 func _solve_kill() -> void:
 	_kill_watch()
 	_shot_watch()
+	var t0 := Defs.game_time()
+	var v0: int = ctl()._volley
+	var far: float = my_ship().global_position.distance_to(_mark("buoy")) if _mark("buoy") else 0.0
 	await _hold_fire_until(func(): return _dead("buoy"), 90.0)
+	print("[tutorial] buoy %s after %.0f s, %d volleys, from %.0f m" % ["broken" if _dead("buoy") else "STILL WHOLE", Defs.game_time() - t0, ctl()._volley - v0, far])
 
 
 ## Autoplay diagnostics for the last step: every 8 s, what the fire chain sees.
@@ -318,6 +337,8 @@ func _shot_watch(role := "buoy", step_id := "kill") -> void:
 			var pp: Dictionary = arena._projectiles[pid]
 			if pp.owner != s.ship_id:
 				continue
+			if not seen.has(pid):
+				print("[tutorial] (shot at %s from %.0f m, it moves %.0f m/s, you %.0f)" % [role, s.global_position.distance_to(b.global_position), b.velocity.length(), s.velocity.length()])
 			seen[pid] = pp.duplicate()
 		for pid in seen.keys():
 			if not arena._projectiles.has(pid):

@@ -370,7 +370,8 @@ func _place(rel: Vector3) -> Vector3:
 func _process(_delta: float) -> void:
 	var me: Dictionary = controller.my()
 	_mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
-	visible = _mine != null and me.get("walk", 0) == 0 and not (Clarity.simple() and off_in_simple)
+	visible = _mine != null and me.get("walk", 0) == 0 and not (Clarity.simple() and off_in_simple) \
+		and not (Clarity.modal_rect.size.x > 0.0 and Clarity.modal_rect.intersects(get_global_rect()))   # whole or not at all beside the yard
 	if not visible:
 		return
 	var d := diameter()
@@ -459,7 +460,7 @@ func _update_scene() -> void:
 		var n_card := cards.find(s)
 		var tag := str(n_card + 1) if n_card >= 0 else ""
 		if big:
-			tag = ("%s %s %d m" % [tag, s.design.name, roundi(rel.length())]).strip_edges()
+			tag = ("%s %s %d m" % [tag, s.mark_name(), roundi(rel.length())]).strip_edges()
 		if shooters.has(s.ship_id):
 			tag = "! " + tag
 		if s == locked:

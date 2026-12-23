@@ -1011,6 +1011,8 @@ func _handle_command_line() -> void:
 			Net.settings.base_staff_haul = float(a.trim_prefix("--base-haul="))
 		elif a.begins_with("--outpost-structure="):
 			Net.settings.outpost_structure = float(a.trim_prefix("--outpost-structure="))
+		elif a.begins_with("--outpost-systems="):
+			Net.settings.outpost_systems = float(a.trim_prefix("--outpost-systems="))
 		elif a == "--outpost-soft-vault":
 			Net.settings.outpost_vault_armor = false
 		elif a.begins_with("--outpost-shields="):

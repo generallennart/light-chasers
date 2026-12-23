@@ -49,6 +49,9 @@ const MIX := {
 	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
 	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "take_drop": [-3.0, 40.0],
 	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-4.0, 25.0],
+	# Weapons that switch off, burn and let the air out (vision 23 Dec, wave 1): their launch, and what a hit does to you.
+	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
+	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
@@ -418,6 +421,13 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 		fam = "missile_launch_"
 	elif type == "ion":
 		play("ion_fire", pos, volume_db, 0.05)
+		return
+	# Lobbed, not rocket-driven: a tube's cough, so nobody takes them for missiles.
+	if type in ["emp", "stunner"]:
+		play("emp_launch", pos, volume_db, 0.05)
+		return
+	if type in ["firebomb", "breachbomb"]:
+		play("bomb_launch", pos, volume_db, 0.05)
 		return
 	play(fam + size, pos, volume_db, 0.05)
 

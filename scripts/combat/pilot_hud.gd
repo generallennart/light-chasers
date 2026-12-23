@@ -17,7 +17,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open
+	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open \
+		and Clarity.modal_rect.size.x <= 0.0   # a panel never cuts its key rows in half
 	if visible:
 		# The key rows fade once used: the clock runs only while you fly
 		# (vision r11: focused HUD).
@@ -59,6 +60,10 @@ func _draw() -> void:
 	if ship == null:
 		return
 	var v := _view()
+	# Where your ship is on screen, for everything that keeps off it (locked
+	# on too, when the travel row that also writes it is not drawn).
+	var own = _ship_rect(ship, v)
+	Clarity.own_ship_rect = own if own != null else Rect2()
 	var rect: Rect2 = v[1]
 	var mid := rect.position + rect.size / 2.0
 	# Text column clear of the sensor globe (top left) and the pose picture.
@@ -268,9 +273,9 @@ func _miner_of(ship: Node) -> Array:
 	if econ == null or econ.view == null:
 		return []
 	var e: Array = econ.view.snap.get("ships", {}).get(ship.ship_id, [])
-	if e.size() < 14 or not range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "mining" and ship.hp[i] > 0.0):
+	if e.size() < 15 or not range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "mining" and ship.hp[i] > 0.0):
 		return []
-	return [not e[7], bool(e[13])]
+	return [not e[7], bool(e[14])]
 
 
 func _draw_miner(cx: float, y: float) -> void:
@@ -344,6 +349,9 @@ func _fly_cx(cx: float, y: float) -> float:
 func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like := []) -> void:
 	if Clarity.dialog_open():
 		return
+	var ship = arena.ships.get(controller.my().get("ship", 0))
+	if ship != null and ShipSystems.stunned(ship, str(controller.my().get("seat", ""))):
+		col.a *= 0.3   # stunned: no key does anything for these seconds
 	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
@@ -681,21 +689,51 @@ func _no_jump_words(why: String) -> String:
 ## It shrinks back to the middle as the pull eases off.
 func _draw_stick(c: Vector2) -> void:
 	var st: Vector2 = controller.stick
+	if "--shot-stick" in OS.get_cmdline_user_args():
+		st = Vector2(0.25, -0.95)   # dev still: pulled hard up
+		c.y = 330.0
 	# Round the reticle, not on it; faint at rest, bright while pulling.
 	var r := 54.0
 	Clarity.stick_ring = Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 	Clarity.stick_ring_frame = Engine.get_process_frames()
 	var a := 0.25 + 0.7 * clampf(st.length() * 2.0, 0.0, 1.0)
-	draw_arc(c, r, 0, TAU, 56, Color(0, 0, 0, 0.6 * a), 5.0)
-	draw_arc(c, r, 0, TAU, 56, Color(1, 1, 1, a), 2.5)
-	if st.length() > 0.02:
-		var tip := c + st * r
+	var cut := stick_cut(c, r, st, func(p: Vector2) -> bool: return Clarity.under_hud(Rect2(global_position + p, Vector2.ZERO).grow(STICK_AIR)))
+	for ink in [[Color(0, 0, 0, 0.6 * a), 5.0], [Color(1, 1, 1, a), 2.5]]:
+		for run: PackedVector2Array in cut[0]:
+			draw_polyline(run, ink[0], ink[1])
+	if st.length() > 0.02 and cut[1] != Vector2.INF:
+		var tip: Vector2 = cut[1]
 		draw_line(c, tip, Color(0, 0, 0, 0.7), 6.0)
 		draw_line(c, tip, Color(1, 1, 1, 0.95), 3.0)
 		draw_circle(tip, 8.0, Color(0, 0, 0, 0.8))
 		draw_circle(tip, 6.0, Color(1, 1, 1, 1.0))
 	if controller.show_stick_trace:
 		_draw_mouse_trace(c)
+
+
+const STICK_AIR := 9.0   # px between the dot and the words it must not cover
+
+## What of the stick may be drawn: the ring's runs, and where the dot stands.
+## Words win (tutorial's find: the dot lay on the YOU plate): the ring breaks at
+## a plate and the dot waits at its edge, so the direction still shows.
+static func stick_cut(c: Vector2, r: float, st: Vector2, taken: Callable) -> Array:
+	var runs: Array[PackedVector2Array] = []
+	var run := PackedVector2Array()
+	for k in 57:
+		var p := c + Vector2.from_angle(TAU * k / 56.0) * r
+		if not taken.call(p):
+			run.append(p)
+		if (taken.call(p) or k == 56) and not run.is_empty():
+			if run.size() > 1:
+				runs.append(run)
+			run = PackedVector2Array()
+	var tip := Vector2.INF
+	for k in range(12, -1, -1):
+		var p := c + st * r * (k / 12.0)
+		if not taken.call(p):
+			tip = p
+			break
+	return [runs, tip]
 
 
 ## Clips only: a ghost mouse (where the virtual mouse is) with a fading trail.
@@ -890,8 +928,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	if hf > 0.0:
 		var br := Rect2(cx - 90.0, y + 12.0, 180.0, 6.0)
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
-		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
-	var gcol := Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9)
+		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color("fffbe8"))
+	var gcol := Color("fffbe8") if lit else Color(0.78, 0.78, 0.78, 0.9)
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
 	var row := []
 	for pass_shift in [true, false]:
@@ -910,20 +948,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 ## Your ship's box on screen (its cells' bounds projected), or null when it
 ## is behind the camera. The local bounds are cached per ship and part count.
 func _ship_rect(ship: Node, v: Array):
-	var key: int = ship.cells.size()
-	if not ship.has_meta("hud_box") or int(ship.get_meta("hud_box_n", -1)) != key:
-		var lo := Vector3(INF, INF, INF)
-		var hi := -lo
-		for i in key:
-			var c: Vector3 = ship.cell_pos(i)
-			var h: Vector3 = Vector3(ship.sizes[i]) * ship.CELL * 0.5
-			lo = lo.min(c - h)
-			hi = hi.max(c + h)
-		if key == 0:
-			return null
-		ship.set_meta("hud_box", AABB(lo, hi - lo))
-		ship.set_meta("hud_box_n", key)
-	var box: AABB = ship.get_meta("hud_box")
+	var box := ship_box(ship)
+	if box.size == Vector3.ZERO:
+		return null
 	var r := Rect2()
 	var first := true
 	for k in 8:
@@ -936,3 +963,22 @@ func _ship_rect(ship: Node, v: Array):
 		else:
 			r = r.expand(p)
 	return r
+
+
+## The bounds of a ship's cells in its own axes (cached per part count);
+## empty when it has none.
+static func ship_box(ship: Node) -> AABB:
+	var key: int = ship.cells.size()
+	if key == 0:
+		return AABB()
+	if not ship.has_meta("hud_box") or int(ship.get_meta("hud_box_n", -1)) != key:
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		for i in key:
+			var c: Vector3 = ship.cell_pos(i)
+			var h: Vector3 = Vector3(ship.sizes[i]) * ship.CELL * 0.5
+			lo = lo.min(c - h)
+			hi = hi.max(c + h)
+		ship.set_meta("hud_box", AABB(lo, hi - lo))
+		ship.set_meta("hud_box_n", key)
+	return ship.get_meta("hud_box")

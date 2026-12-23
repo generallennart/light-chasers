@@ -39,6 +39,11 @@ var _space_down_at := -1.0
 var _space_held := 0.0   # seconds held, counted per frame (max 0.1 s a frame: a hitch never turns a tap into a hold)
 var _space_hold_fired := false
 var _det_hold := 0.0      # seconds K held at the helm
+const RamBar := preload("res://scripts/clarity/ram_bar.gd")
+var _ram_bar: Control
+var walk_hud: Control      # guards read its rows
+var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
+var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
@@ -66,7 +71,6 @@ var eva_working := false        # ... and the host says you are at a plate
 var eva_job: Dictionary = {}    # EvaMend.find: the part in reach (markers.gd outlines it)
 var _eva_mend_t := 0.0
 var eva_home_d := 0.0
-var walk_hud: Control      # guards read its rows
 var eva_acts := []              # key rows outside (walk_hud.gd)
 const GET_BACK := "GET BACK IN!"
 var _inside_said := -9.0
@@ -192,6 +196,12 @@ func _ready() -> void:
 	bw.arena = arena
 	bw.controller = self
 	layer.add_child(bw)
+	hit_words = preload("res://scripts/clarity/hit_words.gd").new()
+	hit_words.arena = arena
+	hit_words.controller = self
+	hit_words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hit_words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(hit_words)
 	_markers = preload("res://scripts/combat/markers.gd").new()
 	_markers.arena = arena
 	_markers.controller = self
@@ -210,6 +220,13 @@ func _ready() -> void:
 	gs.arena = arena
 	gs.controller = self
 	layer.add_child(gs)
+	_cut_line = preload("res://scripts/clarity/cut_line.gd").new()
+	_cut_line.arena = arena
+	_cut_line.controller = self
+	layer.add_child(_cut_line)
+	_ram_bar = RamBar.new()
+	_ram_bar.controller = self
+	layer.add_child(_ram_bar)
 	_globe = preload("res://scripts/clarity/globe.gd").new()
 	_globe.arena = arena
 	_globe.controller = self
@@ -245,7 +262,7 @@ func _ready() -> void:
 	tgt.show_target = true
 	_tgt_panel = tgt
 	layer.add_child(tgt)
-	_pilot_hud = preload("res://scripts/combat/pilot_hud.gd").new()
+	_pilot_hud = PilotHud.new()
 	_pilot_hud.arena = arena
 	_pilot_hud.controller = self
 	layer.add_child(_pilot_hud)
@@ -400,16 +417,18 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window.visible = false
 	layer.add_child(_window)
 	var place := func():
-		var vs := get_viewport().get_visible_rect().size
-		# Top right, under the status lines: the left side keeps only your
-		# ship panel, the room view keeps the middle.
-		# Below the top-right status lines (they can wrap to more lines).
-		var wy: float = 172.0 + Clarity.top_reserved
-		if Clarity.under_globe_x > vs.x * 0.5:
-			wy = maxf(wy, Clarity.under_globe_next + 10.0)
-		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, wy)
+		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	place.call()
 	get_viewport().size_changed.connect(place)
+
+
+## Top right, under the status lines (they can wrap to more lines): the left
+## side keeps only your ship panel, the room view keeps the middle.
+static func outside_at(vs: Vector2) -> Vector2:
+	var y: float = 172.0 + Clarity.top_reserved
+	if Clarity.under_globe_x > vs.x * 0.5:
+		y = maxf(y, Clarity.under_globe_next + 10.0)
+	return Vector2(vs.x - 320.0 - 8.0 - 16.0, y)
 
 
 func _place_volley_label() -> void:
@@ -637,7 +656,15 @@ func _lock_target() -> void:
 ## Every settings change is announced to every player.
 var _notice_tw: Tween
 
+## Every line said to the player, also while the builder covers the match.
+signal said(text: String)
+## Designing over the match (MatchBuilder): you keep the seat, but nothing
+## you press reaches the ship. The helm holds still, guns wait.
+var designing := false
+
+
 func _show_notice(text: String) -> void:
+	said.emit(text)
 	if _notice == null:
 		return
 	_notice.text = Keybinds.fmt(text)
@@ -691,7 +718,7 @@ func _my() -> Dictionary:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _headless:
+	if _headless or designing:
 		return
 	if GlanceSheet.any_open(get_tree()):
 		return   # an AT A GLANCE sheet is up: it takes its own keys
@@ -1027,6 +1054,59 @@ func _station_alerts() -> void:
 			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
 				else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
+	_loss_alerts(sh)
+
+
+## What you have lost that changes what you do next, said once in the line for
+## broken stations (vision, 23 Dec): most urgent first, one after the other.
+const LOSSES := ["o2", "jump"]
+const LOSS_WAIT := 2.0      # s it lets the notice before it stand
+var _loss_seen := {}        # family -> last state
+var _loss_ship := 0
+var _loss_queue := []       # families still to say
+var _loss_t := 0.0
+
+func _loss_alerts(sh: Node) -> void:
+	var fresh: bool = _loss_ship != sh.ship_id
+	if fresh:
+		_loss_ship = sh.ship_id
+		_loss_queue = []
+	for fam: String in LOSSES:
+		var now := loss_state(sh, fam)
+		if not fresh and now != "" and now != _loss_seen.get(fam, "") and not fam in _loss_queue:
+			if _loss_queue.is_empty():
+				_loss_t = 0.0
+			_loss_queue.append(fam)
+		_loss_seen[fam] = now
+	_loss_queue = LOSSES.filter(func(q): return q in _loss_queue and _loss_seen[q] != "")   # mended meanwhile: nothing to say
+	if _loss_queue.is_empty():
+		return
+	_loss_t += get_process_delta_time()
+	if notice_idle() or _loss_t >= LOSS_WAIT:
+		_loss_t = 0.0
+		var next: String = _loss_queue.pop_front()
+		_show_notice(loss_words(next, _loss_seen[next]))
+
+
+## "" = one of them works, or the ship never had one; BROKEN = a hand can mend
+## it; LOST = every one has broken off.
+static func loss_state(sh: Node, fam: String) -> String:
+	var n := 0
+	var gone := 0
+	for i in sh.types.size():
+		if Defs.family(sh.types[i]) != fam or (sh.ghost[i] and not sh.part_gone(i)):
+			continue
+		if sh.hp[i] > 0.0:
+			return ""
+		n += 1
+		gone += int(sh.part_gone(i))
+	return "" if n == 0 else ("LOST" if gone == n else "BROKEN")
+
+
+static func loss_words(fam: String, state: String) -> String:
+	if fam == "o2":
+		return "O2 GENERATOR LOST: air runs out, suit up or rebuild" if state == "LOST" else "O2 GENERATOR BROKEN: air runs out, go there and hold {fix}"
+	return "JUMP DRIVE LOST: you cannot jump" if state == "LOST" else "JUMP DRIVE BROKEN: you cannot jump, go there and hold {fix}"
 
 
 func _process(delta: float) -> void:
@@ -1304,11 +1384,7 @@ func _process(delta: float) -> void:
 	var inside_ship = arena.ships.get(me.get("walk", 0))
 	_window.visible = inside_ship != null
 	if inside_ship:
-		var wvs := get_viewport().get_visible_rect().size
-		var wy: float = 172.0 + Clarity.top_reserved
-		if Clarity.under_globe_x > wvs.x * 0.5:
-			wy = maxf(wy, Clarity.under_globe_next + 10.0)   # below wrapped status lines
-		_window.position = Vector2(wvs.x - 320.0 - 8.0 - 16.0, wy)
+		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	if inside_ship:
 		var r: float = inside_ship.radius
 		var wx: Transform3D = Smooth.xf(inside_ship)
@@ -1333,6 +1409,7 @@ func _update_tile_box() -> void:
 
 func _update_volley_label() -> void:
 	var me := _my()
+	ram_now = {}
 	var lines := []
 	var extra := []   # what the volley bar does not show (compact views)
 	var ship = arena.ships.get(me.get("ship", 0))
@@ -1386,7 +1463,9 @@ func _update_volley_label() -> void:
 	_volley_label.add_theme_stylebox_override("normal", vbg if _volley_label.text.strip_edges() != "" else _vbg_none)
 	# Nothing is incoming at a ship that is gone: this runs after the dead
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
-	_incoming.text = incoming_shown(_dead_since >= 0.0, _fx.incoming_text())
+	# A ram is the bigger blow: it takes the line from the shots.
+	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING  RAM  %s   %.1f s" % [ram[1].display_name(), ram[0]] if not ram.is_empty() else _fx.incoming_text())
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
 	_place_incoming()
@@ -1454,7 +1533,11 @@ func _physics_process(delta: float) -> void:
 		return
 	var seat: String = me.seat
 	var input := {}
-	if _headless and not dev_pilot:
+	if designing:
+		input = _idle_input(ship, seat)
+		_space_down_at = -1.0
+		_det_hold = 0.0
+	elif _headless and not dev_pilot:
 		input = dev_input   # dev tools (perf_probe) fly a headless run
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
@@ -1478,11 +1561,10 @@ func _physics_process(delta: float) -> void:
 			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
 				_detonates += 1
 				_show_notice("CHARGES DETONATED")
-			elif _det_hold < Defs.DETONATE_HOLD:
-				_show_notice("Keep holding K to DETONATE the explosive charges (%d%%)" % roundi(_det_hold / Defs.DETONATE_HOLD * 100))
 		else:
 			_det_hold = 0.0
 		input["detonate"] = _detonates
+		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
 		# Tractor beam: pulls by default, Q held pushes.
@@ -1501,7 +1583,7 @@ func _physics_process(delta: float) -> void:
 		_no_gun_said = Defs.game_time()
 		_show_notice(NO_PILOT_GUN_LINE)
 	_fire_was = holding
-	if (holding or _autofire.get(seat, false)) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+	if (holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -1585,6 +1667,13 @@ func _through_lock(ship: Node, from: Vector3, to: Vector3, delta: float) -> Vect
 ## The host has counted: the door you lean on lets you through once.
 func lock_opens(k: Vector4i) -> void:
 	_pass_ok = k
+## What your seat sends while you design: hold still, no shot, no jump. The
+## counters keep their values: only a change of one means a press.
+func _idle_input(ship: Node, seat: String) -> Dictionary:
+	if seat == "helm":
+		return {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false, "volley": _volley,
+			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates}
+	return {"aim": _aim_dir(ship), "volley": _volley, "tractor": 0.0, "reel": 0.0}
 
 
 func _walk(ship: Node, delta: float) -> void:
@@ -1599,6 +1688,10 @@ func _walk(ship: Node, delta: float) -> void:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		if bot_drive:
 			input = bot_move
+		if arena.person_stun(multiplayer.get_unique_id()) > 0.0:
+			input = Vector2.ZERO   # stunned: frozen where you stand
+		if designing:
+			input = Vector2.ZERO
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
 		# The body turns toward where it walks (the camera stays on the mouse),
 		# so strafing does not slide a figure sideways; idle keeps its facing.
@@ -1761,6 +1854,8 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		var mv := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		if bot_drive:
 			mv = bot_move
+		if designing:
+			mv = Vector2.ZERO
 		want = look * Vector3(mv.x, 0, mv.y)
 		if key_down(Keybinds.key("ladder_up")):
 			want += up
@@ -1901,7 +1996,7 @@ func _use_hits_door() -> bool:
 
 
 func key_down(k: int) -> bool:
-	return bool(bot_keys.get(k, false)) or Input.is_physical_key_pressed(k as Key)
+	return not designing and (bool(bot_keys.get(k, false)) or Input.is_physical_key_pressed(k as Key))
 
 
 ## A key event for a rebindable crew action (Keybinds, physical keys).
@@ -2722,6 +2817,7 @@ const CREW_DEATHS := {
 	"outside_hit": "hit outside the ship",
 	"blown_hit": "blown out, then hit outside the ship",
 	"room_hit": "your room was hit",
+	"charge": "a demolition charge went off beside you",
 	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
@@ -2824,6 +2920,7 @@ static func incoming_two_lines(text: String) -> String:
 
 
 var _incoming_rect := Rect2()
+var hit_words: Control   # what effect weapons did, beside the ship
 
 func _place_incoming() -> void:
 	_incoming_rect = Rect2()
@@ -2852,8 +2949,11 @@ func _place_incoming() -> void:
 			w = w2
 			h = 76.0
 			at = at2
-	# The label is 700 wide, its words centred in it.
-	_incoming.position = Vector2(at.x + w / 2.0 - 350.0, at.y)
+	# Its words are centred in the label, and a long line made the label wider
+	# than its 700 for good: the next short line stood 50 px to the right, on
+	# the target window (real EMP still, 23 Dec). So: the width it has now.
+	_incoming.size = Vector2(700.0, 0.0)
+	_incoming.position = Vector2(at.x + w / 2.0 - _incoming.size.x / 2.0, at.y)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
 
 
@@ -3162,7 +3262,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# while the travel row is not showing (it says it already; vision r5).
 		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
-		if ship.count_alive("charge") > 0:
+		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K: detonate %d charge%s" % [nc, "" if nc == 1 else "s"])
 	var has_tractor := false
@@ -3179,18 +3279,21 @@ func _systems_line(ship: Node, seat: String) -> String:
 		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits")
 	if has_tractor:
 		out.append(("TRACTOR HOLDING %s  (Q push, click lets go)" % ship.tractor_on.to_upper()) if ship.tractor_on != "" else "TRACTOR: click to grab (300 m)")
-	if has_array:
+	if has_array and not (_volley_bar and _volley_bar.is_visible_in_tree()):   # the tile says all of it
 		var dps: float = 0.0
 		for i in ship.types.size():
 			if ship.seat_of[i] == seat and ship.types[i] == "aperture":
 				dps = maxf(dps, ShipSystems.array_dps(ship, i))
-		var st := Keybinds.fmt("OVERHEATED: crew hold {fix} at an array part to vent") if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
+		var st := Keybinds.fmt("OVERHEATED: hold {fix} at the array") if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
 		out.append("BEAM ARRAY %d/s  heat %d%%  %s" % [roundi(dps), roundi(ship.array_heat), st])
-	if not ship.hacks.is_empty():
+	if not ship.hacks.is_empty() and Clarity.bar_h <= 0.0:   # else the ship bar's row says it
 		var names := []
 		for k in ship.hacks:
 			names.append("%s%s" % [Clarity.part_name(ship.types[ship.hacks[k][3]]).to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])
 		out.append(Keybinds.fmt("ENEMY PROBE ON: %s (crew: hold {fix} on it)") % ", ".join(names))
+	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" and _det_hold <= 0.0 else {}
+	if not ram_now.is_empty():
+		return RamBar.words(ram_now) + ("\n" + "   ".join(out) if not out.is_empty() else "")
 	return "   ".join(out)
 
 
@@ -3460,27 +3563,38 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 
 
 ## Pilot camera. G (2026-12-08): "a smooth back view". Straight behind your
-## ship's nose, a little above, horizon kept level, smoothly damped, in
-## free flight AND when locked on (the target is then shown by its marker,
-## the edge arrow and the target window, not by swinging the camera).
-## The old views keep the old cameras.
-## Lock-on framing (0..1): locked on a near enemy, the pilot camera moves
-## back along the line through your ship to the enemy, rises so your ship
-## sits above and behind, and sets its lens so the pair spans LOCK_SPAN of the
-## screen width (vision r11: see which tile your shot hit in the MAIN view),
-## always keeping both ships whole in frame. Provisional knobs.
+## ship's nose, a little above, horizon kept level, smoothly damped.
+## Locked on there are two views (vision 2026-12-23):
+## - FAR: the free-flight view, your ship just as big and low in the middle,
+##   but looking along the line to the target instead of along your nose, so
+##   the target stays on screen whatever side you show it. Bracket and target
+##   window carry the target; the camera never zooms out to fit it.
+## - PAIR (close fights): from the side and above, the lens set so the two
+##   ships span LOCK_SPAN of the width and you see which tile your shot hit.
+##   Used while your own ship stays readable there, and always through the
+##   distance bots fight at (BotBrain.preferred_range) plus a margin.
+## _tele is the blend: 0 = free/far view, 1 = pair view. Provisional knobs.
 var _tele := 0.0
-## Target width in the main view while the lock framing runs (px).
-var lock_target_px := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
+const PilotHud := preload("res://scripts/combat/pilot_hud.gd")
 const LOCK_SHIFT := 0.06
 const LOCK_SPAN := 0.76    # the two ships together span this much of the width (r5: ships and hits big)
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
 const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their distance
-const LOCK_RANGE := 700.0  # m: farther targets keep the normal chase view
+const PAIR_IN := 0.095     # your ship at least this share of the width there: the pair view comes in
+const PAIR_OUT := 0.075    # ... narrower than this it goes (Vanguard on a Ranger: 243 m in, 320 m out)
+const PAIR_FIGHT := 1.35   # x BotBrain.preferred_range: inside this a fight is on, so the pair view
+const PAIR_FIGHT_IN := 0.07    # holds down to these smaller shares (a shuttle against a frigate)
+const PAIR_FIGHT_OUT := 0.06
+const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
+const PAIR_GLIDE := 1.0    # 1/s: the change between the views takes this long
+var _pair := false         # locked on in the pair view
+var _pair_hold := false    # ... with the ship that holds us in the frame
+var _pair_t := 0.0         # s until the view may switch again
+var _pair_id := 0          # the target _pair was decided for
 
 
 func pilot_fov(base: float) -> float:
@@ -3500,7 +3614,9 @@ func _holding_us(ship: Node) -> Node:
 	return null
 
 
-func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
+## The pair view of your ship and a target at en: {xf, fov, own (your ship's
+## share of the screen width)}.
+func _pair_view(ship: Node, en: Vector3, en_r: float, holder: Node) -> Dictionary:
 	var own: Vector3 = Smooth.pos(ship)
 	var to := en - own
 	var d := maxf(to.length(), 1.0)
@@ -3513,9 +3629,7 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	# of the pair; then the lens is set so the two ships span ~LOCK_SPAN of
 	# the width. Far back + narrow lens keeps your ship from looming.
 	var mid := own.lerp(en, 0.5)
-	# A ship holding us (hook or tractor) joins the frame (vision v15: it
-	# matters more than anything else on screen): three-body framing.
-	var holder := _holding_us(ship)
+	# A ship holding us (hook or tractor) joins the frame (vision v15).
 	var fit: Array = [[own, r], [en, en_r]]
 	if holder:
 		fit.append([holder.global_position, float(holder.radius)])
@@ -3539,74 +3653,170 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 		th = maxf(th, (absf(q.x) + float(e[1])) / z / LOCK_SPAN)
 		tv = maxf(tv, (absf(q.y) + float(e[1])) / z / 0.8)
 	tv = maxf(tv, th / aspect)
-	var v := 2.0 * atan(tv)
-	var want_fov := clampf(rad_to_deg(v), 10.0, 72.0)
+	var want_fov := clampf(rad_to_deg(2.0 * atan(tv)), 10.0, 72.0)
+	var th_f := maxf(tan(deg_to_rad(want_fov) * 0.5) * aspect, 0.01)
+	# Your ship's width on screen, from its cells' bounds.
+	var box := PilotHud.ship_box(ship)
+	var sxf := Smooth.xf(ship)
+	var lo := INF
+	var hi := -INF
+	for k in 8:
+		var c: Vector3 = inv * (sxf * box.get_endpoint(k) - pos)
+		var x := c.x / maxf(-c.z, 1.0) / th_f * 0.5
+		lo = minf(lo, x)
+		hi = maxf(hi, x)
 	# The ship panel and globe sit on the left: slide the pair LOCK_SHIFT of
 	# the width to the right (camera moves, lens and fit stay the same).
-	var th_f := tan(deg_to_rad(want_fov) * 0.5) * aspect
 	pos -= cb.x * (LOCK_SHIFT * 2.0 * th_f * (mid - pos).length())
-	var want := Transform3D(cb, pos)
-	# How wide the target reads in the main view (px): the split view only
-	# brings the target window back when the ship is too small to read here.
-	var qe: Vector3 = inv * (en - pos)
-	lock_target_px = en_r / maxf(-qe.z, 1.0) / maxf(th_f, 0.01) * vs.x
+	return {"xf": Transform3D(cb, pos), "fov": want_fov, "own": hi - lo}
+
+
+## Does the pair view fit now? Looser when it is already on (hysteresis).
+func _pair_fits(ship: Node, t: Node, own: float, on: bool) -> bool:
+	if own >= (PAIR_OUT if on else PAIR_IN):
+		return true
+	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
+	return d <= BotBrain.preferred_range(t, ship) * PAIR_FIGHT and own >= (PAIR_FIGHT_OUT if on else PAIR_FIGHT_IN)
+
+
+## Decides pair or far view for a locked target and moves the pair camera.
+func _lock_frame(ship: Node, t: Node, delta: float) -> void:
+	_pair_t = maxf(0.0, _pair_t - delta)
+	var en := Smooth.pos(t)
+	var en_r := float(t.radius)
+	var id: int = t.ship_id
+	var holder := _holding_us(ship)
+	var v := _pair_view(ship, en, en_r, null)
+	if id != _pair_id:
+		# A new target: decide at once, no dwell.
+		_pair_id = id
+		_pair = _pair_fits(ship, t, v.own, false)
+		_pair_t = PAIR_DWELL
+	elif _pair_t <= 0.0 and _pair != _pair_fits(ship, t, v.own, _pair):
+		_pair = not _pair
+		_pair_t = PAIR_DWELL
+	if holder and _pair:
+		# It joins only while your own ship stays readable; else its marker shows it.
+		var vh := _pair_view(ship, en, en_r, holder)
+		_pair_hold = float(vh.own) >= (PAIR_FIGHT_OUT if _pair_hold else PAIR_FIGHT_IN)
+		if _pair_hold:
+			v = vh
+	else:
+		_pair_hold = false
+	_pair_cam(v, delta)
+
+
+func _pair_cam(v: Dictionary, delta: float) -> void:
+	var want: Transform3D = v.xf
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0:
 		_lock_xf = want
-		_lock_fov = want_fov
+		_lock_fov = v.fov
 	else:
 		_lock_xf = Transform3D(_lock_xf.basis.slerp(want.basis, k).orthonormalized(), _lock_xf.origin.lerp(want.origin, k))
-		_lock_fov = lerpf(_lock_fov, want_fov, k)
+		_lock_fov = lerpf(_lock_fov, v.fov, k)
 
 
-## The pilot camera: chase view, blended into the lock framing while locked.
-## When the locked ship dies the framing stays on its wreck for KILL_HOLD s,
-## so the kill is the picture (G's ship-death clip standard), not a snap
-## back to a speck in the distance.
+## The pilot camera: free/far view, blended into the pair view when close.
+## When the locked ship dies the camera stays on its wreck for KILL_HOLD s
+## (pair view: framed as before; far view: it keeps facing it), so the kill
+## is the picture (G's ship-death clip standard), not a snap away.
 const KILL_HOLD := 3.5
 var _kill_hold := 0.0
 var _kill_at := Vector3.ZERO
 var _kill_r := 10.0
 var _framed_id := 0
+var _look_at = null   # where the locked target (or its fresh wreck) is, or null
 
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var t = arena.ships.get(ship.target_id)
-	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
-		and Smooth.pos(t).distance_to(Smooth.pos(ship)) < LOCK_RANGE
-	if tele_on:
+	_look_at = null
+	if pilot_locked() and t != null and t.alive:
 		_framed_id = t.ship_id
 		_kill_at = Smooth.pos(t)
 		_kill_r = float(t.radius)
 		_kill_hold = 0.0
-		_lock_frame(ship, _kill_at, _kill_r, delta)
-	elif _framed_id != 0:
-		var was = arena.ships.get(_framed_id)
-		if (was == null or not was.alive) and _tele > 0.0:
-			_kill_hold = KILL_HOLD   # it died while framed: hold on the wreck
-		_framed_id = 0
-	if _kill_hold > 0.0 and not tele_on:
+		_look_at = _kill_at
+		_lock_frame(ship, t, delta)
+	else:
+		if _framed_id != 0:
+			var was = arena.ships.get(_framed_id)
+			if was == null or not was.alive:
+				_kill_hold = KILL_HOLD   # it died while locked: hold on the wreck
+			_framed_id = 0
 		_kill_hold -= delta
-		tele_on = _kill_hold > 0.0
-		_lock_frame(ship, _kill_at, _kill_r, delta)
-	_tele = move_toward(_tele, 1.0 if tele_on else 0.0, delta * 1.6)
+		if _kill_hold > 0.0:
+			_look_at = _kill_at
+			if _pair:
+				_pair_cam(_pair_view(ship, _kill_at, _kill_r, null), delta)
+		else:
+			_pair = false
+			_pair_id = 0
+	_tele = move_toward(_tele, 1.0 if _pair and not acro else 0.0, delta * PAIR_GLIDE)
 	var base := _chase_cam(ship, delta)
+	_far_lift = lerpf(_far_lift, _bar_overlap(ship, base) if _look_at != null else 0.0, clampf(delta * 4.0, 0.0, 1.0))
+	base.origin -= base.basis.y * _far_lift
 	if _tele <= 0.0:
 		return base
-	return base.interpolate_with(_lock_xf, smoothstep(0.0, 1.0, _tele))
+	# Glide between the views by where your ship is ON SCREEN and how big, not
+	# by the camera's place: a straight camera path swung it out of the picture.
+	var k := smoothstep(0.0, 1.0, _tele)
+	var own := Smooth.pos(ship)
+	var f0 := 70.0 if _split_on() else 75.0
+	var a := _on_screen(base, f0, own)
+	var b := _on_screen(_lock_xf, _lock_fov, own)
+	var at := a.lerp(b, k)
+	var tn := tan(deg_to_rad(pilot_fov(f0)) * 0.5)
+	var z := exp(-at.z) / tn
+	var rot := base.basis.orthonormalized().slerp(_lock_xf.basis.orthonormalized(), k)
+	return Transform3D(rot, own - rot * Vector3(at.x * tn * z, at.y * tn * z, -z))
+
+
+## Far lock: how far (m) the camera must drop so that your ship, drawn that
+## much higher, clears the volley bar and its title line.
+var _far_lift := 0.0
+const BAR_TITLE := 26.0   # px the bar's title line and a gap take above it
+
+func _bar_overlap(ship: Node, cam: Transform3D) -> float:
+	if _volley_bar == null or not _volley_bar.visible or not _volley_bar.shows:
+		return 0.0
+	var h := get_viewport().get_visible_rect().size.y
+	var tn := tan(deg_to_rad(70.0 if _split_on() else 75.0) * 0.5)
+	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_TITLE) / h * 2.0   # -1 bottom, 1 top
+	var inv := cam.affine_inverse() * Smooth.xf(ship)
+	var box := PilotHud.ship_box(ship)
+	var need := 0.0
+	for k in 8:
+		var c: Vector3 = inv * box.get_endpoint(k)
+		need = maxf(need, floor_y * maxf(-c.z, 1.0) * tn - c.y)
+	return need
+
+
+## A point as a camera with this lens sees it: x, y in half screen heights
+## from the middle, z = log of its apparent size.
+func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
+	var q := xf.basis.orthonormalized().inverse() * (p - xf.origin)
+	var zt := maxf(-q.z, 0.1) * tan(deg_to_rad(fov) * 0.5)
+	return Vector3(q.x / zt, q.y / zt, -log(zt))
 
 
 func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
-	var t = arena.ships.get(ship.target_id)
 	var zm: float = _zoom
-
-
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
 		var bq: Basis = Smooth.xf(ship).basis.orthonormalized() * Basis(Vector3.RIGHT, -0.16)
 		var ka := clampf(delta * 6.0, 0.0, 1.0)
 		_pilot_xform.basis = _pilot_xform.basis.slerp(bq, ka).orthonormalized()
+		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
+		return _pilot_xform
+	if _look_at != null:
+		# Far lock: the free-flight view turned to the target, so your ship
+		# keeps its size and place, and the target sits above it.
+		var lb: Basis = ship.los_basis(Smooth.pos(ship), _look_at, _pilot_xform.basis.y) * Basis(Vector3.RIGHT, -0.16)
+		var kl := clampf(delta * 5.0, 0.0, 1.0)
+		_pilot_xform.basis = _pilot_xform.basis.slerp(lb, kl).orthonormalized()
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
 	if Clarity.simple() or not Clarity.split():
@@ -3625,15 +3835,9 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 		# Position always exactly behind (no lag sideways), only the turn eases.
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
-	if pilot_locked() and t:
-		var b: Basis = ship.los_basis(Smooth.pos(ship), Smooth.pos(t), Vector3.UP)
-		var pos: Vector3 = Smooth.pos(ship) + b * (Vector3(0, r * 1.1, r * 3.2) * zm)
-		var look: Vector3 = Smooth.pos(ship).lerp(Smooth.pos(t), 0.6)
-		want = Transform3D(Basis.looking_at(look - pos, b.y), pos)
-	else:
-		var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
-		b = b * Basis(Vector3.RIGHT, -0.12)
-		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
+	var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
+	b = b * Basis(Vector3.RIGHT, -0.12)
+	want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
 	var k := clampf(delta * 8.0, 0.0, 1.0)
 	_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, k).orthonormalized(), _pilot_xform.origin.lerp(want.origin, clampf(delta * 14.0, 0.0, 1.0)))
 	if _pilot_xform.origin.distance_to(want.origin) > r * 8.0:

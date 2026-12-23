@@ -42,6 +42,8 @@ func _ready() -> void:
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
+		if a.begins_with("--dock-shots="):
+			_dock_shots(a.trim_prefix("--dock-shots="))
 
 
 ## Once per player: a galaxy match with saved ships of their own says where
@@ -79,6 +81,34 @@ func _trade_panel_shot(path: String) -> void:
 	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(path)
 	print("trade panel shot: ", path)
+	get_tree().quit(0)
+
+
+## Dev: three ships in turn at my Outpost, the dock filling their holds, with
+## a rich and with a nearly empty store: PREFIX_dart_rich.png and so on.
+func _dock_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me: int = multiplayer.get_unique_id()
+	var first = e.arena.ships.get(_me().get("ship", 0))
+	var b: Node = e.team_bases(first.team)[0]
+	var at: Vector3 = b.global_position + (first.global_position - b.global_position).normalized() * (b.radius + 60.0)
+	first.global_position += Vector3(0, 900, 0)
+	for ship in ["Dart", "Vanguard", "Reclaimer"]:
+		var id: int = e.arena.spawn_design(first.team, ship, at, 0.0, 0, {}, e.sys_of(b))
+		e.arena._put_in_seat(me, id, "helm")
+		e.arena._sync_crew(e.arena.crew)
+		var s = e.arena.ships[id]
+		for shot in ["rich", "poor"]:
+			Storage.current.store(id).clear()
+			s.remove_meta("dock_load")
+			e.set_materials(b, {"ferrite": 1500, "volatiles": 600} if shot == "rich" else {"ferrite": 400, "volatiles": 90})
+			for k in 60:
+				e._load_hold(s, 1.0)
+			await get_tree().create_timer(1.5).timeout
+			get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, ship.to_lower(), shot])
+			print("dock shot: ", ship, " ", shot, " ", s.get_meta("dock_load", []))
+		s.global_position += Vector3(0, 1800, 0)
 	get_tree().quit(0)
 
 
@@ -505,8 +535,13 @@ func _draw() -> void:
 		rows = 3
 	var docked = econ().arena.ships.get(sid)
 	var is_docked: bool = docked != null and econ().docked_base(docked) != null
-	if is_docked:
+	# A gun ship's rounds take a row of their own: the cargo boxes hang into
+	# the right end of it.
+	var armed: bool = docked != null and Array(docked.types).any(func(t): return Supply.ammo_kind(t) != "")
+	if armed and rows == 3:
 		rows = 4
+	if is_docked:
+		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
 	# Calm flight: one compact line (G's "focus on play"). The full block
 	# shows at a yard, with cargo aboard, with the shipyard panel or map
 	# open, or while Alt is held (clarity HUD pass, v1).
@@ -519,6 +554,12 @@ func _draw() -> void:
 	# G 2026-12-09: store, cargo and fuel show on Tab, unobtrusive (and in
 	# the places where they matter: at a yard, the shipyard panel, the map).
 	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed
+	# The yard has its own store line and print queue: this block would only
+	# show half cut behind it (vision 2026-12-23).
+	if _yard.visible:
+		Clarity.top_reserved = 0.0
+		_draw_notices()
+		return
 	if not full:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
@@ -547,9 +588,22 @@ func _draw() -> void:
 		var xs := x
 		if e[6] > 0:
 			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 14
-		if e.size() > 12 and (e[11] > 0.0 or e[12] > 0.0):
-			xs += _text(Vector2(xs, y), "STORED %d shells %d rockets" % [int(e[11]), int(e[12])], DIM, 13) + 14
 		var s = econ().arena.ships.get(sid)
+		if e.size() > 12:
+			# Spare rounds in the hold. Amber only for a gun kind that could have
+			# spares and has none (vision 23 Dec); a miner's hold is for ore.
+			var kinds: Array = Array(s.types).map(func(t): return Supply.ammo_kind(t)) if s else []
+			var want: Dictionary = econ().spares_for(s) if s else {}
+			for r in [[11, "shell", "shells"], [12, "rocket", "missiles"]]:
+				if e[r[0]] >= 1.0:
+					xs += _text(Vector2(xs, y), "%d spare %s" % [int(e[r[0]]), r[2]], DIM, 13) + 14
+				elif float(want.get(r[1], 0.0)) >= 1.0:
+					xs += _text(Vector2(xs, y), "NO SPARE %s" % r[2].to_upper(), WARN, 13) + 14
+				elif r[1] in kinds:
+					xs += _text(Vector2(xs, y), "no spare %s%s" % [r[2], ": hold kept for ore" if "mining" in s.types else ""], DIM, 13) + 14
+		if armed:
+			y += 19
+			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
 			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 14
@@ -557,6 +611,12 @@ func _draw() -> void:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
 			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: shipyard", DIM, 13)
+			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
+			if not words.is_empty():
+				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
+				for m in words[1]:
+					_icon(Vector2(xl, y + 33), m, 10.0)
+					xl += 9 + _text(Vector2(xl + 9, y + 38), "%d" % roundi(words[1][m]), TEXT, 13) + 12
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit
@@ -599,7 +659,10 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		_text(Vector2(Clarity.under_globe_x + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
 		Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 		py += plate.size.y + 4.0
-	# Notices.
+	_draw_notices()
+
+
+func _draw_notices() -> void:
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
 	var ny := get_viewport_rect().size.y * 0.3
