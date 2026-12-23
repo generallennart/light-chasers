@@ -2589,6 +2589,15 @@ static func incoming_two_lines(text: String) -> String:
 
 var _incoming_rect := Rect2()
 
+## Puts the label so that its words (w wide) start at `at`; they are centred
+## in it and it is at least 700 wide. One long line widens a label and it does
+## not shrink by itself: every later line then stood too far right, across the
+## target window (QA R19).
+static func incoming_put(l: Label, at: Vector2, w: float) -> void:
+	l.reset_size()
+	l.position = Vector2(at.x + w / 2.0 - l.size.x / 2.0, at.y)
+
+
 func _place_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming == null or _incoming.text == "":
@@ -2616,8 +2625,7 @@ func _place_incoming() -> void:
 			w = w2
 			h = 76.0
 			at = at2
-	# The label is 700 wide, its words centred in it.
-	_incoming.position = Vector2(at.x + w / 2.0 - 350.0, at.y)
+	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
 
 

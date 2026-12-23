@@ -54,11 +54,13 @@ func _init(the_arena: Node) -> void:
 	arena = the_arena
 	name = "Economy"
 	current = self
+	Supply.warhead_at_dock = true
 
 
 func _exit_tree() -> void:
 	if current == self:
 		current = null
+		Supply.warhead_at_dock = false
 
 
 func _ready() -> void:

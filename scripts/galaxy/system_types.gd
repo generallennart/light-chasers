@@ -92,7 +92,7 @@ const T := {
 
 	# --- Odd ----------------------------------------------------------------
 	"dwarf": {"name": "White dwarf", "group": "odd", "real": "the cooling core left by a sun-like star (e.g. Sirius B)", "weight": 8, "home": false, "mood": "white_dwarf",
-		"tldr": "Cold, dim, Lumen rings",
+		"tldr": "Cold, dim, ore in rings",
 		"desc": "A tiny white-hot cinder. Its light is weak and space is cold: thrusters push 20% less. Crystal spires ring the star.",
 		"star": Color("cfe6ff"), "light": 0.35,
 		"body": {"r": 140.0, "kill": 2.5, "heat": 9.0, "dps": 70.0, "harvest": {"volatiles_ore": 0.3, "ferrite_ore": 0.3}, "kind": "star", "g": 40.0},
@@ -527,7 +527,7 @@ const KINDS_FOR := {"ferrite": ["iron", "veined"], "volatiles": ["carbon", "ice"
 const FEATURES := {
 	"nebula_emission": {"name": "Emission nebula", "line": "Sensors 600 m inside; hides fleets from afar."},
 	"nebula_dark":     {"name": "Dark nebula (Bok globule)", "line": "Ships inside can't be seen past 300 m: ambush or escape."},
-	"nebula_ion":      {"name": "H II region", "line": "Ionised hydrogen: drains shields inside."},
+	"nebula_ion":      {"name": "H II region", "line": "Ionised hydrogen: shields recharge slower inside."},
 	"ion_storm":       {"name": "Plasma storm", "line": "Drifting magnetised plasma: discharges switch parts off, drain shields."},
 	"dust":            {"name": "Dust cloud", "line": "Drag: top speed -40%; grit hurts above 40 m/s."},
 	"comet":           {"name": "Comet", "line": "Fast icy body: the nucleus kills, the tail gives Volatiles."},

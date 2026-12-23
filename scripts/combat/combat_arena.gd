@@ -693,10 +693,25 @@ const ROCK_CELL := 600.0
 const ROCK_MARGIN := 400.0
 var _rock_grid: Dictionary = {}
 var _rock_grid_size := -1
+var _rocks_left: Array = []      # test arenas: the rocks still there, once one is gone
+
+## A worked-out rock fell apart (Asteroids): nothing may meet it any more.
+## Its entry stays in `rocks` (indices are fixed), with next to no radius.
+const ROCK_GONE := 0.02
+func rock_gone(i: int) -> void:
+	_rocks_left = rocks.filter(func(rk): return float(rk[1]) > ROCK_GONE)
+	for sys in _rock_grid:
+		var grid: Dictionary = _rock_grid[sys]
+		for k in grid:
+			var cell: Array = grid[k]
+			for q in range(cell.size() - 1, -1, -1):
+				if is_same(cell[q], rocks[i]):
+					cell.remove_at(q)
+
 
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
-		return rocks
+		return rocks if _rocks_left.is_empty() else _rocks_left
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
@@ -706,7 +721,7 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
 		for i in galaxy.phenomena.movers():
-			if (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+			if float(rocks[i][1]) > ROCK_GONE and (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
 				extra.append(rocks[i])
 		extra.append_array(galaxy.phenomena.bodies_near(pos, sys))
 	if _rock_grid_size != rocks.size():
@@ -716,6 +731,8 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 			var rk: Array = rocks[gi]
 			if gi < rock_info.size() and rock_info[gi].get("motion", false):
 				continue   # moving rocks are checked directly (see above)
+			if float(rk[1]) <= ROCK_GONE:
+				continue
 			var rs: int = int(rock_info[gi].get("system", -1)) if gi < rock_info.size() else -1
 			if not _rock_grid.has(rs):
 				_rock_grid[rs] = {}
@@ -5780,6 +5797,33 @@ func _run_crew_test() -> void:
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
 			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
+	# Guard (QA R19): a short line after a long one still stands where it was put.
+	var il19 := Label.new()
+	il19.add_theme_font_size_override("font_size", 26)
+	il19.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	il19.custom_minimum_size = Vector2(700, 0)
+	add_child(il19)
+	var middle19 := []
+	for tx in ["INCOMING  6 Slow roof laser   0.3 s", "INCOMING  2 Cheap cannon  4 Slow roof laser  3 Missile rack M  2 Cheap rockets  1 Shrapnel M   0.3 s", "INCOMING  6 Slow roof laser   0.3 s"]:
+		il19.text = tx
+		var w19: float = il19.get_theme_font("font").get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		pcs16.incoming_put(il19, Vector2(437.0, 150.0), w19)
+		middle19.append(il19.position.x + il19.size.x / 2.0 - w19 / 2.0)
+		il19.size.x = maxf(il19.size.x, il19.get_combined_minimum_size().x)
+	il19.queue_free()
+	for m19: float in middle19:
+		if absf(m19 - 437.0) > 1.0:
+			fails.append("INCOMING line: after a long line the next one stands off its place (%s, should be 437)" % str(middle19))
+			break
+	# Guard (art, 2026-12-23): a dying ship's far plating (Low and Medium) goes
+	# with its hull, or an unharmed ship stands in the middle of its own fire.
+	var dying: Node = ships[spawn_design(1, "Ranger", Vector3(0, 0, -9000.0), 0.0)]
+	dying._far_hull.visible = true
+	ArtFx.hide_hull(dying)   # ship_death itself does nothing headless
+	if dying._far_hull.visible:
+		fails.append("ship death: the far plating stays standing in the explosion")
+	ships.erase(dying.ship_id)
+	dying.queue_free()
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
 	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":

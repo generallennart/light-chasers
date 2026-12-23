@@ -301,7 +301,7 @@ func _collect() -> void:
 			if kind != "":
 				var v: Vector2i = SupplyBars._systems.call("shots_left", s, i)
 				var ak: String = Supply.ammo_kind(t)
-				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("missiles" if ak == "rocket" else "shells")])
+				g.supply.append([v.x if frac > 0.0 else -1, v.y, "battery" if kind == "energy" else ("warheads" if Supply.is_warhead(t) else "missiles" if ak == "rocket" else "shells")])
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
@@ -1196,7 +1196,7 @@ func _deck_word(t) -> String:
 ## NO MISSILES, NO SHELLS, NO BATTERY; with "1/6" when only some of the
 ## row's stores of that kind are out. The plate says the same words.
 func _empty_word(g: Dictionary) -> String:
-	for what: String in ["missiles", "shells", "battery"]:
+	for what: String in ["missiles", "warheads", "shells", "battery"]:
 		var c := _supply_count(g, what)
 		if c[2] > 0:
 			var w: String = "NO " + str(what).to_upper()
@@ -1209,12 +1209,16 @@ func _empty_word(g: Dictionary) -> String:
 func _no_spares(what: String) -> bool:
 	if what == "battery" or Storage.current == null or _ship == null:
 		return false
-	return Storage.current.count(_ship, "rocket" if what == "missiles" else "shell") < 1.0
+	if what == "warheads" and Supply.warhead_at_dock:
+		return true   # never a hand load: the dock loads it
+	return Storage.current.count(_ship, "shell" if what == "shells" else "rocket") < 1.0
 
 
 ## Whether a dock (or the skirmish start) would give this ship such rounds.
 func _could_carry(what: String) -> bool:
-	var kind := "rocket" if what == "missiles" else "shell"
+	if what == "warheads" and Supply.warhead_at_dock:
+		return true
+	var kind := "shell" if what == "shells" else "rocket"
 	var want: Dictionary = Economy.current.spares_for(_ship) if Economy.current != null else Storage.current.stock_targets(_ship)
 	return float(want.get(kind, 0.0)) >= 1.0
 
@@ -1309,7 +1313,7 @@ func _sys_lines(g: Dictionary) -> Array:
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.
 	var src := SupplyBars.source_name(_ship)
-	for what: String in ["battery", "missiles", "shells"]:
+	for what: String in ["battery", "missiles", "warheads", "shells"]:
 		var c := _supply_count(g, what)
 		if c[3] == 0:
 			continue

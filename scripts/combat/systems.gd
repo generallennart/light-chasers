@@ -683,7 +683,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	# A small rock in the beam's way (forgiving 8 m beam).
 	for k in arena.rocks.size():
 		var rk: Array = arena.rocks[k]
-		if rk[1] > Defs.TRACTOR_ROCK_MAX or not rock_in_system(arena, k, s):
+		if rk[1] > Defs.TRACTOR_ROCK_MAX or rk[1] <= arena.ROCK_GONE or not rock_in_system(arena, k, s):
 			continue
 		var t: float = (rk[0] - muzzle).dot(dir)
 		if t < 0.0 or t > w.range:
@@ -1172,8 +1172,14 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var closing: float = (a.velocity - b.velocity).dot(n)
 	# Push apart so they stop overlapping.
 	var overlap: float = a.CELL - sqrt(best)
-	a.global_position -= n * overlap * mb / (ma + mb)
-	b.global_position += n * overlap * ma / (ma + mb)
+	# A base cannot fly, so nobody pushes it: the other ship gives way (vision).
+	var give_a := mb / (ma + mb)
+	if a.design.get("base", false) or b.design.get("base", false):
+		give_a = 0.0 if a.design.get("base", false) else 1.0
+		if a.design.get("base", false) and b.design.get("base", false):
+			return
+	a.global_position -= n * overlap * give_a
+	b.global_position += n * overlap * (1.0 - give_a)
 	if closing <= 0.0:
 		return
 	var j_imp := closing * 1.3   # a little bounce
