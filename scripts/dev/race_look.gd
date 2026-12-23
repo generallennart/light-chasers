@@ -38,6 +38,9 @@ func _ready() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-1.0, 0.5, 0)
 	sun.light_energy = 1.1
+	if _arg("dark", "") != "":   # a room without power
+		sun.light_energy = 0.08
+		e.ambient_light_energy = 0.12
 	sun.shadow_enabled = true
 	root.add_child(sun)
 	var floor_m := StandardMaterial3D.new()
@@ -89,7 +92,19 @@ func _ready() -> void:
 	get_tree().quit()
 
 
+## "mend" and "watch" among the races = the drones; their work is "repair".
+func _drone(team: int, kind: String, pose: String, t: float, at: Vector3) -> Node3D:
+	var fig := WalkerArt.figure(team, kind)
+	fig.position = at
+	var state: String = {"idle": "stand", "repair": "mend" if kind == "mend" else "aim"}.get(pose, pose)
+	for k in 60:
+		WalkerArt.pose(fig, state, t + k * 0.03, t, 0.03)
+	return fig
+
+
 func _figure(team: int, race: String, pose: String, t: float, at: Vector3) -> Node3D:
+	if race in ["mend", "watch"]:
+		return _drone(team, race, pose, t, at)
 	var fig := RoomArt.crew_figure(team, race)
 	fig.position = at
 	match pose:
