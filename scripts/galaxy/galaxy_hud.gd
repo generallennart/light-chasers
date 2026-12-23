@@ -385,7 +385,8 @@ func _draw_status(vs: Vector2) -> void:
 				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
 				var cs = arena.ships.get(c.carrier)
-				txt = "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
+				txt = "YOUR CORE is aboard %s: enemies can't see it" % ("your ship" if cs == _my_ship() else cs.display_name()) \
+						if cs and int(t) == team and cs.team == team else "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
 			"captured":
 				txt = "%s CORE held by %s" % [tn, Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
@@ -1426,6 +1427,8 @@ func _next_step(team: int) -> String:
 		var cd: float = float(c.get("countdown", 0.0))
 		if c.get("holder", -1) >= 0 and cd > 0.0:
 			return "your Core was taken: get it back within %d:%02d" % [int(cd) / 60, int(cd) % 60]
+		if c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team == team:
+			return "" if c.get("from", 0) != 0 else "bring your Core home to its vault"
 		return "your Core is out of its vault: get it back"
 	return ""
 

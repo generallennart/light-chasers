@@ -1816,6 +1816,13 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
+	if key_down(Keybinds.key("use")) and arena.match_rules and (not friendly or Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()).is_empty()) \
+			and arena.match_rules.vault_prompt(ship, _walk_pos, me.get("team", -1)) != "":
+		if _hold_key != "core" or _use_first:
+			_hold_key = "core"
+			_hold_t = 0.0
+		_hold_t += delta
+		return {"frac": minf(_hold_t / MatchRules.CORE_GRAB_TIME, 1.0), "label": "TAKING THE CORE", "kind": "energy"}
 	_hold_key = ""
 	_hold_t = 0.0
 	if not key_down(Keybinds.key("fix")):
@@ -1966,7 +1973,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var at: String = str(use.get("do", "")) + "@" + (Defs.family(ship.types[m]) if m >= 0 and m < ship.types.size() else "")
 		if str(use.get("do", "")) in q or at in q:
 			use = {}
+	var vault: String = arena.match_rules.vault_prompt(ship, _walk_pos, me.get("team", -1)) if use.is_empty() and arena.match_rules else ""
 	var on_hatch: bool = friendly and use.is_empty() and _on_own_hatch()
+	if vault != "":
+		lines.append(vault)
 	if not use.is_empty():
 		lines.append(use.text)
 	elif on_hatch:
