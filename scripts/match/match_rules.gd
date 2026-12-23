@@ -1921,14 +1921,24 @@ func run_cruise_test() -> void:
 	ship.remove_meta("fight_until")
 	await run.call(0.0, 1.0, 1.0)
 	ship.remove_meta("fight_until")
-	ship.set_meta("test_helm", helm.call(true))
-	for k in 30:
+	# Press in calm space (a real foe can pass by: wait it out), and only
+	# start the fight once the cruise really runs.
+	var calm := 0
+	while ShipSystems.shift_fight(ship, arena) and calm < 1800:
+		calm += 1
 		await get_tree().physics_frame
+	ship.set_meta("test_helm", helm.call(true))
+	for k in 180:
+		await get_tree().physics_frame
+		if ship.cruise:
+			break
+	if not ship.cruise:
+		return fail.call("no cruise 3 s after pressing Shift in calm space (fight: '%s', note: '%s')" % [ShipSystems._fight_why(ship, arena), ship.jump_note])
 	ship.set_meta("last_fire", Defs.game_time())
 	for k in 20:
 		await get_tree().physics_frame
 	if not ship.cruise:
-		return fail.call("a running cruise stopped when a fight began under a held key")
+		return fail.call("a running cruise stopped when a fight began under a held key (note: '%s')" % ship.jump_note)
 	ship.set_meta("last_fire", -100.0)
 	await run.call(0.0, 1.0, 1.0)
 	# QA r14 guard: a Shift held from a fight into calm space must not stay a
