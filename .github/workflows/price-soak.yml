@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [618478bec58ae6c6cfeaf0afc5e7a1cf2c3fa36a]
+        ref: [3446cc528a3fff31d1f5937f341e7ba29cbefcb7]
         home: [0, 1, 2, 3]
         seed: [3, 4, 9, 11, 17]
     steps:
@@ -28,5 +28,5 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 3000 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=20 --passive-money --soak-home=${{ matrix.home }} > soak.log 2>&1 || true
-          grep -E "^\[soak\] (min (5|10|15|20) |END|DOWN)|SCRIPT ERROR" soak.log
+          timeout 3000 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=40 --passive-money --soak-home=${{ matrix.home }} > soak.log 2>&1 || true
+          grep -E "^\[soak\] (min (5|10|15|20|30|40) |STATS|END|DOWN)|SCRIPT ERROR" soak.log
