@@ -30,32 +30,36 @@ static func marks(s: Dictionary) -> Array:
 
 ## Homes that give one team a better start than another (home_way = the open
 ## way from the Outpost to the nearest gate, system radii).
-const HOME_WAY := 0.6     # difference allowed, system radii
+const HOME_WAY := 0.3     # difference allowed for the ways to the nearest three gates, system radii (vision 23 Dec 2026)
 const HOME_COVER := 0.15  # difference in how much regions cover
 static func homes_equal(g: Dictionary) -> Array:
 	var out: Array = []
-	var seen: Array = []   # [system, way, cover]
+	var seen: Array = []   # [system, ways (nearest gate first), cover]
 	for s in g.systems:
 		if s.homes.is_empty() or s.get("outposts", {}).is_empty() or s.jumps.is_empty():
 			continue
 		var free := Gen.clear_way_free(s)
 		var from: Vector3 = s.outposts.values()[0]
-		var way := INF
-		for j in s.jumps.values():
+		var ways: Array = s.jumps.values().map(func(j):
 			var w := Gen.clear_way(s, from, j, free)
-			if not w.is_empty():
-				way = minf(way, _length(from, w) / Gen.radius_of(s))
-		seen.append([s, way, Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)))])
+			return INF if w.is_empty() else _length(from, w) / Gen.radius_of(s))
+		ways.sort()
+		seen.append([s, ways, Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)))])
 	if seen.size() < 2:
 		return out
 	seen.sort_custom(func(a, b): return Gen.home_ore(a[0]) < Gen.home_ore(b[0]))
 	if Gen.home_ore(seen[-1][0]) > Gen.HOME_ORE * Gen.home_ore(seen[0][0]):
 		_add(out, "homes_ore", false, Vector3.ZERO, "HOMES NOT EQUAL: %s has %s, %s only %s." % [seen[-1][0].name, _ore_text(seen[-1][0]), seen[0][0].name, _ore_text(seen[0][0])])
-	seen.sort_custom(func(a, b): return a[1] < b[1])
-	var near: Array = seen[0]
-	var far: Array = seen[-1]
-	if float(far[1]) - float(near[1]) > HOME_WAY:
-		_add(out, "homes_way", false, Vector3.ZERO, "HOMES NOT EQUAL: from %s the way out is %s, from %s %s." % [far[0].name, _far_text(far), near[0].name, _far_text(near)])
+	for k in 3:
+		var some: Array = seen.filter(func(h): return h[1].size() > k).map(func(h): return [h[0], h[1][k]])
+		if some.size() < 2:
+			break
+		some.sort_custom(func(a, b): return a[1] < b[1])
+		var near: Array = some[0]
+		var far: Array = some[-1]
+		if float(far[1]) - float(near[1]) > HOME_WAY:   # (two shut ones: INF - INF is no difference)
+			_add(out, "homes_way", false, Vector3.ZERO, "HOMES NOT EQUAL: from %s the way to the %s gate is %s, from %s %s." % [far[0].name, ["nearest", "second", "third"][k], _far_text(far), near[0].name, _far_text(near)])
+			break
 	seen.sort_custom(func(a, b): return a[2] < b[2])
 	if float(seen[-1][2]) - float(seen[0][2]) > HOME_COVER:
 		_add(out, "homes_cover", false, Vector3.ZERO, "HOMES NOT EQUAL: clouds and rock cover %d %% of %s but %d %% of %s." % [roundi(seen[-1][2] * 100.0), seen[-1][0].name, roundi(seen[0][2] * 100.0), seen[0][0].name])

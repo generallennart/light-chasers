@@ -79,7 +79,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": []}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
-	# a neutral system sits between the homes. 5 systems get one chord.
+	# a neutral system sits between the homes. 5 systems get one chord,
+	# between two neutral ones.
 	var lanes: Array = []
 	if recipe.has("lanes"):
 		lanes = (recipe.lanes as Array).map(func(l): return [int(l[0]), int(l[1])])
@@ -88,7 +89,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	else:
 		for i in n:
 			lanes.append([i, (i + 1) % n])
-		if n == 5:
+		# With 4 teams an end of it would be a home: one team with a gate more
+		# than the others, and a short way out they lack.
+		if n == 5 and teams < 4:
 			lanes.append([1, 3])
 	g["home_seed"] = int(recipe.get("home_seed", seed_value))
 	# Homes: as far apart in lane hops as possible.
@@ -219,34 +222,22 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if (DISC_TYPES.has(str(s.type)) or is_giant(str(s.type))) and s.links.size() >= 2 and s.get("homes", []).is_empty():
 			_spread_gates(s)
+	# Fair homes: gates in the same order and at the same angles in all of them.
+	var gate_angle := home_gate_angle(int(g.home_seed))
+	var homes_all: Array = g.systems.filter(func(s): return not s.homes.is_empty() and str(s.type) != "tangle")
+	for s in homes_all:
+		_order_gates(s, gate_angle < 0.0)
+	_even_gates(homes_all, signf(gate_angle))
 	for i in pins.size():
 		if pins[i].has("places"):
 			_place_gates(g.systems[i], pins[i].places)
 			_spread_gates(g.systems[i], PLACED_GATE_SEP)
+			if not g.systems[i].homes.is_empty() and not pins[i].places.get("gates", {}).is_empty():
+				_order_gates(g.systems[i], gate_angle < 0.0)
 	# Each gate of Tangled space has its own hollow, with void between them.
 	for s in g.systems:
 		if str(s.type) == "tangle" and s.links.size() >= 2:
 			_spread_gates(s, TANGLE_GATE_SEP)
-	var gate_angle := home_gate_angle(int(g.home_seed))
-	# Fair homes: every home counts its gates the same way round, starting
-	# after the widest empty stretch. Every home is turned so its first gate
-	# stands at the same angle from its Outpost, so now the second does too
-	# (before, one team had it 0.5 radii away and the other 3.8 the long way).
-	for s in g.systems:
-		if s.homes.is_empty() or s.links.size() < 2:
-			continue
-		var ang := func(to: int) -> float: return fposmod(atan2(s.jumps[to].z, s.jumps[to].x), TAU)
-		s.links.sort_custom(func(a, b): return ang.call(a) < ang.call(b))
-		var wide := 0
-		var most := -1.0
-		for k in s.links.size():
-			var room := fposmod(float(ang.call(s.links[k])) - float(ang.call(s.links[k - 1])), TAU)
-			if room > most:
-				most = room
-				wide = k
-		s.links = s.links.slice(wide) + s.links.slice(0, wide)
-		if gate_angle < 0.0:
-			s.links.reverse()   # the mirrored layout counts the other way
 	# Merchants (Exchanges): by the type's trader odds, never in a home. The
 	# lobby's old "merchants" count, when set, still picks exactly that many.
 	var merchants := int(settings.get("merchants", -1))
@@ -602,7 +593,7 @@ static func _pick_homes(n: int, lanes: Array, teams: int, separate: bool) -> Arr
 	var dist := _hops(n, lanes)
 	# Try every combination of distinct systems (n <= 5, teams <= 4: tiny).
 	var best: Array = []
-	var best_score := -1.0
+	var best_score := -INF
 	for combo in _combos(n, mini(teams, n)):
 		var mn := 99
 		var sum := 0
@@ -611,7 +602,8 @@ static func _pick_homes(n: int, lanes: Array, teams: int, separate: bool) -> Arr
 				if a < b:
 					mn = mini(mn, dist[a][b])
 					sum += dist[a][b]
-		var score := mn * 100.0 + sum
+		var gates: Array = combo.map(func(i): return lanes.filter(func(l): return i in [int(l[0]), int(l[1])]).size())
+		var score := mn * 100.0 + sum - 1000.0 * (int(gates.max()) - int(gates.min()))   # fair homes: as many gates each
 		if score > best_score:
 			best_score = score
 			best = combo
@@ -1705,6 +1697,68 @@ static func _lay_hand(s: Dictionary, shapes: Array, turn := 0.0) -> void:
 		s["lane"] = {"kind": str(shapes[0].kind), "shape": "hand", "rolled": rolled, "cover": region_coverage(s, 48, float(s.get("_home_io", -1.0)))}
 
 
+## Every home counts its gates the same way round, starting after the widest
+## empty stretch (a mirrored home the other way). It is turned so that the
+## first one stands at the same angle from its Outpost in every home.
+static func _order_gates(s: Dictionary, mirrored: bool) -> void:
+	if s.links.size() < 2:
+		return
+	var ang := func(to: int) -> float: return fposmod(atan2(s.jumps[to].z, s.jumps[to].x), TAU)
+	s.links.sort_custom(func(a, b): return ang.call(a) < ang.call(b))
+	var wide := 0
+	var most := -1.0
+	for k in s.links.size():
+		var room := fposmod(float(ang.call(s.links[k])) - float(ang.call(s.links[k - 1])), TAU)
+		if room > most:
+			most = room
+			wide = k
+	s.links = s.links.slice(wide) + s.links.slice(0, wide)
+	if mirrored:
+		s.links.reverse()
+
+
+## Fair homes (vision 23 Dec 2026): the ways to the nearest three gates differ
+## by at most 0.3 system radii between teams. So the gates every home has
+## stand at the same angles from each other in all of them: the middle of what
+## the galaxy map asks for, and each home turned to stay close to it. A gate
+## only some homes have (lanes drawn by hand) keeps its own bearing, clear of
+## the others; the check says when it is a short way out the others lack.
+const EXTRA_GATE := deg_to_rad(28.0)
+static func _even_gates(homes: Array, way_round: float) -> void:
+	if homes.size() < 2:
+		return
+	var shared := 99
+	for s in homes:
+		shared = mini(shared, s.links.size())
+	if shared < 1 or homes.all(func(s): return s.links.size() < 2):
+		return
+	var bearing := func(s: Dictionary, k: int) -> float: return atan2(s.jumps[s.links[k]].z, s.jumps[s.links[k]].x)
+	var at: Array = [0.0]
+	for k in range(1, shared):
+		var sum := 0.0
+		for s in homes:
+			sum += fposmod((float(bearing.call(s, k)) - float(bearing.call(s, 0))) * way_round, TAU)
+		at.append(sum / homes.size())
+	for s in homes:
+		var want: Array = at.duplicate()
+		for k in range(shared, s.links.size()):
+			var a := fposmod((float(bearing.call(s, k)) - float(bearing.call(s, 0))) * way_round, TAU)
+			for turn in 12:
+				if want.all(func(w): return absf(angle_difference(float(w), a)) > EXTRA_GATE * 0.99):
+					break
+				a += EXTRA_GATE
+			want.append(a)
+		var off := Vector2.ZERO   # how far the map would turn it, on average
+		for k in want.size():
+			off += Vector2.from_angle(float(bearing.call(s, k)) - float(want[k]) * way_round)
+		var first := off.angle() if off.length() > 0.01 else float(bearing.call(s, 0))
+		for k in want.size():
+			var j: Vector3 = s.jumps[s.links[k]]
+			var flat := Vector2(j.x, j.z).length()
+			var a := first + float(want[k]) * way_round
+			s.jumps[s.links[k]] = Vector3(cos(a) * flat, j.y, sin(a) * flat)
+
+
 ## Hand-placed things (recipe systems[i].places), positions as [x, z] in
 ## system radii, seen from above:
 ##   gates {neighbour id: angle}   worlds {index: [x, z, size]} (1 = as rolled)
@@ -1969,10 +2023,10 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 const HOME_COVER_BUILT := 0.385   # enough before the fill, which adds up to ~0.1, in a small home sometimes nothing
 
 
-## How good a built home region is: enough cover, then a way out that is easy to follow.
+## How good a built home region is: enough cover, then a way out that is easy to follow, and as long as the others' to every gate.
 static func _home_rank(built: Dictionary) -> float:
 	var enough := minf(float(built.info.get("cover", 0.0)), HOME_COVER_BUILT)
-	return enough - (0.03 if int(built.info.get("turns", 0)) > HOME_CORNERS + 2 else 0.0)
+	return enough - (0.03 if int(built.info.get("turns", 0)) > HOME_CORNERS + 2 else 0.0) - (0.03 if float(built.info.get("apart", 0.0)) > HOME_WAYS_APART else 0.0)
 
 
 static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tries := 180, strict := true) -> Dictionary:
@@ -2088,6 +2142,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		var covs: Array = []
 		var dets: Array = []
 		var turns := 0
+		var apart := 0.0
 		var ok := true
 		for hset in sets:
 			var gates: Array = (hset.gates as Array).map(func(v): return (v as Vector3) * R)
@@ -2160,9 +2215,12 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			if score >= 0.0:
 				passed += 1
 				score = -1.0 if turns >= 98 else maxf(-0.005, -0.0005 * maxi(0, turns - HOME_CORNERS))
+				apart = _ways_apart(s, sets, lanes, before, hz)
+				if apart > HOME_WAYS_APART:
+					score -= 0.02
 		if score > best_score:
 			best_score = score
-			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "turns": turns, "lo": lo / R}}
+			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "turns": turns, "apart": apart, "lo": lo / R}}
 		if passed > 0:
 			since += 1
 		# 8 turns and more fail the check: look on longer than for a mere 6 or 7
@@ -3337,6 +3395,55 @@ static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given :
 	return 9.0 if w == INF or wo == INF else (w - wo) / R
 
 
+## The open ways from the Outpost to each of the home's gates, system radii
+## (INF: shut). s and small as in _home_corners.
+static func _home_ways(s: Dictionary, gates: Array, lo_f: float, turn: float, small := 1.0) -> Array:
+	var un := Basis(Vector3.UP, turn)
+	var t := s.duplicate()
+	t.features = s.features.filter(func(f): return f.get("region", "") == "lane" or BeltField.is_wall(f)).map(func(f):
+		var c: Dictionary = f.duplicate()
+		if c.has("pos"):
+			c.pos = un * (f.pos as Vector3)
+		return c)
+	var free := route_free(t, true, lo_f, 1500.0 * small)
+	var from := un * Vector3(outpost_r(s), 0, 0)
+	return gates.map(func(g):
+		var goal := un * (g as Vector3)
+		goal.y = 0.0
+		var at := from
+		var sum := 0.0
+		for p in clear_way(t, from, goal, free):
+			sum += at.distance_to(p)
+			at = p
+		return sum / radius_of(s) if sum > 0.0 else INF)
+
+
+static func _same_ways(a: Array, b: Array) -> bool:
+	for k in a.size():
+		if absf(float(a[k]) - float(b[k])) > 0.05:   # (two shut ones: no difference)
+			return false
+	return true
+
+
+## The most any gate's way differs between the homes that have such a gate.
+## The check allows 0.3 (SystemCheck.HOME_WAY); the fill may add a little.
+const HOME_WAYS_APART := 0.2
+static func _ways_apart(s: Dictionary, sets: Array, lanes: Dictionary, before: Array, hz: float) -> float:
+	var R := radius_of(s)
+	var all: Array = []
+	for hset in sets:
+		s.features = before + (lanes[str(hset.name)] as Array)
+		var gates: Array = (hset.gates as Array).map(func(v): return (v as Vector3) * R)
+		all.append(_home_ways(s, gates, maxf(float(hset.get("lo", hz / R)), float(hset.io) * 0.6), float(hset.get("turn", 0.0)), R / float(hset.get("R", R))))
+	s.features = before
+	var most := 0.0
+	for k in 3:
+		var one: Array = all.filter(func(w): return w.size() > k).map(func(w): return w[k])
+		if one.size() >= 2 and float(one.max()) > float(one.min()):
+			most = maxf(most, float(one.max()) - float(one.min()))
+	return most
+
+
 ## A home's own top-up (vision: every home >= 40 %). The shared copy keeps
 ## clear of EVERY home's gates, which leaves gaps where only other teams
 ## have a gate; each home fills its own gaps, but only with clouds that keep
@@ -3463,6 +3570,7 @@ static func _home_fill(s: Dictionary, rng: RandomNumberGenerator, gates: Array, 
 	var d0 := _home_detour(s, gates, Basis()) if is_nan(d_ref) else d_ref
 	var way_lo := maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / R
 	var turns := maxi(HOME_CORNERS, _home_corners(s, gates, way_lo, float(s.get("_turn", 0.0))))   # the fill never makes the way more winding
+	var ways := _home_ways(s, gates, way_lo, float(s.get("_turn", 0.0)))   # nor any gate's way longer
 	var frng := RandomNumberGenerator.new()
 	frng.seed = hash([rng.seed, int(s.seed), "home_fill", tol])
 	var G := 48
@@ -3503,7 +3611,8 @@ static func _home_fill(s: Dictionary, rng: RandomNumberGenerator, gates: Array, 
 		for cand in cands.slice(0, 12):
 			s.features.append(cand[1])
 			var all_lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
-			if _routes_clear(all_lane, gates, hubs, R, lo) and absf(_home_detour(s, gates, Basis()) - d0) <= tol and _home_corners(s, gates, way_lo, float(s.get("_turn", 0.0))) <= turns:
+			if _routes_clear(all_lane, gates, hubs, R, lo) and absf(_home_detour(s, gates, Basis()) - d0) <= tol and _home_corners(s, gates, way_lo, float(s.get("_turn", 0.0))) <= turns \
+					and _same_ways(ways, _home_ways(s, gates, way_lo, float(s.get("_turn", 0.0)))):
 				var c := region_coverage(s, 48, float(s.get("_home_io", -1.0)))
 				if c > cov + 0.005:
 					cov = c
