@@ -139,6 +139,7 @@ func _run() -> void:
 	y.category = "Boarding"
 	y.selected = "Siege Barge"
 	await _snap("1-yard")
+	_ok(not c._globe.visible or not Clarity.modal_rect.intersects(c._globe.get_global_rect()), "the yard panel cuts no globe in half")
 	_ok(mb.refusal() == "", "docked and calm: no refusal (%s)" % mb.refusal())
 	await _click(y.global_position + Vector2(y.W - 282 + 90, 26))
 	await _frames(4)
