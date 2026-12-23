@@ -2394,7 +2394,13 @@ func run_core_hide_test() -> void:
 	_core_home(t, b)
 	galaxy.place(own, galaxy.ship_system(b), b.global_position + Vector3(0, 0, b.radius + own.radius + 100.0))
 	await get_tree().create_timer(1.0).timeout
-	var before := var_to_str(_state(0).cores[t])
+	# The Outpost itself drifts by millimetres: compare its place to the metre.
+	var told := func() -> String:
+		var e: Dictionary = _state(0).cores[t].duplicate()
+		var off: float = (e.pos as Vector3).distance_to(vault_world(b))
+		e.pos = "at the vault" if off < 1.0 else str(e.pos)
+		return var_to_str(e)
+	var before: String = told.call()
 	if _state(0).cores[t].state != "vault":
 		return fail.call("enemies are told what is in the vault: %s" % before)
 	var hold := func(team: int, secs: float) -> void:   # USE held at the vault
@@ -2414,8 +2420,8 @@ func run_core_hide_test() -> void:
 		await get_tree().physics_frame
 		if c.state != "carried":
 			return fail.call("the Core snapped back into the vault it came from (%s)" % c.state)
-		if var_to_str(_state(0).cores[t]) != before:
-			return fail.call("a take-out tells the enemy: %s, was %s" % [var_to_str(_state(0).cores[t]), before])
+		if told.call() != before:
+			return fail.call("a take-out tells the enemy: %s, was %s" % [told.call(), before])
 	if cores_for(t)[t].state != "carried" or reveal_pos.has(t):
 		return fail.call("after the take-out the owners must see the carrier, nobody else")
 	hold.call(0, 6.0)   # a boarder finds the vault empty
