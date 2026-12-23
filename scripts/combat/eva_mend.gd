@@ -103,9 +103,9 @@ static func step(arena: Node, e: Dictionary, delta: float, peer := 0) -> bool:
 		# Skill adds to the three times, it does not multiply it.
 		var c: Dictionary = arena.crew.get(peer, {})
 		var had: float = s.hp[job.part]
-		s.heal_module(job.part, Defs.REPAIR_RATE * (Defs.OUTSIDE_MEND - 1.0 + Skill.rate(c, "fix")) * delta * Hulk.mend_rate(s, int(e.team)), int(e.team))
-		if s.hp[job.part] > had:
-			Skill.earn(arena, peer, "fix", delta * Skill.PER_SEC)
+		var full: float = Defs.REPAIR_RATE * (Defs.OUTSIDE_MEND - 1.0 + Skill.rate(c, "fix")) * delta * Hulk.mend_rate(s, int(e.team))
+		s.heal_module(job.part, full, int(e.team))
+		Skill.earn_mend(arena, peer, s, job.part, had, full, delta)
 	return true
 
 

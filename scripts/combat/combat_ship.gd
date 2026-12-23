@@ -127,6 +127,12 @@ var doors: Dictionary = {}
 ## Drawn with a bolt exactly while it holds. Synced inside door_bytes (+3).
 var locked_doors: Dictionary = {}
 ## Damage boarders did to shut doors {Vector4i: [percent, being broken now]}.
+## Host (Skill): parts a Zoltan stands at {part: share of energy they use},
+## tiles a Lanius takes the air of, and health lost to standing hazards.
+var thrift: Dictionary = {}
+var air_eaters: Dictionary = {}
+var worn: Dictionary = {}
+var wearing := false   # what hurts right now is the system itself
 var door_work: Dictionary = {}   # the second value is how fast (Skill), or false
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
@@ -1345,7 +1351,7 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 			boost_t[i] = float(boost_t[i]) - delta
 			# One battery segment per full burst.
 			if i < store_max.size() and store_max[i] > 0.0:
-				store[i] = maxf(0.0, store[i] - delta / float(d.burst))
+				store[i] = maxf(0.0, store[i] - delta / float(d.burst) * float(thrift.get(i, 1.0)))
 			if boost_t[i] <= 0.0:
 				boost_cd[i] = float(d.recharge)
 	var rest := 0.0
@@ -2176,6 +2182,8 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	var overkill := maxf(0.0, amount - hp[i])
 	if v <= 0.0 and has_meta("tutorial_safe") and Defs.family(types[i]) in ["reactor", "helm", "bridge", "command"]:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
+	if wearing:
+		worn[i] = float(worn.get(i, 0.0)) + hp[i] - v
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})

@@ -411,7 +411,7 @@ func _collect() -> void:
 		var foe: bool = c.team != me.get("team", -1)
 		if foreign and foe:
 			continue   # aboard an enemy ship you see your own people only
-		var e := {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": p == me_id, "hp": clampf(float(c.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
+		var e := {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": p == me_id, "hp": clampf(float(c.get("hp", Skill.top_hp(c))) / Skill.top_hp(c), 0.0, 1.0),
 			"where": "", "tile": null, "job": "", "kind": "", "bot": false, "foe": foe, "seat": "", "carry": int(c.get("carry", 0))}
 		if seated and not afoot:
 			e.seat = c.seat

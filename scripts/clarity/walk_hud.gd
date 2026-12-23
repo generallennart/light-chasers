@@ -150,7 +150,7 @@ func _draw() -> void:
 	y += 26.0
 	var stack := x + 190.0 + 168.0 > limit
 	var hp: float = info.get("hp", 100.0)
-	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
+	_bar(Vector2(x, y), "HEALTH", hp / Skill.top_hp(controller.my()), Color("8ccbff"), hp < Skill.top_hp(controller.my()) * 0.35)
 	# Not beside the title: after the last bar on its row, never on the AIR
 	# label (tutorial review: "FAIRelp").
 	if not help_here and not bar_up:
