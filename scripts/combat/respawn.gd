@@ -379,7 +379,7 @@ static func station_state(arena: Node, s: Node) -> Dictionary:
 
 static func _name(arena: Node, id: int) -> String:
 	var s = arena.ships.get(id)
-	return s.display_name().to_upper() if s != null else "SHIP"
+	return str(s.design_name).to_upper() if s != null else "SHIP"
 
 
 ## Seconds until the base's staff have its medbay working again, else -1.
@@ -450,7 +450,7 @@ static func row(arena: Node, peer: int, o: Dictionary) -> Array:
 	var s = arena.ships[o.id]
 	var word := ""
 	match str(o.st):
-		"ready": word = "now"
+		"ready": word = "ready now"
 		"cool": word = "%d s" % _secs(o.eta)
 		"queue": word = "in a fight  ·  %s in line  ·  %s%d s" % [nth(int(o.n)), "about " if int(o.n) > 1 else "", _secs(o.eta)]
 		"closed": word = "in a fight, you were not aboard"

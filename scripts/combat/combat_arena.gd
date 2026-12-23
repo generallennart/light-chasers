@@ -282,6 +282,10 @@ func _ready() -> void:
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
 		add_child(bc)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--respawn-shots=")):
+		var rs: Node = load("res://scripts/dev/respawn_shots.gd").new()
+		rs.arena = self
+		add_child(rs)
 	if DEV_FIGHT_TRACE:
 		var ft: Node = load("res://scripts/dev/fight_trace.gd").new()
 		ft.arena = self

@@ -2346,7 +2346,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		if s.alive and s.team == me.get("team", -1):
 			team_ships.append(s)
 	# Crewed team ships first, bases last: the fight is where people are.
+	# The ship you wait for leads: that is the fight you were in.
+	var last := int(me.get("last_ship", 0))
 	team_ships.sort_custom(func(a, b):
+		if (a.ship_id == last) != (b.ship_id == last):
+			return a.ship_id == last
 		var ba := int(a.design.get("base", false))
 		var bb := int(b.design.get("base", false))
 		return ba < bb or (ba == bb and a.ship_id < b.ship_id))
