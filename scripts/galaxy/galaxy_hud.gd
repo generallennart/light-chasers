@@ -477,14 +477,14 @@ var map_only: Array = []      # [screen size, system(, where YOU are)]: only thi
 
 ## Labels wait until every marker of the map is drawn (and known as taken),
 ## then take their places: a name never lies on a marker either.
-func _ml(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
-	_ml_q.append([anchor, off, t, size, col, must])
+func _ml(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, low := false) -> void:
+	_ml_q.append([anchor, off, t, size, col, must, low])
 
 
 ## A gate's name goes first: it is where you steer, so it keeps the place by
 ## its ring and every other name steps round it (vision, 23 Dec).
 func _ml_gate(anchor: Vector2, off: float, t: String, size: int, col: Color) -> void:
-	_ml_q.insert(_ml_first, [anchor, off, t, size, col, true])
+	_ml_q.insert(_ml_first, [anchor, off, t, size, col, true, false])
 	_ml_first += 1
 
 
@@ -493,13 +493,13 @@ func _ml_flush() -> void:
 		# A gate's name may cross a belt (it stays by its ring), and a region's
 		# own word lies on it (off < 0); every other name keeps off.
 		var e: Array = _ml_q[k]
-		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0)
+		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0, e[6])
 	_ml_q.clear()
 	_ml_first = 0
 
 
-func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false) -> void:
-	var c := _ml_spot(anchor, off, t, size, must, off_belt)
+func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false, low := false) -> void:
+	var c := _ml_spot(anchor, off, t, size, must, off_belt, low)
 	if c != Vector2.INF:
 		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0])
 		_text_l(c, t, size, col)
@@ -524,9 +524,11 @@ func _on_belt(r: Rect2) -> float:
 ## Where a map word goes (and takes its room): the first free place round its
 ## anchor and inside the map, else INF, or for a `must` word a step farther
 ## out, then the place that covers least.
-func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false) -> Vector2:
+func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false, low := false) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var cands: Array = []
+	# low: a ring's word goes under it first, where it reads as the ring's own
+	# (beside it PLASMA STORM lay on a nebula, under that one's name).
+	var cands: Array = [anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0)] if low else []
 	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
 		var o: float = off + far
 		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
@@ -1559,7 +1561,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			name = PhenomenaArt.belt_name(f)
 		if not seen.has(name):
 			seen[name] = true
-			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9))
+			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9), true, true)
 	# Wormholes, when open.
 	var ws: Array = galaxy.data.get("wormholes", [])
 	for w in ws:

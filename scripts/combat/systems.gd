@@ -681,7 +681,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	# A small rock in the beam's way (forgiving 8 m beam).
 	for k in arena.rocks.size():
 		var rk: Array = arena.rocks[k]
-		if rk[1] > Defs.TRACTOR_ROCK_MAX or not rock_in_system(arena, k, s):
+		if rk[1] > Defs.TRACTOR_ROCK_MAX or rk[1] <= arena.ROCK_GONE or not rock_in_system(arena, k, s):
 			continue
 		var t: float = (rk[0] - muzzle).dot(dir)
 		if t < 0.0 or t > w.range:
