@@ -62,5 +62,6 @@ static func read(list: Array) -> Dictionary:
 				e += 1
 			elif list[j][0] == "prism":
 				prisms.append(j)
+		prisms.sort()   # the last one put down is the one that adds nothing
 		arrays.append({"muzzle": i, "chain": chain, "back": back, "e": e, "p": mini(prisms.size(), e), "idle": prisms.slice(e) if e > 0 else []})
 	return {"arrays": arrays, "loose": at.values().filter(func(j): return not used.has(j))}
