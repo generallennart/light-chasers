@@ -603,6 +603,7 @@ func step(delta: float) -> void:
 	clock = arena._time
 	_step_cores(delta)
 	_step_reveals()
+	_step_looks()
 	_step_repairs(delta)
 	_step_bot_spares()
 	if winner == -2:
@@ -1304,7 +1305,7 @@ func _bot_decide(s: Node) -> Dictionary:
 	# A team ready to raid goes for the enemy home, not for every pirate it
 	# senses; NPC haulers are never prey for team bots.
 	var raid_mode: bool = clock >= float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0 \
-			and _armed(s) and _raid_ready(t, st_prev(s))
+			and _armed(s) and (_raid_ready(t, st_prev(s)) or not _beaten(t).is_empty())
 	for id in galaxy.contacts.get(t, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.ship_system(e) != here_sys:
@@ -1327,12 +1328,14 @@ func _bot_decide(s: Node) -> Dictionary:
 			return goal
 	# Raid together: armed ships go once the team has a group of them
 	# (one ship at a time only feeds the enemy's base guns).
-	if clock >= raid_at and _armed(s) and _raid_ready(t, st_prev(s)):
+	if clock >= raid_at and _armed(s) and (_raid_ready(t, st_prev(s)) or not _beaten(t).is_empty()):
 		var best = null
 		var best_hops := 99
 		var here: int = galaxy.ship_system(s)
+		var ready := _raid_ready(t, st_prev(s))
+		var beaten := _beaten(t)
 		for ot in teams:
-			if ot == t or out.has(ot):
+			if ot == t or out.has(ot) or not (ready or ot in beaten):
 				continue
 			var b := home_base(ot)
 			if b == null:
@@ -1345,9 +1348,74 @@ func _bot_decide(s: Node) -> Dictionary:
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
 	if home:
+		var trip := _patrol(s, home)
+		if not trip.is_empty():
+			return trip
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
 		return {"goal": "guard", "dest": galaxy.inside(galaxy.ship_system(home), home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0), "sys": galaxy.ship_system(home)}
 	return {"goal": "idle", "dest": s.global_position, "sys": galaxy.ship_system(s)}
+
+
+## Between guarding and raiding (vision 23 Dec): a team too small to raid sat at
+## home for half an hour. From minute 8 (knob "bot_patrol_minute") one armed ship
+## in three stays, the others go out together: the field their miners work, then
+## the places people go in the system half way to the enemy. Both teams keep the
+## same clock, so that is where they meet. Every fourth trip is a look at the
+## enemy's Outpost from outside its guns: only that tells a team that the enemy
+## has no armed ship left (_beaten). An enemy near home calls them back.
+const PATROL_MINUTE := 8.0
+const PATROL_LEG := 240.0        # s per place
+const PATROL_BACK := 6000.0      # m from the Outpost
+const PATROL_LOOK := 2400.0      # m from the enemy's Outpost at most (closer where
+                                 # weather cuts sensors, never within its guns)
+
+func _patrol(s: Node, home: Node) -> Dictionary:
+	if clock < float(Net.settings.get("bot_patrol_minute", PATROL_MINUTE)) * 60.0 or not _armed(s):
+		return {}
+	for id in galaxy.contacts.get(s.team, []):
+		var e = arena.ships.get(id)
+		if e and e.alive and e.team < teams and e.team != s.team and arena.same_system(e, home) \
+				and e.global_position.distance_to(home.global_position) < PATROL_BACK:
+			return {}
+	var fleet: Array = arena.ships.keys().filter(func(id): return arena.ships[id].alive and arena.ships[id].team == s.team \
+			and not is_base(arena.ships[id]) and not spares.has(id) and _armed(arena.ships[id]) and _bot_flies(arena.ships[id]))
+	fleet.sort()
+	if fleet.find(s.ship_id) < maxi(1, ceili(fleet.size() / 3.0)):
+		return {}
+	var leg := int(clock / PATROL_LEG)
+	var beside := Vector3(160, 0, 0).rotated(Vector3.UP, float(s.ship_id) * 1.7)
+	if leg % 4 == 0 and arena.economy:
+		for id in arena.ships:
+			var m = arena.ships[id]
+			if m.alive and m.team == s.team and FarmBot.wants(m, arena.economy) and m.global_position.distance_to(home.global_position) > 1000.0:
+				return {"goal": "patrol", "dest": m.global_position + beside, "sys": galaxy.ship_system(m)}
+	var way: Array = []
+	var them: Node = null
+	for ot in teams:
+		var b := home_base(ot) if ot != s.team and not out.has(ot) else null
+		if b:
+			var r: Array = galaxy.route(galaxy.ship_system(home), galaxy.ship_system(b))
+			if not r.is_empty() and (way.is_empty() or r.size() < way.size()):
+				way = r
+				them = b
+	if way.is_empty():
+		return {}
+	if leg % 4 == 3:
+		var off: Vector3 = s.global_position - them.global_position if arena.same_system(s, them) else Vector3.FORWARD
+		off.y = 0.0
+		var there: int = galaxy.ship_system(them)
+		var sight: float = Galaxy.SENSOR_RANGE
+		if galaxy.phenomena:
+			sight = minf(sight * galaxy.phenomena.sensor_mult(them.global_position, there), galaxy.phenomena.sight_limit(them.global_position, there))
+		if arena.same_system(s, them):
+			sight = minf(sight, galaxy.sensor_range(s))
+		var far := clampf(sight * 0.8, them.radius + HOME_GUNS + 200.0, PATROL_LOOK)
+		return {"goal": "look", "dest": them.global_position + off.normalized() * far + beside, "sys": galaxy.ship_system(them)}
+	var mid: int = way[(way.size() - 1) / 2] if way.size() > 1 else galaxy.ship_system(home)
+	var places := bot_places(mid)
+	if places.is_empty():
+		return {}
+	return {"goal": "patrol", "dest": galaxy.inside(mid, places[leg % places.size()] + beside), "sys": mid}
 
 
 const HUNT_RANGE := 3000.0
@@ -1457,6 +1525,44 @@ func _armed_value(t: int) -> float:
 				w *= 0.5
 			v += w
 	return v
+
+
+## Finish it (vision 23 Dec): an enemy with no armed ship left is raided by any
+## armed ship. A bot team knows that only as players would: its sensors had the
+## enemy's Outpost in sight for BEATEN_LOOK seconds and met no armed ship of
+## that team, and the look is not older than BEATEN_OLD.
+const BEATEN_LOOK := 20.0
+const BEATEN_OLD := 300.0
+var _looks: Dictionary = {}   # team -> {enemy team: [seconds looked, clock of the last look]}
+var _looks_at := 0.0
+
+func _step_looks() -> void:
+	if clock - _looks_at < 1.0:
+		return
+	var dt := minf(clock - _looks_at, 2.0)
+	_looks_at = clock
+	for t in teams:
+		var mine: Dictionary = _looks.get_or_add(t, {})
+		var base_seen := {}
+		var armed_seen := {}
+		for id in galaxy.contacts.get(t, []):
+			var e = arena.ships.get(id)
+			if e == null or not e.alive or e.team == t or e.team >= teams:
+				continue
+			if is_base(e):
+				base_seen[e.team] = true
+			elif _armed(e) and not spares.has(id):
+				armed_seen[e.team] = true
+		for ot in base_seen:
+			var l: Array = mine.get(ot, [0.0, clock])
+			mine[ot] = [(l[0] if clock - l[1] < BEATEN_OLD else 0.0) + dt, clock]
+		for ot in armed_seen:
+			mine.erase(ot)
+
+
+func _beaten(t: int) -> Array:
+	var mine: Dictionary = _looks.get(t, {})
+	return mine.keys().filter(func(ot): return mine[ot][0] >= BEATEN_LOOK and clock - mine[ot][1] < BEATEN_OLD and not out.has(ot))
 
 
 func st_prev(s: Node) -> String:
@@ -2731,6 +2837,58 @@ func run_bots_rebuild_test() -> void:
 	print("bots rebuild: nothing armed ordered in 120 s, it says '%s', store %s" % [econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
 	print("BOTS REBUILD TEST FAILED")
 	get_tree().quit(1)
+
+
+# --- Test: --bots-finish-test: a team with no armed ship left gets raided ------------
+# Two Needles are far below the raid line: one stays home, one goes to look. Once it has seen the enemy's Outpost
+# with no armed ship about it must raid; an armed ship in sight ends that.
+
+func run_bots_finish_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	Net.settings["bot_raid_minute"] = 0.0
+	Net.settings["bot_patrol_minute"] = 0.0
+	await get_tree().create_timer(2.0).timeout
+	arena._time = PATROL_LEG * 3.0 + 1.0   # the trip that looks at the enemy's home
+	await get_tree().create_timer(0.2).timeout
+	var b := home_base(1)
+	var sys: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o):
+			o.queue_free()
+			arena.ships.erase(id)
+	if arena.economy:
+		arena.economy.prints.clear()
+	var fail := func(why: String):
+		print("BOTS FINISH TEST FAILED: ", why)
+		get_tree().quit(1)
+	arena.spawn_ship_at(0, "Needle", DesignLib.get_design("Needle"), home_base(0).global_position + Vector3(0, 0, 400), 0.0, galaxy.ship_system(home_base(0)))
+	var n = arena.ships[arena.spawn_ship_at(0, "Needle", DesignLib.get_design("Needle"), b.global_position + Vector3(0, 0, 2500), 0.0, sys)]
+	if _raid_ready(0, ""):
+		fail.call("two Needles are over the raid line by themselves: the test proves nothing")
+		return
+	var t0 := clock
+	while clock - t0 < 60.0 and st_prev(n) != "raid":
+		await get_tree().physics_frame
+		if not n.alive:
+			break
+	if st_prev(n) != "raid":
+		fail.call("60 s in sight of an unarmed enemy and the Needle's goal is '%s' (looks %s, contacts %s, %d m from the Outpost)" % [st_prev(n), _looks, galaxy.contacts.get(0, []), n.global_position.distance_to(b.global_position)])
+		return
+	print("bots finish: raids after %.0f s of looking" % (clock - t0))
+	if clock - t0 < BEATEN_LOOK - 2.0:
+		fail.call("it raided before it had looked")
+		return
+	arena.spawn_ship_at(1, "Needle", DesignLib.get_design("Needle"), n.global_position + Vector3(400, 0, 0), 0.0, sys)
+	t0 = clock
+	while clock - t0 < 10.0 and not _beaten(0).is_empty():
+		await get_tree().physics_frame
+	if not _beaten(0).is_empty():
+		fail.call("an armed enemy in sight and it still counts as beaten")
+		return
+	print("BOTS FINISH TEST PASSED")
+	get_tree().quit(0)
 
 
 func _least_gap(ids: Array) -> float:
