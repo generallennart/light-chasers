@@ -75,11 +75,12 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
 
-      - name: Ear guard (you hear from where you look: pilot, after a jump, gun, on foot, spacewalk, death) (xvfb)
+      - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 320x180 -- --offline --galaxy --seed=5 --systems=3 --pirates=0 --no-bot-teams --ear-check | tee /tmp/ear.log
           grep -q "EAR CHECK PASS" /tmp/ear.log
+
       - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
