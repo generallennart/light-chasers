@@ -17,6 +17,9 @@ const WHITE := Color(0.90, 0.96, 1.0)
 
 static var DEV_STATE := _dev_state()
 
+## The waiting figures' row, 5 STEP wide. RoomArt moves it in narrow rooms:
+## always upright on the screen's floor (head to the bow) and off the symbol.
+var line: Node3D
 var _arch: Node3D
 var _body: MeshInstance3D
 var _marks: Array[Node3D] = []
@@ -76,11 +79,13 @@ static func make(paint: Color) -> RespawnBed:
 	var plate := StandardMaterial3D.new()
 	plate.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	plate.albedo_color = Color(0.075, 0.085, 0.10)
+	r.line = Node3D.new()
+	r.line.position = Vector3(0, 0, 0.76)
+	r.add_child(r.line)
 	for k in MARKS:
-		var x := 0.62 - k * STEP
 		var n := Node3D.new()
-		n.position = Vector3(x, 0.045, 0.76)   # over the painted room symbol
-		r.add_child(n)
+		n.position = Vector3(((MARKS - 1) * 0.5 - k) * STEP, 0.045, 0)   # over the painted room symbol
+		r.line.add_child(n)
 		_slab(n, Vector3(0, 0.01, 0), Vector3(STEP + 0.005, 0.02, 0.56), plate)
 		var q := RoomModels.make("queue_mark", paint, WHITE)
 		q.position.y = 0.022

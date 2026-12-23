@@ -1628,6 +1628,11 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				rb.set_meta("solid", true)
 				b.root.add_child(rb)
 				b["respawn_bed"] = rb
+				if mini(w, h) == 3:
+					# 1x2 room: the symbol fills the middle, the line lies in
+					# the clear floor past it, on the side away from the station.
+					var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
+					rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
 				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue

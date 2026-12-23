@@ -377,6 +377,7 @@ func control_link_range(kind: String) -> int:
 # --- Visuals ------------------------------------------------------------------
 
 var _win: Node3D = null
+var _far_hull: FarHull = null   # solid plating at range on Low and Medium
 ## The clone tank on the hull of a ship designed without a medbay.
 var _tank: Node3D = null
 var _rs := {}
@@ -402,7 +403,12 @@ func respawn_state() -> Dictionary:
 	return _rs
 
 
+var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
+var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
+
+
 func _build_visuals() -> void:
+	_dressed_team = team
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
@@ -421,12 +427,16 @@ func _build_visuals() -> void:
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
 			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
-		_detail_range(part.root, part.body, Quality.detail_range())
+		if FarHull.fits(types[i]):
+			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
 		_meshes.append(node)
+
+	_far_hull = FarHull.make(self, Quality.detail_range())
+	add_child(_far_hull)
 
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
@@ -474,7 +484,7 @@ func _build_visuals() -> void:
 
 
 ## Graphics Medium/Low: a part's small extras (trim metal, skirts, lights,
-## barrel details) stop drawing beyond `reach` metres from the camera that
+## barrel details) stop drawing beyond `reach` metres (FarHull stands in for them) from the camera that
 ## looks (target cards zoom in, so they keep them). The body, its ink line
 ## and thruster plumes always draw.
 static func _detail_range(n: Node, body: Node, reach: float) -> void:
@@ -509,6 +519,10 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		var node: Node3D = _meshes[i]
 		node.visible = true
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	if _far_hull:
+		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
+	if _hulk:
+		_set_layers(_hulk, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 	if _tank:
@@ -533,6 +547,10 @@ func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
+	if _dressed_team != team:
+		for n in _meshes:
+			Art.reteam(n, _dressed_team, team)
+		_dressed_team = team
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
@@ -545,6 +563,10 @@ func set_view_team(my_team: int) -> void:
 ## One module's look: team colour, darker when damaged, a black crumpled
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
+	if _far_hull:
+		_far_hull.mark(i)
+	if _hulk:
+		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
 	var hull := Clarity.hull(team)
 	var base: Color = Defs.MODULES[types[i]].color
@@ -2347,6 +2369,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		for j in g:
 			var piece: Node3D = _meshes[j].duplicate()
 			piece.position = cell_pos(j) - centre
+			FarHull.keep_detail(piece)
 			chunk.add_child(piece)
 		chunk.vel = vel
 		chunk.spin = spin
@@ -2379,6 +2402,7 @@ func _shed_shard(i: int) -> void:
 	var piece: Node3D = _meshes[i].duplicate()
 	piece.transform = Transform3D.IDENTITY
 	piece.scale = Vector3.ONE * 0.8
+	FarHull.keep_detail(piece)
 	shard.add_child(piece)
 	var out_dir: Vector3 = (global_basis * cell_pos(i)).normalized() if cell_pos(i).length() > 0.1 else global_basis.y
 	shard.vel = velocity + (out_dir + Vector3(randf_range(-0.4, 0.4), randf_range(-0.2, 0.6), randf_range(-0.4, 0.4))).normalized() * randf_range(5.0, 9.0)
