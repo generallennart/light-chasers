@@ -68,11 +68,13 @@ func _process(delta: float) -> void:
 ## detonate") sits where every other ship has its weapons (vision 19 Dec).
 var shows := false
 var head_now := ""   # guard: the line over the bar
+var note_rect := Rect2()   # guard: the plate of the line under it
 
 
 func _draw() -> void:
 	shows = false
 	head_now = ""
+	note_rect = Rect2()
 	var ship := _ship()
 	if ship == null:
 		return
@@ -228,10 +230,7 @@ func _draw() -> void:
 		else:
 			head = "NOTHING LOADED AT THIS SEAT"
 	elif can_fire.is_empty() and not offs.is_empty():
-		var last := 0   # the volley is whole again when the last one is back
-		for gi in offs:
-			last = maxi(last, offs[gi])
-		head = off_head(seat, last, ShipSystems.off_cause(ship, offs.keys()[0]))
+		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
 		head = "OUT OF RANGE: %d m, reach %d m" % [roundi(t_dist), roundi(reach)]
 	if dazed > 0.0:
@@ -300,6 +299,8 @@ func _draw() -> void:
 			if st == seat:
 				draw_rect(r.grow(1.5), Color(1, 1, 1, 0.6), false, 1.0)
 			var broke: bool = Clarity.station_broken(ship, st)
+			if st == seat and out.begins_with("OFF "):
+				out = ""   # your own tiles say it
 			# Seat names only, the same at every size (who sits where is on
 			# the ship bar): "PILOT", "GUN 1"; a full bar and bright words = ready.
 			var nm: String = str(SEAT_NAMES.get(st, st.to_upper()))
@@ -331,6 +332,8 @@ func _draw() -> void:
 		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
 	elif note == "" and ship.offline_summary() != "":
 		note = ship.offline_note(seat)
+		if head.begins_with("OFF BY ") and note.begins_with("OFF ") and not note.contains(" need"):
+			note = ""   # the head has said it
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
 	if note.begins_with("OFF:") and note.contains(" need"):
@@ -348,15 +351,21 @@ func _draw() -> void:
 			nw = maxf(nw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
 		nw = minf(nw, room)
 		var nx := (W - nw) / 2.0
+		# On a dark plate like every other line: your own white hull edge ran
+		# through it at a gun (vision, 23 Dec).
+		var nh := _font.get_multiline_string_size(note, HORIZONTAL_ALIGNMENT_CENTER, nw + 1.0, 13, 2).y
+		note_rect = Rect2(nx - 7.0, 90.0 + note_dy - _font.get_ascent(13) - 2.0, nw + 14.0, nh + 4.0)
+		draw_rect(note_rect, Color(0.02, 0.03, 0.06, 0.82))
 		# Wraps to a second line instead of running into the next pane.
 		draw_multiline_string_outline(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, Color(1.0, 0.93, 0.6))
 		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74 + note_dy), Vector2(nw, 40)))
 
 
-static func off_head(seat: String, secs: int, by: String) -> String:
-	var who: String = "PILOT GUNS" if seat == "helm" else str(SEAT_NAMES.get(seat, seat.to_upper()))
-	return "%s OFF %d s · %s" % [who, secs, by]
+## The one line about it at a gun; the tiles say which gun and how long. The
+## same hit stood here four times (vision, 23 Dec).
+static func off_head(n: int, by: String) -> String:
+	return "OFF BY %s, back by %s" % [by, "itself" if n == 1 else "themselves"]
 
 
 static func stun_words(secs: float) -> String:

@@ -82,7 +82,7 @@ func _check(ctl: Node, me: Node, foe: Node, seat: String, pid: int) -> String:
 	if ShipSystems.stunned(me, seat):
 		if not head.begins_with("STUNNED "):
 			return "stunned, and the line reads '%s'" % head
-	elif seat != "control" and not head.begins_with("NO ") and (not head.contains(" OFF ") or head.contains("CHARGING") or head.contains("READY")):
+	elif seat != "control" and not head.begins_with("NO ") and (not head.begins_with("OFF BY EMP, back by ") or head.contains("CHARGING") or head.contains("READY")):
 		return "guns off, and the line reads '%s'" % head
 	# The target: signs and names apart from each other, all readable.
 	var marks := view_marks(ctl)
