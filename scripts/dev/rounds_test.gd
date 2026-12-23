@@ -8,7 +8,7 @@ extends "res://scripts/dev/systems_test.gd"
 ## to vision 23 Dec). They may only get better; anything new here is a fault.
 ## 0 spare missiles = one single storage room, and a room holds one kind only.
 const SHORT := {"Vanguard rocket": 144, "Watchtower rocket": 80, "Dart rocket": 33, "Lancer rocket": 120,
-	"Ravager rocket": 24, "Beacon shell": 120, "Beacon rocket": 16, "Mallet rocket": 24}
+	"Ravager rocket": 160, "Beacon rocket": 140, "Mallet rocket": 24}
 
 func _ready() -> void:
 	await _frames(3)

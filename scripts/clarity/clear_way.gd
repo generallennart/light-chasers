@@ -21,6 +21,7 @@ const OFF_WAY := 6.0               # s flying another way before it gives up
 const N := 128                     # grid cells across the play disc
 const BUILD_MS := 1.5              # ms of a frame spent on the grid (ready before it is needed)
 const COST_IN := 40.0              # a blocked cell costs this many free ones: only where no way round exists
+const COST_STAR := 60.0            # by the star or between a pair: only to get out of there
 const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where there is room
 ## Plate words: round what is ahead, or out of what you are in (a ring, a
 ## disc and a wind only slow a ship that is already inside).
@@ -275,8 +276,15 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		for x in N:
 			var c := Vector2i(x, z)
 			var rho := _at_cell(sy, c).length()
-			if rho > R * 1.08 or rho < lo:
-				_grid.set_point_solid(c)
+			if rho < lo:
+				# Never closed: a wide pair's homes lie inside this reach, and
+				# a ship walled in there got a straight line through the dust.
+				_grid.set_point_weight_scale(c, COST_STAR)
+				_mask[z * N + x] = 3
+			elif rho > R * 1.08:
+				_grid.set_point_weight_scale(c, COST_NEAR)
+				if _mask[z * N + x] == 1:
+					_grid.set_point_weight_scale(c, COST_IN)
 			elif _mask[z * N + x] == 1:
 				_grid.set_point_weight_scale(c, COST_IN)
 			else:
@@ -293,14 +301,7 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
 	var ca := _to_cell(sy, a)
 	var cb := _to_cell(sy, b)
-	# An end by the star or past the rim still counts as a place to be.
-	var sa := _grid.is_point_solid(ca)
-	var sb := _grid.is_point_solid(cb)
-	_grid.set_point_solid(ca, false)
-	_grid.set_point_solid(cb, false)
 	var ids := _grid.get_id_path(ca, cb, true)
-	_grid.set_point_solid(ca, sa)
-	_grid.set_point_solid(cb, sb)
 	var raw: Array = [a]
 	for k in range(1, ids.size() - 1):
 		raw.append(_at_cell(sy, ids[k]))
@@ -334,11 +335,15 @@ static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float
 static func _seg_clear(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float, wide: bool) -> bool:
 	var n := maxi(int(a.distance_to(b) / _cell(sy) * 4.0), 2)
 	var lead := true
+	var eb := _to_cell(sy, b)
 	for i in range(1, n + 1):
 		var q := a.lerp(b, float(i) / n)
 		var c := _to_cell(sy, q)
 		var m: int = _mask[c.y * N + c.x]
-		if _grid.is_point_solid(c):
+		if m == 3:
+			# By the star: only on the way out of there, or in to a goal there.
+			if (lead and q.length() >= a.length()) or (q.length() >= b.length() and _mask[eb.y * N + eb.x] == 3):
+				continue
 			return false
 		if m == 0 or (m == 2 and not wide):
 			lead = false
