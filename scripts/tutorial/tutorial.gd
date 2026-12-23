@@ -195,7 +195,7 @@ const COURSES := [
 		"blurb": "Take your own Core out of your vault, then theirs out of theirs, on foot.",
 		"done": "You can take a Core out by hand, yours or theirs. Next: GUNNERY.",
 		"acts": [{"id": "drill_vault", "title": "THE VAULT", "script": "res://scripts/tutorial/drill_vault.gd"}],
-		"length": "4 min",
+		"length": "3 min",
 		"sheet": {"sub": "taking a Core out by hand",
 			"cards": [
 				["WALK IN", "Docked at your Outpost, press {Y} and pick Walk into the Outpost.", "walk"],
