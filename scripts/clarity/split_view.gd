@@ -1204,10 +1204,23 @@ func _simple_marks(font: Font) -> void:
 				var spots: Array[Vector2] = [above, below]
 				if own.size.x > 0.0 and own.get_center().y < p.y:
 					spots = [below, above]
-				spots.append(p + Vector2(r + 12.0, 7.0))
-				spots.append(p + Vector2(-r - 12.0 - tw, 7.0))
 				var placed := false
-				for sp in spots:
+				# A wreck's name carries its clock and is long: where no side has
+				# room for all of it, the class word and "reactor" go.
+				var words: Array[String] = [tt]
+				if hot != "":
+					words.append("WRECK  %s  %d m%s" % [s.design.name, dist, hot.replace("reactor ", "")])
+				var tries: Array = []
+				for wd in words:
+					var ww := font.get_string_size(wd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + mw
+					for sp0 in spots:
+						tries.append([sp0, wd, ww])
+					tries.append([p + Vector2(r + 12.0, 7.0), wd, ww])
+					tries.append([p + Vector2(-r - 12.0 - ww, 7.0), wd, ww])
+				for tr in tries:
+					var sp: Vector2 = tr[0]
+					tt = tr[1]
+					tw = tr[2]
 					var sr := Rect2(sp - Vector2(6, 20), Vector2(tw + 12.0, 27))
 					if sr.position.x < 4.0 or sr.end.x > size.x - 4.0 or sr.position.y < 4.0 or sr.end.y > size.y - 4.0:
 						continue
