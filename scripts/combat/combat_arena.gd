@@ -1049,6 +1049,15 @@ func _guard_help_layout(fails: Array) -> void:
 
 func _guard_hud_audit(fails: Array) -> void:
 	_guard_help_layout(fails)
+	# The gunner's key row: one place, whatever the sight does, clear of the
+	# sight's own words (46 px under the middle) and of the weapon bar's.
+	var Sight := preload("res://scripts/clarity/gun_sight.gd")
+	for vs: Vector2 in AUDIT_SIZES:
+		var row: Vector2 = Sight.keys_at(vs, vs.y - 104.0)
+		if row.x != vs.x / 2.0 or row.y - 21.0 < vs.y / 2.0 + 46.0 or row.y + 9.0 > vs.y - 104.0 - 30.0 - 52.0:
+			fails.append("gunner's key row at %s in a %s window lies on other words" % [row, vs])
+	if not FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd").contains("_caps(font, keys_at(size, bar_y)"):
+		fails.append("the gunner's key row moves with the sight")
 	# Stunned on foot: no key is offered, one line says why.
 	var Walk = preload("res://scripts/clarity/walk_hud.gd")
 	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]

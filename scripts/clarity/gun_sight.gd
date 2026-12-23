@@ -98,6 +98,12 @@ func _draw() -> void:
 			why = b
 	Clarity.gun_bears = ok > 0
 	Clarity.gun_bears_frame = Engine.get_process_frames()
+	if _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
+		# Until you have fired once (or 20 s): what to do here. CLICK goes dim
+		# while no gun of yours can fire where it points.
+		var bar: Control = controller.get("_volley_bar")
+		var bar_y: float = bar.global_position.y if bar and bar.visible and bar.shows else INF
+		_caps(font, keys_at(size, bar_y), [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 else 0.35], ["HOLD RMB", "zoom", 1.0]], SIGHT)
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return
@@ -136,17 +142,6 @@ func _draw() -> void:
 		_cross(p, SIGHT)
 		if ok < alive:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
-		elif _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
-			# Until you have fired once (or 10 s): what to do here.
-			# Never on the target, its bracket or the declared tile (QA r10):
-			# the row takes the first free place under or over the sight.
-			var at := p + Vector2(0, 110.0)
-			for off: Vector2 in [Vector2(0, 110), Vector2(0, -96), Vector2(0, 170), Vector2(0, -156), Vector2(-260, 40), Vector2(260, 40), Vector2(350, 40), Vector2(-350, 40), Vector2(430, 40), Vector2(-430, 40), Vector2(0, -230), Vector2(0, 230), Vector2(350, 150), Vector2(-350, -130), Vector2(350, -130)]:
-				var rr := Rect2(p + off + Vector2(-170.0, -24.0), Vector2(340.0, 36.0))
-				if not Clarity.under_marks(rr) and not Clarity.under_hud(rr) and get_viewport_rect().grow(-8.0).encloses(rr):
-					at = p + off
-					break
-			_caps(font, at, [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RMB", "zoom"]], SIGHT)
 
 
 ## Which way the ship must turn so gun g faces dir (vision r3: the pilot is
@@ -177,6 +172,12 @@ func _x(p: Vector2, c: Color) -> void:
 		draw_line(p + Vector2(-10, 10), p + Vector2(10, -10), w[0], w[1])
 
 
+## The gunner's key row has one place (vision 23 Dec: it jumped around with the
+## sight): over the weapon bar, its head word and two lines of notes.
+static func keys_at(vs: Vector2, bar_y: float) -> Vector2:
+	return Vector2(vs.x / 2.0, minf(vs.y - 110.0, bar_y - 30.0 - 52.0) - 20.0)
+
+
 ## A key-cap row in the HUD's one voice ("[MOUSE] aim  [CLICK] fire"),
 ## centred on p's x with its baseline at p.y, on a dark backing.
 func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
@@ -193,16 +194,17 @@ func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
 	total -= 18.0
 	var x := p.x - total / 2.0
 	var back := Rect2(x - 8.0, p.y - fs - 7.0, total + 16.0, fs + 16.0)
-	draw_rect(back, Color(0, 0, 0, 0.55))
+	draw_rect(back, Color(0, 0, 0, 0.7))
 	# A HUD block like every key row: world labels keep off it (QA r15: the
 	# compass "W" was printed over "zoom").
 	Clarity.add_block(to_global_rect(back))
 	for k in items.size():
 		var r := Rect2(x, p.y - fs - 3.0, parts[k][0], fs + 8.0)
 		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85))
-		draw_rect(r, c, false, 1.5)
-		draw_string(font, Vector2(x + (parts[k][0] - font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, p.y), items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, c)
-		draw_string(font, Vector2(x + parts[k][0] + 6.0, p.y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9))
+		var on: float = items[k][2]
+		draw_rect(r, Color(c, on), false, 1.5)
+		draw_string(font, Vector2(x + (parts[k][0] - font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, p.y), items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, Color(c, on))
+		draw_string(font, Vector2(x + parts[k][0] + 6.0, p.y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9 * on))
 		x += parts[k][0] + 6.0 + parts[k][1] + 18.0
 
 
