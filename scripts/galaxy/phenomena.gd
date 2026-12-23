@@ -73,6 +73,7 @@ const DILATION := 0.7
 const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
 const RADIATION_RANGE := 10000.0
 const RADIATION_SHIELD := 8.0      # shield HP/s drained near a blue giant
+const BELT_SHIELD := 10.0          # shield HP/s per arc in a radiation cloud or belt
 const COLD_THRUST := 0.8
 const BLACKHOLE_PULL := 6.0        # m/s^2 at 1 km, falls off with distance
 const PULSAR_PERIOD := 40.0
@@ -98,7 +99,7 @@ const JET_PERIOD := 150.0          # microquasar jet precession (s)
 const JET_CONE := 0.6              # radians: half-angle of the precession cone
 const JET_RADIUS := 90.0           # metres: a jet's thickness
 const LAVA_HEAT := 1.15            # a lava world burns out to this share of its radius
-const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
+const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (colliding-wind binary)
 const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
 const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
 const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
@@ -1014,7 +1015,8 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 		"radiation", "radiation_belt":
 			var inside: bool = CloudShape.belt_inside(f, local - fp) if f.kind == "radiation_belt" else CloudShape.inside(f, local - fp)
 			if inside:
-				_drain_shields(ship, 10.0 * dt)
+				_hold_recharge(ship)
+				_drain_shields(ship, BELT_SHIELD * dt)
 				if ship.shield_hp <= 0.0:
 					_hurt_crew(ship, RADIATION_CREW * dt, "radiation")
 		"ion_storm":
@@ -1159,6 +1161,22 @@ func _hit_random(ship: Node, count: int, amount: float, outer := false) -> void:
 		ship.damage_module(alive[k], amount, 0.0, arena)
 		if not ship.alive:
 			return
+
+
+## Inside a world's radiation belt (the drawn torus).
+func in_radiation_belt(s: Dictionary, local: Vector3) -> bool:
+	for f in s.get("features", []):
+		if str(f.kind) == "radiation_belt" and CloudShape.belt_inside(f, local - Gen.feature_pos(f, clock())):
+			return true
+	return false
+
+
+## The generators can't recharge while you are in it, as after a hit (vision
+## 23 Dec): a corvette's recharge made good all of BELT_SHIELD, so a bar under
+## "drains shields" never moved until the battery was empty.
+func _hold_recharge(ship: Node) -> void:
+	for a in ship._arc_delay.size():
+		ship._arc_delay[a] = maxf(ship._arc_delay[a], TICK * 2.0)
 
 
 func _drain_shields(ship: Node, amount: float) -> void:
