@@ -1761,7 +1761,6 @@ static func _place_things(s: Dictionary, places: Dictionary) -> void:
 		s["nests"] = places.nests.map(func(q): return Vector3(float(q[0]) * R, 0.0, float(q[1]) * R))
 	s["world_ids"] = range(s.planets.size())   # which rolled one each is, for the editor's hands
 	s["ore_ids"] = range(s.pockets.size())
-	s["ore_by_hand"] = not places.get("no_ore", []).is_empty() or not places.get("more_ore", []).is_empty()
 	_take_away(s, places.get("no_worlds", []), places.get("no_ore", []))
 	var k := 0
 	for w in places.get("more_worlds", []):

@@ -302,6 +302,13 @@ func _changed() -> void:
 	_task = WorkerThreadPool.add_task(func(): _paint.call_deferred(r, keys, GalaxyLib.in_turn(_make.bind(r))), false, "galaxy pictures")
 
 
+## Clouds may reach past the system's edge: on a picture (1.1 radii half
+## wide, n x n) they fade out there instead of ending at the frame.
+static func rim(k: int, n: int) -> float:
+	var q := (Vector2(k % n, k / n) + Vector2(0.5, 0.5)) / n * 2.2 - Vector2(1.1, 1.1)
+	return 1.0 - smoothstep(0.98, 1.07, q.length())
+
+
 ## In the worker: the real galaxy, and what its picture needs.
 static func _make(r: Dictionary) -> Array:
 	# A galaxy cut in two can't be generated for play; its pictures can.
@@ -314,7 +321,7 @@ static func _make(r: Dictionary) -> Array:
 		for k in mk[0].size():
 			if mk[0][k] >= 0:
 				var c: Color = Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9))
-				im.set_pixel(k % 72, k / 72, Color(c, 0.62))
+				im.set_pixel(k % 72, k / 72, Color(c, 0.62 * rim(k, 72)))
 			else:
 				im.set_pixel(k % 72, k / 72, Color(0.02, 0.03, 0.06, 0.0))
 		im.fix_alpha_edges()

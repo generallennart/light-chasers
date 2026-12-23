@@ -356,12 +356,13 @@ static func _ore_tries(recipe: Dictionary) -> Array:
 	var g := Gen.generate(0, {"recipe": recipe.duplicate(true)}, 2)
 	var most := 0
 	for h in recipe.homes:
-		most = maxi(most, SystemCheck.home_ore(g.systems[int(h)]))
+		most = maxi(most, Gen.home_ore(g.systems[int(h)]))
 	var more := recipe.duplicate(true)
 	var fits := true
+	var where: Array = []
 	for h in recipe.homes:
 		var s: Dictionary = g.systems[int(h)]
-		var need := ceili(most / SystemCheck.HOME_ORE) - SystemCheck.home_ore(s)
+		var need := ceili(most / Gen.HOME_ORE) - Gen.home_ore(s)
 		var one: Dictionary = more.systems[int(h)]
 		if need <= 0:
 			continue
@@ -373,9 +374,10 @@ static func _ore_tries(recipe: Dictionary) -> Array:
 			list.append([at.x, at.y, GalaxyLib.ORE_KINDS[list.size() % GalaxyLib.ORE_KINDS.size()], need > 1])
 			need -= 2 if need > 1 else 1
 		one.places["more_ore"] = list
+		where.append(str(one.name))
 		fits = fits and need <= 0
 	if fits:
-		out.append({"recipe": more, "said": "Added ore to the poorer home", "flash": []})
+		out.append({"recipe": more, "said": "Added ore fields in " + " and ".join(where), "flash": []})
 	var back := recipe.duplicate(true)
 	for h in recipe.homes:
 		for k in ["no_ore", "more_ore"]:

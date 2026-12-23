@@ -143,7 +143,7 @@ func _look() -> void:
 		var im := Image.create(MASK, MASK, false, Image.FORMAT_RGBA8)
 		for k in mk[0].size():
 			if mk[0][k] >= 0:
-				im.set_pixel(k % MASK, k / MASK, Color(Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9)), 0.5))
+				im.set_pixel(k % MASK, k / MASK, Color(Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9)), 0.5 * GalaxiesPanel.rim(k, MASK)))
 		im.fix_alpha_edges()
 		im.resize(MASK * 2 / 3, MASK * 2 / 3, Image.INTERPOLATE_LANCZOS)   # round edges, not steps
 		im.resize(MASK * 4, MASK * 4, Image.INTERPOLATE_CUBIC)
