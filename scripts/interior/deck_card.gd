@@ -136,6 +136,14 @@ func _draw() -> void:
 			var a := rc.get_center() + Vector2(d.x, d.z) * c * 0.5
 			var along := Vector2(absf(d.z), absf(d.x)) * c * 0.5
 			draw_line(a - along, a + along, WALL_COL, w)
+	# Doors: closed bar, LOCKED bar with a block, open gap, broken X.
+	for k: Vector4i in ShipInterior.door_edges(s):
+		if k.y != _deck or ShipInterior.is_hatch(k):
+			continue
+		var ab: Array = ShipInterior.door_tiles(k)
+		var mid: Vector2 = ((cell.call(ab[0]) as Rect2).get_center() + (cell.call(ab[1]) as Rect2).get_center()) * 0.5
+		var across := Vector2(ab[1].x - ab[0].x, ab[1].z - ab[0].z).normalized()
+		DoorMark.draw(self, mid, across.orthogonal() * clampf(c * 0.3, 5.0, 14.0), s.doors.get(k, ShipInterior.DOOR_OPEN), s.door_locked(k), s.door_work.get(k, []))
 	# System symbols, one per room.
 	for i in s.types.size():
 		var ci: Vector3i = s.cells[i]

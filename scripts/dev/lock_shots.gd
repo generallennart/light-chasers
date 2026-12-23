@@ -1,6 +1,8 @@
 extends Node
 ## Dev: stills of LOCKED doors from the real rules.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Ranger --enemy-ship=Vanguard --lock-shots=DIR
+## With --lock-plans too: the ship plans instead (control room, on foot, deck
+## peek), doors in all states, and the four door pictures of the Learn sheet.
 
 var arena: Node
 var _dir := ""
@@ -49,9 +51,71 @@ func _door(s: Node) -> Array:
 	return best
 
 
+func _plans(s: Node) -> void:
+	var states := func(skip = null) -> void:
+		var n := 0
+		var d: Dictionary = s.doors.duplicate()
+		var lk := {}
+		for k: Vector4i in ShipInterior.door_edges(s):
+			if ShipInterior.is_hatch(k) or k == skip:
+				continue
+			d[k] = [ShipInterior.DOOR_CLOSED, ShipInterior.DOOR_OPEN, ShipInterior.DOOR_BROKEN, ShipInterior.DOOR_CLOSED][n % 4]
+			if n % 4 == 3:
+				lk[k] = true
+			n += 1
+		s.doors = d
+		s.locked_doors = lk
+	states.call()
+	arena.crew[1].seat = "control"
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	_tab(true)
+	await _wait(1.5)
+	await _still("plan_1_control")
+	_tab(false)
+	var dk := _door(s)
+	arena._put_on_foot(1, s.ship_id, dk[1])
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(4.0)
+	var lk: Vector4i = s.locked_doors.keys()[0]
+	for half in [false, true]:
+		if half:
+			s.door_work = {lk: [70.0, true]}
+		_tab(true)
+		await _wait(1.5)
+		await _still("plan_3_attacked" if half else "plan_2_foot")
+		_tab(false)
+	s.door_work = {}
+	arena.controller._dev_peek = "up"
+	await _wait(1.5)
+	await _still("plan_4_peek")
+	arena.controller._dev_peek = ""
+	await _wait(1.5)
+	# The four pictures of the sheet: one door, no panels.
+	for c in arena.controller.find_children("*", "CanvasLayer", true, false):
+		c.visible = false
+	for st in [["closed", ShipInterior.DOOR_CLOSED], ["locked", ShipInterior.DOOR_CLOSED], ["open", ShipInterior.DOOR_OPEN], ["broken", ShipInterior.DOOR_BROKEN]]:
+		arena._set_door(s, dk[0], st[1])
+		s.locked_doors = {dk[0]: true} if st[0] == "locked" else {}
+		await _wait(1.5)
+		await _still("door_" + st[0])
+	get_tree().quit(0)
+
+
+func _tab(down: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_TAB
+	ev.keycode = KEY_TAB
+	ev.pressed = down
+	Input.parse_input_event(ev)
+
+
 func _go() -> void:
 	await _wait(3.0)
 	var mine: Node = arena.ships[arena.crew[1].ship]
+	if "--lock-plans" in OS.get_cmdline_user_args():
+		_plans(mine)
+		return
 	var foe: Node
 	for id in arena.ships:
 		if arena.ships[id].team != mine.team:
