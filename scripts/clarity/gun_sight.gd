@@ -65,12 +65,9 @@ func _draw() -> void:
 	elif _seat_t < 12.0 or Clarity.informed:
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
 		# Said for the first seconds in the seat, then only on Tab.
-		var hint := "T: lock the nearest enemy (shows where to lead)"
-		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		var hp: Vector2 = Vector2(size.x / 2.0 - hw / 2.0, size.y * 0.16)
-		if not Clarity.under_hud(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20))):
-			draw_rect(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20)), Color(0, 0, 0, 0.5))
-			draw_string(font, hp, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(SIGHT, 0.85))
+		var hp := Vector2(size.x / 2.0, size.y * 0.16)
+		if not Clarity.under_hud(Rect2(hp + Vector2(-190, -22), Vector2(380, 32))):
+			_caps(font, hp, [["T", "lock the nearest enemy (shows where to lead)", 1.0]], SIGHT)
 
 	# Cone edge of the first working gun (a seat's guns share a facing).
 	var g: int = guns[0]
@@ -171,10 +168,12 @@ func _drone(cam: Camera3D, font: Font, ship: Node, from: Vector3, dir: Vector3, 
 			var k: Vector2 = p + q * h
 			draw_line(k, k - Vector2(q.x * h * 0.5, 0), w[0], w[1])
 			draw_line(k, k - Vector2(0, q.y * h * 0.5), w[0], w[1])
-		var l := cam.unproject_position(e[2])
-		if l.distance_to(p) > 7.0:
-			draw_line(p, l + (p - l).normalized() * 6.0, w[0], w[1] - 1.0)
-			draw_arc(l, 6.0, 0.0, TAU, 20, w[0], w[1])
+	# Where to shoot: the same ring that leads a ship (markers.gd), no line to it.
+	var l := cam.unproject_position(e[2])
+	for w in [[Color(0, 0, 0, 0.7), 4.5], [Clarity.TARGET, 2.0]]:
+		draw_arc(l, 7.0, 0.0, TAU, 16, w[0], w[1])
+		for x in [-1.0, 1.0]:
+			draw_line(l + Vector2(11.0 * x, 0), l + Vector2(4.0 * x, 0), w[0], w[1])
 	var full: float = BayDrones.HP[d.kind]
 	drone_said = "%s  %d %%" % ["GUARD DRONE" if d.kind == "guard" else "FIGHTING DRONE", ceili(100.0 * d.hp / full)]
 	var wide := font.get_string_size(drone_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
