@@ -126,7 +126,7 @@ jobs:
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: |
-          for n in 1 12; do
+          for n in 1 13; do
             timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay | tee /tmp/d$n.log
             grep -q "AUTOPLAY PASS" /tmp/d$n.log
           done
@@ -295,6 +295,9 @@ jobs:
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Vault hole test (a room beside a hole you shot lets a Core on foot out; a broken room does not)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --vault-hole-test | tee /tmp/b.log; grep -q "VAULT HOLE TEST PASSED" /tmp/b.log
       - name: Ships of a bot team keep clear space (one reactor blast takes one ship)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-apart-test | tee /tmp/b.log; grep -q "BOTS APART TEST PASSED" /tmp/b.log

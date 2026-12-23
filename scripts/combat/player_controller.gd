@@ -2531,8 +2531,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 	else:
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: sabotage") or str(l).begins_with("Hold {fix}: break the")
-		if taking:
+		var hauling: bool = arena.match_rules != null and arena.match_rules.carries_core(multiplayer.get_unique_id())
+		if taking or hauling:
 			# One thing to do while you take the ship: stay (capture_hud says it).
+			# With their Core in your arms: get out, so no offer to break things.
 			lines = lines.filter(func(l): return not fix_line.call(l))
 		elif breaks_door:
 			# R breaks the door first (arena.work order), so it is the only R line.
@@ -2560,7 +2562,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# newcomer must manage the whole chain).
 			lines.append("ABANDONED SHIP: nobody owns it. {man} in its cockpit to claim it for your team")
 			lines.append("Then fly it home and finish the see-through (unbuilt) parts at your Outpost's dock")
-		elif not taking:
+		elif not taking and not hauling:
 			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))
@@ -2857,8 +2859,9 @@ func _update_dead_view(me: Dictionary) -> void:
 			and Defs.game_time() - _last_ship_at < DEAD_HOLD_FRESH
 		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
-		# it lay across the death banner (QA r10).
-		if _notice:
+		# it lay across the death banner (QA r10). News of a Core stays: it is
+		# where the Core went as its carrier fell.
+		if _notice and not _notice.text.begins_with("CORE"):
 			_notice.text = ""
 			_notice.modulate.a = 0.0
 	var wait: float = me.get("dead", 0.0)
