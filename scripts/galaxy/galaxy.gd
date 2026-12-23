@@ -624,10 +624,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
 				# A shattered belt (broken arcs, shards) says so: name plus what
 				# it does to you, from the system's own tl;dr (vision, art r1).
-				var shattered: bool = f.has("arcs") or f.has("shards")
-				# "dense ferrite": the most pockets of any type (30-40) and ferrite
-				# 8 of its 9 material shares (system_types "shattered").
-				var btxt := "SHATTERED BELT · dense ferrite, tight lanes" if shattered else "ASTEROID BELT · mining fields, crowded flying"
+				# A disc's ring is ROCK RING (PhenomenaArt.belt_line, one source).
+				var btxt := PhenomenaArt.belt_line(f)
 				var bl := PhenomenaArt.label(btxt, Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
 				# The declutter moves it each frame to the band where you look,
 				# on an arc (never a gap), with a leader down to the rocks.
@@ -636,6 +634,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 					bl.set_meta("namesake", true)
 				root.add_child(bl)
 			continue
+		if f.kind == "burn_ring" and DisplayServer.get_name() != "headless":
+			# A feeding hole's burning disc names itself like a belt does
+			# (vision: every hazard has its world line), hung over the band
+			# where you look, on an arc, never over an infall stream.
+			var rl := PhenomenaArt.label(PhenomenaArt.belt_line(f), Vector3(float(f.get("mid", f.radius)), float(f.get("width", 0.0)) * 0.15, 0), Color(1.0, 0.72, 0.5))
+			rl.set_meta("ring_f", f)
+			root.add_child(rl)
 		var fnode := PhenomenaArt.feature(f, s.id)
 		if str(f.kind) == "dust" and str(s.type) == "carbon_star":
 			# A carbon star's dust is soot: its own name and effect (one name
@@ -643,6 +648,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			for ch in fnode.get_children():
 				if ch is Label3D:
 					ch.text = SOOT_LINE % roundi(Phenomena.SOOT_SIGHT)
+		elif str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
+			# The Wolf-Rayet's dust shell blows you outward (Phenomena.SHELL_WIND):
+			# its own name on label, plate and map.
+			for ch in fnode.get_children():
+				if ch is Label3D:
+					ch.text = PhenomenaArt.WIND_LINE
 		root.add_child(fnode)
 		if f.has("motion") or f.has("orbit"):
 			_moving_nodes.append([fnode, s.id, fi])
@@ -1140,6 +1151,8 @@ func sensor_range(s: Node) -> float:
 			r = minf(r, Phenomena.EMISSION_SIGHT)
 		elif phenomena.soot_at(s.global_position, ship_system(s)):
 			r = minf(r, Phenomena.SOOT_SIGHT)
+		elif phenomena.wind_at(s.global_position, ship_system(s)):
+			r = minf(r, Phenomena.WIND_SIGHT)
 	return maxf(r, NEBULA_SENSOR)
 
 
@@ -1238,6 +1251,14 @@ func _in_cloud_region(ship: Node) -> bool:
 	return false
 
 
+## Cruising outward through a Wolf-Rayet shell (vision 19 Dec: hard to push
+## in, easy to be blown out): the wind carries you, the pulse keeps climbing.
+func _blown_out(ship: Node) -> bool:
+	var sy: Dictionary = system(ship_system(ship))
+	var local: Vector3 = ship.global_position - sy.offset
+	return Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) > 0.0
+
+
 func cruise_mult(ship: Node) -> float:
 	var env := phenomena.thrust_mult(ship) if phenomena else 1.0
 	if not ship.get("cruise"):
@@ -1261,7 +1282,7 @@ func cruise_mult(ship: Node) -> float:
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
-	elif _in_cloud_region(ship):
+	elif (_in_cloud_region(ship) and not _blown_out(ship)) or not Phenomena.burn_ring_at(system(ship_system(ship)), ship.global_position - system(ship_system(ship)).offset).is_empty():
 		# G 2026-12-18 + vision: regions make up the map and cost travel; in a
 		# cloud the pulse drops to plain cruise (go round, or cut through slowly).
 		pt = minf(pt, PULSE_SPOOL)
@@ -1291,6 +1312,12 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	if _blown_out(ship):
+		m *= Phenomena.SHELL_BLOWN
+	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
+		m *= BeltField.RING_CRUISE
+	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
+		m *= Phenomena.BURN_CRUISE
 	return m * env
 
 
@@ -2086,8 +2113,8 @@ static func is_compass_letter(t: String) -> bool:
 ## True when the screen segment a-b passes under a HUD block (sampled).
 ## World labels, their leaders and dots keep off HUD blocks, combat marks
 ## and the target/card windows (vision 19 Dec: one rule for all panels).
-func _label_blocked(r: Rect2) -> bool:
-	var g := r.grow(4.0)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
+func _label_blocked(r: Rect2, gy: float = 4.0) -> bool:
+	var g := r.grow_individual(4.0, gy, 4.0, gy)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
 	if Clarity.under_hud(g):
 		return true
 	for c: Rect2 in Clarity.card_windows:
@@ -2201,6 +2228,12 @@ func _hide_space_labels() -> void:
 			wl.set_meta("declutter_hidden", true)
 
 
+## Sideways gap a hazard line keeps from labels on its row (px).
+const SAME_ROW_GAP := 56.0
+## Vertical gap a world label keeps from HUD rows (px).
+const LABEL_HUD_GAP_Y := 18.0
+
+
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
 		return
@@ -2310,6 +2343,7 @@ func _declutter_labels() -> void:
 		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
+	var kept_lines: Array = []   # [tip, dot] of every kept leader
 	var flat: Array = []
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
@@ -2343,11 +2377,22 @@ func _declutter_labels() -> void:
 					steps.append(Vector2(r0.size.x * fx, -r0.size.y * 1.1 * kk))
 					if kk > 0:
 						steps.append(Vector2(r0.size.x * fx, r0.size.y * 1.1 * kk))
+			# Shortest move first (vision, WR stills: the belt line slid a
+			# quarter width sideways and its leader hung off one end, where
+			# a row up would have kept it over its spot). Stable: up before down.
+			steps.sort_custom(func(a: Vector2, b: Vector2): return a.length() < b.length() - 0.5 or (absf(a.length() - b.length()) <= 0.5 and a.y < b.y))
 		var r: Rect2 = r0
 		var clash := true
+		var plain_dv = null   # first spot whose only fault is its leader
 		for dv in steps:
 			r = Rect2(r0.position + dv, r0.size)
-			clash = _label_blocked(r) or Clarity.under_marks(r)   # combat marks win
+			# A full row clear above/below HUD rows (vision, WR stills: the
+			# belt line sat 12 px over the key row and read as part of it).
+			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r)   # combat marks win
+			# Never on the aim ring (vision, WR gap still: the belt line's
+			# first word sat on the stick ring round the reticle).
+			if not clash and Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.grow(6.0).intersects(r):
+				clash = true
 			# A step that lands on its own dot hides what it names.
 			if it[5] != null and r.grow(4.0).has_point(it[5]):
 				clash = true
@@ -2366,8 +2411,12 @@ func _declutter_labels() -> void:
 						clash = true
 						break
 			if not clash:
+				# Two lines side by side on one row read as one sentence
+				# (vision, shell arrival: "HEAT BAND ... STAR ..."): a hazard
+				# line keeps a wide gap sideways from every kept label.
+				var rk: Rect2 = r.grow_individual(SAME_ROW_GAP, 0.0, SAME_ROW_GAP, 0.0) if hazard else r
 				for o in kept:
-					if o.intersects(r):
+					if o.intersects(rk):
 						clash = true
 						break
 			# A compass letter is the least of all: it gives way to any star
@@ -2375,17 +2424,38 @@ func _declutter_labels() -> void:
 			# marks on one sun read as clutter).
 			if not clash and it[1].has_meta("compass"):
 				clash = not compass_clear(r, kept, discs)
+			# Leaders keep clear of other labels both ways (vision, shell
+			# arrival: HEAT BAND's leader ran along STAR's plate onto a dot
+			# beside it and the two read as one line).
+			if not clash and _touches_leaders(r, kept_lines):
+				clash = true
+			if not clash:
+				var lead = it[5] if it[5] != null else (it[3] if dv != Vector2.ZERO else null)
+				if lead != null and _leader_crosses(r, lead, kept):
+					if plain_dv == null:
+						plain_dv = dv
+					clash = true
 			if not clash:
 				if dv != Vector2.ZERO:
 					if it[5] == null:
 						it[5] = it[3]   # leader back to where it belongs
 					it[3] = it[3] + dv
 				break
+		# Only its leader would touch another label: show it at that spot
+		# WITHOUT leader and dot (a hazard line never vanishes; a plain
+		# label beside the thing still reads).
+		if clash and plain_dv != null:
+			r = Rect2(r0.position + plain_dv, r0.size)
+			it[3] = it[3] + plain_dv
+			it[5] = null
+			clash = false
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
 		it[1].set_meta("declutter_hidden", true)
 		if not clash:
 			kept.append(r)
+			if it[5] != null:
+				kept_lines.append([_leader_tip(r, it[5]), it[5]])
 			if kind != "":
 				kinds[kind] = true
 				hazards_shown += 1
@@ -2394,6 +2464,72 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## Guard: labels drawn this frame whose leader or dot touches ANOTHER
+## label's box (same box math as _draw_flat_labels). Texts of the faults.
+func leader_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var boxes: Array = []
+	for it in _flat_labels:
+		var fs: int = it[3]
+		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
+		boxes.append(Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3)))
+	var bad: Array = []
+	for i in _flat_labels.size():
+		var dot = _flat_labels[i][4]
+		if dot == null:
+			continue
+		var tip := _leader_tip(boxes[i], dot)
+		for j in boxes.size():
+			if j == i:
+				continue
+			var o: Rect2 = boxes[j]
+			if o.grow(2.0).has_point(dot) or (tip.distance_to(dot) > 10.0 and _seg_hits_rect(tip, dot, o.grow(2.0))):
+				bad.append("%s -> %s" % [str(_flat_labels[i][0]).get_slice(" · ", 0), str(_flat_labels[j][0]).get_slice(" · ", 0)])
+	return bad
+
+
+## Where a label's leader leaves its plate (same rule as _draw_flat_labels).
+static func _leader_tip(r: Rect2, dot: Vector2) -> Vector2:
+	return Vector2(clampf(dot.x, r.position.x, r.end.x), r.end.y if dot.y > r.end.y else r.position.y)
+
+
+## Does a segment come within the rect (edges or inside)?
+static func _seg_hits_rect(a: Vector2, b: Vector2, r: Rect2) -> bool:
+	if r.has_point(a) or r.has_point(b):
+		return true
+	var c := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for i in 4:
+		if Geometry2D.segment_intersects_segment(a, b, c[i], c[(i + 1) % 4]) != null:
+			return true
+	return false
+
+
+## A label at `r` whose leader runs to `dot`: does the leader or its dot
+## touch a kept label (6 px clear; a leader shorter than the draw's 10 px
+## is not drawn)?
+static func _leader_crosses(r: Rect2, dot: Vector2, kept: Array[Rect2]) -> bool:
+	var tip := _leader_tip(r, dot)
+	var drawn := tip.distance_to(dot) > 10.0 and not r.has_point(dot)
+	for o in kept:
+		if o.grow(8.0).has_point(dot):
+			return true
+		if drawn and _seg_hits_rect(tip, dot, o.grow(6.0)):
+			return true
+	return false
+
+
+## A new label at `r` sits on a kept label's leader or dot.
+static func _touches_leaders(r: Rect2, lines: Array) -> bool:
+	var g := r.grow(6.0)
+	for ln in lines:
+		if g.grow(2.0).has_point(ln[1]):
+			return true
+		if (ln[0] as Vector2).distance_to(ln[1]) > 10.0 and _seg_hits_rect(ln[0], ln[1], g):
+			return true
+	return false
+
 
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to

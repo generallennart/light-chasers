@@ -408,10 +408,20 @@ func _row_parts(items: Array, fs: int) -> Array:
 	return [parts, total]
 
 
+## The greyed SHIFT reason on the travel row, short enough to stay on one
+## line (QA r18: "no boost: not while / a jump charges" wrapped):
+## vision's words "no boost while jump charges" / "... while cruising" / "... while docked".
+const ROW_ONE_LINE := 30   # words shorter than this are never wrapped
+static func no_boost_words(why: String) -> String:
+	if why.begins_with("not while "):
+		return "no boost while " + why.substr(10).trim_prefix("a ")
+	return "no boost: " + why
+
+
 ## Long words split onto two lines at the space nearest the middle,
 ## preferring a clause break (", " or ": ").
 func _wrap2(t: String) -> String:
-	if t.length() < 30:
+	if t.length() < ROW_ONE_LINE:
 		return t
 	var mid := t.length() / 2
 	var best := -1
@@ -580,6 +590,7 @@ var _jump_at := -10.0
 static var shift_words := ""
 var _shift_flash := -10.0
 var _space_flash := -10.0
+var _force_charge := "--shot-jump-charge" in OS.get_cmdline_user_args()
 var _force_space := "--shot-space" in OS.get_cmdline_user_args()   # dev still: SPACE just pressed
 var _row_back := Rect2()   # the travel row's own block last frame
 var _ejump_why := ""
@@ -621,10 +632,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	if ship.shift_boost:
 		# In a fight (always in Skirmish / Test Lab): Shift boosts.
 		var bwhy: String = ShipSystems.boost_blocked(ship, arena)
+		if _force_charge:
+			bwhy = "not while a jump charges"   # dev still (QA r18 row)
 		if bwhy == "" and not ship.can_boost():
 			bwhy = "no boost: " + ShipSystems.no_boost_why(ship)
 		elif bwhy != "":
-			bwhy = "no boost: " + bwhy
+			bwhy = no_boost_words(bwhy)
 		if bwhy == "":
 			whites.append([shift, "BOOSTING" if ship.boosting else ("boost (no cruise in a fight)" if arena.get("galaxy") != null else "boost")])
 		else:

@@ -31,6 +31,10 @@ uniform vec3 tint = vec3(0.3);
 uniform vec3 tint2 = vec3(0.3);
 uniform vec3 star_dir = vec3(0.0, 0.0, 1.0);
 uniform float two_tone = 0.0;
+// Wolf-Rayet wind (vision): long dark streaks along the meridians from the
+// star's direction, drifting slowly away from it: inside the gas you read
+// which way the push goes. Darker only (marks keep their contrast).
+uniform float wind_streak = 0.0;
 uniform float alpha = 1.0;
 uniform float kind = 0.0;      // 0 bank, 1 wall
 uniform float glow = 1.0;
@@ -92,6 +96,20 @@ void fragment() {
 		ALBEDO *= min(1.0, mcap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
 		ALPHA = alpha;
 	}
+	if (wind_streak > 0.0 && kind < 1.5) {
+		vec3 sd = normalize(star_dir);
+		float th = acos(clamp(dot(dir, sd), -1.0, 1.0));   // 0 toward the star
+		vec3 ax = normalize(cross(sd, abs(sd.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+		vec3 ay = cross(sd, ax);
+		float ph = atan(dot(dir, ay), dot(dir, ax));
+		float flow = th * 1.6 - TIME * 0.1 - layer * 2.3;    // moves away from the star
+		float sA = vn(vec3(cos(ph) * 7.0, sin(ph) * 7.0, flow + layer * 9.1));
+		float sB = vn(vec3(cos(ph) * 17.0, sin(ph) * 17.0, flow * 1.4 + 4.0 + layer * 5.3));
+		float streak = smoothstep(0.3, 0.6, sA * 0.6 + sB * 0.4);
+		// Streaks fade toward the star and anti-star points, where meridians meet.
+		float pole = smoothstep(0.15, 0.6, sin(th));
+		ALBEDO *= mix(1.0, mix(0.4, 1.0, streak), wind_streak * pole);
+	}
 	float dk = 0.0;
 	for (int i = 0; i < 24; i++) {
 		if (i >= seg_n) break;
@@ -151,6 +169,8 @@ static func make_cap(f: Dictionary, col: Color, cast_amount: float) -> NebulaFog
 # Region wisp sheets: [radius m, alpha]
 const REGION_SHELLS := [[700.0, 0.2], [1300.0, 0.26], [2100.0, 0.3], [3300.0, 0.34]]
 var cast := 0.0
+var wind := false   # Wolf-Rayet wind shell: dark streaks blown outward
+var murk := 0.5   # murk_cap: banks and wall never lighter (wind: 0.34, yellow marks keep 3:1)
 var tint2 := Color(0, 0, 0, 0)   # a = 0: one tone; else the core-facing murk tint
 var k_reg := 0.0
 var _arena: WeakRef = null
@@ -188,6 +208,7 @@ func _ready() -> void:
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("kind", float(sh[2]))
 		m.set_shader_parameter("glow", glow)
+		m.set_shader_parameter("murk_cap", murk)
 		m.set_shader_parameter("scale", sight * 0.24)
 		m.set_shader_parameter("layer", float(_shells.size()))
 		mi.material_override = m
@@ -373,6 +394,10 @@ func _process(dt: float) -> void:
 		if mi.visible:
 			mi.global_position = cam.global_position
 			(sh[1] as ShaderMaterial).set_shader_parameter("alpha", float(sh[2]) * smoothstep(0.0, 1.0, k))
+			if wind and parent.get_parent() is Node3D:
+				var sdw: Vector3 = (parent.get_parent() as Node3D).global_position - cam.global_position
+				(sh[1] as ShaderMaterial).set_shader_parameter("wind_streak", 1.0)
+				(sh[1] as ShaderMaterial).set_shader_parameter("star_dir", sdw.normalized() if sdw.length() > 1.0 else Vector3.FORWARD)
 			if tint2.a > 0.0 and parent.get_parent() is Node3D:
 				var sd: Vector3 = (parent.get_parent() as Node3D).global_position - cam.global_position
 				var smat := sh[1] as ShaderMaterial

@@ -65,8 +65,21 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 		var w: float = float(f.radius) - float(f.inner)
 		var rho := Vector2(local.x, local.z).length()
 		var sh := arc_shift(f, local)
-		if rho - sh > float(f.inner) - margin and rho - sh < float(f.radius) + margin and absf(local.y) < w * THICK_OUT + margin and arc_k(f, local, margin) > 0.0:
+		if rho - sh > float(f.inner) - margin and rho - sh < float(f.radius) + margin and absf(local.y) < half_h(f) + margin and arc_k(f, local, margin) > 0.0:
 			return true
+	return false
+
+
+## Inside a disc's rock ring (variety disc pattern)? Cruise there runs at
+## RING_CRUISE: crossing off the openings is possible and costly (vision:
+## ~2-3x going round), never lethal by rule.
+const RING_CRUISE := 0.18
+func in_disc_ring(sys: int, local: Vector3) -> bool:
+	for f in _belts.get(sys, []):
+		if f.get("disc_ring", false):
+			var rho := Vector2(local.x, local.z).length()
+			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < half_h(f) and arc_k(f, local) > 0.0:
+				return true
 	return false
 
 
@@ -88,11 +101,11 @@ func near(sys: int, local: Vector3, reach: float) -> Array:
 			if (shards[k][0] as Vector3).distance_to(local) < reach + float(shards[k][1]):
 				out.append([shards[k][0], shards[k][1], fi * 1000 + k, "shard:%d:%d:%d" % [sys, fi, k], [galaxy.system(sys).offset + shards[k][0], shards[k][1]]])
 		var wide := w * 0.5   # a shattered arc may sit up to ~0.45 half-widths in or out
-		if rho < float(f.inner) - wide - reach - CELL or rho > float(f.radius) + wide + reach + CELL or absf(local.y) > w * THICK_OUT + reach + R_MAX:
+		if rho < float(f.inner) - wide - reach - CELL or rho > float(f.radius) + wide + reach + CELL or absf(local.y) > half_h(f) + reach + R_MAX:
 			continue
 		var lo := ((local - Vector3.ONE * (reach + R_MAX)) / CELL).floor()
 		var hi := ((local + Vector3.ONE * (reach + R_MAX)) / CELL).floor()
-		var slab := w * THICK_OUT + R_MAX
+		var slab := half_h(f) + R_MAX
 		lo.y = maxf(lo.y, floorf(-slab / CELL))
 		hi.y = minf(hi.y, floorf(slab / CELL))
 		for cx in range(int(lo.x), int(hi.x) + 1):
@@ -156,12 +169,22 @@ static func arc_shift(f: Dictionary, local: Vector3) -> float:
 	return 0.0
 
 
+## Half thickness of a belt (m): a thin band, or a disc's rock ring standing
+## to the plane limit (f.half_h, vision: a ring you can't climb over).
+static func half_h(f: Dictionary) -> float:
+	if f.has("half_h"):
+		return float(f.half_h)
+	return (float(f.radius) - float(f.inner)) * THICK_OUT
+
+
 ## Density 0..1 at a local point (band profile x thickness x clumps x arcs).
 static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -> float:
 	var w: float = float(f.radius) - float(f.inner)
 	var u := (Vector2(local.x, local.z).length() - (0.0 if not f.has("arcs") else arc_shift(f, local)) - float(f.inner)) / w
 	var prof := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u))
-	var thick := 1.0 - smoothstep(w * THICK_IN, w * THICK_OUT, absf(local.y))
+	if f.get("disc_ring", false):
+		prof = smoothstep(0.0, 0.04, u) * (1.0 - smoothstep(0.96, 1.0, u))   # a wall with faces (disc ring)
+	var thick := 1.0 - smoothstep(half_h(f) * THICK_IN / THICK_OUT if not f.has("half_h") else float(f.half_h) * 0.85, half_h(f), absf(local.y))
 	var q := Vector2(local.x, local.z) / w
 	var cl := smoothstep(0.3, 0.75, _vnoise(q * 1.4, salt) * 0.7 + _vnoise(q * 5.0, salt + 1) * 0.3)
 	return prof * thick * lerpf(0.25, 1.0, cl) * (1.0 if on_arc else arc_k(f, local))
@@ -187,7 +210,7 @@ func _cell(sys: int, fi: int, f: Dictionary, cx: int, cy: int, cz: int) -> Array
 	var c0 := Vector3(cx, cy, cz) * CELL
 	var mid := c0 + Vector3.ONE * CELL * 0.5
 	var rho := Vector2(mid.x, mid.z).length()
-	if rho > float(f.inner) - w * 0.5 - CELL and rho < float(f.radius) + w * 0.5 + CELL and absf(mid.y) < w * THICK_OUT + CELL and arc_k(f, mid, CELL) > 0.0:
+	if rho > float(f.inner) - w * 0.5 - CELL and rho < float(f.radius) + w * 0.5 + CELL and absf(mid.y) < half_h(f) + CELL and arc_k(f, mid, CELL) > 0.0:
 		var salt := int(f.mid) + sys * 7919
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash([salt, cx, cy, cz])

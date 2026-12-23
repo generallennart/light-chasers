@@ -16,9 +16,15 @@ func _init() -> void:
 	var cover_stats := {}
 	var cool_count := {}
 	var home_ratio: Array = []
-	for seed in 200:
+	var disc_arr: Array = []   # disc systems: arrival distance outside the rock ring (m)
+	var n_seeds := int(OS.get_environment("GEN_SEEDS")) if OS.has_environment("GEN_SEEDS") else 200
+	for seed in n_seeds:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
-		if seed < ST.T.size():
+		if OS.has_environment("GEN_TYPE"):
+			# Quick check of one type (dev): every non-home system that type.
+			var kt := OS.get_environment("GEN_TYPE")
+			settings["system_types"] = [kt, kt, kt, kt, kt]
+		elif seed < ST.T.size():
 			var k: String = ST.T.keys()[seed]
 			settings["system_types"] = [k, k, k, k, k]
 		var _t0 := Time.get_ticks_msec()
@@ -119,8 +125,57 @@ func _init() -> void:
 					if sc < 0.95:
 						print("FAIL seed %d %s shell: score %.2f (gate to inside through a gap, detour >= 1.2x, cover)" % [seed, s.type, sc]); fails += 1
 					var st_sh: Vector3 = s.get("station", Vector3.ZERO)
-					if s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
+					if Gen.is_giant(s.type):
+						if s.has("station") and Vector2(st_sh.x, st_sh.z).length() <= float(s.lane.band[1]) * Gen.radius_of(s):
+							print("FAIL seed %d %s shell: giant's exchange not outside the shell" % [seed, s.type]); fails += 1
+						# Vision: a giant's shell is shed DUST (its own word), never drawn as the Wolf-Rayet wind.
+						for fs in s.features:
+							if fs.get("shell", false) and not fs.get("shed", false):
+								print("FAIL seed %d %s shell: giant shell cloud not marked shed (would wear the stellar wind look)" % [seed, s.type]); fails += 1
+								break
+					elif s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
 						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
+				if s.has("lane") and s.homes.is_empty() and (Gen.DISC_TYPES.has(s.type) or Gen.is_giant(s.type)):
+					# Vision: one time-only ore field at least; burn ore is rich.
+					var n_safe := 0
+					for pk in s.pockets.size():
+						var pp: Dictionary = s.pockets[pk]
+						if not Gen.pocket_hurts(s, pp.pos):
+							n_safe += 1
+						elif s.features.any(func(f): return f.get("burn", false)) and not pp.get("rich", false):
+							print("FAIL seed %d %s ore in the burn is not the rich kind" % [seed, s.type]); fails += 1
+					if n_safe == 0 and not s.pockets.is_empty():
+						print("FAIL seed %d %s no ore field that costs time only" % [seed, s.type]); fails += 1
+					# Disc group (vision): gates >= 100 deg apart round the star.
+					var gb: Array = s.jumps.values().map(func(v): return atan2((v as Vector3).z, (v as Vector3).x))
+					for i in gb.size():
+						for j in range(i + 1, gb.size()):
+							if absf(angle_difference(float(gb[i]), float(gb[j]))) < minf(deg_to_rad(99.0), TAU / gb.size() * 0.9):
+								print("FAIL seed %d %s gates only %d deg apart" % [seed, s.type, roundi(rad_to_deg(absf(angle_difference(float(gb[i]), float(gb[j])))))]); fails += 1
+				if not s.has("lane"):
+					pass
+				elif str(s.lane.get("shape", "")) == "disc":
+					var scd: float = Gen.shell_score(s)
+					if scd < 0.95:
+						print("FAIL seed %d %s disc: score %.2f (gate to the ring lane through a gap, detour >= 1.2x, cover, no leak)" % [seed, s.type, scd]); fails += 1
+					# Arrivals clear of the rock ring and meteor fields (vision).
+					for to in s.jumps:
+						var gp: Vector3 = s.jumps[to]
+						var ar: Vector3 = gp - gp.normalized() * Gen.ARRIVE_IN
+						var arho := Vector2(ar.x, ar.z).length()
+						for f in s.features:
+							if f.get("disc_ring", false):
+								var dring := minf(absf(arho - float(f.radius)), absf(arho - float(f.inner)))
+								if (arho > float(f.inner) - 1500.0 and arho < float(f.radius) + 1500.0):
+									print("FAIL seed %d %s disc: arrival %.0f m from the rock ring" % [seed, s.type, dring]); fails += 1
+								disc_arr.append(arho - float(f.radius))
+						for stm in s.get("storms", []):
+							var dst: float = ar.distance_to(stm.pos) - float(stm.radius)
+							if dst < 1500.0:
+								print("FAIL seed %d %s disc: arrival %.0f m from a meteor field" % [seed, s.type, dst]); fails += 1
+					var st_d: Vector3 = s.get("station", Vector3.ZERO)
+					if s.has("station") and absf(Vector2(st_d.x, st_d.z).length() / Gen.radius_of(s) - float(s.lane.ring)) > float(s.lane.ring_w):
+						print("FAIL seed %d %s disc: exchange not in the ring lane" % [seed, s.type]); fails += 1
 				elif str(s.lane.get("shape", "")) == "fill":
 					var why := fill_why(s)
 					if why != "":
@@ -177,6 +232,14 @@ func _init() -> void:
 	print("features: ", feats)
 	print("home types: ", homes)
 	print("galaxies with a wormhole: %d / 200" % worm)
+	if OS.has_environment("GEN_TYPE"):
+		print("cover: ", cover_stats)
+		if not disc_arr.is_empty():
+			disc_arr.sort()
+			print("disc arrivals outside the rock ring: least %.0f m, median %.0f m" % [disc_arr[0], disc_arr[disc_arr.size() / 2]])
+		print("GEN CHECK %s: %d fails" % [OS.get_environment("GEN_TYPE"), fails])
+		quit(1 if fails > 0 else 0)
+		return
 	# avoid_cool guard (integration): the next match never marks the last
 	# match's standout again, and still has one.
 	var avoid_bad := 0
