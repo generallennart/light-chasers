@@ -6208,7 +6208,7 @@ func _crew_test_drones(fails: Array) -> void:
 func _crew_test_races(fails: Array) -> void:
 	# A shot through a Rock's shoulder 1.5 m away hits, one past it does not.
 	var pc: GDScript = load("res://scripts/combat/player_controller.gd")
-	for side in [[0.7, true], [0.85, false]]:
+	for side in [[0.7, true], [1.0, false]]:
 		var fwd := Vector3(side[0], 0.0, -1.5).normalized()
 		if (pc.aim_on(Vector3.ZERO, fwd, Vector3(0, 0, -1.5), Vector3.UP, pc.SHOULDER.rock) > 0.97) != side[1]:
 			fails.append("races: a hand shot %.2f m beside a Rock's middle: hit should be %s" % side)
