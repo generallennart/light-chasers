@@ -2715,8 +2715,15 @@ func _declutter_labels() -> void:
 		# label beside the thing still reads).
 		if clash and plain_dv != null:
 			r = Rect2(r0.position + plain_dv, r0.size)
-			it[3] = it[3] + plain_dv
+			# Pushed right off a cloud it named nothing (vision's radiation
+			# stills, 23 Dec): any spot of the cloud will do for its dot.
 			it[5] = null
+			if plain_dv.length() > 40.0 and (kind == "RADIATION" or not kind in DISC_NAMES):
+				for q: Vector2 in _cloud_spots(it[1], it[3], r, cam, split):
+					if not on_disc.call(Rect2(q - Vector2(3, 3), Vector2(6, 6))) and not _leader_crosses(r, q, kept) and not _leader_crosses(r, q, huds):
+						it[5] = q
+						break
+			it[3] = it[3] + plain_dv
 			clash = false
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
@@ -2733,6 +2740,25 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## Points of a cloud a leader from its label's plate r may end on (screen),
+## the one toward the plate first. The label's own spot `top` stands 0.6
+## radii over the middle, so 0.8 of that way is still well inside the cloud.
+func _cloud_spots(l: Label3D, top: Vector2, r: Rect2, cam: Camera3D, split: Node) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var par := l.get_parent() as Node3D
+	if par == null or par == _roots[view_system] or cam.is_position_behind(par.global_position):
+		return out
+	var mid = split._project(0, par.global_position) if split else cam.unproject_position(par.global_position)
+	if mid == null:
+		return out
+	var to: Vector2 = r.get_center() - mid
+	for turn in [0.0, 0.4, -0.4, 0.8, -0.8]:
+		var dot: Vector2 = mid + to.normalized().rotated(turn) * minf(to.length(), 0.8 * top.distance_to(mid))
+		if not r.grow(4.0).has_point(dot):
+			out.append(dot)
+	return out
+
 
 func label_texts() -> Array:
 	return _flat_labels.map(func(it): return str(it[0]))
