@@ -58,24 +58,35 @@ static func team_count(settings: Dictionary) -> int:
 
 
 static func generate(seed_value: int, settings: Dictionary, players: int) -> Dictionary:
+	# A saved galaxy (recipe, see to_recipe) says what it pins; everything it
+	# leaves open rolls as in any other galaxy.
+	var recipe: Dictionary = settings.get("recipe", {})
+	var pins: Array = recipe.get("systems", [])
+	if not recipe.is_empty():
+		seed_value = int(recipe.get("seed", seed_value))
+	# The galaxy's own dice: layout, types, names, traders. Each system rolls
+	# its content from its own seed, so changing one leaves the others alone.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var n := system_count(settings, players)
-	var teams := team_count(settings)
+	var n := pins.size() if not pins.is_empty() else system_count(settings, players)
+	var teams := int(recipe.get("teams", team_count(settings)))
 	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": []}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
 	# a neutral system sits between the homes. 5 systems get one chord.
 	var lanes: Array = []
-	if n == 3 and teams == 2:
+	if recipe.has("lanes"):
+		lanes = (recipe.lanes as Array).map(func(l): return [int(l[0]), int(l[1])])
+	elif n == 3 and teams == 2:
 		lanes = [[0, 1], [1, 2]]
 	else:
 		for i in n:
 			lanes.append([i, (i + 1) % n])
 		if n == 5:
 			lanes.append([1, 3])
+	g["home_seed"] = int(recipe.get("home_seed", seed_value))
 	# Homes: as far apart in lane hops as possible.
-	var homes := _pick_homes(n, lanes, teams, settings.get("separate_starts", false))
+	var homes: Array = (recipe.homes as Array).map(func(h): return int(h)) if recipe.has("homes") else _pick_homes(n, lanes, teams, settings.get("separate_starts", false))
 
 	# Galaxy-map positions (light-years): around a circle, jittered.
 	var ly: Array = []
@@ -86,6 +97,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			ly.append(Vector2((i - 1) * 6.0 + rng.randf_range(-0.6, 0.6), rng.randf_range(-1.5, 1.5)))
 		else:
 			ly.append(Vector2(cos(a), sin(a)) * r)
+		if i < pins.size() and pins[i].has("ly"):
+			ly[i] = Vector2(float(pins[i].ly[0]), float(pins[i].ly[1]))
+		ly[i] = (ly[i] as Vector2).snapped(Vector2(0.001, 0.001))   # as a saved galaxy writes it
 
 	# Types: homes share one gentle type (fair start), neutrals roll, as
 	# varied as the pool allows. Lobby/Test Lab can force types.
@@ -104,14 +118,20 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		# lone hole or strange star as a home would trap the team).
 		if i < forced.size() and TYPES.has(str(forced[i])) and (home_of.is_empty() or ST.home_ok(str(forced[i]))):
 			type = str(forced[i])
+		var pin: Dictionary = pins[i] if i < pins.size() else {}
+		if TYPES.has(str(pin.get("type", ""))) and (home_of.is_empty() or ST.home_ok(str(pin.type))):
+			type = str(pin.type)
 		types_used[type] = int(types_used.get(type, 0)) + 1
 		var nm := _name(rng, names_used)
+		if str(pin.get("name", "")) != "":
+			nm = str(pin.name)
 		g.systems.append({
+			"seed": int(pin.get("seed", hash([seed_value, "system", i]) & 0x7FFFFFFF)),
 			"id": i, "name": nm, "type": type, "ly": ly[i], "homes": home_of,
 			"offset": Vector3.ZERO,
 			# Look seed for discs etc. (was the system id, so every galaxy's
 			# system 1 hole got the same disc); no rng draw, nothing shifts.
-			"disc_seed": hash(nm + ":" + str(seed_value)) & 0xFFFFF,
+			"disc_seed": hash([int(pin.get("seed", hash([seed_value, "system", i]) & 0x7FFFFFFF)), "disc"]) & 0xFFFFF,
 			"links": [], "jumps": {},
 		})
 	for l in lanes:
@@ -120,11 +140,12 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		g.systems[a].links.append(b)
 		g.systems[b].links.append(a)
 		g.lanes.append([a, b, snappedf(ly[a].distance_to(ly[b]), 0.1)])
-	_keep_extremes_off_route(g, rng, settings, types_used, forced)
+	if pins.is_empty():   # a saved galaxy keeps the types it was saved with
+		_keep_extremes_off_route(g, rng, settings, types_used, forced)
 	# Test lab "start in a system type" (QA: reach it fast): make sure one
 	# neutral system next to team 0's home is that type.
 	var ls := str(settings.get("lab_start", ""))
-	if TYPES.has(ls) and not types_used.has(ls):
+	if TYPES.has(ls) and not types_used.has(ls) and pins.is_empty():
 		var home0: Dictionary = g.systems.filter(func(x): return 0 in x.homes)[0]
 		var pick := -1
 		for to in home0.links:
@@ -143,7 +164,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	# laid side by side along X with a GAP between discs.
 	var x := 0.0
 	for s in g.systems:
-		s["radius"] = ST.radius_m(s.type) * rng.randf_range(0.8, 1.2)
+		s["radius"] = ST.radius_m(s.type) * _srng(s, "size").randf_range(0.8, 1.2)
 		# Room for the nearest orbit (Space.INNER_ORBIT star radii) inside
 		# INNER_SHARE of the disc: a big star gets a big system.
 		var bb: Dictionary = TYPES[s.type].body
@@ -172,10 +193,11 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	# Jump points face the system they lead to, as on the galaxy map.
 	for s in g.systems:
 		for to in s.links:
+			var trng := _srng(s, "gate %d" % to)
 			var d: Vector2 = (ly[to] - s.ly).normalized()
 			# Vision (space-big 1c): gates sit 15-25 degrees above or below the
 			# plane, so an arrival looks ONTO the system, not along a line.
-			var v := rng.randf_range(-1.0, 1.0)
+			var v := trng.randf_range(-1.0, 1.0)
 			var el := deg_to_rad(GATE_TILT_MIN + (GATE_TILT_MAX - GATE_TILT_MIN) * absf(v)) * signf(v if v != 0.0 else 1.0)
 			s.jumps[to] = Vector3(d.x * cos(el), sin(el), -d.y * cos(el)) * JUMP_RADIUS * _k(s)
 	# Disc group (vision): its gates stand >= DISC_GATE_SEP apart round the
@@ -213,6 +235,10 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			if float(TYPES[g.systems[best].type].traders) > 0.0:
 				g.systems[best].merchant = true
 
+	for i in pins.size():
+		if pins[i].has("trader") and g.systems[i].homes.is_empty():
+			g.systems[i].merchant = bool(pins[i].trader)
+
 	# Fair homes (vision): every home's Outpost at the same share of its
 	# system's radius (the farthest any home needs), so one region template
 	# gives every team the same obstacle and route.
@@ -248,8 +274,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	# Content. Home template generated once and turned for each home.
 	for s in g.systems:
 		var srng := RandomNumberGenerator.new()
-		srng.seed = rng.randi()
-		var turn := rng.randf_range(0, TAU) if not s.homes.is_empty() else 0.0
+		srng.seed = hash([int(s.seed), "content"])
+		var turn := srng.randf_range(0, TAU) if not s.homes.is_empty() else 0.0
 		if not s.homes.is_empty() and not s.get("links", []).is_empty() and s.get("jumps", {}).has(s.links[0]):
 			# Vision (fair homes): every home is turned so its first gate sits at
 			# the same angle from its Outpost; the home region (same seed for
@@ -257,7 +283,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			var g0: Vector3 = s.jumps[s.links[0]]
 			turn = HOME_GATE_ANGLE - atan2(g0.z, g0.x)
 		s["_turn"] = turn
-		s["_gseed"] = seed_value
+		s["_gseed"] = int(g.home_seed)   # the homes' shared region
 		_fill_system(s, srng, settings, not s.homes.is_empty())
 		var t: Dictionary = TYPES[s.type]
 		s["pirate_odds"] = float(t.pirates)
@@ -314,26 +340,28 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			continue
 		for to in s.links:
 			var o: Dictionary = g.systems[to]
-			if o.homes.is_empty() and not o.has("tangle") and rng.randf() < 0.6:
-				var nrng := RandomNumberGenerator.new()
-				nrng.seed = hash([seed_value, o.id, "strangelets"])
+			if o.homes.is_empty() and not o.has("tangle"):
+				var nrng := _srng(o, "strangelets of %d" % int(s.id))
+				if nrng.randf() >= 0.6:
+					continue
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
 				o.features[-1]["drifted"] = true
 	for s in g.systems:
-		_stand_belts(s, seed_value)
+		_stand_belts(s)
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
 	# from single asteroids). Own rng per system, so the rest stays the same.
 	for s in g.systems:
-		var mrng := RandomNumberGenerator.new()
-		mrng.seed = hash([seed_value, s.id, "storms"])
-		_make_storms(s, mrng, settings)
+		_make_storms(s, _srng(s, "storms"), settings)
 		if not s.homes.is_empty():
 			s["storms"] = []   # fair homes: no meteor field in one home and not another
 	# Rare wormholes (G: "I will demand rare wormholes").
 	var wrng := RandomNumberGenerator.new()
 	wrng.seed = hash([seed_value, "wormholes"])
 	_make_wormholes(g, wrng, settings)
-	_ensure_cool(g, settings)
+	if pins.is_empty():
+		_ensure_cool(g, settings)
+	else:
+		_saved_cool(g, pins, settings)
 	# Vision: nobody arrives already inside a cloud that harms or blinds,
 	# in any system type (except one whose whole space is the cloud).
 	for s in g.systems:
@@ -342,6 +370,32 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		s["info"] = _info(g, s)
 	return g
+
+
+## A system's own dice for one purpose.
+static func _srng(s: Dictionary, what: String) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([int(s.seed), what])
+	return r
+
+
+## A galaxy as a recipe: small, plain data (JSON) that generate() turns back
+## into the same galaxy, given in settings.recipe. It pins what the galaxy's
+## shared dice decided; each system's content follows from its own seed.
+const RECIPE_VERSION := 1
+static func to_recipe(g: Dictionary, title := "") -> Dictionary:
+	var homes: Array = []
+	homes.resize(int(g.teams))
+	var list: Array = []
+	for s in g.systems:
+		for t in s.homes:
+			homes[int(t)] = int(s.id)
+		var one := {"seed": int(s.seed), "type": str(s.type), "name": str(s.name), "ly": [snappedf(s.ly.x, 0.001), snappedf(s.ly.y, 0.001)], "trader": bool(s.merchant)}
+		if s.has("cool_extra"):
+			one["extra"] = str(s.cool_extra)
+		list.append(one)
+	return {"v": RECIPE_VERSION, "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
+		"homes": homes, "lanes": g.lanes.map(func(l): return [int(l[0]), int(l[1])]), "systems": list}
 
 
 ## Meteor fields: [{pos (local), radius, rate (meteors per minute per ship)}].
@@ -828,7 +882,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		_make_belt(s, settings, mats, true)
 		if not _has_region(s):
 			var rr := RandomNumberGenerator.new()
-			rr.seed = hash([str(s.name), "region"])
+			rr.seed = hash([int(s.seed), "region"])
 			_add_feature(s, rr, "dust" if rr.randf() < 0.5 else "nebula_emission", settings, reach)
 	# Vision (step 1d): the big clouds read from the gates (a quarter of the
 	# screen or more): biggest beside the first gate, next beside the second.
@@ -840,7 +894,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		# no other clouds, ion storms or belts that one team's home has and
 		# another's lacks.
 		s.features = s.features.filter(func(f): return not (CloudShape.is_cloud(f) or str(f.kind) in ["ion_storm", "belt"]))
-		_dominant_region(s, unturn, reach, hash([int(s.get("_gseed", 0)), "home_region", str(settings)]))
+		_dominant_region(s, unturn, reach, hash([int(s.get("_gseed", 0)), "home_region", str(s.get("_home_sets", []).map(func(h): return [h.gates, h.io, h.lo, h.R]))]))
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
 	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
@@ -984,7 +1038,7 @@ static func _clouds_by_gates(s: Dictionary, unturn: Basis, reach: float) -> void
 	var placed: Array = []
 	# Vision: never the same spot in every system: side, angle and distance by seed.
 	var vr := RandomNumberGenerator.new()
-	vr.seed = hash([str(s.name), "cloud_by_gate"])
+	vr.seed = hash([int(s.seed), "cloud_by_gate"])
 	var lo := maxf(reach, inner_orbit(s) * 0.6)
 	var hi := radius_of(s) * 0.85
 	# Straight cruise lines from each gate stay clear: to the star, the exchange, the Outpost.
@@ -1173,9 +1227,27 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 	var s: Dictionary = spots[rng.randi() % spots.size()]
 	var kinds: Array = COOL_EXTRAS.keys().filter(func(k): return COOL_EXTRAS[k] != avoid and (k != "dyson_plates" or star_of(s).kind == "star"))
 	var kind: String = kinds[rng.randi() % kinds.size()]
-	_add_feature(s, rng, kind, settings, star_reach(s))
+	_add_cool(g, s, kind, settings)
+
+
+static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> void:
+	_add_feature(s, _srng(s, "cool"), kind, settings, star_reach(s))
 	s["cool"] = COOL_EXTRAS[kind]
+	s["cool_extra"] = kind
 	g.cool.append(int(s.id))
+
+
+## A saved galaxy has the standouts it was saved with, no more and no fewer.
+static func _saved_cool(g: Dictionary, pins: Array, settings: Dictionary) -> void:
+	g["cool"] = []
+	for s in g.systems:
+		var kind := str(pins[int(s.id)].get("extra", ""))
+		var c := _cool_of(g, s)
+		if COOL_EXTRAS.has(kind) and not s.has("tangle"):
+			_add_cool(g, s, kind, settings)
+		elif c != "":
+			s["cool"] = c
+			g.cool.append(int(s.id))
 
 
 ## G 2026-12-18: "varied system bits way too small ... not massive bits of a
@@ -1215,7 +1287,7 @@ static var _home_template := {}   # home region seed -> the first home's region 
 
 static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed := -1) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([str(s.name), str(s.type), "dominant"]) if seed == -1 else seed   # homes share one seed
+	rng.seed = hash([int(s.seed), str(s.type), "dominant"]) if seed == -1 else seed   # homes share one seed
 	var R := radius_of(s)
 	var gates: Array = []
 	for to in s.get("links", []):
@@ -1350,7 +1422,7 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 	if OS.has_environment("REGION_DEBUG"):
 		print("HOME %s %s cover %.2f detour %.3f (try %s)" % [name, str(s.lane.shape), float(s.lane.cover), _home_detour(s, own_gates, Basis()), str(tp.info.get("try", -1))])
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([seed, name])
+	rng.seed = hash([seed, int(s.seed)])
 	var d_copy := _home_detour(s, own_gates, Basis())
 	_home_fill(s, rng, own_gates, hubs, HOME_FILL_TOL, d_copy)
 	# Still short (crowded home): a second pass may move this home's detour a
@@ -2795,7 +2867,7 @@ static func _home_fill(s: Dictionary, rng: RandomNumberGenerator, gates: Array, 
 	var way_lo := maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / R
 	var turns := maxi(HOME_CORNERS, _home_corners(s, gates, way_lo, float(s.get("_turn", 0.0))))   # the fill never makes the way more winding
 	var frng := RandomNumberGenerator.new()
-	frng.seed = hash([rng.seed, str(s.name), "home_fill", tol])
+	frng.seed = hash([rng.seed, int(s.seed), "home_fill", tol])
 	var G := 48
 	for add in 24:
 		if cov >= LANE_COVER + 0.01:
@@ -3834,7 +3906,7 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 	if not s.type in BELT_TYPES or s.has("tangle"):
 		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([str(s.name), str(s.type), "belt", int(settings.get("seed", 0)), force])
+	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
 	if s.type != "shattered" and not force and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
@@ -3879,7 +3951,7 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 ## like the rock ring (no hopping over), a fence with wide openings off the
 ## gates' bearings; a small one stays thin (ROCK FIELD). Every gate must reach
 ## the exchange / Outposts / other gates by open space, else the belt goes.
-static func _stand_belts(s: Dictionary, seed_value: int) -> void:
+static func _stand_belts(s: Dictionary) -> void:
 	var R := radius_of(s)
 	for f in s.features.duplicate():
 		if str(f.kind) != "belt" or f.get("disc_ring", false):
@@ -3894,7 +3966,7 @@ static func _stand_belts(s: Dictionary, seed_value: int) -> void:
 				_unstand(f)
 			continue
 		var rng := RandomNumberGenerator.new()
-		rng.seed = hash([seed_value, str(s.name), "belt openings"])
+		rng.seed = hash([int(s.seed), "belt openings"])
 		var half: float = BELT_OPEN_W * R / float(f.mid)
 		var ok := false
 		for t in 16:
