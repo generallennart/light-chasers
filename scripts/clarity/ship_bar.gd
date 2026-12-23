@@ -276,7 +276,7 @@ func _collect() -> void:
 		var key := _group_key(i)
 		if not groups.has(key):
 			groups[key] = {"key": key, "name": _group_name(key, t), "icon": RoomArt.icon_name(t), "parts": [], "pips": [],
-				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
+				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
 			keys.append(key)
 		var g: Dictionary = groups[key]
 		g.parts.append(i)
@@ -290,7 +290,12 @@ func _collect() -> void:
 			g.broken += 1
 		elif not s.is_online(i):
 			g.off += 1
-			g.why = _why_off(i)
+			var why := _why_off(i)
+			if why in ["ION HIT", "HACKED"]:
+				g.zap += 1
+				g.why = why
+			elif g.zap == 0:
+				g.why = why
 		if not foreign and not gone and SupplyBars.has_api():
 			var kind: String = SupplyBars._systems.call("supply_kind", s, i)
 			if kind != "":
@@ -300,7 +305,7 @@ func _collect() -> void:
 				g.kind = kind
 	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
 	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
-		"by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
+		"by": "", "you": false, "off": 0, "zap": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
@@ -523,6 +528,8 @@ func _trouble_word(g: Dictionary) -> String:
 		return "LOW AIR"
 	if g.off > 0 and g.off == n - g.broken - g.gone:
 		return g.why
+	if g.zap > 0:
+		return g.why   # one of several: the row adds how many
 	if g.low == 1:
 		# LOW what (vision r12): the same noun as the NO ... word.
 		for p in g.supply:
@@ -1022,6 +1029,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = "BROKEN %d/%d" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
 			word = "LOST %d/%d" % [g.gone, n]
+		elif word in ["ION HIT", "HACKED"] and g.zap < n:
+			word = "%s %d/%d" % [word, g.zap, n]
 		var wc := Color.WHITE if st >= 3 else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
