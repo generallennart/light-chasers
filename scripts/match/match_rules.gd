@@ -3164,7 +3164,7 @@ func run_wind_cross() -> void:
 	if "--belt-cross" in args:
 		for x in galaxy.data.systems:
 			for f in x.features:
-				if f.get("stand", false) and not f.has("shards"):
+				if f.get("stand", false):
 					await _ring_cross(x, GalaxyGen.radius_of(x), args)
 					return
 		print("RING no standing belt")
