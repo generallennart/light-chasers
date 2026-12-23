@@ -1162,9 +1162,9 @@ func _guard_hud_audit(fails: Array) -> void:
 	own.air = keep_air
 	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
-	var full := "Hull 100%   Gun power 80%   Reactor OK"
+	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
-			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100%   Gun power 80%   Reactor DOWN", 100.0) != "Reactor DOWN":
+			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100 %   Gun power 80 %   Reactor DOWN", 100.0) != "Reactor DOWN":
 		fails.append("ship card: line 2 does not give way to the deck words")
 	# The lines at the weapon bar ("OFF: Laser S", "need 3 more crew aboard")
 	# are pale: this yellow belongs to a team (vision 23 Dec).
@@ -1226,7 +1226,7 @@ func _guard_hud_audit(fails: Array) -> void:
 	var fly := ["F", "fly the ship (BRIDGE)"]
 	var door := ["E", "open this door"]
 	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]
-	var fix := ["Hold R", "REPAIR the cockpit (40%)"]
+	var fix := ["Hold R", "REPAIR the cockpit (40 %)"]
 	for c in [[[fly, door], [fly, fire, door]], [[fly, fix, door], [fly, fire, door]], [[], [fire]]]:
 		var had: bool = c[0].any(func(a): return wh.is_fix_row(a[0]))
 		var after: Array = wh.place_danger(c[1], wh.danger_on_top(false, true, had))
@@ -1248,7 +1248,7 @@ func _guard_hud_audit(fails: Array) -> void:
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
 	for f in ["clarity/split_view.gd", "clarity/volley_bar.gd", "clarity/ship_bar.gd", "clarity/body_warn.gd", "clarity/walk_hud.gd", "combat/markers.gd", "combat/target_view.gd", "combat/ship_panel.gd", "combat/player_controller.gd"]:
-		if src.call(f).contains("%d%%"):
+		if src.call(f).contains("%" + "d%%"):   # tools/unit_check.py asks all files
 			fails.append("%s: a percentage is written \"30 %%\", with a space" % f)
 	# 7, 14, 15: number, space, unit, in every string a player can read.
 	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")

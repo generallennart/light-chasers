@@ -820,7 +820,7 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				_core_sound(t, "core_grab")
 				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()])
 			else:
-				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d%%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
+				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d %%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
 			return true
 	if s.team == team and can_put_back(team, s):
 		_grab[peer] = _grab.get(peer, 0.0) + delta
@@ -2789,7 +2789,7 @@ func run_sun_test() -> void:
 				var to_star: Vector3 = (c - ship.global_position).normalized()
 				cam.global_position = ship.global_position - to_star * (ship.radius * 6.0 + 40.0) + Vector3.UP * (ship.radius * 2.0 + 12.0)
 				cam.look_at(ship.global_position + to_star * 400.0, Vector3.UP)
-				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d%%" % [
+				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d %%" % [
 					"HAND FLIGHT (W held, no cruise): nothing steers or brakes" if not cruise else "CRUISE (Shift held): cruise steers round the star",
 					ship.display_name(), roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), roundi(ship.health_fraction() * 100)]
 			closest = minf(closest, ship.global_position.distance_to(c))

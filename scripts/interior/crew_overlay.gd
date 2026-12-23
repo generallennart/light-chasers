@@ -937,7 +937,7 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_placed.append(r.grow(3.0))
-	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
+	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d %%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
 ## Your health over your head (vision r4: impossible to miss). Shown when
@@ -964,11 +964,11 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		_low_told = false
 	elif not _low_told:
 		_low_told = true
-		controller._show_notice("LOW HEALTH %d%%: get behind a wall or a closed door" % roundi(hp * 100.0)
-			if boarding else ("LOW HEALTH %d%%: get out of the fire" if fire
-			else ("LOW HEALTH %d%%: get to a room with air" if thin
-			else ("LOW HEALTH %d%%: stand in the MEDBAY to heal" if s.types.has("medbay")
-			else "LOW HEALTH %d%%: get away from the danger"))) % roundi(hp * 100.0))
+		controller._show_notice("LOW HEALTH %d %%: get behind a wall or a closed door" % roundi(hp * 100.0)
+			if boarding else ("LOW HEALTH %d %%: get out of the fire" if fire
+			else ("LOW HEALTH %d %%: get to a room with air" if thin
+			else ("LOW HEALTH %d %%: stand in the MEDBAY to heal" if s.types.has("medbay")
+			else "LOW HEALTH %d %%: get away from the danger"))) % roundi(hp * 100.0))
 	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
@@ -993,7 +993,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# Same word as the room chip: NO AIR only below 5 %, else LOW AIR. Numbers
 	# only on Tab (clarity: none in the default view, as hull %).
 	var word := "BURNING" if fire else (("NO AIR" if float(s.air.get(t, 100.0)) < 5.0 else "LOW AIR") if thin else ("LOW HEALTH" if low else "HEALTH"))
-	var txt: String = "%s  %d%%" % [word, roundi(hp * 100.0)] if Clarity.informed else word
+	var txt: String = "%s  %d %%" % [word, roundi(hp * 100.0)] if Clarity.informed else word
 	var base := Vector2(p.x, r.position.y - 9.0)
 	if not alarm:
 		_label(base, txt, 15, Color.WHITE, 6)

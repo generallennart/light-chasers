@@ -158,6 +158,9 @@ jobs:
       - name: Yellow is only ever the yellow team
         run: python3 tools/yellow_check.py
 
+      - name: Number, space, unit in every line a player can read ("43 %", "720 m")
+        run: python3 tools/unit_check.py
+
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py

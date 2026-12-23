@@ -581,11 +581,11 @@ static func _near_tile(local: Vector3, t: Vector3i) -> bool:
 static func work_label(s: Node, local: Vector3) -> String:
 	for k in s.hacks.keys():
 		if _near_tile(local, s.hacks[k][0]):
-			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d%%" % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
+			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d %%" % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
 	if s.array_heat > 30.0 or s.array_locked:
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):
-				return "Hold R: COOL THE BEAM ARRAY (heat %d%%)" % roundi(s.array_heat)
+				return "Hold R: COOL THE BEAM ARRAY (heat %d %%)" % roundi(s.array_heat)
 	return ""
 
 

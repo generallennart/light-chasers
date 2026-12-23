@@ -1117,6 +1117,15 @@ func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
 	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
 
 
+## The room a name needs at least: twelve letters of it (vision). Marks beside
+## it give way first.
+const NAME_KEEP := 12
+
+func _name_w(s: String, sz: int) -> float:
+	var t := s if s.length() <= NAME_KEEP else s.left(NAME_KEEP) + "…"
+	return ThemeDB.fallback_font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+
 func _fit(s: String, sz: int, w: float) -> String:
 	var f := ThemeDB.fallback_font
 	if f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x <= w:
@@ -1648,15 +1657,21 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	# On Tab all three skills take the second line; the room is on the plan
 	# then. A name is never cut to a stump for them (vision).
 	var all: bool = Clarity.informed and not e.foe and not e.bot and not gone and not e.has("air") and arena.crew.get(e.peer, {}).has("skill")
-	if not all:
-		end = _draw_skills(e, end, r.position.y + 10.0)
 	# The race beside the name; a boarder's only while somebody sees them.
 	var nx := tx
 	if not e.bot and not (e.foe and e.tile == null) and arena.crew.has(e.peer):
 		RaceSigns.draw(self, Rect2(tx - 1.0, r.position.y + 3.0, RaceSigns.SIZE, RaceSigns.SIZE), RaceSigns.of(arena.crew[e.peer]), Color(1, 1, 1, 0.5) if gone else Color.WHITE, _scale)
 		nx += RaceSigns.SIZE + 2.0
-	names_drawn[e.peer] = _fit(top, 12, end - nx)
-	_txt(Vector2(nx, r.position.y + 14.0), names_drawn[e.peer], 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+	if not all:
+		if _name_w(top, 12) <= end - SkillSigns.NUMBER_W - 3.0 - nx:
+			end = _draw_skills(e, end, r.position.y + 10.0)
+		else:
+			skills_drawn.erase(e.peer)   # pointing at the chip shows them all
+	var sz := 12
+	while sz > 10 and _name_w(top, sz) > end - nx:
+		sz -= 1
+	names_drawn[e.peer] = _fit(top, sz, end - nx)
+	_txt(Vector2(nx, r.position.y + 14.0), names_drawn[e.peer], sz, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
 	if all:
 		_draw_skills(e, tx + 4.0, r.position.y + 26.0)
 		return
@@ -1751,12 +1766,16 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.get("stuck", false):
 		_cross(Vector2(end - 4.0, r.position.y + 8.5), 3.0)
 		end -= 13.0
-	end = _draw_skills(e, end, r.position.y + 8.5, true)
 	var low := word if word != "" else where
 	var ww := f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, WARN if word != "" else Color(0.75, 0.86, 1.0))
 	var name := "YOU" if e.you else str(e.name)
-	_txt(Vector2(r.position.x + 5.0, r.position.y + 12.5), _fit(name, 11, end - ww - 6.0 - r.position.x - 5.0), 11, PALE if e.you else Color.WHITE)
+	if _name_w(name, 11) <= end - SkillSigns.NUMBER_W - 3.0 - ww - 11.0 - r.position.x:
+		end = _draw_skills(e, end, r.position.y + 8.5, true)
+	else:
+		skills_drawn.erase(e.peer)
+	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, WARN if word != "" else Color(0.75, 0.86, 1.0))
+	names_drawn[e.peer] = _fit(name, 11, end - ww - 6.0 - r.position.x - 5.0)
+	_txt(Vector2(r.position.x + 5.0, r.position.y + 12.5), names_drawn[e.peer], 11, PALE if e.you else Color.WHITE)
 	if not e.get("dead", false):
 		draw_rect(Rect2(r.position.x + 2.0, r.end.y - 3.0, (r.size.x - 4.0) * e.hp, 2.0), _ramp(e.hp))
 

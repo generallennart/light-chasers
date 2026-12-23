@@ -192,7 +192,7 @@ func _tab(down: bool) -> void:
 func _skills() -> String:
 	var me: Dictionary = arena.crew[1]
 	me.skill = {"fix": [1, 0.0], "fight": [1, 0.0], "carry": [1, 0.0]}
-	Net.players[DANA] = "Dana the long-named"
+	Net.players[DANA] = "Dana"
 	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {},
 		"skill": {"fix": [1, 50.0], "fight": [3, 0.0], "carry": [2, 0.0], "station": [1, 0.0]}}
 	await _wait(0.4)
@@ -202,6 +202,12 @@ func _skills() -> String:
 	await _wait(0.3)
 	if bar.skills_drawn.get(DANA) != [["fight", 3]]:
 		return "an equal level swapped the sign (%s)" % bar.skills_drawn
+	# A long name keeps twelve letters, its level mark gives way first.
+	Net.players[DANA] = "Dana the long-named"
+	await _wait(0.4)
+	await _snap("long_name")
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the lon") or bar.skills_drawn.has(DANA):
+		return "a long name reads '%s' beside the marks %s" % [bar.names_drawn.get(DANA, ""), bar.skills_drawn.get(DANA)]
 	# I get better on foot, with a fire aboard: said once it is out.
 	var spot := Vector3i((_me.cell_pos(_me.types.find("reactor")) / _me.CELL).round()) if "reactor" in _me.types else ShipInterior.seat_tile(_me, "helm")
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, spot)))
@@ -224,7 +230,7 @@ func _skills() -> String:
 	await _tab(true)
 	await _snap("skill_tab")
 	var all: Array = bar.skills_drawn.get(DANA, [])
-	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the"):
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the lon"):
 		return "Tab cuts a name to '%s'" % bar.names_drawn.get(DANA, "")
 	await _tab(false)
 	if all != [["fix", 1], ["fight", 3], ["carry", 3], ["station", 1]]:
