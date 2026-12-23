@@ -2217,10 +2217,25 @@ func scene_bombed() -> void:
 	var no_air := -1.0
 	var shots := 0
 	var seen_bombs := {}
+	var fire_only := "--qa-fire-only" in OS.get_cmdline_user_args()   # the breach launcher stays silent
+	var burns := []   # fires on the seat's tile: [starts, ends, health at each]
+	var most_fires := 0
 	while now_s() - t0 < qa_secs and alive_on_ship() and is_instance_valid(foe) and foe.alive:
 		var s = ship() if ship() != null else walk_ship()
 		if s == null:
 			break
+		if fire_only:
+			for i in foe.types.size():
+				if foe.types[i] == "breachbomb":
+					foe.cooldown[i] = 99.0
+		most_fires = maxi(most_fires, s.fires.size())
+		var hot: bool = s.fires.has(Interior.seat_tile(s, "helm"))
+		if hot and (burns.is_empty() or burns[-1].size() == 4):
+			burns.append([snappedf(now_s() - t0, 0.1), roundi(float(me().get("hp", 100.0)))])
+			if burns.size() <= 3:
+				await shot("fire")
+		elif not hot and not burns.is_empty() and burns[-1].size() == 2:
+			burns[-1].append_array([snappedf(now_s() - t0, 0.1), roundi(float(me().get("hp", 100.0)))])
 		for pid in arena._projectiles:
 			var pw: String = arena._projectiles[pid].weapon
 			if pw in ["firebomb", "breachbomb"] and not seen_bombs.has(pid):
@@ -2241,7 +2256,65 @@ func scene_bombed() -> void:
 			if air <= 5 and no_air < 0.0:
 				no_air = now_s() - t0
 		min_hp = minf(min_hp, float(me().get("hp", 100.0)))
-		if fix and (air < 40 or (me().get("seat", "") == "" and n > 0)):
+		if fix and hot:   # as the plate says: up, hold R until it is out, down again
+			await wait(0.8)
+			await tap(Keybinds.key("man"))
+			await wait(0.3)
+			key(Keybinds.key("fix"), true)
+			var tf := now_s()
+			while now_s() - tf < 12.0 and alive_on_ship() and s.fires.has(Interior.seat_tile(s, "helm")):
+				await get_tree().physics_frame
+				if burns.size() == 1 and int((now_s() - tf) * 10.0) == 15:
+					await shot("putting_out")
+			key(Keybinds.key("fix"), false)
+			qa("fire_out", {"secs": snappedf(now_s() - tf, 0.1), "crew_hp": me().get("hp", -1.0)})
+			await go_sit("helm")
+		elif fix and not s.fires.is_empty():   # "F: stand up and fix": to the nearest fire, out, back
+			var up_at := now_s()
+			var f_was: int = s.fires.size()
+			var hp_was: float = float(me().get("hp", -1.0))
+			await wait(0.8)
+			await tap(Keybinds.key("man"))
+			await wait(0.3)
+			var left_alone := []
+			while alive_on_ship() and is_instance_valid(s) and now_s() - up_at < 30.0:
+				var todo: Array = s.fires.keys().filter(func(q): return not q in left_alone)
+				if todo.is_empty():
+					break
+				# Hold R from where you stand if the row offers it, else walk nearer.
+				var spot: Vector3i = todo[0]
+				if spot != my_tile():
+					var best = null
+					for q in [spot, spot + Vector3i.RIGHT, spot + Vector3i.LEFT, spot + Vector3i.FORWARD, spot + Vector3i.BACK]:
+						if Interior.walkable(s, q) and (q == my_tile() or not path_to(s, my_tile(), q).is_empty()):
+							best = q
+							break
+					if best == null:
+						left_alone.append(spot)
+						continue
+					if best != my_tile():
+						await walk_to(best, 8.0, "to_fire")
+				key(Keybinds.key("fix"), true)
+				var tf2 := now_s()
+				var snapped := false
+				var burn_log := []
+				while now_s() - tf2 < 9.0 and alive_on_ship() and is_instance_valid(s) and s.fires.has(spot):
+					await get_tree().physics_frame
+					if burn_log.size() <= int((now_s() - tf2) * 2.0):
+						burn_log.append([snappedf(float(s.fires.get(spot, 0.0)), 0.01), str(ctl()._crew_overlay_action().get("label", ""))])
+					if not snapped and now_s() - tf2 > 1.0:
+						snapped = true
+						await shot("putting_out")
+				key(Keybinds.key("fix"), false)
+				qa("fire_hold", {"spot": str(spot), "from": str(my_tile()), "each_half_s": burn_log})
+				if is_instance_valid(s) and s.fires.has(spot):
+					left_alone.append(spot)
+			qa("fire_trip", {"fires": [f_was, s.fires.size() if is_instance_valid(s) else -1], "not_reached": str(left_alone), "secs": snappedf(now_s() - up_at, 0.1), "crew_hp": [roundi(hp_was), roundi(float(me().get("hp", -1.0)))]})
+			await go_sit("helm")
+			qa("fire_back", {"secs": snappedf(now_s() - up_at, 0.1), "seat": me().get("seat", "")})
+			if is_instance_valid(s) and not s.fires.is_empty():
+				await wait(5.0)
+		elif fix and (air < 40 or (me().get("seat", "") == "" and n > 0)):
 			await phase_crew(12.0)
 			await go_sit("helm")
 		elif "--qa-still" in OS.get_cmdline_user_args():   # lock on, hold the range, shoot: no orbit
@@ -2254,7 +2327,7 @@ func scene_bombed() -> void:
 		else:
 			await phase_pilot(1.5)
 	var up: bool = alive_on_ship()
-	qa("bomb_end", {"bombs": seen_bombs.values().count("breachbomb"), "firebombs": seen_bombs.values().count("firebomb"), "secs": roundi(now_s() - t0), "me_up": up, "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", ""), "foe_up": is_instance_valid(foe) and foe.alive, "foe_hp": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0, "first_hole": roundi(first_hole), "no_air_at": roundi(no_air), "min_air": low, "min_crew_hp": roundi(min_hp)})
+	qa("bomb_end", {"bombs": seen_bombs.values().count("breachbomb"), "firebombs": seen_bombs.values().count("firebomb"), "secs": roundi(now_s() - t0), "me_up": up, "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", ""), "foe_up": is_instance_valid(foe) and foe.alive, "foe_hp": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0, "first_hole": roundi(first_hole), "no_air_at": roundi(no_air), "min_air": low, "min_crew_hp": roundi(min_hp), "burns_from_hp_to_hp": burns, "most_fires": most_fires, "my_guns_left": range(ship().types.size()).filter(func(i): return ship().types[i] == "laser" and ship().hp[i] > 0.0).size() if ship() != null else -1, "ship_hp": snappedf(ship().health_fraction(), 0.01) if ship() != null else -1.0})
 	await shot("bomb_end")
 
 
