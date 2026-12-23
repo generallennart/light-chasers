@@ -23,7 +23,7 @@ const UNDO_MAX := 60
 
 var recipe := {}
 var picked := 0
-var kept := {}                # system index -> true: ROLL ALL leaves it alone
+var kept := {}                # system index -> true: ROLL SYSTEMS leaves it alone
 var pics := []                # per system {tex, R, star, heat, col, worlds, gates, outposts, cool}
 var pic_keys := []            # what each picture shows (a changed system's old one is not drawn)
 var status := ""
@@ -48,6 +48,7 @@ var _sys_line: Label
 var _sys_note: Label
 var _sys_pic: Control
 var _starts: HBoxContainer
+var _type_head: Label
 var _drag_from := -1
 var _mouse := Vector2.ZERO
 var _font: Font
@@ -146,8 +147,11 @@ func open_inside() -> void:
 func _open_editor() -> void:
 	inside = SystemEditor.new(self, picked)
 	inside.closed.connect(func():
-		inside = null
 		status = ""
+		if inside._steps > 0 and not kept.has(picked):   # hours of handwork must not go with one ROLL SYSTEMS
+			kept[picked] = true
+			status = "%s is kept now: ROLL SYSTEMS leaves it alone. Its lock frees it." % recipe.systems[picked].name
+		inside = null
 		_changed())
 	add_child(inside)
 
@@ -173,12 +177,19 @@ func roll_all() -> void:
 func roll_one(i: int) -> void:
 	kept.erase(i)
 	var r := GalaxyLib.reroll(recipe, [i], _dice())
-	change(r, "%s rolled again: %s" % [r.systems[i].name, Gen.TYPES[r.systems[i].type].name])
+	change(r, "%s rolled again: %s%s" % [r.systems[i].name, Gen.TYPES[r.systems[i].type].name, _homes_too([i])])
 
 
 func set_type(t: String) -> void:
 	if t != str(recipe.systems[picked].type):
-		change(GalaxyLib.set_type(recipe, picked, t), "%s is now: %s" % [recipe.systems[picked].name, Gen.TYPES[t].name])
+		change(GalaxyLib.set_type(recipe, picked, t), "%s is now: %s%s" % [recipe.systems[picked].name, Gen.TYPES[t].name, _homes_too([picked])])
+
+
+## Homes share their clouds: a change at one shows at all of them, so say it.
+func _homes_too(at_systems: Array) -> String:
+	if recipe.has("home_regions") or not at_systems.any(func(i): return SystemEdit.shared(recipe, i)):
+		return ""
+	return ". All homes got new clouds, the same for each"
 
 
 func set_home(t: int) -> void:
@@ -191,10 +202,13 @@ func set_home(t: int) -> void:
 
 func toggle_lane(a: int, b: int) -> void:
 	var had: bool = _has_lane(a, b)
-	change(GalaxyLib.toggle_lane(recipe, a, b), "Lane %s - %s %s" % [recipe.systems[a].name, recipe.systems[b].name, "removed" if had else "added"])
+	change(GalaxyLib.toggle_lane(recipe, a, b), "Lane %s - %s %s%s" % [recipe.systems[a].name, recipe.systems[b].name, "removed" if had else "added", _homes_too([a, b])])
 
 
 func resize_to(systems: int, teams: int) -> void:
+	if systems == recipe.systems.size() and teams == recipe.homes.size():
+		_refresh()   # it is so already; the button stays down
+		return
 	var r := GalaxyLib.resize(recipe, systems, teams, _dice())
 	for i in kept.keys():
 		if i >= r.systems.size():
@@ -212,7 +226,7 @@ func save() -> bool:
 	recipe["title"] = name_edit.text.strip_edges()
 	_worked = false
 	_fill_list()
-	_say("Saved. The lobby's Galaxy list has it too.")
+	_say("Saved. The menu's Galaxy list has it too.")
 	return true
 
 
@@ -288,6 +302,13 @@ func _changed() -> void:
 	_task = WorkerThreadPool.add_task(func(): _paint.call_deferred(r, keys, GalaxyLib.in_turn(_make.bind(r))), false, "galaxy pictures")
 
 
+## Clouds may reach past the system's edge: on a picture (1.1 radii half
+## wide, n x n) they fade out there instead of ending at the frame.
+static func rim(k: int, n: int) -> float:
+	var q := (Vector2(k % n, k / n) + Vector2(0.5, 0.5)) / n * 2.2 - Vector2(1.1, 1.1)
+	return 1.0 - smoothstep(0.98, 1.07, q.length())
+
+
 ## In the worker: the real galaxy, and what its picture needs.
 static func _make(r: Dictionary) -> Array:
 	# A galaxy cut in two can't be generated for play; its pictures can.
@@ -300,7 +321,7 @@ static func _make(r: Dictionary) -> Array:
 		for k in mk[0].size():
 			if mk[0][k] >= 0:
 				var c: Color = Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9))
-				im.set_pixel(k % 72, k / 72, Color(c, 0.62))
+				im.set_pixel(k % 72, k / 72, Color(c, 0.62 * rim(k, 72)))
 			else:
 				im.set_pixel(k % 72, k / 72, Color(0.02, 0.03, 0.06, 0.0))
 		im.fix_alpha_edges()
@@ -442,7 +463,10 @@ func _draw_map() -> void:
 				n += 1
 		_words(c + Vector2(0, DISC + 19), str(s.name), 17, Color.WHITE)
 		var lv := ST.hostility(s.type)
-		_words(c + Vector2(0, DISC + 36), "%s · hostility %d" % [t.name, lv], 13, Color(0.78, 0.83, 0.92))
+		var line := "%s · hostility %d" % [t.name, lv]
+		var wide := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 10.0
+		map.draw_rect(Rect2(c + Vector2(-wide * 0.5, DISC + 24), Vector2(wide, 16)), Color(0.015, 0.022, 0.045, 0.9))   # no lane through the words
+		_words(c + Vector2(0, DISC + 36), line, 13, Color(0.78, 0.83, 0.92))
 		var cool: String = _pic(i).get("cool", "")
 		if cool != "" and cool != str(t.name):
 			_words(c + Vector2(0, DISC + 52), cool, 13, GOLD)
@@ -487,7 +511,7 @@ func _map_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		_mouse = e.position
 		var h := _hit(_mouse)
-		map.tooltip_text = {"dice": "Roll this system again. The others stay.", "lock": "Keep: ROLL ALL leaves this system alone."}.get(h[0], "")
+		map.tooltip_text = {"dice": "Roll this system again. The others stay.", "lock": "Keep: ROLL SYSTEMS leaves this system alone."}.get(h[0], "")
 		map.queue_redraw()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = e.position
@@ -500,7 +524,7 @@ func _map_input(e: InputEvent) -> void:
 						kept.erase(h[1])
 					else:
 						kept[h[1]] = true
-					_say("%s: ROLL ALL %s" % [recipe.systems[h[1]].name, "leaves it alone" if kept.has(h[1]) else "changes it again"])
+					_say("%s: ROLL SYSTEMS %s" % [recipe.systems[h[1]].name, "leaves it alone" if kept.has(h[1]) else "changes it again"])
 				"system":
 					picked = h[1]
 					if e.double_click:
@@ -619,7 +643,7 @@ func _build() -> void:
 	var left := VBoxContainer.new()
 	left.custom_minimum_size.x = 218
 	mid.add_child(left)
-	_button(left, "new", "New random galaxy", func(): _sure(func(): open(GalaxyLib.fresh(_dice(), recipe.systems.size(), recipe.homes.size()), "A new galaxy")))
+	_button(left, "new", "New random galaxy", func(): _sure(func(): open(GalaxyLib.fresh(_dice(), recipe.systems.size(), recipe.homes.size()), "A new galaxy")), "A new map with new lanes. ROLL SYSTEMS keeps the lanes and every locked system.")
 	_label(left, "SAVED", 13, Color(0.62, 0.7, 0.85))
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -661,7 +685,13 @@ func _build() -> void:
 	bar.add_child(gap)
 	_button(bar, "undo", "Undo", undo, "Ctrl+Z")
 	_button(bar, "redo", "Redo", redo, "Ctrl+Y")
-	_button(bar, "roll", "ROLL ALL", roll_all, "New systems for all that aren't kept (lock).", GOLD, 18)
+	var roll := VBoxContainer.new()
+	roll.add_theme_constant_override("separation", 0)
+	bar.add_child(roll)
+	_button(roll, "roll", "ROLL SYSTEMS", roll_all, "New systems for all that aren't locked.", GOLD, 18)
+	_label(roll, "keeps lanes and locked systems", 13, Color(0.62, 0.7, 0.85))
+	for c in bar.get_children():   # one row of buttons, the words hang under it
+		c.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	# Right: the picked system.
 	var right := VBoxContainer.new()
 	right.custom_minimum_size.x = 310
@@ -695,7 +725,7 @@ func _build() -> void:
 	_sys_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sys_note.custom_minimum_size.x = 300
 	_starts = _row(right, 5)
-	_label(right, "CHANGE IT TO", 13, Color(0.62, 0.7, 0.85))
+	_type_head = _label(right, "", 13, Color(0.62, 0.7, 0.85))
 	var ts := ScrollContainer.new()
 	ts.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ts.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -779,7 +809,7 @@ func _refresh() -> void:
 	var s: Dictionary = recipe.systems[picked]
 	var t: Dictionary = Gen.TYPES[s.type]
 	var stop := problem()
-	_status_l.text = stop if stop != "" else (status if status != "" else "Click a system to change it. Drag from one to another for a lane.")
+	_status_l.text = stop if stop != "" else (status if status != "" else "Click a system to change it. Drag from one to another for a lane, click a lane to remove it.")
 	var uneven := ""   # fair or not is the player's call, but never without being told
 	for i in recipe.systems.size():
 		uneven = str(_pic(i).get("uneven", "")) if uneven == "" else uneven
@@ -804,6 +834,7 @@ func _refresh() -> void:
 	buttons.inside.disabled = knot or not ready_pics()
 	buttons.inside.tooltip_text = "Knotted space can't be changed inside." if knot else "Move and size its clouds, worlds, gates and ore. Double-click the system does the same."
 	var home: bool = recipe.homes.any(func(h): return int(h) == picked)
+	_type_head.text = "CHANGE IT TO" + ("  (grey: too deadly for a home)" if home else "")
 	for c in _starts.get_children():
 		_starts.remove_child(c)
 		c.queue_free()

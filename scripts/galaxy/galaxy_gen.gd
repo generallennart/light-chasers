@@ -1687,6 +1687,7 @@ static func lay_shape(s: Dictionary, sh: Dictionary) -> Array:
 ## the homes' shapes are drawn once, in the frame all homes share.
 static func _lay_hand(s: Dictionary, shapes: Array, turn := 0.0) -> void:
 	s.features = s.features.filter(func(f): return str(f.get("region", "")) != "lane" and str(f.kind) != "belt")
+	var rolled: bool = s.has("lane") and bool(s.lane.get("rolled", true))   # was there a region before any hand?
 	s.erase("lane")
 	for sh0 in shapes:
 		var sh: Dictionary = sh0.duplicate(true)
@@ -1701,7 +1702,7 @@ static func _lay_hand(s: Dictionary, shapes: Array, turn := 0.0) -> void:
 				f.radius = minf(float(f.radius), (f.pos as Vector3).distance_to(sp) - ARRIVE_CLEAR - 200.0)
 	s.features = s.features.filter(func(f): return str(f.get("shape", "")) != "hand" or float(f.radius) > 0.02 * radius_of(s))
 	if not shapes.is_empty():
-		s["lane"] = {"kind": str(shapes[0].kind), "shape": "hand", "cover": region_coverage(s, 48, float(s.get("_home_io", -1.0)))}
+		s["lane"] = {"kind": str(shapes[0].kind), "shape": "hand", "rolled": rolled, "cover": region_coverage(s, 48, float(s.get("_home_io", -1.0)))}
 
 
 ## Hand-placed things (recipe systems[i].places), positions as [x, z] in

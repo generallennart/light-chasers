@@ -21,9 +21,10 @@ static func marks(s: Dictionary) -> Array:
 	if s.has("lane"):
 		var cov := Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)) if not s.homes.is_empty() else -1.0)
 		if cov < COVER[0]:
-			_add(out, "region_small", false, Vector3.ZERO, "Regions cover %d %% of the space outside the dotted ring. They matter from %d %%." % [roundi(cov * 100.0), roundi(COVER[0] * 100.0)])
+			if not s.homes.is_empty() or s.lane.get("rolled", true):   # an open system may have one small cloud: the player's call
+				_add(out, "region_small", false, Vector3.ZERO, "Clouds and rock cover %d %% of the space outside the dotted ring. From %d %% on there is enough to hide in." % [roundi(cov * 100.0), roundi(COVER[0] * 100.0)])
 		elif cov > COVER[1]:
-			_add(out, "region_big", false, Vector3.ZERO, "Regions cover %d %% of the space outside the dotted ring: little of it is open." % roundi(cov * 100.0))
+			_add(out, "region_big", false, Vector3.ZERO, "Clouds and rock cover %d %% of the space outside the dotted ring: little of it is open." % roundi(cov * 100.0))
 	return out
 
 
@@ -47,6 +48,9 @@ static func homes_equal(g: Dictionary) -> Array:
 		seen.append([s, way, Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)))])
 	if seen.size() < 2:
 		return out
+	seen.sort_custom(func(a, b): return Gen.home_ore(a[0]) < Gen.home_ore(b[0]))
+	if Gen.home_ore(seen[-1][0]) > Gen.HOME_ORE * Gen.home_ore(seen[0][0]):
+		_add(out, "homes_ore", false, Vector3.ZERO, "HOMES NOT EQUAL: %s has %s, %s only %s." % [seen[-1][0].name, _ore_text(seen[-1][0]), seen[0][0].name, _ore_text(seen[0][0])])
 	seen.sort_custom(func(a, b): return a[1] < b[1])
 	var near: Array = seen[0]
 	var far: Array = seen[-1]
@@ -54,8 +58,14 @@ static func homes_equal(g: Dictionary) -> Array:
 		_add(out, "homes_way", false, Vector3.ZERO, "HOMES NOT EQUAL: from %s the way out is %s, from %s %s." % [far[0].name, _far_text(far), near[0].name, _far_text(near)])
 	seen.sort_custom(func(a, b): return a[2] < b[2])
 	if float(seen[-1][2]) - float(seen[0][2]) > HOME_COVER:
-		_add(out, "homes_cover", false, Vector3.ZERO, "HOMES NOT EQUAL: regions cover %d %% of %s but %d %% of %s." % [roundi(seen[-1][2] * 100.0), seen[-1][0].name, roundi(seen[0][2] * 100.0), seen[0][0].name])
+		_add(out, "homes_cover", false, Vector3.ZERO, "HOMES NOT EQUAL: clouds and rock cover %d %% of %s but %d %% of %s." % [roundi(seen[-1][2] * 100.0), seen[-1][0].name, roundi(seen[0][2] * 100.0), seen[0][0].name])
 	return out
+
+
+static func _ore_text(s: Dictionary) -> String:
+	var all: Array = s.pockets.filter(func(p): return str(p.material) != "strange_matter")
+	var rich := all.filter(func(p): return p.rich).size()
+	return "%d ore fields and %d rich ones" % [all.size() - rich, rich]
 
 
 static func _far_text(home: Array) -> String:

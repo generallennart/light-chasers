@@ -9,8 +9,8 @@ class_name SystemEdit
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TITLES := {"no_way_out": "NO WAY OUT", "no_way_in": "NO WAY IN", "long_way": "LONG WAY IN", "in_burn": "TOO CLOSE TO THE STAR",
-	"overlap": "ON TOP OF EACH OTHER", "region_small": "REGION TOO SMALL", "region_big": "REGION TOO BIG",
-	"homes_way": "HOMES NOT EQUAL", "homes_cover": "HOMES NOT EQUAL"}
+	"overlap": "ON TOP OF EACH OTHER", "region_small": "TOO LITTLE COVER", "region_big": "TOO MUCH COVER",
+	"homes_way": "HOMES NOT EQUAL", "homes_cover": "HOMES NOT EQUAL", "homes_ore": "HOMES NOT EQUAL"}
 const GAP := 0.14             # half width of a new gap, radians
 
 
@@ -202,6 +202,8 @@ static func fix(recipe: Dictionary, i: int, s: Dictionary, was: Array, mark: Dic
 			tries = _size_tries(recipe, i, s, mark)
 		"homes_way", "homes_cover":
 			tries = _home_tries(recipe)
+		"homes_ore":
+			tries = _ore_tries(recipe)
 		_:
 			tries = _place_tries(recipe, i, s, mark)
 	var good: Array = []   # [how many marks are left, order, try]
@@ -345,6 +347,62 @@ static func _home_tries(recipe: Dictionary) -> Array:
 			out.append({"recipe": r, "flash": [], "said": {1: "Put the homes' gates back" if what[0] == "gates" else "All homes share their clouds again",
 				2: "All homes share clouds and gates again", 3: "Put every home's clouds and gates back"}[what.size()]})
 	return out
+
+
+## Even ore again: first more fields in the poorer homes, then every home's
+## ore as it was rolled.
+static func _ore_tries(recipe: Dictionary) -> Array:
+	var out: Array = []
+	var g := Gen.generate(0, {"recipe": recipe.duplicate(true)}, 2)
+	var most := 0
+	for h in recipe.homes:
+		most = maxi(most, Gen.home_ore(g.systems[int(h)]))
+	var more := recipe.duplicate(true)
+	var fits := true
+	var where: Array = []
+	for h in recipe.homes:
+		var s: Dictionary = g.systems[int(h)]
+		var need := ceili(most / Gen.HOME_ORE) - Gen.home_ore(s)
+		var one: Dictionary = more.systems[int(h)]
+		if need <= 0:
+			continue
+		if not one.has("places"):
+			one["places"] = {}
+		var list: Array = one.places.get("more_ore", [])
+		while need > 0 and list.size() < GalaxyLib.MORE_MAX:
+			var at := _ore_spot(s, list)
+			list.append([at.x, at.y, GalaxyLib.ORE_KINDS[list.size() % GalaxyLib.ORE_KINDS.size()], need > 1])
+			need -= 2 if need > 1 else 1
+		one.places["more_ore"] = list
+		where.append(str(one.name))
+		fits = fits and need <= 0
+	if fits:
+		out.append({"recipe": more, "said": "Added ore fields in " + " and ".join(where), "flash": []})
+	var back := recipe.duplicate(true)
+	for h in recipe.homes:
+		for k in ["no_ore", "more_ore"]:
+			back.systems[int(h)].get("places", {}).erase(k)
+	out.append({"recipe": back, "said": "Put the homes' ore back as it was", "flash": []})
+	return out
+
+
+## A free spot for one more ore field: clear of worlds, gates, the Outpost,
+## the star and the other fields.
+static func _ore_spot(s: Dictionary, list: Array) -> Vector2:
+	var R := Gen.radius_of(s)
+	var full: Array = list.map(func(o): return [Vector2(o[0], o[1]), 0.08])
+	for p in s.pockets:
+		full.append([_flat(p.pos) / R, 0.08])
+	for p in s.planets:
+		full.append([_flat(p[0]) / R, float(p[1]) / R + 0.06])
+	for j in s.jumps.values() + s.get("outposts", {}).values():
+		full.append([_flat(j) / R, 0.1])
+	var lo := Gen.star_reach(s) / R + 0.1
+	for k in 200:   # a sunflower's seeds: even all over the disc
+		var q := Vector2.from_angle(k * 2.39996) * lerpf(0.4, 0.85, fmod(k * 0.618, 1.0))
+		if q.length() > lo and full.all(func(f): return q.distance_to(f[0]) > f[1]):
+			return q
+	return Vector2(0.6, 0.0)
 
 
 static func _place_tries(recipe: Dictionary, i: int, s: Dictionary, mark: Dictionary) -> Array:

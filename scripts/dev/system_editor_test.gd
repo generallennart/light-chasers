@@ -215,6 +215,12 @@ func _hands() -> void:
 	await _key(KEY_ESCAPE)
 	await _frames(3)
 	_ok("Esc goes back to the galaxy, which stays open", not is_instance_valid(_p.inside) and is_instance_valid(_p) and _p.is_inside_tree())
+	var made := var_to_str(_p.recipe.systems[_p.picked])
+	await _press("teams2")
+	_ok("2 teams again: nothing happens", var_to_str(_p.recipe) == after)
+	await _press("roll")
+	_ok("ROLL SYSTEMS leaves a system changed inside alone", _p.kept.has(_p.picked) and var_to_str(_p.recipe.systems[_p.picked]) == made and var_to_str(_p.recipe) != after)
+	_p.undo()
 	var code := GalaxyLib.from_code(GalaxyLib.to_code(_p.recipe))
 	_ok("the changes travel in the code", code[1] == "" and var_to_str(code[0].systems[_p.picked].regions) == var_to_str(_p.recipe.systems[_p.picked].regions))
 
@@ -277,6 +283,15 @@ func _tray() -> void:
 	await _key(KEY_1)
 	await _key(KEY_ESCAPE)
 	_ok("Esc puts a piece back first", is_instance_valid(_e) and _e._carry == "")
+	# Another nest hard beside it: the names step apart (vision, 23 Dec).
+	await _key(KEY_6)
+	await _click(_at(Vector2(0.62, -0.36)))
+	await _wait()
+	var lie := 0
+	for a in _e.name_boxes.size():
+		for b in a:
+			lie += int(_e.name_boxes[a].intersects(_e.name_boxes[b]))
+	_ok("%d names, %d lie on another" % [_e.name_boxes.size(), lie], _e.name_boxes.size() > 4 and lie == 0)
 	await _still("8_all")
 	while _e._steps > 0:
 		await _key(KEY_Z, true)
@@ -332,6 +347,10 @@ func _guards(free: int, part: String) -> void:
 		o.gaps = sh.gaps.map(func(g): return [g[0] - float(hs.get("_turn", 0.0)), g[1]])
 		return o)
 	cases["homes_way"] = [home, uneven]
+	var ore := []
+	for k in GalaxyLib.MORE_MAX:
+		ore.append([cos(k) * 0.6, sin(k) * 0.6, "ferrite", true])
+	cases["homes_ore"] = [home, SystemEdit.with_place(whole, home, "more_ore", "", ore)]
 	for kind: String in cases:
 		if part != "" and (cases.keys().find(kind) < 3) != (part == "marks1"):
 			continue

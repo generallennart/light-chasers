@@ -18,6 +18,7 @@ const STOP := Color("ff7a4d")
 const DIM := Color(0.62, 0.7, 0.85)
 const GRAB := 12.0            # px round a small piece that still take it
 const MASK := 144
+const ORE_COL := [Color(0.55, 0.6, 0.68), Color(0.86, 0.9, 0.96)]   # plain, rich
 const DO := {"dust": "Slows you, and its grit hurts.", "nebula_ion": "Drains shields.", "belt": "Cruise crawls in it. The gaps are the fast way."}
 ## The tray: id -> [name, what it does to a ship]. Keys 1 to 6.
 const TRAY := {"cloud": ["Cloud", "Hides ships, slows them or drains shields: you pick what it is made of."],
@@ -27,7 +28,7 @@ const TRAY := {"cloud": ["Cloud", "Hides ships, slows them or drains shields: yo
 	"station": ["Exchange", "Buys and sells. One in a system, never in a home."],
 	"nest": ["Pirate nest", "Pirates live here and raid. Never in a home."]}
 const NESTS_MAX := 3
-const HINT := "Drag a piece to move it, turn the wheel to size it. You never set a height: regions always fill the whole disc."
+const HINT := "Drag a piece to move it, turn the wheel to size it. You never set a height: clouds fill it from top to bottom."
 
 static var _hinted := false
 
@@ -42,6 +43,7 @@ var s := {}                   # the real system, from the generator
 var marks: Array = []
 var status := ""
 
+var name_boxes: Array[Rect2] = []   # the names on the map (test)
 var draw_ms := 0.0            # the slowest drawing of the map so far (test)
 var _steps := 0               # changes made in here: Undo goes no further back
 var _redos := 0
@@ -54,6 +56,7 @@ var _fixing := -1             # the mark a Fix is being looked for
 var _over: Array = []         # the piece under the mouse
 var _carry := ""              # a new piece on its way from the tray to the map
 var _part := ""               # its handle: "from", "to", "gap0", ...
+var _card := Rect2()          # the words beside the mouse, as drawn last
 var _drag := {}               # {at, part, shapes, spot, moved}
 var _pan_from: Variant = null
 var _wheel_left := 0.0        # wheel turns become one Undo step
@@ -141,7 +144,7 @@ func _look() -> void:
 		var im := Image.create(MASK, MASK, false, Image.FORMAT_RGBA8)
 		for k in mk[0].size():
 			if mk[0][k] >= 0:
-				im.set_pixel(k % MASK, k / MASK, Color(Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9)), 0.5))
+				im.set_pixel(k % MASK, k / MASK, Color(Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9)), 0.5 * GalaxiesPanel.rim(k, MASK)))
 		im.fix_alpha_edges()
 		im.resize(MASK * 2 / 3, MASK * 2 / 3, Image.INTERPOLATE_LANCZOS)   # round edges, not steps
 		im.resize(MASK * 4, MASK * 4, Image.INTERPOLATE_CUBIC)
@@ -191,7 +194,7 @@ func _commit(verb: String) -> void:
 		said = "It is now: %s" % title(held).to_lower()
 	if held[0] == "region":
 		var was: Variant = SystemEdit.hand_shapes(recipe(), index, s)
-		if was == null and not SystemEdit.closed(shapes[held[1]]):
+		if was == null and not SystemEdit.closed(shapes[held[1]]) and (verb != "Added" or shapes.size() > 1):
 			said += ". It is an even band now"
 		_change(SystemEdit.with_shapes(recipe(), index, s, shapes), said + _together())
 	else:
@@ -684,7 +687,7 @@ func _with_places(trader: bool) -> Dictionary:
 func no_more(id: String) -> String:
 	var home := SystemEdit.is_home(recipe(), index)
 	match id:
-		"cloud", "belt": return "%d regions are the most one system can have." % GalaxyLib.SHAPES_MAX if shapes.size() >= GalaxyLib.SHAPES_MAX else ""
+		"cloud", "belt": return "%d clouds and rings are the most one system can have." % GalaxyLib.SHAPES_MAX if shapes.size() >= GalaxyLib.SHAPES_MAX else ""
 		"world": return "%d new worlds are the most one system can have." % GalaxyLib.MORE_MAX if places.get("more_worlds", []).size() >= GalaxyLib.MORE_MAX else ""
 		"ore": return "%d new ore fields are the most one system can have." % GalaxyLib.MORE_MAX if places.get("more_ore", []).size() >= GalaxyLib.MORE_MAX else ""
 		"station": return "A home has no exchange: its Outpost trades." if home else ("There is one already." if ["station", 0] in pieces() else "")
@@ -909,9 +912,43 @@ func _name_at(sh: Dictionary) -> Vector2:
 func _words(at: Vector2, t: String, size := 13, col := Color.WHITE) -> Rect2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var p := Vector2(clampf(at.x - w * 0.5, 4.0, map.size.x - w - 4.0), at.y)
+	if _card.intersects(Rect2(p - Vector2(0, size), Vector2(w, size + 4))):
+		return Rect2(p - Vector2(0, size), Vector2(w, size + 4))   # the card covers a name whole, never cuts it
 	map.draw_string_outline(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, Color(0.01, 0.015, 0.03))
 	map.draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 	return Rect2(p - Vector2(0, size), Vector2(w, size + 4))
+
+
+func _word_box(at: Vector2, t: String) -> Rect2:   # where _words puts it
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	return Rect2(clampf(at.x - w * 0.5, 4.0, map.size.x - w - 4.0), at.y - 13.0, w, 17.0)
+
+
+## A sign's name under it, else over it, right, left, or a line further off.
+func _name_beside(at: Vector2, r: float, word: String, taken: Array[Rect2]) -> Rect2:
+	var half := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5
+	var spots := [Vector2(0, r + 16), Vector2(0, -r - 6), Vector2(half + r + 6, 5), Vector2(-half - r - 6, 5), Vector2(0, r + 33), Vector2(0, -r - 23)]
+	var best: Vector2 = spots[0]
+	for q: Vector2 in spots:
+		var box := _word_box(at + q, word)
+		if not taken.any(func(o): return o.intersects(box)):
+			best = q
+			break
+	return _words(at + best, word, 13, Color(0.86, 0.92, 1.0))
+
+
+## A region's name on its body where nothing else is written.
+func _free_name_spot(sh: Dictionary, word: String, taken: Array[Rect2]) -> Vector2:
+	var first := on_map(_name_at(sh))
+	var spots := [first]
+	for run in Gen.shape_runs(sh):
+		for k in [0.5, 0.35, 0.65, 0.2, 0.8]:
+			spots.append(on_map(Vector2.from_angle(lerpf(run[0], run[1], k)) * minf(float(sh.r), 0.86)))
+	for q: Vector2 in spots:
+		var box := _word_box(q, word)
+		if not taken.any(func(o): return o.intersects(box)):
+			return q
+	return first
 
 
 func _diamond(c: Vector2, r: float, col: Color) -> void:
@@ -953,6 +990,7 @@ func _draw_map() -> void:
 			for q in pts.size() - 1:
 				map.draw_dashed_line(pts[q], pts[q + 1], Marks.ADVICE_COLOR, 2.0, 6.0)
 	var taken: Array[Rect2] = []   # what no tag may cover
+	var names: Array = []          # [place, its sign's radius, word]
 	var sorted := pieces()
 	sorted.reverse()   # small and many first, gates on top
 	for p in sorted:
@@ -963,7 +1001,7 @@ func _draw_map() -> void:
 		match p[0]:
 			"ore", "more_ore":
 				r = 3.5
-				map.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Color(0.86, 0.9, 0.96) if ore_kind(p)[1] else Color(0.55, 0.6, 0.68))
+				map.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), ORE_COL[1] if ore_kind(p)[1] else ORE_COL[0])
 				map.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Color(0, 0, 0, 0.8), false, 1.0)
 			"world", "more_world":
 				r = maxf(_world_r(p) * u, 7.0 * sqrt(world_size(p)))
@@ -989,13 +1027,18 @@ func _draw_map() -> void:
 		if not p[0] in ["ore", "more_ore"]:
 			taken.append(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0).grow(2.0))
 		if p[0] in ["gate", "station", "nest", "home"]:
-			var word := title(p).to_upper() if p[0] != "gate" else str(recipe().systems[p[1]].name)
-			var wide := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			var under := Rect2(at + Vector2(-wide * 0.5, r + 3.0), Vector2(wide, 17))
-			var free: bool = not taken.any(func(o): return o.intersects(under))
-			taken.append(_words(at + Vector2(0, r + 16.0 if free else -r - 6.0), word, 13, Color(0.86, 0.92, 1.0)))
+			names.append([at, r, title(p) if p[0] != "gate" else str(recipe().systems[p[1]].name)])
+	# Every sign is known now, so no name lies on one, or on another name.
+	var card := _card_lines(reach)
+	_card = _card_box(card)
+	names.reverse()   # gates choose first
+	name_boxes.clear()
+	for n in names:
+		name_boxes.append(_name_beside(n[0], n[1], n[2], taken))
+		taken.append(name_boxes[-1])
 	for k in shapes.size():
-		taken.append(_words(on_map(_name_at(shapes[k])), title(["region", k]), 13, Color(Hud.CLOUD_MAP_COL.get(str(shapes[k].kind), Color.WHITE)).lightened(0.45)))
+		taken.append(_words(_free_name_spot(shapes[k], title(["region", k]), taken), title(["region", k]), 13, Color(Hud.CLOUD_MAP_COL.get(str(shapes[k].kind), Color.WHITE)).lightened(0.45)))
+		name_boxes.append(taken[-1])
 	if not held.is_empty() and held[0] == "region":
 		var hs := handles(held[1])
 		for h: String in hs:
@@ -1022,7 +1065,7 @@ func _draw_map() -> void:
 		_mark_hits = Marks.draw(map, homes, list, 4.0, taken, 60.0, [] as Array[Rect2], taken, map.size.x * 0.5, 30.0)
 		if _mark_at >= 0 and _mark_at < homes.size():
 			map.draw_arc(homes[_mark_at], 19.0, 0, TAU, 32, Color.WHITE, 2.5, true)
-	_draw_card(reach)
+	_draw_card(card, _card)
 
 
 ## A new piece on its way: the band it would be, or its sign, half clear.
@@ -1041,7 +1084,7 @@ func _draw_carried(u: float) -> void:
 
 
 ## Beside the mouse: what it is, what it does to a ship, what the hands can do.
-func _draw_card(reach: float) -> void:
+func _card_lines(reach: float) -> Array:
 	var lines: Array = []   # [text, size, colour]
 	if not _drag.is_empty() and _drag.moved:
 		if held[0] in ["world", "more_world", "station"] and spot(held).length() < reach + (_world_r(held) if held[0] != "station" else 0.0):
@@ -1058,9 +1101,12 @@ func _draw_card(reach: float) -> void:
 			lines = [[can, 12, Color(0.86, 0.9, 1.0)]]
 			if _over != held:   # (what is in hand stands on the left already)
 				lines = [[title(_over), 14, Color.WHITE], [does(_over), 13, Color(0.86, 0.9, 1.0)], [can, 12, DIM]]
-	lines = lines.filter(func(l): return l[0] != "")
+	return lines.filter(func(l): return l[0] != "")
+
+
+func _card_box(lines: Array) -> Rect2:
 	if lines.is_empty():
-		return
+		return Rect2()
 	var size := Vector2(0, 8)
 	for l in lines:
 		size = Vector2(maxf(size.x, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + 20.0), size.y + l[1] + 6.0)
@@ -1069,12 +1115,18 @@ func _draw_card(reach: float) -> void:
 		at.x = maxf(4.0, _mouse.x - 18.0 - size.x)
 	if at.y + size.y > map.size.y - 4.0:
 		at.y = _mouse.y - 18.0 - size.y
-	map.draw_rect(Rect2(at, size), Color(0.02, 0.035, 0.07, 0.95))
-	map.draw_rect(Rect2(at, size), Color(0.35, 0.5, 0.7), false, 1.0)
-	var y := at.y + 3.0
+	return Rect2(at, size)
+
+
+func _draw_card(lines: Array, box: Rect2) -> void:
+	if lines.is_empty():
+		return
+	map.draw_rect(box, Color(0.02, 0.035, 0.07, 0.95))
+	map.draw_rect(box, Color(0.35, 0.5, 0.7), false, 1.0)
+	var y := box.position.y + 3.0
 	for l in lines:
 		y += l[1] + 5.0
-		map.draw_string(_font, Vector2(at.x + 10.0, y - 3.0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1], l[2])
+		map.draw_string(_font, Vector2(box.position.x + 10.0, y - 3.0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1], l[2])
 
 
 # --- Panels -----------------------------------------------------------------------------------
@@ -1278,7 +1330,8 @@ func _fill_checks() -> void:
 	panel._label(_checks, "THIS SYSTEM", 13, DIM)
 	if s.has("lane"):
 		var cov := Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)) if not s.homes.is_empty() else -1.0)
-		panel._label(_checks, "Regions cover %d %%  (good: %d to %d)" % [roundi(cov * 100.0), roundi(SystemCheck.COVER[0] * 100.0), roundi(SystemCheck.COVER[1] * 100.0)], 14)
+		var good := "  (good: %d to %d)" % [roundi(SystemCheck.COVER[0] * 100.0), roundi(SystemCheck.COVER[1] * 100.0)]
+		panel._label(_checks, "Clouds and rock cover %d %%%s" % [roundi(cov * 100.0), good if not s.homes.is_empty() or s.lane.get("rolled", true) else ""], 14)
 	var worlds := pieces().filter(func(p): return p[0] in ["world", "more_world"]).size()
 	panel._label(_checks, "%d world%s, %d gate%s" % [worlds, "" if worlds == 1 else "s", s.jumps.size(), "" if s.jumps.size() == 1 else "s"], 14)
 	var ore := {}
@@ -1287,4 +1340,12 @@ func _fill_checks() -> void:
 	var by := ore.keys()
 	by.sort_custom(func(a, b): return ore[a] > ore[b])
 	if not by.is_empty():
-		_wrap(panel._label(_checks, "Ore fields (small squares): " + ", ".join(by.map(func(o): return "%d %s" % [ore[o], str(o).capitalize()])), 14), 280)
+		var rich: int = s.pockets.filter(func(p): return p.rich).size()
+		for row in [[ORE_COL[0], s.pockets.size() - rich, "ore field"], [ORE_COL[1], rich, "rich ore field"]]:
+			var h := panel._row(_checks, 6)
+			var key := Control.new()   # the very square of the map
+			key.custom_minimum_size = Vector2(12, 12)
+			key.draw.connect(func(): key.draw_rect(Rect2(1, key.size.y * 0.5 - 4, 8, 8), row[0]))
+			h.add_child(key)
+			panel._label(h, "%d %s%s" % [row[1], row[2], "" if row[1] == 1 else "s"], 14)
+		_wrap(panel._label(_checks, "In them: " + ", ".join(by.map(func(o): return "%s %d" % [str(o).capitalize(), ore[o]])), 14), 280)
