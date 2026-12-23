@@ -73,6 +73,7 @@ const RECIPES := {
 	"door":     {"ferrite": 4, "lumen": 1},
 	"refinery": {"ferrite": 60, "lumen": 20},
 	"dock":     {"ferrite": 60},
+	"fabricator": {"ferrite": 150, "volatiles": 50},
 	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
 	# The room that holds the Core. It had no recipe, so a lost one came back
 	# for the 10 Ferrite fallback (vision 23 Dec: a fault). Only bases carry it.

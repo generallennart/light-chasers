@@ -108,6 +108,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_module = -1
 	if target == null:
 		return {}
+	FabGear.bot_choice(ship, seat, target)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
 	if ship.has_meta("dev_hold_lock"):

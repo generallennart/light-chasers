@@ -120,7 +120,7 @@ func _draw() -> void:
 	# MISSILES). Its tile goes dark and says what is out, in the bar's words.
 	var dry := {}
 	for g in guns:
-		var dw := dry_word(ship, g)
+		var dw := "" if FabGear.armed(ship, g) else dry_word(ship, g)
 		if dw != "":
 			dry[g] = dw
 	# Switched off by an ion or EMP hit: it says so and for how long, never
@@ -195,6 +195,8 @@ func _draw() -> void:
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
 		if offs.has(g):
 			tail = "  OFF %d s" % offs[g]
+		if tail == "" and not why.has(g):
+			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 else Color.WHITE)
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:

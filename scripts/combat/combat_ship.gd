@@ -1254,10 +1254,12 @@ func simulate(delta: float, arena: Node) -> void:
 				Supply.use(self, i)
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
-		Supply.use(self, i)
+		var dense := FabGear.spend(self, i)
+		if not dense:
+			Supply.use(self, i)
 		last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1286,7 +1288,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
 			for bi in barrels:
 				var off := side * (float(bi) - (barrels - 1) * 0.5) * 2.0 if barrels > 1 else Vector3.ZERO
-				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m])
+				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
 
 
 # --- Pilot assists (lock-on and free flight) -------------------------------------

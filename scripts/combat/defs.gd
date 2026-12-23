@@ -266,6 +266,8 @@ const MODULES := {
 	# base: ships nearby unload, refine, rearm and repair; a yard prints ships.
 	"refinery":{"hp": 150.0, "color": Color("8d8371")},
 	"dock":    {"hp": 120.0, "color": Color("5e7b8c")},
+	# Rare matter in, plates and loads out (scripts/economy/fabricator.gd).
+	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 }
 

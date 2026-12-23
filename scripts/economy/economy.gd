@@ -71,6 +71,8 @@ func _ready() -> void:
 	drift = Drift.new(self)
 	add_child(drift)
 	store().on_spill = _on_spill
+	Fabricator.register(store())
+	FabGear.register(store())
 	view = EconView.new()
 	view.econ = self
 	add_child(view)
@@ -458,6 +460,8 @@ func _step_bases(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive:
 			continue
+		Fabricator.step(self, s, delta)
+		FabGear.step(s)
 		if is_base(s):
 			_refine(s, delta)
 			_mend_medbay(s, delta)
@@ -467,6 +471,7 @@ func _step_bases(delta: float) -> void:
 			s.remove_meta("dock_load")
 			continue
 		_unload(s, b, delta)
+		_unload_rare(s, b)
 		_rearm_at_dock(s)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
@@ -550,6 +555,15 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+
+
+## A base with a working fabricator takes the rare matter it can use, so a
+## pilot who only docks still gets plates. Without one it stays aboard.
+func _unload_rare(s: Node, b: Node) -> void:
+	if b.count_alive(Fabricator.PART) == 0:
+		return
+	for kind in Fabricator.RECIPES:
+		store().take(s, kind, store().put(b, kind, store().count(s, kind)))
 
 
 func _refine(b: Node, delta: float) -> void:
@@ -1800,6 +1814,15 @@ func _snapshot() -> Dictionary:
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
 			s.get_meta("dock_load", [])]
+	var fabs := {}
+	for id in ships:
+		if arena.ships[id].has_meta("fabs"):
+			fabs[id] = arena.ships[id].get_meta("fabs")
+	var gear := {}
+	for id in ships:
+		var gd := FabGear.pack(arena.ships[id])
+		if not gd.is_empty():
+			gear[id] = gd
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
@@ -1811,7 +1834,7 @@ func _snapshot() -> Dictionary:
 	var mend := {}
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
-	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],

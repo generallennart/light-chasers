@@ -190,6 +190,10 @@ def glyph(name, ringed=True):
     elif name == "refinery":      # funnel over a bar
         poly(d, [(.26, .26), (.74, .26), (.56, .5), (.56, .6), (.44, .6), (.44, .5)])
         rect(d, .3, .66, .7, .76, r=.02)
+    elif name == "fabricator":    # press head over a hexagon
+        rect(d, .3, .2, .7, .34, r=.02)
+        rect(d, .46, .34, .54, .44)
+        poly(d, [(.5 + .2 * math.cos(math.radians(a)), .64 + .2 * math.sin(math.radians(a))) for a in range(0, 360, 60)])
     elif name == "mining":        # a clear drill cone, two grooves, pointing sideways
         rect(d, .14, .36, .28, .64)
         poly(d, [(.28, .26), (.28, .74), (.84, .5)])
@@ -322,7 +326,7 @@ OLD_ROOMS = ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket",
              "o2", "scanner", "control", "extinguisher", "hatch", "cargo", "jump"]
 NEW_R5 = ["teleporter", "emitter", "prism", "ward", "dock", "yard", "drones", "charge", "ram", "dock_spike",
           "collector", "refinery", "mining", "seeder", "tractor", "hook", "ion", "emp", "stunner", "aperture",
-          "firebomb", "breachbomb", "probe", "probe2", "booster"]
+          "firebomb", "breachbomb", "probe", "probe2", "booster", "fabricator"]
 ALL_ROOMS = OLD_ROOMS + NEW_R5
 
 if __name__ == "__main__":

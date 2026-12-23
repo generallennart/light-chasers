@@ -221,6 +221,8 @@ static func touching(s: Node, a: int, b: int) -> bool:
 
 
 static func can_fire(s: Node, i: int) -> bool:
+	if FabGear.armed(s, i):
+		return true   # its dense shells lie beside the magazine
 	var src := source_of(s, i)
 	if src < 0:
 		return false

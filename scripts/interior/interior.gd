@@ -665,6 +665,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cabinet (playtest: holding it used to block every other job).
 		elif holding != "":
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
+				if holding == FabGear.PLATE and t == "armor":
+					return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
 				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			# More of the same kind fits in the arms (G answer 9).
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
@@ -716,7 +718,10 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
 	if kind == "battery":
 		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
-	return true
+	if kind in [FabGear.PLATE, FabGear.DENSE]:
+		return FabGear.takes(s, i, kind)
+	# Rare matter and Ferrite: only the fabricator works with them.
+	return Fabricator.room(s, i, kind) > 0
 
 
 ## The tile where a seat's console stands: the module itself.
@@ -782,7 +787,7 @@ static func module_label(type: String) -> String:
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
-		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
+		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
 		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
 
 
@@ -2359,6 +2364,8 @@ func _process(delta: float) -> void:
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
 		if (m.machine as Dictionary).has("respawn_bed") and ship.has_method("respawn_state"):
 			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
+		if (m.machine as Dictionary).has("fab"):
+			FabArt.show(m.machine, Fabricator.state(ship, i), frac > 0.0 and Fabricator.has_power(ship, i), now)
 		# Power coming back: screens boot once (dark, dim, on), the glow
 		# strips and key light come up with the room's lamps.
 		if online and frac > 0.0 and _power_on_at.has(i):
