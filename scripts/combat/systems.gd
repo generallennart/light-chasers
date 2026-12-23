@@ -569,7 +569,7 @@ static func work_label(s: Node, local: Vector3) -> String:
 	if s.array_heat > 30.0 or s.array_locked:
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):
-				return "Hold R: VENT THE BEAM ARRAY (heat %d%%)" % roundi(s.array_heat)
+				return "Hold R: COOL THE BEAM ARRAY (heat %d%%)" % roundi(s.array_heat)
 	return ""
 
 
@@ -585,7 +585,7 @@ static func fire_special(s: Node, i: int, dir: Vector3, arena: Node) -> bool:
 			return true
 		"array":
 			if s.array_locked:
-				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
+				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it"))
 				return false
 			s.array_on = not s.array_on
 			s.array_mod = i
@@ -622,7 +622,11 @@ static func _first_ship_on_ray(s: Node, from: Vector3, dir: Vector3, length: flo
 	return [best, best_p] if best else []
 
 
-static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> void:
+## Where a Halberd shot from gun i along dir would cut, and how many shield
+## layers stand in the way. The shot and the HUD's promise before it are the
+## same numbers. ship = null: it meets nobody.
+static func halberd_plan(s: Node, i: int, dir: Vector3, arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS.halberd
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	var aim_point: Vector3 = muzzle + dir * w.range
@@ -635,17 +639,38 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var side: Vector3 = dir.cross(Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT).normalized()
 	var a: Vector3 = aim_point - side * Defs.HALBERD_SWEEP * 0.5
 	var b: Vector3 = aim_point + side * Defs.HALBERD_SWEEP * 0.5
+	var entry: Vector3 = aim_point
+	var arc := -1
+	var layers := 0
+	if t and (t.team != s.team or Gunnery.friendly_fire()):
+		var hsb: Array = t.shield_blocks(muzzle, aim_point + dir * t.radius)
+		if not hsb.is_empty():
+			arc = hsb[0].arc
+			entry = hsb[0].point
+			layers = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
+	return {"ship": t, "a": a, "b": b, "arc": arc, "entry": entry, "layers": layers}
+
+
+## What the shield in the way does to a Halberd, "" = nothing.
+static func halberd_word(layers: int) -> String:
+	return "" if layers <= 0 else ("SHIELD HALVES IT" if layers == 1 else "SHIELD STOPS IT")
+
+
+static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> void:
+	var plan := halberd_plan(s, i, dir, arena)
+	var t = plan.ship
+	var a: Vector3 = plan.a
+	var b: Vector3 = plan.b
 	var blocked := false
 	var mult := 1.0
 	if t and (t.team != s.team or Gunnery.friendly_fire()):
-		var entry: Vector3 = aim_point
-		var hsb: Array = t.shield_blocks(muzzle, aim_point + dir * t.radius)
-		var arc: int = hsb[0].arc if not hsb.is_empty() else -1
+		var entry: Vector3 = plan.entry
+		var arc: int = plan.arc
+		var layers: int = plan.layers
 		if arc >= 0:
-			entry = hsb[0].point
-			var layers: int = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
 			t.damage_shield(Defs.SHIELD_LAYER, arc)
 			mark_foe_hit(t, s.team)
+			_label(arena, entry, "HALBERD · %s BY THE SHIELD" % ("STOPPED" if layers >= 2 else "HALVED"), {"owner": s.ship_id, "team": s.team, "seat": s.seat_of[i]})
 			arena._impact.rpc(entry, arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
 				minf(Defs.SHIELD_LAYER, Defs.SHIELD_LAYER * layers), t.shield_arc_hp[arc] <= 0.0)
 			if layers >= 2:
@@ -713,6 +738,12 @@ static func array_power(s: Node, i: int) -> Vector2i:
 	return Vector2i(e, mini(p, e))
 
 
+## Seconds of burning left in array i before it shuts itself down.
+static func array_secs(s: Node, i: int) -> float:
+	var ep := array_power(s, i)
+	return (100.0 - s.array_heat) / (Defs.ARRAY_HEAT_PER_EP * maxf(1.0, ep.x * ep.y))
+
+
 static func array_dps(s: Node, i: int) -> float:
 	var ep := array_power(s, i)
 	return Defs.WEAPONS.array.damage * ep.x * (1.0 + 0.5 * ep.y)
@@ -746,7 +777,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	if s.array_heat >= 100.0:
 		s.array_locked = true
 		s.array_on = false
-		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
+		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it"))
 	var end: Vector3 = muzzle + dir * w.range
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	for rki in arena.rocks.size():

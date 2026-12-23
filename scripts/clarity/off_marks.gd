@@ -29,6 +29,8 @@ static func status(ship: Node) -> String:
 	var st := ShipSystems.stun_secs(ship)
 	if st > 0:
 		out.append("CREW STUNNED %d s" % st)
+	if ship.array_locked:
+		out.append("BEAM ARRAY OVERHEATED")
 	return "   ".join(out)
 
 

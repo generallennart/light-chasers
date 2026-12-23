@@ -62,7 +62,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`
 - Someone else's: `GUN 1 BROKEN: Anna's station`
 - Lost with it: what you can do next, once, in the same line, oxygen first (vision, 23 Dec): `O2 GENERATOR LOST: air runs out, suit up or rebuild` / `O2 GENERATOR BROKEN: air runs out, go there and hold R`; `JUMP DRIVE LOST: you cannot jump` / `JUMP DRIVE BROKEN: you cannot jump, go there and hold R`. Only when no other one aboard still works.
-- Beam array: `BEAM ARRAY OVERHEATED: hold R at an array part to vent`
+- Beam array: `BEAM ARRAY OVERHEATED: hold R at the array to cool it`
 - Supply: `EMPTY: Cockpit`, `Fetch a battery at the POWER CORE (3 ready)`, `THRUSTERS EMPTY: the ship can't steer. Fetch a battery at the POWER CORE (3 ready)`
 - Battery return: `2 batteries back in the core`
 
@@ -223,3 +223,5 @@ A number is said once: while R is held the bar over your head shows the percent 
 
 On a small plate beside the bracket of the ship that was hit, never on its hull: one row each, at most three, gone after 2.4 s. NAME · effect: `ION · THRUSTER OFF`, `ION · SHIELD NOT CHARGING`, `EMP · SYSTEMS OFF`, `EMP · SHIELD OFF`, `CREW STUNNED`, `HACKED · CANNON`, `FIRE`, `HULL BREACH`, `NOTHING THERE TO SWITCH OFF`, `BOMB STOPPED`. What an EMP switches off is always called SYSTEMS (never rooms), one alone goes by its name. How long it lasts stands in the target window (HUD), not here.
 - Stunned on foot: `STUNNED 3 s` over the head of everyone frozen on your deck; the key rows give way to one line, `STUNNED 3 s: you can't move or act`.
+- Beam array (vision, 23 Dec): its tile fills with HEAT, amber with ten ticks. Over it `CLICK: BEAM ON`, `BEAM ON   SHUTS DOWN IN 6 s`, `CLICK: BEAM ON (8 s left in it)`, `OVERHEATED: HOLD R at the array` (it never cools by itself). Ship bar row `OVERHEATED`; at the array `OVERHEATED: hold R`. The enemy's window: `BEAM ARRAY OVERHEATED`, no seconds before that (its glow tells).
+- Halberd: before the click `READY   SHIELD HALVES IT` (one layer) or `READY   SHIELD STOPS IT` (two or more; it still fires and strips one), and a line over the target where it cuts, dashed when stopped. After it, at the target: `HALBERD · STOPPED BY THE SHIELD`, `HALBERD · HALVED BY THE SHIELD`.

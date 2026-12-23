@@ -108,6 +108,11 @@ func _draw() -> void:
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
+	# Halberds: what the shield in the line of fire will do to the cut.
+	var cuts := {}
+	for g in guns:
+		if ship.types[g] == "halberd" and ship.hp[g] > 0.0:
+			cuts[g] = controller._cut_line.layers(g)
 	# A gun with nothing to fire is not ready, whatever its charge (QA r13:
 	# "GUNS READY" over a bright rocket tile while the ship bar said NO
 	# MISSILES). Its tile goes dark and says what is out, in the bar's words.
@@ -123,7 +128,7 @@ func _draw() -> void:
 		var os := ShipSystems.off_secs(ship, g)
 		if os > 0:
 			offs[g] = os
-	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi))
+	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
 	# The locked target beyond every gun's reach: nothing here is "ready to
 	# fire" (QA r14: "VOLLEY READY - CLICK TO FIRE" at 996 m). Distance from
 	# the one range source, reach = the longest gun that can fire.
@@ -136,6 +141,11 @@ func _draw() -> void:
 	if ready and not _was_ready:
 		_pulse_t = 0.0
 	_was_ready = ready
+	var arrays := guns.filter(func(gi): return ship.types[gi] == "aperture" and ship.hp[gi] > 0.0)
+	var hot := {}   # aperture -> its tile shows heat, not charge
+	for g in arrays:
+		if ship.array_locked or (ship.array_heat > 0.5 and g == ship.array_mod):
+			hot[g] = true
 	# Main bar: one segment per gun.
 	var bar := Rect2(0, 8, W, 30)
 	# Its dark ground reaches past the pale frame, so the bar keeps an edge in
@@ -148,10 +158,13 @@ func _draw() -> void:
 		var g: int = guns[k]
 		var r := Rect2(k * (sw + gap), bar.position.y, sw, bar.size.y)
 		var alive: bool = ship.hp[g] > 0.0
-		var on: bool = alive and ship.is_online(g) and dazed <= 0.0
+		var on: bool = alive and ship.is_online(g) and dazed <= 0.0 and not (ship.array_locked and hot.has(g))
 		var c: float = ship.charges[g] if g < ship.charges.size() else 0.0
 		draw_rect(r, Color(0.1, 0.12, 0.17))
-		if dry.has(g):
+		if hot.has(g) and on:
+			_heat(r, ship.array_heat / 100.0, ship.array_on and ShipSystems.array_secs(ship, g) <= HOT_LAST)
+			on = false   # its name is written white, no charge fill
+		elif dry.has(g):
 			c = 0.0   # empty: a dark tile, its word beside the name
 		# Turns pale, and dark again when it fires, over READY_FADE, not in
 		# one frame (flash check: 3.1 % of the screen jumped).
@@ -161,11 +174,11 @@ func _draw() -> void:
 			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.25))
 			draw_rect(r, Color(READY, _white[g]))
-		elif alive:
-			# Off (no Command Points): hatched.
+		elif alive and (not hot.has(g) or ship.array_locked):
+			# Off (no Command Points) or shut down: hatched.
 			for x in range(0, int(r.size.x), 8):
 				draw_line(r.position + Vector2(x, r.size.y), r.position + Vector2(minf(x + r.size.y, r.size.x), 0), Color(0.5, 0.52, 0.58, 0.7), 1.0)
-		else:
+		elif not alive:
 			# Destroyed: black box, small X at the right end (beside the name).
 			draw_rect(r, Color(0.02, 0.02, 0.03))
 			var xc := r.end - Vector2(14, r.size.y * 0.5)
@@ -183,11 +196,16 @@ func _draw() -> void:
 		var room := r.size.x - 12.0 - (28.0 if not alive else 0.0)
 		if why.has(g) and alive and on:
 			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
-		var full_nm: String = Clarity.part_name(ship.types[g]).to_upper()
+		# The whole array is one weapon to its gunner, not its aperture.
+		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
 		if offs.has(g):
 			tail = "  OFF %d s" % offs[g]
+		elif hot.has(g):
+			tail = "  OVERHEATED" if ship.array_locked else ("  HEAT" if guns.size() == 1 or not ship.array_on else "  HEAT, %d s left" % ceili(ShipSystems.array_secs(ship, g)))
+		elif cuts.has(g) and guns.size() > 1:
+			tail = "  " + ShipSystems.halberd_word(cuts[g])
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
@@ -199,7 +217,7 @@ func _draw() -> void:
 			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color(0.04, 0.05, 0.08))
 		else:
 			draw_string_outline(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, 4, Color(0.02, 0.03, 0.06, 0.95 if alive else 0.5))
-			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color("f0e442") if offs.has(g) else Color(1, 1, 1, 0.95 if alive else 0.5))
+			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color("f0e442") if offs.has(g) or (hot.has(g) and ship.array_locked) else Color(1, 1, 1, 0.95 if alive else 0.5))
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0) * clampf(_pulse_t / READY_FADE, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 2.0 * flash)
@@ -233,6 +251,13 @@ func _draw() -> void:
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
 		head = "OUT OF RANGE: %d m, reach %d m" % [roundi(t_dist), roundi(reach)]
+	# A seat whose only gun is a beam array or a Halberd says what the click does.
+	if arrays.size() == guns.size() and dry.is_empty() and offs.is_empty():
+		var ah := array_head(ship, guns[0], ready)
+		if ah != "" and (ship.array_on or ship.array_locked or (not far and why.is_empty())):
+			head = ah
+	elif cuts.size() == guns.size() and why.is_empty() and not far and ShipSystems.halberd_word(cuts[guns[0]]) != "" and (ready or head.begins_with("CHARGING")):
+		head = ("READY   " if ready else head + "   ") + ShipSystems.halberd_word(cuts[guns[0]])
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	if not why.is_empty() and not far and dazed <= 0.0 and not can_fire.is_empty():
@@ -244,7 +269,7 @@ func _draw() -> void:
 		# (out of range, nothing loaded, lost) get no promise added.
 		if head.begins_with("CHARGING"):
 			head += "    FIRES WHEN CHARGED"
-		elif ready:
+		elif ready and arrays.is_empty():
 			head += "    FIRING"
 	head_now = head
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
@@ -360,6 +385,34 @@ func _draw() -> void:
 		draw_multiline_string_outline(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, Color(1.0, 0.93, 0.6))
 		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74 + note_dy), Vector2(nw, 40)))
+
+
+const HEAT := Color("c06a14")
+const HOT_LAST := 3.0   # s before the shutdown in which the tile's frame pulses
+
+## Heat fills the tile like charge, but full means off: amber, with a scale of
+## ten ticks and the word HEAT, so it never reads as "soon ready".
+func _heat(r: Rect2, f: float, last: bool) -> void:
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(f, 0.0, 1.0), r.size.y)), HEAT)
+	for k in range(1, 10):
+		var x := r.position.x + r.size.x * k / 10.0
+		draw_line(Vector2(x, r.end.y - 6.0), Vector2(x, r.end.y), Color(1, 1, 1, 0.85), 1.0)
+	if last:
+		draw_rect(r.grow(1.0), Color(READY, 0.35 + 0.65 * absf(sin(_pulse_t * PI * 1.5))), false, 3.0)
+
+
+## The line over a beam array's tile.
+static func array_head(ship: Node, g: int, ready: bool) -> String:
+	if ship.array_locked:
+		return Keybinds.fmt("OVERHEATED: HOLD {fix} at the array")
+	if ShipSystems.array_power(ship, g).x == 0:
+		return "BEAM ARRAY: no emitter works"
+	var left := ceili(ShipSystems.array_secs(ship, g))
+	if ship.array_on and ship.array_mod == g:
+		return "BEAM ON   SHUTS DOWN IN %d s" % left
+	if not ready:
+		return ""
+	return "CLICK: BEAM ON" + (" (%d s left in it)" % left if ship.array_heat > 5.0 and ship.array_mod == g else "")
 
 
 ## The one line about it at a gun; the tiles say which gun and how long. The

@@ -362,6 +362,8 @@ func _collect() -> void:
 		if g.has("seat"):
 			for i in g.parts:
 				g["air"] = minf(float(g.air), float(thin.get(i, 100.0)))
+		# A beam array that shut down stays down until somebody cools it by hand.
+		g["hot"] = s.array_locked and not foreign and g.parts.any(func(i): return s.types[i] == "aperture" and s.hp[i] > 0.0)
 		g["state"] = _state(g)
 		g["word"] = _trouble_word(g)
 		# Star heat on a shield arc (weapons' sun shield; clarity's words):
@@ -475,7 +477,7 @@ func _state(g: Dictionary) -> int:
 		return 4
 	if g.breaches > 0:
 		return 3
-	if g.broken > 0 or g.gone > 0 or g.low == 2:
+	if g.broken > 0 or g.gone > 0 or g.low == 2 or g.get("hot", false):
 		return 2
 	if float(g.get("air", 100.0)) < 5.0:
 		return 2
@@ -553,6 +555,8 @@ func _trouble_word(g: Dictionary) -> String:
 		return "LOST"
 	if float(g.get("air", 100.0)) < 5.0:
 		return "NO AIR"
+	if g.get("hot", false):
+		return "OVERHEATED"
 	if g.low == 2:
 		return _empty_word(g)
 	if float(g.get("air", 100.0)) < 30.0:
@@ -1316,6 +1320,8 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
 	if g.broken > 0:
 		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if g.get("hot", false):
+		out.append(["OVERHEATED: go to the beam array, hold %s for %d s" % [fix, ceili(_ship.array_heat / Defs.ARRAY_VENT_RATE)], WARN])
 	if int(g.get("sun", 0)) > 0:
 		var spct: int = roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0)
 		if g.sun == 4:

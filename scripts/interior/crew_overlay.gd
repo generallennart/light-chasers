@@ -184,6 +184,11 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 				if d < best_d:
 					best_d = d
 					best = i
+	if s.array_locked:
+		for i in s.types.size():
+			var ap = _anchor(s, cam, i, 1.95) if s.types[i] == "aperture" and s.hp[i] > 0.0 else null
+			if ap != null:
+				_label(Vector2(ap.x, ap.y - 14.0), Keybinds.fmt("OVERHEATED: hold {fix}"), 16, WANT, 4)
 	for i in s.types.size():
 		var t: String = s.types[i]
 		var fam := Defs.family(t)
