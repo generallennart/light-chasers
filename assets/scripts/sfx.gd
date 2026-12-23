@@ -442,9 +442,19 @@ static func boom(pos: Vector3, radius: float) -> void:
 ## A part broke off: its family's own sound (G: "more than one for any kind
 ## of tile"). Five takes per family, so a chain of break-offs never repeats.
 static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false) -> void:
-	var p := play(break_sound(type), pos, volume_db, 0.07)
+	_own_through(play(break_sound(type), pos, volume_db, 0.07), break_sound(type), own)
+
+
+## A shot on a shield, or the shot that takes it down.
+static func shield_hit(down: bool, pos: Vector3, own := false) -> void:
+	var snd := "shield_down" if down else "hit_shield"
+	_own_through(play(snd, pos), snd, own)
+
+
+## Your own ship's damage is never lowered by a strange warhead's silence.
+static func _own_through(p: AudioStreamPlayer3D, snd: String, own: bool) -> void:
 	if p and own and Time.get_ticks_msec() < _strange_ms:
-		p.bus = cat_bus(category(break_sound(type)), BUS_IN)   # your own ship's damage is never lowered
+		p.bus = cat_bus(category(snd), BUS_IN)
 
 
 ## The strange warhead's death: STRANGE_TAKE seconds of ice, then STRANGE_HUSH of

@@ -551,6 +551,16 @@ func _strange_clip() -> void:
 			ShipSystems.strange_erase(arena, second, second.global_position, _hooker.ship_id)
 		elif "third" in part:
 			await fight.call(2.0, true)   # your own ship is being hit meanwhile
+		elif "shooter" in part:
+			await _phase("STRANGE WARHEAD: " + part, {}, 1.25)
+			for k in 4:   # and yours, in the silence: hull, shield, an alert, a part lost
+				var at: Vector3 = _hooker.global_position
+				if k == 2:
+					Sfx.alert("alert_fire")
+				else:
+					var m: int = _hooker.types.size() - 1
+					arena._impact(at, arena.IMPACT_SHIELD if k == 1 else arena.IMPACT_HULL, 0, 0, "gun1", _hooker.ship_id, m, 60.0, k == 3, "cannon")
+				await _phase("STRANGE WARHEAD: " + part, {}, 0.18)
 		else:
 			await _phase("STRANGE WARHEAD: " + part, {}, 2.0)
 		mark.call(part + ": after")

@@ -3676,7 +3676,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside)
 		IMPACT_SHIELD:
 			if broke or weapon != "halberd":
-				Sfx.play("shield_down" if broke else "hit_shield", pos)
+				Sfx.shield_hit(broke, pos, _inside_dist(target_ship, pos) >= 0.0)
 			if Sfx.hit_sound(weapon) == "hit_heavy":
 				Sfx.blast_under(weapon, pos, _inside_dist(target_ship, pos))
 	match kind:
