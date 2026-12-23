@@ -4419,7 +4419,7 @@ func _wind_sounds() -> void:
 		var was: Dictionary = _winds.get(who, {})
 		var key: Array = [s.ship_id, int(s.wind[5])] if s else []
 		if not was.is_empty() and was.key != key:
-			if float(was.left) > 0.15:   # it did not get to the cut
+			if float(was.left) > 0.15 and is_instance_valid(was.player):   # it did not get to the cut (gone with its ship: nothing left to stop)
 				Sfx.run_down(was.player, WIND_OFF)
 			_winds.erase(who)
 			was = {}
@@ -4494,7 +4494,7 @@ func _charge_plate(s: Node) -> bool:
 
 func _charge_tick(s: Node, pilot: bool) -> void:
 	if pilot:
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) + 4.0)   # ui() takes 4 off
+		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]))   # ui() takes 4 off: nothing muffles it at the seat
 		return
 	var ear := _ear_in(s)
 	var at := ear
@@ -4518,7 +4518,7 @@ func charge_defused_heard(s: Node, i: int, called_off: bool) -> void:
 		if d <= WalkHud.CHARGE_NEAR:
 			Sfx.through_hull("charge_defused", s.to_global(s.cell_pos(i)), d, s)
 	elif called_off and c.get("seat", "") == "helm":
-		Sfx.ui("charge_defused", float(Sfx.MIX["charge_defused"][0]) + 4.0)
+		Sfx.ui("charge_defused", float(Sfx.MIX["charge_defused"][0]) + 2.0)
 
 
 ## The ship you are aboard: on foot, or at a seat (0 = none).

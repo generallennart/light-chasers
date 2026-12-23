@@ -766,7 +766,7 @@ func _wind_clip() -> void:
 					ShipSystems.defuse(_hooker, ch, Defs.DEFUSE_TIME, arena)
 				await _frames(1)
 			_hooker.inputs["helm"] = {"arming": 0.0 if off else Defs.DETONATE_HOLD, "detonate": _hooker._det_seen + int(not off)}
-			await _frames(50)
+			await _frames(50 if off else 150)   # the ship may blow up with them
 			arena.crew.erase(990)
 			arena.avatar_pos.erase(me)
 			if was.is_empty():
