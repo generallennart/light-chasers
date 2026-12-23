@@ -1869,16 +1869,21 @@ func eva_enter_as(peer: int) -> void:
 ## Hold E by a wreck outside: gather one armful of its scrap (G: "broken off
 ## stuff should be harvestable").
 @rpc("any_peer", "reliable")
-func eva_take_scrap() -> void:
+func eva_take_scrap(stop := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _sender()
+	if stop:
+		if galaxy and galaxy.phenomena:
+			galaxy.phenomena.traps.let_go(peer)
+		return
 	var e = evas.get(peer)
 	var c = crew.get(peer)
 	if e == null or c == null or Economy.current == null:
 		return
 	var w: Dictionary = Eva.wreck_near(e.pos, int(e.get("sys", -1)))
 	if w.is_empty():
+		_eva_empty_trap(peer, e, c)
 		return
 	var pool: Dictionary = w.pool
 	var item: Dictionary = c.get("item", {})
@@ -1897,6 +1902,18 @@ func eva_take_scrap() -> void:
 	c["item"] = {"kind": best, "n": have + n, "ship": 0, "from": -1}
 	log_event("eva_scrap", {"peer": peer, "kind": best, "n": n})
 	_sync_crew.rpc(crew)
+
+
+## Host: a suit beside an antimatter trap, once per held second.
+func _eva_empty_trap(peer: int, e: Dictionary, c: Dictionary) -> void:
+	if galaxy == null or galaxy.phenomena == null:
+		return
+	var t: Array = galaxy.phenomena.traps.near(e.pos, int(e.get("sys", -1)), Traps.REACH)
+	if t.is_empty():
+		galaxy.phenomena.traps.let_go(peer)
+	elif galaxy.phenomena.traps.take(peer, t[0], c, Eva.SCRAP_TIME):
+		log_event("trap_piece", {"peer": peer, "left": galaxy.phenomena.traps.left(t[0])})
+		_sync_crew.rpc(crew)
 
 
 func eva_dies(peer: int, cause := "") -> void:

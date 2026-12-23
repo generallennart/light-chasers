@@ -273,3 +273,9 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Searched team: `BLUE IS SEARCHING FOR YOU · result in 19 s`, `BLUE KNOWS YOUR AREA · to 61 km, 80 s left`, `BLUE SEES WHERE YOU ARE · 60 s left`.
 - Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
 - Your own Core out of its vault: `YOUR CORE is aboard your ship: hidden from enemies, ship flies slower`; at the dock `The vault takes it back once you have been 2 km away`. Enemies are told of the place only: `BLUE VAULT`.
+
+## Cool things a crew can use (variety, 23 Dec)
+- World labels, name · what it does: `COSMIC STRING · ...`, `WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills`, `ROGUE PLANET · hides ships close to it and carries them across`, `DYSON PLATE · still works, fills the batteries of ships close to it`, `COMET · the core kills on touch, the tail hides you`, `ANTIMATTER TRAP · do not shoot, tow it or empty it by hand` (`EMPTY TRAP · harmless`).
+- The YOU plate says when it works, how much, and when it ends: `COSMIC STRING · carries you, 1.5x faster` / `· ends in 12 km`; `BLACK HOLE · this close it slings you 2.6x faster`; `ROGUE PLANET · carries you, others see you only within 1500 m · passes the gate to Kadra in 4 min` / `· lets you go at the rim`; `DYSON PLATE · come within 1500 m: it fills your batteries` / `· fills your batteries, 62 %` / `· batteries full`; `COMET TAIL · others see you only within 400 m`.
+- In a suit beside a trap: `hold E: take antimatter, 3 s   (2 of 4 left, carrying 1)` / `ANTIMATTER TRAP   your hands are full` / `EMPTY TRAP   nothing left, it is harmless`.
+- Scouting line: `unusual:` names only a thing a crew can use, never a star's type.

@@ -167,7 +167,7 @@ var _strange_t: Dictionary = {}
 var _string_cd: Dictionary = {}
 var _shell_cd: Dictionary = {}
 var _events: Dictionary = {}       # "sys:kind" -> {next, warned}
-var _antimatter_dead: Dictionary = {}   # "sys:i" -> time it comes back
+var traps: Traps                        # antimatter traps: towed, emptied, shot
 var bodies_world: Array = []       # [pos, r, "body", kind, sys, extra] for arena.rocks_near
 var _body_by_sys: Dictionary = {}
 var _movers: Array = []            # arena.rocks indices that move
@@ -181,6 +181,10 @@ func _init(g: Node = null) -> void:
 
 func setup() -> void:
 	arena = galaxy.arena
+	if traps == null:
+		traps = Traps.new(self)
+		add_child(traps)
+	traps.setup()
 	# Solid bodies (stars, worlds, moons, Dyson plates, antimatter knots): they
 	# block flight and shots through arena.rocks_near, like huge rocks.
 	for s in galaxy.data.systems:
@@ -247,13 +251,21 @@ func bodies_near(pos: Vector3, in_sys := -1) -> Array:
 				if pos.distance_to(b[0]) < b[1] + 700.0:
 					out.append(b)
 	for b in _body_by_sys.get(sys, []):
-		if b[3] == "antimatter" and _antimatter_dead.has("%d:%d" % [sys, b[5].feature]):
+		if b[3] == "antimatter" and not traps.there(Traps.key(sys, b[5].feature)):
 			continue
 		if pos.distance_to(b[0]) < b[1] + 700.0:
 			out.append(b)
 	if galaxy.belts:
 		out.append_array(galaxy.belts.rocks_near(pos, sys))
 	return out
+
+
+## A trap was towed: its body goes along.
+func move_body(k: String, pos: Vector3) -> void:
+	var p := k.split(":")
+	for b in _body_by_sys.get(int(p[0]), []):
+		if b[3] == "antimatter" and int(b[5].feature) == int(p[1]):
+			b[0] = galaxy.system(int(p[0])).offset + pos
 
 
 ## Moving rocks: arena indices whose position changes every frame.
@@ -641,6 +653,37 @@ func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
 			arena.log_event("sling", {"ship": ship.display_name(), "gain": snappedf(sling_gain(run.k), 0.01)})
 
 
+## The one Dyson plate that still works: {"on": close enough, "d": m to its
+## edge, "f": its feature}, or {}. Within PLATE_REACH m it fills batteries, an
+## empty ship in PLATE_FILL s.
+const PLATE_REACH := 1500.0
+const PLATE_FILL := 25.0
+static func plate_near(s: Dictionary, local: Vector3) -> Dictionary:
+	for f in s.get("features", []):
+		if f.kind != "dyson_plates":
+			continue
+		for pl in f.plates:
+			if pl.get("live", false):
+				var d: float = local.distance_to(pl.pos) - float(pl.size) * 0.5
+				if d < PLATE_REACH * 4.0:
+					return {"on": d < PLATE_REACH, "d": d, "f": f}
+	return {}
+
+
+## Inside a comet's tail others see a ship only this close (vision 23 Dec).
+const COMET_SIGHT := 400.0
+static func in_comet_tail(s: Dictionary, local: Vector3, t: float) -> bool:
+	for f in s.get("features", []):
+		if f.kind != "comet":
+			continue
+		var fp := Gen.feature_pos(f, t)
+		var back: Vector3 = Gen.comet_back(f, fp)
+		var along := (local - fp).dot(back)
+		if along > 0.0 and along < float(f.tail) and (local - fp - back * along).length() < Gen.comet_tail_r(f, along / float(f.tail)):
+			return true
+	return false
+
+
 ## Hiding by a rogue planet (vision 23 Dec): within ROGUE_NEAR of its radii it
 ## carries a ship along, and others see that ship only within ROGUE_SIGHT m.
 const ROGUE_NEAR := 1.8
@@ -822,6 +865,8 @@ func sight_limit(to: Vector3, in_sys := -1) -> float:
 			return DARK_SIGHT
 		"nebula_emission":
 			return EMISSION_SIGHT
+	if in_comet_tail(galaxy.system(sys), to - galaxy.system(sys).offset, clock()):
+		return COMET_SIGHT
 	if soot_at(to, sys):
 		return SOOT_SIGHT
 	if wind_at(to, sys):
@@ -870,7 +915,7 @@ func step(delta: float) -> void:
 			t += TICK
 			_tick(ship, s, local, TICK)
 		_t[id] = t
-	_step_antimatter(now)
+	traps.step(delta, now)
 
 
 ## Every frame: pulls, pushes, drag, instant deaths.
@@ -1178,6 +1223,9 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 			var along := rel.dot(back)
 			if along > 0.0 and along < f.tail and (rel - back * along).length() < Gen.comet_tail_r(f, along / f.tail):
 				_harvest(ship, {"volatiles_ore": 1.4}, 1.0 - along / f.tail)
+		"dyson_plates":
+			if plate_near(s, local).get("on", false):
+				Supply.charge(ship, dt / PLATE_FILL)
 		"strangelet":
 			if CloudShape.inside(f, local - fp):
 				var v: Vector3 = ship.velocity
@@ -1591,10 +1639,10 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 func body_shot(b: Array, at: Vector3) -> void:
 	if b[3] != "antimatter":
 		return
-	var key := "%d:%d" % [b[4], b[5].feature]
-	if _antimatter_dead.has(key):
-		return
-	_antimatter_dead[key] = clock() + ANTIMATTER_RESPAWN
+	var key := Traps.key(b[4], b[5].feature)
+	if traps.left(key) <= 0:
+		return   # gone already, or emptied by hand
+	traps.gone(key, clock() + ANTIMATTER_RESPAWN)
 	var f: Dictionary = galaxy.system(b[4]).features[b[5].feature]
 	var blast: float = f.blast
 	arena.log_event("antimatter_blast", {"system": galaxy.system(b[4]).name})
@@ -1610,12 +1658,6 @@ func body_shot(b: Array, at: Vector3) -> void:
 			_strip_shields(ship)
 			_hit_facing(ship, b[0], clampi(int(ship.types.size() * (0.2 + 0.6 * k)), 1, 120), 80.0 + 420.0 * k)
 			ship.velocity += (ship.global_position - b[0]).normalized() * 40.0 * k
-
-
-func _step_antimatter(now: float) -> void:
-	for k in _antimatter_dead.keys():
-		if now >= _antimatter_dead[k]:
-			_antimatter_dead.erase(k)
 
 
 # --- Timed events (random gaps, always warned) ----------------------------------------

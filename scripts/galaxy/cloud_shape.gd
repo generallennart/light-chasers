@@ -23,6 +23,11 @@ static func _own(two: Array) -> Dictionary:
 		two.append_array([{}, {}])
 	return two[0 if OS.get_thread_caller_id() == OS.get_main_thread_id() else 1]
 
+## Host and clients start each galaxy with nothing remembered (GalaxyGen.generate).
+static func forget() -> void:
+	_own(_cache).clear()
+
+
 const REGION_TALL := 5.0   # region clouds stand ~3x taller than a free cloud (vision: no hopping over; half-height ~0.85 of width)
 
 

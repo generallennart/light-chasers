@@ -60,6 +60,11 @@ static func team_count(settings: Dictionary) -> int:
 
 
 static func generate(seed_value: int, settings: Dictionary, players: int) -> Dictionary:
+	# A seed must give the same galaxy on every machine whatever was made there
+	# before: nothing remembered from another galaxy (the keys round to a metre).
+	for memory in [_home_template, _wo_cache, _rc_ring, _ring_cache, _cover_ring]:
+		_own(memory).clear()
+	CloudShape.forget()
 	# A saved galaxy (recipe, see to_recipe) says what it pins; everything it
 	# leaves open rolls as in any other galaxy.
 	var recipe: Dictionary = settings.get("recipe", {})
@@ -413,6 +418,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		_lay_strings(s)
 		_lay_holes(s)
 		_lay_rogues(s)
+		_lay_plates(s)
 	# After the wanderers are laid: only one that found its place is of use.
 	if pins.is_empty():
 		_ensure_cool(g, settings)
@@ -1489,6 +1495,8 @@ static func _cool_usable(f: Dictionary) -> bool:
 			return not (f.get("gates", []) as Array).is_empty()
 		"wandering_bh":
 			return f.has("between")
+		"dyson_plates":
+			return f.plates.any(func(pl): return pl.get("live", false))
 	return true
 
 
@@ -1537,7 +1545,7 @@ static func _even_systems(g: Dictionary) -> Array:
 
 static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 	g["cool"] = []
-	if COOL_EXTRAS.has(str(settings.get("cool_kind", ""))):   # dev: --cool-kind=
+	if COOL_EXTRAS.has(str(settings.get("cool_kind", ""))) or COOL_ALSO.has(str(settings.get("cool_kind", ""))):   # dev: --cool-kind=
 		for s in g.systems:
 			if s.homes.is_empty() and not s.has("tangle"):
 				_add_cool(g, s, str(settings.cool_kind), settings)
@@ -1585,6 +1593,7 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 		"cosmic_string": _lay_strings(s)
 		"wandering_bh": _lay_holes(s)
 		"rogue_planet": _lay_rogues(s)
+		"dyson_plates": _lay_plates(s)
 	if s.features.size() == had or not _cool_usable(s.features[-1]):
 		s.features.resize(had)
 		if s.has("keep"):
@@ -4883,6 +4892,36 @@ static func _lay_rogues(s: Dictionary) -> void:
 		f["motion"] = {"line": true, "p0": (best[0] + best[1]) * 0.5 + Vector3(0, y, 0), "dir": dir, "speed": longest / ROGUE_CROSS, "span": span, "ph": over * 0.8}
 		f["gates"] = best[2]
 		f["pos"] = line_pos(f.motion, 0.0)
+
+
+## One plate of a dead swarm still works (vision 23 Dec): a sheet far bigger
+## than the torn ones, just outside their ring, as evenly between the gates as
+## there is room. Ships that stay close to it get their batteries filled.
+const PLATE_K := 0.012           # its width, in system radii
+const PLATE_SIZE := [1200.0, 4000.0]
+static func _lay_plates(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "dyson_plates":
+			continue
+		f.plates = f.plates.filter(func(pl): return not pl.get("live", false))
+		var size := clampf(radius_of(s) * PLATE_K, PLATE_SIZE[0], PLATE_SIZE[1])
+		var best := {}
+		var least := INF
+		for ring in [1.0, 1.8, 3.0]:
+			for k in 72:
+				var a := TAU * k / 72.0
+				var p: Vector3 = Vector3(cos(a), 0, sin(a)) * (float(f.radius) * ring + size)
+				if p.length() > radius_of(s) * 0.85 or not _string_free(s, p, p, size + 1500.0):
+					continue
+				var far: Array = s.jumps.values().map(func(j): return _flat(j).distance_to(p))
+				var apart: float = far.max() - far.min() if not far.is_empty() else 0.0
+				if apart < least:
+					least = apart
+					best = {"pos": p, "size": size, "yaw": a, "live": true}
+			if not best.is_empty():
+				break
+		if not best.is_empty():
+			f.plates.append(best)
 
 
 static func _hole_room(s: Dictionary, p: Vector3, kill: float) -> bool:

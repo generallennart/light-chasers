@@ -704,7 +704,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				if ch is Label3D:
 					ch.text = PhenomenaArt.WIND_LINE
 		root.add_child(fnode)
-		if f.has("motion") or f.has("orbit"):
+		if f.has("motion") or f.has("orbit") or str(f.kind) == "antimatter":
 			_moving_nodes.append([fnode, s.id, fi])
 	# Gas clouds: soft amber volumes (Volatiles).
 	for g in s.gas:
@@ -1049,6 +1049,8 @@ func _process(delta: float) -> void:
 		var f: Dictionary = system(m[1]).features[m[2]]
 		var fp := Gen.feature_pos(f, now)
 		m[0].position = fp
+		if f.kind == "antimatter" and phenomena and phenomena.traps:
+			phenomena.traps.dress(m[0], Traps.key(m[1], m[2]))
 		if f.kind == "companion":
 			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
 			m[0].visible = not gone
@@ -1379,6 +1381,8 @@ func cruise_mult(ship: Node) -> float:
 		# Vision (provisional): in a belt the pulse drops to plain cruise
 		# ("crowded flying"); cruise avoidance steers round the boulders.
 		pt = minf(pt, PULSE_SPOOL)
+	if str(ship.get("tractor_on")).begins_with("trap:"):
+		pt = minf(pt, PULSE_SPOOL)   # towing an antimatter trap: plain cruise
 	pt += clampf(now - last, 0.0, 0.1)
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)

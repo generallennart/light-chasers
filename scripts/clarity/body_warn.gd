@@ -366,11 +366,25 @@ func _fog() -> void:
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
 
 
+## By the Dyson plate that still works, or in a comet's tail.
+static func plate_line(g, ship: Node, s: Dictionary) -> String:
+	var local: Vector3 = ship.global_position - s.get("offset", Vector3.ZERO)
+	var n := Phenomena.plate_near(s, local)
+	if not n.is_empty():
+		if not n.on:
+			return "DYSON PLATE · come within %d m: it fills your batteries" % roundi(Phenomena.PLATE_REACH)
+		var full: float = Supply.charged(ship)
+		return "DYSON PLATE · batteries full" if full > 0.995 else "DYSON PLATE · fills your batteries, %d %%" % floori(full * 100.0)
+	if Phenomena.in_comet_tail(s, local, g.phenomena.clock()):
+		return "COMET TAIL · others see you only within %d m" % roundi(Phenomena.COMET_SIGHT)
+	return ""
+
+
 ## By a rogue planet: hidden, carried, and where to.
 static func rogue_line(g, ship: Node, s: Dictionary) -> String:
 	var f := Phenomena.rogue_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
 	if f.is_empty():
-		return ""
+		return plate_line(g, ship, s)
 	var line := "ROGUE PLANET · carries you, others see you only within %d m" % roundi(g.phenomena.sight_limit(ship.global_position, g.ship_system(ship)))
 	var nx := Phenomena.rogue_next(s, f, g.phenomena.clock())
 	if nx.is_empty():

@@ -1633,6 +1633,7 @@ func _man_here() -> bool:
 
 var _eva_steer_t := 0.0
 var _eva_scrap_t := 99.0
+var _trap_t := 0.0          # s held at an antimatter trap
 
 
 ## USE went somewhere other than the plug while a battery is carried: log
@@ -1653,6 +1654,24 @@ func _on_own_hatch() -> bool:
 func _eva_pos() -> Variant:
 	var v = arena._eva_view.get(multiplayer.get_unique_id())
 	return null if v == null else v[0]
+
+
+## Beside an antimatter trap in a suit: what USE does, or "".
+func trap_line(at: Vector3) -> String:
+	var g = arena.get("galaxy")
+	if g == null or g.phenomena == null or g.phenomena.traps == null:
+		return ""
+	var t: Array = g.phenomena.traps.near(at, arena.my_outside_system(), Traps.REACH)
+	if t.is_empty():
+		return ""
+	var n: int = g.phenomena.traps.left(t[0])
+	if n <= 0:
+		return "EMPTY TRAP   nothing left, it is harmless"
+	var held: Dictionary = my().get("item", {})
+	if not held.is_empty() and (held.get("kind", "") != "antimatter" or float(held.get("n", 0.0)) >= Items.per_hand("antimatter") * Defs.CARRY_LOADS):
+		return "ANTIMATTER TRAP   your hands are full"
+	var wait := ceili(Traps.PIECE_TIME - fmod(_trap_t, Traps.PIECE_TIME))
+	return Keybinds.fmt("hold {use}: take antimatter, %d s   (%d of %d left%s)" % [wait, n, Traps.PIECES, ", carrying %d" % int(held.n) if held.has("n") else ""])
 
 
 func _eva_entry() -> Dictionary:
@@ -1692,11 +1711,15 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	# Hold E by a wreck: one armful per second.
 	if key_down(Keybinds.key("use")) and _eva_entry().is_empty():
 		_eva_scrap_t += delta
+		_trap_t += delta
 		if _eva_scrap_t >= Eva.SCRAP_TIME:
 			_eva_scrap_t = 0.0
 			_call("eva_take_scrap")
 	else:
 		_eva_scrap_t = Eva.SCRAP_TIME   # first armful comes at once
+		if _trap_t > 0.0 and _trap_t < 90.0:
+			_call("eva_take_scrap", [true])   # let go: an antimatter piece starts over
+		_trap_t = 0.0
 	if _headless or p == null or _camera == null:
 		return
 	var at: Vector3 = p
@@ -1716,6 +1739,8 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	elif not Eva.wreck_near(at, arena.my_outside_system()).is_empty():
 		var held: Dictionary = me.get("item", {})
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
+	elif trap_line(at) != "":
+		lines.append(trap_line(at))
 	else:
 		lines.append("WASD fly   %s / %s up, down   fly to a hatch or a wreck" % [Keybinds.label("ladder_up").to_upper(), Keybinds.label("ladder_down").to_upper()])
 	# The way home: your nearest own hatch, distance and which way.

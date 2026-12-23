@@ -12,6 +12,7 @@ const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## edge, the plate inside and the map word share this one name.
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
 const HOLE_LABEL := "WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills"
+const PLATE_LABEL := "DYSON PLATE · still works, fills the batteries of ships close to it"
 const ROGUE_LABEL := "ROGUE PLANET · hides ships close to it and carries them across"
 const STRING_LABEL := "COSMIC STRING · cruise along it, never touch it"
 const STRING_HOLD := 1500.0   # Phenomena.STRING_REACH: where it takes hold
@@ -1010,7 +1011,7 @@ static var _beam_mat: StandardMaterial3D
 ## One plate of a dead Dyson swarm: a huge collector sheet facing the star
 ## (its normal is local +X, the galaxy yaws it so +X points outward) on a
 ## lattice of truss beams behind, torn and scorched.
-static func dyson_plate(size: float, seed: int) -> Node3D:
+static func dyson_plate(size: float, seed: int, live := false) -> Node3D:
 	var root := Node3D.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -1026,7 +1027,10 @@ static func dyson_plate(size: float, seed: int) -> Node3D:
 		m.shader = DYSON
 		m.set_shader_parameter("seed", float(seed % 97) + k * 13.0)
 		m.set_shader_parameter("cells", 9.0)
-		m.set_shader_parameter("tear", 0.5 if k != 1 else 0.25)
+		m.set_shader_parameter("tear", 0.12 if live else (0.5 if k != 1 else 0.25))
+		if live:
+			m.set_shader_parameter("live", 1.0)
+			m.set_shader_parameter("cells", 16.0)
 		mi.material_override = m
 		var a := (k - 1) * 0.18
 		mi.rotation = Vector3(0, PI * 0.5 + a, 0)   # quad faces +Z; turn to face +X
@@ -1336,11 +1340,25 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			head.extra_cull_margin = 100.0
 			head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.add_child(head)
-			n.add_child(label("COMET · the core kills on touch", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+			n.add_child(label("COMET · the core kills on touch, the tail hides you", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
 		"antimatter":
 			n.add_child(volume(f.radius, Color(0.95, 0.85, 1.0), 0.8, {"cells": 6.0, "speed": 0.2}))
 			n.add_child(volume(f.radius * 2.5, Color(0.8, 0.7, 1.0), 0.25, {"edge": 2.0}))
-			n.add_child(label("ANTIMATTER · do not shoot", Vector3(0, f.radius + 60.0, 0), Color(1.0, 0.85, 1.0)))
+			for k in 3:   # the old magnets round it: what is left when it is empty
+				var ring := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = f.radius * 1.12
+				tm.outer_radius = f.radius * 1.2
+				ring.mesh = tm
+				ring.rotation = [Vector3.ZERO, Vector3(PI * 0.5, 0, 0), Vector3(0, 0, PI * 0.5)][k]
+				var rm := StandardMaterial3D.new()
+				rm.albedo_color = Color(0.5, 0.5, 0.52)
+				rm.metallic = 0.7
+				rm.roughness = 0.45
+				ring.material_override = rm
+				ring.set_meta("frame", true)
+				n.add_child(ring)
+			n.add_child(label(Traps.TRAP_LABEL, Vector3(0, f.radius + 60.0, 0), Color(1.0, 0.85, 1.0)))
 		"dark_knot":
 			# Invisible mass: only a faint lensing ring hints at it.
 			n.add_child(volume(f.radius * 0.25, Color(0.0, 0.0, 0.0), 0.35, {"edge": 6.0}))
@@ -1403,7 +1421,10 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:
-				var plate := dyson_plate(float(pl.size), int(pl.size * 13.0) + int(pl.yaw * 100.0))
+				var live: bool = pl.get("live", false)
+				var plate := dyson_plate(float(pl.size), int(pl.size * 13.0) + int(pl.yaw * 100.0), live)
+				if live:
+					n.add_child(label(PLATE_LABEL, pl.pos - f.pos + Vector3(0, float(pl.size) * 0.5 + 200.0, 0), Color(1.0, 0.85, 0.55)))
 				plate.position = pl.pos - f.pos
 				plate.rotation.y = -float(pl.yaw)
 				n.add_child(plate)
