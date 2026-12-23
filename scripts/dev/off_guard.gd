@@ -1,0 +1,142 @@
+extends Node
+## A part that an ion or EMP hit switched off says OFF and for how long, on the
+## ship bar, the gun bar and the target, and stops saying it when it is back
+## (vision, 23 Dec). Needs a display (xvfb):
+##   --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Vanguard --off-guard[=DIR]
+## Pilot and gunner, three window sizes, near and far; every label is measured.
+
+const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]
+
+var arena: Node
+var dir := ""
+var _n := {"sign": 0, "name": 0, "big": 0}
+
+
+func _ready() -> void:
+	await get_tree().create_timer(3.0).timeout
+	var ctl: Node = arena.controller
+	var pid := multiplayer.get_unique_id()
+	var me: Node = arena.ships.get(int(arena.crew[pid].ship))
+	var foe: Node = arena.ships.get(arena._nearest_enemy(me.team, me.global_position))
+	me.target_id = foe.ship_id
+	for s in [me, foe]:
+		s.set_meta("tutorial_safe", true)
+	for seat in ["helm", "gun1", "control"]:
+		arena.request_seat(me.ship_id, seat)
+		await get_tree().create_timer(0.4).timeout
+		if str(arena.crew[pid].seat) != seat:
+			return _end("could not sit at %s" % seat)
+		for size: Vector2i in SIZES:
+			get_window().size = size
+			for gap: float in [150.0, 700.0]:
+				foe.global_position = me.global_position - me.global_basis.z * gap
+				me.velocity = Vector3.ZERO
+				foe.velocity = Vector3.ZERO
+				for s in [me, foe]:
+					for i in s.types.size():
+						s.ion_t[i] = 0.0
+						if s.hp[i] > 0.0:
+							s.hp[i] = s.max_hp[i]
+					s.stun = {}
+				await _frames(3)
+				if ctl._volley_bar.head_now.contains("OFF") or not view_marks(ctl).is_empty():
+					return _end("%s: says OFF with everything running" % seat)
+				_hit("emp" if seat != "control" else "stunner", me, _part_of(me, seat))
+				_hit("emp", foe, _part_of(foe, "gun1"))
+				await _frames(4)
+				var bad := _check(ctl, me, foe, seat, pid)
+				if dir != "":
+					get_viewport().get_texture().get_image().save_png("%s/%s_%d_%d.png" % [dir, seat, size.x, gap])
+				if bad != "":
+					return _end("%s, %d x %d, %d m: %s" % [seat, size.x, size.y, gap, bad])
+	# A long INCOMING line, then a short one: the short one is centred again.
+	ctl._incoming.text = "INCOMING  1 Cannon M  3 Missile rack M  1 Cheap rockets  2 Laser S   0.9 s"
+	await _frames(2)
+	ctl._incoming.text = "INCOMING  1 Cannon M   0.9 s"
+	ctl._place_incoming()
+	var mid: float = ctl._incoming.position.x + ctl._incoming.size.x / 2.0
+	if absf(mid - ctl._incoming_rect.get_center().x) > 2.0:
+		return _end("INCOMING stands %d px beside its place" % (mid - ctl._incoming_rect.get_center().x))
+	# A pilot flies, a gun has a gunner: NO PILOT is only for the pilot's seat.
+	me.helm_manned = false
+	for i in me.types.size():
+		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS):
+			return _end("%s without a pilot reads %s" % [me.types[i], ctl.ship_bar._why_off(i)])
+	if _n.sign == 0 or _n.name == 0 or _n.big == 0:
+		return _end("saw %s" % _n)
+	print("OFF GUARD PASS (%d signs, %d names in the target windows, %d signs in the big view)" % [_n.sign, _n.name, _n.big])
+	get_tree().quit(0)
+
+
+func _check(ctl: Node, me: Node, foe: Node, seat: String, pid: int) -> String:
+	# Your bar: every row with a part off says so, with the longest time left.
+	for g in ctl.ship_bar._sys:
+		var secs := 0
+		for i in g.parts:
+			secs = maxi(secs, ShipSystems.off_secs(me, i))
+		if absi(int(g.off_s) - secs) > 1 or (secs > 0 and g.off_by != "EMP"):
+			return "row %s says %d s %s, true is %d s EMP" % [g.name, g.off_s, g.off_by, secs]
+		if secs > 0 and g.broken == 0 and g.gone == 0 and g.fires == 0 and g.breaches == 0 and g.word != "OFF" and not str(g.word).begins_with("NO "):   # NO BATTERY needs hands: it leads
+			return "row %s says '%s'" % [g.name, g.word]
+	var head: String = ctl._volley_bar.head_now
+	if ShipSystems.stunned(me, seat):
+		if not head.begins_with("STUNNED: "):
+			return "stunned, and the line reads '%s'" % head
+	elif seat != "control" and not head.begins_with("NO ") and (not head.contains(" OFF ") or head.contains("CHARGING") or head.contains("READY")):
+		return "guns off, and the line reads '%s'" % head
+	# The target: signs and names apart from each other, all readable.
+	var marks := view_marks(ctl)
+	if marks.is_empty():
+		return "nothing on the target"
+	for k in marks.size():
+		var m: Array = marks[k]
+		_n["big" if m[0] == 0 else ("sign" if m[2] == "" else "name")] += 1
+		if not m[3].encloses(m[1]):
+			return "%s runs out of its picture" % [m]
+		for j in k:
+			if marks[j][0] == m[0] and marks[j][1].intersects(m[1]):
+				return "%s lies on %s" % [m, marks[j]]
+		if m[0] == 1 and not m[4].is_empty() and m[4].any(func(q): return q.intersects(m[1])):
+			return "%s lies on the YOU line" % [m]
+	if not marks.any(func(m): return m[0] != 0):
+		return "no sign in the target window"
+	return "" if marks.any(func(m): return m[0] == 0) else "no sign on the target in the big view"
+
+
+## [view (0 big, 1 pilot's window, 2 gunner's), rect, text, picture, keep-off].
+func view_marks(ctl: Node) -> Array:
+	var out := []
+	var sv: Node = ctl._split
+	if sv != null and sv.visible:
+		for d in sv.off_drawn:
+			out.append([d[0], d[1], d[2], sv._rects[d[0]], sv._you_at if d[0] == 1 else []])
+	elif ctl.get("_markers") != null and ctl._markers.is_visible_in_tree():
+		for d in ctl._markers.off_drawn:
+			out.append([0, d[0], d[1], Rect2(Vector2.ZERO, ctl._markers.size), []])
+	var tv: Node = ctl._target_view
+	if tv != null and tv.is_visible_in_tree():
+		for d in tv.off_drawn:
+			out.append([2, d[0], d[1], Rect2(Vector2.ZERO, tv._marks.size), []])
+	return out
+
+
+func _part_of(s: Node, seat: String) -> int:
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and (s.types[i] in Defs.BRAINS if seat == "helm" else s.seat_of[i] == seat):
+			return i
+	return 0
+
+
+func _hit(w: String, s: Node, m: int) -> void:
+	ShipSystems.on_hull_hit(arena, {"weapon": w, "team": 1 - int(s.team), "owner": -1, "seat": "gun1"}, s, m)
+
+
+func _frames(n: int) -> void:
+	for _i in n:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+
+
+func _end(why: String) -> void:
+	print("OFF GUARD FAIL: ", why)
+	get_tree().quit(1)

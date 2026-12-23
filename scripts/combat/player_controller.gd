@@ -2557,8 +2557,11 @@ func _place_incoming() -> void:
 			w = w2
 			h = 76.0
 			at = at2
-	# The label is 700 wide, its words centred in it.
-	_incoming.position = Vector2(at.x + w / 2.0 - 350.0, at.y)
+	# Its words are centred in the label, and a long line made the label wider
+	# than its 700 for good: the next short line stood 50 px to the right, on
+	# the target window (real EMP still, 23 Dec). So: the width it has now.
+	_incoming.size = Vector2(700.0, 0.0)
+	_incoming.position = Vector2(at.x + w / 2.0 - _incoming.size.x / 2.0, at.y)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
 
 

@@ -151,6 +151,7 @@ var door_bytes: PackedByteArray = []:
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
+var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
 		ion_bytes = v
@@ -292,6 +293,7 @@ func setup(data: Dictionary) -> void:
 		cooldown.append(randf() * 0.3)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
+		ion_emp.append(0)
 		if Defs.family(c[0]) == "shield":
 			shield_max += float(Defs.MODULES[c[0]].shield_hp)
 			shield_mods.append(types.size() - 1)
@@ -348,6 +350,31 @@ func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	return "%s %s" % [design["class"], design.name]
+
+
+## Two ships of one name in a team are told apart by a number on their marks
+## ("Ranger 1", "Ranger 2"; vision, 23 Dec). The host deals it at the spawn
+## (name_no), so every screen says the same; it stays for the ship's life.
+var name_no := 0
+
+
+func _no_text() -> String:
+	if name_no > 1:
+		return " %d" % name_no
+	if name_no == 1 and is_instance_valid(arena_node):
+		for id in arena_node.ships:
+			var o = arena_node.ships[id]
+			if o != self and o.alive and o.team == team and o.name_no > 1 and o.design.name == design.name:
+				return " 1"
+	return ""
+
+
+func mark_name() -> String:
+	return str(design.name) + _no_text()
+
+
+func mark_title() -> String:
+	return display_name() + _no_text()
 
 
 func seats() -> Array:
@@ -1688,9 +1715,12 @@ func _repaint_all() -> void:
 
 
 func _unpack_ion() -> void:
-	ion_t.resize(types.size())
-	for i in types.size():
+	var n := types.size()
+	ion_t.resize(n)
+	ion_emp.resize(n)
+	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
+		ion_emp[i] = 1 if n + i / 8 < ion_bytes.size() and ion_bytes[n + i / 8] & (1 << (i % 8)) else 0
 	for i in mini(_mats.size(), types.size()):
 		_paint(i)
 
@@ -1793,11 +1823,15 @@ func _unpack_online() -> void:
 		online[i] = 1 if i / 8 < online_bits.size() and online_bits[i / 8] & (1 << (i % 8)) else 0
 
 
-## Names of systems that are off for lack of control (for HUDs).
-func offline_summary() -> String:
+## Names of systems that are switched off (for HUDs). which: "" all of them,
+## "control" those short of Command Points or a pilot, "ion" / "hacked" those
+## an enemy or a storm knocked out for a few seconds.
+func offline_summary(which := "") -> String:
 	var n := {}
 	for i in types.size():
 		if hp[i] > 0.0 and not is_online(i):
+			if which != "" and which != ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else "control")):
+				continue
 			n[types[i]] = n.get(types[i], 0) + 1
 	var out := []
 	for t in n:
@@ -1809,8 +1843,24 @@ func offline_summary() -> String:
 ## the cause a solo player can act on (vision 2026-12-16: a crewed preset
 ## flown alone must not read as a fault). "" when everything runs.
 func offline_note(seat: String = "") -> String:
-	var off := offline_summary()
+	var off := offline_summary("control")
 	if off == "":
+		# An ion hit is not a lack of crew (hazard tour, 23 Dec: the line told
+		# a pilot in an ion storm to find more Command Points).
+		var hit := offline_summary("ion")
+		if hit != "":
+			var off_now := range(types.size()).filter(func(i): return ShipSystems.off_secs(self, i) > 0 and ShipSystems.can_be_off(self, i))
+			if off_now.is_empty():
+				return ""   # only plating was hit
+			var secs := 0
+			for i in off_now:
+				secs = maxi(secs, ShipSystems.off_secs(self, i))
+			if off_now.size() > 2:
+				return "OFF %d s: %d systems, back by themselves" % [secs, off_now.size()]
+			return "OFF %d s: %s, back by %s" % [secs, " and ".join(off_now.map(func(i): return Clarity.part_name(types[i]))), "itself" if off_now.size() == 1 else "themselves"]
+		hit = offline_summary("hacked")
+		if hit != "":
+			return "HACKED: %s, back by itself soon" % hit
 		return ""
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()

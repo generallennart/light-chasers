@@ -194,6 +194,17 @@ func _ready() -> void:
 		match_rules.run_sweep_guard()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--off-guard"):
+			var og: Node = load("res://scripts/dev/off_guard.gd").new()
+			og.arena = self
+			og.dir = a.trim_prefix("--off-guard").trim_prefix("=")
+			add_child(og)
+		if a.begins_with("--fire-line-guard"):
+			var fl: Node = load("res://scripts/dev/fire_line_guard.gd").new()
+			fl.arena = self
+			fl.dir = a.trim_prefix("--fire-line-guard").trim_prefix("=")
+			add_child(fl)
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
 		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
 		tb.arena = self
@@ -508,17 +519,29 @@ static func start_gap() -> float:
 func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0, data := {}, sys := -1) -> int:
 	var id := _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
+	_spawner.spawn({"id": id, "no": _name_no(team, data if not data.is_empty() else DesignLib.get_design(design)), "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
 		"slot": slot, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	return id
 
 
 ## Galaxy matches: a ship at an exact place (design_data may be {} to use
 ## the named design). Returns its id.
+## Host: the lowest number no living ship of this name wears in the team.
+func _name_no(team: int, d: Dictionary) -> int:
+	var used := {}
+	for id in ships:
+		if ships[id].alive and ships[id].team == team and ships[id].design.name == d.get("name", ""):
+			used[ships[id].name_no] = true
+	var n := 1
+	while used.has(n):
+		n += 1
+	return n
+
+
 func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float, sys := -1) -> int:
 	var d := design_data if not design_data.is_empty() else DesignLib.get_design(design)
 	var id := _next_ship_id
-	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
+	_spawner.spawn({"id": id, "no": _name_no(team, d), "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	_next_ship_id += 1
 	return id
 
@@ -805,6 +828,7 @@ func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
 	ship.setup(data)
 	ship.system = int(data.get("sys", -1))
+	ship.name_no = int(data.get("no", 0))
 	if ship.design.get("base", false):
 		ship.design["class"] = "Base"
 	ship.set_meta("slot", data.get("slot", 0))
@@ -3693,7 +3717,32 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 
 var _float_stack := {}
 
-func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0) -> void:
+## How many pixels above pos a word clears the locked target's bracket and its
+## TARGET line (it was printed through both and the aiming cross).
+func _above_target(pos: Vector3) -> float:
+	var br := Clarity.bracket_now()
+	if not br.has_area():
+		return 0.0
+	var at := Vector2.INF
+	if Clarity.split() and controller._split != null and controller._split.visible:
+		var sp = controller._split._project(0, pos)
+		if sp != null:
+			at = sp
+	elif get_viewport().get_camera_3d() != null:
+		at = get_viewport().get_camera_3d().unproject_position(pos)
+	if not br.grow(30.0).has_point(at):
+		return 0.0
+	var top := br.position.y
+	if Clarity.target_label_rect.end.y > br.position.y - 40.0 and Clarity.target_label_rect.end.y < br.get_center().y:
+		top = minf(top, Clarity.target_label_rect.position.y)
+	var y := maxf(top - 16.0, 40.0)
+	var inc: Rect2 = controller._incoming_rect
+	if inc.has_area() and y > inc.position.y - 14.0 and y < inc.end.y + 14.0:
+		y = maxf(inc.position.y - 18.0, 40.0)   # INCOMING stays readable
+	return maxf(0.0, at.y - y)
+
+
+func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0, min_px := 0.0) -> void:
 	var l := Label3D.new()
 	# Texts on the same ship within a second stack upward instead of overlapping.
 	var now := Time.get_ticks_msec() / 1000.0
@@ -3708,6 +3757,19 @@ func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship :
 	l.fixed_size = true
 	l.pixel_size = 0.0008 * scale * (0.5 if Clarity.split() else 1.0)
 	l.font_size = 40
+	if min_px > 0.0:
+		# Words, not numbers: readable in the main view, whatever its field of
+		# view (the pilot's drew them 6 px high), and not in the target window.
+		var fov := 70.0
+		var cam := get_viewport().get_camera_3d()
+		if Clarity.split() and controller._split != null and controller._split.visible:
+			fov = controller._split._cams[0].fov
+		elif cam != null:
+			fov = cam.fov
+		var one := 40.0 * l.pixel_size * 0.7 / (2.0 * tan(deg_to_rad(fov) * 0.5)) * get_viewport().get_visible_rect().size.y
+		l.pixel_size *= maxf(1.0, min_px / maxf(one, 0.1))
+		l.layers = Clarity.LAYER_FAR
+		l.offset.y += _above_target(pos) / maxf(maxf(one, min_px) / 40.0, 0.01)
 	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.9)
 	l.modulate = col
@@ -5559,6 +5621,22 @@ func _run_crew_test() -> void:
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
 	if not sv18.contains("_mark_label(font, p, r, \"FIRING AT YOU\""):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
+	# Two attackers left and right of the aiming circle, and one inside it: the
+	# warning stands beside the circle whenever a place there is on offer.
+	var SV = load("res://scripts/clarity/split_view.gd")
+	var ring18 := Rect2(586, 303, 108, 108)
+	for px in [573.0, 640.0, 707.0]:
+		var wide := 110.0
+		var first: Vector2 = SV.clear_of_ring_first([Vector2(px - 14, 337), Vector2(px - 14, 404), Vector2(px + 22, 363), Vector2(px - 22 - wide, 363)] + SV.beside_ring(Vector2(px, 357), wide, 15, ring18), wide, 15, ring18)[0]
+		var pl := Rect2(first + Vector2(-4, -16), Vector2(wide + 8, 22))
+		if Vector2(640, 357).distance_to(Vector2(640, 357).clamp(pl.position, pl.end)) <= 54.0:
+			fails.append("FIRING AT YOU lies on the aiming circle (attacker at x %d)" % px)
+	if SV.side_word(Vector3(1, 2, 9)) != "behind" or SV.side_word(Vector3(-9, 2, 1)) != "left" or SV.side_word(Vector3(9, 2, -20)) != "right" or SV.side_word(Vector3(1, 5, -3)) != "above" \
+			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
+			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
+		fails.append("side line of attackers out of view: words")
+	if not sv18.contains("\"FIRING AT YOU\", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true, true)"):
+		fails.append("FIRING AT YOU: asks for a place off the aiming circle")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	# Guards (HUD thread, audit 23 Dec): the 15 faults of the audit sheet, at
@@ -5651,6 +5729,44 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
+		for oa in OS.get_cmdline_user_args():
+			# --shot-off=target|own|both[:ion|emp|stunner]: a hit of that
+			# kind on every shot, 1.2 s before the picture.
+			if oa.begins_with("--shot-off="):
+				var ow := oa.trim_prefix("--shot-off=").split(":")
+				var om = ships.get(int(crew.get(multiplayer.get_unique_id(), {}).get("ship", 0)))
+				if om == null:
+					continue
+				var ot = ships.get(om.target_id)
+				if ot == null:
+					om.target_id = _nearest_enemy(om.team, om.global_position)
+					ot = ships.get(om.target_id)
+				for ov in ([ot] if ow[0] == "target" else ([om] if ow[0] == "own" else [ot, om])):
+					if ov == null:
+						continue
+					var wk: String = ow[1] if ow.size() > 1 else "emp"
+					var op := {"weapon": wk, "team": 1 - int(ov.team), "owner": -1, "seat": "gun1"}
+					var at0 := -1
+					for ok in ov.types.size():
+						if ov.hp[ok] > 0.0 and (Defs.MODULES[ov.types[ok]].has("weapon") if ov == ot else ov.types[ok] in Defs.BRAINS):
+							at0 = ok
+							break
+					if ov == om:
+						for ok in ov.types.size():
+							if ov.hp[ok] > 0.0 and ov.seat_of[ok] == str(crew[multiplayer.get_unique_id()].seat) and ov.seat_of[ok] != "":
+								at0 = ok   # your own station
+					if at0 >= 0 and ow.size() > 2:
+						# ":real" = a real shot of the other ship, 25 m out, through
+						# a shield that is down.
+						var by = ot if ov == om else om
+						ov.shield_arc_hp.fill(0.0)
+						ov._arc_delay.fill(2.0)
+						var goal: Vector3 = ov.global_transform * ov.cell_pos(at0)
+						var from: Vector3 = goal + ((by.global_position - goal).normalized() + ov.global_basis.y * 1.5).normalized() * 25.0
+						fire(by, wk, from, (goal - from).normalized() * float(Defs.WEAPONS[wk].speed) + ov.velocity, "gun1")
+					elif at0 >= 0:
+						ShipSystems.on_hull_hit(self, op, ov, at0)
+				await get_tree().create_timer(2.0 if ow.size() > 2 else 1.2).timeout
 		if "--hits" in OS.get_cmdline_user_args() and i >= 4 and i <= 6:
 			# Dev (rooms-alive): three hits in a row on your ship (flash check).
 			var mh := multiplayer.get_unique_id()

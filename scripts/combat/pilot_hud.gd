@@ -267,6 +267,9 @@ func _fly_cx(cx: float, y: float) -> float:
 func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like := []) -> void:
 	if Clarity.dialog_open():
 		return
+	var ship = arena.ships.get(controller.my().get("ship", 0))
+	if ship != null and ShipSystems.stunned(ship, str(controller.my().get("seat", ""))):
+		col.a *= 0.3   # stunned: no key does anything for these seconds
 	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
