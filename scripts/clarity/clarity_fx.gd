@@ -446,10 +446,12 @@ func _tri(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -
 
 
 ## Called by the arena for every impact, on every screen.
-func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool, weapon := "") -> void:
+func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
 	var s = arena.ships.get(target_ship)
 	if rel == arena.REL_ME:
 		_add_to_volley(kind, s, module, dmg, broke, weapon)
+		if through and not FabGear.THROUGH in _batch.notes:
+			_batch.notes.push_front(FabGear.THROUGH)   # what the rare shell bought
 	if not Clarity.trails:
 		return
 	if kind == arena.IMPACT_SHIELD and s:
