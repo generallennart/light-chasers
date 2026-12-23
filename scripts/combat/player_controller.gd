@@ -2096,6 +2096,9 @@ func _fit_left_column() -> void:
 		_status_h = 0.0
 	var sup_h: float = supply_bars.size.y + 8.0 if supply_bars.visible else 0.0
 	var limit: float = _hud.position.y - 6.0
+	if Clarity.map_open and arena.galaxy != null:
+		# The map takes the room beside the globe and the bars below are away.
+		limit = get_viewport().get_visible_rect().size.y - 12.0
 	if Clarity.under_globe + _status_h + sup_h <= limit:
 		_last_ug = Clarity.under_globe
 		return

@@ -132,17 +132,25 @@ func cores_for(team: int) -> Dictionary:
 	var seen := {}
 	for t in cores:
 		seen[t] = cores[t]
-		if core_hidden_from(team, t):
-			# Taken from its own vault: enemies aren't told, so for them it is
-			# still at home. After a retake they know it is out, not where.
+		if team != t and cores[t].state == "home":
+			# Enemies know the place, not what is inside it: the same words
+			# before and after the owners take the Core out (vision 23 Dec).
+			seen[t] = _vault_only(arena.ships.get(cores[t].base))
+		elif core_hidden_from(team, t):
+			# Taken from its own vault: enemies aren't told. After a retake
+			# they know it is out, not where.
 			var from = arena.ships.get(cores[t].get("from", 0))
 			if from != null and from.alive and has_vault(from):
-				seen[t] = {"state": "home", "base": from.ship_id, "carrier": 0, "pos": vault_world(from),
-					"sys": galaxy.ship_system(from), "countdown": countdown_time(), "holder": -1}
+				seen[t] = _vault_only(from)
 				continue
 			seen[t] = {"state": "hidden", "base": 0, "carrier": 0, "pos": Vector3.ZERO, "sys": -1,
 				"countdown": countdown_time(), "holder": -1}
 	return seen
+
+
+func _vault_only(b: Node) -> Dictionary:
+	return {"state": "vault", "base": b.ship_id if b else 0, "carrier": 0, "pos": vault_world(b) if b else Vector3.ZERO,
+		"sys": galaxy.ship_system(b) if b else -1, "countdown": countdown_time(), "holder": -1}
 
 
 func _state(team: int) -> Dictionary:
@@ -765,9 +773,6 @@ func _take_out(t: int, peer: int, b: Node, delta: float) -> bool:
 	c.pos = ship.global_position
 	c.sys = galaxy.ship_system(ship)
 	arena.log_event("core_taken_out", {"team": t, "to": ship.display_name()})
-	for p in arena.crew:
-		if _peer_team(p) == t:
-			arena._tile_notice_to(p, "CORE", "aboard %s, which flies slower now" % ("your ship" if ship.ship_id == arena.crew[p].get("own", 0) else ship.display_name()))
 	_sync_all()
 	return true
 
@@ -810,11 +815,13 @@ func vault_prompt(s: Node, local: Vector3, team: int) -> String:
 		return ""
 	var known := cores_for(team)
 	for t in known:
-		if known[t].base != s.ship_id or not known[t].state in ["home", "captured"]:
+		if known[t].base != s.ship_id or not known[t].state in ["home", "vault", "captured"]:
 			continue
 		if int(t) == team:
 			return "Hold {use}: take your Core aboard your ship (enemies can't see it there)" if known[t].state == "home" \
 					else "Hold {use}: take your Core back"
+		if known[t].state == "vault":
+			return "Hold {use}: break into the %s vault" % Clarity.TEAM_NAMES[int(t) % 4]
 		if s.team != team:
 			return "Hold {use}: take the %s Core" % Clarity.TEAM_NAMES[int(t) % 4]
 	return ""
@@ -2301,6 +2308,8 @@ func run_core_hide_test() -> void:
 	galaxy.place(own, galaxy.ship_system(b), b.global_position + Vector3(0, 0, b.radius + own.radius + 100.0))
 	await get_tree().create_timer(1.0).timeout
 	var before := var_to_str(_state(0).cores[t])
+	if _state(0).cores[t].state != "vault":
+		return fail.call("enemies are told what is in the vault: %s" % before)
 	var hold := func(team: int, secs: float) -> void:   # USE held at the vault
 		arena.crew[1] = {"team": team, "ship": 0, "seat": "", "walk": b.ship_id, "home": -1, "hp": Defs.CREW_HP, "dead": 0.0}
 		for k in int(secs * 20.0):
@@ -2387,6 +2396,16 @@ func run_takeout_shots(prefix: String) -> void:
 	await shot.call("5_carrier")
 	_hud.map_mode = 1
 	await shot.call("6_map")
+	# The same map as the other team reads it, your Outpost being scanned.
+	arena.crew[1].team = 1
+	for k in 20:
+		var seen: Array = galaxy.contacts.get(1, [])
+		if not b.ship_id in seen:
+			galaxy.contacts[1] = seen + [b.ship_id]
+		await get_tree().process_frame
+	galaxy.contacts[1] = [b.ship_id]
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(prefix + "_7_enemy_map.png")
 	get_tree().quit(0)
 
 
