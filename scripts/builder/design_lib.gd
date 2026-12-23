@@ -1140,6 +1140,10 @@ static func check(d: Dictionary) -> Dictionary:
 		if bat > 0:
 			var vol := int(floor(bat / Supply.PILOT_VOLLEY_COST))
 			add.call("pilot_battery", ADVICE, "PILOT GUNS", "Your pilot guns fire from the cockpit's battery: %d volleys, then someone carries a fresh battery from the %s. Flying alone, that someone is you." % [vol, src])
+	# Ion and EMP switch things off and break nothing: alone they win no fight.
+	var armed := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]) and Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("kind", "") != "tractor")
+	if not armed.is_empty() and armed.all(func(c): return Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("effect", "") in ["ion", "emp"]):
+		add.call("no_breaker", ADVICE, "NOTHING BREAKS THEM", "Your guns only switch things off. Add a laser, cannon or rocket.", armed.reduce(func(acc, c): return acc + covered(c), []))
 	# Every gun a gunner's: LMB at the helm fires nothing (cold run 3).
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():

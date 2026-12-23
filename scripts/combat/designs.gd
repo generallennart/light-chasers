@@ -834,16 +834,30 @@ const CATEGORIES := {
 # j jump drive L, k bomb ward, d repair drones.
 
 const IONIZER := {
-	"name": "Ionizer", "category": "Test", "size": "",
-	"note": "Shield breaker shuttle: two ion pulsers and an EMP for one pilot. Strips shields, does little damage itself.",
+	"name": "Ionizer", "category": "Test", "size": "M",
+	"note": "Shield-breaker corvette: a gunner's two ion pulsers on top, the pilot's EMP and one Laser S below. Job: take the shields down, then the laser (or a friend) does the rest. A small medbay. Weakness: one gun that really breaks things. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . I1. I1. . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
 		0: [
-			"IpEpIp",
-			"h H h ",
-			"J R + ",
-			"h + + ",
-			"T h T ",
-			"+ . + ",
+			". . Lp^fEp. . ",
+			". Tb+ H h Tb. ",
+			". + h h h + . ",
+			"TrR + h Sf+ Tl",
+			"+ + + h + + + ",
+			"~ h h h + + i ",
+			"h Bt+ h m h h ",
+			"T . . J . . T ",
+			"+ . . . . . + ",
 		],
 	},
 }

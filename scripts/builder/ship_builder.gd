@@ -31,13 +31,16 @@ const CATEGORIES := [
 	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "booster_s", "booster", "jump", "jump_l"]],
 	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
 	["Weapons", ["laser_lite", "laser", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
-		"rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "hook", "tractor"]],
+		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd"]],
+	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2", "charge", "ram"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
-	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
+	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
+## Small headings inside a tab, over the first part of each kind.
+const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS"}
 const PART_NAMES := DesignLib.PART_NAMES
 ## One line per part tile: what it is best for (vision 2026-12-18: tiles
 ## that tell parts apart at a glance). Missing ones show the first words
@@ -49,15 +52,15 @@ const BEST_FOR := {
 	"core_s": "cheap power", "reactor": "steady power", "reactor_l": "big ships' power",
 	"thruster_s": "shuttles, two ways", "thruster": "speed, any size", "thruster_l": "heavy ships",
 	"booster_s": "short boosts", "booster": "strong boosts", "jump": "jumps, small ships", "jump_l": "jumps, any size",
-	"shield": "guards one side", "shield_l": "wide arc guard", "pd": "stops rockets", "pd_l": "stops swarms", "ward": "stops fire bombs",
+	"shield": "guards one side", "shield_l": "wide arc guard", "pd": "stops rockets", "pd_l": "stops swarms", "ward": "stops bombs",
 	"laser_lite": "cheap first gun", "laser": "accurate, quick", "laser_rapid": "many weak bolts", "laser_m": "damage per cell",
 	"laser_l": "pierces a part", "cannon_lite": "cheap and punchy", "cannon": "punch and splash", "cannon_m": "through two parts",
 	"cannon_l": "top-deck turret", "rocket_lite": "cheap volley", "rocket": "homing, big blast", "rocket_m": "beats point defence",
-	"rocket_l": "one huge hit", "ion": "strips shields", "emp": "switches parts off", "stunner": "stuns gun crews",
+	"rocket_l": "one huge hit", "ion": "peels shields", "emp": "switches rooms off", "stunner": "stuns crew too",
 	"halberd": "sweeps a line", "hook": "stops runaways", "tractor": "grabs ships, rocks",
 	"emitter": "beam array: source", "prism": "beam array: power", "aperture": "beam array: muzzle",
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
-	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts fires", "breachbomb": "tears breaches",
+	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
 	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "goes off with a bang", "ram": "ramming",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "repairs by itself", "scanner": "sees farther", "deep_scanner": "sees much farther",
@@ -83,6 +86,19 @@ var _pin_busy := false
 var _pin_h := 0.0
 
 
+## The part with the longest card among those on the tabs.
+func _tallest_card() -> String:
+	var best := "laser"
+	var most := 0
+	for c in _categories():
+		for t in c[1]:
+			var n: int = _weapon_facts(t).length() if DesignLib.is_weapon(t) else 0
+			if n > most:
+				most = n
+				best = t
+	return best
+
+
 func _pin_held() -> void:
 	if _held_box == null:
 		return
@@ -100,7 +116,7 @@ func _pin_held() -> void:
 	var keep_cat := _cat
 	var keep_say: String = _status.tooltip_text if _status else ""
 	var keep_txt: String = _status.text if _status else ""
-	_set_tool("laser_m" if Defs.MODULES.has("laser_m") else "laser")
+	_set_tool(_tallest_card())
 	var mid_say: String = _status.tooltip_text if _status else ""
 	await get_tree().process_frame
 	var h := _held_box.get_combined_minimum_size().y
@@ -532,17 +548,25 @@ func _process(delta: float) -> void:
 		var vb := _pscroll.get_v_scroll_bar()
 		var more: bool = vb.max_value - vb.page > _pscroll.scroll_vertical + 2.0
 		var hidden := 0
+		var kinds := []   # headings whose tiles are out of sight
 		if more:
 			for c in _part_grid.get_children():
 				var cr: Rect2 = c.get_global_rect()
 				if cr.position.y < top and cr.end.y > top:
 					top = minf(top, cr.position.y - 2.0)
+			var head: Label = null
 			for c in _part_grid.get_children():
-				if c.visible and c.get_global_rect().end.y > top + 1.0:
-					hidden += 1
+				if c is Label:
+					head = c
+				elif c is Button:
+					var below: bool = c.get_global_rect().end.y > top + 1.0
+					if below:
+						hidden += 1
+						if head and not kinds.has(head.text.to_lower()):
+							kinds.append(head.text.to_lower())
 		_parts_more.visible = more and hidden > 0
 		if _parts_more.visible:
-			_parts_more.text = "MORE BELOW (%d)  scroll" % hidden
+			_parts_more.text = "MORE BELOW (%d)%s  scroll" % [hidden, ": " + ", ".join(kinds) if not kinds.is_empty() else ""]
 			_parts_more.global_position = Vector2(r.position.x, top)
 			_parts_more.size = Vector2(r.size.x, r.end.y - top)
 	if _more_below and _rscroll:
@@ -2785,12 +2809,58 @@ func _weapon_facts(t: String) -> String:
 	var shots := int(w.get("burst", 1)) * int(w.get("barrels", 1))
 	var dmg := "%d x %d" % [shots, int(w.damage)] if shots > 1 else "%d" % int(w.damage)
 	var arc := float(w.get("arc", 180.0))
-	var cone := "all round" if arc >= 180.0 else "cone %d deg" % int(arc * 2.0)
-	var pierce := int(w.get("pierce", 0))
-	var txt := "%s damage every %s s, %s, %d m" % [dmg, str(w.charge), cone, int(w.range)]
-	if pierce > 0:
-		txt += ", pierces %d" % pierce
-	return "[color=#f0e442]%s[/color]\n" % txt
+	var cone := "all round" if arc >= 180.0 else "%d°" % int(arc * 2.0)
+	var txt := "%s damage every %s\u00a0s, %s, %d\u00a0m" % [dmg, _num(w.charge), cone, int(w.range)]
+	if dmg == "0":
+		txt = "Every %s\u00a0s, %s, %d\u00a0m" % [_num(w.charge), cone, int(w.range)]
+	return "%s[color=#9aa6b8]%s[/color]\n" % ["[color=#f0e442]%s[/color]\n" % weapon_effect(t) if weapon_effect(t) != "" else "", txt]
+
+
+static func _num(v: float) -> String:
+	return String.num(v, 1).trim_suffix(".0")
+
+
+## What a gun does to them, said before its damage (vision, wave 1): "2 x 10
+## damage" alone makes an ion pulser look like a bad laser. Numbers come from
+## Defs, so the words never drift from the game.
+static func weapon_effect(t: String) -> String:
+	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES.get(t, {}).get("weapon", ""), {})
+	if w.is_empty():
+		return ""
+	var through := ". Shields don't stop it." if Defs.BOMBS_PIERCE_SHIELDS else "."
+	match str(w.get("effect", "")):
+		"ion":
+			return "Strips a shield, or switches a part off for %s s. Barely scratches the hull." % _num(Defs.ION_TIME)
+		"emp":
+			return "Drops a shield, or switches off all within %s cells for %s s%s. No damage." % [_num(Defs.EMP_RADIUS), _num(Defs.EMP_TIME),
+				" and stuns crew there" if w.get("stun", false) else ""]
+		"fire":
+			return "A sure fire in the room it hits" + through
+		"breach":
+			return "A sure hole in the room it hits" + through
+		"hook":
+			return "Bites into a ship and holds it: it can't jump away."
+		"strange":
+			return "Erases the whole ship it hits."
+		"":
+			pass
+		_:
+			return ""
+	var say := []
+	if w.has("homing"):
+		say.append("follows its target")
+	if int(w.get("pierce", 0)) > 0:
+		say.append("%s %s" % ["burns through" if w.type == Defs.Dmg.LASER else "punches through", "a part" if int(w.pierce) == 1 else "%d parts" % int(w.pierce)])
+	if float(w.get("splash", 0.0)) > 0.0:
+		say.append("blast %s cell%s" % [_num(w.splash), "" if float(w.splash) == 1.0 else "s"])
+	if float(w.get("dmg_vs_shield", 1.0)) > 1.0:
+		say.append("strong on shields")
+	elif float(w.get("dmg_vs_shield", 1.0)) < 1.0:
+		say.append("half damage on shields" if is_equal_approx(w.dmg_vs_shield, 0.5) else "weak on shields")
+	if say.is_empty():
+		return ""
+	var out := ", ".join(say) + "."
+	return out[0].to_upper() + out.substr(1)
 
 
 func _pname(t: String) -> String:
@@ -3542,11 +3612,21 @@ func _set_category(i: int) -> void:
 		if _cat_tabs.has_meta("b%d" % k):
 			_cat_tabs.get_meta("b%d" % k).button_pressed = k == i
 	for c in _part_grid.get_children():
+		_part_grid.remove_child(c)   # at once: the headings count what is in the grid
 		c.queue_free()
 	_part_buttons.clear()
 	var parts := _cat_parts(i)
 	for j in parts.size():
 		var t: String = parts[j]
+		if HEADINGS.has(t):
+			if _part_grid.get_child_count() % 2 == 1:
+				_part_grid.add_child(Control.new())
+			var hl := Label.new()
+			hl.text = HEADINGS[t]
+			hl.add_theme_font_size_override("font_size", 11)
+			hl.add_theme_color_override("font_color", Color(0.62, 0.7, 0.8))
+			_part_grid.add_child(hl)
+			_part_grid.add_child(Control.new())
 		# A row tile: icon with its size letter, the name, and what it is
 		# best for. Two columns: a whole tab fits at 1280 x 720.
 		var b := Button.new()
@@ -3652,7 +3732,7 @@ func _set_tool(t: String) -> void:
 	if def.get("cp", 0) > 0:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
-		facts.append("power %.0f/min" % DesignLib.power_draw(t))
+		facts.append("power\u00a0%.0f\u00a0a\u00a0min" % DesignLib.power_draw(t))
 	# Short screens: the help text's first sentence only (the tile says what
 	# it is best for, the tooltip has the rest), so a whole tab of tiles fits.
 	var help := Keybinds.fmt(PART_HELP.get(t, ""))
@@ -5831,6 +5911,7 @@ func _selftest() -> void:
 	await _selftest_run5(fails)
 	_selftest_respawn(fails)
 	_selftest_run6(fails)
+	_selftest_wave1(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
@@ -6023,6 +6104,32 @@ func _selftest_run6(fails: Array) -> void:
 	if _status.tooltip_text.begins_with("One medbay"):
 		fails.append("the medbay line is said twice")
 	mirror = keep_m
+
+
+## Weapons wave 1: what a gun does comes before its damage; the tabs hold.
+func _selftest_wave1(fails: Array) -> void:
+	for t in Defs.MODULES:
+		var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
+		if w.is_empty() or w.get("kind", "") != "" or str(w.get("effect", "")) == "hack":
+			continue
+		var special: bool = w.has("effect") or int(w.get("pierce", 0)) > 0 or float(w.get("splash", 0.0)) > 0.0
+		var facts := _weapon_facts(t)
+		if special and (weapon_effect(t) == "" or facts.find(weapon_effect(t)) > facts.to_lower().find("every") or not facts.contains(weapon_effect(t))):
+			fails.append("%s: the card does not say first what it does: %s" % [_pname(t), facts])
+		if weapon_effect(t).length() > 96:
+			fails.append("%s: the effect line is too long (%d)" % [_pname(t), weapon_effect(t).length()])
+	for c in CATEGORIES:
+		if c[0] == "Weapons" and c[1].any(func(t): return t in ["ion", "emp", "hook", "tractor"]):
+			fails.append("a disrupting part is back on the Weapons tab")
+	var ion := DesignLib.get_design("Ionizer").duplicate(true)
+	if not DesignLib.check(ion).issues.any(func(it): return it.kind == "no_breaker") and not ion.cells.any(func(c): return c[0] == "laser"):
+		fails.append("a ship of ion pulsers only is not told that nothing breaks them")
+	ion.cells.append(["laser", 0, 1, 0, "helm", "", 0, false])
+	if DesignLib.check(ion).issues.any(func(it): return it.kind == "no_breaker"):
+		fails.append("NOTHING BREAKS THEM although a laser is aboard")
+	var tug := DesignLib.get_design("Ranger")
+	if DesignLib.check(tug).issues.any(func(it): return it.kind == "no_breaker"):
+		fails.append("NOTHING BREAKS THEM on Ranger")
 
 
 func _selftest_twins(fails: Array) -> void:

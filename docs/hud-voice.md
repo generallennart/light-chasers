@@ -225,3 +225,9 @@ A number is said once: while R is held the bar over your head shows the percent 
 - One part, one name: CHECKS, cards and status use the tile's name (`DesignLib.PART_NAMES`): `Cockpit`, `Power core`, `The gunner's Laser S is buried`. A guard runs every preset and every part.
 - A mark on screen blinks in place; the grid moves only for a spot outside the picture, by as little as it takes. What a Fix added blinks twice.
 - Mirror keeps copying medbays and O2 generators; the first time per ship: `One medbay is enough: right-click the second to save its cost.` / `One O2 generator is enough: ...`
+
+## Weapons by what they do (builder-disrupt, vision 23 Dec)
+- Tabs: `Weapons` = lasers, cannons, rockets under the headings `LASERS` / `CANNONS` / `ROCKETS`; `Disrupt` = ion, EMP, stun EMP, bombs, hook, tractor. What is out of sight is named: `MORE BELOW (6): cannons, rockets  scroll`.
+- A gun's card says what it does to them first, damage after in grey: `Punches through 2 parts, blast 1.5 cells, strong on shields.` / `Strips a shield, or switches a part off for 5 s. Barely scratches the hull.` / `Drops a shield, or switches off all within 1.5 cells for 4 s. No damage.` Numbers come from Defs, never typed.
+- Bombs: `A sure fire in the room it hits. Shields don't stop it.` Ward tile: `stops bombs`.
+- CHECKS: `NOTHING BREAKS THEM: Your guns only switch things off. Add a laser, cannon or rocket.` Nobody is told to defend against a weapon they have not met.
