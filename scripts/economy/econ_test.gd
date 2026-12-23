@@ -430,6 +430,8 @@ func _econ_test() -> void:
 					s.damage_module(k, 10000.0, 0.0, arena)
 			_t0 = t
 			_phase = 11
+		12:
+			_step_mend(t)
 		11:
 			var c: Dictionary = arena.crew[77]
 			if c.dead <= 0.0 and (c.walk != 0 or c.ship != 0):
@@ -463,10 +465,48 @@ func _econ_test() -> void:
 					arena.crew[1] = keep
 				else:
 					arena.crew.erase(1)
-				_finish()
+				# Scrap follows the builder: a taken ship is no 95% wreck.
+				var taken = arena.ships[spare]
+				_check(Economy.builder_team(taken) == 0, "a ship its own team built is scrapped at the own rate")
+				econ._ship_team(spare, 1)
+				_check(taken.team == 1 and econ.salvage_rate(1, Economy.builder_team(taken)) == EconDefs.SALVAGE_ENEMY and econ.salvage_rate(0, Economy.builder_team(taken)) == EconDefs.SALVAGE_OWN, "a taken ship scraps at the enemy rate for its taker, at the own rate for its builders")
+				econ._ship_team(spare, 2)
+				econ._ship_team(spare, 0)
+				_check(Economy.builder_team(taken) == 0, "the builder stays the same however often a ship changes hands")
+				# Destroy every medbay of the base, in a fight.
+				var yb = econ.yard_of(0)
+				for k in yb.types.size():
+					if yb.types[k] == "medbay":
+						yb.damage_module(k, 1.0e5, 0.0, arena)
+				yb.set_meta("foe_hit_t", Defs.game_time())
+				_ids.base = yb.ship_id
+				_t0 = t
+				_phase = 12
 			elif t - _t0 > 30.0:
 				_check(false, "a player who lost their ship respawns inside the base")
 				_finish()
+
+
+func _step_mend(t: float) -> void:
+	var b = arena.ships.get(_ids.base)
+	if b == null or not b.alive:
+		_check(false, "the base survives losing its medbay")
+		_finish()
+		return
+	var works: bool = b.count_alive("medbay") > 0
+	if t - _t0 < 25.0:
+		b.set_meta("foe_hit_t", Defs.game_time())   # still under attack
+		if works or econ.medbay_mend_left(b.ship_id) >= 0.0:
+			_check(false, "no medbay mending while the base is in a fight")
+			_finish()
+	elif works:
+		var took := t - _t0 - 25.0 - Defs.FIGHT_MEMORY
+		_check(absf(took - EconDefs.MEDBAY_MEND_TIME) < 2.0, "base staff mend one medbay %.0f s after the fight, none during it" % took)
+		_check(econ.medbay_mend_left(b.ship_id) < 0.0, "the mending countdown ends with the job")
+		_finish()
+	elif t - _t0 > 90.0:
+		_check(false, "base staff mend a broken medbay out of a fight")
+		_finish()
 
 
 func _find(design: String) -> int:
