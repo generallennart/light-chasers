@@ -405,10 +405,6 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var wrng := RandomNumberGenerator.new()
 	wrng.seed = hash([seed_value, "wormholes"])
 	_make_wormholes(g, wrng, settings)
-	if pins.is_empty():
-		_ensure_cool(g, settings)
-	else:
-		_saved_cool(g, pins, settings)
 	# Vision: nobody arrives already inside a cloud that harms or blinds,
 	# in any system type (except one whose whole space is the cloud).
 	for s in g.systems:
@@ -416,6 +412,12 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			_clear_arrivals(s)
 		_lay_strings(s)
 		_lay_holes(s)
+		_lay_rogues(s)
+	# After the wanderers are laid: only one that found its place is of use.
+	if pins.is_empty():
+		_ensure_cool(g, settings)
+	else:
+		_saved_cool(g, pins, settings)
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
@@ -1470,19 +1472,67 @@ static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
 ## scouted, the scouting line names it), never the same standout twice in a
 ## row (host passes the last one as settings "avoid_cool"), plain star + belt
 ## never counts. s.cool = the standout's name; g.cool = [system ids].
-const COOL_GROUPS := ["odd", "hostile", "extreme"]
+## Vision 23 Dec: a cool thing is one a crew can USE (small is fine); a type's
+## name is not one. The one every game is promised lies as many jumps from
+## each home as the lanes allow, or the same one lies in every home.
 const COOL_EXTRAS := {"dyson_plates": "Dyson swarm remnant", "rogue_planet": "rogue planet", "wandering_bh": "wandering black hole", "cosmic_string": "cosmic string"}
+const COOL_HOME := {"comet": "comet", "antimatter": "antimatter trap"}   # when every system is a home
+const COOL_ALSO := {"antimatter": "antimatter trap", "comet": "comet", "derelict": "old wrecks"}
+const COOL_TYPES := ["tangle", "boson"]   # whole systems a crew uses: shortcuts, shields that fill
+const COOL_PLAIN_PAIRS := ["wide_binary"]   # two stars that leave each other alone
+
+## Can a crew use this one where it lies? (a string or a wanderer that found
+## no room between gates is only scenery)
+static func _cool_usable(f: Dictionary) -> bool:
+	match str(f.kind):
+		"cosmic_string", "rogue_planet":
+			return not (f.get("gates", []) as Array).is_empty()
+		"wandering_bh":
+			return f.has("between")
+	return true
+
 
 static func _cool_of(g: Dictionary, s: Dictionary) -> String:
-	if str(ST.T[s.type].get("group", "")) in COOL_GROUPS:
+	if str(s.type) in COOL_TYPES:
 		return str(ST.T[s.type].name)
+	for names in [COOL_EXTRAS, COOL_ALSO]:
+		for f in s.features:
+			if names.has(str(f.kind)) and _cool_usable(f):
+				return names[str(f.kind)]
 	for f in s.features:
-		if COOL_EXTRAS.has(str(f.kind)):
-			return COOL_EXTRAS[str(f.kind)]
+		if str(f.kind) == "companion" and not str(s.type) in COOL_PLAIN_PAIRS:
+			return "star being eaten"
 	for w in g.get("wormholes", []):
 		if int(w.get("a", -1)) == int(s.id) or int(w.get("b", -1)) == int(s.id):
 			return "wormhole"
 	return ""
+
+
+## Is a usable one as near to every home as this galaxy allows?
+static func cool_fair(g: Dictionary) -> bool:
+	var even := _even_systems(g)
+	if even.is_empty():
+		return g.systems.all(func(s): return _cool_of(g, s) != "")
+	return even.any(func(s): return _cool_of(g, s) != "")
+
+
+## Neutral systems that lie as evenly between the homes as this galaxy has.
+static func _even_systems(g: Dictionary) -> Array:
+	var hops := _hops(g.systems.size(), g.lanes)
+	var homes: Array = g.systems.filter(func(x): return not x.homes.is_empty())
+	var best := 99
+	var out: Array = []
+	for s in g.systems:
+		if not s.homes.is_empty():
+			continue
+		var far: Array = homes.map(func(h): return int(hops[int(h.id)][int(s.id)]))
+		var apart: int = far.max() - far.min()
+		if apart < best:
+			best = apart
+			out = []
+		if apart == best:
+			out.append(s)
+	return out
 
 
 static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
@@ -1493,29 +1543,58 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 				_add_cool(g, s, str(settings.cool_kind), settings)
 		return
 	var avoid := str(settings.get("avoid_cool", ""))
+	var even := _even_systems(g)
+	var fair := false
 	for s in g.systems:
 		var c := _cool_of(g, s)
 		if c != "" and c != avoid:
 			s["cool"] = c
 			g.cool.append(int(s.id))
-	if g.systems.size() < 3 or not g.cool.is_empty():
+			fair = fair or s in even
+	if g.systems.size() < 3 or fair:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(g.seed), "cool"])
-	var spots: Array = g.systems.filter(func(x): return x.homes.is_empty() and not x.has("tangle"))
+	if even.is_empty():
+		var same: Array = COOL_HOME.keys().filter(func(k): return COOL_HOME[k] != avoid)
+		var one: String = same[rng.randi() % same.size()]
+		for s in g.systems:
+			_add_cool(g, s, one, settings)
+		return
+	var spots: Array = even.filter(func(x): return not x.has("tangle"))
 	if spots.is_empty():
-		spots = g.systems.filter(func(x): return not x.has("tangle"))
+		return   # tangled space itself, avoided this once
 	var s: Dictionary = spots[rng.randi() % spots.size()]
 	var kinds: Array = COOL_EXTRAS.keys().filter(func(k): return COOL_EXTRAS[k] != avoid and (k != "dyson_plates" or star_of(s).kind == "star"))
-	var kind: String = kinds[rng.randi() % kinds.size()]
-	_add_cool(g, s, kind, settings)
+	var first := rng.randi() % kinds.size()
+	for k in kinds.size():
+		if _add_cool(g, s, kinds[(first + k) % kinds.size()], settings):
+			return
+	_add_cool(g, s, "antimatter" if avoid != COOL_ALSO.antimatter else "derelict", settings)
 
 
-static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> void:
-	_add_feature(s, _srng(s, "cool"), kind, settings, star_reach(s))
-	s["cool"] = COOL_EXTRAS[kind]
+## False (and nothing added) when it has no room to be of use here.
+static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> bool:
+	var had: int = s.features.size()
+	var kept: int = s.keep.size() if s.has("keep") else 0
+	var rng := _srng(s, "cool")
+	if not s.homes.is_empty():
+		rng.seed = hash([int(g.home_seed), "cool"])   # the same in every home
+	_add_feature(s, rng, kind, settings, star_reach(s))
+	match kind:
+		"cosmic_string": _lay_strings(s)
+		"wandering_bh": _lay_holes(s)
+		"rogue_planet": _lay_rogues(s)
+	if s.features.size() == had or not _cool_usable(s.features[-1]):
+		s.features.resize(had)
+		if s.has("keep"):
+			s.keep.resize(kept)
+		return false
+	s["cool"] = COOL_EXTRAS.get(kind, COOL_ALSO.get(kind, kind))
 	s["cool_extra"] = kind
-	g.cool.append(int(s.id))
+	if not int(s.id) in g.cool:
+		g.cool.append(int(s.id))
+	return true
 
 
 ## A saved galaxy has the standouts it was saved with. One changed by hand
@@ -1525,7 +1604,7 @@ static func _saved_cool(g: Dictionary, pins: Array, settings: Dictionary) -> voi
 	for s in g.systems:
 		var kind := str(pins[int(s.id)].get("extra", ""))
 		var c := _cool_of(g, s)
-		if COOL_EXTRAS.has(kind) and not s.has("tangle"):
+		if (COOL_EXTRAS.has(kind) or COOL_ALSO.has(kind)) and not s.has("tangle"):
 			_add_cool(g, s, kind, settings)
 		elif c != "":
 			s["cool"] = c
@@ -4758,6 +4837,54 @@ static func _lay_holes(s: Dictionary) -> void:
 		f["pos"] = f.motion.p0
 
 
+## A rogue planet is a moving hiding place (vision 23 Dec): it crosses the
+## whole system from beside one gate to beside another in ROGUE_CROSS s, and
+## comes back in on the far side.
+const ROGUE_K := 0.03            # its radius, in system radii
+const ROGUE_R := [2000.0, 6500.0]
+const ROGUE_CROSS := 480.0       # s from gate to gate
+static func _lay_rogues(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "rogue_planet" or s.jumps.is_empty():
+			continue
+		var R := radius_of(s)
+		var r := clampf(R * ROGUE_K, ROGUE_R[0], ROGUE_R[1])
+		var side := r * 2.0 + 3000.0   # clear of the gates themselves
+		var ids: Array = s.jumps.keys()
+		var best: Array = []
+		var longest := 0.0
+		for i in ids.size():
+			for j in ids.size():
+				if i == j:
+					continue
+				var a := _flat(s.jumps[ids[i]])
+				var b := _flat(s.jumps[ids[j]])
+				var across := (b - a).normalized().cross(Vector3.UP) * side
+				if a.distance_to(b) > longest and _string_free(s, a + across, b + across, r + 1000.0):
+					longest = a.distance_to(b)
+					best = [a + across, b + across, [int(ids[i]), int(ids[j])]]
+		if best.is_empty():
+			# Not from gate to gate: past one gate, as far as there is room.
+			var a := _flat(s.jumps[ids[0]])
+			for k in 72:
+				var b := Vector3(cos(TAU * k / 72.0), 0.0, sin(TAU * k / 72.0)) * R * 1.1
+				var across := (b - a).normalized().cross(Vector3.UP) * side
+				if a.distance_to(b) > longest and _string_free(s, a + across, b, r + 1000.0):
+					longest = a.distance_to(b)
+					best = [a + across, b, [int(ids[0])]]
+		f["radius"] = r
+		if best.is_empty():
+			f["pos"] = line_pos(f.motion, 0.0)
+			continue
+		var dir: Vector3 = (best[1] - best[0]).normalized()
+		var over := R * 0.5          # in from and out to the empty rim
+		var span := longest + over * 2.0
+		var y: float = ((s.jumps[best[2][0]] as Vector3).y + ((s.jumps[best[2][1]] as Vector3).y if best[2].size() > 1 else 0.0)) * 0.5
+		f["motion"] = {"line": true, "p0": (best[0] + best[1]) * 0.5 + Vector3(0, y, 0), "dir": dir, "speed": longest / ROGUE_CROSS, "span": span, "ph": over * 0.8}
+		f["gates"] = best[2]
+		f["pos"] = line_pos(f.motion, 0.0)
+
+
 static func _hole_room(s: Dictionary, p: Vector3, kill: float) -> bool:
 	if p.length() > radius_of(s) * 0.95 or p.length() < star_reach(s) * 1.1 + kill * 5.0:
 		return false
@@ -4784,10 +4911,13 @@ static func _flat(p: Vector3) -> Vector3:
 	return Vector3(p.x, 0.0, p.z)
 
 
-static func _string_free(s: Dictionary, a: Vector3, b: Vector3) -> bool:
-	var solid: Array = [[Vector3.ZERO, star_reach(s) * 1.1 + 2000.0]]
+static func _string_free(s: Dictionary, a: Vector3, b: Vector3, room := 2000.0) -> bool:
+	var solid: Array = [[Vector3.ZERO, star_reach(s) * 1.1 + room]]
 	for p in s.planets:
-		solid.append([_flat(p[0]), float(p[1]) * 1.3 + 2000.0])
+		solid.append([_flat(p[0]), float(p[1]) * 1.3 + room])
+	if room > 2000.0 and s.get("station") is Vector3:
+		solid.append([_flat(s.station), room + 1500.0])
+	var pad := maxf(500.0, room - 1500.0)
 	for x in solid:
 		if Geometry3D.get_closest_point_to_segment(x[0], a, b).distance_to(x[0]) < x[1]:
 			return false
@@ -4799,7 +4929,7 @@ static func _string_free(s: Dictionary, a: Vector3, b: Vector3) -> bool:
 		var q := a.lerp(b, float(k) / n)
 		for f in walls:
 			var rho := q.length() - BeltField.arc_shift(f, q)
-			if rho > float(f.inner) - 500.0 and rho < float(f.radius) + 500.0 and BeltField.arc_k(f, q, 500.0) > 0.0:
+			if rho > float(f.inner) - pad and rho < float(f.radius) + pad and BeltField.arc_k(f, q, pad) > 0.0:
 				return false
 	return true
 

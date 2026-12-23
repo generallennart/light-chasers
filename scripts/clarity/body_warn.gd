@@ -366,6 +366,19 @@ func _fog() -> void:
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
 
 
+## By a rogue planet: hidden, carried, and where to.
+static func rogue_line(g, ship: Node, s: Dictionary) -> String:
+	var f := Phenomena.rogue_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+	if f.is_empty():
+		return ""
+	var line := "ROGUE PLANET · carries you, others see you only within %d m" % roundi(g.phenomena.sight_limit(ship.global_position, g.ship_system(ship)))
+	var nx := Phenomena.rogue_next(s, f, g.phenomena.clock())
+	if nx.is_empty():
+		return line + " · lets you go at the rim"
+	var left := int(nx[1])
+	return line + " · passes the gate to %s in %s" % [g.system(int(nx[0])).name, "%d min" % ceili(left / 60.0) if left >= 60 else "%d s" % left]
+
+
 ## Round a wandering black hole: what a pass here gives, and how long it lasts.
 static func sling_line(g, ship: Node, s: Dictionary) -> String:
 	var sl: Array = g.phenomena.sling(ship)
@@ -373,7 +386,7 @@ static func sling_line(g, ship: Node, s: Dictionary) -> String:
 		return "SLING · %.1fx faster for %d s" % [sl[0], ceili(float(sl[1]))]
 	var n := Phenomena.hole_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
 	if n.is_empty():
-		return ""
+		return rogue_line(g, ship, s)
 	if not ship.get("cruise"):
 		return "BLACK HOLE · pulls you in, cruise past it to be slung"
 	return "BLACK HOLE · this close it slings you %.1fx faster" % Phenomena.sling_gain(n.k)

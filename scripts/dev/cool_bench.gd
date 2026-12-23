@@ -8,6 +8,9 @@ extends Node
 ##   --cool-bench [--cool-way] [--cool-ship=Dart] [--cool-no-sling]
 ## Prints "COOL DONE ..." with the time.
 
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const BodyWarn := preload("res://scripts/clarity/body_warn.gd")
+
 var rules: Node
 
 
@@ -23,10 +26,41 @@ func _ready() -> void:
 			if f.kind == "wandering_bh" and f.has("between"):
 				await _string(g, s, f, args)
 				return
+			if f.kind == "rogue_planet" and f.has("gates"):
+				await _rogue(g, s, f)
+				return
 	for s in g.data.systems:
 		print("COOL ", s.type, " homes ", s.homes.size(), " gates ", s.jumps.size(), " ", s.features.filter(func(f): return f.kind == "cosmic_string"))
 	print("COOL no string from gate to gate")
 	get_tree().quit(1)
+
+
+## Two ships, hands off, for 60 s: one beside the rogue planet, one 9 km further
+## out. Is the first carried, unhurt, and can the other see it?
+func _rogue(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var out: Vector3 = (f.motion.dir as Vector3).cross(Vector3.UP).normalized()
+	var ships: Array = []
+	for team in 2:
+		var at: Vector3 = Gen.feature_pos(f, g.phenomena.clock()) + out * (float(f.radius) * 1.5 + 9000.0 * team)
+		var id: int = arena.spawn_ship_at(team, "Dart", {}, sy.offset + at, 0.0, int(sy.id))
+		for k in 3:
+			await get_tree().physics_frame
+		ships.append(arena.ships[id])
+		g.place(ships[team], sy.id, sy.offset + at)
+	var a: Node = ships[0]
+	var hp: float = rules._hp_sum(a)
+	var from: Vector3 = a.global_position
+	var open := (a.global_position as Vector3).distance_to(ships[1].global_position)
+	print("COOL rogue planet, radius %.1f km, %s, %s, %.0f m/s, gates %s, others see from %.0f m, base range %.0f" % [float(f.radius) / 1000.0, sy.name, sy.type, float(f.motion.speed), f.gates, open, g.sensor_range(ships[1])])
+	for k in 6:
+		for i in 600:
+			await get_tree().physics_frame
+		var rel: Vector3 = a.global_position - sy.offset - Gen.feature_pos(f, g.phenomena.clock())
+		print("COOL t %d  %.2f radii off  carried %.0f m  seen %s (limit %.0f)  %s" % [(k + 1) * 10, rel.length() / float(f.radius), a.global_position.distance_to(from), a.ship_id in g.contacts.get(1, []), g.phenomena.sight_limit(a.global_position, sy.id), BodyWarn.rogue_line(g, a, sy)])
+	var ok: bool = a.alive and a.global_position.distance_to(from) > float(f.motion.speed) * 50.0 and not a.ship_id in g.contacts.get(1, [])
+	print("COOL DONE rogue %s, hull lost %.0f%%" % ["ok" if ok else "FAILED", 100.0 * (1.0 - rules._hp_sum(a) / hp)])
+	get_tree().quit(0 if ok else 1)
 
 
 func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) -> void:
@@ -94,6 +128,7 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 	print("COOL %s %.0f km, %s %s, %s, gates %.0f km apart" % ["hole, horizon" if hole else "string", (float(f.kill) if hole else f.a.distance_to(f.b)) / 1000.0, sy.name, sy.type, "clear way" if by_way else "by it", a.distance_to(b) / 1000.0])
 	var t := 0.0
 	var on := 0.0
+	var close := INF
 	var log_at := 0.0
 	var wi := 0
 	while t < 900.0 and is_instance_valid(s) and s.alive:
@@ -103,6 +138,8 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 		if wi < wps.size() - 1 and (to.length() < clampf(v * 1.5, 1200.0, 5000.0) or (not by_way and not hole and wi == 1 and to.dot(along) < 0.0)):
 			wi += 1
 			continue
+		if hole:
+			close = minf(close, loc.distance_to(Gen.feature_pos(f, g.phenomena.clock())) / float(f.kill))
 		if "--cool-no-sling" in args:   # the same trip without its gift, to compare
 			s.remove_meta("sling")
 		var riding: Dictionary = g.phenomena.riding(s)
@@ -125,7 +162,7 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 			log_at += 10.0
 			print("COOL t %4.0f  left %6.1f km  speed %6.0f  wp %d/%d  %s  y %.0f  %s" % [t, to.length() / 1000.0, v, wi + 1, wps.size(), "RIDING" if not riding.is_empty() else ("SLING %.1f" % g.phenomena.sling(s)[0] if g.phenomena.sling(s)[1] > 0.0 else ""), loc.y, s.jump_note])
 		if wi == wps.size() - 1 and to.length() < maxf(1500.0, v * 0.5):
-			print("COOL DONE %s %s %s in %.0f s (%.0f s riding), hull lost %.0f%%" % [sy.type, name, "clear way" if by_way else "string", t, on, 100.0 * (1.0 - rules._hp_sum(s) / hp)])
+			print("COOL DONE %s %s %s in %.0f s (%.0f s riding, nearest %.1f horizons), hull lost %.0f%%" % [sy.type, name, "clear way" if by_way else "by it", t, on, close if hole else 0.0, 100.0 * (1.0 - rules._hp_sum(s) / hp)])
 			get_tree().quit(0)
 			return
 	print("COOL FAILED after %.0f s, %s" % [t, str(s.get_meta("last_harm", "still flying")) if is_instance_valid(s) else "ship gone"])

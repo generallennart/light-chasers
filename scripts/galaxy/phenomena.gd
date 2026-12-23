@@ -641,6 +641,31 @@ func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
 			arena.log_event("sling", {"ship": ship.display_name(), "gain": snappedf(sling_gain(run.k), 0.01)})
 
 
+## Hiding by a rogue planet (vision 23 Dec): within ROGUE_NEAR of its radii it
+## carries a ship along, and others see that ship only within ROGUE_SIGHT m.
+const ROGUE_NEAR := 1.8
+const ROGUE_SIGHT := 1500.0
+static func rogue_near(s: Dictionary, local: Vector3, t: float) -> Dictionary:
+	for f in s.get("features", []):
+		if f.kind == "rogue_planet":
+			var at := Gen.feature_pos(f, t)
+			# Past the rim it lets go: nobody is carried out of the system.
+			if local.distance_to(at) < float(f.radius) * ROGUE_NEAR and Vector2(at.x, at.z).length() < Gen.radius_of(s) * 1.1:
+				return f
+	return {}
+
+
+## [gate id, s until the planet passes it] for the next gate on its way, or [].
+static func rogue_next(s: Dictionary, f: Dictionary, t: float) -> Array:
+	var at := Gen.feature_pos(f, t)
+	var best: Array = []
+	for g in f.get("gates", []):
+		var ahead: float = ((s.jumps[g] as Vector3) - at).dot(f.motion.dir)
+		if ahead > 0.0 and (best.is_empty() or ahead / float(f.motion.speed) < float(best[1])):
+			best = [g, ahead / float(f.motion.speed)]
+	return best
+
+
 ## On a cosmic string or slung: clouds, belts and dust do not hold the ship.
 func carried(ship: Node) -> bool:
 	return float(sling(ship)[1]) > 0.0 or not riding(ship).is_empty()
@@ -790,6 +815,8 @@ func sight_limit(to: Vector3, in_sys := -1) -> float:
 	var sys: int = galaxy.system_of(to) if in_sys < 0 else in_sys
 	if galaxy.system(sys).has("tangle"):
 		return EMISSION_SIGHT   # the hollows' fog
+	if not rogue_near(galaxy.system(sys), to - galaxy.system(sys).offset, clock()).is_empty():
+		return minf(ROGUE_SIGHT, DARK_SIGHT if nebula_at(to, sys) == "nebula_dark" else INF)
 	match nebula_at(to, sys):
 		"nebula_dark":
 			return DARK_SIGHT
@@ -962,7 +989,11 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			if d2 < f.radius:
 				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
 		if f.kind == "rogue_planet" and not _anchored(ship):
-			_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
+			if rogue_near(s, local, clock()) == f:
+				# Close to it a ship is held and carried along (never smashed by it).
+				ship.global_position += (f.motion.dir as Vector3) * float(f.motion.speed) * delta
+			else:
+				_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
 		if f.kind == "dark_knot":
 			var to: Vector3 = f.pos - local
 			var dk := to.length()

@@ -12,6 +12,7 @@ const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## edge, the plate inside and the map word share this one name.
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
 const HOLE_LABEL := "WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills"
+const ROGUE_LABEL := "ROGUE PLANET · hides ships close to it and carries them across"
 const STRING_LABEL := "COSMIC STRING · cruise along it, never touch it"
 const STRING_HOLD := 1500.0   # Phenomena.STRING_REACH: where it takes hold
 const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
@@ -1440,7 +1441,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))
-			n.add_child(label("ROGUE PLANET · crossing the system", Vector3(0, float(f.radius) + 220.0, 0), Color(0.8, 0.85, 0.95)))
+			n.add_child(label(ROGUE_LABEL, Vector3(0, float(f.radius) + 220.0, 0), Color(0.8, 0.85, 0.95)))
 		"wandering_bh":
 			# The big holes' own look with a thin disc; its dark edge is the
 			# horizon the game kills at. Two faint rings mark the sling band.
