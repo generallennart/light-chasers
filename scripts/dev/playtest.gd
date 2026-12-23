@@ -1209,6 +1209,9 @@ func lock_cam() -> void:
 		report(c[0], {"view": "pair" if pair else "far", "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
 		await shot(c[0])
 	# A fight that hovers at the switch: no two switches within 4 s.
+	var never: bool = giant and in_m == 0.0
+	if never:
+		edge = pref
 	_pin.merge({"dir": Vector3.FORWARD, "yaw": 0.0, "dist": maxf(edge, 60.0)}, true)
 	await wait(0.5)
 	if not ctl().pilot_locked():
@@ -1233,6 +1236,8 @@ func lock_cam() -> void:
 			n += 1
 			was = now
 	var ok: bool = edge > 0.0 and n >= 1 and gap >= 3.9 and cut == 0
+	if never:   # a giant target: no close view, so nothing may switch
+		ok = n == 0 and cut == 0
 	if not ok:
 		bad += 1
 	report("hover", {"edge_m": roundi(edge), "switches": n, "own_cut_off_frames": cut, "min_gap_s": snappedf(gap, 0.1) if n > 1 else -1, "ok": ok})
