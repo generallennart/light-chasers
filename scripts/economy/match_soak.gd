@@ -70,9 +70,14 @@ func _ready() -> void:
 ## against flying home.
 var _far := 0
 var _next_far := 0.0
+var _earned := -1.0   # what reached the bases as material (taken out at once: a full store stops the miners)
+var _next_sweep := 0.0
 
 func _send_miners(at: Vector3, sys: int) -> void:
 	econ.team_bots_on = false
+	econ.bank_owed.erase(0)
+	econ.clear_materials(econ.team_bases(0)[0])
+	_earned = 0.0
 	for k in _far:
 		var id: int = arena.spawn_design(0, "Prospector", at + Vector3(60 + 60 * k, 500, 0), 0.0, 0, {}, sys)
 		arena.ships[id].set_meta("farm_at", at)
@@ -164,6 +169,14 @@ func _physics_process(_delta: float) -> void:
 		_give_posts(_posts)
 		_posts = 0
 		_far = 0
+	if _earned >= 0.0 and t >= _next_sweep:
+		_next_sweep = t + 5.0
+		var got: Dictionary = econ.team_refined(0)
+		for b in econ.team_bases(0):
+			for m in got:
+				_earned += econ.store().take(b, m, got[m]) * EconDefs.MATERIALS[m].value
+		if int(t / 60.0) != int((t - 5.0) / 60.0):
+			print("[soak] PAY min %d earned %d" % [int(t / 60.0), int(_earned)])
 	if t >= _next_far and "--soak-debug" in OS.get_cmdline_user_args():
 		_next_far = t + 10.0
 		for id in arena.ships:
