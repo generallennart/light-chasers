@@ -2505,7 +2505,7 @@ func scene_hazard() -> void:
 	var t0 := now_s()
 	var next := 0.0
 	var log := []
-	var pics := [2.0, 9.0, 16.0, 30.0]
+	var pics := [2.0, 10.5, 16.0, 36.0]
 	var up := false
 	var fixed := -1.0
 	var back := -1.0
