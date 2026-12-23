@@ -210,7 +210,7 @@ const PART_HELP := {
 	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s.",
 	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off a shield generator or everything in 1.5 cells.",
 	"stunner": "EMP torpedo that also stuns everyone in the blast for 3 s, yours too.",
-	"halberd": "The strongest single gun: one long cut across the target every 10 s.",
+	"halberd": "The strongest single gun: one long cut across the target every 10 s. One stroke takes at most 40 % of a room.",
 	"emitter": "Each one adds 25 damage a second.",
 	"prism": "Only as many prisms count as there are emitters.",
 	"aperture": "If it breaks, or any piece is lost while the array is hot, all of it blows up.",

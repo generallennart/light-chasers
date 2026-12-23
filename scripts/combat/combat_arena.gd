@@ -3824,7 +3824,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_HULL:
 			# Far away the family burst is small: one soft marker in the
 			# shooter's colour keeps the hit visible (impact_flash min_px).
-			_flash(pos, col if ArtFx.weapon_class(weapon)[0] in ["switch", "claws"] else col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
+			_flash(pos, col if ArtFx.weapon_class(weapon)[0] in ["switch", "claws", "ram"] else col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
 		IMPACT_SHIELD:
 			_flash(pos, Color(0.6, 0.55, 1.0, 0.8), 1.4 * Clarity.FX, 0.35)
 		IMPACT_ROCK:

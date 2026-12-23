@@ -181,4 +181,5 @@ func _process(_delta: float) -> void:
 	# Jump charge: drawn by art's JumpSpinup on the ship itself (drive glow,
 	# light drawn in at the end); a flat ring read as "just circles" (G).
 	_ring.visible = false
+	TouchFx.tend(ship, _arena)   # armed charges, the ram spike's hot edges
 	HackFx.tend(ship, _arena)   # hacking probes on the outer wall, their cables

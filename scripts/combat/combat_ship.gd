@@ -222,6 +222,11 @@ var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
 var array_heat := 0.0                   # synced 0..100
 var array_locked := false               # synced: overheated until vented
+var arming: float:                      # 0..1 while the pilot holds the detonate key (charge_hold is what is synced)
+	get:
+		return charge_hold / Defs.DETONATE_HOLD
+	set(v):
+		charge_hold = v * Defs.DETONATE_HOLD
 var array_end := Vector3.ZERO           # synced: where the array beam ends
 var last_hit := -100.0                  # host: game time (Defs.game_time) of the last hit taken
 var last_fired := -100.0                # host: when this ship last fired a weapon

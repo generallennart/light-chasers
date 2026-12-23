@@ -202,6 +202,17 @@ const COURSES := [
 				["BREACH BOMBS", "A sure hole in the room it hits, straight through any shield. The air streams out until it is sealed.", "breach", "STOPS THEM: point defence, or a Bomb ward."],
 				["BOMB WARD", "Stops one fire or breach bomb every 12 s, anywhere on your ship. It does nothing against ions and EMPs.", "ward", "NEEDS: a working reactor."],
 			]}},
+	# One gun built from three parts ("whole"): all four cards or no sheet.
+	{"id": "beamarray", "title": "BEAM ARRAY", "needs": ["emitter", "prism", "aperture"], "whole": true,
+		"blurb": "The gun you build from pieces: how it fits together, how hot it gets, and what blows it up.",
+		"sheet": {"sub": "a gun you build from pieces, for one long burning beam",
+			"foot": "THE OTHER BEAM: the Halberd, one big gun in one piece. One stroke takes at most 40 % of a room.",
+			"cards": [
+				["THREE KINDS OF PIECES", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the Beam muzzle (arrow) is where it leaves.", "pieces"],
+				["SIDE BY SIDE, OR IT DOES NOTHING", "Pieces work only while they touch. A yellow NOT JOINED marks a piece that touches no part of the array.", "joined"],
+				["MORE PRISMS: STRONGER, BUT HOTTER", "Two emitters and one prism: 75 damage a second for 20 s. Two prisms: 100 for 10 s. Then it shuts down until someone holds {fix} at it. Prisms beyond the number of emitters add nothing.", "hotter"],
+				["WHAT BLOWS IT UP", "Losing the muzzle, or any piece while it is hot. The whole array goes, and hurts the rooms beside it: keep the cockpit away.", "blast"],
+			]}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).

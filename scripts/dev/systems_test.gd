@@ -98,10 +98,24 @@ func _looks_guard() -> void:
 	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
 	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
+	# The BEAM ARRAY sheet and the Halberd's card say what the guns do.
+	c = GlanceSheet.course_by_id("beamarray")
+	var hot := str(c.sheet.cards[2][1])
+	for p in [1, 2]:
+		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAM ARRAY sheet: 2 emitters, prisms: %d" % p)
+	_check(GlanceSheet.listed(c) == c.needs.all(GlanceSheet.buildable), "BEAM ARRAY sheet is listed only with all three parts")
+	var cut := "at most %d %% of a room" % roundi(Defs.HALBERD_CUT * 100.0)
+	_check(str(c.sheet.foot).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
+	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
+	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
+	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
+	var ball: Node3D = arena._fx_root.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D and n.mesh == TouchFx._sphere).back()
+	await get_tree().create_timer(TouchFx.BALL_GROW * 2.0).timeout
+	_check(ball.mesh.radius * ball.scale.x > reach * 0.98 and ball.mesh.radius * ball.scale.x < reach * 1.02, "a charge's ball stands at its reach (%.1f of %.1f m)" % [ball.scale.x, reach])
 
 
 func _run() -> void:
-	_looks_guard()
+	await _looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
 	var a = pr[0]
@@ -221,10 +235,13 @@ func _run() -> void:
 		if b.hp[i] < b.max_hp[i]:
 			hit += 1
 	_check(hit >= 2, "Halberd sweep hits %d parts (%.0f damage)" % [hit, hp0 - hp1])
+	var worst := 0.0   # vision 23 Dec: the strongest single gun, yet no small room dies in one stroke
+	for i in b.hp.size():
+		worst = maxf(worst, 1.0 - b.hp[i] / b.max_hp[i]) if b.hp[i] > 0.0 else 1.0
+	_check(worst <= Defs.HALBERD_CUT + 0.01, "one Halberd stroke takes at most %d%% of a room (%d%%)" % [roundi(100 * Defs.HALBERD_CUT), roundi(100 * worst)])
 	var same := true   # the cut drawn on the hull lies on the parts it damaged, and on no other
 	for i in b.hp.size():
-		# (A room cut to nothing can take its neighbours along: those are gone, not cut.)
-		same = same and ((b.hp[i] < b.max_hp[i]) == (i in fx[8]) or b.hp[i] <= 0.0)
+		same = same and (b.hp[i] < b.max_hp[i]) == (i in fx[8])
 	_check(same and fx[7].is_empty(), "the Halberd's cut lies where the blade did its damage")
 	# Two layers stop it.
 	pr = await _pair("Halberdier", "Redoubt", 80.0)

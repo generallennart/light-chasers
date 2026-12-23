@@ -454,7 +454,7 @@ func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, 
 		return
 	if kind == arena.IMPACT_SHIELD and s:
 		_shield_ripple(s, pos, broke)
-	if kind == arena.IMPACT_HULL and s and module >= 0:
+	if kind == arena.IMPACT_HULL and s and module >= 0 and weapon != "ram":   # a ram marks its own place: gouge, bent plates
 		_pin(s, s.cell_pos(module), col, broke)
 	if broke and kind == arena.IMPACT_HULL and s:
 		_debris(pos, s)

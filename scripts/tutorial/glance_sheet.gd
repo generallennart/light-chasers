@@ -10,6 +10,8 @@ extends Control
 ##   {"sub": "...", "cards": [[TITLE, TEXT, PIC], ...]}
 ## DISRUPT's cards have a fourth word, what stops it, and show the part's tile
 ## (the course's "needs", in the order of the cards).
+## "whole": true = the needed parts make one thing (the beam array), so its
+## cards are not one per part. "foot" in the sheet: one line beside Back.
 ## PIC is a file name in res://assets/guides/<course id>/, shot by the drill
 ## itself: tools/guides/sheet_shots.sh <course id> (the drill's autoplay with
 ## --sheet-shots, so the pictures never show an old screen).
@@ -56,6 +58,8 @@ static func buildable(part: String) -> bool:
 
 ## A course about parts nobody can build yet stays off the lists.
 static func listed(c: Dictionary) -> bool:
+	if c.get("whole", false):   # its parts are one gun: useless until all of them can be built
+		return c.needs.all(buildable)
 	return not c.has("needs") or c.needs.any(buildable)
 
 
@@ -147,7 +151,7 @@ func _ready() -> void:
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sub)
 	var cards: Array = sh.get("cards", [])
-	if course.has("needs"):
+	if course.has("needs") and not course.get("whole", false):
 		_parts = shown_parts(course, func(t): return t in only_parts) if only_parts else shown_parts(course)
 		cards = _parts.map(func(t): return sh.cards[course.needs.find(t)])
 	var grid := GridContainer.new()
@@ -163,6 +167,13 @@ func _ready() -> void:
 	foot.alignment = BoxContainer.ALIGNMENT_END
 	foot.add_theme_constant_override("separation", 10)
 	v.add_child(foot)
+	if sh.has("foot"):
+		var fl := Label.new()
+		fl.text = str(sh.foot)
+		fl.add_theme_font_size_override("font_size", 14)
+		fl.modulate = Color(1, 1, 1, 0.75)
+		fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		foot.add_child(fl)
 	if _with_play and course.has("acts"):
 		var play := Button.new()
 		play.name = "PlayDrill"

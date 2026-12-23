@@ -289,6 +289,12 @@ func _looks() -> void:
 			if w == "states":
 				await _look_states("%s/states_%03d" % [out, int(d)])
 				continue
+			if w == "touch":
+				await _look_touch("%s/touch_%03d" % [out, int(d)], d)
+				continue
+			if w == "beams":
+				await _look_beams(d)
+				continue
 			if w in ["halberd", "halberd2", "array"]:
 				await _look_cut(w, "%s/%s_%03d" % [out, w, int(d)], blue)
 				continue
@@ -326,6 +332,83 @@ func _looks() -> void:
 				await _snap("%s/%s_%03d_6torn" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## A suicide bomber: its stripes, the spike's hot edges on the way in, the ram,
+## the armed lamps, three charges going off.
+func _look_touch(path: String, d: float) -> void:
+	_look_from = Vector3(0.75, 0.6, 0.35).normalized() * d
+	_look_at = Vector3(0, 0, 14)
+	var s: Node = _spawn(0, "Bomber", _ship.global_position + Vector3(0, 0, 60), 0.0)
+	_look_at = Vector3(0, 0, 60)
+	await _frames(5)
+	await _snap(path + "_0still")
+	_look_at = Vector3(0, 0, 26)
+	for id in arena.ships:
+		arena.ships[id].inputs = {}
+	s.velocity = Vector3(0, 0, -28)
+	await _secs(0.7)
+	await _snap(path + "_1fast")
+	var hp0: float = Array(_ship.hp).reduce(func(a, b): return a + b, 0.0)
+	for f in 240:
+		s.velocity.z = minf(s.velocity.z, -26.0)
+		await _frames(1)
+		if Array(_ship.hp).reduce(func(a, b): return a + b, 0.0) < hp0:
+			break
+	var touching: Vector3 = s.global_position - _ship.global_position
+	for k in 3:
+		await _secs(0.08)
+		await _snap("%s_2ram%d" % [path, k])
+	s.velocity = Vector3.ZERO
+	await _secs(1.5)
+	# Back against the enemy: that is where a bomber blows itself up.
+	# The seat's own (empty) keys are written every step: hold K just before the picture is drawn.
+	var held := [0.1]
+	var arm := func() -> void:
+		s.global_position = _ship.global_position + touching + Vector3(0, 0, 0.6)
+		s.velocity = Vector3.ZERO
+		s.arming = held[0]
+		TouchFx.tend(s, arena)
+	RenderingServer.frame_pre_draw.connect(arm)
+	await _frames(4)
+	for h: float in [0.1, 0.5, 1.0]:
+		held[0] = h
+		await _frames(4)
+		await _snap("%s_3armed_%03d" % [path, int(h * 100)])
+	RenderingServer.frame_pre_draw.disconnect(arm)
+	s.inputs["helm"] = {"arming": 0.0, "detonate": s._det_seen + 1}
+	for k in 6:
+		await _secs([0.03, 0.08, 0.15, 0.25, 0.3, 1.5][k])
+		await _snap("%s_4blast%d" % [path, k])
+	_look_at = Vector3.ZERO
+
+
+## A blade that sweeps beside a column that stays, on two ships at that distance:
+## record it with --write-movie. The Halberd fires every 3 s, the array for 8 s.
+func _look_beams(d: float) -> void:
+	_look_from = Vector3(0.0, 0.7, 0.7).normalized() * d
+	_look_at = Vector3(20, 0, 0)
+	var two: Node = _spawn(1, "Ranger", _ship.global_position + Vector3(95, 0, 0), 0.0)
+	var guns := []
+	for k in 2:
+		var on: Node = [_ship, two][k]
+		for a in on.shield_arc_hp.size():
+			on.shield_arc_hp[a] = 0.0
+			on._arc_delay[a] = 60.0
+		var s: Node = _spawn(0, ["Halberdier", "Prism"][k], on.global_position + Vector3(-55, 8, 0), 0.0)
+		s.look_at(on.global_position)
+		var i: int = s.types.find(["halberd", "aperture"][k])
+		s.seat_of[i] = "helm"
+		guns.append([s, i])
+	await _secs(1.0)
+	guns[1][0].array_mod = guns[1][1]
+	guns[1][0].array_on = true
+	for k in 3:
+		var h: Node = guns[0][0]
+		ShipSystems._fire_halberd(h, guns[0][1], -h.global_basis.z, Defs.WEAPONS.halberd, arena)
+		await _secs(3.0)
+	guns[1][0].array_on = false
+	await _secs(2.0)
 
 
 ## The hidden weapons that cut: a Halberd or a beam array on a real ship at that
@@ -376,6 +459,12 @@ func _look_cut(w: String, path: String, blue: bool) -> void:
 		s.array_on = false
 		await _secs(2.0)
 		await _snap(path + "_2after")
+		for h in [2.0, 17.0, 42.0, 57.0, 77.0, 97.0]:   # the glow beside the number the gunner reads
+			s.array_heat = h
+			_label.text = "heat %d%%" % h
+			await _secs(0.05)
+			await _snap("%s_3heat%02d" % [path, h])
+		_label.text = ""
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
 	await _frames(2)

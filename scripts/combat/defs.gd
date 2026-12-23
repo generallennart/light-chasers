@@ -401,6 +401,7 @@ const BOMBS_PIERCE_SHIELDS := true
 const HALBERD_SWEEP := 12.0      # metres swept across the target (4 cells)
 const HALBERD_SWEEP_TIME := 0.6
 const HALBERD_ONE_LAYER_MULT := 0.5
+const HALBERD_CUT := 0.4          # one cut takes at most this share of a room's full health: small rooms need three
 const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms, at least one (max 100): a 2x2 array burns 10 s
 const ARRAY_COOL := 8.0          # heat lost per s when not firing
 const ARRAY_FUEL_PER_EMITTER := 0.4   # gun bank per s per emitter while burning
