@@ -576,6 +576,13 @@ func _draw_doors(font: Font, all := true) -> void:
 			var along := Vector2(t[1].x - t[0].x, t[1].z - t[0].z)
 			var wall := Vector2(-along.y, along.x).normalized() * h
 			DoorMark.draw(self, p, wall, st, _ship.door_locked(k), _ship.door_work.get(k, []))
+	var who: Node = _ship.arena_node
+	if who != null and who.controller != null:
+		for part: int in Skill.breathless(who, _ship, int(who.controller.my().get("team", -1))):
+			if all or _ship.cells[part].y == view_deck():
+				var c0: Vector3i = _ship.cells[part]
+				var sz: Vector3i = _ship.sizes[part]
+				DoorMark.no_air(self, _origin + Vector2(c0.x + sz.x * 0.5, c0.z + sz.z) * _cell - Vector2(0, 8.0))
 	for part: int in _ship.seal_left:
 		for w: Array in RoomSeal.ways(_ship, part):
 			if all or w[0].y == view_deck():

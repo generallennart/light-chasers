@@ -6062,6 +6062,15 @@ func _crew_test_races(fails: Array) -> void:
 		fails.append("race: no enemy ship to look into")
 	_crew_test_seal(fails, s)
 	c = crew[1]
+	# Its friends are told which room a Lanius empties; enemies are not.
+	_put_on_foot(1, s.ship_id, spot)
+	c = crew[1]
+	c.dead = 0.0
+	for r in ["lanius", "human"]:
+		c["race"] = r
+		var told := Skill.breathless(self, s, int(c.team))
+		if told.has(laser) != (r == "lanius") or not Skill.breathless(self, s, int(c.team) + 1).is_empty():
+			fails.append("race: with a %s in the room the NO AIR marks are %s" % [r, told])
 	# The pick: a line for each race; no change away from your own base.
 	for r in Skill.RACES:
 		if not RacePanel.LINE.has(r):

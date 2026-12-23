@@ -10,7 +10,7 @@ signal picked(r: String)
 signal closed
 
 const LINE := {
-	"human": "Good at everything, learns fastest",
+	"human": "Good at everything: starts skilled, learns fastest",
 	"engi": "Mends twice as fast, hits half as hard. Quick with loads",
 	"mantis": "Hits twice as hard, mends half as fast. Quick with empty arms",
 	"zoltan": "Its room's system uses half the energy. Bursts when it dies",
@@ -56,7 +56,7 @@ static func button(menu: Control) -> Button:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var veil := ColorRect.new()
-	veil.color = Color(0.02, 0.03, 0.05, 0.9)
+	veil.color = Color(0.02, 0.03, 0.05)
 	veil.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(veil)
 	var mid := CenterContainer.new()

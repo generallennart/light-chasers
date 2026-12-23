@@ -65,6 +65,24 @@ func _go() -> void:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)
 	await _still("seal_outside")
+	# A Lanius in that room (the wall is down by then), from the corridor.
+	s.sealed = {}
+	RoomSeal.step(s, 99.0)
+	var gun := -1
+	var room_way := []
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in ["reactor", "shield"]:
+			var ws := RoomSeal.ways(s, i)
+			if not ws.is_empty():
+				gun = i
+				room_way = ws[0]
+	arena.crew[9600] = {"team": s.team, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}, "race": "lanius"}
+	Net.players[9600] = "Anna"
+	arena.avatar_pos[9600] = [s.ship_id, ShipInterior.tile_center(room_way[0]), 0.0, ""]
+	arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(room_way[1]))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(4.0)
+	await _still("no_air")
 	# The same deck seen from another one.
 	var up: Vector3i = way[1]
 	for t in ShipInterior.tiles(s):

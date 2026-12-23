@@ -97,6 +97,7 @@ func _draw() -> void:
 	_action_bar(s, cam)
 	_door_rings(s, cam)
 	_seal_rings(s, cam)
+	_air_warnings(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	if s.team != me.get("team", -1):
@@ -816,6 +817,26 @@ func _door_rings(s: Node, cam: Camera3D) -> void:
 			secs /= float(w[1])
 			# Whoever breaks it reads the time on their own bar, once.
 			_ring(s, cam, k, f, Color("d55e00"), "" if action.has("secs") else "BREAKS IN %d s" % ceili(secs * (1.0 - f)))
+
+
+## A Lanius of yours is in a room: said over each way in, before you walk in
+## (vision, 23 Dec). Not to a Lanius, and only near enough to matter.
+func _air_warnings(s: Node, cam: Camera3D) -> void:
+	var me: Dictionary = controller.my()
+	if Skill.race(me).has("airless"):
+		return
+	var at: Vector3i = Interior.tile_of(controller._walk_pos)
+	var bad := Skill.breathless(arena, s, int(me.get("team", -1)))
+	for part: int in bad:
+		if part in Interior.tiles(s).get(at, []):
+			continue   # the head tag says it now
+		for w: Array in RoomSeal.ways(s, part):
+			var mid: Vector3 = Interior.door_mid(Interior.door_key(w[0], w[1]))
+			if w[0].y != at.y or mid.distance_to(controller._walk_pos) > 9.0:
+				continue
+			var spot: Vector3 = s.interior.global_transform * (mid + Vector3(0, 1.3, 0))
+			if not cam.is_position_behind(spot):
+				_label(cam.unproject_position(spot), "NO AIR: %s (Lanius)" % str(bad[part]).to_upper(), 16, Color("ffc46b"), 5)
 
 
 ## A room a Crystal closed: the count over each way in on your deck.

@@ -80,15 +80,15 @@ static func beside(s: Node, t: Vector3i) -> Vector3i:
 	return best
 
 
-## The ways into the room: [tile inside, tile outside].
+## The ways into a room (closed or not): [tile inside, tile outside].
 static func ways(s: Node, part: int) -> Array:
 	var out := []
 	for t in ShipInterior.tiles(s):
-		if s.sealed.get(t, -1) != part:
+		if not part in ShipInterior.tiles(s)[t]:
 			continue
 		for d: Vector3i in ShipInterior.FLAT:
 			var n: Vector3i = t + d
-			if s.sealed.get(n, -1) != part and ShipInterior.walkable(s, n) and ShipInterior.connected(s, t, n):
+			if not part in ShipInterior.tiles(s).get(n, []) and ShipInterior.walkable(s, n) and ShipInterior.connected(s, t, n):
 				out.append([t, n])
 	return out
 

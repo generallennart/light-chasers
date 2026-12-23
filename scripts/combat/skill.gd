@@ -165,6 +165,23 @@ static func _aboard(c: Dictionary) -> int:
 	return int(c.walk) if int(c.get("walk", 0)) != 0 else int(c.get("ship", 0))
 
 
+## Rooms of ship s that a Lanius of `team` keeps without air: {part: name}.
+## Every peer; shown to its own side before they walk in. Not the medbay
+## (its bed keeps air) and no corridor, which has no door to mark.
+static func breathless(arena: Node, s: Node, team: int) -> Dictionary:
+	var out := {}
+	for p in arena.crew:
+		if arena.crew[p].team != team or not race(arena.crew[p]).has("airless"):
+			continue
+		var w := at(arena, p)
+		if w.is_empty() or w[0] != s.ship_id:
+			continue
+		var part := RoomSeal.room_at(s, w[1])
+		if part >= 0 and Defs.family(s.types[part]) != "medbay":
+			out[part] = str(Net.players.get(p, "CREW"))
+	return out
+
+
 ## A Zoltan dies: whoever of the others stands close is hurt, the ship and
 ## friends are not. Called before the dead one's place is forgotten.
 static func burst(arena: Node, peer: int) -> void:

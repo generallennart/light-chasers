@@ -171,6 +171,11 @@ func _draw() -> void:
 			var wt: Texture2D = RoomArt.tex("icon_wrench")
 			if wt:
 				draw_texture_rect(wt, Rect2(pr.get_center() + Vector2(e * 0.15, -e * 0.55), Vector2(e, e) * 0.45), false, Color(1, 1, 1))
+	for part: int in Skill.breathless(controller.arena, s, int(controller.my().get("team", -1))):
+		var c0: Vector3i = s.cells[part]
+		if c0.y == _deck:
+			var sz0: Vector3i = s.sizes[part]
+			DoorMark.no_air(self, org + Vector2(c0.x + sz0.x * 0.5, c0.z + sz0.z) * c - Vector2(0, 8.0))
 	# Fire / breach on that deck.
 	for pair in [[s.fires, "icon_flame", Color("ff9a1f")], [s.breaches, "icon_crack", Color("7fd0ff")]]:
 		var tx: Texture2D = RoomArt.tex(pair[1])

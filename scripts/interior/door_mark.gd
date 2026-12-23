@@ -56,6 +56,16 @@ static func cross(on: CanvasItem, p: Vector2, q: float) -> void:
 	on.draw_line(p - b, p + b, CROSS, 3.0)
 
 
+## A room without air (a Lanius is in it): the words, on a light plate.
+static func no_air(on: CanvasItem, p: Vector2) -> void:
+	var font := ThemeDB.fallback_font
+	var w := font.get_string_size("NO AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	var r := Rect2(p.x - w * 0.5 - 4.0, p.y - 7.0, w + 8.0, 14.0)
+	on.draw_rect(r.grow(1.5), DARK)
+	on.draw_rect(r, LIGHT)
+	on.draw_string(font, Vector2(r.position.x + 4.0, r.end.y - 3.0), "NO AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, DARK)
+
+
 ## A way in filled by a Crystal (RoomSeal): a row of spikes across the wall,
 ## the outer two leaning out. No other door mark has points.
 static func spikes(on: CanvasItem, p: Vector2, wall: Vector2) -> void:
