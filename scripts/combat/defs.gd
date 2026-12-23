@@ -556,9 +556,12 @@ const HELM_SPREAD_FREE := 15.0
 ## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
 ## longer wanted gunners.
 const HELM_SPREAD_MAX := 0.03
-## From this many cells on a pilot misses a still ship at 150 m often enough
-## that the builder says why gunner seats pay.
-const HELM_SPREAD_TELL := 40
+## What a ship of this many cells adds to its pilot's scatter, in radians: the
+## one value for the shots, the pilot's ring and the builder's words.
+static func helm_scatter(n_cells: int) -> float:
+	return minf(HELM_SPREAD_PER_MODULE * maxf(0.0, float(n_cells) - HELM_SPREAD_FREE), HELM_SPREAD_MAX)
+
+
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
