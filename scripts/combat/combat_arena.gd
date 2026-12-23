@@ -2390,6 +2390,11 @@ func _update_avatars() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	for peer in _avatars.keys():
+		if not is_instance_valid(_avatars[peer]):
+			# It stood in a ship that is gone, and went with it. Kept, it would
+			# stop every figure from being drawn for the rest of the match.
+			_avatars.erase(peer)
+			continue
 		var c = crew.get(peer)
 		if c == null or c.walk == 0 or not ships.has(c.walk):
 			_avatars[peer].queue_free()
