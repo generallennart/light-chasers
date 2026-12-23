@@ -1717,6 +1717,8 @@ func _step_captures(delta: float) -> void:
 			else:
 				_stop_capture(peer, why, "your %s is still yours")
 			continue
+		if person_stun(peer) > 0.0:
+			continue   # a stun pauses it and costs nothing (vision 24 Dec); capture_hud pauses its clock too
 		k.t = float(k.t) + delta
 		if float(k.t) >= Defs.CAPTURE_HOLD:
 			_capture_ship(s, peer)
@@ -2070,13 +2072,31 @@ func request_stand() -> void:
 	var c = crew.get(peer)
 	if c == null or c.ship == 0 or not ships.has(c.ship):
 		return
+	if SeatSwap.answer(self, peer):
+		return
+	stand_beside(peer)
+	_sync_crew.rpc(crew)
+
+
+var seat_asks := {}    # host: [asker, asked] -> when (SeatSwap)
+var last_input := {}   # host: peer -> when they last touched anything
+
+
+## Somebody is there: key, button or mouse (their controller, now and then).
+@rpc("any_peer", "reliable")
+func still_here() -> void:
+	if multiplayer.is_server():
+		last_input[_sender()] = _time
+
+
+func stand_beside(peer: int) -> void:
+	var c: Dictionary = crew[peer]
 	var s = ships[c.ship]
 	# Stand up inside, next to the seat's console.
 	var local := Interior.tile_center(Interior.seat_tile(s, c.seat)) + Vector3(0.9, 0, 0.9)
 	if not Interior.can_stand(s, local):
 		local = Interior.tile_center(Interior.seat_tile(s, c.seat))
 	_put_on_foot(peer, c.ship, local)
-	_sync_crew.rpc(crew)
 
 
 @rpc("any_peer", "reliable")
@@ -2103,6 +2123,8 @@ func request_sit() -> void:
 	if seat != "":
 		_put_in_seat(peer, s.ship_id, seat)
 		_sync_crew.rpc(crew)
+	else:
+		SeatSwap.ask(self, peer, s, avatar_pos[peer][1])
 
 
 ## The free station nearest to where you stand, within reach ("" = none).
@@ -3593,6 +3615,11 @@ func _update_avatars() -> void:
 		elif show == "":
 			a.set_meta("prop", null)
 		var held_node: Variant = a.get_meta("held_node") if a.has_meta("held_node") else null
+		var core_of := core_on(peer)
+		if core_of >= 0 and socket == "pile":   # the Core has the back, loads go in the arms
+			socket = "carry"
+			pose = "carry"
+		_wear_core(body, core_of)
 		if str(a.get_meta("socket", "")) != socket or held_node != prop:
 			RoomArt.crew_hold(body, prop, socket)
 			a.set_meta("socket", socket)
@@ -3649,6 +3676,33 @@ func _tool_sparks(prop: Node3D, on: bool) -> void:
 
 
 ## This person has changed race since the figure was made: make a new one.
+## Whose Core `peer` has on their back, -1 = none (every peer).
+func core_on(peer: int) -> int:
+	return match_rules.core_on(peer) if match_rules else int(crew.get(peer, {}).get("dev_core", -1))
+
+
+## The Core on its carrier's back, in the colour of the team it belongs to
+## (vision 24 Dec). It has its own holder beside the "pile" socket, which the
+## loads clear when they change.
+static func _wear_core(body: Node3D, team: int) -> void:
+	if int(body.get_meta("core_of", -1)) == team:
+		return
+	body.set_meta("core_of", team)
+	var pile: Node3D = (body.get_meta("av", {}) as Dictionary).get("pile")
+	if pile == null:
+		return
+	var old := pile.get_parent().get_node_or_null("CorePack")
+	if old:
+		old.free()
+	if team < 0:
+		return
+	var pack := Node3D.new()
+	pack.name = "CorePack"
+	pack.transform = pile.transform
+	pack.add_child(CrewProps.core_pack(team))
+	pile.get_parent().add_child(pack)
+
+
 func _other_race(a: Node3D, peer: int) -> bool:
 	return crew.has(peer) and str(a.get_node("Body").get_meta("race", "human")) != str(crew[peer].get("race", "human"))
 
@@ -3858,6 +3912,7 @@ func _physics_process(delta: float) -> void:
 			Hulk.look(ships[id], delta)
 	if not multiplayer.is_server():
 		return
+	SeatSwap.step(self)
 	_time += delta
 	_step_covers()
 	_step_lab_drill(delta)
@@ -7179,6 +7234,101 @@ func _crew_test_breath(fails: Array) -> void:
 		avatar_pos[1] = at0
 
 
+## A friend's station (SeatSwap): asking moves nobody, giving seats exactly the
+## one who asked, away and designing let go at once, a stun stops all of it.
+func _crew_test_seats(fails: Array) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var sid: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": sid, "team": 0, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": 0, "pos": Vector3(0, -1500, 0), "yaw": 0.0})
+	var s = ships[sid]
+	crew.clear()
+	for p in [1, 9701, 9702]:
+		crew[p] = {"team": 0, "ship": 0, "seat": "", "walk": sid, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var t := Interior.seat_tile(s, "gun1")
+	var at := Interior.open_spot(s, t, Interior.tile_center(t) + Vector3(0.8, 0, 0.8))
+	var again := func():
+		crew[9701].erase("asked")
+		crew[1].erase("stun")
+		seat_asks = {}
+		_put_in_seat(9701, sid, "gun1")
+		_put_on_foot(1, sid, at)
+		_put_on_foot(9702, sid, at)
+		last_input = {1: _time, 9701: _time, 9702: _time}
+		SeatSwap.step(self)
+	again.call()
+	if nearest_free_seat(s, at) != "":
+		fails.append("seats: the test stands at a free station (%s)" % nearest_free_seat(s, at))
+	request_sit()
+	SeatSwap.step(self)
+	if crew[9701].seat != "gun1" or crew[1].seat != "" or crew[9701].get("asked", {}).get("by", 0) != 1:
+		fails.append("seats: asking did more or less than ask (%s)" % crew[9701])
+	SeatSwap.ask(self, 9702, s, at)
+	if crew[9701].asked.by != 1:
+		fails.append("seats: a second one took over the question")
+	if not SeatSwap.answer(self, 9701) or crew[1].seat != "gun1" or crew[9701].seat != "" or crew[9701].walk != sid or crew[9702].seat != "":
+		fails.append("seats: giving it seats %s / %s / %s" % [crew[1].seat, crew[9701].seat, crew[9702].seat])
+	# Not answered: it stays theirs, and no second question for 20 s.
+	again.call()
+	request_sit()
+	_time += SeatSwap.ASK + 0.1
+	SeatSwap.step(self)
+	request_sit()
+	if crew[9701].has("asked") or crew[9701].seat != "gun1":
+		fails.append("seats: an unanswered question does not end, or is asked again at once (%s)" % crew[9701])
+	_time += SeatSwap.AGAIN
+	last_input[9701] = _time
+	request_sit()
+	if not crew[9701].has("asked"):
+		fails.append("seats: can't ask again after %d s" % roundi(SeatSwap.AGAIN))
+	# Who walks off asks no more.
+	avatar_pos[1] = [sid, Interior.tile_center(Interior.seat_tile(s, "helm")), 0.0]
+	SeatSwap.step(self)
+	if crew[9701].has("asked"):
+		fails.append("seats: still asked by somebody who walked off")
+	# Away after 60 s, not at 59; any input brings them back.
+	again.call()
+	last_input[9701] = _time - SeatSwap.AWAY + 1.0
+	SeatSwap.step(self)
+	if crew[9701].has("away"):
+		fails.append("seats: away after 59 s")
+	last_input[9701] = _time - SeatSwap.AWAY
+	SeatSwap.step(self)
+	if not crew[9701].get("away", false) or not SeatSwap.row(self, 1, s, at).begins_with("{man}: take"):
+		fails.append("seats: 60 s without input is not away (%s)" % SeatSwap.row(self, 1, s, at))
+	crew[1]["stun"] = 2.0
+	request_sit()
+	if crew[9701].seat != "gun1":
+		fails.append("seats: a stunned person took a seat")
+	crew[1].erase("stun")
+	request_sit()
+	if crew[1].seat != "gun1" or crew[9701].seat != "" or crew[9701].hp < Defs.CREW_HP:
+		fails.append("seats: could not take the seat of somebody away")
+	again.call()
+	crew[9701]["designing"] = true
+	request_sit()
+	if crew[1].seat != "gun1":
+		fails.append("seats: could not take the seat of somebody designing")
+	crew[9701].erase("designing")
+	# The Core on a carrier's back.
+	var body := Node3D.new()
+	var pile := Node3D.new()
+	body.add_child(pile)
+	body.set_meta("av", {"pile": pile})
+	_wear_core(body, 1)
+	var worn: bool = body.has_node("CorePack")
+	_wear_core(body, -1)
+	if not worn or body.has_node("CorePack"):
+		fails.append("core: not worn while carried, or still worn after")
+	body.free()
+	crew = keep
+	for p in [9701, 9702]:
+		avatar_pos.erase(p)
+	s.queue_free()
+	ships.erase(sid)
+	last_input = {}
+
+
 func _crew_test_races(fails: Array) -> void:
 	# A shot through a Rock's shoulder 1.5 m away hits, one past it does not.
 	var pc: GDScript = load("res://scripts/combat/player_controller.gd")
@@ -7787,6 +7937,15 @@ func _crew_test_capture(fails: Array) -> void:
 		fails.append("capture: went on with an owner crewman aboard")
 	crew[9101].dead = 5.0
 	request_sit()
+	if _captures.has(1):   # a stun pauses the take and costs nothing (vision 24 Dec)
+		_step_captures(1.0)
+		var had: float = _captures[1].t
+		crew[1]["stun"] = 3.0
+		for i in 60 * 3:
+			_step_captures(1.0 / 60.0)
+		if not _captures.has(1) or _captures[1].t != had:
+			fails.append("capture: a stun does not pause the take (%s, was %.1f)" % [_captures.get(1), had])
+		crew[1].erase("stun")
 	for i in int(60 * (Defs.CAPTURE_HOLD + 0.5)):
 		_step_captures(1.0 / 60.0)
 	if cs.team != mine:
@@ -9848,6 +10007,7 @@ func _run_crew_test() -> void:
 	_crew_test_capture(fails)
 	_crew_test_outside(fails)
 	_crew_test_skill(fails)
+	_crew_test_seats(fails)
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
 	_crew_test_station(fails)

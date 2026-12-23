@@ -863,6 +863,14 @@ func vault_prompt(s: Node, local: Vector3, team: int) -> String:
 	return ""
 
 
+## Whose Core this person carries on their back (every peer), -1 = none.
+func core_on(peer: int) -> int:
+	for t in cores:
+		if cores[t].state == "on_foot" and int(cores[t].get("peer", 0)) == peer:
+			return int(t)
+	return -1
+
+
 func _step_on_foot(t: int, c: Dictionary) -> void:
 	var b = arena.ships.get(c.base)
 	var peer: int = c.get("peer", 0)

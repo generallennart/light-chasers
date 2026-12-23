@@ -727,6 +727,23 @@ func _my() -> Dictionary:
 	return arena.crew.get(multiplayer.get_unique_id(), {})
 
 
+## Told to the host at most every 5 s: AWAY is 60 s without any of this,
+## mouse movement included (vision 24 Dec).
+var _here_ms := -100000
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse or event is InputEventKey or event is InputEventJoypadButton:
+		_i_am_here()
+
+
+func _i_am_here() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _here_ms > (300 if _my().get("away", false) else 5000):
+		_here_ms = now
+		_call("still_here")
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless or designing:
 		return
@@ -1124,6 +1141,8 @@ static func loss_words(fam: String, state: String) -> String:
 func _process(delta: float) -> void:
 	if _headless:
 		return
+	if Input.is_anything_pressed():
+		_i_am_here()   # a key held down sends nothing by itself
 	if Smooth.on and not _walk_cam_at.is_empty() and Engine.get_physics_frames() - int(_walk_cam_at[3]) <= 2:
 		_walk_camera_place()   # on foot: placed on the tick within the last 2 ticks
 	elif Smooth.on and not _dead_cam_at.is_empty() and Engine.get_physics_frames() - int(_dead_cam_at[3]) <= 2:
@@ -1816,6 +1835,8 @@ func _man_here() -> bool:
 	if ws == null:
 		return false
 	var st: String = arena.nearest_free_seat(ws, _walk_pos)
+	if st == "":   # a friend's station: F asks for it
+		st = SeatSwap.near(arena, multiplayer.get_unique_id(), ws, _walk_pos).get("seat", "")
 	if st == "" or ((ws.team != _my().get("team", -1) or ws.wreck >= 0.0) and st != "helm"):
 		return false   # on an enemy ship only its cockpit (capture, route B)
 	if Interior.climb(ws, _walk_pos, 1) == _walk_pos:
@@ -2369,6 +2390,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
 			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+		else:
+			var ask_row := SeatSwap.row(arena, multiplayer.get_unique_id(), ship, _walk_pos)
+			if ask_row != "":
+				lines.append(ask_row)
 	# At a ladder: one row naming where each key takes you (G split F from
 	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
 	var lt := Interior.tile_of(_walk_pos)

@@ -80,6 +80,11 @@ static func _aabb(n: Node, xf: Transform3D) -> AABB:
 	return out
 
 
+## The match Core as it rides on a carrier's back. Stand-in until art's look.
+static func core_pack(team: int) -> Node3D:
+	return Art.prop("core", Clarity.hull(team))
+
+
 ## Carried at the chest with both hands (else in the right hand).
 static func two_hands(kind: String) -> bool:
 	return kind not in ["extinguisher", "repair_tool"]
