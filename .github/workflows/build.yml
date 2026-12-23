@@ -328,6 +328,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 200 bash tools/capture_lan.sh godot && timeout 200 bash tools/capture_lan.sh godot --economy
 
+      - name: A friend's station over LAN (asked, given, taken while away)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 180 bash tools/seats_lan.sh godot
+
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: bash tools/econ_test.sh godot
