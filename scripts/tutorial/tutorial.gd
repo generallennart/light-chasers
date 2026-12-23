@@ -99,13 +99,15 @@ const COURSES := [
 		"blurb": "Take a rock ring by its opening, meet a dust edge, then in and out of a nebula, an ion storm, radiation, rocks and a star's heat.",
 		"done": "You can read space: the label, the map, the way round and the way out. Next: BOARDING AND EVA.",
 		"acts": [{"id": "drill_hazards", "title": "HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
-		"length": "8 min",
+		"length": "7 min",
 		"sheet": {"sub": "what's out there, and how the game tells you",
 			"cards": [
-				["LABELS", "Every hazard has a label: NAME · what it does. Hazard labels always show, even in a crowd.", "label"],
-				["CLOUDS", "Dust slows you and its grit hurts at speed; nebulae blind you. Inside, cruise won't build up: go in slowly.", "out"],
-				["METEOR FIELDS", "A field throws rocks across its whole area: light ships die there. Shields and point defence stop them; go round, or go in shielded.", "meteor"],
-				["STARS", "The plate at the top warns CAUTION, then DANGER, and counts the distance. Stars burn close and kill on touch.", "away"],
+				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
+				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
+				["ION STORMS", "Lightning switches parts off: ION HIT. Get out and they come back.", "ion"],
+				["RADIATION", "Drains your shields, then hurts your crew. Cross it fast.", "radiation"],
+				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
+				["STARS", "The plate at the top warns CAUTION, then DANGER. Stars burn close and kill on touch.", "away"],
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
 		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
@@ -620,7 +622,7 @@ func _autoplay() -> void:
 			fails.append("end/ship on fire")
 		if lesson and lesson.has_method("hazard_now") and lesson.hazard_now() != "":
 			fails.append("end/ship left in %s" % lesson.hazard_now())
-		elif str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
+		if str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
 			me.fires = {me.cells[0]: 1.0}   # what the star's heat does
 			var hit := -1
 			for i in me.types.size():

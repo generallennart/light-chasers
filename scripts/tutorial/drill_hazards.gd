@@ -29,6 +29,7 @@ const SHIP := {
 }
 const RING := 3             # system ids in the course's galaxy
 const TOUR := 1             # nebula, ion storm, meteor field
+const BELT_IN := 350.0        # m of rock between the belt stop and its opening, at least
 const TOUR_B := 4           # radiation belt, asteroid belt, the star
 const OFF := 250.0          # a stop starts this far outside its hazard
 const STAR_OFF := 900.0     # the star leg starts this far from the surface (CAUTION at once, DANGER in ~20 s)
@@ -400,32 +401,39 @@ func _radiation_start() -> void:
 	_stop_at(from - along * OFF, mid)
 
 
-## Among the boulders, facing along the belt.
+## Among the boulders near the broken end of an arc, facing along the belt:
+## the standing rock reaches past the plane limit, so an opening is the way.
 func _belt_start() -> void:
 	tut.home_sys = TOUR_B
 	_inside = _in_belt
 	var f := _feature("belt")
 	var s := my_ship()
-	for k in 48:
-		var a := TAU * k / 48.0
-		var dir := Vector3(cos(a), 0.0, sin(a))
-		var p: Vector3 = tut.world(dir * float(f.mid) + Vector3.UP * BeltField.half_h(f) * 0.35)
-		if _in_nebula(p) or _in_ion(p) or not _in_belt(p):
-			continue
-		var clear := true
-		var near := 0
-		for r in _gal().belts.near(tut.home_sys, _local(p), 700.0):
-			var gap: float = tut.world(r[0]).distance_to(p) - float(r[1])
-			clear = clear and gap > s.radius + 60.0
-			near += 1
-		if not clear or near < 6:
-			continue
-		_out_dir = Vector3.ZERO
-		_find_exit(p, [Vector3.UP, Vector3.DOWN, dir, -dir])
-		if _out_dir != Vector3.ZERO:
-			_stop_at(p, p + dir.cross(Vector3.UP) * 100.0)
-			_was_in = true
-			return
+	for arc in f.get("arcs", []):
+		for end in [[float(arc[0]), -1.0], [float(arc[0]) + float(arc[1]), 1.0]]:
+			for back in range(2, 12):
+				var a: float = end[0] - end[1] * back * BELT_IN / float(f.mid)
+				var dir := Vector3(cos(a), 0.0, sin(a))
+				var along: Vector3 = Vector3(-sin(a), 0.0, cos(a)) * float(end[1])
+				var p: Vector3 = tut.world(dir * float(f.mid))
+				if _hazard_at(p) != "belt" or not _roomy(p, s.radius + 60.0):
+					continue
+				var e := _edge(p, along)
+				if e.distance_to(p) < BELT_IN or e.distance_to(p) > BELT_IN * 4.0 or not _open_at(e + along * OFF):
+					continue
+				_out_dir = along
+				_exit = e
+				_stop_at(p, p + along * 100.0)
+				_was_in = true
+				return
+	push_error("hazard tour: no way out of the belt")
+
+
+## No boulder closer than this to a point.
+func _roomy(p: Vector3, room: float) -> bool:
+	for r in _gal().belts.near(tut.home_sys, _local(p), 700.0):
+		if tut.world(r[0]).distance_to(p) - float(r[1]) < room:
+			return false
+	return true
 
 
 func _meteor_start() -> void:
@@ -620,13 +628,13 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "HAZARDS",
 			"text": "Every hazard has a label: **NAME · what it does**. Read it before you go in. Your ship has a front shield, and its parts can't break in this drill."},
-		{"id": "map", "sheet": 1.5, "text": "{M}: the **system map**. Grey is a ring of rock, brown is dust. Find the ring's **openings**.",
+		{"id": "map", "sheet": 1.5, "sheet_out": [{"to": "hazards/map", "box": [345, 125, 770, 415], "ring": [430, 383, 30]}], "text": "{M}: the **system map**. Grey is a ring of rock, brown is dust. Find the ring's **openings**.",
 			"check": func(): return _maps() == 1 and tut._t_step > 3.0,
 			"solve": func(): await _press_map_until(1)},
 		{"id": "close", "text": "Close the map ({M} twice).",
 			"check": func(): return _maps() == 0,
 			"solve": func(): await _press_map_until(0)},
-		{"id": "ring", "sheet": 1.0, "sheet_keep": ["labels"], "text": "Cruise crawls inside the rock. Go **round to the opening** and through it: {W} + {CRUISE}.",
+		{"id": "ring", "sheet": 1.0, "sheet_out": [], "text": "Cruise crawls inside the rock. Go **round to the opening** and through it: {W} + {CRUISE}.",
 			"check": _through_ring,
 			"marker": _gap_mark, "label": "OPENING",
 			"hint": "Point at the marker first: cruise turns wide. Let go of {CRUISE} before you turn.",
@@ -635,7 +643,7 @@ func steps() -> Array:
 			"check": _dust_stopped,
 			"marker": func(): return _star_c, "label": "STAR",
 			"solve": func(): await _cruise_to(func(): return _star_c, _dust_stopped, 200.0), "limit": 220.0},
-		{"id": "round", "text": "Take the way round: turn along the edge until the line is clear, and cruise again.",
+		{"id": "round", "text": "Take the way round. The **CLEAR WAY** arrow points to it: turn there and cruise again.",
 			"check": func(): return tut._t_step > 2.0 and my_ship().cruise_state == 2 and not _dust_stopped(),
 			"hint": "In dust under 40 m/s is safe, but slow.",
 			"solve": func():
@@ -644,40 +652,40 @@ func steps() -> Array:
 			"limit": 140.0},
 		{"id": "tour", "card": true, "title": "ONE HAZARD AT A TIME", "enter": _nebula_start,
 			"text": "Next: five hazards, then the star. The drill moves you from one to the next. Go in, see what it does, then **leave by the nearest edge**: the marker shows it."},
-		{"id": "neb_in", "sheet": 1.0, "sheet_keep": ["labels"], "text": "A **nebula**. Fly in: {W}.",
+		{"id": "neb_in", "text": "A **nebula**. Fly in: {W}.",
 			"check": func(): return _was_in,
 			"marker": func(): return _exit - _out_dir * 200.0, "label": "",
 			"solve": func(): await _fly_to(_exit - _out_dir * 600.0, func(): return _was_in, 60.0), "limit": 80.0},
-		{"id": "neb_lost", "sheet": 0.1, "sheet_keep": ["labels", "notice"], "sheet_pre": func(): await until(func(): return ship_of("drone") and my_ship().global_position.distance_to(ship_of("drone").global_position) > Phenomena.EMISSION_SIGHT - 30.0, 30.0), "enter": _nebula_drone, "text": "Watch the drone ahead: past 600 m the nebula **hides** it. It hides you just as well.",
+		{"id": "neb_lost", "sheet": 0.1, "sheet_out": [{"to": "finding/nebula", "box": [460, 185, 820, 365]}], "sheet_keep": ["labels", "notice"], "sheet_pre": func(): await until(func(): return ship_of("drone") and my_ship().global_position.distance_to(ship_of("drone").global_position) > Phenomena.EMISSION_SIGHT - 30.0, 30.0), "enter": _nebula_drone, "text": "Watch the drone ahead: past 600 m the nebula **hides** it. It hides you just as well.",
 			"check": _drone_lost,
 			"marker": func(): return ship_of("drone").global_position if ship_of("drone") and not _drone_lost() else null, "label": "DRONE",
 			"solve": func(): await until(_drone_lost, 30.0)},
 		{"id": "neb_out", "text": "Leave by the nearest edge.", "check": _clear_now, "marker": _way_out, "label": "OUT",
 			"solve": _leave, "limit": 140.0},
-		{"id": "ion_in", "sheet": 1.0, "sheet_keep": ["labels"], "enter": _ion_start, "text": "An **ion storm**. Fly in and wait for the lightning: it switches parts off.",
+		{"id": "ion_in", "sheet": 0.1, "sheet_keep": ["labels"], "sheet_pre": func(): await until(_ion_off, 90.0), "enter": _ion_start, "text": "An **ion storm**. Fly in and wait for the lightning: it switches parts off.",
 			"check": func(): return _was_in and _ion_off(),
 			"marker": func(): return null if _was_in else _exit - _out_dir * 300.0, "label": "",
 			"hint": "The ship bar, bottom left, says ION HIT.",
 			"solve": func(): await _fly_to(_exit - _out_dir * 1500.0, func(): return _was_in and _ion_off(), 90.0), "limit": 110.0},
-		{"id": "ion_out", "sheet": 0.2, "text": "**ION HIT**: that part is off. Get out, and it comes back by itself.",
+		{"id": "ion_out", "text": "**ION HIT**: that part is off. Get out, and it comes back by itself.",
 			"check": func(): return _clear_now() and not _ion_off(), "marker": _way_out, "label": "OUT",
 			"solve": func():
 				await _leave()
 				await until(func(): return not _ion_off(), 20.0),
 			"limit": 160.0},
-		{"id": "met_in", "sheet": 1.0, "sheet_keep": ["labels", "notice"], "enter": _meteor_start, "text": "A **meteor field**. Fly in until a rock hits you.",
+		{"id": "met_in", "sheet": 1.0, "sheet_out": [{"to": "hazards/rocks", "box": [840, 120, 1220, 500], "pair": ["ring", [320, 60, 700, 440]], "caption_size": 28, "captions": ["use the opening", "cruise out"]}], "enter": _meteor_start, "text": "A **meteor field**. Fly in until a rock hits you.",
 			"check": func(): return _hit,
 			"marker": func(): return null if _was_in else _exit - _out_dir * 300.0, "label": "",
 			"solve": func(): await _fly_to(_exit - _out_dir * 1500.0, func(): return _hit, 90.0), "limit": 110.0},
-		{"id": "met_out", "sheet": 0.5, "sheet_keep": ["labels", "notice"], "text": "Rocks keep coming, and the field turns with you in it. Shields only buy time. Turn round and **cruise out**: {W} + {CRUISE}.",
+		{"id": "met_out", "text": "Rocks keep coming, and the field turns with you in it. Shields only buy time. Turn round and **cruise out**: {W} + {CRUISE}.",
 			"check": _clear_now, "marker": _way_out, "label": "OUT",
 			"solve": func(): await _leave(true), "limit": 140.0},
 		{"id": "rad", "sheet": 0.2, "sheet_keep": ["labels", "notice"], "sheet_pre": func(): await until(func(): return _was_in and my_ship().shield_hp < my_ship().shield_max * 0.8, 60.0), "enter": _radiation_start, "text": "A **radiation belt** drains shields, then hurts your crew. Cross it fast: {W} + {CRUISE}, out the far side.",
 			"check": _clear_now, "marker": _way_out, "label": "FAR SIDE",
 			"solve": func(): await _cruise_to(_way_out, _clear_now, 120.0, 0.0), "limit": 140.0},
-		{"id": "belt", "sheet": 2.0, "sheet_keep": ["labels"], "enter": _belt_start, "text": "You're in an **asteroid belt**: ore to mine, boulders to hit. Go slow, and leave by the nearest edge.",
-			"check": _clear_now, "marker": _way_out, "label": "OUT",
-			"solve": _leave, "limit": 140.0},
+		{"id": "belt", "enter": _belt_start, "text": "You're in an **asteroid belt**: ore to mine, but cruise crawls and there is no way over it. Leave by the **opening**: {W} + {CRUISE}.",
+			"check": _clear_now, "marker": _way_out, "label": "OPENING",
+			"solve": func(): await _leave(true), "limit": 140.0},
 		{"id": "star", "text": "The **star**. Fly toward it and watch the plate at the top: **CAUTION**, then **DANGER**.",
 			"enter": _star_leg,
 			# Flown some first: the move here reads as a huge closing speed
