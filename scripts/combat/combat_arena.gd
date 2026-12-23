@@ -813,6 +813,76 @@ func _make_ship(data: Dictionary) -> Node:
 const AUDIT_SIZES := [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]
 
 
+## The window with the view outside, as the controller really places and
+## publishes it: a room's name anywhere behind it ends up clear of it.
+func _guard_outside_window(fails: Array) -> void:
+	var controller: Node = Controller.new()
+	controller.arena = self
+	add_child(controller)
+	controller.set_process(false)
+	controller.set_physics_process(false)
+	if controller._window == null:   # headless: no HUD is built
+		var layer := CanvasLayer.new()
+		controller.add_child(layer)
+		controller._build_window(layer)
+	var win: Control = controller._window
+	win.visible = true
+	win.size = win.get_combined_minimum_size()
+	var blocks: Array[Rect2] = Clarity.hud_blocks
+	win.visible = true
+	var ov = load("res://scripts/interior/crew_overlay.gd")
+	var w: float = ThemeDB.fallback_font.get_string_size("POWER CORE", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	for vs: Vector2 in AUDIT_SIZES:
+		win.position = Controller.outside_at(vs)
+		controller._publish_hud_blocks()
+		var r: Rect2 = win.get_global_rect()
+		var shown := 0
+		var over := 0
+		for ix in 12:
+			for iy in 12:
+				var at := r.position - Vector2(60, 30) + (r.size + Vector2(80, 60)) * Vector2(ix, iy) / 11.0
+				var to: Vector2 = ov.free_spot(at, w, 15, ov.label_steps(w, 15), Rect2(), [], Rect2(Vector2.ZERO, vs))
+				if to.is_finite():
+					shown += 1
+					over += int(ov.label_rect(to, w, 15).grow(3.0).intersects(r))
+		if over > 0:
+			fails.append("%d room labels lie on the OUTSIDE window at %s" % [over, vs])
+		if r.size.x < 300.0 or shown < 20:
+			fails.append("OUTSIDE window: nothing measured at %s (%s, %d labels)" % [vs, r, shown])
+	controller.queue_free()
+	Clarity.hud_blocks = blocks
+
+
+## A target's words in the globe against N, E, S and W: a target every 5
+## degrees round, near and on the rim, on 8 headings, small and big globe.
+func _guard_globe_letters(fails: Array) -> void:
+	var g = load("res://scripts/clarity/globe.gd").new()
+	add_child(g)
+	g.set_process(false)
+	var hits := 0
+	var naive := 0
+	for setup in [[300.0, "1 LOCK", 40], [300.0, "! 2  LOCK", 40], [520.0, "1 Ranger 668 m  LOCK", 34]]:
+		g._box.size = Vector2(setup[0], setup[0])
+		for head in 8:
+			g._root.basis = Basis(Vector3.UP, head * TAU / 8.0)
+			var letters: Array = g.letter_boxes()
+			for a in 72:
+				for d in [0.5, 0.8, 0.92]:
+					var at: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 72.0) * d
+					for off in [g.label_offset(at, setup[1], setup[2], 0), Vector2(26, 10)]:
+						var box: Rect2 = g.text_box(at, setup[1], setup[2], off, false)
+						if letters.any(func(l: Rect2) -> bool: return l.intersects(box)):
+							if off == Vector2(26, 10):
+								naive += 1
+							if off == g.label_offset(at, setup[1], setup[2], 0):
+								hits += 1
+	g.queue_free()
+	if hits > 0:
+		fails.append("globe: a target's words lie on a compass letter in %d places" % hits)
+	if naive == 0:
+		fails.append("globe: the letter check measured nothing")
+
+
 func _guard_hud_audit(fails: Array) -> void:
 	var pc = load("res://scripts/combat/player_controller.gd")
 	var wh = load("res://scripts/clarity/walk_hud.gd")
@@ -841,8 +911,7 @@ func _guard_hud_audit(fails: Array) -> void:
 	# 3, 4, 8, 13, 14: margins, the OUTSIDE window, the spacewalk mark, the yard.
 	if not src.call("combat/pilot_hud.gd").contains("total - 2.0, fs + 18.0)") or src.call("combat/pilot_hud.gd").contains("total - 12.0"):
 		fails.append("key row: the same margin on both sides of its plate")
-	if not src.call("combat/player_controller.gd").contains("out.append(_window.get_global_rect()"):
-		fails.append("room labels must step off the OUTSIDE window")
+	_guard_outside_window(fails)
 	if not src.call("combat/markers.gd").contains("label = \"YOUR SHIP %d m\""):
 		fails.append("spacewalk: your ship is named YOUR SHIP")
 	var keep_modal: Rect2 = Clarity.modal_rect
@@ -870,8 +939,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		if not src.call(f).contains("Clarity.target_part_words(") or src.call(f).contains("Declared tile") or src.call(f).contains("\"TARGET: %s"):
 			fails.append("%s: TARGET PART: X, and TARGET without a colon" % f)
 	# 10: the lock label leaves the N free.
-	if not src.call("clarity/globe.gd").contains("LABEL_OFF_N if near_n"):
-		fails.append("globe: the LOCK label must step off the N")
+	_guard_globe_letters(fails)
 	# 7, 14, 15: number, space, unit, in every string a player can read.
 	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
 	var todo := ["res://scripts"]
