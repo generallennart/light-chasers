@@ -2,7 +2,7 @@ name: Beacon
 const: BEACON
 category: Behemoth
 size: L
-note: Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Weakness: slow, and nothing guards the stern. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -6,1,-4: front
 facing 4,1,-4: front
 facing -8,1,1: front

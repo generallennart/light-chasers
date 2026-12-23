@@ -68,6 +68,7 @@ var surveyed: Dictionary = {}
 var survey_data: Dictionary = {}
 ## Synced: team -> Array of enemy ship ids that team's sensors see now.
 var contacts: Dictionary = {}
+var wrecks_seen: Dictionary = {}   # team -> ids of the wrecks its sensors see now (every peer; no memory, like ships)
 ## Host: ship_id -> {"t": seconds left, "to": system}
 var jumping: Dictionary = {}
 ## Synced: ship_id -> seconds left of a fallback jump charge.
@@ -1212,14 +1213,22 @@ func sensor_range(s: Node) -> float:
 
 func _update_contacts() -> void:
 	var out := {}
+	var hulks := {}
 	for t in data.teams:
 		out[t] = []
+		hulks[t] = []
 	var list: Array = arena.ships.values()
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
 		var r := sensor_range(s)
 		for e in list:
+			# Wrecks apart from contacts: nobody is fought, blocked or chased by one.
+			if Hulk.is_wreck(e) and not e.ship_id in hulks[s.team] and ship_system(e) == ship_system(s):
+				var dw: float = s.global_position.distance_to(e.global_position)
+				if dw <= r and (phenomena == null or dw <= phenomena.sight_limit(e.global_position, ship_system(e))):
+					hulks[s.team].append(e.ship_id)
+				continue
 			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team] or ship_system(e) != ship_system(s):
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
@@ -1230,6 +1239,7 @@ func _update_contacts() -> void:
 			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):
 				out[s.team].append(e.ship_id)
 	contacts = out
+	wrecks_seen = hulks
 	# A lock never reaches what your team can't sense: other systems are
 	# 40 km away, and a target that left sensor range is lost.
 	for s in list:
@@ -1241,12 +1251,13 @@ func _update_contacts() -> void:
 	jump_left = {}
 	for id in jumping:
 		jump_left[id] = jumping[id].t
-	_sync_contacts.rpc(out, jump_left)
+	_sync_contacts.rpc(out, jump_left, hulks)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync_contacts(c: Dictionary, j: Dictionary) -> void:
+func _sync_contacts(c: Dictionary, j: Dictionary, w: Dictionary) -> void:
 	contacts = c
+	wrecks_seen = w
 	jump_left = j
 
 
@@ -1619,6 +1630,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
+	var old_xf: Transform3D = ship.global_transform
 	place(ship, to, arrive)
 	# Face inward from where place() really put the ship (system-local
 	# coordinates); a gate at the centre or a straight-up lane has no usable
@@ -1631,6 +1643,7 @@ func on_jump(ship: Node, to := -1) -> void:
 		ship.global_basis = Basis.looking_at(face.normalized(), up)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
+	_carry_along(ship, old_xf, from)   # crew on a spacewalk at the hull, as through a wormhole
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
 	_jump_flash.rpc(old_pos, arrive)
 	if arena.get("match_rules"):
@@ -2893,7 +2906,6 @@ static func _touches_leaders(r: Rect2, lines: Array) -> bool:
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to
 ## the hull), or they were left 20+ km behind with no way back.
-const CARRY_RANGE := 600.0
 ## `from_sys`: the system the ship left (space-local: only suits there come
 ## along, and they take the ship's new system). -1 = any.
 func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
@@ -2905,9 +2917,9 @@ func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
 	for peer in evas:
 		var ev: Dictionary = evas[peer]
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
-		if p.distance_to(old_xf.origin) > CARRY_RANGE + s.radius:
-			continue
 		if from_sys >= 0 and int(ev.get("sys", -1)) >= 0 and int(ev.sys) != from_sys:
+			continue
+		if not Eva.comes_along(arena, s, old_xf, p, int(ev.get("team", -1)), int(ev.get("from", 0)), from_sys):
 			continue
 		ev.pos = rel_xf * p
 		if ev.has("sys"):

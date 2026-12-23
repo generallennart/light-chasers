@@ -82,6 +82,33 @@ static func native(type: String) -> Vector3i:
 	return NATIVE.get(type, Vector3i.ONE)
 
 
+## A ship changed hands: its parts' shared paints (plating, bare metal, lamps,
+## engine plumes) become the new team's. A part a wreck look has covered
+## (HulkLook, meta "hulk_was") changes underneath.
+static func reteam(n: Node, from: int, to: int) -> void:
+	if n is ThrusterPlume:
+		(n as ThrusterPlume).set_team(to)
+		return
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		var under := mi.has_meta("hulk_was")
+		var was = mi.get_meta("hulk_was") if under else mi.material_override
+		var now: Material = null
+		if was == glow_material(from):
+			now = glow_material(to)
+		elif was == metal_material(from):
+			now = metal_material(to)
+		elif was == hull_paint(from):
+			now = hull_paint(to)
+		if now != null:
+			if under:
+				mi.set_meta("hulk_was", now)
+			else:
+				mi.material_override = now
+	for c in n.get_children():
+		reteam(c, from, to)
+
+
 ## Bare-metal material per team (shared): gunmetal, tinted toward the team
 ## colour by `coverage`.
 ## The paint a hull cell of this team gets (team band on machine skirts).
@@ -361,6 +388,33 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 		part.plume.visible = not wrecked
 	if part.barrel:
 		part.barrel.visible = not wrecked
+
+
+## Switched off from outside (ion, EMP): lamps out and the trim near black.
+## The part keeps its shape and size, unlike a broken one.
+static func set_off(part: Dictionary, off: bool) -> void:
+	var metal = part.get("metal")
+	if metal:
+		if off and not metal.has_meta("on_mat"):
+			metal.set_meta("on_mat", metal.material_override)
+			metal.material_override = off_material()
+		elif not off and metal.has_meta("on_mat"):
+			metal.material_override = metal.get_meta("on_mat")
+			metal.remove_meta("on_mat")
+	if off:
+		for k in ["glow", "plume"]:
+			if part.get(k):
+				part[k].visible = false
+
+
+static var _off_mat: StandardMaterial3D
+static func off_material() -> StandardMaterial3D:
+	if _off_mat == null:
+		_off_mat = StandardMaterial3D.new()
+		_off_mat.vertex_color_use_as_albedo = true
+		_off_mat.albedo_color = Color(0.13, 0.14, 0.17)
+		_off_mat.roughness = 0.9
+	return _off_mat
 
 
 static var _wreck_mat: StandardMaterial3D

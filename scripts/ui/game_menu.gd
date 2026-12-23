@@ -44,6 +44,8 @@ func _ready() -> void:
 		if b[0] == "At a glance":
 			_glance_btn = btn
 	_panel.visible = false
+	if TestFlight.on():
+		TestFlight.way_back(self)
 	add_child(_panel)
 	_build_list(sb)
 	for a in OS.get_cmdline_user_args():
@@ -120,7 +122,7 @@ func _build_list(sb: StyleBox) -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
 	for c in GlanceSheet.courses():
-		if not c.has("sheet") and not c.has("builder"):
+		if not c.has("sheet") and not c.has("builder") or not GlanceSheet.listed(c):
 			continue
 		if c.has("builder") and str(c.get("builder", "")) != "school":
 			continue   # one builder sheet (Build School and Fix this ship share it)
@@ -183,7 +185,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if GlanceSheet.any_open(get_tree()) or MatchBuilder.showing():
 		return   # the sheet (or the builder) closes on Esc itself
 	get_viewport().set_input_as_handled()
-	if Net.settings.has("fly_here"):   # a look at your own system: Esc is the way back
+	if TestFlight.on() or Net.settings.has("fly_here"):   # out of the builder, or a look at your own system: Esc is the way back
 		_leave()
 	elif _list.visible:
 		_list.visible = false
@@ -227,7 +229,7 @@ func open_settings() -> void:
 
 func _leave() -> void:
 	get_tree().root.get_node("Net").leave()
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	get_tree().change_scene_to_file(TestFlight.BUILDER if TestFlight.on() else "res://scenes/main_menu.tscn")
 
 
 ## Host, Skirmish on a network: ships players offered for their team (cold
