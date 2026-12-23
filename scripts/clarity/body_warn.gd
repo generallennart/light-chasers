@@ -236,7 +236,7 @@ const REGION_LINES := {
 	"nebula_ion": "ION NEBULA · drains shields",
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
-	"radiation": "RADIATION · cover your crew with shields",
+	"radiation": "RADIATION · drains shields, then hurts crew",
 }
 
 
@@ -639,7 +639,7 @@ static func whole_line(s: Dictionary, local: Vector3) -> String:
 	if "hot_radiation" in fx:
 		return REGION_LINES.radiation
 	if "radiation" in fx and not GalaxyGen.GIANT_RAD.has(t) and local.length() < Phenomena.RADIATION_RANGE * Space.of(t):
-		return "RADIATION · drains shields"
+		return "STAR GLARE · drains shields, never hurts crew"
 	if "push" in fx:
 		return "WHITE HOLE · pushes you outward"
 	return ""

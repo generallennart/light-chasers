@@ -4091,8 +4091,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 	elif st.kind == "white_hole":
 		hazards.append(["Core", "Instant death within %.1f km." % (st.kill / 1000.0)])
 	var base_hazards := hazards.size()   # star-level ones, shown before a system is scouted
-	for e in t.effects:
-		hazards.append([ST.EFFECTS[e].name, ST.EFFECTS[e].line])
+	for e: String in t.effects:
+		var k := "radiation_zone" if e == "radiation" and GIANT_RAD.has(str(s.type)) else e
+		hazards.append([ST.EFFECTS[k].name, ST.EFFECTS[k].line])
 	if s.has("devour_at"):
 		hazards.append(["Devoured", "Everything here falls in within about %d min; then the pull reaches across the whole system (lone black hole)." % int(float(s.devour_at) / 60.0)])
 	if not s.planets.is_empty() or st.g > 0.0:
