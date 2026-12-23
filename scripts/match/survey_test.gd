@@ -51,7 +51,7 @@ func _survey(st: int, price: float) -> Dictionary:
 		_fail("%s cost %.0f Scrip, not %.0f" % [name, 10000.0 - merch.team_scrip(0), price])
 		return {}
 	var warned: Array = sv.lines_for(1)
-	if warned.is_empty() or not str(warned[0][0]).begins_with("ENEMY DEEP SURVEY"):
+	if warned.is_empty() or not str(warned[0][0]).contains("IS SEARCHING FOR YOU"):
 		_fail("%s: the target is not told at once" % name)
 		return {}
 	if sv.buy(0, 1) == "":
@@ -142,7 +142,7 @@ func run(r: Node) -> void:
 	arena.economy.merchants.scrip[0] = 10000.0
 	if sv.rule(0, 1) != "" or sv.buy(0, 1) == "" or arena.economy.merchants.team_scrip(0) != 10000.0:
 		return _fail("open at the start of the match")
-	if not sv.card_line(0, 1).begins_with("Opens when"):
+	if not sv.card_line(0, 1).begins_with("Ready once"):
 		return _fail("the shut card does not say when it opens")
 
 	# --- C: late AND no fight AND no contact; never the clock alone ---
@@ -362,7 +362,7 @@ func _shots_found(prefix: String, hud, me) -> void:
 	for st in [1, 2, 3]:
 		sv.charges.append({"by": 1, "on": 0, "ends": rules.clock + 20.0, "stage": st})
 		if st == 1:
-			sv._tell_team(0, "ENEMY DEEP SURVEY", "RED is surveying you: in 20 s they see rough areas of your ships")
+			sv._tell_team(0, "RED IS SEARCHING FOR YOU", "in 20 s they see wide areas you are in")
 			await _shot(prefix + "_found_warned")
 		sv.charges[0].ends = rules.clock
 		await _wait(1.5)

@@ -111,38 +111,66 @@ static func _pair(a: int, b: int) -> String:
 
 
 ## Why the card is shut or what it waits for, for the yard (client side).
-func card_line(by: int, on: int) -> String:
-	var tn: String = Clarity.TEAM_NAMES[on % 4]
+## "" = it can be bought now; else why not: out, charging, shut, wait, base, scrip.
+func shut_why(by: int, on: int) -> String:
 	if rules.out.has(on):
-		return "%s is out of the match." % tn
+		return "out"
 	for c in charges:
 		if c.by == by and c.on == on:
-			return "Charging: result in %d s." % ceili(float(c.ends) - rules.clock)
+			return "charging"
 	if str(open.get(key(by, on), "")) == "":
-		return "Opens when %s has lost its Outpost, is down to its last ships, or has kept out of sight and out of fights for %d min after minute %d." % [
-			tn, int(knob("survey_hide_minutes", HIDE_MIN)), int(knob("survey_hide_after", HIDE_AFTER_MIN))]
+		return "shut"
 	if rules.clock < float(ready_at.get(by, 0.0)):
-		return "Open. Next survey in %d s." % ceili(float(ready_at[by]) - rules.clock)
+		return "wait"
 	if arena.economy and arena.economy.yard_of(by) == null:
-		return "Open, but your team needs its Outpost to send a survey."
-	if scrip(by) < price(by, on):
-		return "Open. Needs %d Scrip (you have %d)." % [int(price(by, on)), int(scrip(by))]
-	return "Open: " + {"A": "%s has no Outpost." % tn, "B": "%s is down to its last ships." % tn,
-		"C": "%s has gone to ground." % tn}.get(str(open[key(by, on)]), "")
+		return "base"
+	return "scrip" if scrip(by) < price(by, on) else ""
 
 
-## The word on the shut button.
+func card_line(by: int, on: int) -> String:
+	var tn: String = Clarity.TEAM_NAMES[on % 4]
+	match shut_why(by, on):
+		"out":
+			return "%s is out of the match." % tn
+		"charging":
+			for c in charges:
+				if c.by == by and c.on == on:
+					return "Charging: result in %d s." % ceili(float(c.ends) - rules.clock)
+		"shut":
+			return "Ready once %s has no Outpost, is down to its last ships, or has hidden for %d min (from minute %d on)." % [
+				tn, int(knob("survey_hide_minutes", HIDE_MIN)), int(knob("survey_hide_after", HIDE_AFTER_MIN))]
+		"wait":
+			return "Next survey in %d s." % _wait_left(by)
+		"base":
+			return "Your team needs its Outpost to send a survey."
+		"scrip":
+			return "You have %d." % int(scrip(by))
+	return "Ready: " + {"A": "%s has no Outpost." % tn, "B": "%s is down to its last ships." % tn,
+		"C": "%s is hiding." % tn}.get(str(open[key(by, on)]), "")
+
+
+func _wait_left(by: int) -> int:
+	return ceili(float(ready_at.get(by, 0.0)) - rules.clock)
+
+
+## The words on the shut button.
 func shut_word(by: int, on: int) -> String:
-	var l := card_line(by, on)
-	return "CHARGING" if l.begins_with("Charging") else ("WAIT" if l.contains("Next survey") else ("NO SCRIP" if l.contains("Needs") else "NOT YET"))
+	match shut_why(by, on):
+		"charging":
+			return "CHARGING"
+		"wait":
+			return "WAIT %d s" % _wait_left(by)
+		"scrip":
+			return "NEEDS %d SCRIP" % int(price(by, on))
+	return "NOT YET"
 
 
 func can_buy(by: int, on: int) -> bool:
-	return card_line(by, on).begins_with("Open:")
+	return shut_why(by, on) == ""
 
 
 func stage_words(st: int) -> String:
-	return ["", "rough areas", "close areas", "exact positions (%d s)" % int(knob("survey_show_exact", SHOW_EXACT))][st]
+	return ["", "wide areas", "small areas", "exact positions (%d s)" % int(knob("survey_show_exact", SHOW_EXACT))][st]
 
 
 # --- Host -------------------------------------------------------------------------
@@ -167,7 +195,7 @@ func buy(by: int, on: int) -> String:
 	if not multiplayer.is_server():
 		return "host only"
 	var line := card_line(by, on)
-	if not line.begins_with("Open:"):
+	if not can_buy(by, on):
 		return line
 	var p := price(by, on)
 	if not no_cost():
@@ -183,8 +211,7 @@ func buy(by: int, on: int) -> String:
 	arena.log_event("survey", {"by": by, "on": on, "rule": r, "stage": st})
 	var bn: String = Clarity.TEAM_NAMES[by % 4]
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
-	_tell_team(on, "ENEMY DEEP SURVEY", "%s is surveying you: in %d s they see %s of your ships" % [bn, int(charge), stage_words(st)])
-	_tell_team(by, "DEEP SURVEY", "%s of %s in %d s" % [stage_words(st), onn, int(charge)])
+	_tell_team(on, "%s IS SEARCHING FOR YOU" % bn, "in %d s they see %s" % [int(charge), ["", "wide areas you are in", "small areas you are in", "exactly where you are"][st]])
 	return ""
 
 
@@ -299,10 +326,10 @@ func _land(c: Dictionary) -> void:
 	var bn: String = Clarity.TEAM_NAMES[by % 4]
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
 	if st >= 3:
-		_tell_team(on, "ENEMY SURVEY", "%s sees your exact positions for %d s" % [bn, int(show)])
+		_tell_team(on, "%s SEES WHERE YOU ARE" % bn, "for %d s" % int(show))
 	else:
-		_tell_team(on, "ENEMY SURVEY", "%s sees you within %d km for %d s" % [bn, roundi(biggest / 1000.0), int(show)])
-	_tell_team(by, "SURVEY DONE", "%d %s %s on your maps (M) for %d s" % [areas.size(), onn, ("place" if st >= 3 else "area") + ("" if areas.size() == 1 else "s"), int(show)])
+		_tell_team(on, "%s KNOWS YOUR AREA" % bn, "it does not follow you, so move away")
+	_tell_team(by, "%s FOUND" % onn, "%d %s on your maps" % [areas.size(), ("place" if st >= 3 else "area") + ("" if areas.size() == 1 else "s")])
 	print("[survey] LANDED T%d->T%d stage %d: %d areas, r %.0f m" % [by, on, st, areas.size(), biggest])
 	if TeamBot._is_bot_team(arena, by):
 		leads[by] = {"areas": areas.duplicate(true), "until": rules.clock + knob("survey_bot_lead", BOT_LEAD)}
@@ -488,9 +515,9 @@ func lines_for(team: int) -> Array:
 	for c in charges:
 		var left := ceili(float(c.ends) - rules.clock)
 		if int(c.on) == team:
-			out.append(["ENEMY DEEP SURVEY by %s: %d s" % [Clarity.TEAM_NAMES[int(c.by) % 4], left], int(c.by)])
+			out.append(["%s IS SEARCHING FOR YOU · result in %d s" % [Clarity.TEAM_NAMES[int(c.by) % 4], left], int(c.by)])
 		elif int(c.by) == team:
-			out.append(["Deep survey of %s: %d s" % [Clarity.TEAM_NAMES[int(c.on) % 4], left], int(c.on)])
+			out.append(["DEEP SURVEY of %s · result in %d s" % [Clarity.TEAM_NAMES[int(c.on) % 4], left], int(c.on)])
 	for r in results:
 		var left := ceili(float(r.until) - rules.clock)
 		var km := 0
@@ -498,9 +525,9 @@ func lines_for(team: int) -> Array:
 			km = maxi(km, roundi(float(a.r) / 1000.0))
 		if int(r.on) == team:
 			if int(r.stage) >= 3:
-				out.append(["%s SEES YOUR EXACT POSITIONS: %d s" % [Clarity.TEAM_NAMES[int(r.by) % 4], left], int(r.by)])
+				out.append(["%s SEES WHERE YOU ARE · %d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], left], int(r.by)])
 			else:
-				out.append(["%s sees you within %d km: %d s" % [Clarity.TEAM_NAMES[int(r.by) % 4], km, left], int(r.by)])
+				out.append(["%s KNOWS YOUR AREA · to %d km, %d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], km, left], int(r.by)])
 		elif int(r.by) == team:
-			out.append(["Survey of %s on your maps (M): %d s" % [Clarity.TEAM_NAMES[int(r.on) % 4], left], int(r.on)])
+			out.append(["%s is on your maps · %d s left · M: maps" % [Clarity.TEAM_NAMES[int(r.on) % 4], left], int(r.on)])
 	return out

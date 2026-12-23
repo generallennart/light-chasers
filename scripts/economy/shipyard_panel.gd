@@ -269,10 +269,10 @@ func _draw_survey_box(r: Rect2, team: int) -> void:
 	var charging := false
 	for on in sv.rules.teams:
 		if on != team and not sv.rules.out.has(on):
-			charging = charging or sv.shut_word(team, on) == "CHARGING"
+			charging = charging or sv.shut_why(team, on) == "charging"
 			if str(sv.open.get(sv.key(team, on), "")) != "":
 				open_on.append(Clarity.TEAM_NAMES[on % 4])
-	var line := "Charging" if charging else ("Open: " + ", ".join(open_on) if not open_on.is_empty() else "Not open yet")
+	var line := "Charging" if charging else ("Ready: " + ", ".join(open_on) if not open_on.is_empty() else "Not ready yet")
 	_t(r.position + Vector2(0, 40), line, ACCENT if charging or not open_on.is_empty() else DIM, 15)
 	_wrap(r.position + Vector2(0, 62), "Finds a team that is beaten or hiding.", r.size.x, DIM, 13)
 	var back := category == SURVEY
@@ -298,7 +298,7 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
 		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
 		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
-		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next shows" if sv.shut_word(team, on) in ["CHARGING", "WAIT"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
+		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
 			"free" if sv.no_cost() else "%d Scrip" % int(sv.price(team, on))], TEXT if ok else DIM, 14)
 		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
@@ -340,7 +340,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
 	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
-	_t(r.position + Vector2(112, 80), "%d value · %ds" % [int(q.value), int(q.time)], DIM, 12)
+	_t(r.position + Vector2(112, 80), "%d value · %d s" % [int(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -373,7 +373,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_silhouette(Rect2(r.position + Vector2(75, 54), Vector2(120, 92)), d)
 	var y := r.position.y + 164
 	var lines := [
-		"Value %d  ·  prints in %ds" % [int(q.value), int(q.time)],
+		"Value %d  ·  prints in %d s" % [int(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
 		"Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)],
 	]
@@ -406,7 +406,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if not can:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
-		_wrap(Vector2(b.position.x, b.position.y - 22), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
+		_wrap(Vector2(b.position.x, clampf(y + 6, b.position.y - 16, b.position.y - 6)), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
 	# Fit the button (vision: no clipped words); shrink, never cut.
 	var fs := 15
 	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
