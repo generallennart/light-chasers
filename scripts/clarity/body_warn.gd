@@ -388,9 +388,14 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 ## Past the edge warning: the way back. A ring on the star when it is in
 ## view, else an arrow on the screen edge toward it (vision: no turning blind).
 func _draw_home() -> void:
+	Clarity.way_home = ""
 	if _edge_name == "" or Clarity.map_open or Clarity.walking or SweepWarn.active or shade_rect.has_area():
 		return
-	_way_mark(_edge_home, "PLANE · the way back" if _edge_plane != 0 else _edge_what.to_upper() + " · the way back")
+	if _edge_plane != 0:
+		_way_mark(_edge_home, "PLANE · the way back")
+		return
+	Clarity.way_home = _edge_what.to_upper()
+	_way_mark(_edge_home, Clarity.way_home + " · the way back" + Clarity.way_home_fx)
 
 
 ## The pilot's own ship while CLEAR WAY may show: at the helm, alive, not in

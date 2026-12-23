@@ -223,6 +223,11 @@ static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
 	return Rect2()
 
 
+## The mark back to a system's middle: its name while it shows ("STAR"), and
+## what else the world label there would say (" · burns close, ..."), so that
+## one plate says both.
+static var way_home := ""
+static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
 static var goal_rect := Rect2()

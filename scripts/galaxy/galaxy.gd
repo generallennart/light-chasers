@@ -2490,6 +2490,7 @@ func _declutter_labels() -> void:
 	var k := vs.y / 900.0
 	var items: Array = []
 	var solids := _solids()
+	var home_fx := ""
 	var twin: Array = []   # the two suns of a star pair (not a companion: that has its own name)
 	if phenomena and view_system < data.systems.size():
 		var mid := Gen.star_of(data.systems[view_system])
@@ -2535,6 +2536,13 @@ func _declutter_labels() -> void:
 		if p0 == null:
 			continue
 		var p: Vector2 = p0
+		# The mark back to the middle names it already: one plate says both
+		# (vision 23 Dec: two STAR labels at the carbon star).
+		if l.has_meta("label_first") and Clarity.way_home != "" and l.text.begins_with(Clarity.way_home + " · ") and Rect2(Vector2.ZERO, vs).has_point(p):
+			home_fx = l.text.substr(Clarity.way_home.length())
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# Real on-screen size: a fixed_size Label3D is font_size * pixel_size
 		# world units at 1 m, so it grows as the lens narrows (lock framing).
 		var px_per := vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
@@ -2576,6 +2584,7 @@ func _declutter_labels() -> void:
 			var lift: float = rr.end.y + 10.0 - (bp as Vector2).y
 			p.y -= lift
 		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
+	Clarity.way_home_fx = home_fx
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
 	var kept_lines: Array = []   # [tip, dot] of every kept leader
