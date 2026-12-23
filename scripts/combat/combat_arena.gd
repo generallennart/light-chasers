@@ -3607,8 +3607,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			# burst itself says which weapon family landed (ArtFx.hull_hit).
 			var hs = ships.get(target_ship)
 			var nrm := Vector3.UP
+			var harmless: bool = ArtFx.weapon_class(weapon)[0] == "switch"   # ion, EMP: no soot, no warm marker
 			if hs and is_instance_valid(hs):
-				HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
+				if not harmless:
+					HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
 				nrm = pos - hs.global_position
 			ArtFx.hull_hit(_fx_root, pos, nrm, weapon, dmg, col, big, broke)
 			# Sound by what the shot did: its part family's break sound, or a
@@ -3625,7 +3627,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_HULL:
 			# Far away the family burst is small: one soft marker in the
 			# shooter's colour keeps the hit visible (impact_flash min_px).
-			_flash(pos, col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
+			_flash(pos, col if ArtFx.weapon_class(weapon)[0] == "switch" else col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
 		IMPACT_SHIELD:
 			_flash(pos, Color(0.6, 0.55, 1.0, 0.8), 1.4 * Clarity.FX, 0.35)
 		IMPACT_ROCK:

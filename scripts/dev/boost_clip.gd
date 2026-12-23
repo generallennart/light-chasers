@@ -239,6 +239,8 @@ func _looks() -> void:
 		elif a.begins_with("--looks-weapons="):
 			weapons = Array(a.trim_prefix("--looks-weapons=").split(","))
 	DirAccess.make_dir_recursive_absolute(out)
+	while LoadingScreen.active != null:
+		await get_tree().process_frame
 	await _clear()
 	var bd := DesignLib.normalize(DesignLib.get_design("Ranger"))
 	for c in bd.cells:

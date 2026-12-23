@@ -549,6 +549,7 @@ func _paint(i: int) -> void:
 		return
 	m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	if frac <= 0.0:
+		Art.set_off(_parts[i], false)
 		m.albedo_color = Color(0.07, 0.06, 0.06)
 		m.emission_enabled = true
 		m.emission = Color(1.0, 0.3, 0.05)
@@ -562,17 +563,26 @@ func _paint(i: int) -> void:
 		Art.set_wrecked(_parts[i], true)
 		return
 	if ShipSystems.disabled(self, i):
-		# ION / EMP / HACK: switched off from outside. Dark, pulled in, with an
-		# electric-blue glow (brightness + shape, never hue alone).
-		node.scale = Vector3.ONE * 0.8
 		if _barrels[i]:
 			_barrels[i].visible = true
 		m.next_pass = _ink
-		m.albedo_color = Color(0.12, 0.14, 0.2)
-		m.emission_enabled = true
-		m.emission = Color("d9a6e6") if ShipSystems.hacked(self, i) else Color("6fb6ff")
-		m.emission_energy_multiplier = 1.4
+		if ShipSystems.hacked(self, i):
+			# HACKED: pulled in, with a violet glow (brightness + shape).
+			node.scale = Vector3.ONE * 0.8
+			m.albedo_color = Color(0.12, 0.14, 0.2)
+			m.emission_enabled = true
+			m.emission = Color("d9a6e6")
+			m.emission_energy_multiplier = 1.4
+			return
+		# ION / EMP: dead dark at full size, with a thin line that runs down.
+		node.scale = Vector3.ONE
+		Art.set_wrecked(_parts[i], false)
+		Art.set_off(_parts[i], true)
+		m.albedo_color = Art.off_material().albedo_color
+		m.emission_enabled = false
+		OffLines.of(self).mark(i)
 		return
+	Art.set_off(_parts[i], false)
 	if not is_online(i):
 		# OFFLINE (no control): lights out, grey and pulled in a little,
 		# so it reads as switched off by shape and brightness, not hue.

@@ -6,6 +6,10 @@ class_name ShotLook
 ## In the projectile node's space +Y points BACKWARDS (see
 ## CombatArena._step_projectile_visuals), so noses sit at -Y.
 ## Laptop budget: unshaded, few segments, meshes and materials cached.
+## Families: rings switch things off ("ion", "emp", "stun_emp").
+
+const ION_PX := 9.0    # smallest width on screen, pixels
+const EMP_PX := 15.0
 
 static var _mesh_cache := {}
 static var _mat_cache := {}
@@ -65,6 +69,67 @@ static func _spindle(r: float, h: float, seg := 8) -> Mesh:
 	var m := st.commit()
 	_mesh_cache[key] = m
 	return m
+
+
+## A shape turned round the flight line, all in one mesh (shot_solid.gdshader).
+## outlines: [[[radius, y], ...], glow, heat, closed], nose first.
+static func _turned(key: String, outlines: Array, spokes := [], seg := 20) -> Mesh:
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for o: Array in outlines:
+		var pts: Array = o[0]
+		var last := pts.size() if o[3] else pts.size() - 1
+		st.set_color(Color(o[1], o[2], 0.0))
+		for p in last:
+			var a := Vector2(pts[p][0], pts[p][1])
+			var b := Vector2(pts[(p + 1) % pts.size()][0], pts[(p + 1) % pts.size()][1])
+			var out := Vector2(b.y - a.y, a.x - b.x).normalized()
+			for i in seg:
+				var r0 := Vector3(cos(TAU * i / seg), 0, sin(TAU * i / seg))
+				var r1 := Vector3(cos(TAU * (i + 1) / seg), 0, sin(TAU * (i + 1) / seg))
+				for c: Array in [[r0, a], [r1, b], [r0, b], [r0, a], [r1, a], [r1, b]]:
+					var way: Vector3 = c[0]
+					st.set_normal(way * out.x + Vector3.UP * out.y)
+					st.add_vertex(way * c[1].x + Vector3.UP * c[1].y)
+	# Spokes: [inner radius, outer radius, y, half width], four of each.
+	st.set_color(Color(0.0, 0.0, 0.0))
+	for s: Array in spokes:
+		for q in 4:
+			var way := Vector3(cos(TAU * q / 4), 0, sin(TAU * q / 4))
+			var side := way.cross(Vector3.UP)
+			for f: Vector3 in [Vector3.UP, side, Vector3.DOWN, -side]:
+				var w := f.cross(way) * float(s[3])
+				var mid := Vector3.UP * float(s[2]) + f * float(s[3])
+				st.set_normal(f)
+				for c: Array in [[s[0], -1], [s[1], 1], [s[1], -1], [s[0], -1], [s[0], 1], [s[1], 1]]:
+					st.add_vertex(mid + way * float(c[0]) + w * float(c[1]))
+	var m := st.commit()
+	_mesh_cache[key] = m
+	return m
+
+
+## The outline of a hoop of radius r and thickness 2 * tube, at height y.
+static func _hoop(r: float, tube: float, y: float, glow := 1.0, heat := 1.0) -> Array:
+	var pts := []
+	for i in 8:
+		pts.append([r + cos(TAU * i / 8) * tube, y + sin(TAU * i / 8) * tube])
+	return [pts, glow, heat, true]
+
+
+static func _solid(col: Color, energy: float, reach: float, min_px: float, spin := 0.0) -> ShaderMaterial:
+	var key := "solid_%s_%.1f_%.2f_%.0f_%.2f" % [col.to_html(), energy, reach, min_px, spin]
+	if not _mat_cache.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://assets/shaders/shot_solid.gdshader")
+		m.set_shader_parameter("color", col)
+		m.set_shader_parameter("energy", energy)
+		m.set_shader_parameter("reach", reach)
+		m.set_shader_parameter("min_px", min_px)
+		m.set_shader_parameter("spin", spin)
+		_mat_cache[key] = m
+	return _mat_cache[key]
 
 
 static func _box(size: Vector3) -> Mesh:
@@ -225,6 +290,29 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			root.mesh = _capsule(r, r * 2.0, 6)
 			root.material_override = _glow(hot, 4.0)
 			_part(root, _capsule(r * 2.0, r * 4.0, 6), _glow(col, 2.0, 0.4), 0.0)
+		"ion":
+			# Ion pulse: two bare hoops, one behind the other, flat side first.
+			var u: float = sz[0] * k
+			root.mesh = _turned("ion_%.2f" % u, [_hoop(u * 2.1, u * 0.3, -u * 1.3), _hoop(u * 1.5, u * 0.24, u * 1.3)])
+			root.material_override = _solid(col, 1.25, u * 2.4, ION_PX)
+			root.extra_cull_margin = 20.0
+		"emp", "stun_emp":
+			# EMP: a dark torpedo carried inside one wide hoop; the stun EMP is
+			# longer and has two. No flame: it is slow and you can shoot it.
+			var u: float = sz[0] * k
+			var two := look == "stun_emp"
+			var h := u * (2.4 if two else 1.7)
+			var body := [[[0.0, -h - u * 0.6], [u * 0.36, -h], [u * 0.6, -h + u * 0.7], [u * 0.6, h - u * 0.5], [u * 0.4, h]], 0.0, 0.0, false]
+			var tail := [[[u * 0.4, h], [u * 0.3, h + u * 0.25], [0.0, h + u * 0.25]], 1.0, 0.6, false]
+			var shape := [body, tail]
+			var arms := []
+			for y: float in ([-u * 1.35, u * 1.35] if two else [0.0]):
+				var r := u * (1.35 if y < 0.0 else 1.9)
+				shape.append(_hoop(r, u * 0.2, y))
+				arms.append([u * 0.5, r, y, u * 0.1])
+			root.mesh = _turned("%s_%.2f" % [look, u], shape, arms)
+			root.material_override = _solid(col, 1.25, u * 2.1, EMP_PX, 0.3)
+			root.extra_cull_margin = 20.0
 		_:
 			var r: float = (sz[0] if sz else 0.2) * k
 			var h: float = (sz[1] if sz else 2.0) * k
@@ -235,11 +323,27 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 	return root
 
 
+## Weapons whose look is still owed: they borrow the laser bolt until then.
+## Anything else without a look of its own fails the systems test.
+const LOOK_OWED := ["firebomb", "breachbomb", "probe", "probe2"]
+
+
+## True when a weapon that fires shots has no look and would pass as a laser.
+static func borrowed(weapon: String) -> bool:
+	var w: Dictionary = Defs.WEAPONS.get(weapon, {})
+	return not w.has("kind") and not w.has("look") and _family(weapon) == ""
+
+
 static func _guess(weapon: String) -> String:
+	var f := _family(weapon)
+	return f if f != "" else "bolt"
+
+
+static func _family(weapon: String) -> String:
 	if "laser" in weapon:
 		return "bolt"
 	if "cannon" in weapon or "flak" in weapon:
 		return "shell"
 	if "rocket" in weapon or "missile" in weapon:
 		return "missile"
-	return "bolt"
+	return ""

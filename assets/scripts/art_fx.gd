@@ -736,10 +736,12 @@ static func weapon_class(type: String) -> Array:
 	elif type.ends_with("_l"):
 		size = 1.7
 	var fam := "laser"
-	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type:
+	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type or type in ["hook", "meteor"]:
 		fam = "cannon"
-	elif "missile" in type or "rocket" in type or "torpedo" in type or type in ["emp", "stunner"]:
+	elif "missile" in type or "rocket" in type or "torpedo" in type or type == "strange_warhead":
 		fam = "missile"
+	elif type in ["ion", "emp", "stunner"]:
+		fam = "switch"
 	return [fam, size]
 
 
@@ -750,7 +752,7 @@ static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3,
 	var wc := weapon_class(type)
 	var fam: String = wc[0]
 	var size: float = wc[1] * U
-	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9}[fam])
+	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9, "switch": 0.5}[fam])
 	if fam == "missile" and proj:
 		var ign := float(Defs.WEAPONS.get(type, {}).get("ignite", 0.0))
 		rocket_exhaust(proj, big * size, ign)
@@ -1035,6 +1037,10 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			if fx:
 				sparks(parent, pos, 26, 38.0 * k, 0.5, n, 120.0, 1.4)
 				fireball(parent, pos + n * 2.0, minf(2.6 * k, 5.0), 1.8, 0.1, 0.3, n * 3.0, 0.4)
+		"switch":
+			# Ion and EMP break nothing: a soft glint in the shooter's colour.
+			# The ring that shows what went off is ring_wave.
+			impact_flash(parent, pos + n * 0.5, col, 1.5 * big, 0.22, 0.0)
 		_:
 			# Scorch: a sharp flash in the shooter's colour with spikes, a
 			# fan of fast sparks, and a molten glint that cools on the plate.
@@ -1042,6 +1048,38 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			fireball(parent, pos + n * 0.2, 0.55 * k, 1.2, 1.6, 0.05)
 			if fx:
 				sparks(parent, pos, 18, 42.0, 0.32, n, 60.0, 1.0)
+
+
+const RING_WAVE := preload("res://assets/shaders/ring_wave.gdshader")
+
+
+## Rings switch things off. EMP: a cold ring grows to `radius`, the exact reach
+## of the switch-off, and stands a moment. Ion (closing): a ring closes in on
+## the part that was hit.
+static func ring_wave(parent: Node, pos: Vector3, radius: float, life: float, closing := false, delay := 0.0) -> void:
+	if _headless() or parent == null:
+		return
+	if _flash_quad == null:
+		_flash_quad = QuadMesh.new()
+		_flash_quad.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _flash_quad
+	var m := ShaderMaterial.new()
+	m.shader = RING_WAVE
+	m.set_shader_parameter("closing", 1.0 if closing else 0.0)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = radius
+	mi.visible = false
+	parent.add_child(mi)
+	mi.global_position = pos
+	mi.scale = Vector3.ONE * radius
+	var tw := mi.create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+	tw.tween_callback(mi.show)
+	tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, life)
+	tw.tween_callback(mi.queue_free)
 
 
 const IMPACT_FLASH := preload("res://assets/shaders/impact_flash.gdshader")

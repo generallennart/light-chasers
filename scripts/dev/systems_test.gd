@@ -100,7 +100,18 @@ func _p(weapon: String, owner: Node, seat := "gun1") -> Dictionary:
 	return {"weapon": weapon, "owner": owner.ship_id, "team": owner.team, "seat": seat}
 
 
+## Every gun has a look of its own in flight and at the hit (vision, 23 Dec):
+## none may quietly pass as a laser.
+func _looks_guard() -> void:
+	for w: String in Defs.WEAPONS:
+		var owed: bool = w in ShotLook.LOOK_OWED
+		_check(ShotLook.borrowed(w) == owed, "%s: %s" % [w, "still owed a look" if owed else "has its own look in flight"])
+		if not owed and not Defs.WEAPONS[w].has("kind") and not "laser" in w:
+			_check(ArtFx.weapon_class(w)[0] != "laser", w + ": does not hit like a laser")
+
+
 func _run() -> void:
+	_looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
 	var a = pr[0]

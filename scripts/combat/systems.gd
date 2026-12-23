@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -159,7 +159,7 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i) and s.cooldown[i] <= 0.0 and s.has_power():
 			s.cooldown[i] = Defs.WARD_RECHARGE
 			var at: Vector3 = s.global_transform * s.cell_pos(m)
-			arena.sys_fx.rpc(Fx.EMP_BURST, [at, s.CELL])
+			arena.sys_fx.rpc(Fx.WARD_POP, [at, s.CELL])
 			_label(arena, at, "BOMB WARDED", p)
 			_heard(arena, "ward_clap", s, m, p)
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
@@ -230,7 +230,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			_emp_drain(s)
 			if w.get("stun", false):
 				_stun_near(s, _c(s, gen))
-			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL])
+			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL, w.get("stun", false)])
 			_label(arena, s.global_transform * s.cell_pos(gen), "EMP: SHIELD GEN OFF", p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, gen, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
@@ -270,7 +270,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			_emp_drain(s)
 			if w.get("stun", false):
 				_stun_near(s, c)
-			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL])
+			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL, w.get("stun", false)])
 			_label(arena, at, "EMP: SYSTEMS OFF" + (" + CREW STUNNED" if w.get("stun", false) else ""), p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
@@ -1780,10 +1780,14 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 		Fx.BEAM:
 			_draw_halberd(arena, data)
 		Fx.EMP_BURST:
+			ArtFx.ring_wave(arena._fx_root, data[0], data[1], 1.0)
+			if data[2]:   # stun EMP: a second ring says there is more to it
+				ArtFx.ring_wave(arena._fx_root, data[0], data[1], 1.0, false, 0.4)
+		Fx.WARD_POP:
 			arena._flash(data[0], Color(0.55, 0.75, 1.0, 0.55), data[1], 0.6)
 			arena._flash(data[0], Color(0.9, 0.95, 1.0, 0.9), 0.8, 0.25)
 		Fx.ION_HIT:
-			arena._flash(data[0], Color(0.45, 0.7, 1.0, 0.7), 1.4, 0.4)
+			ArtFx.ring_wave(arena._fx_root, data[0], 1.1 * Unit.CELL, 0.45, true)
 		Fx.HACK_ON:
 			arena._flash(data[0], Color(0.8, 0.55, 0.85, 0.8), 1.2, 0.5)
 		Fx.JUMP_OUT, Fx.JUMP_IN:
