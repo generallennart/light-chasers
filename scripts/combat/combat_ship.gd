@@ -2443,7 +2443,7 @@ func _check_destroyed(arena: Node) -> void:
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
 	# room shuts things down, only wrecking the whole structure ends it.
 	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
-	if health_fraction() < 0.35 or heart_gone:
+	if health_fraction() < (Outpost.WRECKED_BELOW if design.get("base", false) else 0.35) or heart_gone:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)

@@ -1419,7 +1419,14 @@ func run_vault_bench(spec: String) -> void:
 		print("PARTS total %d, radius %.0f, cells %d" % [b0.types.size(), b0.radius, b0.total_cells])
 	# --vault-stock: holds carry the rounds a skirmish ship starts with (a
 	# normally stocked ship); without it a printed ship's hold is empty.
-	if "--vault-stock" in OS.get_cmdline_user_args():
+	# --vault-dock: what a home dock loads in a galaxy match instead.
+	if "--vault-dock" in OS.get_cmdline_user_args():
+		for id in ids:
+			var spares: Dictionary = Storage.current.dock_targets(arena.ships[id])
+			for kind in spares:
+				Storage.current.put(arena.ships[id], kind, spares[kind])
+			print("VAULT BENCH docked %s: %s" % [arena.ships[id].display_name(), str(Storage.current.store(id))])
+	elif "--vault-stock" in OS.get_cmdline_user_args():
 		for id in ids:
 			Storage.current.stock_default(arena.ships[id])
 			print("VAULT BENCH stocked %s: %s" % [arena.ships[id].display_name(), str(Storage.current.store(id))])

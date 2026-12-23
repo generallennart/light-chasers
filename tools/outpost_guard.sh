@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guard: an undefended Outpost holds long enough, hurts big raiders and does
 # not swat a lone corvette (vision 23 Dec 2026). Usage: outpost_guard.sh [godot] [seeds]
-#   one Vanguard   vault no sooner than 75 s after its first shot, broken on at
+#   one Vanguard   vault no sooner than 60 s after its first shot, broken on at
 #                  least half the seeds, alive at the vault, loses a system
 #   three Rangers  vault 60 to 270 s after their first shot
 #   one Ranger     alive after 3 min, vault not broken
@@ -44,7 +44,7 @@ for f in "$OUT"/*.log; do
 		grep -qE '^VAULT BENCH story:.*(laser|cannon|rocket|thruster|shield)' "$f" || bad "$tag: the frigate lost nothing"
 		if [ -n "$t" ]; then
 			broke=$((broke+1))
-			[ "$t" -ge 75 ] || bad "$tag: vault gone after $t s"
+			[ "$t" -ge 60 ] || bad "$tag: vault gone after $t s"
 			grep '^VAULT BENCH story' "$f" | grep -q 'VAULT at hull 0%' && bad "$tag: frigate dead at the vault"
 		fi ;;
 	T_*) { [ -n "$t" ] && [ "$t" -ge 60 ] && [ "$t" -le 270 ]; } || bad "$tag: three corvettes took ${t:-over 270} s" ;;

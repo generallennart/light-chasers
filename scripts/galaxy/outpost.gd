@@ -28,7 +28,11 @@ const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min o
 ## Vanguard, or three Rangers, a few minutes, and one Ranger can't break it
 ## (vision 23 Dec). A frigate carries about 3 min of rounds, so above ~3 it
 ## runs dry first. Guard: tools/outpost_guard.sh.
-const SYSTEMS_HP := 2.8
+const SYSTEMS_HP := 2.5
+
+## A base is wrecked below this share of its hull (ships: 0.35): a raid that
+## only came for the vault must not end the whole base (vision 23 Dec).
+const WRECKED_BELOW := 0.15
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
