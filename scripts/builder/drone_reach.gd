@@ -5,7 +5,7 @@ extends RefCounted
 ## pointed at, so a cut-off room is seen before the click. The guard compares
 ## it with the way a real drone finds (BayDrones.way).
 
-const COL := {"mend": Color(0.45, 0.95, 0.85), "watch": Color(1.0, 0.62, 0.4)}
+const COL := Color(0.45, 0.95, 0.85)   # one meaning, one colour; never the orange of a fault
 const BEATS := {"mend": "shoot it, or cut the bay's power.", "watch": "one person with a gun."}
 
 
@@ -54,10 +54,10 @@ static func of(entries: Array, doors: Array, from: Array) -> Dictionary:
 	return {"seen": seen, "missed": missed, "rooms": rooms}
 
 
-## Reached rooms in the drone's colour with a clear edge, the others dark
+## Reached rooms in teal with a clear edge, the others dark
 ## with a cross: it reads without colour too.
-static func draw(ed: Control, r: Dictionary, bay: String, layer: int, cell_rect: Callable) -> void:
-	var col: Color = COL[bay]
+static func draw(ed: Control, r: Dictionary, layer: int, cell_rect: Callable) -> void:
+	var col := COL
 	for c: Vector3i in r.missed:
 		if c.y == layer:
 			var q: Rect2 = cell_rect.call(c)
@@ -84,4 +84,4 @@ static func words(r: Dictionary, entries: Array) -> Array:
 	if names.is_empty():
 		return ["Its drone walks to every room.", true]
 	var l: Array = names.keys()
-	return ["Its drone can't reach: %s%s." % [", ".join(l.slice(0, 2)), (" and %d more" % (l.size() - 2)) if l.size() > 2 else ""], false]
+	return ["Its drone can't get into %s%s." % [", ".join(l.slice(0, 2)), (" and %d more" % (l.size() - 2)) if l.size() > 2 else ""], false]

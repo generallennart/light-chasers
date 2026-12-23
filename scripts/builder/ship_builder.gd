@@ -4363,7 +4363,7 @@ func _draw_editor_now() -> void:
 		_draw_doors()
 	var bay := _bay_reach()
 	if not bay.is_empty():
-		DroneReach.draw(_ed, bay.reach, bay.kind, layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
+		DroneReach.draw(_ed, bay.reach, layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
 	_draw_room_tags()
 	_draw_find()
