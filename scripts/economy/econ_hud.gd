@@ -523,8 +523,8 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
-	draw_rect(Rect2(x - 12, 4, 430, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
-	Clarity.add_block(Rect2(x - 12, 4, 430, 8 + rows * 19))   # world labels step clear (QA r13)
+	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
+	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	_row(x, y, "TEAM STORE", ref, raw)
 	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
@@ -568,6 +568,9 @@ func _draw() -> void:
 
 
 const PRINT_SIZE := 15
+## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
+## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
+const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
@@ -583,7 +586,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		if j[3]:
 			continue
 		elif j[6]:
-			label = "Printing %s  %d%%  about %ds of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
+			label = "Printing %s  %d%%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
 			label = "Queued %s: waiting for materials" % j[1]
 		# The weight of the other lines about your own side (the Core chip):
@@ -743,7 +746,7 @@ func _refresh_panel() -> void:
 		var b := Button.new()
 		var cost: Dictionary = q.cost
 		var state := "ready" if q.full else ("%d ghost parts" % q.ghosts if q.ok else "not enough")
-		b.text = "%s  ·  %d  ·  %ds  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
+		b.text = "%s  ·  %d  ·  %d s  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.tooltip_text = DesignLib.get_design(n).get("note", "")
 		if not q.ok:

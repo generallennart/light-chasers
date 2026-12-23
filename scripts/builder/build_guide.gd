@@ -126,6 +126,7 @@ func begin() -> void:
 	b._set_layer(0)
 	b._fitted = false
 	b._rebuild()
+	b._mark_saved()   # the bare frame is no work to lose
 	b._refresh_info_now()
 	visible = true
 	_say_opening()

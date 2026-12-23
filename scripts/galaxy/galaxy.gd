@@ -611,6 +611,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			var gl := PhenomenaArt.label("GAS GIANT · crushing deep inside", p[0] + Vector3(0, float(p[1]) * 1.3, 0), Color(0.85, 0.8, 0.7))
 			gl.set_meta("body_local", p[0])   # the leader dot sits on the world
 			root.add_child(gl)
+	# A blue giant's radiation zone names itself on its edge (vision disc
+	# group point 3), placed like a ring label: on the edge where you look.
+	if Gen.GIANT_RAD.has(str(s.type)) and DisplayServer.get_name() != "headless":
+		var rz := Gen.giant_zone(s)
+		var zl := PhenomenaArt.label(PhenomenaArt.RAD_ZONE_LINE, Vector3(rz, rz * 0.01, 0), Color(0.7, 0.85, 1.0))
+		zl.set_meta("ring_f", {"kind": "rad_zone", "mid": rz, "width": rz * 0.06, "inner": rz * 0.97, "radius": rz})
+		root.add_child(zl)
 	# Features: nebulae, storms, comets, strings, plates...
 	for fi in s.features.size():
 		var f: Dictionary = s.features[fi]
@@ -1328,7 +1335,11 @@ func cruise_mult(ship: Node) -> float:
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
 	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
-		m *= BeltField.RING_CRUISE
+		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
+		# a share of plain cruise, but a big system's pulse climbs with its
+		# size, so the crawl grows with the system past the protoplanetary
+		# size (BeltField.RING_CRAWL_REF): straight costs about the same ratio.
+		m *= BeltField.RING_CRUISE * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
 	return m * cruise_floor(ship, now - last) * env
@@ -2211,28 +2222,62 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 ## kept label (vision 19 Dec).
 static func compass_clear(r: Rect2, kept: Array[Rect2], discs: Array[Rect2]) -> bool:
 	var rg := r.grow(18.0)
-	for o in kept + discs:
+	for o in kept:
 		if o.intersects(rg):
 			return false
+	for dr in discs:
+		if disc_hits(dr, rg):
+			return false
 	return true
+
+
+## A star disc (its bounding box from _star_discs) against a label box,
+## tested as the round shape it is: a giant filling the view no longer blocks
+## the dark corners round it, and is never skipped as "too big".
+static func disc_hits(dr: Rect2, r: Rect2) -> bool:
+	# The disc is the ellipse inside its box (a sphere off the view's
+	# centre draws as one); test in the ellipse's unit space.
+	var c := dr.get_center()
+	var h := dr.size * 0.5
+	if h.x <= 0.0 or h.y <= 0.0:
+		return false
+	var lo := (r.position - c) / h
+	var hi := (r.end - c) / h
+	var q := Vector2(clampf(0.0, lo.x, hi.x), clampf(0.0, lo.y, hi.y))
+	return q.length() < 1.0
 
 
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
 		return out
+	var cp: Vector3 = cam.global_position
 	for st in phenomena.stars(data.systems[view_system]):
 		var c: Vector3 = st[0]
-		if cam.is_position_behind(c):
+		var r: float = float(st[1].r) * 1.08   # disc plus its rim glow
+		var d: float = cp.distance_to(c)
+		if d <= r or cam.is_position_behind(c):
 			continue
-		var p0 = split._project(0, c) if split else cam.unproject_position(c)
-		if p0 == null:
-			continue
-		var d: float = maxf(cam.global_position.distance_to(c), 1.0)
-		var px: float = cam.get_viewport().get_visible_rect().size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
-		var rr: float = float(st[1].r) * px / d * 1.08   # disc plus its rim glow
-		if rr > 6.0 and rr < 2000.0:
-			out.append(Rect2(p0 - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
+		# The sphere's true outline as the lens draws it: its silhouette
+		# circle projected (a close giant off the view's centre is drawn
+		# far wider than r/d says; vision disc group: a W on the giant).
+		var dir: Vector3 = (c - cp) / d
+		var sc: Vector3 = cp + dir * (d * d - r * r) / d
+		var sr: float = r * sqrt(d * d - r * r) / d
+		var u: Vector3 = dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
+		var v: Vector3 = dir.cross(u)
+		var box = null
+		for k in 24:
+			var a := TAU * k / 24.0
+			var q: Vector3 = sc + (u * cos(a) + v * sin(a)) * sr
+			if cam.is_position_behind(q):
+				continue
+			var p = split._project(0, q) if split else cam.unproject_position(q)
+			if p == null:
+				continue
+			box = Rect2(p, Vector2.ZERO) if box == null else (box as Rect2).expand(p)
+		if box != null and (box as Rect2).size.x > 12.0:
+			out.append(box)
 	return out
 
 
@@ -2435,7 +2480,7 @@ func _declutter_labels() -> void:
 			# from above; it is lifted off its own dot already).
 			if hazard and not clash and not str(it[1].text).begins_with("STAR"):
 				for dr: Rect2 in discs:
-					if dr.intersects(r):
+					if disc_hits(dr, r):
 						clash = true
 						break
 			if not clash:

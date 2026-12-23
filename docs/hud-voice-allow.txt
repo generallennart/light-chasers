@@ -1,0 +1,6 @@
+# line	why the check cannot find its words
+nothing down here, turn back up	body_warn.edge line is put together from halves
+HOLD K: detonate 3 charges	plural s is added by the code
+Printing Carrier  58%  about 16 s of work left, 19 parts to go	one-word piece between two numbers
+DOORS: 21 walls lit yellow take a door, 3 cells a ladder hatch. Right-click removes.	plural s is added by the code
+no boost while docked	PilotHud.no_boost_words shortens "not while docked"
