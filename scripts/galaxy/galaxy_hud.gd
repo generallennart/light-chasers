@@ -1602,6 +1602,13 @@ func show_end() -> void:
 		return
 	_end = PanelContainer.new()
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Solid: the flight HUD goes on behind it and showed through the numbers.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
+	sb.border_color = Color.WHITE if rules.winner < 0 else Clarity.glow(rules.winner)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(18)
+	_end.add_theme_stylebox_override("panel", sb)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	_end.add_child(box)
@@ -1634,6 +1641,7 @@ func show_end() -> void:
 			if k == 0:
 				l.add_theme_color_override("font_color", Clarity.glow(t))
 			grid.add_child(l)
+	box.add_child(_keep_row())
 	var leave := Button.new()
 	leave.text = "Back to the menu"
 	leave.pressed.connect(func():
@@ -1645,6 +1653,39 @@ func show_end() -> void:
 	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
 	_end.custom_minimum_size = Vector2(600, 0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Keep the map you just played. Only here: during a match the file would show
+## you every home and system your team has not found.
+func _keep_row() -> Control:
+	var row := HBoxContainer.new()
+	row.name = "Keep"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var said := Label.new()
+	said.name = "Said"
+	var title := str(galaxy.recipe.get("title", ""))
+	if title != "" and title in GalaxyLib.names():
+		said.text = "Galaxy: %s (in your galaxies)" % title
+		row.add_child(said)
+		return row
+	var edit := LineEdit.new()
+	edit.name = "Name"
+	edit.max_length = GalaxyLib.TITLE_MAX
+	edit.custom_minimum_size = Vector2(260, 36)
+	edit.text = title if title != "" else "Galaxy of %s" % galaxy.data.systems[0].name
+	var save := Button.new()
+	save.name = "Save"
+	save.text = "Save this galaxy"
+	save.pressed.connect(func():
+		var name := edit.text.strip_edges()
+		var why := ("you already have a galaxy with this name" if name in GalaxyLib.names() else GalaxyLib.save(galaxy.recipe, name))
+		said.text = "Saved: play it again with Galaxy in the menu" if why == "" else "Not saved: " + why
+		edit.visible = why != ""
+		save.visible = why != "")
+	for n in [edit, save, said]:
+		row.add_child(n)
+	return row
 
 
 func _next_step(team: int) -> String:

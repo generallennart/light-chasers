@@ -27,6 +27,41 @@ static func marks(s: Dictionary) -> Array:
 	return out
 
 
+## Homes that give one team a better start than another (home_way = the open
+## way from the Outpost to the nearest gate, system radii).
+const HOME_WAY := 0.6     # difference allowed, system radii
+const HOME_COVER := 0.15  # difference in how much regions cover
+static func homes_equal(g: Dictionary) -> Array:
+	var out: Array = []
+	var seen: Array = []   # [system, way, cover]
+	for s in g.systems:
+		if s.homes.is_empty() or s.get("outposts", {}).is_empty() or s.jumps.is_empty():
+			continue
+		var free := Gen.clear_way_free(s)
+		var from: Vector3 = s.outposts.values()[0]
+		var way := INF
+		for j in s.jumps.values():
+			var w := Gen.clear_way(s, from, j, free)
+			if not w.is_empty():
+				way = minf(way, _length(from, w) / Gen.radius_of(s))
+		seen.append([s, way, Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)))])
+	if seen.size() < 2:
+		return out
+	seen.sort_custom(func(a, b): return a[1] < b[1])
+	var near: Array = seen[0]
+	var far: Array = seen[-1]
+	if float(far[1]) - float(near[1]) > HOME_WAY:
+		_add(out, "homes_way", false, Vector3.ZERO, "HOMES NOT EQUAL: from %s the way out is %s, from %s %s." % [far[0].name, _far_text(far), near[0].name, _far_text(near)])
+	seen.sort_custom(func(a, b): return a[2] < b[2])
+	if float(seen[-1][2]) - float(seen[0][2]) > HOME_COVER:
+		_add(out, "homes_cover", false, Vector3.ZERO, "HOMES NOT EQUAL: regions cover %d %% of %s but %d %% of %s." % [roundi(seen[-1][2] * 100.0), seen[-1][0].name, roundi(seen[0][2] * 100.0), seen[0][0].name])
+	return out
+
+
+static func _far_text(home: Array) -> String:
+	return "shut" if is_inf(home[1]) else "%d km" % roundi(float(home[1]) * Gen.radius_of(home[0]) / 1000.0)
+
+
 static func _add(out: Array, kind: String, stop: bool, at: Vector3, text: String, path: Array = []) -> void:
 	out.append({"kind": kind, "stop": stop, "at": at, "text": text, "path": path})
 
