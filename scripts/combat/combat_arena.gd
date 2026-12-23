@@ -1875,9 +1875,16 @@ var seal_wait := 0.0               # this player's own seconds until they can ag
 @rpc("authority", "call_local", "reliable")
 func _seal_room(ship_id: int, part: int, peer: int) -> void:
 	if ships.has(ship_id):
-		RoomSeal.start(ships[ship_id], part)
+		RoomSeal.start(ships[ship_id], part, int(crew.get(peer, {}).get("team", -1)))
 	if peer == multiplayer.get_unique_id():
 		seal_wait = RoomSeal.COOL
+
+
+## Every peer: the light of a Zoltan who just died (Skill.burst has the harm).
+@rpc("authority", "call_local", "unreliable")
+func _race_burst(ship_id: int, local: Vector3, team: int) -> void:
+	if ships.has(ship_id):
+		RaceBurst.light(ships[ship_id], local, team)
 
 
 ## Every peer.
@@ -1890,6 +1897,7 @@ func _step_seals(delta: float) -> void:
 	for id in ships:
 		if not ships[id].seal_left.is_empty():
 			RoomSeal.note(self, ships[id])
+			RoomSeal.part_ways(self, ships[id], delta)
 			RoomSeal.step(ships[id], delta)
 
 
@@ -6367,6 +6375,12 @@ func _crew_test_races(fails: Array) -> void:
 			var room: int = Interior.tiles(far)[den][0]
 			if (int(saw.get(room, 0)) > 0) != (r == "slug"):
 				fails.append("race: with a %s aboard the sight shows %s" % [r, saw])
+			# Steps inside the room change nothing: the mark never glides with
+			# them (vision, 23 Dec). It is a room and a count, no place.
+			avatar_pos[9404][1] = Interior.tile_center(den) + Vector3(0.6, 0, -0.5)
+			if Skill.sensed(self, 1).get(far.ship_id, {}) != saw or saw.values().any(func(v): return typeof(v) != TYPE_INT):
+				fails.append("race: the Slug's sight follows a step inside the room")
+			avatar_pos[9404][1] = Interior.tile_center(den)
 		# The same enemy aboard us, on another deck or behind walls: hidden
 		# until cameras, a Slug or one of ours has them (PeopleSeen).
 		var hide := Interior.nearest_walkable(s, s.cells[0])
@@ -8448,7 +8462,7 @@ func _run_crew_test() -> void:
 		break
 	# Every race, with the most each may carry when it is at its best.
 	for r: String in Skill.RACES:
-		var most := mini(2 * Defs.CARRY_LOADS, Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}}))
+		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})   # the Zoltan: 8, and one more per level (G, 23 Dec: "twice as many")
 		var seen := AABB()
 		for kind in ["", "cell", "shell", "rocket", "ore", "core"]:
 			var av: Dictionary = Art.avatar(0, r)

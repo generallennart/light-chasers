@@ -805,24 +805,65 @@ func _draw() -> void:
 		_label(font, tri + Vector2(16, 6), txt, Color(1, 1, 1, pulse), 17)
 
 
-## The Slug's sight (Skill.sensed): the ROOM an enemy is in, as a body in a
-## disc, on your locked target only, in the main view and on its card, big
-## enough to read (vision, 23 Dec). Rough on purpose: the room's middle, every 2 s, no name.
+## The Slug's sight (Skill.sensed): the ROOM an enemy is in, on your locked
+## target only, in the main view and on its card (vision, 23 Dec). It never
+## glides: a room left behind fades for half a second, the new one is there.
+const SEEN_FADE := 500.0   # ms
+var _seen_rooms := {}      # part -> [people, ms last sensed]
+var _seen_ship := 0
+
+
 func _sensed() -> void:
-	if not arena.get("sensed"):
-		return
 	var s: Node = arena.ships.get(int(mine.target_id))
-	if s == null or not arena.sensed.has(s.ship_id) or not s.alive or not s.visible or not Clarity.fog_sees(mine.global_position, s):
+	if s == null or int(s.ship_id) != _seen_ship:
+		_seen_rooms = {}
+		_seen_ship = int(s.ship_id) if s else 0
+	if s == null or not s.alive or not s.visible or not Clarity.fog_sees(mine.global_position, s):
 		return
+	var now := float(Time.get_ticks_msec())
+	var on: Dictionary = arena.sensed.get(s.ship_id, {}) if arena.get("sensed") else {}
+	for part: int in on:
+		_seen_rooms[part] = [on[part], now]
 	for i in VIEWS:
 		if _rects[i].size.x <= 0.0 or _tile_px(i, s) < 2.0:
 			continue
-		for part: int in arena.sensed[s.ship_id]:
-			if part >= s.types.size():
+		var marks := []   # [outline, middle, people, strength]
+		for part: int in _seen_rooms.keys():
+			var a := 1.0 - (now - float(_seen_rooms[part][1])) / SEEN_FADE
+			if a <= 0.0 or part >= s.types.size():
+				_seen_rooms.erase(part)
 				continue
-			var p = _project(i, s.global_transform * s.cell_pos(part))
-			if p != null and _rects[i].has_point(p):
-				DoorMark.person(self, p, clampf(_tile_px(i, s) * Unit.CELL, 12.0, 34.0), arena.sensed[s.ship_id][part])
+			var outline := _room_outline(i, s, part)
+			if outline.is_empty():
+				continue
+			var mid := DoorMark.box_of(outline).get_center()
+			# Far away two rooms lie on top of each other: one figure, both counts.
+			var joined := false
+			for m in marks:
+				if mid.distance_to(m[1]) < DoorMark.SEEN_LEAST * 0.8:
+					m[2] += _seen_rooms[part][0]
+					m[3] = maxf(m[3], a)
+					joined = true
+					break
+			if not joined:
+				marks.append([outline, mid, _seen_rooms[part][0], a])
+		for m in marks:
+			if _rects[i].has_point(m[1]):
+				DoorMark.room_seen(self, m[0], m[2], m[3])
+
+
+## A room's outline as view i shows it, [] = behind the camera.
+func _room_outline(i: int, s: Node, part: int) -> PackedVector2Array:
+	var half := Vector3(s.sizes[part]) * Unit.CELL * 0.5
+	var out := PackedVector2Array()
+	for k in 8:
+		var c = _project(i, s.global_transform * (s.cell_pos(part) + half * Vector3(1 if k & 1 else -1, 1 if k & 2 else -1, 1 if k & 4 else -1)))
+		if c == null:
+			return PackedVector2Array()
+		out.append(c)
+	out = Geometry2D.convex_hull(out)
+	out.remove_at(out.size() - 1)   # it repeats the first
+	return out
 
 
 func _tile_px(i: int, ship: Node) -> float:
