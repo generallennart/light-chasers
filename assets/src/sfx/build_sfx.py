@@ -658,3 +658,19 @@ def far(name, takes, at):
 far("pod_land", 2, -16.9)
 far("spike_hit", 2, -13.9)
 far("tele_in", 2, -13.9)
+# ---- Rocks and folded space (vision 2026-12-23, wave B) --------------------------------------
+# A shot stopped by an asteroid: one dry stone crack and a few chips, small and near. No metal, no blast under it.
+out("rock_hit", [[L(S(src), start=s, dur=0.3, pitch=p, hp=300, fout=0.2, snap=True, notch=n), L(F("wb", 179365), start=c, at=0.07, dur=0.5, pitch=0.9, hp=400, gain=-9, fout=0.3)]
+    for src, s, p, c, n in (("PM_RI_Source_92", 0.0, 0.9, 0.0, ()), ("PM_RI_Source_53", 0.0, 0.85, 4.2, ()), ("BC0297_stone_impact_015", 0.0, 0.7, 9.9, (2357.0,)), ("BC0297_stone_impact_041", 0.0, 0.75, 12.8, ()))], tilt=(0.6, 0.5))
+# A ship running into an asteroid: a boulder dropped on stones, then rubble let go. Heavier and lower than a shot's crack.
+out("rock_crash", [[L(S("boulder_impact_on_stones_14"), dur=0.8, pitch=0.75 * p, hp=110, fout=0.4, snap=True), L(S("Smash Rock On Debris"), start=s, at=0.05, dur=1.0, pitch=0.7 * p, hp=200, gain=-3, fout=0.5),
+    L(S("rock tumble down debris long 06"), start=1.0, at=0.35, dur=1.4, pitch=0.8, hp=250, gain=-7, fin=0.1, fout=0.9)] for p, s in ((1.0, 0.0), (0.88, 1.5))], tilt=(0.6, 0.6))
+# Wormhole transit, for those aboard: wind drawn through a gap. It pulls harder and harder for the first half, lets go when
+# the ship comes out (3.25 s, Galaxy.WORM_TRANSIT / 2) and falls away behind you.
+WORM = [(0, 0.12), (1.5, 0.4), (3.1, 1.0), (3.4, 0.8), (4.6, 0.3), (6.5, 0.0)]
+out("sp_worm_transit", [[L(S("Howl,Forceful,Tonal"), start=3.2, dur=6.5, pitch=0.8, hp=90, notch=(600.0, 740.0), fin=0.3, env=WORM),
+    L(S("strong_hurricane blast 3"), start=20.0, dur=6.5, pitch=0.6, hp=150, lp=3000, gain=-3, fin=0.3, env=WORM),
+    L(S("strong_hurricane blast 3"), start=52.0, at=3.2, dur=2.2, pitch=1.2, hp=500, gain=-5, fin=0.08, fout=1.8)]], tilt=(0.5, 0.6))
+# Tangled space, through a throat: water, not wind. A drain gulping under water (hydrophone 422655), then the swirl closing.
+out("sp_throat", [[L(F("wb", 422655), start=s, dur=1.1, pitch=0.6 * p, hp=130, fin=0.02, fout=0.4), L(S("Water-Swirled_M_012"), at=0.55, dur=1.5, pitch=0.7 * p, hp=150, gain=-3, fin=0.1, fout=0.9)]
+    for s, p in ((10.1, 1.0), (13.0, 0.9))], tilt=(0.5, 0.6))

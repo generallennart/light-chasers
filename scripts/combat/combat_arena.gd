@@ -2777,7 +2777,8 @@ func _collide_rocks(s: Node) -> void:
 				if m >= 0:
 					s.set_meta("last_harm", "hit an asteroid at %d m/s" % roundi(into))
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
-					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
+					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false, "asteroid")
+					board_heard.rpc("rock_crash", s.ship_id, local_hit, 0, 0.0)
 					log_event("rock_impact", {"ship": s.display_name(), "team": s.team, "speed": snappedf(into, 0.1)})
 
 
@@ -3553,6 +3554,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			_flash(pos, Color(0.6, 0.55, 1.0, 0.8), 1.4 * Clarity.FX, 0.35)
 		IMPACT_ROCK:
 			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
+			if weapon != "asteroid":   # a ship running into it has its own sound (board_heard)
+				_play_near("rock_hit", pos, 0.06, null, ROCK_HEAR)
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 		IMPACT_SHOT:
@@ -3786,6 +3789,9 @@ func _boost_sounds() -> void:
 # --- Boarding sounds (vision 2026-12-23) ---------------------------------------------
 
 ## Spacewalk airlocks are only heard in the rooms around them.
+const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
+## Things that happen to the whole ship: as loud anywhere aboard.
+const WHOLE_SHIP := ["sp_throat"]
 const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
@@ -3804,7 +3810,7 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 	var pos: Vector3 = s.global_transform * local
 	var me := multiplayer.get_unique_id()
 	if peer == me or _aboard() == ship_id:
-		var d: float = 0.0 if peer == me else _ear_in(s).distance_to(local)
+		var d: float = 0.0 if peer == me or snd in WHOLE_SHIP else _ear_in(s).distance_to(local)
 		var reach: float = BOARD_NEAR.get(snd, INF)
 		if d < reach:
 			Sfx.through_hull(snd, pos, d, s, 0.0 if is_inf(reach) else linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))

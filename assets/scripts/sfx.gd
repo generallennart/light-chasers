@@ -46,6 +46,8 @@ const MIX := {
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
+	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
+	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
 }
@@ -250,13 +252,13 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 
 
 ## A flat sound for the HUD (alarms, ready chimes, clicks).
-static func ui(name: String, volume_db := 0.0) -> void:
+static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	if not _ok():
-		return
+		return null
 	var s := stream(name)
 	var root := _root()
 	if s == null or root == null:
-		return
+		return null
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = volume_db - 4.0
@@ -265,6 +267,7 @@ static func ui(name: String, volume_db := 0.0) -> void:
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("ui:" + name, p)
+	return p
 
 
 ## How a sound somewhere in your own ship reaches you: quieter and duller with
