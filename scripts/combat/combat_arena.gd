@@ -210,6 +210,9 @@ func _ready() -> void:
 		match_rules.run_core_test()
 	if "--core-sounds" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_sounds()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--takeout-shots=") and match_rules:
+			match_rules.run_takeout_shots(a.trim_prefix("--takeout-shots="))
 	if "--core-hide-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_hide_test()
 	if "--core-clip" in OS.get_cmdline_user_args() and match_rules:
@@ -941,6 +944,7 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
+		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
 	# Batteries in hand go back to the reactor of the ship you stood in (G
 	# v0.15), with a line saying so; only what does not fit is lost.
 	# What does not fit (store full, no working reactor) stays in your hands
@@ -1011,6 +1015,12 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
 		return
+	if seat == "crew" and match_rules and match_rules.is_base(s):
+		# Into your Outpost on foot: only from a ship docked at it.
+		var from = ships.get(crew[peer].get("ship", 0) if crew[peer].get("ship", 0) != 0 else crew[peer].get("walk", 0))
+		if not match_rules.can_walk_in(from, s):
+			notify_peer(peer, "Dock at your Outpost to walk in.")
+			return
 	if seat == "crew":
 		# G 2026-12-10: an extra player is never a downside. With every seat
 		# taken (a one-seat shuttle) you still come aboard on foot: repair,
@@ -1211,7 +1221,8 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	delta = minf(delta, 0.1)
 	if match_rules:
 		for i in s.cells.size():
-			if s.types[i] == "vault" and Interior.in_reach(s, local, i) and match_rules.boarder_work(peer, s, i, delta):
+			if s.types[i] == "vault" and Interior.in_reach(s, local, i) \
+					and (s.team != c.team or Interior.use_action(s, local, c, crew, peer).is_empty()) and match_rules.boarder_work(peer, s, i, delta):
 				return
 	if s.team != c.team:
 		return

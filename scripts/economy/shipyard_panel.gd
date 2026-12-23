@@ -377,6 +377,19 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	ids.sort()
 	var y := r.position.y + 24
 	var any := false
+	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	for id in ids:
+		var ob = arena.ships[id]
+		if arena.match_rules == null or not arena.match_rules.can_walk_in(here, ob):
+			continue
+		var ib := Rect2(r.position.x, y, r.size.x, 26)
+		draw_rect(ib, Color(1, 1, 1, 0.05))
+		draw_rect(ib, Color(LINE, 0.6), false, 1.0)
+		_t(ib.position + Vector2(10, 18), "Walk into the %s (your Core's vault, repairs)" % ob.design.name, TEXT, 13)
+		var bid: int = id
+		_hits.append([ib, func(): arena.request_seat.rpc_id(1, bid, "crew")])
+		y += 30
+		any = true
 	for id in ids:
 		var s = arena.ships[id]
 		if not s.alive or s.team != me.team or econ().is_base(s) or me.get("ship", 0) == id:
