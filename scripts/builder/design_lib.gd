@@ -150,6 +150,12 @@ static func names() -> Array:
 	return _names.duplicate()
 
 
+## Our ships of one group (yard). A ship with a part still kept back stands in
+## the group Test and joins its own as soon as that part can be built.
+static func group(cat: String) -> Array:
+	return (Designs.CATEGORIES.get(cat, []) + Designs.JOINS_LATER.get(cat, [])).filter(func(n): return n in names())
+
+
 static func is_preset(design_name: String) -> bool:
 	return Designs.ALL.has(design_name)
 
@@ -1160,19 +1166,7 @@ static func check(d: Dictionary) -> Dictionary:
 					(" (" + what + ")") if what != "" else "",
 					("Fix adds the %s of the shortest walk." % ("door" if wanted.size() == 1 else "%d doors" % wanted.size())) if not wanted.is_empty() else "Press D and click a wall to build one."],
 					shut, {"doors": wanted} if not wanted.is_empty() else {})
-	# Pilot guns and the cockpit battery (vision 2026-12-19 (f), cold run 1:
-	# LOW BATTERY 35 s into a first flight came out of the blue).
-	var pilot_guns := cells.filter(func(c): return is_weapon(c[0]) and str(c[4]) == "helm" and not (c.size() > 7 and c[7]))
-	if not pilot_guns.is_empty():
-		var bat := 0
-		var src := "reactor"
-		for c in cells:
-			bat = maxi(bat, int(Defs.MODULES[c[0]].get("battery", 0)) if int(Defs.MODULES[c[0]].get("cp_supply", 0)) > 0 else 0)
-			if str(c[0]).begins_with("core"):
-				src = "power core"
-		if bat > 0:
-			var vol := int(floor(bat / Supply.PILOT_VOLLEY_COST))
-			add.call("pilot_battery", ADVICE, "PILOT GUNS", "Your pilot guns fire from the cockpit's battery: %d volleys, then someone carries a fresh battery from the %s. Flying alone, that someone is you." % [vol, src])
+	var pilot_guns := cells.filter(_is_pilot_gun)
 	# Ion and EMP switch things off and hardly break anything: alone they win no fight.
 	var armed := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]) and Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("kind", "") != "tractor")
 	if not armed.is_empty() and armed.all(func(c): return Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("effect", "") in ["ion", "emp"]):
@@ -1209,6 +1203,22 @@ static func check(d: Dictionary) -> Dictionary:
 	for it in issues:
 		(errors if it.sev == STOP else warnings).append(it.text)
 	return {"errors": errors, "warnings": warnings, "issues": issues}
+
+
+static func _is_pilot_gun(c: Array) -> bool:
+	return is_weapon(c[0]) and str(c[4]) == "helm" and not is_ghost(c)
+
+
+## Volleys the pilot's guns have in the cockpit's battery before someone must
+## carry a fresh one, 0 = no pilot guns.
+static func pilot_volleys(cells: Array) -> int:
+	if not cells.any(_is_pilot_gun):
+		return 0
+	var bat := 0
+	for c in cells:
+		if not is_ghost(c) and int(Defs.MODULES[c[0]].get("cp_supply", 0)) > 0:
+			bat = maxi(bat, int(Defs.MODULES[c[0]].get("battery", 0)))
+	return int(floor(bat / Supply.PILOT_VOLLEY_COST))
 
 
 ## Must-haves for the builder's top strip: name -> true when the ship has it.

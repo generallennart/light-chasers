@@ -830,6 +830,9 @@ const CATEGORIES := {
 	"Offensive": ["Dart", "Lancer", "Ravager"],
 	"Boarding": ["Needle", "Wasp", "Siege Barge"],
 }
+## Ships that wait for a part kept back (vision 23 Dec): DesignLib.group adds
+## them once every part of theirs can be built.
+const JOINS_LATER := {"Allrounder": ["Tug"], "Offensive": ["Halberdier", "Prism", "Ionizer", "Firestarter"], "Boarding": ["Hacker", "Bomber"]}
 
 
 # --- Workstream D test ships (new weapons and systems) ---------------------------

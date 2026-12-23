@@ -275,3 +275,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## BEAM ARRAY at a glance (Learn sheet, listed once all three parts are)
 - Four cards: `THREE KINDS OF PIECES`, `SIDE BY SIDE, OR IT DOES NOTHING`, `MORE PRISMS: STRONGER, BUT HOTTER`, `WHAT BLOWS IT UP`. Its numbers are the game's own (systems test).
 - The Halberd's one line, on its builder card and under the sheet: `One stroke takes at most 40 % of a room.`
+
+## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
+- A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
+- `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.
