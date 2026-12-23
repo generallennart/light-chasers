@@ -173,13 +173,14 @@ static func item(kind: String) -> Node3D:
 				RoomArt._box(b, Vector3(x, 0, 0), Vector3(0.15, 0.11, 0.36), _metal(col, 0.35))
 			root.set_meta("h", 0.12)
 		"plate":
-			# A thick hexagon plate: dark, a bright seam, a bolt in each corner.
-			RoomArt._cyl(b, Vector3.ZERO, 0.27, 0.07, _metal(Color(0.2, 0.23, 0.27), 0.35), Vector3.ZERO, -1.0, 6)
-			RoomArt._cyl(b, Vector3(0, 0.004, 0), 0.2, 0.07, _metal(col, 0.3), Vector3.ZERO, -1.0, 6)
-			RoomArt._cyl(b, Vector3(0, 0.008, 0), 0.17, 0.07, _metal(Color(0.2, 0.23, 0.27), 0.35), Vector3.ZERO, -1.0, 6)
+			# A thick hexagon plate, pale and polished with a dark seam and
+			# bolts: it must stand out on the dark tray (vision r1).
+			RoomArt._cyl(b, Vector3.ZERO, 0.27, 0.07, _plate_mat(), Vector3.ZERO, -1.0, 6)
+			RoomArt._cyl(b, Vector3(0, 0.003, 0), 0.2, 0.07, _metal(Color(0.12, 0.13, 0.16), 0.6), Vector3.ZERO, -1.0, 6)
+			RoomArt._cyl(b, Vector3(0, 0.006, 0), 0.175, 0.07, _plate_mat(), Vector3.ZERO, -1.0, 6)
 			for k in 6:
 				var a := TAU * k / 6.0
-				RoomArt._cyl(b, Vector3(sin(a) * 0.23, 0.02, cos(a) * 0.23), 0.02, 0.06, _metal(Color(0.85, 0.86, 0.88), 0.3), Vector3.ZERO, -1.0, 6)
+				RoomArt._cyl(b, Vector3(sin(a) * 0.232, 0.015, cos(a) * 0.232), 0.02, 0.06, _metal(Color(0.12, 0.13, 0.16), 0.5), Vector3.ZERO, -1.0, 6)
 			root.set_meta("h", 0.085)
 		_:
 			# Dense shells: six slim dark darts standing in a carrier, a normal
@@ -191,6 +192,25 @@ static func item(kind: String) -> Node3D:
 					RoomArt._cyl(b, Vector3(x, 0.16, z), 0.032, 0.09, _metal(col, 0.25), Vector3.ZERO, 0.003, 8)
 			root.set_meta("h", 0.36)
 	return root
+
+
+## The same plate on a hull, for a cell of `cell` metres, facing +y.
+static func hull_plate(cell: float) -> Node3D:
+	var b := {"root": Node3D.new(), "metal": null}
+	var r := cell * 0.47
+	RoomArt._cyl(b, Vector3(0, cell * 0.03, 0), r, cell * 0.1, _plate_mat(), Vector3.ZERO, r * 0.93, 6)
+	RoomArt._cyl(b, Vector3(0, cell * 0.035, 0), r * 0.74, cell * 0.1, _metal(Color(0.05, 0.055, 0.07), 0.7), Vector3.ZERO, -1.0, 6)
+	RoomArt._cyl(b, Vector3(0, cell * 0.04, 0), r * 0.56, cell * 0.1, _plate_mat(), Vector3.ZERO, -1.0, 6)
+	return b.root
+
+
+static func _plate_mat() -> StandardMaterial3D:
+	var m := _metal(Color(0.86, 0.89, 0.93), 0.3)
+	m.metallic = 0.25   # full metal goes black where nothing bright is mirrored
+	m.emission_enabled = true
+	m.emission = Color(0.8, 0.86, 0.95)
+	m.emission_energy_multiplier = 0.12
+	return m
 
 
 static func _metal(c: Color, rough: float) -> StandardMaterial3D:

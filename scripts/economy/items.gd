@@ -32,7 +32,7 @@ const KINDS := {
 	"strange_matter":   {"name": "Strange matter",   "per_square": 2, "per_hand": 1, "shape": "triangle", "color": Color("b07cff"), "value": 80.0, "rare": true},
 	# Made in the fabricator room (fabricator.gd). Value = what went in.
 	"dense_shell":      {"name": "dense shells",     "per_square": 6, "per_hand": 6, "shape": "bullet",   "color": Color("8a8f98"), "value": 3.7},
-	"plate":            {"name": "neutronium plate", "per_square": 2, "per_hand": 1, "shape": "hexagon",  "color": Color("5f6b78"), "value": 60.0},
+	"plate":            {"name": "Neutronium plate", "per_square": 2, "per_hand": 1, "shape": "hexagon",  "color": Color("5f6b78"), "value": 60.0},
 }
 
 const RARE := ["heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]

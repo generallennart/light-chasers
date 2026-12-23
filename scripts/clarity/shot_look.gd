@@ -159,7 +159,7 @@ static func _part(parent: Node3D, mesh: Mesh, mat: Material, y: float) -> MeshIn
 
 ## The projectile node: a MeshInstance3D (callers type it so) whose own mesh
 ## is the main shape; extra parts are children.
-static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
+static func make(weapon: String, col: Color, big: float, dense := false) -> MeshInstance3D:
 	var w: Dictionary = Defs.WEAPONS.get(weapon, {})
 	var look: String = w.get("look", _guess(weapon))
 	var sz: Array = w.get("size", [])
@@ -167,6 +167,21 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 	var root := MeshInstance3D.new()
 	root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var hot := col.lerp(Color.WHITE, 0.65)
+	if dense:
+		# Dense shell (fabricator): a long black dart with a white-hot point and
+		# a thin, straight, long line behind it. The normal shell is a round
+		# ball with a short fat tail: told apart by shape, not colour.
+		var dr: float = (sz[0] if sz else 0.3) * k * 0.75
+		root.mesh = _spindle(dr * 1.1, dr * 13.0, 10)
+		root.material_override = _iron(col)
+		_part(root, _spindle(dr * 0.8, dr * 4.0, 10), _glow(Color.WHITE, 3.0), -dr * 6.4)
+		_part(root, _spindle(dr * 0.42, dr * 44.0, 8), _bolt_glow(col.lerp(Color.WHITE, 0.4), 1.0), dr * 26.0)
+		for a in 2:
+			var fin := _part(root, _box(Vector3(dr * 4.6, dr * 2.6, dr * 0.3)), _body(col), dr * 5.0)
+			fin.rotation.y = a * PI / 2.0
+		root.set_meta("look", "dense")
+		root.set_meta("col", col)
+		return root
 	match look:
 		"bolt":
 			# Laser (Star Wars bolt): a long thin white-hot core inside a soft

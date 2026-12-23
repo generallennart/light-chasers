@@ -24,9 +24,12 @@ func _ready() -> void:
 	root.add_child(cam)
 	var cols := [Color("fffbe8"), Clarity.glow(0).lightened(0.55), Clarity.glow(0), Clarity.glow(1)]
 	var weapons := ["laser_lite", "laser_l", "cannon_m", "cannon_l", "rocket_m", "rocket_l"]
+	var dense := "--dense" in OS.get_cmdline_user_args()   # dense shells beside the normal cannon looks
+	if dense:
+		weapons = ["laser_l", "rocket_m", "cannon", "cannon", "cannon_l", "cannon_l"]
 	for r in cols.size():
 		for c in weapons.size():
-			var m := ShotLook.make(weapons[c], cols[r], 1.0)
+			var m := ShotLook.make(weapons[c], cols[r], 1.0, dense and c in [3, 5])
 			m.position = Vector3(-80 + c * 28, 27 - r * 18, 0)
 			m.rotation.z = PI / 2   # flying left -> right, nose (-Y) to the right
 			root.add_child(m)

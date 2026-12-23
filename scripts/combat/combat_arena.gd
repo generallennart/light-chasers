@@ -2949,7 +2949,7 @@ func _step_respawns(delta: float) -> void:
 
 # --- Projectiles ----------------------------------------------------------------
 
-func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") -> void:
+func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", dense := false) -> void:
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var id := _next_proj_id
 	_next_proj_id += 1
@@ -2971,8 +2971,8 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
-		"sys": ship.system}
-	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module, int(ship.system))
+		"sys": ship.system, "dense": dense}
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module, int(ship.system), dense)
 
 
 ## A shot that belongs to nobody (team -1): meteor-field rocks. Hits any
@@ -3153,8 +3153,8 @@ func _step_projectiles(delta: float) -> void:
 					var ray_cell: Vector3i = s.last_ray_cell
 					# Pierce: the shot goes on through parts, armour soaks.
 					var shooter = ships.get(p.owner)
-					s.set_meta("last_harm", "%s from %s" % [Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
-					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self)
+					s.set_meta("last_harm", "%s%s from %s" % ["DENSE shell, " if p.get("dense", false) else "", Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
+					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self, p.get("dense", false))
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
 					if w.get("effect", "") == "hook" and shooter:
@@ -3455,7 +3455,7 @@ func point_defense(ship: Node, module: int) -> float:
 # --- Visual effects (all peers) ---------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1, sys := -1) -> void:
+func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1, sys := -1, dense := false) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -3464,7 +3464,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var rel := relation(owner, team, seat)
 	var col: Color = shot_color(rel, team)
 	var big := 1.6 if rel == REL_ME else 1.0
-	var m := ShotLook.make(weapon, col, big)
+	var m := ShotLook.make(weapon, col, big, dense)
 	m.position = pos
 	m.set_meta("lp", pos)
 	m.set_meta("team", team)

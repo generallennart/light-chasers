@@ -355,6 +355,8 @@ func _collect() -> void:
 				for i in tmap.get(t, []):
 					thin[i] = minf(float(thin.get(i, 100.0)), a)
 	for g in _sys:
+		if str(g.key) == Fabricator.PART and not foreign:
+			g["job"] = Fabricator.bar(s, g.parts)
 		g["low"] = SupplyBars.row_low(g.supply) if not g.supply.is_empty() else 0
 		g["air"] = 100.0
 		if g.has("seat"):
@@ -591,7 +593,7 @@ func _row_need(g: Dictionary) -> float:
 
 
 func _is_main(g: Dictionary) -> bool:
-	return _is_core(g) or g.word != ""
+	return _is_core(g) or g.word != "" or str(g.get("job", {}).get("word", "")) != ""   # a running job shows its seconds
 
 
 # --- Layout ----------------------------------------------------------------------
@@ -1043,6 +1045,20 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		var wfs := 10 if f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= line2_right - hx - 2.0 else 9
 		_txt(Vector2(hx, py + 9.0), word, wfs, wc)
 		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, wfs).x + 4.0
+	elif str(g.get("job", {}).get("word", "")) != "":
+		# The fabricator: seconds and a filling bar, then READY on a pale
+		# plate, so somebody comes back for what lies there.
+		var jw: String = g.job.word
+		var jr := Rect2(hx, py - 2.0, line2_right - hx - 2.0, 12.0)
+		if jw == "READY":
+			draw_rect(jr, PALE)
+			draw_string(f, jr.position + Vector2(4.0, 10.0), jw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK)
+		else:
+			_txt(Vector2(hx, py + 8.0), jw, 10, Color.WHITE)
+			var jb := Rect2(hx + 28.0, py, maxf(10.0, line2_right - hx - 30.0), 8.0)
+			draw_rect(jb, Color(0, 0, 0, 0.9))
+			draw_rect(Rect2(jb.position, Vector2(jb.size.x * float(g.job.frac), jb.size.y)), OK)
+			draw_rect(jb, Color(1, 1, 1, 0.5), false, 1.0)
 	elif n > 0 and n <= 4:
 		for k in n:
 			var pr := Rect2(hx, py, 9.0, 8.0)   # a block, like the supply blocks

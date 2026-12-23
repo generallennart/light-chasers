@@ -28,7 +28,8 @@ const RECIPES := {
 const IN_BATCHES := 2
 ## The machine waits when this many batches lie in the OUT tray.
 const OUT_BATCHES := 3
-## Damage in HP that counts as a hit (a scratch or a small fire does not).
+## HP lost at once (within one 0.1 s step) that count as a hit: a scratch or a
+## fire eating at the room does not.
 const HIT_HP := 8.0
 const LOST_LINE := 10.0
 
@@ -161,10 +162,9 @@ static func step(econ: Node, s: Node, delta: float) -> void:
 
 
 static func _hits(s: Node, i: int, j: Dictionary) -> void:
-	if s.hp[i] > j.hp:
-		j.hp = s.hp[i]
-	elif s.hp[i] < j.hp - HIT_HP:
-		j.hp = s.hp[i]
+	var drop: float = j.hp - s.hp[i]
+	j.hp = s.hp[i]
+	if drop > HIT_HP:
 		if int(j.rare) > 0 or j.left > 0.0:
 			j.lost = j.kind
 			j.lost_t = LOST_LINE
@@ -233,6 +233,8 @@ static func line(s: Node, i: int, holding := "") -> String:
 	var kind: String = j.get("kind", "")
 	if kind == "" and RECIPES.has(holding):
 		return "%s: %d %s and %d Ferrite" % [made_name(holding), int(RECIPES[holding].rare), Items.label(holding), int(RECIPES[holding].ferrite)]
+	if kind == "" and not next_door(s, i):
+		return "FABRICATOR: no storage room beside it"
 	if kind == "":
 		return "FABRICATOR: bring rare matter"
 	var made := made_name(kind)
@@ -246,9 +248,25 @@ static func line(s: Node, i: int, holding := "") -> String:
 	var no_rare: int = int(r.rare) - int(j.rare)
 	if no_rare > 0:
 		return "%s: %d more %s" % [made, no_rare, Items.label(kind)]
-	return "%s: %d Ferrite missing" % [made, int(r.ferrite) - int(j.ferrite)]
+	return "%s: %d Ferrite missing%s" % [made, int(r.ferrite) - int(j.ferrite), "" if next_door(s, i) else ", no storage room beside it"]
 
 
 static func made_name(kind: String) -> String:
 	var n := Items.label(make_of(kind))
 	return n.left(1).to_upper() + n.substr(1)
+
+
+## For the ship bar, all fabricators of a ship in one: {"word": "12 s" |
+## "READY" | "", "frac": 0..1 of the job done}. Ready wins: somebody must come.
+static func bar(s: Node, parts: Array) -> Dictionary:
+	var best := {"word": "", "frac": 0.0}
+	var least := INF
+	for i in parts:
+		var j := state(s, i)
+		if ready(s, i) != "":
+			return {"word": "READY", "frac": 1.0}
+		var left: float = j.get("left", 0.0)
+		if is_fab(s, i) and left > 0.0 and left < least:
+			least = left
+			best = {"word": "%d s" % ceili(left), "frac": 1.0 - left / JOB_TIME}
+	return best

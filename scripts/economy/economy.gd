@@ -71,6 +71,7 @@ func _ready() -> void:
 	add_child(drift)
 	store().on_spill = _on_spill
 	Fabricator.register(store())
+	FabGear.register(store())
 	view = EconView.new()
 	view.econ = self
 	add_child(view)
@@ -460,6 +461,7 @@ func _step_bases(delta: float) -> void:
 		if not s.alive:
 			continue
 		Fabricator.step(self, s, delta)
+		FabGear.step(s)
 		if is_base(s):
 			_refine(s, delta)
 			continue
@@ -1450,6 +1452,11 @@ func _snapshot() -> Dictionary:
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):
 			fabs[id] = arena.ships[id].get_meta("fabs")
+	var gear := {}
+	for id in ships:
+		var gd := FabGear.pack(arena.ships[id])
+		if not gd.is_empty():
+			gear[id] = gd
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
@@ -1458,7 +1465,7 @@ func _snapshot() -> Dictionary:
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]
 		wl[id] = [w.pos, w.radius, EconDefs.value_of(w.pool)]
-	return {"t": time, "ships": ships, "fabs": fabs, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	return {"t": time, "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else []}

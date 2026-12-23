@@ -119,10 +119,14 @@ func receive(data: Dictionary) -> void:
 				fs.set_meta("fabs", fabs[id])
 			elif fs.has_meta("fabs"):
 				fs.remove_meta("fabs")
+			FabGear.unpack(fs, data.get("gear", {}).get(id, []))
 		var amounts: PackedFloat32Array = data.get("rocks", PackedFloat32Array())
 		for i in mini(amounts.size(), econ.rock_info.size()):
 			econ.rock_info[i].amount = amounts[i]
 	_update_rocks()
+	if not _headless:
+		for id in arena().ships:
+			FabGear.show(arena().ships[id])
 
 
 func _update_rocks() -> void:

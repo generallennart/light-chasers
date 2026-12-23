@@ -1044,6 +1044,17 @@ static func check(d: Dictionary) -> Dictionary:
 		# True today, no promise (vision, QA r16): a medbay heals, it is not a
 		# respawn point yet; the line must not read as a bug once one is aboard.
 		add.call("no_clone", ADVICE, "NO RESPAWN ABOARD", "the medbay heals, crew come back at the base" if n.get("medbay", 0) > 0 else "Crew come back at the base.")
+	# A fabricator fetches its Ferrite from the hold only through a shared wall.
+	for c in cells:
+		if c[0] != Fabricator.PART:
+			continue
+		var beside := false
+		for p in covered(c):
+			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+				var j: int = at.get(p + dv, -1)
+				beside = beside or (j >= 0 and Defs.family(cells[j][0]) == "cargo")
+		if not beside:
+			add.call("fab_alone", ADVICE, "NO STORAGE BESIDE IT", "The fabricator has no storage room beside it: somebody must carry its Ferrite by hand.", covered(c))
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0
