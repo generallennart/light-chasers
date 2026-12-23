@@ -34,7 +34,7 @@ const BOT_CHIPS := 4
 const MINI := 31.0
 const GAP := 4.0
 ## Rows with a name: stations and what keeps the ship flying and alive.
-const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield", "helm_guns", "guns"]
+const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield", "helm_guns", "guns", "medbay"]
 const PAD := 6.0
 const HEAD_H := 15.0
 const REFRESH := 0.12
@@ -329,6 +329,14 @@ func _collect() -> void:
 		groups[key].by = who
 		groups[key].you = me.get("ship", 0) == s.ship_id and me.get("seat", "") == seat
 		groups[key]["seat"] = seat
+	# Who waits to respawn here: on the MEDBAY row, or on the COCKPIT row of
+	# a ship designed without a medbay (vision, 23 Dec).
+	if not foreign and not Respawn.is_base(s):
+		var clone: bool = Respawn.clone_cockpit(s)
+		var sk := "helm" if clone else "medbay"
+		if groups.has(sk):
+			groups[sk]["clone"] = clone
+			groups[sk]["line"] = station_line(arena, s)
 	keys.sort_custom(func(a, b):
 		var ia := ORDER.find(a)
 		var ib := ORDER.find(b)
@@ -550,6 +558,31 @@ func _row_text(g: Dictionary) -> String:
 	return str(g.name)
 
 
+## Teammates headed for ship s: {n, secs (-1 = nothing counts), frac,
+## fight (a real line, one at a time)}.
+static func station_line(a: Node, s: Node) -> Dictionary:
+	var st: Dictionary = Respawn.station_state(a, s)
+	var fight := false
+	for p in a.crew:
+		var r: Dictionary = a.crew[p].get("rs", {})
+		if int(r.get("to", 0)) == s.ship_id and int(r.get("n", 0)) > 0:
+			fight = true
+	return {"n": int(st.waiting), "secs": maxi(1, ceili(st.left)) if st.left >= 0.0 and st.why == "" else -1, "frac": float(st.progress), "fight": fight}
+
+
+## The station's words on its row, short and the same every time: "2 IN LINE
+## 14 s", "1 BACK IN 6 s", "2 IN LINE" while nothing counts. A clone cockpit
+## always names itself, since its battery always falls: "CLONE COCKPIT" alone,
+## "CLONE" in front of a line.
+static func station_words(line: Dictionary, clone: bool) -> String:
+	if int(line.n) == 0:
+		return "CLONE COCKPIT" if clone else ""
+	var t := "%d IN LINE" % line.n if line.fight else "%d BACK" % line.n
+	if line.secs >= 0:
+		t += ("  %d s" if line.fight else " IN %d s") % line.secs
+	return ("CLONE  " if clone else "") + t
+
+
 func _is_core(g: Dictionary) -> bool:
 	return g.has("seat") or g.key in MAIN or str(g.key).begins_with("gun")
 
@@ -649,7 +682,8 @@ func _layout() -> void:
 					minis.append(i)
 		for i in order:
 			var g: Dictionary = _sys[i]
-			var wide := _row_need(g) > SYS_W
+			# A clone cockpit has two things to say on one line, always.
+			var wide: bool = _row_need(g) > SYS_W or bool(g.get("clone", false))
 			if open and (wide or x + SYS_W > BAR_W - PAD + 1.0):
 				x = PAD
 				y += SYS_H + GAP
@@ -1022,7 +1056,10 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		# Trouble, always in this spot and this form: FIRE, BREACH, BROKEN,
 		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
 		var word: String = g.word
-		if word == "BROKEN" and n > 1:
+		var waits: bool = g.has("line") and int(g.line.n) > 0 and g.broken + g.gone == n
+		if waits:
+			pass   # all of them: the room goes to the people it keeps waiting
+		elif word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
 			word = "LOST %d/%d" % [g.gone, n]
@@ -1050,6 +1087,17 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		draw_rect(br, _ramp(live))
 		draw_rect(br, Color(1, 1, 1, 0.5), false, 1.0)
 		hx = br.end.x + 2.0
+	if g.has("line"):
+		var sw := station_words(g.line, g.clone)
+		var sww := f.get_string_size(sw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var keep := 60.0 if not g.supply.is_empty() else 0.0   # the battery stays
+		if sw != "" and hx + 4.0 + sww <= line2_right - keep:
+			_txt(Vector2(hx + 4.0, py + 9.0), sw, 10, Color.WHITE if int(g.line.n) > 0 else Color(0.75, 0.86, 1.0))
+			hx += 4.0 + sww + 4.0
+		if int(g.line.n) > 0 and g.line.secs >= 0:
+			var lr := Rect2(r.position.x + 1.0, r.end.y - 2.0, r.size.x - 2.0, 2.0)
+			draw_rect(lr, Color(0.13, 0.16, 0.23))
+			draw_rect(Rect2(lr.position, Vector2(lr.size.x * g.line.frac, lr.size.y)), OK)
 	if not g.supply.is_empty() and line2_right - hx > 30.0:
 		_draw_supply(Rect2(hx + 5.0, py - 1.0, line2_right - hx - 5.0, 10.0), g, pulse)
 	elif not g.supply.is_empty() and int(g.get("sun", 0)) > 0 and _row_tag(g) == "":
@@ -1246,6 +1294,15 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append(["%s is at this station" % g.by, Color(1, 1, 1, 0.8)])
 		else:
 			out.append([Keybinds.fmt("NO ONE here: walk to it, {man} to man it"), WARN])
+	if g.has("line"):
+		if g.clone:
+			out.append(["CLONE COCKPIT: crew respawn here, it always drains this battery", Color(0.75, 0.86, 1.0)])
+			if g.low == 2:
+				out.append(["No respawn aboard until it has a battery", BAD.lightened(0.3)])
+		else:
+			out.append(["Crew respawn here", Color(1, 1, 1, 0.8)])
+		if int(g.line.n) > 0:
+			out.append(["%d waiting to respawn%s" % [g.line.n, (", the next in %d s" % g.line.secs) if g.line.secs >= 0 else ""], PALE])
 	var fix := Keybinds.fmt("{fix}").to_upper()
 	if g.gone > 0:
 		# Vision's one rebuild line (18 Dec): the same words as the prompt at

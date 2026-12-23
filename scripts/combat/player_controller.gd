@@ -2365,6 +2365,7 @@ var _watch_i := 0
 ## waking opens your eyes over this long.
 const WAKE_FADE := 0.8
 var _wake_fade: ColorRect
+var watch_count := 0          # allies Q / E can jump between while dead
 var respawn_picker: Control   # the death view's list of places to wake (R)
 
 
@@ -2427,7 +2428,7 @@ func _update_dead_view(me: Dictionary) -> void:
 		_kc_hide()
 		# The same place and size as every death line (top left), and the
 		# next thing that happens, so the 3 s are never one stray line.
-		_hud.text = death_head(false, _death_cause(me)) + "\n" + "\n".join(respawn_lines(me, wait))
+		_hud.text = "\n".join([death_head(false, _death_cause(me))] + respawn_lines(me, wait))
 		return
 	if _kc_play(now):
 		# The cause is on the head line (always, QA r17), not here too.
@@ -2452,8 +2453,11 @@ func _update_dead_view(me: Dictionary) -> void:
 			# Whose ship it is, said first (QA r14: killed by a pirate
 			# "Shuttle Mosquito", then "WATCHING Shuttle Mosquito" read as
 			# watching your killer).
-			label = "WATCHING ally: %s   (Q / E: other ally)" % watch.display_name()
+			label = "WATCHING ally: %s" % watch.display_name()
+			if not respawn_picker.plate_on(me) and team_ships.size() > 1:
+				label += "   (Q / E: other ally)"   # else the keys are under the plate
 	dead_watch = watch
+	watch_count = team_ships.size()
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
 	if not Smooth.on:
 		_dead_camera_place()
@@ -2483,13 +2487,13 @@ func _update_dead_view(me: Dictionary) -> void:
 	if taken != null and record != "left":
 		head += "  ·  your " + taken.display_name() + " was taken by " + Clarity.TEAM_NAMES[int(taken.team) % 4]
 	var lines := respawn_lines(me, wait)
-	_hud.text = head + "\n" + "\n".join(lines) + ("\n" + label if label != "" else "")
+	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
 	# A big panel (shipyard) over the screen: the header moves below it.
 	# A big panel (shipyard) over the screen: one short line in the strip
 	# above it instead of three lines under it (QA r5).
 	var mr := Clarity.modal_rect
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
-		_hud.text = head.get_slice("   ", 0) + "   " + lines[0]
+		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
 
 
@@ -2498,6 +2502,8 @@ const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its b
 
 ## Where and when you come back, one or two lines (Respawn has the rules).
 func respawn_lines(me: Dictionary, wait: float) -> Array:
+	if respawn_picker.plate_on(me):
+		return []   # the plate at the bottom says it
 	if me.has("rs"):
 		return Respawn.plate(arena, multiplayer.get_unique_id())
 	return ["Back in %d s" % ceili(wait) if wait > 0.0 else "Waiting for a free seat..."]

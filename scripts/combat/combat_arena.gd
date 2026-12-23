@@ -4815,6 +4815,14 @@ func _crew_test_capture(fails: Array) -> void:
 		fails.append("capture: the captor is not in the cockpit")
 	if cs.has_meta("bots_gone"):
 		fails.append("capture: the new owners' seat bots stay barred")
+	# The red plate's title keeps its margin with the longest name there is.
+	var hud := load("res://scripts/interior/capture_hud.gd")
+	for dn in DesignLib.names():
+		for t in 4:
+			var title: String = hud.owner_title("%s %s" % [DesignLib.get_design(dn)["class"], dn], t)
+			var w: float = ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, hud.title_size(title)).x
+			if w > hud.PLATE_W - 32.0:
+				fails.append("capture plate: '%s' runs %d px past its margin" % [title, w - hud.PLATE_W + 32.0])
 	# Camping the bed (vision 23 Dec): an owner who wakes and is killed at once
 	# sets the take back to the full hold, never beyond it.
 	_captures.erase(1)
@@ -5183,6 +5191,64 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 ## and is fully lit after the rise; in a fight it goes straight on.
 ## QA r15 guard: a breach a step away (not in reach) outranks a part repair
 ## in the R row; in reach the progress row speaks; none far away.
+
+
+## Respawning on the HUD (vision, 23 Dec): the plate, the places, the bar.
+func _guard_respawn_hud(fails: Array) -> void:
+	var rp = load("res://scripts/combat/respawn_picker.gd")
+	var sb = load("res://scripts/clarity/ship_bar.gd")
+	for vs: Vector2 in [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]:
+		var plate: Rect2 = rp.plate_rect(vs).merge(rp.key_rect(vs))
+		var pick: Rect2 = rp.pick_rect(vs, 9)
+		var view := Rect2(Vector2.ZERO, vs)
+		if not view.encloses(plate) or not view.encloses(pick) or plate.intersects(pick):
+			fails.append("respawn plate and places: off screen or on each other at %s" % vs)
+		if pick.end.x > vs.x * 0.5 - 200.0:
+			fails.append("respawn places cover the ship you watch at %s" % vs)
+	if rp.row_words("in a fight  ·  2nd in line  ·  about 55 s") != ["in a fight, 2nd in line", "55 s"] \
+			or rp.row_words("6 s") != ["", "6 s"] or rp.row_words("medbay back in 9 s") != ["medbay back in 9 s", ""]:
+		fails.append("respawn places: the seconds stand in their own column")
+	var font: Font = ThemeDB.fallback_font
+	var names := []
+	for k in 9:
+		names.append(["Bartholomew", k == 6])
+	for w in [120.0, 200.0, 300.0]:
+		var chips: Array = rp.fit_chips(names, w, font)
+		var sum := 0.0
+		for c in chips:
+			sum += font.get_string_size(c[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 17.0
+		if sum > w or not chips.any(func(c): return c[1]):
+			fails.append("line of nine: the chips must fit %d px and show you" % w)
+	for c in [[{"n": 2, "secs": 14, "fight": true}, false, "2 IN LINE  14 s"], [{"n": 1, "secs": 38, "fight": true}, true, "CLONE  1 IN LINE  38 s"],
+			[{"n": 0, "secs": -1, "fight": false}, true, "CLONE COCKPIT"], [{"n": 0, "secs": -1, "fight": false}, false, ""],
+			[{"n": 1, "secs": 6, "fight": false}, false, "1 BACK IN 6 s"], [{"n": 2, "secs": -1, "fight": true}, false, "2 IN LINE"]]:
+		if sb.station_words(c[0], c[1]) != c[2]:
+			fails.append("ship bar station words: %s, not %s" % [c[2], sb.station_words(c[0], c[1])])
+	if not "medbay" in sb.MAIN:
+		fails.append("ship bar: MEDBAY has a fixed row")
+	# Second in line on a live ship: a number; once the medbay breaks a cross,
+	# with your place in line kept.
+	var ship: Node = null
+	for id in ships:
+		if ships[id].alive and not Respawn.is_base(ships[id]):
+			ship = ships[id]
+	if ship == null:
+		fails.append("respawn plate: no ship to measure")
+		return
+	for p in [9901, 9902]:
+		crew[p] = {"team": ship.team, "ship": 0, "seat": "", "walk": 0, "dead": 20.0, "last_ship": ship.ship_id,
+			"rs": {"to": ship.ship_id, "st": "queue", "n": p - 9900, "eta": 14.0 + 30.0 * (p - 9901)}}
+	var ps: Dictionary = rp.plate_state(self, 9902)
+	if ps.secs != 44 or not ps.about or ps.line != "2nd in line" or ps.chips.size() != 2 or not ps.chips[1][1]:
+		fails.append("respawn plate, second in line: %s" % ps)
+	crew[9902].rs.st = "broken"
+	ps = rp.plate_state(self, 9902)
+	if ps.secs != -1 or ps.frac >= 0.0 or not ps.title.begins_with("NO RESPAWN") or ps.line == "" or ps.chips.size() != 2:
+		fails.append("respawn plate, medbay broken: %s" % ps)
+	crew.erase(9901)
+	crew.erase(9902)
+
+
 ## Respawn stations (G 17 Dec; specs/respawn-stations-rules.md): the line of a
 ## ship in a fight, the cooldown out of one, broken stations, the clone
 ## cockpit, who may join, the way out by the Esc menu.
@@ -5640,6 +5706,7 @@ func _run_crew_test() -> void:
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	_crew_test_death_cause(own, fails)
+	_guard_respawn_hud(fails)
 	_crew_test_respawn(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":

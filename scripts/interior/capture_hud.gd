@@ -75,7 +75,7 @@ func _draw() -> void:
 			if dead:
 				where = Respawn.take_race(arena, s, left)
 				dist = ""
-			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "ENEMY TAKING YOUR %s: %s team" % [s.display_name().to_upper(), Clarity.TEAM_NAMES[int(arena.crew[p].team) % 4]],
+			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), owner_title(s.display_name(), int(arena.crew[p].team)),
 				where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)), true)
 			row += 1
 			if mine != s:
@@ -84,6 +84,19 @@ func _draw() -> void:
 
 func _metres(d: float) -> String:
 	return "%.1f km" % (d / 1000.0) if d >= 1000.0 else "%d m" % roundi(d)
+
+
+## Long ship names: smaller type, the same margin right as left.
+static func title_size(title: String) -> int:
+	var sz := 21
+	while sz > 13 and ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > PLATE_W - 32.0:
+		sz -= 1
+	return sz
+
+
+## The owners' title, one place for the plate and its guard.
+static func owner_title(ship_name: String, team: int) -> String:
+	return "ENEMY TAKING YOUR %s: %s team" % [ship_name.to_upper(), Clarity.TEAM_NAMES[team % 4]]
 
 
 ## A plate: dark, outlined, title, a bar that fills with the seconds left in
@@ -103,10 +116,7 @@ func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, co
 		draw_rect(Rect2(r.position, Vector2(PLATE_W, 6)), Color(col, 0.9))
 		for k in int(PLATE_W / 16.0):
 			draw_line(r.position + Vector2(k * 16.0, 6), r.position + Vector2(k * 16.0 + 6.0, 0), Color(0, 0, 0, 0.9), 2.5)
-	var sz := 21   # long ship names: smaller type, never past the frame
-	while sz > 14 and _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > PLATE_W - 32.0:
-		sz -= 1
-	_text(r.position + Vector2(16, 32), title, sz, Color("fffbe8"))
+	_text(r.position + Vector2(16, 32), title, title_size(title), Color("fffbe8"))
 	var bar := Rect2(r.position + Vector2(16, 44), Vector2(PLATE_W - 32.0 - 70.0, 18))
 	draw_rect(bar, Color(0.12, 0.13, 0.17))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(frac, 0.0, 1.0), bar.size.y)), Color("fffbe8") if not alarm else col.lightened(0.25))
