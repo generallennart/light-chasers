@@ -44,7 +44,7 @@ func _process(_delta: float) -> void:
 		var b: Vector3 = s.wind[3]
 		var from: Vector3 = s.global_transform * s.cell_pos(gun)
 		var grown := lerpf(GROW, 1.0, clampf(float(s.wind[0]) / Defs.HALBERD_WIND, 0.0, 1.0))
-		var cut := _cut(arena.ships.get(int(s.wind[4])), from, a, b)
+		var cut := cut_marks(arena.ships.get(int(s.wind[4])), s.wind[1], a, b)
 		cut_at = cut
 		if cut.is_empty():   # it points past everybody
 			_line(from, (a + b) * 0.5, col, AIM, false)
@@ -60,22 +60,15 @@ func _process(_delta: float) -> void:
 		_pool[k][1].visible = false
 
 
-## The blade's way over ship t, as the shot will take it (_fire_halberd's steps).
-static func _cut(t: Node, from: Vector3, a: Vector3, b: Vector3) -> PackedVector3Array:
+## The blade's way over ship t, step by step as the shot will take it.
+static func cut_marks(t: Node, from: Vector3, a: Vector3, b: Vector3) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	if t == null or not t.alive:
 		return out
 	var dir := ((a + b) * 0.5 - from).normalized()
-	for k in ShipSystems.HALBERD_STEPS + 1:
-		var p := a.lerp(b, float(k) / ShipSystems.HALBERD_STEPS)
-		var end: Vector3 = p + dir * (t.radius * 2.0 + 2.0)
-		var met = t.hull_entry(p - dir * 2.0, end)
-		if met == null:
-			continue
-		var sb: Array = t.shield_blocks(from, met)
-		if not sb.is_empty() and t.shield_arc_hp[sb[0].arc] > Defs.SHIELD_LAYER * 1.001:
-			met = sb[0].point
-		out.append(met - dir * 0.2)
+	for e: Dictionary in ShipSystems.halberd_steps(t, from, a, b):
+		if e.part >= 0:
+			out.append((e.skin if e.layers >= 2 else e.hull) - dir * 0.2)
 	return out
 
 

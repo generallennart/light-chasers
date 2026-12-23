@@ -69,14 +69,14 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 
 ## A crew member of ship s stands at local and holds R: the whole way a key
 ## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
-func _hold_r(s: Node, local: Vector3, secs: float, enemy := -1) -> void:   # enemy: a boarder at this part
+func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 	var id: int = arena.multiplayer.get_unique_id()
 	var was_crew = arena.crew.get(id)
 	var was_at = arena.avatar_pos.get(id)
-	arena.crew[id] = {"walk": s.ship_id, "team": s.team if enemy < 0 else s.team + 1, "ship": 0, "seat": "", "hp": Defs.CREW_HP}
+	arena.crew[id] = {"ship": 0, "walk": s.ship_id, "team": s.team if team < 0 else team, "seat": "", "hp": Defs.CREW_HP}
 	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
 	for k in ceili(secs * 60.0):
-		arena.work(s.ship_id, Interior.work_target(s, local, true) if enemy < 0 else enemy, 1.0 / 60.0)
+		arena.work(s.ship_id, Interior.work_target(s, local, team < 0), 1.0 / 60.0)
 	arena.crew.erase(id)
 	arena.avatar_pos.erase(id)
 	if was_crew != null:
@@ -282,10 +282,13 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
-	for k in 19:
-		ShipSystems.defuse(a, ch[0], 0.1, arena)
+	# By the key's own way (arena.work), from inside the charge's room: its locked
+	# door is within reach too and must not take the job (QA r21).
+	var at_ch: Vector3 = Interior.tile_center(Interior.nearest_walkable(a, a.cells[ch[0]]))
+	_check(not Interior.nearest_door(a, at_ch, 1.6).is_empty(), "the charge stands beside a door")
+	_hold_r(a, at_ch, 1.8, 1 - a.team)
 	_check(a.hp[ch[0]] > 0.0, "a charge is not defused before 2 s")
-	ShipSystems.defuse(a, ch[0], 0.11, arena)
+	_hold_r(a, at_ch, 0.3, 1 - a.team)
 	var hull1 := 0.0
 	for v in a.hp:
 		hull1 += v
@@ -298,23 +301,6 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
-	# Beside a shut door R still defuses: the door can wait, the charge cannot.
-	var tried := false
-	for q: int in ch.slice(1):
-		var by: Vector3 = Interior.open_spot(a, Interior.nearest_walkable(a, a.cells[q]), Interior.tile_center(a.cells[q]))
-		var dr: Array = Interior.nearest_door(a, by, 1.6)
-		if dr.is_empty() or not Interior.in_reach(a, by, q):
-			continue
-		var were: Dictionary = a.doors.duplicate()
-		a.doors[dr[0]] = Interior.DOOR_CLOSED
-		var full: float = a.hp[q]
-		await _hold_r(a, by, 2.2, q)
-		_check(a.hp[q] <= 0.0, "a boarder at a charge beside a shut door defuses it, not the door")
-		a.hp[q] = full
-		a.doors = were
-		tried = true
-		break
-	_check(tried, "a charge with a door beside it was tried")
 	a.inputs.clear()
 	# The Halberd: never charged at the start; the trigger winds up for 3 s and
 	# the ship it points at can read that; the cut goes where it points then.
@@ -373,7 +359,14 @@ func _run() -> void:
 	for k in b.shield_arc_hp.size():
 		b.shield_arc_hp[k] = 0.0
 		b._arc_delay[k] = 99.0
+	var before := ShipSystems.halberd_plan(a, y, dir, arena)
+	var marks: PackedVector3Array = preload("res://scripts/clarity/wind_line.gd").cut_marks(b, before.muzzle, before.a, before.b)
 	var fx := ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var bare := 0   # vision: the cut never falls where no mark lay
+	for cutp: Vector3 in fx[6]:
+		if cutp.is_finite() and not Array(marks).any(func(q): return q.distance_to(b.to_global(cutp)) < 0.5):
+			bare += 1
+	_check(marks.size() > 3 and bare == 0, "every step of the cut lay under the mark before it (%d marks, %d bare)" % [marks.size(), bare])
 	var hit := 0
 	var hp1 := 0.0
 	for i in b.hp.size():
@@ -403,6 +396,31 @@ func _run() -> void:
 		hp1 += v
 	_check(fx[6].is_empty() and not fx[7].is_empty(), "stopped by the shield, it draws its line there and no cut on the hull")
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
+	# The shield covers a part of the stroke: that part stops there, the rest cuts
+	# (QA round 21: one point in the middle decided for all 12 m).
+	pr = await _pair("Halberdier", "Lancer", 80.0)
+	a = pr[0]
+	b = pr[1]
+	var some := {}
+	for deg in range(0, 360, 3):
+		b.rotation.y = deg_to_rad(deg)
+		b.force_update_transform()
+		dir = (b.global_position - a.global_transform * a.cell_pos(y)).normalized()
+		some = ShipSystems.halberd_plan(a, y, dir, arena)
+		if some.layers == 3:
+			break
+	_check(some.layers == 3, "a Lancer can be turned so that its shield covers a part of the cut")
+	var open_ := {}
+	var shut := {}
+	for e: Dictionary in some.steps:
+		if e.part >= 0:
+			(open_ if e.layers < 2 else shut)[e.part] = true
+	var full := Array(b.hp)
+	fx = ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var fair := true
+	for i in b.hp.size():
+		fair = fair and (b.hp[i] < full[i]) == open_.has(i)
+	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
 
 	# --- Beam array: burns, heats, chain blows.
 	pr = await _pair("Prism", "Vanguard", 70.0)
