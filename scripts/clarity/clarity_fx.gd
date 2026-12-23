@@ -733,7 +733,7 @@ func incoming_text() -> String:
 	var parts := []
 	for w in counts:
 		var nm := Clarity.part_name(str(w))
-		if counts[w] == 1 and nm.ends_with(" bombs"):
+		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
 			nm = nm.trim_suffix("s")
 		parts.append("%d %s" % [counts[w], nm])
 	return "INCOMING  %s   %.1f s" % ["  ".join(parts), incoming[0][0]]
