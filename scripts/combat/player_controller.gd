@@ -43,6 +43,10 @@ const RamBar := preload("res://scripts/clarity/ram_bar.gd")
 var _ram_bar: Control
 var walk_hud: Control      # guards read its rows
 var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
+const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: its crew can blow it up"
+var _charges_off := 0
+var _det_blocked := false
+var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
@@ -213,6 +217,10 @@ func _ready() -> void:
 	gs.arena = arena
 	gs.controller = self
 	layer.add_child(gs)
+	var wind_line := preload("res://scripts/clarity/wind_line.gd").new()
+	wind_line.arena = arena
+	wind_line.name = "WindLine"
+	arena.add_child.call_deferred(wind_line)
 	_cut_line = preload("res://scripts/clarity/cut_line.gd").new()
 	_cut_line.arena = arena
 	_cut_line.controller = self
@@ -1529,7 +1537,11 @@ func _physics_process(delta: float) -> void:
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
-		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
+		var k_down: bool = Input.is_physical_key_pressed(KEY_K)
+		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
+			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
+			_charges_off = ship.charges_off
+		if k_down and not _det_blocked and ship.count_alive("charge") > 0:
 			var before := _det_hold
 			_det_hold += delta
 			for k in 3:   # three ticks on the way: at once, then every third of the hold
@@ -1971,6 +1983,15 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 		for d in [Vector3i.ZERO] + Interior.FLAT:
 			if ship.breaches.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
 				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach", "tile": t + d}
+		var work: Array = ShipSystems.work_now(ship, _walk_pos)
+		if not work.is_empty():   # what R really does here: the host works on this before any repair
+			return {"frac": work[1], "label": work[0], "kind": "repair"}
+	if target >= 0 and not friendly and ship.types[target] == "charge" and ship.hp[target] > 0.0:
+		if _hold_key != "defuse:%d" % target:
+			_hold_key = "defuse:%d" % target
+			_hold_t = 0.0
+		_hold_t += delta
+		return {"frac": minf(_hold_t / Defs.DEFUSE_TIME, 1.0), "label": "DEFUSING THE CHARGE", "kind": "repair"}
 	if target >= 0:
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
@@ -2049,6 +2070,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var friendly: bool = ship.team == me.team
 	# SIMPLE: only what you can act on right here; the rest is in F1 help.
 	var brief := Clarity.compact()
+	var armed: bool = not friendly and ship.team != Finds.TEAM and ship.count_alive("charge") > 0
+	if armed and _aboard_told != ship.ship_id:
+		_show_notice(CHARGES_ABOARD)
+	_aboard_told = ship.ship_id if armed else (0 if friendly else _aboard_told)
 	var lines := []
 	if brief:
 		lines.append("INSIDE  %s %s   health %d   air %d%%%s   F1 help" % ["your" if friendly else "ENEMY SHIP", ship.display_name(), roundi(me.hp),
@@ -2132,6 +2157,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
 		elif friendly and ship.part_gone(target):
 			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
+		elif not friendly and ship.types[target] == "charge" and ship.hp[target] > 0.0:
+			lines.append("Hold {fix}: DEFUSE the charge" + (": it calls the blast off" if ship.charge_hold > 0.0 else ""))
 		else:
 			# One value, said once (QA r11: 2% over the head, 1% here): while
 			# the key is held the bar over your head carries the number.
@@ -2577,6 +2604,7 @@ const CREW_DEATHS := {
 	"outside_hit": "hit outside the ship",
 	"room_hit": "your room was hit",
 	"charge": "a demolition charge went off beside you",
+	"charge_ship": "the ship you boarded blew itself up with its charges",
 	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",

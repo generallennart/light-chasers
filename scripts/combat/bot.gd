@@ -410,13 +410,12 @@ static func _weapon_for(ship: Node, seat: String) -> String:
 	return "laser"
 
 
-## Dev (--duel-human): a stand-in for a person who sees the Halberd's charge
-## fill and turns the strongest shield to it in the last 3 s.
+## Dev (--duel-human): a stand-in for a person who sees the Halberd wind up at
+## them and turns the strongest shield to it.
 static func _halberd_ready(foe: Node, dist: float) -> bool:
 	for i in foe.types.size():
 		if foe.types[i] == "halberd" and foe.hp[i] > 0.0 and i < foe.charges.size():
-			var w: Dictionary = Defs.WEAPONS.halberd
-			return dist < float(w.range) and foe.charges[i] >= 1.0 - 3.0 / float(w.charge)
+			return dist < float(Defs.WEAPONS.halberd.range) and not foe.wind.is_empty()
 	return false
 
 

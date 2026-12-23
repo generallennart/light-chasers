@@ -720,6 +720,12 @@ func _update_incoming() -> void:
 		_warn_mesh.surface_add_vertex(m.position + rv * t)
 	if started:
 		_warn_mesh.surface_end()
+	for id in arena.ships:   # a Halberd winding up at us: nothing flies yet
+		var o = arena.ships[id]
+		if o.wind.size() > 4 and int(o.wind[4]) == mine.ship_id and o.team != mine.team and o.alive:
+			incoming.append([float(o.wind[0]), "halberd"])
+			shooters[id] = true
+			last_shooter = id
 	incoming.sort()
 
 
@@ -732,6 +738,9 @@ func incoming_text() -> String:
 		counts[e[1]] = counts.get(e[1], 0) + 1
 	var parts := []
 	for w in counts:
+		if str(w) == "halberd" and counts[w] == 1:
+			parts.append("Halberd")
+			continue
 		var nm := Clarity.part_name(str(w))
 		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
 			nm = nm.trim_suffix("s")

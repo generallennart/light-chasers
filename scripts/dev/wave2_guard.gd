@@ -31,6 +31,8 @@ func _ready() -> void:
 		await _frames(4)
 		if "ram" in foe.types:
 			bad = await _rammed(size)
+		elif "halberd" in foe.types:
+			bad = await _aimed(size)
 		elif "aperture" in me.types:
 			bad = await _array(size)
 		elif "charge" in me.types:
@@ -63,7 +65,12 @@ func _process(_d: float) -> void:
 
 ## Both ships stand still, the foe in front of the gun.
 func _hold() -> void:
-	foe.global_position = me.global_position - me.global_basis.z * 90.0
+	foe.global_position = me.global_position - me.global_basis.z * (200.0 if "halberd" in foe.types else 90.0)
+	if "halberd" in foe.types:
+		foe.look_at(me.global_position)
+		foe.target_id = me.ship_id
+		for g in ["gun1", "gun2", "gun3", "gun4"]:
+			foe.set("aim_" + g, (me.global_position - foe.global_position).normalized())
 	var to: Vector3 = (me.global_basis.inverse() * (foe.global_position - ctl._turret_pos(me, "gun1"))).normalized()
 	ctl._aim_yaw = atan2(-to.x, -to.z)
 	ctl._aim_pitch = asin(clampf(to.y, -1.0, 1.0))
@@ -163,6 +170,29 @@ func _halberd(size: Vector2i) -> String:
 	return ""
 
 
+## The pilot a Halberd winds up at reads it 3 s ahead: the INCOMING line, and
+## in the world a line from the gun and one where the cut will be.
+func _aimed(size: Vector2i) -> String:
+	var g: int = foe.types.find("halberd")
+	var line: Node = arena.find_child("WindLine", false, false)
+	foe._wind_t = {g: Defs.HALBERD_WIND}
+	await _frames(6)
+	for at in [2.4, 0.6]:
+		var t0 := Defs.game_time()
+		while float(foe.wind[0] if not foe.wind.is_empty() else 0.0) > at and Defs.game_time() - t0 < 4.0:
+			await get_tree().process_frame
+		await _frames(1)
+		if not ctl._incoming.text.begins_with("INCOMING  Halberd "):
+			return "%.1f s before the cut the pilot reads '%s' (wind %s)" % [at, ctl._incoming.text, foe.wind]
+		if line == null or line.drawn != 2:
+			return "no line from the Halberd to the spot it will cut"
+		_snap("aimed_%d" % roundi(at * 10.0), size)
+	await get_tree().create_timer(1.6).timeout
+	if ctl._incoming.text != "" or line.drawn != 0:
+		return "the cut is done, and the warning stays: '%s'" % ctl._incoming.text
+	return ""
+
+
 func _hack(size: Vector2i) -> String:
 	var g: int = me.types.find("probe")
 	for s in [me, foe]:
@@ -254,7 +284,7 @@ func _touch(size: Vector2i) -> String:
 	_snap("charge_foot", size)
 	var near := ShipSystems.charge_near(me, ctl._walk_pos)
 	if not _danger_said():
-		return "%.1f m from a held charge and no RUN" % near
+		return "%.1f m from a held charge and no warning" % near
 	var plate: Rect2 = ctl.walk_hud.run_drawn
 	if absf(plate.get_center().x - ctl.walk_hud.get_viewport_rect().size.x / 2.0) > 2.0 or plate.end.y > ctl.walk_hud.get_viewport_rect().size.y * 0.4:
 		return "RUN stands at %s, not where the eye is" % plate
@@ -302,7 +332,7 @@ func _touch(size: Vector2i) -> String:
 		return ""
 	_key(true)
 	foe.global_position = me.global_position - me.global_basis.z * 90.0
-	await get_tree().create_timer(2.6).timeout
+	await get_tree().create_timer(Defs.DETONATE_HOLD + 0.6).timeout
 	_key(false)
 	if ctl._detonates == 0:
 		return "K held to the end, and nothing blew"
