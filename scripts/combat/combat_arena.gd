@@ -4278,6 +4278,26 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	var ss := Respawn.station_state(self, own)
 	if ss.kind != "medbay" or ss.waiting != 1 or absf(ss.progress - 0.7) > 0.05 or absf(ss.left - 9.0) > 1.2:
 		fails.append("respawn: the station state art and clarity read is wrong: %s" % ss)
+	# Clarity: the far mark and the target window's words follow that state.
+	if StationMark.state(self, own) != "":
+		fails.append("station mark: a medbay ship got the clone-cockpit mark")
+	if StationMark.line(self, own, false) != "" or StationMark.line(self, own, true) != "MEDBAY · crew respawn here":
+		fails.append("station mark: the medbay line shows too early or not at all")
+	if StationMark.alpha(9.1 / StationMark.TANK_M) > 0.0 or StationMark.alpha(7.4 / StationMark.TANK_M) < 1.0:
+		fails.append("station mark: it does not hand over from the tank between 9 and 7.5 px")
+	var real_types = own.types.duplicate()
+	for i in stations:
+		own.types[i] = "hull"
+	if StationMark.state(self, own) != "forming" or StationMark.line(self, own, false) != "CLONE COCKPIT · someone is respawning":
+		fails.append("station mark: a clone cockpit forming someone reads '%s', '%s'" % [StationMark.state(self, own), StationMark.line(self, own, false)])
+	var hp_now: PackedFloat32Array = own.hp.duplicate()
+	for i in own.types.size():
+		if own.types[i] in Defs.BRAINS:
+			own.hp[i] = 0.0
+	if StationMark.state(self, own) != "broken" or StationMark.line(self, own, false) != "CLONE COCKPIT BROKEN · no respawn":
+		fails.append("station mark: a broken clone cockpit reads '%s', '%s'" % [StationMark.state(self, own), StationMark.line(self, own, false)])
+	own.hp = hp_now
+	own.types = real_types
 	# The medbay breaks: nobody comes, and the head starts over after repair.
 	for i in stations:
 		own.hp[i] = 0.0
