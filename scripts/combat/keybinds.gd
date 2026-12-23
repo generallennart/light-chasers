@@ -23,6 +23,7 @@ const ACTIONS := [
 	["jump", "Helm: tap = jump at a jump point, hold = emergency jump anywhere (again: cancel)", KEY_SPACE],
 	["peek_deck", "Hold: see the plan of the deck below (look before you climb)", KEY_G],
 	["peek_up", "Hold: see the plan of the deck above", KEY_H],
+	["race", "Crystal: close the room you stand in, nobody gets in for 8 s", KEY_X],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 ]
 

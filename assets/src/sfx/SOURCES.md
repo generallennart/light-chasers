@@ -165,6 +165,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
 | GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | hotel_door_metal_deadbolt_unlock_02.wav |
 | GDC 2017 | SoundBits - Electric Typewriters | Levers_Sliders_233.wav |
+| GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
+| GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
+| GDC 2020 | Matt Script - Electric Lawn Mower | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -208,6 +211,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [592572](https://freesound.org/s/592572/) | magnuswaker | Flame Burst | explosion |
 | [640204](https://freesound.org/s/640204/) | 7of9Designs | Heavy Metal Thud on Ground | metal |
 | [675760](https://freesound.org/s/675760/) | craigsmith | S16-18 Tesla coil sparking and humming.wav | electric |
+| [536509](https://freesound.org/s/536509/) | PostProdDog | Running mobile generator then throttle down | generator (hot wreck reactor hum) |
 | [335891](https://freesound.org/s/335891/) | Yoyodaman234 | Bamboo Creaking in Wind | wood creak |
 | [397620](https://freesound.org/s/397620/) | laft2k | Wood Creaking.wav | wood creak |
 | [234550](https://freesound.org/s/234550/) | Electroviolence | Bonfire 2 | fire |
@@ -255,3 +259,12 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [125300](https://freesound.org/s/125300/) | alienistcog | hostpital-automatic-bed.aif | waking at a medbay |
 | [80932](https://freesound.org/s/80932/) | nigelcoop | drain gurgle 1-1.wav | waking at a clone cockpit |
 | [834029](https://freesound.org/s/834029/) | IENBA | Footsteps On Metal | waking |
+| [189630](https://freesound.org/s/189630/) | elliott.klein | Spark | EMP, stun EMP and ion hits |
+| [327511](https://freesound.org/s/327511/) | DavidFrbr | Turning off a vacuum cleaner OWI.wav | EMP hit |
+| [484157](https://freesound.org/s/484157/) | TemperMode | fluorescent light flickering 1.wav | stun EMP hit |
+| [396470](https://freesound.org/s/396470/) | kev_durr | Electric Sparks.wav | ion hit |
+| [118198](https://freesound.org/s/118198/) | MegaPenguin13 | Bottle Smash.aif | fire bomb |
+| [483322](https://freesound.org/s/483322/) | craigsmith | R28-08-Torch or Molotov Cocktail.wav | fire bomb |
+| [455339](https://freesound.org/s/455339/) | The-Sacha-Rush | Electric Screwdriver Drilling Metal | breach bomb |
+| [162356](https://freesound.org/s/162356/) | donjmyers | book_heavy_noise.WAV | bomb ward |
+| [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | EMP launch |

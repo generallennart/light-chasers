@@ -3,12 +3,12 @@ extends Control
 ## a ring when a step takes time, a marker on the thing in the world (or an
 ## arrow at the screen edge), "why" cards, the chapter-done panel and the
 ## tutorial menu (F10). Colours from the clarity palette (deutan/protan safe):
-## sky blue = you/done, yellow = the thing to look at, white text.
+## sky blue = you/done, pale = the thing to look at, white text.
 
 const C_PANEL := Color(0.05, 0.07, 0.12, 0.88)
 const C_EDGE := Color("8ccbff")
 const C_DONE := Color("8ccbff")
-const C_LOOK := Color("f0e442")
+const C_LOOK := Clarity.ACT
 const C_DIM := Color(1, 1, 1, 0.62)
 const CARD_W := 680.0
 
@@ -504,7 +504,7 @@ func _draw_bar() -> void:
 	_bar.draw_rect(Rect2(0, 0, w * done, 4), C_EDGE)
 
 
-## A yellow ring + label on the thing to look at; off screen or behind you,
+## A pale ring + label on the thing to look at; off screen or behind you,
 ## an arrow at the edge pointing the way.
 ## The camera and screen rectangle of the main view (the split view's own-ship
 ## half while seated, the plain camera on foot).

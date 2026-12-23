@@ -41,6 +41,16 @@ const LONG_MULT := 110.0
 const LONG_REF := 130000.0          # m: systems bigger than this climb past LONG_MULT in proportion
 const LONG_DELAY := 4.0
 const LONG_RAMP := 6.0
+## Cruise floor (QA R18 item 4, vision 2026-12-23, provisional): big ships
+## are slow to turn and slow in a fight, not slow to travel. While cruising,
+## a ship whose own top speed is under CRUISE_REF_TOP cruises as if it had
+## that top. The floor eases in over CRUISE_FLOOR_RAMP s, so mass is still
+## felt at the start of a cruise. Bots cruise through the same call.
+## Guard: --travel-bench (worst offered preset <= 1.5x the Dart's time).
+const CRUISE_REF_TOP := 20.0        # m/s; the Dart's own top is ~25.7
+const CRUISE_FLOOR_RAMP := 6.0      # s of cruise before the full floor
+const CRUISE_FLOOR_MAX := 8.0       # never more than this times the own cruise
+static var cruise_floor_on := not "--no-cruise-floor" in OS.get_cmdline_user_args()   # dev: the old speeds, for comparison
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
 const WORM_TRANSIT := 6.5            # s: the transit (G v0.15, vision 5-8 s); the ship is moved halfway
 const PULSAR_PERIOD := 40.0         # seconds per sweep
@@ -590,6 +600,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var beam := PhenomenaArt.pulsar_beams(R, TAU * PULSAR_WARN / PULSAR_PERIOD)
 		root.add_child(beam)
 		_pulsar_nodes[s.id] = beam
+	# Beams that sweep name themselves (vision 23 Dec: what kills has a name).
+	if DisplayServer.get_name() != "headless":
+		if s.type == "pulsar":
+			_sweep_label(root, s, SweepWarn.PULSAR_LINE, 0, Color(0.85, 0.92, 1.0))
+		elif "jets" in SystemTypes.T[s.type].effects:
+			for k in 2:
+				_sweep_label(root, s, SweepWarn.JET_LINE, k, Color(1.0, 0.72, 0.5))
 	# Worlds: real surfaces (art), the gameplay kind picks the look.
 	for p in s.planets:
 		var to_star: Vector3 = -(p[0] as Vector3).normalized() if (p[0] as Vector3).length() > 1.0 else Vector3.UP
@@ -1281,14 +1298,17 @@ func cruise_mult(ship: Node) -> float:
 	var env := phenomena.thrust_mult(ship) if phenomena else 1.0
 	if not ship.get("cruise"):
 		ship.set_meta("pulse_t", 0.0)
+		ship.set_meta("floor_t", 0.0)
 		return env
 	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
 		ship.set_meta("pulse_t", 0.0)
+		ship.set_meta("floor_t", 0.0)
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
 		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
 			ship.set_meta("pulse_t", 0.0)
+			ship.set_meta("floor_t", 0.0)
 			return env
 	# Pulse: climbs in open space, held back in a mass shadow.
 	var pt: float = ship.get_meta("pulse_t", 0.0)
@@ -1340,7 +1360,22 @@ func cruise_mult(ship: Node) -> float:
 		m *= BeltField.RING_CRUISE * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
-	return m * env
+	return m * cruise_floor(ship, now - last) * env
+
+
+## The cruise floor's factor for this ship (1 for ships with an own top of
+## at least CRUISE_REF_TOP), eased in over CRUISE_FLOOR_RAMP s of cruise.
+func cruise_floor(ship: Node, dt := 0.0) -> float:
+	var own := float(ship.get("own_top")) if ship.get("own_top") != null else 0.0
+	if own <= 0.01 or not cruise_floor_on:
+		return 1.0
+	var full := clampf(CRUISE_REF_TOP / own, 1.0, CRUISE_FLOOR_MAX)
+	if full <= 1.0:
+		return 1.0
+	var ft: float = float(ship.get_meta("floor_t", 0.0)) + clampf(dt, 0.0, 0.1)
+	ship.set_meta("floor_t", ft)
+	var k := clampf(ft / CRUISE_FLOOR_RAMP, 0.0, 1.0)
+	return lerpf(1.0, full, k * k)
 
 
 ## System edge (vision 2026-12-17, provisional): space stays open, but past
@@ -1536,6 +1571,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
+	var old_xf: Transform3D = ship.global_transform
 	place(ship, to, arrive)
 	# Face inward from where place() really put the ship (system-local
 	# coordinates); a gate at the centre or a straight-up lane has no usable
@@ -1548,6 +1584,7 @@ func on_jump(ship: Node, to := -1) -> void:
 		ship.global_basis = Basis.looking_at(face.normalized(), up)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
+	_carry_along(ship, old_xf, from)   # crew on a spacewalk at the hull, as through a wormhole
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
 	_jump_flash.rpc(old_pos, arrive)
 	if arena.get("match_rules"):
@@ -2169,6 +2206,47 @@ const NAMESAKE := {"shattered": "belt"}
 
 ## A ring label (belt) hangs over the band where the view looks: the
 ## band point nearest a spot ahead of the camera, on an arc not a gap.
+func _sweep_label(root: Node3D, s: Dictionary, text: String, k: int, col: Color) -> void:
+	var l := PhenomenaArt.label(text, Vector3(0, 100, 0), col)
+	l.set_meta("sweep_k", k)
+	l.set_meta("sweep_s", s)
+	l.set_meta("label_first", true)   # a killer outranks every other hazard line
+	root.add_child(l)
+
+
+## A sweeping beam's label rides the beam, over its piece nearest the middle
+## of your view.
+func _place_sweep_label(l: Label3D, cam: Camera3D) -> void:
+	var s: Dictionary = l.get_meta("sweep_s")
+	var par: Node3D = l.get_parent() as Node3D
+	if par == null or phenomena == null:
+		return
+	var R: float = Gen.radius_of(s)
+	var fwd: Vector3 = -cam.global_basis.z
+	var best := INF
+	var on := Vector3.INF
+	for i in range(1, 46):
+		var fr := i / 50.0
+		var p: Vector3
+		if s.type == "pulsar":
+			var a := TAU * fmod(phenomena.clock() / PULSAR_PERIOD, 1.0)
+			p = Vector3(cos(a), 0, sin(a)) * R * fr
+		else:
+			p = PhenomenaArt.jet_dir_at(s, phenomena.clock(), fr, int(l.get_meta("sweep_k"))) * R * fr
+		var to: Vector3 = par.to_global(p) - cam.global_position
+		var cosv := to.normalized().dot(fwd)
+		var score := to.length() * (1.0 if cosv > 0.82 else 6.0)
+		if cosv > 0.6 and score < best:
+			best = score
+			on = p
+	if on == Vector3.INF:
+		# Not in view: behind the camera, where the pass below drops it.
+		l.position = par.to_local(cam.global_position + cam.global_basis.z * 100.0)
+		return
+	l.position = on + Vector3(0, best * 0.02, 0)
+	l.set_meta("body_local", on)
+
+
 func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 	var f: Dictionary = l.get_meta("ring_f")
 	var par: Node3D = l.get_parent() as Node3D
@@ -2296,7 +2374,7 @@ func _declutter_labels() -> void:
 		return
 	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
-	if cam == null or Clarity.map_open or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
+	if cam == null or Clarity.map_open or Clarity.modal_rect.size.x > 0.0 or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
 		if not _flat_labels.is_empty():
 			_flat_labels = []
 			if _flat_ctl:
@@ -2345,6 +2423,8 @@ func _declutter_labels() -> void:
 			l.remove_meta("declutter_hidden")
 		if l.has_meta("ring_f"):
 			_place_ring_label(l, cam)
+		elif l.has_meta("sweep_k"):
+			_place_sweep_label(l, cam)
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			# Behind you: hidden like the rest (it used to stay visible and
 			# showed up in the room view once you stood up, QA r15).
@@ -2591,7 +2671,6 @@ static func _touches_leaders(r: Rect2, lines: Array) -> bool:
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to
 ## the hull), or they were left 20+ km behind with no way back.
-const CARRY_RANGE := 600.0
 ## `from_sys`: the system the ship left (space-local: only suits there come
 ## along, and they take the ship's new system). -1 = any.
 func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
@@ -2603,9 +2682,9 @@ func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
 	for peer in evas:
 		var ev: Dictionary = evas[peer]
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
-		if p.distance_to(old_xf.origin) > CARRY_RANGE + s.radius:
-			continue
 		if from_sys >= 0 and int(ev.get("sys", -1)) >= 0 and int(ev.sys) != from_sys:
+			continue
+		if not Eva.comes_along(arena, s, old_xf, p, int(ev.get("team", -1)), int(ev.get("from", 0)), from_sys):
 			continue
 		ev.pos = rel_xf * p
 		if ev.has("sys"):

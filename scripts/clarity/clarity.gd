@@ -161,6 +161,14 @@ const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3
 ## Dec: gold was team yellow's glow and the health ramp's "damaged"; one
 ## meaning per colour). Same family as your own shots.
 const TARGET := Color("fffbe8")
+## Something for you to do now: the words and arrows over the rooms, the keys of
+## a changed row, the part of an enemy to hit. Never yellow: yellow is a team and
+## nothing else (vision, 23 Dec; tools/yellow_check.py).
+const ACT := Color("fffbe8")
+## Between white (a state) and orange (it kills you).
+const AMBER := Color("ff9a1f")
+## Half worn, between whole (blue) and nearly gone (vermillion).
+const WORN := Color("e6dcc4")
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
@@ -686,6 +694,13 @@ static func part_name(type: String) -> String:
 	return " ".join(out)
 
 
+## The colour of what is left, 0..1: blue, pale at half, vermillion near nothing.
+static func wear(f: float) -> Color:
+	if f < 0.5:
+		return Color("d55e00").lerp(WORN, clampf(f * 2.0, 0.0, 1.0))
+	return WORN.lerp(Color("8ccbff"), clampf(f * 2.0 - 1.0, 0.0, 1.0))
+
+
 ## Fighting strength under a ship's bracket (systems weigh more than hull):
 ## the clarity health ramp, a black edge, and 4 notches so "half gone" can be
 ## read without colour.
@@ -695,9 +710,7 @@ static func health_bar(ci: CanvasItem, c: Vector2, w: float, f: float) -> void:
 	w = minf(w, 120.0)
 	var r := Rect2(c - Vector2(w * 0.5, 0), Vector2(w, 5))
 	ci.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.8))
-	var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - f) * 2.0, 0, 1))
-	if f < 0.5:
-		col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - f) * 2.0, 0, 1))
+	var col := wear(f)
 	ci.draw_rect(Rect2(r.position, Vector2(w * clampf(f, 0.0, 1.0), 5)), col)
 	for k in range(1, 4):
 		var x := r.position.x + w * k / 4.0

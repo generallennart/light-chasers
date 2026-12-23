@@ -50,7 +50,7 @@ static func meshes(type: String) -> Dictionary:
 	var out := {}
 	for k in KEYS:
 		out[k] = null
-	var path := PART_DIR + type + ".glb"
+	var path: String = PART_DIR + str(Defs.MODULES.get(type, {}).get("model", type)) + ".glb"
 	if not ResourceLoader.exists(path) and PartShapes.shape_of(type) != "":
 		out.body = PartShapes.prism(PartShapes.shape_of(type))   # wedge / nose
 		_cache[type] = out
@@ -270,7 +270,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		sp.material_override = hull_paint(team)
 		root.add_child(sp)
 	var holder := Node3D.new()      # turns with the facing, never with aim
-	var nat := native(type)
+	var nat := native(str(Defs.MODULES.get(type, {}).get("model", type)))
 	var vertical := absf(facing.normalized().y) > 0.9
 	# Guns facing up sit flat with the barrel raised; facing down hang upside down.
 	var b := Basis.IDENTITY if vertical else facing_basis(facing)
@@ -390,6 +390,33 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 		part.barrel.visible = not wrecked
 
 
+## Switched off from outside (ion, EMP): lamps out and the trim near black.
+## The part keeps its shape and size, unlike a broken one.
+static func set_off(part: Dictionary, off: bool) -> void:
+	var metal = part.get("metal")
+	if metal:
+		if off and not metal.has_meta("on_mat"):
+			metal.set_meta("on_mat", metal.material_override)
+			metal.material_override = off_material()
+		elif not off and metal.has_meta("on_mat"):
+			metal.material_override = metal.get_meta("on_mat")
+			metal.remove_meta("on_mat")
+	if off:
+		for k in ["glow", "plume"]:
+			if part.get(k):
+				part[k].visible = false
+
+
+static var _off_mat: StandardMaterial3D
+static func off_material() -> StandardMaterial3D:
+	if _off_mat == null:
+		_off_mat = StandardMaterial3D.new()
+		_off_mat.vertex_color_use_as_albedo = true
+		_off_mat.albedo_color = Color(0.13, 0.14, 0.17)
+		_off_mat.roughness = 0.9
+	return _off_mat
+
+
 static var _wreck_mat: StandardMaterial3D
 static func wreck_material() -> StandardMaterial3D:
 	if _wreck_mat == null:
@@ -467,8 +494,8 @@ const AVATAR_SCALE := CrewArt.AVATAR_SCALE
 ## A crew member (1.8 m, origin at the body centre, faces -Z): work suit with
 ## team plates, wraparound visor, elbows and knees. Returns {root, upper,
 ## torso, arm_l/r, fore_l/r, leg_l/r, shin_l/r, hand_l, hand_r, carry}.
-static func avatar(team: int) -> Dictionary:
-	return CrewArt.avatar(team)
+static func avatar(team: int, race := "human") -> Dictionary:
+	return CrewArt.avatar(team, race)
 
 
 ## Walk / work cycle. mode "" | "carry" | "shoulder" | "plug" | "repair" | "extinguish" | "sit".

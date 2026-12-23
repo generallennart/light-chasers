@@ -14,17 +14,24 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
-        "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop"]
+        "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
+        "hulk_hum_loop",
+        "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap"]
 # Can happen together: their first 150 ms must differ (dB, over time and pitch).
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
             ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
             ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"), ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
-            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
+            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt"),
+            ("emp_launch", "missile_launch_s"), ("bomb_launch", "missile_launch_s"), ("emp_launch", "bomb_launch"), ("emp_hit", "ion_hit"),
+            ("emp_hit", "shield_down"), ("ion_hit", "hit_shield"), ("fire_hit", "breach_hit"), ("fire_hit", "hit_hull"), ("breach_hit", "hit_hull"),
+            ("ward_clap", "hit_shield"), ("ward_clap", "shot_intercept"), ("ward_clap", "hit_hull"), ("breach_hit", "pod_land")]
+# Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
+AFTER = [("emp_hit", "stun_hit")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap"]
 MIN_ABOARD = -19.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB
@@ -88,15 +95,16 @@ def level(name):
     return float(re.search(r'"%s": \[(-?[\d.]+)' % name, sfx).group(1))
 
 
-def opening(path):
-    """The first 150 ms as a small picture: 12 bands (200 Hz to 10 kHz) by
+def opening(path, t0=0.0, t1=0.15):
+    """From t0 to t1 (the first 150 ms) as a small picture: 12 bands (200 Hz to 10 kHz) by
     steps of 1024 samples, dB under the loudest spot, floor -40."""
     x, sr = load(path)
     n, bands = 1024, []
     x = list(x) + [0.0] * max(0, int(0.15 * sr) + n - len(x))   # a click can be shorter
     edge = [200.0 * 50.0 ** (i / 12.0) for i in range(13)]
     win = [0.5 - 0.5 * math.cos(2 * math.pi * i / n) for i in range(n)]
-    for s in range(0, int(0.15 * sr) - n, n // 2):
+    x = list(x) + [0.0] * max(0, int(t1 * sr) - len(x))
+    for s in range(int(t0 * sr), int(t1 * sr) - n, n // 2):
         f = fft([a * b for a, b in zip(x[s:s + n], win)])
         p = [abs(v) ** 2 for v in f[:n // 2]]
         for lo, hi in zip(edge, edge[1:]):
@@ -133,6 +141,10 @@ def main():
         oa, ob = (opening(os.path.join(root, n + ".wav")) for n in (a, b))
         d = math.sqrt(sum((u - v) ** 2 for u, v in zip(oa, ob)) / len(oa))
         check(d >= MIN_OPEN, "%s and %s open %.1f dB apart" % (a, b, d))
+    for a, b in AFTER:
+        oa, ob = (opening(os.path.join(root, n + ".wav"), 0.15, 0.5) for n in (a, b))
+        d = math.sqrt(sum((u - v) ** 2 for u, v in zip(oa, ob)) / len(oa))
+        check(d >= MIN_OPEN, "%s and %s go on %.1f dB apart (150 to 500 ms)" % (a, b, d))
     for name in ARRIVE:
         for near in sorted(glob.glob(os.path.join(root, name + ".wav")) + glob.glob(os.path.join(root, name + "~*.wav"))):
             suf = os.path.basename(near)[len(name):]

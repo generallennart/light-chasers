@@ -83,6 +83,30 @@ static func tile_of(local: Vector3) -> Vector3i:
 
 
 ## Where a standing body's centre is on tile t.
+## Every body walks as one shape (BODY_R), but a Rock is wider than that: how
+## far (x, z) to draw a figure off its spot so that its shoulders do not stand
+## through a wall or a shut door. girth = half its width and half its depth.
+static func stand_clear(s: Node, local: Vector3, yaw: float, girth: Vector2) -> Vector3:
+	var c := tile_of(local)
+	var mid := tile_center(c)
+	var out := Vector3.ZERO
+	for ax: int in [0, 2]:
+		var reach := absf(cos(yaw)) * girth.x + absf(sin(yaw)) * girth.y if ax == 0 else absf(sin(yaw)) * girth.x + absf(cos(yaw)) * girth.y
+		var room := {}
+		for way: int in [-1, 1]:
+			var n := c
+			n[ax] += way
+			if walkable(s, n) and connected(s, c, n) and not door_blocks(s, c, n):
+				continue
+			# The wall stands on the tile's edge.
+			room[way] = TILE * 0.5 - WALL_HALF_T - way * (local[ax] - mid[ax]) - reach
+		var push := 0.0
+		for way: int in room:
+			push -= way * maxf(0.0, -float(room[way]))
+		out[ax] = clampf(push, -0.3, 0.3)
+	return out
+
+
 static func tile_center(t: Vector3i) -> Vector3:
 	return Vector3(t.x * TILE, floor_y(t.y) + BODY_Y, t.z * TILE)
 
@@ -325,17 +349,21 @@ static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vec
 	for to in [from + step, from + Vector3(step.x, 0, 0), from + Vector3(0, 0, step.z)]:
 		if to.distance_squared_to(from) < 0.000001:
 			continue
-		if can_stand(s, to) and (friendly or not door_blocks(s, tile_of(from), tile_of(to))):
+		if can_stand(s, to) and _may(s, tile_of(from), tile_of(to), friendly):
 			return to
 	var funnel := _funnel(s, from, step)
-	if funnel != from and can_stand(s, funnel) and (friendly or not door_blocks(s, tile_of(from), tile_of(funnel))):
+	if funnel != from and can_stand(s, funnel) and _may(s, tile_of(from), tile_of(funnel), friendly):
 		return funnel
 	# Snagged on a machine corner: slide sideways toward the middle of the
 	# 1 m lane you are walking along.
 	var lane := _lane(from, step)
-	if lane != from and can_stand(s, lane) and (friendly or not door_blocks(s, tile_of(from), tile_of(lane))):
+	if lane != from and can_stand(s, lane) and _may(s, tile_of(from), tile_of(lane), friendly):
 		return lane
 	return from
+
+
+static func _may(s: Node, a: Vector3i, b: Vector3i, friendly: bool) -> bool:
+	return (friendly or not door_blocks(s, a, b)) and not RoomSeal.stops(s, a, b)
 
 
 static func _lane(from: Vector3, step: Vector3) -> Vector3:
@@ -379,7 +407,7 @@ static func _funnel(s: Node, from: Vector3, step: Vector3) -> Vector3:
 static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 	var t := tile_of(from)
 	var n := t + Vector3i(0, dir, 0)
-	if not walkable(s, n) or not connected(s, t, n):
+	if not walkable(s, n) or not connected(s, t, n) or RoomSeal.stops(s, t, n):
 		return from
 	var to := tile_center(n)
 	to.x = from.x
@@ -626,7 +654,7 @@ static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 ##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
 static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
 	var carrying: bool = c.get("carry", 0) > 0
-	var arms_full: bool = c.get("carry", 0) >= Defs.CARRY_LOADS
+	var arms_full: bool = c.get("carry", 0) >= Skill.arms(c)
 	var item: Dictionary = c.get("item", {})
 	var holding: String = item.get("kind", "")
 	if s.wreck >= 0.0:
@@ -636,6 +664,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var econ: Storage = Storage.current
 	var order := []
 	var broken_sink := -1
+	var bay := {}   # a drone bay that can only say why not
 	for i in s.cells.size():
 		if in_reach(s, local, i):
 			order.append([_reach_dist(s, local, i), i])
@@ -644,6 +673,13 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		var i: int = e[1]
 		var t: String = Defs.family(s.types[i])
 		var ok: bool = s.hp[i] > 0.0
+		if holding == "" and BayDrones.kind(s, i) != "":
+			var b := BayDrones.use(s, i, int(c.get("carry", 0)))
+			if b.get("do", "") != "":
+				return b
+			if bay.is_empty():
+				bay = b
+			continue
 		if carrying:
 			# Energy sinks: per-system batteries (weapons thread) answer
 			# cell_sink_wants(i); until then the shared gun / shield banks.
@@ -656,7 +692,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
 			# Arms not full: more batteries from the reactor (G answer 9).
 			if not arms_full and t == "reactor" and ok and (s.cell_source_ready(i) if s.has_method("cell_source_ready") else true):
-				return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Defs.CARRY_LOADS]}
+				return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Skill.arms(c)]}
 			continue
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
@@ -678,6 +714,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+	if not bay.is_empty():
+		return bay
 	if carrying and broken_sink >= 0:
 		# QA r4: a broken part takes no battery; say why instead of the
 		# generic "walk to ..." line.
@@ -780,10 +818,10 @@ static func module_label(type: String) -> String:
 		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
-		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
+		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
 		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
-		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY"}.get(type, type.to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------
@@ -1297,7 +1335,7 @@ const PLAN_COL := Color(0.86, 0.93, 1.0, 0.9)
 const PLAN_LINE := 0.14
 const PLAN_SHEET := Color(0.03, 0.06, 0.12, 0.62)
 const PLAN_FLOOR_DIM := 0.45
-const PLAN_LADDER_COL := Color(1.0, 0.95, 0.55)
+const PLAN_LADDER_COL := Clarity.ACT
 var _peek_deck := -999
 var _peek_dir := -1
 var _shown_to := 99
@@ -2382,7 +2420,7 @@ func _process(delta: float) -> void:
 				(kd.light as OmniLight3D).light_energy *= 1.0 - AIR_LAMP_DIM * adk
 				var km := kd.mat as StandardMaterial3D
 				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
-		var was_on: bool = m.get("on", true)
+		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2:
 			Sfx.play("power_off", (m.machine.root as Node3D).global_position)
@@ -2461,6 +2499,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	for p in crew:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
+			RoomArt.figure_race(fig, ship.team, str(crew[p].get("race", "human")))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
 		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")) and not m.seat in ship.drones_down and ship.wreck < 0.0:
 			who = "DRONE"

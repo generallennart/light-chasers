@@ -205,28 +205,15 @@ func _scrap_mid() -> Variant:
 	return (p as Vector3) * 0.5 + _wreck_at() * 0.5 if p != null else null
 
 
-## SCRAP picture: the suit at the lit wreck, with the game's own "hold E:
-## gather scrap (carrying ...)" line from the same still set above it.
+## SCRAP picture: the suit at the lit wreck, with the game's own "HOLD E
+## gather scrap (carrying ...)" key row from the same still set above it.
 func _scrap_box() -> Array:
 	# QA r18: suit and wreck both whole (the suit sat at the top edge).
 	var b := screen_box(_scrap_mid(), 460.0, 360.0, 0.0)
 	b["slide"] = true
-	for n in tut.get_tree().root.find_children("*", "Label", true, false):
-		var l := n as Label
-		if l.is_visible_in_tree() and l.text.contains("gather scrap"):
-			# QA r18: only the "hold E: gather scrap" line: the suit plate's
-			# first line wraps in a narrow strip ("any shot close by / kills").
-			var r: Rect2 = l.get_global_rect()
-			var lines := maxi(1, l.get_line_count())
-			var lh := r.size.y / float(lines)
-			var at := lines - 1
-			var txt := l.text.split("\n")
-			for k in txt.size():
-				if txt[k].contains("gather scrap"):
-					at = k
-			# A wrapped first line pushes the scrap line down: count from the end.
-			at = lines - (txt.size() - at)
-			var y0 := r.position.y + lh * at
-			b["above"] = [int(r.position.x - 6.0), int(y0 - 4.0), int(r.end.x + 6.0), int(y0 + lh + 4.0)]
+	for row in arena.controller.walk_hud.rows_drawn:
+		if str(row[0]).contains("gather scrap"):
+			var r: Rect2 = row[1]
+			b["above"] = [int(r.position.x), int(r.position.y), int(r.end.x), int(r.end.y)]
 			break
 	return [b]

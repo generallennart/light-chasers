@@ -1,0 +1,280 @@
+extends "res://scripts/dev/lock_shots.gd"
+## The ship bar tells which room boarders break into where shots fall and
+## who is good at what (specs/hud-doors-shots-hold-xp-plan.md, 1, 2 and 4). Needs a display (xvfb):
+##   --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard[=DIR]
+
+const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]
+const RAIDER := 88
+const DANA := 77
+
+var ctl: Node
+var bar: Control
+var _me: Node
+var _size: Vector2i
+var _key = null   # the door being broken
+var _hurt := 0.4
+var _spot: Vector3
+var _air := 100.0
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--room-guard="):
+			_dir = a.trim_prefix("--room-guard=")
+	_run.call_deferred()
+
+
+func _physics_process(_d: float) -> void:
+	if not is_instance_valid(_me):
+		return
+	_me.oxygen = _air
+	if arena.crew.has(RAIDER):
+		arena.avatar_pos[RAIDER] = [_me.ship_id, _spot, 0.0]
+	if _key != null:
+		arena._door_hurt[[_me.ship_id, _key]] = _hurt
+		arena._door_hit[[_me.ship_id, _key]] = arena._time
+		arena._show_door_work(_me, _key)
+
+
+func _snap(what: String) -> void:
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	if _dir != "":
+		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [_dir, what, _size.x])
+
+
+## A door and the two tiles it joins, [key, tile outside, tile behind]:
+## into a corridor, or into the room of family `fam`.
+func _find(fam: String) -> Array:
+	for k: Vector4i in ShipInterior.door_edges(_me):
+		if ShipInterior.is_hatch(k):
+			continue
+		var ts: Array = ShipInterior.door_tiles(k)
+		for flip in [0, 1]:
+			var on: Array = ShipInterior.tiles(_me).get(ts[1 - flip], [])
+			if not on.is_empty() and Defs.family(_me.types[on[0]]) == fam:
+				return [k, ts[flip], ts[1 - flip]]
+	return []
+
+
+func _row(key: String) -> Dictionary:
+	for g in bar._sys:
+		if g.key == key:
+			return g
+	return {}
+
+
+func _attack(d: Array) -> void:
+	arena._set_door(_me, d[0], ShipInterior.DOOR_CLOSED)
+	_me.locked_doors = {d[0]: true}
+	arena.crew[RAIDER] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_spot = ShipInterior.tile_center(d[1])
+	_hurt = 0.4
+	_key = d[0]
+
+
+func _run() -> void:
+	await _wait(2.5)
+	ctl = arena.controller
+	bar = ctl.ship_bar
+	_me = arena.ships[arena.crew[1].ship]
+	Net.players[RAIDER] = "Raider"
+	for id in arena.ships:
+		if arena.ships[id] != _me:
+			arena.ships[id].global_position += Vector3(0, 0, -900)
+		arena.ships[id].set_meta("tutorial_safe", true)
+	# Never more than three swells a second, never dark, never a jump.
+	var bad := ""
+	var tops := []
+	for i in 152:
+		var t := i * 0.05
+		if absf(RoomAlarm.loud(t + 0.05) - RoomAlarm.loud(t)) > 0.2:
+			bad = "the swell jumps at %.2f s" % t
+		if RoomAlarm.loud(t) > RoomAlarm.loud(t - 0.05) and RoomAlarm.loud(t) >= RoomAlarm.loud(t + 0.05):
+			tops.append(t)
+	for i in range(1, tops.size()):
+		if tops[i] - tops[i - 1] < 0.34:
+			bad = "two swells within %.2f s" % (tops[i] - tops[i - 1])
+	for size: Vector2i in SIZES:
+		if bad != "":
+			break
+		_size = size
+		get_window().size = size
+		await _wait(0.3)
+		bad = await _doors()
+		if bad == "":
+			bad = await _shots()
+		if bad == "":
+			bad = await _skills()
+	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
+	get_tree().quit(0 if bad == "" else 1)
+
+
+func _doors() -> String:
+	for fam in ["medbay", "hull"]:
+		var d := _find(fam)
+		if d.is_empty():
+			return "no door into a %s" % fam
+		# Its row before, so nothing is told too early.
+		if _row(fam).get("word", "") != "":
+			return "the %s row says '%s' before anything happens" % [fam, _row(fam).word]
+		_attack(d)
+		await _wait(0.4)
+		var g := _row(fam)
+		if g.get("word", "") != "DOOR" or not g.has("door") or g.door.k != d[0] or g.door.tile != d[2]:
+			return "a door into the %s is being broken, its row is %s" % [fam, g]
+		if g.door.secs != RoomAlarm.secs(_me, d[0]) or absi(g.door.secs - 6) > 1:
+			return "4 of 10 s are gone, the row says %d s" % g.door.secs
+		var hurt: Array = bar._sys.filter(func(o): return o.has("door"))
+		if hurt.size() != 1:
+			return "one door is attacked, %d rows say so" % hurt.size()
+		await _snap("door_" + fam)
+		# Nobody has eyes on the raider: aboard, and no more than that. (The
+		# pilot sits two rooms away; then the control room's cameras.)
+		var chip: Array = bar._crew.filter(func(e): return e.foe)
+		if chip.size() != 1 or chip[0].where != "" or chip[0].tile != null:
+			return "an unseen boarder's chip reads %s" % [chip]
+		arena.crew[1].seat = "control"
+		await _wait(0.3)
+		chip = bar._crew.filter(func(e): return e.foe)
+		arena.crew[1].seat = "helm"
+		if chip[0].where == "" or chip[0].tile == null:
+			return "the cameras see the boarder, the chip says %s" % [chip]
+		await _wait(2.2)
+		# A fire in the same room: the door keeps the line.
+		_me.fires[d[2]] = 1.0
+		await _wait(0.3)
+		if _row(fam).word != "DOOR":
+			return "a fire took the line from the door (%s)" % _row(fam).word
+		_me.fires = {}
+		# They let go: the row is itself again.
+		_key = null
+		await _wait(0.9)
+		if not _row(fam).is_empty() and _row(fam).word != "":
+			return "nobody is at the door, and the row says '%s'" % _row(fam).word
+		# Broken: said, still, and over after 4 s.
+		_key = d[0]
+		await _wait(0.4)
+		_key = null
+		arena._door_hurt.clear()
+		arena._door_hit.clear()
+		arena._set_door(_me, d[0], ShipInterior.DOOR_BROKEN)
+		_me.door_work = {}
+		await _wait(0.4)
+		if _row(fam).get("word", "") != "DOOR BROKEN":
+			return "the door is through, the %s row says '%s'" % [fam, _row(fam).get("word", "")]
+		await _snap("door_broken_" + fam)
+		if _size == SIZES[0]:
+			await _wait(RoomAlarm.BROKEN_SAYS)
+			if _row(fam).get("word", "") != "":
+				return "DOOR BROKEN stays"
+		bar._doors.clear()
+		arena._set_door(_me, d[0], ShipInterior.DOOR_CLOSED)
+		_me.locked_doors = {}
+	arena.crew.erase(RAIDER)
+	arena.avatar_pos.erase(RAIDER)
+	return ""
+
+
+func _tab(down: bool) -> void:
+	super(down)
+	await _wait(0.5)
+
+
+## Signs of experience (part 4 of the plan): the best skill, from level 2.
+func _skills() -> String:
+	var me: Dictionary = arena.crew[1]
+	me.skill = {"fix": [1, 0.0], "fight": [1, 0.0], "carry": [1, 0.0]}
+	Net.players[DANA] = "Dana the long-named"
+	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {},
+		"skill": {"fix": [1, 50.0], "fight": [3, 0.0], "carry": [2, 0.0]}}
+	await _wait(0.4)
+	if bar.skills_drawn.has(1) or bar.skills_drawn.get(DANA) != [["fight", 3]]:
+		return "at 1,1,1 and 1,3,2 the chips show %s" % bar.skills_drawn
+	arena.crew[DANA].skill.carry = [3, 0.0]
+	await _wait(0.3)
+	if bar.skills_drawn.get(DANA) != [["fight", 3]]:
+		return "an equal level swapped the sign (%s)" % bar.skills_drawn
+	# I get better on foot, with a fire aboard: said once it is out.
+	var spot := Vector3i((_me.cell_pos(_me.types.find("reactor")) / _me.CELL).round()) if "reactor" in _me.types else ShipInterior.seat_tile(_me, "helm")
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, spot)))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.2)
+	_me.fires[spot] = 1.0
+	me = arena.crew[1]
+	me.skill.fix = [1, 199.0]
+	Skill.earn(arena, 1, "fix", 1.0)
+	await _wait(0.2)
+	if SkillSigns.line(me) != "" and not _me.fires.is_empty():
+		return "praise during a fire"
+	_me.fires = {}
+	await _wait(0.6)
+	if SkillSigns.line(me) != "FIX 2: you mend 50% faster":
+		return "a new level is not said ('%s')" % SkillSigns.line(me)
+	await _snap("skill_up")
+	if bar.skills_drawn.get(1) != [["fix", 2]] or not SkillSigns.fresh("fix"):
+		return "my new level is not on my chip (%s)" % bar.skills_drawn
+	await _tab(true)
+	await _snap("skill_tab")
+	var all: Array = bar.skills_drawn.get(DANA, [])
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the"):
+		return "Tab cuts a name to '%s'" % bar.names_drawn.get(DANA, "")
+	await _tab(false)
+	if all != [["fix", 1], ["fight", 3], ["carry", 3]]:
+		return "Tab shows %s" % [all]
+	if _size == SIZES[0]:
+		await _wait(SkillSigns.SAID)
+		if SkillSigns.line(me) != "":
+			return "the line stays"
+	arena.crew.erase(DANA)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.6)
+	return ""
+
+
+func _shots() -> String:
+	var med := _find("medbay")
+	var hall := _find("hull")
+	for d in [med, hall]:
+		var a: Vector3 = ShipInterior.tile_center(d[2])
+		arena._hand_shot_fx(_me.ship_id, a, a + Vector3(1, 0, 0), 1)
+	_air = 45.0   # the longest line over the rows
+	await _wait(0.3)
+	if not _row("medbay").has("shot") or _row("medbay").word != "":
+		return "a shot in the medbay, its row is %s" % _row("medbay")
+	if not bar._loose_shot.begins_with("CORRIDOR") or bar._sys.any(func(g): return g.key == "hull"):
+		return "a shot in the corridor: the line says '%s', rows %s" % [bar._loose_shot, bar._sys.map(func(g): return g.key)]
+	await _snap("shots")
+	if bar.head_rects.size() < 3:
+		return "the line over the rows has %d parts" % bar.head_rects.size()
+	for i in bar.head_rects.size():
+		for j in i:
+			if (bar.head_rects[i] as Rect2).intersects(bar.head_rects[j]):
+				return "words over the rows overlap: %s" % [bar.head_rects]
+		if (bar.head_rects[i] as Rect2).end.x > bar._base.x:
+			return "words over the rows leave the bar"
+	_air = 100.0
+	# A Crystal's wall: the row says the seconds of its doors, calmly.
+	var part: int = ShipInterior.tiles(_me)[med[2]][0]
+	RoomSeal.start(_me, part)
+	await _wait(0.4)
+	var w := _row("medbay")
+	if w.word != "CRYSTAL WALL" or w.wall != ceili(_me.seal_left[part]) or int(w.state) > 1:
+		return "a closed medbay's row is %s" % w
+	await _snap("crystal")
+	_me.fires[med[2]] = 1.0
+	await _wait(0.3)
+	if _row("medbay").word != "FIRE":
+		return "the wall hides a fire (%s)" % _row("medbay").word
+	_me.fires = {}
+	_me.seal_left[part] = 0.01
+	await _wait(0.4)
+	if _row("medbay").word != "" or not _me.seal_left.is_empty():
+		return "the wall is gone, its row says '%s'" % _row("medbay").word
+	if _size == SIZES[0]:
+		await _wait(RoomAlarm.SHOT_SHOWS)
+		if _row("medbay").has("shot") or bar._loose_shot != "":
+			return "the shot's mark stays"
+	arena.room_shots.clear()
+	return ""

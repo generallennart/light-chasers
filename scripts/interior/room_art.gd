@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "drones": "drones", "drones_watch": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -846,6 +846,7 @@ const ROOM_KIT := {
 	"collector": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
+	"drones_watch": [Color(1.0, 0.5, 0.32), "cabinet", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -1219,11 +1220,32 @@ static func breach(size_m: float) -> Node3D:
 
 ## A crew member: the art thread's spacer (Art.avatar, 1.8 m, faces -Z,
 ## origin at the body centre as the walking code stores it).
-static func crew_figure(team: int) -> Node3D:
-	var av: Dictionary = Art.avatar(team)
+## race: a key of Skill.RACES.
+static func crew_figure(team: int, race := "human") -> Node3D:
+	var av: Dictionary = Art.avatar(team, race)
 	var root: Node3D = av.root
 	root.set_meta("av", av)
+	root.set_meta("race", race)
 	return root
+
+
+## The figure becomes somebody of another race; the node, its place and what
+## else hangs on it (a name tag) stay.
+static func figure_race(fig: Node3D, team: int, race: String) -> void:
+	if fig.get_meta("race", "human") == race:
+		return
+	var now := crew_figure(team, race)
+	var old: Dictionary = fig.get_meta("av", {})
+	for k in ["upper", "leg_l", "leg_r"]:
+		(old[k] as Node3D).free()
+	for ch in now.get_children():
+		now.remove_child(ch)
+		fig.add_child(ch)
+	var av: Dictionary = now.get_meta("av")
+	av.root = fig
+	fig.set_meta("av", av)
+	fig.set_meta("race", race)
+	now.free()
 
 
 ## An NPC crew drone (not a person; art DroneArt): same origin and facing
@@ -1332,6 +1354,7 @@ static func _sit_work(fig: Node3D, av: Dictionary, t: float, since_hit: float) -
 			n.rotation.x = k2[1]
 			if k2[0].begins_with("arm"):
 				n.rotation.z = k2[2]
+	CrewArt.fit_race(av)
 
 
 ## Hands-on work while R is held (rooms-alive r2, vision: "put the reach
@@ -1369,6 +1392,7 @@ static func _stand_work(fig: Node3D, av: Dictionary, pose: String, t: float) -> 
 			Art.avatar_pose(av, t * 9.0, 0.0, "extinguish")
 			up.rotation.y = 0.28 * sin(t * 1.5 + o)
 			up.rotation.x = -0.12
+	CrewArt.fit_race(av)
 
 
 static func _arm(av: Dictionary, side: String, ax: float, fore: float, z: float) -> void:

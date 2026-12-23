@@ -37,10 +37,9 @@ const BOT_HAUL_TIME := 9.0
 ## a frigate with one friend at the helm ran dry in 90 s and stalled). One
 ## delivery per bot every so many seconds; a player walking a battery over
 ## takes about 6 s and carries several loads, so carrying stays worth it.
-## With the hold empty they still find BOT_SCRAPED rounds per trip, as the
-## crew of a ship without players does (their rounds were never counted).
+## An empty hold gives them nothing, as it gives a player nothing (vision 23
+## Dec): they then bring batteries only.
 const BOT_HELP_TIME := 14.0
-const BOT_SCRAPED := {"shell": 2, "rocket": 1}
 const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 ## Reactors and cores make BATTERIES (Defs "power_out" per second) and hold
 ## "power_store" of them ready; crew carry one at a time; one battery fills
@@ -76,6 +75,17 @@ static func ammo_kind(type: String) -> String:
 		return "shell"
 	if f == "rocket" and kind(type) == "ammo":
 		return "rocket"
+	return ""
+
+
+## What part type is out of when its store is empty, as the bars say it after
+## NO and LOW: "battery", "missiles", "bombs", "shells"; "" = needs no store.
+static func store_word(type: String) -> String:
+	match kind(type):
+		"energy": return "battery"
+		"ammo":
+			var f := Defs.family(type)
+			return "bombs" if f in ["firebomb", "breachbomb"] else ("missiles" if ammo_kind(type) == "rocket" else "shells")
 	return ""
 
 
@@ -220,7 +230,7 @@ static func cost(s: Node, i: int) -> float:
 static func use(s: Node, i: int) -> void:
 	var src := source_of(s, i)
 	if src >= 0 and s.store_max[src] > 0.0:
-		s.store[src] = maxf(0.0, s.store[src] - cost(s, i))
+		s.store[src] = maxf(0.0, s.store[src] - cost(s, i) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0))
 
 
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every
@@ -237,7 +247,7 @@ static func thrust_drain(s: Node, usage: float, delta: float) -> void:
 		usage *= TRAVEL_DRAIN_SHARE
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
-			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta)
+			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta * float(s.thrift.get(i, 1.0)))
 
 
 const TRAVEL_RANGE := 1500.0
@@ -272,7 +282,7 @@ static func has_charge(s: Node, i: int) -> bool:
 static func shield_draw(s: Node, i: int, want_hp: float) -> float:
 	if s.store_max[i] <= 0.0:
 		return want_hp
-	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0)
+	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0) / float(s.thrift.get(i, 1.0))
 	var can: float = s.store[i] * per
 	var got := minf(want_hp, can)
 	s.store[i] = maxf(0.0, s.store[i] - got / per)
@@ -356,10 +366,10 @@ static func bot_hands(s: Node, arena: Node) -> int:
 
 static func _bot_help(s: Node, delta: float, arena: Node) -> void:
 	var t: float = float(s.get_meta("bot_haul_t", 0.0)) + delta * bot_hands(s, arena)
-	if t < BOT_HELP_TIME:
+	if t < BOT_HELP_TIME or "--no-bot-help" in OS.get_cmdline_user_args():
 		s.set_meta("bot_haul_t", t)
 		return
-	var i := _emptiest(s)
+	var i := _emptiest(s, true)
 	if i < 0:
 		return   # nothing to fetch now: the next gap is filled at once
 	s.set_meta("bot_haul_t", 0.0)
@@ -370,18 +380,22 @@ static func _bot_help(s: Node, delta: float, arena: Node) -> void:
 	var k: String = ammo_kind(s.types[i])
 	var st := storage()
 	var got := 0 if st == null else int(st.take(s, k, mini(int(HAND_ROUNDS.get(k, 1)), ammo_room(s, i))))
-	s.store[i] += maxi(got, mini(int(BOT_SCRAPED.get(k, 1)), ammo_room(s, i)))
+	s.store[i] += got
 
 
 ## The working battery or magazine with the smallest share left (-1 = none to
-## fill); batteries only while a reactor has one ready.
-static func _emptiest(s: Node) -> int:
+## fill); batteries only while a reactor has one ready, and with `from_hold`
+## a magazine only while the hold has a round for it.
+static func _emptiest(s: Node, from_hold := false) -> int:
+	var st := storage() if from_hold else null
 	var best := -1
 	var best_f := 0.999
 	for i in s.types.size():
 		if s.store_max[i] <= 0.0 or s.hp[i] <= 0.0:
 			continue
 		if kind(s.types[i]) == "energy" and s.reactor_store < 1.0:
+			continue
+		if st != null and kind(s.types[i]) != "energy" and st.count(s, ammo_kind(s.types[i])) <= 0:
 			continue
 		var f: float = s.store[i] / s.store_max[i]
 		if f < best_f:

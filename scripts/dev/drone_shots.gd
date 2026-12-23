@@ -1,0 +1,140 @@
+extends Node
+## Dev: stills of the drones out of a bay, from the real rules. Two storage
+## rooms of the own ship become bays (no preset has one yet).
+##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --drone-shots=DIR
+
+var arena: Node
+var _dir := ""
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--drone-shots="):
+			_dir = a.trim_prefix("--drone-shots=")
+	DirAccess.make_dir_recursive_absolute(_dir)
+	_go.call_deferred()
+
+
+## Turns blocks of 2 x 2 storage cells into these parts, in memory only.
+static func swap_bays(design: String, parts: Array) -> void:
+	var d := DesignLib.get_design(design)
+	var left := parts.duplicate()
+	var hold := {}
+	for c in d.cells:
+		if c[0] == "cargo":
+			hold[Vector3i(c[1], c[2], c[3])] = c
+	for at: Vector3i in hold.keys():
+		var four := [at, at + Vector3i(1, 0, 0), at + Vector3i(0, 0, 1), at + Vector3i(1, 0, 1)]
+		if left.is_empty() or not four.all(func(p): return hold.has(p)):
+			continue
+		for p in four.slice(1):
+			d.cells.erase(hold[p])
+			hold.erase(p)
+		hold[at][0] = left.pop_front()
+		hold[at][4] = ""
+		hold.erase(at)
+	print("[drone] bays not placed: ", left)
+	DesignLib._saved[design] = d
+
+
+func _wait(s: float) -> void:
+	await get_tree().create_timer(s, true, true).timeout
+
+
+func _still(n: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_dir, n])
+	print("[drone] " + n)
+
+
+func _stand(s: Node, at: Vector3, look: Vector3) -> void:
+	arena._put_on_foot(1, s.ship_id, at)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.4)
+	var d := look - at
+	arena.controller._walk_yaw = atan2(-d.x, -d.z)
+
+
+## The spot `far` metres of way from `to`, on the way to `from`.
+func _on_way(s: Node, to: Vector3, from: Vector3, far: float) -> Vector3:
+	var w = BayDrones.way(s, to, func(p, _t): return p.distance_to(from) < 0.8)
+	return BayDrones._pos(w[mini(w.size() - 1, int(far / FloorPlan.SPOT))]) if w != null and not w.is_empty() else from
+
+
+func _go() -> void:
+	while not arena.crew.has(1) or arena.ships.size() < 2:
+		await _wait(0.2)
+	await _wait(5.0)
+	var s: Node = arena.ships[arena.crew[1].ship]
+	arena.crew[9600] = {"team": s.team, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[9600] = "Anna"
+	arena.crew[9602] = {"team": s.team, "ship": s.ship_id, "seat": "control", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[9602] = "Ben"
+	await _wait(1.0)
+	var mend: int = s.types.find("drones")
+	var watch: int = s.types.find("drones_watch")
+	print("[drone] bays ", mend, " ", watch, " powered ", s.is_online(mend), s.is_online(watch))
+	var helm := ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm"))
+	var bay := ShipInterior.open_spot(s, ShipInterior.nearest_walkable(s, s.cells[mend]), ShipInterior.tile_center(s.cells[mend]))
+	await _stand(s, bay, ShipInterior.tile_center(s.cells[mend]) + Vector3(0, 0, -2))
+	await _wait(2.0)
+	await _still("bay_empty_hands")
+	arena.crew[1].carry = 1
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	await _still("bay_battery")
+	arena.crew[1].carry = 0
+	BayDrones.start(arena, s, mend)
+	helm = ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[s.types.find("reactor")]))
+	var fire := ShipInterior.tile_of(helm)
+	s.fires = {fire: 1.0}
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.6)
+	await _still("bay_started")
+	var pt := _on_way(s, helm, bay, 5.0)
+	await _stand(s, pt, helm)
+	for k in 200:
+		if s.house_drones.has(mend) and s.house_drones[mend].job == "fire":
+			break
+		if k == 20:
+			await _still("walking")
+		await _wait(0.1)
+	await _stand(s, _on_way(s, s.house_drones[mend].at, bay, 1.5), s.house_drones[mend].at)
+	await _wait(1.0)
+	await _still("fire")
+	print("[drone] fire left ", s.fires)
+	s.fires = {}
+	# A boarder, seen by the watch drone.
+	arena.crew[9601] = {"team": s.team + 1, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[9601] = [s.ship_id, helm, 0.0, ""]
+	BayDrones.start(arena, s, watch)
+	for k in 200:
+		if s.house_drones[watch].job == "shoot":
+			break
+		await _wait(0.1)
+	var at: Vector3 = s.house_drones[watch].at
+	await _stand(s, _on_way(s, at, bay, 2.0), at)
+	await _wait(1.2)
+	await _still("watch_ours")
+	# The same drone from the boarder's side.
+	arena.crew.erase(9601)
+	arena.avatar_pos.erase(9601)
+	var c: Dictionary = arena.crew[1]
+	var team: int = c.team
+	c.team = team + 1
+	c.hp = 100.0
+	await _stand(s, ShipInterior.tile_center(fire), s.house_drones[watch].at)
+	s.house_drones[watch].hp = 40.0
+	for k in 60:
+		await _wait(0.1)
+		c.hp = 100.0
+		var d: Vector3 = s.house_drones[watch].at - arena.avatar_pos[1][1]
+		arena.controller._walk_yaw = atan2(-d.x, -d.z)
+	await _still("watch_theirs")
+	for k in 3:
+		arena._time += 5.0
+		arena.shoot_bay_drone(s.ship_id, watch)
+	await _wait(0.15)
+	await _still("watch_shot")
+	print("[drone] watch left: ", s.house_drones.has(watch))
+	get_tree().quit()
