@@ -23,13 +23,20 @@ const VAULT_ARMOR := true
 ## Provisional, tuned with --vault-bench toward a 3k raid in 3-4 min.
 const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min of siege (was ~6 at 1.0); 2 Darts hold
 
+## Multiplier on everything else (vault, reactor, command rooms, guns, shield
+## generators): lobby "outpost_systems". Vision 23 Dec: one Vanguard needs
+## 3-4 min to an undefended vault and leaves clearly hurt (--vault-human).
+const SYSTEMS_HP := 1.0
+
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser", "D": "pd", "B": "clone", "M": "medbay",
+	"L": "laser_m", "C": "cannon_m", "D": "pd", "B": "clone", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
+## The two big guns on the roof: seat and side ("Cf", "Cb").
+const GUN_SIDES := {"f": ["gun1", "front"], "b": ["gun2", "back"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -48,14 +55,14 @@ const LAYERS := {
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
+		". . . . . Cf. . . . . . . . ",
 		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . G G . G G . G G . . . . ",
+		". . G G . . . . G G . G G . ",
 		". . . . . . Sf. . . . . . . ",
 		". . G G . . . . . G G . . . ",
 		". Sl. . . . . . . . . . Sr. ",
 		". . G G . . . . . G G . . . ",
-		". . . . . . Sb. . . . . . . ",
+		". . . . . . Sb. Cb. . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
@@ -84,7 +91,10 @@ static func design() -> Dictionary:
 					part = "hull"   # economy part not on this branch yet
 				var seat := ""
 				var facing := ""
-				if part in ["laser", "cannon", "rocket"]:
+				if code[0] == "C":
+					seat = GUN_SIDES[code[1]][0]
+					facing = GUN_SIDES[code[1]][1]
+				elif Defs.family(part) in ["laser", "cannon", "rocket"]:
 					seat = SEATS.get(code[1], "gun1")
 				elif part == "shield":
 					facing = FACINGS.get(code[1], "")
@@ -96,7 +106,7 @@ static func design() -> Dictionary:
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
-	return {"name": NAME, "structure_hp": sh, "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per

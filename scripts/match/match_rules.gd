@@ -1276,6 +1276,13 @@ func _shields_hit(b: Node) -> bool:
 	return false
 
 
+func _vault_secs() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-secs="):
+			return float(a.trim_prefix("--vault-secs="))
+	return 1200.0
+
+
 func _bench_dist() -> float:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-dist="):
@@ -1312,6 +1319,16 @@ func run_vault_bench(spec: String) -> void:
 	await get_tree().physics_frame
 	for id in ids:
 		_bot_state[id] = {"goal": "raid", "dest": op, "base": b0.ship_id, "sys": galaxy.ship_system(b0), "at": 1e9}
+	if "--vault-parts" in OS.get_cmdline_user_args():
+		var by := {}
+		for i in b0.types.size():
+			var k: String = b0.types[i]
+			if not by.has(k):
+				by[k] = []
+			by[k].append("%s %d%s" % [str(b0.cells[i]), int(b0.max_hp[i]), "" if b0.hp[i] > 0.0 else " DEAD"])
+		for k in by:
+			print("PARTS %s x%d: %s" % [k, by[k].size(), "; ".join(by[k].slice(0, 12))])
+		print("PARTS total %d, radius %.0f, cells %d" % [b0.types.size(), b0.radius, b0.total_cells])
 	# --vault-human: one player at the first raider's helm (flown by the bot
 	# pilot's stick), bots in its other seats, so only the bots haul.
 	var human = arena.ships.get(ids[0]) if "--vault-human" in OS.get_cmdline_user_args() else null
@@ -1326,7 +1343,7 @@ func run_vault_bench(spec: String) -> void:
 	var vault_at := -1.0
 	var base_at := -1.0
 	var first_loss := -1.0
-	while clock - t0 < (1200.0 if full else 600.0):
+	while clock - t0 < (float(_vault_secs()) if full else 600.0):
 		for fr in Engine.physics_ticks_per_second / 2:
 			await get_tree().physics_frame
 			if human and is_instance_valid(human) and human.alive:
@@ -1343,7 +1360,7 @@ func run_vault_bench(spec: String) -> void:
 			for k in b0.types.size():
 				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
 					bg.append("%s %.1f" % [b0.types[k], b0.store[k]])
-			print("VAULT   ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base hits on us shield/hull %d" % [sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), arena.sim_shield_hits])
+			print("VAULT   reactor %d command %d power %s; ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base hits on us shield/hull %d" % [b0.count_alive("reactor"), b0.count_brains(), str(b0.has_power()), sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), arena.sim_shield_hits])
 			var dry := []
 			for k in human.types.size():
 				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
