@@ -1197,7 +1197,7 @@ func _two_even(t: String, w: float, size: int) -> String:
 	for k in range(1, words.size()):
 		var a := " ".join(words.slice(0, k))
 		if width.call(a) >= all * 0.5:
-			return a + "\n" + " ".join(words.slice(k)) if width.call(a) <= w else t
+			return a.strip_edges() + "\n" + " ".join(words.slice(k)).strip_edges() if width.call(a) <= w else t
 	return t
 
 
