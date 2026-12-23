@@ -18,6 +18,7 @@ func _init() -> void:
 	var cover_stats := {}
 	var cool_count := {}
 	var home_ratio: Array = []
+	var home_turns: Array = []
 	var disc_arr: Array = []   # disc systems: arrival distance outside the rock ring (m)
 	var belts_n := [0, 0]   # standing belts, rock fields
 	var n_seeds := int(OS.get_environment("GEN_SEEDS")) if OS.has_environment("GEN_SEEDS") else 200
@@ -46,6 +47,11 @@ func _init() -> void:
 				var lof := float(hs.get("_home_lo", 0.0))   # each home's own real hazard (vision: no measure closes a gap the pilot sees open)
 				var g0: Vector3 = hs.jumps[hs.links[0]]
 				var op: Vector3 = hs.outposts[hs.homes[0]] if hs.has("outposts") and hs.outposts.has(hs.homes[0]) else Vector3.ZERO
+				# Vision: the first trip home to gate is easy to follow (about 5 turns).
+				var hw := Gen.clear_way(hs, op, hs.jumps[hs.links[0]])
+				home_turns.append(hw.size() - 1)
+				if hw.is_empty() or hw.size() - 1 > 7:
+					print("FAIL seed %d %s the way to the home gate has %d turns (vision: about 5; -1 = no way)" % [seed, hs.name, hw.size() - 1]); fails += 1
 				# Measure in the aligned frame (the grid walk is axis-aligned).
 				var un := Basis(Vector3.UP, float(hs.get("_turn", 0.0))).inverse()
 				var al: Dictionary = hs.duplicate()
@@ -372,6 +378,9 @@ func _init() -> void:
 		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
 	for k in sizes:
 		print("SIZE %-14s %s" % [k, sizes[k]])
+	if not home_turns.is_empty():
+		home_turns.sort()
+		print("HOMES turns to the first gate: median %d, most %d, over 5: %d of %d" % [home_turns[home_turns.size() / 2], home_turns[-1], home_turns.filter(func(t): return t > 5).size(), home_turns.size()])
 	if not home_ratio.is_empty():
 		home_ratio.sort()
 		print("HOMES %d galaxies, extra route the region costs, spread between homes (system radii): median %.3f, worst %.3f" % [home_ratio.size(), home_ratio[home_ratio.size() / 2], home_ratio[-1]])

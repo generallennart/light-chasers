@@ -238,7 +238,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				for to in s.links:
 					if s.jumps.has(to):
 						gs.append(un * (s.jumps[to] as Vector3) / radius_of(s))
-				home_sets.append({"name": str(s.name), "gates": gs, "io": inner_orbit(s) / radius_of(s), "lo": float(s._home_lo), "R": radius_of(s)})
+				home_sets.append({"name": str(s.name), "gates": gs, "io": inner_orbit(s) / radius_of(s), "lo": float(s._home_lo), "R": radius_of(s), "turn": HOME_GATE_ANGLE - atan2(g0.z, g0.x)})
 	for s in g.systems:
 		if not s.homes.is_empty():
 			s["_home_rmin"] = rmin
@@ -1203,7 +1203,10 @@ const FILL_CLOUD := 0.6    # fill cloud radius, system radii (big and few: overl
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
 const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
-const HOME_DETOUR_MIN := 0.2   # system radii: a home region always costs the approach at least this
+const HOME_DETOUR_MIN := 0.4   # system radii: a home region always costs the approach at least this
+const HOME_WAY_MIN := 1.2   # the way there is at least this much longer than straight
+const HOME_CORNERS := 5   # turns from the Outpost to the first gate
+const HOME_CORNER_TRIES := 12   # tries spent on a straighter way once a region passes
 const HOME_GATE_ANGLE := 2.4   # rad: where every home's first gate sits, seen from its centre (Outpost at angle 0)
 const LANE_SHAPES := {"arc": 1.0, "wedge": 1.0, "band": 1.0, "half": 0.7, "spiral": 1.0}
 const LANE_KINDS := {"dust": 0.35, "nebula_emission": 0.35, "nebula_dark": 0.15, "nebula_ion": 0.15}
@@ -1388,6 +1391,8 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 	var op0 := Vector3(outpost_r(s), 0, 0)
 	var best_score := -INF
 	var best := {}
+	var passed := 0
+	var since := 0
 	for attempt in tries:
 		if attempt > 0 and attempt % 12 == 0 and best_score < 0.0:
 			shape = LANE_SHAPES.keys()[(LANE_SHAPES.keys().find(shape) + 1) % LANE_SHAPES.size()]
@@ -1432,6 +1437,12 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			# may be the long way: vision); nearest the window otherwise.
 			var miss := maxf(0.0, HOME_DETOUR_MIN + 0.05 - d0) + maxf(0.0, d0 - 1.4)
 			if miss < best_t and _routes_clear(l0, g0s, hubs, R, lo):
+				s.features = before.duplicate()
+				s.features.append_array(l0)
+				miss += 0.001 * maxi(0, _home_corners(s, g0s, maxf(hz / R, float(sets[0].io) * 0.6), float(sets[0].get("turn", 0.0))) - HOME_CORNERS)
+				s.features = before
+				if miss >= best_t:
+					continue
 				best_t = miss
 				turn = tr
 				if miss == 0.0:
@@ -1439,6 +1450,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		var lanes := {}
 		var covs: Array = []
 		var dets: Array = []
+		var turns := 0
 		var ok := true
 		for hset in sets:
 			var gates: Array = (hset.gates as Array).map(func(v): return (v as Vector3) * R)
@@ -1454,6 +1466,23 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			s.features.append_array(lane)
 			covs.append(_cover_quick(lane, R, io_max * R, 28))
 			dets.append(_home_detour(s, gates, Basis(), hz_h / R))
+			var turns_before := turns
+			turns = maxi(turns, _home_corners(s, gates, maxf(hz_h / R, float(hset.io) * 0.6), float(hset.get("turn", 0.0))))
+			if turns > HOME_CORNERS and turns < 98 and not dets.is_empty() and float(dets[-1]) < 1.6:
+				var wlo := maxf(hz_h / R, float(hset.io) * 0.6)
+				var trim := _home_straighten(s, lane, gates, wlo)
+				if trim != lane:
+					s.features = before.duplicate()
+					s.features.append_array(trim)
+					var d2 := _home_detour(s, gates, Basis(), hz_h / R)
+					var t2 := _home_corners(s, gates, wlo, float(hset.get("turn", 0.0)))
+					if OS.has_environment("REGION_DEBUG2"):
+						print("TRIM %s turns %d to %d, detour %.2f to %.2f" % [str(hset.name), turns, t2, dets[-1], d2])
+					if d2 >= HOME_DETOUR_MIN and t2 < 98:
+						lane = trim
+						dets[-1] = d2
+						covs[-1] = _cover_quick(lane, R, io_max * R, 28)
+						turns = maxi(turns_before, t2)
 			lanes[str(hset.name)] = lane
 		s.features = before
 		if not ok:
@@ -1480,11 +1509,17 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			s.features = before
 			score -= maxf(0.0, LANE_MIN + 0.01 - cmin)
 			if OS.has_environment("REGION_DEBUG2"):
-				print("REAL %d cover %.3f" % [attempt, cmin])
+				print("REAL %d cover %.3f turns %d" % [attempt, cmin, turns])
+			# A winding way only loses against another region that passes.
+			if score >= 0.0:
+				passed += 1
+				score = -1.0 if turns >= 98 else maxf(-0.005, -0.0005 * maxi(0, turns - HOME_CORNERS))
 		if score > best_score:
 			best_score = score
-			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "lo": lo / R}}
-		if score >= 0.0:
+			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "turns": turns, "lo": lo / R}}
+		if passed > 0:
+			since += 1
+		if score >= 0.0 or since > HOME_CORNER_TRIES:
 			break
 	if best.is_empty():
 		return {"lanes": {}, "info": {}}
@@ -2642,6 +2677,108 @@ static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given :
 ## its first gate's detour where the copy put it (within HOME_FILL_TOL) and
 ## every route clear, so no team gains or loses a way in.
 const HOME_FILL_TOL := 0.015
+
+
+## Trims a home's clouds so the way out needs at most HOME_CORNERS turns: the
+## walked way is redrawn with that many corners where it cuts least into
+## clouds, and the clouds it cuts shrink by the cut (HOME_TRIM of their size
+## at most, else the lane comes back unchanged). s.features holds the lane.
+const HOME_TRIM := 0.22
+static func _home_straighten(s: Dictionary, lane: Array, gates: Array, lo_f: float) -> Array:
+	var R := radius_of(s)
+	var w := clear_way(s, Vector3(outpost_r(s), 0, 0), gates[0], route_free(s, true, lo_f))
+	if w.size() - 1 <= HOME_CORNERS:
+		return lane
+	# The way as even points, start and gate included.
+	var pts: Array = [Vector3(outpost_r(s), 0, 0)]
+	for p in w:
+		var a: Vector3 = pts[-1]
+		var n := maxi(1, int(round(a.distance_to(p) / (0.09 * R))))
+		for k in range(1, n + 1):
+			pts.append(a.lerp(p, float(k) / n))
+	var room := 1500.0 + 1.1 * R * 2.2 / float(ROUTE_N)   # what the route grid keeps free, plus a cell
+	var cut := func(a: Vector3, b: Vector3, f: Dictionary) -> float:
+		var c := Vector3(f.pos.x, 0, f.pos.z)
+		return maxf(0.0, float(f.radius) * 0.9 + room - c.distance_to(Geometry3D.get_closest_point_to_segment(c, a, b)))
+	var n := pts.size()
+	var segs := HOME_CORNERS + 1
+	var cost: Array = []   # cost[legs][point]
+	var from: Array = []
+	for l in segs + 1:
+		var row := PackedFloat32Array()
+		row.resize(n)
+		row.fill(INF)
+		cost.append(row)
+		var fr := PackedInt32Array()
+		fr.resize(n)
+		from.append(fr)
+	cost[0][0] = 0.0
+	for i in n - 1:
+		for k in range(i + 1, n):
+			var a: Vector3 = pts[i]
+			var b: Vector3 = pts[k]
+			var c := a.distance_to(b) * 0.05
+			var near := lo_f * R * 1.02 - Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, b).length()
+			if near > 0.0:
+				c += near * 50.0
+			for f in lane:
+				c += cut.call(a, b, f)
+			for l in segs:
+				if cost[l][i] + c < cost[l + 1][k]:
+					cost[l + 1][k] = cost[l][i] + c
+					from[l + 1][k] = i
+	var bl := 1
+	for l in range(1, segs + 1):
+		if cost[l][n - 1] < cost[bl][n - 1]:
+			bl = l
+	var line: Array = [pts[n - 1]]
+	var at := n - 1
+	for l in range(bl, 0, -1):
+		at = from[l][at]
+		line.push_front(pts[at])
+	var out: Array = []
+	for f in lane:
+		var most := 0.0
+		for i in line.size() - 1:
+			most = maxf(most, cut.call(line[i], line[i + 1], f))
+		var c: Dictionary = f.duplicate()
+		c.radius = float(f.radius) - most / 0.9
+		if float(c.radius) < float(f.radius) * (1.0 - HOME_TRIM):
+			return lane
+		out.append(c)
+	return out
+
+
+## How winding the way from the Outpost to the home's first gate is (vision:
+## at most about HOME_CORNERS turns, a first trip must be easy to follow).
+## s holds the clouds to judge, in the aligned frame. 99 = no way, 98 = the
+## way is nearly straight (the region costs nothing).
+static func _home_corners(s: Dictionary, gates: Array, lo_f: float, turn: float) -> int:
+	if gates.is_empty():
+		return 0
+	# Judged as the finished home lies on the route grid (turned back).
+	var un := Basis(Vector3.UP, turn)
+	var t := s.duplicate()
+	t.features = s.features.filter(func(f): return f.get("region", "") == "lane" or BeltField.is_wall(f)).map(func(f):
+		var c: Dictionary = f.duplicate()
+		if c.has("pos"):
+			c.pos = un * (f.pos as Vector3)
+		return c)
+	var at := un * Vector3(outpost_r(s), 0, 0)
+	var goal := un * (gates[0] as Vector3)
+	goal.y = 0.0
+	var w := clear_way(t, at, goal, route_free(t, true, lo_f))
+	if w.is_empty():
+		return 99
+	var straight := at.distance_to(goal)
+	var len := 0.0
+	for p in w:
+		len += at.distance_to(p)
+		at = p
+	# A gap one route cell wide that _home_detour's grid does not see.
+	return 98 if len < straight * HOME_WAY_MIN else w.size() - 1
+
+
 static func _home_fill(s: Dictionary, rng: RandomNumberGenerator, gates: Array, hubs: Array, tol := HOME_FILL_TOL, d_ref := NAN) -> void:
 	var R := radius_of(s)
 	var lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
@@ -2655,6 +2792,8 @@ static func _home_fill(s: Dictionary, rng: RandomNumberGenerator, gates: Array, 
 	var lo := maxf(inner_orbit(s) * 0.6, float(s.lane.get("lo", 0.0)) * R)   # the build's inner edge (the star collar sits inside it)
 	var gclear := ARRIVE_IN + ARRIVE_CLEAR + 400.0
 	var d0 := _home_detour(s, gates, Basis()) if is_nan(d_ref) else d_ref
+	var way_lo := maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / R
+	var turns := maxi(HOME_CORNERS, _home_corners(s, gates, way_lo, float(s.get("_turn", 0.0))))   # the fill never makes the way more winding
 	var frng := RandomNumberGenerator.new()
 	frng.seed = hash([rng.seed, str(s.name), "home_fill", tol])
 	var G := 48
@@ -2695,7 +2834,7 @@ static func _home_fill(s: Dictionary, rng: RandomNumberGenerator, gates: Array, 
 		for cand in cands.slice(0, 12):
 			s.features.append(cand[1])
 			var all_lane: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
-			if _routes_clear(all_lane, gates, hubs, R, lo) and absf(_home_detour(s, gates, Basis()) - d0) <= tol:
+			if _routes_clear(all_lane, gates, hubs, R, lo) and absf(_home_detour(s, gates, Basis()) - d0) <= tol and _home_corners(s, gates, way_lo, float(s.get("_turn", 0.0))) <= turns:
 				var c := region_coverage(s, 48, float(s.get("_home_io", -1.0)))
 				if c > cov + 0.005:
 					cov = c
@@ -2984,6 +3123,7 @@ static func _stamp_belt(f: Dictionary, free: PackedByteArray, N: int, cell: floa
 				free[i] = 0
 
 
+const WAY_CORNER := 0.05   # what one corner of a way costs, system radii
 const WAY_TIGHT := 15   # extra step cost beside a region (clear_way)
 const ROUTE_N := 48   # cells across the route grid (2.2 R wide)
 
@@ -3198,16 +3338,32 @@ static func clear_way(s: Dictionary, a: Vector3, b: Vector3, free := PackedByteA
 	var tight := PackedInt32Array([0])
 	for c in cells:
 		tight.append(tight[-1] + (1 - wide[c]))
-	var at := 0
-	while at < pts.size() - 1:
-		var far := at + 1
-		for k in range(pts.size() - 1, at, -1):
-			if _line_free(free, fa, pts[k], cell, o0) and not _line_in_wall(walls, fa, pts[k]) and _line_tight(wide, fa, pts[k], cell, o0) <= tight[k + 1] - tight[at] + 1:
-				far = k
-				break
-		at = far
-		fa = pts[at]
-		out.append(fa)
+	# Fewest corners first, then the shortest: every corner costs WAY_CORNER
+	# system radii of extra way (vision: a way home must be easy to follow).
+	var n := pts.size()
+	var pen := WAY_CORNER * radius_of(s)
+	var cost := PackedFloat32Array()
+	cost.resize(n)
+	cost.fill(INF)
+	cost[0] = 0.0
+	var prev := PackedInt32Array()
+	prev.resize(n)
+	for i in n - 1:
+		var p0: Vector3 = fa if i == 0 else pts[i]
+		for k in range(n - 1, i, -1):
+			var c := cost[i] + pen + p0.distance_to(pts[k])
+			if c >= cost[k] or c >= cost[n - 1]:
+				continue
+			if k == i + 1 or (_line_free(free, p0, pts[k], cell, o0) and not _line_in_wall(walls, p0, pts[k]) and _line_tight(wide, p0, pts[k], cell, o0) <= tight[k + 1] - tight[i] + 3):
+				cost[k] = c
+				prev[k] = i
+	var back: Array = []
+	var at := n - 1
+	while at > 0:
+		back.append(pts[at])
+		at = prev[at]
+	back.reverse()
+	out.append_array(back)
 	if not out.is_empty() and out[-1].distance_to(Vector3(b.x, 0, b.z)) < cell * 1.5:
 		out.pop_back()
 	out.append(Vector3(b.x, 0, b.z))
