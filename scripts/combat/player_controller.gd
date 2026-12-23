@@ -2778,6 +2778,11 @@ func _systems_line(ship: Node, seat: String) -> String:
 		elif ship.cruise_state == 1:
 			if not Clarity.travel_row_on():
 				out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
+		elif ship.jump_note == ShipSystems.dust_note():
+			# Dust stop: the travel row's SHIFT entry says it; here only while
+			# the row is hidden (locked on), in notice voice. Never "SPACE:".
+			if not Clarity.travel_row_on():
+				out.append(ship.jump_note)
 		elif ship.cruise_state == 3:
 			# Past the system edge, outward cruise stopped (variety: edge rule).
 			if not Clarity.travel_row_on():

@@ -543,6 +543,7 @@ const FEATURES := {
 	"radiation_belt":  {"name": "Radiation belt", "line": "Around a gas giant: crew hurt, shields drain; Lumen inside."},
 	"rings":           {"name": "Planet rings", "line": "Icy ring belt: Volatiles, crowded flying."},
 	"belt":            {"name": "Asteroid belt", "line": "A wide band of rock round the star: mining fields along it."},
+	"burn_ring":       {"name": "Burning disc", "line": "The hole's outer disc of hot gas: it burns and slows cruise; the infall streams are clear ways through."},
 }
 
 ## Planet kinds: solid ones are crashed into (catastrophic), gas ones are

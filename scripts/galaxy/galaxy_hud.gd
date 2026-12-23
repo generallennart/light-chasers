@@ -589,7 +589,18 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		for k in 48:
 			if k % 2 == 0:
 				draw_arc(centre, sr, TAU * k / 48.0, TAU * (k + 1) / 48.0, 4, Color(t.star, 0.85), 1.5, true)
-		_ml(centre + Vector2(0, sr * 0.7), 4.0, "SUNS SWING HERE", 12, Color(t.star, 0.85))
+		# Words with a pilot meaning (vision): two holes turning drag their
+		# pull round, so the safe side keeps moving.
+		var holes := centres.all(func(cp): return str((cp[1] as Dictionary).get("kind", "")) == "hole")
+		_ml(centre + Vector2(0, sr * 0.7), 4.0, binary_word(holes), 12, Color(t.star, 0.85))
+	if Gen.GIANT_RAD.has(str(sys.type)):
+		# A blue giant's radiation zone at its true size (the region).
+		var rz := Gen.giant_zone(sys) * scale
+		draw_circle(centre, rz, Color(0.55, 0.75, 1.0, 0.16))
+		for k in 64:
+			if k % 2 == 0:
+				draw_arc(centre, rz, TAU * k / 64.0, TAU * (k + 1) / 64.0, 4, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
+		_ml(centre + Vector2(0, rz * 0.6), 4.0, "RADIATION", 12, Color(0.7, 0.85, 1.0, 0.9))
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))
@@ -974,7 +985,12 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 ## shape the game measures (GalaxyGen.region_coverage's cell test), filled,
 ## so the map shows the region where it counts (vision: drawn = measured).
 const CLOUD_MAP_GRID := 96
-const CLOUD_MAP_COL := {"dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+## The swept ring of a binary centre, on the system map (one source).
+static func binary_word(holes: bool) -> String:
+	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
+
+
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
 static func _static_cloud(f: Dictionary) -> bool:
@@ -992,9 +1008,23 @@ func _cloud_mask(sys: Dictionary) -> Array:
 	m.resize(G * G)
 	m.fill(-1)
 	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
+	# A disc's rock ring (variety disc pattern) is a region too: filled at
+	# its true band, openings left clear (drawn = measured).
+	var rings: Array = sys.features.filter(func(f): return f.get("disc_ring", false))
 	for iz in G:
 		for ix in G:
 			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
+			var rho := Vector2(p.x, p.z).length()
+			for bf in rings:
+				if rho > float(bf.inner) and rho < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
+					var bk := "burn" if bf.get("burn", false) else "belt"
+					var kb := kinds.find(bk)
+					if kb < 0:
+						kinds.append(bk)
+						kb = kinds.size() - 1
+					m[iz * G + ix] = kb
+			if m[iz * G + ix] >= 0:
+				continue
 			for f in fs:
 				var q: Vector3 = p
 				q.y = (f.pos as Vector3).y
@@ -1023,16 +1053,25 @@ func _region_anchor(sys: Dictionary, kind: String, near: Vector3) -> Vector3:
 	var m: PackedInt32Array = mk[0]
 	var G := CLOUD_MAP_GRID
 	var R := Gen.radius_of(sys)
+	# Deep inside the region (most of its own cells around, so the word
+	# has room on the band), nearest the biggest piece among the deepest.
 	var best := near
-	var bd := INF
+	var bs := -INF
 	for iz in G:
 		for ix in G:
 			if m[iz * G + ix] != k:
 				continue
+			var deep := 0
+			for dz in range(-3, 4):
+				for dx in range(-4, 5):
+					var jx := ix + dx
+					var jz := iz + dz
+					if jx >= 0 and jz >= 0 and jx < G and jz < G and m[jz * G + jx] == k:
+						deep += 1
 			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
-			var d := Vector2(p.x - near.x, p.z - near.z).length_squared()
-			if d < bd:
-				bd = d
+			var sc := float(deep) - Vector2(p.x - near.x, p.z - near.z).length() / (R * 0.05)
+			if sc > bs:
+				bs = sc
 				best = p
 	_anchor_cache[ck] = best
 	return best
@@ -1156,10 +1195,12 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				# The world's word for it (one name, vision), on the region itself:
 				# the drawn cell of this kind nearest its biggest piece (a shell's
 				# centre is empty space).
-				var word: String = PhenomenaArt.region_name(str(f.kind), str(sys.type))
+				var word: String = PhenomenaArt.region_name(str(f.kind), str(sys.type), big.get("shell", false))
 				if word == "":
 					word = nm.to_upper()
-				_ml(to_map.call(_region_anchor(sys, str(f.kind), big.pos)), 6, word, 12, Color(0.85, 0.87, 0.98, 0.9))
+				# Centred on its deepest spot, so the word lies on the band.
+				var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				_ml(to_map.call(_region_anchor(sys, str(f.kind), big.pos)), -ww * 0.5, word, 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
 		if not known and str(f.kind) != "companion":
 			continue   # small or unusual things wait for a visit (a companion star is seen from afar)
@@ -1177,6 +1218,14 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))
 				draw_line(c, to_map.call(Vector3.ZERO), Color(1.0, 0.7, 0.45, 0.5), 1.0)
+			"radiation_belt":
+				# Its measured shape (vision 19 Dec): the torus's footprint round
+				# its world, filled like every other region, edges drawn.
+				var ri := float(f.get("inner", float(f.radius) * 0.5)) * scale
+				var ro := float(f.radius) * scale
+				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.28), maxf(ro - ri, 1.0))
+				draw_arc(c, ro, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.8), 1.0)
+				draw_arc(c, ri, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.5), 1.0)
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)
@@ -1190,6 +1239,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 					if k % 2 == 0:
 						draw_arc(c, rr, TAU * k / 20.0, TAU * (k + 1) / 20.0, 3, col, 1.0)
 		var name: String = fd.get("name", f.kind)
+		# A belt's map word is its world name (ROCK RING, SHATTERED BELT).
+		if str(f.kind) in ["belt", "burn_ring"]:
+			name = PhenomenaArt.belt_name(f)
 		if not seen.has(name):
 			seen[name] = true
 			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9))

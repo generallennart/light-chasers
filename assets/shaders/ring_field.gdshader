@@ -1,0 +1,198 @@
+shader_type spatial;
+// Protoplanetary rock ring, far part (vision r2): a deep field of separate
+// boulders seen past the real ones. Drawn on a sphere round the camera at
+// `start` (where BeltBoulders' real rocks end), so nothing nearer than that is
+// painted: ships and real boulders in front stay in front. Each pixel marches
+// its ray through the ring: boulders in cells (same sizes as BeltField's real
+// ones, real density x `dens_k`), round with lumpy edges, lit by the star at
+// the centre; dust between them thickens with depth until, kilometres in,
+// nothing behind can be seen. Openings (arcs) hold no rock and no dust.
+render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled;
+
+uniform vec3 ring_origin;         // the ring's centre (star) in world space
+uniform float inner = 60000.0;
+uniform float outer = 90000.0;
+uniform float half_h = 20000.0;
+uniform float start = 3000.0;     // m from the camera: real boulders end here
+uniform float cell = 300.0;       // m, one candidate rock per cell
+uniform float occ = 0.6;          // chance a cell holds a rock
+uniform float r_min = 3.0;
+uniform float r_max = 60.0;
+uniform float dust_k = 0.0002;   // dust optical depth per m inside the ring
+uniform int steps = 48;           // rock cells visited
+uniform int dust_steps = 14;
+uniform int fine = 1;            // 0 on Low: fewer noise taps
+uniform float seed = 0.0;
+uniform int arc_n = 0;
+uniform vec4 arc_data[8];         // start angle, length (rad)
+uniform vec3 tint : source_color = vec3(0.5, 0.46, 0.41);
+uniform vec3 dust_col : source_color = vec3(0.145, 0.13, 0.115);
+uniform float px_rad = 0.0009;    // one pixel in radians (set per frame)
+
+varying vec3 wdir;
+
+void vertex() {
+	wdir = (MODEL_MATRIX * vec4(VERTEX, 0.0)).xyz;
+}
+
+float h1(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973) + seed);
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+vec3 h3(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973) + seed);
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.xxy + p.yxx) * p.zyx);
+}
+float vn3(vec3 p) {
+	vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h1(i), h1(i + vec3(1, 0, 0)), f.x), mix(h1(i + vec3(0, 1, 0)), h1(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x), mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// Rocks: the same test without the ragged top (cheap, per cell).
+float in_ring_fast(vec3 q) {
+	float rho = length(q.xz);
+	if (rho < inner || rho > outer || abs(q.y) > half_h * 0.93) return 0.0;
+	if (arc_n == 0) return 1.0;
+	float a = mod(atan(q.z, q.x), 6.2831853);
+	for (int k = 0; k < 8; k++) {
+		if (k >= arc_n) break;
+		if (mod(a - arc_data[k].x, 6.2831853) <= arc_data[k].y) return 1.0;
+	}
+	return 0.0;
+}
+
+// Ray against the ring's bounding slab + outer cylinder: [t0, t1] or none.
+vec2 ring_span(vec3 o, vec3 d) {
+	float a = dot(d.xz, d.xz);
+	float b = dot(o.xz, d.xz);
+	float c = dot(o.xz, o.xz) - outer * outer;
+	float disc = b * b - a * c;
+	if (disc < 0.0 || a < 1e-8) return vec2(1.0, -1.0);
+	float s = sqrt(disc);
+	vec2 tc = vec2(-b - s, -b + s) / a;
+	vec2 ty = abs(d.y) < 1e-6 ? vec2(-1e9, 1e9) : vec2((-half_h - o.y) / d.y, (half_h - o.y) / d.y);
+	if (ty.x > ty.y) ty = ty.yx;
+	return vec2(max(tc.x, ty.x), min(tc.y, ty.y));
+}
+
+void fragment() {
+	vec3 d = normalize(wdir);
+	vec3 o = CAMERA_POSITION_WORLD - ring_origin;
+	vec2 sp = ring_span(o, d);
+	float t0 = max(sp.x, start);
+	float t1 = min(sp.y, start + 60000.0);
+	if (t1 <= t0) discard;
+	// Dust along the ray (only where the ray is inside the ring): with a
+	// clumped density, so the far wall reads as rubble lit unevenly.
+	float tau = 0.0;
+	float dlen = (t1 - t0) / float(dust_steps);
+	float jit = h1(vec3(FRAGCOORD.xy, 1.0));
+	vec3 dsum = vec3(0.0);
+	float trans = 1.0;
+	// Boulders: march cells front to back; the first hit ends the ray.
+	vec3 p0 = o + d * t0;
+	vec3 cpos = floor(p0 / cell);
+	vec3 stp = sign(d);
+	vec3 tdel = abs(cell / d);
+	vec3 tmax = ((cpos + max(stp, 0.0)) * cell - p0) / d + t0;
+	float hit_t = 1e9;
+	vec3 hit_n = vec3(0.0);
+	vec3 hit_c = vec3(0.0);
+	float hit_id = 0.0;
+	float cover = 0.0;     // sub-pixel rocks: their summed coverage
+	for (int i = 0; i < 64; i++) {
+		if (i >= steps) break;
+		float tc = min(tmax.x, min(tmax.y, tmax.z));
+		vec3 cc = (cpos + 0.5) * cell;
+		float hv = h1(cpos);
+		if (hv < occ) {
+			vec3 j = h3(cpos + 7.0);
+			float r = mix(r_min, r_max, pow(fract(hv * 13.7 + j.x), 2.4));
+			vec3 c = (cpos + 0.15 + 0.7 * j) * cell;
+			if (in_ring_fast(c) > 0.5) {
+				// A squashed boulder (ellipsoid, own proportions): ray in its
+				// unit-sphere space.
+				vec3 sc = r * vec3(1.0, 0.55 + 0.45 * j.z, 0.65 + 0.35 * fract(j.y * 5.3));
+				sc = j.x > 0.5 ? sc.zxy : sc.yzx;
+				vec3 oc = (o - c) / sc;
+				vec3 dl = d / sc;
+				float a2 = dot(dl, dl);
+				float b = dot(oc, dl);
+				float h = b * b - a2 * (dot(oc, oc) - 1.0);
+				float tn = -b / a2;
+				float rad_px = r / max(tn, 1.0) / px_rad;
+				if (h > 0.0 && tn > t0) {
+					float th = (-b - sqrt(h)) / a2;
+					if (rad_px > 1.2) {
+						if (th < hit_t) { hit_t = th; hit_n = normalize((oc + dl * th) / sc); hit_c = c; hit_id = j.y; }
+					} else {
+						cover += 0.35;   // a speck: a little of the pixel
+					}
+				}
+			}
+		}
+		if (hit_t < tc) break;
+		if (tc > t1) break;
+		vec3 m = step(tmax.xyz, vec3(tc));
+		cpos += m * stp;
+		tmax += m * tdel;
+	}
+	float tend = min(hit_t, t1);
+	// Dust in front of the hit (or along the whole ray if none).
+	for (int k = 0; k < 24; k++) {
+		if (k >= dust_steps) break;
+		float tt = t0 + (float(k) + jit) * dlen;
+		if (tt > tend) break;
+		vec3 q = o + d * tt;
+		float inr = in_ring_fast(q);
+		if (inr < 0.5) continue;
+		float nz = vn3(q / 2000.0);
+		float clump = 0.45 + 1.1 * nz * (fine > 0 ? vn3(q / 650.0 + 5.0) : 0.6);
+		// Thin at the faces, ragged: the ring has no painted skin.
+		float rq = length(q.xz);
+		float depth_in = min(min(rq - inner, outer - rq), half_h * 0.93 - abs(q.y)) + (nz - 0.5) * 1800.0;
+		clump *= smoothstep(0.0, 2500.0, depth_in);
+		float dt = dust_k * clump * dlen;
+		// Lit dust from the star side, a little brighter still backlit.
+		float lit = 0.85 + 0.3 * clamp(-dot(normalize(q), d), 0.0, 1.0);
+		dsum += trans * (1.0 - exp(-dt)) * dust_col * lit * (fine > 0 ? 0.8 + 0.4 * vn3(q / 300.0) : 1.0);
+		trans *= exp(-dt);
+	}
+	// Specks (rocks too small to draw) dim what is behind them.
+	float spk = min(cover, 0.6);
+	vec3 col = dsum;
+	float alpha = 1.0 - trans;
+	if (hit_t < 1e8) {
+		// Round-edged boulder: lumpy normal, lit by the star at the centre;
+		// never black (dust scatter), never lighter than the lit face rule.
+		vec3 q = o + d * hit_t;
+		// Gentle facets (big lumps only; no fizz at a few pixels).
+		vec3 nb = normalize(hit_n + 0.38 * (vec3(vn3(q / 14.0 + hit_id * 40.0), vn3(q / 14.0 + 11.0), vn3(q / 14.0 + 23.0)) - 0.5));
+		vec3 L = normalize(-hit_c);
+		float dif = max(dot(nb, L), 0.0);
+		float tone = 0.55 + 0.65 * hit_id * hit_id;   // mostly darker stones, a few pale ones
+		// Backlit (outer side): the dust round it lights its face a little and
+		// a thin rim catches the star, so it is a rock, not a hole.
+		float rim = pow(1.0 - max(dot(nb, -d), 0.0), 3.0) * max(dot(d, L), 0.0);
+		// Bodies, not pebbles: the limb turns away (rounded), and a side light
+		// from the disc's dust gives even star-facing rocks a shaded side.
+		float limb = mix(0.45, 1.0, pow(max(dot(nb, -d), 0.0), 0.6));
+		float side = 0.75 + 0.25 * dot(nb, normalize(cross(L, vec3(0.0, 1.0, 0.0)) + vec3(0.0, 0.6, 0.0)));
+		dif *= side;
+		vec3 rock = tint * tone * (0.1 + 0.75 * dif) * limb + dust_col * (0.55 + 0.3 * tone) + tint * rim * 0.3;
+		// Fade in past `start` (dust takes it in, no pop at the seam).
+		float fin = smoothstep(start, start + 700.0, hit_t);
+		col = dsum + trans * rock;
+		alpha = mix(1.0 - trans, 1.0, fin);
+		col = mix(dsum, col, fin);
+	} else {
+		col += trans * spk * dust_col * 0.6;
+		alpha = 1.0 - trans * (1.0 - spk);
+	}
+	if (alpha < 0.004) discard;
+	ALBEDO = col / max(alpha, 1e-3);
+	ALPHA = alpha;
+}
