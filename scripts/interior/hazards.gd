@@ -394,7 +394,11 @@ static func air_reason(s: Node, t: Vector3i) -> String:
 				seen[n] = true
 				todo.append(n)
 	if o2_refill(s) <= 0.0:
-		if not s.has_power():
-			return "NO POWER: nothing makes air"
-		return "O2 GENERATOR down: nothing makes air - repair it"
+		# Two causes, two cures (vision 23 Dec): never "repair" when power is the fault.
+		var gens: Array = range(s.types.size()).filter(func(i): return s.types[i] == "o2")
+		if not gens.is_empty() and gens.all(func(i): return s.hp[i] <= 0.0):
+			return "NO AIR IS COMING: O2 generator is broken"
+		if gens.is_empty():
+			return "NO AIR IS COMING: the %s" % ("cockpit is broken" if s.has_power() else "ship has no power")
+		return "NO AIR IS COMING: O2 generator has no power"
 	return ""
