@@ -574,16 +574,34 @@ out("door_broken", [[L(F("ev", 188063), start=s, dur=0.9, pitch=0.85, fout=0.5, 
 # ---- The Core, match-wide (vision 2026-12-23): every player hears these flat, wherever they are ------------
 # Told apart by rhythm and material, never a tune. good = as recorded; bad = the same thing lower (about 4
 # semitones), darker, with a sub drop. No voices.
-def core(name, layers):
+def core(name, layers, sub_at=0.0):
     """layers(k, lp) -> list of L(); k = pitch factor, lp = top end (Hz)."""
     out(name + "_good", [layers(1.0, None)], tilt=(0.5, 0.6))
-    out(name + "_bad", [layers(0.79, 2600) + [SUB(36, dur=1.0, gain=-8, fout=0.7, snap=True)]], tilt=(0.6, 0.6))
+    out(name + "_bad", [layers(0.79, 2600) + [SUB(36, dur=1.0, at=sub_at, gain=-8, fout=0.7, snap=True)]], tilt=(0.6, 0.6))
 # TAKEN: a big metal door goes (814976), then an anchor chain is dragged away (477129), fading off unfinished.
 core("core_taken", lambda k, lp: [L(F("co", 814976), start=0.0, dur=0.5, pitch=k, lp=lp, fout=0.3, snap=True),
     L(F("co", 477129), start=8.0, at=0.4, dur=1.7, pitch=k, hp=200, lp=lp, gain=-3, fin=0.02, notch=(336.0 * k, 1383.0 * k), env=[(0, 1), (0.7, 0.8), (1.7, 0.0)])])
-# Team OUT, two materials to choose from (vision: must not be taken for a weapon). A: a gun salute 1.2 km away (634629).
-core("team_out_a", lambda k, lp: [L(F("co", 634629), start=7.4, dur=3.2, pitch=k, hp=60, lp=lp, fout=1.6)])
-# B: a wreck giving way: one struck steel tank, then a hull groaning and rubble falling away.
-core("team_out_b", lambda k, lp: [L(S("heavy_metal_impact_large_tank_01_03"), dur=1.0, pitch=k, hp=100, lp=lp, fout=0.8, snap=True, notch=(804.0 * k, 767.0 * k, 91.0)),
-    L(S("submarine deformation under pressure 07"), start=0.6, at=0.25, dur=3.0, pitch=1.5 * k, hp=180, lp=lp, gain=-4, fin=0.1, fout=1.8),
-    L(S("collapse_debris_falling_rock_008"), start=1.5, at=0.3, dur=2.8, pitch=k, hp=200, lp=lp or 5000, gain=-8, fin=0.2, fout=1.5)])
+# DELIVERED: three drum hits, each bigger, the last left to ring out (Sonniss drum hits; the big drum's 107 Hz note notched).
+core("core_delivered", lambda k, lp: [y for at, g, d in ((0.0, -8, 0.3), (0.32, -5, 0.3), (0.64, 0, 1.5)) for y in (
+    L(S("Impact_Drum Hit_03"), at=at, dur=d, pitch=1.6 * k, hp=120, lp=lp, gain=g, fout=d * 0.7, snap=True),
+    L(S("03 Hit Big Drum"), at=at, dur=d, pitch=1.3 * k, hp=60, lp=lp, gain=g - 4, fout=d * 0.7, snap=True, notch=(139.0 * k,)))])
+# HOME: a big door rolling closed (814881), one slam (814976 and a tank hatch), then quiet. The roll before the slam is
+# what tells it from a gun: a slam alone sat as close to the small cannon as two cannon takes do.
+core("core_home", lambda k, lp: [L(F("co", 814881), start=1.0, dur=0.95, pitch=k, hp=200, lp=lp, gain=-3, fin=0.3, fout=0.04, sat=8),
+    L(F("co", 814976), start=2.95, at=0.93, dur=1.0, pitch=k, hp=80, lp=lp, fout=0.7, snap=True),
+    L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=0.4, at=0.93, dur=0.5, pitch=0.8 * k, hp=200, lp=min(lp or 9000, 9000), gain=-4, fout=0.3, snap=True)], sub_at=0.93)
+# Team OUT: a wreck giving way. One struck steel tank, opening on its ring (no low end: that would be a cannon), then a
+# hull groaning and rubble falling away. (A far gun salute was tried: a gun in a gun fight can only mean a gun.)
+core("team_out", lambda k, lp: [L(S("heavy_metal_impact_large_tank_01_03"), dur=1.2, pitch=k, hp=450, lp=lp, gain=-2, fout=0.9, snap=True),
+    L(S("submarine deformation under pressure 07"), start=0.6, at=0.2, dur=3.0, pitch=1.6 * k, hp=200, lp=lp, fin=0.1, fout=1.6),
+    L(S("collapse_debris_falling_rock_008"), start=1.5, at=0.4, dur=2.7, pitch=k, hp=200, lp=lp or 5000, gain=-9, fin=0.2, fout=1.5)], sub_at=0.35)
+# At the Core itself (positional, near): lifted out, knocked loose, passed on to a ship, set down in a vault, breaking.
+out("core_grab", [[L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=5.9, dur=0.5, pitch=0.9, hp=120, fout=0.3, snap=True),
+    L(S("Metal_Chain_Hit_10"), at=0.03, dur=0.5, pitch=0.8, hp=250, gain=-6, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
+out("core_drop", [[L(F("m", 640204), start=0.15, dur=0.8, pitch=0.7, hp=60, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6, hp=200, lp=5000, gain=-6, fout=0.4, snap=True),
+    L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=0.85, hp=80, gain=-9, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
+out("core_handoff", [[L(S("Metal_Chain_Hit_10"), dur=0.35, pitch=0.7, hp=200, gain=-3, fout=0.25, snap=True),
+    L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=0.4, at=0.28, dur=0.6, pitch=0.85, hp=120, fout=0.4, snap=True)]], tilt=(0.5, 0.6))
+out("core_set", [[L(F("co", 541029), dur=0.9, pitch=1.4, hp=60, lp=3000, gain=-4, fout=0.6, snap=True), L(F("co", 814976), start=2.95, at=0.0, dur=0.8, pitch=0.8, hp=150, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
+out("core_break", [[L(S("dry rusty metal impact with collapse 08"), dur=1.8, pitch=0.75, hp=120, fout=1.0, snap=True, notch=(2662.0,)),
+    L(S("Metal_Plate_Hit_02_06"), at=0.02, dur=0.8, pitch=0.5, hp=150, lp=4000, gain=-5, fout=0.5, snap=True)]], tilt=(0.5, 0.6))

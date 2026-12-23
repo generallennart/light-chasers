@@ -20,6 +20,12 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Alexander Kopeikin - Black Metal | dry rusty metal impact with collapse 08.wav |
 | GDC 2016 | Alexander Kopeikin - Black Metal | heavy sheet metal low groan 13.wav |
 | GDC 2018 | RZ Post - The Creepy Door | Creepy Door, Metal,Door,Medium,Impact_01.wav |
+| GDC 2016 | Bottle Rocket Fx - Impact Collection | Impact_Drum Hit_03.wav |
+| GDC 2019 | Baxter Audio - IMPACT | 03 Hit Big Drum.wav |
+| GDC 2019 | Pole Position - Tiger II | tiger_ii_t29_var_sfx_hatch_close_slam_and_open_tracking_MKH60.wav |
+| GDC 2017 | SoundBits - The Blacksmith | Metal_Chain_Hit_10.wav |
+| GDC 2017 | SoundBits - The Blacksmith | Metal_Plate_Hit_02_06.wav |
+| GDC 2023 | BluezoneCorp - Building Collapse | Bluezone_BC0275_building_collapse_debris_falling_rock_008.wav |
 | GDC 2016 | Bottle Rocket Fx - Impact Collection | Impact_Boom_Distorted_02.wav |
 | GDC 2016 | Fascinated Sound - The Gun Locker SFX Pack | Automatic Cannon - MK44 - 03 - Single Shot with Report 03.wav |
 | GDC 2017 | Alexander Kopeikin - Black Metal | dry hard sheet metal movement 05.wav |
@@ -218,3 +224,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [351430](https://freesound.org/s/351430/) | Kinoton | Neon Lamp, Switch On, Hum | tractor grab |
 | [188063](https://freesound.org/s/188063/) | skinnytecboy | Lift Door bangs.wav | door broken |
 | [657769](https://freesound.org/s/657769/) | Tom_Kaszuba | Snapping clip sound. | tractor grab |
+| [814976](https://freesound.org/s/814976/) | AudioPapkin | Closing large metal door-001 | core |
+| [814881](https://freesound.org/s/814881/) | AudioPapkin | Closing large metal door-003 | core |
+| [477129](https://freesound.org/s/477129/) | mycompasstv | anchor raising | core |
+| [541029](https://freesound.org/s/541029/) | AudioPapkin | Very low frequency impact.wav | core |

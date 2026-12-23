@@ -43,6 +43,8 @@ const MIX := {
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
 	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-1.0, 60.0], "door_broken": [-4.0, 14.0],
+	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
+	"core_grab": [-4.0, 40.0], "core_drop": [-4.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-4.0, 40.0], "core_break": [-3.0, 60.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -52,11 +54,15 @@ static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
 const INSIDE := ["door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
 	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop"]
+const NEWS_DB := -3.0
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
 ## The ship-death BAM gets its own bus so everything else can duck under it.
 const BUS_BIG := "SfxBig"
+## Match-wide news (Sfx.news): never muffled by a hull, never ducked.
+const BUS_NEWS := "SfxNews"
 static var _inside := false
+static var _news_free_ms := 0
 static var _rumble_ms := 0
 static var _alert_ms: Dictionary = {}
 ## Last time (ms) a combat sound or an alert played: SpaceSound ducks its beds under them.
@@ -97,7 +103,7 @@ static func _ok() -> bool:
 static func _buses() -> void:
 	if AudioServer.get_bus_index(BUS_OUT) != -1:
 		return
-	for name in [BUS_OUT, BUS_IN, BUS_BIG]:
+	for name in [BUS_OUT, BUS_IN, BUS_BIG, BUS_NEWS]:
 		var i := AudioServer.bus_count
 		AudioServer.add_bus(i)
 		AudioServer.set_bus_name(i, name)
@@ -117,7 +123,7 @@ static func _buses() -> void:
 	AudioServer.add_bus_effect(0, lim)
 	# Category child buses (after their parents: Godot only sends to buses
 	# on its left). Each sends into its main bus, so muffle + ducks still apply.
-	for parent in [BUS_OUT, BUS_IN, BUS_BIG]:
+	for parent in [BUS_OUT, BUS_IN, BUS_BIG, BUS_NEWS]:
 		for c in CATEGORIES:
 			var i := AudioServer.bus_count
 			AudioServer.add_bus(i)
@@ -256,6 +262,37 @@ static func ui(name: String, volume_db := 0.0) -> void:
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("ui:" + name, p)
+
+
+## Match-wide news, heard the same wherever you are ("core_taken",
+## "core_delivered", "core_home", "team_out"). mood: 1 good for you (bright),
+## -1 bad for you (lower, darker), 0 between other teams (plain, 6 dB under).
+## The fight steps back 5 dB for a second under it.
+static func news(name: String, mood: int) -> void:
+	if not _ok():
+		return
+	var take := name + ("_bad" if mood < 0 else "_good")
+	var s := stream(take)
+	var root := _root()
+	if s == null or root == null:
+		return
+	# Two pieces of news at once (taken and delivered in one go) play one after the other.
+	var wait := _news_free_ms - Time.get_ticks_msec()
+	if wait > 0:
+		root.get_tree().create_timer(wait / 1000.0 + 0.02).timeout.connect(news.bind(name, mood))
+		return
+	_news_free_ms = Time.get_ticks_msec() + int(s.get_length() * 700.0)
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = NEWS_DB - (6.0 if mood == 0 else 0.0)
+	p.bus = cat_bus("alerts", BUS_NEWS)
+	root.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	duck(-5.0 if mood != 0 else -2.0, 1.0, 0.8)
+	alert_last_ms = Time.get_ticks_msec()
+	if OS.has_environment("SFX_LOG"):
+		print("SFX %.2f news %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, take, p.volume_db])
 
 
 ## A looping sound that follows a node (fire in a room, thruster hum).
@@ -418,7 +455,7 @@ static func alert(name: String, volume_db := 0.0) -> void:
 static func category(name: String) -> String:
 	if name.begins_with("sp_") or name == "ambient_space":
 		return "space"
-	if name in ALERTS or name.begins_with("alert_"):
+	if name in ALERTS or name.begins_with("alert_") or name.ends_with("_good") or name.ends_with("_bad"):
 		return "alerts"
 	if name in INSIDE or name in CREW_EXTRA:
 		return "crew"
@@ -488,7 +525,7 @@ static func _apply_volumes() -> void:
 	AudioServer.set_bus_mute(0, mdb <= MUTE_DB)
 	for c in CATEGORIES:
 		var db := get_volume(c[0])
-		for parent in [BUS_OUT, BUS_IN, BUS_BIG]:
+		for parent in [BUS_OUT, BUS_IN, BUS_BIG, BUS_NEWS]:
 			var b := AudioServer.get_bus_index(cat_bus(c[0], parent))
 			if b != -1:
 				AudioServer.set_bus_volume_db(b, db)
