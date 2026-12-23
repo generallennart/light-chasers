@@ -463,7 +463,18 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 	var tp: Vector2
 	var mark := Rect2()
 	# A spot behind a HUD block (the gun bar, a card) gets the arrow instead.
-	if not behind and area.has_point(p) and not Clarity.under_hud(Rect2(p - Vector2(20, 20), Vector2(40, 40))):
+	var spot := Rect2(p - Vector2(20, 20), Vector2(40, 40))
+	var own := Clarity.own_ship_rect
+	var ahead := txt + " · ahead"
+	var aw := f.get_string_size(ahead, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	if not behind and own.has_area() and own.intersects(spot) and _beside_ship(p, own, aw, off_marks):
+		# Straight ahead, behind your own ship on the screen: only the words,
+		# beside the hull (vision 23 Dec). No arrow: it would point at the ship
+		# and read as "turn".
+		txt = ahead
+		tw = aw
+		tp = _beside
+	elif not behind and area.has_point(p) and not Clarity.under_hud(spot):
 		if not off_marks or not Clarity.under_marks(Rect2(p - Vector2(20, 20), Vector2(40, 40)), _way_own):
 			draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 			draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
@@ -555,6 +566,26 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 	Clarity.add_mark(r)
 	_way_own = r
 	return r.merge(mark) if mark.has_area() else r
+
+
+var _beside := Vector2.ZERO   # where _beside_ship puts the words (baseline)
+
+## A free place beside your ship for the words of a way mark whose spot lies
+## behind it: the nearer side first, then the other, then above. False if none.
+func _beside_ship(p: Vector2, own: Rect2, tw: float, off_marks: bool) -> bool:
+	var keep := own
+	if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(own.grow(8.0)):
+		keep = own.merge(Clarity.stick_ring)
+	var y := clampf(p.y, own.position.y + 12.0, own.end.y - 12.0)
+	var left := Vector2(keep.position.x - tw - 20.0, y + 5.0)
+	var right := Vector2(keep.end.x + 20.0, y + 5.0)
+	var above := Vector2(own.get_center().x - tw * 0.5, keep.position.y - 14.0)
+	for c: Vector2 in ([left, right, above] if p.x < own.get_center().x else [right, left, above]):
+		var r := Rect2(c + Vector2(-6, -16), Vector2(tw + 12.0, 22.0))
+		if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not Clarity.under_hud(r) and not (off_marks and Clarity.under_marks(r, _way_own)):
+			_beside = c
+			return true
+	return false
 
 
 ## The place for a way mark's words nearest to `tp` that is clear of the HUD
@@ -730,10 +761,8 @@ func _draw_fog() -> void:
 	for cw2: Rect2 in Clarity.card_windows:
 		if cw2.grow(8.0).intersects(box):
 			box.position.x = maxf(cw2.position.x - bw - 10.0, 8.0)
-	for _i in 10:
-		if not Clarity.under_hud(box):
-			break
-		box.position.y += 30.0
+	box = _top_place(box, _plate_own)
+	_plate_own = box
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
@@ -748,6 +777,37 @@ func _draw_fog() -> void:
 		var t: String = lines[i]
 		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or t == ShadeWay.line() else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+var _plate_own := Rect2()   # where the YOU plate stood last frame
+var _body_own := Rect2()    # and the CAUTION line
+
+## A free place for a line at the top centre: at its usual height or just
+## below what stands there, else above it. In a fight INCOMING's place stays
+## free all the time (the line used to jump down on the target's name with
+## each volley); below INCOMING only clear of the target, last of all.
+func _top_place(box: Rect2, own: Rect2) -> Rect2:
+	var keep := Clarity.incoming_keep
+	var end := keep.position.y if keep.has_area() else box.position.y + 300.0
+	var tries: Array = []
+	var y := box.position.y
+	while y + box.size.y <= end - 2.0:
+		tries.append(y)
+		y += 4.0
+	y = box.position.y - 4.0
+	while y >= 8.0:
+		tries.append(y)
+		y -= 4.0
+	if keep.has_area():
+		y = keep.end.y + 4.0
+		while y < size.y * 0.6:
+			tries.append(y)
+			y += 4.0
+	for t: float in tries:
+		var r := Rect2(Vector2(box.position.x, t), box.size)
+		if not Clarity.under_hud_but(r.grow(1.0), own) and (t < end or not Clarity.under_marks(r, own)):
+			return r
+	return box
 
 
 func _draw() -> void:
@@ -783,10 +843,8 @@ func _draw() -> void:
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := size.y * 0.13
 	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, y - fs - 6.0, w + 24.0, fs + 14.0)
-	for _i in 10:
-		if not Clarity.under_hud(box):
-			break
-		box.position.y += 30.0
+	box = _top_place(box, _body_own)
+	_body_own = box
 	Clarity.add_mark(box)
 	var pulse := 0.6 + 0.4 * sin(_t * 9.0) if lvl == 2 else 1.0
 	draw_rect(box, Color(0, 0, 0, 0.62 if lvl == 0 else 0.86))   # warnings stay readable on a white-hot star

@@ -4047,7 +4047,8 @@ func _shot_sweep(what: String) -> void:
 ## --shot-shade=CASE[,turn][,fight][,due=S][,ship=NAME]: a blast announced at
 ## the first flare, nova or eruption star that is no home. CASE: planet (the
 ## shade behind a world), rock, in (you hide already), none (nothing in
-## reach). "turn" looks away from the shade, "fight" puts a locked foe ahead.
+## reach). "turn" looks away from the shade, "fight" puts a locked foe ahead,
+## "fire" makes it shoot at you.
 func _shot_shade(what: String) -> void:
 	var opts := what.split(",")
 	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
@@ -4062,6 +4063,8 @@ func _shot_shade(what: String) -> void:
 			s = arena.ships[nid]
 			me["ship"] = nid
 			me["seat"] = "helm"
+	if s != null and arena.economy:
+		arena.economy.jumps_left[s.ship_id] = 2   # fuel aboard: "jump out" is true
 	var ph = galaxy.phenomena
 	for sy in galaxy.data.systems:
 		var kind := ""
@@ -4116,14 +4119,28 @@ func _shot_shade(what: String) -> void:
 			var foe: int = arena.spawn_ship_at(1, "Ranger", {}, s.global_position - s.global_basis.z * 220.0 + s.global_basis.x * 30.0, 0.0, int(sy.id))
 			await get_tree().create_timer(0.3).timeout
 			arena.ships[foe].set_meta("shot_hold", arena.ships[foe].global_position)
+			arena.ships[foe].look_at(s.global_position, Vector3.UP)
 			s.target_id = foe
 			s.target_module = 0
 			arena.controller._lock_on = true
+			if "fire" in opts:
+				_shot_foe_fires(arena.ships[foe], s)
 		ph._events["%d:%s" % [int(sy.id), kind]] = {"next": clock + 60.0, "warned": false}
 		await get_tree().create_timer(60.0 - left).timeout
 		print("[shot] shade in %s (%s): line '%s', arrow %s '%s' needs %.0f s, alive %s" % [sy.name, sy.type, ShadeWay.line(), ShadeWay.arrow, ShadeWay.plate(), ShadeWay.need, s.alive])
 		return
 	print("[shot] shade: no such place in this galaxy")
+
+
+func _shot_foe_fires(foe: Node, at: Node) -> void:
+	var n := 1
+	while is_instance_valid(foe) and is_instance_valid(at) and foe.alive and at.alive:
+		foe.target_id = at.ship_id
+		foe.target_module = 0
+		foe.set_meta("test_helm", {"pilot": 1, "lock": true, "volley": n, "move": Vector3.ZERO})
+		foe.inputs["gun1"] = {"aim": (at.global_position - foe.global_position).normalized(), "volley": n}
+		n += 1
+		await get_tree().create_timer(0.2).timeout
 
 
 ## --shot-place=TYPE,OUT[,UP]: your ship in the first system of that type, OUT of
