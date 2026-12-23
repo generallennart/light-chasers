@@ -2700,6 +2700,36 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
+	# Guard (HUD, 23 Dec): a wreck is on a team's map while its sensors see it,
+	# whoever owned it, never as a contact, and not remembered.
+	for ws in arena.ships.values():
+		if ws.team != 1 or is_base(ws) or not ws.alive:
+			continue
+		var was := [ws.system, ws.global_position, ship.global_position]
+		ws.alive = false
+		ws.wreck = 42.0
+		for far in [false, true]:
+			galaxy.place(ws, int(ship.system), ship.global_position + Vector3(0, 0, galaxy.sensor_range(ship) * (30.0 if far else 0.0) + 60.0))
+			galaxy._update_contacts()
+			if (ws.ship_id in galaxy.wrecks_seen[0]) == far or ws.ship_id in galaxy.contacts[0]:
+				return fail.call("a wreck %s: on the map %s, a contact %s" % ["out of sight" if far else "60 m off", ws.ship_id in galaxy.wrecks_seen[0], ws.ship_id in galaxy.contacts[0]])
+		var gw = preload("res://scripts/galaxy/galaxy_hud.gd")
+		if gw.wreck_secs(ws) != "42 s":
+			return fail.call("a hot wreck's mark says '%s'" % gw.wreck_secs(ws))
+		var icon := Rect2(-9, -9, 18, 18)
+		var q1: Vector2 = gw.wreck_spot(Vector2(4, 0), 30.0, [icon])
+		var q2: Vector2 = gw.wreck_spot(Vector2(-4, 0), 0.0, [icon, gw.wreck_box(q1, 30.0)])
+		if gw.wreck_box(q1, 30.0).intersects(icon) or gw.wreck_box(q2, 0.0).intersects(icon) or gw.wreck_box(q1, 30.0).intersects(gw.wreck_box(q2, 0.0)):
+			return fail.call("a wreck's mark lies under a ship's icon or another mark")
+		ws.wreck = 0.0
+		if gw.wreck_secs(ws) != "":
+			return fail.call("a safe wreck's mark says '%s'" % gw.wreck_secs(ws))
+		ws.wreck = -1.0
+		ws.alive = true
+		galaxy.place(ws, was[0], was[1])
+		galaxy._update_contacts()
+		print("galaxy: a wreck is marked while it is seen")
+		break
 	# Guard (vision 19 Dec): before team 0 leaves home, no card or map
 	# names or marks another team's home; an enemy home's card reads like
 	# any unvisited system ("not scouted" rows).
@@ -3621,6 +3651,18 @@ func _shot_clear_way(what: String) -> void:
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
 func take_galaxy_shots(prefix: String) -> void:
 	await get_tree().create_timer(6.0).timeout
+	if "--shot-wrecks" in OS.get_cmdline_user_args():
+		# HUD still: two foes die near you, one's reactor is shut down.
+		var mw = arena.ships.get(int(arena.crew[multiplayer.get_unique_id()].ship))
+		var nw := 0
+		for ws in arena.ships.values():
+			if mw != null and nw < 2 and ws.team != mw.team and ws.alive and not is_base(ws):
+				galaxy.place(ws, int(mw.system), mw.global_position + Vector3(900.0 - 1800.0 * nw, 0.0, -900.0))
+				ws.alive = false
+				Hulk.start(arena, ws)
+				if nw == 1:
+					ws.wreck = 0.0
+				nw += 1
 	if "--shot-storm" in OS.get_cmdline_user_args():
 		# Look at a meteor field from just outside it (or from inside).
 		for sy in galaxy.data.systems:
