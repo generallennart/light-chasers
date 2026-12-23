@@ -1882,9 +1882,601 @@ func scene_fall() -> void:
 	fall_note("fall_end", team)
 
 
-## A hole (--qa-kind=air) or a fire (fire) opened by the script in the room of
-## a seat (--qa-at=helm|gun1). You sit at the helm and --qa-do=sit (nothing) or
-## fix (after 2 s: stand up, hold R, sit down again). Logs air, fire, health.
+## You fly a shielded ship against a Halberdier (--my-ship=Ranger
+## --enemy-ship=Halberdier): stills of your own screen as its Halberd fills,
+## at the cut and after it. --qa-turn: a person who watches for the charge and
+## turns the best shield to it with A/D once it is this far (default 0.7).
+func scene_aimed() -> void:
+	var gun := -1
+	var foe = null
+	for id in arena.ships:
+		var e = arena.ships[id]
+		if e.team != me().get("team", 0) and e.types.has("halberd"):
+			foe = e
+			gun = e.types.find("halberd")
+	if foe == null:
+		qa("aimed", {"note": "no Halberd"})
+		return
+	var turn := "--qa-turn" in OS.get_cmdline_user_args()
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(0.3)
+	var t0 := now_s()
+	var was := 0.0
+	var steps := [0.5, 0.8, 0.95, 1.0]
+	var due := steps.duplicate()
+	var cut_n := 0
+	var full_t := -1.0
+	var turning := false
+	key(KEY_D, true)
+	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive and foe.hp[gun] > 0.0:
+		var s = ship()
+		if not ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+		var c: float = foe.charges[gun] if gun < foe.charges.size() else 0.0
+		var d: float = s.global_position.distance_to(foe.global_position)
+		var arc: int = s.shield_arc_for(foe.global_position)
+		var info := {"charge": snappedf(c, 0.01), "m": roundi(d), "arc": arc, "layers": snappedf(s.shield_arc_hp[arc] / Defs.SHIELD_LAYER, 0.01) if arc >= 0 else 0.0, "hp": snappedf(s.health_fraction(), 0.01), "ehp": snappedf(foe.health_fraction(), 0.01)}
+		if not due.is_empty() and c >= due[0]:
+			var at: float = due.pop_front()
+			while not due.is_empty() and c >= due[0]:
+				at = due.pop_front()
+			if at >= 1.0:
+				full_t = now_s()
+			if cut_n < 4:
+				qa("aim_charge", info)
+				await shot("aim_%d_%02d" % [cut_n, roundi(at * 100.0)])
+		if c < was - 0.3:   # it fired
+			cut_n += 1
+			info["held_full"] = snappedf(now_s() - full_t, 0.1) if full_t >= 0.0 else -1.0
+			qa("aim_cut", info)
+			if cut_n <= 4:
+				await shot("aim_%d_cut" % (cut_n - 1))
+				await wait(0.7)
+				await shot("aim_%d_after" % (cut_n - 1))
+			due = steps.duplicate()
+			full_t = -1.0
+			c = foe.charges[gun]
+		was = c
+		if turn:
+			var want: bool = c >= 0.7 and arc < 0
+			if want != turning:
+				turning = want
+				qa("aim_turn", {"on": want, "charge": snappedf(c, 0.01)})
+				key(KEY_D, not want)
+				key(KEY_A, want)
+		if not "--qa-hold-fire" in OS.get_cmdline_user_args() and s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
+			await click(MOUSE_BUTTON_LEFT)
+		await get_tree().physics_frame
+		await tick("aimed")
+	key(KEY_D, false)
+	key(KEY_A, false)
+	qa("aimed_end", {"secs": roundi(now_s() - t0), "cuts": cut_n, "alive": ship() != null and alive_on_ship(), "foe_alive": is_instance_valid(foe) and foe.alive})
+	await shot("aim_end")
+
+
+## From rest, A held: how far round is the ship after 1..6 s (free flight)?
+func scene_turn() -> void:
+	await wait(1.0)
+	var s = ship()
+	var f0: Vector3 = -s.global_basis.z
+	key(KEY_A, true)
+	var t0 := now_s()
+	var n := 1
+	var sum := 0.0
+	while n <= 8 and ship() != null:
+		await get_tree().physics_frame
+		var f: Vector3 = -s.global_basis.z
+		sum += absf(rad_to_deg(f0.signed_angle_to(f, Vector3.UP)))
+		f0 = f
+		if now_s() - t0 >= n:
+			qa("turned", {"ship": s.display_name(), "secs": n, "deg": roundi(sum)})
+			n += 1
+	key(KEY_A, false)
+
+
+## A boarder aboard an enemy ship with charges (--qa-boat=Bomber) when its
+## pilot holds K. The pilot is scripted input, 2 s of K like a hand; the
+## boarder walks with the keys: sees the plate, takes --qa-react s (0.8),
+## runs for the nearest tile out of the ring.
+func scene_charges() -> void:
+	var react := 0.8
+	var boat := "Bomber"
+	var gap := 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-react="):
+			react = float(a.trim_prefix("--qa-react="))
+		elif a.begins_with("--qa-boat="):
+			boat = a.trim_prefix("--qa-boat=")
+		elif a.begins_with("--qa-from="):
+			gap = int(a.trim_prefix("--qa-from="))
+	var mine = ship()
+	var id: int = arena.spawn_design((int(me().get("team", 0)) + 1) % 2, boat, mine.global_position + Vector3(0, 400, 0), 0.0, 0, DesignLib.get_design(boat), mine.system)
+	await wait(1.0)
+	var s = arena.ships[id]
+	s.set_meta("test_helm", {"pilot": 1, "move": Vector3.ZERO, "volley": 0, "arming": 0.0, "detonate": 0})
+	# Tiles by distance to the nearest charge: start on one inside the ring.
+	var here = null
+	var out = null
+	var tiles: Array = Interior.tiles(s).keys().filter(func(t): return Interior.walkable(s, t))
+	tiles.sort_custom(func(a, b): return ShipSystems.charge_near(s, Vector3(a) * s.CELL) < ShipSystems.charge_near(s, Vector3(b) * s.CELL))
+	var ring: float = Defs.CHARGE_RADIUS * s.CELL
+	here = tiles[mini(gap - 1, tiles.size() - 1)]
+	arena._put_on_foot(multiplayer.get_unique_id(), id, Interior.tile_center(here))
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.5)
+	var best := INF
+	for t in tiles:
+		if ShipSystems.charge_near(s, Vector3(t) * s.CELL) > ring:
+			var p := path_to(s, my_tile(), t)
+			if not p.is_empty() and p.size() < best:
+				best = p.size()
+				out = t
+	qa("boarder", {"ship": s.display_name(), "at": str(my_tile()), "m_from_charge": snappedf(ShipSystems.charge_near(s, Vector3(my_tile()) * s.CELL), 0.1), "reach": ring, "steps_out": best - 1 if out != null else -1, "charges": s.count_alive("charge")})
+	await shot("charge_before")
+	var made := {}
+	for t in tiles:   # 0.8 s to react, walk, 100 / SABOTAGE_RATE a locked door, then the defusing
+		var best_t := INF
+		for i in s.types.size():
+			if s.types[i] == "charge":
+				for k in reach_tiles(s, i):
+					var p := path_to(s, t, k)
+					if p.is_empty() and k != t:
+						continue
+					var sum: float = 0.8 + Defs.DEFUSE_TIME
+					for q in maxi(p.size() - 1, 0):
+						sum += s.CELL / Interior.walk_speed(s, Interior.tile_center(p[q]))
+						if Interior.door_blocks(s, p[q], p[q + 1]):
+							sum += Defs.DOOR_HP / Defs.SABOTAGE_RATE
+					best_t = minf(best_t, sum)
+		made[str(t)] = snappedf(best_t, 0.1)
+	qa("defuse_reach", {"door_s": Defs.DOOR_HP / Defs.SABOTAGE_RATE, "secs": made, "in_time": made.values().filter(func(v): return v <= Defs.DETONATE_HOLD).size(), "of": made.size()})
+	if "--qa-sabotage" in OS.get_cmdline_user_args():   # what the prompt offers: hold R at the charge
+		var ts := now_s()
+		key(KEY_R, true)
+		while now_s() - ts < 30.0 and float(me().get("dead", 0.0)) <= 0.0 and s.count_alive("charge") > 2:
+			await get_tree().physics_frame
+			if int((now_s() - ts) * 10.0) == 20:
+				await shot("sabotage")
+		key(KEY_R, false)
+		await wait(0.5)
+		qa("sabotaged", {"secs": snappedf(now_s() - ts, 0.1), "charges": s.count_alive("charge") if is_instance_valid(s) and s.alive else -1, "ship_alive": is_instance_valid(s) and s.alive, "crew_hp": me().get("hp", -1.0), "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", "")})
+		await shot("sabotaged")
+		return
+	var t0 := now_s()
+	var seen := -1.0
+	var ran := false
+	var n := 0
+	while now_s() - t0 < Defs.DETONATE_HOLD + 0.05 and s.charges_off == 0:
+		var h: float = minf(now_s() - t0, Defs.DETONATE_HOLD)
+		s.set_meta("test_helm", {"pilot": 1, "move": Vector3.ZERO, "volley": 0, "arming": h, "detonate": 0})
+		if seen < 0.0 and ctl().walk_hud.run_drawn.size.x > 0.0:
+			seen = now_s() - t0
+			await shot("charge_seen")
+		if n < 3 and h > 0.6 * (n + 1):
+			n += 1
+			await shot("charge_%d" % n)
+		if not ran and seen >= 0.0 and now_s() - t0 >= seen + react and out != null:
+			ran = true
+			if "--qa-defuse" in OS.get_cmdline_user_args():
+				_go_defuse(s, t0)
+			else:
+				walk_to(out, 4.0, "run")
+		await get_tree().physics_frame
+	s.set_meta("test_helm", {"pilot": 1, "move": Vector3.ZERO, "volley": 0, "arming": 0.0, "detonate": int(s.charges_off == 0)})
+	qa("charge_go", {"called_off": s.charges_off > 0, "secs": snappedf(now_s() - t0, 0.1), "seen_after": snappedf(seen, 0.01), "at": str(my_tile()), "m_from_charge": snappedf(ShipSystems.charge_near(s, Vector3(my_tile()) * s.CELL), 0.1), "crew_hp": me().get("hp", -1.0)})
+	for k in 4:
+		await wait(0.4)
+		var up: bool = is_instance_valid(s) and s.alive
+		qa("charge_done", {"ship_alive": up, "ship_hp": snappedf(s.health_fraction(), 0.01) if up else 0.0, "crew_hp": me().get("hp", -1.0), "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", "")})
+		if k in [0, 3]:
+			await shot("charge_done")
+
+
+## Boarder: to the charge with the shortest way, hold R at it.
+func _go_defuse(s: Node, t0: float) -> void:
+	var best := []
+	for i in s.types.size():
+		if s.types[i] != "charge" or s.hp[i] <= 0.0:
+			continue
+		for k in reach_tiles(s, i):
+			var p := path_to(s, my_tile(), k)
+			if (not p.is_empty() or k == my_tile()) and (best.is_empty() or p.size() < best[0]):
+				best = [p.size(), k]
+	if best.is_empty():
+		qa("defuse", {"note": "no way to a charge"})
+		return
+	# As a player does it: up to the locked door, hold R until it gives, on.
+	var way := path_to(s, my_tile(), best[1])
+	var doors := []
+	for q in maxi(way.size() - 1, 0):
+		if not is_instance_valid(s) or not s.alive:
+			return
+		if Interior.door_blocks(s, way[q], way[q + 1]):
+			var to: Vector3 = Interior.tile_center(way[q + 1]) - ctl()._walk_pos
+			ctl()._walk_yaw = atan2(-to.x, -to.z)
+			key(KEY_W, true)   # right up to it: R takes the nearest door, not the one you face
+			var ta := now_s()
+			while now_s() - ta < 1.0 and Interior.nearest_door(s, ctl()._walk_pos, 0.75).is_empty():
+				await get_tree().physics_frame
+			key(KEY_W, false)
+			var td := now_s()
+			qa("at_door", {"pos": str(ctl()._walk_pos.snapped(Vector3.ONE * 0.1)), "nearest": str(Interior.nearest_door(s, ctl()._walk_pos, 1.6)), "want": [str(way[q]), str(way[q + 1])]})
+			key(KEY_R, true)
+			while is_instance_valid(s) and s.alive and now_s() - td < 8.0 and Interior.door_blocks(s, way[q], way[q + 1]):
+				await get_tree().physics_frame
+				if doors.is_empty() and now_s() - td > 1.5:
+					doors.append(0.0)
+					await shot("door")
+			key(KEY_R, false)
+			doors.append(snappedf(now_s() - td, 0.1))
+		await walk_to(way[q + 1], 3.0, "defuse")
+	qa("defuse_doors", {"secs": doors})
+	qa("defuse", {"steps": best[0], "there_after": snappedf(now_s() - t0, 0.1), "at_goal": my_tile() == best[1]})
+	key(KEY_R, true)
+	var tr := now_s()
+	await wait(1.0)
+	await shot("defusing")
+	while now_s() - tr < 4.0 and is_instance_valid(s) and s.alive and s.charges_off == 0:
+		await get_tree().physics_frame
+	key(KEY_R, false)
+	await shot("defused")
+
+
+## Gunner of a beam array (--my-ship=Prism): beam on, look at the bar as the
+## heat climbs, let it lock, read what the screen says, then walk to the
+## array and hold R as told.
+func scene_prism() -> void:
+	var s = ship()
+	var g: int = s.types.find("aperture")
+	var seat: String = s.seat_of[g]
+	var ok: bool = await go_sit(seat)
+	qa("prism_seat", {"seat": me().get("seat", ""), "ok": ok, "gun": seat})
+	if not ok:
+		return
+	await shot("prism_ready")
+	var t0 := now_s()
+	var due := [30.0, 60.0, 85.0]
+	var on_t := -1.0
+	while now_s() - t0 < qa_secs and alive_on_ship() and not ship().array_locked:
+		s = ship()
+		if target() == null and not _enemies().is_empty():
+			await tap(KEY_T)
+		if not s.array_on and target() != null and nose_error() < 180.0:
+			await click(MOUSE_BUTTON_LEFT)
+			await wait(0.5)
+			if s.array_on and on_t < 0.0:
+				on_t = now_s()
+		if "--qa-blow" in OS.get_cmdline_user_args() and on_t > 0.0 and now_s() - on_t > 2.0:   # the script shoots the muzzle
+			s._hurt(g, s.hp[g] + 1.0, arena)
+			await wait(0.6)
+			qa("array_blew", {"notice": ctl().notice_now()})
+			await shot("array_blew")
+			return
+		while not due.is_empty() and s.array_heat >= due[0]:
+			due.pop_front()
+			qa("prism_heat", {"heat": roundi(s.array_heat), "left": snappedf(ShipSystems.array_secs(s, g), 0.1), "beam_secs": snappedf(now_s() - on_t, 0.1)})
+			await shot("prism_heat")
+		await get_tree().physics_frame
+		await tick("prism")
+	if ship() == null or not ship().array_locked:
+		qa("prism_end", {"note": "never locked", "heat": ship().array_heat if ship() else -1.0, "beam_on": ship().array_on if ship() else false, "target": target() != null, "secs": roundi(now_s() - t0)})
+		await shot("prism_end")
+		return
+	var tl := now_s()
+	qa("prism_locked", {"beam_secs": snappedf(tl - on_t, 0.1), "heat": roundi(s.array_heat)})
+	await wait(1.0)
+	await shot("prism_locked")
+	await tap(Keybinds.key("man"))
+	await wait(0.8)
+	await shot("prism_up")
+	var w = walk_ship()
+	if w == null:
+		return
+	var best = null
+	var bn := INF
+	for t in Interior.tiles(w).keys():
+		if not Interior.walkable(w, t):
+			continue
+		for i in w.types.size():
+			if w.types[i] in ["aperture", "emitter", "prism"] and w.hp[i] > 0.0 and Vector3(t).distance_to(Vector3(w.cells[i])) < 1.1:
+				var p := path_to(w, my_tile(), t)
+				if not p.is_empty() and p.size() < bn:
+					bn = p.size()
+					best = t
+	if best == null:
+		qa("prism_end", {"note": "no way to the array"})
+		return
+	await walk_to(best, 25.0, "to_array")
+	await shot("prism_at_array")
+	qa("prism_at", {"secs_after_lock": snappedf(now_s() - tl, 0.1), "heat": roundi(w.array_heat), "steps": bn})
+	key(KEY_R, true)
+	var th := now_s()
+	await wait(0.5)
+	await shot("prism_venting")
+	while now_s() - th < 20.0 and w.array_locked:
+		await get_tree().physics_frame
+	key(KEY_R, false)
+	qa("prism_end", {"vent_secs": snappedf(now_s() - th, 0.1), "secs_after_lock": snappedf(now_s() - tl, 0.1), "locked": w.array_locked, "heat": roundi(w.array_heat)})
+	await shot("prism_cooled")
+
+
+## Fight a bomb ship (--enemy-ship=Firestarter) from the helm. Logs every
+## change of the air where you sit, your health and what the screen shows.
+## --qa-fix: a person who gets up to mend when the seat's air runs low.
+func scene_bombed() -> void:
+	var fix := "--qa-fix" in OS.get_cmdline_user_args()
+	var foe = null
+	for id in arena.ships:
+		if arena.ships[id].team != me().get("team", 0):
+			foe = arena.ships[id]
+	var t0 := now_s()
+	var low := 100
+	var min_hp := 100.0
+	var holes := 0
+	var first_hole := -1.0
+	var no_air := -1.0
+	var shots := 0
+	var seen_bombs := {}
+	while now_s() - t0 < qa_secs and alive_on_ship() and is_instance_valid(foe) and foe.alive:
+		var s = ship() if ship() != null else walk_ship()
+		if s == null:
+			break
+		for pid in arena._projectiles:
+			var pw: String = arena._projectiles[pid].weapon
+			if pw in ["firebomb", "breachbomb"] and not seen_bombs.has(pid):
+				seen_bombs[pid] = pw
+		var n: int = s.breaches.size()
+		if n > holes:
+			if first_hole < 0.0:
+				first_hole = now_s() - t0
+			holes = n
+			if shots < 3:
+				shots += 1
+				await shot("hole")
+		var air: int = _seat_air()
+		if air < low - 15 or (air <= 5 and low > 5):
+			low = air
+			qa("bomb_air", {"secs": roundi(now_s() - t0), "air": air, "crew_hp": me().get("hp", -1.0), "holes": n, "seat": me().get("seat", ""), "ship_hp": snappedf(s.health_fraction(), 0.01)})
+			await shot("air_%d" % air)
+			if air <= 5 and no_air < 0.0:
+				no_air = now_s() - t0
+		min_hp = minf(min_hp, float(me().get("hp", 100.0)))
+		if fix and (air < 40 or (me().get("seat", "") == "" and n > 0)):
+			await phase_crew(12.0)
+			await go_sit("helm")
+		elif "--qa-still" in OS.get_cmdline_user_args():   # lock on, hold the range, shoot: no orbit
+			if not ctl().pilot_locked():
+				await click(MOUSE_BUTTON_RIGHT)
+			if s.seat_full_charge("helm") >= 1.0 and not "--qa-hold-fire" in OS.get_cmdline_user_args():
+				await click(MOUSE_BUTTON_LEFT)
+			await get_tree().physics_frame
+			await tick("bombed")
+		else:
+			await phase_pilot(1.5)
+	var up: bool = alive_on_ship()
+	qa("bomb_end", {"bombs": seen_bombs.values().count("breachbomb"), "firebombs": seen_bombs.values().count("firebomb"), "secs": roundi(now_s() - t0), "me_up": up, "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", ""), "foe_up": is_instance_valid(foe) and foe.alive, "foe_hp": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0, "first_hole": roundi(first_hole), "no_air_at": roundi(no_air), "min_air": low, "min_crew_hp": roundi(min_hp)})
+	await shot("bomb_end")
+
+
+func _seat_air() -> int:
+	var s = ship() if ship() != null else walk_ship()
+	if s == null:
+		return -1
+	var t: Vector3i = Interior.seat_tile(s, str(me().get("seat", ""))) if str(me().get("seat", "")) != "" else my_tile()
+	return roundi(float(s.air.get(t, 100.0)))
+
+
+## Lost air alone, no enemy fire: a hole is opened BY HAND in the cockpit.
+## You stay seated for --qa-sit=N s (default 30), then stand up and either
+## seal it (--qa-fix) or do nothing until you die.
+func scene_noair() -> void:
+	var sit := 30.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-sit="):
+			sit = a.trim_prefix("--qa-sit=").to_float()
+	await go_sit("helm")
+	var s = ship()
+	var t: Vector3i = Interior.seat_tile(s, "helm")
+	s.breaches = {t: 0.0}
+	var t0 := now_s()
+	var next := 0.0
+	var log := []
+	while now_s() - t0 < sit:
+		if now_s() - t0 >= next:
+			log.append([roundi(next), _seat_air(), roundi(float(me().get("hp", -1.0)))])
+			if next == 10.0:
+				await shot("seated_noair")
+			next += 5.0
+		await get_tree().physics_frame
+	qa("noair_seated", {"secs_air_hp": log})
+	await shot("seated_end")
+	await tap(Keybinds.key("man"))
+	var t1 := now_s()
+	log = []
+	next = 0.0
+	var pics := 0
+	var sealed := -1.0
+	while now_s() - t1 < 45.0 and float(me().get("dead", 0.0)) <= 0.0:
+		if now_s() - t1 >= next:
+			log.append([roundi(next), roundi(float(s.air.get(t, 100.0))), roundi(float(me().get("hp", -1.0)))])
+			next += 1.0
+		if pics == 0 and now_s() - t1 > 2.0:
+			pics = 1
+			await shot("stood_2s")
+		if pics == 1 and now_s() - t1 > 9.0:
+			pics = 2
+			await shot("stood_9s")
+		if "--qa-fix" in OS.get_cmdline_user_args() and sealed < 0.0 and now_s() - t1 > 1.0:
+			key(Keybinds.key("fix"), true)
+			while s.breaches.has(t) and now_s() - t1 < 15.0:
+				await get_tree().physics_frame
+			key(Keybinds.key("fix"), false)
+			sealed = now_s() - t1
+		await get_tree().physics_frame
+	qa("noair_stood", {"secs": snappedf(now_s() - t1, 0.1), "sealed_at": snappedf(sealed, 0.1), "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", ""), "secs_air_hp": log})
+	await wait(1.0)
+	await shot("noair_end")
+
+
+## A Hacker's probe on your ship, from the helm. You notice after --qa-react=S
+## (default 2), stand up, follow the probe to its room, hold R, sit down again.
+## --qa-ignore: stay seated. The enemy is kept whole. A probe that never lands by itself within 30 s is
+## put on the reactor by the script ("by_script").
+func scene_hacked() -> void:
+	var react := 2.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-react="):
+			react = a.trim_prefix("--qa-react=").to_float()
+	await go_sit("helm")
+	var s = ship()
+	var foe = null
+	for id in arena.ships:
+		if arena.ships[id].team != me().get("team", 0):
+			foe = arena.ships[id]
+	arena.create_tween().set_loops().tween_callback(_prop.bind(foe)).set_delay(0.1)
+	var t0 := now_s()
+	var n := 0
+	while now_s() - t0 < qa_secs and alive_on_ship() and is_instance_valid(s) and s.alive:
+		var by_script := false
+		var t1 := now_s()
+		while s.alive and s.hacks.is_empty() and now_s() - t1 < 30.0 and now_s() - t0 < qa_secs:
+			if not ctl().pilot_locked():
+				await click(MOUSE_BUTTON_RIGHT)
+			await get_tree().physics_frame
+		if not s.alive or not is_instance_valid(foe) or not foe.alive:
+			break
+		if s.hacks.is_empty():
+			by_script = true
+			ShipSystems.hack(arena, s, s.types.find("reactor") if s.types.has("reactor") else 0, {"owner": foe.ship_id, "weapon": "probe", "team": foe.team, "seat": "helm"})
+		n += 1
+		var th := now_s()
+		var k = s.hacks.keys()[0]
+		var tile: Vector3i = s.hacks[k][0]
+		await wait(0.3)
+		await shot("probe_landed")
+		await wait(react)
+		await shot("probe_seated")
+		if "--qa-ignore" in OS.get_cmdline_user_args():
+			while s.alive and s.hacks.has(k) and now_s() - th < 40.0:
+				await get_tree().physics_frame
+			qa("probe_ignored", {"part": s.types[k], "secs": snappedf(now_s() - th, 0.1), "still_on": s.hacks.has(k), "off_secs": ShipSystems.off_secs(s, k)})
+			await shot("probe_later")
+			continue
+		await tap(Keybinds.key("man"))
+		await wait(0.6)
+		await shot("probe_stood")
+		var up := now_s() - th
+		await walk_to(tile, 20.0, "to_probe")
+		var there := now_s() - th
+		await shot("probe_reached")
+		key(Keybinds.key("fix"), true)
+		var tr := now_s()
+		var pic := false
+		while s.alive and s.hacks.has(k) and now_s() - tr < 8.0:
+			if not pic and now_s() - tr > 1.5:
+				pic = true
+				await shot("probe_tearing")
+			await get_tree().physics_frame
+		key(Keybinds.key("fix"), false)
+		var gone: bool = is_instance_valid(s) and not s.hacks.has(k)
+		await shot("probe_gone")
+		qa("probe_fixed", {"n": n, "part": s.types[k], "tile": str(tile), "me": str(my_tile()), "by_script": by_script, "stood_at": snappedf(up, 0.1), "there_at": snappedf(there, 0.1), "off_at": snappedf(now_s() - th, 0.1), "gone": gone})
+		await go_sit("helm")
+		qa("probe_back", {"secs": snappedf(now_s() - th, 0.1), "ship_hp": snappedf(s.health_fraction(), 0.01)})
+	qa("hacked_end", {"probes": n, "secs": roundi(now_s() - t0), "ship_alive": is_instance_valid(s) and s.alive, "foe_alive": is_instance_valid(foe) and foe.alive})
+	await shot("hacked_end")
+
+
+## Keeps a test enemy whole, so that its weapon can be judged from my side.
+func _prop(foe) -> void:
+	if is_instance_valid(foe) and foe.alive:
+		for i in foe.hp.size():
+			foe.max_hp[i] = 100000.0
+			foe.hp[i] = 100000.0
+
+
+## A Halberd winds up at you while you fly side-on, unlocked. After
+## --qa-react=S (default 0.8) you do --qa-do=nothing|lock|boost|dive. The
+## enemy is kept whole. Logs what the cut cost you.
+func scene_wind() -> void:
+	var react := 0.8
+	var what := "nothing"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-react="):
+			react = float(a.trim_prefix("--qa-react="))
+		elif a.begins_with("--qa-do="):
+			what = a.trim_prefix("--qa-do=")
+	var foe = null
+	for id in arena.ships:
+		if arena.ships[id].types.has("halberd") and arena.ships[id].team != me().get("team", 0):
+			foe = arena.ships[id]
+	arena.create_tween().set_loops().tween_callback(_prop.bind(foe)).set_delay(0.1)
+	var t0 := now_s()
+	var n := 0
+	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null:
+		var s = ship()
+		# Side-on until the wind-up starts.
+		while now_s() - t0 < qa_secs and ship() != null and (foe.wind.size() < 5 or int(foe.wind[4]) != s.ship_id):
+			var e := _bearing(s, foe)
+			key(KEY_A, e < 75.0)
+			key(KEY_D, e > 105.0)
+			await get_tree().physics_frame
+		key(KEY_A, false)
+		key(KEY_D, false)
+		if ship() == null or now_s() - t0 >= qa_secs:
+			break
+		n += 1
+		var tw := now_s()
+		var hp0: float = s.health_fraction()
+		var parts0: int = Array(s.hp).filter(func(h): return h > 0.0).size()
+		var b0 := _bearing(s, foe)
+		if n <= 2:
+			await shot("wind_%d_start" % n)
+		while now_s() - tw < react and not foe.wind.is_empty():
+			await get_tree().physics_frame
+		match what:
+			"lock": await click(MOUSE_BUTTON_RIGHT)
+			"boost": key(KEY_SHIFT, true)
+			"dive": key(KEY_E, true)
+		var pic := false
+		var last := {}
+		while not foe.wind.is_empty() and now_s() - tw < 6.0 and ship() != null:
+			if n <= 2 and not pic and float(foe.wind[0]) < 0.8:
+				pic = true
+				await shot("wind_%d_late" % n)
+			if foe.wind.size() > 5 and float(foe.wind[0]) < 0.35:   # which of the 15 rays of the cut would a shield stop now?
+				var g: int = foe.wind[5]
+				var mid: Vector3 = (foe.wind[2] + foe.wind[3]) * 0.5
+				var pl: Dictionary = ShipSystems.halberd_plan(foe, g, (mid - foe.wind[1]).normalized(), arena)
+				var hull: Array = pl.steps.filter(func(e): return e.part >= 0)
+				last = {"left": foe.wind[0], "on_hull": hull.size(), "on_shield": hull.filter(func(e): return e.layers > 0).size(), "stopped": hull.filter(func(e): return e.layers >= 2).size(), "bearing": roundi(_bearing(s, foe)), "word": ShipSystems.halberd_word(pl.layers)}
+			await get_tree().physics_frame
+		if ship() == null:
+			break
+		var arc: int = s.shield_arc_for(foe.global_position)
+		var info := {"n": n, "do": what, "secs": snappedf(now_s() - tw, 0.1), "m": roundi(s.global_position.distance_to(foe.global_position)), "bearing_before": roundi(b0), "bearing_cut": roundi(_bearing(s, foe)), "arc": arc, "layers": snappedf(s.shield_arc_hp[arc] / Defs.SHIELD_LAYER, 0.01) if arc >= 0 else 0.0, "ch": snappedf(foe.charges[foe.types.find("halberd")], 0.01)}
+		info["last"] = last
+		await wait(0.6)
+		if ship() == null:
+			break
+		info["hull_lost_pct"] = snappedf(100.0 * (hp0 - s.health_fraction()), 0.1)
+		info["parts_lost"] = parts0 - Array(s.hp).filter(func(h): return h > 0.0).size()
+		qa("wind_cut", info)
+		if n <= 2:
+			await shot("wind_%d_after" % n)
+		key(KEY_SHIFT, false)
+		key(KEY_E, false)
+		if ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+	qa("wind_end", {"cuts": n, "secs": roundi(now_s() - t0), "alive": ship() != null})
+	await shot("wind_end")
+
+
+## Degrees between a ship's nose and another ship.
+func _bearing(s: Node, o: Node) -> float:
+	return rad_to_deg((-s.global_basis.z).angle_to(o.global_position - s.global_position))
+
+
 func scene_hazard() -> void:
 	var kind := "air"
 	var at := "helm"
@@ -1953,6 +2545,7 @@ func scene_hazard() -> void:
 	qa("hazard_end", {"hazard": kind, "at": at, "do": what, "secs": snappedf(now_s() - t0, 0.1), "fixed_at": snappedf(fixed, 0.1), "back_in_seat": snappedf(back, 0.1), "dead": float(me().get("dead", 0.0)) > 0.0, "cause": me().get("cause", ""), "hp": roundi(float(me().get("hp", -1.0))), "fires": s.fires.size(), "holes": s.breaches.size(), "secs_air_fire_hp_seat": log})
 	await wait(0.6)
 	await shot("hazard_end")
+
 
 
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,
