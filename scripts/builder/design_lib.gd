@@ -1153,6 +1153,13 @@ static func check(d: Dictionary) -> Dictionary:
 					free += 1
 			if free == 0:
 				add.call("gun_buried", ADVICE, "GUN BURIED", "The gunner's %s is buried: it needs an open side to shoot." % _plain(c[0]), covered(c))
+	# A drone that flies outside needs one side of its bay on the outer hull
+	# (specs/drones-plan.md, call 7).
+	for c in cells:
+		if DroneGate.needs(c[0]) and DroneGate.of(covered(c), func(q): return at.has(q)).is_empty():
+			var off := DroneGate.armour_in_way(covered(c), at, cells)
+			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its bay needs a clear line out to space.%s" % [_plain(c[0]), " Fix takes away the armour in its way." if not off.is_empty() else ""],
+				covered(c), {"clear": off} if not off.is_empty() else {})
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	# G 17 Dec: leaving out the medbay is a builder warning, except on shuttles
 	# (their stats line says it instead, respawn_line).
