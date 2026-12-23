@@ -218,10 +218,13 @@ func _run() -> void:
 		if b.hp[i] < b.max_hp[i]:
 			hit += 1
 	_check(hit >= 2, "Halberd sweep hits %d parts (%.0f damage)" % [hit, hp0 - hp1])
+	var worst := 0.0   # vision 23 Dec: the strongest single gun, yet no small room dies in one stroke
+	for i in b.hp.size():
+		worst = maxf(worst, 1.0 - b.hp[i] / b.max_hp[i]) if b.hp[i] > 0.0 else 1.0
+	_check(worst <= Defs.HALBERD_CUT + 0.01, "one Halberd stroke takes at most %d%% of a room (%d%%)" % [roundi(100 * Defs.HALBERD_CUT), roundi(100 * worst)])
 	var same := true   # the cut drawn on the hull lies on the parts it damaged, and on no other
 	for i in b.hp.size():
-		# (A room cut to nothing can take its neighbours along: those are gone, not cut.)
-		same = same and ((b.hp[i] < b.max_hp[i]) == (i in fx[8]) or b.hp[i] <= 0.0)
+		same = same and (b.hp[i] < b.max_hp[i]) == (i in fx[8])
 	_check(same and fx[7].is_empty(), "the Halberd's cut lies where the blade did its damage")
 	# Two layers stop it.
 	pr = await _pair("Halberdier", "Redoubt", 80.0)

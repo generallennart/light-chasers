@@ -748,7 +748,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 					done[m] = float(k) / n
 			for m in done:
 				var before: float = t.hp[m]
-				t.damage_module(m, w.damage * mult, 0.0, arena)
+				t.damage_module(m, minf(w.damage, t.max_hp[m] * Defs.HALBERD_CUT) * mult, 0.0, arena)
 				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
 				# The damage is done at once; the burst shows when the blade gets there.

@@ -210,7 +210,7 @@ const PART_HELP := {
 	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s.",
 	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off a shield generator or everything in 1.5 cells.",
 	"stunner": "EMP torpedo that also stuns everyone in the blast for 3 s, yours too.",
-	"halberd": "Beam every 10 s: sweeps a 12 m line across the target, 60 per part. Gets through one shield layer at half damage.",
+	"halberd": "Beam every 10 s: cuts a 12 m line across the target, up to 120 per part, never more than 40% of a part at once. Half through one shield, stopped by two.",
 	"emitter": "Beam array: makes the beam. Touch it to prisms and an aperture. 25 dmg/s per emitter.",
 	"prism": "Beam array: each prism adds +50% (no more prisms than emitters).",
 	"aperture": "Beam array: where the beam leaves. A heavy hit here blows the whole array.",
