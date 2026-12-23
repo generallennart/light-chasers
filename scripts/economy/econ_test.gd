@@ -723,6 +723,55 @@ func _rock_cut_check() -> void:
 	_check(seen > 0 and bad == "", "%d galaxy rocks keep their size when cut and are gone when empty %s" % [seen, bad])
 
 
+## One rule for what a base is, two yards, which base is home, base wrecks
+## (specs/bases-plan.md, section 1). A second Outpost comes and goes.
+func _base_checks() -> void:
+	var rules = arena.match_rules
+	var Panel = preload("res://scripts/economy/shipyard_panel.gd")
+	var home: Node = econ.team_bases(0)[0]
+	var ship = null
+	for id in arena.ships:
+		if ship == null and arena.ships[id].team == 0 and arena.ships[id].alive and not econ.is_base(arena.ships[id]):
+			ship = arena.ships[id]
+	var tests := [MatchRules.is_base, Respawn.is_base, Outpost.is_base, econ.is_base]
+	_check(tests.all(func(f): return f.call(home) and not f.call(ship)), "every part of the game agrees what is a base")
+	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
+	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
+	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	_check(rules.home_base(0) == home, "the base with the Core is home")
+	var sys: int = arena.galaxy.ship_system(home)
+	var two = arena.ships[arena.spawn_design(0, "Outpost", home.global_position + Vector3(0, 0, 4000), 0.0, 0, home.design.duplicate(true), sys)]
+	_check(econ.team_bases(0) == [home, two] and rules.home_base(0) == home, "a second base is a base, home stays home")
+	var was: Dictionary = rules.cores[0].duplicate()
+	rules.cores[0].base = two.ship_id
+	var moved: bool = rules.home_base(0) == two
+	rules.cores[0].state = "carried"
+	var oldest: bool = rules.home_base(0) == home
+	rules.cores[0] = was
+	_check(moved and oldest, "home is where the Core lies, else the oldest base with a vault")
+	# Two yards print side by side; a job moves when its yard is lost.
+	econ.set_materials(home, {"ferrite": 400.0, "volatiles": 200.0})
+	for k in 3:
+		econ.order_print(0, "Dart")
+	econ.prints[1].yard = two.ship_id
+	econ._step_prints(1.0)
+	var side: Array = econ.prints.map(func(j): return j.work + j.paid > 0.0)
+	var yards := {}
+	for k in two.types.size():
+		if two.types[k] == "yard":
+			yards[k] = two.hp[k]
+			two.hp[k] = 0.0
+	var to: Node = econ.yard_for(econ.prints[1])
+	for k in yards:
+		two.hp[k] = yards[k]
+	econ.prints.clear()
+	_check(side == [true, true, false] and to == home, "each yard prints one ship at a time, and a lost yard's job moves to the other")
+	var w := {"team": 0, "base": true}
+	_check(econ.wreck_rate(0, w, "ferrite") == EconDefs.SALVAGE_ENEMY and econ.wreck_rate(1, w, "ferrite") == EconDefs.SALVAGE_ENEMY, "a base's wreck pays its owner no more than anyone else")
+	arena.ships.erase(two.ship_id)
+	two.queue_free()
+
+
 func _trade_test() -> void:
 	var t: float = econ.time
 	if t < 2.0:
@@ -730,6 +779,7 @@ func _trade_test() -> void:
 	var m: Merchants = econ.merchants
 	if _phase == 0:
 		_rock_cut_check()
+		_base_checks()
 		_check(Supply.ammo_kind("strange_launcher") == "" and Supply.ammo_kind("rocket_l") == "rocket" and EconDefs.value_of(EconDefs.AMMO.strange_launcher.cost) == 730.0
 			and EconDefs.AMMO.values().all(func(a): return a.cost.keys().all(func(k): return EconDefs.MATERIALS.has(k))),
 			"a strange warhead is loaded at a dock for its own price, never from the hold as a rocket")

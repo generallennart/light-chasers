@@ -142,8 +142,11 @@ func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 			var take := minf(left, piece)
 			left -= take
 			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * 18.0
-			var vel := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * 0.6
-			if econ.drift.spawn(kind, take, pos + off, vel, sys) != 0:
+			var piece_id: int = econ.drift.spawn(kind, take, pos + off, Vector3.ZERO, sys)
+			if piece_id != 0:
+				# It has lain here for ages: still there for whoever comes, not
+				# gone minutes after the first look like fresh loot.
+				econ.drift.items[piece_id].born = INF
 				n += 1
 	return n
 

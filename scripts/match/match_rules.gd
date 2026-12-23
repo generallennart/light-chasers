@@ -440,18 +440,26 @@ func _ships_per_team() -> int:
 	return clampi(ceili(float(humans) / teams), 2, 5)
 
 
+## A team's home: the base that holds its Core, else its oldest base with a
+## vault, else its oldest base (ship ids count up).
 func home_base(team: int) -> Node:
+	var c: Dictionary = cores.get(team, {})
+	if c.get("state", "") == "home":
+		var b = arena.ships.get(int(c.get("base", 0)))
+		if b != null and b.alive and b.team == team and is_base(b):
+			return b
 	var best = null
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == team and s.alive and is_base(s):
-			if best == null or s.types.has("vault"):
-				best = s
+		if s.team != team or not s.alive or not is_base(s):
+			continue
+		if best == null or [int(not s.types.has("vault")), id] < [int(not best.types.has("vault")), best.ship_id]:
+			best = s
 	return best
 
 
 static func is_base(s: Node) -> bool:
-	return s.design.get("base", false)
+	return Outpost.is_base(s)
 
 
 func vault_index(s: Node) -> int:

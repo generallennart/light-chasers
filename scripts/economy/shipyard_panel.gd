@@ -132,8 +132,12 @@ static func jump_fit(d: Dictionary) -> String:
 	return "Jump drive L" if kind == "jump_l" else "Jump drive S"
 
 
+const NO_SHIP := "A BASE, NOT A SHIP: no thrusters"
+
 ## Warning lines for a card/detail: what this ship cannot do.
 static func lacks(d: Dictionary, galaxy := true) -> Array:
+	if Economy.base_design(d):
+		return [NO_SHIP]
 	var out := []
 	var j := jump_note(d, galaxy)
 	if j != "":
@@ -530,7 +534,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
 	# Buying what is missing goes before the ship's description when both don't fit.
-	var rest_h := _draw_rest(r, team, selected, cost)
+	var no_ship: bool = Economy.base_design(d)
+	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost)
 	var note: String = d.get("note", "")
 	# Whole sentences while they fit above the buttons.
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
@@ -540,11 +545,13 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	y = _wrap(Vector2(r.position.x + 12, y + 8), note, r.size.x - 24, DIM, 12)
 	# Print button.
 	var b := Rect2(r.position.x + 12, r.end.y - 48, r.size.x - 24, 38)
-	var can: bool = q.ok
+	var can: bool = q.ok and not no_ship
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
 	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NEED MORE MATERIALS")
-	if not can and rest_h <= 0.0:
+	if no_ship:
+		label = "A YARD PRINTS ONLY SHIPS"
+	if not can and not no_ship and rest_h <= 0.0:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
 		_wrap(Vector2(b.position.x, b.position.y - 46), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
@@ -627,7 +634,9 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		draw_rect(row, Color(1, 1, 1, 0.04))
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
-		if not j[6]:
+		if econ().yard_of(team) == null:
+			txt = "%s  ·  waits for a working yard" % j[1]
+		elif not j[6]:
 			txt = "%s  ·  waiting for materials" % j[1]
 		else:
 			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]

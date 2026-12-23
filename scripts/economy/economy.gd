@@ -233,7 +233,15 @@ func clear_materials(ship: Node) -> void:
 
 
 func is_base(ship: Node) -> bool:
-	return ship.alive and "dock" in ship.types and not ship.has_family("thruster")
+	return ship.alive and "dock" in ship.types and Outpost.is_base(ship)
+
+
+## A design that would be a base if it were printed.
+static func base_design(d: Dictionary) -> bool:
+	if d.get("base", false):
+		return true
+	var fams: Array = d.cells.map(func(c): return Defs.family(c[0]))
+	return "dock" in fams and not "thruster" in fams
 
 
 func team_bases(team: int) -> Array:
@@ -781,6 +789,16 @@ func yard_of(team: int) -> Node:
 	return null
 
 
+## The yard a job is printed at. Each yard builds one ship at a time; a job
+## whose yard is lost moves to the team's oldest working one, or waits.
+func yard_for(j: Dictionary) -> Node:
+	var y = arena.ships.get(int(j.get("yard", 0)))
+	if y == null or y.team != j.team or not is_base(y) or y.count_alive("yard") == 0:
+		y = yard_of(j.team)
+		j["yard"] = y.ship_id if y else 0
+	return y
+
+
 ## What a design costs and how much of it the team can pay right now.
 func quote(team: int, design_name: String) -> Dictionary:
 	return quote_design(team, DesignLib.get_design(design_name))
@@ -951,6 +969,10 @@ func request_print(design_name: String) -> void:
 ## can see). The two are cut in proportion, so the mix stays the same however
 ## much was already taken.
 func wreck_rate(salvager_team: int, w: Dictionary, m: String) -> float:
+	if w.get("base", false):
+		# The same for everyone, its owner included: blowing up your old base
+		# must not pay for the next one (vision 23 Dec).
+		return float(EconDefs.knob("econ_salvage_enemy", EconDefs.SALVAGE_ENEMY))
 	return lerpf(salvage_rate(salvager_team, w.team), salvage_rate(salvager_team, int(w.get("cargo_team", w.team))),
 		float(w.get("cargo_part", {}).get(m, 0.0)))
 
@@ -969,6 +991,8 @@ func salvage_rate(salvager_team: int, wreck_team: int) -> float:
 	return float(EconDefs.knob("econ_salvage_enemy", EconDefs.SALVAGE_ENEMY))
 
 
+const NO_BASES := "A yard prints ships, not bases: this design has a dock and no thrusters."
+
 ## Paid print at the team's yard, one at a time per team. The frame grows
 ## part by part (critical parts first) at 20 value per second, each part paid
 ## from storage as it is built, so a Behemoth can be printed from income that
@@ -979,6 +1003,9 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 		_tell(peer, "No shipyard: your team needs a base with a yard.")
 		return false
 	var d := DesignLib.get_design(design_name)
+	if base_design(d):
+		_tell(peer, NO_BASES)
+		return false
 	var order := []
 	var core := 0
 	for i in d.cells.size():
@@ -1004,7 +1031,9 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 			continue
 		costs.append(EconDefs.part_cost("door") if i < 0 else _part_cost_full(d.cells[i][0]))
 	var total := EconDefs.design_value(d)
-	prints.append({"team": team, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
+	# At the yard of the base you stand in, else at the oldest.
+	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
+	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
 		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
 	return true
@@ -1061,9 +1090,10 @@ func _step_prints(delta: float) -> void:
 				prints.erase(j)
 				_finish(j)
 			continue
-		if busy.has(j.team):
-			continue
-		busy[j.team] = true
+		var yard := yard_for(j)
+		if yard == null or busy.has(yard.ship_id):
+			continue   # no working yard: it waits
+		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		while j.next < j.order.size():
 			var c: Dictionary = j.costs[j.next]
@@ -1090,7 +1120,7 @@ func _next_value(j: Dictionary) -> float:
 
 
 func _finish(j: Dictionary) -> void:
-	var yard := yard_of(j.team)
+	var yard := yard_for(j)
 	var at: Vector3 = arena.TEAM_SPAWNS[j.team]
 	var yaw: float = arena.TEAM_YAW[j.team]
 	if yard:
@@ -1198,7 +1228,9 @@ func _spawn_bases() -> void:
 			continue
 		if arena.get("galaxy") != null:
 			continue   # galaxy matches place their own Outposts (scripts/galaxy/outpost.gd)
-		var id: int = arena.spawn_design(t, "Outpost", arena.TEAM_SPAWNS[t] + Vector3(0, 0, 60 if t == 0 else -60), arena.TEAM_YAW[t])
+		var d := DesignLib.get_design("Outpost")
+		d["base"] = true
+		var id: int = arena.spawn_design(t, "Outpost", arena.TEAM_SPAWNS[t] + Vector3(0, 0, 60 if t == 0 else -60), arena.TEAM_YAW[t], 0, d)
 		var b = arena.ships[id]
 		owner_of[id] = -1
 		_fill_bank(b)
@@ -1370,6 +1402,8 @@ func on_ship_destroyed(s: Node) -> void:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
 	_count(s.team, "lost", EconDefs.design_value(s.design))
 	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s)
+	if Outpost.is_base(s):
+		wrecks[wid]["base"] = true
 	if builder_team(s) != s.team:
 		var part := {}
 		for m in cargo:
