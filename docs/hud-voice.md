@@ -265,4 +265,5 @@ A number is said once: while R is held the bar over your head shows the percent 
 - System map, a wreck your sensors see: `WRECK  58 s` while its reactor is hot, `WRECK` once it is shut down, beside a broken grey hexagon. The sensor globe shows the same sign and words (with its distance when the globe is big).
 
 ## Fighting drone (weapons, 23 Dec): one line under the weapon bar when nothing more urgent stands there
-- `FIGHTING DRONE: flies to Ranger`, `attacks Ranger`, `comes home`, `waits, Ranger is over 600 m away`, `waits for a locked ship`, `OFF, its bay has no power`.
+- `FIGHTING DRONE: flies to Ranger`, `attacks Ranger`, `comes home`, `waits, Ranger is over 600 m away`, `waits: nobody locked, nobody has hit us`, `OFF, its bay has no power`. When the locked ship is too far and it takes another: `attacks Ranger  ·  Lancer is over 600 m away`. The line is pale: it tells, it asks for nothing.
+- An enemy drone near a gunner's sight gets brackets in its team's colour, `FIGHTING DRONE  60 %` or `GUARD DRONE  100 %` with a bar, and a ring where to shoot.

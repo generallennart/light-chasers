@@ -249,7 +249,7 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var d := at.distance_to(ship.global_position)
 		if d >= far:
 			continue
-		var to: Vector3 = at + (OutDrones.vel(e[0], e[1]) - ship.velocity) * (d / Clarity.speed(w)) - ship.global_position
+		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, ship.global_position, Clarity.speed(w)) - ship.global_position
 		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 		if _clear_shot(ship, seat, aim):
 			far = d

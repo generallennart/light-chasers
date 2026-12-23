@@ -47,6 +47,36 @@ static func vel(s: Node, i: int) -> Vector3:
 	return fig.get_meta("vel", Vector3.ZERO) if is_instance_valid(fig) else Vector3.ZERO
 
 
+## How it turns, rad/s round this axis: on its circle a straight lead misses.
+static func spin(s: Node, i: int) -> Vector3:
+	var m: Dictionary = BayDrones._minds(s).get(i, {})
+	if m.has("spin"):
+		return m.spin
+	var fig = s.get_meta("out_figs", {}).get(i)
+	return fig.get_meta("spin", Vector3.ZERO) if is_instance_valid(fig) else Vector3.ZERO
+
+
+## From one velocity to the next in `delta` s, smoothed.
+static func _spin(was: Vector3, a: Vector3, b: Vector3, delta: float) -> Vector3:
+	var axis := a.cross(b)
+	if axis.length() < 0.0001 or delta <= 0.0:
+		return was * 0.95
+	return was.lerp(axis.normalized() * a.angle_to(b) / delta, 0.08)
+
+
+## Where a bolt from ship s at `from` meets that drone.
+static func meet(o: Node, i: int, s: Node, from: Vector3, speed: float) -> Vector3:
+	var at := world(o, o.house_drones[i])
+	var v := vel(o, i)
+	var w := spin(o, i) if o.house_drones[i].get("free", false) else Vector3.ZERO
+	var to := at
+	for k in 3:
+		var t := from.distance_to(to) / maxf(speed, 1.0)
+		var a := minf(w.length() * t * 0.5, PI * 0.5)
+		to = at + (v.rotated(w.normalized(), a) if a > 0.01 else v) * t * (sin(a) / a if a > 0.01 else 1.0) - s.velocity * t
+	return to
+
+
 ## The enemy drone nearest to the line `from` + `dir`, within `cone` (radians)
 ## and `reach`: [ship, bay part, where to shoot it with a bolt this fast], or [].
 static func in_sight(arena: Node, s: Node, from: Vector3, dir: Vector3, reach: float, cone: float, speed: float) -> Array:
@@ -56,7 +86,7 @@ static func in_sight(arena: Node, s: Node, from: Vector3, dir: Vector3, reach: f
 		var far := from.distance_to(at)
 		if far > reach or far < 1.0:
 			continue
-		var to: Vector3 = at + (vel(e[0], e[1]) - s.velocity) * (far / maxf(speed, 1.0))
+		var to := meet(e[0], e[1], s, from, speed)
 		var off := minf(dir.angle_to(at - from), dir.angle_to(to - from))
 		if off < cone:
 			cone = off
@@ -264,6 +294,7 @@ static func _steer(arena: Node, s: Node, d: Dictionary, m: Dictionary, to: Vecto
 				push += _away(at, o.global_position, o.radius + 4.0)
 	want = (want + push * FIGHT_SPEED * 2.0).limit_length(FIGHT_SPEED)
 	var vel: Vector3 = (m.get("vel", Vector3.ZERO) as Vector3).move_toward(want, FIGHT_TURN * delta * (1.0 + push.length() * 3.0))
+	m["spin"] = _spin(m.get("spin", Vector3.ZERO), m.get("vel", vel), vel, delta)
 	m["vel"] = vel
 	d.at = at + vel * delta
 	if vel.length() > 1.0:
@@ -449,7 +480,9 @@ static func look(s: Node) -> void:
 		if delta <= 0.0:
 			continue
 		var way := (f.position - was) / delta
+		var before: Vector3 = f.get_meta("vel", way)
 		f.set_meta("vel", (f.get_meta("vel", way) as Vector3).lerp(way, 0.2) if free else s.velocity)
+		f.set_meta("spin", _spin(f.get_meta("spin", Vector3.ZERO), before, f.get_meta("vel"), delta) if free else Vector3.ZERO)
 		var ahead := way
 		if d.kind == "guard" and d.job in ["guard", "shoot"]:
 			ahead = f.position                                  # out, to the side it covers

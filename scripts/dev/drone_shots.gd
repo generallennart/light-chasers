@@ -74,6 +74,9 @@ func _go() -> void:
 	if "--drone-size" in OS.get_cmdline_user_args():
 		await _size()
 		return
+	if "--drone-mark" in OS.get_cmdline_user_args():
+		await _mark()
+		return
 	if "--drone-fight" in OS.get_cmdline_user_args():
 		await _fight()
 		return
@@ -439,6 +442,45 @@ func _launch(s: Node, bay: int, cam: Camera3D) -> void:
 			n = 6
 		t += get_process_delta_time()
 	get_tree().quit()
+
+
+## Your gun seat, an enemy drone at
+## your ship: its mark, whole and half shot, at the sight and beside it.
+func _mark() -> void:
+	while get_tree().paused or LoadingScreen.active != null or not arena.crew.has(1):
+		await get_tree().process_frame
+	await _wait(1.0)
+	var s: Node = arena.ships[arena.crew[1].ship]
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != s.team)[0]
+	foe.global_position = s.global_position + Vector3(-120, 0, -380)
+	var bay: int = maxi(foe.types.find("cargo"), foe.types.find("medbay_s"))
+	foe.types[bay] = "drones_fight"   # no preset has one yet
+	arena.request_seat(s.ship_id, "gun1")
+	foe.target_id = s.ship_id
+	BayDrones.start(arena, foe, bay)
+	var ctl: Node = arena.controller
+	var sight: Node = ctl.find_children("*", "Control", true, false).filter(func(n): return "drone_said" in n)[0]
+	var got := 0
+	var t := 0.0
+	while t < 60.0 and got < 3 and foe.house_drones.has(bay):
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		var at := OutDrones.world(foe, foe.house_drones[bay])
+		var from: Vector3 = ctl._turret_pos(s, "gun1")
+		if not foe.house_drones[bay].get("free", false) or at.distance_to(from) > 160.0:
+			continue
+		var to: Vector3 = (s.global_basis.inverse() * (at - from)).normalized()
+		ctl._aim_yaw = atan2(-to.x, -to.z) + [0.0, 0.05, 0.0][got]
+		ctl._aim_pitch = asin(to.y)
+		foe.house_drones[bay].hp = [40.0, 24.0, 10.0][got]
+		if sight.drone_said != "":
+			for k in 3:
+				await get_tree().process_frame
+			await _still("mark_%d" % got)
+			print("[drone] mark: ", sight.drone_said)
+			got += 1
+	print("[drone] marks: ", got)
+	get_tree().quit(0 if got == 3 else 1)
 
 
 func _fight() -> void:
