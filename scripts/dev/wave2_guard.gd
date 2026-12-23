@@ -49,6 +49,7 @@ func _ready() -> void:
 
 var _run := {}   # ship -> its speed while flying
 var _arm := 0.0   # someone else holds K this long at the empty helm
+var _aboard := false   # you stand in the other ship, and its pilot holds K
 var _flying := false   # a ram run: nobody holds the ships
 
 
@@ -58,7 +59,7 @@ func _process(_d: float) -> void:
 			s.velocity = _run[s]
 			s.ang_velocity = Vector3.ZERO
 	if _arm > 0.0:
-		me.charge_hold = _arm   # an empty helm's inputs are the host's own
+		(foe if _aboard else me).charge_hold = _arm   # an empty helm's inputs are the host's own
 	if foe != null and not _flying:
 		_hold()
 
@@ -186,11 +187,51 @@ func _aimed(size: Vector2i) -> String:
 			return "%.1f s before the cut the pilot reads '%s' (wind %s)" % [at, ctl._incoming.text, foe.wind]
 		if line == null or line.drawn != 2:
 			return "no line from the Halberd to the spot it will cut"
+		if line.cut_at.size() < 4:
+			return "the cut is marked at %d points" % line.cut_at.size()
+		for q: Vector3 in line.cut_at:   # on the ship or its shield, not in empty space
+			if q.distance_to(me.global_position) > me.radius * 1.6 or (me.shield_blocks(foe.global_position, me.global_position).is_empty() and me.hull_entry(q - (foe.global_position - q).normalized() * -0.5, q - (foe.global_position - q).normalized() * 3.0) == null):
+				return "the cut mark floats %.0f m from the ship's middle" % q.distance_to(me.global_position)
 		_snap("aimed_%d" % roundi(at * 10.0), size)
+	if size == SIZES[0]:
+		await _outside()
 	await get_tree().create_timer(1.6).timeout
 	if ctl._incoming.text != "" or line.drawn != 0:
 		return "the cut is done, and the warning stays: '%s'" % ctl._incoming.text
 	return ""
+
+
+## The same from outside: line, cut and ship in one picture; behind a shield and without.
+func _outside() -> void:
+	var g: int = foe.types.find("halberd")
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	arena.add_child(cam)
+	var layers := get_tree().root.find_children("*", "CanvasLayer", true, false).filter(func(n): return n.visible)
+	var arcs: Array = Array(me.shield_arc_hp)
+	for with in [false, true]:
+		foe._wind_t = {g: 1.2}
+		for i in arcs.size():
+			me.shield_arc_hp[i] = me.shield_arc_max[i] if with and "shield_arc_max" in me else (arcs[i] if with else 0.0)
+		for n in layers:
+			n.visible = false
+		ctl._split.set_process(false)
+		ctl.set_process(false)
+		get_viewport().disable_3d = false
+		cam.make_current()
+		var to: Vector3 = (foe.global_position - me.global_position).normalized()
+		cam.global_position = me.global_position + to * 38.0 + to.cross(Vector3.UP) * 24.0 + Vector3(0, 17, 0)
+		cam.look_at(me.global_position + to * 8.0)
+		await _frames(5)
+		_snap("aimed_outside_shield" if with else "aimed_outside", SIZES[0])
+		get_viewport().disable_3d = true
+		for n in layers:
+			n.visible = true
+		ctl._split.set_process(true)
+		ctl.set_process(true)
+		foe._wind_t = {}
+		await _frames(4)
+	cam.queue_free()
 
 
 func _hack(size: Vector2i) -> String:
@@ -380,4 +421,27 @@ func _rammed(size: Vector2i) -> String:
 	for s in [me, foe]:
 		for i in s.hp.size():
 			s.hp[i] = s.max_hp[i]
-	return ""
+	return await _boarder(size) if size == SIZES[-1] else ""
+
+
+## You aboard a ship with charges, while its pilot holds K: how long, and what to do.
+func _boarder(size: Vector2i) -> String:
+	var c: int = foe.types.find("charge")
+	var near: Vector3i = ShipInterior.nearest_walkable(foe, foe.cells[c])
+	var at: Vector3 = ShipInterior.open_spot(foe, near, ShipInterior.tile_center(foe.cells[c]))
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, at)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(1.0).timeout
+	_snap("boarder_enters", size)
+	_aboard = true
+	_arm = 1.0
+	await _frames(20)
+	_snap("boarder_charge", size)
+	var want := _charge_words()
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN 4 s: hold ") and want.ends_with("to defuse it")
+	_arm = 0.0
+	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
+
+
+func _charge_words() -> String:
+	return preload("res://scripts/clarity/walk_hud.gd").charge_words(foe, true)

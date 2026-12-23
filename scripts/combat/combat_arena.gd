@@ -1554,6 +1554,10 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	# Hazards first: a breach in a room with no machine in reach still seals.
 	if s.team == c.team and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
+	# A live charge at hand comes before the door beside it: a boarder has 5 s.
+	if s.team != c.team and module >= 0 and module < s.cells.size() and s.types[module] == "charge" and s.hp[module] > 0.0 and Interior.in_reach(s, local, module):
+		ShipSystems.defuse(s, module, delta, self)
+		return
 	if _work_door(c, s, local, delta):
 		return
 	# A probe or a hot array needs no damaged part beside you: `module` is only
@@ -1564,8 +1568,6 @@ func work(ship_id: int, module: int, delta: float) -> void:
 		return
 	if s.team == c.team:
 		s.heal_module(module, Defs.REPAIR_RATE * delta)
-	elif s.types[module] == "charge":
-		ShipSystems.defuse(s, module, delta, self)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
 

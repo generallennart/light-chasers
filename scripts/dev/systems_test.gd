@@ -69,14 +69,14 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 
 ## A crew member of ship s stands at local and holds R: the whole way a key
 ## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
-func _hold_r(s: Node, local: Vector3, secs: float) -> void:
+func _hold_r(s: Node, local: Vector3, secs: float, enemy := -1) -> void:   # enemy: a boarder at this part
 	var id: int = arena.multiplayer.get_unique_id()
 	var was_crew = arena.crew.get(id)
 	var was_at = arena.avatar_pos.get(id)
-	arena.crew[id] = {"walk": s.ship_id, "team": s.team, "seat": "", "hp": Defs.CREW_HP}
+	arena.crew[id] = {"walk": s.ship_id, "team": s.team if enemy < 0 else s.team + 1, "ship": 0, "seat": "", "hp": Defs.CREW_HP}
 	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
 	for k in ceili(secs * 60.0):
-		arena.work(s.ship_id, Interior.work_target(s, local, true), 1.0 / 60.0)
+		arena.work(s.ship_id, Interior.work_target(s, local, true) if enemy < 0 else enemy, 1.0 / 60.0)
 	arena.crew.erase(id)
 	arena.avatar_pos.erase(id)
 	if was_crew != null:
@@ -298,6 +298,23 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
+	# Beside a shut door R still defuses: the door can wait, the charge cannot.
+	var tried := false
+	for q: int in ch.slice(1):
+		var by: Vector3 = Interior.open_spot(a, Interior.nearest_walkable(a, a.cells[q]), Interior.tile_center(a.cells[q]))
+		var dr: Array = Interior.nearest_door(a, by, 1.6)
+		if dr.is_empty() or not Interior.in_reach(a, by, q):
+			continue
+		var were: Dictionary = a.doors.duplicate()
+		a.doors[dr[0]] = Interior.DOOR_CLOSED
+		var full: float = a.hp[q]
+		await _hold_r(a, by, 2.2, q)
+		_check(a.hp[q] <= 0.0, "a boarder at a charge beside a shut door defuses it, not the door")
+		a.hp[q] = full
+		a.doors = were
+		tried = true
+		break
+	_check(tried, "a charge with a door beside it was tried")
 	a.inputs.clear()
 	# The Halberd: never charged at the start; the trigger winds up for 3 s and
 	# the ship it points at can read that; the cut goes where it points then.
@@ -448,6 +465,7 @@ func _run() -> void:
 	a.aim_gun1 = (b.global_position - a.global_position).normalized()
 	_check(ShipSystems.fire_special(a, g, a.aim_gun1, arena) and a.tractor_on == "ship:%d" % b.ship_id, "tractor grabs the ship it aims at")
 	await _frames(60 * 4)
+	_check(not a.tractor_push, "a pulling tractor says it pulls")
 	var d1: float = a.global_position.distance_to(b.global_position)
 	_check(d1 < d0 - 10.0, "tractor pulls: %.0f m -> %.0f m" % [d0, d1])
 	# Push.
@@ -456,6 +474,11 @@ func _run() -> void:
 	await _frames(60 * 3)
 	var d2: float = a.global_position.distance_to(b.global_position)
 	_check(d2 > d1 + 5.0, "tractor pushes with Q: %.0f m -> %.0f m" % [d1, d2])
+	# Its arrowheads run the other way then, on every screen and not only the pilot's.
+	var told := false
+	for sync in a.find_children("*", "MultiplayerSynchronizer", true, false):
+		told = told or (sync as MultiplayerSynchronizer).replication_config.has_property(NodePath(".:tractor_push"))
+	_check(a.tractor_push and told, "a pushing tractor says so to everybody")
 
 	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
 	pr = await _pair("HookTest", "Ranger", 90.0)

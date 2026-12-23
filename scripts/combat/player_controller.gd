@@ -2184,7 +2184,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append("{door}: %s this door (closed doors stop boarders, fire and air)" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))
 	else:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
-		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
+		var defuses: bool = target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0   # {fix} does that one
+		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED and not defuses:
 			lines.append("Hold {fix}: BREAK THIS DOOR")
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone
