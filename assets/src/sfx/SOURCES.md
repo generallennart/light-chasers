@@ -59,6 +59,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | Bluezone - Tank - Explosion Sound Effects | Bluezone_BC0271_tank_artillery_cannon_shot_012.wav |
 | GDC 2020 | Stefano Cremona - Explosions | BigExplosion02.wav |
 | GDC 2020 | Stefano Cremona - Explosions | DeepExplosion02.wav |
+| GDC 2020 | Stefano Cremona - Explosions | FarExplosion03.wav |
+| GDC 2018 | Olivier Girardot - Guns & Explosions | Explosion 8.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 021.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 038.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 045.wav |
@@ -300,3 +302,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [140578](https://freesound.org/s/140578/) | alexmol | depressurized and pressurized air tank ST.aif | oxygen generator breaking |
 | [479300](https://freesound.org/s/479300/) | craigsmith | R28-37-Big Blasts of Air.wav | oxygen generator breaking |
 | [680117](https://freesound.org/s/680117/) | sketchy.dog | Generator or Lawn Mower Engine Ignition & Shutdown | jump drive breaking |
+| [523110](https://freesound.org/s/523110/) | 1urker | leidenfrost.ogg | laser hit, heavy missile hit (drops on a hot plate) |
+| [436470](https://freesound.org/s/436470/) | rabban625 | ShovelSizzle8_mod.MP3 | laser hit (hot shovel in water) |
+| [560510](https://freesound.org/s/560510/) | Nox_Sound | Explosion_Debris_Short_Stereo.wav | missile hit |
+| [244394](https://freesound.org/s/244394/) | Werra | Bang/Explosion Metallic | heavy missile hit |

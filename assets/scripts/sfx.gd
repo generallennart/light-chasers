@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0],
+	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.5, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -164,6 +164,9 @@ static func _apply_inside(on: bool) -> void:
 		AudioServer.set_bus_volume_db(b, -7.0 * muffle if on else 0.0)
 
 
+static var _ducks: Dictionary = {}   # bus effect -> {dip number: dB now}
+static var _duck_n := 0
+
 ## Everything but the BAM bus dips by db, holds, then recovers (a ship
 ## breaking owns the mix for a moment).
 static func duck(db: float, hold: float, release: float, buses := [BUS_OUT, BUS_IN]) -> void:
@@ -176,13 +179,22 @@ static func duck(db: float, hold: float, release: float, buses := [BUS_OUT, BUS_
 		var fx := AudioServer.get_bus_effect(b, AudioServer.get_bus_effect_count(b) - 1)
 		if fx is AudioEffectAmplify:
 			amps.append(fx)
+	# Dips can overlap (a heavy missile lands while a ship dies): the deepest wins.
+	_duck_n += 1
+	var me := _duck_n
 	var set_db := func(v: float):
 		for a in amps:
-			a.volume_db = v
+			var now: Dictionary = _ducks.get_or_add(a, {})
+			now[me] = v
+			a.volume_db = now.values().min()
 	var tw := root.create_tween()
 	tw.tween_method(set_db, 0.0, db, 0.04)
 	tw.tween_interval(hold)
 	tw.tween_method(set_db, db, 0.0, release)
+	tw.tween_callback(func():
+		for a in amps:
+			_ducks[a].erase(me)
+			a.volume_db = _ducks[a].values().min() if not _ducks[a].is_empty() else 0.0)
 
 
 ## One take of a sound. Library sounds come in takes (name.wav, name~2.wav,
@@ -473,8 +485,51 @@ static func break_sound(type: String) -> String:
 
 ## A hit on a part: louder the more of the part it took (glance, dent, big
 ## chunk). frac = damage / the part's max hp.
-static func hit(pos: Vector3, frac: float) -> void:
-	play("hit_hull", pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), 0.07)
+## What hit is told by the sound (hit_sound). inside = how far through your own
+## ship it is from your ears, -1 when it lands on another ship.
+static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0) -> void:
+	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), inside)
+
+
+const ABOARD_HITS := 3.0   # through your own hull
+const FAR_SIZZLE := 3.0    # distance takes the top end, and a sizzle has nothing else
+
+static func _hit(snd: String, pos: Vector3, db: float, inside: float) -> void:
+	# The heavy missile stands over a full volley by making room, not by more level
+	# (it stays under the smallest ship's last blast): it plays beside the bus that dips.
+	var heavy := snd == "hit_heavy" and db > BLAST_UNDER
+	if heavy:
+		duck(-6.0, 0.35, 0.5)
+	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
+	if heavy and p:
+		p.bus = cat_bus("combat", BUS_BIG)
+
+
+## By ear, without looking: a laser sizzles, a shell clangs, a missile blasts, a
+## heavy missile booms (vision 2026-12-23). Weapons with an effect of their own
+## (ion, EMP, bombs) keep the plain clang under their own sound.
+const HEAVY_DAMAGE := 500.0
+
+static func hit_sound(weapon: String) -> String:
+	var w: Dictionary = Defs.WEAPONS.get(weapon, {})
+	if w.is_empty() or w.has("effect"):
+		return "hit_hull"
+	match int(w.type):
+		Defs.Dmg.LASER:
+			return "hit_laser"
+		Defs.Dmg.ROCKET:
+			return "hit_heavy" if float(w.damage) >= HEAVY_DAMAGE else "hit_missile"
+	return "hit_hull"
+
+
+## A missile's blast where another sound is the news: a part breaking (both
+## kinds) or a shield taking it (only the heavy one).
+const BLAST_UNDER := -8.0
+
+static func blast_under(weapon: String, pos: Vector3, inside := -1.0) -> void:
+	var snd := hit_sound(weapon)
+	if snd in ["hit_missile", "hit_heavy"]:
+		_hit(snd, pos, BLAST_UNDER, inside)
 
 
 ## A pop in a ship's death. At most CHAIN_VOICES ring at once: the oldest makes

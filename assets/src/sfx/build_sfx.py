@@ -242,6 +242,15 @@ out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.
 HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
 out("hit_hull", [[L(h, dur=0.7, fout=0.35), L(S("explosion_large_no_tail_03"), dur=0.5, pitch=1.2, gain=-7, fout=0.25),
         L(F("m", 587443), start=r, dur=0.6, gain=-14, hp=800, at=0.05, fout=0.3)] for h, r in zip(HULL, (0.03, 2.45, 4.59, 7.98, 10.82))])
+# What hit you, by ear (vision 2026-12-23): hit_hull above is the cannon shell's. A laser is a drop on a hot plate and
+# its sizzle, no body; a missile a real small blast; the heavy missile one deep blast with a tail.
+TINK = (15.54, 16.14, 16.51, 29.24, 57.01)
+out("hit_laser", [[L(F("h", 523110), start=t, dur=0.05, pitch=0.6, hp=1200, fout=0.03, snap=True), L(F("h", 436470), start=z, at=0.075, dur=0.4, pitch=1.0, gain=4, hp=1500, fin=0.004, fout=0.25, env=[(0, 1.0), (0.12, 0.6), (0.4, 0.1)])]
+    for t, z in zip(TINK, (0.12, 0.3, 0.5, 0.7, 0.9))], peak=-2.0)
+out("hit_missile", [[L(F("x", 560510), start=b, dur=1.1, pitch=p, hp=130, fout=0.5, env=[(0, 0.03), (0.035, 0.12), (0.075, 1.0), (1.1, 0.8)]), L(S("metal_debris_097"), at=0.16, dur=0.9, gain=-6, hp=400, fout=0.4)]
+    for b, p in ((0.0, 1.15), (3.0, 1.2), (8.0, 1.15), (3.0, 1.05))], tilt=(0.5, 0.7))
+out("hit_heavy", [[L(F("h", 523110), start=t, dur=0.05, pitch=0.35, gain=-2, hp=500, fout=0.03, snap=True), L(F("h", 244394), at=0.1, dur=1.2, pitch=p, gain=3, hp=110, fout=0.5, snap=True, sat=3), L(S("FarExplosion03"), dur=2.8, pitch=1.5, gain=-3, hp=130, at=0.11, fout=1.2), L(S("Explosion 8"), start=0.1, dur=2.4, gain=-2, hp=200, at=0.13, fout=1.2), L(S("metal_debris_055"), at=0.35, dur=1.8, gain=-6, fout=0.8)]
+    for p, t in ((0.9, 15.54), (0.82, 29.24))], tilt=(0.6, 0.5))
 out("part_destroyed", [[L(S("Metal Impact Smash Move 07"), start=0.83, dur=1.2, fout=0.5, snap=True), L(S("rusty metal impact with collapse 08"), dur=1.5, gain=-2, hp=250, fout=0.7, snap=True),
         L(S("metal_debris_097"), at=0.08, dur=1.2, gain=-5, fout=0.6), L(S("explosion_large_no_tail_03"), dur=0.6, gain=-9, fout=0.3, snap=True)],
     [L(S("Metal Impact Smash Move 07"), start=0.85, dur=1.2, fout=0.5, snap=True), L(S("Car Explosion With Metal Breaking"), dur=1.6, gain=-2, hp=200, fout=0.7, snap=True), L(S("metal_debris_055"), at=0.1, dur=1.2, gain=-6, fout=0.6)]], tilt=(0.5, 0.6))

@@ -17,7 +17,12 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
         "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
         "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
-        "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off"]
+        "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off",
+        "hit_laser", "hit_missile", "hit_heavy"]
+# What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
+HITS = ["hit_laser", "hit_missile", "hit_heavy"]
+HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
+              "charge_bang", "probe_land", "ram_punch", "ship_ram", "spike_hit", "pod_land", "ward_clap", "explosion_small", "explosion_large", "reactor_blast"]
 # Parts breaking: every take of these opens unlike every take of the other breaks.
 BREAKS = ["break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster"]
 # Heard at the same strength all over the ship: never under a light volley.
@@ -39,6 +44,7 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("charge_bang", "reactor_blast"), ("charge_bang", "hit_hull"), ("charge_bang", "explosion_small"), ("charge_bang", "explosion_large"), ("charge_bang", "break_cannon"), ("charge_bang", "ward_clap"),
             ("probe_launch", "missile_launch_s"), ("probe_launch", "emp_launch"), ("probe_launch", "bomb_launch"), ("probe_land", "breach_hit"), ("probe_land", "pod_land"), ("probe_land", "spike_hit"),
             ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready")]
+TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6

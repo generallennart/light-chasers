@@ -3609,6 +3609,9 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			ArtFx.hull_hit(_fx_root, pos, nrm, weapon, dmg, col, big, broke)
 			# Sound by what the shot did: its part family's break sound, or a
 			# hit as loud as the share of the part it took (glance .. big chunk).
+			var inside := _inside_dist(target_ship, pos)
+			if broke:
+				Sfx.blast_under(weapon, pos, inside)
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
 			if broke and not (ok_part and _is_news(hs.types[module])):   # those: part_broke
 				if weapon == "halberd":
@@ -3617,10 +3620,12 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 					Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
 			elif weapon not in ["ram", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
-				Sfx.hit(pos, dmg / maxf(mx, 1.0))
+				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside)
 		IMPACT_SHIELD:
 			if broke or weapon != "halberd":
 				Sfx.play("shield_down" if broke else "hit_shield", pos)
+			if Sfx.hit_sound(weapon) == "hit_heavy":
+				Sfx.blast_under(weapon, pos, _inside_dist(target_ship, pos))
 	match kind:
 		IMPACT_HULL:
 			# Far away the family burst is small: one soft marker in the
@@ -4104,6 +4109,14 @@ func _aboard() -> int:
 	if int(c.get("walk", 0)) != 0:
 		return int(c.walk)
 	return int(c.get("ship", get_meta("snd_mine", 0)))
+
+
+## How far a spot on ship sid is from your ears when you are aboard it, else -1.
+func _inside_dist(sid: int, pos: Vector3) -> float:
+	var s = ships.get(sid)
+	if sid == 0 or sid != _aboard() or s == null or not is_instance_valid(s):
+		return -1.0
+	return _ear_in(s).distance_to(s.to_local(pos))
 
 
 ## Where your ears are inside ship s (its own space): your body, or your seat.
