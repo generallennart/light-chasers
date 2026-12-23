@@ -386,8 +386,8 @@ func _step_kit(delta: float) -> void:
 ## hold filling it from the left.
 func _draw_kit_line(line: Array) -> void:
 	var todo: bool = line[0] in ["load", "unfold"]
-	var words: String = ("hold:  " if line[0] == "unfold" else "") + line[1]
-	var cap := Keybinds.label("kit")
+	var words: String = line[1]
+	var cap := ("HOLD " if line[0] == "unfold" else "") + Keybinds.label("kit")   # said as elsewhere: HOLD SHIFT
 	var cw := _font.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14.0 if todo else 0.0
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + cw + (8.0 if todo else 0.0)
 	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
@@ -879,6 +879,9 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_notices()
 		return
+	var kit := _kit_line()
+	if kit[0] != "" and not map_open:   # also in calm flight, when the block below is one line
+		_draw_kit_line(kit)
 	if not map_open and not _panel.visible and docked != null and me.get("seat", "") == "helm":
 		_draw_rock_name(docked)
 	if not full:
@@ -967,9 +970,6 @@ func _draw() -> void:
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit
 	# on the map titles): only the tutorial's free play gets this line.
-	var kit := _kit_line()
-	if kit[0] != "" and not map_open:
-		_draw_kit_line(kit)
 	var tut = econ().arena.get("tutorial")
 	if bool(Net.settings.get("tutorial", false)) and (tut == null or tut.free_play) and not map_open:
 		_draw_guidance(snap, me, sid, mine_e, is_docked)
