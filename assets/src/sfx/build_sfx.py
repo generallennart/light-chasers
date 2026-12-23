@@ -693,7 +693,7 @@ out("breach_hit", [[L(F("wv", 455339), start=s, dur=0.28, pitch=0.5, hp=200, lp=
     L(S("Steam Blast,Tube or Pipe"), start=0.2, at=0.36, dur=1.5, pitch=0.7 * p, hp=300, gain=-3, fin=0.03, fout=1.1)] for s, p in ((13.3, 1.0), (15.6, 0.9))], tilt=(0.6, 0.6))
 # Bomb ward: one clean dull clap (a big book slapped on the floor, 162356). 20 ms of quiet first: the engine fades a 3D
 # sound in over its first few milliseconds, which would eat the clap.
-out("ward_clap", [[L(F("wv", 162356), start=s, at=0.02, dur=0.45, pitch=p, hp=130, lp=6000, fout=0.3, snap=True)] for s, p in ((1.62, 0.75), (3.3, 0.7))], tilt=(0.6, 0.6))
+out("ward_clap", [[L(F("wv", 162356), start=s, at=0.02, dur=0.45, pitch=p, hp=130, lp=6000, fout=0.3, snap=True)] for s, p in ((1.62, 0.75), (1.62, 0.84))], tilt=(0.6, 0.6))
 far("emp_hit", 2, -11.9)
 far("stun_hit", 2, -12.9)
 far("ion_hit", 2, -21.9)
