@@ -237,15 +237,16 @@ static func add_mark(r: Rect2) -> void:
 	_marks.append(r)
 
 
-static func under_marks(r: Rect2) -> bool:
+## `but`: your own piece, drawn last frame.
+static func under_marks(r: Rect2, but := Rect2()) -> bool:
 	var age := Engine.get_process_frames() - _marks_frame
 	if age > 2:
 		return false
 	for b in _marks:
-		if b.intersects(r):
+		if b.intersects(r) and b != but:
 			return true
 	for b in _marks_prev:
-		if b.intersects(r):
+		if b.intersects(r) and b != but:
 			return true
 	return false
 

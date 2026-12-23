@@ -711,7 +711,14 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
 	if area.size.x <= 0.0:
-		_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
+		if ShadeWay.active and ShadeWay.sys_id == sys_id:
+			if ShadeWay.arrow:   # where to hide from the blast: ring and name, no line
+				var sp2: Vector2 = to_map.call(ShadeWay.goal - (sys.offset as Vector3))
+				draw_arc(sp2, 7.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 4.0)
+				draw_arc(sp2, 7.0, 0, TAU, 20, ClearWay.COL, 2.0)
+				_ml(sp2, 10.0, "SHADE", 12, ClearWay.COL)
+		else:
+			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:

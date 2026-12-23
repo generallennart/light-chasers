@@ -325,6 +325,11 @@ static func _beside_blocked(c: Vector2i) -> bool:
 	return false
 
 
+## Local points a -> b round everything that holds a cruise (build() first).
+static func way(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
+	return _route(g, sid, sy, a, b, t)
+
+
 ## Local points a .. b round the regions, straight stretches pulled tight.
 static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
 	var ca := _to_cell(sy, a)

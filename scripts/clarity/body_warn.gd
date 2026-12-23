@@ -42,6 +42,7 @@ func _process(delta: float) -> void:
 		_fog()
 	_clear_way()
 	_sweep()
+	_shade()
 	queue_redraw()
 
 
@@ -376,7 +377,7 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 ## Past the edge warning: the way back. A ring on the star when it is in
 ## view, else an arrow on the screen edge toward it (vision: no turning blind).
 func _draw_home() -> void:
-	if _edge_name == "" or Clarity.map_open or Clarity.walking or SweepWarn.active:
+	if _edge_name == "" or Clarity.map_open or Clarity.walking or SweepWarn.active or shade_rect.has_area():
 		return
 	_way_mark(_edge_home, "PLANE · the way back" if _edge_plane != 0 else "STAR · the way back")
 
@@ -404,6 +405,25 @@ func _sweep() -> void:
 	SweepWarn.update(arena.get("galaxy"), s)
 
 
+## A blast from the star is coming (shade_way.gd): the plate line for all
+## aboard, the arrow at the helm, in a fight too.
+func _shade() -> void:
+	var me: Dictionary = controller.my()
+	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	if s == null or float(me.get("dead", 0.0)) > 0.0:
+		ShadeWay.clear()
+		return
+	ShadeWay.update(arena.get("galaxy"), s)
+
+
+var shade_rect := Rect2()   # last drawn piece (guards)
+func _draw_shade() -> void:
+	shade_rect = Rect2()
+	if not ShadeWay.arrow or ShadeWay.safe or Clarity.map_open or Clarity.walking or SweepWarn.active or controller.my().get("seat", "") != "helm":
+		return
+	shade_rect = _way_mark(ShadeWay.point, ShadeWay.plate(), true, true)
+
+
 var sweep_rect := Rect2()   # last drawn piece (guards)
 func _draw_sweep() -> void:
 	sweep_rect = Rect2()
@@ -415,7 +435,7 @@ func _draw_sweep() -> void:
 var clear_rect := Rect2()   # last drawn piece (guards)
 func _draw_clear() -> void:
 	clear_rect = Rect2()
-	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "" or SweepWarn.active:
+	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "" or SweepWarn.active or ShadeWay.active:
 		return
 	clear_rect = _way_mark(ClearWay.point, ClearWay.plate(), true)
 
@@ -423,8 +443,11 @@ func _draw_clear() -> void:
 ## A way mark: a ring on the spot in view, else an arrow on the screen edge
 ## toward it, its words on a plate. off_goal: keep 8 px off the main goal's
 ## piece (HUD's rule: the goal has priority), sliding to the centre side.
+## off_marks: also off everything a fight draws (target name, bracket,
+## INCOMING); a ring that would sit on one gives way to its words beside it.
 const GOAL_GAP := 8.0
-func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
+var _way_own := Rect2()     # the words' plate last frame
+func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) -> Rect2:
 	var goal := Rect2()
 	if off_goal and Engine.get_process_frames() - Clarity.goal_rect_frame <= 2:
 		goal = Clarity.goal_rect.grow(GOAL_GAP)
@@ -440,8 +463,9 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 	var tp: Vector2
 	var mark := Rect2()
 	if not behind and area.has_point(p):
-		draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
-		draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
+		if not off_marks or not Clarity.under_marks(Rect2(p - Vector2(20, 20), Vector2(40, 40)), _way_own):
+			draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
+			draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
 		tp = p + Vector2(-tw * 0.5, 40.0)
 		mark = Rect2(p - Vector2(20, 20), Vector2(40, 40))
 		if goal.has_area() and goal.intersects(Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))):
@@ -460,6 +484,8 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 				tp.x = sr.position.x - tw - 8.0
 			else:
 				tp.x = sr.end.x + 8.0
+		if off_marks:
+			tp = _off_marks(tp, tw, p)
 	else:
 		var local: Vector3 = cam.global_transform.affine_inverse() * at
 		var dir := Vector2(local.x, -local.y)
@@ -496,6 +522,8 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 				var ar := Rect2(cand - Vector2(16, 16), Vector2(32, 32)).merge(Rect2(cand - dir * 30.0 - Vector2(6, 6), Vector2(12, 12)))
 				if Clarity.under_hud(lr) or Clarity.under_hud(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
 					continue
+				if off_marks and (Clarity.under_marks(lr, _way_own) or Clarity.under_marks(ar, _way_own)):
+					continue
 				if goal.has_area() and (goal.intersects(lr) or goal.intersects(ar)):
 					continue
 				e = cand
@@ -525,7 +553,20 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 	draw_rect(r, Color(col, 0.55), false, 1.0)
 	draw_string(f, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
 	Clarity.add_mark(r)
+	_way_own = r
 	return r.merge(mark) if mark.has_area() else r
+
+
+## The words' place nearest to `tp` that is clear of the fight's marks and
+## the HUD (baseline point in and out).
+func _off_marks(tp: Vector2, tw: float, p: Vector2) -> Vector2:
+	for step in 14:
+		for d: Vector2 in ([Vector2.ZERO] if step == 0 else [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]):
+			var q := tp + d * Vector2(28.0, 22.0) * step
+			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
+			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not Clarity.under_marks(r, _way_own) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect):
+				return q
+	return tp
 
 
 ## The stellar wind's push, on your ship (variety: inside a Wolf-Rayet shell
@@ -626,7 +667,7 @@ static func plane_line(up: int) -> String:
 
 
 func _draw_fog() -> void:
-	if Clarity.map_open or Clarity.walking:
+	if Clarity.map_open or (Clarity.walking and ShadeWay.line() == ""):
 		Clarity.plate_names = []
 		return
 	# "Where you are" lines share one plate at the top (vision: never two
@@ -648,6 +689,8 @@ func _draw_fog() -> void:
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		lines.append(rl)
+	if ShadeWay.line() != "":
+		lines.push_front(ShadeWay.line())
 	if SweepWarn.line() != "":
 		lines.push_front(SweepWarn.line())   # it kills: first
 	if _burn_line != "":
@@ -662,6 +705,8 @@ func _draw_fog() -> void:
 		lines.append("LEAVING %s · nothing out here, turn back to its star" % _edge_name)
 	elif _plane_near != "":
 		lines.append(_plane_near)
+	if Clarity.walking:
+		lines = [ShadeWay.line()]   # on foot only what is about to hit the ship
 	var names: Array = []
 	for t in lines:
 		names.append(str(t).get_slice(" · ", 0))
@@ -681,6 +726,10 @@ func _draw_fog() -> void:
 	var pad := cw + 18.0
 	var bw := w + pad + 12.0
 	var box := Rect2(size.x / 2.0 - bw / 2.0, size.y * 0.13 - fs - 6.0, bw, lh * lines.size() + 6.0)
+	# Beside the target window, not under it.
+	for cw2: Rect2 in Clarity.card_windows:
+		if cw2.grow(8.0).intersects(box):
+			box.position.x = maxf(cw2.position.x - bw - 10.0, 8.0)
 	for _i in 10:
 		if not Clarity.under_hud(box):
 			break
@@ -688,20 +737,23 @@ func _draw_fog() -> void:
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
-	draw_rect(Rect2(box.position, Vector2(box.size.x, 2.0)), you)
-	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(box.size.x, 2.0)), you)
+	# The last seconds before a blast: thicker rules (no blinking).
+	var rule := 4.0 if ShadeWay.active and ShadeWay.due < 10.0 else 2.0
+	draw_rect(Rect2(box.position - Vector2(0, rule - 2.0), Vector2(box.size.x, rule)), you)
+	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(box.size.x, rule)), you)
 	var chip := Rect2(box.position + Vector2(8.0, (box.size.y - 17.0) * 0.5), Vector2(cw, 17.0))
 	draw_rect(chip, you)
 	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") else Color(0.92, 0.94, 1.0)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or t == ShadeWay.line() else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw() -> void:
 	_draw_fog()
 	_draw_sweep()
+	_draw_shade()
 	_draw_home()
 	_draw_clear()
 	_draw_wind()

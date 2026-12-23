@@ -192,6 +192,8 @@ func _ready() -> void:
 		match_rules.run_wind_cross()
 	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sweep_guard()
+	if "--shade-guard" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_shade_guard()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
 	if "--flare-shelter" in OS.get_cmdline_user_args() and match_rules:

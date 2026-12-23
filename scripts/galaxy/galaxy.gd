@@ -1260,7 +1260,10 @@ static func fight_foe(ship: Node, e: Node) -> bool:
 ## Inside a static cloud region (nebula, dust, lane) of the ship's system?
 func _in_cloud_region(ship: Node) -> bool:
 	var sy: Dictionary = system(ship_system(ship))
-	var local: Vector3 = ship.global_position - sy.offset
+	return _cloud_at(sy, ship.global_position - sy.offset)
+
+
+static func _cloud_at(sy: Dictionary, local: Vector3) -> bool:
 	for f in sy.features:
 		if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
 			if CloudShape.inside(f, local - (f.pos as Vector3)):
@@ -1274,6 +1277,31 @@ func _blown_out(ship: Node) -> bool:
 	var sy: Dictionary = system(ship_system(ship))
 	var local: Vector3 = ship.global_position - sy.offset
 	return Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) > 0.0
+
+
+## The cruise multiplier a calm ship would have at a world position after
+## `pulse` s of cruise: [mult, pulse s kept there]. An estimate for travel
+## times (SHADE), with cruise_mult's own numbers; keep the two in step.
+func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Array:
+	var local: Vector3 = pos - sd.offset
+	var shadow: String = phenomena.shadow_why(pos, sys)
+	if Phenomena.grit_at(sd, local, phenomena.clock()):
+		return [1.0, 0.0]   # dust stops it
+	var crawl: float = belts.crawl_at(sys, local) if belts else 1.0
+	var burn: bool = not Phenomena.burn_ring_at(sd, local).is_empty()
+	if shadow != "" or crawl < 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
+		pulse = minf(pulse, PULSE_SPOOL)
+	var k := clampf((pulse - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
+	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k) * Space.of(str(sd.type))
+	if shadow == "star":
+		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
+	elif shadow == "world":
+		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	if crawl < 1.0:
+		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
+	elif burn:
+		m *= Phenomena.BURN_CRUISE
+	return [m, pulse]
 
 
 func cruise_mult(ship: Node) -> float:

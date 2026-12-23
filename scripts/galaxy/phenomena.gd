@@ -1580,12 +1580,15 @@ func in_shadow(s: Dictionary, ship: Node) -> bool:
 ## Nearest place in the shade for this ship: [local pos, distance, kind
 ## "world"/"rock", shading body's centre, its radius], or [] when there is
 ## none. Looks at every world, the rocks within range_m, and the boulders at
-## the nearest edge of a belt or rock ring.
-func shelter_for(s: Dictionary, ship: Node, range_m := 3000.0) -> Array:
+## the nearest edge of a belt or rock ring. `worlds`: worlds only (a wide
+## shadow, easy to hit; a boulder's is as narrow as the boulder).
+func shelter_for(s: Dictionary, ship: Node, range_m := 3000.0, worlds := false) -> Array:
 	var local: Vector3 = ship.global_position - s.offset
-	var all := _shades(s, local, range_m)
+	var all := _shades(s, local, 0.0 if worlds else range_m)
+	if worlds:
+		all = all.filter(func(sh): return is_inf(sh[2]))
 	for f in s.features:
-		if f.kind != "belt" or galaxy.belts == null:
+		if worlds or f.kind != "belt" or galaxy.belts == null:
 			continue
 		var at := _belt_spot(f, local)
 		if at.distance_to(local) > range_m * 0.5:
