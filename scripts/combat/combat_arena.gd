@@ -7097,6 +7097,21 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(6.0)
 	if crew[b].dead > 0.0:
 		fails.append("respawn: a repaired medbay took nobody")
+	# Your last ship first, then the nearest to where you died, whatever its
+	# number: a lower one far away must not win.
+	var two := []
+	for k in 2:
+		two.append(_next_ship_id)
+		_spawner.spawn({"id": _next_ship_id, "team": own.team, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0,
+			"pos": own.global_position + Vector3(0, 17000.0 if k == 0 else 2000.0, 0), "yaw": 0.0})
+		_next_ship_id += 1
+	dead2.call([a])
+	var order: Array = Respawn.places(self, a).map(func(s): return s.ship_id)
+	if order[0] != own.ship_id or order.find(two[1]) > order.find(two[0]):
+		fails.append("respawn: the order is %s, last ship %d, near %d, far %d" % [order, own.ship_id, two[1], two[0]])
+	for id in two:
+		ships[id].free()
+		ships.erase(id)
 	# The fight ends: the whole line drops to its own 10 s.
 	dead2.call([a, b])
 	run.call(12.0)
