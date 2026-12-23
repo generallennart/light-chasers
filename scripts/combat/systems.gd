@@ -572,7 +572,11 @@ static func _first_ship_on_ray(s: Node, from: Vector3, dir: Vector3, length: flo
 	return [best, best_p] if best else []
 
 
-static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> void:
+const HALBERD_STEPS := 14     # rays across the sweep
+
+
+## Returns what every screen is told to draw (tests compare it with the damage).
+static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> Array:
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	var aim_point: Vector3 = muzzle + dir * w.range
@@ -587,12 +591,22 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var b: Vector3 = aim_point + side * Defs.HALBERD_SWEEP * 0.5
 	var blocked := false
 	var mult := 1.0
+	# What the screens draw (CutBeams.halberd): where the blade met the shield
+	# and the plating, step by step in the target's space, and the part there.
+	var hull := PackedVector3Array()
+	var skin := PackedVector3Array()
+	var parts := PackedInt32Array()
+	var n := HALBERD_STEPS
 	if t and (t.team != s.team or Gunnery.friendly_fire()):
 		var entry: Vector3 = aim_point
 		var hsb: Array = t.shield_blocks(muzzle, aim_point + dir * t.radius)
 		var arc: int = hsb[0].arc if not hsb.is_empty() else -1
 		if arc >= 0:
 			entry = hsb[0].point
+			for k in n + 1:
+				var p: Vector3 = a.lerp(b, float(k) / n)
+				var sb: Array = t.shield_blocks(muzzle, p + (p - muzzle).normalized() * t.radius)
+				skin.append(t.to_local(sb[0].point) if not sb.is_empty() else Vector3.INF)
 			var layers: int = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
 			t.damage_shield(Defs.SHIELD_LAYER, arc)
 			mark_foe_hit(t, s.team)
@@ -604,28 +618,40 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 				mult = Defs.HALBERD_ONE_LAYER_MULT
 		if not blocked:
 			var done := {}
-			var n := 14
 			for k in n + 1:
 				var p: Vector3 = a.lerp(b, float(k) / n)
 				var from: Vector3 = p - dir * (t.radius + 2.0)
 				var to: Vector3 = p + dir * (t.radius + 2.0)
-				var m: int = t.raycast_module(from, to)
+				var met = t.hull_entry(from, to)
+				var m: int = t.raycast_module(from, to) if met != null else -1
+				hull.append(t.to_local(met) if met != null else Vector3.INF)
+				parts.append(m)
 				if m >= 0 and not done.has(m):
-					done[m] = true
+					done[m] = float(k) / n
 			for m in done:
 				var before: float = t.hp[m]
 				t.damage_module(m, w.damage * mult, 0.0, arena)
 				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
-				arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, s.ship_id, s.team,
-					s.seat_of[i], t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0)
+				# The damage is done at once; the burst shows when the blade gets there.
+				_halberd_burst(arena, t, m, done[m] * Defs.HALBERD_SWEEP_TIME, [s.ship_id, s.team, s.seat_of[i],
+					t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0])
 			arena._tell_shooters(s.ship_id, t.ship_id, 0)
 			arena.log_event("hit", {"weapon": "halberd", "on": "%d parts" % done.size(), "ship": t.display_name()})
 	if t == null or (t.team == s.team and not Gunnery.friendly_fire()):
 		arena.log_event("halberd_miss", {"ship": s.display_name()})
 	elif blocked:
 		arena.log_event("halberd_blocked", {"ship": s.display_name(), "on": t.display_name()})
-	arena.sys_fx.rpc(Fx.BEAM, [s.ship_id, i, a, b, Defs.HALBERD_SWEEP_TIME, blocked])
+	var fx := [s.ship_id, i, a, b, Defs.HALBERD_SWEEP_TIME, t.ship_id if t else -1, hull, skin, parts]
+	arena.sys_fx.rpc(Fx.BEAM, fx)
+	return fx
+
+
+static func _halberd_burst(arena: Node, t: Node, m: int, wait: float, d: Array) -> void:
+	if wait > 0.02:
+		await arena.get_tree().create_timer(wait).timeout
+	if is_instance_valid(arena) and is_instance_valid(t):
+		arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, d[0], d[1], d[2], d[3], d[4], d[5], d[6])
 
 
 # --- Beam array ------------------------------------------------------------------------
@@ -712,15 +738,17 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 		end = hit[1]
 		if t.team != s.team or Gunnery.friendly_fire():
 			mark_foe_hit(t, s.team)
+			# From the side it comes from: hit[1] lies in the ship's middle.
+			var near: Vector3 = hit[1] - dir * minf(t.radius + 2.0, muzzle.distance_to(hit[1]))
 			var bsb: Array = t.shield_blocks(muzzle, hit[1] + dir * (t.radius * 2.0 + 2.0))
 			var arc: int = bsb[0].arc if not bsb.is_empty() else -1
-			if arc >= 0 and t.raycast_module(hit[1], bsb[0].point) < 0:
+			if arc >= 0 and t.raycast_module(near, bsb[0].point) < 0:
 				end = bsb[0].point
 				t.damage_shield(dps * w.dmg_vs_shield * delta, arc)
 			else:
-				var m: int = t.raycast_module(hit[1], hit[1] + dir * (t.radius * 2.0 + 2.0))
+				var m: int = t.raycast_module(near, hit[1] + dir * (t.radius * 2.0 + 2.0))
 				if m >= 0:
-					end = t.global_transform * t.cell_pos(m)
+					end = t.hull_entry(near, hit[1] + dir * (t.radius * 2.0 + 2.0))   # on the plating, not in the part's middle
 					t.damage_module(m, dps * delta, 0.0, arena)
 					if randf() < 0.05 * delta:
 						Hazards.on_hit(t, m, "laser")
@@ -1911,18 +1939,7 @@ static func _draw_halberd(arena: Node, data: Array) -> void:
 	var time: float = data[4]
 	var rel: int = arena.relation(s.ship_id, s.team, s.seat_of[i])
 	var col: Color = arena.shot_color(rel, s.team)
-	var beam := _beam_mesh(col, 0.35 if rel == arena.REL_ME else 0.25)
-	arena._fx_root.add_child(beam)
-	var tw := arena.create_tween()
-	tw.tween_method(func(t: float):
-		if not is_instance_valid(s) or not is_instance_valid(beam):
-			return
-		var from: Vector3 = s.global_transform * s.cell_pos(i)
-		place_beam(beam, from, a.lerp(b, t)), 0.0, 1.0, time)
-	tw.tween_property(beam, "scale", Vector3(0.05, 1.0, 0.05), 0.2)
-	tw.tween_callback(beam.queue_free)
-	if data[5]:
-		arena._flash(a.lerp(b, 0.5), Color(0.55, 0.5, 1.0, 0.8), 2.5, 0.6)
+	CutBeams.halberd(arena, s, i, a, b, time, arena.ships.get(int(data[5])), data[6], data[7], data[8], col)
 
 
 ## A glowing cylinder (unit length along its local Y).

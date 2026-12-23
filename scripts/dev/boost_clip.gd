@@ -284,6 +284,9 @@ func _looks() -> void:
 			if w == "states":
 				await _look_states("%s/states_%03d" % [out, int(d)])
 				continue
+			if w in ["halberd", "halberd2", "array"]:
+				await _look_cut(w, "%s/%s_%03d" % [out, w, int(d)], blue)
+				continue
 			_ship.cooldown[ward] = 0.0 if w == "ward" else 99.0
 			var weapon: String = "firebomb" if w == "ward" else w
 			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
@@ -303,6 +306,50 @@ func _looks() -> void:
 			await _snap("%s/%s_%03d_3works" % [out, w, int(d)])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## The hidden weapons that cut: a Halberd or a beam array on a real ship at that
+## distance fires at ours. --looks-weapons=halberd,array
+func _look_cut(w: String, path: String, blue: bool) -> void:
+	var s: Node = _spawn(1 if blue else 0, "Halberdier" if w.begins_with("halberd") else "Prism", Vector3(0, 400, 0), 0.0)
+	var dir := Vector3(0.9, 0.5, 0.35).normalized()
+	if "--looks-shield" in OS.get_cmdline_user_args():
+		dir = _ship.global_basis * _ship.arc_dir(0)   # into the shield: one layer, or two for halberd2
+		dir = (dir + Vector3.UP * 0.35).normalized()
+		for k in _ship.shield_arc_hp.size():
+			_ship.shield_arc_hp[k] = Defs.SHIELD_LAYER * (1.9 if w != "halberd" else 0.8)
+	w = w.trim_suffix("2")
+	s.global_position = _ship.global_position + dir * 45.0
+	s.look_at(_ship.global_position)
+	await _frames(5)
+	var i: int = s.types.find("halberd" if w == "halberd" else "aperture")
+	s.seat_of[i] = "helm"   # aims where the ship points
+	s.cooldown[i] = Defs.WEAPONS[w].charge * 0.5
+	_look_at = dir * 20.0
+	_look_from = (dir.cross(Vector3.UP).normalized() * -0.8 + Vector3.UP * 0.6 + dir * 0.1).normalized() * _look_from.length()
+	await _frames(3)
+	await _snap(path + "_0charging")
+	if w == "halberd":
+		ShipSystems._fire_halberd(s, i, -dir, Defs.WEAPONS.halberd, arena)
+		for k in 4:
+			await _secs(0.14)
+			await _snap("%s_1sweep%d" % [path, k])
+		for k in 3:
+			await _secs([0.3, 0.8, 2.6][k])
+			await _snap("%s_2cut%d" % [path, k])
+	else:
+		s.array_mod = i
+		s.array_on = true
+		for k in 5:
+			await _secs([0.1, 0.5, 1.5, 3.0, 3.5][k])
+			await _snap("%s_1burn%d" % [path, k])
+		s.array_on = false
+		await _secs(2.0)
+		await _snap(path + "_2after")
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+	await _frames(2)
+	_look_at = Vector3.ZERO
 
 
 ## Fires and breaches from any cause, seen from outside: a few of each in rooms
@@ -346,6 +393,7 @@ func _look_states(path: String) -> void:
 
 
 var _look_from := Vector3.ZERO
+var _look_at := Vector3.ZERO
 
 
 func _secs(t: float) -> void:
@@ -542,8 +590,8 @@ func _process(_delta: float) -> void:
 		return
 	if m == "looks":
 		_cam.fov = 45.0
-		_cam.global_position = _ship.global_position + _look_from
-		_cam.look_at(_ship.global_position, Vector3.UP)
+		_cam.global_position = _ship.global_position + _look_at + _look_from
+		_cam.look_at(_ship.global_position + _look_at, Vector3.UP)
 		return
 	var want: Vector3 = _ship.global_position + b.z * 34.0 + b.x * 22.0 + b.y * 12.0
 	_cam.global_position = want
