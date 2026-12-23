@@ -4198,6 +4198,9 @@ func take_galaxy_shots(prefix: String) -> void:
 				_hud.shot_sys = int(sy.id)
 			break
 		await get_tree().create_timer(5.0).timeout
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-belt="):
+			await _shot_belt(a.trim_prefix("--shot-belt="))
 	if "--shot-tunnel" in OS.get_cmdline_user_args():
 		# Play camera inside a fill system's tunnel (variety: fill pattern).
 		for sy in galaxy.data.systems:
@@ -4461,3 +4464,29 @@ func take_galaxy_shots(prefix: String) -> void:
 			if rings > 0:
 				print("RING WORDS %s (%d of %d disc rings)" % ["PASS" if ring_ok == rings else "FAIL", ring_ok, rings])
 	get_tree().quit(0)
+
+
+## Art and clarity stills of a standing asteroid belt as met in play:
+## gate (arriving), open (2.5 km outside an opening, --shot-belt-back=M),
+## outside (its outer face), face (along it), inside (in the middle of it).
+func _shot_belt(view: String) -> void:
+	for sy in galaxy.data.systems:
+		var belt: Dictionary = {}
+		for f in sy.features:
+			if f.get("stand", false):
+				belt = f
+		if belt.is_empty():
+			continue
+		var spot := BeltField.view_spot(sy, belt, view)
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		var s = arena.ships.get(me.get("ship", 0))
+		if s:
+			galaxy.place(s, sy.id, sy.offset + spot[0])
+			s.look_at(sy.offset + spot[1], Vector3.UP)
+			s.velocity = Vector3.ZERO
+			print("[shot] belt %s in %s (%s): %.0f-%.0f m, half height %.0f m, %d arcs, from %.0f m out" % [view, sy.name, sy.type,
+				float(belt.inner), float(belt.radius), BeltField.half_h(belt), belt.get("arcs", []).size(), (spot[0] as Vector3).length()])
+		if _hud:
+			_hud.shot_sys = int(sy.id)
+		break
+	await get_tree().create_timer(5.0).timeout
