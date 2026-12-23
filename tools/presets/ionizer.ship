@@ -2,15 +2,15 @@ name: Ionizer
 const: IONIZER
 category: Test
 size: M
-note: Shield-breaker corvette: a gunner's two ion pulsers on top, the pilot's EMP and one Laser S below. Job: take the shields down, then the laser (or a friend) does the rest. A small medbay. Weakness: one gun that really breaks things. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Shield-breaker corvette: a gunner's ion pulser and heavy laser on top, the pilot's EMP and one Laser S below. Job: take the shields down, then burn through. A small medbay. Weakness: slow to kill, and only its front is shielded. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 deck 1:
 . . . . . . . 
 . . . . . . . 
-. . I1. I1. . 
+. . I1. . . . 
 . . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
+. . . w1w1. . 
+. . . w1w1. . 
+. . . w1w1. . 
 . . . . . . . 
 . . . . . . . 
 deck 0:
@@ -19,7 +19,7 @@ deck 0:
 . Tbh h h Tb. 
 TrR R h SfSfTl
 TrR R h SfSfTl
-~ h h h SfSfi 
-h B B h m h h 
+~ QaQah SfSfi 
+h QaQah B B m 
 T . . J . . T 
 T . . . . . T 

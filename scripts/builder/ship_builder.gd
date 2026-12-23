@@ -522,6 +522,9 @@ func _ready() -> void:
 			_screenshot(a.trim_prefix("--shot="))
 		elif a == "--interior":
 			interior_view = true
+		elif a == "--preset-audit":
+			PresetAudit.report()
+			get_tree().quit()
 		elif a == "--builder-selftest":
 			_selftest()
 		elif a == "--builder-coldrun":
@@ -6503,6 +6506,7 @@ func _selftest_run3(fails: Array) -> void:
 	for n in DesignLib.names():
 		if DesignLib.is_preset(n) and DesignLib.check(DesignLib.get_design(n)).issues.any(func(it): return it.kind == "no_spare_rounds"):
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
+	fails.append_array(PresetAudit.faults())
 	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
 	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] == "zb"))
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
