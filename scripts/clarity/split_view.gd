@@ -327,11 +327,12 @@ func _pick_cards() -> void:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
 			continue
-		if not s.alive or s.team == mine.team:
+		var wreck: bool = Hulk.is_wreck(s) and s == locked   # a window only for the wreck you chose
+		if not wreck and (not s.alive or s.team == mine.team):
 			continue
 		# Galaxy match: never a card for what your sensors don't see (a lock
 		# on a ship 40 km away in another system shows nothing useful).
-		if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
+		if arena.galaxy and not wreck and not id in arena.galaxy.contacts.get(mine.team, []):
 			continue
 		# Sight radius: ships beyond it are not seen at all.
 		if not Clarity.in_sight(mine, s):
@@ -945,7 +946,7 @@ func _brackets(font: Font) -> void:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
 			continue
-		if not s.alive or s == mine:
+		if not (s.alive or Hulk.is_wreck(s)) or s == mine:
 			continue
 		var p = _project(0, s.global_position)
 		if p == null or not _rects[0].has_point(p):
@@ -960,7 +961,7 @@ func _brackets(font: Font) -> void:
 				var corner: Vector2 = p + Vector2(cx * r, cy * r)
 				draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
 				draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
-		var tag: String = s.design.name
+		var tag: String = ("" if s.alive else "WRECK ") + str(s.design.name)
 		var n := cards.find(s)
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
@@ -1109,7 +1110,7 @@ func _simple_marks(font: Font) -> void:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
 			continue
-		if not s.alive or s == mine:
+		if not (s.alive or Hulk.is_wreck(s)) or s == mine:
 			continue
 		if not Clarity.in_sight(mine, s):
 			# Swallowed by nebula murk a moment ago: fade out with a note,
@@ -1121,10 +1122,14 @@ func _simple_marks(font: Font) -> void:
 				_fog_seen.erase(id)
 			continue
 		_fog_seen[id] = now_s
-		if s.team == mine.team or Clarity.sheet_no_marks:
+		if (s.team == mine.team and s.alive) or Clarity.sheet_no_marks:
 			continue   # friends wear their team colour; no marks needed
 		var is_t: bool = s == locked
-		var col: Color = TARGET_COL if is_t else Clarity.glow(s.team)
+		var dead: bool = not s.alive
+		if dead and not is_t and s.global_position.distance_to(mine.global_position) > Hulk.MARK_RANGE:
+			continue
+		var col: Color = TARGET_COL if is_t else (Hulk.MARK_COL if dead else Clarity.glow(s.team))
+		var hot := Hulk.clock_text(s)
 		var dist := roundi(s.global_position.distance_to(mine.global_position))
 		var se := _screen_or_edge(s.global_position, 40.0 if is_t else 28.0)
 		var p: Vector2 = se[0]
@@ -1147,7 +1152,7 @@ func _simple_marks(font: Font) -> void:
 				# The line from you to your target: where it is from you.
 				if me_p != null:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
-				var tt := "%s  %s  %d m" % [Clarity.target_word(s), s.display_name(), dist]
+				var tt := "%s  %s  %d m%s" % [Clarity.target_word(s), s.display_name(), dist, hot]
 				var sm := _station_mark(s)
 				var mw := StationMark.width(20) if not sm.is_empty() else 0.0
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + mw
@@ -1203,22 +1208,25 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_at = p
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
+			elif dead:
+				_mark_label(font, p, r, "WRECK %s %d m%s" % [s.design.name, dist, hot], col, 14, s)
 			elif s.team != mine.team:
 				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14, s)
-			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
+			if not dead:
+				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 				# Placed like a name, after the names: beside the bracket it was
 				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
 				_mark_label(font, p, r, "FIRING AT YOU", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15)
-		else:
+		elif not dead or is_t or hot != "":
 			# Off screen: an arrow on the edge pointing at it.
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("%s %s %d m" % [Clarity.target_word(s), s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
-			var named: bool = is_t or s.team != mine.team
+			var txt := ("%s %s %d m%s" % [Clarity.target_word(s), s.design.name, dist, hot]) if is_t or dead else ("%s %d m" % [s.design.name, dist])
+			var named: bool = is_t or dead or s.team != mine.team
 			var fsz := 18 if is_t else 13
 			var sm := _station_mark(s, true)
 			var mw := StationMark.width(fsz) if not sm.is_empty() else 0.0

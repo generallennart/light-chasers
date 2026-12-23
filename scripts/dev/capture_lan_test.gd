@@ -80,7 +80,31 @@ func _host() -> void:
 	if arena.crew[1].get("rs", {}).get("to", 0) == id:
 		await _end("the old crew still waits for the taken ship")
 		return
-	await _end("")
+	# The same ship as a wreck (Hulk): the client shuts its reactor down.
+	await _wait(2.0)
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			s._hurt(i, 99999.0, arena)
+	s._check_destroyed(arena)
+	if s.alive or s.wreck <= 0.0:
+		await _end("a cockpit kill left no hot wreck")
+		return
+	await _wait(3.0)
+	arena.crew[foe].dead = 0.0
+	arena._put_on_foot(foe, id, Interior.tile_center(Interior.nearest_walkable(s, s.cells[_reactor(s)])))
+	arena._sync_crew.rpc(arena.crew)
+	if not await _until(func(): return s.wreck == 0.0, 30.0):
+		await _end("the client did not shut the reactor down (clock %.1f)" % s.wreck)
+		return
+	await _wait(2.0)
+	await _end("" if is_instance_valid(s) and s.wreck == 0.0 else "the safe wreck did not stay")
+
+
+func _reactor(s: Node) -> int:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "reactor":
+			return i
+	return 0
 
 
 func _client() -> void:
@@ -112,5 +136,28 @@ func _client() -> void:
 		return
 	if stopped[0] < 1:
 		await _end("never saw the take stop when the owner woke")
+		return
+	var w = arena.ships[id]
+	if not await _until(func(): return is_instance_valid(w) and w.wreck > 0.0, 20.0):
+		await _end("the wreck is not here")
+		return
+	Hulk.look(w, 0.0)   # the arena skips looks without a screen
+	if w._hulk == null or Clarity.target_word(w) != "WRECK":
+		await _end("it does not look or read like a wreck here")
+		return
+	var from: float = w.wreck
+	await _wait(1.5)
+	if not is_instance_valid(w) or w.wreck <= 0.0 or w.wreck > from - 1.0:
+		await _end("its clock does not run here")
+		return
+	if not await _until(func(): return arena.crew[me].get("walk", 0) == id and Hulk.reactor_here(w, arena.avatar_pos.get(me, [0, Vector3.ZERO])[1]) >= 0, 20.0):
+		await _end("not at its reactor")
+		return
+	var first := [true]
+	if not await _until(func():
+		arena.use_item.rpc_id(1, id, 0.1, first[0])
+		first[0] = false
+		return w.wreck == 0.0, 15.0):
+		await _end("holding use did not make it safe here (clock %.1f)" % w.wreck)
 		return
 	await _end("")

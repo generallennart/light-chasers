@@ -298,6 +298,10 @@ func _ready() -> void:
 		var rs: Node = load("res://scripts/dev/respawn_shots.gd").new()
 		rs.arena = self
 		add_child(rs)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-shots=")):
+		var wk: Node = load("res://scripts/dev/wreck_shots.gd").new()
+		wk.arena = self
+		add_child(wk)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--respawn-film=")):
 		var rf: Node = load("res://scripts/dev/respawn_film.gd").new()
 		rf.arena = self
@@ -4924,6 +4928,10 @@ func _crew_test_wrecks(fails: Array) -> void:
 	var a: Node = kill.call("Ranger", Defs.BRAINS, 400.0)
 	if a.alive or a.wreck != Hulk.MELT or a.count_alive("reactor") == 0:
 		fails.append("wreck: a cockpit kill does not leave a wreck running hot (alive %s, clock %.1f)" % [a.alive, a.wreck])
+	Hulk.look(a, 0.0)
+	# What outsiders are told: the clock first, what can be done with it after.
+	if not StationMark.line(self, a, false).begins_with("REACTOR BLOWS IN %d s" % roundi(Hulk.MELT)) or not "60 s" in Hulk.clock_text(a):
+		fails.append("wreck: its reactor's clock is not told (%s)" % StationMark.line(self, a, false))
 	tick.call(a, Hulk.MELT - 1.0)
 	if a.wreck <= 0.0 or a.count_alive("reactor") == 0:
 		fails.append("wreck: blew before its time")
@@ -4954,6 +4962,9 @@ func _crew_test_wrecks(fails: Array) -> void:
 		fails.append("wreck: a broken-off hold counted on")
 	for i in 40:
 		use_item(b.ship_id, 1.0 / 30.0, false)
+	Hulk.look(b, 0.0)
+	if Hulk.clock_text(b) != "" or not StationMark.line(self, b, false).begins_with("TAKEABLE"):
+		fails.append("wreck: a safe one still shows a clock (%s)" % StationMark.line(self, b, false))
 	if b.wreck != 0.0:
 		fails.append("wreck: holding use at the reactor did not shut it down (clock %.1f)" % b.wreck)
 	tick.call(b, Hulk.MELT + 5.0)

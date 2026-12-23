@@ -68,7 +68,7 @@ static func start(arena: Node, s: Node) -> void:
 		if arena.ships[id].target_id == s.ship_id:
 			arena.ships[id].target_id = 0
 	arena.log_event("wreck_hot", {"ship": s.display_name(), "secs": MELT})
-	var line := "%s: reactor blows in %d s. Shut it down aboard to take it" % [s.display_name(), roundi(MELT)]
+	var line := "reactor blows in %d s. Shut it down aboard to take it" % roundi(MELT)
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
 		arena._warn_team(by, "WRECK", line)
@@ -110,7 +110,7 @@ static func shut_down(arena: Node, s: Node, peer: int) -> void:
 		return
 	arena.log_event("wreck_safe", {"ship": s.display_name(), "peer": peer, "left": snappedf(s.wreck, 0.1)})
 	s.wreck = 0.0
-	arena._warn_team(arena.crew[peer].team, "REACTOR SHUT DOWN", "%s is safe: rebuild it to take it" % s.display_name())
+	arena._warn_team(arena.crew[peer].team, "REACTOR SHUT DOWN", "the %s is safe. Rebuild it to take it" % s.display_name())
 
 
 static func _blow(arena: Node, s: Node) -> void:
@@ -139,6 +139,16 @@ static func scrap(arena: Node, s: Node) -> void:
 
 
 # --- What everybody sees ------------------------------------------------------
+
+## A wreck you did not lock: grey bracket, named within this range (m).
+const MARK_RANGE := 600.0
+const MARK_COL := Color("a9b4bd")
+
+
+## Behind a wreck's name: how long its reactor still holds, or "" once safe.
+static func clock_text(s: Node) -> String:
+	return "  ·  reactor blows in %d s" % ceili(s.wreck) if is_wreck(s) and s.wreck > 0.0 else ""
+
 
 ## Hz of the swell with `left` seconds on the clock.
 static func beat_hz(left: float) -> float:

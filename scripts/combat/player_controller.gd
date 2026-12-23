@@ -983,7 +983,7 @@ func _gun_turn(delta: float) -> void:
 
 
 ## Notices that belong to a seat: gone the moment you stand up.
-const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED"]
+const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP"]
 
 
 ## Who mans what, when it breaks: one loud line for the whole crew.
@@ -2052,7 +2052,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append("{use}: step outside (airlock, no air lost)")
 	if hz != "":
 		lines.append(hz)
-	elif target >= 0:
+	elif target >= 0 and not (hulk and ship.hp[target] >= ship.max_hp[target]):
 		var t: String = Defs.family(ship.types[target])
 		var doom: float = ship.part_doom(target) if ship.has_method("part_doom") else 0.0
 		if friendly and ship.part_gone(target) and ship.battle_left > 0.0:
@@ -3100,7 +3100,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		if gone != null and gone.wreck >= 0.0:
 			pass   # the news line names the wreck and its chance
 		elif gone == null or not gone.alive:
-			_show_notice("TARGET DESTROYED   (right click: lock the next one)")
+			_show_notice("WRECK BLEW UP: scrap only" if gone != null and gone._hulk != null else "TARGET DESTROYED   (right click: lock the next one)")
 		else:
 			_show_notice("Lock lost: back to free flight (right click locks again)")
 	var side := Input.get_axis("move_left", "move_right")
@@ -3257,6 +3257,10 @@ func _pilot_next_target() -> void:
 	_lock_on = true
 
 
+## A wreck counts as this many degrees further off the nose (knob).
+const WRECK_PICK := 40.0
+
+
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
 func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
@@ -3264,7 +3268,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == ship.team or not s.alive or not s.visible or not arena.same_system(s, ship):
+		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:
@@ -3273,6 +3277,8 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 		# only breaks near-ties (~1 deg weighs like 100 m).
 		var ang := rad_to_deg(acos(clampf(to.normalized().dot(fwd), -1.0, 1.0)))
 		var score: float = -ang - to.length() / 100.0
+		if not s.alive:
+			score -= WRECK_PICK   # a wreck never takes the lock from a living enemy nearby
 		if score > best_score:
 			best_score = score
 			best = id
