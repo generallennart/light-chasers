@@ -129,7 +129,48 @@ func _host() -> void:
 		await _end("the client did not mend and take the wreck (%s)" % Hulk.take_line(s, theirs))
 		return
 	await _wait(2.0)
-	await _end("" if s.alive and s.team == theirs and arena.crew[foe].ship == id else "the taken wreck did not stay theirs")
+	if not s.alive or s.team != theirs or arena.crew[foe].ship != id:
+		await _end("the taken wreck did not stay theirs")
+		return
+	# A LOCKED door: the client locks it, the host breaks it from the other side.
+	var d := _locked_door(s)
+	arena.crew[1].dead = 0.0
+	arena._put_on_foot(1, id, d[1])
+	arena._put_on_foot(foe, id, d[2])
+	arena._sync_crew.rpc(arena.crew)
+	if not await _until(func(): return s.door_locked(d[0]), 15.0):
+		await _end("the client did not lock the door")
+		return
+	await _wait(1.0)
+	var t0 := Time.get_ticks_msec()
+	var last := [t0]
+	if not await _until(func():
+		var now := Time.get_ticks_msec()
+		arena.work(id, -1, (now - last[0]) / 1000.0)
+		last[0] = now
+		return s.doors[d[0]] == Interior.DOOR_BROKEN, 20.0):
+		await _end("the locked door did not break (%s)" % [s.door_work])
+		return
+	print("CAPTURE locked door broken in %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
+	await _wait(3.0)
+	await _end("")
+
+
+## [door, a spot this side, a spot that side] for a door both can work.
+func _locked_door(s: Node) -> Array:
+	for k: Vector4i in Interior.door_edges(s):
+		if Interior.is_hatch(k) or s.doors[k] == Interior.DOOR_BROKEN:
+			continue
+		var ts: Array = Interior.door_tiles(k)
+		var a: Vector3 = Interior.tile_center(ts[0])
+		var b: Vector3 = Interior.tile_center(ts[1])
+		var mid := Interior.door_mid(k)
+		mid.y = a.y
+		var one := mid + (a - b).normalized() * 0.6
+		var two := mid + (b - a).normalized() * 0.6
+		if Interior.can_stand(s, one) and Interior.can_stand(s, two) and Interior.nearest_door(s, one, 1.6) == [k] and Interior.nearest_door(s, two, 1.6) == [k]:
+			return [k, one, two]
+	return []
 
 
 func _thrusters(s: Node) -> Array:
@@ -253,5 +294,20 @@ func _client() -> void:
 		return
 	if not await _until(func(): return w.alive and w.wreck < 0.0 and w._hulk == null and arena.crew[me].seat == "helm", Defs.CAPTURE_HOLD + 8.0):
 		await _end("the mended wreck is not a ship here (alive %s, clock %.1f, seat '%s')" % [w.alive, w.wreck, arena.crew[me].seat])
+		return
+	var d := _locked_door(w)
+	if not await _until(func(): return arena.crew[me].get("walk", 0) == id and Interior.nearest_door(w, here.call(), 1.6) == [d[0]], 20.0):
+		await _end("not at the door to lock")
+		return
+	arena.lock_door.rpc_id(1, id, d[0], true)
+	if not await _until(func(): return w.door_locked(d[0]), 3.0):
+		await _end("the door I locked is not locked here")
+		return
+	if not await _until(func(): return w.door_work.get(d[0], [0, false])[1] and w.door_work[d[0]][0] >= 20, 12.0):
+		await _end("I do not see it being broken (%s)" % [w.door_work])
+		return
+	arena.lock_door.rpc_id(1, id, d[0], true)   # refused while he is at it
+	if not await _until(func(): return w.doors[d[0]] == Interior.DOOR_BROKEN, 14.0) or w.door_locked(d[0]) or w.door_work.has(d[0]):
+		await _end("the broken door reads %s, work %s" % [w.doors[d[0]], w.door_work])
 		return
 	await _end("")
