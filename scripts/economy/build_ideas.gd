@@ -53,4 +53,4 @@ func design_saves(peer: int, seconds: float, base: float) -> float:
 ## Why a print is faster, for the yard panel ("" = it is not).
 func reason(team: int, design: String, base: float) -> String:
 	var s := saved(team, design, base)
-	return "%ds faster: your team lost one before" % roundi(s) if s >= 1.0 else ""
+	return "%d s faster: your team lost one before" % roundi(s) if s >= 1.0 else ""

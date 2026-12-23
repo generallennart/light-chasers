@@ -251,7 +251,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
 	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
-	_t(r.position + Vector2(112, 80), "%d value · %ds" % [int(q.value), int(q.time)], DIM, 12)
+	_t(r.position + Vector2(112, 80), "%d value · %d s" % [int(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -284,7 +284,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_silhouette(Rect2(r.position + Vector2(75, 54), Vector2(120, 92)), d)
 	var y := r.position.y + 164
 	var lines := [
-		"Value %d  ·  prints in %ds" % [int(q.value), int(q.time)],
+		"Value %d  ·  prints in %d s" % [int(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
 		"Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)],
 	]
@@ -383,7 +383,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		var q: Dictionary = econ().quote(team, mine)
 		var less: float = econ().ideas.design_saves(multiplayer.get_unique_id(), bs, q.time)
 		if q.ok and less >= 1.0:
-			_button(Rect2(r.end.x - 330, r.position.y - 2, 326, 22), "Print with my design time: %ds, not %ds (once)" % [int(q.time - less), int(q.time)], func(): econ().ask_print(mine, true))
+			_button(Rect2(r.end.x - 330, r.position.y - 2, 326, 22), "Print with my design time: %d s, not %d s (once)" % [int(q.time - less), int(q.time)], func(): econ().ask_print(mine, true))
 	var y := r.position.y + 24
 	var any := false
 	for k in jobs.size():
@@ -405,7 +405,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		else:
 			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ("  ·  built ahead" if j[10] else "")]
 		if int(j[11]) > 0:
-			txt += "  ·  %ds saved by design time" % int(j[11])
+			txt += "  ·  %d s saved by design time" % int(j[11])
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0
