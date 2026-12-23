@@ -132,6 +132,31 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
 	pack_ion(s)
+	pack_stun(s)
+
+
+## Seconds without control per seat, for every peer's screen.
+static func pack_stun(s: Node) -> void:
+	var b := PackedByteArray()
+	if not s.stun.is_empty():
+		for seat in s.seats():
+			b.append(clampi(ceili(float(s.stun.get(seat, 0.0)) * 10.0), 0, 255))
+	if b != s.stun_bytes:
+		s.stun_bytes = b
+
+
+static func unpack_stun(s: Node) -> void:
+	var out := {}
+	var names: Array = s.seats()
+	for k in mini(s.stun_bytes.size(), names.size()):
+		if s.stun_bytes[k] > 0:
+			out[names[k]] = s.stun_bytes[k] / 10.0
+	s.stun = out
+
+
+## Seconds until bomb ward i stops a bomb again; 0 = ready. Every peer.
+static func ward_left(s: Node, i: int) -> float:
+	return clampf(1.0 - s.charges[i], 0.0, 1.0) * Defs.WARD_RECHARGE if i < s.charges.size() else 0.0
 
 
 static func pack_ion(s: Node) -> void:
