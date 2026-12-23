@@ -109,7 +109,7 @@ func _process(delta: float) -> void:
 		tile = "   " + Clarity.target_part_words(t.types[mine.target_module])
 	# Numbers only on Tab (G: no winning bar; damage reads from the tiles).
 	if Clarity.informed and _grow > 0.5:   # the numbers need the full window's width
-		_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [
+		_stats.text = "Hull %d %%   Shield %d / %d   Power %s%s\nWorking: %s" % [
 			roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
 			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
 	else:

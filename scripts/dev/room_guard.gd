@@ -15,6 +15,7 @@ var _key = null   # the door being broken
 var _hurt := 0.4
 var _spot: Vector3
 var _air := 100.0
+var _thin := -1.0   # the air of my own room, held there
 
 
 func _ready() -> void:
@@ -28,6 +29,8 @@ func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_me):
 		return
 	_me.oxygen = _air
+	if _thin >= 0.0:
+		_me.air[ShipInterior.seat_tile(_me, "helm")] = _thin
 	if arena.crew.has(RAIDER):
 		arena.avatar_pos[RAIDER] = [_me.ship_id, _spot, 0.0]
 	if _key != null:
@@ -102,6 +105,8 @@ func _run() -> void:
 		get_window().size = size
 		await _wait(0.3)
 		bad = await _doors()
+		if bad == "":
+			bad = await _lost_air()
 		if bad == "":
 			bad = await _shots()
 		if bad == "":
@@ -230,6 +235,34 @@ func _skills() -> String:
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.6)
+	return ""
+
+
+## No air in the cockpit: a seated pilot is told at the centre, with the key
+## that saves them, on no window; sealed, the alarm ends at once.
+func _lost_air() -> String:
+	var hud: Control = ctl.walk_hud
+	var t := ShipInterior.seat_tile(_me, "helm")
+	if not hud.air_drawn.is_empty():
+		return "good air, and the centre says %s" % [hud.air_drawn]
+	_thin = 2.0
+	_me.breaches = {t: 0.0}
+	await _wait(0.4)
+	var got: Array = hud.air_drawn
+	await _snap("no_air_seat")
+	if got.size() != 3 or got[0] != "THIS ROOM: NO AIR" or got[1] != [Keybinds.fmt("{man}").to_upper(), "stand up and seal the hull breach"]:
+		return "a seated pilot without air reads %s" % [got]
+	var r: Rect2 = got[2]
+	if Clarity.card_windows.any(func(c): return c.intersects(r)) or not hud.get_viewport_rect().encloses(r) or absf(r.get_center().x - hud.size.x / 2.0) > hud.size.x * 0.2:
+		return "the NO AIR plate at %s lies on a window or off the centre" % r
+	_me.breaches = {}
+	await _wait(0.4)
+	await _snap("air_returning")
+	var said := str(_row("helm").word)
+	_thin = -1.0
+	_me.air[t] = 100.0
+	if not hud.air_drawn.is_empty() or said != "AIR RETURNING":
+		return "sealed: the centre says %s, the cockpit's row %s" % [hud.air_drawn, said]
 	return ""
 
 

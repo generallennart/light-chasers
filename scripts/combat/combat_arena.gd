@@ -1063,6 +1063,29 @@ func _guard_hud_audit(fails: Array) -> void:
 	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]
 	if Walk.acts_now(rows, 0.0) != rows or Walk.acts_now(rows, 2.4) != [["", "STUNNED 3 s: you can't move or act"]]:
 		fails.append("stunned on foot still offers keys: %s" % str(Walk.acts_now(rows, 2.4)))
+	# The AIR bar on foot is the air of the room you stand in.
+	var own: Node = ships.values()[0]
+	var keep_air: Dictionary = own.air
+	own.air = {Vector3i(1, 2, 3): 2.0}
+	if Walk.air_here(own, Vector3i(1, 2, 3)) != 2.0 or Walk.air_here(own, Vector3i.ZERO) != own.oxygen:
+		fails.append("on foot the AIR bar shows the ship's air, not the room's")
+	# One answer for harm and signs: thin air hurts while something drains it,
+	# and is only AIR RETURNING once nothing does; a Lanius breathes none.
+	var seat_t: Vector3i = Interior.seat_tile(own, own.seats()[0])
+	var keep_holes: Dictionary = own.breaches
+	own.air = {seat_t: 2.0}
+	own.breaches = {seat_t: 0.0}
+	var bad_air: Dictionary = Hazards.breath(own, seat_t)
+	var lan_air: Dictionary = Hazards.breath(own, seat_t, {"race": "lanius"})
+	own.breaches = {}
+	var back_air: Dictionary = Hazards.breath(own, seat_t)
+	if not bad_air.hurts or bad_air.back or lan_air.hurts or Walk.air_act(bad_air.why, true)[1] != "stand up and seal the hull breach" \
+			or (Hazards.o2_refill(own) > 0.0 and (back_air.hurts or not back_air.back)):
+		fails.append("lost air: hole %s, Lanius %s, sealed %s" % [bad_air, lan_air, back_air])
+	if Walk.air_words(2.0) != "THIS ROOM: NO AIR" or Walk.air_words(14.0) != "THIS ROOM: LOW AIR 14 %":
+		fails.append("lost air: the plate's words")
+	own.breaches = keep_holes
+	own.air = keep_air
 	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
 	var full := "Hull 100%   Gun power 80%   Reactor OK"
@@ -1146,6 +1169,13 @@ func _guard_hud_audit(fails: Array) -> void:
 			fails.append("%s: TARGET PART: X, and TARGET without a colon" % f)
 	# 10: the lock label leaves the N free.
 	_guard_globe_letters(fails)
+	# A name stays clear of the gun sight's arms.
+	var Marks := preload("res://scripts/combat/markers.gd")
+	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
+		fails.append("gun view: the target's name lies on the sight")
+	for f in ["clarity/split_view.gd", "clarity/volley_bar.gd", "clarity/ship_bar.gd", "clarity/body_warn.gd", "clarity/walk_hud.gd", "combat/markers.gd", "combat/target_view.gd", "combat/ship_panel.gd", "combat/player_controller.gd"]:
+		if src.call(f).contains("%d%%"):
+			fails.append("%s: a percentage is written \"30 %%\", with a space" % f)
 	# 7, 14, 15: number, space, unit, in every string a player can read.
 	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
 	var todo := ["res://scripts"]

@@ -111,7 +111,7 @@ func _draw() -> void:
 		if id == locked:
 			label = "%s  %s  %d m" % [Clarity.target_word(s), s.mark_title(), roundi(shown)]
 			if Clarity.informed:   # health numbers only on Tab (G)
-				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
+				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
 			continue   # you touch it: nothing to fly to
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
@@ -186,11 +186,11 @@ func _draw() -> void:
 			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
 			var off: float = maxf(pr, box_px) + 10.0
 			var at := tp + Vector2(off, 4)
-			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4)]:
+			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(-tw * 0.5, off + 54.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4)]:
 				var cr := Rect2(cand + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
 				# Gun view: the sight sits at screen centre; keep the name off it.
-				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(22.0).has_point(Clarity.gun_sight_at)
-				if not sight and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
+				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(28.0).has_point(Clarity.gun_sight_at)
+				if not sight and not _on_window(cr) and not _names_placed.any(func(n: Rect2) -> bool: return n.intersects(cr)) and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
 					at = cand
 					break
 			Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28, 28)))
@@ -338,9 +338,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	# the way it goes under the bracket, then inside its top edge. It is
 	# never drawn across other text.
 	# (Under the bracket it steps below the Tab health bar, never across it.)
-	for lp: Vector2 in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + (30 if health >= 0.0 else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -r - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]:
+	# In the gun view it also steps clear of the sight's arms (vision 23 Dec).
+	var reach := name_reach(p, r, Clarity.gun_sight_at if Clarity.gun_pov and Clarity.at_gun else Vector2.INF)
+	for lp: Vector2 in [p + Vector2(-r, -reach.x - 6), p + Vector2(-r, reach.y + (30 if health >= 0.0 else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -reach.x - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
-		if Clarity.under_hud(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		if Clarity.under_hud(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
 		if Engine.get_process_frames() != _names_frame:
@@ -369,6 +371,21 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		break
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
+
+
+## A target window lies there: the cards, or the big view (Tab, gun seat).
+func _on_window(r: Rect2) -> bool:
+	var tv: Control = controller._target_view
+	return Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(r)) \
+		or (is_instance_valid(tv) and tv.is_visible_in_tree() and tv.modulate.a > 0.05 and tv.get_global_rect().intersects(r))
+
+
+## How far over (x) and under (y) p a name must stay for a bracket of half
+## size r, with the gun sight at `sight` (its arms are 22 px long).
+static func name_reach(p: Vector2, r: float, sight: Vector2) -> Vector2:
+	if sight == Vector2.INF or absf(sight.x - p.x) > r + 200.0 or absf(sight.y - p.y) > r + 26.0:
+		return Vector2(r, r)
+	return Vector2(maxf(r, p.y - sight.y + 26.0), maxf(r, sight.y - p.y + 26.0))
 
 
 ## Shot speed of the first gun in a seat (0 if the seat has none).
@@ -418,7 +435,7 @@ func _draw_eva_job(cam: Camera3D, font: Font) -> void:
 	draw_rect(r.grow(3.0), Color(0.02, 0.03, 0.06, 0.85))
 	draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), Color("fffbe8"))
 	draw_rect(r, Color(1, 1, 1, 0.8), false, 1.0)
-	var t := "%d%%" % roundi(f * 100.0)
+	var t := "%d %%" % roundi(f * 100.0)
 	draw_string_outline(font, Vector2(r.end.x + 8.0, r.end.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.9))
 	draw_string(font, Vector2(r.end.x + 8.0, r.end.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 

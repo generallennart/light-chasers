@@ -387,6 +387,8 @@ func _collect() -> void:
 		if g.has("seat"):
 			for i in g.parts:
 				g["air"] = minf(float(g.air), float(thin.get(i, 100.0)))
+			if g.air < Hazards.AIR_BACK:
+				g["air_back"] = Hazards.air_reason(s, Interior.seat_tile(s, g.seat)) == ""
 		# A beam array that shut down stays down until somebody cools it by hand.
 		g["hot"] = s.array_locked and not foreign and g.parts.any(func(i): return s.types[i] == "aperture" and s.hp[i] > 0.0)
 		g["state"] = _state(g)
@@ -566,7 +568,7 @@ func _state(g: Dictionary) -> int:
 		return 3
 	if g.broken > 0 or g.gone > 0 or g.low == 2 or g.get("hot", false) or int(g.get("probes", 0)) > 0:
 		return 2
-	if float(g.get("air", 100.0)) < 5.0:
+	if float(g.get("air", 100.0)) < 5.0 and not g.get("air_back", false):
 		return 2
 	if g.off > 0 or g.low == 1 or float(g.get("air", 100.0)) < 30.0:
 		return 1
@@ -638,6 +640,8 @@ func _trouble_word(g: Dictionary) -> String:
 		return "BROKEN"   # fixable by hand right now: it leads
 	if g.gone > 0:
 		return "LOST"
+	if float(g.get("air", 100.0)) < Hazards.AIR_BACK and g.get("air_back", false):
+		return "AIR RETURNING"   # sealed: it refills and harms nobody
 	if float(g.get("air", 100.0)) < 5.0:
 		return "NO AIR"
 	if g.get("hot", false):
@@ -1069,7 +1073,7 @@ func _draw() -> void:
 			_head(PAD, sys_y, _ship.design.name.to_upper(), Color(1, 1, 1, 0.8))
 		if _ship.oxygen < 99.5 and not foreign:
 			# Air for the whole ship, said once, on the systems line.
-			var a := "SHIP AIR %d%%" % roundi(_ship.oxygen)
+			var a := "SHIP AIR %d %%" % roundi(_ship.oxygen)
 			var ac := Clarity.AMBER if _ship.oxygen < 50.0 else Color(1, 1, 1, 0.8)
 			var aw := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 			_head(_base.x - PAD - aw, sys_y, a, ac)
@@ -1290,7 +1294,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			# The arc's own strength, then how it fares: one fixed short form
 			# in the row's own voice (the row never grows); the whole
 			# sentence is on the pointing plate.
-			word = "SUN %d%% %s" % [roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0), ["", "HOLDING", "FAILING", "LAST CHARGE", ""][g.sun]]
+			word = "SUN %d %% %s" % [roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0), ["", "HOLDING", "FAILING", "LAST CHARGE", ""][g.sun]]
 			if g.sun == 4:
 				word = "SUN: ARC DOWN"   # short, so the battery gauge stays beside it; the countdown is on the plate
 			wc = Color("f0c080") if g.sun == 1 else Color(Color("ff8a3d"), 0.8 + 0.2 * pulse)
@@ -1713,7 +1717,7 @@ func _sys_lines(g: Dictionary) -> Array:
 			worst = minf(worst, maxf(f, 0.0))
 		if g.key == "ward" and worst >= 0.6:
 			return out   # READY / BACK IN says it
-		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d%%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
+		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d %%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.
 	var src := SupplyBars.source_name(_ship)
@@ -1764,7 +1768,7 @@ func _crew_lines(e: Dictionary) -> Array:
 		out.append(["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)])
 	else:
 		var hc := OK if e.hp >= 0.6 else (Clarity.WORN if e.hp >= 0.3 else BAD.lightened(0.3))
-		out.append(["Health %d%%%s" % [roundi(e.hp * 100), "" if e.hp >= 0.6 else ": the MEDBAY heals"], hc])
+		out.append(["Health %d %%%s" % [roundi(e.hp * 100), "" if e.hp >= 0.6 else ": the MEDBAY heals"], hc])
 		var c: Dictionary = arena.crew.get(e.peer, {})
 		if c.has("skill"):
 			for w: String in Skill.WHAT:
@@ -1772,7 +1776,7 @@ func _crew_lines(e: Dictionary) -> Array:
 				if not e.you:
 					t = t.replace("you mend", "mends").replace("you hit", "hits").replace("you carry", "carries")
 				elif Skill.level(c, w) < Skill.TOP:
-					t += "   (%d%% of the way to %d)" % [floori(Skill.way(c, w) * 100.0), Skill.level(c, w) + 1]
+					t += "   (%d %% of the way to %d)" % [floori(Skill.way(c, w) * 100.0), Skill.level(c, w) + 1]
 				out.append([t, Color(1, 1, 1, 0.85)])
 	return out
 

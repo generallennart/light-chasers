@@ -225,7 +225,7 @@ func _draw() -> void:
 	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
 	var o2_on: bool = not show_target and _ship.oxygen < 100.0
 	# Hull % only on Tab (G: no winning bar; read damage from the tiles).
-	var line2: String = "" if not Clarity.informed else ("%s%s %d%%   %s %s" % [("Hull %d%%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
+	var line2: String = "" if not Clarity.informed else ("%s%s %d %%   %s %s" % [("Hull %d %%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
 	if not Clarity.informed and not _ship.has_power():
 		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
 	if _dk_line2 and dk != "":
@@ -239,7 +239,7 @@ func _draw() -> void:
 		# O2 follows the line it belongs to, so it can never sit on top of it.
 		var oc := Clarity.AMBER if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		var ox := 10.0 + font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
-		draw_string(font, Vector2(ox, 38), "O2 %d%%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
+		draw_string(font, Vector2(ox, 38), "O2 %d %%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
 	var now := Time.get_ticks_msec() / 1000.0
 	if _ship.shield_max > 0.0:
 		# One pip per shield layer, FTL style.

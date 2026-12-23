@@ -791,7 +791,7 @@ func _draw() -> void:
 				var lx: float = p.x + r + 6.0
 				if lx + nw > _rects[i].end.x - 6.0:
 					lx = maxf(_rects[i].position.x + 6.0, p.x - r - 6.0 - nw)
-				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
+				_label(font, Vector2(lx, p.y - r), "%s  %d %%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
 				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
 	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:
@@ -904,7 +904,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				# Percent only on Tab (G: no numbers in the default view).
 				var pl := Clarity.part_name(ship.types[m]).to_upper()
 				if Clarity.informed:
-					pl += " %d%%" % roundi(frac * 100)
+					pl += " %d %%" % roundi(frac * 100)
 				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12)
 			if frac >= NEAR_BREAK:
 				continue
@@ -1474,7 +1474,7 @@ func _simple_card(font: Font) -> void:
 	_lock_a = move_toward(_lock_a, float(locked), get_process_delta_time() / CARD_FADE)
 	_card_frame(hr, _lock_a, _card_a)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
-	var title := "%s%s   %d m%s" % [Clarity.target_word(s) + "  " if locked else "", s.mark_title(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
+	var title := "%s%s   %d m%s" % [Clarity.target_word(s) + "  " if locked else "", s.mark_title(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d %%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
 	# the class word goes first, then the type shrinks; the distance stays.
 	var tfs := 18
@@ -1609,7 +1609,7 @@ func _parts_icons(at: Vector2, ship: Node, font: Font) -> void:
 			var f: float = g[2] / 100.0
 			var col := Clarity.wear(f)
 			draw_rect(Rect2(r.position + Vector2(4, 16), Vector2((r.size.x - 8) * f, 5)), col)
-			_label(font, r.position + Vector2(4, 13), "HULL %d%%" % g[2], Color(1, 1, 1, 0.9), 11)
+			_label(font, r.position + Vector2(4, 13), "HULL %d %%" % g[2], Color(1, 1, 1, 0.9), 11)
 		else:
 			var ok: int = g[2]
 			var total: int = g[3]

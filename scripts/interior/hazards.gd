@@ -276,6 +276,20 @@ static func crew_damage(s: Node, local: Vector3, fighting := false, suited := fa
 	return dmg
 
 
+## The air at tile t for person c, one answer for the harm and for every sign
+## (vision 23 Dec: no air hurts everyone alike, seated or on foot, a Lanius
+## excepted; the harm stops the moment nothing drains the air any more).
+##   air   per cent in the room        hurts  it costs c health right now
+##   why   what drains it (air_reason)  back   low, and nothing drains it
+const AIR_BACK := 30.0   # under this a sealed room says AIR RETURNING
+
+static func breath(s: Node, t: Vector3i, c := {}) -> Dictionary:
+	var a := float(s.air.get(t, 100.0))
+	var why := air_reason(s, t) if a < AIR_BACK else ""
+	return {"air": a, "why": why, "hurts": a < O2_DANGER and why != "" and not Skill.race(c).has("airless"),
+		"back": a < AIR_BACK and why == ""}
+
+
 ## Which of crew_damage's two harms killed someone standing at `local`:
 ## "fire" when the tile burns (fire hurts more per second), else "air" when
 ## the air is thin, else "" (unknown: the death head never guesses).

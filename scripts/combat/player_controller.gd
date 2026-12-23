@@ -1427,9 +1427,9 @@ func _update_volley_label() -> void:
 		if full >= 1.0:
 			lines.append("VOLLEY READY  click to fire" if not nothing_to_shoot(ship) else "GUNS READY")
 		elif first >= 1.0:
-			lines.append("[%s] %d%%   some guns ready" % [bar, roundi(full * 100)])
+			lines.append("[%s] %d %%   some guns ready" % [bar, roundi(full * 100)])
 		else:
-			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
+			lines.append("[%s] %d %% charging" % [bar, roundi(full * 100)])
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			lines[0] += "   FIRES WHEN CHARGED" if full < 1.0 else "   FIRING"
 		var simple := Clarity.compact()
@@ -1437,7 +1437,7 @@ func _update_volley_label() -> void:
 		var strip := []
 		for st in ship.seats():
 			var c: float = ship.seat_full_charge(st)
-			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d%%" % roundi(c * 100)])
+			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d %%" % roundi(c * 100)])
 		if not simple or strip.size() > 1:
 			lines.append("   ".join(strip))
 		if not simple:
@@ -1897,7 +1897,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var force: float = float(ev[3]) if ev.size() > 3 else -1.0
 	var acts := []
 	if force >= 0.0:
-		acts.append(["", "FORCING THE HATCH %d%%   you cannot fight back, they have been warned" % roundi(force * 100.0)])
+		acts.append(["", "FORCING THE HATCH %d %%   you cannot fight back, they have been warned" % roundi(force * 100.0)])
 	elif not way.is_empty():
 		var foe: bool = way.ship.team != me.get("team", -1)
 		var via: String = "hatch" if way.hatch else "hole"
@@ -2280,11 +2280,11 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var brief := Clarity.compact()
 	var lines := []
 	if brief:
-		lines.append("INSIDE  %s %s   health %d   air %d%%%s   F1 help" % ["your" if friendly else "ENEMY SHIP", ship.display_name(), roundi(me.hp),
+		lines.append("INSIDE  %s %s   health %d   air %d %%%s   F1 help" % ["your" if friendly else "ENEMY SHIP", ship.display_name(), roundi(me.hp),
 			roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
 	else:
 		lines.append("INSIDE  %s %s   Your health %d" % ["your" if friendly else "ENEMY SHIP (boarding)", ship.display_name(), roundi(me.hp)])
-	if not brief: lines.append("Hull %d%%   Shield %d   Reactor %s   Oxygen %d%%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
+	if not brief: lines.append("Hull %d %%   Shield %d   Reactor %s   Oxygen %d %%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
 		roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
@@ -2308,7 +2308,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			facing = other_d < 0.5 or nose.dot(Vector3(to.x, 0, to.z).normalized()) > Hazards.FACING_DOT
 		hz = Hazards.near_label(ship, _walk_pos, other_d, facing)
 	if friendly and not brief:
-		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
+		lines.append("Gun power %d %%   Shield power %d %%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if hulk:
 		# Aboard a wreck: the one thing between you and the ship (Hulk.needs).
 		var tl := Hulk.take_line(ship, int(me.team), _walk_pos)
@@ -2370,7 +2370,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		else:
 			# One value, said once (QA r11: 2% over the head, 1% here): while
 			# the key is held the bar over your head carries the number.
-			var pct := "" if key_down(Keybinds.key("fix")) else " (%d%%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
+			var pct := "" if key_down(Keybinds.key("fix")) else " (%d %%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
 			var why := sabotage_why(ship, target) if not friendly else ""
 			if why != "":
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
@@ -3187,7 +3187,7 @@ func _kc_hide() -> void:
 func _hud_text(ship: Node, seat: String) -> String:
 	var lines := []
 	lines.append("%s   seat: %s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)])
-	lines.append("Hull %d%%   Shield %d / %d   Gun power %d%%   Shield power %d%%   Reactor %s" % [
+	lines.append("Hull %d %%   Shield %d / %d   Gun power %d %%   Shield power %d %%   Reactor %s" % [
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
 		roundi(ship.fuel), roundi(ship.shield_power), "OK" if ship.has_power() else "DOWN"])
 	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
@@ -3197,7 +3197,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		# The split view shows hull and parts in its headers: keep this short.
 		lines = [lines[0]]
 	if not ship.fires.is_empty() or not ship.breaches.is_empty() or ship.oxygen < 60.0:
-		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d%%  ({man} to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
+		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d %%  ({man} to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
 	lines.append("{man}  leave the seat (walk, repair, inside the ship)")
 	if seat == "control":
 		lines.append(("CONTROL ROOM: {lockdown} lock down / open all doors" if ship.control_manned("doors") else "CONTROL ROOM is offline (broken or no Command Points)"))
@@ -3274,7 +3274,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if cut >= 0 and jnote.ends_with("s left"):
 				left = "  ·  " + jnote.substr(cut + 2)
 				jnote = jnote.substr(0, cut)
-			out.append("JUMP CHARGING %d%%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
+			out.append("JUMP CHARGING %d %%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
@@ -3337,7 +3337,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if ship.seat_of[i] == seat and ship.types[i] == "aperture":
 				dps = maxf(dps, ShipSystems.array_dps(ship, i))
 		var st := Keybinds.fmt("OVERHEATED: hold {fix} at the array") if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
-		out.append("BEAM ARRAY %d/s  heat %d%%  %s" % [roundi(dps), roundi(ship.array_heat), st])
+		out.append("BEAM ARRAY %d/s  heat %d %%  %s" % [roundi(dps), roundi(ship.array_heat), st])
 	if not ship.hacks.is_empty() and Clarity.bar_h <= 0.0:   # else the ship bar's row says it
 		var names := []
 		for k in ship.hacks:
