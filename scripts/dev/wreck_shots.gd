@@ -206,6 +206,8 @@ func _take(stills: bool) -> void:
 	for i in thr:
 		kept[i] = _foe.hp[i]
 		_foe.set_module_hp.rpc(i, 0.0)
+		if not stills:
+			await _wait(0.15)
 	await _wait(1.5)
 	await still.call("62_a_thruster_missing")
 	for i in thr:
