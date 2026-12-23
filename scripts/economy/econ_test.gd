@@ -263,12 +263,47 @@ func _storage_checks(f: Node) -> void:
 
 # --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------
 
+## A galaxy rock must not grow or change shape at the first cut, and with its
+## last ore gone nothing may be left to bump into (QA R19, 23 Dec).
+func _rock_cut_check() -> void:
+	var seen := 0
+	var bad := ""
+	for i in econ.rock_info.size():
+		var r: float = econ.arena.rocks[i][1]
+		if seen >= 12 or r < 6.0 or r > 25.0 or not econ.asteroids.minable(i):
+			continue
+		seen += 1
+		var m: Dictionary = econ.asteroids.model(i)
+		var un: Basis = (econ.rock_info[i].skin as Basis).inverse()
+		for p in m.pts:
+			if p.length() > 0.01 and (un * p).length() > 1.0:
+				bad = "a chunk stands outside the drawn rock"
+		var amount: float = econ.rock_info[i].amount
+		econ.asteroids._break(i, econ.asteroids.pick_chunk(i, econ.arena.rocks[i][0] + Vector3(0, 0, 99)))
+		if econ.arena.rocks[i][1] > r + 0.01 or econ.arena.rocks[i][1] < r * 0.7:
+			bad = "bump size %.1f m turned into %.1f m" % [r, econ.arena.rocks[i][1]]
+		while m.ore_left > 0:
+			econ.asteroids._break(i, econ.asteroids.pick_chunk(i, econ.arena.rocks[i][0] + Vector3(0, 0, 99)))
+		if m.left > 0 or econ.arena.rocks[i][1] > 0.02 or econ.rock_info[i].amount > 0.0 or amount <= 0.0:
+			bad = "an empty rock is still there"
+		# A ship parked where it stood is not pushed about by a body it can't see.
+		var at: Vector3 = econ.arena.rocks[i][0]
+		for rk in econ.arena.rocks_near(at, int(econ.rock_info[i].system)):
+			if is_same(rk, econ.arena.rocks[i]):
+				bad = "an empty rock still pushes ships"
+	_check(seen > 0 and bad == "", "%d galaxy rocks keep their size when cut and are gone when empty %s" % [seen, bad])
+
+
 func _trade_test() -> void:
 	var t: float = econ.time
 	if t < 2.0:
 		return
 	var m: Merchants = econ.merchants
 	if _phase == 0:
+		_rock_cut_check()
+		_check(Supply.ammo_kind("strange_launcher") == "" and Supply.ammo_kind("rocket_l") == "rocket" and EconDefs.value_of(EconDefs.AMMO.strange_launcher.cost) == 730.0
+			and EconDefs.AMMO.values().all(func(a): return a.cost.keys().all(func(k): return EconDefs.MATERIALS.has(k))),
+			"a strange warhead is loaded at a dock for its own price, never from the hold as a rocket")
 		_check(m != null and not m.stations.is_empty(), "galaxy has merchant stations (%d)" % (m.stations.size() if m else 0))
 		if m == null or m.stations.is_empty():
 			_finish()

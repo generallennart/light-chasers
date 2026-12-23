@@ -234,7 +234,7 @@ var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
 ## numbers from phenomena.gd: ion 20 shield HP/s, dust thrust 0.6 and grit
 ## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
 const REGION_LINES := {
-	"nebula_ion": "ION NEBULA · drains shields",
+	"nebula_ion": "ION NEBULA · shields recharge slower",
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
 	"radiation": "RADIATION · drains shields, then hurts crew",

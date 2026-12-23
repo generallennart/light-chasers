@@ -133,6 +133,9 @@ func _ready() -> void:
 	_camera.fov = 75
 	add_child(_camera)
 	_camera.make_current()
+	var ear := Ear.new()
+	ear.controller = self
+	add_child(ear)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_hud = Label.new()
@@ -1045,7 +1048,7 @@ func _process(delta: float) -> void:
 				break
 	if seat_snd != _seat_sound and _camera:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
-			Sfx.play("man_station", _camera.global_position)
+			Sfx.play("man_station", Ear.at(self))   # at your own ear
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
 		_seat_sound = seat_snd
@@ -2442,7 +2445,7 @@ const CREW_DEATHS := {
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
 	"room_hit": "your room was hit",
-	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
+	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
 	"pod_shield": "your boarding pod hit a shield",
@@ -2557,6 +2560,15 @@ static func incoming_keep(fight: bool, keep: Rect2, line: Rect2, view_w: float) 
 	return keep if line.size.x <= 0.0 else keep.merge(line)
 
 
+## Puts the label so that its words (w wide) start at `at`; they are centred
+## in it and it is at least 700 wide. One long line widens a label and it does
+## not shrink by itself: every later line then stood too far right, across the
+## target window (QA R19).
+static func incoming_put(l: Label, at: Vector2, w: float) -> void:
+	l.reset_size()
+	l.position = Vector2(at.x + w / 2.0 - l.size.x / 2.0, at.y)
+
+
 func _place_incoming() -> void:
 	_put_incoming()
 	var s = arena.ships.get(my().get("ship", 0)) if arena else null
@@ -2591,8 +2603,7 @@ func _put_incoming() -> void:
 			w = w2
 			h = 76.0
 			at = at2
-	# The label is 700 wide, its words centred in it.
-	_incoming.position = Vector2(at.x + w / 2.0 - 350.0, at.y)
+	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
 
 

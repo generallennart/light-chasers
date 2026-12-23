@@ -222,6 +222,8 @@ func _ready() -> void:
 		match_rules.run_galaxy_test()
 	if "--bots-way-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_way_test()
+	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
 	if "--core-test" in OS.get_cmdline_user_args() and match_rules:
@@ -313,6 +315,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	if "--ear-check" in OS.get_cmdline_user_args():
+		var ec: Node = load("res://scripts/dev/ear_check.gd").new()
+		ec.arena = self
+		add_child(ec)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--boost-clip")):
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
@@ -679,10 +685,25 @@ const ROCK_CELL := 600.0
 const ROCK_MARGIN := 400.0
 var _rock_grid: Dictionary = {}
 var _rock_grid_size := -1
+var _rocks_left: Array = []      # test arenas: the rocks still there, once one is gone
+
+## A worked-out rock fell apart (Asteroids): nothing may meet it any more.
+## Its entry stays in `rocks` (indices are fixed), with next to no radius.
+const ROCK_GONE := 0.02
+func rock_gone(i: int) -> void:
+	_rocks_left = rocks.filter(func(rk): return float(rk[1]) > ROCK_GONE)
+	for sys in _rock_grid:
+		var grid: Dictionary = _rock_grid[sys]
+		for k in grid:
+			var cell: Array = grid[k]
+			for q in range(cell.size() - 1, -1, -1):
+				if is_same(cell[q], rocks[i]):
+					cell.remove_at(q)
+
 
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
-		return rocks
+		return rocks if _rocks_left.is_empty() else _rocks_left
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
@@ -692,7 +713,7 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
 		for i in galaxy.phenomena.movers():
-			if (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+			if float(rocks[i][1]) > ROCK_GONE and (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
 				extra.append(rocks[i])
 		extra.append_array(galaxy.phenomena.bodies_near(pos, sys))
 	if _rock_grid_size != rocks.size():
@@ -702,6 +723,8 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 			var rk: Array = rocks[gi]
 			if gi < rock_info.size() and rock_info[gi].get("motion", false):
 				continue   # moving rocks are checked directly (see above)
+			if float(rk[1]) <= ROCK_GONE:
+				continue
 			var rs: int = int(rock_info[gi].get("system", -1)) if gi < rock_info.size() else -1
 			if not _rock_grid.has(rs):
 				_rock_grid[rs] = {}
@@ -758,7 +781,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--bots-way-test" in args or "--core-hide-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--core-hide-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -3976,8 +3999,8 @@ func _hatch_force_sound() -> void:
 			Sfx.set_hull(lp, base, _ear_in(s).distance_to(s.global_transform.affine_inverse() * v[0]))
 		else:
 			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_OUT)
-			var cam := get_viewport().get_camera_3d()
-			var d: float = cam.global_position.distance_to(v[0]) if cam and peer != multiplayer.get_unique_id() else 0.0
+			var ear = Ear.at(self)
+			var d: float = (ear as Vector3).distance_to(v[0]) if ear != null and peer != multiplayer.get_unique_id() else 0.0
 			lp.volume_db = base + linear_to_db(maxf(1.0 - smoothstep(60.0, 120.0, d), 0.001))
 
 var _force_loops: Dictionary = {}   # peer -> its hatch_force_loop
@@ -4073,8 +4096,8 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
 func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> void:
-	var cam := get_viewport().get_camera_3d()
-	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
+	var ear = Ear.at(self)
+	var d: float = (ear as Vector3).distance_to(pos) if ear != null else 0.0
 	if d >= reach:
 		return
 	Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
@@ -4144,8 +4167,8 @@ func _jump_sounds(mine: int) -> void:
 			# spinning up to escape cuts through a fight (vision: ~-32 at 250 m).
 			var extra := -6.0
 			if sid != mine:
-				var cam := get_viewport().get_camera_3d()
-				var d: float = cam.global_position.distance_to(s.global_position) if cam else 0.0
+				var ear = Ear.at(self)
+				var d: float = (ear as Vector3).distance_to(s.global_position) if ear != null else 0.0
 				extra = 10.0 * smoothstep(60.0, 250.0, d)
 			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, extra)
 			if OS.has_environment("SFX_LOG"):
@@ -5515,6 +5538,33 @@ func _run_crew_test() -> void:
 	if not gx23.hidden_behind(Vector3.ZERO, Vector3(0, 0, -3000), so23) or gx23.hidden_behind(Vector3.ZERO, Vector3(900, 0, -3000), so23) \
 			or gx23.hidden_behind(Vector3.ZERO, Vector3(0, 0, -500), so23) or gx23.hidden_behind(Vector3.ZERO, Vector3(0, 0, -1000), so23):
 		fails.append("world labels: a thing behind a star or world is hidden, one before or beside it is not")
+	# Guard (QA R19): a short line after a long one still stands where it was put.
+	var il19 := Label.new()
+	il19.add_theme_font_size_override("font_size", 26)
+	il19.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	il19.custom_minimum_size = Vector2(700, 0)
+	add_child(il19)
+	var middle19 := []
+	for tx in ["INCOMING  6 Slow roof laser   0.3 s", "INCOMING  2 Cheap cannon  4 Slow roof laser  3 Missile rack M  2 Cheap rockets  1 Shrapnel M   0.3 s", "INCOMING  6 Slow roof laser   0.3 s"]:
+		il19.text = tx
+		var w19: float = il19.get_theme_font("font").get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		pcs16.incoming_put(il19, Vector2(437.0, 150.0), w19)
+		middle19.append(il19.position.x + il19.size.x / 2.0 - w19 / 2.0)
+		il19.size.x = maxf(il19.size.x, il19.get_combined_minimum_size().x)
+	il19.queue_free()
+	for m19: float in middle19:
+		if absf(m19 - 437.0) > 1.0:
+			fails.append("INCOMING line: after a long line the next one stands off its place (%s, should be 437)" % str(middle19))
+			break
+	# Guard (art, 2026-12-23): a dying ship's far plating (Low and Medium) goes
+	# with its hull, or an unharmed ship stands in the middle of its own fire.
+	var dying: Node = ships[spawn_design(1, "Ranger", Vector3(0, 0, -9000.0), 0.0)]
+	dying._far_hull.visible = true
+	ArtFx.hide_hull(dying)   # ship_death itself does nothing headless
+	if dying._far_hull.visible:
+		fails.append("ship death: the far plating stays standing in the explosion")
+	ships.erase(dying.ship_id)
+	dying.queue_free()
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
 	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":

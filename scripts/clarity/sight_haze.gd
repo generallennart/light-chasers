@@ -78,7 +78,7 @@ func _process(delta: float) -> void:
 	var nodes: Array = arena.rock_nodes
 	for i in mini(nodes.size(), arena.rock_info.size()):
 		var info: Dictionary = arena.rock_info[i]
-		if info.get("size", "") != "small" or not is_instance_valid(nodes[i]):
+		if info.get("size", "") != "small" or not is_instance_valid(nodes[i]) or nodes[i].has_meta("chunked"):   # cut: its chunks are drawn instead
 			continue
 		var on: bool = (arena.rocks[i][0] as Vector3).distance_to(eye) <= far
 		if nodes[i].visible != on:

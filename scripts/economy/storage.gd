@@ -428,8 +428,9 @@ func item_label(peer: int) -> String:
 
 ## Seconds of steady fire a ship's magazines and hold carry at the start, and
 ## the least a gun gets in the hold (vision 23 Dec: a Vanguard's guns fell
-## silent after 9 shells and 4 missiles).
-const STOCK_SECS := 180.0
+## silent after 9 shells and 4 missiles; 23 Dec evening: 180 to 240 s, a
+## frigate at a base ran dry before the vault gave).
+const STOCK_SECS := 240.0
 const STOCK_SQUARES := 4
 
 

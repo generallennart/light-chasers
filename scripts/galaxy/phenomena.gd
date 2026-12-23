@@ -65,8 +65,8 @@ const WIND_SIGHT := 600.0            # Wolf-Rayet shell gas (vision 19 Dec): uns
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
-const SHELL_WIND_SHARE := 0.65     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out)
-const SHELL_BLOWN := 2.0           # cruising outward in a WR shell: the wind carries you (out through the wall beats the gap route)
+const SHELL_WIND_SHARE := 0.3     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out; 23 Dec: straight in 2-3.5x the gap, was 0.65 when the gap took 123 s, now about 45 s)
+const SHELL_BLOWN := 2.5           # cruising outward in a WR shell: the wind carries you (times 1 + the share above: 3.3, as with 2.0 and 0.65)
 const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
@@ -552,6 +552,11 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 					return str(f.kind)
 				continue
 			if local.distance_to(fp) < rr + 400.0:
+				# A cloud holds the pulse only where it is drawn: its bounding
+				# sphere reaches up to 5 km past the way round (CLEAR WAY), and
+				# ships crawled there for 40 s in open space.
+				if CloudShape.is_cloud(f) and not CloudShape.inside(f, local - fp):
+					continue
 				return str(f.kind)
 	return ""
 

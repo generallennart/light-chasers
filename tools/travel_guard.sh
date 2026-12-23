@@ -4,6 +4,8 @@
 # home Outpost to its farthest home gate in at most 1.5x the Dart's time.
 # Fails when Galaxy.cruise_floor is gone (EXTRA=--no-cruise-floor shows it:
 # Vanguard 3.7x, Citadel 4.6x).
+# Shut-in home (way round with 8 corners): tools/travel_guard.sh godot 6 Dart,Ranger,Lancer,Vanguard
+# fails when a cloud slows ships outside its drawn shape (Ranger, Lancer 2.0x).
 # Usage: tools/travel_guard.sh [godot] [seeds, comma list] [presets, comma list or "all"]
 # Full round (vision's rule): tools/travel_guard.sh godot 2,3,5,7,8,9,10,11,12,34 all
 GODOT=${1:-godot}
