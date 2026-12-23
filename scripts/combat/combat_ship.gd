@@ -377,6 +377,7 @@ func control_link_range(kind: String) -> int:
 # --- Visuals ------------------------------------------------------------------
 
 var _win: Node3D = null
+var _far_hull: FarHull = null   # solid plating at range on Low and Medium
 
 
 func _build_visuals() -> void:
@@ -398,12 +399,16 @@ func _build_visuals() -> void:
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
 			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
-		_detail_range(part.root, part.body, Quality.detail_range())
+		if FarHull.fits(types[i]):
+			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
 		_meshes.append(node)
+
+	_far_hull = FarHull.make(self, Quality.detail_range())
+	add_child(_far_hull)
 
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
@@ -482,6 +487,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		var node: Node3D = _meshes[i]
 		node.visible = true
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	if _far_hull:
+		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 
@@ -516,6 +523,8 @@ func set_view_team(my_team: int) -> void:
 ## One module's look: team colour, darker when damaged, a black crumpled
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
+	if _far_hull:
+		_far_hull.mark(i)
 	var friend := team == _view_team or _view_team < 0
 	var hull := Clarity.hull(team)
 	var base: Color = Defs.MODULES[types[i]].color
@@ -2321,6 +2330,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		for j in g:
 			var piece: Node3D = _meshes[j].duplicate()
 			piece.position = cell_pos(j) - centre
+			FarHull.keep_detail(piece)
 			chunk.add_child(piece)
 		chunk.vel = vel
 		chunk.spin = spin
@@ -2353,6 +2363,7 @@ func _shed_shard(i: int) -> void:
 	var piece: Node3D = _meshes[i].duplicate()
 	piece.transform = Transform3D.IDENTITY
 	piece.scale = Vector3.ONE * 0.8
+	FarHull.keep_detail(piece)
 	shard.add_child(piece)
 	var out_dir: Vector3 = (global_basis * cell_pos(i)).normalized() if cell_pos(i).length() > 0.1 else global_basis.y
 	shard.vel = velocity + (out_dir + Vector3(randf_range(-0.4, 0.4), randf_range(-0.2, 0.6), randf_range(-0.4, 0.4))).normalized() * randf_range(5.0, 9.0)
