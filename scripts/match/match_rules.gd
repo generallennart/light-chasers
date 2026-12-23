@@ -1296,7 +1296,7 @@ var dark_ends: Dictionary = {}   # team -> clock at which it is out (clients: ow
 func _step_dark(t: int) -> void:
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == t and s.alive and (not is_base(s) or s.has_power()):
+		if s.team == t and s.alive and (not is_base(s) or (s.has_power() and s.types.has("vault"))):   # a field post prints no ship
 			if dark_ends.erase(t):
 				_sync_all()
 			return

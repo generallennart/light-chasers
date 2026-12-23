@@ -866,11 +866,14 @@ func _post_checks() -> void:
 			arena.ships[id].alive = false
 	rules._step_reveals()
 	var shown: Array = rules.reveal_pos.get(0, [])
+	rules._step_dark(0)
+	var clock: bool = rules.dark_ends.has(0)
 	var survey: String = rules.survey.rule(1, 0) if rules.survey != null else "A"
 	for id in gone:
 		arena.ships[id].alive = true
+	rules._step_dark(0)
 	rules._step_reveals()
-	_check(shown.size() == 1 and shown[0][0] == p.ship_id and not rules.reveal_pos.has(0) and survey == "A", "a team left with nothing but a post is on every map and can be surveyed")
+	_check(shown.size() == 1 and shown[0][0] == p.ship_id and not rules.reveal_pos.has(0) and survey == "A" and clock, "a team left with nothing but a post is on every map, can be surveyed and has its last five minutes")
 	# The carrier dies: the kit floats.
 	Storage.current.put(s, FieldPost.KIT, 1.0)
 	var before: Array = econ.drift.items.keys()
