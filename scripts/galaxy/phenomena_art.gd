@@ -11,6 +11,9 @@ const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
+const HOLE_LABEL := "WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills"
+const STRING_LABEL := "COSMIC STRING · cruise along it, never touch it"
+const STRING_HOLD := 1500.0   # Phenomena.STRING_REACH: where it takes hold
 const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
 const RAD_ZONE_NAME := "RADIATION"
 ## A belt's one name and its world line (label, map word; vision: one name
@@ -1353,7 +1356,33 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			lm.albedo_color = Color(1.0, 0.98, 0.9)
 			line.material_override = lm
 			n.add_child(line)
-			n.add_child(label("COSMIC STRING · cuts through ships", Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
+			# A road across the system (vision 23 Dec): a bright thread in a faint
+			# sheath, so it is seen from far off and its direction from close by.
+			var run: Vector3 = f.b - f.a
+			for tube in [[5.0, Color(1.0, 0.97, 0.88, 1.0)], [45.0, Color(1.0, 0.85, 0.55, 0.10)], [STRING_HOLD, Color(1.0, 0.85, 0.55, 0.012)]]:
+				var cy := CylinderMesh.new()
+				cy.top_radius = tube[0]
+				cy.bottom_radius = tube[0]
+				cy.height = run.length()
+				cy.radial_segments = 12
+				cy.rings = 0
+				cy.cap_top = false
+				cy.cap_bottom = false
+				var tm := StandardMaterial3D.new()
+				tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				tm.albedo_color = tube[1]
+				if tube[1].a < 1.0:
+					tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					tm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+					tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				var tn := MeshInstance3D.new()
+				tn.mesh = cy
+				tn.material_override = tm
+				tn.basis = Basis(Quaternion(Vector3.UP, run.normalized()))
+				n.add_child(tn)
+			# Its name at both ends and in the middle: it is over 100 km long.
+			for at in [Vector3.ZERO, f.a - f.pos, f.b - f.pos]:
+				n.add_child(label(STRING_LABEL, at + Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
 		"derelict":
 			var rng := RandomNumberGenerator.new()
 			rng.seed = int(seed * 100.0)
@@ -1412,7 +1441,26 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))
 			n.add_child(label("ROGUE PLANET · crossing the system", Vector3(0, float(f.radius) + 220.0, 0), Color(0.8, 0.85, 0.95)))
-		"primordial_bh", "wandering_bh":
+		"wandering_bh":
+			# The big holes' own look with a thin disc; its dark edge is the
+			# horizon the game kills at. Two faint rings mark the sling band.
+			n.add_child(black_hole(float(f.kill) * 1.2, float(f.kill), float(f.kill) * 1.6, int(seed * 100.0)))
+			for ring in [[1.0, Color(0.92, 0.95, 1.0, 0.9), 0.012], [Phenomena.SLING_IN, Color(1.0, 0.8, 0.5, 0.5), 0.02], [Phenomena.SLING_OUT, Color(1.0, 0.8, 0.5, 0.35), 0.02]]:
+				var rm := TorusMesh.new()
+				rm.inner_radius = float(f.kill) * (float(ring[0]) - float(ring[2]) * 0.5)
+				rm.outer_radius = float(f.kill) * (float(ring[0]) + float(ring[2]) * 0.5)
+				rm.rings = 96
+				rm.ring_segments = 6
+				var rmat := StandardMaterial3D.new()
+				rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				rmat.albedo_color = ring[1]
+				var rn := MeshInstance3D.new()
+				rn.mesh = rm
+				rn.material_override = rmat
+				n.add_child(rn)
+			n.add_child(label(HOLE_LABEL, Vector3(0, float(f.kill) * 1.6, 0), Color(0.85, 0.88, 1.0)))
+		"primordial_bh":
 			# A mountain's mass in an atom's width: black speck, lensing ring.
 			var hole := MeshInstance3D.new()
 			hole.mesh = _sphere_mesh()
@@ -1424,7 +1472,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(hole)
 			n.add_child(volume(float(f.kill) * 1.6, Color(0.75, 0.8, 1.0), 0.5, {"edge": 5.0, "rings": 2.0, "speed": 0.1}))
 			n.add_child(volume(float(f.radius), Color(0.4, 0.45, 0.6), 0.08, {"edge": 6.0}))
-			n.add_child(label(("PRIMORDIAL" if f.kind == "primordial_bh" else "WANDERING") + " BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
+			n.add_child(label("PRIMORDIAL BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
 		"radiation":
 			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))

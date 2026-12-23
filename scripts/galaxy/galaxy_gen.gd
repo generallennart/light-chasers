@@ -414,6 +414,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if not s.has("tangle") and s.type != "quiet_nebula":
 			_clear_arrivals(s)
+		_lay_strings(s)
+		_lay_holes(s)
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
@@ -1485,6 +1487,11 @@ static func _cool_of(g: Dictionary, s: Dictionary) -> String:
 
 static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 	g["cool"] = []
+	if COOL_EXTRAS.has(str(settings.get("cool_kind", ""))):   # dev: --cool-kind=
+		for s in g.systems:
+			if s.homes.is_empty() and not s.has("tangle"):
+				_add_cool(g, s, str(settings.cool_kind), settings)
+		return
 	var avoid := str(settings.get("avoid_cool", ""))
 	for s in g.systems:
 		var c := _cool_of(g, s)
@@ -4659,6 +4666,142 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 		_:
 			return
 	s.features.append(f)
+
+
+## A cosmic string is a road (vision 23 Dec: ride the string): it runs straight
+## from near one gate to near another, through clouds but clear of stars,
+## worlds and belts. It hangs STRING_Y over the line between them, so ships on
+## that line are not cut. With no such pair it runs from a gate as far as it can.
+const STRING_Y := 400.0
+const STRING_GAP := 5000.0      # from the gate to the string's end
+static func _lay_strings(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "cosmic_string" or s.jumps.is_empty():
+			continue
+		var R := radius_of(s)
+		var gates: Array = s.jumps.keys()
+		var best := [0.0, Vector3.ZERO, Vector3.ZERO, []]
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				var a := _flat(s.jumps[gates[i]])
+				var b := _flat(s.jumps[gates[j]])
+				var along := (b - a).normalized()
+				a += along * STRING_GAP
+				b -= along * STRING_GAP
+				if a.distance_to(b) > best[0] and _string_free(s, a, b):
+					best = [a.distance_to(b), a, b, [int(gates[i]), int(gates[j])]]
+		if best[0] <= 0.0:
+			for gid in gates:
+				var a := _flat(s.jumps[gid])
+				for k in 72:
+					var b := Vector3(cos(TAU * k / 72.0), 0.0, sin(TAU * k / 72.0)) * R * 0.9
+					var from := a + (b - a).normalized() * STRING_GAP
+					if from.distance_to(b) > best[0] and _string_free(s, from, b):
+						best = [from.distance_to(b), from, b, [int(gid)]]
+		if best[0] <= 0.0:
+			continue
+		# At the gates' own heights.
+		var ya: float = (s.jumps[best[3][0]] as Vector3).y
+		var yb: float = (s.jumps[best[3][1]] as Vector3).y if best[3].size() > 1 else 0.0
+		f["a"] = best[1] + Vector3(0, ya + STRING_Y, 0)
+		f["b"] = best[2] + Vector3(0, yb + STRING_Y, 0)
+		f["pos"] = (f.a + f.b) * 0.5
+		f["radius"] = best[0] * 0.5
+		f["gates"] = best[3]
+
+
+## A wandering black hole is a sling (vision 23 Dec): it stands beside a way
+## that ships fly anyway, as near the middle between two gates as there is
+## room, so passing it close is a choice on every trip.
+const HOLE_K := 0.028            # its horizon, in system radii
+const HOLE_KILL := [1800.0, 6000.0]
+const HOLE_PULL_R := 8.0         # its pull is felt this many horizons out
+const HOLE_SIDE := 3.6           # horizons beside the way: ships there graze its band, closer is a choice
+static func _lay_holes(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "wandering_bh" or s.jumps.is_empty():
+			continue
+		var R := radius_of(s)
+		var kill := clampf(R * HOLE_K, HOLE_KILL[0], HOLE_KILL[1])
+		var gates: Array = s.jumps.values()
+		var ends: Array = []
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				ends.append([_flat(gates[i]), _flat(gates[j]), ((gates[i] as Vector3).y + (gates[j] as Vector3).y) * 0.5])
+		if ends.is_empty():
+			ends.append([_flat(gates[0]), -_flat(gates[0]) * 0.8, (gates[0] as Vector3).y * 0.5])
+		var free := clear_way_free(s)
+		var best := INF
+		for e in ends:
+			var at: Vector3 = e[0]
+			for w in clear_way(s, e[0], e[1], free):
+				var to := _flat(w)
+				var n := int(at.distance_to(to) / (kill * 2.0)) + 1
+				for k in n:
+					var q := at.lerp(to, float(k) / n)
+					var side := (to - at).normalized().cross(Vector3.UP) * kill * HOLE_SIDE
+					for p: Vector3 in [q + side, q - side]:
+						# How uneven its place is between the two gates.
+						var off := absf(p.distance_to(e[0]) - p.distance_to(e[1])) / R
+						if off < best and _hole_room(s, p, kill):
+							best = off
+							f["motion"]["p0"] = p + Vector3(0, e[2], 0)   # at the height ships pass there
+							f["between"] = [e[0], e[1]]
+				at = to
+		if best == INF:
+			f["motion"]["p0"] = (f.motion.p0 as Vector3).normalized() * R * 0.75
+		# It drifts, but stays there for the match.
+		f["motion"]["speed"] = 2.0
+		f["motion"]["ph"] = float(f.motion.span) * 0.5
+		f["kill"] = kill
+		f["radius"] = kill * HOLE_PULL_R
+		f["pos"] = f.motion.p0
+
+
+static func _hole_room(s: Dictionary, p: Vector3, kill: float) -> bool:
+	if p.length() > radius_of(s) * 0.95 or p.length() < star_reach(s) * 1.1 + kill * 5.0:
+		return false
+	for g in s.jumps.values():
+		if _flat(g).distance_to(p) < kill * HOLE_PULL_R + 6000.0:
+			return false
+	for w in s.planets:
+		if _flat(w[0]).distance_to(p) < float(w[1]) * 1.3 + kill * 5.0:
+			return false
+	if s.has("station") and s.station is Vector3 and _flat(s.station).distance_to(p) < kill * HOLE_PULL_R:
+		return false
+	for f in s.features:
+		if f.kind == "belt" or BeltField.is_wall(f):
+			if absf(p.length() - (float(f.inner) + float(f.radius)) * 0.5) < (float(f.radius) - float(f.inner)) * 0.5 + kill * 4.0:
+				return false
+		elif CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit"):
+			for k in 8:   # its sling band is seen, not flown blind
+				if CloudShape.inside(f, p + Vector3(cos(TAU * k / 8.0), 0, sin(TAU * k / 8.0)) * kill * 3.0 - (f.pos as Vector3)):
+					return false
+	return true
+
+
+static func _flat(p: Vector3) -> Vector3:
+	return Vector3(p.x, 0.0, p.z)
+
+
+static func _string_free(s: Dictionary, a: Vector3, b: Vector3) -> bool:
+	var solid: Array = [[Vector3.ZERO, star_reach(s) * 1.1 + 2000.0]]
+	for p in s.planets:
+		solid.append([_flat(p[0]), float(p[1]) * 1.3 + 2000.0])
+	for x in solid:
+		if Geometry3D.get_closest_point_to_segment(x[0], a, b).distance_to(x[0]) < x[1]:
+			return false
+	var walls: Array = s.features.filter(func(f): return f.kind == "belt" or BeltField.is_wall(f))
+	if walls.is_empty():
+		return true
+	var n := int(a.distance_to(b) / 500.0) + 1
+	for k in n + 1:
+		var q := a.lerp(b, float(k) / n)
+		for f in walls:
+			var rho := q.length() - BeltField.arc_shift(f, q)
+			if rho > float(f.inner) - 500.0 and rho < float(f.radius) + 500.0 and BeltField.arc_k(f, q, 500.0) > 0.0:
+				return false
+	return true
 
 
 ## A point moving on a straight line that wraps (runners, comets).

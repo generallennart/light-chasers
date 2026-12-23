@@ -206,6 +206,10 @@ func _ready() -> void:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
 	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args() or "--belt-cross" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_wind_cross()
+	if "--cool-bench" in OS.get_cmdline_user_args() and match_rules:
+		var cb: Node = load("res://scripts/dev/cool_bench.gd").new()
+		cb.rules = match_rules
+		add_child(cb)
 	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sweep_guard()
 	if "--shade-guard" in OS.get_cmdline_user_args() and match_rules:

@@ -1362,8 +1362,12 @@ func cruise_mult(ship: Node) -> float:
 	var now: float = arena._time
 	var last: float = ship.get_meta("pulse_seen", now)
 	ship.set_meta("pulse_seen", now)
-	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena else ""
-	if shadow != "":
+	var ride: bool = phenomena != null and not phenomena.riding(ship).is_empty()   # a cosmic string carries it
+	var free: bool = ride or (phenomena != null and phenomena.carried(ship))       # or a sling: clouds do not hold it
+	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena and not free else ""
+	if free:
+		pass
+	elif shadow != "":
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
@@ -1386,8 +1390,10 @@ func cruise_mult(ship: Node) -> float:
 		# leg still takes about the same minute and a half.
 		var big := maxf(1.0, Gen.radius_of(sd) / LONG_REF)
 		m = lerpf(m, LONG_MULT * big, k2 * k2)
-	if phenomena and k > 0.0:
-		m *= phenomena.string_boost(ship)
+	if ride:
+		m *= Phenomena.STRING_RIDE
+	if phenomena:
+		m *= float(phenomena.sling(ship)[0])
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
 	m *= Space.of(str(sd.type))
@@ -1400,7 +1406,9 @@ func cruise_mult(ship: Node) -> float:
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
-	if crawl < 1.0:
+	if free:
+		pass   # no cloud, belt or disc holds it
+	elif crawl < 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary

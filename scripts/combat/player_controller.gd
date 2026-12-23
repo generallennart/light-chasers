@@ -1436,8 +1436,8 @@ func _physics_process(delta: float) -> void:
 		input = _idle_input(ship, seat)
 		_space_down_at = -1.0
 		_det_hold = 0.0
-	elif _headless and not dev_pilot:
-		input = dev_input   # dev tools (perf_probe) fly a headless run
+	elif (_headless and not dev_pilot) or not dev_input.is_empty():
+		input = dev_input   # dev tools fly a headless run, or pictures (cool_bench)
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
 		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.

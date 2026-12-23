@@ -215,6 +215,7 @@ var _whole_line := ""  # what the whole system does to you (colliding winds, whi
 var zone_names := {}       # zone -> its plate in a duel (_draw_zone_names)
 var _strange_line := "" # in the zone a strange warhead left (StrangeZone)
 var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
+var _string_line := "" # beside a cosmic string: whether it carries you
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
@@ -274,6 +275,7 @@ func _fog() -> void:
 	# Inside a region cloud: its fight effect, from your own ship (the fog
 	# line above is about sight, from the camera).
 	_region = ""
+	_string_line = ""
 	_burn_line = ""
 	_whole_line = ""
 	_near_line = ""
@@ -289,6 +291,7 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
+		_string_line = string_line(g, ms, bs)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
@@ -361,6 +364,31 @@ func _fog() -> void:
 	if _region == "" and not (ms and ms.alive):
 		_region = _region_at(g, at, sys)
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
+
+
+## Round a wandering black hole: what a pass here gives, and how long it lasts.
+static func sling_line(g, ship: Node, s: Dictionary) -> String:
+	var sl: Array = g.phenomena.sling(ship)
+	if float(sl[1]) > 0.0:
+		return "SLING · %.1fx faster for %d s" % [sl[0], ceili(float(sl[1]))]
+	var n := Phenomena.hole_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+	if n.is_empty():
+		return ""
+	if not ship.get("cruise"):
+		return "BLACK HOLE · pulls you in, cruise past it to be slung"
+	return "BLACK HOLE · this close it slings you %.1fx faster" % Phenomena.sling_gain(n.k)
+
+
+## Beside a cosmic string: does it carry you, and when does it stop.
+static func string_line(g, ship: Node, s: Dictionary) -> String:
+	var ride: Dictionary = g.phenomena.riding(ship)
+	if not ride.is_empty():
+		if float(ride.left) < ship.velocity.length() * 5.0:
+			return "COSMIC STRING · ends in %d km" % maxi(1, roundi(float(ride.left) / 1000.0))
+		return "COSMIC STRING · carries you, %.1fx faster" % Phenomena.STRING_RIDE
+	if Phenomena.string_near(s, ship.global_position - s.get("offset", Vector3.ZERO)).is_empty():
+		return sling_line(g, ship, s)
+	return "COSMIC STRING · cruise along it: %.1fx faster" % Phenomena.STRING_RIDE
 
 
 ## The world label plus the number it is about: how much shield is left.
@@ -830,6 +858,8 @@ func _draw_fog() -> void:
 		lines.push_front(ShadeWay.line())
 	if SweepWarn.line() != "":
 		lines.push_front(SweepWarn.line())   # it kills: first
+	if _string_line != "":
+		lines.push_front(_string_line)
 	if _burn_line != "":
 		lines.append(_burn_line)
 	if _whole_line != "":

@@ -1148,6 +1148,8 @@ func _handle_command_line() -> void:
 			Net.settings.galaxy_seed = int(a.trim_prefix("--seed="))
 		elif a.begins_with("--systems="):
 			Net.settings.systems = clampi(int(a.trim_prefix("--systems=")), 3, 5)
+		elif a.begins_with("--cool-kind="):
+			Net.settings.cool_kind = a.trim_prefix("--cool-kind=")
 		elif a.begins_with("--system-types="):
 			# Galaxy variety: force system types by index, e.g. common,blue_giant,common
 			Net.settings.system_types = Array(a.trim_prefix("--system-types=").split(","))

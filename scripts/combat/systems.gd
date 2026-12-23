@@ -1648,7 +1648,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		if is_dust_note(s.jump_note):
 			s.jump_note = ""
 		return false
-	var d := dust_ahead(g, s, t)
+	var d := dust_ahead(g, s, t) if g.get("phenomena") == null or not g.phenomena.carried(s) else 0   # on a cosmic string or slung, dust does not stop it
 	var now: float = arena._time
 	if d != 0:
 		s.set_meta("dust_seen", now)
@@ -1765,6 +1765,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 			s.jump_note = ""
 		_cruise_avoid(s, arena)
 		_cruise_hazards(s, arena)
+		if arena.get("galaxy") and arena.galaxy.phenomena:
+			arena.galaxy.phenomena.ride_string(s, delta)
 	if s.jump_charge <= 0.0:
 		return
 	var size_ok := can_jump_size(s)
