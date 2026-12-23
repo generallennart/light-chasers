@@ -252,6 +252,7 @@ func _client() -> void:
 	var stopped := [0]
 	var was := [false]
 	var pressed := [-1000]
+	var since := [0]
 	var pale := [0]   # most parts seen without colours while the take ran
 	# Press F whenever no take runs, as a player would.
 	var ok: bool = await _until(func():
@@ -259,7 +260,11 @@ func _client() -> void:
 		if was[0] and not on:
 			stopped[0] += 1
 		was[0] = on
-		if arena.ships.has(id) and arena.ships[id].team != mine:
+		if not on:
+			since[0] = Time.get_ticks_msec()
+		elif arena.ships.has(id) and arena.ships[id].team != mine:
+			# No HUD without a screen: drive the look as capture_hud does.
+			TakeLook.hold(arena.ships[id], (Time.get_ticks_msec() - since[0]) / 1000.0 / float(arena.crew[me].capture.need))
 			pale[0] = maxi(pale[0], Array(arena.ships[id]._worn).count(Art.BARE))
 		if arena.ships[id].team != mine and not on and Time.get_ticks_msec() - pressed[0] > 500:
 			pressed[0] = Time.get_ticks_msec()
