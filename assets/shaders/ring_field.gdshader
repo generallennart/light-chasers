@@ -118,11 +118,16 @@ void fragment() {
 	vec3 o = CAMERA_POSITION_WORLD - ring_origin;
 	// Rocks in front of a bright body drown in its glare, but for a few.
 	float glare = 0.0;
+	float face = 0.0;      // the body's own disc: no haze over it, all of it beside it
 	for (int i = 0; i < 6; i++) {
 		if (i >= body_n) break;
 		vec3 to = body[i].xyz - o;
 		float al = dot(to, d);
-		if (al > 0.0) glare = max(glare, 1.0 - smoothstep(0.45, 1.0, length(to - d * al) / body[i].w));
+		if (al > 0.0) {
+			float off = length(to - d * al) / body[i].w;
+			glare = max(glare, 1.0 - smoothstep(0.45, 1.0, off));
+			face = max(face, 1.0 - smoothstep(0.36, 0.42, off));
+		}
 	}
 	vec2 sp = ring_span(o, d);
 	float t0 = max(sp.x, start);
@@ -170,7 +175,7 @@ void fragment() {
 				float rad_px = r / max(tn, 1.0) / px_rad;
 				// The density test last: most rays pass most rocks by.
 				float kd = h > 0.0 && tn > t0 ? in_ring_fast(c) : 0.0;
-				if (kd > 0.0 && (loose < 0.5 || (fract(hv * 57.3 + j.y) < kd && (glare <= 0.0 || fract(hv * 91.7 + j.z) > glare * 0.985)))) {
+				if (kd > 0.0 && (loose < 0.5 || (fract(hv * 57.3 + j.y) < kd && (glare <= 0.0 || fract(hv * 91.7 + j.z) > glare * 0.995)))) {
 					float th = (-b - sqrt(h)) / a2;
 					if (rad_px > 1.2) {
 						if (th < hit_t) { hit_t = th; hit_n = normalize((oc + dl * th) / sc); hit_c = c; hit_id = j.y; }
@@ -213,7 +218,8 @@ void fragment() {
 		float cap = haze_max * (1.0 - exp(-held * 2.2));
 		dsum *= cap / max(held, 1e-3);
 		// It lights the dark behind it, but never greys a star or a giant.
-		trans = 1.0 - cap * mix(1.0, 0.3, glare);
+		dsum *= 1.0 - face;
+		trans = 1.0 - cap * (1.0 - face);
 	}
 	// Specks (rocks too small to draw) dim what is behind them.
 	float spk = min(cover, 0.6);
