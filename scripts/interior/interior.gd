@@ -278,6 +278,33 @@ static func edge_open(s: Node, a: Vector3i, b: Vector3i) -> bool:
 	return connected(s, a, b) and not door_blocks(s, a, b)
 
 
+## A hand shot from a to b (ship-local) gets through: same deck, and every
+## tile step along the line crosses free passage or an open door (walls,
+## closed doors and decks stop pistol and drone shots; vision r4).
+static func line_of_sight(s: Node, a: Vector3, b: Vector3) -> bool:
+	var ta := tile_of(a)
+	var tb := tile_of(b)
+	if ta.y != tb.y:
+		return false
+	var flat := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	var steps := maxi(1, ceili(flat.length() / (TILE * 0.25)))
+	var t := ta
+	for i in range(1, steps + 1):
+		var p := a.lerp(b, float(i) / steps)
+		var n := Vector3i(roundi(p.x / TILE), ta.y, roundi(p.z / TILE))
+		if n == t:
+			continue
+		var dx := Vector3i(n.x - t.x, 0, 0)
+		var dz := Vector3i(0, 0, n.z - t.z)
+		if dx == Vector3i.ZERO or dz == Vector3i.ZERO:
+			if not edge_open(s, t, n):
+				return false
+		elif not ((edge_open(s, t, t + dx) and edge_open(s, t + dx, n)) or (edge_open(s, t, t + dz) and edge_open(s, t + dz, n))):
+			return false
+		t = n
+	return true
+
+
 ## Dedicated corridors (hull cells) walk faster than rooms full of machines
 ## (G 2026-12-09, as in Cosmoteer).
 const CORRIDOR_SPEED := 1.5
@@ -736,6 +763,14 @@ static func module_label(type: String) -> String:
 
 
 # --- Visuals (clients) ------------------------------------------------------------------
+
+## The ship changed hands (capture): the team trim along the wall tops takes
+## the new team's colour. (Machine accents keep theirs until a rebuild.)
+func retint() -> void:
+	if _trim_mat != null:
+		_trim_mat.albedo_color = Clarity.hull(ship.team)
+		_trim_mat.emission = Clarity.hull(ship.team)
+
 
 func _ready() -> void:
 	# Exactly inside the hull: one tile = one ship cell.
@@ -1733,8 +1768,26 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		sitter.add_child(tag)
 		sitter.visible = false
 		root.add_child(sitter)
+	# NPC crew drone at the same chair (art's DroneArt): works the console,
+	# a slumped husk once shot (capture route B). Players show as sitter.
+	var drone: Node3D = null
+	if sitter != null:
+		drone = RoomArt.drone_figure(ship.team)
+		drone.transform = sitter.transform
+		var dtag := Label3D.new()
+		dtag.name = "Tag"
+		dtag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		dtag.font_size = 26
+		dtag.pixel_size = 0.006
+		dtag.outline_size = 8
+		dtag.position = Vector3(0, 1.05, 0)
+		dtag.text = "DRONE"
+		dtag.modulate = Color(0.75, 0.78, 0.82)
+		drone.add_child(dtag)
+		drone.visible = false
+		root.add_child(drone)
 	_machines[i] = {"node": node, "label": label, "col": col, "machine": machine, "icon": icon, "sparks": spark, "sitter": sitter,
-		"seat": "helm" if type in Defs.BRAINS else seat}
+		"drone": drone, "seat": "helm" if type in Defs.BRAINS else seat}
 
 
 ## Light as ship state (rooms-alive, vision 18 Dec). In a fight the work
@@ -2365,12 +2418,27 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")):
-			who = "BOT"
+		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")) and not m.seat in ship.drones_down:
+			who = "DRONE"
+	# A drone just killed: a burst of sparks where it sat.
+	var was_drone: bool = m.get("drone_was", false)
+	m["drone_was"] = who == "DRONE"
+	var dfig: Node3D = m.get("drone")
+	if was_drone and who == "" and m.seat in ship.drones_down and dfig != null and dfig.is_visible_in_tree():
+		ArtFx.sparks(self, dfig.global_position + Vector3(0, 0.5, 0), 14, 3.0, 0.6)
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
 		who = ""
-	fig.visible = who != "" and detail >= 2
+	var husk: bool = who == "" and m.seat in ship.drones_down and not (m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i])
+	var dr: Node3D = m.get("drone")
+	if dr != null:
+		dr.visible = (who == "DRONE" or husk) and detail >= 2
+		m["drone_live"] = who == "DRONE"
+		if dr.visible:
+			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
+		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
+		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and _tag_clear(dr.get_node("Tag") as Label3D, who)
+	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):
 		# Crew at work (rooms-alive r2): the seated figure works its
 		# station; a new hit on the room starts a flinch on the game clock,
@@ -2384,13 +2452,19 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
+	if fig.visible:
+		tag.visible = _tag_clear(tag, who)
+	tag.modulate = Clarity.glow(ship.team).lightened(0.5)
+
+
+func _tag_clear(tag: Label3D, who: String) -> bool:
 	var cam := _root_cam()
-	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
-		var sp := cam.unproject_position(tag.global_position)
-		var w := 14.0 * who.length() + 10.0
-		var tr := Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0))
-		tag.visible = not (Clarity.under_hud(tr) or Clarity.under_marks(tr))
-	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "BOT" else Clarity.glow(ship.team).lightened(0.5)
+	if cam == null or cam.is_position_behind(tag.global_position):
+		return true
+	var sp := cam.unproject_position(tag.global_position)
+	var w := 14.0 * who.length() + 10.0
+	var r := Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0))
+	return not (Clarity.under_hud(r) or Clarity.under_marks(r))
 
 
 ## Where the local player stands on this ship (interior units), or null.

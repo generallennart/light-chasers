@@ -1861,6 +1861,7 @@ func run_cruise_test() -> void:
 	if ship.velocity.length() > maxf(normal, plain) * 1.08:
 		return fail.call("6 s after release still %d m/s" % roundi(ship.velocity.length()))
 	print("cruise: 6 s after release: %d m/s" % roundi(ship.velocity.length()))
+	var clear_at: Vector3 = ship.global_position
 	# 4. Long taps (2 s on, 1 s off) never climb past one 2 s cruise.
 	ship.velocity = Vector3.ZERO
 	await run.call(0.0, 1.0, 6.0)
@@ -1885,6 +1886,8 @@ func run_cruise_test() -> void:
 	ship.remove_meta("fight_until")
 	await run.call(0.0, 1.0, 1.0)
 	ship.remove_meta("fight_until")
+	ship.global_position = clear_at   # the taps before may have ended at a dust cloud, which stops a cruise
+	ship.velocity = Vector3.ZERO
 	ship.set_meta("test_helm", helm.call(true))
 	for k in 30:
 		await get_tree().physics_frame

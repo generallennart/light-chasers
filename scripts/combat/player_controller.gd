@@ -211,6 +211,11 @@ func _ready() -> void:
 	_range.arena = arena
 	_range.controller = self
 	add_child(_range)
+	# Capture route B: the TAKING THE SHIP / ENEMY TAKING YOUR SHIP plates.
+	var cap_hud: Control = preload("res://scripts/interior/capture_hud.gd").new()
+	cap_hud.arena = arena
+	cap_hud.controller = self
+	layer.add_child(cap_hud)
 	var own := preload("res://scripts/combat/ship_panel.gd").new()
 	own.arena = arena
 	own.controller = self
@@ -1073,10 +1078,16 @@ func _process(delta: float) -> void:
 	# globe, target cards); long notices wrap there. A span too narrow to read
 	# (960 px wide, split view: it was one word wide, art r10) gets a
 	# readable width and a dark plate, smaller type, over the panels' edges.
-	var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
+	# add_block marks count too (walk HUD header top left: the notice printed
+	# over "BOARDING ..." there, vision r4). A band too narrow between them
+	# drops below the blocks in it once before it squeezes.
+	var nblocks: Array[Rect2] = []
+	nblocks.append_array(Clarity.hud_blocks)
+	nblocks.append_array(Clarity.card_windows)
+	nblocks.append_array(Clarity.extra_blocks())
+	var need := minf(560.0, nvs.x - 40.0)
 	var lo := 16.0
 	var hi := nvs.x - 16.0
-	var nblocks: Array[Rect2] = Clarity.hud_blocks + Clarity.card_windows
 	# The gun seat's target window too (QA r11: a long notice ran out over
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
@@ -1085,15 +1096,23 @@ func _process(delta: float) -> void:
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
 		nblocks.append(Clarity.top_plate)
-	for b: Rect2 in nblocks:
-		if b == _notice_block:
-			continue   # its own plate: it pushed itself from side to side
-		if b.intersects(band) and b.size.x < nvs.x * 0.6:
-			if b.get_center().x < nvs.x * 0.5:
-				lo = maxf(lo, b.end.x + 10.0)
-			else:
-				hi = minf(hi, b.position.x - 10.0)
-	var need := minf(560.0, nvs.x - 40.0)
+	for attempt in 2:
+		var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
+		lo = 16.0
+		hi = nvs.x - 16.0
+		var low_edge := 0.0
+		for b: Rect2 in nblocks:
+			if b == _notice_block:
+				continue   # its own plate: it pushed itself from side to side
+			if b.intersects(band) and b.size.x < nvs.x * 0.6:
+				low_edge = maxf(low_edge, b.end.y)
+				if b.get_center().x < nvs.x * 0.5:
+					lo = maxf(lo, b.end.x + 10.0)
+				else:
+					hi = minf(hi, b.position.x - 10.0)
+		if hi - lo >= need or attempt == 1 or low_edge > nvs.y * 0.45:
+			break
+		_notice.offset_top = low_edge + 10.0
 	var plate := false
 	if hi - lo < need:
 		var mid := clampf((lo + hi) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
@@ -1574,11 +1593,11 @@ var bot_keys: Dictionary = {}
 ## station), the closer of the two wins: the ladder spot or the seat's tile.
 func _man_here() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
-	if ws == null or ws.team != _my().get("team", -1):
+	if ws == null:
 		return false
 	var st: String = arena.nearest_free_seat(ws, _walk_pos)
-	if st == "":
-		return false
+	if st == "" or (ws.team != _my().get("team", -1) and st != "helm"):
+		return false   # on an enemy ship only its cockpit (capture, route B)
 	if Interior.climb(ws, _walk_pos, 1) == _walk_pos:
 		return true   # no ladder up here
 	var here := Interior.tile_of(_walk_pos)
@@ -1822,6 +1841,9 @@ var _walk_cam := "close"
 ## (fire, breach, repair, sabotage). {} when nothing is held.
 func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	var me := _my()
+	# Taking an enemy ship at its cockpit (capture route B): a bar that fills
+	# over Defs.CAPTURE_HOLD (the host decides; this only shows it).
+	# (Taking a ship shows on the big plate only: capture_hud, vision r2.)
 	var friendly: bool = ship.team == me.get("team", -1)
 	if key_down(Keybinds.key("use")) and friendly:
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
@@ -1914,10 +1936,26 @@ func _fire_pistol() -> void:
 			var ship = arena.ships[me.walk]
 			var world: Vector3 = ship.interior.global_transform * (arena.avatar_pos[p][1] as Vector3)
 			var d := (world - _camera.global_position).normalized().dot(fwd)
-			if d > best_dot:
+			if d > best_dot and Interior.line_of_sight(ship, _walk_pos, arena.avatar_pos[p][1]):
 				best_dot = d
 				best = p
-	if best != 0:
+	# Drones (bot crew bodies) at their seats can be shot the same way.
+	var ws = arena.ships.get(me.get("walk", 0))
+	var drone := ""
+	if ws != null and ws.team != me.get("team", -1) and ws.interior and "_machines" in ws.interior:
+		for m in ws.interior._machines:
+			if m == null:
+				continue
+			var fig = m.get("drone")
+			if fig != null and fig.visible and m.get("drone_live", false):
+				var d2: float = (fig.global_position + Vector3(0, 0.8, 0) - _camera.global_position).normalized().dot(fwd)
+				var seat_at := Interior.tile_center(Interior.seat_tile(ws, str(m.get("seat", ""))))
+				if d2 > best_dot and Interior.line_of_sight(ws, _walk_pos, seat_at):
+					best_dot = d2
+					drone = str(m.get("seat", ""))
+	if drone != "":
+		_call("shoot_drone", [ws.ship_id, drone])
+	elif best != 0:
 		_call("shoot_crew", [best])
 
 
@@ -2036,7 +2074,21 @@ func _walk_hud(ship: Node, target: int) -> String:
 	else:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
 		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
+			# R breaks the door first (arena.work order), so it is the only R line.
+			lines = lines.filter(func(l): return not str(l).begins_with("Hold {fix}: sabotage"))
 			lines.append("Hold {fix}: BREAK THIS DOOR")
+		var est: String = arena.nearest_free_seat(ship, _walk_pos)
+		if est == "helm" and ship.team != Finds.TEAM:
+			# Capture route B (vision wording): the cockpit of an enemy ship.
+			var cap = me.get("capture")
+			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
+				pass   # the big plate (capture_hud) says it
+			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
+				lines.append("ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(ship))
+			elif ship.crew_aboard > 0:
+				lines.append("ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(ship))
+			else:
+				lines.append("{man}: take this ship (%s)" % Clarity.brain_word(ship))
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone
 			# newcomer must manage the whole chain).

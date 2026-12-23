@@ -180,10 +180,28 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
-	if not show_target and _ship.team != controller.my().get("team", -1):
-		title = "ENEMY SHIP  " + _ship.display_name()   # boarding: never "your ship"
-		title_col = Clarity.glow(_ship.team)
-	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
+	# Boarding (capture review r1): the ship you walk is someone else's until
+	# it is taken. Say whose (clarity's words), in their colour, with a
+	# striped band across the top (shape + word, never colour alone).
+	var foe: bool = not show_target and controller != null and _ship.team != int(controller.my().get("team", _ship.team))
+	if foe:
+		var find: bool = _ship.team == Finds.TEAM
+		var tc: Color = Color(0.7, 0.72, 0.76) if find else Clarity.hull(_ship.team)
+		if tc.get_luminance() < 0.35:
+			# A dark hull colour (pirates 1f2b27) would vanish on the dark card:
+			# use that team's glow instead, which every team has bright.
+			tc = Clarity.glow(_ship.team)
+		draw_rect(Rect2(Vector2.ZERO, Vector2(_base.x, 5)), tc)
+		var tw: float = font.get_string_size(("ABANDONED SHIP  " if find else "ENEMY SHIP  ") + _ship.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		draw_rect(Rect2(4, 7, tw + 12.0, 19), Color(0, 0, 0, 0.75))
+		for k in int(_base.x / 14.0):
+			draw_line(Vector2(k * 14.0, 5), Vector2(k * 14.0 + 5.0, 0), Color(0, 0, 0, 0.8), 2.0)
+		title = ("ABANDONED SHIP  " if find else "ENEMY SHIP  ") + _ship.display_name()
+		title_col = tc.lightened(0.35)
+		if title_col.get_luminance() < 0.55:
+			title_col = title_col.lightened(0.5)
+		draw_string_outline(font, Vector2(10, 21), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.95))
+	draw_string(font, Vector2(10, 20 + (1 if foe else 0)), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var dk := deck_words()
 	if dk != "":
 		# Second line, right edge: which deck the plan below shows.

@@ -15,6 +15,7 @@ const MARK := Color("f0e442")
 var arena: Node
 var controller: Node
 var open := false
+var _waited := 0   # the ship your respawn was headed for
 var rows: Array = []   # [offer, [name, words, can pick]]
 
 
@@ -29,8 +30,15 @@ static func dead(me: Dictionary) -> bool:
 
 func _process(_delta: float) -> void:
 	var me: Dictionary = controller.my()
-	if open and not dead(me):
+	if not dead(me):
 		open = false
+		_waited = 0
+	else:
+		# The ship you waited for was taken: straight to the list (rule 12).
+		var lost = arena.ships.get(_waited)
+		if lost != null and lost.team != me.get("team", -1):
+			open = true
+		_waited = int(me.rs.get("to", 0))
 	visible = open
 	if open:
 		var id := multiplayer.get_unique_id()

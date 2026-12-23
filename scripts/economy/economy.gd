@@ -1209,6 +1209,45 @@ func spawn_find(find: Dictionary) -> int:
 	return finds.spawn_find(find)
 
 
+## CAPTURE (G 2026-12-16, specs/capture-rules.md): a ship changes hands with
+## everything aboard. Host only; crew code calls this once the cockpit hold
+## is done (route B) or a hulk is made usable (route A). Accounting:
+## - the old team logs the ship as lost (design value, no refund, G 7 Dec),
+##   once (if it later dies, that is the NEW team's loss, logged then);
+## - the new team logs "captured" (design value) and "captured_cargo"
+##   (its storage, which stays aboard: the winner's profit, rule B6);
+## - broken parts stay broken; rebuild credits already paid are dropped,
+##   so the captor pays recipes like on its own ships.
+## Both teams are told at once (rule B5).
+func capture(s: Node, new_team: int, why := "captured") -> void:
+	if not multiplayer.is_server() or s == null or not s.alive:
+		return
+	var old: int = s.team
+	if old == new_team:
+		return
+	var value: float = EconDefs.design_value(s.design)
+	var cargo: float = EconDefs.value_of(_materials_of(store().store(s.ship_id)))
+	if old >= 0 and old < 8:
+		_count(old, "lost", value)
+	_count(new_team, "captured", value)
+	_count(new_team, "captured_cargo", cargo)
+	parked.erase(s.ship_id)
+	mining_off.erase(s.ship_id)
+	var rules = arena.get("match_rules")
+	if rules != null and "spares" in rules:
+		rules.spares.erase(s.ship_id)
+	for k in _rebuild_paid.keys():
+		if k.x == s.ship_id:
+			_rebuild_paid.erase(k)
+	var name: String = s.display_name()
+	_ship_team.rpc(s.ship_id, new_team)
+	arena.log_event("ship_captured", {"ship": name, "from": old, "to": new_team, "value": snappedf(value, 1.0), "cargo": snappedf(cargo, 1.0), "why": why})
+	if old >= 0 and old < 4:
+		_tell_team(old, "SHIP LOST: %s was taken from you by %s" % [name, Clarity.TEAM_NAMES[new_team % 4]])
+	if new_team >= 0 and new_team < 4 and why != "find":
+		_tell_team(new_team, "SHIP CAPTURED: %s is yours, with its cargo (%d value). Broken parts still need repairs" % [name, int(cargo)])
+
+
 ## A ship changes hands (a claimed abandoned ship). Everyone repaints it.
 @rpc("authority", "call_local", "reliable")
 func _ship_team(ship_id: int, team: int) -> void:
@@ -1219,8 +1258,7 @@ func _ship_team(ship_id: int, team: int) -> void:
 	# abandoned find for a team, so its claimer owns it fully.
 	if s.team != team and s.team != Finds.TEAM and not s.has_meta("built_by"):
 		s.set_meta("built_by", s.team)
-	s.team = team
-	s._view_team = -999   # next set_view_team repaints it in its new colours
+	s.set_team(team)   # crew thread: repaints models, lights and trim too
 
 
 ## Team-less wreck (team < 0): derelicts from galaxy finds.
