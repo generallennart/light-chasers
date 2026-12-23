@@ -6,7 +6,7 @@ class_name Designs
 ## characters per cell: part letter + seat / shield facing / flag.
 ##   h hull  # armour  H helm  W bridge (2x2)  X command deck (3x3)
 ##   R reactor  T thruster  S shield  L laser  C cannon  K rocket
-##   D point defence  B clone bay  M medbay  O pod bay  Y scanner
+##   D point defence  B medbay S  M medbay  O pod bay  Y scanner
 ##   Z deep scanner  N mining laser (1x2)  Q cargo bay
 ##   seat: p pilot, 1-4 gunner   shield facing: f b l r   t turned  g ghost
 ##   "+ " = covered by a bigger part (written at its front-left corner)
@@ -27,7 +27,7 @@ const FRAME_S := {
 
 const FRAME_M := {
 	"name": "Frame M", "category": "Frame", "size": "M",
-	"note": "Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a clone bay. Job: learn crewing together. Weakness: no specialty, average at everything. Runs fully with two aboard: the pilot and a gunner; a 3rd can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a small medbay. Job: learn crewing together. Weakness: no specialty, average at everything. Runs fully with two aboard: the pilot and a gunner; a 3rd can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-1": "front"},
 	"layers": {
 		1: [
@@ -87,8 +87,8 @@ const FRAME_L := {
 			"Sl+ h R + h h h @ + h Sr+ ",
 			"+ + h + + h m h + + h + + ",
 			"+ + h h h h i h h h h + + ",
-			"C2+ h M + h h h B O h C2+ ",
-			"+ + h + + h h h + + h + + ",
+			"C2+ h M + h h h h O h C2+ ",
+			"+ + h + + h h h h + h + + ",
 			"D h QaQaQaQah h QbQbh h D ",
 			"# h QaQaQaQah h QbQbh h # ",
 			"TrT T h h j + h h h T T Tl",
@@ -99,7 +99,7 @@ const FRAME_L := {
 
 const WAYFARER := {
 	"name": "Wayfarer", "category": "Allrounder", "size": "S",
-	"note": "Free ferry shuttle: a clone bay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else.",
+	"note": "Free ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else.",
 	"layers": {
 		0: [
 			". Lp^f. ",
@@ -115,7 +115,7 @@ const WAYFARER := {
 
 const RANGER := {
 	"name": "Ranger", "category": "Allrounder", "size": "M",
-	"note": "Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top. Job: the first real crew ship. Weakness: no shield. Runs fully with two aboard: the pilot and a gunner; a 3rd can run the control room.",
+	"note": "Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top. A small medbay. Job: the first real crew ship. Weakness: no shield. Runs fully with two aboard: the pilot and a gunner; a 3rd can run the control room.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
 		1: [
@@ -135,7 +135,7 @@ const RANGER := {
 			". + h h h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
-			"~ h h h h h # ",
+			"~ h h h Bt+ # ",
 			"# QaQah m i # ",
 			"T QaQah QbQbT ",
 			"+ . J . QbQb+ ",
@@ -171,8 +171,8 @@ const VANGUARD := {
 			"D h h R + h Sf+ h @ + h D ",
 			"# h h + + h + + h + + h # ",
 			"# h m h h h + + h h i h # ",
-			"# h M + h QcQch B h O h # ",
-			"# h + + h QcQch + h + h # ",
+			"# h M + h QcQch h h O h # ",
+			"# h + + h QcQch h h + h # ",
 			"# h h QaQaQah QbQbQbh h # ",
 			"# h h QaQaQah QbQbQbh h # ",
 			"TrT T h h j + h h h T T Tl",
@@ -233,8 +233,8 @@ const PROSPECTOR := {
 			"+ + + h H h + + + ",
 			"+ + h h h h h + + ",
 			"~ h h m h i h h # ",
-			"TrR + h h h QaQaTl",
-			"+ + + h h h QaQa+ ",
+			"TrR + h h B QaQaTl",
+			"+ + + h h + QaQa+ ",
 			"# h QbQbh h h h # ",
 			"T h QbQbh & j + T ",
 			"+ . . . . . + + + ",
@@ -272,8 +272,8 @@ const RECLAIMER := {
 			"+ + h h h h h h h h h + + ",
 			"# QaQah QbQbh QcQch QdQd# ",
 			"# QaQah QbQbh QcQch QdQd# ",
-			"# h h h h B M + O h h h # ",
-			"# h h h h + + + + h h h # ",
+			"# h h h h h M + O h h h # ",
+			"# h h h h h + + + h h h # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . & + + . & . + + + ",
 		],
@@ -349,8 +349,8 @@ const WATCHTOWER := {
 			"Sl+ h R + h h Z + + h Sr+ ",
 			"+ + h + + h m + + + h + + ",
 			"+ + h h h h i + + + h + + ",
-			"# h M + QaQaQaQah B O h # ",
-			"# h + + QaQaQaQah + + h # ",
+			"# h M + QaQaQaQah h O h # ",
+			"# h + + QaQaQaQah h + h # ",
 			"# h h h QaQaQaQah h h h # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
@@ -437,8 +437,8 @@ const CITADEL := {
 			"Sl+ h R + h + + h R + Sr+ ",
 			"+ + h + + h + + h + + + + ",
 			"+ + h h h h h h h h h + + ",
-			"# h B m h M + h O h i h # ",
-			"# h + h h + + h + h h h # ",
+			"# h h m h M + h O h i h # ",
+			"# h h h h + + h + h h h # ",
 			"# h QaQaQaQah h h QbQbh # ",
 			"# h QaQaQaQam h h QbQbh # ",
 			"TrT T h h j + h h h T T Tl",
@@ -478,11 +478,11 @@ const DART := {
 
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
-	"note": "Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, thin sides. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Strike corvette: a gunner's rocket pods on both flanks, the pilot's two cheap lasers, a front shield, point defence. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, thin sides, no medbay (its crew come back at the CLONE COCKPIT). Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
-			". . TbLp^fLpTb. . ",
-			". . + + H + + . . ",
+			". . Tblp^flpTb. . ",
+			". . + h H h + . . ",
 			"K1+ h h h h h K1+ ",
 			"+ + h Sf+ h m + + ",
 			"~ QbQb+ + h i Qa# ",
@@ -519,8 +519,8 @@ const RAVAGER := {
 			". . Kp+ Tbh # h TbKp+ . . ",
 			". ~ + + + Wt+ + + + + # . ",
 			"D h h h h + + + h h h h D ",
-			"# h m B R + Sf+ M + h i # ",
-			"# h h + + + + + + + h h # ",
+			"# h m h R + Sf+ M + h i # ",
+			"# h h h + + + + + + h h # ",
 			"# h O h QaQa+ + QbQbh h # ",
 			"# h + h QaQa@ + QbQbh h # ",
 			"# h QcQcQaQa+ + QbQbh h # ",
@@ -589,7 +589,7 @@ const WASP := {
 
 const SIEGE_BARGE := {
 	"name": "Siege Barge", "category": "Boarding", "size": "L",
-	"note": "Boarding carrier for four: six pod bays, two clone bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: weak guns. Runs fully with four aboard: the pilot and two gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Boarding carrier for four: six pod bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: weak guns. Runs fully with four aboard: the pilot and two gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-3,1,3": "left", "-5,1,-2": "left", "3,1,3": "right", "4,1,-2": "right"},
 	"layers": {
 		1: [
@@ -614,8 +614,8 @@ const SIEGE_BARGE := {
 			"+ h h + + + + + h h h h + ",
 			"O h M + h h i h h M + h O ",
 			"+ h + + h m h h h + + h + ",
-			"O h B h R + h h B h h h O ",
-			"+ h + h + + h h + h h h + ",
+			"O h h h R + h h h h h h O ",
+			"+ h h h + + h h h h h h + ",
 			"Sl+ h QbQbh QaQah h h Sr+ ",
 			"+ + h QbQbh QaQah h h + + ",
 			"+ + h h h h h h h h h + + ",
@@ -659,8 +659,8 @@ const BEACON := {
 			"Sl+ QbQbR + h h h h h R + h h Sr+ ",
 			"+ + QbQb+ + h W + h h + + h h + + ",
 			"+ + h h h h h + + h h h h h h + + ",
-			"# h O h h h h + + h R + h B h h # ",
-			"# h + h M + h h h h + + h + h m # ",
+			"# h O h h h h + + h R + h h h h # ",
+			"# h + h M + h h h h + + h h h m # ",
 			"# h h h + + h QaQaQaQaQaQah h i # ",
 			"# D h h h h h QaQaQaQaQaQah h D # ",
 			"TrT T h T T h j + h h T T h T T Tl",
@@ -738,12 +738,12 @@ const LIGHTHOUSE := {
 			". # h h M + h h h h h h h + + + h h h # . ",
 			". # h h + + h h h h h h h + + + h h h # . ",
 			". ~ h h h h h h h h h h h h h h h h h # . ",
-			". # h h h h h h X + + + h h B h h h h # . ",
-			". # Sl+ h i h h + + + + h h + h h Sr+ # . ",
+			". # h h h h h h X + + + h h h h h h h # . ",
+			". # Sl+ h i h h + + + + h h h h h Sr+ # . ",
 			". # + + h h h h + + + + h h h h h + + # . ",
 			". # + + h h h h + + + + h h h h h + + # . ",
-			". # h h B h h h h h h h h h h i h h h # . ",
-			". D h h + h h h h h h h h h h h h h h D . ",
+			". # h h h h h h h h h h h h h i h h h # . ",
+			". D h h h h h h h h h h h h h h h h h D . ",
 			". # h h h h h m h h h h h h h h h h h # . ",
 			". # h h h r + + h h h h h r + + h h h # . ",
 			". # h h h + + + h h h h h + + + h h h # . ",
@@ -805,7 +805,7 @@ const LIGHTHOUSE := {
 
 const MALLET := {
 	"name": "Mallet", "category": "Test", "size": "M",
-	"note": "Test ship: two pilot cannons and a rocket.",
+	"note": "Test ship: two pilot cannons and a rocket. No medbay on purpose: a CLONE COCKPIT.",
 	"layers": {
 		0: [
 			"TbCp+ Kp+ Cp+ Tb",
@@ -838,16 +838,90 @@ const CATEGORIES := {
 # j jump drive L, k bomb ward, d repair drones.
 
 const IONIZER := {
-	"name": "Ionizer", "category": "Test", "size": "",
-	"note": "Shield breaker shuttle: two ion pulsers and an EMP for one pilot. Strips shields, does little damage itself.",
+	"name": "Ionizer", "category": "Test", "size": "M",
+	"note": "Shield-breaker corvette: a gunner's two ion pulsers on top, the pilot's EMP and one Laser S below. Job: take the shields down, then the laser (or a friend) does the rest. A small medbay. Weakness: one gun that really breaks things. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . I1. I1. . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
 		0: [
-			"IpEpIp",
-			"h H h ",
-			"J R + ",
-			"h + + ",
-			"T h T ",
-			"+ . + ",
+			". . Lp^fEp. . ",
+			". Tb+ H h Tb. ",
+			". + h h h + . ",
+			"TrR + h Sf+ Tl",
+			"+ + + h + + + ",
+			"~ h h h + + i ",
+			"h Bt+ h m h h ",
+			"T . . J . . T ",
+			"+ . . . . . + ",
+		],
+	},
+}
+
+const STUN_RANGER := {
+	"name": "Stun Ranger", "category": "Test", "size": "",
+	"note": "Ranger with a stun EMP and fire bombs for the pilot: the looks and sounds of both in a real fight.",
+	"facings": {"0,1,-1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . Up^fFp. . ",
+			". Tb+ H + Tb. ",
+			". + h h h + . ",
+			"TrR + h @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h h h # ",
+			"# QaQah m i # ",
+			"T QaQah QbQbT ",
+			"+ . J . QbQb+ ",
+		],
+	},
+}
+
+const WARD_RANGER := {
+	"name": "Ward Ranger", "category": "Test", "size": "",
+	"note": "Ranger with a bomb ward and no point defence, so bombs reach the ward.",
+	"facings": {"0,1,-1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . Lp^fkp. . ",
+			". Tb+ H + Tb. ",
+			". + h h h + . ",
+			"TrR + h @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h h h # ",
+			"# QaQah m i # ",
+			"T QaQah QbQbT ",
+			"+ . J . QbQb+ ",
 		],
 	},
 }
@@ -954,14 +1028,14 @@ const HACKER := {
 ## Cargo is split into six storage rooms (Qa..Qf): one kind per room (G Q6).
 const OUTPOST := {
 	"name": "Outpost", "category": "Base", "size": "L",
-	"note": "Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, clone bays.",
+	"note": "Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, a medbay.",
 	"layers": {
 		0: [
 			". QaQaQbQbQcQcQdQd. ",
 			"~ QaQaQbQbQcQcQdQd# ",
 			"# f o h y f o f h # ",
-			"# h B Wt+ + B h m # ",
-			"# h + + + + + h i # ",
+			"# h h Wt+ + h h m # ",
+			"# h h + + + h h i # ",
 			"# h h R + h h M + # ",
 			"# h h + + h h + + # ",
 			"# QeQeQfQfQiQiQhQh# ",
@@ -1007,7 +1081,7 @@ const ANVIL := {
 }
 
 const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
-	"Ionizer", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
+	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
 const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
-	"Ionizer": IONIZER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
+	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Outpost": OUTPOST, "Anvil": ANVIL}

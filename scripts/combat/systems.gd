@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -61,10 +61,41 @@ static func _c(s: Node, i: int) -> Vector3:
 
 
 ## Host: switch part i off for secs (stacks up to Defs.ION_MAX).
-static func ion(s: Node, i: int, secs: float) -> void:
+static func ion(s: Node, i: int, secs: float, emp := false) -> void:
 	if i < 0 or i >= s.ion_t.size() or s.hp[i] <= 0.0:
 		return
 	s.ion_t[i] = minf(Defs.ION_MAX, s.ion_t[i] + secs)
+	s.ion_emp[i] = 1 if emp else 0
+
+
+## Whole seconds until part i comes back by itself; 0 = not switched off by a
+## hit. Every peer. The one source for every OFF on the HUD.
+static func off_secs(s: Node, i: int) -> int:
+	return ceili(s.ion_t[i] - 0.05) if i < s.ion_t.size() and s.hp[i] > 0.0 and s.ion_t[i] > 0.05 else 0
+
+
+## What switched it off, for its own crew: "ION" or "EMP".
+static func off_cause(s: Node, i: int) -> String:
+	return "EMP" if i < s.ion_emp.size() and s.ion_emp[i] == 1 else "ION"
+
+
+## A part a hit can switch off (plating has nothing to switch off).
+static func can_be_off(s: Node, i: int) -> bool:
+	return s.hp[i] > 0.0 and not s.ghost[i] and not Interior.is_structure(s.types[i])
+
+
+## Seconds until the first shield generator is back, when a hit switched all
+## of them off; 0 = at least one runs (or there is none left to switch off).
+static func shield_off_secs(s: Node) -> int:
+	var first := 0
+	for i in s.shield_mods:
+		if s.hp[i] <= 0.0:
+			continue
+		var n := off_secs(s, i)
+		if n == 0:
+			return 0
+		first = n if first == 0 else mini(first, n)
+	return first
 
 
 static func disabled(s: Node, i: int) -> bool:
@@ -88,6 +119,14 @@ static func brains_working(s: Node) -> int:
 		if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and not disabled(s, i):
 			n += 1
 	return n
+
+
+## Seconds until the last stunned person aboard can act again; 0 = nobody is.
+static func stun_secs(s: Node) -> int:
+	var t := 0.0
+	for seat in s.stun:
+		t = maxf(t, s.stun[seat])
+	return ceili(t - 0.05)
 
 
 static func stunned(s: Node, seat: String) -> bool:
@@ -132,6 +171,49 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
 	pack_ion(s)
+	pack_stun(s)
+
+
+## Seconds without control per seat, for every peer's screen.
+static func pack_stun(s: Node) -> void:
+	var b := PackedByteArray()
+	if not s.stun.is_empty():
+		for seat in s.seats():
+			b.append(clampi(ceili(float(s.stun.get(seat, 0.0)) * 10.0), 0, 255))
+	if b != s.stun_bytes:
+		s.stun_bytes = b
+
+
+static func unpack_stun(s: Node) -> void:
+	var out := {}
+	var names: Array = s.seats()
+	for k in mini(s.stun_bytes.size(), names.size()):
+		if s.stun_bytes[k] > 0:
+			out[names[k]] = s.stun_bytes[k] / 10.0
+	s.stun = out
+
+
+## The ship's bomb wards for the ship bar: [ready, working, seconds until the
+## next one is back, how far that one is (0..1)]. Every peer.
+static func ward_state(s: Node) -> Array:
+	var ready := 0
+	var n := 0
+	var left := INF
+	for i in s.types.size():
+		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i):
+			n += 1
+			var l := ward_left(s, i)
+			ready += int(l <= 0.0)
+			if l > 0.0:
+				left = minf(left, l)
+	if n == 0:
+		return [0, 0, 0, 0.0]
+	return [ready, n, 0 if left == INF else ceili(left), 1.0 if left == INF else 1.0 - left / Defs.WARD_RECHARGE]
+
+
+## Seconds until bomb ward i stops a bomb again; 0 = ready. Every peer.
+static func ward_left(s: Node, i: int) -> float:
+	return clampf(1.0 - s.charges[i], 0.0, 1.0) * Defs.WARD_RECHARGE if i < s.charges.size() else 0.0
 
 
 static func pack_ion(s: Node) -> void:
@@ -143,6 +225,13 @@ static func pack_ion(s: Node) -> void:
 		any = any or b[i] > 0
 	if not any:
 		b = PackedByteArray()
+	else:
+		# Behind the seconds: one bit a part, set = it was an EMP.
+		var n: int = b.size()
+		b.resize(n + (n + 7) / 8)
+		for i in n:
+			if s.ion_emp[i] == 1 and b[i] > 0:
+				b[n + i / 8] |= 1 << (i % 8)
 	if b != s.ion_bytes:
 		s.ion_bytes = b
 
@@ -159,8 +248,9 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i) and s.cooldown[i] <= 0.0 and s.has_power():
 			s.cooldown[i] = Defs.WARD_RECHARGE
 			var at: Vector3 = s.global_transform * s.cell_pos(m)
-			arena.sys_fx.rpc(Fx.EMP_BURST, [at, s.CELL])
-			_label(arena, at, "BOMB WARDED", p)
+			arena.sys_fx.rpc(Fx.WARD_POP, [at, s.ship_id])
+			# Word and sound leave together, for both sides (vision, 23 Dec).
+			_label(arena, at, "BOMB STOPPED", p)
 			_heard(arena, "ward_clap", s, m, p)
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
 			return true
@@ -221,17 +311,17 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
 			s._arc_delay[arc] = minf(s._arc_delay[arc], Defs.ION_MAX)
-			_label(arena, s.global_transform * s.cell_pos(gen), "ION: SHIELD STALLED", p)
+			_label(arena, s.global_transform * s.cell_pos(gen), "ION · SHIELD NOT CHARGING", p)
 			_heard(arena, "ion_hit", s, gen, p)
 		"emp":
 			# Reaches the generator behind the arc (G): it goes dark.
 			s.shield_arc_hp[arc] = 0.0
-			ion(s, gen, Defs.EMP_TIME)
+			ion(s, gen, Defs.EMP_TIME, true)
 			_emp_drain(s)
 			if w.get("stun", false):
 				_stun_near(s, _c(s, gen))
-			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL])
-			_label(arena, s.global_transform * s.cell_pos(gen), "EMP: SHIELD GEN OFF", p)
+			arena.sys_fx.rpc(Fx.EMP_BURST, [s.ship_id, s.cell_pos(gen), 1.2 * s.CELL, w.get("stun", false)])
+			_label(arena, s.global_transform * s.cell_pos(gen), "EMP · SHIELD OFF", p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, gen, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
 
@@ -259,19 +349,20 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			strange_erase(arena, s, at, int(p.get("owner", 0)))
 		"ion":
 			ion(s, m, Defs.ION_TIME)
-			arena.sys_fx.rpc(Fx.ION_HIT, [at])
-			_label(arena, at, "ION: %s OFF" % Clarity.part_name(s.types[m]).to_upper(), p)
+			arena.sys_fx.rpc(Fx.ION_HIT, [s.ship_id, s.to_local(at)])
+			_label(arena, at, "ION · " + off_words(s, [m]), p)
 			_heard(arena, "ion_hit", s, m, p)
 		"emp":
 			var c := _c(s, m)
+			var hit := []
 			for j in s.cells.size():
 				if s.cell_gap(m, j) <= Defs.EMP_RADIUS:
-					ion(s, j, Defs.EMP_TIME)
+					ion(s, j, Defs.EMP_TIME, true)
+					hit.append(j)
 			_emp_drain(s)
-			if w.get("stun", false):
-				_stun_near(s, c)
-			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL])
-			_label(arena, at, "EMP: SYSTEMS OFF" + (" + CREW STUNNED" if w.get("stun", false) else ""), p)
+			var dazed: bool = w.get("stun", false) and _stun_near(s, c)
+			arena.sys_fx.rpc(Fx.EMP_BURST, [s.ship_id, s.to_local(at), Defs.EMP_RADIUS * s.CELL, w.get("stun", false)])
+			_label(arena, at, "EMP · " + off_words(s, hit) + ("\nCREW STUNNED" if dazed else ""), p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
 		"fire":
@@ -307,13 +398,54 @@ static func _emp_drain(s: Node) -> void:
 	Supply.drain_energy(s, Defs.EMP_DRAIN / 100.0)
 
 
-## Stunner: every station within the blast loses its crew's control briefly.
-static func _stun_near(s: Node, center: Vector3) -> void:
+## Stunner: everyone in the blast is stunned, at a station or on foot, friend
+## or boarder (vision 23 Dec: it hits the person, not the seat, so standing up
+## does not free them). s.stun says it per station, for the bot who mans it as
+## for a person. Returns whether there was a station in the blast.
+static func _stun_near(s: Node, center: Vector3) -> bool:
+	_stun_people(s, center)
+	var any := false
 	for i in s.cells.size():
 		if s.seat_of[i] != "" and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS:
 			s.stun[s.seat_of[i]] = Defs.STUN_TIME
+			any = true
 		if s.types[i] in Defs.BRAINS and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS + 1.0:
 			s.stun["helm"] = Defs.STUN_TIME
+			any = true
+	return any
+
+
+static func _stun_people(s: Node, center: Vector3) -> void:
+	var arena = s.arena_node if "arena_node" in s else null
+	if arena == null or not arena.has_method("stun_person"):
+		return
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		var hit := false
+		if c.get("ship", 0) == s.ship_id and str(c.get("seat", "")) != "":
+			hit = _seat_in_blast(s, c.seat, center)
+		elif c.get("walk", 0) == s.ship_id and arena.avatar_pos.has(peer):
+			hit = Vector3(Interior.tile_of(arena.avatar_pos[peer][1])).distance_to(center) <= Defs.EMP_RADIUS
+		if hit and not c.get("covered", false):
+			arena.stun_person(peer, Defs.STUN_TIME)
+
+
+static func _seat_in_blast(s: Node, seat: String, center: Vector3) -> bool:
+	for i in s.cells.size():
+		var d := _c(s, i).distance_to(center)
+		if s.seat_of[i] == seat and d <= Defs.EMP_RADIUS or seat == "helm" and s.types[i] in Defs.BRAINS and d <= Defs.EMP_RADIUS + 1.0:
+			return true
+	return false
+
+
+## What a hit switched off, for the plate beside the ship: "CANNON M OFF",
+## "SYSTEMS OFF", or that only plating was there. How many and how long stands
+## in the target window (OffMarks.status).
+static func off_words(s: Node, parts: Array) -> String:
+	var on := parts.filter(func(i): return can_be_off(s, i) and off_secs(s, i) > 0)
+	if on.is_empty():
+		return "NOTHING THERE TO SWITCH OFF"
+	return "SYSTEMS OFF" if on.size() > 1 else Clarity.part_name(s.types[on[0]]).to_upper() + " OFF"
 
 
 # --- Hacking -------------------------------------------------------------------------
@@ -350,7 +482,7 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 	arena.get_tree().create_timer(1.1).timeout.connect(func():   # it bites as soon as it is through
 		if is_instance_valid(s) and s.alive and s.hacks.has(m):
 			arena.effect_heard.rpc("probe_pulse", s.ship_id, s.cell_pos(m), p.owner))
-	_label(arena, at, "HACKED: %s%s" % [Clarity.part_name(s.types[m]).to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
+	_label(arena, at, "HACKED · %s%s" % [Clarity.part_name(s.types[m]).to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
 	arena.log_event("hack", {"ship": s.display_name(), "system": s.types[m], "parts": cluster.size()})
 
 
@@ -908,20 +1040,32 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 
 
 ## One rule for Shift (v0.15, vision): in a fight Shift boosts, outside one
-## it cruises. A fight = an enemy ship (not a hauler) within FIGHT_RANGE, or
-## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
+## it cruises. The respawn stations, the HUD and the room lights ask it too.
+## A fight = a foe (not a hauler) within FIGHT_RANGE, or this ship hit / fired
+## in the last FIGHT_MEMORY s, or a foe in sight while either of us was
+## shooting or hit in the last FIGHT_HOLD s: a long-range opening is a fight
+## for the ship shot at before the first hit lands, and a lull with the enemy
+## still in sight does not end one (vision 23 Dec). Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
 	var now := Defs.game_time()
-	# Only harm from a real foe counts: a rock bump, a fire aboard, a
-	# meteor field or a sun is no fight (tutorial: a scraped asteroid
-	# latched Shift to boost for the whole trip to the Exchange).
-	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
+	var mine := now - last_action(s)
+	if mine < Defs.FIGHT_MEMORY:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and arena.same_system(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if not o.alive or not fight_foe(s, o):
+			continue
+		var d: float = o.global_position.distance_to(s.global_position)
+		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_system(s, o):
 			return true
 	return false
+
+
+## When this ship last fired or was hit by a real foe. Only that counts: a
+## rock bump, a fire aboard, a meteor field or a sun is no fight (tutorial: a
+## scraped asteroid latched Shift to boost for the whole trip to the Exchange).
+static func last_action(s: Node) -> float:
+	return maxf(float(s.get_meta("foe_hit_t", -100.0)), float(s.get_meta("last_fire", -100.0)))
 
 
 ## Whether ship o counts as a foe for the fight test: another real team or
@@ -936,7 +1080,11 @@ static func mark_foe_hit(s: Node, team: int) -> void:
 
 
 static func fight_foe(s: Node, o: Node) -> bool:
-	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
+	return fight_foe_team(s.team, o)
+
+
+static func fight_foe_team(team: int, o: Node) -> bool:
+	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
 
 
 ## Why a ship cannot boost right now (vision: say what is wrong, never
@@ -1804,6 +1952,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 
 # --- Messages -------------------------------------------------------------------------------
 
+## both = the crew it happens to reads it too. OFF words are for the shooter's
+## side: the hit crew has them on its ship bar, gun bar and STUNNED line.
 static func _label(arena: Node, at: Vector3, text: String, p: Dictionary) -> void:
 	arena.sys_fx.rpc(Fx.LABEL, [at, text, p.owner, p.team, p.seat])
 
@@ -1856,10 +2006,19 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 		Fx.BEAM:
 			_draw_halberd(arena, data)
 		Fx.EMP_BURST:
-			arena._flash(data[0], Color(0.55, 0.75, 1.0, 0.55), data[1], 0.6)
-			arena._flash(data[0], Color(0.9, 0.95, 1.0, 0.9), 0.8, 0.25)
+			var hit_ship = arena.ships.get(data[0])
+			if hit_ship != null:   # the ring rides along with the ship it switches off
+				ArtFx.ring_wave(hit_ship, data[1], data[2], 1.0)
+				if data[3]:   # stun EMP: a second ring says there is more to it
+					ArtFx.ring_wave(hit_ship, data[1], data[2], 1.0, false, 0.4)
+		Fx.WARD_POP:
+			var home = arena.ships.get(data[1])
+			if home != null:
+				ArtFx.ward_dome(arena._fx_root, home, data[0], Clarity.glow(home.team))
 		Fx.ION_HIT:
-			arena._flash(data[0], Color(0.45, 0.7, 1.0, 0.7), 1.4, 0.4)
+			var ion_ship = arena.ships.get(data[0])
+			if ion_ship != null:
+				ArtFx.ring_wave(ion_ship, data[1], 1.1 * Unit.CELL, 0.45, true)
 		Fx.HACK_ON:
 			arena._flash(data[0], Color(0.8, 0.55, 0.85, 0.8), 1.2, 0.5)
 		Fx.JUMP_OUT, Fx.JUMP_IN:
@@ -1876,7 +2035,13 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			# Shown to the shooter's side and to the ship it happened to.
 			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
-				arena._float_text(data[0], data[1], arena.shot_color(rel, data[3]), 0.9 if rel == arena.REL_ME else 0.7)
+				# A stopped bomb is good news for one side: no shooter's colour.
+				var col: Color = Color.WHITE if data[1] == "BOMB STOPPED" else arena.shot_color(rel, data[3])
+				var hw = arena.controller.hit_words if arena.controller else null
+				if hw and not Clarity.walking:
+					hw.add(data[0], data[1], col)   # beside the ship, never on it
+				else:
+					arena._float_text(data[0], str(data[1]).replace("\n", " · "), col, 0.7)
 
 
 static func _draw_halberd(arena: Node, data: Array) -> void:

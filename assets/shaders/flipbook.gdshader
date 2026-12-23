@@ -10,6 +10,7 @@ uniform float opacity = 1.0;
 uniform float brightness = 1.0;   // fire HDR multiplier (<= ~3, clarity)
 uniform float spin = 0.0;         // radians, so puffs don't all look alike
 uniform vec3 tint = vec3(1.0);
+uniform float soot = 1.0;         // < 1: thinner dark smoke, the fire itself stays
 uniform float soft = 0.0;         // extra fade (0..1) when a ship pushes through
 uniform float loop_speed = 0.0;   // > 0: plays on its own, looping (fire loops)
 uniform float loop_offset = 0.0;
@@ -58,5 +59,5 @@ void fragment() {
 	// HDR only where it burns (red well above blue); smoke stays matte.
 	float fire = clamp((px.r - px.b) * 3.0 / max(px.a, 0.05), 0.0, 1.0);
 	ALBEDO = px.rgb * tint * mix(0.8, brightness, fire) * k;
-	ALPHA = px.a * k;
+	ALPHA = px.a * k * mix(soot, 1.0, fire);
 }

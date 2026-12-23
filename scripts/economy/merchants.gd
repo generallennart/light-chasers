@@ -116,7 +116,8 @@ func _base_value(kind: String) -> float:
 ## Scrip a station pays for one unit.
 func sell_price(k: int, kind: String) -> float:
 	var st: Dictionary = stations[k]
-	return _base_value(kind) * _factor(st, kind) * SELL_SHARE * st.demand.get(kind, 1.0)
+	var p: float = _base_value(kind) * _factor(st, kind) * SELL_SHARE * st.demand.get(kind, 1.0)
+	return _base_value(kind) * clampf(p / _base_value(kind), HomeMarket.EXCHANGE_MIN, HomeMarket.EXCHANGE_PAYS_MAX) if econ.home and kind in MATERIALS else p
 
 
 ## Scrip a station charges for one unit (no ore for sale).
@@ -126,7 +127,8 @@ func buy_price(k: int, kind: String) -> float:
 	var st: Dictionary = stations[k]
 	var f := _factor(st, kind)
 	# Its wanted material is scarce there: it sells it dear, the cheap one cheap.
-	return _base_value(kind) * f * BUY_MARKUP * (2.0 - st.demand.get(kind, 1.0))
+	var p: float = _base_value(kind) * f * BUY_MARKUP * (2.0 - st.demand.get(kind, 1.0))
+	return minf(p, _base_value(kind) * HomeMarket.EXCHANGE_MAX) if econ.home and kind in MATERIALS else p
 
 
 ## Sells up to n of a kind from the ship's storage. Returns Scrip earned.

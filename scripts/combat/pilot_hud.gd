@@ -17,7 +17,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open
+	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open \
+		and Clarity.modal_rect.size.x <= 0.0   # a panel never cuts its key rows in half
 	if visible:
 		# The key rows fade once used: the clock runs only while you fly
 		# (vision r11: focused HUD).
@@ -267,6 +268,9 @@ func _fly_cx(cx: float, y: float) -> float:
 func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like := []) -> void:
 	if Clarity.dialog_open():
 		return
+	var ship = arena.ships.get(controller.my().get("ship", 0))
+	if ship != null and ShipSystems.stunned(ship, str(controller.my().get("seat", ""))):
+		col.a *= 0.3   # stunned: no key does anything for these seconds
 	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
@@ -566,21 +570,51 @@ func _no_jump_words(why: String) -> String:
 ## It shrinks back to the middle as the pull eases off.
 func _draw_stick(c: Vector2) -> void:
 	var st: Vector2 = controller.stick
+	if "--shot-stick" in OS.get_cmdline_user_args():
+		st = Vector2(0.25, -0.95)   # dev still: pulled hard up
+		c.y = 330.0
 	# Round the reticle, not on it; faint at rest, bright while pulling.
 	var r := 54.0
 	Clarity.stick_ring = Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 	Clarity.stick_ring_frame = Engine.get_process_frames()
 	var a := 0.25 + 0.7 * clampf(st.length() * 2.0, 0.0, 1.0)
-	draw_arc(c, r, 0, TAU, 56, Color(0, 0, 0, 0.6 * a), 5.0)
-	draw_arc(c, r, 0, TAU, 56, Color(1, 1, 1, a), 2.5)
-	if st.length() > 0.02:
-		var tip := c + st * r
+	var cut := stick_cut(c, r, st, func(p: Vector2) -> bool: return Clarity.under_hud(Rect2(global_position + p, Vector2.ZERO).grow(STICK_AIR)))
+	for ink in [[Color(0, 0, 0, 0.6 * a), 5.0], [Color(1, 1, 1, a), 2.5]]:
+		for run: PackedVector2Array in cut[0]:
+			draw_polyline(run, ink[0], ink[1])
+	if st.length() > 0.02 and cut[1] != Vector2.INF:
+		var tip: Vector2 = cut[1]
 		draw_line(c, tip, Color(0, 0, 0, 0.7), 6.0)
 		draw_line(c, tip, Color(1, 1, 1, 0.95), 3.0)
 		draw_circle(tip, 8.0, Color(0, 0, 0, 0.8))
 		draw_circle(tip, 6.0, Color(1, 1, 1, 1.0))
 	if controller.show_stick_trace:
 		_draw_mouse_trace(c)
+
+
+const STICK_AIR := 9.0   # px between the dot and the words it must not cover
+
+## What of the stick may be drawn: the ring's runs, and where the dot stands.
+## Words win (tutorial's find: the dot lay on the YOU plate): the ring breaks at
+## a plate and the dot waits at its edge, so the direction still shows.
+static func stick_cut(c: Vector2, r: float, st: Vector2, taken: Callable) -> Array:
+	var runs: Array[PackedVector2Array] = []
+	var run := PackedVector2Array()
+	for k in 57:
+		var p := c + Vector2.from_angle(TAU * k / 56.0) * r
+		if not taken.call(p):
+			run.append(p)
+		if (taken.call(p) or k == 56) and not run.is_empty():
+			if run.size() > 1:
+				runs.append(run)
+			run = PackedVector2Array()
+	var tip := Vector2.INF
+	for k in range(12, -1, -1):
+		var p := c + st * r * (k / 12.0)
+		if not taken.call(p):
+			tip = p
+			break
+	return [runs, tip]
 
 
 ## Clips only: a ghost mouse (where the virtual mouse is) with a fading trail.

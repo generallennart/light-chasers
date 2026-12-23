@@ -97,6 +97,8 @@ func _placed(i: int) -> Transform3D:
 func _colour(i: int) -> Color:
 	if ship.hp[i] <= 0.0:
 		return Art.wreck_material().albedo_color
+	if ShipSystems.disabled(ship, i):
+		return Art.off_material().albedo_color
 	var c := Art.metal_material(ship.team).albedo_color
 	if not ship.is_online(i):
 		c = c.darkened(0.45)
