@@ -4444,7 +4444,7 @@ func _wind_sounds() -> void:
 ## hears them, and whoever has the plate CHARGES GO OFF on screen: a boarder,
 ## who can still defuse one, louder than the ship's own crew. Nobody outside.
 const TICK_OWN_DB := -4.0
-const TICK_HULL := 0.4   # how much of the usual fall through the hull: loud enough at the far end, and still louder towards a charge
+const TICK_HULL := 0.25   # how much of the usual fall through the hull: loud enough at the far end, and still louder towards a charge
 const WalkHud := preload("res://scripts/clarity/walk_hud.gd")
 var _ticked := 0
 var _tick_ship := 0
@@ -4494,7 +4494,7 @@ func _charge_plate(s: Node) -> bool:
 
 func _charge_tick(s: Node, pilot: bool) -> void:
 	if pilot:
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]))   # ui() takes 4 off: nothing muffles it at the seat
+		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
 		return
 	var ear := _ear_in(s)
 	var at := ear

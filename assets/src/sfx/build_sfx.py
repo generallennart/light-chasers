@@ -760,7 +760,7 @@ out("array_burst", [[L(S("Glass,Plate Glass,Thick"), start=0.35, dur=1.2, pitch=
 # Demolition charge: flat, short, over at once. No boom under it, no tail: nothing like a reactor.
 FLAT = [(0, 1.0), (0.06, 0.9), (0.12, 0.05), (0.3, 0.0)]
 out("charge_bang", [[L(F("w2", 609588), dur=0.8, pitch=p, hp=170, env=FLAT, sat=8, snap=True), L(S("EFX EXT Mortar Explosion 08"), start=0.2, dur=0.8, pitch=1.3, gain=-4, hp=170, env=FLAT, snap=True)] for p in (0.5, 0.43)], tilt=(0.6, 0.6))
-out("charge_tick", [[L(W2(112844), start=1.495, dur=0.12, pitch=1.15, hp=300, fout=0.06)]], peak=-6.0)
+out("charge_tick", [[L(W2(112844), start=1.495, dur=0.12, pitch=1.15, hp=300, fout=0.06)]], peak=-2.5)   # a boarder must hear it at the far end too: over -19 dB
 # ... defused: a bolt cutter goes through a bolt. The silence after it says the rest.
 out("charge_defused", [[L(F("w3", 516591), dur=0.45, pitch=p, hp=200, env=[(0, 1.0), (0.12, 0.6), (0.25, 0.15), (0.45, 0.0)], sat=4, snap=True)] for p in (0.8, 0.72)], tilt=(0.4, 0.5))
 # Hacking probe: a click and a small motor on its way; a clamp and a drill where it lands; relays chattering and the part
