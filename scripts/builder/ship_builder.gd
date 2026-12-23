@@ -3921,7 +3921,7 @@ func _refresh_info_now() -> void:
 	if _stats == null:
 		return
 	var d := _design()
-	var st := DesignLib.stats(d)
+	var st := DesignLib.stats(DesignLib.flying(d))   # the numbers of the ship you will fly
 	var ck := DesignLib.check(d)
 	# A frame without cockpit, reactor or thrusters is not a ship: the line says
 	# what is missing instead of a class (vision cold run 2026-12-18).
@@ -5598,7 +5598,8 @@ func _ask_fly(stops: Array) -> void:
 	lines = lines.slice(0, 6).map(func(l): return l if count[l] == 1 else "%s x%d" % [l, count[l]])
 	if more > 0:
 		lines.append("... and %d more" % more)
-	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\nFly anyway: test it as it is.",
+	var loose := DesignLib.loose_count(_design())
+	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\nFly anyway: " + ("test it as it is." if loose == 0 else "%s." % DesignLib.left_behind(loose)),
 		[["show", "Show me"], ["fly", "Fly anyway"]], "show")
 	_sfx("build_invalid")
 
@@ -6945,6 +6946,7 @@ func _draw_issues() -> void:
 	var step_text := ""
 	if _guide != null and _guide.active():
 		step_text = str(_guide._text.text)
+	var view := Rect2(Vector2.ZERO, _ed.size)
 	var order := tags.duplicate()
 	order.sort_custom(func(x, y): return step_text.contains(x.tag) and not step_text.contains(y.tag))
 	for tg in order:
@@ -6974,8 +6976,8 @@ func _draw_issues() -> void:
 					for slide in [0.0, 12.0, 24.0, 40.0, 60.0, 80.0, 100.0]:
 						var x0: float = tg.bc.x + tg.br + 8.0 + slide if sx > 0.0 else tg.bc.x - tg.br - 8.0 - tw - slide
 						var tr := Rect2(Vector2(x0, tg.bc.y + fs * 0.38 + dy - fs), Vector2(tw, fs + 3))
-						if blocks.any(func(o): return o.intersects(tr)):
-							continue
+						if not view.encloses(tr) or blocks.any(func(o): return o.intersects(tr)):
+							continue   # never cut off at the edge of the map
 						if off_ship and hull.any(func(o): return o.intersects(tr)):
 							continue
 						var near_own := _rect_dist(tr, tg.bc)

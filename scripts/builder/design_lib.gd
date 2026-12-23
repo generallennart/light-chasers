@@ -463,6 +463,11 @@ static func held_parts(cells: Array) -> Dictionary:
 	return best
 
 
+## One wording for loose parts, in the checks and before a flight.
+static func left_behind(n: int) -> String:
+	return "1 part is not attached and stays behind" if n == 1 else "%d parts are not attached and stay behind" % n
+
+
 ## Parts of a design that would not fly with it: NOT ATTACHED in the builder.
 ## A base may stand in pieces; a design with planned (ghost) parts is judged
 ## when they are built.
@@ -1019,7 +1024,7 @@ static func check(d: Dictionary) -> Dictionary:
 			if not seen_held.has(i):
 				loose.append_array(covered(cells[i]))
 		if not loose.is_empty():
-			add.call("loose", STOP, "NOT ATTACHED", "%d part(s) not connected to the cockpit: they stay behind when you fly. Join them to the ship face to face." % (cells.size() - seen_held.size()), loose)
+			add.call("loose", STOP, "NOT ATTACHED", left_behind(cells.size() - seen_held.size()) + " when you fly. Join %s to the ship face to face." % ("it" if cells.size() - seen_held.size() == 1 else "them"), loose)
 	# Guns that face into their own hull cannot fire straight ahead.
 	for i in cells.size():
 		var c: Array = cells[i]
