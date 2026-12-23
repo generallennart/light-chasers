@@ -210,7 +210,7 @@ var _in_storm := false
 var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
-var _whole_line := ""  # what the whole system does to you (kilonova, white hole)
+var _whole_line := ""  # what the whole system does to you (colliding winds, white hole)
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
@@ -537,7 +537,7 @@ const WIND_COL := Color(0.86, 0.93, 1.0, 0.9)
 
 
 ## What acts on you anywhere (or in a wide reach) in this kind of system and
-## has no region to name it: kilonova radiation, a hot star's radiation near
+## has no region to name it: a colliding-wind binary, a hot star's radiation near
 ## it, a white hole's push (Phenomena; plan unnamed-hazards).
 static func whole_line(s: Dictionary, local: Vector3) -> String:
 	var t := str(s.get("type", ""))

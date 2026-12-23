@@ -3768,6 +3768,27 @@ func _shot_sweep(what: String) -> void:
 	print("[shot] sweep: no microquasar or pulsar in this galaxy")
 
 
+## --shot-place=TYPE,OUT: your ship in the first system of that type, OUT of
+## its radius from the star, nose past the star (stills of the plate lines).
+func _shot_place(what: String) -> void:
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	for sy in galaxy.data.systems:
+		if s == null or str(sy.type) != what.get_slice(",", 0):
+			continue
+		var spot := Vector3(0.94, 0.12, 0.32).normalized() * GalaxyGen.radius_of(sy) * float(what.get_slice(",", 1))
+		galaxy.place(s, int(sy.id), sy.offset + spot)
+		s.look_at(sy.offset + Vector3(0, spot.length() * 0.2, 0), Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		if _hud:
+			_hud.shot_sys = int(sy.id)
+		await get_tree().create_timer(3.0).timeout
+		print("[shot] place in %s (%s), alive %s" % [sy.name, sy.type, s.alive])
+		return
+	print("[shot] place: no %s in this galaxy" % what)
+
+
 ## --shot-clear-way=dust|ring|disc|wind[,out][,turn]: the CLEAR WAY arrow at
 ## a region of that kind (clarity stills): nose on a gate behind it, or with
 ## "out" where no gate lies ahead; "turn" looks away so the edge arrow shows.
@@ -4148,6 +4169,8 @@ func take_galaxy_shots(prefix: String) -> void:
 				await get_tree().create_timer(2.0).timeout
 				break
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-place="):
+			await _shot_place(a.trim_prefix("--shot-place="))
 		if a.begins_with("--shot-sweep="):
 			await _shot_sweep(a.trim_prefix("--shot-sweep="))
 		if a.begins_with("--shot-clear-way="):
