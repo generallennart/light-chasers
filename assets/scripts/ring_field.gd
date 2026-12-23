@@ -8,7 +8,7 @@ extends MeshInstance3D
 
 const START := 3000.0       # = BeltBoulders.REACH
 const BELT_STONE := Color(0.50, 0.49, 0.47)
-const BELT_FILL := Color(0.155, 0.155, 0.16)   # BeltBoulders gives the real ones the same
+const BELT_FILL := Color(0.085, 0.084, 0.084)   # BeltBoulders gives the real ones the same
 
 var ring: Dictionary = {}
 
