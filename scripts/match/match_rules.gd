@@ -497,6 +497,36 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.remove_meta("let_go")
 	if not arena.seat_taken(s.ship_id, "helm") and _bot_flies(s):
 		_bot_navigate(s, delta)
+		if not s.has_meta("let_go") and not "--no-keep-apart" in OS.get_cmdline_user_args():
+			_keep_apart(s)
+
+
+## Bots of one team leave clear space between their hulls: one reactor took six
+## packed ships with it (soak seed 7, vision's rule 23 Dec: one loss stays one).
+## A death blast reaches about 22 m past the reactor. Not in cruise, and not for
+## a ship on its way with a Core or to one.
+const KEEP_APART := 60.0       # m of clear space the push starts at
+
+func _keep_apart(s: Node) -> void:
+	var h: Dictionary = s.inputs.get("helm", {})
+	if h.is_empty() or h.get("cruise", false) or int(s.cruise_state) == 2:
+		return
+	var push := Vector3.ZERO
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.team != s.team or o.stowed or not arena.same_system(o, s):
+			continue
+		var off: Vector3 = s.global_position - o.global_position
+		var gap: float = off.length() - s.radius - o.radius
+		if gap >= KEEP_APART:
+			continue
+		if off.length() < 1.0:
+			off = Vector3(1, 0, 0).rotated(Vector3.UP, s.ship_id)
+		push += off.normalized() * (1.0 - maxf(gap, 0.0) / KEEP_APART)
+	if push == Vector3.ZERO:
+		return
+	var local: Vector3 = s.global_basis.inverse() * push
+	h["move"] = ((h.get("move", Vector3.ZERO) as Vector3) * 0.6 + local * 1.6).limit_length(1.0)
 
 
 ## After flight: the Core carrier's speed limit.
@@ -2584,6 +2614,63 @@ func run_core_fetch_test() -> void:
 	else:
 		print("CORE FETCH TEST FAILED: from %s degrees" % [bad])
 	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+# --- Test: --bots-apart-test: one reactor takes at most one neighbour with it -------
+
+func run_bots_apart_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var b := home_base(0)
+	var sid: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():
+		if not is_base(arena.ships[id]):
+			arena.ships[id].queue_free()
+			arena.ships.erase(id)
+	var ids := []
+	for k in 6:   # packed, as they were when it happened
+		ids.append(arena.spawn_ship_at(0, "Dart", with_jump_drive(DesignLib.get_design("Dart")), b.global_position + Vector3(150 + (k % 3) * 24, 0, (k / 3) * 24), 0.0, sid))
+	var e = arena.ships[arena.spawn_ship_at(1, "Vanguard", DesignLib.get_design("Vanguard"), b.global_position + Vector3(420, 0, 0), 0.0, sid)]
+	var gaps := []
+	for blast in 3:
+		var t0 := clock
+		while clock - t0 < (30.0 if blast == 0 else 15.0):
+			await get_tree().physics_frame
+			for s in [e] + ids.map(func(i): return arena.ships.get(i)):
+				if s != null and s.alive:
+					for i in s.hp.size():
+						s.hp[i] = s.max_hp[i]
+			e.set_meta("coast", true)
+			e.velocity = Vector3.ZERO
+			if clock - t0 > 10.0:
+				gaps.append(_least_gap(ids))
+		var up: Array = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive)
+		var first = arena.ships[up[blast % up.size()]]
+		for i in first.types.size():
+			if Defs.family(first.types[i]) == "reactor":
+				first._hurt(i, 1.0e6, arena)
+		for f in 40:
+			await get_tree().physics_frame
+		var left: int = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive).size()
+		print("bots apart: blast %d: %d of %d ships lost" % [blast + 1, up.size() - left, up.size()])
+		if up.size() - left > 2 or up.size() == left:
+			print("BOTS APART TEST FAILED")
+			get_tree().quit(1)
+			return
+	gaps.sort()
+	print("bots apart: least hull gap in the group: typically %.0f m, at worst %.0f m" % [gaps[gaps.size() / 2], gaps[0]])
+	print("BOTS APART TEST PASSED")
+	get_tree().quit(0)
+
+
+func _least_gap(ids: Array) -> float:
+	var best := INF
+	for x in ids:
+		for y in ids:
+			if x < y and arena.ships.has(x) and arena.ships.has(y) and arena.ships[x].alive and arena.ships[y].alive:
+				best = minf(best, arena.ships[x].global_position.distance_to(arena.ships[y].global_position) - arena.ships[x].radius - arena.ships[y].radius)
+	return best
 
 
 # --- Test: --bots-way-test: bots cross a system whose dust stops a cruise ----------
