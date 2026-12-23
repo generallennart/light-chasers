@@ -3040,24 +3040,7 @@ func _step_strange_clouds(delta: float) -> void:
 func _strange_cloud_fx(at: Vector3, r: float, life: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = r
-	sm.height = r * 2.0
-	mi.mesh = sm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(0.7, 0.53, 1.0, 0.07)
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_fx_root.add_child(mi)
-	mi.global_position = at
-	var tw := mi.create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, life)
-	tw.tween_callback(mi.queue_free)
+	ArtFx.strange_haze(_fx_root, at, r, life, Sfx.STRANGE_TAKE + Sfx.STRANGE_HUSH)
 
 
 ## Salvage chunks still drifting after breaking off (host): keeps

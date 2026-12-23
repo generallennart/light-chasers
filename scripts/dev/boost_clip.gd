@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
+	if _mode() == "strange_look":
+		await _strange_look()
+		return
 	if _mode() == "strange":
 		await _strange_clip()
 		return
@@ -523,6 +526,45 @@ func _ram_clip() -> void:
 
 ## Sound check: a Vanguard loses one part after the other to real shots from
 ## above, the bridge last, which ends it. Heard from its far end, then from outside, 45 m away.
+## The look of it from a fixed camera: --looks-out=DIR --looks-dist=70,300.
+func _strange_look() -> void:
+	var args := {}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks-"):
+			args[a.get_slice("=", 0)] = a.get_slice("=", 1)
+	var out: String = args.get("--looks-out", "/tmp/strange")
+	DirAccess.make_dir_recursive_absolute(out)
+	for ds: String in String(args.get("--looks-dist", "70,300")).split(","):
+		var d := float(ds)
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 1500), 0.0)
+		var cam := Camera3D.new()
+		cam.far = 20000.0
+		cam.fov = 60.0
+		get_tree().root.add_child(cam)
+		var aim := func() -> void:
+			cam.look_at_from_position(Vector3(0, 400, 0) + Vector3(0.75, 0.6, 0.35).normalized() * d, Vector3(0, 400, 0))
+			cam.make_current()
+		RenderingServer.frame_pre_draw.connect(aim)
+		await _frames(240)
+		var hit: Vector3 = _ship.to_global(_ship.cell_pos(0))
+		ShipSystems.strange_erase(arena, _ship, hit, _hooker.ship_id)
+		_ship = _hooker
+		var t0 := Engine.get_physics_frames()
+		for ms: int in [0, 200, 400, 600, 800, 1000, 1100, 1300, 1800, 3000, 5000, 9000]:
+			while Engine.get_physics_frames() - t0 < ms * Engine.physics_ticks_per_second / 1000:
+				await get_tree().physics_frame
+			if not args.has("--looks-quiet"):
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s/strange_%03d_%04d.png" % [out, int(d), ms])
+		arena.strange_clouds.clear()
+		RenderingServer.frame_pre_draw.disconnect(aim)
+		cam.queue_free()
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
 func _strange_clip() -> void:
 	var mark := func(what: String) -> void:
 		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])

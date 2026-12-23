@@ -464,9 +464,10 @@ static func _jitter(r: float) -> Vector3:
 ## When the last ship_death's final blast goes off (seconds after the call).
 static var last_chain_time := 0.0
 
-## A ship a strange warhead reached: no fire, no pieces. It has turned violet
-## (CombatShip._strange_erase); its parts go out one by one from the hit outward
-## in `secs`, faster and faster, and nothing is left. Sound: Sfx.strange_take.
+## A ship a strange warhead reached: no fire, no pieces. Cracks race over the
+## hull from the hit (`at`, in the ship's space); behind them it is dark crystal,
+## and part after part goes out, drawn towards the hit. All gone after `secs`,
+## then nothing moves in the silence. Sound: Sfx.strange_take.
 static func strange_death(parent: Node, ship: Node3D, at: Vector3, secs: float) -> void:
 	if _headless() or parent == null or ship == null:
 		return
@@ -475,34 +476,115 @@ static func strange_death(parent: Node, ship: Node3D, at: Vector3, secs: float) 
 	parent.add_child(snap)
 	snap.global_transform = ship.global_transform
 	var vel: Vector3 = ship.get("velocity") if ship.get("velocity") != null else Vector3.ZERO
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("4a3b78")
-	mat.emission_enabled = true
-	mat.emission = Color("b388ff")
-	mat.emission_energy_multiplier = 1.2
+	var ice := ShaderMaterial.new()
+	ice.shader = preload("res://assets/shaders/strange_take.gdshader")
+	ice.set_shader_parameter("hit", at)
 	var far := 0.1
 	for i in ship.types.size():
-		far = maxf(far, ship.cell_pos(i).distance_to(at))
+		far = maxf(far, ship.cell_pos(i).distance_to(at) + cell)
+	const LINGER := 0.24   # s a part stands as crystal before it goes out
+	var run := secs - LINGER
 	for i in ship.types.size():
-		var m := MeshInstance3D.new()
-		m.mesh = Art.meshes(ship.types[i]).body
-		m.material_override = mat
-		m.position = ship.cell_pos(i)
-		m.basis = Art.facing_basis(Art.part_facing(ship, i)).scaled(Vector3.ONE * cell)
-		snap.add_child(m)
-		var u: float = clampf(ship.cell_pos(i).distance_to(at) / far, 0.0, 1.0)
-		var tw := m.create_tween()
-		tw.tween_interval(0.08 + (secs - 0.25) * (1.0 - pow(1.0 - u, 1.7)))
-		tw.tween_property(m, "scale", Vector3.ONE * cell * 0.001, 0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-		tw.tween_callback(m.queue_free)
+		if ship.ghost[i]:
+			continue
+		var p: Vector3 = ship.cell_pos(i)
+		var real: Node3D = ship._meshes[i]
+		var m := real.duplicate(0) as Node3D   # as it stands, with its damage and paint
+		m.visible = true
+		var holder := Node3D.new()             # shrinks round the part's middle
+		holder.position = p
+		snap.add_child(holder)
+		holder.add_child(m)
+		m.transform = Transform3D(real.transform.basis, real.transform.origin - p)
+		for g: Node in [m] + m.find_children("*", "GeometryInstance3D", true, false):
+			if g is GeometryInstance3D:
+				g.material_overlay = ice
+				g.visibility_range_end = 0.0   # whole at any distance: no far plating stands in for it
+		var goes: float = run * _strange_when(clampf(p.distance_to(at) / far, 0.0, 1.0)) + LINGER * 0.5
+		var tw := holder.create_tween()
+		tw.tween_interval(goes)
+		tw.tween_property(holder, "scale", Vector3.ONE * 0.001, LINGER * 0.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.parallel().tween_property(holder, "position", p.lerp(at, 0.12), LINGER * 0.5).set_ease(Tween.EASE_IN)
+		tw.tween_callback(holder.queue_free)
+	var cracks := snap.create_tween()
+	cracks.tween_method(func(t: float) -> void:
+		ice.set_shader_parameter("to_ship", snap.global_transform.affine_inverse())
+		ice.set_shader_parameter("front", (far + 2.0) * _strange_reach(t / run)), 0.0, secs, secs)
+	_hide_hull(ship)
+	var drift := snap.create_tween()
+	drift.tween_property(snap, "global_position", snap.global_position + vel * (secs + 0.1), secs + 0.1)
+	drift.tween_callback(snap.queue_free)
+
+
+## How far the cracks are after share t of their time (they race, faster and
+## faster), and the other way round: when they reach share u of the way.
+static func _strange_reach(t: float) -> float:
+	return pow(clampf(t, 0.0, 1.0), 1.5)
+
+static func _strange_when(u: float) -> float:
+	return pow(u, 1.0 / 1.5)
+
+
+## What stays where the ship was: a thin haze full of pale crystal dust, as wide
+## as the rule that hurts you (`r`) and for as long (`life`). It comes only
+## after the silence (`wait`).
+static func strange_haze(parent: Node, at: Vector3, r: float, life: float, wait: float) -> void:
+	if _headless() or parent == null:
+		return
+	var root := Node3D.new()
+	root.name = "StrangeHaze"
+	parent.add_child(root)
+	root.global_position = at
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	ball.mesh = sm
+	ball.scale = Vector3.ONE * r
+	var haze := ShaderMaterial.new()
+	haze.shader = preload("res://assets/shaders/strange_haze.gdshader")
+	ball.material_override = haze
+	var dust := MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _shards()[0]
+	mm.instance_count = 500
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(at)
+	for i in mm.instance_count:
+		var d := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized() * r * pow(rng.randf(), 0.42)
+		mm.set_instance_transform(i, Transform3D(Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU), d))
+		mm.set_instance_custom_data(i, Color(rng.randf(), 0, 0))
+	dust.multimesh = mm
+	var fleck := ShaderMaterial.new()
+	fleck.shader = preload("res://assets/shaders/strange_fleck.gdshader")
+	dust.material_override = fleck
+	for n: GeometryInstance3D in [ball, dust]:
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(n)
+	var show := func(a: float) -> void:
+		haze.set_shader_parameter("amount", a * 0.10)
+		fleck.set_shader_parameter("amount", a)
+	show.call(0.0)
+	var tw := root.create_tween()
+	tw.tween_interval(wait)
+	tw.tween_method(show, 0.0, 1.0, 2.5)
+	tw.tween_interval(maxf(life - wait - 2.5 - 6.0, 0.1))
+	tw.tween_method(show, 1.0, 0.0, 6.0)
+	tw.tween_callback(root.queue_free)
+
+
+## The real hull goes when its burning or freezing copy takes over, the plain
+## far plating too (or an unharmed ship stands in its own fire at range).
+static func _hide_hull(ship: Node) -> void:
 	var meshes_node = ship.get("_meshes")
 	if meshes_node is Array:
 		for node in meshes_node:
 			if is_instance_valid(node):
 				node.visible = false
-	var drift := snap.create_tween()
-	drift.tween_property(snap, "global_position", snap.global_position + vel * (secs + 0.3), secs + 0.3)
-	drift.tween_callback(snap.queue_free)
+	if ship.get("_far_hull"):
+		ship._far_hull.visible = false
 
 
 static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
@@ -548,11 +630,7 @@ static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 			mm.material_override = char_material()
 			mm.position = Vector3.ZERO
 			m.add_child(mm)
-	var meshes_node = ship.get("_meshes")
-	if meshes_node is Array:
-		for node in meshes_node:
-			if is_instance_valid(node):
-				node.visible = false
+	_hide_hull(ship)
 	# Chain reaction: parts cook off one after another.
 	var chain_time := clampf(0.25 + stakes * 1.6, 0.25, 4.5)
 	var pops := int(clampf(n * 0.3, 1, 24))
