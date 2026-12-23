@@ -461,8 +461,9 @@ var _ml_q: Array = []
 var _ml_first := 0            # how many at the front of the queue are gate names
 var _ml_frame := Rect2()      # names stay inside the map; no size = anywhere
 var _ml_log: Array = []       # [words, room taken] of this frame, for the guard
-var _ml_rings_at: Array = []  # gate rings of this frame, for the guard
-var map_only: Array = []      # [screen size, system]: only this map (guard)
+var _ml_rings_at: Array = []  # gate rings and the YOU mark of this frame, for the guard
+var _ml_beam_at: Array = []   # beam lines of this frame, for the guard
+var map_only: Array = []      # [screen size, system(, where YOU are)]: only this map (guard)
 
 
 ## Labels wait until every marker of the map is drawn (and known as taken),
@@ -564,6 +565,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_first = 0
 	_ml_log.clear()
 	_ml_rings_at.clear()
+	_ml_beam_at.clear()
 	_you_at = Vector2.INF
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
@@ -720,6 +722,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_ml_gate(p, 11, "> %s" % galaxy.system(to).name, 12, Color("9fd8ff"))
 	if area.size.x <= 0.0 and galaxy.type_known(team, sys_id):
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
+	if map_only.size() > 2:
+		_you_at = to_map.call(map_only[2])
 	if _you_at != Vector2.INF:
 		_you_mark(_you_at, 11.0, true)
 	_ml_flush()
@@ -1112,6 +1116,7 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 				var fr := n / 10.0
 				pts.append(to_map.call(ph.jet_dirs(sys, fr)[k] * R * fr))
 			draw_polyline(pts, Color(SWEEP_COL, 0.95), 3.0)
+			_ml_keep_line(pts)
 			var tip: Vector2 = pts[8]
 			_sweep_head(tip, to_map.call(PhenomenaArt.jet_dir_at(sys, ph.clock() + 6.0, 0.8, k) * R * 0.8))
 			_ml(tip, 8.0, SweepWarn.NAME.jet, 12, Color(SWEEP_COL, 0.95), true)
@@ -1120,6 +1125,7 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 		var at := func(ang: float, fr: float) -> Vector2: return to_map.call(Vector3(cos(ang), 0, sin(ang)) * R * fr)
 		draw_circle(centre, r, Color(SWEEP_COL, 0.06))
 		draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 3.0)
+		_ml_keep_line(PackedVector2Array([centre, at.call(a, 1.0)]))
 		# Where it will be in the next 10 s: the arc ahead of it.
 		var arc := PackedVector2Array()
 		for n in 13:
@@ -1127,6 +1133,16 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 		draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
 		_sweep_head(arc[11], arc[12], 0.0)
 		_ml(at.call(a, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
+
+
+## No name lies across a beam's line (vision 23 Dec).
+func _ml_keep_line(pts: PackedVector2Array) -> void:
+	for i in pts.size() - 1:
+		var n := maxi(1, ceili(pts[i].distance_to(pts[i + 1]) / 6.0))
+		for k in n:
+			var r := Rect2(pts[i].lerp(pts[i + 1], (k + 0.5) / n) - Vector2(3, 3), Vector2(6, 6))
+			_ml_used.append(r)
+			_ml_beam_at.append(r)
 
 
 ## A small arrowhead `off` px beside a point, pointing the way it moves.
@@ -1642,6 +1658,7 @@ func _you_spot(p: Vector2, r: float, tw: float) -> Rect2:
 			break
 	_ml_used.append(best.grow(2.0))
 	_ml_used.append(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
+	_ml_rings_at.append_array([best, _ml_used[-1]])
 	return best
 
 

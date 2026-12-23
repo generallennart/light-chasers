@@ -2646,7 +2646,7 @@ static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Arr
 		if not frame.grow(0.5).encloses(names[i][1]):
 			return "%s leaves the map" % names[i][0]
 		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
-			return "%s lies on a gate" % names[i][0]
+			return "%s lies on a gate, the YOU mark or a beam" % names[i][0]
 		for j in i:
 			if (names[i][1] as Rect2).intersects(names[j][1]):
 				return "%s lies on %s" % [names[i][0], names[j][0]]
@@ -2787,6 +2787,28 @@ func run_galaxy_test() -> void:
 				return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
 		if by_gate:
 			sy.storms.pop_back()
+	# The jet map (vision 23 Dec): beside the hole, no name under the YOU mark
+	# or across a jet, all the way round.
+	var js: Dictionary = galaxy.data.systems[0]
+	var was: String = js.type
+	var jet_bad := ""
+	for ty in ["microquasar", "pulsar"]:
+		js.type = ty
+		for k in 12:
+			gh.map_only = [Vector2(1280, 720), int(js.id), Vector3(cos(TAU * k / 12.0), 0, sin(TAU * k / 12.0)) * GalaxyGen.radius_of(js) * 0.09]
+			gh.queue_redraw()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			if gh._ml_beam_at.is_empty():
+				jet_bad = "no beam drawn"
+			elif jet_bad == "":
+				jet_bad = map_name_faults(gh._ml_log, gh._ml_frame, [], gh._ml_rings_at + gh._ml_beam_at)
+			if jet_bad != "":
+				js.type = was
+				galaxy.known = known0
+				gh.queue_free()
+				return fail.call("%s map, you at %d of 12: %s" % [ty, k, jet_bad])
+	js.type = was
 	galaxy.known = known0
 	remove_child(gh)
 	if map_names < 20:

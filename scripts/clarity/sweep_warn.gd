@@ -210,14 +210,14 @@ static func update(g, ship: Node, force := false) -> void:
 
 ## Words on the arrow: the way out and the one clock.
 static func plate() -> String:
-	var t := "now" if eta < 0.5 else "%d s" % ceili(eta)
 	if kind == "pulsar":
-		return ("ABOVE THE BEAM · %s" if _side > 0.0 else "BELOW THE BEAM · %s") % t
-	return "AWAY FROM THE JET · %s" % t
+		return "ABOVE THE BEAM" if _side > 0.0 else "BELOW THE BEAM"
+	return "AWAY FROM THE JET"
 
 
 ## The where-you-are line ("" = nothing to say).
 static func line() -> String:
 	if active:
-		return "PULSAR BEAM COMING · strips all shields" if kind == "pulsar" else "JET SWEEPING IN · destroys any ship it touches"
+		var t := "now" if eta < 0.5 else "in %d s" % ceili(eta)
+		return ("PULSAR BEAM · here %s · strips all shields" if kind == "pulsar" else "JET · here %s · destroys any ship it touches") % t
 	return SHEATH_LINE if sheath else ""
