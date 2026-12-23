@@ -208,6 +208,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 static var _grid_key := ""
 static var _mask := PackedByteArray()
 static var _grid_i := 0
+static var _rim := PackedInt32Array()   # free by their middle, but a corner lies in a region
 static var _kinds: Array = []
 static var _grid: AStarGrid2D = null
 
@@ -251,6 +252,7 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		_mask.resize(N * N)
 		_mask.fill(0)
 		_grid_i = 0
+		_rim.clear()
 		_grid = null
 		_kinds = kinds_in(sy)
 	if _grid != null:
@@ -263,6 +265,23 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		_grid_i += 1
 		if _grid_i % 16 == 0 and Time.get_ticks_usec() - t0 > ms * 1000.0:
 			return false
+	# Second pass: a free cell beside a blocked one counts as blocked when a
+	# region reaches into it (the way clipped a cloud's rim, seed 20).
+	while _grid_i < N * N * 2:
+		var i := _grid_i - N * N
+		var c := Vector2i(i % N, i / N)
+		if _mask[i] == 0 and _beside_blocked(c):
+			var mid := _at_cell(sy, c)
+			var h := _cell(sy) * 0.4
+			for o: Vector3 in [Vector3(h, 0, h), Vector3(-h, 0, h), Vector3(h, 0, -h), Vector3(-h, 0, -h)]:
+				if _in_any(g, sid, sy, mid + o, t):
+					_rim.append(i)
+					break
+		_grid_i += 1
+		if _grid_i % 16 == 0 and Time.get_ticks_usec() - t0 > ms * 1000.0:
+			return false
+	for i in _rim:
+		_mask[i] = 1
 	var R := GalaxyGen.radius_of(sy)
 	# Clear of the star, a hole or a pair of them, and of their heat.
 	var lo := maxf(GalaxyGen.inner_orbit(sy) * 0.6, GalaxyGen.star_reach(sy) * 1.3)
@@ -295,6 +314,15 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 						_mask[z * N + x] = 2
 						break
 	return true
+
+
+static func _beside_blocked(c: Vector2i) -> bool:
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			var q := c + Vector2i(dx, dz)
+			if q.x >= 0 and q.y >= 0 and q.x < N and q.y < N and _mask[q.y * N + q.x] == 1:
+				return true
+	return false
 
 
 ## Local points a .. b round the regions, straight stretches pulled tight.
