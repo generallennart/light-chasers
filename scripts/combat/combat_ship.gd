@@ -351,6 +351,8 @@ func cell_return() -> bool:
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
+	if FieldPost.is_post(self):
+		return FieldPost.NAME
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -361,7 +363,7 @@ var name_no := 0
 
 
 func _no_text() -> String:
-	if name_no > 1:
+	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:

@@ -17,7 +17,6 @@ const LOAD_RANGE_NOTE := "Dock at your shipyard first"
 var econ: Node
 var arena: Node
 var kits := {}                     # base ship id -> kits waiting there
-var _made := {}                    # team -> how many it ever unfolded (their numbers)
 
 
 func _init(the_econ: Node) -> void:
@@ -29,23 +28,30 @@ func _init(the_econ: Node) -> void:
 
 ## The circles a post may not stand in: [world centre, radius, what].
 func forbidden(team: int, sys: int) -> Array:
-	var g = arena.galaxy
+	var stations: Array = econ.merchants.stations.map(func(st): return [st.pos, st.sys]) if econ.merchants else []
+	var out := circles(arena, stations, team, sys)
+	for z in arena.galaxy.hazard_volumes(sys):
+		out.append([z[0], float(z[1]) + FROM_BODY, z[2]])
+	return out
+
+
+## Those round gates, stations and bases, on any peer. sees(ship): the bases
+## that count (the map draws only enemy bases it shows).
+static func circles(the_arena: Node, stations: Array, team: int, sys: int, sees := func(_b): return true) -> Array:
+	var g = the_arena.galaxy
 	var out := []
 	for to in g.system(sys).links:
 		out.append([g.jump_point(sys, int(to)), FROM_GATE, "a gate"])
-	if econ.merchants:
-		for st in econ.merchants.stations:
-			if int(st.sys) == sys:
-				out.append([st.pos, FROM_GATE, "a trade station"])
-	for id in arena.ships:
-		var b = arena.ships[id]
+	for st in stations:
+		if int(st[1]) == sys:
+			out.append([st[0], FROM_GATE, "a trade station"])
+	for id in the_arena.ships:
+		var b = the_arena.ships[id]
 		if b.alive and Outpost.is_base(b) and g.ship_system(b) == sys:
 			if b.team == team:
 				out.append([b.global_position, FROM_OWN, "your own base"])
-			else:
+			elif sees.call(b):
 				out.append([b.global_position, FROM_ENEMY, "an enemy base" if b.team < 8 else "a pirate nest"])
-	for z in g.hazard_volumes(sys):
-		out.append([z[0], float(z[1]) + FROM_BODY, z[2]])
 	return out
 
 
@@ -127,7 +133,6 @@ func unfold(s: Node) -> Node:
 ## A new post as an empty frame: its dock and reactor stand at once.
 func raise(team: int, at: Vector3, yaw: float, sys: int) -> Node:
 	var d := FieldPost.design(false)
-	_made[team] = _made.get(team, 0) + 1
 	var id: int = arena.spawn_design(team, FieldPost.NAME, at, yaw, 0, d, sys)
 	var p = arena.ships[id]
 	p.set_meta("haul_time", Outpost.STAFF_HAUL_TIME)
@@ -136,7 +141,7 @@ func raise(team: int, at: Vector3, yaw: float, sys: int) -> Node:
 	var costs := {}
 	for i in parts:
 		costs[i] = EconDefs.value_of(EconDefs.part_cost(d.cells[i][0]))
-	p.set_meta("post", {"todo": parts, "costs": costs, "work": 0.0, "own": [], "carrier": 0, "stopped": false, "no": _made[team], "kit": true})
+	p.set_meta("post", {"todo": parts, "costs": costs, "work": 0.0, "own": [], "carrier": 0, "stopped": false, "kit": true})
 	for t in ["dock", "reactor"]:
 		var first: int = p.types.find(t)
 		_build(p, first)
@@ -199,7 +204,7 @@ func _step_post(p: Node, j: Dictionary, delta: float) -> void:
 	j.work = 0.0
 	if j.kit:
 		j.kit = false
-		econ._tell_team(p.team, "FIELD POST %d stands in %s" % [j.no, arena.galaxy.system(arena.galaxy.ship_system(p)).name])
+		econ._tell_team(p.team, "%s stands in %s" % [p.mark_name().to_upper(), arena.galaxy.system(arena.galaxy.ship_system(p)).name])
 		arena.log_event("post_ready", {"team": p.team})
 
 
@@ -272,12 +277,45 @@ static func receive(ships: Dictionary, snap: Dictionary) -> void:
 		if p == null or not is_instance_valid(p) or not p.design.has("places"):
 			continue
 		var own: Array = snap.posts[id].own
-		if p.get_meta("post_seen", null) != own:
+		if not p.has_meta("post_seen") or p.get_meta("post_seen") != own:
 			p.set_meta("post_seen", own.duplicate())
 			p.set_meta("post_own", own.duplicate())
 			for i in p._mats.size():
 				if p.design.places[i] != "":
 					p._paint(i)
+
+
+## What the helm of each ship is told about kits: ship id -> [state, words].
+## States: load, no_load, unfold, no (why not), work, stopped.
+func helm_lines() -> Dictionary:
+	var out := {}
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s.team >= 8 or Outpost.is_base(s):
+			continue
+		if carries(s):
+			var why := unfold_refusal(s)
+			out[id] = ["unfold", "UNFOLD the FIELD POST here (%d s)" % int(FieldPost.UNFOLD_TIME)] if why == "" else ["no", "FIELD POST: " + why]
+			continue
+		var b: Node = econ.docked_base(s) if not kits.is_empty() else null
+		if b != null and int(kits.get(b.ship_id, 0)) > 0:
+			var why := load_refusal(s)
+			out[id] = ["load", "LOAD the FIELD POST KIT"] if why == "" else ["no_load", "FIELD POST KIT waits here: it needs one empty storage room"]
+	for id in arena.ships:
+		var p = arena.ships[id]
+		if p.alive and p.has_meta("post") and p.get_meta("post").kit and not out.has(p.get_meta("post").carrier):
+			var j: Dictionary = p.get_meta("post")
+			out[j.carrier] = ["stopped", "UNFOLDING STOPPED: come back within %d m of the post" % int(FieldPost.UNFOLD_RANGE)] if j.stopped \
+				else ["work", "UNFOLDING %d %%   stay within %d m" % [int(_done(j) * 100.0), int(FieldPost.UNFOLD_RANGE)]]
+	return out
+
+
+## Share of the kit that stands.
+static func _done(j: Dictionary) -> float:
+	var left := 0.0
+	for i in j.todo:
+		left += j.costs[i]
+	return 1.0 - (left - j.work) / maxf(_total(j.costs), 1.0)
 
 
 func snapshot() -> Dictionary:
@@ -286,9 +324,5 @@ func snapshot() -> Dictionary:
 		var p = arena.ships[id]
 		if p.alive and p.has_meta("post"):
 			var j: Dictionary = p.get_meta("post")
-			var left := 0.0
-			for i in j.todo:
-				left += j.costs[i]
-			out[id] = {"no": j.no, "kit": j.kit, "stopped": j.stopped, "own": used(p), "left": left - j.work, "parts": j.todo.size(),
-				"done": 1.0 - (left - j.work) / maxf(_total(j.costs), 1.0) if j.kit else 1.0}
+			out[id] = {"kit": j.kit, "stopped": j.stopped, "own": used(p), "parts": j.todo.size(), "done": _done(j) if j.kit else 1.0}
 	return out

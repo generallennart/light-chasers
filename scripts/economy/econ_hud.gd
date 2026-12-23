@@ -10,10 +10,14 @@ var _clock := 0.0                  # game time: a notice lasts as long in a reco
 var _panel: PanelContainer
 var _list: VBoxContainer
 var _panel_clock := 0.0
+var _kit_held := 0.0
+var _post: Control                 # post_panel.gd
 var _yard: Control                 # shipyard_panel.gd
 
 const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
+const TODO := Color("fffbe8")      # a thing to do (HUD's rule: pale; a state is white)
+const KIT_HOLD := 1.0              # s
 const WARN := Color("ffb000")      # amber: never relies on red vs green
 
 
@@ -33,6 +37,10 @@ func _ready() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_yard)
+	_post = load("res://scripts/economy/post_panel.gd").new()
+	_post.hud = self
+	_post.visible = false
+	layer.add_child(_post)
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
@@ -52,6 +60,8 @@ func _ready() -> void:
 			FabShots.strange(econ(), a.trim_prefix("--fab-strange="))
 		if a.begins_with("--fab-fight="):
 			FabShots.fight(econ(), a.trim_prefix("--fab-fight="))
+		if a.begins_with("--post-shots="):
+			_post_shots(a.trim_prefix("--post-shots="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
 
@@ -206,6 +216,68 @@ func _yard_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
+## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
+func _post_shots(prefix: String) -> void:
+	var snap := func(what: String, wait := 1.2):
+		await get_tree().create_timer(wait).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
+		print("post shot: ", what, "  ", _kit_line())
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var arena: Node = e.arena
+	var posts: FieldPosts = e.posts
+	var g = arena.galaxy
+	var me := _me()
+	var home: Node = e.yard_of(int(me.team))
+	var s: Node = arena.ships[me.ship]
+	e.set_materials(home, {"ferrite": 900.0, "volatiles": 500.0})
+	_yard.open()
+	_yard.category = _yard.BASE_KIT
+	_yard._user_picked = true
+	await snap.call("1yard")
+	_yard.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	e.clear_materials(s)
+	posts.kits[home.ship_id] = 1
+	g.place(s, g.ship_system(home), home.global_position + home.global_basis.x * (home.radius + 30.0))
+	await snap.call("2load")
+	print(posts.load_kit(s))
+	var sys: int = g.ship_system(s)
+	g.place(s, sys, g.jump_point(sys, int(g.system(sys).links[0])) + Vector3(1900, 0, 0))
+	await snap.call("3why_not")
+	arena.match_rules._hud.map_mode = 1
+	await snap.call("4map")
+	arena.match_rules._hud.map_mode = 0
+	for k in 400:
+		var at: Vector3 = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (2000.0 + 150.0 * k)
+		if posts.refusal(s.team, at, sys) == "":
+			g.place(s, sys, at)
+			break
+	s.velocity = Vector3.ZERO
+	await snap.call("5unfold")
+	var p := posts.unfold(s)
+	if p == null:
+		print("post shot: ", posts.unfold_refusal(s))
+	for k in 250:
+		posts.step(0.1)
+	await snap.call("6unfolding", 2.0)
+	posts.finish(p)
+	await snap.call("7stands", 1.5)
+	g.place(s, sys, p.global_position + p.global_basis.x * (p.radius + 30.0))
+	await get_tree().create_timer(1.0).timeout
+	_post.open()
+	await snap.call("8plate")
+	for what in ["guns", "shield", "refinery"]:
+		posts.buy(p, what)
+	posts.finish(p)
+	posts.buy(p, "medbay")
+	await snap.call("9plate_grown")
+	_post.visible = false
+	g.place(s, sys, p.global_position + p.global_basis.x * 160.0 + p.global_basis.z * 60.0)
+	await snap.call("10grown", 2.0)
+	get_tree().quit(0)
+
+
 ## Dev: the yard with the base's market (--passive-money) in the states of
 ## BUY THE REST, and the store plate on foot in the base: PREFIX_rest.png ...
 func _home_shots(prefix: String) -> void:
@@ -263,16 +335,19 @@ func notice(text: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible)):
-			var open: bool = not (_panel.visible or _yard.visible) and event.keycode == KEY_Y
+		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible or _post.visible)):
+			var open: bool = not (_panel.visible or _yard.visible or _post.visible) and event.keycode == KEY_Y
 			_panel.visible = false
 			_yard.visible = false
+			_post.visible = false
 			if open:
 				var me := _me()
 				var s = econ().arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 				if not _docked_station(s).is_empty():
 					_panel.visible = true   # trade at a merchant
 					_refresh_panel()
+				elif _post.post() != null:
+					_post.open()
 				else:
 					_yard.open()
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -282,17 +357,61 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_N and _me().get("seat", "") == "helm":
 			econ().toggle_mining.rpc_id(1, _me().ship)
 			get_viewport().set_input_as_handled()
+		elif event.physical_keycode == Keybinds.key("kit") and _kit_line()[0] == "load":
+			econ().post_action.rpc_id(1, "load")
+			get_viewport().set_input_as_handled()
+
+
+## What the helm is told about a base kit: [state, words], ["", ""] = nothing.
+func _kit_line() -> Array:
+	var me := _me()
+	if me.get("seat", "") != "helm":
+		return ["", ""]
+	return view.snap.get("kit_lines", {}).get(me.get("ship", 0), ["", ""])
+
+
+## Unfolding is for good: the key is held.
+func _step_kit(delta: float) -> void:
+	var held: bool = _kit_line()[0] == "unfold" and not _yard.visible and not _post.visible \
+			and DisplayServer.get_name() != "headless" and Input.is_physical_key_pressed(Keybinds.key("kit"))
+	if not held:
+		_kit_held = 0.0
+	elif _kit_held < KIT_HOLD:
+		_kit_held += delta
+		if _kit_held >= KIT_HOLD:
+			econ().post_action.rpc_id(1, "unfold")
+
+
+## The kit's line, where the guidance line stands: key cap, words, and the
+## hold filling it from the left.
+func _draw_kit_line(line: Array) -> void:
+	var todo: bool = line[0] in ["load", "unfold"]
+	var words: String = ("hold:  " if line[0] == "unfold" else "") + line[1]
+	var cap := Keybinds.label("kit")
+	var cw := _font.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14.0 if todo else 0.0
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + cw + (8.0 if todo else 0.0)
+	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
+	var box := Rect2(at.x - 10, at.y - 19, w + 20, 28)
+	draw_rect(box, Color(0.03, 0.04, 0.07, 0.8))
+	if _kit_held > 0.0:
+		draw_rect(Rect2(box.position, Vector2(box.size.x * minf(_kit_held / KIT_HOLD, 1.0), box.size.y)), Color(TODO, 0.3))
+	if todo:
+		var c := Rect2(at.x, at.y - 16, cw, 22)
+		draw_rect(c, TODO, false, 1.5)
+		_text(Vector2(c.position.x + 7, at.y), cap, TODO, 15)
+	_text(Vector2(at.x + (cw + 8.0 if todo else 0.0), at.y), words, WARN if line[0] == "stopped" else TODO if todo else Color.WHITE, 16)
 
 
 func _process(delta: float) -> void:
 	_clock += delta
 	queue_redraw()
+	_step_kit(delta)
 	if Clarity.map_open:   # nothing lies across an open map: its news waits
 		for n in _notices:
 			n[1] += delta
 	# Big panels over the view (shipyard, trade): the HUD keeps its header clear.
 	var modal := Rect2()
-	for c in [_yard, _panel]:
+	for c in [_yard, _panel, _post]:
 		if c != null and c.is_visible_in_tree():
 			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
 	Clarity.modal_rect = modal
@@ -501,7 +620,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 		else:
 			step = "Guard your farmers, or raid: find the enemy Outpost (M: map) and break its vault"
 	var vs := get_viewport_rect().size
-	if step != "":
+	if step != "" and _kit_line()[0] == "":
 		var w := _font.get_string_size(step, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 		var at := Vector2(vs.x * 0.5 - w * 0.5, 70)
 		draw_rect(Rect2(at.x - 10, at.y - 18, w + 20, 26), Color(0.03, 0.04, 0.07, 0.6))
@@ -756,7 +875,7 @@ func _draw() -> void:
 	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed or at_home
 	# The yard has its own store line and print queue: this block would only
 	# show half cut behind it (vision 2026-12-23).
-	if _yard.visible:
+	if _yard.visible or _post.visible:
 		Clarity.top_reserved = 0.0
 		_draw_notices()
 		return
@@ -848,6 +967,9 @@ func _draw() -> void:
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit
 	# on the map titles): only the tutorial's free play gets this line.
+	var kit := _kit_line()
+	if kit[0] != "" and not map_open:
+		_draw_kit_line(kit)
 	var tut = econ().arena.get("tutorial")
 	if bool(Net.settings.get("tutorial", false)) and (tut == null or tut.free_play) and not map_open:
 		_draw_guidance(snap, me, sid, mine_e, is_docked)

@@ -7,6 +7,7 @@ class_name FarmBot
 const HOVER := 28.0       # metres from the rock's surface
 const FULL := 0.95
 const TRIP := 1200.0      # metres a farmer flies happily for a rock
+const CRUISE_MIN := 250.0 # metres left worth a cruise
 const WRECK_MIN_RATE := 0.6   # salvage share worth stopping for (own 0.95, derelict 0.6, enemy 0.35)
 
 
@@ -188,4 +189,8 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			move.y = side.y
 			move.z = minf(move.z, 0.0) * 0.7
 			break
-	return {"move": move, "turn": turn}
+	# Long legs: cruise like a player holding the key, and let go early enough
+	# to coast in (a cruise runs out over 1.25 s of its speed). A laden miner
+	# makes 7 m/s without it, so the last kilometre is cruised too.
+	var cruise: bool = dist - stop > maxf(CRUISE_MIN, speed * 1.6) and local.z < -0.9
+	return {"move": move, "turn": turn, "cruise": cruise}

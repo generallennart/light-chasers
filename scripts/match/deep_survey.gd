@@ -88,7 +88,8 @@ func scrip(t: int) -> float:
 func rule(by: int, on: int) -> String:
 	if by == on or on >= rules.teams or rules.out.has(on) or rules.out.has(by):
 		return ""
-	if rules.home_base(on) == null:
+	var home: Node = rules.home_base(on)
+	if home == null or not home.types.has("vault"):   # a field post is no Outpost
 		return "A"
 	var n := 0
 	for id in arena.ships:

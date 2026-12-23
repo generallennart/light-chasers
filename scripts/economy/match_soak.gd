@@ -69,6 +69,7 @@ func _ready() -> void:
 ## far field of the home system: what a post there is worth (--soak-posts=1)
 ## against flying home.
 var _far := 0
+var _next_far := 0.0
 
 func _send_miners(at: Vector3, sys: int) -> void:
 	econ.team_bots_on = false
@@ -77,8 +78,12 @@ func _send_miners(at: Vector3, sys: int) -> void:
 		arena.ships[id].set_meta("farm_at", at)
 
 
-## --soak-posts=N: team 0 owns N field posts with a refinery from the start,
-## each beside the richest ore field of its home system that may hold one.
+const POST_AT := 300.0
+var _post_field := Vector3.INF
+
+## --soak-posts=N: team 0 owns N field posts with a refinery, each beside the
+## richest ore field of its home system that may hold one. With --soak-far from
+## the start and free; else it pays for them at minute 5 and its miners work there.
 func _give_posts(n: int) -> void:
 	var g = arena.galaxy
 	var sys: int = g.home_system(0)
@@ -102,6 +107,9 @@ func _give_posts(n: int) -> void:
 			econ.posts.finish(p)
 			econ.posts.buy(p, "refinery")
 			econ.posts.finish(p)
+			if _far == 0:
+				_post_field = at
+				econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE + FieldPost.price("refinery")))
 			print("[soak] POST at a field worth %d, %d m from home" % [int(worth[at]), int(at.distance_to(econ.team_bases(0)[0].global_position))])
 
 
@@ -150,10 +158,24 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_fc:
 		_next_fc = t + 1.0
 		_scan_fights(t)
-	if (_posts > 0 or _far > 0) and t > 2.0:
+	if _far == 0 and not _post_field.is_finite() and _posts > 0 and t < POST_AT:
+		pass   # a real match: the team buys its post when it can spare the money
+	elif (_posts > 0 or _far > 0) and t > 2.0:
 		_give_posts(_posts)
 		_posts = 0
 		_far = 0
+	if t >= _next_far and "--soak-debug" in OS.get_cmdline_user_args():
+		_next_far = t + 10.0
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.has_meta("farm_at"):
+				var home: Vector3 = econ.team_bases(0)[0].global_position
+				print("[far] t%d #%d %s home %d field %d speed %d cruise %d hold %d hp %.2f top %.0f charge %s" % [int(t), id, s.get_meta("farm_state", "?"), int(s.global_position.distance_to(home)), int(s.global_position.distance_to(s.get_meta("farm_at"))), int(s.velocity.length()), int(s.cruise_state), int(econ.used(id)), s.health_fraction(), s.own_top, str(s._thruster_list().map(func(e): return snappedf(Supply.fill(s, e[0]), 0.01)))])
+	if _post_field.is_finite():
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == 0 and FarmBot.wants(s, econ) and not s.has_meta("farm_at"):
+				s.set_meta("farm_at", _post_field)
 	if _people > 0 and t >= _next_crew:
 		_next_crew = t + 2.0
 		_seat_people()

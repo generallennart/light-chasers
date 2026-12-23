@@ -790,7 +790,10 @@ func _post_checks() -> void:
 	Storage.current.put(s, "ferrite", 99999.0)
 	var full: String = posts.load_refusal(s)
 	econ.clear_materials(s)
+	var offered: Array = posts.helm_lines().get(s.ship_id, ["", ""])
 	_check(full.contains("empty storage room") and posts.load_kit(s) == "" and posts.carries(s) and posts.kits[home.ship_id] == 0 and posts.load_refusal(s) != "", "a docked ship loads it into one empty storage room")
+	var said: Array = posts.helm_lines().get(s.ship_id, ["", ""])
+	_check(offered[0] == "load" and said[0] == "no", "the helm is offered the kit, then told why it may not unfold here (%s)" % said[1])
 	var near: String = posts.unfold_refusal(s)
 	var gate: Vector3 = g.jump_point(sys, int(g.system(sys).links[0]))
 	var no_gate: String = posts.refusal(0, gate + Vector3(0, 1900, 0), sys)
@@ -820,7 +823,8 @@ func _post_checks() -> void:
 	g.place(s, sys, at + Vector3(0, 3000, 0))
 	for k in 100:
 		posts.step(0.1)
-	var held: bool = absf(posts.snapshot()[p.ship_id].done - half) < 0.01 and posts.snapshot()[p.ship_id].stopped
+	var told: Array = posts.helm_lines().get(s.ship_id, ["", ""])
+	var held: bool = told[0] == "stopped" and absf(posts.snapshot()[p.ship_id].done - half) < 0.01 and posts.snapshot()[p.ship_id].stopped
 	g.place(s, sys, at)
 	for k in 320:
 		posts.step(0.1)
@@ -862,10 +866,11 @@ func _post_checks() -> void:
 			arena.ships[id].alive = false
 	rules._step_reveals()
 	var shown: Array = rules.reveal_pos.get(0, [])
+	var survey: String = rules.survey.rule(1, 0) if rules.survey != null else "A"
 	for id in gone:
 		arena.ships[id].alive = true
 	rules._step_reveals()
-	_check(shown.size() == 1 and shown[0][0] == p.ship_id and not rules.reveal_pos.has(0), "a team left with nothing but a post is on every map")
+	_check(shown.size() == 1 and shown[0][0] == p.ship_id and not rules.reveal_pos.has(0) and survey == "A", "a team left with nothing but a post is on every map and can be surveyed")
 	# The carrier dies: the kit floats.
 	Storage.current.put(s, FieldPost.KIT, 1.0)
 	var before: Array = econ.drift.items.keys()

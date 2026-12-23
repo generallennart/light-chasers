@@ -830,6 +830,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				_ml(sp2, 10.0, "SHADE", 12, ClearWay.COL)
 		else:
 			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
+	_draw_post_rings(sys_id, team, to_map, scale, frame)
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
@@ -1002,6 +1003,24 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 			line += "   scout other systems for richer fields"
 		return line
 	return ""
+
+
+## While you carry a field post kit: dashed rings where it may not unfold.
+func _draw_post_rings(sys_id: int, team: int, to_map: Callable, scale: float, frame: Rect2) -> void:
+	var me := _my_ship()
+	var snap: Dictionary = arena.economy.view.snap if arena.get("economy") != null and arena.economy.get("view") != null else {}
+	if me == null or not snap.get("kit_lines", {}).get(me.ship_id, [""])[0] in ["no", "unfold"]:
+		return
+	var contacts: Array = galaxy.contacts.get(team, [])
+	var stations: Array = snap.get("merchants", {}).get("stations", []).map(func(st): return [st[1], st[6]]) if galaxy.is_known(team, sys_id) else []
+	var col := Color(1, 1, 1, 0.75)
+	for c in FieldPosts.circles(arena, stations, team, sys_id, func(b): return b.ship_id in contacts):
+		var p: Vector2 = to_map.call(galaxy.local_of(c[0]))
+		var r: float = maxf(c[1] * scale, 11.0)
+		draw_circle(p, r, Color(1, 1, 1, 0.06))
+		for k in 16:
+			draw_arc(p, r, TAU * k / 16.0, TAU * (k + 0.55) / 16.0, 4, col, 1.5, true)
+	_text_l(Vector2(frame.position.x + 10.0, frame.position.y + 44.0), "DASHED RINGS: no field post in there", 12, col)
 
 
 func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> void:
