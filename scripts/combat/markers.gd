@@ -107,7 +107,7 @@ func _draw() -> void:
 				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
 			label = "YOUR SHIP %d m" % roundi(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
-			label = "TARGET  %s  %d m" % [s.display_name(), roundi(shown)]
+			label = "%s  %s  %d m" % [Clarity.target_word(s), s.display_name(), roundi(shown)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
