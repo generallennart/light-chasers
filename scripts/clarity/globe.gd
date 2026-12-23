@@ -300,6 +300,44 @@ func sensed() -> Array:
 	return out
 
 
+## Wrecks our sensors see (vision 23 Dec: near a wreck the globe is where you
+## look). In a galaxy the team's shared list, else the globe's own range.
+func wrecks() -> Array:
+	var gal = arena.get("galaxy")
+	if gal != null:
+		return gal.wrecks_seen.get(_mine.team, []).map(func(id: int): return arena.ships.get(id)).filter(func(w): return Hulk.is_wreck(w) and w != _mine and Clarity.here(w))
+	return arena.ships.values().filter(func(w): return Hulk.is_wreck(w) and w != _mine and Clarity.in_sight(_mine, w) and w.global_position.distance_to(_mine.global_position) <= SENSOR_RANGE)
+
+
+const HEX_R := 0.085
+var _hex: ArrayMesh
+var _map_hud: GDScript = load("res://scripts/galaxy/galaxy_hud.gd")   # loaded late: it leans on the match, which leans on this
+
+## The map's two half outlines, turned to the viewer: a dark line, a grey one on it.
+func _hex_mesh() -> ArrayMesh:
+	if _hex != null:
+		return _hex
+	_hex = ArrayMesh.new()
+	for ink in [[Color(0, 0, 0), 0.052, 11], [Hulk.MARK_COL.lightened(0.2), 0.024, 12]]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for half: PackedVector2Array in _map_hud.wreck_halves(Vector2.ZERO, 8.0):
+			for poly in Geometry2D.offset_polyline(half, ink[1] * 0.5 * 8.0 / HEX_R, Geometry2D.JOIN_MITER, Geometry2D.END_BUTT):
+				for i in Geometry2D.triangulate_polygon(poly):
+					st.add_vertex(Vector3(poly[i].x, -poly[i].y, 0.0) * HEX_R / 8.0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = ink[0]
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.no_depth_test = true
+		m.render_priority = ink[2]
+		st.set_material(m)
+		st.commit(_hex)
+	return _hex
+
+
 ## Tangled space: sensors pick up every ship in the same tangle (G: easy
 ## to spot, but shown 0-8 times).
 func _tangle_seen(s: Node) -> bool:
@@ -398,6 +436,7 @@ func _update_scene() -> void:
 		var sz: float = 0.06 + clampf(s.radius, 3.0, 40.0) * 0.002
 		var body: MeshInstance3D = c.body
 		body.mesh = _ball if friend else _oct
+		body.material_override = c.mat   # a rebuilt wreck is a ship again
 		body.scale = Vector3.ONE * sz
 		body.rotation.y = 0.0 if friend else t * 1.2
 		var mat: StandardMaterial3D = c.mat
@@ -413,27 +452,7 @@ func _update_scene() -> void:
 			# Always a full circle facing you (a flat ring seen edge-on vanishes).
 			var to_cam: Vector3 = (_cam.global_position - node.global_position).normalized()
 			ring.global_basis = _up_to(to_cam).scaled(Vector3.ONE * (sz * 2.4))
-		# Stem to the plane: solid above, dotted below; pad where it meets.
-		var stem: MeshInstance3D = c.stem
-		var pad: MeshInstance3D = c.pad
-		var h := p.y
-		var show_stem: bool = not rim and absf(h) > 0.02
-		pad.visible = show_stem
-		stem.visible = show_stem and h > 0.0
-		if show_stem:
-			pad.position = Vector3(0, -h, 0)
-			(pad.material_override as StandardMaterial3D).albedo_color = col
-			stem.scale = Vector3(1, absf(h), 1)
-			stem.position = Vector3(0, -h / 2.0, 0)
-			(stem.material_override as StandardMaterial3D).albedo_color = col
-			if h < 0.0:
-				var n := int(absf(h) / 0.045)
-				for k in n:
-					if nb >= BEADS:
-						break
-					mm.set_instance_transform(nb, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.7), p + Vector3(0, 0.045 * (k + 1), 0)))
-					mm.set_instance_color(nb, col)
-					nb += 1
+		nb = _stem(c, p, rim, col, nb)
 		# Label: card number, ! for ships shooting at you, details when big.
 		var lab: Label3D = c.label
 		var n_card := cards.find(s)
@@ -451,6 +470,30 @@ func _update_scene() -> void:
 		node.visible = true
 		var sp := _cam.unproject_position(node.global_position)
 		_hits.append([sp, maxf(16.0, sz * 260.0 * (diameter() / 300.0)), s])
+	# Wrecks: the system map's broken grey hexagon and the same words.
+	for w in wrecks():
+		seen[w.ship_id] = true
+		var cw: Dictionary = _contact(w)
+		var relw: Vector3 = w.global_position - _mine.global_position
+		var pw := _place(relw)
+		cw.node.position = pw
+		cw.node.visible = true
+		var hex: MeshInstance3D = cw.body
+		hex.mesh = _hex_mesh()
+		hex.material_override = null
+		hex.scale = Vector3.ONE
+		hex.rotation = Vector3.ZERO
+		var ringw: MeshInstance3D = cw.ring
+		ringw.visible = w == locked
+		if ringw.visible:
+			ringw.global_basis = _up_to((_cam.global_position - cw.node.global_position).normalized()).scaled(Vector3.ONE * HEX_R * 1.7)
+		nb = _stem(cw, pw, relw.length() > RANGE, Hulk.MARK_COL, nb)
+		var labw: Label3D = cw.label
+		labw.text = _map_hud.wreck_words(w) + ("  %d m" % roundi(relw.length()) if big else "") + ("  LOCK" if w == locked else "")
+		labw.position = Vector3.ZERO
+		labw.modulate = Hulk.MARK_COL.lightened(0.35)
+		labw.font_size = 34 if big else 40
+		_hits.append([_cam.unproject_position(cw.node.global_position), 16.0, w])
 	# Labels of ships that sit close together on screen stack downward.
 	var placed: Array = []
 	for h in _hits:
@@ -507,6 +550,32 @@ func _update_scene() -> void:
 	for k in range(nc, _cones.size()):
 		(_cones[k] as Node3D).visible = false
 	mm.visible_instance_count = nb
+
+
+## Stem to the plane: solid above, dotted below; pad where it meets.
+## Returns how many beads are used.
+func _stem(c: Dictionary, p: Vector3, rim: bool, col: Color, nb: int) -> int:
+	var stem: MeshInstance3D = c.stem
+	var pad: MeshInstance3D = c.pad
+	var h := p.y
+	var show_stem: bool = not rim and absf(h) > 0.02
+	pad.visible = show_stem
+	stem.visible = show_stem and h > 0.0
+	if not show_stem:
+		return nb
+	pad.position = Vector3(0, -h, 0)
+	(pad.material_override as StandardMaterial3D).albedo_color = col
+	stem.scale = Vector3(1, absf(h), 1)
+	stem.position = Vector3(0, -h / 2.0, 0)
+	(stem.material_override as StandardMaterial3D).albedo_color = col
+	if h < 0.0:
+		for k in int(absf(h) / 0.045):
+			if nb >= BEADS:
+				break
+			_beads.multimesh.set_instance_transform(nb, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.7), p + Vector3(0, 0.045 * (k + 1), 0)))
+			_beads.multimesh.set_instance_color(nb, col)
+			nb += 1
+	return nb
 
 
 ## Basis whose +Y points along dir.
