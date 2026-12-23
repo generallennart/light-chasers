@@ -61,6 +61,9 @@ jobs:
             grep -q "AUTOPLAY PASS" /tmp/d$n.log
           done
 
+      - name: Event sounds (heard on small speakers; bad news darker than good)
+        run: python3 tools/cue_check.py
+
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 
