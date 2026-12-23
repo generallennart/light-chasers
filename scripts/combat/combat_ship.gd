@@ -2425,6 +2425,14 @@ func _blast(i: int, radius_cells: float, damage: float, arena: Node) -> void:
 				_hurt(j, damage * (1.0 - d / (radius_cells + 0.5)), arena)
 
 
+## The living enemy this ship is locked on, or null.
+func enemy_target() -> Node:
+	if arena_node == null or target_id == 0:
+		return null
+	var t = arena_node.ships.get(target_id)
+	return t if t != null and is_instance_valid(t) and t.alive and t.team != team else null
+
+
 func _check_destroyed(arena: Node) -> void:
 	if not alive:
 		return

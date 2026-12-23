@@ -230,7 +230,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, not Outpost.holds_fire(ship, seat, target) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
+	return {"aim": aim, "volley": _volley(ship, seat, dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns

@@ -34,16 +34,12 @@ const SYSTEMS_HP := 2.8
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser_m", "C": "laser_m", "D": "pd", "B": "clone", "M": "medbay",
+	"L": "laser_m", "C": "laser_heavy", "D": "pd", "B": "clone", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
-## The two roof guns: seat and side ("Cf", "Cb"). Their own seats, because the
-## staff keep them for big ships (holds_fire).
+## The two roof guns ("Cf", "Cb"): seat and side. Their own seats, because
+## they fire at other ships than the side guns do (Defs "tracks").
 const GUN_SIDES := {"f": ["gun3", "front"], "b": ["gun4", "back"]}
-## Roof guns open up on frigates and bigger only (vision 23 Dec: a frigate
-## leaves a raid clearly hurt, a lone corvette can stay for minutes; both
-## have the same 200 shield, so equal fire cannot do both).
-const ROOF_TARGET := ["Frigate", "Juggernaut", "Behemoth"]
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -62,14 +58,14 @@ const LAYERS := {
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
-		". . . . . Cf. . . . . . . . ",
+		". . . . Cf. . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . G G . . . . G G . G G . ",
 		". . . . . . Sf. . . . . . . ",
 		". . G G . . . . . G G . . . ",
 		". Sl. . . . . . . . . . Sr. ",
-		". . G G . . . . . G G . . . ",
-		". . . . . . Sb. Cb. . . . . ",
+		". . G G . . . Cb. G G . . . ",
+		". . . . . . Sb. . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
@@ -144,12 +140,6 @@ static func _zone_cargo(cells: Array) -> void:
 
 ## What bot staff aim at on a raider.
 const STAFF_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
-
-
-## Bot staff: does this seat hold its fire at that ship?
-static func holds_fire(base: Node, seat: String, target: Node) -> bool:
-	return seat in ["gun3", "gun4"] and base.design.get("base", false) \
-		and not str(target.design.get("class", "")) in ROOF_TARGET
 
 
 static func is_base(ship: Node) -> bool:
