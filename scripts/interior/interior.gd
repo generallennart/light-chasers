@@ -787,7 +787,7 @@ static func module_label(type: String) -> String:
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
-		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
+		"charge": "CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
 		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
 
 

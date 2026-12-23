@@ -7,6 +7,7 @@ class_name FarmBot
 const HOVER := 28.0       # metres from the rock's surface
 const FULL := 0.95
 const TRIP := 1200.0      # metres a farmer flies happily for a rock
+const CRUISE_MIN := 250.0 # metres left worth a cruise
 const WRECK_MIN_RATE := 0.6   # salvage share worth stopping for (own 0.95, derelict 0.6, enemy 0.35)
 
 
@@ -106,7 +107,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 			var o = arena.ships[id]
 			if o != ship and o.team == ship.team and o.get_meta("farm_rock", -1) == k:
 				taken = true
-		var d: float = arena.rocks[k][0].distance_to(ship.global_position) * (3.0 if taken else 1.0)
+		var d: float = arena.rocks[k][0].distance_to(ship.get_meta("farm_at", ship.global_position)) * (3.0 if taken else 1.0)
 		if want != "" and r.material != want:
 			d *= 4.0   # prefer what the team needs, but not across the system
 		if room.get(r.material, 0.0) < 1.0:
@@ -188,4 +189,8 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			move.y = side.y
 			move.z = minf(move.z, 0.0) * 0.7
 			break
-	return {"move": move, "turn": turn}
+	# Long legs: cruise like a player holding the key, and let go early enough
+	# to coast in (a cruise runs out over 1.25 s of its speed). A laden miner
+	# makes 7 m/s without it, so the last kilometre is cruised too.
+	var cruise: bool = dist - stop > maxf(CRUISE_MIN, speed * 1.6) and local.z < -0.9
+	return {"move": move, "turn": turn, "cruise": cruise}

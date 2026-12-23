@@ -179,6 +179,10 @@ func _ready() -> void:
 			var ht: Node = load("res://scripts/dev/home_test.gd").new()
 			ht.arena = self
 			add_child(ht)
+		if a.begins_with("--post-test="):
+			var ft: Node = load("res://scripts/dev/post_test.gd").new()
+			ft.arena = self
+			add_child(ft)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
 			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
@@ -263,6 +267,16 @@ func _ready() -> void:
 		match_rules.run_galaxy_test()
 	if "--bots-way-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_way_test()
+	if "--bots-apart-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_apart_test()
+	if "--bots-finish-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_finish_test()
+	if "--bots-gather-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_gather_test()
+	if "--team-dark-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_team_dark_test()
+	if "--bots-rebuild-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_rebuild_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
@@ -271,11 +285,15 @@ func _ready() -> void:
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)
 		st.run(match_rules)
+	if "--vault-hole-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_vault_hole_test()
 	if "--core-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_test()
 	if "--core-sounds" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_sounds()
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dark-shots=") and match_rules:
+			match_rules.run_dark_shots(a.trim_prefix("--dark-shots="))
 		if a.begins_with("--takeout-shots=") and match_rules:
 			match_rules.run_takeout_shots(a.trim_prefix("--takeout-shots="))
 	if "--core-hide-test" in OS.get_cmdline_user_args() and match_rules:
@@ -878,7 +896,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1162,6 +1180,8 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
+			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
+				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -2081,11 +2101,19 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	var ours := Hulk.ours(s, c.team)
 	if ours and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
+	# A boarder at a charge defuses it, also beside a locked door: the HUD names
+	# that job first, and the clock runs (QA r21: R broke the door instead).
+	if s.team != c.team and module >= 0 and module < s.cells.size() and s.types[module] == "charge" and s.hp[module] > 0.0 \
+			and Interior.in_reach(s, local, module):
+		ShipSystems.defuse(s, module, delta, self)
+		return
 	if _work_door(c, s, local, delta):
 		return
-	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
-		return
+	# A probe or a hot array needs no damaged part beside you: `module` is only
+	# the part to mend, -1 on a whole ship (QA r20: neither job could be done).
 	if ours and ShipSystems.crew_work(s, local, delta):
+		return
+	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
 	if ours:
 		s.heal_module(module, Defs.REPAIR_RATE * delta * Hulk.mend_rate(s, c.team), c.team)
@@ -4982,6 +5010,8 @@ func _boost_sounds() -> void:
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
 	_array_sounds()
+	_wind_sounds()
+	_charge_sounds()
 	_step_break_news(get_physics_process_delta_time())
 	_hulk_hums()
 	_cruise_sounds(mine)
@@ -5201,30 +5231,135 @@ func _array_sounds() -> void:
 			Sfx.set_hull(_eat_loop, float(Sfx.MIX["array_eat_loop"][0]), eaten * 0.4)   # a danger cue: over a light volley anywhere aboard
 
 
-## The pilot holds K: three ticks before the charges go. The pilot hears them,
-## and whoever stands in the room of an armed charge, quietly. Nobody outside.
-@rpc("any_peer", "call_local", "reliable")
-func charge_ticked() -> void:
-	var by := multiplayer.get_remote_sender_id()
-	_charge_tick(by if by != 0 else multiplayer.get_unique_id())
+## A Halberd winding up (ship.wind): heard by its own crew, and by the crew of
+## the ship it points at, who can still turn a shield. Nobody else: they see the
+## line. It follows the seconds left, so it ends where the cut begins.
+const WIND_OWN_DB := -8.0   # your own: under the cut that follows
+const WIND_OFF := 0.25      # s, running down when it is called off or swings away
+var _winds: Dictionary = {}   # "own" / "aimed" -> {key, player, left}
+
+## Whose wind-up you hear: "own" and "aimed" -> ship.
+func wind_heard(me: int) -> Dictionary:
+	var mine = ships.get(me)
+	var now := {}
+	if mine != null and is_instance_valid(mine) and mine.alive:
+		if mine.wind.size() >= 6:
+			now["own"] = mine
+		for id in ships:   # whom INCOMING names (ClarityFx); of two, the one that cuts first
+			var o = ships[id]
+			if o != null and is_instance_valid(o) and o.alive and o.team != mine.team and o.wind.size() >= 6 and int(o.wind[4]) == me \
+					and (not now.has("aimed") or o.wind[0] < now.aimed.wind[0]):
+				now["aimed"] = o
+	return now
 
 
-func _charge_tick(by: int) -> void:
-	if DisplayServer.get_name() == "headless":
+func _wind_sounds() -> void:
+	var now := wind_heard(_aboard())
+	for who in ["own", "aimed"]:
+		var s = now.get(who)
+		var was: Dictionary = _winds.get(who, {})
+		var key: Array = [s.ship_id, int(s.wind[5])] if s else []
+		if not was.is_empty() and was.key != key:
+			if float(was.left) > 0.15 and is_instance_valid(was.player):   # it did not get to the cut (gone with its ship: nothing left to stop)
+				Sfx.run_down(was.player, WIND_OFF)
+			_winds.erase(who)
+			was = {}
+		if s == null:
+			continue
+		if was.is_empty():
+			var from: Vector3 = s.global_transform * s.cell_pos(int(s.wind[5]))
+			var p := Sfx.play("halberd_wind", from, WIND_OWN_DB if who == "own" else 0.0, 0.0, s)
+			if p:
+				p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED   # as loud anywhere aboard; it still comes from where the gun is
+				p.attenuation_filter_db = 0.0
+				p.max_db = 0.0
+				p.bus = Sfx.cat_bus("combat", Sfx.BUS_IN)
+				if Defs.HALBERD_WIND - float(s.wind[0]) > 0.15:
+					p.play(Defs.HALBERD_WIND - float(s.wind[0]))   # it swung over to us half way
+			was = {"key": key, "player": p}
+			_winds[who] = was
+		was.left = s.wind[0]
+
+
+## Charges about to go off (the pilot holds K): ticks that quicken. The pilot
+## hears them, and whoever has the plate CHARGES GO OFF on screen: a boarder,
+## who can still defuse one, louder than the ship's own crew. Nobody outside.
+const TICK_OWN_DB := -4.0
+const TICK_HULL := 0.25   # how much of the usual fall through the hull: loud enough at the far end, and still louder towards a charge
+const WalkHud := preload("res://scripts/clarity/walk_hud.gd")
+var _ticked := 0
+var _tick_ship := 0
+
+func _charge_sounds() -> void:
+	var c: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	var s = ships.get(_aboard())
+	var hold := 0.0
+	if s != null and is_instance_valid(s) and s.alive:
+		if c.get("seat", "") == "helm":
+			hold = controller._det_hold if controller != null and controller._det_hold > 0.0 else float(s.charge_hold)
+		elif _charge_plate(s):
+			hold = s.charge_hold
+	if hold <= 0.0 or s.ship_id != _tick_ship:
+		_ticked = 0
+		_tick_ship = s.ship_id if hold > 0.0 else 0
+	if hold <= 0.0:
 		return
+	var n := ticks_at(hold)
+	if n > _ticked:
+		_charge_tick(s, c.get("seat", "") == "helm")
+	_ticked = n
+
+
+## How many ticks have come after this many seconds of holding K.
+## One at once, then counted from the end, whatever Defs.DETONATE_HOLD is: each
+## second (as the plate's number changes), each half in the last two, each
+## quarter in the last.
+static func ticks_at(hold: float, length := Defs.DETONATE_HOLD) -> int:
+	if hold <= 0.0:
+		return 0
+	var n := 1
+	var left := 0.25
+	while left < length - 0.05:
+		n += int(hold > length - left)
+		left += 0.25 if left < 1.0 else (0.5 if left < 2.0 else 1.0)
+	return n
+
+
+## Walking aboard and shown the plate (WalkHud: every boarder, and own crew near a charge).
+func _charge_plate(s: Node) -> bool:
 	var me := multiplayer.get_unique_id()
-	var pilot: Dictionary = crew.get(by, {})
-	if pilot.get("seat", "") != "helm":
+	if int(crew.get(me, {}).get("walk", 0)) != s.ship_id or not avatar_pos.has(me) or s.charge_hold <= 0.0:
+		return false
+	return s.team != crew[me].get("team", s.team) or WalkHud.charge_alarm(s, avatar_pos[me][1])
+
+
+func _charge_tick(s: Node, pilot: bool) -> void:
+	if pilot:
+		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
 		return
-	if by == me:
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) + 4.0)   # ui() takes 4 off
+	var ear := _ear_in(s)
+	var at := ear
+	var near := INF
+	for i in s.types.size():
+		if s.types[i] == "charge" and s.hp[i] > 0.0 and ear.distance_to(s.cell_pos(i)) < near:
+			at = s.cell_pos(i)
+			near = ear.distance_to(at)
+	var own: bool = s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)
+	Sfx.through_hull("charge_tick", s.to_global(at), near * TICK_HULL if near < INF else 0.0, s, TICK_OWN_DB if own else 0.0)
+
+
+## Every peer (from ShipSystems' DEFUSED effect): a boarder made charge i dead.
+## Heard beside it; the pilot hears it only when it called their blast off.
+func charge_defused_heard(s: Node, i: int, called_off: bool) -> void:
+	if DisplayServer.get_name() == "headless" or _aboard() != s.ship_id:
 		return
-	var s = ships.get(int(pilot.get("ship", 0)))
-	if s == null or not is_instance_valid(s) or int(crew.get(me, {}).get("walk", 0)) != s.ship_id or not avatar_pos.has(me):
-		return
-	var i: int = s.cell_owner.get(Interior.tile_of(avatar_pos[me][1]), -1)
-	if i >= 0 and s.types[i] == "charge" and s.hp[i] > 0.0:
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 4.0)
+	var c: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if int(c.get("walk", 0)) == s.ship_id:
+		var d := _ear_in(s).distance_to(s.cell_pos(i))
+		if d <= WalkHud.CHARGE_NEAR:
+			Sfx.through_hull("charge_defused", s.to_global(s.cell_pos(i)), d, s)
+	elif called_off and c.get("seat", "") == "helm":
+		Sfx.ui("charge_defused", float(Sfx.MIX["charge_defused"][0]) + 2.0)
 
 
 ## The ship you are aboard: on foot, or at a seat (0 = none).
@@ -6040,6 +6175,20 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	words.append(says.call(off, 0))
 	if words != ["BREAKING A DOOR", "SABOTAGING", "REPAIRING"]:
 		fails.append("lock: the chips say %s" % [words])
+	# The bar over a defused charge fills (it was put back to nothing every frame).
+	var was_type: String = s.types[0]
+	s.types[0] = "charge"
+	s.team = 1 - mine
+	controller._walk_pos = off
+	controller.bot_keys[Keybinds.key("fix")] = true
+	var bar := {}
+	for _i in 30:
+		bar = controller._crew_action(s, 0, Defs.DEFUSE_TIME / 60.0)
+	controller.bot_keys.erase(Keybinds.key("fix"))
+	s.types[0] = was_type
+	s.team = mine
+	if bar.get("label", "") != "DEFUSING THE CHARGE" or absf(float(bar.frac) - 0.5) > 0.05:
+		fails.append("the defusing bar reads %s after half its time" % [bar])
 	# Nobody mends it or locks it anew while he is at it.
 	work(s.ship_id, -1, 0.1)
 	if float(_door_hurt.get([s.ship_id, k], 0.0)) < 0.49:

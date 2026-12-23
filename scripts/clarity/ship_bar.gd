@@ -55,7 +55,7 @@ var controller: Node
 var _ship: Node
 var _sys: Array = []      # [{key, name, icon, parts, pips, state, by, you, fires, breaches, lines}]
 var _bots: Array = []     # bots at seats (compact chips, or one BOTS n chip)
-const JOB_WORD := {"breach": "SEALING", "fix": "REPAIRING", "fire": "FIRE"}
+const JOB_WORD := {"breach": "SEALING", "fix": "REPAIRING", "fire": "FIRE", "defuse": "DEFUSING"}
 var _crew: Array = []     # [{peer, name, you, hp, where, tile, job, kind, bot, foe, seat}]
 var _rects: Array = []    # [[Rect2 (unscaled), "sys"|"crew", index]]
 var _hover_kind := ""

@@ -80,11 +80,16 @@ func _draw() -> void:
 		return
 	_q.clear()
 	_placed.clear()
+	job_said = ""
+	arrows_drawn = 0
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
 		_edge_used.clear()
 		if not me.has("capture"):
 			_wreck_arrow(s, cam)
-	elif s.team == me.get("team", -1):
+	elif s.team != me.get("team", -1):
+		if not me.has("capture"):
+			_charge_arrow(s, cam)
+	else:
 		_systems(s, cam, me)
 		_fire_spread(s, cam)
 	# Your head on screen, every frame: a room's flame / crack badge never
@@ -450,6 +455,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 	return n
 
 
+var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
 
 
@@ -506,6 +512,24 @@ static func wreck_job(s: Node, here: Vector3) -> Array:
 		return []
 	var away := Hulk.where(s, i, here)
 	return [i, word if away == "" else word.get_slice(":", 0) + ":" + away.replace(" (", " ").replace(")", "")]
+
+
+## A boarder in a ship with charges: the way to the nearest one. At it, the
+## {fix} row says the same, so the arrow goes.
+func _charge_arrow(s: Node, cam: Camera3D) -> void:
+	if arena.person_stun(multiplayer.get_unique_id()) > 0.0:
+		return
+	var here: Vector3 = controller._walk_pos
+	var pick := -1
+	var best := INF
+	for i in s.types.size():
+		var d := Interior.tile_center(s.cells[i]).distance_to(here)
+		if s.types[i] == "charge" and s.hp[i] > 0.0 and d < best:
+			best = d
+			pick = i
+	if pick >= 0 and Interior.work_target(s, here, false) != pick:
+		job_said = Keybinds.fmt("CHARGE: hold {fix} to defuse it")
+		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
 
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
@@ -751,7 +775,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	var lift := 0.0
 	if inside:
 		lift = arrow_lift(p)
-		inside = lift >= 0.0
+		inside = lift >= 0.0 and p.y - lift > 88.0   # else its words stand over the top edge, and the arrow goes with them
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 - lift + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
@@ -764,7 +788,8 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3, false, func():
 			draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(pts, WANT)
-			draw_polyline(rim, Color.BLACK, 1.5, true))
+			draw_polyline(rim, Color.BLACK, 1.5, true)
+			arrows_drawn += 1)
 		# Name tags over seated figures give way to this prompt (vision r3).
 		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
 		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
@@ -816,7 +841,8 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		_label(at - d * back + Vector2(0, 5), word, 14, WANT, 3, false, func():
 			draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
-			draw_polyline(trim, Color.BLACK, 1.5, true))
+			draw_polyline(trim, Color.BLACK, 1.5, true)
+			arrows_drawn += 1)
 
 
 ## Over your head: the bar of what you are holding a key for.

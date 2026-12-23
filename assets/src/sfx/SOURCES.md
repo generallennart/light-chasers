@@ -324,3 +324,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [125300](https://freesound.org/s/125300/) | alienistcog | hostpital-automatic-bed.aif | waking at a medbay |
 | [80932](https://freesound.org/s/80932/) | nigelcoop | drain gurgle 1-1.wav | waking at a clone cockpit |
 | [834029](https://freesound.org/s/834029/) | IENBA | Footsteps On Metal | waking |
+| [95562](https://freesound.org/s/95562/) | j1987 | drill.wav | halberd winding up |
+| [842933](https://freesound.org/s/842933/) | sammerz_ | [Loud] Camera Flash Charge-Up | halberd winding up |
+| [807384](https://freesound.org/s/807384/) | tt_runscript | Contactor/motor overload relay noises | halberd winding up |
+| [516591](https://freesound.org/s/516591/) | jameswrowles | Large Bolt Cutter | demolition charge defused |
