@@ -3,7 +3,7 @@ extends Node
 ## is there gets it: same place, same system, same seconds left. Two games,
 ## started by tools/strange_lan.sh:
 ##   --strange-lan=host    makes a zone before anyone has joined
-##   --strange-lan=client  joins later and must have exactly that zone
+##   --strange-lan=client  joins later, stalls 5 s, and must have exactly that zone
 ## Both print where it is and when it was made (the machine's clock).
 
 var arena: Node
@@ -33,14 +33,13 @@ func _host() -> void:
 	var s: Node = arena.ships.values()[0]
 	arena.add_strange_cloud(s.global_position + Vector3(0, 900, 0), int(s.system) if arena.galaxy else -1)
 	await _wait(3.0)
-	_say("host", get_tree().get_nodes_in_group("strange_zones")[0])
 	var t := 0.0
-	while t < 60.0 and arena.crew.size() < 2:
-		await _wait(0.5)
-		t += 0.5
-	while t < 100.0 and arena.crew.size() > 1:
-		await _wait(0.5)
-		t += 0.5
+	var met := false
+	while t < 90.0 and not (met and arena.crew.size() < 2):
+		met = met or arena.crew.size() > 1
+		_say("host", get_tree().get_nodes_in_group("strange_zones")[0])   # the last line before the client's counts
+		await _wait(1.0)
+		t += 1.0
 	get_tree().quit()
 
 
@@ -49,7 +48,10 @@ func _client() -> void:
 	while t < 40.0 and get_tree().get_nodes_in_group("strange_zones").is_empty():
 		await _wait(0.5)
 		t += 0.5
-	await _wait(2.0)   # a second copy would have come by now
+	OS.delay_msec(5000)   # a slow PC: the game stands still and loses these seconds
+	for i in 3:
+		await get_tree().process_frame   # the stalled frame's length must not count as waiting
+	await _wait(5.0)   # a second copy would have come by now, and the host's clock
 	var zs := get_tree().get_nodes_in_group("strange_zones")
 	if zs.size() != 1:
 		print("STRANGE client FAIL: %d zones" % zs.size())
