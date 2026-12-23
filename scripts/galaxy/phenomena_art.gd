@@ -162,10 +162,15 @@ static func centre(s: Dictionary) -> Node3D:
 						var jet := MeshInstance3D.new()
 						jet.name = "Jet%d%s" % [k, "s" if sh else ""]
 						jet.mesh = _jet_mesh()
+						# The mesh's own box ends at 60 km: further out the jet was not
+						# drawn at all, though it kills to the system's edge.
+						var jr := Gen.radius_of(s) * 1.05
+						jet.custom_aabb = AABB(-Vector3.ONE * jr, Vector3.ONE * jr * 2.0)
 						var jm := ShaderMaterial.new()
 						jm.shader = JET
 						jm.set_shader_parameter("sgn", 1.0 if k == 0 else -1.0)
 						jm.set_shader_parameter("sheath", sh)
+						jm.set_shader_parameter("deadly", 1.0)   # kills at once: the most visible thing here (QA r19)
 						jm.set_shader_parameter("radius", Phenomena.JET_RADIUS)
 						jm.set_shader_parameter("seed", float(k * 7 + disc_seed(s) % 11))
 						jm.set_shader_parameter("hole_rs", 2.0 * float(st.kill) / (1.0 + sqrt(1.0 - pow(float(Phenomena.HOLE_SPIN.get(s.type, 0.6)), 2.0))))
