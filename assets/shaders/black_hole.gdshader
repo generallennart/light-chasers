@@ -25,6 +25,7 @@ uniform vec3 warm = vec3(1.0, 0.42, 0.12);
 uniform float brightness = 2.2;    // HDR at the inner edge (clarity <= ~3)
 uniform float spin = 0.25;         // disc swirl speed
 uniform float seed = 0.0;
+uniform vec3 partner = vec3(0.0);   // a pair: the other hole, from this one (world axes, m); 0 = alone
 uniform float kill_line = 0.0;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
@@ -313,6 +314,14 @@ void fragment() {
 	// Shots only bend within lens_reach (Phenomena.LENS_REACH), so the sky
 	// is only seen bent there too: what you see is where shots go.
 	float fade = (1.0 - smoothstep(0.55, 0.98, length(UV * 2.0 - 1.0))) * (1.0 - smoothstep(lens_reach * 0.7, lens_reach, sqrt(h2)));
+	if (dot(partner, partner) > 1.0) {
+		// Two holes: the screen copy holds no transparent things, so each
+		// hole's lensed sky would wipe out the other hole. Each one bends
+		// only the sky nearer to itself; its disc and shadow draw in full.
+		vec3 q = cam - (v_centre + partner);
+		float bp = length(cross(q, d0)) / rs;
+		fade *= smoothstep(-1.5, 1.5, bp - sqrt(h2));
+	}
 	float hole_depth = -(VIEW_MATRIX * vec4(v_centre, 1.0)).z;
 	if (lens > 0.0) {
 		// Where the bent ray points, on screen. Rays bent out of the frame

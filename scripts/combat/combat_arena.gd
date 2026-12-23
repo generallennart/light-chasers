@@ -188,12 +188,24 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--galaxy-shot=") and match_rules:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
-	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args()) and match_rules:
+	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args() or "--belt-cross" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_wind_cross()
 	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sweep_guard()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fire-line-guard"):
+			var fl: Node = load("res://scripts/dev/fire_line_guard.gd").new()
+			fl.arena = self
+			fl.dir = a.trim_prefix("--fire-line-guard").trim_prefix("=")
+			add_child(fl)
+	if "--flare-shelter" in OS.get_cmdline_user_args() and match_rules:
+		var fs: Node = load("res://scripts/dev/flare_shelter.gd").new()
+		fs.arena = self
+		fs.rules = match_rules
+		add_child(fs)
+		fs.run()
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
 		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
 		tb.arena = self
@@ -2600,6 +2612,7 @@ func _physics_process(delta: float) -> void:
 			tutorial.before_simulate(s)
 		if match_rules:
 			match_rules.before_simulate(s, delta)
+			match_rules.dodge_sweep(s)
 		s.assign_control()
 		# Slow time near a black hole (galaxy): the ship's own clock runs slow
 		# (thrust, reload, recharge); crew walking and input stay normal.
@@ -5546,6 +5559,22 @@ func _run_crew_test() -> void:
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
 	if not sv18.contains("_mark_label(font, p, r, \"FIRING AT YOU\""):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
+	# Two attackers left and right of the aiming circle, and one inside it: the
+	# warning stands beside the circle whenever a place there is on offer.
+	var SV = load("res://scripts/clarity/split_view.gd")
+	var ring18 := Rect2(586, 303, 108, 108)
+	for px in [573.0, 640.0, 707.0]:
+		var wide := 110.0
+		var first: Vector2 = SV.clear_of_ring_first([Vector2(px - 14, 337), Vector2(px - 14, 404), Vector2(px + 22, 363), Vector2(px - 22 - wide, 363)] + SV.beside_ring(Vector2(px, 357), wide, 15, ring18), wide, 15, ring18)[0]
+		var pl := Rect2(first + Vector2(-4, -16), Vector2(wide + 8, 22))
+		if Vector2(640, 357).distance_to(Vector2(640, 357).clamp(pl.position, pl.end)) <= 54.0:
+			fails.append("FIRING AT YOU lies on the aiming circle (attacker at x %d)" % px)
+	if SV.side_word(Vector3(1, 2, 9)) != "behind" or SV.side_word(Vector3(-9, 2, 1)) != "left" or SV.side_word(Vector3(9, 2, -20)) != "right" or SV.side_word(Vector3(1, 5, -3)) != "above" \
+			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
+			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
+		fails.append("side line of attackers out of view: words")
+	if not sv18.contains("\"FIRING AT YOU\", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true, true)"):
+		fails.append("FIRING AT YOU: asks for a place off the aiming circle")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	# Guards (HUD thread, audit 23 Dec): the 15 faults of the audit sheet, at
