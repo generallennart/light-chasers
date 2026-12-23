@@ -320,6 +320,9 @@ static func wake_spot(s: Node, part: int) -> Vector3:
 	if part < 0:
 		var t0 := Interior.seat_tile(s, "helm")
 		return Interior.open_spot(s, t0, Interior.tile_center(t0))
+	var bed := RoomArt.wake_spot(s, part)   # the marked frame beside the respawn bed
+	if bed != Vector3.INF and Interior.can_stand(s, bed):
+		return bed
 	for t: Vector3i in s.cells_of(part):
 		if Interior.walkable(s, t):
 			var p := Interior.open_spot(s, t, Interior.tile_center(t))
@@ -379,7 +382,7 @@ static func station_state(arena: Node, s: Node) -> Dictionary:
 
 static func _name(arena: Node, id: int) -> String:
 	var s = arena.ships.get(id)
-	return s.display_name().to_upper() if s != null else "SHIP"
+	return str(s.design_name).to_upper() if s != null else "SHIP"
 
 
 ## Seconds until the base's staff have its medbay working again, else -1.
@@ -450,7 +453,7 @@ static func row(arena: Node, peer: int, o: Dictionary) -> Array:
 	var s = arena.ships[o.id]
 	var word := ""
 	match str(o.st):
-		"ready": word = "now"
+		"ready": word = "ready now"
 		"cool": word = "%d s" % _secs(o.eta)
 		"queue": word = "in a fight  ·  %s in line  ·  %s%d s" % [nth(int(o.n)), "about " if int(o.n) > 1 else "", _secs(o.eta)]
 		"closed": word = "in a fight, you were not aboard"
