@@ -692,7 +692,9 @@ func steer_to(p: Vector3) -> float:
 		_steer_t = now_s()
 		var lim: float = s.turn_limits(s.turn_thrusters(), float(s.types.size())).x
 		var loc: Vector3 = s.global_basis.inverse() * (p - s.global_position).normalized()
-		var err := Vector2(atan2(loc.x, -loc.z), -atan2(loc.y, -loc.z))
+		# Pitch by asin: with the point behind the ship an atan2 pitch reads
+		# ~180 deg and tips the ship nose-up instead of turning it round.
+		var err := Vector2(atan2(loc.x, -loc.z), -asin(clampf(loc.y, -1.0, 1.0)))
 		var gain: float = maxf(0.6, lim * dt * 2.5)
 		var want: Vector2 = (err / gain).limit_length(1.0) * ctl().STICK_PX
 		e.relative = want - ctl()._stick_px
@@ -1000,7 +1002,7 @@ func phase_travel(secs: float) -> void:
 			continue
 		# Hold Shift to cruise while far from the jump point (v0.15: Shift
 		# cruises, Space only jumps).
-		var want_cruise: bool = d > maxf(3000.0, ship().velocity.length() * 16.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < 30.0
+		var want_cruise: bool = d_jp > maxf(3000.0, ship().velocity.length() * 16.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
 		if ship().jump_charge > 0.0 and not (at_gate and d_jp < gx.JUMP_RANGE):
 			qa("unwanted_jump_charge", {"here": here, "to": r[0], "charge": snappedf(ship().jump_charge, 0.01)})
 			await tap(KEY_SPACE)
@@ -1188,6 +1190,15 @@ func _base_of(team: int) -> Node:
 	return null
 
 
+func _hp_frac(s: Node) -> float:
+	var a := 0.0
+	var m := 0.0
+	for i in s.hp.size():
+		a += maxf(0.0, s.hp[i])
+		m += s.max_hp[i]
+	return snappedf(a / maxf(1.0, m), 0.001)
+
+
 func phase_core(secs: float) -> void:
 	var gx = arena.galaxy
 	var mr = arena.get("match_rules")
@@ -1259,8 +1270,8 @@ func phase_core(secs: float) -> void:
 				if now_s() - last_log > 10.0:
 					last_log = now_s()
 					var v: int = mr.vault_index(b)
-					qa("core_attack", {"d": roundi(d), "aim": roundi(aim), "fired": fired, "base_hp": snappedf(b.hull_fraction() if b.has_method("hull_fraction") else -1.0, 0.01),
-						"vault_hp": snappedf(b.hp[v], 1.0) if v >= 0 else -1, "locked": ctl().pilot_locked(), "ship_hp": snappedf(ship().hull_fraction() if ship().has_method("hull_fraction") else -1.0, 0.01)})
+					qa("core_attack", {"d": roundi(d), "aim": roundi(aim), "fired": fired, "base_hp": _hp_frac(b),
+						"vault_hp": snappedf(b.hp[v], 1.0) if v >= 0 else -1, "locked": ctl().pilot_locked(), "ship_hp": _hp_frac(ship())})
 			"dropped":
 				if ctl().pilot_locked():
 					await click(MOUSE_BUTTON_RIGHT)
@@ -1315,7 +1326,7 @@ func cruise_toward(p: Vector3) -> float:
 	if dust_guard():
 		return d
 	var want: bool = ship().global_position.distance_to(p) > maxf(3000.0, ship().velocity.length() * 16.0) \
-		and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < 30.0
+		and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
 	if want != _cruising:
 		_cruising = want
 		key(KEY_SHIFT, want)
@@ -1338,6 +1349,24 @@ func core_ship(name: String) -> void:
 		return
 	Net.settings.econ_bank = 1000000
 	var my_team: int = me().get("team", 0)
+	if "--qa-core-near" in OS.get_cmdline_user_args():
+		# Straight to the Outpost fight: the ship appears 1 km out on the last
+		# clear leg of the route from the gate (print and travel are timed in
+		# other runs).
+		var gx = arena.galaxy
+		var eb = _base_of((my_team + 1) % 2)
+		var es: int = eb.system
+		var pts := plan_route(gx.jump_point(es, gx.system(es).links[0]), eb.global_position)
+		var from: Vector3 = pts[pts.size() - 2] if pts.size() > 1 else gx.jump_point(es, gx.system(es).links[0])
+		var out: Vector3 = (from - eb.global_position).normalized()
+		var nid: int = arena.spawn_design(my_team, name, eb.global_position + out * (eb.radius + 1000.0), atan2(out.x, out.z), 0, DesignLib.get_design(name), es)
+		await wait(1.0)
+		arena._put_in_seat(multiplayer.get_unique_id(), nid, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		await wait(2.0)
+		qa("core_ship", {"ship": name, "id": nid, "near": true, "sys": es, "me": me().get("seat", "")})
+		await shot("core_ship")
+		return
 	var b = _base_of(my_team)
 	# The design's whole bill, as a rich lab team would have it in its bays.
 	var bill := {}
