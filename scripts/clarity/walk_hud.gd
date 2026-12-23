@@ -224,9 +224,13 @@ func _draw() -> void:
 		air_drawn = []
 		_run_plate(vs, charge_words(ship, enemy))
 	else:
-		# Not while you are at it: then the row's progress is the thing to read.
-		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") and str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire"
+		# Not while you are at it, the row's progress is the thing to read; but
+		# nearly dead it comes back, whatever you hold (QA r27: burned with R held).
+		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") \
+			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
+	if dying_now():
+		acts = acts.filter(func(a): return not is_danger_row(str(a[1])))   # nothing here asks you to stay
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
@@ -584,6 +588,16 @@ var air_drawn := []   # guard: [words, act, rect, health shown] of the plate las
 
 const DYING := 0.25   # of your health: no more fixing, out (vision, 23 Dec)
 
+func _health() -> float:
+	var me: Dictionary = controller.my()
+	return clampf(float(me.get("hp", Skill.top_hp(me))) / Skill.top_hp(me), 0.0, 1.0)
+
+
+## The plate says you are dying: the words of the work at hand wait.
+func dying_now() -> bool:
+	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
+
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
 	if _breath.is_empty() or Clarity.dialog_open():
@@ -598,10 +612,9 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		act = air_act(_breath.why, seated, not seated and _at_o2())
 	else:
 		return
-	var me: Dictionary = controller.my()
-	var hp := clampf(float(me.get("hp", Skill.top_hp(me))) / Skill.top_hp(me), 0.0, 1.0)
+	var hp := _health()
 	if hp <= DYING:
-		act = [Keybinds.fmt("{man}").to_upper() if seated else "W", "you are dying: go now"]
+		act = [Keybinds.fmt("{man}").to_upper(), "you are dying: go now"] if seated else ["W", "you are dying: get out"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 

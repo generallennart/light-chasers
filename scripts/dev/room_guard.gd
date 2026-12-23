@@ -318,7 +318,32 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var hot: Array = hud.air_drawn
 	await _snap("fire_foot")
+	# R held: healthy the plate waits, nearly dead it stands, alone.
+	var held := []
+	ctl.bot_keys[Keybinds.key("fix")] = true
+	for share: float in [0.9, 0.2]:
+		_me.fires = {t: 0.8}
+		arena.crew[1].hp = Defs.CREW_HP * share
+		await _wait(0.4)
+		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+		await _snap("fire_held_%d" % roundi(share * 100))
 	_me.fires = {}
+	_thin = 2.0
+	for q in _me.air:
+		_me.air[q] = 3.0
+	_me.breaches = {t: 0.1}
+	arena.crew[1].hp = Defs.CREW_HP * 0.2
+	await _wait(0.6)
+	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+	await _snap("breach_held_20")
+	ctl.bot_keys.erase(Keybinds.key("fix"))
+	_me.breaches = {}
+	arena.crew[1].hp = Defs.CREW_HP
+	if held[0][0] != "fire" or not held[0][1].is_empty():
+		return "putting out a fire in good health: %s" % [held[0]]
+	for k in [1, 2]:
+		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["W", "you are dying: get out"] or held[k][2]:
+			return "R held and nearly dead: %s" % [held[k]]
 	_thin = 2.0
 	for q in _me.air:
 		_me.air[q] = 3.0

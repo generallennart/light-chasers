@@ -456,7 +456,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 			break
 		var kind: String = found[i][1]
 		var deck: int = found[i][2]
-		var word := "%s: hold %s" % [kind, fix]
+		var word := hazard_word(s, controller._walk_pos, kind, fix)
 		if deck != my_deck:
 			word = "%s: deck %d, %s" % [kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
 		var via = _ladder_to(s, deck)
@@ -544,6 +544,14 @@ func _charge_arrow(s: Node, cam: Camera3D) -> void:
 		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
 
 
+## R works from one step away: farther off the arrow asks for that step and
+## names no key that does nothing yet (QA r27).
+static func hazard_word(s: Node, here: Vector3, kind: String, fix: String) -> String:
+	if kind != "BROKEN" and Hazards.at_hand(s, here).get("kind", "") != ("fire" if kind == "FIRE" else "breach"):
+		return kind + ": step to it"
+	return "%s: hold %s" % [kind, fix]
+
+
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
@@ -565,7 +573,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			best_d = d
 			pick = col[0]
 			pick_spot = t
-			word = "FIRE: hold %s" % fix
+			word = hazard_word(s, here, "FIRE", fix)
 	# 2. Broken systems you can fix now.
 	if pick < 0 and not "job_broken" in quiet:
 		for i in s.types.size():
@@ -597,14 +605,13 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			if d < best_d:
 				best_d = d
 				pick = i
-				word = ("COMMAND SEAT: %s" if st == "helm" and s.design.get("base", false) else "FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+				# It names the place and no key: from here F does something else
+				# (vision 24 Dec: "FLY THE SHIP: F" stood beside a gun).
+				word = "TO THE COMMAND SEAT" if st == "helm" and s.design.get("base", false) else "TO THE %s: fly the ship" % SeatSwap.place(s, st) if st == "helm" else "TO %s: free station" % SeatSwap.place(s, st)
 	# Standing at that station already: its bracket carries the key and the
 	# prompt row says the words; an arrow on your own head only stacks on
 	# your health tag (vision, no-air still: three things on one figure).
-	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("COMMAND") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
-		pick = -1
-	# At a friend's station F asks for it: no arrow says F for another one.
-	elif pick >= 0 and word.contains(Keybinds.label("man")) and not SeatSwap.near(arena, multiplayer.get_unique_id(), s, here).is_empty():
+	if pick >= 0 and word.begins_with("TO ") and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
 		job_said = word
@@ -940,6 +947,8 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_placed.append(r.grow(3.0))
+	if controller.walk_hud != null and controller.walk_hud.dying_now():
+		return   # one thing to read: get out (vision, 23 Dec)
 	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d %%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
@@ -1004,6 +1013,12 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# On its own dark plate (vision QA r11: it lay on console screens).
 	var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var plate := Rect2(base.x - tw / 2.0 - 6.0, base.y - 17.0, tw + 12.0, 23.0)
+	# The big plate says the word already: under it only the bar stays.
+	var hud: Control = controller.walk_hud
+	if hud != null and hud.visible and not hud.air_drawn.is_empty():
+		var big: Rect2 = hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2)
+		if big.intersects(get_global_transform_with_canvas() * plate):
+			return
 	draw_rect(plate, Color(0.02, 0.025, 0.035, 0.86))
 	if fire or thin:
 		# The room's own flame / crack badge hides while it would sit on
@@ -1142,7 +1157,7 @@ func _flush() -> void:
 		var w := _font.get_string_size(e[3], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		# Up first, then a little to either side: never on another label
 		# or its dark backing (vision on rooms-scars r1: FIRE: hold R lay
-		# on FREE STATION: F). No free spot: the label is dropped, never
+		# on the way to a free station). No free spot: the label is dropped, never
 		# drawn over another one.
 		# off_body labels (fire spread) also step off your own figure: head
 		# box down to the boots (clarity on fire-spread r2).

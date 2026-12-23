@@ -177,6 +177,10 @@ func _ready() -> void:
 			var sl: Node = load("res://scripts/dev/seats_lan_test.gd").new()
 			sl.arena = self
 			add_child(sl)
+		if a.begins_with("--drones-lan="):
+			var dl: Node = load("res://scripts/dev/drones_lan_test.gd").new()
+			dl.arena = self
+			add_child(dl)
 		if a.begins_with("--seat-shots="):
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
@@ -2380,12 +2384,13 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if c == null or s == null or c.walk != ship_id or not avatar_pos.has(peer):
 		return
 	var local: Vector3 = avatar_pos[peer][1]
+	var yaw: float = avatar_pos[peer][2]
 	delta = minf(delta, 0.1)
 	# Fire, then breach, then a broken door, then the part (G's FIX order).
 	# Hazards first: a breach in a room with no machine in reach still seals.
 	var ours := Hulk.ours(s, c.team)
 	var fix := Skill.rate(c, "fix")
-	if ours and Hazards.work(s, local, delta * fix, c.get("item", {}).get("kind", "") == "extinguisher"):
+	if ours and Hazards.work(s, local, delta * fix, c.get("item", {}).get("kind", "") == "extinguisher", yaw):
 		Skill.earn(self, peer, "fix", delta * Skill.PER_SEC)
 		return
 	# A boarder at a charge defuses it, also beside a locked door: the HUD names
@@ -2394,7 +2399,8 @@ func work(ship_id: int, module: int, delta: float) -> void:
 			and Interior.in_reach(s, local, module):
 		ShipSystems.defuse(s, module, delta, self)
 		return
-	if _work_door(c, s, local, delta * (fix if ours else Skill.rate(c, "fight"))):
+	var job := Interior.fix_job(s, local, yaw, ours)   # among door and part, what you face
+	if job.has("door") and _work_door(c, s, job.door, local, delta * (fix if ours else Skill.rate(c, "fight"))):
 		Skill.earn(self, peer, "fix" if ours else "fight", delta * Skill.PER_SEC)
 		return
 	# A probe or a hot array needs no damaged part beside you: `module` is only
@@ -2544,11 +2550,7 @@ var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
 
 ## Doors under R: boarders hack through a closed door in reach; the crew
 ## mend a broken one. Returns true if the press went to a door.
-func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
-	var found := Interior.work_door(s, local)
-	if found.is_empty():
-		return false
-	var k: Vector4i = found[0]
+func _work_door(c: Dictionary, s: Node, k: Vector4i, local: Vector3, delta: float) -> bool:
 	var state: int = s.doors.get(k, Interior.DOOR_OPEN)
 	var key := [s.ship_id, k]
 	if not Hulk.ours(s, c.team) and state == Interior.DOOR_CLOSED:
@@ -3549,7 +3551,7 @@ func _update_avatars() -> void:
 			# (A fire or breach on the next tile counts once it is in reach:
 			# the R job the HUD names is the one the body shows.)
 			var ov_kind: String = str(controller._crew_overlay.action.get("kind", "")) if controller._crew_overlay else ""
-			fixing = fixing_here(s, tl, Interior.work_target(s, target, s.team == c.team), ov_kind)
+			fixing = fixing_here(s, tl, Interior.work_target(s, target, s.team == c.team, false, avatar_pos[peer][2]), ov_kind)
 		# Footsteps: one take per ~0.75 m walked; the repair tool loops while R works.
 		var walked: float = a.get_meta("walked", 0.0) + step
 		if walked > 0.75:
@@ -7817,7 +7819,63 @@ func _crew_test_outside(fails: Array) -> void:
 		if Interior.work_door(w, at) != [others[0]]:
 			fails.append("door: R at an open door does not find the shut one beside it")
 			break
+		# Two shut ones in reach: the one you look at, though the other is nearer.
+		d[k] = Interior.DOOR_CLOSED
+		w.doors = d
+		var far := Interior.door_mid(others[0])
+		var stand := at + (far - at) * 0.4
+		var look := atan2(-(far - stand).x, -(far - stand).z)
+		if Interior.work_door(w, stand, look) != [others[0]] or Interior.work_door(w, stand, look + PI) != [k] or Interior.work_door(w, stand) != [k]:
+			fails.append("door: R does not take the door you face")
+			break
+	# Two shut doors in reach: the one you face, never just the nearest; the host
+	# breaks that one and the prompt names it (vision 24 Dec, QA r24).
+	var pairs := 0
+	for k: Vector4i in Interior.door_edges(w):
+		for o: Vector4i in Interior.door_edges(w):
+			if o == k or o.y != k.y or pairs >= 6:
+				continue
+			var a := Interior.door_mid(k)
+			var b := Interior.door_mid(o)
+			var at := a.lerp(b, 0.4)   # nearer to a
+			if a.distance_to(b) < 0.8 or at.distance_to(b) > 1.5 or Interior.tile_of(at).y != k.y:
+				continue
+			pairs += 1
+			var d: Dictionary = {}
+			for e in Interior.door_edges(w):
+				d[e] = Interior.DOOR_OPEN
+			d[k] = Interior.DOOR_CLOSED
+			d[o] = Interior.DOOR_CLOSED
+			w.doors = d
+			for pick in [[a, k], [b, o]]:
+				var to: Vector3 = pick[0] - at
+				var yaw := atan2(-to.x, -to.z)
+				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
+					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
+				d[pick[1]] = Interior.DOOR_BROKEN
+				w.doors = d
+				if Interior.work_door(w, at, yaw, true) != [pick[1]]:
+					fails.append("door: the crew does not mend the broken door they face")
+				d[pick[1]] = Interior.DOOR_CLOSED
+				w.doors = d
+	if pairs == 0:
+		fails.append("door: no two doors in reach of one spot to test")
 	w.doors = was
+	# Two fires, two holes: the one you face.
+	var ft: Vector3i = Interior.seat_tile(w, "helm")
+	var had := [w.fires, w.breaches]
+	var corner := Interior.tile_center(ft) + Vector3(0.7, 0, 0.7)
+	for side: Vector3i in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+		var all := {ft + Vector3i(1, 0, 0): 0.5, ft + Vector3i(0, 0, 1): 0.5}
+		var to := Interior.tile_center(ft + side) - corner
+		for kind in ["fire", "breach"]:
+			w.fires = all if kind == "fire" else {}
+			w.breaches = all if kind == "breach" else {}
+			var got := Hazards.at_hand(w, corner, atan2(-to.x, -to.z))
+			if got != {"kind": kind, "tile": ft + side}:
+				fails.append("R: not the %s you face (%s)" % [kind, got])
+	w.fires = had[0]
+	w.breaches = had[1]
 	if tried == 0:
 		print("[crew-test] no two doors near each other on %s" % w.display_name())
 	var mine: int = crew[1].team
@@ -9953,7 +10011,8 @@ func _run_crew_test() -> void:
 	var ip17b: Vector2 = pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, [Rect2(300, 130, 680, 80)])
 	if Rect2(ip17, Vector2(520, 40)).intersects(win17) or ip17b.y < 210.0 \
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
-			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
+			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets" \
+			or pcs16.incoming_two_lines("INCOMING  Halberd   0.8 s: turn a shield to it") != "INCOMING  Halberd   0.8 s\nturn a shield to it":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.

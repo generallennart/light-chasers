@@ -29,18 +29,18 @@ const CATEGORIES := [
 	["Structure", ["hull", "armor", "wedge", "nose"]],
 	["Command", ["helm", "bridge", "command", "control", "control_l"]],
 	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "booster_s", "booster", "jump", "jump_l"]],
-	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
+	["Defence", ["shield", "shield_l", "pd", "pd_l", "drones_guard", "ward"]],
 	["Weapons", ["laser_lite", "laser", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
-		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd"]],
+		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd", "drones_fight"]],
 	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
-	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "drones_guard", "drones_fight", "scanner", "deep_scanner"]],
+	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 ## Small headings inside a tab, over the first part of each kind.
-const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS", "halberd": "BEAM"}
+const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS", "halberd": "BEAM", "drones_fight": "DRONES"}
 const PART_NAMES := DesignLib.PART_NAMES
 ## One line per part tile: what it is best for (vision 2026-12-18: tiles
 ## that tell parts apart at a glance). Missing ones show the first words
@@ -230,7 +230,7 @@ const PART_HELP := {
 	"drones": "Puts out fires, then closes breaches, then mends parts, half as fast as a person. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_watch": "Walks to boarders and shoots them. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_guard": "Flies round your ship and shoots down missiles, bombs, pods and drones. Not lasers or shells. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
-	"drones_fight": "Flies up to 600 m to the ship you locked, or to the nearest one that shot at you, and fires a Laser S volley every 9 s. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
+	"drones_fight": "Flies up to 600 m to the ship you locked, or to the nearest one that shot at you, and fires a Laser S volley every 9 s. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again. Best on small ships.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
 	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
@@ -606,7 +606,9 @@ func _process(delta: float) -> void:
 							kinds.append(head.text.to_lower())
 		_parts_more.visible = more and hidden > 0
 		if _parts_more.visible:
-			_parts_more.text = "MORE BELOW (%d)%s  scroll" % [hidden, ": " + ", ".join(kinds) if not kinds.is_empty() else ""]
+			var say := "MORE BELOW (%d)%s" % [hidden, ": " + ", ".join(kinds) if not kinds.is_empty() else ""]
+			var fits: bool = _parts_more.get_theme_font("font").get_string_size(say + "  scroll", HORIZONTAL_ALIGNMENT_LEFT, -1, _parts_more.get_theme_font_size("font_size")).x < r.size.x - 8.0
+			_parts_more.text = say + ("  scroll" if fits else "")
 			_parts_more.global_position = Vector2(r.position.x, top)
 			_parts_more.size = Vector2(r.size.x, r.end.y - top)
 	if _more_below and _rscroll:
@@ -1438,6 +1440,9 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			if bx != "":
 				rows[0] = ["CLICK: place %s, BOXED IN after" % nm, WARN, 15, "warn"]
 				rows.append([bx, Color(1, 1, 1, 0.85), 13, ""])
+			elif DroneGate.needs(tool) and _bx_gate != null and _bx_gate.is_empty():
+				rows[0] = ["CLICK: place %s, NO WAY OUT after" % nm, WARN, 15, "warn"]
+				rows.append(["Every side is walled in: its drone can't leave.", Color(1, 1, 1, 0.85), 13, ""])
 		if tool in BeamArray.PIECES and why == "" and not ghost_brush and not _same_here(_hover, sz):
 			var ch: Array = array_view.change(tool, _sym(_hover, sz, f))
 			if ch.size() != 2 or not array_view.told():
@@ -1445,6 +1450,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		if DesignLib.has_nozzle(tool):
 			var pw := push_word([tool, _hover.x, _hover.y, _hover.z, "", f, rot, false])
 			rows.append([("Auto picked: pushes the ship %s" if f == "" else "Pushes the ship %s") % pw, Color(1, 1, 1, 0.92), 13, ""])
+		if why == "" and _scatters(tool, seat):
+			rows.append([SCATTER, Color(1, 1, 1, 0.92), 13, ""])
 		var held := []
 		if DesignLib.is_weapon(tool):
 			held.append("fired by " + DesignLib.SEAT_NAMES.get(seat, "").to_lower())
@@ -1479,6 +1486,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			rows.append([txt, Color(1, 1, 1, 0.92), 15 if looking else 13, ""])
 		else:
 			rows.push_front([txt.trim_prefix("Here: "), Color(1, 1, 1, 0.92), 15, ""])   # the room first, then what a click does
+		if looking and not he[4] and _scatters(he[0], he[1]):
+			rows.append([SCATTER, WARN, 13, ""])
 		if looking and not he[4] and he[0] != "hull" and _best_for(he[0]) != "":
 			var ar: Array = array_view.about(ho)
 			if not ar.is_empty() and not array_view.told():
@@ -1926,6 +1935,7 @@ func _reskin_cells() -> void:
 	if not auto_skin:
 		_rebuild_owner()
 		return
+	_gate_keep = {}
 	for a in _auto.keys():
 		cells.erase(a)
 	_auto.clear()
@@ -1959,6 +1969,11 @@ func _reskin_cells() -> void:
 			for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
 				for k in range(1, 4):
 					keep_open[c + out * k] = true
+	for p in cells:
+		if DroneGate.needs(cells[p][0]) and not cells[p][4]:
+			for q in DroneGate.lane(_gate_at(p)):
+				_gate_keep[q] = true
+	keep_open.merge(_gate_keep)
 	var add := {}
 	# Per deck: which empty cells are open space (flood from outside the
 	# ship's box). Armour rings only the outside; a gap inside the hull
@@ -2030,6 +2045,29 @@ func _bay_reach() -> Dictionary:
 	return _bx_bay if _boxed_after(_hover, sz, "") == "" else {}
 
 
+var _bx_twins := []               # and of its mirror copies
+var _bx_gate = null               # the same for a bay whose drone flies outside: DroneGate.of
+
+
+## The guard or fighting bay you point at or hold over a spot that takes it:
+## {type, gate}, {} when there is none.
+func _bay_gate() -> Dictionary:
+	if door_mode or not _hover_ok or _on_badge >= 0:
+		return {}
+	if _owner.has(_hover):
+		var a: Vector3i = _owner[_hover]
+		if DroneGate.needs(cells[a][0]) and not cells[a][4]:
+			return {"type": cells[a][0], "gate": _gate_at(a)}
+	var sz := DesignLib.footprint(tool, rot)
+	if _hand_empty or ghost_brush or not DroneGate.needs(tool) or _why_not(_hover, sz, "") != "" or not _touches_ship(_hover, sz):
+		return {}
+	return {"type": tool, "gate": _bx_gate, "twins": _bx_twins} if _boxed_after(_hover, sz, "") == "" and _bx_gate != null else {}
+
+
+func _gate_at(a: Vector3i) -> Dictionary:
+	return DroneGate.of(DesignLib.covered(_entry(a, cells[a])), func(q): return _owner.has(q) and not cells[_owner[q]][4])
+
+
 var _bx_key := ""
 var _bx_val := ""
 
@@ -2050,7 +2088,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 		mine[q] = true
 	# Try it for real on a copy: place, lay the skin (which opens what it
 	# can), see if crew can walk to it; then put everything back.
-	var keep := [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), _skin_opened, _skin_open_cells.duplicate(), _rev]
+	var keep := [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), _skin_opened, _skin_open_cells.duplicate(), _rev, _gate_keep]
 	var gone = _swap_at(p, sz)
 	if gone != null:
 		cells.erase(gone)
@@ -2068,10 +2106,25 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 		_rebuild_owner()
 	_reskin_cells()
 	var list := _skin_list()
-	var me: int = list[1].find(p)
+	# One cell off the middle the mirror copy takes the first one's place.
+	var sits := p
+	for sk in _sym(p, sz, f):
+		if not cells.has(p) and cells.has(sk[0]) and cells[sk[0]][0] == tool:
+			sits = sk[0]
+			mine = {}
+			for q in DesignLib.covered([tool, sits.x, sits.y, sits.z, "", sk[1], rot]):
+				mine[q] = true
+	var me: int = list[1].find(sits)
 	var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
 	var boxed := me >= 0 and me in sealed
 	_bx_bay = {}
+	_bx_gate = null
+	_bx_twins = []
+	if DroneGate.needs(tool) and cells.has(sits):
+		_bx_gate = _gate_at(sits)
+		for sk in _sym(p, sz, f):
+			if sk[0] != sits and cells.has(sk[0]) and cells[sk[0]][0] == tool:
+				_bx_twins.append(_gate_at(sk[0]))
 	if DroneReach.kind(tool) != "" and me >= 0:
 		var ways: Array = Doorways.complete(list[0], doors.keys(), _door_off.keys()) if auto_doors else doors.keys()
 		_bx_bay = {"kind": DroneReach.kind(tool), "reach": DroneReach.of(list[0], ways, mine.keys()), "list": list[0]}
@@ -2087,6 +2140,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 	_suppressed = keep[2]
 	_skin_opened = keep[3]
 	_skin_open_cells = keep[4]
+	_gate_keep = keep[6]
 	_rebuild_owner()
 	_rev = keep[5]   # nothing really changed: caches stay valid
 	if boxed:
@@ -2099,6 +2153,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 ## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
 var _skin_opened := 0   # skin cells opened into corridor by the last reskin
 var _skin_open_cells := {}
+var _gate_keep := {}    # cells in front of a drone bay's way out: never skin, never corridor
 
 
 func _open_skin() -> void:
@@ -2158,7 +2213,7 @@ const _FLAT4 := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vecto
 ## A cell the skin may open: auto skin armour, or an open gap next to the
 ## ship (never exhaust lanes or a hand-placed part).
 func _skin_free(c: Vector3i) -> bool:
-	if not _in_bounds(c):
+	if not _in_bounds(c) or _gate_keep.has(c):
 		return false
 	if _owner.has(c):
 		var a: Vector3i = _owner[c]
@@ -2958,7 +3013,7 @@ static func _num(v: float) -> String:
 static func weapon_effect(t: String) -> String:
 	match t:
 		"halberd":
-			return "Cuts %s m across: %d to every room. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage)]
+			return "Cuts %s m across, %d a room, after a %s s wind-up. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
 		"charge":
@@ -3967,6 +4022,7 @@ func _set_tool(t: String) -> void:
 	if Defs.MODULES.get(t, {}).has("bay"):   # the whole help, and what beats it
 		help = Keybinds.fmt(PART_HELP[t]) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[Defs.MODULES[t].bay]]
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
+	_scatter_note()
 	_tool_icon.visible = true
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
@@ -4009,8 +4065,39 @@ func _parts_mode() -> void:
 		_door_box.button_pressed = false
 
 
+## Why gunner seats pay (weapons and vision, 24 Dec): said once the pilot's
+## scatter has reached its cap, whatever size that is.
+const SCATTER := "Pilot guns scatter on a ship this big: add gunner seats."
+
+
+## Is that true for this gun, fired from this seat, on the ship as it stands?
+## Homing missiles steer themselves.
+func _scatters(t: String, s: String) -> bool:
+	if s != "helm" or not DesignLib.is_weapon(t):
+		return false
+	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
+	if w.get("kind", "") != "" or w.has("homing"):
+		return false
+	return is_equal_approx(Defs.helm_scatter(_owner.values().filter(func(a): return not cells[a][4]).size()), Defs.HELM_SPREAD_MAX)
+
+
+## The same words on the card of the gun in the hand.
+func _scatter_note() -> void:
+	if _tool_card == null:
+		return
+	var say := "[color=#f0e442]%s[/color]" % SCATTER
+	var was := _tool_card.text
+	var bare := was.replace("\n" + say, "").replace(say, "")
+	var want := bare
+	if not _hand_empty and not door_mode and not array_view.kit and _scatters(tool, seat):
+		want = bare + ("" if bare.ends_with("\n") else "\n") + say
+	if want != was:
+		_tool_card.text = want
+
+
 func _set_seat(s: String, pick := true) -> void:
 	seat = s
+	_scatter_note()
 	for k in _seat_buttons:
 		_seat_buttons[k].button_pressed = k == s
 	if not pick:
@@ -4222,6 +4309,7 @@ func _refresh_info_now() -> void:
 	_ed_dirty = true
 	if _stats == null:
 		return
+	_scatter_note()
 	var d := _design()
 	var st := DesignLib.stats(DesignLib.flying(d))   # the numbers of the ship you will fly
 	var ck := DesignLib.check(d)
@@ -4677,6 +4765,9 @@ func _draw_editor_now() -> void:
 	var bay := _bay_reach()
 	if not bay.is_empty():
 		DroneReach.draw(_ed, bay.reach, layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
+	for a in cells:   # where the drones that fly outside leave
+		if DroneGate.needs(cells[a][0]) and not cells[a][4] and a.y == layer:
+			DroneGate.draw(_ed, _gate_at(a), layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
 	_draw_room_tags()
 	array_view.draw()
@@ -4777,6 +4868,15 @@ func _draw_editor_now() -> void:
 		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
 	_draw_front_plate()
+	var way := _bay_gate()
+	if not way.is_empty():
+		for g in [way.gate] + way.get("twins", []):
+			DroneGate.draw(ed, g, layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
+		if way.type == "drones_guard" and not way.gate.is_empty():
+			var far := 0.0   # as CombatShip.radius counts it
+			for q: Vector3i in _owner:
+				far = maxf(far, Vector3(q).length() + 1.5)
+			DroneGate.draw_ring(ed, _cell_rect(Vector3i(0, layer, 0)).get_center(), (far + OutDrones.RING / DesignLib.CELL_M) * _ed_cs, Rect2(0, 0, ed.size.x, ed.size.y - 66.0))
 	if _on_badge >= 0:
 		_mark_card(ed, font, _on_badge)
 	elif _hover_ok:
@@ -6465,8 +6565,10 @@ func _selftest() -> void:
 	_selftest_wave1(fails)
 	load("res://scripts/builder/array_test.gd").run(self, fails)
 	_selftest_marks(fails)
+	_selftest_scatter(fails)
 	_selftest_swap(fails)
 	_selftest_drones(fails)
+	_selftest_out_drones(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 
@@ -6694,6 +6796,25 @@ func _selftest_wave1(fails: Array) -> void:
 
 
 ## Piled marks: no two badges touch, whatever the spots; one alone stays home.
+## Pilot guns on a big ship say why gunner seats pay, by the size the game
+## itself counts; small ships, gunner seats and homing missiles stay silent.
+func _selftest_scatter(fails: Array) -> void:
+	for n in ["Ranger", "Lancer", "Vanguard"]:
+		_load(n)
+		var ship = load("res://scripts/combat/combat_ship.gd").new()
+		ship.setup({"id": 94, "team": 0, "design": n, "design_data": _design(), "pos": Vector3.ZERO})
+		var big: bool = is_equal_approx(ship.helm_scatter(), Defs.HELM_SPREAD_MAX)
+		ship.free()
+		if big != (n != "Ranger"):
+			fails.append("scatter: %s counts as big: %s" % [n, big])
+		for c in [["laser", "helm", big], ["laser", "gun1", false], ["rocket", "helm", false], ["cannon", "helm", big]]:
+			_set_tool(c[0])
+			_set_seat(c[1])
+			if _tool_card.text.contains(SCATTER) != c[2] or _tool_card.text.count(SCATTER) > 1:
+				fails.append("scatter: %s, %s from %s says it: %s" % [n, c[0], c[1], not c[2]])
+	_set_seat("helm")
+
+
 func _selftest_marks(fails: Array) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6
@@ -7395,6 +7516,100 @@ func _selftest_decks(fails: Array) -> void:
 ## a live ship.
 ## The reach drawn for a drone bay is where a real drone finds a way, on
 ## whole ships and with the doors of a room taken out.
+func _place_test_wall(at: Array) -> void:
+	_set_tool("hull")
+	for q in at:
+		_place(q)
+
+
+## The bays whose drone flies outside: a way out in the builder is the way out
+## in play, the skin leaves it open, NO WAY OUT stands exactly without one, and
+## its Fix opens hand-laid armour.
+func _selftest_out_drones(fails: Array) -> void:
+	var tags := func() -> Array: return DesignLib.check(_design()).issues.filter(func(it): return it.kind == "no_way_out")
+	var live := func(want: bool, where: String) -> void:
+		var ship = load("res://scripts/combat/combat_ship.gd").new()
+		ship.setup({"id": 95, "team": 0, "design": "x", "design_data": _design(), "pos": Vector3.ZERO})
+		var i: int = ship.types.find("drones_guard")
+		var g := OutDrones.way_out(ship, i)
+		if g.is_empty() == want or tags.call().is_empty() != want:
+			fails.append("out drones, %s: a way out in play %s, faults %d, wanted %s" % [where, not g.is_empty(), tags.call().size(), want])
+		if str(BayDrones.use(ship, i, 1).get("text", "")).contains("NO WAY OUT") == want:
+			fails.append("out drones, %s: at the bay it says '%s'" % [where, BayDrones.use(ship, i, 1).get("text", "")])
+		ship.free()
+	_new()
+	mirror = false
+	mirror_fb = false
+	auto_skin = true
+	_set_layer(0)
+	for x in range(-3, 4):
+		for z in range(1, 8):
+			if not _owner.has(Vector3i(x, 0, z)) or _auto.has(_owner[Vector3i(x, 0, z)]):
+				_do_op({"op": "place", "at": Vector3i(x, 0, z), "e": ["hull", "", "", 0, false]})
+	# At the rim: open to the outside, the skin leaves the lane free.
+	var rim := Vector3i(4, 0, 3)
+	_do_op({"op": "place", "at": rim, "e": ["drones_guard", "", "", 0, false]})
+	_reskin()
+	var g := _gate_at(rim)
+	if g.is_empty() or g.dir != Vector3i(1, 0, 0) or g.from.size() != 2 or DroneGate.lane(g).any(func(q): return _owner.has(q)):
+		fails.append("out drones: the skin closed a bay at the rim (%s)" % [g])
+	if not _owner.has(rim + Vector3i(0, 0, -1)):
+		fails.append("out drones: the skin left the bay's other sides bare too")
+	live.call(true, "at the rim")
+	# Hand-laid armour round it: a fault whose Fix opens it.
+	auto_skin = false
+	for q in [Vector3i(6, 0, 2), Vector3i(6, 0, 3), Vector3i(6, 0, 4), Vector3i(6, 0, 5), Vector3i(4, 0, 2), Vector3i(5, 0, 2), Vector3i(4, 0, 5), Vector3i(5, 0, 5)]:
+		if _owner.has(q):
+			_do_op({"op": "remove", "at": _owner[q]})
+		_do_op({"op": "place", "at": q, "e": ["armor", "", "", 0, false]})
+	live.call(false, "behind armour")
+	_refresh_info_now()
+	var n := -1
+	for i in _issues.size():
+		if _issues[i].kind == "no_way_out":
+			n = i
+	if n < 0 or not _issues[n].fix.has("clear"):
+		fails.append("out drones: no Fix for armour in the way")
+	else:
+		_fix_issue(n)
+		live.call(true, "after the Fix")
+		# Walled in later by another part: at once, and the armour Fix is gone.
+		var front := DroneGate.lane(_gate_at(rim), 1)
+		_place_test_wall(front)
+		live.call(false, "walled in later")
+		for q in front:
+			_do_op({"op": "remove", "at": q})
+		live.call(true, "opened again")
+		# And by the mirror copy of a part placed on the other side.
+		mirror = true
+		_place_test_wall(front.map(func(q): return Vector3i(-q.x, q.y, q.z)))
+		mirror = false
+		if not front.all(func(q): return _owner.has(q)):
+			fails.append("out drones: no mirror copy, the test proves nothing")
+		live.call(false, "walled in by the mirror copy")
+	# In the middle of the ship: a fault nothing small can mend.
+	_do_op({"op": "remove", "at": rim})
+	for q in [Vector3i(0, 0, 3), Vector3i(1, 0, 3), Vector3i(0, 0, 4), Vector3i(1, 0, 4)]:
+		_do_op({"op": "remove", "at": q})
+	_do_op({"op": "place", "at": Vector3i(0, 0, 3), "e": ["drones_guard", "", "", 0, false]})
+	live.call(false, "amidships")
+	if not tags.call().is_empty() and not tags.call()[0].fix.is_empty():
+		fails.append("out drones: a Fix that can't help amidships")
+	# Before the click: the same answer, also where the mirror copy takes over.
+	_do_op({"op": "remove", "at": Vector3i(0, 0, 3)})
+	mirror = true
+	_set_tool("drones_guard")
+	for at in [Vector3i(0, 0, 3), Vector3i(-1, 0, 3)]:
+		_bx_key = ""
+		_boxed_after(at, DesignLib.footprint(tool, rot), "")
+		if _bx_gate == null or not _bx_gate.is_empty():
+			fails.append("out drones: held over %s amidships it finds a way out: %s" % [at, _bx_gate])
+	mirror = false
+	if RangeLine.reach("drones_fight") != OutDrones.REACH or RangeLine.reach("drones_guard") != Defs.MODULES.drones_guard.pd_range or RangeLine.reach("drones") != 0.0:
+		fails.append("out drones: the range line shows another reach than they have")
+	auto_skin = true
+
+
 func _selftest_drones(fails: Array) -> void:
 	var shut := 0
 	for n in ["Vanguard", "Reclaimer", "Lighthouse"]:
@@ -7906,6 +8121,8 @@ static func _merge_twins(list: Array) -> Array:
 			fk = "part:" + str(it.fix.part)
 		elif it.fix.has("doors"):
 			fk = "doors"
+		elif it.fix.has("clear"):
+			fk = "clear"
 		elif not it.fix.is_empty():
 			fk = "other"
 		var key := "%s|%s|%s|%d|%s" % [it.kind, it.tag, it.text, it.sev, fk]
@@ -7920,6 +8137,8 @@ static func _merge_twins(list: Array) -> Array:
 					if not d in ds:
 						ds.append(d)
 				m.fix["doors"] = ds
+			elif fk == "clear":
+				m.fix["clear"] = m.fix.clear + it.fix.clear.filter(func(q): return not q in m.fix.clear)
 			elif fk != "":
 				var also: Array = m.fix.get("also", []).duplicate()
 				for q in [it.fix.at] + it.fix.get("also", []):
@@ -8265,6 +8484,11 @@ func _fix_issue(i: int) -> void:
 		for k in it.fix.doors:
 			_do_op({"op": "door", "k": k, "on": true})
 		_say("Added %s: crew can walk in now." % _count(it.fix.doors.size(), "door"))
+	elif it.fix.has("clear"):   # armour in front of a drone bay
+		for q in it.fix.clear:
+			if _owner.has(q):
+				_do_op({"op": "suppress" if _auto.has(_owner[q]) else "remove", "at": _owner[q]})
+		_say("Opened a way out: its drone can leave now.")
 	elif it.fix.has("part"):
 		var spots: Array = [it.fix.at] + it.fix.get("also", [])
 		var med: bool = Defs.family(str(it.fix.part)) == "medbay"
