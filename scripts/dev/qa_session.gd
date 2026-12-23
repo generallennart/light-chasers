@@ -1634,6 +1634,7 @@ func scene_jet() -> void:
 		var R: float = GalaxyGen.radius_of(sy)
 		var best := Vector3.INF
 		var best_e := INF
+		var best_k := 0
 		for ring in [0.35, 0.45, 0.55, 0.65]:
 			for i in 6000:
 				for h in [0.0]:
@@ -1643,10 +1644,15 @@ func scene_jet() -> void:
 						if absf(float(j[0])) < 40.0 and absf(float(j[1]) - 45.0) < best_e:
 							best_e = absf(float(j[1]) - 45.0)
 							best = p
+							best_k = k
 		if best == Vector3.INF:
 			qa("jet", {"note": "no spot in the swept path"})
 			return
-		await scene_ship("Ranger", sy.id, best, best * 1.2)
+		# --qa-jet-look: nose towards where the jet comes from.
+		var look: Vector3 = best * 1.2
+		if "--qa-jet-look" in OS.get_cmdline_user_args():
+			look = PhenomenaArt.jet_dir_at(sy, gx.phenomena.clock() + 25.0, best.length() / R, best_k) * best.length()
+		await scene_ship("Ranger", sy.id, best, look)
 		var t0 := now_s()
 		var last := {}
 		var leave := not "--qa-jet-ignore" in OS.get_cmdline_user_args()
@@ -1671,6 +1677,11 @@ func scene_jet() -> void:
 			elif _cruising:
 				cruise_off()
 				key(KEY_W, false)
+			if not leave and "--qa-jet-look" in OS.get_cmdline_user_args():
+				# A player who turns to look for it.
+				var here_l: Vector3 = ship().global_position - gx.to_world(sy.id, Vector3.ZERO)
+				var jp: Vector3 = PhenomenaArt.jet_dir_at(sy, gx.phenomena.clock(), here_l.length() / R, best_k) * here_l.length()
+				steer_to(gx.to_world(sy.id, jp))
 			await get_tree().physics_frame
 			await tick("jet")
 		qa("jet_end", {"alive": true, "hp": snappedf(ship().health_fraction(), 0.01)})
