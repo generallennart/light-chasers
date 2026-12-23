@@ -4,7 +4,7 @@ class_name Outpost
 ## so it can be shot, boarded, sabotaged and repaired like any ship.
 ##
 ## Home advantage is modest on purpose (G): it shoots a bit (2 side lasers, 2
-## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS friendly ships within 1 km.
+## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS docked friendly ships.
 ## Economy parts (cargo, refinery, dock, yard) come from the economy branch;
 ## where a part type does not exist yet it is built as hull, so the shape and
 ## the inside stay the same either way.
@@ -16,7 +16,7 @@ const NAME := "Outpost"
 ## like Supply.BOT_HAUL_TIME 9 s for a bot playing a player's part). Lobby
 ## "base_staff_haul". Tuned with --vault-bench (2026-12-09).
 const STAFF_HAUL_TIME := 9.0
-const SHIELDS := 4   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
+const SHIELDS := 4   # all four sides (vision 23 Dec; 2 = front and back only). Lobby "outpost_shields".
 const VAULT_ARMOR := true
 ## Multiplier on the HP of the Outpost's plain structure (hull, armour, cargo,
 ## refinery, dock, yard, clone bay, medbay); lobby "outpost_structure".
