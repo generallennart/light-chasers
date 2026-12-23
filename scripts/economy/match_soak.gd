@@ -37,11 +37,61 @@ var _edge_max := 0.0
 var _edge_who := ""
 
 
+## Playing against staying home: --soak-people=4 lets only that many ships per
+## team fly, like four people would; --soak-stay=2 keeps two of them at home in
+## team --soak-stay-team=0 (home_market.gd pays them). The rest stand parked.
+var _people := 0
+var _stay := 0
+var _stay_team := 0
+var _next_crew := 0.0
+
+
 func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--soak-people="):
+			_people = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-stay="):
+			_stay = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-stay-team="):
+			_stay_team = int(a.get_slice("=", 1))
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
 	print("[soak] started, limit %d min" % int(limit_min))
+
+
+func _is_spare(id: int) -> bool:
+	return arena.match_rules != null and arena.match_rules.spares.has(id)
+
+
+## Each team's people take the best farmer, then the best warship, and so on.
+func _seat_people() -> void:
+	for team in econ.stats.size():
+		var stay: int = _stay if team == _stay_team else 0
+		if econ.home:
+			econ.home.extra_home[team] = stay
+		var farm := []
+		var war := []
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
+				(farm if FarmBot.wants(s, econ) else war).append([EconDefs.design_value(s.design), id])
+		farm.sort()
+		war.sort()
+		var fly := {}
+		for k in _people - stay:
+			var from: Array = farm if (k % 2 == 0 and not farm.is_empty()) or war.is_empty() else war
+			if not from.is_empty():
+				fly[from.pop_back()[1]] = true
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
+				if fly.has(id):
+					econ.parked.erase(id)
+					s.remove_meta("test_helm")
+				else:
+					econ.parked[id] = true
+					s.set_meta("test_helm", {})   # nor does the galaxy's bot
 
 
 func _physics_process(_delta: float) -> void:
@@ -55,6 +105,9 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_fc:
 		_next_fc = t + 1.0
 		_scan_fights(t)
+	if _people > 0 and t >= _next_crew:
+		_next_crew = t + 2.0
+		_seat_people()
 	if t >= _next:
 		_next += 60.0
 		_report(t)

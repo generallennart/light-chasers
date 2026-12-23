@@ -638,6 +638,11 @@ func _show_notice(text: String) -> void:
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
+## The key row at a free pilot's seat. A base does not fly.
+static func helm_row(ship: Node) -> String:
+	return ("{man}: MAN the %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
+
+
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false
@@ -1977,7 +1982,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append("{man}: fly the ship (%s)" % Clarity.brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	# At a ladder: one row naming where each key takes you (G split F from
 	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
 	var lt := Interior.tile_of(_walk_pos)
