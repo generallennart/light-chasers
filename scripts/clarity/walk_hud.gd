@@ -196,10 +196,14 @@ func _draw() -> void:
 	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
 	var acts: Array = acts_now(info.get("acts", []), arena.person_stun(multiplayer.get_unique_id()))
+	# A charge about to blow beside you comes before everything else.
+	if charge_alarm(ship, controller._walk_pos) and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
+		acts = [["", CHARGE_WORDS]] + acts
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
 	acts = place_danger(acts, _danger_top)
+	said = acts.map(func(a): return str(a[1]))
 	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
@@ -393,11 +397,19 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 var _danger_top := false
 var _had_fix := false
 const DANGER_ICON := 26.0
+const CHARGE_WORDS := "CHARGE GOING OFF: RUN"
+var said := []   # guard: the key rows as drawn
+const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
+
+
+## The pilot of this ship is holding K and a charge is near you.
+static func charge_alarm(s: Node, at: Vector3) -> bool:
+	return s != null and s.charge_hold > 0.0 and ShipSystems.charge_near(s, at - Vector3(0, ShipInterior.BODY_Y - s.CELL / 2.0, 0)) <= CHARGE_NEAR
 const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
 
 
 static func is_danger_row(what: String) -> bool:
-	return what.begins_with("PUT OUT THE FIRE")
+	return what.begins_with("PUT OUT THE FIRE") or what == CHARGE_WORDS
 
 
 static func is_fix_row(key: String) -> bool:
@@ -459,7 +471,12 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 		bg = bg.grow_side(SIDE_LEFT, DANGER_ICON)
 		draw_rect(bg, DANGER_PLATE)
 		draw_rect(bg, COL.fire, false, 2.0)
-		if _tex.has("fire"):
+		if what == CHARGE_WORDS:
+			var m := bg.position + Vector2(17, 15)
+			draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(11, 9), m + Vector2(-11, 9)]), COL.fire)
+			draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 2.5)
+			draw_circle(m + Vector2(0, 6), 1.5, Color.BLACK)
+		elif _tex.has("fire"):
 			draw_texture_rect(_tex.fire, Rect2(bg.position + Vector2(6, 5), Vector2(21, 21)), false, Color.WHITE)
 	else:
 		draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))

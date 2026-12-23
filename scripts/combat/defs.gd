@@ -225,7 +225,7 @@ const MODULES := {
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
-	"halberd": {"hp": 120.0, "color": Color("fff176"), "weapon": "halberd", "cp": 6, "size": Vector3i(1, 1, 3), "hidden": true},
+	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
@@ -357,7 +357,7 @@ const WEAPONS := {
 		"hp": 16.0, "effect": "emp", "stun": true, "look": "stun_emp", "size": [0.5, 1.0]},
 	# Halberd beam (FTL): instant, sweeps a line of rooms. Gets through one
 	# shield layer at half damage; two or more layers stop it (one is stripped).
-	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
+	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 120.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 10.0, "range": 650.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 0.0},
 	# Beam array (Cosmoteer ion beam): emitters + prisms + aperture. Click to
 	# switch it on; it burns as long as power and heat allow (G's exception to
@@ -406,6 +406,7 @@ const ARRAY_COOL := 8.0          # heat lost per s when not firing
 const ARRAY_FUEL_PER_EMITTER := 0.4   # gun bank per s per emitter while burning
 const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a part)
 const ARRAY_BLAST_DAMAGE := 90.0
+const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
 ## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the

@@ -214,7 +214,8 @@ func _run() -> void:
 	_check(hit >= 2, "Halberd sweep hits %d parts (%.0f damage)" % [hit, hp0 - hp1])
 	var same := true   # the cut drawn on the hull lies on the parts it damaged, and on no other
 	for i in b.hp.size():
-		same = same and (b.hp[i] < b.max_hp[i]) == (i in fx[8])
+		# (A room cut to nothing can take its neighbours along: those are gone, not cut.)
+		same = same and ((b.hp[i] < b.max_hp[i]) == (i in fx[8]) or b.hp[i] <= 0.0)
 	_check(same and fx[7].is_empty(), "the Halberd's cut lies where the blade did its damage")
 	# Two layers stop it.
 	pr = await _pair("Halberdier", "Redoubt", 80.0)
@@ -254,12 +255,18 @@ func _run() -> void:
 	var met = b.hull_entry(a.global_position, a.array_end + (a.array_end - a.global_position).normalized() * 0.5)
 	_check(met != null and met.distance_to(a.array_end) < 1.5, "the array's beam ends on the near side of the hull")
 	var em: int = _find(a, "emitter")
+	a.array_heat = 20.0
+	var dps0 := ShipSystems.array_dps(a, ap)
+	a._hurt(_find(a, "prism"), 999.0, arena)
+	_check(a.hp[ap] > 0.0 and a.hp[em] > 0.0 and ShipSystems.array_dps(a, ap) < dps0 and ShipSystems.array_dps(a, ap) > 0.0,
+		"a cool array only gets weaker when it loses a prism (%.0f to %.0f a second)" % [dps0, ShipSystems.array_dps(a, ap)])
+	a.array_heat = Defs.ARRAY_HOT + 10.0
 	a._hurt(em, 999.0, arena)
 	var dead := 0
 	for i in a.types.size():
 		if Defs.MODULES[a.types[i]].has("array") and a.hp[i] <= 0.0:
 			dead += 1
-	_check(dead == 5 and not a.array_on, "losing an emitter blows the whole array (%d parts)" % dead)
+	_check(dead == 5 and not a.array_on, "losing a piece while hot blows the whole array (%d parts)" % dead)
 
 	# --- Tractor: pulls a ship closer.
 	pr = await _pair("Tug", "Ranger", 120.0)
@@ -323,6 +330,7 @@ func _run() -> void:
 	for v in b.hp:
 		hp1 += v
 	_check(hp0 - hp1 > 200.0, "detonating charges hurts the ship alongside (%.0f)" % (hp0 - hp1))
+	await _blast_people()
 
 	# --- Ramming: a ram spike into a hull at 25 m/s.
 	pr = await _pair("Bomber", "Ranger", 40.0)
@@ -467,4 +475,25 @@ func _stun_people(a: Node, b: Node, h: int) -> void:
 	_check(not ShipSystems.stunned(b, "helm"), "whoever sits down later is not stunned")
 	for p in [77, 78, 1]:
 		arena.avatar_pos.erase(p)
+	arena.crew = had
+
+
+## A charge hurts people by the share it takes from the rooms, friend and foe,
+## seated or on foot (vision 23 Dec).
+func _blast_people() -> void:
+	var pr: Array = await _pair("Vanguard", "Ranger", 300.0)
+	var a: Node = pr[0]
+	var had: Dictionary = arena.crew.duplicate(true)
+	var c0 := Interior.seat_tile(a, "helm")
+	for k in 4:
+		var p := 80 + k
+		arena.crew[p] = {"team": k % 2, "ship": a.ship_id if k == 0 else 0, "seat": "helm" if k == 0 else "", "walk": 0 if k == 0 else a.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		if k > 0:
+			arena.avatar_pos[p] = [a.ship_id, Interior.tile_center(c0 + Vector3i(0, 0, k)), 0.0]
+	ShipSystems.blast_people(a, Vector3(c0), arena)
+	_check(arena.crew[80].dead > 0.0 and arena.crew[80].get("cause", "") == "charge", "a charge kills who sits in its own cell")
+	_check(absf(arena.crew[81].hp - 40.0) < 0.5 and absf(arena.crew[82].hp - 80.0) < 0.5 and arena.crew[83].hp == Defs.CREW_HP,
+		"60%% one cell off, 20%% at the edge, nothing beyond (%.0f, %.0f, %.0f left)" % [arena.crew[81].hp, arena.crew[82].hp, arena.crew[83].hp])
+	for k in 4:
+		arena.avatar_pos.erase(80 + k)
 	arena.crew = had

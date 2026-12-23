@@ -68,7 +68,7 @@ const BIBLE := {
 	"medbay": {"value": 50, "cp": 0}, "medbay_s": {"value": 30, "cp": 0}, "booster_s": {"value": 30, "cp": 0}, "booster": {"value": 70, "cp": 0}, "vault": {"value": 450, "cp": 0},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 45, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "control": {"value": 60, "cp": 2}, "control_l": {"value": 160, "cp": 4}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
-	"halberd": {"value": 130, "cp": 6}, "strange_launcher": {"value": 460, "cp": 12}, "strange_seeder": {"value": 1020, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
+	"halberd": {"value": 440, "cp": 10}, "strange_launcher": {"value": 460, "cp": 12}, "strange_seeder": {"value": 1020, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
 	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6}, "hook": {"value": 45, "cp": 2},
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
 	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},

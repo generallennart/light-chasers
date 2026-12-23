@@ -205,6 +205,11 @@ func _ready() -> void:
 			bg.arena = self
 			bg.dir = a.trim_prefix("--bomb-guard").trim_prefix("=")
 			add_child(bg)
+		if a.begins_with("--wave2-guard"):
+			var w2: Node = load("res://scripts/dev/wave2_guard.gd").new()
+			w2.arena = self
+			w2.dir = a.trim_prefix("--wave2-guard").trim_prefix("=")
+			add_child(w2)
 		if a.begins_with("--fire-line-guard"):
 			var fl: Node = load("res://scripts/dev/fire_line_guard.gd").new()
 			fl.arena = self
@@ -1701,6 +1706,16 @@ func crew_impact(s: Node, module: int) -> void:
 				log_event("crew_killed", {"by": "impact", "target": peer})
 				_kill(peer, "room_hit")
 	_sync_crew.rpc(crew)
+
+
+## Host: one person loses `amount` health; `cause` as in _kill.
+func hurt_person(peer: int, amount: float, cause: String) -> void:
+	var c = crew[peer]
+	c.hp -= amount
+	_crew_dirty = true
+	if c.hp <= 0.5:
+		log_event("crew_killed", {"by": cause, "target": peer})
+		_kill(peer, cause)
 
 
 func _hurt_crew_inside(delta: float) -> void:
@@ -5890,7 +5905,7 @@ func _run_crew_test() -> void:
 	if sbs23.ward_words([1, 1, 0, 1.0]) != "READY: stops a fire or breach bomb" or sbs23.ward_words([0, 1, 8, 0.3]) != "BACK IN 8 s":
 		fails.append("ship bar: the ward's words")
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
-	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
+	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "charge", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":
 			fails.append("death screen: no words for the crew death '%s'" % k23)
 	if pcs16.death_head(true, pcs16.crew_death_words("shot:1", "RED Dana")) != "YOU DIED: shot by RED Dana" \

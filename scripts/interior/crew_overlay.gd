@@ -94,6 +94,7 @@ func _draw() -> void:
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	_stunned(s, cam)
+	_blast_rings(s, cam)
 	_flush()
 
 
@@ -184,6 +185,15 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 				if d < best_d:
 					best_d = d
 					best = i
+	if s.array_locked:
+		for i in s.types.size():
+			var ap = _anchor(s, cam, i, 1.95) if s.types[i] == "aperture" and s.hp[i] > 0.0 else null
+			if ap != null:
+				_label(Vector2(ap.x, ap.y - 14.0), Keybinds.fmt("OVERHEATED: hold {fix}"), 16, WANT, 4)
+	for k in s.hacks:
+		var hp3 = _anchor(s, cam, s.hacks[k][3], 1.95)
+		if hp3 != null:
+			_label(Vector2(hp3.x, hp3.y - 14.0), Keybinds.fmt("ENEMY PROBE: hold {fix}"), 16, WANT, 4)
 	for i in s.types.size():
 		var t: String = s.types[i]
 		var fam := Defs.family(t)
@@ -714,6 +724,47 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
 ## what); enemies boarding you show theirs too, so sabotage is noticed.
 ## STUNNED and the seconds over everyone frozen on this deck, you included.
+## A charge about to blow: its true 4 m reach on your deck's floor.
+var ring_drawn := 0   # guard: points of the ring on the screen
+
+func _blast_rings(s: Node, cam: Camera3D) -> void:
+	ring_drawn = 0
+	if s.charge_hold <= 0.0:
+		return
+	var deck := Interior.tile_of(controller._walk_pos).y
+	var rings := []   # [centre, radius] on this deck; several charges make one outline
+	for i in s.types.size():
+		if s.types[i] != "charge" or s.hp[i] <= 0.0:
+			continue
+		var c: Vector3 = s.cell_pos(i)
+		var dy: float = (deck - roundi(c.y / s.CELL)) * s.CELL
+		var r: float = sqrt(maxf(0.0, pow(Defs.CHARGE_RADIUS * s.CELL, 2.0) - dy * dy))
+		if r >= 0.5:
+			rings.append([Vector2(c.x, c.z), r])
+	for g in rings:
+		var c: Vector2 = g[0]
+		var r: float = g[1]
+		var pts := PackedVector2Array()
+		for k in 65:
+			var a := TAU * k / 64.0
+			var f := c + Vector2.from_angle(a) * r
+			var w: Vector3 = s.interior.global_transform * Vector3(f.x, Interior.floor_y(deck) + 0.05, f.y)
+			if cam.is_position_behind(w) or rings.any(func(o): return o != g and f.distance_to(o[0]) < o[1] - 0.05):
+				_ring_line(pts)
+				pts = PackedVector2Array()
+				continue
+			pts.append(cam.unproject_position(w))
+		_ring_line(pts)
+
+
+func _ring_line(pts: PackedVector2Array) -> void:
+	if pts.size() < 2:
+		return
+	draw_polyline(pts, Color(0, 0, 0, 0.8), 7.0, true)
+	draw_polyline(pts, Color("ff9a1f"), 3.5, true)
+	ring_drawn += pts.size()
+
+
 func _stunned(s: Node, cam: Camera3D) -> void:
 	for peer in arena.avatar_pos:
 		var e = arena.avatar_pos[peer]
