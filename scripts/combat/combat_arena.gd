@@ -955,11 +955,19 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 	_place_avatar.rpc(peer, ship_id, local)
 
 
-func _kill(peer: int) -> void:
+## `cause`: why a crew member died on their own (not with their ship), as a
+## plain key the HUD's death head turns into words (HUD thread + vision,
+## 23 Dec): air, fire, room_hit, radiation, shot:PEER, suit_air,
+## outside_hit, pod_shot, pod_rock, pod_shield, pod_missed. "" = unknown:
+## the head then says only YOU DIED, never a guess. A ship death sets its
+## own cause after this.
+func _kill(peer: int, cause := "") -> void:
 	if storage:
 		storage.drop_hands(peer)   # what they carried is lost
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
+	if cause != "":
+		crew[peer]["cause"] = cause
 	crew[peer].ship = 0
 	crew[peer].seat = ""
 	crew[peer].walk = 0
@@ -1277,7 +1285,7 @@ func shoot_crew(target: int) -> void:
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
 		log_event("crew_killed", {"by": peer, "target": target})
-		_kill(target)
+		_kill(target, "shot:%d" % peer)
 	_sync_crew.rpc(crew)
 
 
@@ -1396,7 +1404,7 @@ func crew_impact(s: Node, module: int) -> void:
 			c.hp -= Defs.CREW_IMPACT_DAMAGE
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "impact", "target": peer})
-				_kill(peer)
+				_kill(peer, "room_hit")
 	_sync_crew.rpc(crew)
 
 
@@ -1430,7 +1438,7 @@ func _hurt_crew_inside(delta: float) -> void:
 			changed = true
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "hazard", "target": peer})
-				_kill(peer)
+				_kill(peer, Hazards.crew_death_cause(ships[c.walk], avatar_pos[peer][1]))
 	_crew_sync_clock += delta
 	if changed and _crew_sync_clock > 0.25:
 		_crew_sync_clock = 0.0
@@ -1588,12 +1596,12 @@ func eva_take_scrap() -> void:
 	_sync_crew.rpc(crew)
 
 
-func eva_dies(peer: int) -> void:
+func eva_dies(peer: int, cause := "") -> void:
 	evas.erase(peer)
 	var c = crew.get(peer)
 	if c:
 		c.erase("eva")
-		_kill(peer)
+		_kill(peer, cause)
 		_sync_crew.rpc(crew)
 
 
@@ -1861,7 +1869,7 @@ func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
 	var c = crew.get(peer)
 	if c:
 		c.erase("pod")
-		_kill(peer)
+		_kill(peer, {"shot_down": "pod_shot", "rock": "pod_rock", "shield": "pod_shield", "missed": "pod_missed"}.get(why, ""))
 		_sync_crew.rpc(crew)
 
 
@@ -3217,7 +3225,7 @@ func point_defense(ship: Node, module: int) -> float:
 			pod.hp -= dmg
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
-		eva_dies(suit)
+		eva_dies(suit, "outside_hit")
 	_tracer_fx.rpc(origin, at)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
@@ -4160,6 +4168,61 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 ## and is fully lit after the rise; in a fight it goes straight on.
 ## QA r15 guard: a breach a step away (not in reach) outranks a part repair
 ## in the R row; in reach the progress row speaks; none far away.
+## HUD death head (23 Dec): a crew-only death keeps its cause on record,
+## through the real paths (fire / thin air tick, a hit on your room, suit air).
+func _crew_test_death_cause(own: Node, fails: Array) -> void:
+	var saved_c: Dictionary = crew[1].duplicate(true)
+	var saved_a = avatar_pos.get(1)
+	var saved_f: Dictionary = own.fires
+	var saved_air: Dictionary = own.air
+	var t0 := Vector3i(-999, 0, 0)
+	for t: Vector3i in Interior.tiles(own):
+		if Interior.walkable(own, t) and not Interior.severed(own, t) and own.cell_owner.has(t):
+			t0 = t
+			break
+	if t0.x == -999:
+		fails.append("death cause: no walkable tile to stand on")
+		return
+	var put := func():
+		crew[1] = saved_c.duplicate(true)
+		crew[1].walk = own.ship_id
+		crew[1].ship = own.ship_id
+		crew[1].dead = 0.0
+		crew[1].hp = 0.01
+		crew[1].erase("covered")
+		avatar_pos[1] = [own.ship_id, Interior.tile_center(t0), 0.0, ""]
+	var cases := {"fire": {t0: 1.0}, "air": {}}
+	for want in cases:
+		put.call()
+		own.fires = cases[want]
+		var a2: Dictionary = saved_air.duplicate()
+		a2[t0] = 100.0 if want == "fire" else 0.0
+		own.air = a2
+		_hurt_crew_inside(0.5)
+		if crew[1].get("cause", "") != want or crew[1].dead <= 0.0:
+			fails.append("death cause: died in %s, record says '%s'" % [want, crew[1].get("cause", "")])
+	own.fires = saved_f
+	own.air = saved_air
+	put.call()
+	crew_impact(own, own.cell_owner[t0])
+	if crew[1].get("cause", "") != "room_hit":
+		fails.append("death cause: a hit on your room left '%s'" % crew[1].get("cause", ""))
+	# A death with no known cause must clear the last one (never a stale word).
+	_kill(1)
+	if crew[1].has("cause"):
+		fails.append("death cause: an unknown death kept the last cause")
+	put.call()
+	crew[1]["eva"] = true
+	eva_dies(1, "suit_air")
+	if crew[1].get("cause", "") != "suit_air":
+		fails.append("death cause: suit air death not recorded")
+	crew[1] = saved_c
+	if saved_a != null:
+		avatar_pos[1] = saved_a
+	else:
+		avatar_pos.erase(1)
+
+
 func _crew_test_near_hazard(own: Node, fails: Array) -> void:
 	var saved_b: Dictionary = own.breaches
 	var saved_f: Dictionary = own.fires
@@ -4337,6 +4400,7 @@ func _run_crew_test() -> void:
 	_crew_test_near_hazard(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
+	_crew_test_death_cause(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
