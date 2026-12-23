@@ -286,6 +286,11 @@ func _rock_cut_check() -> void:
 			econ.asteroids._break(i, econ.asteroids.pick_chunk(i, econ.arena.rocks[i][0] + Vector3(0, 0, 99)))
 		if m.left > 0 or econ.arena.rocks[i][1] > 0.02 or econ.rock_info[i].amount > 0.0 or amount <= 0.0:
 			bad = "an empty rock is still there"
+		# A ship parked where it stood is not pushed about by a body it can't see.
+		var at: Vector3 = econ.arena.rocks[i][0]
+		for rk in econ.arena.rocks_near(at, int(econ.rock_info[i].system)):
+			if is_same(rk, econ.arena.rocks[i]):
+				bad = "an empty rock still pushes ships"
 	_check(seen > 0 and bad == "", "%d galaxy rocks keep their size when cut and are gone when empty %s" % [seen, bad])
 
 

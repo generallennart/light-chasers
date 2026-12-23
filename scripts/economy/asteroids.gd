@@ -266,6 +266,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 	_shrink(i)
 	_show_break(i, j)
 	if m.left <= 0:
+		arena.rock_gone(i)
 		_crumble(i)
 
 
