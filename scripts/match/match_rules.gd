@@ -1434,11 +1434,17 @@ func _bot_decide(s: Node) -> Dictionary:
 	# senses; NPC haulers are never prey for team bots.
 	var raid_mode: bool = clock >= float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0 \
 			and _armed(s) and (_raid_ready(t, st_prev(s)) or not _beaten(t).is_empty())
+	# Who still waits for the fleet lets nobody lure it under the Outpost's guns.
+	var shy = arena.ships.get(int(_raids.get(t, {}).get("base", 0))) if raid_mode and not _raids.get(t, {}).get("go", false) else null
+	if shy and (not is_instance_valid(shy) or not shy.alive):
+		shy = null
 	for id in galaxy.contacts.get(t, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.ship_system(e) != here_sys:
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
+			continue
+		if shy and shy.team == e.team and e.global_position.distance_to(shy.global_position) < GATHER_SHY:
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
 		if e.team >= 4:
@@ -1498,9 +1504,10 @@ func _bot_decide(s: Node) -> Dictionary:
 ## enough. While any of them is still at it, latecomers fly straight in.
 const GATHER_OUT := 9000.0     # m from the Outpost (it senses 4 km)
 const GATHER_NEAR := 1500.0    # m round the place that count as there
-const GATHER_IN := 6000.0      # m from the Outpost: already at it
+const GATHER_IN := 1500.0      # m from the Outpost: under its guns, already at it
+const GATHER_SHY := 6000.0     # m round the Outpost where who still gathers hunts nobody
 const GATHER_SHARE := 0.6      # of the armed value of all who raid
-const GATHER_WAIT := 240.0     # s the first one waits at most
+const GATHER_WAIT := 480.0     # s the first one waits at most (a Lancer jumps 5 min after a Mosquito)
 var _raids: Dictionary = {}    # team -> {"base", "since" (-1 = nobody there), "go"}
 
 func _beside(s: Node) -> Vector3:

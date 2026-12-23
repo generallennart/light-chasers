@@ -177,7 +177,7 @@ func _report(t: float) -> void:
 				if rules != null and rules._bot_state.has(id):
 					var gk: String = "g_" + str(rules._bot_state[id].goal)
 					classes[gk] = classes.get(gk, 0) + 1
-				if OS.get_cmdline_user_args().has("--soak-debug") and rules != null and rules._bot_state.has(id) and rules._bot_state[id].goal == "raid":
+				if OS.get_cmdline_user_args().has("--soak-debug") and rules != null and rules._bot_state.has(id) and rules._bot_state[id].goal in ["raid", "gather"]:
 					var bs: Dictionary = rules._bot_state[id]
 					var g = arena.galaxy
 					var tg = arena.ships.get(s.target_id)
