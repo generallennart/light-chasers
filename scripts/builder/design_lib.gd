@@ -154,8 +154,30 @@ static func has(design_name: String) -> bool:
 
 ## The design as cells, ready to spawn. Saved designs win over presets of the
 ## same name so a player can tweak a preset and keep its name.
+## Dev builds only: "Ranger@laser>ion" = the preset with one gun swapped (the last of that type;
+## cells the smaller part leaves free become hull). Chains: "Ranger@laser>laser_l@laser>laser_m".
+static func _swapped(spec: String) -> Dictionary:
+	var cut := spec.rfind("@")
+	var d := get_design(spec.left(cut)).duplicate(true)
+	var from := spec.substr(cut + 1).get_slice(">", 0)
+	var to := spec.substr(cut + 1).get_slice(">", 1)
+	var free := []
+	for i in range(d.cells.size() - 1, -1, -1):
+		if d.cells[i][0] == from:
+			free = covered(d.cells[i])
+			d.cells[i][0] = to
+			for q in covered(d.cells[i]):
+				free.erase(q)
+			break
+	for q: Vector3i in free:
+		d.cells.append(["hull", q.x, q.y, q.z, "", ""])
+	return normalize(d)
+
+
 static func get_design(design_name: String) -> Dictionary:
 	_load_saved()
+	if "@" in design_name and OS.is_debug_build():
+		return _swapped(design_name)
 	if _saved.has(design_name):
 		return normalize(_saved[design_name])
 	if _remote.has(design_name):
