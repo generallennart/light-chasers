@@ -1478,6 +1478,8 @@ func _bot_decide(s: Node) -> Dictionary:
 				best_hops = hops
 				best = b
 		if best:
+			if not best.team in beaten and not _raid_together(s, best):
+				return {"goal": "gather", "dest": _gather_place(t, best) + _beside(s), "base": best.ship_id, "sys": galaxy.ship_system(best)}
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
 	if home:
@@ -1487,6 +1489,71 @@ func _bot_decide(s: Node) -> Dictionary:
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
 		return {"goal": "guard", "dest": galaxy.inside(galaxy.ship_system(home), home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0), "sys": galaxy.ship_system(home)}
 	return {"goal": "idle", "dest": s.global_position, "sys": galaxy.ship_system(s)}
+
+
+## Raiders go in together (soak 23 Dec: a fleet of 3,000 raided for 16 minutes
+## and arrived one ship at a time, minutes apart, for the Outpost to pick off).
+## They meet GATHER_OUT short of the Outpost, on the side they come from, and
+## go once most of the fleet's worth is there or the first has waited long
+## enough. While any of them is still at it, latecomers fly straight in.
+const GATHER_OUT := 9000.0     # m from the Outpost (it senses 4 km)
+const GATHER_NEAR := 1500.0    # m round the place that count as there
+const GATHER_IN := 6000.0      # m from the Outpost: already at it
+const GATHER_SHARE := 0.6      # of the armed value of all who raid
+const GATHER_WAIT := 240.0     # s the first one waits at most
+var _raids: Dictionary = {}    # team -> {"base", "since" (-1 = nobody there), "go"}
+
+func _beside(s: Node) -> Vector3:
+	return Vector3(160, 0, 0).rotated(Vector3.UP, float(s.ship_id) * 1.7)
+
+
+func _gather_place(t: int, b: Node) -> Vector3:
+	var there: int = galaxy.ship_system(b)
+	var home := home_base(t)
+	var path: Array = galaxy.route(there, galaxy.ship_system(home)) if home else []
+	var from: Vector3 = galaxy.jump_point(there, path[0]) if not path.is_empty() else b.global_position + Vector3.FORWARD
+	var dir: Vector3 = from - b.global_position
+	dir.y = 0.0
+	return galaxy.inside(there, b.global_position + dir.normalized() * GATHER_OUT)
+
+
+func _raid_together(s: Node, b: Node) -> bool:
+	if "--no-gather" in OS.get_cmdline_user_args():
+		return true   # the old way, to show that --bots-gather-test catches it
+	var r: Dictionary = _raids.get(s.team, {})
+	if int(r.get("base", 0)) != b.ship_id:
+		r = {"base": b.ship_id, "since": -1.0, "go": false}
+		_raids[s.team] = r
+	if arena.same_system(s, b) and s.global_position.distance_to(b.global_position) < GATHER_IN:
+		return true
+	var place := _gather_place(s.team, b)
+	var all := 0.0
+	var there := 0.0
+	var at_it := false
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if not o.alive or o.team != s.team or is_base(o) or spares.has(id) or not (o == s or st_prev(o) in ["raid", "gather"]):
+			continue
+		var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+		all += w
+		if arena.same_system(o, b):
+			at_it = at_it or st_prev(o) == "raid"   # (one that hunts there comes back to it)
+			if o.global_position.distance_to(place) < GATHER_NEAR:
+				there += w
+	if r.go:
+		if not at_it and clock - float(r.went) > 20.0:
+			r.go = false   # beaten off: the next ones gather anew
+			r.since = -1.0
+		return r.go
+	if there <= 0.0:
+		r.since = -1.0
+	elif float(r.since) < 0.0:
+		r.since = clock
+	r.go = there > 0.0 and (there >= all * GATHER_SHARE or clock - float(r.since) > GATHER_WAIT)
+	if r.go:
+		r["went"] = clock
+		arena.log_event("raid_goes_in", {"team": s.team, "worth": int(there), "of": int(all), "waited": int(clock - float(r.since))})
+	return r.go
 
 
 ## Between guarding and raiding (vision 23 Dec): a team too small to raid sat at
@@ -1516,7 +1583,7 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	if fleet.find(s.ship_id) < maxi(1, ceili(fleet.size() / 3.0)):
 		return {}
 	var leg := int(clock / PATROL_LEG)
-	var beside := Vector3(160, 0, 0).rotated(Vector3.UP, float(s.ship_id) * 1.7)
+	var beside := _beside(s)
 	if leg % 4 == 0 and arena.economy:
 		for id in arena.ships:
 			var m = arena.ships[id]
@@ -1710,7 +1777,7 @@ func st_prev(s: Node) -> String:
 func _raid_ready(t: int, prev: String) -> bool:
 	var need := float(Net.settings.get("bot_raid_value", RAID_VALUE))
 	var have := _armed_value(t)
-	return have >= (need * 0.5 if prev == "raid" else need)
+	return have >= (need * 0.5 if prev in ["raid", "gather"] else need)
 
 
 ## A ship no human flies gets out of a jet's swept path before the beam comes
@@ -3150,6 +3217,50 @@ func run_team_dark_test() -> void:
 		return
 	print("TEAM DARK TEST PASSED")
 	get_tree().quit(0)
+
+
+# --- Test: --bots-gather-test: raiders reach the Outpost together --------------------
+
+func run_bots_gather_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	Net.settings["bot_raid_minute"] = 0.0
+	Net.settings["bot_raid_value"] = 200.0
+	await get_tree().create_timer(2.0).timeout
+	var b := home_base(1)
+	var sys: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o):
+			o.queue_free()
+			arena.ships.erase(id)
+	if arena.economy:
+		arena.economy.prints.clear()
+		arena.economy.team_bots_on = false
+	var fleet := []
+	var place := _gather_place(0, b)
+	var dir: Vector3 = (place - b.global_position).normalized()
+	for k in 3:
+		var at: Vector3 = b.global_position + dir.rotated(Vector3.UP, 0.15 * k) * [14000.0, 30000.0, 45000.0][k]
+		fleet.append(arena.ships[arena.spawn_ship_at(0, ["Needle", "Dart", "Mosquito"][k], DesignLib.get_design(["Needle", "Dart", "Mosquito"][k]), galaxy.inside(sys, at), 0.0, sys)])
+	# One armed ship at the Outpost, so that it does not count as beaten.
+	arena.spawn_ship_at(1, "Dart", DesignLib.get_design("Dart"), b.global_position + Vector3(0, 0, 400), 0.0, sys)
+	var t0 := clock
+	while clock - t0 < 400.0:
+		await get_tree().physics_frame
+		var d := fleet.map(func(o): return o.global_position.distance_to(b.global_position) if is_instance_valid(o) and o.alive else INF)
+		if d.min() < 3000.0:
+			var near := d.filter(func(x): return x < 6000.0).size()
+			print("bots gather: the first is at the Outpost after %.0f s, the fleet is %s km off" % [clock - t0, ", ".join(d.map(func(x): return "%.1f" % (x / 1000.0)))])
+			if near < 2:
+				print("BOTS GATHER TEST FAILED: it came alone")
+				get_tree().quit(1)
+				return
+			print("BOTS GATHER TEST PASSED")
+			get_tree().quit(0)
+			return
+	print("BOTS GATHER TEST FAILED: nobody at the Outpost in 400 s: %s" % str(fleet.map(func(o): return st_prev(o))))
+	get_tree().quit(1)
 
 
 func _least_gap(ids: Array) -> float:

@@ -242,6 +242,9 @@ jobs:
       - name: A bot raids an enemy it has seen without armed ships
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log
+      - name: Raiders of a bot team reach the Outpost together
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-gather-test | tee /tmp/b.log; grep -q "BOTS GATHER TEST PASSED" /tmp/b.log
       - name: No ships and no power for 5 minutes means out (only that team sees the clock)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log
