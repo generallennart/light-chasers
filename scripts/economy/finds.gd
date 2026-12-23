@@ -26,7 +26,7 @@ const HALF_GHOST := Vector2(0.4, 0.7) # share of the other parts left unbuilt
 ## a few thrusters, the jump drive, hatches.
 const KEEP_THRUSTERS := 3
 const CACHE_NEAR := 400.0             # a cache is gone when nothing floats this close to its place
-const WORDS := {"cache": "a cache of drifting goods", "derelict": "an old wreck to salvage", "half_ship": "an abandoned ship"}
+const WORDS := {"cache": "a cache of drifting goods", "derelict": "a derelict to salvage", "half_ship": "an abandoned ship"}
 
 var econ: Node
 var arena: Node

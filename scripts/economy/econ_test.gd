@@ -446,6 +446,11 @@ func _trade_test() -> void:
 		econ.finds.step()
 		var there: Array = econ.finds.snapshot().filter(func(p): return p[2] == spot)
 		_check(spot >= 0 and none and there.size() == arena.galaxy.system(spot).finds.size(), "scouting a system brings out its finds (%s)" % [there.map(func(p): return p[0])])
+		var marks: Array = [1, 2, 0].map(func(k):
+			var kn: Array = arena.galaxy.known[0].duplicate()
+			kn[spot] = k
+			return load("res://scripts/galaxy/galaxy_hud.gd").finds_for(kn, spot, there).size())
+		_check(marks == [there.size(), 0, 0], "the map marks them for a team that has been there, and for no other (%s)" % [marks])
 		econ.finds.step()
 		_check(econ.finds.snapshot().filter(func(p): return p[2] == spot).size() == there.size(), "and they stay on the list while they are there")
 		for p in econ.finds.placed:

@@ -759,6 +759,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
+		_draw_finds(sys_id, to_map)
 	else:
 		# What a crew knows from afar (vision 19 Dec): the star, its heat, the
 		# worlds, the big regions and the gates. Fields, nests, traders, the
@@ -843,6 +844,52 @@ func _draw_clear_way(sys_id: int, sys: Dictionary, to_map: Callable, scale: floa
 	if ClearWay.goal_kind == "out" and ok.call(e):
 		draw_arc(e, 7.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 4.0)
 		draw_arc(e, 7.0, 0, TAU, 20, ClearWay.COL, 2.0)
+
+
+## Finds still there (economy's list), only in systems your team has scouted:
+## shape by kind and always its word (vision 23 Dec; DERELICT, never WRECK: a
+## wreck is a hull you can take).
+const FIND_WORDS := {"derelict": "DERELICT", "cache": "CACHE", "half_ship": "ABANDONED SHIP"}
+const FIND_COL := Color("f2ead2")
+
+## A team that only heard of the system from home (known 2) sees none: a mark
+## there would tell it that somebody else has been.
+static func finds_for(k: Array, sys_id: int, list: Array) -> Array:
+	if sys_id >= k.size() or int(k[sys_id]) != 1:
+		return []
+	return list.filter(func(f): return int(f[2]) == sys_id and FIND_WORDS.has(f[0]))
+
+
+func _draw_finds(sys_id: int, to_map: Callable) -> void:
+	if arena.get("economy") == null or arena.economy.view == null:
+		return
+	for f in finds_for(galaxy.known.get(_my_team(), []), sys_id, arena.economy.view.snap.get("finds", [])):
+		var local: Vector3 = galaxy.local_of(f[1])
+		var p: Vector2 = to_map.call(local)
+		_find_mark(p, f[0])
+		_height_tick(p, local.y, FIND_COL)
+		_ml_used.append(Rect2(p - Vector2(10, 9), Vector2(20, 18)))
+		_ml(p, 11, FIND_WORDS[f[0]], 12, FIND_COL)
+
+
+func _find_mark(p: Vector2, kind: String) -> void:
+	var dark := Color(0.02, 0.03, 0.06, 0.9)
+	match kind:
+		"cache":   # three small crates
+			for o in [Vector2(-5, 4), Vector2(5, 4), Vector2(0, -5)]:
+				draw_rect(Rect2(p + o - Vector2(4.5, 4.5), Vector2(9, 9)), dark)
+				draw_rect(Rect2(p + o - Vector2(3.5, 3.5), Vector2(7, 7)), FIND_COL)
+		"half_ship":   # a ship's outline, nobody in it
+			var pts := PackedVector2Array([p + Vector2(0, -10), p + Vector2(7, 7), p + Vector2(-7, 7), p + Vector2(0, -10)])
+			draw_polyline(pts, dark, 5.0)
+			draw_polyline(pts, FIND_COL, 2.0)
+		_:   # a hull broken in two
+			for part in [[Vector2(-9, 5), Vector2(-6, -5), Vector2(1, -7), Vector2(-2, 0), Vector2(-1, 6)], [Vector2(3, 6), Vector2(2, 0), Vector2(5, -6), Vector2(9, -2), Vector2(9, 5)]]:
+				var pp := PackedVector2Array(part.map(func(v): return p + v * 1.35))
+				var edge := pp.duplicate()
+				edge.append(pp[0])
+				draw_polyline(edge, dark, 3.0)
+				draw_colored_polygon(pp, FIND_COL)
 
 
 ## Ore left per pocket of a system: pocket index -> [left, total].
