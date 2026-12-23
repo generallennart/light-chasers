@@ -380,11 +380,11 @@ const WEAPONS := {
 		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
-	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 20.0, "range": 500.0, "fuel": 1.0, "dmg_vs_shield": 0.0, "splash": 0.0,
 		"hp": 12.0, "effect": "hack", "hack_parts": 1, "pod_like": true, "ammo": "probe", "look": "probe", "size": [0.22, 0.8]},
 	# Hacking probe II: reaches the 3 parts nearest where it sticks, armoured (harder to shoot down).
-	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 24.0, "range": 500.0, "fuel": 1.5, "dmg_vs_shield": 0.0, "splash": 0.0,
 		"hp": 24.0, "effect": "hack", "hack_parts": 3, "pod_like": true, "ammo": "probe", "look": "probe2", "size": [0.3, 1.0]},
 }
@@ -406,6 +406,7 @@ const ARRAY_HEAT_PER_EP := 2.5   # heat per s = this x emitters x prisms, at lea
 const ARRAY_COOL := 8.0          # heat lost per s when not firing
 const ARRAY_FUEL_PER_EMITTER := 0.4   # gun bank per s per emitter while burning
 const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a part)
+const ARRAY_BOT_VENT := 12.0     # the same on a ship without humans: its bots walk there first
 const ARRAY_BLAST_DAMAGE := 90.0
 const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
@@ -445,7 +446,7 @@ const HOOK_TEAR_LAUNCHER_DAMAGE := 40.0
 const TRACTOR_STRAIN := 2.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
-const HACK_BOT_CLEAR := 15.0     # ships without humans clear a hack in this long
+const HACK_BOT_CLEAR := 32.0     # ships without humans clear a hack in this long: the launcher (20 s) can switch it on once more
 const HACK_ON_TIME := 6.0        # seconds a pulse keeps the hacked parts off
 const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds

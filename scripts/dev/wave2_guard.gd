@@ -255,12 +255,27 @@ func _touch(size: Vector2i) -> String:
 	var near := ShipSystems.charge_near(me, ctl._walk_pos)
 	if not _danger_said():
 		return "%.1f m from a held charge and no RUN" % near
+	var plate: Rect2 = ctl.walk_hud.run_drawn
+	if absf(plate.get_center().x - ctl.walk_hud.get_viewport_rect().size.x / 2.0) > 2.0 or plate.end.y > ctl.walk_hud.get_viewport_rect().size.y * 0.4:
+		return "RUN stands at %s, not where the eye is" % plate
 	if ctl._crew_overlay.ring_drawn < 40:
 		return "no ring on the floor (%d points)" % ctl._crew_overlay.ring_drawn
 	_arm = 0.0
 	await _frames(20)
 	if _danger_said() or ctl._crew_overlay.ring_drawn > 0:
 		return "the pilot let go, and it still says RUN"
+	# Stunned: nothing offers a key, no arrow either (builder's find).
+	ctl._walk_pos += Vector3(0, 0, me.CELL * 1.6)
+	await _frames(20)
+	var offered: String = ctl._crew_overlay.job_said
+	arena.stun_person(pid, 1.5)
+	await _frames(6)
+	_snap("stunned_foot", size)
+	if ctl._crew_overlay.job_said != "":
+		return "stunned, and an arrow says '%s'" % ctl._crew_overlay.job_said
+	if offered == "":
+		return "no arrow to test the stun on"
+	await get_tree().create_timer(1.8).timeout
 	arena.request_seat(me.ship_id, "helm")
 	await get_tree().create_timer(1.0).timeout
 	# --- The ram run: too slow, a hit that is said, a miss that is said.
@@ -296,7 +311,7 @@ func _touch(size: Vector2i) -> String:
 
 
 func _danger_said() -> bool:
-	return ctl.walk_hud.said.has("CHARGE GOING OFF: RUN")
+	return ctl.walk_hud.run_drawn.size.x > 300.0
 
 
 ## a flies nose first at b, gap metres between the hulls.

@@ -203,6 +203,56 @@ func _run() -> void:
 	_check(BotAim.holds(a, "stunner", b, arena) and not BotAim.holds(a, "emp", b, arena), "bots: stun EMP held until a boarding")
 	a.pod_loaded = true
 	_check(not BotAim.holds(a, "stunner", b, arena), "bots: stun EMP fired when a pod is ready")
+	# Hacking probes: kept while a shield would throw them off, the shield
+	# generator first, then the gun that hurts most; the lasers never wait.
+	pr = await _pair("Hacker", "Vanguard")
+	a = pr[0]
+	b = pr[1]
+	_check(BotAim.probe_waits(a, b), "bots: no probe thrown at a full shield")
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	await _frames(2)
+	_check(not BotAim.probe_waits(a, b), "bots: probe thrown once the shield is down")
+	var gen: int = BotAim._choose(a, "probe", "hack", b, arena)
+	_check(Defs.family(b.types[gen]) == "shield", "bots: probe goes for the shield generator")
+	var probes := {}
+	for i in b.types.size():
+		if Defs.family(b.types[i]) == "shield":
+			probes[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0]
+	b.hacks = probes
+	var best_gun: int = BotAim._choose(a, "probe", "hack", b, arena)
+	var top := 0.0
+	for i in b.types.size():
+		if Defs.MODULES[b.types[i]].has("weapon") and b.hp[i] > 0.0:
+			top = maxf(top, BotBrain.gun_worth(Defs.MODULES[b.types[i]].weapon))
+	_check(best_gun >= 0 and is_equal_approx(BotBrain.gun_worth(Defs.MODULES[b.types[best_gun]].weapon), top), "bots: next probe at the gun that hurts most (%s)" % b.types[best_gun])
+	var ps := ""
+	for i in a.types.size():
+		if a.types[i].begins_with("probe"):
+			a.charges[i] = 0.2
+			ps = ControlLinks.gun_seat(a, i, a.control_guns)
+		elif i < a.charges.size():
+			a.charges[i] = 1.0
+	_check(BotAim.seat_ready(a, ps), "bots: a seat's lasers do not wait for its probe")
+	_check(Defs.HACK_BOT_CLEAR > float(Defs.WEAPONS.probe2.charge) + Defs.HACK_ON_TIME, "a probe on a bot ship stays long enough to be switched on again")
+	# Ramming on purpose, and charges only where no teammate is hurt.
+	pr = await _pair("Bomber", "Ranger", 60.0)
+	a = pr[0]
+	b = pr[1]
+	_check(BotRam.wants(a, b) and not BotRam.wants(b, a), "bots: a ship with a ram spike rams, one without does not")
+	var run: Dictionary = BotBrain.think(a, "helm", arena)
+	_check(run.has("detonate") and run.move.length() > 0.3, "bots: the ram pilot runs at the target")
+	a.set_meta("bot_arming", 0.0)
+	a.set_meta("bot_detonate", 0)
+	var kd := {}
+	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
+	_check(kd.arming > 0.0 and kd.detonate == 0, "bots: charges are held like a player holds K")
+	a.set_meta("bot_arming", Defs.DETONATE_HOLD)
+	arena.crew[88] = {"team": a.team, "ship": 0, "seat": "", "walk": a.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
+	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
+	arena.crew.erase(88)
 	# Guns that break nothing: leave alone, stay beside a friend.
 	pr = await _pair("Sparrow", "Ranger")
 	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
@@ -286,6 +336,14 @@ func _run() -> void:
 	a._hurt(_find(a, "prism"), 999.0, arena)
 	_check(a.hp[ap] > 0.0 and a.hp[em] > 0.0 and ShipSystems.array_dps(a, ap) < dps0 and ShipSystems.array_dps(a, ap) > 0.0,
 		"a cool array only gets weaker when it loses a prism (%.0f to %.0f a second)" % [dps0, ShipSystems.array_dps(a, ap)])
+	# Overheated without a human aboard: the bot crew vents it in the end.
+	a.array_on = false
+	a.array_heat = 100.0
+	a.array_locked = true
+	for k in 20:
+		ShipSystems._step_array(a, 0.5, arena)
+	_check(not a.array_locked, "a bot crew cools an overheated array")
+	a.array_on = true
 	a.array_heat = Defs.ARRAY_HOT + 10.0
 	a._hurt(em, 999.0, arena)
 	var dead := 0
@@ -522,4 +580,20 @@ func _blast_people() -> void:
 		"60%% one cell off, 20%% at the edge, nothing beyond (%.0f, %.0f, %.0f left)" % [arena.crew[81].hp, arena.crew[82].hp, arena.crew[83].hp])
 	for k in 4:
 		arena.avatar_pos.erase(80 + k)
+	# The plate's "N CREW IN THE BLAST" is exactly who gets hurt (vision).
+	var b: Node = (await _pair("Bomber", "Ranger", 300.0))[0]
+	var charge: int = b.types.find("charge")
+	arena.crew = {}
+	for k in 125:
+		var tile := Vector3i((b.cell_pos(charge) / b.CELL).round()) + Vector3i(k % 5 - 2, k / 25 - 2, k / 5 % 5 - 2)
+		arena.crew[100 + k] = {"team": b.team, "ship": 0, "seat": "", "walk": b.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena.avatar_pos[100 + k] = [b.ship_id, Interior.tile_center(tile), 0.0]
+	var said := ShipSystems.crew_in_blast(b, arena)
+	for i in b.types.size():
+		if b.types[i] == "charge" and b.hp[i] > 0.0:
+			ShipSystems.blast_people(b, b.cell_pos(i) / b.CELL, arena)
+	var hurt: int = arena.crew.values().filter(func(c): return c.hp < Defs.CREW_HP or c.dead > 0.0).size()
+	_check(charge >= 0 and said == hurt and said > 1 and said < 125, "the plate counts exactly who the charges hurt (said %d, hurt %d)" % [said, hurt])
+	for k in 125:
+		arena.avatar_pos.erase(100 + k)
 	arena.crew = had

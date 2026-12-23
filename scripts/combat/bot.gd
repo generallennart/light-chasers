@@ -129,6 +129,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			var tt := _pick_tile(target, ["thruster", "jump"])
 			if tt >= 0:
 				ship.target_module = tt
+	if seat == "helm" and BotRam.wants(ship, target):
+		return BotRam.think(ship, target, arena)
 	if seat == "helm" and _wants_flee(ship, target, dist, arena):
 		return _flee(ship, target, to)
 	if seat == "helm":
@@ -220,7 +222,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -0.96 and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -0.96 and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -235,7 +237,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, not BotAim.holds(ship, weapon, target, arena) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
+	return {"aim": aim, "volley": _volley(ship, seat, not BotAim.holds(ship, weapon, target, arena) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
 
 
 ## The part this seat aims at for its weapon's purpose (BotAim), told to the
@@ -270,7 +272,7 @@ static func _volley(ship: Node, seat: String, want: bool) -> int:
 	var n: int = ship.get_meta(key, 0)
 	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
 		return n  # Moving target dummies never shoot.
-	if want and ship.seat_full_charge(seat) >= 1.0:
+	if want and BotAim.seat_ready(ship, seat):
 		n += 1
 		ship.set_meta(key, n)
 	return n
@@ -406,6 +408,12 @@ static func _weapon_for(ship: Node, seat: String) -> String:
 	return "laser"
 
 
+## Damage per second of one gun; guns that only switch things off count by BotAim.WORTH.
+static func gun_worth(weapon: String) -> float:
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	return (float(w.damage) + float(BotAim.WORTH.get(BotAim.effect(weapon), 0.0))) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+
+
 ## Damage per second of a ship's working guns (point defence left out).
 static func firepower(ship: Node) -> float:
 	var v := 0.0
@@ -413,8 +421,7 @@ static func firepower(ship: Node) -> float:
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
 		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
 			continue
-		var w: Dictionary = Defs.WEAPONS[md.weapon]
-		v += (float(w.damage) + float(BotAim.WORTH.get(BotAim.effect(md.weapon), 0.0))) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+		v += gun_worth(md.weapon)
 	return v
 
 
