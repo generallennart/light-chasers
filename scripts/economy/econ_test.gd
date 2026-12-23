@@ -523,8 +523,15 @@ func _step_mend(t: float) -> void:
 		if works or econ.medbay_mend_left(b.ship_id) >= 0.0:
 			_check(false, "no medbay mending while the base is in a fight")
 			_finish()
+	elif not works and ShipSystems.in_fight(b, arena):
+		_ids["quiet"] = t   # the other base is in sight, so the lull still counts as the fight
+		if econ.medbay_mend_left(b.ship_id) >= 0.0:
+			_check(false, "no medbay mending in a lull with the foe in sight")
+			_finish()
 	elif works:
-		var took := t - _t0 - 25.0 - Defs.FIGHT_MEMORY
+		var lull: float = float(_ids.get("quiet", _t0)) - _t0 - 25.0
+		var took: float = t - float(_ids.get("quiet", _t0))
+		_check(absf(lull - Defs.FIGHT_HOLD) < 2.0, "with the foe in sight the fight ends %.0f s after the last hit" % lull)
 		_check(absf(took - EconDefs.MEDBAY_MEND_TIME) < 2.0, "base staff mend one medbay %.0f s after the fight, none during it" % took)
 		_check(econ.medbay_mend_left(b.ship_id) < 0.0, "the mending countdown ends with the job")
 		_finish()

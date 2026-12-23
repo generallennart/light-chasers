@@ -17,6 +17,7 @@ var arena: Node
 var builder: Node                 # made on the first open, then only hidden
 var is_open := false
 var left := -1.0                  # seconds until it closes by itself, -1 = calm
+var _word := ""                   # what this count is about; one word from its start to its end
 var _keep := false                # "Keep designing" was clicked for this trouble
 var _calm := 0.0
 var _hp := -1.0
@@ -92,12 +93,25 @@ func trouble(s: Node) -> String:
 	var hurt: bool = _clock - _hurt_t < 3.0
 	if ShipSystems.in_fight(s, arena):
 		# A client only sees its hull fall; the host also keeps who hit it.
-		return "is under attack" if hurt or Defs.game_time() - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY else "is in a fight"
+		return "is under attack" if hurt or Defs.game_time() - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or _shot_at(s) else "is in a fight"
 	if not s.fires.is_empty():
 		return "is on fire"
 	if hurt:
 		return "is taking damage"
 	return ""
+
+
+## Shots are meant for this ship, before the first one lands: on their way to
+## it, or from a foe that has it as its target.
+func _shot_at(s: Node) -> bool:
+	if s == ship() and not arena.controller._fx.incoming.is_empty():
+		return true
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and int(o.target_id) == int(s.ship_id) and ShipSystems.fight_foe(s, o) \
+				and Defs.game_time() - float(o.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY and arena.same_system(s, o):
+			return true
+	return false
 
 
 ## DESIGN A SHIP ("" = your draft) or CHANGE THIS SHIP (a copy of `change`).
@@ -238,6 +252,7 @@ func _watch(delta: float) -> void:
 		if not _keep:
 			if left < 0.0:
 				left = CLOSE_AFTER
+				_word = bad
 				_alarm()
 			var was := ceili(left)
 			if not dev_hold:
@@ -245,7 +260,7 @@ func _watch(delta: float) -> void:
 			if ceili(left) != was and left > 0.0:
 				_alarm()
 			if left <= 0.0:
-				close(("%s %s" % [s.display_name(), bad] if s != null else bad).to_upper())
+				close(("%s %s" % [s.display_name(), _word] if s != null else bad).to_upper())
 				return
 	var b := _home()
 	var hit: bool = b != null and b != s and Respawn.fighting(arena, b)
@@ -290,7 +305,7 @@ func status() -> Dictionary:
 	var bad := trouble(s)
 	if bad != "":
 		if left > 0.0:
-			return {"text": "%s %s: back in %d s" % [nm, bad.to_upper(), ceili(left)], "bad": true, "count": true}
+			return {"text": "%s %s: back in %d s" % [nm, _word.to_upper(), ceili(left)], "bad": true, "count": true}
 		return {"text": "%s %s" % [nm, bad.to_upper()], "bad": true, "count": false}
 	var b := _home()
 	if b != null and b != s and Respawn.fighting(arena, b):

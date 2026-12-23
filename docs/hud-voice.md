@@ -237,7 +237,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 ## Designing over a running match (match-builder, vision 23 Dec)
 - The yard: `DESIGN A SHIP` (your last draft) and `CHANGE THIS SHIP`. Both grey with the reason under them while your ship is in trouble: `Not now: Shuttle Dart is under attack.` / `Not outside: get back into a ship first.`
 - The strip on top always says where your ship is, name first: `DART is docked at your base` / `DART holds still 3.2 km from base while you design` / `DART: Dana flies it, 3.2 km from base`. On its right the way back: `BACK TO DART  (F10)`.
-- Trouble turns the strip red, with an octagon: `DART IS UNDER ATTACK: back in 5 s` and `Keep designing`. Nothing clicked = you are back in your seat, with `DART IS UNDER ATTACK   (your draft is saved: Y, DESIGN A SHIP)`. The words: is under attack, is in a fight, is boarded, is on fire, is taking damage.
+- Trouble turns the strip red, with an octagon: `DART IS UNDER ATTACK: back in 5 s` and `Keep designing`. Nothing clicked = you are back in your seat, with `DART IS UNDER ATTACK   (your draft is saved: Y, DESIGN A SHIP)`. The word is set when the count starts and stays to its end; `IS UNDER ATTACK` as soon as shots are meant for you, not only when one lands. The words: is under attack, is in a fight, is boarded, is on fire, is taking damage.
 - `YOUR BASE IS UNDER ATTACK` is red too, without a count: you decide. Dead: the match's own death line and its wait.
 - Match news (Core, TEAM OUT, prints, refusals) stand beside it in yellow, one after the other.
 - TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.

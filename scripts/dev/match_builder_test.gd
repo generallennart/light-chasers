@@ -221,6 +221,28 @@ func _run() -> void:
 	await _key(KEY_F10)
 	_ok(not mb.is_open, "F10 goes back")
 	_ok(str(Net.settings) == rules_was, "the match's settings are untouched")
+	# One word for the whole count, and shots meant for you are an attack.
+	s.set_meta("foe_hit_t", -100.0)
+	s.set_meta("last_fire", -100.0)
+	mb.open()
+	var foe: Node = arena.ships[arena.spawn_design(8, "Ranger", s.global_position + Vector3(0, 0, 900), 0.0, 0, {}, int(s.system))]
+	foe.set_meta("last_fire", Defs.game_time())
+	foe.target_id = 0
+	mb.left = -1.0
+	mb._keep = false
+	mb._watch(0.0)
+	var w1 := str(mb.status().text)
+	foe.target_id = s.ship_id
+	mb._watch(0.0)
+	var w2 := str(mb.status().text)
+	mb.left = -1.0
+	mb._watch(0.0)
+	var w3 := str(mb.status().text)
+	_ok("IS IN A FIGHT: back" in w1 and w2 == w1, "the word stays for the whole count (%s / %s)" % [w1, w2])
+	_ok("IS UNDER ATTACK: back" in w3, "a foe shooting at you is an attack before it hits (%s)" % w3)
+	mb.close()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
 	# 5. Dead while designing.
 	mb.open()
 	await _wall(0.5)
