@@ -17,6 +17,7 @@ const TIPS := [
 	"Cruise does not protect you: suns and their flares kill.",
 	"Esc opens the menu: settings, sound and keys are there.",
 	"F sits you down at a station or gets you up again.",
+	"On a spacewalk, hold R at your hull: plates mend three times as fast from outside.",
 	"Lost parts can be rebuilt once the fight has been calm for a while.",
 	"Every ship you lose costs its build price, never your progress.",
 ]

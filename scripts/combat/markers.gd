@@ -363,6 +363,48 @@ func _seat_speed(ship: Node, seat: String) -> float:
 	return 0.0
 
 
+## The plate in reach that R would mend, outlined; while you work, its health
+## as a bar over your head, as inside.
+func _draw_eva_job(cam: Camera3D, font: Font) -> void:
+	var job: Dictionary = controller.eva_job
+	if job.is_empty() or not is_instance_valid(job.ship) or job.why == "inside":
+		return
+	var s: Node = job.ship
+	var i: int = job.part
+	var half := Vector3(s.sizes[i]) * Unit.CELL * 0.51
+	var col := Color("fffbe8") if job.why == "" else Color("ffa63d")
+	var pts := []
+	for k in 8:
+		var w: Vector3 = s.global_transform * (s.cell_pos(i) + half * Vector3(1 if k & 1 else -1, 1 if k & 2 else -1, 1 if k & 4 else -1))
+		if cam.is_position_behind(w):
+			return
+		pts.append(cam.unproject_position(w))
+	for pass_ in 2:
+		for k in 8:
+			for b in [1, 2, 4]:
+				if not k & b:
+					var c := Color(0, 0, 0, 0.7) if pass_ == 0 else col
+					var wide := 5.0 if pass_ == 0 else 2.0
+					if job.why == "":
+						draw_line(pts[k], pts[k | b], c, wide)
+					else:   # refused: broken lines, so the shape says it too
+						draw_dashed_line(pts[k], pts[k | b], c, wide + 1.0, 9.0)
+	if not controller.eva_working:
+		return
+	var a: Node3D = arena.eva_node(multiplayer.get_unique_id())
+	if a == null or cam.is_position_behind(a.global_position):
+		return
+	var f: float = 0.0 if s.ghost[i] else clampf(s.hp[i] / maxf(s.max_hp[i], 1.0), 0.0, 1.0)
+	var p := cam.unproject_position(a.global_position + cam.global_basis.y * 1.5)
+	var r := Rect2(p.x - 75.0, p.y - 26.0, 150.0, 12.0)
+	draw_rect(r.grow(3.0), Color(0.02, 0.03, 0.06, 0.85))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), Color("fffbe8"))
+	draw_rect(r, Color(1, 1, 1, 0.8), false, 1.0)
+	var t := "%d%%" % roundi(f * 100.0)
+	draw_string_outline(font, Vector2(r.end.x + 8.0, r.end.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.9))
+	draw_string(font, Vector2(r.end.x + 8.0, r.end.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+
+
 ## Spacewalk (vision: people are most lost there): suit air as a bar under
 ## the status lines, and your own nearest hatch marked in the world, with an
 ## edge arrow when it is off screen. Pale blue = yours, like the health ramp.
@@ -382,6 +424,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	draw_string_outline(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
 	draw_string(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0e442") if low else Color.WHITE)
 	Clarity.add_block(bar.grow(4.0).expand(Vector2(bar.end.x + 80.0, bar.end.y)))
+	_draw_eva_job(cam, font)
 	if controller.eva_home == null:
 		return
 	var w: Vector3 = controller.eva_home

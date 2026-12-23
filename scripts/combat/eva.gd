@@ -148,6 +148,13 @@ static func step(arena: Node, delta: float) -> void:
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 					arena.eva_dies(peer, "outside_hit")
 				continue
+		if EvaMend.step(arena, e, delta):
+			e.air = maxf(0.0, float(e.air) - delta)
+			if e.air > 0.0:   # (choking lets go: the usual end below)
+				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
+					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
+					arena.eva_dies(peer, "outside_hit")
+				continue
 		# Near a ship you move in ITS frame (QA r5: a ship turning or under
 		# autopilot left you behind at once): you keep your place beside the
 		# hull as it flies and turns, and the suit moves you relative to it.
@@ -173,6 +180,12 @@ static func step(arena: Node, delta: float) -> void:
 			e["frame"] = -1
 			e.vel = (e.vel as Vector3).move_toward((e.vel as Vector3) + (e.want as Vector3).limit_length(1.0) * SPEED, ACCEL * delta)
 			e.pos = (e.pos as Vector3) + (e.vel as Vector3) * delta
+		if not arena.scraps.is_empty():
+			var held := Scrap.hold_off(arena, e.pos, int(e.get("sys", -1)))
+			if held != e.pos:
+				e.pos = held
+				if fs != null:
+					e.local = fs.global_transform.affine_inverse() * held
 		e.air = maxf(0.0, float(e.air) - delta)
 		if e.air <= 0.0 and not c.get("covered", false):
 			c.hp -= CHOKE_DAMAGE * delta

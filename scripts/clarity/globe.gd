@@ -25,8 +25,7 @@ const ENEMY := Color("e66a00")
 const LOCK := Clarity.TARGET
 const WARN := Color("ffffff")
 const BEADS := 600
-const N_AT := Vector3(0, 0.01, -0.86)   # where the N stands on the rim
-const LABEL_OFF_N := 84
+const LABEL_PX := 0.0022              # size of one font pixel in the globe
 
 static var big := false
 ## SIMPLE view starts without the globe (one view per job); F8 brings it.
@@ -47,6 +46,7 @@ var _sun: MeshInstance3D
 var _beads: MultiMeshInstance3D
 var _caption: Label
 var _contacts := {}           # ship_id -> {node, body, ring, label, stem, pad, mat}
+var _letters: Array = []      # Label3D of N, E, S, W
 var _cones: Array = []
 var _oct: ArrayMesh
 var _ghosts: Array = []       # extra radar copies of enemies in Tangled space
@@ -252,6 +252,7 @@ func _build_plane() -> void:
 		l.modulate = Color(1, 1, 1, 1.0 if is_n else 0.6)
 		l.position = e[1] * 0.86 + Vector3(0, 0.01, 0)
 		_root.add_child(l)
+		_letters.append(l)
 
 
 ## Octahedron (spiky diamond) for enemies, flat shaded.
@@ -298,6 +299,44 @@ func sensed() -> Array:
 		if s.alive and s != _mine and (Clarity.in_sight(_mine, s) or _tangle_seen(s)):
 			out.append(s)
 	return out
+
+
+## Wrecks our sensors see (vision 23 Dec: near a wreck the globe is where you
+## look). In a galaxy the team's shared list, else the globe's own range.
+func wrecks() -> Array:
+	var gal = arena.get("galaxy")
+	if gal != null:
+		return gal.wrecks_seen.get(_mine.team, []).map(func(id: int): return arena.ships.get(id)).filter(func(w): return Hulk.is_wreck(w) and w != _mine and Clarity.here(w))
+	return arena.ships.values().filter(func(w): return Hulk.is_wreck(w) and w != _mine and Clarity.in_sight(_mine, w) and w.global_position.distance_to(_mine.global_position) <= SENSOR_RANGE)
+
+
+const HEX_R := 0.085
+var _hex: ArrayMesh
+var _map_hud: GDScript = load("res://scripts/galaxy/galaxy_hud.gd")   # loaded late: it leans on the match, which leans on this
+
+## The map's two half outlines, turned to the viewer: a dark line, a grey one on it.
+func _hex_mesh() -> ArrayMesh:
+	if _hex != null:
+		return _hex
+	_hex = ArrayMesh.new()
+	for ink in [[Color(0, 0, 0), 0.052, 11], [Hulk.MARK_COL.lightened(0.2), 0.024, 12]]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for half: PackedVector2Array in _map_hud.wreck_halves(Vector2.ZERO, 8.0):
+			for poly in Geometry2D.offset_polyline(half, ink[1] * 0.5 * 8.0 / HEX_R, Geometry2D.JOIN_MITER, Geometry2D.END_BUTT):
+				for i in Geometry2D.triangulate_polygon(poly):
+					st.add_vertex(Vector3(poly[i].x, -poly[i].y, 0.0) * HEX_R / 8.0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = ink[0]
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.no_depth_test = true
+		m.render_priority = ink[2]
+		st.set_material(m)
+		st.commit(_hex)
+	return _hex
 
 
 ## Tangled space: sensors pick up every ship in the same tangle (G: easy
@@ -398,6 +437,7 @@ func _update_scene() -> void:
 		var sz: float = 0.06 + clampf(s.radius, 3.0, 40.0) * 0.002
 		var body: MeshInstance3D = c.body
 		body.mesh = _ball if friend else _oct
+		body.material_override = c.mat   # a rebuilt wreck is a ship again
 		body.scale = Vector3.ONE * sz
 		body.rotation.y = 0.0 if friend else t * 1.2
 		var mat: StandardMaterial3D = c.mat
@@ -413,27 +453,7 @@ func _update_scene() -> void:
 			# Always a full circle facing you (a flat ring seen edge-on vanishes).
 			var to_cam: Vector3 = (_cam.global_position - node.global_position).normalized()
 			ring.global_basis = _up_to(to_cam).scaled(Vector3.ONE * (sz * 2.4))
-		# Stem to the plane: solid above, dotted below; pad where it meets.
-		var stem: MeshInstance3D = c.stem
-		var pad: MeshInstance3D = c.pad
-		var h := p.y
-		var show_stem: bool = not rim and absf(h) > 0.02
-		pad.visible = show_stem
-		stem.visible = show_stem and h > 0.0
-		if show_stem:
-			pad.position = Vector3(0, -h, 0)
-			(pad.material_override as StandardMaterial3D).albedo_color = col
-			stem.scale = Vector3(1, absf(h), 1)
-			stem.position = Vector3(0, -h / 2.0, 0)
-			(stem.material_override as StandardMaterial3D).albedo_color = col
-			if h < 0.0:
-				var n := int(absf(h) / 0.045)
-				for k in n:
-					if nb >= BEADS:
-						break
-					mm.set_instance_transform(nb, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.7), p + Vector3(0, 0.045 * (k + 1), 0)))
-					mm.set_instance_color(nb, col)
-					nb += 1
+		nb = _stem(c, p, rim, col, nb)
 		# Label: card number, ! for ships shooting at you, details when big.
 		var lab: Label3D = c.label
 		var n_card := cards.find(s)
@@ -451,6 +471,30 @@ func _update_scene() -> void:
 		node.visible = true
 		var sp := _cam.unproject_position(node.global_position)
 		_hits.append([sp, maxf(16.0, sz * 260.0 * (diameter() / 300.0)), s])
+	# Wrecks: the system map's broken grey hexagon and the same words.
+	for w in wrecks():
+		seen[w.ship_id] = true
+		var cw: Dictionary = _contact(w)
+		var relw: Vector3 = w.global_position - _mine.global_position
+		var pw := _place(relw)
+		cw.node.position = pw
+		cw.node.visible = true
+		var hex: MeshInstance3D = cw.body
+		hex.mesh = _hex_mesh()
+		hex.material_override = null
+		hex.scale = Vector3.ONE
+		hex.rotation = Vector3.ZERO
+		var ringw: MeshInstance3D = cw.ring
+		ringw.visible = w == locked
+		if ringw.visible:
+			ringw.global_basis = _up_to((_cam.global_position - cw.node.global_position).normalized()).scaled(Vector3.ONE * HEX_R * 1.7)
+		nb = _stem(cw, pw, relw.length() > RANGE, Hulk.MARK_COL, nb)
+		var labw: Label3D = cw.label
+		labw.text = _map_hud.wreck_words(w) + ("  %d m" % roundi(relw.length()) if big else "") + ("  LOCK" if w == locked else "")
+		labw.position = Vector3.ZERO
+		labw.modulate = Hulk.MARK_COL.lightened(0.35)
+		labw.font_size = 38 if big else 46
+		_hits.append([_cam.unproject_position(cw.node.global_position), 16.0, w])
 	# Labels of ships that sit close together on screen stack downward.
 	var placed: Array = []
 	for h in _hits:
@@ -462,8 +506,7 @@ func _update_scene() -> void:
 				k2 += 1
 		# Clear of the N on the rim: a target dead ahead of a ship flying
 		# north sits on the letter (audit 23 Dec, "1 LOCK" over the N).
-		var near_n: bool = _cam.unproject_position(_root.global_transform * N_AT).distance_to(h[0]) < 26.0
-		lab2.offset = Vector2(26 + (LABEL_OFF_N if near_n else 0), 10 - 46 * k2)
+		lab2.offset = label_offset(c2.node.global_position, lab2.text, lab2.font_size, k2, 58.0 if Hulk.is_wreck(h[2]) else 26.0)
 		placed.append(h[0])
 	for k in range(ng, _ghosts.size()):
 		(_ghosts[k] as Node3D).visible = false
@@ -507,6 +550,32 @@ func _update_scene() -> void:
 	for k in range(nc, _cones.size()):
 		(_cones[k] as Node3D).visible = false
 	mm.visible_instance_count = nb
+
+
+## Stem to the plane: solid above, dotted below; pad where it meets.
+## Returns how many beads are used.
+func _stem(c: Dictionary, p: Vector3, rim: bool, col: Color, nb: int) -> int:
+	var stem: MeshInstance3D = c.stem
+	var pad: MeshInstance3D = c.pad
+	var h := p.y
+	var show_stem: bool = not rim and absf(h) > 0.02
+	pad.visible = show_stem
+	stem.visible = show_stem and h > 0.0
+	if not show_stem:
+		return nb
+	pad.position = Vector3(0, -h, 0)
+	(pad.material_override as StandardMaterial3D).albedo_color = col
+	stem.scale = Vector3(1, absf(h), 1)
+	stem.position = Vector3(0, -h / 2.0, 0)
+	(stem.material_override as StandardMaterial3D).albedo_color = col
+	if h < 0.0:
+		for k in int(absf(h) / 0.045):
+			if nb >= BEADS:
+				break
+			_beads.multimesh.set_instance_transform(nb, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.7), p + Vector3(0, 0.045 * (k + 1), 0)))
+			_beads.multimesh.set_instance_color(nb, col)
+			nb += 1
+	return nb
 
 
 ## Basis whose +Y points along dir.
@@ -593,6 +662,40 @@ func _contact(s: Node) -> Dictionary:
 	var c := {"node": node, "body": body, "ring": ring, "stem": stem, "pad": pad, "label": lab, "mat": mat}
 	_contacts[s.ship_id] = c
 	return c
+
+
+## Where words drawn in the globe lie on screen. Offset in font pixels, y up,
+## as Label3D counts it; centred for the compass letters.
+func text_box(at: Vector3, txt: String, fs: int, off: Vector2, centred: bool) -> Rect2:
+	var depth: float = -(_cam.global_transform.affine_inverse() * at).z
+	var k: float = _box.size.y / (2.0 * tan(deg_to_rad(_cam.fov) * 0.5) * maxf(depth, 0.1)) * LABEL_PX
+	var w: float = ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var h: float = fs * 0.76   # height of capitals and digits
+	var x: float = off.x - (w * 0.5 if centred else 0.0)
+	return Rect2(_cam.unproject_position(at) + Vector2(x, -off.y - h * 0.5) * k, Vector2(w, h) * k)
+
+
+## Screen boxes of N, E, S and W as they stand now.
+func letter_boxes() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for l: Label3D in _letters:
+		out.append(text_box(_root.global_transform * l.position, l.text, l.font_size, Vector2.ZERO, true))
+	return out
+
+
+## A contact's words stand right of it, k rows down, and step to the first
+## place that is clear of the compass letters (audit 23 Dec, "1 LOCK" over N).
+func label_offset(at: Vector3, txt: String, fs: int, k: int, dx := 26.0) -> Vector2:
+	var base := Vector2(dx, 10 - 46 * k)
+	if txt == "":
+		return base
+	var left: float = -2.0 * dx - ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var letters := letter_boxes()
+	for step: Vector2 in [Vector2.ZERO, Vector2(84, 0), Vector2(left, 0), Vector2(0, -46), Vector2(0, 46), Vector2(left, -46), Vector2(left, 46)]:
+		var box := text_box(at, txt, fs, base + step, false).grow(1.0)
+		if not letters.any(func(r: Rect2) -> bool: return r.intersects(box)):
+			return base + step
+	return base
 
 
 ## Click a contact: lock it (anyone aboard). Returns true if handled.

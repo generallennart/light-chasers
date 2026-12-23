@@ -149,6 +149,7 @@ func _host() -> void:
 	if not s.door_locked(d[0]):
 		await _end("the lock did not hold behind it")
 		return
+	await _wait(1.0)   # let the client see that it is through
 	arena._put_on_foot(foe, id, d[2])
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.0)
@@ -163,7 +164,40 @@ func _host() -> void:
 		return
 	print("CAPTURE locked door broken in %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	await _wait(3.0)
-	await _end("")
+	# Outside: the client hangs on the hull and mends a plate (EvaMend).
+	var o := _outside(s)
+	s.set_module_hp.rpc(o[0], 1.0)
+	arena.eva_start(foe, s.global_transform * (o[1] as Vector3), s.velocity, s)
+	if not await _until(func(): return arena.evas.get(foe, {}).has("mend"), 10.0):
+		await _end("the client does not mend from outside")
+		return
+	if not await _until(func(): return s.hp[o[0]] >= s.max_hp[o[0]], 12.0):
+		await _end("the plate is not whole after mending from outside (%d of %d)" % [s.hp[o[0]], s.max_hp[o[0]]])
+		return
+	await _wait(1.0)
+	arena.evas.erase(foe)
+	arena.crew[foe].erase("eva")
+	arena._put_on_foot(foe, id, d[2])
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	# Step 3: without its reactor it falls into two pieces, the same for both.
+	s.global_position += Vector3(0, 900, 0)   # its blast took the ship next to it too
+	s.velocity = Vector3(6, 0, 3)
+	await _wait(0.5)
+	s._hurt(_reactor(s), 99999.0, arena)
+	s._check_destroyed(arena)
+	await _wait(9.0)
+	await _end("" if arena.scraps.size() == 2 else "no reactor left, but %d pieces" % arena.scraps.size())
+
+
+## [a plate on the rim, a free spot outside of it] (ship space).
+func _outside(s: Node) -> Array:
+	for i in s.types.size():
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+			var at: Vector3 = s.cell_pos(i) + d * (Vector3(s.sizes[i]).dot(d.abs()) * Unit.CELL * 0.5 + 1.5)
+			if Interior.is_structure(s.types[i]) and not range(s.types.size()).any(func(j): return EvaMend._off(s, j, at) < 1.0):
+				return [i, at]
+	return []
 
 
 ## [door, a spot this side, a spot that side] for a door both can work.
@@ -342,4 +376,47 @@ func _client() -> void:
 	if not await _until(func(): return w.doors[d[0]] == Interior.DOOR_BROKEN, 14.0) or w.door_locked(d[0]) or w.door_work.has(d[0]):
 		await _end("the broken door reads %s, work %s" % [w.doors[d[0]], w.door_work])
 		return
+	var o: int = _outside(w)[0]
+	if not await _until(func(): return arena._eva_view.has(me) and w.hp[o] < w.max_hp[o] * 0.5, 15.0):
+		await _end("not outside at a hurt plate")
+		return
+	var low: float = w.hp[o]
+	var m0 := Time.get_ticks_msec()
+	var worked := [false]
+	if not await _until(func():
+		arena.eva_mend.rpc_id(1)
+		worked[0] = worked[0] or arena._eva_view.get(me, []).size() > 5
+		return w.hp[o] >= w.max_hp[o], 10.0) or not worked[0]:
+		await _end("mending from outside: %d of %d here, seen at work %s" % [w.hp[o], w.max_hp[o], worked[0]])
+		return
+	print("CAPTURE plate mended from outside, %d to %d in %.1f s" % [low, w.hp[o], (Time.get_ticks_msec() - m0) / 1000.0])
+	if not await _until(func(): return arena.scraps.size() == 2 and arena.scraps[0].t > 1.5, 20.0):
+		await _end("its two pieces are not here (%d)" % arena.scraps.size())
+		return
+	var off := _off_host()
+	# As somebody who joins now: nothing known, the ship long gone; ask.
+	for p in arena.scraps.duplicate():
+		Scrap.drop(arena, p)
+	await _wait(1.0)
+	arena.ask_scraps.rpc_id(1)
+	if not await _until(func(): return arena.scraps.size() == 2, 3.0):
+		await _end("a late joiner is not told of the pieces")
+		return
+	var late := _off_host()
+	print("CAPTURE pieces: %.2f m from where the host has them, told late %.2f m" % [off, late])
+	if off > 1.0 or late > 1.0:
+		await _end("the pieces are elsewhere than on the host")
+		return
 	await _end("")
+
+
+## Metres between a piece here and where the host has it (its wreck list).
+func _off_host() -> float:
+	var worst := 0.0
+	for p in arena.scraps:
+		var row = arena.economy.view.snap.get("wrecks", {}).get(p.wid) if arena.economy else null
+		if arena.economy and row == null:
+			return 999.0
+		if row:
+			worst = maxf(worst, p.at.distance_to(row[0]))
+	return worst

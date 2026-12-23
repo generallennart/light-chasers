@@ -157,6 +157,8 @@ func _ready() -> void:
 				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
+	else:
+		ask_scraps.rpc_id(1)
 	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
 	if _smoke:
 		_run_smoke_test()
@@ -302,6 +304,10 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--mend-shots=")):
+		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
+		md.arena = self
+		add_child(md)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-shots=")):
 		var wk: Node = load("res://scripts/dev/wreck_shots.gd").new()
 		wk.arena = self
@@ -675,12 +681,12 @@ var _rock_grid_size := -1
 
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
-		return rocks
+		return rocks if scraps.is_empty() else rocks + Scrap.near(self, pos, sys)
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
 		sys = galaxy.system_of(pos)
-	var extra: Array = []
+	var extra: Array = [] if scraps.is_empty() else Scrap.near(self, pos, sys)
 	if galaxy.phenomena:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
@@ -843,6 +849,36 @@ func _make_ship(data: Dictionary) -> Node:
 const AUDIT_SIZES := [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]
 
 
+## A target's words in the globe against N, E, S and W: a target every 5
+## degrees round, near and on the rim, on 8 headings, small and big globe.
+func _guard_globe_letters(fails: Array) -> void:
+	var g = load("res://scripts/clarity/globe.gd").new()
+	add_child(g)
+	g.set_process(false)
+	var hits := 0
+	var naive := 0
+	for setup in [[300.0, "1 LOCK", 40], [300.0, "! 2  LOCK", 40], [520.0, "1 Ranger 668 m  LOCK", 34]]:
+		g._box.size = Vector2(setup[0], setup[0])
+		for head in 8:
+			g._root.basis = Basis(Vector3.UP, head * TAU / 8.0)
+			var letters: Array = g.letter_boxes()
+			for a in 72:
+				for d in [0.5, 0.8, 0.92]:
+					var at: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 72.0) * d
+					for off in [g.label_offset(at, setup[1], setup[2], 0), Vector2(26, 10)]:
+						var box: Rect2 = g.text_box(at, setup[1], setup[2], off, false)
+						if letters.any(func(l: Rect2) -> bool: return l.intersects(box)):
+							if off == Vector2(26, 10):
+								naive += 1
+							if off == g.label_offset(at, setup[1], setup[2], 0):
+								hits += 1
+	g.queue_free()
+	if hits > 0:
+		fails.append("globe: a target's words lie on a compass letter in %d places" % hits)
+	if naive == 0:
+		fails.append("globe: the letter check measured nothing")
+
+
 func _guard_hud_audit(fails: Array) -> void:
 	var pc = load("res://scripts/combat/player_controller.gd")
 	var wh = load("res://scripts/clarity/walk_hud.gd")
@@ -900,8 +936,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		if not src.call(f).contains("Clarity.target_part_words(") or src.call(f).contains("Declared tile") or src.call(f).contains("\"TARGET: %s"):
 			fails.append("%s: TARGET PART: X, and TARGET without a colon" % f)
 	# 10: the lock label leaves the N free.
-	if not src.call("clarity/globe.gd").contains("LABEL_OFF_N if near_n"):
-		fails.append("globe: the LOCK label must step off the N")
+	_guard_globe_letters(fails)
 	# 7, 14, 15: number, space, unit, in every string a player can read.
 	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
 	var todo := ["res://scripts"]
@@ -925,8 +960,6 @@ func _on_ship_destroyed(ship: Node) -> void:
 	var stays := Hulk.stays(self, ship)
 	if stays:
 		_wreck_fx.rpc(ship.ship_id)
-	else:
-		_ship_death_fx.rpc(ship.ship_id, ship.global_position, ship.radius)
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
@@ -941,16 +974,46 @@ func _on_ship_destroyed(ship: Node) -> void:
 	elif economy:
 		if stays:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
-		else:
-			economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	if stays:
 		Hulk.start(self, ship)
 		return
+	_ship_blows(ship)
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
 			ship.queue_free())
+
+
+## Host: a ship is gone for good. It falls into two pieces (Scrap), or leaves
+## one knot of torn parts, and its material for salvage; no free rebuild.
+func _ship_blows(s: Node) -> void:
+	var two := Scrap.falls_apart(self, s)
+	var wid := -1
+	if economy and not s.has_meta("lab_crew"):
+		wid = economy.on_ship_destroyed(s, not two)
+	if two:
+		Scrap.start(self, s, wid)   # before the show: that hides the hull
+	_ship_death_fx.rpc(s.ship_id, s.global_position, s.radius, two)
+
+
+var scraps: Array = []   # every peer: the pieces adrift (Scrap)
+
+
+@rpc("authority", "call_local", "reliable")
+func _scrap_apart(d: Dictionary) -> void:
+	Scrap.add(self, d)
+	for p in scraps.duplicate():   # one of the two was mined out before you came
+		if d.has("left") and p.ship == d.ship and p.wid >= 0 and not p.wid in d.left:
+			Scrap.drop(self, p)
+
+
+## A client whose arena is up asks for the pieces already adrift.
+@rpc("any_peer", "reliable")
+func ask_scraps() -> void:
+	if multiplayer.is_server():
+		for d in Scrap.about(self):
+			_scrap_apart.rpc_id(_sender(), d)
 
 
 ## The death of a ship that stays as a wreck: a burst at each lost cockpit and
@@ -1883,7 +1946,7 @@ var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
 ## Doors under R: boarders hack through a closed door in reach; the crew
 ## mend a broken one. Returns true if the press went to a door.
 func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
-	var found := Interior.nearest_door(s, local, 1.6)
+	var found := Interior.work_door(s, local)
 	if found.is_empty():
 		return false
 	var k: Vector4i = found[0]
@@ -2191,6 +2254,16 @@ func eva_steer(dir: Vector3) -> void:
 		e.want = dir.limit_length(1.0)
 
 
+## R held outside: mend the plate in reach (EvaMend). Said again and again
+## while the key is down; the host lets go when it falls silent.
+@rpc("any_peer", "unreliable")
+func eva_mend() -> void:
+	if multiplayer.is_server():
+		var e = evas.get(_sender())
+		if e != null:
+			e["mend_t"] = _time
+
+
 ## E outside near a hatch or a hole: back in (any ship: boarding by hand).
 @rpc("any_peer", "reliable")
 func eva_enter() -> void:
@@ -2297,6 +2370,9 @@ func _broadcast_evas(delta: float) -> void:
 	for peer in evas:
 		var fz = evas[peer].get("forcing")
 		view[peer] = [evas[peer].pos, evas[peer].team, evas[peer].air, -1.0 if fz == null else float(fz.t) / float(fz.need), int(evas[peer].get("sys", -1))]
+		var job: Dictionary = evas[peer].get("mend", {})
+		if not job.is_empty():
+			view[peer].append([job.ship, job.part, job.why == ""])
 	_eva_sync.rpc(view)
 
 
@@ -2331,7 +2407,9 @@ func _update_eva_nodes() -> void:
 		var force: float = float(v[3]) if v.size() > 3 else -1.0
 		var body: Node3D = a.get_node_or_null("Body")
 		if body:
-			RoomArt.crew_pose(body, "work" if force >= 0.0 else "idle", 0.0, Time.get_ticks_msec() / 1000.0)
+			var job: Array = v[5] if v.size() > 5 else []
+			RoomArt.crew_pose(body, "work" if force >= 0.0 or not job.is_empty() else "idle", 0.0, Time.get_ticks_msec() / 1000.0)
+			_mend_light(a, job)
 		var tag: Label3D = a.get_node_or_null("ForceTag")
 		if force >= 0.0:
 			if tag == null:
@@ -2350,6 +2428,62 @@ func _update_eva_nodes() -> void:
 			tag.text = "FORCING HATCH\n" + "#".repeat(filled) + "-".repeat(n - filled)
 		elif tag:
 			tag.queue_free()
+
+
+## Someone mending the hull: turned to the plate, a torch on it and a small
+## steady light that others see from a fighting distance; now and then a few sparks.
+func _mend_light(a: Node3D, job: Array) -> void:
+	var glow: Node3D = a.get_node_or_null("MendLight")
+	var s: Node = ships.get(job[0]) if not job.is_empty() else null
+	if s == null or not is_instance_valid(s) or job[1] >= s.types.size():
+		if glow:
+			glow.queue_free()
+		return
+	var plate: Vector3 = s.global_transform * s.cell_pos(job[1])
+	var to := plate - a.global_position
+	if Vector2(to.x, to.z).length() > 0.3:
+		a.rotation.y = atan2(-to.x, -to.z)
+	if glow == null:
+		glow = MeshInstance3D.new()
+		glow.name = "MendLight"
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * 1.6
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		var g := GradientTexture2D.new()
+		g.fill = GradientTexture2D.FILL_RADIAL
+		g.fill_from = Vector2(0.5, 0.5)
+		g.fill_to = Vector2(1.0, 0.5)
+		g.gradient = Gradient.new()
+		g.gradient.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1.0, 0.85, 0.6, 0.35), Color(1, 0.8, 0.5, 0)])
+		g.gradient.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+		m.albedo_texture = g
+		m.billboard_keep_scale = true
+		m.render_priority = 20   # after the hull's own see-through layers
+		q.material = m
+		glow.mesh = q
+		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var torch := OmniLight3D.new()
+		torch.omni_range = 7.0
+		torch.light_energy = 1.6
+		torch.light_color = Color(1.0, 0.93, 0.8)
+		glow.add_child(torch)
+		a.add_child(glow)
+	glow.position = a.global_basis.inverse() * (to.limit_length(1.1))
+	# From afar it keeps its size on the screen, so a working figure is seen
+	# at a fighting distance (vision: at 150 m); beyond 210 m it shrinks.
+	var cam: Camera3D = controller._range.main_cam() if controller and controller.get("_range") else get_viewport().get_camera_3d()
+	var d: float = cam.global_position.distance_to(glow.global_position) if cam else 0.0
+	glow.scale = Vector3.ONE * clampf(d / 60.0, 1.0, 3.5)
+	# ... in front of the hull it lights, not half inside it.
+	if cam and d > 30.0:
+		glow.global_position += (cam.global_position - glow.global_position) / d * 2.0
+	glow.visible = bool(job[2])
+	if glow.visible and Clarity.damage_fx and randf() < 0.12:
+		ArtFx.sparks(_fx_root, glow.global_position, 3, 3.0, 0.35, -to.normalized(), 60.0, 0.4)
 
 
 func eva_node(peer: int) -> Node3D:
@@ -3082,6 +3216,8 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
+	if not scraps.is_empty():
+		Scrap.step(self, delta)
 	_ship_alerts()
 	_boost_sounds()
 	_update_avatars()
@@ -3433,11 +3569,13 @@ func _collide_rocks(s: Node) -> void:
 		if d >= reach or d < 0.01:
 			continue
 		var n := away / d
+		var scrap := not scraps.is_empty() and Scrap.owns(self, rk)
 		if rk.size() > 3 and rk[3] == "star" and galaxy and galaxy.phenomena:
 			# A sun is plasma, not a wall (G 19:03): no bounce, you burn up in it.
 			galaxy.phenomena.body_impact(s, rk, 0.0)
 			continue
-		s.global_position = rk[0] + n * reach
+		# Scrap may come loose right beside you: it pushes, it never jolts.
+		s.global_position = s.global_position.move_toward(rk[0] + n * reach, Scrap.SHOVE * get_physics_process_delta_time()) if scrap else rk[0] + n * reach
 		var into: float = -s.velocity.dot(n)
 		if rk.size() > 2 and galaxy and galaxy.phenomena:
 			# A world, star, shell plate or comet: a crash is a disaster (G).
@@ -3451,7 +3589,7 @@ func _collide_rocks(s: Node) -> void:
 				var local_hit: Vector3 = s.global_transform.affine_inverse() * (rk[0] + n * rk[1])
 				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
 				if m >= 0:
-					s.set_meta("last_harm", "hit an asteroid at %d m/s" % roundi(into))
+					s.set_meta("last_harm", "hit %s at %d m/s" % ["scrap" if scrap else "an asteroid", roundi(into)])
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false, "asteroid")
 					board_heard.rpc("rock_crash", s.ship_id, local_hit, 0, 0.0)
@@ -4373,7 +4511,7 @@ func _explode(pos: Vector3, size: float, quiet := false) -> void:
 
 ## A ship died: the show scales with its size (ArtFx.ship_death).
 @rpc("authority", "call_local", "reliable")
-func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
+func _ship_death_fx(ship_id: int, pos: Vector3, size: float, two := false) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
@@ -4381,7 +4519,7 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		# ArtFx.ship_death plays its own sound on the frames of its fx
 		# (Sfx.ship_death: pops per part family, crumble, the BAM at the
 		# breakup, the energy wave), so picture and sound stay in sync.
-		ArtFx.ship_death(_fx_root, s)
+		ArtFx.ship_death(_fx_root, s, true, 8 if two else 40)
 		_rumble_near(pos, maxf(size, 12.0) * 0.5)
 		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
@@ -4623,29 +4761,32 @@ func _take_beat(snd: String, s: Node, owner: bool) -> void:
 		Sfx.news_beat(snd)
 
 
-## Someone outside forcing a hatch (synced progress in _eva_view): a loop at
+## Someone outside mending the hull (a quieter loop) or forcing a hatch (synced progress in _eva_view): a loop at
 ## the hatch, only while the work goes on. The ship's crew hear it through the
 ## hull, the one forcing it hears it at their hands, others close by.
 func _hatch_force_sound() -> void:
 	for peer in _eva_view.keys() + _force_loops.keys():
 		var v: Array = _eva_view.get(peer, [])
-		var on: bool = v.size() > 3 and float(v[3]) >= 0.0 and in_view_system(int(v[4]) if v.size() > 4 else -1)
+		var mends: bool = v.size() > 5 and bool(v[5][2])
+		var snd := "repair_loop" if mends else "hatch_force_loop"
+		var on: bool = v.size() > 3 and (mends or float(v[3]) >= 0.0) and in_view_system(int(v[4]) if v.size() > 4 else -1)
 		var lp = _force_loops.get(peer)
-		if not on:
+		if not on or (lp != null and is_instance_valid(lp) and lp.get_meta("snd", snd) != snd):
 			if lp != null:
 				if is_instance_valid(lp):
 					lp.queue_free()
 				_force_loops.erase(peer)
 			continue
 		if lp == null or not is_instance_valid(lp):
-			lp = Sfx.loop("hatch_force_loop", _fx_root)
+			lp = Sfx.loop(snd, _fx_root)
 			if lp == null:
 				continue
+			lp.set_meta("snd", snd)
 			_force_loops[peer] = lp
 		lp.global_position = v[0]
-		var base: float = Sfx.MIX["hatch_force_loop"][0]
+		var base: float = Sfx.MIX[snd][0]
 		var s = ships.get(_aboard())
-		var aboard: bool = s != null and is_instance_valid(s) and s.team != int(v[1]) and s.global_position.distance_to(v[0]) < s.radius + 6.0
+		var aboard: bool = s != null and is_instance_valid(s) and (mends or s.team != int(v[1])) and s.global_position.distance_to(v[0]) < s.radius + 6.0
 		if aboard:
 			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_IN)
 			Sfx.set_hull(lp, base, _ear_in(s).distance_to(s.global_transform.affine_inverse() * v[0]))
@@ -5405,6 +5546,203 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 	w.wreck = 0.0
 
 
+## Scrap: a ship without a reactor leaves two bodies that drift apart; a late
+## joiner sees them where they are.
+func _crew_test_scrap(fails: Array, kill: Callable) -> void:
+	scraps.clear()
+	var s: Node = kill.call("Ranger", ["reactor"], 1600.0)
+	if scraps.size() != 2:
+		fails.append("scrap: a ship without a reactor left %d pieces" % scraps.size())
+		return
+	var a: Dictionary = scraps[0]
+	var b: Dictionary = scraps[1]
+	var at: Vector3 = s.global_position
+	if not Scrap.near(self, at, -1).is_empty():
+		fails.append("scrap: solid before the final blast")
+	var run := func(secs: float) -> void:
+		for i in int(secs * 60.0):
+			Scrap.step(self, 1.0 / 60.0)
+	run.call(-a.t + 0.05)
+	var gap0: float = a.at.distance_to(b.at)
+	run.call(1.0)
+	var speed: float = a.at.distance_to(b.at) - gap0
+	if speed < 2.0 or speed > 3.0:
+		fails.append("scrap: drifts apart at %.1f m/s, not 2 to 3" % speed)
+	run.call(14.0)
+	var clear := INF
+	for x in a.world:
+		for y in b.world:
+			clear = minf(clear, x[0].distance_to(y[0]) - x[1] - y[1])
+	if clear < 5.0:
+		fails.append("scrap: after 15 s only %.1f m of free space between the pieces" % clear)
+	if FarHull.ASH.get_luminance() < 0.3 or not FarHull.edge(s, a.data.groups[0], a.data.mids[0], true).material_override.get_shader_parameter("tint").get_luminance() > 0.4:
+		fails.append("scrap: too dark to be seen against space")
+	if load("res://scripts/economy/econ_view.gd").wreck_tag(5.0).text != "SCRAP":
+		fails.append("scrap: its tag does not say SCRAP")
+	# Every square of it is solid, and what is solid is near a square.
+	var parts := 0
+	for p in [a, b]:
+		var k: int = scraps.find(p)
+		for i in p.data.groups[k]:
+			parts += 1
+			var w: Vector3 = Scrap.pose(p) * (s.cell_pos(i) - p.data.mids[k])
+			if not rocks_near(w).any(func(r): return w.distance_to(r[0]) <= r[1]):
+				fails.append("scrap: part %d (%s) is not solid" % [i, s.types[i]])
+				break
+	if parts < s.types.size() - 3:
+		fails.append("scrap: only %d of %d parts are left" % [parts, s.types.size()])
+	# A ship bounces off, and is told what it hit.
+	var other: Node = ships[crew[1].ship] if ships.has(crew[1].ship) else kill.call("Sparrow", [], 2400.0)
+	var was: Transform3D = other.global_transform
+	var ball: Array = a.world[0]
+	var out: Vector3 = (a.at - b.at).normalized()
+	for w in a.world:
+		if w[0].dot(out) > ball[0].dot(out):
+			ball = w
+	other.global_position = ball[0] + out * (ball[1] + other.radius * 0.7 - 0.2)
+	other.velocity = -out * 20.0
+	_collide_rocks(other)
+	if other.velocity.dot(out) <= 0.0 or not "hit scrap" in str(other.get_meta("last_harm", "")):
+		fails.append("scrap: a ship flies through it (%s, %s)" % [other.velocity, other.get_meta("last_harm", "")])
+	other.global_transform = was
+	other.velocity = Vector3.ZERO
+	var suit := Scrap.hold_off(self, ball[0] + out * 0.3, -1)
+	if suit.distance_to(ball[0]) < ball[1]:
+		fails.append("scrap: a suit floats into it")
+	# Somebody who joins now gets the same picture, without the ship.
+	var told := Scrap.about(self)
+	var want := [Scrap.pose(a), Scrap.pose(b)]
+	scraps.clear()
+	ships.erase(s.ship_id)
+	for d in told:
+		_scrap_apart(d)
+	if told.size() != 1 or scraps.size() != 2:
+		fails.append("scrap: a late joiner is told of %d ships, %d pieces" % [told.size(), scraps.size()])
+	elif not Scrap.pose(scraps[0]).is_equal_approx(want[0]) or not Scrap.pose(scraps[1]).is_equal_approx(want[1]) or scraps[0].balls.size() != a.balls.size():
+		fails.append("scrap: a late joiner sees the pieces elsewhere")
+	ships[s.ship_id] = s
+	scraps.clear()
+
+
+## Mending from outside (EvaMend): plating three times as fast as inside,
+## machines not at all, not in a star's heat, holding on to a moving hull.
+func _crew_test_outside(fails: Array) -> void:
+	# A door for R: an open one never hides a shut one a step farther.
+	var w: Node = ships[crew[1].home] if ships.has(crew[1].get("home", 0)) else ships.values()[0]
+	var was: Dictionary = w.doors.duplicate()
+	var tried := 0
+	for k: Vector4i in Interior.door_edges(w):
+		var at := Interior.door_mid(k)
+		var others: Array = Interior.door_edges(w).filter(func(o): return o != k and o.y == k.y and Interior.door_mid(o).distance_to(at) < 1.5)
+		if others.is_empty():
+			continue
+		tried += 1
+		var d: Dictionary = was.duplicate()
+		for o in Interior.door_edges(w):
+			d[o] = Interior.DOOR_OPEN
+		d[others[0]] = Interior.DOOR_CLOSED
+		w.doors = d
+		if Interior.work_door(w, at) != [others[0]]:
+			fails.append("door: R at an open door does not find the shut one beside it")
+			break
+	w.doors = was
+	if tried == 0:
+		print("[crew-test] no two doors near each other on %s" % w.display_name())
+	var mine: int = crew[1].team
+	var id: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": id, "team": mine, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, 1900, 5000), "yaw": 0.4})
+	var s: Node = ships[id]
+	# A plate on the rim and a spot beside it with no machine in reach, and a
+	# machine with a spot outside of it.
+	var plate := -1
+	var spot := Vector3.ZERO
+	var machine := -1
+	var by_machine := Vector3.ZERO
+	for i in s.types.size():
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK, Vector3.UP]:
+			var at: Vector3 = s.cell_pos(i) + d * (Vector3(s.sizes[i]).dot(d.abs()) * Unit.CELL * 0.5 + 1.5)
+			if range(s.types.size()).any(func(j): return EvaMend._off(s, j, at) < 1.0):
+				continue
+			if Interior.is_structure(s.types[i]) and plate < 0:
+				plate = i
+				spot = at
+			elif Defs.family(s.types[i]) == "thruster" and machine < 0:
+				machine = i
+				by_machine = at
+	crew[77] = {"team": mine, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "eva": true, "carry": 0, "item": {}}
+	var go := func(local: Vector3, secs: float) -> Dictionary:
+		evas[77] = {"pos": s.global_transform * local, "vel": Vector3.ZERO, "want": Vector3.RIGHT, "air": 90.0, "team": mine, "sys": -1, "from": 0}
+		for i in int(secs * 60.0):
+			evas[77]["mend_t"] = _time
+			Eva.step(self, 1.0 / 60.0)
+		return evas[77]
+	s.set_module_hp(plate, 1.0)
+	go.call(spot, 0.5)
+	var rate: float = (s.hp[plate] - 1.0) / 0.5
+	if absf(rate - Defs.REPAIR_RATE * 3.0) > 4.0:
+		fails.append("outside: a plate mends at %.0f a second, inside it is %.0f" % [rate, Defs.REPAIR_RATE])
+	# It holds on while the ship turns and flies, and does not work under boost.
+	s.set_module_hp(plate, 1.0)
+	var e: Dictionary = go.call(spot, 0.1)
+	for i in 30:
+		s.global_transform = Transform3D(s.global_basis * Basis(Vector3.UP, 0.05), s.global_position + Vector3(1, 0, 0))
+		s.boosting = i >= 15
+		if i == 15:
+			rate = s.hp[plate]
+		e["mend_t"] = _time
+		Eva.step(self, 1.0 / 60.0)
+	s.boosting = false
+	if (s.global_transform.affine_inverse() * (e.pos as Vector3)).distance_to(spot) > 0.1:
+		fails.append("outside: thrown off a turning ship while working")
+	if s.hp[plate] > rate + 0.01 or e.get("mend", {}).get("why", "") != "moving":
+		fails.append("outside: mends while the ship boosts")
+	_time += 1.0
+	e["want"] = Vector3.UP
+	for i in 30:
+		Eva.step(self, 1.0 / 60.0)
+	if e.has("mend") or (s.global_transform.affine_inverse() * (e.pos as Vector3)).distance_to(spot) < 0.2:
+		fails.append("outside: cannot let go of the hull")
+	# Machines are an inside job, an enemy's hull is nobody's to mend.
+	s.set_module_hp(plate, s.max_hp[plate])
+	s.set_module_hp(machine, 1.0)
+	e = go.call(by_machine, 0.5)
+	var job := EvaMend.find(self, e.pos, mine, -1)
+	if s.hp[machine] != 1.0 or job.get("why", "") != "inside" or not EvaMend.line(job, false).begins_with("INSIDE JOB"):
+		fails.append("outside: a thruster was mended from outside (%s)" % [job])
+	s.set_module_hp(machine, s.max_hp[machine])
+	s.set_module_hp(plate, 1.0)
+	s.team = 1 - mine
+	go.call(spot, 0.3)
+	if s.hp[plate] != 1.0:
+		fails.append("outside: an enemy's plate was mended")
+	s.team = mine
+	# A star burns whoever has no shield arc before it.
+	var at: Vector3 = s.global_transform * spot
+	var sun: Vector3 = at + s.global_basis * (spot - s.cell_pos(plate)).normalized() * 9000.0
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = 0.0
+	if not EvaMend.burns(s, at, [sun, true]) or EvaMend.burns(s, at, []):
+		fails.append("outside: the heat of a star is not felt")
+	var held := false
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = 500.0
+	for i in s.types.size():
+		var top: Vector3 = s.global_transform * (s.cell_pos(i) + Vector3(0, Unit.CELL, 0))
+		for far: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+			var from: Vector3 = top + s.global_basis * far * 9000.0
+			if not EvaMend.burns(s, top, [from, true]):
+				held = true
+				if not EvaMend.burns(s, top, [from, false]):
+					fails.append("outside: a shield holds what no shield can")
+	if not held:
+		fails.append("outside: no shield arc gives shade anywhere")
+	evas.erase(77)
+	crew.erase(77)
+	ships.erase(id)
+	s.queue_free()
+
+
 ## Wrecks (Hulk, capture route A step 1): which deaths leave one, the reactor's
 ## clock, shutting it down, suit air, and what ends it.
 func _crew_test_wrecks(fails: Array) -> void:
@@ -5440,6 +5778,7 @@ func _crew_test_wrecks(fails: Array) -> void:
 	tick.call(a, 2.0)
 	if a.wreck >= 0.0 or a.count_alive("reactor") > 0:
 		fails.append("wreck: nobody shut it down and it did not blow (clock %.1f)" % a.wreck)
+	_crew_test_scrap(fails, kill)
 	# Shut down from inside, by an enemy of its owners: safe for good.
 	var b: Node = kill.call("Ranger", Defs.BRAINS, 800.0)
 	var r := -1
@@ -6189,7 +6528,7 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 		if Defs.family(own.types[i]) == "reactor":
 			own.hp[i] = 0.0
 	if StationMark.line(self, own, false) != StationMark.WRECK.scrap:
-		fails.append("wreck words: a wreck without a reactor is not SCRAP ONLY")
+		fails.append("wreck words: a wreck without a reactor reads as takeable")
 	own.hp = hp_now
 	own._hulk.free()
 	own._hulk = null
@@ -7438,6 +7777,7 @@ func _run_crew_test() -> void:
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	_crew_test_capture(fails)
+	_crew_test_outside(fails)
 	_crew_test_wrecks(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")
