@@ -398,9 +398,12 @@ static func _emp_drain(s: Node) -> void:
 	Supply.drain_energy(s, Defs.EMP_DRAIN / 100.0)
 
 
-## Stunner: every station within the blast loses its crew's control briefly.
-## Returns whether there was one.
+## Stunner: everyone in the blast is stunned, at a station or on foot, friend
+## or boarder (vision 23 Dec: it hits the person, not the seat, so standing up
+## does not free them). s.stun says it per station, for the bot who mans it as
+## for a person. Returns whether there was a station in the blast.
 static func _stun_near(s: Node, center: Vector3) -> bool:
+	_stun_people(s, center)
 	var any := false
 	for i in s.cells.size():
 		if s.seat_of[i] != "" and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS:
@@ -410,6 +413,29 @@ static func _stun_near(s: Node, center: Vector3) -> bool:
 			s.stun["helm"] = Defs.STUN_TIME
 			any = true
 	return any
+
+
+static func _stun_people(s: Node, center: Vector3) -> void:
+	var arena = s.arena_node if "arena_node" in s else null
+	if arena == null or not arena.has_method("stun_person"):
+		return
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		var hit := false
+		if c.get("ship", 0) == s.ship_id and str(c.get("seat", "")) != "":
+			hit = _seat_in_blast(s, c.seat, center)
+		elif c.get("walk", 0) == s.ship_id and arena.avatar_pos.has(peer):
+			hit = Vector3(Interior.tile_of(arena.avatar_pos[peer][1])).distance_to(center) <= Defs.EMP_RADIUS
+		if hit and not c.get("covered", false):
+			arena.stun_person(peer, Defs.STUN_TIME)
+
+
+static func _seat_in_blast(s: Node, seat: String, center: Vector3) -> bool:
+	for i in s.cells.size():
+		var d := _c(s, i).distance_to(center)
+		if s.seat_of[i] == seat and d <= Defs.EMP_RADIUS or seat == "helm" and s.types[i] in Defs.BRAINS and d <= Defs.EMP_RADIUS + 1.0:
+			return true
+	return false
 
 
 ## What a hit switched off, for the plate beside the ship: "CANNON M OFF",

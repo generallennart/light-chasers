@@ -150,6 +150,7 @@ func _run() -> void:
 	b.stun = {}
 	ShipSystems.unpack_stun(b)   # what a client makes of the synced bytes
 	_check(absf(float(b.stun.get("helm", 0.0)) - was) < 0.2, "every peer sees the pilot's stun seconds (%.1f)" % was)
+	await _stun_people(a, b, h)
 
 	# --- Bots aim these by purpose (BotAim), never at random.
 	pr = await _pair("Ionizer", "Redoubt")
@@ -424,3 +425,39 @@ func _run() -> void:
 	if bj >= 0:
 		big.set_module_hp(bj, 0.0)
 	_check(bj >= 0 and ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")
+
+
+## The stun hits the person, not the seat (vision 23 Dec): it can't be shaken
+## off by standing up, a person on foot freezes, a free seat stuns nobody.
+func _stun_people(a: Node, b: Node, h: int) -> void:
+	var put := func(peer: int, team: int, seat: String, walk: int):
+		arena.crew[peer] = {"team": team, "ship": b.ship_id if seat != "" else 0, "seat": seat, "walk": walk, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var near := Interior.tile_center(Interior.seat_tile(b, "helm"))
+	var had: Dictionary = arena.crew.duplicate(true)
+	put.call(1, b.team, "helm", 0)
+	put.call(77, a.team, "", b.ship_id)   # a boarder beside the pilot
+	put.call(78, b.team, "", b.ship_id)   # a mate far off
+	arena.avatar_pos[77] = [b.ship_id, near, 0.0]
+	arena.avatar_pos[78] = [b.ship_id, near + Vector3(0, 0, 40.0), 0.0]
+	ShipSystems.on_hull_hit(arena, _p("stunner", a), b, h)
+	_check(arena.person_stun(1) > 0.0, "stun EMP stuns the person in the seat")
+	_check(arena.person_stun(77) > 0.0 and arena.person_stun(78) == 0.0, "stun EMP stuns who stands in the blast, and nobody else")
+	arena.request_stand()
+	_check(arena.crew[1].seat == "helm", "a stunned pilot can't stand up")
+	arena.crew[77].stun = 0.2
+	arena.crew[1].stun = 0.2
+	await _frames(30)
+	arena.request_stand()
+	_check(arena.person_stun(1) == 0.0 and arena.crew[1].walk == b.ship_id, "once it wears off the pilot stands up")
+	var at: Vector3 = arena.avatar_pos[1][1]
+	arena.stun_person(1, 3.0)
+	arena.avatar_state(b.ship_id, at + Vector3(4, 0, 0), 0.0)
+	arena.request_sit()
+	_check(arena.avatar_pos[1][1] == at and arena.crew[1].seat == "", "stunned on foot: frozen, no sitting down")
+	arena.crew[1].erase("stun")
+	b.stun["helm"] = 3.0
+	arena._put_in_seat(1, b.ship_id, "helm")
+	_check(not ShipSystems.stunned(b, "helm"), "whoever sits down later is not stunned")
+	for p in [77, 78, 1]:
+		arena.avatar_pos.erase(p)
+	arena.crew = had
