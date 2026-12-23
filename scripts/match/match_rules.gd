@@ -4808,6 +4808,59 @@ func take_label_shots(prefix: String) -> void:
 	get_tree().quit()
 
 
+## --shot-glare=PREFIX: in a hot star's glare, 1300 m, 300 m and -20 m from the
+## edge of a radiation cloud (--system-types=common,black_widow,common).
+## PREFIX-far|near|in.png and GLARE GUARD: the plate says STAR GLARE, then both,
+## and RADIATION the moment the ship is in the cloud.
+func take_glare_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var s = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var spot := _glare_spot()
+	if s == null or spot.is_empty():
+		print("GLARE GUARD FAIL: no ship, or no radiation cloud in a star's glare")
+		get_tree().quit()
+		return
+	_shot_keep_whole(s)
+	var bad: Array = []
+	for c: Array in [["far", 1300.0, ["STAR GLARE"]], ["near", 300.0, ["STAR GLARE", "RADIATION NEAR"]], ["in", -20.0, ["RADIATION"]]]:
+		var at: Vector3 = spot.sy.offset + spot.edge + spot.out * float(c[1])
+		galaxy.place(s, int(spot.sy.id), at)
+		s.look_at(spot.sy.offset + spot.mid, Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", at)
+		await get_tree().create_timer(2.5).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s-%s.png" % [prefix, c[0]])
+		if Clarity.plate_names != c[2]:
+			bad.append("%s reads %s" % [c[0], Clarity.plate_names])
+	print("GLARE GUARD %s" % ("PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad)))
+	get_tree().quit()
+
+
+## The edge of a radiation cloud, with clear glare for 1300 m outside it.
+const BODY_WARN := preload("res://scripts/clarity/body_warn.gd")
+func _glare_spot() -> Dictionary:
+	var now: float = galaxy.phenomena.clock()
+	for sy in galaxy.data.systems:
+		for f in sy.features:
+			if str(f.kind) != "radiation":
+				continue
+			var mid := GalaxyGen.feature_pos(f, now)
+			for k in 24:
+				var out := Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 24.0)
+				var d: float = float(f.radius)
+				while d > 0.0 and not CloudShape.inside(f, out * d):
+					d -= 5.0
+				var free := true
+				for m: float in [1300.0, 300.0]:
+					var p := mid + out * (d + m)
+					free = free and BODY_WARN.whole_line(sy, p).begins_with("STAR GLARE") and p.length() > float(GalaxyGen.star_of(sy).get("heat", 0.0)) * 1.2 \
+						and not sy.features.any(func(o: Dictionary) -> bool: return o != f and o.get("pos") is Vector3 and p.distance_to(GalaxyGen.feature_pos(o, now)) < float(o.get("radius", 0.0)) + 600.0)
+				if free:
+					return {"sy": sy, "mid": mid, "out": out, "edge": mid + out * d}
+	return {}
+
+
 ## Dev stills: what burns or rots there does not break the ship.
 func _shot_keep_whole(s: Node) -> void:
 	var whole: Array = Array(s.hp).duplicate()

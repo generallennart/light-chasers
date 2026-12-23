@@ -188,6 +188,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-labels=") and match_rules:
 			match_rules.take_label_shots(a.trim_prefix("--shot-labels="))
+		if a.begins_with("--shot-glare=") and match_rules:
+			match_rules.take_glare_shots(a.trim_prefix("--shot-glare="))
 		if a.begins_with("--galaxy-shot=") and match_rules:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
 	if ("--wind-cross" in OS.get_cmdline_user_args() or "--ring-cross" in OS.get_cmdline_user_args() or "--belt-cross" in OS.get_cmdline_user_args()) and match_rules:

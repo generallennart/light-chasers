@@ -212,6 +212,7 @@ var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
 var _whole_line := ""  # what the whole system does to you (colliding winds, white hole)
+var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
@@ -268,6 +269,7 @@ func _fog() -> void:
 	_region = ""
 	_burn_line = ""
 	_whole_line = ""
+	_near_line = ""
 	if ms and ms.alive and not ms.get("stowed"):
 		_region = _region_at(g, ms.global_position, g.ship_system(ms))
 		# A feeding hole's burning disc (variety disc group): its world line
@@ -284,6 +286,8 @@ func _fog() -> void:
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
 			_whole_line = ""   # the zone's own line says it
+		if _whole_line.begins_with("STAR GLARE"):
+			_near_line = rad_near_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), g.phenomena.clock())
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -645,6 +649,29 @@ static func whole_line(s: Dictionary, local: Vector3) -> String:
 	return ""
 
 
+## In a hot star's glare the plate says "never hurts crew", and a radiation
+## cloud right beside you does (vision 23 Dec): from RAD_NEAR on, both lines.
+const RAD_NEAR := 1000.0
+static func rad_near_line(s: Dictionary, local: Vector3, now: float) -> String:
+	var best := INF
+	for f in s.get("features", []):
+		if str(f.kind) == "radiation":
+			best = minf(best, cloud_gap(f, local - GalaxyGen.feature_pos(f, now)))
+	return "" if best > RAD_NEAR else "RADIATION NEAR · %d m away, hurts crew inside" % (ceili(best / 10.0) * 10)
+
+
+## Metres from rel to cloud f on the straight way to its middle; INF past RAD_NEAR.
+static func cloud_gap(f: Dictionary, rel: Vector3) -> float:
+	if rel.length() > float(f.radius) + RAD_NEAR:
+		return INF
+	var d := maxf(rel.length() - float(f.radius), 0.0)
+	while d <= RAD_NEAR:
+		if CloudShape.inside(f, rel - rel.limit_length(d)):
+			return d
+		d += 20.0
+	return INF
+
+
 func _draw_wind() -> void:
 	wind_rect = Rect2()
 	if not wind_push or _wind_ship == null or not is_instance_valid(_wind_ship) or Clarity.map_open or Clarity.walking:
@@ -750,6 +777,8 @@ func _draw_fog() -> void:
 		lines.append(_burn_line)
 	if _whole_line != "":
 		lines.append(_whole_line)
+	if _near_line != "":
+		lines.append(_near_line)
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_plane != 0:
