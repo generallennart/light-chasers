@@ -1276,9 +1276,16 @@ func _shields_hit(b: Node) -> bool:
 	return false
 
 
+func _bench_dist() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-dist="):
+			return float(a.trim_prefix("--vault-dist="))
+	return 2500.0
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
-	Engine.physics_ticks_per_second = 20
+	Engine.physics_ticks_per_second = 60 if "--vault-60" in OS.get_cmdline_user_args() else 20
 	Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(1.0).timeout
 	var b0 := home_base(0)
@@ -1298,20 +1305,50 @@ func run_vault_bench(spec: String) -> void:
 		var bits := part.split(":")
 		var n := int(bits[1]) if bits.size() > 1 else 1
 		for k in n:
-			var pos: Vector3 = op + out_dir * 2500.0 + side * (ids.size() * 80.0)
+			var pos: Vector3 = op + out_dir * _bench_dist() + side * (ids.size() * 80.0)
 			var d: Dictionary = with_jump_drive(DesignLib.get_design(bits[0]))
 			ids.append(arena.spawn_ship_at(1, bits[0], d, pos, atan2(out_dir.x, out_dir.z), galaxy.ship_system(b0)))
 			value += EconDefs.design_value(d)
 	await get_tree().physics_frame
 	for id in ids:
 		_bot_state[id] = {"goal": "raid", "dest": op, "base": b0.ship_id, "sys": galaxy.ship_system(b0), "at": 1e9}
+	# --vault-human: one player at the first raider's helm (flown by the bot
+	# pilot's stick), bots in its other seats, so only the bots haul.
+	var human = arena.ships.get(ids[0]) if "--vault-human" in OS.get_cmdline_user_args() else null
+	var full := "--vault-full" in OS.get_cmdline_user_args()   # go on until the whole base is dead
+	if human:
+		arena.crew[1] = {"team": 1, "ship": human.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		var stc := Supply.storage()
+		print("VAULT BENCH human aboard: %s, bots hauling %d, hold %s" % [str(arena._has_human(human.ship_id)), Supply.bot_hands(human, arena), str(stc.store(human.ship_id)) if stc else "-"])
+	var last_log := 0.0
 	var t0 := clock
 	var vi := vault_index(b0)
 	var vault_at := -1.0
 	var base_at := -1.0
 	var first_loss := -1.0
-	while clock - t0 < 600.0:
-		await get_tree().create_timer(0.5).timeout
+	while clock - t0 < (1200.0 if full else 600.0):
+		for fr in Engine.physics_ticks_per_second / 2:
+			await get_tree().physics_frame
+			if human and is_instance_valid(human) and human.alive:
+				human.set_meta("test_helm", Bot.think(human, "helm", arena))
+		if human and is_instance_valid(human) and clock - last_log > (10.0 if clock - t0 < 200.0 else 30.0) and is_instance_valid(b0):
+			last_log = clock
+			var sh := 0.0
+			for a in human.shield_arc_hp.size():
+				sh += human.shield_arc_hp[a]
+			var bsh := 0.0
+			for a in b0.shield_arc_hp.size():
+				bsh += b0.shield_arc_hp[a]
+			var bg := []
+			for k in b0.types.size():
+				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
+					bg.append("%s %.1f" % [b0.types[k], b0.store[k]])
+			print("VAULT   ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base hits on us shield/hull %d" % [sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), arena.sim_shield_hits])
+			var dry := []
+			for k in human.types.size():
+				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
+					dry.append("%s %.1f/%d%s" % [human.types[k], human.store[k], human.store_max[k], "" if human.hp[k] > 0.0 else " LOST"])
+			print("VAULT t %.0f s dist %.0f m base %d%% vault %d%% ship %d%% guns %s" % [clock - t0, human.global_position.distance_to(b0.global_position), roundi(b0.health_fraction() * 100), roundi(b0.hp[vi] / b0.max_hp[vi] * 100), roundi(human.health_fraction() * 100), ", ".join(dry)])
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
 		if _bench_first < 0.0 and is_instance_valid(b0) and (b0.health_fraction() < 0.999 or _shields_hit(b0)):
@@ -1325,7 +1362,7 @@ func run_vault_bench(spec: String) -> void:
 				alive += 1
 		if first_loss < 0.0 and alive < ids.size():
 			first_loss = clock - t0
-		if alive == 0 or vault_at >= 0.0:
+		if alive == 0 or (vault_at >= 0.0 and not full) or base_at >= 0.0:
 			break
 	var left := 0
 	var hull := 0.0
