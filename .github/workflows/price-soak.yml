@@ -1,0 +1,31 @@
+name: Price soak
+
+# First ten minutes of bot matches, before and after a price change (measuring branch).
+on:
+  push:
+    branches: [price-soak]
+env:
+  GODOT_VERSION: 4.7.1
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [fccb8d34f6fb995fe8257be3e110d355b8e73f45, econ-v017]
+        seed: [3, 4, 9, 11, 17]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - run: godot --headless --path . --import || true
+      - run: |
+          timeout 3000 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=20 > soak.log 2>&1 || true
+          grep -E "^\[soak\] (min (5|10|15|20) |END|DOWN)|SCRIPT ERROR" soak.log
