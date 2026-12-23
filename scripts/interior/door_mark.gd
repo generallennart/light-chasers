@@ -84,6 +84,49 @@ static func room(on: CanvasItem, r: Rect2, n := 1) -> void:
 	person(on, r.get_center(), clampf(minf(r.size.x, r.size.y) * 0.3, 7.0, 12.0), n)
 
 
+## The same on the hull of a ship outside (G's Slug; vision passed the plan 23
+## Dec): the room's outline in dashes, a figure and how many. No ring, that is
+## the aiming circle's shape; no spot, only the room is known. White with a
+## dark edge, for red and blue hulls and for grey. Under 24 px across only the
+## figure and the number are left. a = how strong, 0..1.
+static func room_seen(on: CanvasItem, outline: PackedVector2Array, n: int, a := 1.0) -> void:
+	var box := Rect2(outline[0], Vector2.ZERO)
+	for q in outline:
+		box = box.expand(q)
+	if minf(box.size.x, box.size.y) >= 24.0:
+		for pass_ in 2:
+			var left := 0.0   # the dashes run on round the corners
+			for k in outline.size():
+				var from := outline[k]
+				var to := outline[(k + 1) % outline.size()]
+				var far := from.distance_to(to)
+				var at := 0.0
+				while at < far:
+					var phase := fmod(left + at, 11.0)
+					var end := minf(far, at + (7.0 if phase < 7.0 else 11.0) - phase)
+					if phase < 7.0:
+						var edge := (to - from) / far * (1.5 if pass_ == 0 else 0.0)
+						on.draw_line(from.lerp(to, at / far) - edge, from.lerp(to, end / far) + edge, Color(DARK, a) if pass_ == 0 else Color(1, 1, 1, a), 5.5 if pass_ == 0 else 2.5)
+					at = end + 0.01
+				left += far
+	var h := clampf(minf(box.size.x, box.size.y) * 0.4, 13.0, 26.0)
+	var p := box.get_center() - Vector2(h * 0.35 if n > 1 else 0.0, 0)
+	for pass_ in 2:
+		var col := Color(DARK, a) if pass_ == 0 else Color(1, 1, 1, a)
+		var fat := 2.0 if pass_ == 0 else 0.0
+		on.draw_circle(p - Vector2(0, h * 0.26), h * 0.23 + fat, col)
+		var body := PackedVector2Array([p + Vector2(h * 0.42 + fat, h * 0.5 + fat), p + Vector2(-h * 0.42 - fat, h * 0.5 + fat)])
+		for k in 13:
+			body.append(p + Vector2(0, h * 0.5) + Vector2(cos(PI + PI * k / 12.0) * (h * 0.42 + fat), sin(PI + PI * k / 12.0) * (h * 0.44 + fat)))
+		on.draw_colored_polygon(body, col)
+	if n > 1:
+		var font := ThemeDB.fallback_font
+		var size := int(h * 0.95)
+		var at := p + Vector2(h * 0.55, h * 0.42)
+		on.draw_string_outline(font, at, str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(DARK, a))
+		on.draw_string(font, at, str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1, 1, 1, a))
+
+
 ## A room without air (a Lanius is in it): the words, on a light plate.
 static func no_air(on: CanvasItem, p: Vector2) -> void:
 	var font := ThemeDB.fallback_font

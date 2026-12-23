@@ -135,7 +135,7 @@ func _go() -> void:
 	get_tree().quit()
 
 
-## --race-wall[=out0|out1|in0|in1]: the Crystal's wall grows, somebody leaves, it crumbles.
+## --race-wall[=out0|out1|in0|in1][--race-wall-end: only its last seconds]: the Crystal's wall grows, somebody leaves, it crumbles.
 ## --race-burst: a Zoltan dies in the room and one beside a wall. Film either
 ## with --write-movie X.avi --fixed-fps 30.
 func _wall_or_burst(s: Node, burst: bool) -> void:
@@ -193,6 +193,10 @@ func _wall_or_burst(s: Node, burst: bool) -> void:
 				await _still("%s_grow%d" % [n, f])
 			await _wait(1.2)
 			await _still(n + "_shut")
+			if "--race-wall-end" in OS.get_cmdline_user_args():
+				s.seal_left[part] = 2.6
+				await _wait(4.0)
+				return
 			if side == 0:
 				for f in 14:
 					arena.avatar_pos[9700][1] = mid + out * (-1.2 + 0.2 * f)

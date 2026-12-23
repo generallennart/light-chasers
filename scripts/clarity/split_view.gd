@@ -805,24 +805,44 @@ func _draw() -> void:
 		_label(font, tri + Vector2(16, 6), txt, Color(1, 1, 1, pulse), 17)
 
 
-## The Slug's sight (Skill.sensed): the ROOM an enemy is in, as a body in a
-## disc, on your locked target only, in the main view and on its card, big
-## enough to read (vision, 23 Dec). Rough on purpose: the room's middle, every 2 s, no name.
+## The Slug's sight (Skill.sensed): the ROOM an enemy is in, on your locked
+## target only, in the main view and on its card (vision, 23 Dec). It never
+## glides: a room left behind fades for half a second, the new one is there.
+const SEEN_FADE := 500.0   # ms
+var _seen_rooms := {}      # part -> [people, ms last sensed]
+var _seen_ship := 0
+
+
 func _sensed() -> void:
-	if not arena.get("sensed"):
-		return
 	var s: Node = arena.ships.get(int(mine.target_id))
-	if s == null or not arena.sensed.has(s.ship_id) or not s.alive or not s.visible or not Clarity.fog_sees(mine.global_position, s):
+	if s == null or int(s.ship_id) != _seen_ship:
+		_seen_rooms = {}
+		_seen_ship = int(s.ship_id) if s else 0
+	if s == null or not s.alive or not s.visible or not Clarity.fog_sees(mine.global_position, s):
 		return
-	for i in VIEWS:
-		if _rects[i].size.x <= 0.0 or _tile_px(i, s) < 2.0:
+	var now := float(Time.get_ticks_msec())
+	var on: Dictionary = arena.sensed.get(s.ship_id, {}) if arena.get("sensed") else {}
+	for part: int in on:
+		_seen_rooms[part] = [on[part], now]
+	for part: int in _seen_rooms.keys():
+		var a := 1.0 - (now - float(_seen_rooms[part][1])) / SEEN_FADE
+		if a <= 0.0 or part >= s.types.size():
+			_seen_rooms.erase(part)
 			continue
-		for part: int in arena.sensed[s.ship_id]:
-			if part >= s.types.size():
+		var half := Vector3(s.sizes[part]) * Unit.CELL * 0.5
+		for i in VIEWS:
+			if _rects[i].size.x <= 0.0 or _tile_px(i, s) < 2.0:
 				continue
-			var p = _project(i, s.global_transform * s.cell_pos(part))
-			if p != null and _rects[i].has_point(p):
-				DoorMark.person(self, p, clampf(_tile_px(i, s) * Unit.CELL, 12.0, 34.0), arena.sensed[s.ship_id][part])
+			var corners := PackedVector2Array()
+			for k in 8:
+				var c = _project(i, s.global_transform * (s.cell_pos(part) + half * Vector3(1 if k & 1 else -1, 1 if k & 2 else -1, 1 if k & 4 else -1)))
+				if c != null:
+					corners.append(c)
+			if corners.size() < 8 or not _rects[i].has_point((corners[0] + corners[7]) * 0.5):
+				continue
+			corners = Geometry2D.convex_hull(corners)
+			corners.remove_at(corners.size() - 1)   # it repeats the first
+			DoorMark.room_seen(self, corners, _seen_rooms[part][0], a)
 
 
 func _tile_px(i: int, ship: Node) -> float:

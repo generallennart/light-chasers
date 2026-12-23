@@ -123,7 +123,7 @@ static func _picture(s: Node, part: int, team: int) -> void:
 	var made := {}
 	for w in ways(s, part):
 		var k := ShipInterior.door_key(w[0], w[1])
-		var wall := CrystalWall.make(Clarity.hull(team).lightened(0.3))
+		var wall := CrystalWall.make(Clarity.hull(team))
 		var out := Vector3(w[1] - w[0])
 		wall.position = ShipInterior.door_mid(k)
 		wall.rotation.y = atan2(out.x, out.z)

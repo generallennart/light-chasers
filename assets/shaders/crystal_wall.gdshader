@@ -29,7 +29,8 @@ void vertex() {
 
 void fragment() {
 	vec3 col = mix(pale * 0.62, pale, smoothstep(0.0, 0.9, along));
-	col = mix(col, team, 0.38);
+	// The foot says whose Crystal it was, the tip stays pale.
+	col = mix(col, team, mix(0.85, 0.12, smoothstep(0.05, 0.75, along)));
 	col *= 0.86 + 0.14 * fract(id * 5.7);
 	ALBEDO = mix(col, vec3(1.0), broken * 0.35);
 	ROUGHNESS = 0.25;

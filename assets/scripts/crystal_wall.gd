@@ -35,7 +35,7 @@ static func make(team_col: Color) -> CrystalWall:
 	mi.material_override = w._mat
 	mi.custom_aabb = AABB(Vector3(-1, 0, -0.6), Vector3(2, 1.6, 1.6))
 	w.add_child(mi)
-	w._pieces = _chips(PALE.lerp(team_col, 0.38))
+	w._pieces = _chips(PALE.lerp(team_col, 0.2))
 	w.add_child(w._pieces)
 	return w
 
