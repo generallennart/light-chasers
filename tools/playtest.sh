@@ -6,4 +6,4 @@ G=${1:-godot}; SC=${2:-pilot}; BOTS=${3:-3}; SHOTS=${4:-}
 ARGS="--offline --bots=$BOTS --playtest=$SC $EXTRA"
 [ -n "$SHOTS" ] && ARGS="$ARGS --shots=$SHOTS"
 if [ -z "$DISPLAY" ]; then RUN="xvfb-run -a -s \"-screen 0 ${RES}x24\""; else RUN=""; fi
-eval timeout ${LIMIT:-240} $RUN "$G" --rendering-driver opengl3 --path . --resolution $RES -- $ARGS 2>&1 | grep --line-buffered -E "playtest|PLAYTEST|LOCK CAM|SCRIPT ERROR|at: |rock_impact"
+eval timeout ${LIMIT:-240} $RUN "$G" --rendering-driver opengl3 --path . --resolution $RES -- $ARGS 2>&1 | grep --line-buffered -E "playtest|PLAYTEST|LOCK CAM|KILL CAM|SCRIPT ERROR|at: |rock_impact"

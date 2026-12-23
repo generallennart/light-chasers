@@ -494,8 +494,8 @@ const AVATAR_SCALE := CrewArt.AVATAR_SCALE
 ## A crew member (1.8 m, origin at the body centre, faces -Z): work suit with
 ## team plates, wraparound visor, elbows and knees. Returns {root, upper,
 ## torso, arm_l/r, fore_l/r, leg_l/r, shin_l/r, hand_l, hand_r, carry}.
-static func avatar(team: int) -> Dictionary:
-	return CrewArt.avatar(team)
+static func avatar(team: int, race := "human") -> Dictionary:
+	return CrewArt.avatar(team, race)
 
 
 ## Walk / work cycle. mode "" | "carry" | "shoulder" | "plug" | "repair" | "extinguish" | "sit".

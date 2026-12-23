@@ -381,11 +381,11 @@ func _draw_compass(vs: Vector2) -> void:
 	var height := ""
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
-		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
+		height = "   %s plane %s" % ["above" if local.y >= 0 else "below", Clarity.metres(absf(local.y))]
 		# Nearing the plane's limit: the height against it (vision 19 Dec).
 		var lim: float = GalaxyGen.radius_of(galaxy.system(galaxy.ship_system(s))) * galaxy.PLANE_H
 		if not galaxy.system(galaxy.ship_system(s)).has("tangle") and absf(local.y) > lim * 0.75:
-			height += " of %d m" % roundi(lim)
+			height += " of " + Clarity.metres(lim)
 	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
@@ -464,13 +464,13 @@ func _draw_status(vs: Vector2) -> void:
 		for w in ("NEXT: " + nxt).split(" "):
 			var trial: String = (line_t + " " + w).strip_edges()
 			if line_t != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
-				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Clarity.ACT)
 				Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 				y += 18
 				line_t = w
 			else:
 				line_t = trial
-		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Clarity.ACT)
 		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
@@ -1290,7 +1290,7 @@ func _icon(p: Vector2, shape: String, r: float, col: Color) -> void:
 
 ## Hostility 1-5 (G): the word always goes with the colour.
 func _level_col(lv: int) -> Color:
-	return [Color(0.8, 0.8, 0.85), Color(0.7, 0.92, 0.85), Color(0.78, 0.88, 0.8), Color(0.95, 0.85, 0.55),
+	return [Color(0.8, 0.8, 0.85), Color(0.7, 0.92, 0.85), Color(0.78, 0.88, 0.8), Clarity.WORN,
 		Color(1.0, 0.62, 0.4), Color(1.0, 0.45, 0.5)][clampi(lv, 0, 5)]
 
 
@@ -1757,9 +1757,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				# its world, filled like every other region, edges drawn.
 				var ri := float(f.get("inner", float(f.radius) * 0.5)) * scale
 				var ro := float(f.radius) * scale
-				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.28), maxf(ro - ri, 1.0))
-				draw_arc(c, ro, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.8), 1.0)
-				draw_arc(c, ri, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.5), 1.0)
+				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(Clarity.AMBER, 0.24), maxf(ro - ri, 1.0))
+				draw_arc(c, ro, 0, TAU, 40, Color(Clarity.AMBER, 0.8), 1.0)
+				draw_arc(c, ri, 0, TAU, 40, Color(Clarity.AMBER, 0.5), 1.0)
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)
@@ -1881,7 +1881,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		# The standout is hinted, never named, until someone of yours goes
 		# there (the scouting line names it).
 		if s.has("cool") and not galaxy.visited(team, s.id):
-			_text_map(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
+			_text_map(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Clarity.ACT)
 		if rules.get("survey"):
 			for r in rules.survey.seen_by(team):
 				if r.areas.any(func(a): return int(a.sys) == int(s.id)):
