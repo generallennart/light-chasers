@@ -444,7 +444,7 @@ func _draw_status(vs: Vector2) -> void:
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
 		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
 				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), "The vault takes it back once you have been %d km away" % int(rules.TAKEOUT_AWAY / 1000.0), Clarity.glow(int(t)), false)
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), false)
 	# Deep survey: charge and result, on the same plates as the Core news.
 	if rules.get("survey"):
 		var said: String = arena.controller.notice_now() if arena.controller and arena.controller.has_method("notice_now") else ""
@@ -476,6 +476,7 @@ func _draw_status(vs: Vector2) -> void:
 	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
 		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
+	_draw_dark(vs, y + 10.0)
 	# Jump hint for the pilot.
 	var me := _me()
 	var s := _my_ship()
@@ -657,6 +658,21 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
 	return h + 4.0
 
 
+## The clock of a team with no ship and no power, centre top. The dead crew
+## sees it too: they are the ones who can act.
+func _draw_dark(vs: Vector2, y: float) -> void:
+	var d: Array = arena.match_rules.dark_lines(_my_team())
+	if d.is_empty():
+		return
+	var w := maxf(_font.get_string_size(d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x, _font.get_string_size(d[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 28.0
+	var box := Rect2(vs.x * 0.5 - w * 0.5, y - 24.0, w, 56.0)
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+	draw_rect(Rect2(box.position, Vector2(4.0, box.size.y)), Clarity.glow(_my_team()))
+	_text_c(Vector2(vs.x * 0.5, y), d[0], 20, Color(1, 0.8, 0.6))
+	_text_c(Vector2(vs.x * 0.5, y + 22.0), d[1], 16, Color(0.9, 0.93, 1.0))
+	Clarity.add_block(Rect2(global_position + box.position, box.size))
+
+
 func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	draw_string(_font, p + Vector2(-w * 0.5 + 1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
@@ -832,6 +848,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				_ml(sp2, 10.0, "SHADE", 12, ClearWay.COL)
 		else:
 			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
+	_draw_post_rings(sys_id, team, to_map, scale, frame)
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
@@ -1005,6 +1022,24 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 			line += "   scout other systems for richer fields"
 		return line
 	return ""
+
+
+## While you carry a field post kit: dashed rings where it may not unfold.
+func _draw_post_rings(sys_id: int, team: int, to_map: Callable, scale: float, frame: Rect2) -> void:
+	var me := _my_ship()
+	var snap: Dictionary = arena.economy.view.snap if arena.get("economy") != null and arena.economy.get("view") != null else {}
+	if me == null or not snap.get("kit_lines", {}).get(me.ship_id, [""])[0] in ["no", "unfold"]:
+		return
+	var contacts: Array = galaxy.contacts.get(team, [])
+	var stations: Array = snap.get("merchants", {}).get("stations", []).map(func(st): return [st[1], st[6]]) if galaxy.is_known(team, sys_id) else []
+	var col := Color(1, 1, 1, 0.75)
+	for c in FieldPosts.circles(arena, stations, team, sys_id, func(b): return b.ship_id in contacts):
+		var p: Vector2 = to_map.call(galaxy.local_of(c[0]))
+		var r: float = maxf(c[1] * scale, 11.0)
+		draw_circle(p, r, Color(1, 1, 1, 0.06))
+		for k in 16:
+			draw_arc(p, r, TAU * k / 16.0, TAU * (k + 0.55) / 16.0, 4, col, 1.5, true)
+	_text_l(Vector2(frame.position.x + 10.0, frame.position.y + 44.0), "DASHED RINGS: no field post in there", 12, col)
 
 
 func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> void:

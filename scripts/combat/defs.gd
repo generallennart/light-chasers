@@ -477,7 +477,7 @@ const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a 
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
-const DETONATE_HOLD := 5.0       # pilot holds K this long to detonate; a boarder must have a chance (vision 23 Dec)
+const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
@@ -551,6 +551,14 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 ## Cells a pilot can aim for without scatter: a small ship's first volley at a
 ## still target hits (23 Dec: it missed one time in five).
 const HELM_SPREAD_FREE := 15.0
+## It grows no further than this (1.7 degrees, reached at 65 cells; a Vanguard
+## had 3.4): a frigate's pilot hits a still ship at 75 m 8 times in 10 and at
+## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
+## longer wanted gunners.
+const HELM_SPREAD_MAX := 0.03
+## From this many cells on a pilot misses a still ship at 150 m often enough
+## that the builder says why gunner seats pay.
+const HELM_SPREAD_TELL := 40
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).

@@ -120,7 +120,7 @@ jobs:
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: |
-          for n in 1 10; do
+          for n in 1 12; do
             timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay | tee /tmp/d$n.log
             grep -q "AUTOPLAY PASS" /tmp/d$n.log
           done
@@ -152,6 +152,8 @@ jobs:
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
+      - name: Pale rings (no yellow callout in the training sheets' pictures - yellow is only the yellow team)
+        run: python3 -m pip install --quiet --break-system-packages pillow && python3 tools/guides/pale_rings.py
 
       - name: Sweep guard (ships that follow the arrow get out of a jet's path)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
@@ -291,6 +293,21 @@ jobs:
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Ships of a bot team keep clear space (one reactor blast takes one ship)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-apart-test | tee /tmp/b.log; grep -q "BOTS APART TEST PASSED" /tmp/b.log
+      - name: A beaten bot team orders a small armed ship first
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-rebuild-test | tee /tmp/b.log; grep -q "BOTS REBUILD TEST PASSED" /tmp/b.log
+      - name: A bot raids an enemy it has seen without armed ships
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log
+      - name: Raiders of a bot team reach the Outpost together
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-gather-test | tee /tmp/b.log; grep -q "BOTS GATHER TEST PASSED" /tmp/b.log
+      - name: No ships and no power for 5 minutes means out (only that team sees the clock)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log
       - name: Bots take the Core out of a broken vault and leave with it
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-fetch-test --seed=3 | tee /tmp/cf.log; grep -q "CORE FETCH TEST PASSED" /tmp/cf.log

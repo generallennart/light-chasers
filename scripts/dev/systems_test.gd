@@ -69,20 +69,72 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 
 ## A crew member of ship s stands at local and holds R: the whole way a key
 ## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
-func _hold_r(s: Node, local: Vector3, secs: float, enemy := -1) -> void:   # enemy: a boarder at this part
+func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 	var id: int = arena.multiplayer.get_unique_id()
 	var was_crew = arena.crew.get(id)
 	var was_at = arena.avatar_pos.get(id)
-	arena.crew[id] = {"walk": s.ship_id, "team": s.team if enemy < 0 else s.team + 1, "ship": 0, "seat": "", "hp": Defs.CREW_HP}
+	arena.crew[id] = {"ship": 0, "walk": s.ship_id, "team": s.team if team < 0 else team, "seat": "", "hp": Defs.CREW_HP}
 	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
 	for k in ceili(secs * 60.0):
-		arena.work(s.ship_id, Interior.work_target(s, local, true) if enemy < 0 else enemy, 1.0 / 60.0)
+		arena.work(s.ship_id, Interior.work_target(s, local, team < 0), 1.0 / 60.0)
 	arena.crew.erase(id)
 	arena.avatar_pos.erase(id)
 	if was_crew != null:
 		arena.crew[id] = was_crew
 	if was_at != null:
 		arena.avatar_pos[id] = was_at
+
+
+## A big ship's pilot scatters more, but never beyond the cap, and every bolt
+## stays inside the ring the pilot sees (vision 23 Dec: a Vanguard hit a still
+## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
+func _pilot_scatter() -> void:
+	var share := {}
+	var added := {}   # ship -> scatter its size adds
+	for who in ["Vanguard", "Lancer", "Mallet", "Ranger"]:
+		for gap in [75.0, 150.0]:
+			var pr := await _pair(who, "Ranger", gap)
+			var a: Node = pr[0]
+			var b: Node = pr[1]
+			a.look_at(b.global_position)
+			a.force_update_transform()
+			var shots := 0
+			var hits := 0
+			var worst := 0.0
+			var wide: float = a.pilot_scatter()
+			added[who] = a.helm_scatter()
+			arena._projectiles.clear()
+			var lines := []
+			for round_ in 4:
+				for i in a.types.size():
+					var def: Dictionary = Defs.MODULES[a.types[i]]
+					if a.seat_of[i] != "helm" or not def.has("weapon") or Defs.WEAPONS[def.weapon].has("kind") or Defs.WEAPONS[def.weapon].type == Defs.Dmg.ROCKET:
+						continue
+					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
+					lines.append(line)
+					for k in 40:
+						a._queued.append([0.0, i, line, a.helm_scatter(), false])
+				await _frames(1)
+				for id in arena._projectiles:
+					var p: Dictionary = arena._projectiles[id]
+					var go: Vector3 = (p.vel - a.velocity).normalized()
+					if p.owner != a.ship_id:
+						continue
+					shots += 1
+					worst = maxf(worst, lines.map(func(l): return go.angle_to(l)).min() - 0.0005)
+					if b.raycast_module(p.pos - go * 3.0, p.pos + go * gap * 1.6) >= 0:
+						hits += 1
+				arena._projectiles.clear()
+			share["%s %d" % [who, gap]] = 100.0 * hits / maxi(shots, 1)
+			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
+	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
+		"with a lock the steering ring shows only while the mouse pulls")
+	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
+	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
+	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
+	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
+	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
+		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
 
 
 func _find(s: Node, type: String) -> int:
@@ -271,6 +323,7 @@ func _run() -> void:
 	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
 	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
 	arena.crew.erase(88)
+	_check(arena.ticks_at(0.0) == 0 and arena.ticks_at(0.01) == 1 and [2.99, 3.01, 3.51, 4.01, 4.26, 4.9].map(func(t): return arena.ticks_at(t, 5.0)) == [3, 4, 5, 6, 7, 9] and [5.99, 6.01, 7.9].map(func(t): return arena.ticks_at(t, 8.0)) == [6, 7, 12], "the ticks quicken towards the end of the hold, 5 s or 8 s")
 	# A boarder at a charge: 2 s of R, no bang, and the blast that was coming is off
 	# until the pilot lets K go (vision 23 Dec, QA round 20).
 	var ch: Array = range(a.types.size()).filter(func(q): return a.types[q] == "charge" and a.hp[q] > 0.0)
@@ -281,10 +334,13 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
-	for k in 19:
-		ShipSystems.defuse(a, ch[0], 0.1, arena)
+	# By the key's own way (arena.work), from inside the charge's room: its locked
+	# door is within reach too and must not take the job (QA r21).
+	var at_ch: Vector3 = Interior.tile_center(Interior.nearest_walkable(a, a.cells[ch[0]]))
+	_check(not Interior.nearest_door(a, at_ch, 1.6).is_empty(), "the charge stands beside a door")
+	_hold_r(a, at_ch, 1.8, 1 - a.team)
 	_check(a.hp[ch[0]] > 0.0, "a charge is not defused before 2 s")
-	ShipSystems.defuse(a, ch[0], 0.11, arena)
+	_hold_r(a, at_ch, 0.3, 1 - a.team)
 	var hull1 := 0.0
 	for v in a.hp:
 		hull1 += v
@@ -297,23 +353,6 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
-	# Beside a shut door R still defuses: the door can wait, the charge cannot.
-	var tried := false
-	for q: int in ch.slice(1):
-		var by: Vector3 = Interior.open_spot(a, Interior.nearest_walkable(a, a.cells[q]), Interior.tile_center(a.cells[q]))
-		var dr: Array = Interior.nearest_door(a, by, 1.6)
-		if dr.is_empty() or not Interior.in_reach(a, by, q):
-			continue
-		var were: Dictionary = a.doors.duplicate()
-		a.doors[dr[0]] = Interior.DOOR_CLOSED
-		var full: float = a.hp[q]
-		await _hold_r(a, by, 2.2, q)
-		_check(a.hp[q] <= 0.0, "a boarder at a charge beside a shut door defuses it, not the door")
-		a.hp[q] = full
-		a.doors = were
-		tried = true
-		break
-	_check(tried, "a charge with a door beside it was tried")
 	a.inputs.clear()
 	# The Halberd: never charged at the start; the trigger winds up for 3 s and
 	# the ship it points at can read that; the cut goes where it points then.
@@ -337,6 +376,7 @@ func _run() -> void:
 	for v in b.hp:
 		hp_after += v
 	_check(a.wind.size() == 6 and is_equal_approx(a.wind[0], 2.0) and int(a.wind[4]) == b.ship_id and hp_after == hp_b, "it winds up for all to see before it cuts: %s" % str(a.wind))
+	_check(arena.wind_heard(b.ship_id).get("aimed") == a and arena.wind_heard(a.ship_id).get("own") == a and arena.wind_heard(-7).is_empty(), "the wind-up is heard by the crew it points at and by its own, by nobody else")
 	ShipSystems._step_wind(a, 1.9, arena)
 	ShipSystems._step_wind(a, 0.2, arena)
 	hp_after = 0.0
@@ -371,7 +411,14 @@ func _run() -> void:
 	for k in b.shield_arc_hp.size():
 		b.shield_arc_hp[k] = 0.0
 		b._arc_delay[k] = 99.0
+	var before := ShipSystems.halberd_plan(a, y, dir, arena)
+	var marks: PackedVector3Array = preload("res://scripts/clarity/wind_line.gd").cut_marks(b, before.muzzle, before.a, before.b)
 	var fx := ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var bare := 0   # vision: the cut never falls where no mark lay
+	for cutp: Vector3 in fx[6]:
+		if cutp.is_finite() and not Array(marks).any(func(q): return q.distance_to(b.to_global(cutp)) < 0.5):
+			bare += 1
+	_check(marks.size() > 3 and bare == 0, "every step of the cut lay under the mark before it (%d marks, %d bare)" % [marks.size(), bare])
 	var hit := 0
 	var hp1 := 0.0
 	for i in b.hp.size():
@@ -401,6 +448,33 @@ func _run() -> void:
 		hp1 += v
 	_check(fx[6].is_empty() and not fx[7].is_empty(), "stopped by the shield, it draws its line there and no cut on the hull")
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
+	# The shield covers a part of the stroke: that part stops there, the rest cuts
+	# (QA round 21: one point in the middle decided for all 12 m).
+	pr = await _pair("Halberdier", "Lancer", 80.0)
+	a = pr[0]
+	b = pr[1]
+	var some := {}
+	for deg in range(0, 360, 3):
+		b.rotation.y = deg_to_rad(deg)
+		b.force_update_transform()
+		dir = (b.global_position - a.global_transform * a.cell_pos(y)).normalized()
+		some = ShipSystems.halberd_plan(a, y, dir, arena)
+		if some.layers == 3:
+			break
+	_check(some.layers == 3, "a Lancer can be turned so that its shield covers a part of the cut")
+	var open_ := {}
+	var shut := {}
+	for e: Dictionary in some.steps:
+		if e.part >= 0:
+			(open_ if e.layers < 2 else shut)[e.part] = true
+	var full := Array(b.hp)
+	fx = ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var fair := true
+	for i in b.hp.size():
+		fair = fair and (b.hp[i] < full[i]) == open_.has(i)
+	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
+
+	await _pilot_scatter()
 
 	# --- Beam array: burns, heats, chain blows.
 	pr = await _pair("Prism", "Vanguard", 70.0)

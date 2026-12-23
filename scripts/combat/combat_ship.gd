@@ -371,6 +371,8 @@ func cell_return() -> bool:
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
+	if FieldPost.is_post(self):
+		return FieldPost.NAME
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -381,7 +383,7 @@ var name_no := 0
 
 
 func _no_text() -> String:
-	if name_no > 1:
+	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
@@ -670,6 +672,8 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if design.has("places"):
+		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1194,7 +1198,7 @@ func simulate(delta: float, arena: Node) -> void:
 			set("aim_" + g, gi.aim)
 	if not has_power():
 		return
-	var spread := Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, mass - Defs.HELM_SPREAD_FREE)
+	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
 	for seat in seats():
@@ -1288,7 +1292,11 @@ func simulate(delta: float, arena: Node) -> void:
 			# standing far off misses more and closing in is rewarded.
 			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
 			if sp > 0.0:
-				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+				if seat_of[m] == "helm":   # a disc, no wider than the ring in the pilot's sight
+					var right := qdir.cross(global_basis.y if absf(qdir.dot(global_basis.y)) < 0.9 else global_basis.x).normalized()
+					qdir = (qdir + right.rotated(qdir, randf() * TAU) * sqrt(randf()) * sp).normalized()
+				else:
+					qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
 			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
 			if not has_meta("base"):
@@ -1732,6 +1740,22 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	return true
 
 
+## What the ship's size adds to the scatter of its pilot's guns, in radians.
+func helm_scatter() -> float:
+	return minf(Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, float(total_cells) - Defs.HELM_SPREAD_FREE), Defs.HELM_SPREAD_MAX)
+
+
+## How far off its line a bolt of the pilot's guns can go, in radians: the
+## widest of them. The ring in the pilot's sight is this wide at the target.
+func pilot_scatter() -> float:
+	var wide := 0.0
+	for i in types.size():
+		var def: Dictionary = Defs.MODULES[types[i]]
+		if seat_of[i] == "helm" and hp[i] > 0.0 and def.has("weapon") and not Defs.WEAPONS[def.weapon].has("kind"):
+			wide = maxf(wide, float(Defs.WEAPONS[def.weapon].get("spread", 0.0)))
+	return wide + Defs.GUN_SPREAD + helm_scatter()
+
+
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
@@ -1847,7 +1871,7 @@ func count_brains() -> int:
 
 
 func cp_supply() -> int:
-	var helm_cp := 0
+	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm_manned:
 		for i in types.size():
 			if hp[i] > 0.0:
