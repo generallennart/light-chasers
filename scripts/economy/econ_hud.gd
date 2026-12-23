@@ -48,6 +48,8 @@ func _ready() -> void:
 			_home_shots(a.trim_prefix("--home-shots="))
 		if a.begins_with("--fab-shots="):
 			FabShots.run(econ(), a.trim_prefix("--fab-shots="))
+		if a.begins_with("--fab-strange="):
+			FabShots.strange(econ(), a.trim_prefix("--fab-strange="))
 		if a.begins_with("--fab-fight="):
 			FabShots.fight(econ(), a.trim_prefix("--fab-fight="))
 		if a.begins_with("--dock-shots="):

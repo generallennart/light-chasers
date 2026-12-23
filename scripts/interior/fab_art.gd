@@ -6,12 +6,13 @@ extends RefCounted
 ## lies there is the real item. The press between them works while a job runs.
 ## Positions in floor-plan spots (RoomArt.SPOT); show() drives it every frame.
 
-const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell"]
+const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed"]
 const TOP := 0.8           # hand height of both trays
 const STROKE := 0.2         # travel of the press head
 const HEAD_UP := 0.94        # its lower face when open (above the bed)
 const BED := 0.58         # the whole machine stays under the wall tops (1.5 m)
 const GLOW := Color(1.0, 0.62, 0.28)
+const VIOLET := Color(0.5, 0.2, 1.0)   # strange matter: the machine shines while it holds any
 
 
 static func build(b: Dictionary, w: int, h: int) -> void:
@@ -101,7 +102,25 @@ static func build(b: Dictionary, w: int, h: int) -> void:
 		n.position = (t[1] as Vector3) + Vector3(0, TOP + 0.01, 0)
 		(b.root as Node3D).add_child(n)
 		trays[t[0]] = n
-	b["fab"] = {"head": head, "head_y": head.position.y, "piece": piece, "lamp": lamp, "bar": bar, "fill": fill, "secs": secs, "rim": rim,
+	# Strange matter inside: a violet band round the machine's top (it lies
+	# open to the sky, so it shows from outside too) and its light.
+	var vio := _shine(VIOLET, 1.0)
+	var strange := Node3D.new()
+	strange.visible = false
+	(b.root as Node3D).add_child(strange)
+	var sb := b.duplicate()
+	sb.root = strange
+	for z in [-0.42, 0.32]:
+		RoomArt._box(sb, p + Vector3(0, 1.455, z), Vector3(1.94, 0.05, 0.12), vio)
+	for x in [-0.91, 0.91]:
+		RoomArt._box(sb, p + Vector3(x, 1.455, -0.05), Vector3(0.12, 0.05, 0.86), vio)
+	var glow := OmniLight3D.new()
+	glow.position = p + Vector3(0, 1.7, 0.9)
+	glow.light_color = VIOLET
+	glow.omni_range = 5.0
+	glow.light_energy = 1.1
+	strange.add_child(glow)
+	b["fab"] = {"head": head, "strange": strange, "head_y": head.position.y, "piece": piece, "lamp": lamp, "bar": bar, "fill": fill, "secs": secs, "rim": rim,
 		"in": trays["in"], "out": trays["out"], "in_key": "", "out_key": ""}
 
 
@@ -117,6 +136,7 @@ static func show(m: Dictionary, j: Dictionary, works: bool, now: float) -> void:
 	if busy and works:
 		down = smoothstep(0.55, 0.7, u) * (1.0 - smoothstep(0.8, 1.0, u))
 	f.head.position.y = f.head_y - STROKE * down
+	f.strange.visible = Fabricator.holds_strange(j)
 	f.piece.visible = busy
 	f.lamp.light_energy = (0.8 + 0.7 * down) if busy and works else 0.0
 	((f.piece as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = (1.6 + 1.4 * down) if works else 0.15
@@ -129,7 +149,7 @@ static func show(m: Dictionary, j: Dictionary, works: bool, now: float) -> void:
 		f.secs.text = "%d s" % ceili(left) if works else "NO POWER"
 	_lay(f, "in", kind, int(j.get("rare", 0)))
 	(f.rim as StandardMaterial3D).emission_energy_multiplier = 0.9 if int(j.get("out", 0)) > 0 and works else 0.0
-	var made := Fabricator.make_of(kind)
+	var made := Fabricator.make_of(kind, j.get("seed", false))
 	_lay(f, "out", made, ceili(int(j.get("out", 0)) / Items.per_hand(made)) if made != "" else 0)
 
 
@@ -146,6 +166,10 @@ static func _lay(f: Dictionary, tray: String, kind: String, n: int) -> void:
 		var h: float = it.get_meta("h", 0.2)
 		it.position.y = h * (k + 0.5)
 		it.rotation.y = 0.12 * k
+		if kind == "strange_matter":   # side by side: it is not stacked
+			it.position = Vector3(sin(TAU * k / 3.0) * 0.2, h * 0.5, cos(TAU * k / 3.0) * 0.2)
+		elif kind == "strange_warhead":
+			it.rotation.y = PI / 2.0 - 0.35   # its length along the tray
 		# The machine's floor plan is squeezed to the real spots; the thing
 		# in the tray keeps its true shape and the size it has in your hands.
 		it.scale = Vector3(1.0 / _squeeze(), 1.0, 1.0 / _squeeze())
@@ -172,6 +196,34 @@ static func item(kind: String) -> Node3D:
 			for x in [-0.09, 0.09]:
 				RoomArt._box(b, Vector3(x, 0, 0), Vector3(0.15, 0.11, 0.36), _metal(col, 0.35))
 			root.set_meta("h", 0.12)
+		"strange_matter":
+			# A shard that shines by itself, held in a steel claw.
+			var vm := _shine(VIOLET, 1.1)
+			RoomArt._cyl(b, Vector3(0, 0.05, 0), 0.11, 0.26, vm, Vector3(0.25, 0, 0.12), 0.02, 4)
+			RoomArt._cyl(b, Vector3(0.05, -0.02, 0.04), 0.07, 0.16, vm, Vector3(-0.3, 0.6, -0.35), 0.01, 4)
+			RoomArt._cyl(b, Vector3(0, -0.1, 0), 0.16, 0.06, _metal(Color(0.2, 0.21, 0.24), 0.5), Vector3.ZERO, -1.0, 6)
+			root.set_meta("h", 0.34)
+		"strange_warhead":
+			# A long missile body with a shining nose and band, fins behind.
+			var shell := _metal(Color(0.3, 0.27, 0.38), 0.35)
+			var side := Vector3(PI / 2.0, 0, 0)
+			RoomArt._cyl(b, Vector3.ZERO, 0.13, 0.62, shell, side, -1.0, 12)
+			RoomArt._cyl(b, Vector3(0, 0, 0.41), 0.13, 0.2, _shine(VIOLET, 1.1), side, 0.01, 12)
+			RoomArt._cyl(b, Vector3(0, 0, 0.1), 0.137, 0.07, _shine(VIOLET, 1.1), side, -1.0, 12)
+			for a in 2:
+				RoomArt._box(b, Vector3(0, 0, -0.27), Vector3(0.42, 0.02, 0.14), shell, Vector3(0, 0, PI / 4.0 + a * PI / 2.0))
+			root.set_meta("h", 0.32)
+		"strange_seed":
+			# A dark ball in a cage of three rings.
+			RoomArt._sphere(b, Vector3.ZERO, 0.13, _shine(Color(0.16, 0.05, 0.3), 0.6))
+			for rot in [Vector3.ZERO, Vector3(PI / 2.0, 0, 0), Vector3(0, 0, PI / 2.0)]:
+				var ring := TorusMesh.new()
+				ring.inner_radius = 0.18
+				ring.outer_radius = 0.215
+				ring.rings = 24
+				ring.ring_segments = 8
+				RoomArt._mesh(b, ring, Vector3.ZERO, _shine(VIOLET, 1.1) if rot == Vector3.ZERO else _metal(Color(0.62, 0.63, 0.66), 0.35), rot)
+			root.set_meta("h", 0.44)
 		"plate":
 			# A thick hexagon plate, pale and polished with a dark seam and
 			# bolts: it must stand out on the dark tray (vision r1).
@@ -212,6 +264,15 @@ static func _plate_mat() -> StandardMaterial3D:
 	m.emission_enabled = true
 	m.emission = Color(0.8, 0.86, 0.95)
 	m.emission_energy_multiplier = 0.12
+	return m
+
+
+static func _shine(c: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.03, 0.02, 0.05)
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
 	return m
 
 

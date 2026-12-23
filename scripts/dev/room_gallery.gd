@@ -189,9 +189,9 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 			if a.begins_with("--fab="):
 				fs = a.trim_prefix("--fab=").get_slice(":", 0)
 				fk = a.get_slice(":", 1) if ":" in a else fk
-		var r: Dictionary = Fabricator.RECIPES[fk]
+		var r: Dictionary = Fabricator.recipe(fk, "--fab-seed" in OS.get_cmdline_user_args())
 		FabArt.show(m, {"idle": {}, "loaded": {"kind": fk, "rare": r.rare, "ferrite": 0, "left": 0.0, "out": 0},
-			"working": {"kind": fk, "rare": r.rare, "left": 12.0, "out": 0}, "ready": {"kind": fk, "rare": 0, "left": 0.0, "out": r.n}}[fs], true, 1.45)
+			"working": {"kind": fk, "rare": r.rare, "left": 12.0, "out": 0}, "ready": {"seed": "--fab-seed" in OS.get_cmdline_user_args(), "kind": fk, "rare": 0, "left": 0.0, "out": r.n}}[fs], true, 1.45)
 	RoomArt.set_icon_state(m_icon_state(icon), state, 0.0)
 	if state == "broken":
 		var sp := RoomArt.sparks()

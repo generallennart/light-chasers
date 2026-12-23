@@ -2332,13 +2332,24 @@ func _may_work_door(peer: int, s: Node, k) -> bool:
 	return Interior.tile_of(at).y == (k as Vector4i).y and Vector2(mid.x - at.x, mid.z - at.z).length() <= Interior.REACH
 
 
-## A gunner switches their own seat between normal and dense shells.
+## One key, one meaning: switch what a gun (your seat's, normal or dense
+## shells) or the fabricator you stand at (warhead or seed) uses.
 @rpc("any_peer", "reliable")
 func switch_shells() -> void:
 	if not multiplayer.is_server():
 		return
 	var c = crew.get(_actor())
 	var s = ships.get(c.get("ship", 0)) if c != null else null
+	var w = ships.get(c.get("walk", 0)) if c != null else null
+	if w != null and w.team == c.team and avatar_pos.has(_sender()):
+		for i in w.types.size():
+			if Fabricator.is_fab(w, i) and Interior.in_reach(w, avatar_pos[_sender()][1], i):
+				var j := Fabricator.state(w, i)
+				if Fabricator.switch(w, i):
+					_shells_switched.rpc(w.ship_id, FabGear.pack(w))
+				elif j.get("kind", "") == Fabricator.STRANGE:
+					notify_peer(_sender(), "First take out what the fabricator makes now, then switch")
+				return
 	if s == null or str(c.get("seat", "")) == "":
 		return
 	FabGear.switch_seat(s, c.seat)
@@ -2352,7 +2363,8 @@ func _shells_switched(ship_id: int, gear: Array) -> void:
 		return
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
-	if int(crew.get(multiplayer.get_unique_id(), {}).get("ship", 0)) == ship_id:
+	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]:
 		Sfx.ui("click")
 
 
@@ -3105,6 +3117,11 @@ func _update_avatars() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	for peer in _avatars.keys():
+		if not is_instance_valid(_avatars[peer]):
+			# It stood in a ship that is gone, and went with it. Kept, it would
+			# stop every figure from being drawn for the rest of the match.
+			_avatars.erase(peer)
+			continue
 		var c = crew.get(peer)
 		var gone: bool = not is_instance_valid(_avatars[peer])   # went with its ship
 		if gone or c == null or c.walk == 0 or not ships.has(c.walk):

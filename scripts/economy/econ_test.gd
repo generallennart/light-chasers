@@ -400,6 +400,87 @@ func _fab_gear_checks() -> void:
 	_check(fine and warns.call(alone), "the builder warns of a fabricator with no storage room beside it")
 
 
+## Strange matter in the fabricator: warned first, one switch, one load at a
+## time, never used by a base unasked, and dangerous when the room is lost.
+func _strange_checks() -> void:
+	var F := Fabricator
+	var st := Storage.current
+	var S := F.STRANGE
+	var b: Node = econ.team_bases(0)[0]
+	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
+	var i: int = s.types.find(F.PART)
+	st.store(s.ship_id).clear()
+	st.put(s, "ferrite", 200)
+	var run := func(ship: Node, secs: float) -> void:
+		for k in int(secs * 10.0):
+			F.step(econ, ship, 0.1)
+	var bare_ship: bool = s.shield_hp <= 0.0
+	var rows = preload("res://scripts/clarity/walk_hud.gd")
+	var before := [F.line(s, i, S)] + F.strange_lines(s, i, S)
+	if bare_ship:
+		_check(before[1] == F.NO_SHIELD and rows.is_warning_row(before[1]) and rows.warnings_first([["E", "x"], ["", F.NO_SHIELD]])[0][1] == F.NO_SHIELD,
+			"without a shield the machine warns first, on the amber plate")
+		before.remove_at(1)
+	var quiet: bool = F.strange_lines(s, i, "neutronium").is_empty() and F.strange_lines(s, i).is_empty()
+	_check(quiet and before[0] == "Strange warhead: 3 Strange matter and 30 Ferrite" and "make a Strange seed instead (6 and 100 Ferrite)" in before[1] and "strangelets" in before[2] and before.size() == 3,
+		"before strange matter is loaded the machine says what it makes, the other use and the danger (%s)" % " / ".join(before))
+	var took: int = F.bring(s, i, S, 9)
+	var open: int = F.strange_in(s)
+	run.call(s, 1.0)
+	var busy: bool = not F.switch(s, i) and F.strange_in(s) == 3
+	run.call(s, 30.0)
+	var closed: bool = F.strange_in(s) == 0 and F.holds_strange(F.state(s, i))
+	var still: bool = not F.switch(s, i)
+	var line: String = F.line(s, i)
+	_check(took == 3 and open == 3 and busy and closed and still and line == "Strange warhead ready: take it", "the tray takes one load, the switch waits until the warhead is out")
+	var got: int = F.fetch(s, i, FabGear.WARHEAD, 1)
+	var sw: bool = F.switch(s, i)
+	var six: int = F.bring(s, i, S, 9)
+	run.call(s, 31.0)
+	var seed_out: bool = F.ready(s, i) == FabGear.SEED and st.count(s, "ferrite") == 70.0 and F.fetch(s, i, FabGear.SEED, 1) == 1
+	_check(got == 1 and sw and six == 6 and seed_out, "switched, 6 strange matter and 100 Ferrite make a seed")
+	# Into the launcher and the used seeder.
+	var bare: Dictionary = FabShots.design()
+	bare.cells = bare.cells.duplicate(true)
+	var l = arena.ships[arena.spawn_design(0, "Strange test", b.global_position + Vector3(0, 1200, 0), 0.0, 0,
+		{"name": "Strange test", "cells": bare.cells + [["strange_launcher", -1, 2, -1, "", "", 0, false], ["strange_seeder", 4, 2, 0, "", "", 0, false]]})]
+	var li: int = l.types.find("strange_launcher")
+	var se: int = l.types.find("strange_seeder")
+	l.store[li] = 0.0
+	var crew := {"team": 0, "ship": 0, "seat": "", "walk": l.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {"kind": FabGear.WARHEAD, "n": 1}}
+	arena.crew[901] = crew
+	var in1: bool = st.put_down(901, l, li) and l.store[li] == 1.0 and not FabGear.takes(l, li, FabGear.WARHEAD)
+	crew["item"] = {"kind": FabGear.SEED, "n": 1}
+	var no: bool = not st.put_down(901, l, se)
+	FabGear.set_seedless(l, se, true)
+	var sent: Array = FabGear.pack(l)
+	var in2: bool = st.put_down(901, l, se) and not FabGear.seedless(l, se)
+	FabGear.unpack(l, sent)
+	var late: bool = FabGear.seedless(l, se)
+	FabGear.unpack(l, [])
+	_check(in1 and no and in2 and late and not FabGear.seedless(l, se), "a warhead goes into an empty launcher, a seed only into a used seeder, late joiners see it")
+	arena.crew.erase(901)
+	# Lost with the room: a strangelet cloud at that place.
+	F.bring(s, i, S, 1)
+	var clouds: int = arena.strange_clouds.size()
+	s.hp[i] = 0.0
+	F.step(econ, s, 0.1)
+	_check(arena.strange_clouds.size() == clouds + 1 and F.strange_in(s) == 0, "the room destroyed with strange matter inside leaves a strangelet cloud")
+	arena.strange_clouds.clear()
+	# A base keeps its strange matter until somebody carries it.
+	var base = arena.ships[arena.spawn_design(0, "Fabricator base", b.global_position + Vector3(0, 1500, 0), 0.0, 0, FabShots.design(true))]
+	st.store(base.ship_id).clear()
+	st.put(base, S, 4)
+	st.put(base, "ferrite", 60)
+	run.call(base, 40.0)
+	_check(st.count(base, S) == 4.0 and st.count(base, FabGear.WARHEAD) == 0.0, "a base never uses strange matter by itself")
+	for x in [s, l, base]:
+		st.store(x.ship_id).clear()
+		x.alive = false
+		arena.ships.erase(x.ship_id)
+		x.queue_free()
+
+
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
 ## The dock fills a hold with spare rounds, paid per round, and leaves the
@@ -908,6 +989,7 @@ func _econ_test() -> void:
 			_dock_load_checks(arena.ships[_ids.farmer])
 			_fabricator_checks()
 			_fab_gear_checks()
+			_strange_checks()
 			_phase = 1
 		1:
 			var f = arena.ships.get(_ids.farmer)
