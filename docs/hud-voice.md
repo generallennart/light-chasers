@@ -222,3 +222,4 @@ A number is said once: while R is held the bar over your head shows the percent 
 ## What an effect weapon did (clarity, 23 Dec; scripts/clarity/hit_words.gd)
 
 On a small plate beside the bracket of the ship that was hit, never on its hull: one row each, at most three, gone after 2.4 s. NAME · effect: `ION · THRUSTER OFF`, `ION · SHIELD NOT CHARGING`, `EMP · SYSTEMS OFF`, `EMP · SHIELD OFF`, `CREW STUNNED`, `HACKED · CANNON`, `FIRE`, `HULL BREACH`, `NOTHING THERE TO SWITCH OFF`, `BOMB STOPPED`. What an EMP switches off is always called SYSTEMS (never rooms), one alone goes by its name. How long it lasts stands in the target window (HUD), not here.
+- Stunned on foot: `STUNNED 3 s` over the head of everyone frozen on your deck; the key rows give way to one line, `STUNNED 3 s: you can't move or act`.

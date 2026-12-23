@@ -721,9 +721,12 @@ func _stunned(s: Node, cam: Camera3D) -> void:
 		if e[0] != s.ship_id or left <= 0.0:
 			continue
 		var at: Vector3 = controller._walk_pos if peer == multiplayer.get_unique_id() else e[1]
-		var w: Vector3 = s.interior.global_transform * (at + Vector3(0, 2.0, 0))
+		if Interior.tile_of(at).y != Interior.tile_of(controller._walk_pos).y:
+			continue
+		var w: Vector3 = s.interior.global_transform * (at + Vector3(0, 1.25, 0))
 		if not cam.is_position_behind(w):
-			_label(cam.unproject_position(w), preload("res://scripts/clarity/volley_bar.gd").stun_words(left), 16, WANT, 5, true)
+			# White, a state like OFF; yellow is for things to do. Just over the helmet.
+			_label(cam.unproject_position(w) - Vector2(0, 22), preload("res://scripts/clarity/volley_bar.gd").stun_words(left), 16, Color.WHITE, 5)
 
 
 func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:

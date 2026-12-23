@@ -927,6 +927,11 @@ func _guard_globe_letters(fails: Array) -> void:
 
 
 func _guard_hud_audit(fails: Array) -> void:
+	# Stunned on foot: no key is offered, one line says why.
+	var Walk = preload("res://scripts/clarity/walk_hud.gd")
+	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]
+	if Walk.acts_now(rows, 0.0) != rows or Walk.acts_now(rows, 2.4) != [["", "STUNNED 3 s: you can't move or act"]]:
+		fails.append("stunned on foot still offers keys: %s" % str(Walk.acts_now(rows, 2.4)))
 	# The pilot's stick never lies on words: a plate across the ring's top.
 	var plate_s := Rect2(-250, -70, 500, 40)
 	var on_plate := func(p: Vector2) -> bool: return plate_s.intersects(Rect2(p, Vector2.ZERO).grow(9.0))
@@ -5776,6 +5781,10 @@ func _take_screenshots(prefix: String) -> void:
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
 		for oa in OS.get_cmdline_user_args():
+			if oa == "--shot-stun-foot" and crew[multiplayer.get_unique_id()].seat == "":   # everybody aboard, once you stand
+				for sp in crew:
+					if int(crew[sp].get("ship", 0)) == int(crew[multiplayer.get_unique_id()].ship):
+						stun_person(sp, 4.0)
 			# --shot-off=target|own|both[:ion|emp|stunner]: a hit of that
 			# kind on every shot, 1.2 s before the picture.
 			if oa.begins_with("--shot-off="):
