@@ -10,12 +10,18 @@ extends RefCounted
 ## behind with all of it. Shields stop them, and so does a neutronium plate.
 ## The gunner switches between them and normal shells (key "shells").
 ##
+## STRANGE WARHEAD: carried into an empty strange launcher.
+## STRANGE SEED: carried into a used seeder, which then works once more. (With
+## the fabricator on a seeder is empty after use, else it is destroyed.)
+##
 ## Host state on the ship: meta "plates" {module: true}, "dense" {module: n},
-## "dense_on" {module: true}.
+## "dense_on" {module: true}, "no_seed" {module: true}.
 ## Clients get both with the economy snapshot, late joiners too.
 
 const PLATE := "plate"
 const DENSE := "dense_shell"
+const WARHEAD := "strange_warhead"
+const SEED := "strange_seed"
 ## Hit points a plate adds, as a share of the block's own.
 const PLATE_HP := 1.0
 ## Share of a dense shell's damage that a bare armour block takes.
@@ -26,6 +32,8 @@ const WARN_GAP := 60.0
 
 static func register(st: Storage) -> void:
 	st.register_sink(PLATE, func(s, i, n): return fit(s, i) if n >= 1.0 else 0)
+	st.register_sink(WARHEAD, func(s, i, n): return _arm_launcher(s, i) if n >= 1.0 else 0)
+	st.register_sink(SEED, func(s, i, n): return _arm_seeder(s, i) if n >= 1.0 else 0)
 	st.register_sink(DENSE, func(s, i, n): return load_dense(s, i, int(n)))
 
 
@@ -37,7 +45,41 @@ static func takes(s: Node, i: int, kind: String) -> bool:
 		return Defs.family(s.types[i]) == "armor" and not plated(s, i)
 	if kind == DENSE:
 		return Supply.ammo_kind(s.types[i]) == "shell" and dense(s, i) < int(Supply.capacity(s.types[i]))
+	if kind == WARHEAD:
+		return Supply.is_warhead(s.types[i]) and s.store[i] + 1.0 <= Supply.capacity(s.types[i]) + 0.001
+	if kind == SEED:
+		return seedless(s, i)
 	return false
+
+
+# --- The strange loads --------------------------------------------------------------
+
+static func _arm_launcher(s: Node, i: int) -> int:
+	if not takes(s, i, WARHEAD):
+		return 0
+	s.store[i] += 1.0
+	return 1
+
+
+## A seeder whose seed is spent.
+static func seedless(s: Node, i: int) -> bool:
+	return s.has_meta("no_seed") and s.get_meta("no_seed").has(i)
+
+
+static func set_seedless(s: Node, i: int, on: bool) -> void:
+	var all: Dictionary = s.get_meta("no_seed", {}).duplicate()
+	if on:
+		all[i] = true
+	else:
+		all.erase(i)
+	s.set_meta("no_seed", all)
+
+
+static func _arm_seeder(s: Node, i: int) -> int:
+	if not takes(s, i, SEED):
+		return 0
+	set_seedless(s, i, false)
+	return 1
 
 
 # --- Plates -----------------------------------------------------------------------
@@ -205,7 +247,8 @@ static func draw_tile(on: Control, font: Font, r: Rect2, s: Node, i: int, ink: C
 static func pack(s: Node) -> Array:
 	var p: Dictionary = s.get_meta("plates", {})
 	var d: Dictionary = s.get_meta("dense", {})
-	return [] if p.is_empty() and d.is_empty() else [p.keys(), d, s.get_meta("dense_on", {})]
+	var e: Dictionary = s.get_meta("no_seed", {})
+	return [] if p.is_empty() and d.is_empty() and e.is_empty() else [p.keys(), d, s.get_meta("dense_on", {}), e]
 
 
 static func unpack(s: Node, data: Array) -> void:
@@ -219,9 +262,12 @@ static func unpack(s: Node, data: Array) -> void:
 	if data.size() > 2:
 		s.set_meta("dense", data[1])
 		s.set_meta("dense_on", data[2])
+		s.set_meta("no_seed", data[3])
 	elif s.has_meta("dense"):
 		s.remove_meta("dense")
 		s.remove_meta("dense_on")
+	if data.size() <= 3 and s.has_meta("no_seed"):
+		s.remove_meta("no_seed")
 
 
 # --- Looks ------------------------------------------------------------------------

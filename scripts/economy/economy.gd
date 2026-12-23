@@ -563,6 +563,8 @@ func _unload_rare(s: Node, b: Node) -> void:
 	if b.count_alive(Fabricator.PART) == 0:
 		return
 	for kind in Fabricator.RECIPES:
+		if kind == Fabricator.STRANGE:
+			continue   # never used up unasked, and an unshielded base cannot hold it
 		store().take(s, kind, store().put(b, kind, store().count(s, kind)))
 
 

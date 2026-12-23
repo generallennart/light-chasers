@@ -1293,7 +1293,7 @@ func _contain(ship: Node, dt: float) -> void:
 	var store = Storage.current
 	if store == null:
 		return
-	var n: float = store.count(ship, "strange_matter")
+	var n: float = store.count(ship, "strange_matter") + Fabricator.strange_in(ship)
 	if n <= 0.0:
 		return
 	var need := minf(STRANGE_HOLD * n, STRANGE_HOLD_MAX) * dt
@@ -1308,7 +1308,7 @@ func _contain(ship: Node, dt: float) -> void:
 	if randf() < 0.3 * dt:
 		var bays: Array = []
 		for i in ship.types.size():
-			if ship.hp[i] > 0.0 and Defs.family(ship.types[i]) == "cargo":
+			if ship.hp[i] > 0.0 and (Defs.family(ship.types[i]) == "cargo" or Fabricator.holds_strange(Fabricator.state(ship, i))):
 				bays.append(i)
 		if not bays.is_empty():
 			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)

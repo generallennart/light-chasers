@@ -9,11 +9,14 @@ extends RefCounted
 ##   the result back there.
 ##   A hit on the room loses what is in the IN tray and in the press. What lies
 ##   finished in the OUT tray survives until the room is lost.
+##   Strange matter: a base never uses it unasked, the IN tray holds one load
+##   only, a raised shield must hold it as in the storage (Phenomena._contain),
+##   and a room lost with any inside leaves a strangelet cloud.
 ## OFF unless --fabricator or the match setting "fabricator" (until seen played).
 ##
 ## State, host-authoritative, on the ship as meta "fabs": {module: job}, job =
 ##   {"kind": rare matter it works on, "rare": n, "ferrite": n (IN tray),
-##    "left": seconds (0 = idle), "out": n finished, "hp": hp at the last look,
+##    "left": seconds (0 = idle), "out": n finished, "seed": the switch, "hp": hp at the last look,
 ##    "lost": kind lost to a hit, "lost_t": seconds the line about it stays}.
 ## Clients get the same dictionary with the economy snapshot (4 times a second).
 
@@ -23,7 +26,12 @@ const JOB_TIME := 30.0
 const RECIPES := {
 	"heavy_metals": {"make": "dense_shell", "n": 6, "rare": 1, "ferrite": 10},
 	"neutronium": {"make": "plate", "n": 1, "rare": 2, "ferrite": 20},
+	STRANGE: {"make": "strange_warhead", "n": 1, "rare": 3, "ferrite": 30},
 }
+## Strange matter has two uses (specs/fabricator-strange-loads-plan.md): the
+## switch at the machine (key "shells", the one that also switches a gun).
+const STRANGE := "strange_matter"
+const SEED := {"make": "strange_seed", "n": 1, "rare": 6, "ferrite": 100}
 ## The IN tray holds this many batches beside the one in the press.
 const IN_BATCHES := 2
 ## The machine waits when this many batches lie in the OUT tray.
@@ -38,8 +46,46 @@ static func on() -> bool:
 	return "--fabricator" in OS.get_cmdline_user_args() or bool(Net.settings.get("fabricator", false))
 
 
-static func make_of(kind: String) -> String:
-	return str(RECIPES.get(kind, {}).get("make", ""))
+static func recipe(kind: String, seed := false) -> Dictionary:
+	return SEED if kind == STRANGE and seed else RECIPES.get(kind, {})
+
+
+static func make_of(kind: String, seed := false) -> String:
+	return str(recipe(kind, seed).get("make", ""))
+
+
+static func _recipe(j: Dictionary) -> Dictionary:
+	return recipe(j.get("kind", ""), j.get("seed", false))
+
+
+static func _made(j: Dictionary) -> String:
+	return make_of(j.get("kind", ""), j.get("seed", false))
+
+
+## The switch: warhead or seed. Only while nothing is in the press or the OUT
+## tray; what lies in the IN tray counts for the new choice.
+static func switch(s: Node, i: int) -> bool:
+	if not is_fab(s, i):
+		return false
+	var j := _state_rw(s, i)
+	if not j.kind in ["", STRANGE] or j.left > 0.0 or int(j.out) > 0:
+		return false
+	j.seed = not j.seed
+	return true
+
+
+## Pieces of strange matter open in the machine: they need a raised shield.
+static func strange_in(s: Node) -> int:
+	var n := 0
+	for i in s.get_meta("fabs", {}):
+		var j := state(s, i)
+		if j.kind == STRANGE:
+			n += int(j.rare) + (int(_recipe(j).rare) if j.left > 0.0 else 0)
+	return n
+
+
+static func holds_strange(j: Dictionary) -> bool:
+	return j.get("kind", "") == STRANGE and (int(j.rare) > 0 or j.left > 0.0 or int(j.out) > 0)
 
 
 static func state(s: Node, i: int) -> Dictionary:
@@ -51,7 +97,7 @@ static func _state_rw(s: Node, i: int) -> Dictionary:
 		s.set_meta("fabs", {})
 	var all: Dictionary = s.get_meta("fabs")
 	if not all.has(i):
-		all[i] = {"kind": "", "rare": 0, "ferrite": 0, "left": 0.0, "out": 0, "hp": s.hp[i], "lost": "", "lost_t": 0.0}
+		all[i] = {"kind": "", "rare": 0, "ferrite": 0, "left": 0.0, "out": 0, "hp": s.hp[i], "lost": "", "lost_t": 0.0, "seed": false}
 	return all[i]
 
 
@@ -68,8 +114,7 @@ static func has_power(s: Node, i: int) -> bool:
 static func register(st: Storage) -> void:
 	for kind in RECIPES.keys() + ["ferrite"]:
 		st.register_sink(kind, func(s, i, n): return bring(s, i, kind, int(n)))
-	for kind in RECIPES:
-		var made := make_of(kind)
+	for made: String in RECIPES.values().map(func(r): return r.make) + [SEED.make]:
 		st.register_source(made, func(s, i, n): return fetch(s, i, made, int(n)), func(s, i): return ready(s, i) == made)
 
 
@@ -84,11 +129,12 @@ static func room(s: Node, i: int, kind: String) -> int:
 		var need := 0
 		for k in RECIPES:
 			if at == "" or k == at:
-				need = maxi(need, int(RECIPES[k].ferrite))
+				need = maxi(need, int(recipe(k, j.get("seed", false)).ferrite))
 		return maxi(0, need * IN_BATCHES - int(j.get("ferrite", 0)))
 	if not RECIPES.has(kind) or (at != "" and at != kind):
 		return 0
-	return maxi(0, int(RECIPES[kind].rare) * IN_BATCHES - int(j.get("rare", 0)))
+	var batches := 1 if kind == STRANGE else IN_BATCHES
+	return maxi(0, int(recipe(kind, j.get("seed", false)).rare) * batches - int(j.get("rare", 0)))
 
 
 static func bring(s: Node, i: int, kind: String, n: int) -> int:
@@ -110,7 +156,7 @@ static func ready(s: Node, i: int) -> String:
 	if not is_fab(s, i):
 		return ""
 	var j := state(s, i)
-	return make_of(j.get("kind", "")) if int(j.get("out", 0)) > 0 else ""
+	return _made(j) if int(j.get("out", 0)) > 0 else ""
 
 
 static func fetch(s: Node, i: int, made: String, n: int) -> int:
@@ -140,6 +186,8 @@ static func step(econ: Node, s: Node, delta: float) -> void:
 			continue
 		if s.hp[i] <= 0.0:
 			if s.has_meta("fabs") and s.get_meta("fabs").has(i):
+				if holds_strange(state(s, i)):
+					econ.arena.add_strange_cloud(s.global_transform * s.cell_pos(i), int(s.system))
 				s.get_meta("fabs").erase(i)   # the room is lost with all in it
 			continue
 		var j := _state_rw(s, i)
@@ -153,11 +201,11 @@ static func step(econ: Node, s: Node, delta: float) -> void:
 			j.left -= delta
 			if j.left <= 0.0:
 				j.left = 0.0
-				j.out += int(RECIPES[j.kind].n)
+				j.out += int(_recipe(j).n)
 		if j.left <= 0.0:
 			_start(j)
 		if base and int(j.out) > 0:
-			j.out -= roundi(Storage.current.put(s, make_of(j.kind), j.out))
+			j.out -= roundi(Storage.current.put(s, _made(j), j.out))
 			_forget(j)
 
 
@@ -175,7 +223,7 @@ static func _hits(s: Node, i: int, j: Dictionary) -> void:
 
 
 static func _start(j: Dictionary) -> void:
-	var r: Dictionary = RECIPES.get(j.kind, {})
+	var r := _recipe(j)
 	if r.is_empty() or int(j.rare) < int(r.rare) or int(j.ferrite) < int(r.ferrite) or int(j.out) > int(r.n) * (OUT_BATCHES - 1):
 		return
 	j.rare -= int(r.rare)
@@ -189,13 +237,13 @@ static func _feed(s: Node, i: int, j: Dictionary, base: bool) -> void:
 	var st := Storage.current
 	if base and int(j.rare) == 0:
 		for kind in RECIPES:
-			if (j.kind == "" or j.kind == kind) and st.count(s, kind) >= RECIPES[kind].rare:
+			if kind != STRANGE and (j.kind == "" or j.kind == kind) and st.count(s, kind) >= RECIPES[kind].rare:
 				j.kind = kind
 				j.rare += roundi(st.take(s, kind, RECIPES[kind].rare))
 				break
-	if j.kind == "" or int(j.rare) < int(RECIPES[j.kind].rare):
+	if j.kind == "" or int(j.rare) < int(_recipe(j).rare):
 		return
-	var short: int = int(RECIPES[j.kind].ferrite) - int(j.ferrite)
+	var short: int = int(_recipe(j).ferrite) - int(j.ferrite)
 	if short > 0 and (base or next_door(s, i)):
 		j.ferrite += int(st.take(s, "ferrite", mini(short, int(st.count(s, "ferrite")))))
 
@@ -232,28 +280,47 @@ static func line(s: Node, i: int, holding := "") -> String:
 		return "FABRICATOR HIT: the %s inside is lost" % Items.label(j.lost)
 	var kind: String = j.get("kind", "")
 	if kind == "" and RECIPES.has(holding):
-		return "%s: %d %s and %d Ferrite" % [made_name(holding), int(RECIPES[holding].rare), Items.label(holding), int(RECIPES[holding].ferrite)]
+		var want := recipe(holding, j.get("seed", false))
+		return "%s: %d %s and %d Ferrite" % [_cap(Items.label(want.make)), int(want.rare), Items.label(holding), int(want.ferrite)]
 	if kind == "" and not next_door(s, i):
 		return "FABRICATOR: no storage room beside it"
 	if kind == "":
 		return "FABRICATOR: bring rare matter"
-	var made := made_name(kind)
+	var made := _cap(Items.label(_made(j)))
 	if RECIPES.has(holding) and holding != kind:
 		return "%s first: take it out, then bring %s" % [made, Items.label(holding)] if int(j.out) > 0 else "Busy with %s: bring %s after it" % [Items.label(kind), Items.label(holding)]
 	if j.left > 0.0:
 		return "%s: %d s" % [made, ceili(j.left)] + ("   %d ready" % int(j.out) if int(j.out) > 0 else "")
 	if int(j.out) > 0:
-		return "%s ready: take it" % made if int(j.out) == 1 else "%d ready: take them" % int(j.out) if int(RECIPES[kind].n) == 1 else "%d %s ready: take them" % [int(j.out), Items.label(make_of(kind))]
-	var r: Dictionary = RECIPES[kind]
+		return "%s ready: take it" % made if int(j.out) == 1 else "%d ready: take them" % int(j.out) if int(_recipe(j).n) == 1 else "%d %s ready: take them" % [int(j.out), Items.label(_made(j))]
+	var r := _recipe(j)
 	var no_rare: int = int(r.rare) - int(j.rare)
 	if no_rare > 0:
 		return "%s: %d more %s" % [made, no_rare, Items.label(kind)]
 	return "%s: %d Ferrite missing%s" % [made, int(r.ferrite) - int(j.ferrite), "" if next_door(s, i) else ", no storage room beside it"]
 
 
-static func made_name(kind: String) -> String:
-	var n := Items.label(make_of(kind))
+static func _cap(n: String) -> String:
 	return n.left(1).to_upper() + n.substr(1)
+
+
+## More lines at the machine while you hold strange matter, or while some lies
+## waiting: the other use, and what a hit costs, BEFORE anything is loaded.
+static func strange_lines(s: Node, i: int, holding := "") -> Array:
+	var j := state(s, i)
+	if not is_fab(s, i) or not has_power(s, i) or not j.get("kind", "") in ["", STRANGE]:
+		return []
+	if holding != STRANGE and int(j.get("rare", 0)) <= 0:
+		return []
+	var out := []
+	if j.get("left", 0.0) <= 0.0 and int(j.get("out", 0)) <= 0:
+		var other := recipe(STRANGE, not j.get("seed", false))
+		out.append("{shells}: make a %s instead (%d and %d Ferrite)" % [Items.label(other.make), int(other.rare), int(other.ferrite)])
+	if holding == STRANGE:
+		out.append("A hit here loses what is inside. A destroyed room spreads strangelets over your ship.")
+		if s.shield_hp <= 0.0:
+			out.append("NO SHIELD UP: strange matter eats your ship until one is")
+	return out
 
 
 ## For the ship bar, all fabricators of a ship in one: {"word": "12 s" |

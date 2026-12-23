@@ -137,3 +137,48 @@ static func fight(econ: Node, prefix: String) -> void:
 	await tree.create_timer(1.0).timeout
 	shot.call("struck")
 	tree.quit(0)
+
+
+## Stills of the strange loads: --offline --galaxy --seed=3 --fabricator --fab-strange=PREFIX
+static func strange(econ: Node, prefix: String) -> void:
+	var tree := econ.get_tree()
+	await tree.create_timer(5.0).timeout
+	var arena: Node = econ.arena
+	var me: int = econ.multiplayer.get_unique_id()
+	var home: Node = econ.team_bases(int(arena.crew[me].team))[0]
+	var d := design()
+	d.cells = d.cells.duplicate(true) + [["strange_seeder", 5, 0, 0, "", "", 0, false]]
+	var s: Node = arena.ships[arena.spawn_design(int(arena.crew[me].team), "Fabricator test", home.global_position + Vector3(0, 900, 0), 0.0, 0, d)]
+	await tree.create_timer(0.5).timeout
+	var i: int = s.types.find(Fabricator.PART)
+	var seeder: int = s.types.find("strange_seeder")
+	var spot: Vector3 = ShipInterior.tile_center(ROOM[2]).lerp(ShipInterior.tile_center(ROOM[3]), 0.5)
+	arena._put_on_foot(me, s.ship_id, spot)
+	arena._sync_crew(arena.crew)
+	await tree.create_timer(1.5).timeout
+	Storage.current.put(s, "ferrite", 200)
+	for shot in ["hold_warhead", "hold_seed", "loaded", "carry_warhead", "seed_ready", "carry_seed", "seeder_empty"]:
+		var c: Dictionary = arena.crew[me]
+		c["item"] = {"kind": {"hold_warhead": "strange_matter", "hold_seed": "strange_matter", "carry_warhead": "strange_warhead", "carry_seed": "strange_seed"}.get(shot, ""), "n": 1}
+		if c.item.kind == "":
+			c["item"] = {}
+		match shot:
+			"hold_seed":
+				arena.switch_shells()
+			"loaded":
+				arena.switch_shells()
+				Fabricator.bring(s, i, "strange_matter", 2)
+			"carry_warhead":
+				Fabricator._state_rw(s, i).merge({"rare": 0, "out": 0, "kind": "", "seed": false}, true)
+			"seed_ready":
+				Fabricator._state_rw(s, i).merge({"rare": 0, "out": 1, "kind": "strange_matter", "seed": true}, true)
+			"seeder_empty":
+				FabGear.set_seedless(s, seeder, true)
+				spot = ShipInterior.tile_center(s.cells[seeder])
+				arena._put_on_foot(me, s.ship_id, spot)
+		arena._sync_crew(arena.crew)
+		arena.controller._walk_pos = spot
+		await tree.create_timer(2.2).timeout
+		econ.get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot])
+		print("fab shot ", shot, " ", Fabricator.line(s, i))
+	tree.quit(0)

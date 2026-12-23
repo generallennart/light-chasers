@@ -667,7 +667,7 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
 	if kind == "battery":
 		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
-	if kind in [FabGear.PLATE, FabGear.DENSE]:
+	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED]:
 		return FabGear.takes(s, i, kind)
 	# Rare matter and Ferrite: only the fabricator works with them.
 	return Fabricator.room(s, i, kind) > 0
@@ -712,7 +712,7 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
 ## A part's name in a sentence ("REPAIR the HULL PLATING"): never empty.
 static func part_name(type: String) -> String:
 	var n := module_label(type).get_slice("\n", 0)
-	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.to_upper())
+	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.replace("_", " ").to_upper())
 
 
 ## The room a body stands in, by name (G: always know where you are):
@@ -731,7 +731,7 @@ static func module_label(type: String) -> String:
 		return Clarity.part_name(type).to_upper()
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
-		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
