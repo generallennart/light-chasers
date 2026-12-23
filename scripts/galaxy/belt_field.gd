@@ -329,6 +329,15 @@ static func view_spot(s: Dictionary, f: Dictionary, view: String) -> Array:
 	var arcs: Array = f.get("arcs", [])
 	var arc: Array = arcs[0] if not arcs.is_empty() else [0.0, TAU, 0.0]
 	var last: Array = arcs[-1] if not arcs.is_empty() else arc
+	# The narrowest opening: both its edges fit in a picture.
+	var open_w := INF
+	for k in arcs.size():
+		var before: Array = arcs[k - 1]
+		var g_w := fposmod(float(arcs[k][0]) - float(before[0]) - float(before[1]), TAU)
+		if g_w < open_w:
+			open_w = g_w
+			arc = arcs[k]
+			last = before
 	var gap := float(arc[0]) - 0.5 * fposmod(float(arc[0]) - float(last[0]) - float(last[1]), TAU)
 	var mid := float(arc[0]) + float(arc[1]) * 0.5
 	var ob := Vector3(cos(mid), 0, sin(mid))
