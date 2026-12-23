@@ -227,7 +227,7 @@ func _run() -> void:
 		s.set_meta("last_fire", -100.0)
 		mb.open()
 		await _wall(12.0)
-		_ok(mb.home_line(s) == "Home: +35 Scrip a minute", "docked: the strip says what you earn (%s)" % mb.home_line(s))
+		_ok(mb.home_line(s) == "Home: +%d Scrip a minute" % roundi(HomeMarket.HOME_PER_MIN), "docked: the strip says what you earn (%s)" % mb.home_line(s))
 		await _snap("11-home")
 		var at: Vector3 = s.global_position
 		s.global_position += Vector3(0, 0, 3000)
