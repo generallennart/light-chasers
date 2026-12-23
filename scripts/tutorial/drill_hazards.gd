@@ -33,6 +33,7 @@ const BELT_IN := 350.0        # m of rock between the belt stop and its opening,
 const TOUR_B := 4           # radiation belt, asteroid belt, the star
 const OFF := 250.0          # a stop starts this far outside its hazard
 const STAR_OFF := 900.0     # the star leg starts this far from the surface (CAUTION at once, DANGER in ~20 s)
+const LANE := 3500.0        # dust-free beyond a hazard's edge (cruise looks 2.5 km ahead)
 const LOOK := 400.0         # step of the coarse search for a hazard's edge
 
 var _star_c := Vector3.ZERO
@@ -43,6 +44,7 @@ var _hud: Control = null
 # The stop's hazard: is this world point inside it, and which way is out.
 var _inside := Callable()
 var _out_dir := Vector3.ZERO
+var _lane_faults := 0
 var _exit := Vector3.ZERO
 var _exit_t := -1.0
 var _was_in := false
@@ -145,13 +147,26 @@ func _open_at(p: Vector3) -> bool:
 	return true
 
 
+## No dust from `mid` through the edge `e` and LANE beyond it: cruise looks that
+## far ahead and stops for dust, so a way out into dust is no way out.
+func _lane_free(mid: Vector3, e: Vector3, dir: Vector3) -> bool:
+	var end := e.distance_to(mid) + LANE
+	var d := 0.0
+	while d <= end:
+		if _in_dust(mid + dir * d):
+			return false
+		d += 200.0
+	return true
+
+
 ## The shortest way out of the hazard from `mid` that ends in open space.
 func _find_exit(mid: Vector3, dirs: Array) -> void:
 	var best := INF
 	for d in dirs:
 		var e := _edge(mid, d)
 		var l := e.distance_to(mid)
-		if l < best and _open_at(e + d * OFF) and _open_at(e + d * OFF * 3.0):
+		if l < best and _open_at(e + d * OFF) and _open_at(e + d * OFF * 3.0) \
+				and _lane_free(mid, e, d):
 			best = l
 			_out_dir = d
 			_exit = e
@@ -478,13 +493,43 @@ func _roomy(p: Vector3, room: float) -> bool:
 func _meteor_start() -> void:
 	tut.home_sys = TOUR
 	_inside = _in_meteors
+	if tut.autoplay:
+		_lane_check()
+	_meteor_exit()
+	if _out_dir != Vector3.ZERO:
+		_stop_at(_exit + _out_dir * OFF, _exit)
+
+
+func _meteor_exit() -> void:
+	_out_dir = Vector3.ZERO
 	for f in _sys().storms:
 		var c: Vector3 = tut.world(f.pos)
 		if _in_nebula(c) or _in_dust(c):
 			continue
 		_find_exit(_heart(c, float(f.radius)), _level_dirs())
-		_stop_at(_exit + _out_dir * OFF, _exit)
 		return
+
+
+## Test: the field turns and the way out with it. At every moment of five
+## minutes there is one, and no dust in it (one start in eight led into dust
+## and cruise would not go, 23 Dec).
+func _lane_check() -> void:
+	var r: Node = arena.match_rules
+	var keep: float = r.clock
+	for c in range(0, 300, 12):
+		r.clock = float(c)
+		_meteor_exit()
+		if _out_dir == Vector3.ZERO or not _lane_free(_exit, _exit, _out_dir):
+			_lane_faults += 1
+	r.clock = keep
+	print("[hazards] ways out of the meteor field that lead into dust: %d of 25" % _lane_faults)
+
+
+func end_faults() -> PackedStringArray:
+	var out := PackedStringArray()
+	if _lane_faults > 0:
+		out.append("end/%d of 25 ways out of the meteor field lead into dust" % _lane_faults)
+	return out
 
 
 ## The star's open side: no nebula between you and it.
@@ -745,5 +790,5 @@ func steps() -> Array:
 		{"id": "holes", "card": true, "title": "BLACK HOLES", "enter": _burn_report,
 			"text": "They pull you in."},
 		{"id": "end", "card": true, "title": "CHOOSE YOUR WAY",
-			"text": "Read the label, feel the effect, choose: **go round, go slow, or go shielded**."},
+			"text": "Read the label, feel the effect, choose: **go round, go slow, or go shielded**. Two sound alike: **RADIATION** drains shields, then hurts crew. **STAR GLARE**, near a hot star, never hurts crew."},
 	]

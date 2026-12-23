@@ -256,11 +256,12 @@ static func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
 
 ## A shot reaches a ship's hull: hit the first part, then pierce on through
 ## the line, each part taking the hit less its armour soak. Returns
-## [[module, damage dealt, destroyed], ...] in order.
-static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: Dictionary, a: Node) -> Array:
+## [[module, damage dealt, destroyed, reached through armour by a dense shell], ...] in order.
+static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: Dictionary, a: Node, dense := false) -> Array:
 	var hits := []
 	var budget: int = int(w.get("pierce", 0))
 	var dmg: float = w.damage
+	var passed := false   # a dense shell has gone through armour
 	var m := first
 	var seen := {}
 	var local_dir: Vector3 = (s.global_basis.inverse() * vel_dir).normalized()
@@ -269,16 +270,27 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 		seen[m] = true
 		var soak: float = Defs.MODULES[s.types[m]].get("soak", 0.0)
 		var deal := maxf(dmg - soak, dmg * Defs.MIN_DAMAGE_SHARE)
+		# A dense shell goes through bare armour: a hole there, all of its
+		# remaining force on what is behind (FabGear). A neutronium plate stops it.
+		var through: bool = dense and soak > 0.0 and not FabGear.plated(s, m)
+		if through:
+			deal = dmg * FabGear.DENSE_HOLE
+		elif passed:
+			deal = minf(deal, s.max_hp[m] * FabGear.DENSE_ROOM)   # never a whole room at once
 		var before: float = s.hp[m]
 		var was_ghost: int = s.ghost[m]
 		s._hurt(m, deal, a)
 		# Dealt: HP lost, or for a broken part the wear toward destroying it.
 		var dealt: float = before - s.hp[m] if before > 0.0 else deal
-		hits.append([m, dealt, s.hp[m] <= 0.0 and (before > 0.0 or s.ghost[m] != was_ghost)])
-		budget -= Defs.ARMOR_PIERCE_COST if soak > 0.0 else 1
-		if budget < 0:
-			break
-		dmg *= Defs.PIERCE_FALLOFF
+		hits.append([m, dealt, s.hp[m] <= 0.0 and (before > 0.0 or s.ghost[m] != was_ghost), passed])
+		if through:
+			dmg *= 1.0 - FabGear.DENSE_HOLE   # what the hole took is missing behind it
+			passed = true
+		else:
+			budget -= Defs.ARMOR_PIERCE_COST if soak > 0.0 else 1
+			if budget < 0:
+				break
+			dmg *= Defs.PIERCE_FALLOFF
 		# Next part along the line.
 		var nxt := -1
 		var t := 0.4

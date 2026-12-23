@@ -29,6 +29,25 @@ const CP_PER_PLAYER := 4
 ## the helm's control is gone until someone sits down again.
 const CP_HOLD_WHEN_HELM_EMPTY := true
 const CP_HOLD_SECONDS := 12.0
+## CAPTURE route B (specs/capture-rules.md; G 2026-12-16 "enter a crewless
+## ship"). PROVISIONAL knobs (vision's reading, not G's words):
+## seconds at an enemy cockpit, with no living owner crew aboard, to take it;
+const CAPTURE_HOLD := 20.0   # vision r2: 10 s left owners 70 m away no real chance
+## when a crewed ship's invisible seat bots leave for good: "boarded" = once
+## its last living crew is gone AND enemy crew are aboard (a player dying
+## alone in a skirmish keeps the gunners); "always" = as soon as the last
+## living crew is gone;
+const CAPTURE_BOTS_LEAVE := "boarded"
+## a player who JOINS the match may be seated on a ship that has enemies on it.
+## (Respawns follow the station's line instead, boarders or not: respawn.gd.)
+const RESPAWN_ABOARD_WHEN_BOARDED := false
+## Drone bodies (vision: "weak, one per seat bot, killable like FTL crew"):
+## every bot-run seat has a drone sitting at it. Kill it and the seat stops.
+## PROVISIONAL: hit points (pistol does PISTOL_DAMAGE 20), and drones shoot
+## back at boarders on their deck within PISTOL_RANGE.
+const DRONE_HP := 40.0
+const DRONE_DAMAGE := 8.0
+const DRONE_SHOT_GAP := 1.5
 ## Solo pilot away (vision, pending G): the autopilot keeps flying the
 ## preferred spot, and the one station the player physically mans stays
 ## online past the hold; everything else drops.
@@ -225,7 +244,7 @@ const MODULES := {
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
-	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
+	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3)},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0},
@@ -247,6 +266,8 @@ const MODULES := {
 	# base: ships nearby unload, refine, rearm and repair; a yard prints ships.
 	"refinery":{"hp": 150.0, "color": Color("8d8371")},
 	"dock":    {"hp": 120.0, "color": Color("5e7b8c")},
+	# Rare matter in, plates and loads out (scripts/economy/fabricator.gd).
+	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 }
 
@@ -456,7 +477,7 @@ const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a 
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
-const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
+const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate. Every door aboard opens with it, so a boarder reaches a charge from anywhere (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
@@ -530,6 +551,17 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 ## Cells a pilot can aim for without scatter: a small ship's first volley at a
 ## still target hits (23 Dec: it missed one time in five).
 const HELM_SPREAD_FREE := 15.0
+## It grows no further than this (1.7 degrees, reached at 65 cells; a Vanguard
+## had 3.4): a frigate's pilot hits a still ship at 75 m 8 times in 10 and at
+## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
+## longer wanted gunners.
+const HELM_SPREAD_MAX := 0.03
+## What a ship of this many cells adds to its pilot's scatter, in radians: the
+## one value for the shots, the pilot's ring and the builder's words.
+static func helm_scatter(n_cells: int) -> float:
+	return minf(HELM_SPREAD_PER_MODULE * maxf(0.0, float(n_cells) - HELM_SPREAD_FREE), HELM_SPREAD_MAX)
+
+
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
@@ -576,7 +608,7 @@ const REBUILD_CALM_SECS := 20.0
 ## the longest weapon/tractor/boarding reach aboard + DUEL_GAP_EXTRA apart,
 ## never under DUEL_MIN_GAP. In matches nothing spawns within an enemy's
 ## reach (or with an enemy in its own) plus SPAWN_CLEAR_MARGIN.
-const DUEL_GAP_EXTRA := 100.0   # vision 12-19 r2: longest reach + this (was 1.5x: a minute of nothing)
+const DUEL_GAP_EXTRA := 60.0    # longest reach + this (vision 19 Dec: 100). At 100 a slow frigate whose first rockets point defence stopped landed its second volley only after 32 s
 const DUEL_MIN_GAP := 400.0
 ## Builder test flight against a target that holds still (vision 2026-12-19,
 ## cold run 1): it starts inside your own guns, at this share of your
@@ -622,6 +654,7 @@ static func game_time() -> float:
 
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
+const OUTSIDE_MEND := 3.0        # times that for plating worked on from outside (EvaMend)
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships
 const PISTOL_DAMAGE := 20.0
 const PISTOL_COOLDOWN := 0.35
@@ -639,9 +672,18 @@ const RESPAWN_TIME_CLONE := 30.0   # onto a clone-cockpit ship (vision's reading
 ## In a fight: per person, one at a time.
 const RESPAWN_QUEUE := 30.0        # at a medbay (G)
 const RESPAWN_QUEUE_CLONE := 60.0  # at a clone cockpit (G: 1 min)
+## What a clone cockpit costs all the time (G: "large constant energy drain
+## even idle", "cockpit slightly worse"): battery segments per second, more on
+## a bigger ship, and a smaller share of the cockpit's Command Points.
+const CLONE_DRAIN := 0.01
+const CLONE_DRAIN_PER_CELL := 0.0004
+const CLONE_CP := 0.85
 const SHIP_REBUILD_TIME := 20.0
 ## Interior defence (FTL): doors, medbay.
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
+const LOCK_BREAK := 10.0         # seconds a boarder needs for a LOCKED door (as for an outer hatch)
+const LOCK_PASS := 1.0           # seconds its own crew wait while a LOCKED door lets them through
+const LOCK_HOLD := 1.0           # hold the door key this long to lock or unlock
 const DOOR_FIX_TIME := 2.0       # crew mend a broken door
 ## Boarding pods: the only way aboard an enemy ship.
 const POD_RANGE := 260.0

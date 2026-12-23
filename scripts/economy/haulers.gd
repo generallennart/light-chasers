@@ -132,7 +132,6 @@ func navigate(s: Node) -> void:
 		_arrive(s, t)
 		return
 	s.inputs["helm"] = FarmBot.steer(s, arena, dest, 20.0)
-	s.inputs["helm"]["cruise"] = s.global_position.distance_to(dest) > maxf(1500.0, s.velocity.length() * 3.0)
 
 
 func _arrive(s: Node, t: Dictionary) -> void:

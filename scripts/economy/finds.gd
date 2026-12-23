@@ -142,8 +142,11 @@ func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 			var take := minf(left, piece)
 			left -= take
 			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * 18.0
-			var vel := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * 0.6
-			if econ.drift.spawn(kind, take, pos + off, vel, sys) != 0:
+			var piece_id: int = econ.drift.spawn(kind, take, pos + off, Vector3.ZERO, sys)
+			if piece_id != 0:
+				# It has lain here for ages: still there for whoever comes, not
+				# gone minutes after the first look like fresh loot.
+				econ.drift.items[piece_id].born = INF
 				n += 1
 	return n
 
@@ -189,6 +192,6 @@ func claim(s: Node, team: int) -> void:
 	if not is_find(s):
 		return
 	ships.erase(s.ship_id)
-	econ._ship_team.rpc(s.ship_id, team)
+	econ.capture(s, team, "find")   # nobody loses it (team 10 is not counted)
 	arena.log_event("find_claimed", {"ship": s.display_name(), "team": team})
 	econ._tell_team(team, "SHIP CLAIMED: %s is yours. Fly it home and finish the unbuilt parts at your Outpost's dock" % s.design.get("name", "it"))

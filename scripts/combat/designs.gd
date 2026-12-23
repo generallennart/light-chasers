@@ -930,8 +930,8 @@ const WARD_RANGER := {
 }
 
 const HALBERDIER := {
-	"name": "Halberdier", "category": "Test", "size": "",
-	"note": "Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Runs fully with two aboard: the pilot and a gunner.",
+	"name": "Halberdier", "category": "Test", "size": "M",
+	"note": "Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
 			". . |1^fLp. . ",
@@ -948,7 +948,7 @@ const HALBERDIER := {
 }
 
 const PRISM := {
-	"name": "Prism", "category": "Test", "size": "",
+	"name": "Prism", "category": "Test", "size": "S",
 	"note": "Beam array ship: 2 emitters and 2 prisms feed one muzzle, 80 damage a second for 10 s. Job: burn through one spot. Weakness: shoot the muzzle, or any piece while it glows, and the whole array blows up. Runs fully with two aboard: the pilot and a gunner.",
 	"layers": {
 		0: [

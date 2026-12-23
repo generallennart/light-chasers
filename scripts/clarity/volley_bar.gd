@@ -24,7 +24,6 @@ const READY := Color("fffbe8")
 const READY_FADE := 0.2
 var _white := {}   # gun -> 0..1, how far its tile has turned pale
 var _fill := {}    # gun -> the charge its tile shows: it drains when it fires
-var _lift := 0.0
 
 
 func _ready() -> void:
@@ -36,17 +35,20 @@ func _ship() -> Node:
 	return arena.ships.get(controller.my().get("ship", 0))
 
 
+const SLIDE := 120.0   # px per second
+var _lift := 0.0
+var _was_shown := false
+
+
 func _process(delta: float) -> void:
 	var me: Dictionary = controller.my()
 	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0 and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
 	if not visible:
+		_was_shown = false
 		return
 	_pulse_t += delta
 	var vs := get_viewport_rect().size
 	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
-	# Glides to make room for the LOCKED ON line and back, no jump.
-	_lift = move_toward(_lift, lift, delta * 36.0 / 0.25) if _lift > 0.0 and absf(lift - _lift) < 40.0 else lift
-	lift = _lift
 	W = W_MAX
 	# Gun view: a narrower bar keeps the lower middle clear for the target.
 	if Clarity.gun_pov and Clarity.at_gun:
@@ -59,7 +61,12 @@ func _process(delta: float) -> void:
 		cx = (x0 + sv._rects[0].end.x) / 2.0
 		W = clampf(sv._rects[0].end.x - x0 - 24.0, 300.0, W_MAX)
 	size = Vector2(W, 96.0)
-	position = Vector2(cx - W / 2.0, vs.y - lift - size.y)
+	# Locking on slides the bar up to make room, never a jump (flash guard).
+	if not _was_shown:
+		_lift = lift
+	_was_shown = true
+	_lift = move_toward(_lift, lift, SLIDE * delta)
+	position = Vector2(cx - W / 2.0, vs.y - _lift - size.y)
 	queue_redraw()
 
 
@@ -126,7 +133,7 @@ func _draw() -> void:
 	# MISSILES). Its tile goes dark and says what is out, in the bar's words.
 	var dry := {}
 	for g in guns:
-		var dw := dry_word(ship, g)
+		var dw := "" if FabGear.armed(ship, g) else dry_word(ship, g)
 		if dw != "":
 			dry[g] = dw
 	# Switched off by an ion or EMP hit: it says so and for how long, never
@@ -219,6 +226,8 @@ func _draw() -> void:
 		var short := ""   # a narrow tile: the target window names the part
 		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
+		if tail == "" and not why.has(g):
+			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 else Color.WHITE)
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:

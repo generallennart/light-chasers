@@ -223,6 +223,7 @@ func _process(_delta: float) -> void:
 		close("The match is over")
 		return
 	_watch(delta)
+	_watch_prints()
 	_strip.queue_redraw()
 
 
@@ -267,6 +268,55 @@ func _watch(delta: float) -> void:
 	if hit and not _base_was:
 		_alarm()
 	_base_was = hit
+
+
+# --- Your prints --------------------------------------------------------------------
+
+var _mine: Array = []             # your jobs in the team's queue, as last seen
+var _done := ""                   # the last ship of yours that came out of the yard
+var _was_in := 0                  # the ship you were in while it was printed
+
+
+## The queue as every PC gets it: a job of yours that had begun and is gone
+## has been printed (only one not begun can be cancelled).
+func _watch_prints() -> void:
+	if arena.economy == null or arena.economy.view == null:
+		return
+	var team: int = me().get("team", -1)
+	var ahead := 0.0
+	var before := ""
+	var now := []
+	for j in arena.economy.view.snap.get("jobs", []):
+		if j[0] != team or j[3]:
+			continue
+		ahead += maxf(float(j[4]) - float(j[11]), 0.0)
+		if j[2] == multiplayer.get_unique_id():
+			now.append({"name": str(j[1]), "left": ahead, "begun": bool(j[6]), "short": str(j[10]), "after": before})
+		before = str(j[1])
+	if now.size() < _mine.size():
+		if _mine[0].begun:
+			_done = _mine[0].name
+	elif now.size() > _mine.size():
+		_done = ""
+	_mine = now
+	if not now.is_empty():
+		_was_in = ship().ship_id if ship() != null else 0
+
+
+## One line about your print, "" when there is none.
+func print_line() -> String:
+	if not _mine.is_empty():
+		var j: Dictionary = _mine[0]
+		if j.short != "":
+			return "%s: the yard waits for %s" % [j.name, Items.label(j.short)]
+		return "%s: ready in %d s at your base%s%s" % [j.name, ceili(j.left), (", after %s" % j.after) if j.after != "" else "",
+			("   +%d more" % (_mine.size() - 1)) if _mine.size() > 1 else ""]
+	if _done == "":
+		return ""
+	var s := ship()
+	if s != null and s.ship_id != _was_in and str(s.design.get("name", "")) == _done:
+		return "%s READY: you are aboard" % _done
+	return "%s READY: F10, then take it in the shipyard (Y)" % _done
 
 
 func _alarm() -> void:
@@ -394,13 +444,14 @@ func _draw_strip() -> void:
 		fs -= 1
 	var tw := font.get_string_size(st.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	_strip.draw_string(font, Vector2(x, 25), st.text, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color.WHITE)
-	# Match news (Core, TEAM OUT, prints) beside it, in what is left.
-	if not _news.is_empty():
+	# Match news (Core, TEAM OUT) beside it, in what is left; else your print.
+	var beside: String = _news[0] if not _news.is_empty() else ("" if st.bad else print_line())
+	if beside != "":
 		var nx := x + tw + 22.0
 		var nroom := right - nx - 6.0
 		if nroom > 120.0:
 			var nf := 14
-			while nf > 10 and font.get_string_size(_news[0], HORIZONTAL_ALIGNMENT_LEFT, -1, nf).x > nroom:
+			while nf > 10 and font.get_string_size(beside, HORIZONTAL_ALIGNMENT_LEFT, -1, nf).x > nroom:
 				nf -= 1
 			_strip.draw_line(Vector2(nx - 11, 9), Vector2(nx - 11, STRIP_H - 9), Color(1, 1, 1, 0.35), 1.0)
-			_strip.draw_string(font, Vector2(nx, 25), _news[0], HORIZONTAL_ALIGNMENT_LEFT, nroom, nf, Color("f0e442"))
+			_strip.draw_string(font, Vector2(nx, 25), beside, HORIZONTAL_ALIGNMENT_LEFT, nroom, nf, Color("f0e442"))

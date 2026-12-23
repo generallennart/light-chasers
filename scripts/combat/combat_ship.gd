@@ -47,6 +47,9 @@ var cooldown: PackedFloat32Array = []
 var shield_hp := 0.0
 var shield_max := 0.0
 var alive := true
+## A wreck people can go aboard (Hulk has the rules): -1 = no, > 0 = seconds
+## until its reactor blows, 0 = shut down and safe. Synced.
+var wreck := -1.0
 var aim_gun1 := Vector3.FORWARD
 var aim_control := Vector3.FORWARD   # control room aiming its linked guns (ControlLinks)
 ## Host, this tick: the control room fires its linked guns (ControlLinks).
@@ -119,10 +122,12 @@ var air: Dictionary = {}
 var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
-## Doors shut by a control-room lockdown {Vector4i: true}: the same rules as
-## any shut door (crew pass, enemies break it), only drawn with a bolt so
-## everyone sees the lockdown. Synced inside door_bytes (+3).
+## LOCKED doors {Vector4i: true}: shut and bolted, by hand or by a lockdown.
+## Boarders need Defs.LOCK_BREAK for one, its own crew wait Defs.LOCK_PASS.
+## Drawn with a bolt exactly while it holds. Synced inside door_bytes (+3).
 var locked_doors: Dictionary = {}
+## Damage boarders did to shut doors {Vector4i: [percent, being broken now]}.
+var door_work: Dictionary = {}
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -366,6 +371,8 @@ func cell_return() -> bool:
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
+	if FieldPost.is_post(self):
+		return FieldPost.NAME
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -376,7 +383,7 @@ var name_no := 0
 
 
 func _no_text() -> String:
-	if name_no > 1:
+	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
@@ -456,7 +463,12 @@ func respawn_state() -> Dictionary:
 	return _rs
 
 
+var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
+var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
+
+
 func _build_visuals() -> void:
+	_dressed_team = team
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
@@ -532,7 +544,7 @@ func _build_visuals() -> void:
 
 
 ## Graphics Medium/Low: a part's small extras (trim metal, skirts, lights,
-## barrel details) stop drawing beyond `reach` metres from the camera that
+## barrel details) stop drawing beyond `reach` metres (FarHull stands in for them) from the camera that
 ## looks (target cards zoom in, so they keep them). The body, its ink line
 ## and thruster plumes always draw.
 static func _detail_range(n: Node, body: Node, reach: float) -> void:
@@ -569,6 +581,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
+	if _hulk:
+		_set_layers(_hulk, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 	if _tank:
@@ -589,10 +603,52 @@ const ENEMY_GLOW := Color("ff4a1c")
 
 
 ## Ships wear their team colour (blue, red, yellow, grey) on every screen.
+## A ship changes hands (capture, a claimed find): new team, and every part
+## model, hull band, light and interior trim repainted in its colours (the
+## models share per-team materials, so swap old team's for the new team's).
+func set_team(t: int) -> void:
+	var old := team
+	team = t
+	if old == t:
+		return
+	var swap := {
+		Art.metal_material(old): Art.metal_material(t),
+		Art.glow_material(old): Art.glow_material(t),
+		Art.hull_paint(old): Art.hull_paint(t),
+	}
+	for n in _meshes:
+		_swap_mats(n, swap)
+	var team_color: Color = Clarity.glow(t)
+	for i in mini(_mats.size(), types.size()):
+		_mats[i].albedo_color = DesignLib.paint_tint(Defs.MODULES[types[i]].color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
+	if interior and interior.has_method("retint"):
+		interior.retint()
+	_view_team = -999   # next set_view_team repaints friend/foe looks
+
+
+static func _swap_mats(n: Node, swap: Dictionary) -> void:
+	if n is GeometryInstance3D:
+		var g := n as GeometryInstance3D
+		if g.material_override != null and swap.has(g.material_override):
+			g.material_override = swap[g.material_override]
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			for k in mi.get_surface_override_material_count():
+				var m := mi.get_surface_override_material(k)
+				if m != null and swap.has(m):
+					mi.set_surface_override_material(k, swap[m])
+	for c in n.get_children():
+		_swap_mats(c, swap)
+
+
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
+	if _dressed_team != team:
+		for n in _meshes:
+			Art.reteam(n, _dressed_team, team)
+		_dressed_team = team
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
@@ -607,6 +663,8 @@ func set_view_team(my_team: int) -> void:
 func _paint(i: int) -> void:
 	if _far_hull:
 		_far_hull.mark(i)
+	if _hulk:
+		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
 	var hull := Clarity.hull(team)
 	var base: Color = Defs.MODULES[types[i]].color
@@ -614,6 +672,8 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if design.has("places"):
+		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -755,9 +815,9 @@ var net_quat: Quaternion:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":charge_hold", ":wind", ":charges_off"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -971,13 +1031,14 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 	return best
 
 
-func heal_module(i: int, amount: float) -> void:
+## by_team: whose crew mends it (matters aboard a wreck, which anyone may rebuild).
+func heal_module(i: int, amount: float, by_team := -1) -> void:
 	# Lost (destroyed, broken-off) parts are not rebuilt mid battle (G).
 	if part_gone(i) and battle_left > 0.0:
 		return
 	# Economy: rebuilding a destroyed or ghost part costs its recipe once.
 	# Broken parts are fixed by hand for free; destroyed ones need materials.
-	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i):
+	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i, by_team):
 		return
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
 	if hp[i] <= 0.0 and ruin.size() == types.size():
@@ -1137,7 +1198,7 @@ func simulate(delta: float, arena: Node) -> void:
 			set("aim_" + g, gi.aim)
 	if not has_power():
 		return
-	var spread := Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, mass - Defs.HELM_SPREAD_FREE)
+	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
 	for seat in seats():
@@ -1211,10 +1272,12 @@ func simulate(delta: float, arena: Node) -> void:
 				Supply.use(self, i)
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
-		Supply.use(self, i)
+		var dense := FabGear.spend(self, i)
+		if not dense:
+			Supply.use(self, i)
 		last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1229,7 +1292,11 @@ func simulate(delta: float, arena: Node) -> void:
 			# standing far off misses more and closing in is rewarded.
 			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
 			if sp > 0.0:
-				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+				if seat_of[m] == "helm":   # a disc, no wider than the ring in the pilot's sight
+					var right := qdir.cross(global_basis.y if absf(qdir.dot(global_basis.y)) < 0.9 else global_basis.x).normalized()
+					qdir = (qdir + right.rotated(qdir, randf() * TAU) * sqrt(randf()) * sp).normalized()
+				else:
+					qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
 			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
 			if not has_meta("base"):
@@ -1243,7 +1310,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
 			for bi in barrels:
 				var off := side * (float(bi) - (barrels - 1) * 0.5) * 2.0 if barrels > 1 else Vector3.ZERO
-				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m])
+				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
 
 
 # --- Pilot assists (lock-on and free flight) -------------------------------------
@@ -1264,7 +1331,7 @@ func hold_yields(dist: float) -> bool:
 	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
 ## Cannot move itself: a station, or a ship with no working thruster.
 func is_stuck() -> bool:
-	return bool(design.get("base", false)) or thrust_by_dir().values().all(func(v): return float(v) <= 0.0)
+	return _hulk != null or bool(design.get("base", false)) or thrust_by_dir().values().all(func(v): return float(v) <= 0.0)
 ## What the helm is doing, for the crew's HUD: "" free, "lock" orbiting.
 var helm_mode := ""
 var helm_face := Vector3.ZERO
@@ -1448,7 +1515,7 @@ static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
 
 func lock_ok(arena: Node) -> bool:
 	var t = arena.ships.get(target_id)
-	return t != null and t.alive and t.team != team and arena.same_system(self, t)
+	return Hulk.boardable(t, team) and arena.same_system(self, t)
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
@@ -1527,6 +1594,9 @@ static func spot_of(t: Node, pos: Vector3) -> Vector3:
 var autopilot := {}
 ## Host: seats players sit in right now.
 var manned_seats := PackedStringArray()
+## Seats whose drone (bot crew body) was killed, synced: those seats run no
+## bot any more (capture route B; arena.shoot_drone).
+var drones_down := PackedStringArray()
 
 
 ## After cruise ends, nothing kept a ship at cruise speed except slow damping,
@@ -1670,11 +1740,27 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	return true
 
 
+## What the ship's size adds to the scatter of its pilot's guns, in radians.
+func helm_scatter() -> float:
+	return Defs.helm_scatter(total_cells)
+
+
+## How far off its line a bolt of the pilot's guns can go, in radians: the
+## widest of them. The ring in the pilot's sight is this wide at the target.
+func pilot_scatter() -> float:
+	var wide := 0.0
+	for i in types.size():
+		var def: Dictionary = Defs.MODULES[types[i]]
+		if seat_of[i] == "helm" and hp[i] > 0.0 and def.has("weapon") and not Defs.WEAPONS[def.weapon].has("kind"):
+			wide = maxf(wide, float(Defs.WEAPONS[def.weapon].get("spread", 0.0)))
+	return wide + Defs.GUN_SPREAD + helm_scatter()
+
+
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
 	var t = arena.ships.get(target_id)
-	if t == null or not t.alive or not arena.same_system(self, t):
+	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_system(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
@@ -1742,6 +1828,8 @@ func _unpack_charges() -> void:
 # --- Control (command points) ------------------------------------------------
 
 func is_online(i: int) -> bool:
+	if wreck >= 0.0:
+		return false
 	# Same as ShipSystems.disabled(), inlined: this runs thousands of times a second.
 	if i < online.size() and online[i] != 1:
 		return false
@@ -1783,11 +1871,13 @@ func count_brains() -> int:
 
 
 func cp_supply() -> int:
-	var helm_cp := 0
+	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm_manned:
 		for i in types.size():
 			if hp[i] > 0.0:
 				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
+		if Respawn.clone_cockpit(self):
+			helm_cp = roundi(helm_cp * Defs.CLONE_CP)
 	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER
 
 
@@ -1944,7 +2034,7 @@ func _unpack_doors() -> void:
 	locked_doors = lk
 
 
-## True when door k is shut by a lockdown (drawn with a bolt).
+## True when door k is LOCKED (drawn with a bolt).
 func door_locked(k: Vector4i) -> bool:
 	return locked_doors.has(k) and doors.get(k, 0) == 1
 

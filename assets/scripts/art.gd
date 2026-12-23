@@ -82,6 +82,33 @@ static func native(type: String) -> Vector3i:
 	return NATIVE.get(type, Vector3i.ONE)
 
 
+## A ship changed hands: its parts' shared paints (plating, bare metal, lamps,
+## engine plumes) become the new team's. A part a wreck look has covered
+## (HulkLook, meta "hulk_was") changes underneath.
+static func reteam(n: Node, from: int, to: int) -> void:
+	if n is ThrusterPlume:
+		(n as ThrusterPlume).set_team(to)
+		return
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		var under := mi.has_meta("hulk_was")
+		var was = mi.get_meta("hulk_was") if under else mi.material_override
+		var now: Material = null
+		if was == glow_material(from):
+			now = glow_material(to)
+		elif was == metal_material(from):
+			now = metal_material(to)
+		elif was == hull_paint(from):
+			now = hull_paint(to)
+		if now != null:
+			if under:
+				mi.set_meta("hulk_was", now)
+			else:
+				mi.material_override = now
+	for c in n.get_children():
+		reteam(c, from, to)
+
+
 ## Bare-metal material per team (shared): gunmetal, tinted toward the team
 ## colour by `coverage`.
 ## The paint a hull cell of this team gets (team band on machine skirts).

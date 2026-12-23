@@ -446,10 +446,12 @@ func _tri(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -
 
 
 ## Called by the arena for every impact, on every screen.
-func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool, weapon := "") -> void:
+func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
 	var s = arena.ships.get(target_ship)
 	if rel == arena.REL_ME:
 		_add_to_volley(kind, s, module, dmg, broke, weapon)
+		if through and not FabGear.THROUGH in _batch.notes:
+			_batch.notes.push_front(FabGear.THROUGH)   # what the rare shell bought
 	if not Clarity.trails:
 		return
 	if kind == arena.IMPACT_SHIELD and s:
@@ -707,7 +709,7 @@ func _update_incoming() -> void:
 		var miss: float = (m.position + rv * t - mine.global_position).length()
 		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
 			continue
-		incoming.append([t, m.get_meta("weapon")])
+		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon")))])
 		shooters[m.get_meta("owner", 0)] = true
 		last_shooter = int(m.get_meta("owner", 0))
 		if not started:
@@ -723,7 +725,7 @@ func _update_incoming() -> void:
 	for id in arena.ships:   # a Halberd winding up at us: nothing flies yet
 		var o = arena.ships[id]
 		if o.wind.size() > 4 and int(o.wind[4]) == mine.ship_id and o.team != mine.team and o.alive:
-			incoming.append([float(o.wind[0]), "halberd"])
+			incoming.append([float(o.wind[0]), Clarity.part_name("halberd")])
 			_can_shield = Array(mine.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
 			shooters[id] = true
 			last_shooter = id
@@ -741,11 +743,11 @@ func incoming_text() -> String:
 		counts[e[1]] = counts.get(e[1], 0) + 1
 	var parts := []
 	for w in counts:
-		if str(w) == "halberd" and counts[w] == 1:
+		if str(w) == Clarity.part_name("halberd") and counts[w] == 1:
 			parts.append("Halberd")
 			continue
-		var nm := Clarity.part_name(str(w))
+		var nm := str(w)
 		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
 			nm = nm.trim_suffix("s")
 		parts.append("%d %s" % [counts[w], nm])
-	return "INCOMING  %s   %.1f s%s" % ["  ".join(parts), incoming[0][0], ": turn a shield to it" if counts.size() == 1 and counts.has("halberd") and _can_shield else ""]
+	return "INCOMING  %s   %.1f s%s" % ["  ".join(parts), incoming[0][0], ": turn a shield to it" if counts.size() == 1 and counts.has(Clarity.part_name("halberd")) and _can_shield else ""]
