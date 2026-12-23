@@ -94,6 +94,7 @@ func _draw() -> void:
 # --- Goals: what to do next (objectives.gd) ----------------------------------------
 
 var _goals: Array = []
+var _you_at := Vector2.INF   # your ship on the system map this frame
 var _goal_clock := 0.0
 var _last_main := ""
 var _banner_until := 0.0
@@ -243,6 +244,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
 			_text_c(tp, text, 14, col)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
+			Clarity.goal_rect_frame = Engine.get_process_frames()
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -282,6 +285,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_text_c(tp, text, 14, col)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+	Clarity.goal_rect = Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
+	Clarity.goal_rect_frame = Engine.get_process_frames()
 
 
 # --- Compass and status --------------------------------------------------------
@@ -465,23 +470,29 @@ func _ml_flush() -> void:
 
 
 func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
+	var c := _ml_spot(anchor, off, t, size, must)
+	if c != Vector2.INF:
+		_text_l(c, t, size, col)
+
+
+## Where a map word goes (and takes its room): the first free place round its
+## anchor, else INF, or for a `must` word a step farther out, then the first.
+func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var cands := [anchor + Vector2(off, 4), anchor + Vector2(-off - w, 4), anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0),
-		anchor + Vector2(off, 4 + size + 2), anchor + Vector2(off, 4 - size - 2), anchor + Vector2(-off - w, 4 + size + 2), anchor + Vector2(-off - w, 4 - size - 2)]
+	var cands: Array = []
+	for far in ([0.0, size + 4.0, 2.0 * size + 8.0] if must else [0.0]):
+		var o: float = off + far
+		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
+			anchor + Vector2(off, 4 + size + 2 + far), anchor + Vector2(off, 4 - size - 2 - far), anchor + Vector2(-off - w, 4 + size + 2 + far), anchor + Vector2(-off - w, 4 - size - 2 - far)])
 	for c: Vector2 in cands:
 		var r := Rect2(c.x - 2.0, c.y - size, w + 4.0, size + 3.0)
-		var clash := false
-		for u in _ml_used:
-			if u.intersects(r):
-				clash = true
-				break
-		if not clash:
+		if not _ml_used.any(func(u: Rect2): return u.intersects(r)):
 			_ml_used.append(r)
-			_text_l(c, t, size, col)
-			return
+			return c
 	if must:
 		_ml_used.append(Rect2(cands[0].x - 2.0, cands[0].y - size, w + 4.0, size + 3.0))
-		_text_l(cands[0], t, size, col)
+		return cands[0]
+	return Vector2.INF
 
 
 func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
@@ -520,6 +531,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_used.clear()
 	_ml_rings.clear()
 	_ml_q.clear()
+	_you_at = Vector2.INF
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
 	if area.size.x > 0.0:
@@ -667,6 +679,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_text_c(Vector2(centre.x, uy), ul, 12, Color(0.8, 0.82, 0.9))
 		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
+	if area.size.x <= 0.0:
+		_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
@@ -675,8 +689,65 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_ml(p, 11, "> %s" % galaxy.system(to).name, 12, Color("9fd8ff"))
 	if area.size.x <= 0.0 and galaxy.type_known(team, sys_id):
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
+	if _you_at != Vector2.INF:
+		_you_mark(_you_at, 11.0, true)
 	_ml_flush()
 
+
+
+## CLEAR WAY on your system's map (vision 23 Dec, HUD's rules): a warm
+## dashed line round the region that holds the cruise, small arrowheads
+## showing which way, a ring where it leads. Under every label; it stops
+## short of YOU, the star discs and the footer row. Jump routes are not
+## drawn here and the goal has no line, so nothing else is dashed + arrowed.
+func _draw_clear_way(sys_id: int, sys: Dictionary, to_map: Callable, scale: float, frame: Rect2, centres: Array) -> void:
+	if not ClearWay.active or ClearWay.sys_id != sys_id or ClearWay.path.size() < 2:
+		return
+	var pts: Array = []
+	for w: Vector3 in ClearWay.path:
+		pts.append(to_map.call(w - (sys.offset as Vector3)))
+	var inner := Rect2(frame.position + Vector2(4, 28), frame.size - Vector2(8, 56))
+	var discs: Array = []
+	for sp in centres:
+		var st: Dictionary = sp[1]
+		discs.append([to_map.call(sp[0] - sys.offset), maxf(4.0, float(st.kill) * scale) + 4.0])
+	var ok := func(q: Vector2) -> bool:
+		if not inner.has_point(q) or q.distance_to(pts[0]) < 16.0:
+			return false
+		for d in discs:
+			if q.distance_to(d[0]) < float(d[1]):
+				return false
+		return true
+	var run := 0.0
+	var arrow := 34.0
+	for i in range(1, pts.size()):
+		var a: Vector2 = pts[i - 1]
+		var b: Vector2 = pts[i]
+		var L := a.distance_to(b)
+		if L < 0.5:
+			continue
+		var dir := (b - a) / L
+		var x := 0.0
+		while x < L:
+			var x1 := minf(x + 2.0, L)
+			var q := a + dir * (x + x1) * 0.5
+			if fmod(run + x, 12.0) < 7.0 and ok.call(q):
+				draw_line(a + dir * x, a + dir * x1, Color(0, 0, 0, 0.8), 5.0)
+				draw_line(a + dir * x, a + dir * x1, ClearWay.COL, 2.5)
+			if run + x >= arrow:
+				arrow += 60.0
+				if ok.call(q):
+					var sd := dir.orthogonal()
+					var tri := PackedVector2Array([q + dir * 7.0, q - dir * 5.0 + sd * 5.5, q - dir * 5.0 - sd * 5.5])
+					draw_colored_polygon(tri, ClearWay.COL)
+					tri.append(tri[0])
+					draw_polyline(tri, Color(0, 0, 0, 0.85), 1.5)
+			x = x1
+		run += L
+	var e: Vector2 = pts[pts.size() - 1]
+	if ClearWay.goal_kind == "out" and ok.call(e):
+		draw_arc(e, 7.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 4.0)
+		draw_arc(e, 7.0, 0, TAU, 20, ClearWay.COL, 2.0)
 
 
 ## Ore left per pocket of a system: pocket index -> [left, total].
@@ -777,7 +848,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var pts := PackedVector2Array([p + dir * 7.0, p - dir * 4.0 + side * 4.0, p - dir * 4.0 - side * 4.0])
 		draw_colored_polygon(pts, col)
 		if s == me:
-			_you_mark(p, 11.0, true)
+			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
 
 
@@ -1269,11 +1340,40 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
+const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Numbers: your ships in your colour, red: enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant."
+var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
+
+
+## [map side, height under it for the footer]: the panel holds every footer line
+## and ends on the screen (audit 23 Dec: the third line hung out at 1280x720).
+static func map_fit(font: Font, vs: Vector2) -> Vector2:
+	var side := minf(vs.x, vs.y) * 0.8
+	var foot := 0.0
+	for k in 40:
+		foot = 8.0 + font.get_multiline_string_size(MAP_FOOTER, HORIZONTAL_ALIGNMENT_LEFT, side, 12).y + 4.0
+		if vs.y * 0.5 + 20.0 + side * 0.5 + foot <= vs.y - 6.0:
+			break
+		side -= 8.0
+	return Vector2(side, foot)
+
+
+## Centred words slid sideways so they end inside the map.
+static func inside_x(x: float, w: float, ends: Vector2) -> float:
+	return clampf(x, ends.x + w * 0.5, maxf(ends.x + w * 0.5, ends.y - w * 0.5))
+
+
+func _text_map(p: Vector2, text: String, size: int, col: Color) -> void:
+	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	_text_c(Vector2(inside_x(p.x, w, _map_x), p.y), text, size, col)
+
+
 func _draw_galaxy_map(vs: Vector2) -> void:
 	var team := _my_team()
-	var size := minf(vs.x, vs.y) * 0.8
 	var centre := vs * 0.5 + Vector2(0, 20)
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 62)), Color(0.02, 0.03, 0.06, 0.97))
+	var fit := map_fit(_font, vs)
+	var size := fit.x
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), Color(0.02, 0.03, 0.06, 0.97))
+	_map_x = Vector2(centre.x - size * 0.5 - 2.0, centre.x + size * 0.5 + 2.0)
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0
 	for s in galaxy.data.systems:
@@ -1309,15 +1409,15 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
 		if s.id == galaxy.view_system:
 			_you_mark(p, 26.0)
-		_text_c(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
+		_text_map(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
-		_text_c(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
+		_text_map(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_c(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
+			_text_map(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		# The standout is hinted, never named, until someone of yours goes
 		# there (the scouting line names it).
 		if s.has("cool") and not galaxy.visited(team, s.id):
-			_text_c(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
+			_text_map(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if galaxy.visited(team, s.id):   # homes only where you have been (vision 19 Dec)
@@ -1354,7 +1454,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		"Point at a system for its notes (hold CTRL: full detail). Numbers: your ships in your colour, red: enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
+		MAP_FOOTER,
 		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 3, Color(0.75, 0.8, 0.9))
 
 
@@ -1443,6 +1543,24 @@ func _draw_tangle_beacons(vs: Vector2) -> void:
 		row -= 18.0   # arrows behind you share a screen edge: stack the names
 
 
+## The YOU chip's place on the system map: up left, else the first corner that
+## touches no name; the names placed after it keep off the chip and ring.
+func _you_spot(p: Vector2, r: float, tw: float) -> Rect2:
+	var d := r * 0.72 + 2.0
+	var sz := Vector2(tw + 8.0, 17.0)
+	var tries := [Vector2(-d - sz.x, -d - 15.0), Vector2(-d - sz.x, d - 2.0), Vector2(d, -d - 15.0), Vector2(d, d - 2.0),
+		Vector2(-sz.x * 0.5, -r - 21.0), Vector2(-sz.x * 0.5, r + 4.0)]
+	var best := Rect2(p + tries[0], sz)
+	for o: Vector2 in tries:
+		var c := Rect2(p + o, sz)
+		if not _ml_used.any(func(u: Rect2): return u.intersects(c.grow(1.0))):
+			best = c
+			break
+	_ml_used.append(best.grow(2.0))
+	_ml_used.append(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
+	return best
+
+
 ## The same YOU mark the ship card uses: a white ring with a dark edge and a
 ## "YOU" chip, the brightest thing on the map (vision, audit 2).
 func _you_mark(p: Vector2, r: float, left := false) -> void:
@@ -1450,8 +1568,8 @@ func _you_mark(p: Vector2, r: float, left := false) -> void:
 	draw_arc(p, r + 1.0, 0, TAU, 32, Color("fffbe8"), 2.5)
 	var tw: float = _font.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var chip := Rect2(p + Vector2(r * 0.72 + 2.0, -r * 0.72 - 17.0), Vector2(tw + 8.0, 17.0))
-	if left:   # system map: names (Outpost, Core) are drawn to the right
-		chip.position.x = p.x - r * 0.72 - 2.0 - chip.size.x
+	if left:   # system map: a corner of the ring free of names
+		chip = _you_spot(p, r, tw)
 	draw_rect(chip.grow(1.0), Color(0, 0, 0, 0.9))
 	draw_rect(chip, Color("fffbe8"))
 	draw_string(_font, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
