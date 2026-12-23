@@ -2491,6 +2491,66 @@ func run_core_hide_test() -> void:
 	get_tree().quit(0)
 
 
+# --- Test: --bots-way-test: bots cross a system whose dust stops a cruise ----------
+# Without the way round it they flew in, lost their cruise and crawled for
+# half an hour (soak seed 7). Two bots cross it, one each way, on every map given.
+
+const WAY_LIMIT := 480.0      # s for the whole crossing, jump charge included
+const WAY_CRAWL := 60.0       # s in all below 100 m/s with more than 10 km to go
+
+func run_bots_way_test() -> void:
+	var fail := func(why: String):
+		print("BOTS WAY TEST FAILED: ", why)
+		get_tree().quit(1)
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	var sid := -1
+	for sy in galaxy.data.systems:
+		if sy.links.size() >= 2 and not sy.has("tangle") and "dust" in ClearWay.kinds_in(sy):
+			sid = sy.id
+			break
+	if sid < 0:
+		return fail.call("setup: no system with dust between two gates on this map")
+	var links: Array = galaxy.system(sid).links
+	var runs := []
+	for k in 2:
+		var from: int = links[k]
+		var to: int = links[1 - k]
+		var at: Vector3 = galaxy.jump_point(sid, from)
+		at += (galaxy.system(sid).offset - at).normalized() * 900.0
+		var id: int = arena.spawn_ship_at(0, "Mosquito", with_jump_drive(DesignLib.get_design("Mosquito")), at, 0.0, sid)
+		_bot_state[id] = {"goal": "raid", "dest": galaxy.system(to).offset, "sys": to, "at": 1e9}
+		runs.append({"id": id, "to": to, "crawl": 0.0, "done": -1.0})
+	var t0 := clock
+	while clock - t0 < WAY_LIMIT and runs.any(func(r): return r.done < 0.0):
+		await get_tree().physics_frame
+		# The match's own ships stay out of this system: a fight here says
+		# nothing about the way.
+		for id in arena.ships.keys():
+			var o = arena.ships[id]
+			if not is_base(o) and galaxy.ship_system(o) == sid and not runs.any(func(r): return r.id == id):
+				arena.ships.erase(id)
+				o.queue_free()
+		for r in runs:
+			var s = arena.ships.get(r.id)
+			if r.done >= 0.0:
+				continue
+			if s == null or not s.alive:
+				return fail.call("a bot died on the way")
+			if galaxy.ship_system(s) != sid:
+				r.done = clock - t0
+			elif s.velocity.length() < 100.0 and s.global_position.distance_to(galaxy.jump_point(sid, r.to)) > 10000.0:
+				r.crawl += 0.05
+	for r in runs:
+		print("bots way: %s to %s: %s, %.0f s of it below 100 m/s" % [galaxy.system(sid).name, galaxy.system(r.to).name,
+			"%.0f s" % r.done if r.done >= 0.0 else "not across", r.crawl])
+		if r.done < 0.0 or r.crawl > WAY_CRAWL:
+			return fail.call("a bot does not get across %s (%s)" % [galaxy.system(sid).name, galaxy.system(sid).type])
+	print("BOTS WAY TEST PASSED")
+	get_tree().quit(0)
+
+
 ## --takeout-shots=PREFIX (xvfb, player in team 0): the real path, keys and
 ## all: the yard row, the prompt at the vault, the hold, then the carrier's view.
 func run_takeout_shots(prefix: String) -> void:
