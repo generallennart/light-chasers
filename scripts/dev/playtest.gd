@@ -1378,7 +1378,7 @@ func _kill_case(how: String) -> bool:
 		lt += ldt
 		if near and lt > 0.2 and not pressed:
 			pressed = true
-			swinging = ctl().get("_back") == true
+			swinging = ctl().get("_back") == true or ctl()._split._fade.visible
 			old = arena._proj_nodes.keys()
 			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, true))
 		if pressed and lt > 0.8:
@@ -1400,7 +1400,7 @@ func _kill_case(how: String) -> bool:
 		lq = lq2
 		ldt = get_process_delta_time()
 	if near and ctl().has_method("pair_blend") and not swinging:
-		why.append("no camera swing to fire in")
+		why.append("no change of view to fire in")
 	if near and (shot_after < 0.0 or shot_after > 0.6):
 		why.append("the guns waited for the camera")
 	if lock_worst > 44.0:
@@ -1575,16 +1575,13 @@ func volleys() -> void:
 
 
 ## Clip: locking on to a target 50 deg off, behind you and above you, among
-## rocks. --no-fade: the camera turns all the way instead of fading over;
-## --fade-more: it fades from 30 deg on.
+## rocks. --no-fade: the camera turns all the way instead of fading over.
 func lock_around() -> void:
 	_pin_start()
 	var spot := _rocky_spot()
 	_belt(spot[0])
 	if "--no-fade" in OS.get_cmdline_user_args():
 		ctl().fade_angle = 999.0
-	if "--fade-more" in OS.get_cmdline_user_args():
-		ctl().fade_angle = 30.0
 	var d: Vector3 = spot[1]
 	for c in [["50 deg off", d.rotated(Vector3.UP, 0.87)], ["behind", (-d + Vector3.UP * 0.1).normalized()], ["above", (Vector3.UP + d * 0.05).normalized()]]:
 		if ctl().pilot_locked():
@@ -1598,6 +1595,8 @@ func lock_around() -> void:
 		print("[playtest] lock %s, frame %d" % [c[0], Engine.get_process_frames()])
 		await click(MOUSE_BUTTON_RIGHT)
 		await wait(5.0)
+		if "--lock-one" in OS.get_cmdline_user_args():
+			return
 
 
 ## A shot of another enemy, 200 m out and coming at you (only what the HUD's

@@ -3844,7 +3844,10 @@ var _look_at = null   # where the locked target (or its fresh wreck) is, or null
 ## Knobs; tools/flash_check.py on --playtest=kill_cam decides.
 const BACK_TURN := 40.0         # deg/s, also when you lock on
 const BACK_TURN_STEER := 60.0   # ... when you steer: you need to see ahead
-const FADE_ANGLE := 75.0         # deg (the close view of a target ahead is ~70 round): locking on to something farther round than this fades over instead ...
+# Vision 23 Dec: 30, so the close view of a target ahead (~70 deg round) fades too.
+# Turning farther than that swept close rocks over 5.6 % of the screen in a frame
+# (limit 3): tools/lock_flash.sh measures it, look at its number before raising this.
+const FADE_ANGLE := 30.0       # deg: a lock that would turn the view farther than this fades over instead ...
 const FADE_TIME := 0.4         # ... in this many seconds (turning that far takes 2 to 4 s)
 const BACK_EASE := 80.0         # deg/s2 it picks up speed with
 const BACK_MIN := 1.0           # s at least, for the change of place and lens
