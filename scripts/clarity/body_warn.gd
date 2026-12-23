@@ -41,6 +41,7 @@ func _process(delta: float) -> void:
 		_w = _pick()
 		_fog()
 	_clear_way()
+	_sweep()
 	queue_redraw()
 
 
@@ -209,6 +210,7 @@ var _in_storm := false
 var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
+var _whole_line := ""  # what the whole system does to you (colliding winds, white hole)
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
@@ -263,6 +265,7 @@ func _fog() -> void:
 	# line above is about sight, from the camera).
 	_region = ""
 	_burn_line = ""
+	_whole_line = ""
 	if ms and ms.alive and not ms.get("stowed"):
 		_region = _region_at(g, ms.global_position, g.ship_system(ms))
 		# A feeding hole's burning disc (variety disc group): its world line
@@ -276,6 +279,9 @@ func _fog() -> void:
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
+		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
+		if _burn_line != "" or _region == "radiation":
+			_whole_line = ""   # the zone's own line says it
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -379,7 +385,7 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 ## Past the edge warning: the way back. A ring on the star when it is in
 ## view, else an arrow on the screen edge toward it (vision: no turning blind).
 func _draw_home() -> void:
-	if _edge_name == "" or Clarity.map_open or Clarity.walking:
+	if _edge_name == "" or Clarity.map_open or Clarity.walking or SweepWarn.active:
 		return
 	_way_mark(_edge_home, "PLANE · the way back" if _edge_plane != 0 else "STAR · the way back")
 
@@ -396,11 +402,29 @@ func _clear_way() -> void:
 	ClearWay.update(arena, s, mr.get("_hud") if mr else null)
 
 
+## A beam that sweeps the system (sweep_warn.gd): warned at the helm, in a
+## fight too (it does not wait).
+func _sweep() -> void:
+	var me: Dictionary = controller.my()
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null or not s.alive or me.get("seat", "") != "helm" or float(me.get("dead", 0.0)) > 0.0:
+		SweepWarn.clear()
+		return
+	SweepWarn.update(arena.get("galaxy"), s)
+
+
+var sweep_rect := Rect2()   # last drawn piece (guards)
+func _draw_sweep() -> void:
+	sweep_rect = Rect2()
+	if SweepWarn.active and not Clarity.map_open and not Clarity.walking:
+		sweep_rect = _way_mark(SweepWarn.point, SweepWarn.plate(), true)
+
+
 ## CLEAR WAY: the way round what holds the cruise (see clear_way.gd).
 var clear_rect := Rect2()   # last drawn piece (guards)
 func _draw_clear() -> void:
 	clear_rect = Rect2()
-	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "":
+	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "" or SweepWarn.active:
 		return
 	clear_rect = _way_mark(ClearWay.point, ClearWay.plate(), true)
 
@@ -424,7 +448,8 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var tp: Vector2
 	var mark := Rect2()
-	if not behind and area.has_point(p):
+	# A spot behind a HUD block (the gun bar, a card) gets the arrow instead.
+	if not behind and area.has_point(p) and not Clarity.under_hud(Rect2(p - Vector2(20, 20), Vector2(40, 40))):
 		draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 		draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
 		tp = p + Vector2(-tw * 0.5, 40.0)
@@ -445,6 +470,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 				tp.x = sr.position.x - tw - 8.0
 			else:
 				tp.x = sr.end.x + 8.0
+		tp = _words_clear(tp, tw, p)
 	else:
 		var local: Vector3 = cam.global_transform.affine_inverse() * at
 		var dir := Vector2(local.x, -local.y)
@@ -513,12 +539,39 @@ func _way_mark(at: Vector3, txt: String, off_goal := false) -> Rect2:
 	return r.merge(mark) if mark.has_area() else r
 
 
+## The place for a way mark's words nearest to `tp` that is clear of the HUD
+## blocks and of the ring itself (baseline point in and out).
+func _words_clear(tp: Vector2, tw: float, p: Vector2) -> Vector2:
+	for step in 14:
+		for d: Vector2 in ([Vector2.ZERO] if step == 0 else [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]):
+			var q := tp + d * Vector2(28.0, 22.0) * step
+			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
+			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect):
+				return q
+	return tp
+
+
 ## The stellar wind's push, on your ship (variety: inside a Wolf-Rayet shell
 ## the ship is shoved straight out from the star). Three chevrons step out
 ## from your hull the way it shoves you, with WIND on a plate at their tip;
 ## they creep outward slowly (no blinking). Seen end-on (the push points at
 ## or away from the camera) the plate alone says it, under the ship.
 const WIND_COL := Color(0.86, 0.93, 1.0, 0.9)
+
+
+## What acts on you anywhere (or in a wide reach) in this kind of system and
+## has no region to name it: a colliding-wind binary, a hot star's radiation near
+## it, a white hole's push (Phenomena; plan unnamed-hazards).
+static func whole_line(s: Dictionary, local: Vector3) -> String:
+	var t := str(s.get("type", ""))
+	var fx: Array = SystemTypes.T.get(t, {}).get("effects", [])
+	if "hot_radiation" in fx:
+		return REGION_LINES.radiation
+	if "radiation" in fx and not GalaxyGen.GIANT_RAD.has(t) and local.length() < Phenomena.RADIATION_RANGE * Space.of(t):
+		return "RADIATION · drains shields"
+	if "push" in fx:
+		return "WHITE HOLE · pushes you outward"
+	return ""
 
 
 func _draw_wind() -> void:
@@ -618,8 +671,12 @@ func _draw_fog() -> void:
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		lines.append(rl)
+	if SweepWarn.line() != "":
+		lines.push_front(SweepWarn.line())   # it kills: first
 	if _burn_line != "":
 		lines.append(_burn_line)
+	if _whole_line != "":
+		lines.append(_whole_line)
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_plane != 0:
@@ -661,12 +718,13 @@ func _draw_fog() -> void:
 	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") else Color(0.92, 0.94, 1.0)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw() -> void:
 	_draw_fog()
+	_draw_sweep()
 	_draw_home()
 	_draw_clear()
 	_draw_wind()

@@ -50,7 +50,7 @@ static func meshes(type: String) -> Dictionary:
 	var out := {}
 	for k in KEYS:
 		out[k] = null
-	var path := PART_DIR + type + ".glb"
+	var path: String = PART_DIR + str(Defs.MODULES.get(type, {}).get("model", type)) + ".glb"
 	if not ResourceLoader.exists(path) and PartShapes.shape_of(type) != "":
 		out.body = PartShapes.prism(PartShapes.shape_of(type))   # wedge / nose
 		_cache[type] = out
@@ -243,7 +243,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		sp.material_override = hull_paint(team)
 		root.add_child(sp)
 	var holder := Node3D.new()      # turns with the facing, never with aim
-	var nat := native(type)
+	var nat := native(str(Defs.MODULES.get(type, {}).get("model", type)))
 	var vertical := absf(facing.normalized().y) > 0.9
 	# Guns facing up sit flat with the barrel raised; facing down hang upside down.
 	var b := Basis.IDENTITY if vertical else facing_basis(facing)

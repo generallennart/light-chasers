@@ -181,6 +181,7 @@ var cruise_state := 0
 var cruise_cap := -1.0                  # host: <0 = no excess noted yet
 var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
 var normal_top := 0.0                   # host: top speed without cruise
+var own_top := 0.0  # host: top speed from thrust/mass alone (no cruise, no environment; galaxy.cruise_floor)
 ## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
 ## each booster's burst left and rest time (part index -> seconds).
 var boosting := false
@@ -225,7 +226,7 @@ var _det_seen := 0
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
 var _last_volley: Dictionary = {}   # seat -> volley counter already fired
-var _queued: Array = []             # [delay, module, dir] shots of a burst still to fire
+var _queued: Array = []             # [delay, module, dir, pilot scatter] shots of a burst still to fire
 var radius := 4.0
 ## seat -> latest input dictionary (set by Arena from players or bots)
 var inputs: Dictionary = {}
@@ -278,6 +279,8 @@ func setup(data: Dictionary) -> void:
 		# digs to reach the vault). Systems keep their normal HP.
 		if design.has("structure_hp") and c[0] in STRUCTURE_PARTS:
 			m *= float(design.structure_hp)
+		elif design.has("systems_hp"):
+			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)
@@ -1048,7 +1051,7 @@ func simulate(delta: float, arena: Node) -> void:
 			set("aim_" + g, gi.aim)
 	if not has_power():
 		return
-	var spread := Defs.HELM_SPREAD_PER_MODULE * mass
+	var spread := Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, mass - Defs.HELM_SPREAD_FREE)
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
 	for seat in seats():
@@ -1094,8 +1097,6 @@ func simulate(delta: float, arena: Node) -> void:
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
 			continue
-		if seat == "helm" and spread > 0.0:
-			dir = (dir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
 		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
@@ -1119,7 +1120,7 @@ func simulate(delta: float, arena: Node) -> void:
 		Supply.use(self, i)
 		last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1132,7 +1133,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var qdir: Vector3 = q[2]
 			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
 			# standing far off misses more and closing in is rewarded.
-			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
+			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
@@ -1443,6 +1444,7 @@ var manned_seats := PackedStringArray()
 func _cruise_bleed(base_accel: float, arena: Node, delta: float) -> void:
 	var env: float = float(arena.env_thrust_mult(self)) if arena.has_method("env_thrust_mult") else 1.0
 	normal_top = base_accel * env / Defs.DAMPING
+	own_top = base_accel / Defs.DAMPING
 	if cruise_state == 2 or cruise_state == 0:
 		cruise_cap = -1.0
 		return
@@ -2431,6 +2433,14 @@ func _blast(i: int, radius_cells: float, damage: float, arena: Node) -> void:
 				_hurt(j, damage * (1.0 - d / (radius_cells + 0.5)), arena)
 
 
+## The living enemy this ship is locked on, or null.
+func enemy_target() -> Node:
+	if arena_node == null or target_id == 0:
+		return null
+	var t = arena_node.ships.get(target_id)
+	return t if t != null and is_instance_valid(t) and t.alive and t.team != team else null
+
+
 func _check_destroyed(arena: Node) -> void:
 	if not alive:
 		return
@@ -2438,7 +2448,10 @@ func _check_destroyed(arena: Node) -> void:
 	# (heart) the ship is out. Also out when most of it is wrecked.
 	if has_meta("tutorial_safe"):
 		return
-	if health_fraction() < 0.35 or count_brains() == 0 or count_alive("reactor") == 0:
+	# A home base is no ship (vision 23 Dec): losing its reactor or command
+	# room shuts things down, only wrecking the whole structure ends it.
+	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
+	if health_fraction() < (Outpost.WRECKED_BELOW if design.get("base", false) else 0.35) or heart_gone:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)

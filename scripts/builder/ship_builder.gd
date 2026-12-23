@@ -47,7 +47,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
-	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
 ## One line per part tile: what it is best for (vision 2026-12-18: tiles
@@ -3595,8 +3595,7 @@ func _set_tool(t: String) -> void:
 		_set_facing(fl[0])
 	var def: Dictionary = Defs.MODULES[t]
 	var sz := DesignLib.footprint(t)
-	var b: Dictionary = DesignLib.BIBLE.get(t, {})
-	var facts := ["%d x %d%s" % [sz.x, sz.z, (" x %d" % sz.y) if sz.y > 1 else ""], "%d HP" % def.hp, "value %d" % b.get("value", 0)]
+	var facts := ["%d x %d%s" % [sz.x, sz.z, (" x %d" % sz.y) if sz.y > 1 else ""], "%d HP" % def.hp, "value %d" % DesignLib.part_value(t)]
 	if def.get("cp", 0) > 0:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
@@ -5817,6 +5816,15 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# No room for spare rounds: said from corvette up, gone with a 2nd room,
+	# and on none of our own ships.
+	for n in DesignLib.names():
+		if DesignLib.is_preset(n) and DesignLib.check(DesignLib.get_design(n)).issues.any(func(it): return it.kind == "no_spare_rounds"):
+			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
+	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
+	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] == "zb"))
+	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
+		fails.append("Redoubt with one storage room: no NO SPARE ROUNDS tip")
 	_selftest_r16(fails)
 
 

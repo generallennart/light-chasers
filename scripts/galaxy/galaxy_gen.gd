@@ -339,9 +339,29 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if not s.has("tangle") and s.type != "quiet_nebula":
 			_clear_arrivals(s)
+	_usable_ore(g)
 	for s in g.systems:
 		s["info"] = _info(g, s)
 	return g
+
+
+## Mining lasers cut Ferrite and Volatiles only, and no part needs another
+## material, but one ore rock in four held something else (counted 23 Dec 2026).
+## They keep their place, size and kind and hold one of the two instead.
+## Strange matter stays as it is: a hazard, not ore.
+static func _usable_ore(g: Dictionary) -> void:
+	for s in g.systems:
+		for r in s.rocks:
+			r[2] = _usable(str(r[2]), int(r[5]))
+		for i in s.pockets.size():
+			s.pockets[i].material = _usable(str(s.pockets[i].material), i)
+
+
+## A pocket stays one material: a third of the crystal ones turn to Volatiles.
+static func _usable(m: String, pocket: int) -> String:
+	if m == "" or m == "strange_matter" or EconDefs.MATERIALS.has(m):
+		return m
+	return "volatiles" if m == "biomass" or (m == "lumen" and pocket % 3 == 0) else "ferrite"
 
 
 ## Meteor fields: [{pos (local), radius, rate (meteors per minute per ship)}].
@@ -4032,8 +4052,8 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 	var by_mat := {}
 	var total := 0.0
 	for r in s.rocks:
-		if r[2] == "":
-			continue
+		if not EconDefs.MATERIALS.has(r[2]):
+			continue   # plain, or nothing a laser can cut
 		by_mat[r[2]] = float(by_mat.get(r[2], 0.0)) + float(r[3])
 		total += float(r[3])
 	for gc in s.gas:
@@ -4067,7 +4087,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		hazards.append(["Gas core", "The %.1f km gas ball: drag, then crushing damage deeper in. Skim the top for Volatiles." % (st.r / 1000.0)])
 	elif st.kind == "hole":
 		hazards.append(["Event horizon", "Lost for good within %.1f km." % (st.kill / 1000.0)])
-		hazards.append(["Accretion disc", "Burns in the plane out to %.1f km; skimmers get Exotics." % (st.heat / 1000.0)])
+		hazards.append(["Accretion disc", "Burns in the plane out to %.1f km; skimmers get ore." % (st.heat / 1000.0)])
 	elif st.kind == "white_hole":
 		hazards.append(["Core", "Instant death within %.1f km." % (st.kill / 1000.0)])
 	var base_hazards := hazards.size()   # star-level ones, shown before a system is scouted

@@ -246,7 +246,7 @@ static func centre(s: Dictionary) -> Node3D:
 		root.add_child(stl)
 	elif st.kind in ["hole", "white_hole"]:
 		# Vision 23 Dec: a first-timer read the hole as the gas giant beside it.
-		var words := "WHITE HOLE · throws you back" if st.kind == "white_hole" else ("TWO BLACK HOLES · pull you in, no way back" if float(st.binary) > 0.0 else "BLACK HOLE · pulls you in, no way back")
+		var words := "WHITE HOLE · pushes you outward" if st.kind == "white_hole" else ("TWO BLACK HOLES · pull you in, no way back" if float(st.binary) > 0.0 else "BLACK HOLE · pulls you in, no way back")
 		var hl := label(words, Vector3(0, float(st.kill) * 1.7, 0), Color(0.88, 0.9, 1.0))
 		hl.set_meta("no_leader", true)
 		hl.set_meta("label_first", true)
@@ -2034,7 +2034,7 @@ const BELT_BAND := preload("res://assets/shaders/belt_band.gdshader")
 ## width). Reads as a wide band from arrival: three thin stacked dust sheets
 ## (some thickness when seen low) plus far rock specks with a pixel floor,
 ## denser in clumps. The specks fade up close, where the real rocks are.
-static func belt(f: Dictionary, seed := 0) -> Node3D:
+static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 	var n := Node3D.new()
 	n.name = "Belt"
 	var inner := float(f.inner)
@@ -2153,7 +2153,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.
-		n.add_child(RingField.make(f, seed))
+		n.add_child(RingField.make(f, seed, sys))
 	return n
 
 
