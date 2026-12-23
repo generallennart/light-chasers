@@ -1421,7 +1421,7 @@ func _sys_lines(g: Dictionary) -> Array:
 		# pay the recipe of every lost part of this row.
 		if Economy.current != null and Economy.current.has_method("can_rebuild"):
 			for i in g.parts:
-				if _ship.part_gone(i) and not Economy.current.can_rebuild(_ship, i):
+				if _ship.part_gone(i) and not Economy.current.can_rebuild(_ship, i, int(controller.my().get("team", -1))):
 					how = "not enough parts to rebuild"
 					break
 		out.append([("%d of %d LOST: %s" % [g.gone, n, how]) if n > 1 else "LOST: " + how, BAD.lightened(0.3)])

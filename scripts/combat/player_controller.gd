@@ -2059,7 +2059,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# G: lost parts are not rebuilt mid battle.
 			# One rule, one wording (vision 18 Dec rebuild-line ruling).
 			lines.append("%s LOST: rebuild after the fight (calm in %d s)" % [Interior.part_name(ship.types[target]).to_upper(), ceili(ship.battle_left)])
-		elif friendly and ship.part_gone(target) and Economy.current and not Economy.current.can_rebuild(ship, target):
+		elif friendly and ship.part_gone(target) and Economy.current and not Economy.current.can_rebuild(ship, target, int(me.get("team", -1))):
 			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
 		elif friendly and ship.part_gone(target):
 			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
