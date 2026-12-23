@@ -76,6 +76,9 @@ jobs:
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Far solid test (on Low and Medium no background shows through a ship at fight range)
+        run: timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x480 res://scripts/dev/far_solid_test.tscn
+
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
 
