@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Guard for event cues (vision, 2026-12-23): small speakers and good/bad news.
+usage: tools/cue_check.py [assets/sfx]      (standard library only)
+- Every cue below, every take: a 200 Hz high-pass costs under 3 dB.
+- Every <name>_good / <name>_bad pair: the bad one's spectral centre is at
+  least a quarter lower, over the whole sound and over its first second.
+- Boarders arriving are never masked inside the ship they board, and still
+  sound duller from far away.
+- Cues that can happen together do not open alike.
+"""
+import array, cmath, glob, math, os, re, sys, wave
+
+CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
+        "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
+        "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
+        "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat"]
+# Can happen together: their first 150 ms must differ (dB, over time and pitch).
+TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
+            ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
+            ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
+            ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go")]
+MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
+# Boarders arriving: near and at the far end of any ship ("_far"), never under
+# a light volley (loudest tenth of a second with the game's level, dB).
+ARRIVE = ["tele_in", "pod_land", "spike_hit"]
+MIN_ABOARD = -19.0
+MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
+MAX_LOSS = 3.0    # dB
+MIN_APART = 0.25
+N = 4096
+
+
+def load(path):
+    w = wave.open(path)
+    if w.getsampwidth() != 2:
+        raise SystemExit("%s: want 16-bit PCM" % path)
+    a = array.array("h", w.readframes(w.getnframes()))
+    if sys.byteorder == "big":
+        a.byteswap()
+    ch = w.getnchannels()
+    return [sum(a[i:i + ch]) / (32768.0 * ch) for i in range(0, len(a), ch)], w.getframerate()
+
+
+def fft(x):
+    n = len(x)
+    if n == 1:
+        return x
+    e, o = fft(x[0::2]), fft(x[1::2])
+    t = [cmath.exp(-2j * math.pi * k / n) * o[k] for k in range(n // 2)]
+    return [e[k] + t[k] for k in range(n // 2)] + [e[k] - t[k] for k in range(n // 2)]
+
+
+def spectrum(x):
+    """Power per bin, summed over half-overlapping Hann windows."""
+    p = [0.0] * (N // 2)
+    win = [0.5 - 0.5 * math.cos(2 * math.pi * i / N) for i in range(N)]
+    x = [0.0] * (N // 2) + x + [0.0] * N
+    for s in range(0, len(x) - N, N // 2):
+        f = fft([a * b for a, b in zip(x[s:s + N], win)])
+        for k in range(N // 2):
+            p[k] += abs(f[k]) ** 2
+    return p
+
+
+def centre(p, sr):
+    return sum(k * sr / N * v for k, v in enumerate(p)) / sum(p)
+
+
+def loss(p, sr):
+    """What a 4th-order Butterworth high-pass at 200 Hz takes off (dB)."""
+    kept = sum(v / (1.0 + (200.0 / (k * sr / N)) ** 8) for k, v in enumerate(p) if k > 0)
+    return 10.0 * math.log10(sum(p) / kept)
+
+
+def loudest(x, sr):
+    n, best, e = int(0.1 * sr), 0.0, 0.0
+    for i, v in enumerate(x):
+        e += v * v - (x[i - n] ** 2 if i >= n else 0.0)
+        best = max(best, e)
+    return 10.0 * math.log10(best / n + 1e-12)
+
+
+def level(name):
+    """The cue's level (dB) in Sfx.MIX."""
+    sfx = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "scripts", "sfx.gd")).read()
+    return float(re.search(r'"%s": \[(-?[\d.]+)' % name, sfx).group(1))
+
+
+def opening(path):
+    """The first 150 ms as a small picture: 12 bands (200 Hz to 10 kHz) by
+    steps of 1024 samples, dB under the loudest spot, floor -40."""
+    x, sr = load(path)
+    n, bands = 1024, []
+    edge = [200.0 * 50.0 ** (i / 12.0) for i in range(13)]
+    win = [0.5 - 0.5 * math.cos(2 * math.pi * i / n) for i in range(n)]
+    for s in range(0, int(0.15 * sr) - n, n // 2):
+        f = fft([a * b for a, b in zip(x[s:s + n], win)])
+        p = [abs(v) ** 2 for v in f[:n // 2]]
+        for lo, hi in zip(edge, edge[1:]):
+            i = max(1, round(lo * n / sr))
+            bands.append(sum(p[i:max(i + 1, round(hi * n / sr))]))
+    top = max(bands)
+    return [max(-40.0, 10.0 * math.log10(v / top + 1e-9)) for v in bands]
+
+
+def main():
+    root = sys.argv[1] if len(sys.argv) > 1 else "assets/sfx"
+    fails = 0
+
+    def check(ok, text):
+        nonlocal fails
+        fails += not ok
+        print("%s %s" % ("ok  " if ok else "FAIL", text))
+
+    pairs = sorted(os.path.basename(p)[:-9] for p in glob.glob(os.path.join(root, "*_good.wav")))
+    check(bool(pairs), "%d good/bad pairs found" % len(pairs))
+    for name in CUES + [p + m for p in pairs for m in ("_good", "_bad")]:
+        takes = [p for p in [os.path.join(root, name + ".wav")] + sorted(glob.glob(os.path.join(root, name + "~*.wav"))) if os.path.exists(p)]
+        check(bool(takes), "%s exists" % name)
+        for path in takes:
+            x, sr = load(path)
+            d = loss(spectrum(x), sr)
+            check(d < MAX_LOSS, "%s loses %.1f dB to a 200 Hz high-pass" % (os.path.basename(path), d))
+    for name in pairs:
+        (g, sr), (b, sb) = (load(os.path.join(root, name + m + ".wav")) for m in ("_good", "_bad"))
+        for what, cg, cb in (("whole", centre(spectrum(g), sr), centre(spectrum(b), sb)),
+                             ("first second", centre(spectrum(g[:sr]), sr), centre(spectrum(b[:sb]), sb))):
+            check(cb <= cg * (1.0 - MIN_APART), "%s, %s: good %d Hz, bad %d Hz (%.0f%% lower)" % (name, what, cg, cb, 100.0 * (1.0 - cb / cg)))
+    for a, b in TOGETHER:
+        oa, ob = (opening(os.path.join(root, n + ".wav")) for n in (a, b))
+        d = math.sqrt(sum((u - v) ** 2 for u, v in zip(oa, ob)) / len(oa))
+        check(d >= MIN_OPEN, "%s and %s open %.1f dB apart" % (a, b, d))
+    for name in ARRIVE:
+        for near in sorted(glob.glob(os.path.join(root, name + ".wav")) + glob.glob(os.path.join(root, name + "~*.wav"))):
+            suf = os.path.basename(near)[len(name):]
+            far = os.path.join(root, name + "_far" + suf)
+            if not os.path.exists(far):
+                check(False, "%s has no far version" % os.path.basename(near))
+                continue
+            (a, sr), (b, _) = load(near), load(far)
+            mid = [(u + v) / 2.0 for u, v in zip(a, b)]   # how Sfx.through_hull fades half way
+            lv = [loudest(x, sr) + level(name) for x in (a, mid, b)]
+            check(min(lv) >= MIN_ABOARD, "%s aboard: near %.1f, half way %.1f, far %.1f dB" % ((os.path.basename(near),) + tuple(lv)))
+            r = centre(spectrum(b), sr) / centre(spectrum(a), sr)
+            check(r <= MAX_FAR_BRIGHT, "%s far is %.0f%% as bright as near" % (os.path.basename(near), 100 * r))
+    print("FAILS: %d" % fails)
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
