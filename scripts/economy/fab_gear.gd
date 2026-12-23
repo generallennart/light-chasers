@@ -19,6 +19,8 @@ const DENSE := "dense_shell"
 const PLATE_HP := 1.0
 ## Share of a dense shell's damage that a bare armour block takes.
 const DENSE_HOLE := 0.35
+const WARN := "DENSE SHELLS go through your ARMOUR: shields and Neutronium plates stop them"
+const WARN_GAP := 60.0
 
 
 static func register(st: Storage) -> void:
@@ -110,6 +112,18 @@ static func spend(s: Node, i: int) -> bool:
 		return false
 	_set_dense(s, i, n - 1)
 	return true
+
+
+## Host: a dense shell went through armour. Everybody aboard is told what it
+## was, once per fight, or a broken room behind whole armour looks like a fault.
+static func warn(s: Node, arena: Node) -> void:
+	if arena._time - float(s.get_meta("dense_warned", -INF)) < WARN_GAP:
+		return
+	s.set_meta("dense_warned", arena._time)
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		if s.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))]:
+			arena.notify_peer(peer, WARN)
 
 
 ## The words on a gun's tile: "3 DENSE", or "".

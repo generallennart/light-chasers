@@ -46,6 +46,8 @@ func _ready() -> void:
 			_rare_shots(a.trim_prefix("--rare-shots="))
 		if a.begins_with("--fab-shots="):
 			FabShots.run(econ(), a.trim_prefix("--fab-shots="))
+		if a.begins_with("--fab-fight="):
+			FabShots.fight(econ(), a.trim_prefix("--fab-fight="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
 

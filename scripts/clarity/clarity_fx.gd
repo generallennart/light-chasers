@@ -707,7 +707,7 @@ func _update_incoming() -> void:
 		var miss: float = (m.position + rv * t - mine.global_position).length()
 		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
 			continue
-		incoming.append([t, m.get_meta("weapon")])
+		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon")))])
 		shooters[m.get_meta("owner", 0)] = true
 		last_shooter = int(m.get_meta("owner", 0))
 		if not started:
@@ -732,5 +732,5 @@ func incoming_text() -> String:
 		counts[e[1]] = counts.get(e[1], 0) + 1
 	var parts := []
 	for w in counts:
-		parts.append("%d %s" % [counts[w], Clarity.part_name(str(w))])
+		parts.append("%d %s" % [counts[w], w])
 	return "INCOMING  %s   %.1f s" % ["  ".join(parts), incoming[0][0]]
