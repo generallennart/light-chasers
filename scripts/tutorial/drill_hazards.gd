@@ -745,5 +745,5 @@ func steps() -> Array:
 		{"id": "holes", "card": true, "title": "BLACK HOLES", "enter": _burn_report,
 			"text": "They pull you in."},
 		{"id": "end", "card": true, "title": "CHOOSE YOUR WAY",
-			"text": "Read the label, feel the effect, choose: **go round, go slow, or go shielded**."},
+			"text": "Read the label, feel the effect, choose: **go round, go slow, or go shielded**. Two sound alike: **RADIATION** drains shields, then hurts crew. **STAR GLARE**, near a hot star, never hurts crew."},
 	]

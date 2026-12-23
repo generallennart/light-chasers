@@ -104,10 +104,10 @@ const COURSES := [
 			"cards": [
 				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
 				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
-				["ION STORMS", "Lightning switches parts off: ION HIT. Get out and they come back.", "ion"],
-				["RADIATION", "Drains your shields, then hurts your crew. Cross it fast.", "radiation"],
+				["ION STORMS", "Lightning switches parts off: ION HIT. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
+				["RADIATION", "Drains shields, then hurts crew: cross it fast. STAR GLARE near a hot star drains shields, never hurts crew.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
-				["WHAT KILLS YOU", "Stars burn you; black holes pull you in, no way back. JET or PULSAR BEAM with an arrow: follow the arrow now.", "away"],
+				["WHAT KILLS YOU", "Stars burn you, black holes pull you in. JET, PULSAR BEAM: follow the arrow. FLARE: SHADE leads you behind a planet.", "away"],
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
 		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
