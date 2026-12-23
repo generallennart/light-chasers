@@ -2221,6 +2221,16 @@ func eva_steer(dir: Vector3) -> void:
 		e.want = dir.limit_length(1.0)
 
 
+## R held outside: mend the plate in reach (EvaMend). Said again and again
+## while the key is down; the host lets go when it falls silent.
+@rpc("any_peer", "unreliable")
+func eva_mend() -> void:
+	if multiplayer.is_server():
+		var e = evas.get(_sender())
+		if e != null:
+			e["mend_t"] = _time
+
+
 ## E outside near a hatch or a hole: back in (any ship: boarding by hand).
 @rpc("any_peer", "reliable")
 func eva_enter() -> void:
@@ -2327,6 +2337,9 @@ func _broadcast_evas(delta: float) -> void:
 	for peer in evas:
 		var fz = evas[peer].get("forcing")
 		view[peer] = [evas[peer].pos, evas[peer].team, evas[peer].air, -1.0 if fz == null else float(fz.t) / float(fz.need), int(evas[peer].get("sys", -1))]
+		var job: Dictionary = evas[peer].get("mend", {})
+		if not job.is_empty():
+			view[peer].append([job.ship, job.part, job.why == ""])
 	_eva_sync.rpc(view)
 
 
@@ -2361,7 +2374,9 @@ func _update_eva_nodes() -> void:
 		var force: float = float(v[3]) if v.size() > 3 else -1.0
 		var body: Node3D = a.get_node_or_null("Body")
 		if body:
-			RoomArt.crew_pose(body, "work" if force >= 0.0 else "idle", 0.0, Time.get_ticks_msec() / 1000.0)
+			var job: Array = v[5] if v.size() > 5 else []
+			RoomArt.crew_pose(body, "work" if force >= 0.0 or not job.is_empty() else "idle", 0.0, Time.get_ticks_msec() / 1000.0)
+			_mend_light(a, job)
 		var tag: Label3D = a.get_node_or_null("ForceTag")
 		if force >= 0.0:
 			if tag == null:
@@ -2380,6 +2395,52 @@ func _update_eva_nodes() -> void:
 			tag.text = "FORCING HATCH\n" + "#".repeat(filled) + "-".repeat(n - filled)
 		elif tag:
 			tag.queue_free()
+
+
+## Someone mending the hull: turned to the plate, a torch on it and a small
+## steady light that others see from about 150 m; now and then a few sparks.
+func _mend_light(a: Node3D, job: Array) -> void:
+	var glow: Node3D = a.get_node_or_null("MendLight")
+	var s: Node = ships.get(job[0]) if not job.is_empty() else null
+	if s == null or not is_instance_valid(s) or job[1] >= s.types.size():
+		if glow:
+			glow.queue_free()
+		return
+	var plate: Vector3 = s.global_transform * s.cell_pos(job[1])
+	var to := plate - a.global_position
+	if Vector2(to.x, to.z).length() > 0.3:
+		a.rotation.y = atan2(-to.x, -to.z)
+	if glow == null:
+		glow = MeshInstance3D.new()
+		glow.name = "MendLight"
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * 1.6
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		var g := GradientTexture2D.new()
+		g.fill = GradientTexture2D.FILL_RADIAL
+		g.fill_from = Vector2(0.5, 0.5)
+		g.fill_to = Vector2(1.0, 0.5)
+		g.gradient = Gradient.new()
+		g.gradient.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1.0, 0.85, 0.6, 0.35), Color(1, 0.8, 0.5, 0)])
+		g.gradient.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+		m.albedo_texture = g
+		q.material = m
+		glow.mesh = q
+		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var torch := OmniLight3D.new()
+		torch.omni_range = 7.0
+		torch.light_energy = 1.6
+		torch.light_color = Color(1.0, 0.93, 0.8)
+		glow.add_child(torch)
+		a.add_child(glow)
+	glow.position = a.global_basis.inverse() * (to.limit_length(1.1))
+	glow.visible = bool(job[2])
+	if glow.visible and Clarity.damage_fx and randf() < 0.12:
+		ArtFx.sparks(_fx_root, glow.global_position, 3, 3.0, 0.35, -to.normalized(), 60.0, 0.4)
 
 
 func eva_node(peer: int) -> Node3D:
@@ -4657,29 +4718,32 @@ func _take_beat(snd: String, s: Node, owner: bool) -> void:
 		Sfx.news_beat(snd)
 
 
-## Someone outside forcing a hatch (synced progress in _eva_view): a loop at
+## Someone outside mending the hull (a quieter loop) or forcing a hatch (synced progress in _eva_view): a loop at
 ## the hatch, only while the work goes on. The ship's crew hear it through the
 ## hull, the one forcing it hears it at their hands, others close by.
 func _hatch_force_sound() -> void:
 	for peer in _eva_view.keys() + _force_loops.keys():
 		var v: Array = _eva_view.get(peer, [])
-		var on: bool = v.size() > 3 and float(v[3]) >= 0.0 and in_view_system(int(v[4]) if v.size() > 4 else -1)
+		var mends: bool = v.size() > 5 and bool(v[5][2])
+		var snd := "repair_loop" if mends else "hatch_force_loop"
+		var on: bool = v.size() > 3 and (mends or float(v[3]) >= 0.0) and in_view_system(int(v[4]) if v.size() > 4 else -1)
 		var lp = _force_loops.get(peer)
-		if not on:
+		if not on or (lp != null and is_instance_valid(lp) and lp.get_meta("snd", snd) != snd):
 			if lp != null:
 				if is_instance_valid(lp):
 					lp.queue_free()
 				_force_loops.erase(peer)
 			continue
 		if lp == null or not is_instance_valid(lp):
-			lp = Sfx.loop("hatch_force_loop", _fx_root)
+			lp = Sfx.loop(snd, _fx_root)
 			if lp == null:
 				continue
+			lp.set_meta("snd", snd)
 			_force_loops[peer] = lp
 		lp.global_position = v[0]
-		var base: float = Sfx.MIX["hatch_force_loop"][0]
+		var base: float = Sfx.MIX[snd][0]
 		var s = ships.get(_aboard())
-		var aboard: bool = s != null and is_instance_valid(s) and s.team != int(v[1]) and s.global_position.distance_to(v[0]) < s.radius + 6.0
+		var aboard: bool = s != null and is_instance_valid(s) and (mends or s.team != int(v[1])) and s.global_position.distance_to(v[0]) < s.radius + 6.0
 		if aboard:
 			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_IN)
 			Sfx.set_hull(lp, base, _ear_in(s).distance_to(s.global_transform.affine_inverse() * v[0]))
@@ -5515,6 +5579,104 @@ func _crew_test_scrap(fails: Array, kill: Callable) -> void:
 		fails.append("scrap: a late joiner sees the pieces elsewhere")
 	ships[s.ship_id] = s
 	scraps.clear()
+
+
+## Mending from outside (EvaMend): plating three times as fast as inside,
+## machines not at all, not in a star's heat, holding on to a moving hull.
+func _crew_test_outside(fails: Array) -> void:
+	var mine: int = crew[1].team
+	var id: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": id, "team": mine, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, 1900, 5000), "yaw": 0.4})
+	var s: Node = ships[id]
+	# A plate on the rim and a spot beside it with no machine in reach, and a
+	# machine with a spot outside of it.
+	var plate := -1
+	var spot := Vector3.ZERO
+	var machine := -1
+	var by_machine := Vector3.ZERO
+	for i in s.types.size():
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK, Vector3.UP]:
+			var at: Vector3 = s.cell_pos(i) + d * (Vector3(s.sizes[i]).dot(d.abs()) * Unit.CELL * 0.5 + 1.5)
+			if range(s.types.size()).any(func(j): return EvaMend._off(s, j, at) < 1.0):
+				continue
+			if Interior.is_structure(s.types[i]) and plate < 0:
+				plate = i
+				spot = at
+			elif Defs.family(s.types[i]) == "thruster" and machine < 0:
+				machine = i
+				by_machine = at
+	crew[77] = {"team": mine, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "eva": true, "carry": 0, "item": {}}
+	var go := func(local: Vector3, secs: float) -> Dictionary:
+		evas[77] = {"pos": s.global_transform * local, "vel": Vector3.ZERO, "want": Vector3.RIGHT, "air": 90.0, "team": mine, "sys": -1, "from": 0}
+		for i in int(secs * 60.0):
+			evas[77]["mend_t"] = _time
+			Eva.step(self, 1.0 / 60.0)
+		return evas[77]
+	s.set_module_hp(plate, 1.0)
+	go.call(spot, 0.5)
+	var rate: float = (s.hp[plate] - 1.0) / 0.5
+	if absf(rate - Defs.REPAIR_RATE * 3.0) > 4.0:
+		fails.append("outside: a plate mends at %.0f a second, inside it is %.0f" % [rate, Defs.REPAIR_RATE])
+	# It holds on while the ship turns and flies, and does not work under boost.
+	s.set_module_hp(plate, 1.0)
+	var e: Dictionary = go.call(spot, 0.1)
+	for i in 30:
+		s.global_transform = Transform3D(s.global_basis * Basis(Vector3.UP, 0.05), s.global_position + Vector3(1, 0, 0))
+		s.boosting = i >= 15
+		if i == 15:
+			rate = s.hp[plate]
+		e["mend_t"] = _time
+		Eva.step(self, 1.0 / 60.0)
+	s.boosting = false
+	if (s.global_transform.affine_inverse() * (e.pos as Vector3)).distance_to(spot) > 0.1:
+		fails.append("outside: thrown off a turning ship while working")
+	if s.hp[plate] > rate + 0.01 or e.get("mend", {}).get("why", "") != "moving":
+		fails.append("outside: mends while the ship boosts")
+	_time += 1.0
+	e["want"] = Vector3.UP
+	for i in 30:
+		Eva.step(self, 1.0 / 60.0)
+	if e.has("mend") or (s.global_transform.affine_inverse() * (e.pos as Vector3)).distance_to(spot) < 0.2:
+		fails.append("outside: cannot let go of the hull")
+	# Machines are an inside job, an enemy's hull is nobody's to mend.
+	s.set_module_hp(plate, s.max_hp[plate])
+	s.set_module_hp(machine, 1.0)
+	e = go.call(by_machine, 0.5)
+	var job := EvaMend.find(self, e.pos, mine, -1)
+	if s.hp[machine] != 1.0 or job.get("why", "") != "inside" or not EvaMend.line(job, false).begins_with("INSIDE JOB"):
+		fails.append("outside: a thruster was mended from outside (%s)" % [job])
+	s.set_module_hp(machine, s.max_hp[machine])
+	s.set_module_hp(plate, 1.0)
+	s.team = 1 - mine
+	go.call(spot, 0.3)
+	if s.hp[plate] != 1.0:
+		fails.append("outside: an enemy's plate was mended")
+	s.team = mine
+	# A star burns whoever has no shield arc before it.
+	var at: Vector3 = s.global_transform * spot
+	var sun: Vector3 = at + s.global_basis * (spot - s.cell_pos(plate)).normalized() * 9000.0
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = 0.0
+	if not EvaMend.burns(s, at, [sun, true]) or EvaMend.burns(s, at, []):
+		fails.append("outside: the heat of a star is not felt")
+	var held := false
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = 500.0
+	for i in s.types.size():
+		var top: Vector3 = s.global_transform * (s.cell_pos(i) + Vector3(0, Unit.CELL, 0))
+		for far: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+			var from: Vector3 = top + s.global_basis * far * 9000.0
+			if not EvaMend.burns(s, top, [from, true]):
+				held = true
+				if not EvaMend.burns(s, top, [from, false]):
+					fails.append("outside: a shield holds what no shield can")
+	if not held:
+		fails.append("outside: no shield arc gives shade anywhere")
+	evas.erase(77)
+	crew.erase(77)
+	ships.erase(id)
+	s.queue_free()
 
 
 ## Wrecks (Hulk, capture route A step 1): which deaths leave one, the reactor's
@@ -7551,6 +7713,7 @@ func _run_crew_test() -> void:
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	_crew_test_capture(fails)
+	_crew_test_outside(fails)
 	_crew_test_wrecks(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")

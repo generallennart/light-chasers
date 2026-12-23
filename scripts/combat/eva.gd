@@ -148,6 +148,13 @@ static func step(arena: Node, delta: float) -> void:
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 					arena.eva_dies(peer, "outside_hit")
 				continue
+		if EvaMend.step(arena, e, delta):
+			e.air = maxf(0.0, float(e.air) - delta)
+			if e.air > 0.0:   # (choking lets go: the usual end below)
+				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
+					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
+					arena.eva_dies(peer, "outside_hit")
+				continue
 		# Near a ship you move in ITS frame (QA r5: a ship turning or under
 		# autopilot left you behind at once): you keep your place beside the
 		# hull as it flies and turns, and the suit moves you relative to it.

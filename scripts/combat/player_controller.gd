@@ -61,6 +61,10 @@ var eva_air := 0.0
 var eva_frame := -10
 var eva_home = null
 var eva_home_word := "YOUR HATCH"
+var eva_mending := false        # R held outside
+var eva_working := false        # ... and the host says you are at a plate
+var eva_job: Dictionary = {}    # EvaMend.find: the part in reach (markers.gd outlines it)
+var _eva_mend_t := 0.0
 var eva_home_d := 0.0
 var _notice_block := Rect2()
 var _freed_once := false
@@ -1753,6 +1757,14 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	if _eva_steer_t <= 0.0:
 		_eva_steer_t = 0.05
 		_call("eva_steer", [want.limit_length(1.0)])
+	eva_mending = key_down(Keybinds.key("fix"))
+	if eva_mending:
+		_eva_mend_t -= delta
+		if _eva_mend_t <= 0.0:
+			_eva_mend_t = 0.1
+			_call("eva_mend")
+	else:
+		_eva_mend_t = 0.0
 	# Hold E by a wreck: one armful per second.
 	if key_down(Keybinds.key("use")) and _eva_entry().is_empty():
 		_eva_scrap_t += delta
@@ -1782,6 +1794,15 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
 	else:
 		lines.append("WASD fly   %s / %s up, down   fly to a hatch or a wreck" % [Keybinds.label("ladder_up").to_upper(), Keybinds.label("ladder_down").to_upper()])
+	# A hurt hull in reach (EvaMend): what R does, or why not.
+	var doing: Array = ev[5] if ev.size() > 5 else []
+	eva_job = EvaMend.find(arena, at, int(me.get("team", -1)), arena.my_outside_system(), doing if not doing.is_empty() else [0, -1])
+	eva_working = not doing.is_empty()
+	if eva_working and not doing[2] and not eva_job.is_empty():
+		eva_job.why = "moving"   # the host knows about boosting
+	var mend := EvaMend.line(eva_job, eva_working)
+	if mend != "":
+		lines.append(Keybinds.fmt(mend))
 	# The way home: your nearest own hatch, distance and which way.
 	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, arena.my_outside_system()).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
 	# For markers.gd: the suit-air bar and the mark on your way home.
