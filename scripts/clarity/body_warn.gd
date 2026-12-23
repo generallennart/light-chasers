@@ -367,7 +367,7 @@ func _fog() -> void:
 static func rad_belt_line(ship: Node) -> String:
 	if ship.shield_max <= 0.0 or ship.shield_hp <= 0.0:
 		return PhenomenaArt.RAD_BELT_LINE.replace("drains shields, then hurts crew", "no shields, it hurts your crew")
-	return PhenomenaArt.RAD_BELT_LINE.replace("drains shields", "drains shields (%d%% left)" % ceili(100.0 * ship.shield_hp / ship.shield_max))
+	return PhenomenaArt.RAD_BELT_LINE.replace("drains shields", "drains shields (%d %% left)" % ceili(100.0 * ship.shield_hp / ship.shield_max))
 
 
 ## From this share of the plane's limit the plate shows the height against it.

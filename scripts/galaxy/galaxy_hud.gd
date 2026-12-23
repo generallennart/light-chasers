@@ -927,7 +927,7 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 			if l > best_left * 1.5:
 				best_left = l
 				best = other.id
-		var line := "Home fields %d%% left" % roundi(sum_left / sum_total * 100.0)
+		var line := "Home fields %d %% left" % roundi(sum_left / sum_total * 100.0)
 		if best >= 0:
 			line += "   richer field: %s" % galaxy.system(best).name
 		else:
