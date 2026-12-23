@@ -5552,10 +5552,12 @@ func _run_crew_test() -> void:
 		fails.append("store plate: Scrip by name on Tab, inside the plate")
 	# The money row: the parts add up, names while they fit, never past the plate.
 	var f23: Font = ThemeDB.fallback_font
-	for c23 in [[110.0, ["Mara"], "+145 a minute:  +110 team, +35 Mara home"], [110.0, ["Mara", "Kim"], "+180 a minute:  +110 team, +70 Mara and Kim home"],
+	for c23 in [[110.0, ["Mara"], "+145 a minute:  +110 team, +35 Mara at home"], [110.0, ["Mara", "Kim"], "+180 a minute:  +110 team, +70 Mara and Kim at home"],
 			[110.0, ["A", "B", "C"], "+215 a minute:  +110 team, +105 for 3 at home"], [110.0, [], "+110 a minute"], [0.0, ["Mara"], "+0 a minute:  your base has no working dock"]]:
 		if eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0] != c23[2]:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
+	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
+		fails.append("store plate: the start money line runs past the plate")
 	for n23 in [["Bartholomew W"], ["Bartholomew", "Maximilianna"], ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]]:
 		var at23: float = 12.0 + 18.0 + f23.get_string_size("999999 Scrip", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14.0
 		for r23 in [110.0, 0.0]:

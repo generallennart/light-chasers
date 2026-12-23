@@ -583,6 +583,10 @@ func _draw() -> void:
 	if not mine_e.is_empty():
 		rows = 3
 	var docked = econ().arena.ships.get(sid)
+	if docked != null and econ().is_base(docked):   # inside your base: its cargo IS the team store
+		docked = null
+		mine_e = []
+		rows = 2
 	var is_docked: bool = docked != null and econ().docked_base(docked) != null
 	# A gun ship's rounds take a row of their own: the cargo boxes hang into
 	# the right end of it.
@@ -602,14 +606,19 @@ func _draw() -> void:
 	var map_open: bool = gh != null and gh.get("map_mode") != null and int(gh.map_mode) != 0
 	# G 2026-12-09: store, cargo and fuel show on Tab, unobtrusive (and in
 	# the places where they matter: at a yard, the shipyard panel, the map).
-	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed
+	# Money by itself (home_market.gd) shows to whoever stands at home, too.
+	var income: Array = snap.get("home", {}).get(team, [])
+	var my_id := multiplayer.get_unique_id()
+	var at_home: bool = not income.is_empty() and my_id in income[1]
+	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed or at_home
 	if not full:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
-	# Money by itself (home_market.gd): Scrip gets a row of its own.
-	var income: Array = snap.get("home", {}).get(team, [])
 	if not income.is_empty():
+		rows += 1   # Scrip gets a row of its own
+	var owed := int(snap.get("owed", {}).get(team, 0.0))
+	if owed > 0:
 		rows += 1
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
@@ -620,7 +629,7 @@ func _draw() -> void:
 	if not income.is_empty():
 		y += 19
 		_scrip_icon(Vector2(x + 6, y - 5), 12)
-		var names: Array = (income[1] as Array).map(func(p): return str(Net.players.get(p, "Pilot %d" % p)))
+		var names: Array = (income[1] as Array).map(func(p): return "you" if p == my_id else str(Net.players.get(p, "Pilot %d" % p)))
 		var xm := x + 18.0 + _text(Vector2(x + 18, y), scrip_text(scrip, true), TEXT, 14) + 14.0
 		var iw := income_words(float(income[0]), names, HomeMarket.HOME_PER_MIN, x - 12 + STORE_W - 10.0 - xm, _font)
 		_text(Vector2(xm, y), iw[0], WARN if iw[1] else DIM, 13)
@@ -629,6 +638,9 @@ func _draw() -> void:
 		_text(Vector2(x + 352, y), scrip_text(scrip, Clarity.informed), TEXT, 14)
 	else:
 		_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
+	if owed > 0:
+		y += 19
+		_text(Vector2(x, y), owed_words(owed), WARN, 13)
 	# My ship's cargo, magazines and miners.
 	if not mine_e.is_empty():
 		var e: Array = mine_e
@@ -687,8 +699,13 @@ const PRINT_SIZE := 15
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
+## Start money the full store could not take yet.
+static func owed_words(n: int) -> String:
+	return "+%d start money waits for room: spend some, or add storage" % n
+
+
 ## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara
-## home", warning?]. Names while they fit in w px, else how many are home.
+## at home", warning?]. Names while they fit in w px, else how many are home.
 static func income_words(team_rate: float, home: Array, each: float, w: float, font: Font) -> Array:
 	if team_rate <= 0.0:
 		return ["+0 a minute:  your base has no working dock", true]
@@ -697,7 +714,7 @@ static func income_words(team_rate: float, home: Array, each: float, w: float, f
 	if home.is_empty():
 		return [t, false]
 	t += ":  +%d team, +%d " % [int(team_rate), extra]
-	var who := "%s home" % " and ".join(home)
+	var who := "%s at home" % " and ".join(home)
 	if home.size() > 2 or font.get_string_size(t + who, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > w:
 		who = "for %d at home" % home.size()
 	return [t + who, false]
