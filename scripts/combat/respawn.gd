@@ -323,6 +323,7 @@ static func wake(arena: Node, peer: int, s: Node) -> void:
 	var at := wake_spot(s, i, _people(arena, s))
 	c.dead = 0.0
 	c.hp = Defs.CREW_HP
+	c["woke"] = arena._time
 	_clear(c)
 	arena._put_on_foot(peer, s.ship_id, at)
 	arena.log_event("respawned", {"peer": peer, "ship": s.display_name(), "part": s.types[i] if i >= 0 else "none"})
@@ -489,6 +490,17 @@ static func plate(arena: Node, peer: int) -> Array:
 	else:
 		out.append("R  pick another place" + ("  (you lose your place)" if st == "queue" else ""))
 	return out
+
+
+## What a dead owner reads while boarders take their ship: whether someone
+## wakes aboard in time, since any owner waking there stops the take.
+static func take_race(arena: Node, s: Node, take_left: float) -> String:
+	var st := station_state(arena, s)
+	if st.why != "":
+		return "Nobody can wake aboard: the %s is %s" % [station_word(s), {"broken": "broken", "unpowered": "without energy"}.get(st.why, "out")]
+	if st.left < 0.0:
+		return "Nobody is waking aboard to stop it"
+	return "Next to wake in the %s in %d s: %s" % [station_word(s), _secs(st.left), "that stops it" if st.left < take_left else "too late to stop it"]
 
 
 ## One picker row: [ship name, what it means for you, can be picked]. A row

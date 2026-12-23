@@ -1959,6 +1959,21 @@ func _fire_pistol() -> void:
 		_call("shoot_crew", [best])
 
 
+## What breaking part i does beyond the damage, for a boarder ("" = nothing
+## special): the last medbay ends respawns aboard, the last cockpit the ship.
+static func sabotage_why(s: Node, i: int) -> String:
+	if s.hp[i] <= 0.0:
+		return ""
+	if s.types[i] in Defs.BRAINS and s.count_brains() == 1:
+		return "destroys the ship"
+	if Defs.family(s.types[i]) in Respawn.STATIONS:
+		for k in s.types.size():
+			if k != i and s.hp[k] > 0.0 and not s.ghost[k] and Defs.family(s.types[k]) in Respawn.STATIONS:
+				return ""   # another one still takes people in
+		return "no respawn aboard"
+	return ""
+
+
 func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
 	var friendly: bool = ship.team == me.team
@@ -2048,7 +2063,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# One value, said once (QA r11: 2% over the head, 1% here): while
 			# the key is held the bar over your head carries the number.
 			var pct := "" if key_down(Keybinds.key("fix")) else " (%d%%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
-			lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
+			var why := sabotage_why(ship, target) if not friendly else ""
+			if why != "":
+				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
+			else: lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  Hold {peek_deck}/{peek_up} deck below/above  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
@@ -2073,9 +2091,14 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append("{door}: %s this door (closed doors stop boarders, fire and air)" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))
 	else:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
-		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
+		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
+		var fix_line := func(l): return str(l).begins_with("Hold {fix}: sabotage") or str(l).begins_with("Hold {fix}: break the")
+		if taking:
+			# One thing to do while you take the ship: stay (capture_hud says it).
+			lines = lines.filter(func(l): return not fix_line.call(l))
+		elif not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
 			# R breaks the door first (arena.work order), so it is the only R line.
-			lines = lines.filter(func(l): return not str(l).begins_with("Hold {fix}: sabotage"))
+			lines = lines.filter(func(l): return not fix_line.call(l))
 			lines.append("Hold {fix}: BREAK THIS DOOR")
 		var est: String = arena.nearest_free_seat(ship, _walk_pos)
 		if est == "helm" and ship.team != Finds.TEAM:
@@ -2094,8 +2117,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# newcomer must manage the whole chain).
 			lines.append("ABANDONED SHIP: nobody owns it. {man} in its cockpit to claim it for your team")
 			lines.append("Then fly it home and finish the see-through (unbuilt) parts at your Outpost's dock")
-		else:
-			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click). There is no way back.")
+		elif not taking:
+			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))
 	if brief:
@@ -2438,9 +2461,11 @@ func _update_dead_view(me: Dictionary) -> void:
 	# say so, and say you go back to it (QA r5).
 	# "home" is your fleet slot: your ship is the live one in that slot.
 	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
+	# Taken by boarders while you waited: say that, not "your other ship flies on".
+	var taken: Node = home if home != null and home.alive and home.team != me.get("team", -1) else null
 	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
 		home = null
-	for id in arena.ships if home == null else {}:
+	for id in arena.ships if home == null and taken == null else {}:
 		var hs = arena.ships[id]
 		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
 				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
@@ -2455,6 +2480,8 @@ func _update_dead_view(me: Dictionary) -> void:
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
 		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
+	if taken != null and record != "left":
+		head += "  ·  your " + taken.display_name() + " was taken by " + Clarity.TEAM_NAMES[int(taken.team) % 4]
 	var lines := respawn_lines(me, wait)
 	_hud.text = head + "\n" + "\n".join(lines) + ("\n" + label if label != "" else "")
 	# A big panel (shipyard) over the screen: the header moves below it.

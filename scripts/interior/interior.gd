@@ -2464,7 +2464,7 @@ func _tag_clear(tag: Label3D, who: String) -> bool:
 	var sp := cam.unproject_position(tag.global_position)
 	var w := 14.0 * who.length() + 10.0
 	var r := Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0))
-	return not (Clarity.under_hud(r) or Clarity.under_marks(r))
+	return not (Clarity.under_hud(r) or Clarity.under_marks(r) or Clarity.card_windows.any(func(c): return c.intersects(r)))
 
 
 ## Where the local player stands on this ship (interior units), or null.
