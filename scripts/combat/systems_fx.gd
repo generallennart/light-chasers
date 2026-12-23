@@ -39,8 +39,7 @@ func _ready() -> void:
 	add_child(_hook_claw)
 	if _arena and _arena.has_signal("hook_freed"):
 		_arena.hook_freed.connect(_on_hook_freed)
-	_tether = ShipSystems._beam_mesh(Color("80deea"), 0.18)
-	_tether.top_level = true
+	_tether = CutBeams.tether(Clarity.glow(ship.team))
 	_tether.visible = false
 	add_child(_tether)
 	_ring = MeshInstance3D.new()
@@ -146,15 +145,16 @@ func _process(_delta: float) -> void:
 		_tether.layers = lay
 		_hook_line.layers = lay
 		_hook_claw.layers = lay
-	# Tractor: a pale cyan tether, pulsing toward the side it pulls.
+	# Tractor: a thin line of arrowheads that move the way it pulls or pushes,
+	# always dimmer and narrower than a beam that cuts.
 	var end = ShipSystems.tractor_end_pos(ship, _arena) if alive and ship.tractor_on != "" else null
-	if end != null and ship.tractor_mod >= 0:
+	_tether.visible = end != null and ship.tractor_mod >= 0
+	if _tether.visible:
 		var from: Vector3 = ship.global_transform * ship.cell_pos(ship.tractor_mod)
-		ShipSystems.place_beam(_tether, from, end)
-		var k := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 120.0)
-		_tether.material_override.emission_energy_multiplier = 1.5 + 2.0 * k
-	else:
-		_tether.visible = false
+		CutBeams.aim(_tether, from, end)
+		var cam := Clarity.shot_cam if Clarity.shot_cam else get_viewport().get_camera_3d()
+		_tether.material_override.set_shader_parameter("cell", CutBeams.tether_cell(cam, from, end))
+		_tether.material_override.set_shader_parameter("push", 1.0 if ship.tractor_push else 0.0)
 	# Hook: the cable glows brighter while taut (holding), dim while slack.
 	var he: Array = ShipSystems.hook_ends(ship, _arena) if alive and ship.hook_on != "" else []
 	if not he.is_empty():

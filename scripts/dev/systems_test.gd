@@ -67,6 +67,24 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 	return [s1, s2]
 
 
+## A crew member of ship s stands at local and holds R: the whole way a key
+## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
+func _hold_r(s: Node, local: Vector3, secs: float, enemy := -1) -> void:   # enemy: a boarder at this part
+	var id: int = arena.multiplayer.get_unique_id()
+	var was_crew = arena.crew.get(id)
+	var was_at = arena.avatar_pos.get(id)
+	arena.crew[id] = {"walk": s.ship_id, "team": s.team if enemy < 0 else s.team + 1, "ship": 0, "seat": "", "hp": Defs.CREW_HP}
+	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
+	for k in ceili(secs * 60.0):
+		arena.work(s.ship_id, Interior.work_target(s, local, true) if enemy < 0 else enemy, 1.0 / 60.0)
+	arena.crew.erase(id)
+	arena.avatar_pos.erase(id)
+	if was_crew != null:
+		arena.crew[id] = was_crew
+	if was_at != null:
+		arena.avatar_pos[id] = was_at
+
+
 func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
@@ -253,6 +271,82 @@ func _run() -> void:
 	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
 	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
 	arena.crew.erase(88)
+	# A boarder at a charge: 2 s of R, no bang, and the blast that was coming is off
+	# until the pilot lets K go (vision 23 Dec, QA round 20).
+	var ch: Array = range(a.types.size()).filter(func(q): return a.types[q] == "charge" and a.hp[q] > 0.0)
+	var one: float = a.hp[ch[0]]
+	var hull0 := 0.0
+	for v in a.hp:
+		hull0 += v
+	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
+	for k in 19:
+		ShipSystems.defuse(a, ch[0], 0.1, arena)
+	_check(a.hp[ch[0]] > 0.0, "a charge is not defused before 2 s")
+	ShipSystems.defuse(a, ch[0], 0.11, arena)
+	var hull1 := 0.0
+	for v in a.hp:
+		hull1 += v
+	_check(a.hp[ch[0]] <= 0.0 and hull0 - hull1 < one + 1.0 and a.charge_hold == 0.0 and a.charges_off == 1, "defused without a bang, blast called off (%.0f lost)" % (hull0 - hull1))
+	a.inputs["helm"] = {"arming": 5.0, "detonate": a._det_seen + 1}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] > 0.0 and a.charge_hold == 0.0, "K still held: nothing blows")
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
+	# Beside a shut door R still defuses: the door can wait, the charge cannot.
+	var tried := false
+	for q: int in ch.slice(1):
+		var by: Vector3 = Interior.open_spot(a, Interior.nearest_walkable(a, a.cells[q]), Interior.tile_center(a.cells[q]))
+		var dr: Array = Interior.nearest_door(a, by, 1.6)
+		if dr.is_empty() or not Interior.in_reach(a, by, q):
+			continue
+		var were: Dictionary = a.doors.duplicate()
+		a.doors[dr[0]] = Interior.DOOR_CLOSED
+		var full: float = a.hp[q]
+		await _hold_r(a, by, 2.2, q)
+		_check(a.hp[q] <= 0.0, "a boarder at a charge beside a shut door defuses it, not the door")
+		a.hp[q] = full
+		a.doors = were
+		tried = true
+		break
+	_check(tried, "a charge with a door beside it was tried")
+	a.inputs.clear()
+	# The Halberd: never charged at the start; the trigger winds up for 3 s and
+	# the ship it points at can read that; the cut goes where it points then.
+	pr = await _pair("Halberdier", "Ranger", 200.0)
+	a = pr[0]
+	b = pr[1]
+	var hg: int = a.types.find("halberd")
+	_check(a.cooldown[hg] > 5.0, "a Halberd starts a fight empty (%.1f s to go)" % a.cooldown[hg])
+	var aim: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hg)).normalized()
+	a.look_at(b.global_position)
+	for g in ["gun1", "gun2", "gun3", "gun4"]:
+		a.set("aim_" + g, aim)
+	a.target_id = b.ship_id
+	a.cooldown[hg] = 0.0
+	a._wind_t = {hg: Defs.HALBERD_WIND}
+	var hp_b := 0.0
+	for v in b.hp:
+		hp_b += v
+	ShipSystems._step_wind(a, 1.0, arena)
+	var hp_after := 0.0
+	for v in b.hp:
+		hp_after += v
+	_check(a.wind.size() == 6 and is_equal_approx(a.wind[0], 2.0) and int(a.wind[4]) == b.ship_id and hp_after == hp_b, "it winds up for all to see before it cuts: %s" % str(a.wind))
+	ShipSystems._step_wind(a, 1.9, arena)
+	ShipSystems._step_wind(a, 0.2, arena)
+	hp_after = 0.0
+	for v in b.hp:
+		hp_after += v
+	_check(a.wind.is_empty() and hp_after < hp_b - 50.0 and a.cooldown[hg] > 6.0, "3 s after the trigger it cuts (%.0f damage)" % (hp_b - hp_after))
+	a._wind_t = {hg: 1.0}
+	a.hp[hg] = 0.0
+	ShipSystems._step_wind(a, 0.1, arena)
+	_check(a._wind_t.is_empty() and a.wind.is_empty(), "shoot the gun and the cut never comes")
 	# Guns that break nothing: leave alone, stay beside a friend.
 	pr = await _pair("Sparrow", "Ranger")
 	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
@@ -343,6 +437,13 @@ func _run() -> void:
 	for k in 20:
 		ShipSystems._step_array(a, 0.5, arena)
 	_check(not a.array_locked, "a bot crew cools an overheated array")
+	# QA round 20: the bar over your head says what R does at a hot array.
+	a.array_heat = 78.0
+	var muzzle_at: int = _find(a, "aperture")
+	var spot: Vector3 = Interior.tile_center(Interior.nearest_walkable(a, a.cells[muzzle_at])) if muzzle_at >= 0 else Vector3.ZERO
+	_check(muzzle_at >= 0 and str(ShipSystems.work_now(a, spot)) == str(["COOLING THE BEAM ARRAY", 0.22]), "cooling the array is called cooling: %s" % str(ShipSystems.work_now(a, spot)))
+	a.array_heat = 0.0
+	_check(ShipSystems.work_now(a, spot).is_empty(), "a cold array is no job")
 	a.array_on = true
 	a.array_heat = Defs.ARRAY_HOT + 10.0
 	a._hurt(em, 999.0, arena)
@@ -362,6 +463,7 @@ func _run() -> void:
 	a.aim_gun1 = (b.global_position - a.global_position).normalized()
 	_check(ShipSystems.fire_special(a, g, a.aim_gun1, arena) and a.tractor_on == "ship:%d" % b.ship_id, "tractor grabs the ship it aims at")
 	await _frames(60 * 4)
+	_check(not a.tractor_push, "a pulling tractor says it pulls")
 	var d1: float = a.global_position.distance_to(b.global_position)
 	_check(d1 < d0 - 10.0, "tractor pulls: %.0f m -> %.0f m" % [d0, d1])
 	# Push.
@@ -370,6 +472,11 @@ func _run() -> void:
 	await _frames(60 * 3)
 	var d2: float = a.global_position.distance_to(b.global_position)
 	_check(d2 > d1 + 5.0, "tractor pushes with Q: %.0f m -> %.0f m" % [d1, d2])
+	# Its arrowheads run the other way then, on every screen and not only the pilot's.
+	var told := false
+	for sync in a.find_children("*", "MultiplayerSynchronizer", true, false):
+		told = told or (sync as MultiplayerSynchronizer).replication_config.has_property(NodePath(".:tractor_push"))
+	_check(a.tractor_push and told, "a pushing tractor says so to everybody")
 
 	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
 	pr = await _pair("HookTest", "Ranger", 90.0)
@@ -480,9 +587,14 @@ func _run() -> void:
 	_check(cl.size() == 3, "probe II reaches 3 parts (%d)" % cl.size())
 	var tile: Vector3i = b.hacks[sh][0]
 	var local := Interior.tile_center(tile)
-	for k in int(Defs.HACK_TIME * 60) + 5:
-		ShipSystems.crew_work(b, local, 1.0 / 60.0)
-	_check(not b.hacks.has(sh), "crew holding R tear the probe off")
+	_hold_r(b, local, Defs.HACK_TIME + 0.1)
+	_check(not b.hacks.has(sh), "crew holding R tear the probe off, with nothing damaged beside them")
+	pr = await _pair("Prism", "Ranger")
+	a = pr[0]
+	a.array_heat = 100.0
+	a.array_locked = true
+	_hold_r(a, Interior.tile_center(Interior.nearest_walkable(a, a.cells[_find(a, "aperture")])), 100.0 / Defs.ARRAY_VENT_RATE + 0.1)
+	_check(not a.array_locked and a.array_heat <= 0.0, "crew holding R cool a locked beam array on an undamaged ship")
 
 	# --- Bomb ward stops one bomb, then recharges; repair drones fix.
 	pr = await _pair("Firestarter", "WardTest")

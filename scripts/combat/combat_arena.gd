@@ -1166,6 +1166,8 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
+			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
+				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -2085,11 +2087,17 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	var ours := Hulk.ours(s, c.team)
 	if ours and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
+	# A live charge at hand comes before the door beside it: a boarder has 5 s.
+	if s.team != c.team and module >= 0 and module < s.cells.size() and s.types[module] == "charge" and s.hp[module] > 0.0 and Interior.in_reach(s, local, module):
+		ShipSystems.defuse(s, module, delta, self)
+		return
 	if _work_door(c, s, local, delta):
 		return
-	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
-		return
+	# A probe or a hot array needs no damaged part beside you: `module` is only
+	# the part to mend, -1 on a whole ship (QA r20: neither job could be done).
 	if ours and ShipSystems.crew_work(s, local, delta):
+		return
+	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
 	if ours:
 		s.heal_module(module, Defs.REPAIR_RATE * delta * Hulk.mend_rate(s, c.team), c.team)
@@ -6044,6 +6052,20 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	words.append(says.call(off, 0))
 	if words != ["BREAKING A DOOR", "SABOTAGING", "REPAIRING"]:
 		fails.append("lock: the chips say %s" % [words])
+	# The bar over a defused charge fills (it was put back to nothing every frame).
+	var was_type: String = s.types[0]
+	s.types[0] = "charge"
+	s.team = 1 - mine
+	controller._walk_pos = off
+	controller.bot_keys[Keybinds.key("fix")] = true
+	var bar := {}
+	for _i in 30:
+		bar = controller._crew_action(s, 0, Defs.DEFUSE_TIME / 60.0)
+	controller.bot_keys.erase(Keybinds.key("fix"))
+	s.types[0] = was_type
+	s.team = mine
+	if bar.get("label", "") != "DEFUSING THE CHARGE" or absf(float(bar.frac) - 0.5) > 0.05:
+		fails.append("the defusing bar reads %s after half its time" % [bar])
 	# Nobody mends it or locks it anew while he is at it.
 	work(s.ship_id, -1, 0.1)
 	if float(_door_hurt.get([s.ship_id, k], 0.0)) < 0.49:
