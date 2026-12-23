@@ -3,8 +3,8 @@ class_name Outpost
 ## ship without thrusters, built from the same parts with the same inside,
 ## so it can be shot, boarded, sabotaged and repaired like any ship.
 ##
-## Home advantage is modest on purpose (G): it shoots a bit (2 lasers, 2
-## point defence, shields) and mainly REPAIRS friendly ships within 1 km.
+## Home advantage is modest on purpose (G): it shoots a bit (2 side lasers, 2
+## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS friendly ships within 1 km.
 ## Economy parts (cargo, refinery, dock, yard) come from the economy branch;
 ## where a part type does not exist yet it is built as hull, so the shape and
 ## the inside stay the same either way.
@@ -24,19 +24,26 @@ const VAULT_ARMOR := true
 const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min of siege (was ~6 at 1.0); 2 Darts hold
 
 ## Multiplier on everything else (vault, reactor, command rooms, guns, shield
-## generators): lobby "outpost_systems". Vision 23 Dec: one Vanguard needs
-## 3-4 min to an undefended vault and leaves clearly hurt (--vault-human).
-const SYSTEMS_HP := 5.0
+## generators): lobby "outpost_systems". An undefended vault takes one stocked
+## Vanguard, or three Rangers, a few minutes, and one Ranger can't break it
+## (vision 23 Dec). A frigate carries about 3 min of rounds, so above ~3 it
+## runs dry first. Guard: tools/outpost_guard.sh.
+const SYSTEMS_HP := 2.8
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser_m", "C": "cannon", "D": "pd", "B": "clone", "M": "medbay",
+	"L": "laser_m", "C": "laser_m", "D": "pd", "B": "clone", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
-## The two big guns on the roof: seat and side ("Cf", "Cb").
-const GUN_SIDES := {"f": ["gun1", "front"], "b": ["gun2", "back"]}
+## The two roof guns: seat and side ("Cf", "Cb"). Their own seats, because the
+## staff keep them for big ships (holds_fire).
+const GUN_SIDES := {"f": ["gun3", "front"], "b": ["gun4", "back"]}
+## Roof guns open up on frigates and bigger only (vision 23 Dec: a frigate
+## leaves a raid clearly hurt, a lone corvette can stay for minutes; both
+## have the same 200 shield, so equal fire cannot do both).
+const ROOF_TARGET := ["Frigate", "Juggernaut", "Behemoth"]
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -82,10 +89,6 @@ static func design() -> Dictionary:
 				var part: String = CODES.get(code[0], "")
 				if part == "":
 					continue
-				if code[0] in "LC":   # bench: --outpost-guns=laser,cannon_m
-					for a in OS.get_cmdline_user_args():
-						if a.begins_with("--outpost-guns="):
-							part = a.trim_prefix("--outpost-guns=").split(",")[0 if code[0] == "L" else 1]
 				# Lobby "outpost_vault_armor" off: inner armour (around the
 				# vault and command) is plain hull. Outer skin stays armour.
 				if part == "armor" and not bool(Net.settings.get("outpost_vault_armor", VAULT_ARMOR)) \
@@ -137,6 +140,16 @@ static func _zone_cargo(cells: Array) -> void:
 				if at.has(c + d) and not done.has(c + d):
 					done[c + d] = true
 					todo.append(c + d)
+
+
+## What bot staff aim at on a raider.
+const STAFF_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
+
+
+## Bot staff: does this seat hold its fire at that ship?
+static func holds_fire(base: Node, seat: String, target: Node) -> bool:
+	return seat in ["gun3", "gun4"] and base.design.get("base", false) \
+		and not str(target.design.get("class", "")) in ROOF_TARGET
 
 
 static func is_base(ship: Node) -> bool:

@@ -116,7 +116,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# a gun or thruster first.
 	if seat == "helm" and not arena._has_human(ship.ship_id):
 		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
-			ship.target_module = _pick_tile(target)
+			# Base staff shoot to disable: they strip guns, engines and
+			# shields, so a raider leaves hurt instead of dying to one hit
+			# on its bridge (vision 23 Dec).
+			ship.target_module = _pick_tile(target, Outpost.STAFF_AIM) if ship.design.get("base", false) else _pick_tile(target)
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	# A chaser declares thrusters (or the jump drive) on a fleeing target.
@@ -227,7 +230,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
+	return {"aim": aim, "volley": _volley(ship, seat, not Outpost.holds_fire(ship, seat, target) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns
