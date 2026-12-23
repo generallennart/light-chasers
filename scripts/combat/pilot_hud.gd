@@ -59,6 +59,10 @@ func _draw() -> void:
 	if ship == null:
 		return
 	var v := _view()
+	# Where your ship is on screen, for everything that keeps off it (locked
+	# on too, when the travel row that also writes it is not drawn).
+	var own = _ship_rect(ship, v)
+	Clarity.own_ship_rect = own if own != null else Rect2()
 	var rect: Rect2 = v[1]
 	var mid := rect.position + rect.size / 2.0
 	# Text column clear of the sensor globe (top left) and the pose picture.
@@ -775,20 +779,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 ## Your ship's box on screen (its cells' bounds projected), or null when it
 ## is behind the camera. The local bounds are cached per ship and part count.
 func _ship_rect(ship: Node, v: Array):
-	var key: int = ship.cells.size()
-	if not ship.has_meta("hud_box") or int(ship.get_meta("hud_box_n", -1)) != key:
-		var lo := Vector3(INF, INF, INF)
-		var hi := -lo
-		for i in key:
-			var c: Vector3 = ship.cell_pos(i)
-			var h: Vector3 = Vector3(ship.sizes[i]) * ship.CELL * 0.5
-			lo = lo.min(c - h)
-			hi = hi.max(c + h)
-		if key == 0:
-			return null
-		ship.set_meta("hud_box", AABB(lo, hi - lo))
-		ship.set_meta("hud_box_n", key)
-	var box: AABB = ship.get_meta("hud_box")
+	var box := ship_box(ship)
+	if box.size == Vector3.ZERO:
+		return null
 	var r := Rect2()
 	var first := true
 	for k in 8:
@@ -801,3 +794,22 @@ func _ship_rect(ship: Node, v: Array):
 		else:
 			r = r.expand(p)
 	return r
+
+
+## The bounds of a ship's cells in its own axes (cached per part count);
+## empty when it has none.
+static func ship_box(ship: Node) -> AABB:
+	var key: int = ship.cells.size()
+	if key == 0:
+		return AABB()
+	if not ship.has_meta("hud_box") or int(ship.get_meta("hud_box_n", -1)) != key:
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		for i in key:
+			var c: Vector3 = ship.cell_pos(i)
+			var h: Vector3 = Vector3(ship.sizes[i]) * ship.CELL * 0.5
+			lo = lo.min(c - h)
+			hi = hi.max(c + h)
+		ship.set_meta("hud_box", AABB(lo, hi - lo))
+		ship.set_meta("hud_box_n", key)
+	return ship.get_meta("hud_box")

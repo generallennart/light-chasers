@@ -999,6 +999,8 @@ func health_fraction() -> float:
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
+	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
+		arena_node.part_broke(self, i)
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0

@@ -17,19 +17,20 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0],
+	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
 	"fire_loop": [-10.0, 10.0], "breach_loop": [-10.0, 10.0], "repair_loop": [-12.0, 8.0],
 	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-10.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
-	"cell_ready": [-8.0, 8.0], "power_off": [-4.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
+	"cell_ready": [-8.0, 8.0], "power_off": [-7.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
 	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 	# v4: every part family breaks with its own sound; ship deaths in beats.
 	"break_hull": [-2.0, 100.0], "break_armor": [-2.0, 110.0], "break_weapon": [-2.0, 100.0], "break_thruster": [-2.0, 100.0],
+	"break_laser": [-2.0, 100.0], "break_cannon": [-2.0, 100.0], "break_rocket": [-2.0, 100.0], "break_medbay": [-3.0, 100.0], "break_oxygen": [-2.0, 100.0], "break_jump": [-2.0, 100.0], "break_booster": [-3.0, 100.0], "break_bridge": [-1.0, 120.0],
 	"break_shield": [-2.0, 100.0], "break_storage": [-2.0, 90.0], "break_machine": [-3.0, 90.0],
 	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [3.0, 400.0], "death_bam_l": [7.0, 700.0],
 	"death_wave": [0.0, 400.0],
@@ -47,10 +48,18 @@ const MIX := {
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
 	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
-	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-2.0, 30.0], "hand_shot_drone": [-2.0, 30.0], "take_drop": [-3.0, 40.0],
+	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-4.2, 30.0], "hand_shot_drone": [-5.8, 30.0], "take_drop": [-3.0, 40.0],
 	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-6.0, 25.0],
+	# Weapons that switch off, burn and let the air out (vision 23 Dec, wave 1): their launch, and what a hit does to you.
+	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
+	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
-	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],
+	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
+	# Hidden weapons, wave 2.
+	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0],
+	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
+	"charge_bang": [-1.0, 110.0], "charge_tick": [-3.0, 10.0],
+	"probe_launch": [-1.0, 60.0], "probe_land": [-5.0, 60.0], "probe_pulse": [-5.0, 60.0], "probe_off": [-6.0, 30.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
 }
@@ -160,25 +169,37 @@ static func _apply_inside(on: bool) -> void:
 		AudioServer.set_bus_volume_db(b, -7.0 * muffle if on else 0.0)
 
 
+static var _ducks: Dictionary = {}   # bus effect -> {dip number: dB now}
+static var _duck_n := 0
+
 ## Everything but the BAM bus dips by db, holds, then recovers (a ship
 ## breaking owns the mix for a moment).
-static func duck(db: float, hold: float, release: float) -> void:
+static func duck(db: float, hold: float, release: float, buses := [BUS_OUT, BUS_IN]) -> void:
 	var root := _root()
 	if root == null:
 		return
 	var amps: Array = []
-	for bus in [BUS_OUT, BUS_IN]:
+	for bus: String in buses:
 		var b := AudioServer.get_bus_index(bus)
 		var fx := AudioServer.get_bus_effect(b, AudioServer.get_bus_effect_count(b) - 1)
 		if fx is AudioEffectAmplify:
 			amps.append(fx)
+	# Dips can overlap (a heavy missile lands while a ship dies): the deepest wins.
+	_duck_n += 1
+	var me := _duck_n
 	var set_db := func(v: float):
 		for a in amps:
-			a.volume_db = v
+			var now: Dictionary = _ducks.get_or_add(a, {})
+			now[me] = v
+			a.volume_db = now.values().min()
 	var tw := root.create_tween()
 	tw.tween_method(set_db, 0.0, db, 0.04)
 	tw.tween_interval(hold)
 	tw.tween_method(set_db, db, 0.0, release)
+	tw.tween_callback(func():
+		for a in amps:
+			_ducks[a].erase(me)
+			a.volume_db = _ducks[a].values().min() if not _ducks[a].is_empty() else 0.0)
 
 
 ## One take of a sound. Library sounds come in takes (name.wav, name~2.wav,
@@ -213,15 +234,19 @@ static func _track(name: String, p: Node) -> void:
 	while list.size() >= MAX_VOICES:
 		var old = list.pop_front()
 		if is_instance_valid(old):
-			# Fade the stolen voice out (a hard cut clicks and chops a tail).
-			if old.is_inside_tree():
-				var tw: Tween = old.create_tween()
-				tw.tween_property(old, "volume_db", -60.0, 0.08)
-				tw.tween_callback(old.queue_free)
-			else:
-				old.queue_free()
+			_fade_out(old, 0.08)
 	list.append(p)
 	_voices[name] = list
+
+
+## Fade a stolen voice out (a hard cut clicks and chops a tail).
+static func _fade_out(p: Node, secs: float) -> void:
+	if not p.is_inside_tree():
+		p.queue_free()
+		return
+	var tw: Tween = p.create_tween()
+	tw.tween_property(p, "volume_db", -60.0, secs)
+	tw.tween_callback(p.queue_free)
 
 
 ## A sound at a world position. pitch_var: random pitch spread (+-).
@@ -284,6 +309,17 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f ui %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 	return p
+
+
+## A machine goes dark. A whole ship losing its power is one sound, not eight.
+static var _off_ms := -1000
+
+static func power_off(pos: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _off_ms < 500:
+		return
+	_off_ms = now
+	play("power_off", pos)
 
 
 ## A teammate pinged: a double knock, at most one a second. Your own ping only
@@ -419,6 +455,8 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 	p.autoplay = true
 	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE else BUS_OUT)
 	node.add_child(p)
+	if OS.has_environment("SFX_LOG"):
+		print("SFX loop %s" % name)
 	return p
 
 
@@ -439,6 +477,16 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	elif type == "ion":
 		play("ion_fire", pos, volume_db, 0.05)
 		return
+	# Lobbed, not rocket-driven: a tube's cough, so nobody takes them for missiles.
+	if type in ["emp", "stunner"]:
+		play("emp_launch", pos, volume_db, 0.05)
+		return
+	if type in ["firebomb", "breachbomb"]:
+		play("bomb_launch", pos, volume_db, 0.05)
+		return
+	if type in ["probe", "probe2"]:
+		play("probe_launch", pos, volume_db, 0.05)
+		return
 	play(fam + size, pos, volume_db, 0.05)
 
 
@@ -458,14 +506,38 @@ static func part_break(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	play(break_sound(type), pos, volume_db, 0.07)
 
 
+## One cut can break many parts at once: at most CHAIN_VOICES of them are heard,
+## one after the other, spread over the sweep that broke them.
+static var _cut_ms := -10000
+static var _cut_n := 0
+
+static func cut_break(type: String, pos: Vector3, sweep: float) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _cut_ms > 200:
+		_cut_ms = now
+		_cut_n = 0
+	_cut_n += 1
+	if _cut_n > CHAIN_VOICES or not _ok():
+		return
+	(Engine.get_main_loop() as SceneTree).create_timer(0.1 + sweep * float(_cut_n - 1) / CHAIN_VOICES).timeout.connect(_chain_pop.bind(type, pos, -2.0))
+
+
 static func break_sound(type: String) -> String:
 	var fam := Defs.family(type)
 	var d: Dictionary = Defs.MODULES.get(type, {})
 	if fam == "reactor":
 		return "reactor_blast"
-	if fam in ["armor", "thruster", "shield"]:
+	if fam in ["armor", "thruster", "shield", "booster"]:
 		return "break_" + fam
-	if d.has("weapon") or fam in ["laser", "cannon", "rocket", "pd"]:
+	if fam == "o2":
+		return "break_oxygen"
+	if fam in ["jump", "jump_l"]:
+		return "break_jump"
+	if fam in Defs.BRAINS:
+		return "break_bridge"   # the one break to recognise
+	if fam in ["laser", "cannon", "rocket", "medbay"]:
+		return "break_" + fam
+	if d.has("weapon") or fam == "pd":
 		return "break_weapon"
 	if fam in ["cargo", "storage_l", "vault", "collector", "refinery"] or type.begins_with("storage"):
 		return "break_storage"
@@ -476,8 +548,68 @@ static func break_sound(type: String) -> String:
 
 ## A hit on a part: louder the more of the part it took (glance, dent, big
 ## chunk). frac = damage / the part's max hp.
-static func hit(pos: Vector3, frac: float) -> void:
-	play("hit_hull", pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), 0.07)
+## What hit is told by the sound (hit_sound). inside = how far through your own
+## ship it is from your ears, -1 when it lands on another ship.
+static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0) -> void:
+	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), inside)
+
+
+const ABOARD_HITS := 3.0   # through your own hull
+const FAR_SIZZLE := 3.0    # distance takes the top end, and a sizzle has nothing else
+
+static func _hit(snd: String, pos: Vector3, db: float, inside: float) -> void:
+	# The heavy missile stands over a full volley by making room, not by more level
+	# (it stays under the smallest ship's last blast): it plays beside the bus that dips.
+	var heavy := snd == "hit_heavy" and db > BLAST_UNDER
+	if heavy:
+		duck(-6.0, 0.35, 0.5)
+	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
+	if heavy and p:
+		p.bus = cat_bus("combat", BUS_BIG)
+
+
+## By ear, without looking: a laser sizzles, a shell clangs, a missile blasts, a
+## heavy missile booms (vision 2026-12-23). Weapons with an effect of their own
+## (ion, EMP, bombs) keep the plain clang under their own sound.
+const HEAVY_DAMAGE := 500.0
+
+static func hit_sound(weapon: String) -> String:
+	var w: Dictionary = Defs.WEAPONS.get(weapon, {})
+	if w.is_empty() or w.has("effect"):
+		return "hit_hull"
+	match int(w.type):
+		Defs.Dmg.LASER:
+			return "hit_laser"
+		Defs.Dmg.ROCKET:
+			return "hit_heavy" if float(w.damage) >= HEAVY_DAMAGE else "hit_missile"
+	return "hit_hull"
+
+
+## A missile's blast where another sound is the news: a part breaking (both
+## kinds) or a shield taking it (only the heavy one).
+const BLAST_UNDER := -8.0
+
+static func blast_under(weapon: String, pos: Vector3, inside := -1.0) -> void:
+	var snd := hit_sound(weapon)
+	if snd in ["hit_missile", "hit_heavy"]:
+		_hit(snd, pos, BLAST_UNDER, inside)
+
+
+## A pop in a ship's death. At most CHAIN_VOICES ring at once: the oldest makes
+## way, so every pop is heard to start and the chain stays a chain (vision).
+const CHAIN_VOICES := 3
+static var _chain: Array = []
+
+static func _chain_pop(type: String, pos: Vector3, volume_db: float) -> void:
+	var p := play(break_sound(type), pos, volume_db, 0.07)
+	if p == null:
+		return
+	_chain = _chain.filter(func(x): return is_instance_valid(x) and x.playing)
+	while _chain.size() >= CHAIN_VOICES:
+		_fade_out(_chain.pop_front(), 0.12)
+	_chain.append(p)
+	if OS.has_environment("SFX_LOG"):
+		print("SFX chain: %d pops ringing" % _chain.size())
 
 
 ## A ship dies, FTL-style, on the same clock as ArtFx.ship_death's picture:
@@ -491,7 +623,7 @@ static func ship_death(pops: Array, heart: Vector3, chain_time: float, stakes: f
 	var tree := Engine.get_main_loop() as SceneTree
 	var pop_db := -1.0 - minf(pops.size(), 24.0) * 0.15   # many pops: each a bit smaller
 	for pp in pops:
-		tree.create_timer(maxf(pp[0], 0.0)).timeout.connect(part_break.bind(pp[1], pp[2], pop_db))
+		tree.create_timer(maxf(pp[0], 0.0)).timeout.connect(_chain_pop.bind(pp[1], pp[2], pop_db))
 	if chain_time >= 0.7:
 		var c := play("death_crumble", heart, clampf(-7.0 + stakes * 3.0, -7.0, 1.0), 0.04)
 		if c:

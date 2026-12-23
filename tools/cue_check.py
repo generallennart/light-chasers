@@ -15,21 +15,50 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
-        "hand_shot", "hand_shot_drone", "hand_hit", "ping", "ship_ready",
-        "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop"]
+        "hand_shot", "hand_shot_drone", "hand_hit", "power_off", "ping", "ship_ready",
+        "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
+        "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
+        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
+        "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
+        "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off",
+        "hit_laser", "hit_missile", "hit_heavy"]
+# What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
+HITS = ["hit_laser", "hit_missile", "hit_heavy"]
+HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
+              "charge_bang", "probe_land", "ram_punch", "ship_ram", "spike_hit", "pod_land", "ward_clap", "explosion_small", "explosion_large", "reactor_blast"]
+# Parts breaking: every take of these opens unlike every take of the other breaks.
+BREAKS = ["break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster"]
+# Heard at the same strength all over the ship: never under a light volley.
+SHIP_WIDE = ["break_medbay", "break_bridge", "break_oxygen", "break_jump"]
 # Can happen together: their first 150 ms must differ (dB, over time and pitch).
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
             ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
             ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"), ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
             ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt"),
-            ("hand_shot", "hand_hit"), ("hand_shot", "take_throw"), ("hand_shot", "hit_hull"), ("hand_shot", "laser_fire_s"), ("hand_shot", "cannon_fire_s"), ("hand_shot", "footstep_metal"),
+            ("hand_shot", "hand_hit"), ("power_off", "ship_taken_bad"), ("power_off", "break_machine"), ("hand_shot", "take_throw"), ("hand_shot", "hit_hull"), ("hand_shot", "laser_fire_s"), ("hand_shot", "cannon_fire_s"), ("hand_shot", "footstep_metal"),
             ("hand_hit", "alarm_hit_on_you"), ("hand_hit", "footstep_metal"), ("ping", "take_throw"), ("ping", "ui_volley_ready"), ("ping", "ui_lock"), ("ping", "hand_shot"),
-            ("ship_ready", "ship_taken_good"), ("ship_ready", "core_home_good"), ("ship_ready", "door_unbolt")]
+            ("ship_ready", "ship_taken_good"), ("ship_ready", "core_home_good"), ("ship_ready", "door_unbolt"),
+            ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"),
+            ("emp_launch", "missile_launch_s"), ("bomb_launch", "missile_launch_s"), ("emp_launch", "bomb_launch"), ("emp_hit", "ion_hit"),
+            ("emp_hit", "shield_down"), ("ion_hit", "hit_shield"), ("fire_hit", "breach_hit"), ("fire_hit", "hit_hull"), ("breach_hit", "hit_hull"),
+            ("ward_clap", "hit_shield"), ("ward_clap", "shot_intercept"), ("ward_clap", "hit_hull"), ("breach_hit", "pod_land"),
+            ("ship_ram", "hit_hull"), ("ship_ram", "rock_crash"), ("ship_ram", "spike_hit"), ("ship_ram", "cannon_fire_m"), ("ship_ram", "explosion_large"),
+            ("ship_ram", "break_hull"), ("ship_ram", "break_armor"), ("ship_ram", "break_rocket"), ("ship_ram", "death_crumble"),
+            ("ram_punch", "hit_hull"), ("ram_punch", "spike_hit"), ("ram_punch", "cannon_fire_m"), ("ram_punch", "break_cannon"), ("ram_punch", "break_hull"),
+            ("halberd_fire", "laser_fire_l"), ("halberd_fire", "missile_launch_s"), ("halberd_fire", "ion_fire"), ("halberd_fire", "emp_hit"), ("halberd_cut", "ship_ram"), ("halberd_cut", "hit_hull"), ("halberd_cut", "breach_hit"),
+            ("halberd_sizzle", "halberd_cut"), ("halberd_sizzle", "hit_shield"), ("halberd_sizzle", "shield_down"),
+            ("array_catch", "halberd_fire"), ("array_catch", "missile_launch_s"), ("array_burst", "break_laser"), ("array_burst", "break_medbay"), ("array_burst", "reactor_blast"),
+            ("charge_bang", "reactor_blast"), ("charge_bang", "hit_hull"), ("charge_bang", "explosion_small"), ("charge_bang", "explosion_large"), ("charge_bang", "break_cannon"), ("charge_bang", "ward_clap"),
+            ("probe_launch", "missile_launch_s"), ("probe_launch", "emp_launch"), ("probe_launch", "bomb_launch"), ("probe_land", "breach_hit"), ("probe_land", "pod_land"), ("probe_land", "spike_hit"),
+            ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready")]
+TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
+# Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
+AFTER = [("emp_hit", "stun_hit")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse"]
 MIN_ABOARD = -19.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB
@@ -48,7 +77,15 @@ def load(path):
     return [sum(a[i:i + ch]) / (32768.0 * ch) for i in range(0, len(a), ch)], w.getframerate()
 
 
+try:   # much faster where it is installed; the numbers are the same
+    import numpy
+except ImportError:
+    numpy = None
+
+
 def fft(x):
+    if numpy:
+        return numpy.fft.fft(x).tolist()
     n = len(x)
     if n == 1:
         return x
@@ -93,15 +130,15 @@ def level(name):
     return float(re.search(r'"%s": \[(-?[\d.]+)' % name, sfx).group(1))
 
 
-def opening(path):
-    """The first 150 ms as a small picture: 12 bands (200 Hz to 10 kHz) by
+def opening(path, t0=0.0, t1=0.15):
+    """From t0 to t1 (the first 150 ms) as a small picture: 12 bands (200 Hz to 10 kHz) by
     steps of 1024 samples, dB under the loudest spot, floor -40."""
     x, sr = load(path)
     n, bands = 1024, []
-    x = list(x) + [0.0] * max(0, int(0.15 * sr) + n - len(x))   # a click can be shorter
     edge = [200.0 * 50.0 ** (i / 12.0) for i in range(13)]
     win = [0.5 - 0.5 * math.cos(2 * math.pi * i / n) for i in range(n)]
-    for s in range(0, int(0.15 * sr) - n, n // 2):
+    x = list(x) + [0.0] * max(0, int(t1 * sr) - len(x))
+    for s in range(int(t0 * sr), int(t1 * sr) - n, n // 2):
         f = fft([a * b for a, b in zip(x[s:s + n], win)])
         p = [abs(v) ** 2 for v in f[:n // 2]]
         for lo, hi in zip(edge, edge[1:]):
@@ -138,6 +175,10 @@ def main():
         oa, ob = (opening(os.path.join(root, n + ".wav")) for n in (a, b))
         d = math.sqrt(sum((u - v) ** 2 for u, v in zip(oa, ob)) / len(oa))
         check(d >= MIN_OPEN, "%s and %s open %.1f dB apart" % (a, b, d))
+    for a, b in AFTER:
+        oa, ob = (opening(os.path.join(root, n + ".wav"), 0.15, 0.5) for n in (a, b))
+        d = math.sqrt(sum((u - v) ** 2 for u, v in zip(oa, ob)) / len(oa))
+        check(d >= MIN_OPEN, "%s and %s go on %.1f dB apart (150 to 500 ms)" % (a, b, d))
     for name in ARRIVE:
         for near in sorted(glob.glob(os.path.join(root, name + ".wav")) + glob.glob(os.path.join(root, name + "~*.wav"))):
             suf = os.path.basename(near)[len(name):]
@@ -146,11 +187,23 @@ def main():
                 check(False, "%s has no far version" % os.path.basename(near))
                 continue
             (a, sr), (b, _) = load(near), load(far)
+            d = loss(spectrum(b), sr)
+            check(d < MAX_LOSS, "%s loses %.1f dB to a 200 Hz high-pass" % (os.path.basename(far), d))
             mid = [(u + v) / 2.0 for u, v in zip(a, b)]   # how Sfx.through_hull fades half way
             lv = [loudest(x, sr) + level(name) for x in (a, mid, b)]
             check(min(lv) >= MIN_ABOARD, "%s aboard: near %.1f, half way %.1f, far %.1f dB" % ((os.path.basename(near),) + tuple(lv)))
             r = centre(spectrum(b), sr) / centre(spectrum(a), sr)
             check(r <= MAX_FAR_BRIGHT, "%s far is %.0f%% as bright as near" % (os.path.basename(near), 100 * r))
+    takes = {}
+    for path in sorted(glob.glob(os.path.join(root, "break_*.wav")) + glob.glob(os.path.join(root, "reactor_blast*.wav"))):
+        takes.setdefault(os.path.basename(path)[:-4].split("~")[0], []).append(opening(path))
+    for a in BREAKS:
+        d, b = min((math.sqrt(sum((u - v) ** 2 for u, v in zip(x, y)) / len(x)), n) for n in takes if n != a for x in takes[a] for y in takes[n])
+        check(d >= MIN_OPEN, "%s opens %.1f dB or more from any other break (nearest %s)" % (a, d, b))
+    for name in SHIP_WIDE:
+        for path in sorted(glob.glob(os.path.join(root, name + "*.wav"))):
+            lv = loudest(*load(path)) + level(name)
+            check(lv >= MIN_ABOARD, "%s aboard: %.1f dB" % (os.path.basename(path), lv))
     print("FAILS: %d" % fails)
     return 1 if fails else 0
 
