@@ -122,6 +122,40 @@ func _sync(st: Dictionary) -> void:
 		_show_end()
 
 
+# --- Core sounds ------------------------------------------------------------------
+
+## A sound at the Core itself reaches this far (m).
+const CORE_HEAR := 300.0
+## Who last had each team's Core away from home (host): its return is bad news for them.
+var _taker: Dictionary = {}
+
+
+## Host: tell every player. near = sound at the Core ("" = none), news = the
+## match-wide sound ("" = none), good / bad = the team it is good / bad news for.
+func _core_sound(t: int, near: String, news := "", good := -1, bad := -1) -> void:
+	var c: Dictionary = cores.get(t, {})
+	_core_heard.rpc(near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
+
+
+@rpc("authority", "call_local", "reliable")
+func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, bad: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var team: int = int(me.get("team", get_meta("snd_team", -1)))
+	if news != "":
+		var mood := 0
+		if team >= 0 and team == bad:
+			mood = -1
+		elif team >= 0 and (team == good or (news == "team_out" and not out.has(team))):
+			mood = 1
+		Sfx.news(news, mood)
+	# Systems can share coordinates: only what happens in your own system is near.
+	var ship = arena.ships.get(int(me.get("ship", arena.get_meta("snd_mine", -1))))
+	if near != "" and ship != null and is_instance_valid(ship) and galaxy != null and galaxy.ship_system(ship) == sys:
+		arena._play_near(near, pos, 0.03, null, CORE_HEAR)
+
+
 func _process(delta: float) -> void:
 	if not multiplayer.is_server():
 		clock += delta   # smooth between syncs
@@ -619,6 +653,7 @@ func _tick_countdown(t: int, delta: float) -> void:
 	if c.countdown <= 0.0:
 		c.state = "broken"
 		arena.log_event("core_broken", {"team": t})
+		_core_sound(t, "core_break")   # team out follows, match-wide
 		_announce_all("CORE BROKEN", "%s Core broke. %s is out." % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[t % 4]])
 		_eliminate(t, "Core broke")
 
@@ -644,6 +679,8 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				c.state = "on_foot"
 				c["peer"] = peer
 				arena.log_event("core_grabbed", {"team": t, "by": team})
+				c.pos = vault_world(s)
+				_core_sound(t, "core_grab")
 				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()])
 			else:
 				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d%%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
@@ -661,6 +698,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			c.state = c.get("was", "home")
 			c.pos = vault_world(b)
 			c.sys = galaxy.ship_system(b)
+			_core_sound(t, "core_set")
 			_announce_all("CORE", "The boarder fell: the %s Core is back in the vault" % Clarity.TEAM_NAMES[t % 4])
 		else:
 			_drop_core(t, c.pos, "its boarder fell")
@@ -684,6 +722,11 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			elif stats.has(cr.team):
 				stats[cr.team].cores_taken += 1
 			arena.log_event("core_handoff", {"team": t, "to": s.display_name()})
+			if cr.team != t:
+				_taker[t] = cr.team
+				_core_sound(t, "core_handoff", "core_taken", cr.team, t)
+			else:
+				_core_sound(t, "core_handoff")
 			_announce_all("CORE STOLEN" if cr.team != t else "CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], b.display_name(), s.display_name()])
 			return
 
@@ -712,6 +755,7 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	if moved != "":
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
+	_core_sound(t, "core_drop")
 	# One colon, "loose" once (vision, QA r15): "CORE: BLUE Core knocked loose (its carrier was destroyed)".
 	_announce_all("CORE", "%s Core knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
@@ -787,6 +831,7 @@ func _step_core_safety(delta: float) -> void:
 		var was: String = c.state
 		var moved := _core_keep_safe(t)
 		if moved != "":
+			_core_sound(t, "core_drop")
 			var text := "%s Core %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
 			# A devourer's own "nothing is left" notice lands in the same
 			# moment and would cover this one: say it a few seconds later.
@@ -812,6 +857,7 @@ func _try_pickup(t: int) -> void:
 	if best.team == t:
 		c.state = "carried"
 		c.carrier = best.ship_id
+		_core_sound(t, "core_grab")
 		if c.holder >= 0:
 			_announce_all("CORE", "%s retook their Core" % Clarity.TEAM_NAMES[t % 4])
 		c.holder = -1
@@ -822,6 +868,8 @@ func _try_pickup(t: int) -> void:
 	if stats.has(best.team):
 		stats[best.team].cores_taken += 1
 	arena.log_event("core_taken", {"team": t, "by": best.team, "ship": best.display_name()})
+	_taker[t] = best.team
+	_core_sound(t, "core_grab", "core_taken", best.team, t)
 	_announce_all("CORE STOLEN", "%s took the %s Core. It shows on every map." % [Clarity.TEAM_NAMES[best.team % 4], Clarity.TEAM_NAMES[t % 4]])
 
 
@@ -835,6 +883,8 @@ func _core_home(t: int, b: Node) -> void:
 	c.pos = vault_world(b)
 	c.sys = galaxy.ship_system(b)
 	arena.log_event("core_home", {"team": t})
+	_core_sound(t, "core_set", "core_home", t, int(_taker.get(t, -1)))
+	_taker.erase(t)
 	_announce_all("CORE", "%s Core is back home" % Clarity.TEAM_NAMES[t % 4])
 
 
@@ -858,6 +908,7 @@ func _try_deliver(t: int, carrier: Node) -> void:
 		if stats.has(carrier.team):
 			stats[carrier.team].cores_delivered += 1
 		arena.log_event("core_delivered", {"team": t, "to": carrier.team})
+		_core_sound(t, "core_set", "core_delivered", carrier.team, t)
 		_announce_all("CORE CAPTURED", "%s Core is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)])
 		return
 
@@ -958,6 +1009,7 @@ func _eliminate(t: int, why: String) -> void:
 	out[t] = why
 	out_order.append(t)
 	arena.log_event("team_out", {"team": t, "why": why})
+	_core_sound(t, "", "team_out", -1, t)
 	_announce_all("TEAM OUT", "%s is out: %s" % [Clarity.TEAM_NAMES[t % 4], why])
 
 
@@ -1674,7 +1726,15 @@ func _jump_clip(ship: Node, cam: Camera3D, gate: Vector3, out: Vector3) -> void:
 	other.set_meta("test_helm", {"pilot": 1, "ejump": 1})
 	await follow.call(0.5, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
 	print("JUMPCLIP other emergency: charge %.3f kind %d note '%s' at %d m" % [other.jump_charge, other.jump_kind, other.jump_note, int(other.global_position.distance_to(ship.global_position))])
-	if "--clip-fight" in OS.get_cmdline_user_args():
+	if "--clip-lost" in OS.get_cmdline_user_args():
+		# A hit on the other ship's drive stops its emergency charge.
+		await follow.call(8.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+		for i in other.types.size():
+			if int(Defs.MODULES[other.types[i]].get("jump", 0)) > 0:
+				other._hurt(i, 5.0, arena)
+				break
+		await follow.call(4.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+	elif "--clip-fight" in OS.get_cmdline_user_args():
 		# Both ships "fire" (their guns' real Sfx.weapon sounds, +2 dB for yours)
 		# every 2.3 s: the pulses must be findable between the volleys.
 		var tf := 0.0
@@ -2296,6 +2356,60 @@ func _hug_dist(sy: Dictionary, st: Dictionary) -> float:
 	var kill_max: float = float(st.kill) / k * (1.0 + swing) + 120.0
 	var heat_min: float = float(st.heat) / k * (1.0 - swing)
 	return (kill_max + heat_min) * 0.5 if heat_min > kill_max else kill_max + 200.0
+
+
+## --core-sounds (dev; with --write-movie, xvfb, --spectate, --teams=4): plays the
+## Core's story through the real match code, heard first by the thieves' team
+## (0), then by the robbed team (1), then by a team not involved (2).
+func run_core_sounds() -> void:
+	await get_tree().create_timer(2.0).timeout
+	var ship = null
+	var mate = null
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if is_base(s) or not s.alive or spares.has(id):
+			continue
+		if s.team == 0 and ship == null:
+			ship = s
+		elif s.team == 1 and mate == null:
+			mate = s
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	add_child(cam)
+	for heard in [0, 1, 2]:
+		set_meta("snd_team", heard)
+		for part in ["taken", "delivered", "home", "out"]:
+			var who = mate if part == "home" else ship
+			var c: Dictionary = cores[1]
+			var base = null
+			for id in arena.ships:
+				var b = arena.ships[id]
+				if b.alive and is_base(b) and b.team == who.team and has_vault(b):
+					base = b
+			galaxy.place(who, galaxy.ship_system(base), base.global_position + Vector3(base.radius + who.radius + (3000.0 if part == "taken" else 40.0), 0, 0))
+			arena.set_meta("snd_mine", who.ship_id)
+			cam.global_position = who.global_position + Vector3(40, 25, 60)
+			cam.look_at(who.global_position, Vector3.UP)
+			cam.current = true
+			await get_tree().physics_frame
+			print("CORESOUND team %d hears %s" % [heard, part])
+			match part:
+				"taken":
+					c.state = "dropped"
+					c.pos = who.global_position
+					c.sys = galaxy.ship_system(who)
+					_try_pickup(1)
+				"delivered", "home":
+					c.state = "carried"
+					c.carrier = who.ship_id
+					_try_deliver(1, who)
+				"out":
+					out.erase(1 if heard != 2 else 3)
+					_eliminate(1 if heard != 2 else 3, "clip")
+			await get_tree().create_timer(4.0).timeout
+			out.clear()
+	print("CORESOUND done")
+	get_tree().quit(0)
 
 
 ## --core-clip (with --write-movie, xvfb, the player's own view): the

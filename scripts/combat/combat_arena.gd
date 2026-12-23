@@ -204,6 +204,8 @@ func _ready() -> void:
 		match_rules.run_ejump_test()
 	if "--core-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_test()
+	if "--core-sounds" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_sounds()
 	if "--core-clip" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_clip()
 	if "--sun-test" in OS.get_cmdline_user_args() and match_rules:
@@ -288,6 +290,10 @@ func _ready() -> void:
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
 		add_child(bc)
+	if "--bot-haul-test" in OS.get_cmdline_user_args():
+		var bh: Node = load("res://scripts/dev/bot_haul_test.gd").new()
+		bh.arena = self
+		add_child(bh)
 	if "--duel-open-test" in OS.get_cmdline_user_args():
 		var dt: Node = load("res://scripts/dev/duel_open_test.gd").new()
 		dt.arena = self
@@ -721,13 +727,13 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--core-clip" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1657,6 +1663,7 @@ func eva_exit() -> void:
 	if _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
 	c["hatch_at"] = [s.ship_id, k, _time]   # interiors show the airlock cycle
+	board_heard.rpc("eva_out", s.ship_id, avatar_pos[peer][1], peer, 0.0)
 	eva_start(peer, Eva.hatch_outside(s, k), s.velocity, s)
 
 
@@ -1704,6 +1711,8 @@ func eva_enter_as(peer: int) -> void:
 	if w.hatch and w.ship.team == e.team:
 		crew[peer]["hatch_at"] = [w.ship.ship_id, w.key, _time]   # airlock cycle in
 	_put_on_foot(peer, w.ship.ship_id, land)
+	if w.hatch:
+		board_heard.rpc("eva_in", w.ship.ship_id, land, peer, 0.0)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if w.ship.team != e.team:
 		# An enemy came in by hand: the hatch is left open (the room vents
@@ -1941,6 +1950,7 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 			break
 	_sync_crew.rpc(crew)
 	_pod_visual.rpc(peer, start, c.team, true, int(_pods[peer].sys))
+	board_heard.rpc("pod_launch", home.ship_id, home.cell_pos(bay), peer, 0.0)
 
 
 ## Steerable pods (G): they fly where they were fired, the boarder turns them
@@ -2040,6 +2050,7 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	crew[peer].erase("pod")
 	_put_on_foot(peer, t.ship_id, Interior.tile_center(tile))
 	_hit_fx_pod(p.pos)
+	board_heard.rpc("pod_land", t.ship_id, Interior.tile_center(tile), peer, 0.0)
 	log_event("pod_landed", {"peer": peer, "on": t.display_name()})
 	var room: String = Interior.module_label(t.types[Interior.tiles(t)[tile][0]]).get_slice("\n", 0).to_lower()
 	_warn_team(t.team, "ALARM", "BOARDERS in the %s!" % (room if room != "" else "corridor"))
@@ -2047,7 +2058,7 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 
 
 func _hit_fx_pod(pos: Vector3) -> void:
-	_explode.rpc(pos, 1.2)
+	_explode.rpc(pos, 1.2, true)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3730,10 +3741,12 @@ func sys_fx(kind: int, data: Array) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _explode(pos: Vector3, size: float) -> void:
+func _explode(pos: Vector3, size: float, quiet := false) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	ArtFx.explosion(_fx_root, pos, size)
+	if quiet:
+		return   # a pod or a spike going in has its own sound (board_heard)
 	Sfx.boom(pos, size)
 	_rumble_near(pos, size)
 
@@ -3834,6 +3847,117 @@ func _boost_sounds() -> void:
 	_hook_strain_sound(mine)
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
+	_grab_sounds()
+	_hatch_force_sound()
+
+
+# --- Boarding sounds (vision 2026-12-23) ---------------------------------------------
+
+## Spacewalk airlocks are only heard in the rooms around them.
+const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0}
+
+## Every peer: something happened at `local` in a ship. Its crew hear it
+## through the hull wherever they are aboard (the helm too); `peer` is who did
+## it and always hears it; others only close by, from outside.
+@rpc("authority", "call_local", "reliable")
+func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if delay > 0.0:
+		get_tree().create_timer(delay).timeout.connect(board_heard.bind(snd, ship_id, local, peer, 0.0))
+		return
+	var s = ships.get(ship_id)
+	if s == null or not is_instance_valid(s):
+		return
+	var pos: Vector3 = s.global_transform * local
+	var me := multiplayer.get_unique_id()
+	if peer == me or _aboard() == ship_id:
+		var d: float = 0.0 if peer == me else _ear_in(s).distance_to(local)
+		var reach: float = BOARD_NEAR.get(snd, INF)
+		if d < reach:
+			Sfx.through_hull(snd, pos, d, s, 0.0 if is_inf(reach) else linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))
+	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
+		_play_near(snd, pos, 0.04, s)
+
+
+## The ship you are aboard: on foot, or at a seat (0 = none).
+func _aboard() -> int:
+	var c: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if int(c.get("walk", 0)) != 0:
+		return int(c.walk)
+	return int(c.get("ship", get_meta("snd_mine", 0)))
+
+
+## Where your ears are inside ship s (its own space): your body, or your seat.
+func _ear_in(s: Node) -> Vector3:
+	var me := multiplayer.get_unique_id()
+	if has_meta("snd_ear"):
+		return get_meta("snd_ear")   # dev clips
+	if int(crew.get(me, {}).get("walk", 0)) == s.ship_id and avatar_pos.has(me):
+		return avatar_pos[me][1]
+	var seat: String = crew.get(me, {}).get("seat", "")
+	for i in s.types.size():
+		if seat != "" and s.seat_of[i] == seat:
+			return s.cell_pos(i)
+	return Vector3.ZERO
+
+
+## Someone outside forcing a hatch (synced progress in _eva_view): a loop at
+## the hatch, only while the work goes on. The ship's crew hear it through the
+## hull, the one forcing it hears it at their hands, others close by.
+func _hatch_force_sound() -> void:
+	for peer in _eva_view.keys() + _force_loops.keys():
+		var v: Array = _eva_view.get(peer, [])
+		var on: bool = v.size() > 3 and float(v[3]) >= 0.0 and in_view_system(int(v[4]) if v.size() > 4 else -1)
+		var lp = _force_loops.get(peer)
+		if not on:
+			if lp != null:
+				if is_instance_valid(lp):
+					lp.queue_free()
+				_force_loops.erase(peer)
+			continue
+		if lp == null or not is_instance_valid(lp):
+			lp = Sfx.loop("hatch_force_loop", _fx_root)
+			if lp == null:
+				continue
+			_force_loops[peer] = lp
+		lp.global_position = v[0]
+		var base: float = Sfx.MIX["hatch_force_loop"][0]
+		var s = ships.get(_aboard())
+		var aboard: bool = s != null and is_instance_valid(s) and s.team != int(v[1]) and s.global_position.distance_to(v[0]) < s.radius + 6.0
+		if aboard:
+			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_IN)
+			Sfx.set_hull(lp, base, _ear_in(s).distance_to(s.global_transform.affine_inverse() * v[0]))
+		else:
+			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_OUT)
+			var cam := get_viewport().get_camera_3d()
+			var d: float = cam.global_position.distance_to(v[0]) if cam and peer != multiplayer.get_unique_id() else 0.0
+			lp.volume_db = base + linear_to_db(maxf(1.0 - smoothstep(60.0, 120.0, d), 0.001))
+
+var _force_loops: Dictionary = {}   # peer -> its hatch_force_loop
+
+
+## A hook biting and a tractor taking hold, heard near where it happens
+## (synced hook_on / tractor_on, so every crew close by hears them).
+func _grab_sounds() -> void:
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s):
+			continue
+		var hook: String = s.hook_on if s.alive else ""
+		var beam: String = s.tractor_on if s.alive else ""
+		# A ship first seen with a line already on (joining a match) makes no sound.
+		if hook != "" and str(s.get_meta("snd_hook", hook)) != hook:
+			var bit := hook.split(":")
+			var o = ships.get(int(bit[1])) if bit.size() == 3 else null
+			if o != null and is_instance_valid(o) and int(bit[2]) < o.types.size():
+				_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)
+		if beam != "" and str(s.get_meta("snd_beam", beam)) != beam:
+			var end = ShipSystems.tractor_end_pos(s, self)
+			if end != null:
+				_play_near("tractor_grab", end, 0.04, null)
+		s.set_meta("snd_hook", hook)
+		s.set_meta("snd_beam", beam)
 
 
 ## Your own ship's cruise (synced cruise_state 0 off, 1 charging, 2 cruising,
@@ -3937,6 +4061,10 @@ func _jump_sounds(mine: int) -> void:
 		if s == null or not is_instance_valid(s) or not ("jump_kind" in s):
 			continue
 		var c: float = s.jump_charge if s.alive else 0.0
+		# Stopped by a hit or a tether (not cancelled, not gone): every crew near hears it die.
+		if c <= 0.0 and s.alive and float(s.get_meta("snd_jc", 0.0)) > 0.0 and str(s.jump_note).begins_with("Emergency jump lost"):
+			_play_near("jump_lost", s.global_position, 0.03, s, JUMP_HEAR)
+		s.set_meta("snd_jc", c)
 		var bed = s.get_meta("snd_jbed") if s.has_meta("snd_jbed") else null
 		if c <= 0.0:
 			if bed != null:

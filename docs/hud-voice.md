@@ -2,6 +2,8 @@
 
 Owned by the clarity thread. Anyone adding a key line, prompt, label or notice follows these rules and adds the line here.
 
+`tools/voice_check.py` fails when a line below has no matching words in the code: change both together.
+
 ## The five rules
 1. **Key row:** a key cap, then a short verb phrase: `[W S] speed`. Several keys share one row, spaced apart. Everything inside a cap is in capitals (`SPACE`, `HOLD SHIFT`, `HOLD R`, `MOUSE`).
 2. **Prompt or label:** `THING: hold KEY to verb`.
@@ -82,7 +84,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr`
 
 ## Dominant regions (one line per kind; specs/dominant-regions-per-type.md)
-Each region kind has ONE world label (outside it, `NAME · effect`), the SAME words on the where-you-are plate while you are in it (plus its number when the effect has one, numbers read from the code constant, never typed), and ONE map legend word (the NAME part, capitals). A kind's name never changes between label, plate, map and system card. `{N}` = the constant named in brackets; a line whose effect is not built yet waits for it and is checked against the code before vision sees the pattern.
+Each region kind has ONE world label (outside it, `NAME · effect`), the SAME words on the where-you-are plate while you are in it (plus its number when the effect has one, numbers read from the code constant, never typed), and ONE map legend word (the NAME part, capitals). A kind's name never changes between label, plate, map and system card. `{N}` = the constant named in brackets; a row marked "not built" has no label in the game yet; it is checked against the code before vision sees the pattern.
 
 | Kind | World label = plate line | Map word | Number from |
 |---|---|---|---|
@@ -91,26 +93,26 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | soot (carbon star's dust) | `SOOT CLOUD · slows you, hides ships past {N} m` (plate: `SOOT CLOUD · you see only {N} m` + `SOOT CLOUD · slows you, grit hurts above 40 m/s`) | SOOT CLOUD | Phenomena.SOOT_SIGHT |
 | dust | `DUST CLOUD · slows you, grit hurts` (plate: `... grit hurts above {N} m/s`) | DUST CLOUD | Phenomena.GRIT_SPEED |
 | wind shell (Wolf-Rayet dust shell) | `STELLAR WIND · pushes you outward, slows you`; plate inside: `STELLAR WIND · pushes you outward, you see only 600 m` (one line for push + sight wall); on your ship while it pushes: three chevrons pointing the push way + `WIND` plate (end-on: `WIND · pushing you out` under the hull) | STELLAR WIND | Phenomena.in_shell_wind, WIND_SIGHT (no push number shown: m/s² reads as jargon) |
-| protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | - |
-| ion (nova shell, ablation tail) | `ION NEBULA · drains shields` / `ION TAIL · drains shields` | ION NEBULA / ION TAIL | 20 shield HP/s (phenomena _feature_tick) |
-| heat band / envelope | `HEAT BAND · burns you, can be harvested` (Cepheid: `HEAT BAND · grows and shrinks`); plate: `STAR HEAT · hull burns, facing shields hold it` | HEAT BAND | star heat radius |
+| protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | not built |
+| ion (nova shell, ablation tail) | `ION NEBULA · drains shields` (the ablation tail reads the same) | ION NEBULA | 20 shield HP/s (phenomena _feature_tick) |
+| heat band / envelope | `HEAT BAND · burns you, can be harvested`; plate: `STAR HEAT · hull burns, facing shields hold it` | HEAT BAND | star heat radius |
 | radiation zone | `RADIATION · cover your crew with shields` | RADIATION | - |
-| pull zone | `PULL ZONE · drags you in, no jumps` | PULL ZONE | - |
+| pull zone | `PULL ZONE · drags you in, no jumps` | PULL ZONE | not built |
 | solid belt | `ASTEROID BELT · mining fields, crowded flying` | ASTEROID BELT | - |
-| debris ring | `DEBRIS RING · boulders, crowded flying` | DEBRIS RING | - |
+| debris ring | `DEBRIS RING · boulders, crowded flying` | DEBRIS RING | not built |
 | shards | `SHATTERED BELT · dense ferrite, tight lanes` | SHATTERED BELT | - |
 | disc rock ring (protoplanetary outer ring, disc_ring) | `ROCK RING · boulders, cruise crawls, gaps are faster` | ROCK RING | PhenomenaArt.belt_line (one source for label + map; true as built: cruise x BeltField.RING_CRUISE inside, nobody hurt, so never "solid") |
 | feeding hole burning disc (burn_ring, disc_ring + burn) | `BURNING DISC · burns you, cruise crawls, streams are clear`; plate inside the same (Phenomena.burn_ring_at) | BURNING DISC | PhenomenaArt.belt_line |
 | blue giant radiation zone (Gen.giant_zone, Phenomena.giant_rad_at) | `RADIATION ZONE · drains shields, then hurts crew` on the zone edge where you look; plate inside the same | RADIATION ZONE | PhenomenaArt.RAD_ZONE_LINE / RAD_ZONE_NAME |
 | binary centre swept ring (system map only) | map: `SUNS SWING HERE`; two black holes: `THE HOLES TURN · safe side moves` | - | GalaxyHud.binary_word |
-| pulsar beams | `PULSAR BEAM · sweeps round, hits hard` | PULSAR BEAM | - |
-| flare reach | `FLARE REACH · flares hit shields` | FLARE REACH | - |
-| magnetar field | `MAGNETAR FIELD · switches parts off` | MAGNETAR FIELD | - |
+| pulsar beams | `PULSAR BEAM · strips all shields` | PULSAR BEAM | not built |
+| flare reach | `FLARE REACH · flares hit shields` | FLARE REACH | not built |
+| magnetar field | `MAGNETAR FIELD · switches parts off` | MAGNETAR FIELD | not built |
 | ion storm | `ION STORM · switches parts off` | ION STORM | - |
 | strangelet haze | `STRANGELETS · convert unshielded parts` | STRANGELETS | - |
-| ejecta fan (white hole) | `EJECTA · pushes you out, boulders` | EJECTA | - |
-| eaten-world streams | `DEBRIS STREAM · boulders, pulls inward` | DEBRIS STREAM | - |
-| jet lobes | `JET · burns, keep out of its line` | JET | - |
+| ejecta fan (white hole) | `EJECTA · pushes you out, boulders` | EJECTA | not built |
+| eaten-world streams | `DEBRIS STREAM · boulders, pulls inward` | DEBRIS STREAM | not built |
+| jet lobes | `JET · destroys any ship it touches` | JET | not built |
 - The yellow-star lane names its own kind (one of the above), never a generic "cloud".
 - Moving regions: the map draws a pale outline of their full reach (or an arrow along the sweep) with the same word; the word never moves with the sweep.
 - Differences that must read (vision): DUST CLOUD (grit at speed), SOOT CLOUD (blind), STELLAR WIND (push), DUST DISC (rocks). Same verb means the same rule everywhere: "slows you" = thrust cut, "drains shields" = steady shield loss, "switches parts off" = parts stop until repaired or the field passes.
@@ -159,7 +161,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - A part at zero health is `BROKEN` (crew fix it by hand); a part blown off is `LOST`; `DESTROYED` is only ever a whole ship (`YOUR SHIP WAS DESTROYED`, `TARGET DESTROYED`).
 - Hit notes and the volley line: `-90 REACTOR`, `LASER S BROKEN`, `LASER S LOST`. Called part: `TARGET PART BROKEN: click another` / `... LOST: ...`.
 - Room arrows: a fire or hull breach arrow points at the burning tile or the hole itself; none while you stand on it (your HOLD R row says it). An arrow is drawn only with its words.
-- Death view: `YOUR SHIP WAS DESTROYED` while the camera holds on your ship's breakup (3 s, game time), then `KILLCAM  killed by X  (click: skip)` with REPLAY, then `WATCHING  Ally  (Q / E: other ally)`.
+- Death view: `YOUR SHIP WAS DESTROYED` while the camera holds on your ship's breakup (3 s, game time), then `KILLCAM   (click: skip)` with REPLAY, then `WATCHING  Ally  (Q / E: other ally)`.
 - QA r13 (vision's rulings): loudest first on a bar row: FIRE / BREACH (whole row filled), then LOST (heavy frame, black icon cell, the icon under a white X; never a wrench, no hand can fix it), then BROKEN, then NO x / LOW x. A lost station carries no BOT tag; its bot's chip reads `BOT  NO STATION`.
 - Weapon bar: a gun with nothing loaded is never called ready. Its tile goes dark with `CHEAP ROCKETS  NO MISSILES` (or `NO SHELLS`, `NO BATTERY`) and the head line speaks only for the guns that can fire. With nothing loaded at the whole seat the head says `NO MISSILES: carry missiles from a storage room`, `NO BATTERY: fetch a battery at the REACTOR`, or `NOTHING LOADED AT THIS SEAT` when kinds are mixed. `CHARGING` stops at 99 %; at 100 it reads READY.
 - Every pilot key row and the on-foot title plate are HUD blocks: the big notice line starts beside the title plate, never under it.
@@ -198,7 +200,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Yard: opens on Your designs with the last saved ship. Galaxy detail line `+ Jump drive S fitted by the yard, free: it can leave the system.` After printing: `Hornet printed at your base: you fly it now.` or `Hornet printed at your base. Board it: Y, then Join Hornet as PILOT.`
 - Lasting yard places: docked line `DOCKED: unloading, rearming, repairing.  Y: shipyard`, F1 row `Y  SHIPYARD: print your saved ships, join a ship`. Once per player in a galaxy match with own ships: `Your saved ships print at the shipyard: Y (also in F1).`
 - Core carry goals are written for the reader (vision 19 Dec): your ship carries your Core `CARRY YOUR CORE home to your Outpost`; your ship carries an enemy's `CARRY THE RED CORE to your Outpost` (both: the mark is `YOUR OUTPOST`, never on yourself); a teammate carries `ESCORT YOUR CORE home (carried by X)` / `ESCORT THE RED CORE to your Outpost (carried by X)` (mark on the carrier); an enemy carries yours `STOP THE THIEF: RED carries your Core`. Marks name the Core (`YOUR CORE 4.0 km`, `RED CORE 4.0 km`) and take the colour of the thing they sit on (your Outpost and teammates: your team colour; a thief or enemy vault: theirs; a loose Core: its own); colour never carries the meaning alone.
-- QA r16: the first seat of a match greets you with `YOU ARE: PILOT of Shuttle Dart`; `BACK IN THE FIGHT: PILOT of X` only after a death. The team's print line (`Printing Carrier  58%  about 16s of work left, 19 parts to go`) sits on a plate with the team stripe, like the Core chip. `LAST VOLLEY` wraps between items only; a name is never cut in two.
+- QA r16: the first seat of a match greets you with `YOU ARE: PILOT of Shuttle Dart`; `BACK IN THE FIGHT: PILOT of X` only after a death. The team's print line (`Printing Carrier  58%  about 16 s of work left, 19 parts to go`) sits on a plate with the team stripe, like the Core chip. `LAST VOLLEY` wraps between items only; a name is never cut in two.
 - Doors mode (QA r16): every wall that takes a door is lit as a yellow bar (ladder-hatch cells as a yellow ladder), the rest of the deck dimmed. One status line on opening and on each deck: `DOORS: 21 walls lit yellow take a door, 3 cells a ladder hatch. Right-click removes.` / `DOORS: none on this deck. Deck 1 has 4: Deck up (E).` / `DOORS: none needed: every room already opens into the next.` / `DOORS: none fit: no two rooms or corridors touch. Join them with corridor.`
 - NO RESPAWN ABOARD with a medbay aboard: `NO RESPAWN ABOARD: the medbay heals, crew come back at the base` (true today, no promise).
 - QA r17: every death head names the cause on record: "YOUR SHIP WAS DESTROYED: sandblasted by dust at 412 m/s", "...: killed by pirate Dart", "YOU DIED: ...   Ranger flies on". The KILLCAM line no longer repeats it. No INCOMING line once you are dead. INCOMING keeps its place; beside a target window (or HOST NOT RESPONDING) it goes to two lines ("INCOMING   0.3 s" / what is coming), and only then steps below.
