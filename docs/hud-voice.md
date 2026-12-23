@@ -340,6 +340,6 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - An enemy drone near a gunner's sight gets brackets in its team's colour, `FIGHTING DRONE  60 %` or `GUARD DRONE  100 %` with a bar, and a ring where to shoot.
 
 ## A friend's station (crew, vision 24 Dec)
-- At a station a friend holds: `F ask Cleo for GUN 1`, then `ASKED Cleo for GUN 1`. Away or designing: `F take GUN 1, Cleo is away`. F is a key cap.
-- The friend reads, never over the weapon bar or a danger plate: `Dan wants your station: F gives it to them`. Chip: `AWAY` / `DESIGNING`.
+- At a station a friend holds: `F ask NAME for GUN 1`, then `ASKED NAME for GUN 1`. Away or designing: `F take GUN 1, NAME is away`. F is a key cap.
+- The friend reads, never over the weapon bar or a danger plate: `NAME wants your station: F gives it to them`. Chip: `AWAY` / `DESIGNING`.
 - A stun during a take: `PAUSED: STUNNED. It goes on by itself, nothing is lost`.
