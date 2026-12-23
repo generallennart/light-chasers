@@ -42,6 +42,8 @@ func _ready() -> void:
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
+		if a.begins_with("--dock-shots="):
+			_dock_shots(a.trim_prefix("--dock-shots="))
 
 
 ## Once per player: a galaxy match with saved ships of their own says where
@@ -79,6 +81,25 @@ func _trade_panel_shot(path: String) -> void:
 	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(path)
 	print("trade panel shot: ", path)
+	get_tree().quit(0)
+
+
+## Dev: my ship at my Outpost, the dock filling its hold: PREFIX_loaded.png,
+## then with an almost empty store PREFIX_poor.png.
+func _dock_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var s = e.arena.ships.get(_me().get("ship", 0))
+	var b: Node = e.team_bases(s.team)[0]
+	s.global_position = b.global_position + (s.global_position - b.global_position).normalized() * (b.radius + s.radius + 30.0)
+	s.velocity = Vector3.ZERO
+	for shot in ["loaded", "poor"]:
+		Storage.current.store(s.ship_id).clear()
+		s.remove_meta("dock_load")
+		e.set_materials(b, {"ferrite": 1500, "volatiles": 600} if shot == "loaded" else {"ferrite": 400, "volatiles": 100})
+		await get_tree().create_timer(26.0 if shot == "loaded" else 4.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot])
+		print("dock shot: ", shot, " ", Economy.load_line([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, s.get_meta("dock_load", [])]))
 	get_tree().quit(0)
 
 
@@ -547,9 +568,15 @@ func _draw() -> void:
 		var xs := x
 		if e[6] > 0:
 			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 14
-		if e.size() > 12 and (e[11] > 0.0 or e[12] > 0.0):
-			xs += _text(Vector2(xs, y), "STORED %d shells %d rockets" % [int(e[11]), int(e[12])], DIM, 13) + 14
 		var s = econ().arena.ships.get(sid)
+		if e.size() > 12:
+			# Spare rounds in the hold; a gun kind with none says so (vision 23 Dec).
+			var kinds: Array = Array(s.types).map(func(t): return Supply.ammo_kind(t)) if s else []
+			for r in [[11, "shell", "shells"], [12, "rocket", "missiles"]]:
+				if e[r[0]] >= 1.0:
+					xs += _text(Vector2(xs, y), "%d spare %s" % [int(e[r[0]]), r[2]], DIM, 13) + 14
+				elif r[1] in kinds:
+					xs += _text(Vector2(xs, y), "NO SPARE %s" % r[2].to_upper(), WARN, 13) + 14
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
 			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 14
