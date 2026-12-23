@@ -21,7 +21,9 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 	var seats: Array = []
 	if s.bot_out.is_empty() and s.oxygen >= 99.9 and s.fires.is_empty() and s.breaches.is_empty():
 		# Nothing wrong with the ship: now and then a look at the hurt.
-		if (Engine.get_physics_frames() + s.ship_id) % 60 != 0 or not s.types.any(func(t): return Defs.family(t) == "medbay"):
+		var look: float = s.get_meta("bot_look", 1.0) - delta
+		s.set_meta("bot_look", look if look > 0.0 else 1.0)
+		if look > 0.0 or not Array(s.types).any(func(t): return Defs.family(t) == "medbay"):
 			return
 		seats = arena.drone_seats(s)
 		if not seats.any(func(q): return arena.drone_health(s, q) < Defs.DRONE_HP * HURT):
