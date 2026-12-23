@@ -345,7 +345,7 @@ static func off_head(seat: String, secs: int, by: String) -> String:
 
 
 static func stun_words(secs: float) -> String:
-	return "STUNNED: %d s" % ceili(secs - 0.05)
+	return "STUNNED %d s" % ceili(secs - 0.05)
 
 
 ## A stunned seat without guns has no bar to say it on: the words alone, in
@@ -370,9 +370,7 @@ static func dry_word(ship: Node, g: int) -> String:
 	var sl: Vector2i = Supply.shots_left(ship, g)
 	if sl.y <= 0 or sl.x > 0:
 		return ""
-	if Supply.kind(ship.types[g]) == "energy":
-		return "NO BATTERY"
-	return "NO MISSILES" if Supply.ammo_kind(ship.types[g]) == "rocket" else "NO SHELLS"
+	return "NO " + Supply.store_word(ship.types[g]).to_upper()
 
 
 ## Why a crew seat cannot volley at all, or "": every gun it has is lost,
@@ -405,7 +403,7 @@ static func seat_out(ship: Node, st: String) -> String:
 		return "LOST" if gone == n else "BROKEN"
 	if back > 0:
 		return "OFF %d s" % back
-	for w: String in ["NO MISSILES", "NO SHELLS"]:   # the ship bar's order
+	for w: String in ["NO MISSILES", "NO BOMBS", "NO SHELLS"]:   # the ship bar's order
 		if words.has(w):
 			return w
 	return "NO BATTERY"

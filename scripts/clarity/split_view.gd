@@ -842,19 +842,21 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 
 
 var _you_at := []      # the YOU label and arrow of the target window
+var _off_lines := 1   # lines under the target window's title
 var off_drawn := []    # guard: [view, rect, text ("" = a sign)] of this frame
 
 
 ## Parts a hit switched off, marked in the target window (OffMarks).
 func _off_card(ship: Node, font: Font) -> void:
 	var taken := _you_at.duplicate()
-	taken.append(Rect2(_rects[1].position, Vector2(_rects[1].size.x, 62.0)))   # title and shield line
+	taken.append(Rect2(_rects[1].position, Vector2(_rects[1].size.x, 43.0 + 19.0 * _off_lines)))   # title and shield line
+	var aim := Rect2()
 	if ship.ship_id == mine.target_id and mine.target_module >= 0 and mine.target_module < ship.types.size():
 		var ap = _project(1, ship.global_transform * ship.cell_pos(mine.target_module))
 		if ap != null:
-			taken.append(Rect2(ap - Vector2(5, 5), Vector2(10, 10)))   # where you aim stays free
+			aim = Rect2(ap - Vector2(13, 13), Vector2(26, 26))   # where you aim stays free
 	var at := func(m: int): return _project(1, ship.global_transform * ship.cell_pos(m))
-	for d in OffMarks.draw(self, font, ship, at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 6.0, 10.0), taken):
+	for d in OffMarks.draw(self, font, ship, at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 6.0, 10.0), taken, true, aim):
 		off_drawn.append([1, d[0], d[1]])
 
 
@@ -1339,6 +1341,8 @@ func _simple_card(font: Font) -> void:
 	var roof := Gunnery.roof_gun_words(s, mine) if locked else ""
 	if roof != "":
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), roof, Color(1, 1, 1, 0.9), 14)
+	var off := OffMarks.status(s)
+	_off_lines = 1
 	if s.get("loading_in") == true:
 		# Still under its loading cover (clarity's words, plain colour):
 		# said while true, gone the frame it clears. Shields are moot then.
@@ -1347,8 +1351,12 @@ func _simple_card(font: Font) -> void:
 		while lfs > 11 and font.get_string_size(lw, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs).x > hr.size.x - 22.0:
 			lfs -= 1
 		_label(font, hr.position + Vector2(12, 54), lw, Color(1, 1, 1, 0.9), lfs)
-	elif ShipSystems.shield_off_secs(s) > 0:
-		_label(font, hr.position + Vector2(12, 54), "SHIELD OFF %d s" % ShipSystems.shield_off_secs(s), Color(0.75, 0.65, 1.0), 15)
+	elif off != "":
+		var ln := 0
+		for lt in preload("res://scripts/clarity/volley_bar.gd").wrap_items(font, off, hr.size.x - 24.0, 15).split("\n"):
+			_label(font, hr.position + Vector2(12, 54 + 19 * ln), lt, Color.WHITE, 15)
+			ln += 1
+		_off_lines = ln
 	elif s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	_ship_parts(1, s, font)

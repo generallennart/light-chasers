@@ -1846,7 +1846,7 @@ func offline_note(seat: String = "") -> String:
 			for i in off_now:
 				secs = maxi(secs, ShipSystems.off_secs(self, i))
 			if off_now.size() > 2:
-				return "OFF %d s: %d rooms, back by themselves" % [secs, off_now.size()]
+				return "OFF %d s: %d systems, back by themselves" % [secs, off_now.size()]
 			return "OFF %d s: %s, back by %s" % [secs, " and ".join(off_now.map(func(i): return Clarity.part_name(types[i]))), "itself" if off_now.size() == 1 else "themselves"]
 		hit = offline_summary("hacked")
 		if hit != "":

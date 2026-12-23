@@ -80,7 +80,7 @@ func _check(ctl: Node, me: Node, foe: Node, seat: String, pid: int) -> String:
 			return "row %s says '%s'" % [g.name, g.word]
 	var head: String = ctl._volley_bar.head_now
 	if ShipSystems.stunned(me, seat):
-		if not head.begins_with("STUNNED: "):
+		if not head.begins_with("STUNNED "):
 			return "stunned, and the line reads '%s'" % head
 	elif seat != "control" and not head.begins_with("NO ") and (not head.contains(" OFF ") or head.contains("CHARGING") or head.contains("READY")):
 		return "guns off, and the line reads '%s'" % head

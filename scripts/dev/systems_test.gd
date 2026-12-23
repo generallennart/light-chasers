@@ -124,7 +124,7 @@ func _run() -> void:
 	b._unpack_ion()   # what a client makes of the synced bytes
 	_check(secs0 >= 3 and absi(ShipSystems.off_secs(b, r) - secs0) <= 1 and ShipSystems.off_cause(b, r) == "EMP", "every peer reads OFF %d s and the cause EMP" % secs0)
 	var word := ShipSystems.off_words(b, range(b.types.size()))
-	_check(word.contains(" ROOMS OFF ") and word.ends_with(" s"), "the word after an EMP: " + word)
+	_check(word.contains(" SYSTEMS OFF ") and word.ends_with(" s"), "the word after an EMP: " + word)
 	_check(b.offline_note("helm").begins_with("OFF ") and not "Hull" in b.offline_note("helm"), "the crew's line: " + b.offline_note("helm"))
 	# --- Stunner: stations lose control.
 	var h := -1

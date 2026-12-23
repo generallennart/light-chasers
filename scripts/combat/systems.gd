@@ -121,6 +121,14 @@ static func brains_working(s: Node) -> int:
 	return n
 
 
+## Seconds until the last stunned person aboard can act again; 0 = nobody is.
+static func stun_secs(s: Node) -> int:
+	var t := 0.0
+	for seat in s.stun:
+		t = maxf(t, s.stun[seat])
+	return ceili(t - 0.05)
+
+
 static func stunned(s: Node, seat: String) -> bool:
 	return s.stun.get(seat, 0.0) > 0.0
 
@@ -185,6 +193,24 @@ static func unpack_stun(s: Node) -> void:
 	s.stun = out
 
 
+## The ship's bomb wards for the ship bar: [ready, working, seconds until the
+## next one is back, how far that one is (0..1)]. Every peer.
+static func ward_state(s: Node) -> Array:
+	var ready := 0
+	var n := 0
+	var left := INF
+	for i in s.types.size():
+		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i):
+			n += 1
+			var l := ward_left(s, i)
+			ready += int(l <= 0.0)
+			if l > 0.0:
+				left = minf(left, l)
+	if n == 0:
+		return [0, 0, 0, 0.0]
+	return [ready, n, 0 if left == INF else ceili(left), 1.0 if left == INF else 1.0 - left / Defs.WARD_RECHARGE]
+
+
 ## Seconds until bomb ward i stops a bomb again; 0 = ready. Every peer.
 static func ward_left(s: Node, i: int) -> float:
 	return clampf(1.0 - s.charges[i], 0.0, 1.0) * Defs.WARD_RECHARGE if i < s.charges.size() else 0.0
@@ -223,7 +249,8 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 			s.cooldown[i] = Defs.WARD_RECHARGE
 			var at: Vector3 = s.global_transform * s.cell_pos(m)
 			arena.sys_fx.rpc(Fx.EMP_BURST, [at, s.CELL])
-			_label(arena, at, "BOMB WARDED", p)
+			# Word and sound leave together, for both sides (vision, 23 Dec).
+			_label(arena, at, "BOMB STOPPED", p)
 			_heard(arena, "ward_clap", s, m, p)
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
 			return true
@@ -284,7 +311,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
 			s._arc_delay[arc] = minf(s._arc_delay[arc], Defs.ION_MAX)
-			_label(arena, s.global_transform * s.cell_pos(gen), "SHIELD NOT CHARGING %d s" % ceili(s._arc_delay[arc]), p, false)
+			_say(arena, s, gen, "SHIELD NOT CHARGING %d s" % ceili(s._arc_delay[arc]), p, true)
 			_heard(arena, "ion_hit", s, gen, p)
 		"emp":
 			# Reaches the generator behind the arc (G): it goes dark.
@@ -294,7 +321,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			if w.get("stun", false):
 				_stun_near(s, _c(s, gen))
 			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL])
-			_label(arena, s.global_transform * s.cell_pos(gen), "SHIELD OFF %d s" % off_secs(s, gen), p, false)
+			_say(arena, s, gen, "SHIELD OFF %d s" % off_secs(s, gen), p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, gen, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
 
@@ -323,7 +350,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
-			_label(arena, at, off_words(s, [m]), p, false)
+			_say(arena, s, m, off_words(s, [m]), p, not can_be_off(s, m))
 			_heard(arena, "ion_hit", s, m, p)
 		"emp":
 			var c := _c(s, m)
@@ -335,7 +362,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			_emp_drain(s)
 			var dazed: bool = w.get("stun", false) and _stun_near(s, c)
 			arena.sys_fx.rpc(Fx.EMP_BURST, [at, Defs.EMP_RADIUS * s.CELL])
-			_label(arena, at, off_words(s, hit) + (", CREW STUNNED %d s" % ceili(Defs.STUN_TIME) if dazed else ""), p, false)
+			_say(arena, s, m, off_words(s, hit) + ("   CREW STUNNED %d s" % ceili(Defs.STUN_TIME) if dazed else ""), p, not hit.any(func(i): return can_be_off(s, i)) and not dazed)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
 		"fire":
@@ -386,7 +413,7 @@ static func _stun_near(s: Node, center: Vector3) -> bool:
 
 
 ## The word after a hit, from the game's own numbers: "CANNON M OFF 5 s",
-## "4 ROOMS OFF 4 s" (the longest), or that only plating was there.
+## "4 SYSTEMS OFF 4 s" (the longest), or that only plating was there.
 static func off_words(s: Node, parts: Array) -> String:
 	var on := parts.filter(func(i): return can_be_off(s, i) and off_secs(s, i) > 0)
 	if on.is_empty():
@@ -394,7 +421,7 @@ static func off_words(s: Node, parts: Array) -> String:
 	var secs := 0
 	for i in on:
 		secs = maxi(secs, off_secs(s, i))
-	var what: String = Clarity.part_name(s.types[on[0]]).to_upper() if on.size() == 1 else "%d ROOMS" % on.size()
+	var what: String = Clarity.part_name(s.types[on[0]]).to_upper() if on.size() == 1 else "%d SYSTEMS" % on.size()
 	return "%s OFF %d s" % [what, secs]
 
 
@@ -1812,8 +1839,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 
 ## both = the crew it happens to reads it too. OFF words are for the shooter's
 ## side: the hit crew has them on its ship bar, gun bar and STUNNED line.
-static func _label(arena: Node, at: Vector3, text: String, p: Dictionary, both := true) -> void:
-	arena.sys_fx.rpc(Fx.LABEL, [at, text, p.owner, p.team, p.seat, both])
+static func _label(arena: Node, at: Vector3, text: String, p: Dictionary) -> void:
+	arena.sys_fx.rpc(Fx.LABEL, [at, text, p.owner, p.team, p.seat])
 
 
 static func _label_to_crew(arena: Node, s: Node, text: String) -> void:
@@ -1882,7 +1909,7 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			var rel: int = arena.relation(data[2], data[3], data[4])
 			var me_team: int = arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("team", -1)
 			# Shown to the shooter's side and to the ship it happened to.
-			var target_side: bool = me_team >= 0 and me_team != data[3] and data[5]
+			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
 				arena._float_text(data[0], data[1], arena.shot_color(rel, data[3]), 0.9 if rel == arena.REL_ME else 0.7, 0, 15.0)
 

@@ -114,9 +114,9 @@ func _process(delta: float) -> void:
 			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
 	else:
 		_stats.text = tile.strip_edges()
-	var soff := ShipSystems.shield_off_secs(t)
-	if soff > 0:
-		_stats.text = ("SHIELD OFF %d s" % soff) + ("" if _stats.text == "" else "\n" + _stats.text)
+	var off := OffMarks.status(t)
+	if off != "":
+		_stats.text = preload("res://scripts/clarity/volley_bar.gd").wrap_items(_stats.get_theme_font("font"), off, want.x, 13) + ("" if _stats.text == "" else "\n" + _stats.text)
 	var roof := Gunnery.roof_gun_words(t, mine)
 	if roof != "":
 		_stats.text = roof + ("" if _stats.text == "" else "\n" + _stats.text)

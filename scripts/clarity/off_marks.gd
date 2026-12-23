@@ -9,6 +9,28 @@ const ORDER := ["helm", "bridge", "command", "reactor", "thruster", "booster"]
 const NAMES := 3
 const SIZE := 13
 
+## Clear space between a name and any sign, mark or other name.
+const GAP := 6.0
+
+
+## What is wrong with it now, for the target window, each thing once: "SHIELD
+## OFF 3 s   5 SYSTEMS OFF 4 s   CREW STUNNED 3 s". One system alone goes by
+## its name. "" when all runs.
+static func status(ship: Node) -> String:
+	var out := []
+	var sh := ShipSystems.shield_off_secs(ship)
+	if sh > 0:
+		out.append("SHIELD OFF %d s" % sh)
+	var rest := list(ship).filter(func(e): return sh == 0 or e[0] != 0)
+	if rest.size() == 1:
+		out.append("%s OFF %d s" % [Clarity.part_name(ship.types[rest[0][1]]).to_upper(), rest[0][2]])
+	elif rest.size() > 1:
+		out.append("%d SYSTEMS OFF %d s" % [rest.size(), rest.map(func(e): return e[2]).max()])
+	var st := ShipSystems.stun_secs(ship)
+	if st > 0:
+		out.append("CREW STUNNED %d s" % st)
+	return "   ".join(out)
+
 
 ## [[order, part, seconds], ...], what you aim at first in front.
 static func list(ship: Node) -> Array:
@@ -26,33 +48,42 @@ static func list(ship: Node) -> Array:
 
 ## Draws signs, then names, on ci. at: part -> Vector2 or null (not in the
 ## picture). h = half a sign. Everything stays inside area and off taken.
-## Returns what was drawn: [[rect, text ("" = a sign)], ...].
-static func draw(ci: CanvasItem, font: Font, ship: Node, at: Callable, area: Rect2, h: float, taken: Array, named := true) -> Array:
+## aim = where you aim: no sign there, the name still stands beside it. What
+## the window's line already names (the shield, a system alone) gets the sign
+## only. Returns what was drawn: [[rect, text ("" = a sign)], ...].
+static func draw(ci: CanvasItem, font: Font, ship: Node, at: Callable, area: Rect2, h: float, taken: Array, named := true, aim := Rect2()) -> Array:
 	var drawn := []
 	var used := taken.duplicate()
 	var names := []
-	for e in list(ship):
+	if aim.has_area():
+		used.append(aim)
+	var all := list(ship)
+	var sh := ShipSystems.shield_off_secs(ship) > 0
+	var alone := all.filter(func(e): return not sh or e[0] != 0).size() == 1
+	for e in all:
 		var p = at.call(e[1])
 		if p == null:
 			continue
 		var r := Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0).grow(2.0)
-		if not area.encloses(r) or used.any(func(q): return q.intersects(r)):
-			continue
-		used.append(r)
-		sign_at(ci, p, h)
-		drawn.append([r, ""])
-		if named and names.size() < NAMES:
+		var aimed := aim.has_area() and aim.has_point(p)
+		if not aimed:
+			if not area.encloses(r) or used.any(func(q): return q.intersects(r)):
+				continue
+			used.append(r)
+			sign_at(ci, p, h)
+			drawn.append([r, ""])
+		if named and names.size() < NAMES and not alone and not (sh and e[0] == 0):
 			names.append([p, "%s %d s" % [Clarity.part_name(ship.types[e[1]]).to_upper(), e[2]]])
 	# Names after all signs, each on its own dark plate beside its sign.
 	for n in names:
 		var w := font.get_string_size(n[1], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x
 		var spots := []
 		for dy: float in [5.0, -16.0, 26.0, -37.0, 47.0]:
-			spots.append(n[0] + Vector2(h + 8.0, dy))
-			spots.append(n[0] + Vector2(-h - 8.0 - w, dy))
+			spots.append(n[0] + Vector2(h + GAP + 6.0, dy))
+			spots.append(n[0] + Vector2(-h - GAP - 6.0 - w, dy))
 		for lp: Vector2 in spots:
 			var pr := Rect2(lp + Vector2(-4, -SIZE - 1), Vector2(w + 8, SIZE + 6))
-			if not area.encloses(pr) or used.any(func(q): return q.intersects(pr)):
+			if not area.encloses(pr) or used.any(func(q): return q.grow(GAP - 2.0).intersects(pr)):
 				continue
 			used.append(pr)
 			ci.draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
