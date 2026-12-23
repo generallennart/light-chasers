@@ -389,6 +389,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					continue
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
 				o.features[-1]["drifted"] = true
+	_even_ore(g, settings)
 	if recipe.has("home_regions"):
 		g["home_regions"] = recipe.home_regions
 	for i in pins.size():
@@ -459,6 +460,71 @@ static func to_recipe(g: Dictionary, title := "") -> Dictionary:
 	if g.has("home_regions"):
 		out["home_regions"] = g.home_regions
 	return out
+
+
+## What a home's ore counts for: its fields, rich ones double. Strange matter
+## is a hazard, not ore.
+static func home_ore(s: Dictionary) -> int:
+	var sum := 0
+	for p in s.pockets:
+		if str(p.material) != "strange_matter":
+			sum += 2 if p.rich else 1
+	return sum
+
+
+## What the rocks of a home hold together.
+static func home_yield(s: Dictionary) -> float:
+	var sum := 0.0
+	for r in s.rocks:
+		if str(r[2]) not in ["", "strange_matter"]:
+			sum += float(r[3])
+	return sum
+
+
+## Fair homes (vision: twice the ore decides a match): the richest home has at
+## most HOME_ORE times the ore of any other. A poorer home gets copies of
+## fields the richest one has, at the same place seen from its own Outpost
+## where that is free; nobody loses any.
+const HOME_ORE := 1.5
+static func _even_ore(g: Dictionary, settings: Dictionary) -> void:
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty())
+	if homes.size() < 2:
+		return
+	var best: Dictionary = homes[0]
+	for s in homes:
+		if home_ore(s) > home_ore(best):
+			best = s
+	var from: Array = best.pockets.filter(func(p): return str(p.material) != "strange_matter")
+	var back := Basis(Vector3.UP, -float(best.get("_turn", 0.0)))
+	for s in homes:
+		var lack := ceili(home_ore(best) / HOME_ORE) - home_ore(s)
+		if lack <= 0:
+			continue
+		var rng := _srng(s, "even ore")
+		var b := Basis(Vector3.UP, float(s.get("_turn", 0.0))) * back
+		var near := star_reach(s) + 1500.0
+		var order: Array = range(from.size())
+		_shuffle(rng, order)
+		for k in order:
+			if lack <= 0:
+				break
+			var f: Dictionary = from[k]
+			var at: Vector3 = b * (f.pos as Vector3) * (radius_of(s) / radius_of(best))
+			if at.length() < near or not is_free(s, at, 250.0):
+				at = _free_point(s, rng, near, maxf(near + 3000.0, 17000.0 * _k(s)), 250.0)
+			_add_pocket(s, rng, at, str(f.material), f.rich, int(f.count), settings, TYPES[s.type])
+			lack -= 2 if f.rich else 1
+	# As many fields can still hold a fifth of the ore: then each rock of the
+	# poorer home holds more.
+	var most := 0.0
+	for s in homes:
+		most = maxf(most, home_yield(s))
+	for s in homes:
+		var own := home_yield(s)
+		if own > 0.0 and own * HOME_ORE < most:
+			for r in s.rocks:
+				if str(r[2]) != "strange_matter":
+					r[3] = float(r[3]) * most / (own * HOME_ORE)
 
 
 ## Mining lasers cut Ferrite and Volatiles only, and no part needs another
