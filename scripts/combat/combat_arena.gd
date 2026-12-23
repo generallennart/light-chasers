@@ -9575,6 +9575,10 @@ func _take_screenshots(prefix: String) -> void:
 								if not ft[tk].is_empty() and ft[tk][0] == fi:
 									sh.fires[tk] = 1.0
 									break
+						# --shot-hurt: the parts worn from whole to nearly gone, nose to stern (the ramp).
+						if arg == "--shot-hurt":
+							for k in sh.types.size():
+								sh.set_module_hp(k, sh.max_hp[k] * lerpf(1.0, 0.08, float(k) / sh.types.size()))
 						# --shot-broken=TYPE breaks the first part of that family (FTL state test).
 						if arg.begins_with("--shot-broken="):
 							for k in sh.types.size():

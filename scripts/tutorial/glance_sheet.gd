@@ -22,7 +22,7 @@ signal closed
 signal play_drill
 
 const HUE := Color("8ccbff")
-const CAP := "[bgcolor=#e8eef8][color=#0b0f17][b]\u00a0%s\u00a0[/b][/color][/bgcolor]"   # a key, as on the lesson cards
+const CAP := "[bgcolor=#e8eef8][color=#0b0f17][b]%s[/b][/color][/bgcolor]"   # a key, as on the lesson cards
 
 var course: Dictionary = {}
 var _with_play := true
@@ -116,7 +116,7 @@ static func caps(t: String) -> String:
 	var at := 0
 	for m in re.search_all(t):
 		out += t.substr(at, m.get_start() - at)
-		out += CAP % m.get_string(1).to_upper()
+		out += "\u2009" + CAP % m.get_string(1).to_upper() + "\u2009"
 		at = m.get_end()
 	return out + t.substr(at)
 
@@ -260,6 +260,7 @@ func _card(i: int, c: Array) -> Control:
 	var fs := 16 if text_only or _rows else 13
 	tx.add_theme_font_size_override("normal_font_size", fs)
 	tx.add_theme_font_size_override("bold_font_size", fs)
+	tx.add_theme_constant_override("text_highlight_h_padding", 2)
 	tx.custom_minimum_size = Vector2(200, 0)
 	tx.text = caps(str(c[1]))
 	v.add_child(tx)

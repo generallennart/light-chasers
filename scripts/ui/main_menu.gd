@@ -663,9 +663,15 @@ func _big_button(parent: Control, text: String, accent: Color, font: int) -> But
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 84)
 	b.add_theme_font_size_override("font_size", font)
+	var lit := accent == Clarity.ACT   # the one to press: a full pale plate, dark words (darkened it looks switched off)
+	if lit:
+		for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(st, Color("0b0f17"))
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = accent.darkened(0.45 if st == "normal" else (0.2 if st == "hover" else 0.6))
+		if lit:
+			sb.bg_color = accent.darkened(0.06 if st == "normal" else (0.0 if st == "hover" else 0.25))
 		if st == "focus":
 			sb.bg_color = Color(0, 0, 0, 0)
 			sb.border_color = Color.WHITE

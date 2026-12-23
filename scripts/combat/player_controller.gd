@@ -60,7 +60,7 @@ var _help: Label
 var own_panel: Control
 var _help_overlay: Control
 var _volley_bar: Control
-var _show_help := false
+var _show_help := "--shot-help" in OS.get_cmdline_user_args()   # dev: a still of the F1 help
 var _place_panels: Callable
 var eva_air := 0.0
 var eva_frame := -10
