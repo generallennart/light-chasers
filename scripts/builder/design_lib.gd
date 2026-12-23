@@ -63,7 +63,7 @@ const BIBLE := {
 	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
-	"pod": {"value": 55, "cp": 2},
+	"pod": {"value": 55, "cp": 2}, "medbay": {"value": 50, "cp": 0}, "medbay_s": {"value": 30, "cp": 0},
 	"o2": {"value": 35, "cp": 0}, "extinguisher": {"value": 8, "cp": 0}, "hatch": {"value": 12, "cp": 0},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 40, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "control": {"value": 60, "cp": 2}, "control_l": {"value": 160, "cp": 4}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
