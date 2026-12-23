@@ -4264,6 +4264,9 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	if crew[b].dead <= 0.0:
 		fails.append("respawn: two people came out of the medbay at once")
 	run.call(20.0)
+	var ss := Respawn.station_state(self, own)
+	if ss.kind != "medbay" or ss.waiting != 1 or absf(ss.progress - 0.7) > 0.05 or absf(ss.left - 9.0) > 1.2:
+		fails.append("respawn: the station state art and clarity read is wrong: %s" % ss)
 	# The medbay breaks: nobody comes, and the head starts over after repair.
 	for i in stations:
 		own.hp[i] = 0.0

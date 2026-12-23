@@ -348,10 +348,11 @@ static func leave_block(arena: Node, peer: int) -> String:
 
 ## What a ship's station shows (art, ship bar), the same on every peer:
 ## {kind ("medbay"/"clone"), part, why ("" = working), progress (0..1 of the
-## person forming now), waiting (how many are headed here)}.
+## person forming now), left (s until they wake, -1 = nobody forming),
+## waiting (how many are headed here)}.
 static func station_state(arena: Node, s: Node) -> Dictionary:
 	var st := station(s)
-	var out := {"kind": "clone" if clone_cockpit(s) else "medbay", "part": st.part, "why": st.why, "progress": 0.0, "waiting": 0}
+	var out := {"kind": "clone" if clone_cockpit(s) else "medbay", "part": st.part, "why": st.why, "progress": 0.0, "left": -1.0, "waiting": 0}
 	for p in arena.crew:
 		var r: Dictionary = arena.crew[p].get("rs", {})
 		if int(r.get("to", 0)) != s.ship_id:
@@ -359,68 +360,92 @@ static func station_state(arena: Node, s: Node) -> Dictionary:
 		out.waiting += 1
 		if st.why == "" and int(r.n) <= 1:
 			var full := queue_time(s) if int(r.n) == 1 else enter_time(s)
-			out.progress = maxf(out.progress, clampf(1.0 - float(r.eta) / full, 0.0, 1.0))
+			if out.left < 0.0 or float(r.eta) < out.left:
+				out.left = float(r.eta)
+				out.progress = clampf(1.0 - out.left / full, 0.0, 1.0)
 	return out
 
 
-# --- Words (clarity's draft; the HUD places them) ----------------------------
+# --- Words (clarity's list: specs/respawn-words.md; the HUD places them) ------
 
 static func _name(arena: Node, id: int) -> String:
 	var s = arena.ships.get(id)
 	return s.display_name().to_upper() if s != null else "SHIP"
 
 
+## Seconds until the base's staff have its medbay working again, else -1.
+static func _mend(arena: Node, id: int) -> float:
+	return arena.economy.medbay_mend_left(id) if arena.economy else -1.0
+
+
 static func station_word(s: Node) -> String:
-	return "CLONE BAY" if clone_cockpit(s) else "MEDBAY"
+	return "CLONE COCKPIT" if clone_cockpit(s) else "MEDBAY"
 
 
 static func nth(n: int) -> String:
 	return "%d%s" % [n, {1: "st", 2: "nd", 3: "rd"}.get(n, "th")]
 
 
-## The death view's lines: where you wake and when, then the faster way back
-## when there is one.
+static func _secs(eta: float) -> int:
+	return maxi(1, ceili(eta))
+
+
+## The death view's lines: where you respawn and when; then the quicker place
+## when there is one, and the key.
 static func plate(arena: Node, peer: int) -> Array:
 	var c: Dictionary = arena.crew.get(peer, {})
 	var r: Dictionary = c.get("rs", {})
-	var s = arena.ships.get(int(r.get("to", 0)))
-	var eta := maxi(1, ceili(float(r.get("eta", 0.0))))
+	var st := str(r.get("st", ""))
+	var to := int(r.get("to", 0))
+	var s = arena.ships.get(to)
+	var at := "%s %s" % [_name(arena, to), station_word(s)] if s != null else ""
+	var eta := _secs(float(r.get("eta", 0.0)))
 	var out := []
-	match str(r.get("st", "")):
-		"queue":
-			out.append(("NEXT  ·  %s %s  ·  %d s" % [_name(arena, r.to), station_word(s), eta]) if int(r.n) == 1
-				else "IN LINE  ·  %s %s  ·  %s  ·  about %d s" % [_name(arena, r.to), station_word(s), nth(int(r.n)), eta])
-		"broken":
-			out.append("%s BROKEN  ·  no respawn on %s until it is repaired" % ["COCKPIT" if clone_cockpit(s) else "MEDBAY", _name(arena, r.to)])
-		"unpowered":
-			out.append("CLONE BAY UNPOWERED  ·  no respawn on %s until its cockpit has energy" % _name(arena, r.to))
-		"cool", "ready":
-			out.append("RESPAWN  ·  %s  ·  %d s" % [_name(arena, r.to), eta])
-		"rebuild":
-			out.append("REBUILDING YOUR SHIP  ·  back aboard in %d s" % eta)
-		_:
-			out.append("NO SHIP CAN TAKE YOU YET  ·  waiting for one to leave its fight")
+	var stuck := false   # only a repair or another pick helps
+	if st == "rebuild":
+		return ["YOUR SHIP IS BEING REBUILT  ·  %d s" % eta]
+	if s == null:
+		out.append("NO RESPAWN YET  ·  every ship of your team is in a fight")
+	elif st == "queue" and int(r.n) == 1:
+		out.append("RESPAWN  ·  %s  ·  you are next  ·  %d s" % [at, eta])
+	elif st == "queue":
+		out.append("RESPAWN  ·  %s  ·  %s in line  ·  about %d s" % [at, nth(int(r.n)), eta])
+	elif st == "broken" and _mend(arena, to) >= 0.0:
+		out.append("NO RESPAWN  ·  %s back in %d s" % [at, _secs(_mend(arena, to))])
+	elif st == "broken":
+		out.append("NO RESPAWN  ·  %s is broken" % at)
+		stuck = true
+	elif st == "unpowered":
+		out.append("NO RESPAWN  ·  %s has no energy" % at)
+		stuck = true
+	else:
+		out.append("RESPAWN  ·  %s  ·  %d s" % [at, eta])
 	var best := {}
 	for o in offers(arena, peer):
-		if o.id != int(r.get("to", 0)) and _open(o.st) and (best.is_empty() or o.eta < best.eta):
+		if o.id != to and _open(o.st) and (best.is_empty() or o.eta < best.eta):
 			best = o
-	if not best.is_empty() and (float(best.eta) + 3.0 < float(r.get("eta", 0.0)) or str(r.get("st", "")) in ["broken", "unpowered", "none"]):
-		out.append("or RESPAWN AT %s in %d s  ·  R" % [_name(arena, best.id), maxi(1, ceili(best.eta))])
-	elif not best.is_empty():
-		out.append("R: respawn elsewhere")
+	if best.is_empty():
+		if stuck:
+			out.append("repair it aboard: no other place can take you now")
+		return out
+	if st != "cool" and (stuck or s == null or float(best.eta) + 3.0 < float(r.get("eta", 0.0))):
+		out.append("or %s in %d s  ·  R  pick another place" % [_name(arena, best.id), _secs(best.eta)])
+	else:
+		out.append("R  pick another place" + ("  (you lose your place)" if st == "queue" else ""))
 	return out
 
 
-## One picker row: [ship name, what it means for you, can be picked].
+## One picker row: [ship name, what it means for you, can be picked]. A row
+## that cannot be picked always says why (vision, call 9).
 static func row(arena: Node, peer: int, o: Dictionary) -> Array:
 	var s = arena.ships[o.id]
-	var eta := maxi(1, ceili(float(o.eta)))
 	var word := ""
 	match str(o.st):
-		"ready": word = "out of a fight  ·  now"
-		"cool": word = "out of a fight  ·  in %d s" % eta
-		"queue": word = "in a fight  ·  %s in line, about %d s" % [nth(int(o.n)), eta]
-		"closed": word = "in a fight  ·  you were not aboard"
-		"broken": word = ("cockpit" if clone_cockpit(s) else "medbay") + " broken  ·  repair it first"
-		"unpowered": word = "clone bay unpowered  ·  the cockpit has no energy"
+		"ready": word = "now"
+		"cool": word = "%d s" % _secs(o.eta)
+		"queue": word = "in a fight  ·  %s in line  ·  %s%d s" % [nth(int(o.n)), "about " if int(o.n) > 1 else "", _secs(o.eta)]
+		"closed": word = "in a fight, you were not aboard"
+		"broken" when _mend(arena, o.id) >= 0.0: word = "medbay back in %d s" % _secs(_mend(arena, o.id))
+		"broken": word = station_word(s).to_lower() + " broken"
+		"unpowered": word = "clone cockpit has no energy"
 	return [_name(arena, o.id), word, _open(o.st)]

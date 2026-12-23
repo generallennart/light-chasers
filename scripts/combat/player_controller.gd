@@ -1383,7 +1383,7 @@ func _physics_process(delta: float) -> void:
 				_show_notice("RESPAWNED at %s. Press Y to %s" % [rs.display_name(), arena.economy.rejoin_hint(int(me.get("team", 0)))])
 			else:
 				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
-					else ("RESPAWNED by the cockpit of %s" if Respawn.clone_cockpit(rs) else "RESPAWNED in the medbay of %s")) % rs.display_name())
+					else ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(rs) else "RESPAWNED in the medbay of %s")) % rs.display_name())
 		_dead_since = -1.0
 		_was_dead = false
 		dead_watch = null
