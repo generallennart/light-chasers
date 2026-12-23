@@ -167,7 +167,9 @@ jobs:
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
 
       - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
-        run: timeout 2400 tools/travel_guard.sh godot
+        run: |
+          timeout 2400 tools/travel_guard.sh godot
+          timeout 600 tools/travel_guard.sh godot 6 Dart,Ranger,Lancer,Vanguard
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
