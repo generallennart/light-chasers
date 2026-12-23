@@ -101,6 +101,8 @@ const RECIPES := {
 	"ward":     {"ferrite": 40, "lumen": 10},
 	"drones":   {"ferrite": 35, "lumen": 10},
 	"drones_watch": {"ferrite": 45, "lumen": 10},
+	"drones_guard": {"ferrite": 45, "lumen": 15},
+	"drones_fight": {"ferrite": 60, "lumen": 30},
 	"charge":   {"ferrite": 4, "volatiles": 3},
 	"ram":      {"ferrite": 20},
 	"vault":    {"ferrite": 200, "lumen": 80, "biomass": 5},

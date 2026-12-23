@@ -6,6 +6,8 @@ extends RefCounted
 ## drone out. A destroyed one never comes back by itself.
 ##   mend   fire, then breaches, then broken parts, half as fast as a person
 ##   watch  walks to boarders and shoots them; counts as crew to be cleared
+##   guard  flies outside, round its own hull: OutDrones
+##   fight  flies out to an enemy ship and shoots it: OutDrones
 ## On the ship, for every peer: house_drones {bay part: {kind, hp, at, yaw,
 ## job}} and drone_rack {bay part: bodies left} (missing = full). The host
 ## thinks; paths are kept in ship meta "drone_minds".
@@ -15,11 +17,11 @@ const START := 3.0          # seconds at the bay
 const BACK := 1.0
 const PACE := 3.35          # m/s; a person walks 5
 const MEND := 0.5           # of a person's work without levels
-const HP := {"mend": 40.0, "watch": 60.0}
+const HP := {"mend": 40.0, "watch": 60.0, "guard": 40.0, "fight": 40.0}
 const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
-const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE"}
+const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE"}
 const AIM := 1.0           # s it takes aim before the first shot: you see it first
 const STOP_AT := 6.0        # m: a watch drone comes no closer
 const GAP := 0.9            # m between two that stand: in one spot they read as one
@@ -87,7 +89,8 @@ static func start(arena: Node, s: Node, i: int) -> bool:
 	s.drone_rack = rack
 	var t := ShipInterior.nearest_walkable(s, s.cells[i])
 	var k := kind(s, i)
-	_put(s, i, {"kind": k, "hp": HP[k], "at": ShipInterior.open_spot(s, t, ShipInterior.tile_center(t)), "yaw": 0.0, "job": ""})
+	var at: Vector3 = OutDrones.gate(s, i) if OutDrones.is_out(k) else ShipInterior.open_spot(s, t, ShipInterior.tile_center(t))
+	_put(s, i, {"kind": k, "hp": HP[k], "at": at, "yaw": 0.0, "job": ""})
 	arena.log_event("bay_drone_start", {"ship": s.display_name(), "kind": k, "left": rack[i]})
 	return true
 
@@ -128,7 +131,7 @@ static func hurt(arena: Node, s: Node, i: int, damage: float, by: int) -> void:
 		return
 	_drop(s, i)
 	arena.log_event("bay_drone_killed", {"ship": s.display_name(), "kind": d.kind, "by": by})
-	arena.bay_drone_gone.rpc(s.ship_id, d.at)
+	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at)
 
 
 ## A docked ship buys missing bodies (economy, like spare rounds).
@@ -232,7 +235,7 @@ static func way(s: Node, from: Vector3, good: Callable) -> Variant:
 static func _taken(s: Node, me: int, p: Vector3, idle := false) -> bool:
 	for j: int in s.house_drones:
 		var o: Dictionary = s.house_drones[j]
-		if j == me or o.get("home", false):
+		if j == me or o.get("home", false) or OutDrones.is_out(o.kind):
 			continue
 		var path: Array = _minds(s).get(j, {}).get("path", []) if o.job != "off" else []
 		if path.is_empty() and o.job == "" and not idle:
@@ -270,6 +273,11 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 				continue
 		elif d.kind == "mend":
 			_mend(s, d, m, delta)
+		elif OutDrones.is_out(d.kind):
+			if d.kind == "fight":
+				OutDrones.fight(arena, s, d, m, delta)
+			else:
+				OutDrones.guard(arena, s, i, d, m, delta)
 		else:
 			_watch(arena, s, d, m, delta)
 		if d.job == "" and m.path.is_empty() and not d.get("home", false) and _taken(s, i, d.at, true):
@@ -314,15 +322,16 @@ static func _walk(s: Node, d: Dictionary, m: Dictionary, delta: float) -> bool:
 
 
 static func _home(s: Node, i: int, d: Dictionary, m: Dictionary, delta: float) -> bool:
-	if _walk(s, d, m, delta):
+	var out := OutDrones.is_out(d.kind)
+	if not out and _walk(s, d, m, delta):
 		return false
-	if i in ShipInterior.tiles(s).get(ShipInterior.tile_of(d.at), []):
+	if OutDrones.homeward(s, i, d, delta) if out else i in ShipInterior.tiles(s).get(ShipInterior.tile_of(d.at), []):
 		var rack: Dictionary = s.drone_rack.duplicate()
 		rack[i] = mini(BODIES, bodies(s, i) + 1)
 		s.drone_rack = rack
 		_drop(s, i)
 		return true
-	if m.think <= 0.0:
+	if not out and m.think <= 0.0:
 		m.think = RETHINK
 		var w = way(s, d.at, func(_p, t): return i in ShipInterior.tiles(s).get(t, []))
 		m.path = w if w != null else []
@@ -478,7 +487,7 @@ static func step_bots(arena: Node, s: Node) -> void:
 		var k := kind(s, i)
 		if k == "" or s.house_drones.has(i) or bodies(s, i) <= 0 or not running(s, i):
 			continue
-		var need: bool = arena.boarders_aboard(s) > 0 if k == "watch" \
+		var need: bool = OutDrones.wanted(arena, s) if OutDrones.is_out(k) else arena.boarders_aboard(s) > 0 if k == "watch" \
 			else (not s.fires.is_empty() or not s.breaches.is_empty() or range(s.types.size()).any(func(j): return _sore(s, j, 2)))
 		if not need:
 			continue
@@ -508,6 +517,8 @@ static func look(s: Node) -> void:
 	var now := Defs.game_time()
 	for i: int in s.house_drones:
 		var d: Dictionary = s.house_drones[i]
+		if OutDrones.is_out(d.kind):
+			continue
 		var f: Node3D = figs.get(i)
 		if f == null:
 			f = WalkerArt.figure(s.team, d.kind)

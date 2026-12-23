@@ -6,12 +6,15 @@ extends RefCounted
 ## it with the way a real drone finds (BayDrones.way).
 
 const COL := Color(0.45, 0.95, 0.85)   # one meaning, one colour; never the orange of a fault
-const BEATS := {"mend": "shoot it, or cut the bay's power.", "watch": "one person with a gun."}
+const BEATS := {"mend": "shoot it, or cut the bay's power.", "watch": "one person with a gun.",
+	"guard": "any shot that hits it.", "fight": "point defence, a guard drone, any gun."}
 
 
-## "mend" or "watch"; "" for every other part.
+## "mend" or "watch"; "" for every other part, also for the drones that fly
+## outside: they walk nowhere.
 static func kind(t: String) -> String:
-	return str(Defs.MODULES.get(t, {}).get("bay", ""))
+	var k := str(Defs.MODULES.get(t, {}).get("bay", ""))
+	return "" if OutDrones.is_out(k) else k
 
 
 ## {seen: cells it walks to, missed: walkable cells it can't, rooms: part

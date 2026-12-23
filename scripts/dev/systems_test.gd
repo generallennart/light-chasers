@@ -352,6 +352,9 @@ func _run() -> void:
 			dead += 1
 	_check(dead == 5 and not a.array_on, "losing a piece while hot blows the whole array (%d parts)" % dead)
 
+	await _guard_drone()
+	await _fighting_drone()
+
 	# --- Tractor: pulls a ship closer.
 	pr = await _pair("Tug", "Ranger", 120.0)
 	a = pr[0]
@@ -602,3 +605,109 @@ func _blast_people() -> void:
 	for k in 125:
 		arena.avatar_pos.erase(100 + k)
 	arena.crew = had
+
+
+## The fighting drone (OutDrones): waits on the ring, goes for the lock first,
+## else for the nearest that hit us, never for a trader, turns back at 600 m.
+func _fighting_drone() -> void:
+	var pr := await _pair("Ranger", "Ranger", 420.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var bay: int = maxi(_find(a, "cargo"), _find(a, "medbay_s"))
+	a.types[bay] = "drones_fight"
+	a.target_id = 0
+	_check(BayDrones.start(arena, a, bay), "a fighting drone starts")
+	var run := func(secs: float) -> void:
+		for k in int(secs / 0.05):
+			BayDrones.step(arena, a, 0.05)
+	arena._projectiles.clear()
+	run.call(20.0)
+	var d: Dictionary = a.house_drones[bay]
+	_check(not d.get("free", false) and arena._projectiles.is_empty() and OutDrones.prey(arena, a) == null, "nobody locked, nobody shot: it stays on its ring")
+	OutDrones.shot_at(arena, a.ship_id, b.ship_id)
+	_check(OutDrones.prey(arena, a) == b, "it answers the ship that hit us")
+	var team: int = b.team
+	b.team = Haulers.TRADER_TEAM
+	_check(OutDrones.prey(arena, a) == null, "never a trader without a lock")
+	a.target_id = b.ship_id
+	_check(OutDrones.prey(arena, a) == b, "a trader the pilot locked is fair game")
+	b.team = team
+	var near := INF
+	var hull := INF
+	var first := -1.0
+	for k in 600:
+		BayDrones.step(arena, a, 0.05)
+		var at := OutDrones.world(a, a.house_drones[bay])
+		near = minf(near, at.distance_to(b.global_position) - b.radius)
+		hull = minf(hull, at.distance_to(a.global_position) - a.radius)
+		if first < 0.0 and not arena._projectiles.is_empty():
+			first = k * 0.05
+	_check(first > 2.0 and first < 15.0, "it is there and fires after %.0f s" % first)
+	_check(OutDrones.line(arena, a).begins_with("FIGHTING DRONE: attacks "), "its crew reads whom it attacks: %s" % OutDrones.line(arena, a))
+	_check(near > 15.0 and hull > 0.0, "it comes no closer than %.0f m, and stays out of its own hull (%.0f m)" % [near, hull])
+	var n: int = arena._projectiles.size()
+	_check(n >= 6 and n <= 12, "a volley of 3 every 9 s: %d bolts in 30 s" % n)
+	arena._projectiles.clear()
+	var home: Vector3 = b.global_position
+	b.global_position = a.global_position + Vector3(0, 0, -900.0)
+	run.call(30.0)
+	_check(not a.house_drones[bay].get("free", false) and arena._projectiles.is_empty(), "the enemy is out of reach: it comes home")
+	b.global_position = home
+	arena._projectiles.clear()
+
+
+## The guard drone (OutDrones): out of its bay, round the hull to the side a
+## missile comes from, shoots it down, never harms a ship, can be shot itself.
+func _guard_drone() -> void:
+	var pr := await _pair("Ranger", "Ranger", 300.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var bay: int = _find(a, "cargo")
+	if bay < 0:
+		bay = _find(a, "medbay_s")
+	_check(bay >= 0, "a room to turn into a guard drone bay")
+	a.types[bay] = "drones_guard"
+	_check(BayDrones.start(arena, a, bay) and a.house_drones.has(bay) and BayDrones.bodies(a, bay) == BayDrones.BODIES - 1, "a guard drone starts and costs a body")
+	var hull := func() -> float:
+		var v := 0.0
+		for x in b.hp:
+			v += x
+		return v
+	var hp0: float = hull.call()
+	for side: Vector3 in [Vector3(0, 0, -1), Vector3(0, 0, 1)]:
+		arena._projectiles.clear()
+		var p := _p("rocket", b)
+		p.merge({"pos": a.global_position + side * 220.0, "vel": -side * 60.0, "life": 9.0, "hp": 6.0, "sys": int(a.system), "aim_ship": a.ship_id}, true)
+		arena._projectiles[990] = p
+		var near := INF
+		var low := INF
+		for k in 400:
+			p.pos += p.vel * 0.02
+			BayDrones.step(arena, a, 0.02)
+			var at: Vector3 = a.house_drones[bay].at
+			low = minf(low, at.length())
+			near = minf(near, OutDrones.world(a, a.house_drones[bay]).distance_to(p.pos))
+			if float(p.hp) <= 0.0:
+				break
+		_check(float(p.hp) <= 0.0, "the guard drone shoots down a missile from %s (nearest %.0f m)" % ["ahead" if side.z < 0.0 else "behind", near])
+		if side.z > 0.0:
+			_check(low >= OutDrones.ring(a) - 1.0, "it flies round the hull, not through it")
+	arena._projectiles.clear()
+	for k in 100:
+		BayDrones.step(arena, a, 0.05)
+	_check(is_equal_approx(hull.call(), hp0), "it never shoots at ships")
+	var here := OutDrones.world(a, a.house_drones[bay])
+	var shot := _p("laser", b)
+	shot["sys"] = int(a.system)
+	_check(not OutDrones.shot_meets(arena, shot, here + Vector3(30, 5, 0), here + Vector3(-30, 5, 0)), "a shot that passes 5 m off misses it")
+	_check(OutDrones.shot_meets(arena, shot, here + Vector3(30, 0, 0), here + Vector3(-30, 0, 0)), "a shot across it hits it")
+	OutDrones.shot_meets(arena, shot, here + Vector3(30, 0, 0), here + Vector3(-30, 0, 0))
+	_check(not a.house_drones.has(bay) and BayDrones.bodies(a, bay) == BayDrones.BODIES - 1, "two laser bolts end it, and its rack stays empty")
+	BayDrones.start(arena, a, bay)
+	for k in 100:
+		BayDrones.step(arena, a, 0.05)
+	BayDrones.call_back(a, bay)
+	for k in 600:
+		if a.house_drones.has(bay):
+			BayDrones.step(arena, a, 0.05)
+	_check(not a.house_drones.has(bay) and BayDrones.bodies(a, bay) == BayDrones.BODIES - 1, "called back, it lands on its rack")

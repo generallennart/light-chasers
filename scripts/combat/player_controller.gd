@@ -2270,6 +2270,8 @@ func _fire_pistol() -> void:
 	var bay := -1
 	if ws != null and ws.team != me.get("team", -1):
 		for i: int in ws.house_drones:
+			if OutDrones.is_out(ws.house_drones[i].kind):
+				continue
 			var at: Vector3 = ws.house_drones[i].at
 			var d3 := aim_on(_camera.global_position, fwd, ws.interior.global_transform * at, ws.interior.global_basis.y.normalized(), 0.5)
 			if d3 > best_dot and Interior.line_of_sight(ws, _walk_pos, at):

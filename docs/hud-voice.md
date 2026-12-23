@@ -334,3 +334,6 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.
+
+## Fighting drone (weapons, 23 Dec): one line under the weapon bar when nothing more urgent stands there
+- `FIGHTING DRONE: flies to Ranger`, `attacks Ranger`, `comes home`, `waits, Ranger is over 600 m away`, `waits for a locked ship`, `OFF, its bay has no power`.

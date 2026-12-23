@@ -384,6 +384,8 @@ func _draw() -> void:
 			note = ""   # the head has said it
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
+	elif note == "":
+		note = OutDrones.line(arena, ship)
 	if note.begins_with("OFF:") and note.contains(" need"):
 		# Clean two lines: what is off, then the cure and the key.
 		var cut := note.find(" need")
