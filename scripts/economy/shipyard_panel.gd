@@ -195,7 +195,12 @@ func _draw() -> void:
 	_icon(Vector2(hx + 7, 52), "ferrite", 13)
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
 	_icon(Vector2(hx + 7, 52), "volatiles", 13)
-	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
+	hx += 18 + _t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15) + 16
+	if _survey() != null:
+		# The survey costs Scrip: same coin as on the store plate, with its name.
+		draw_arc(Vector2(hx + 7, 52), 6.0, 0.0, TAU, 20, Color("d8d4c8"), 2.0)
+		draw_circle(Vector2(hx + 7, 52), 2.2, Color("d8d4c8"))
+		_t(Vector2(hx + 18, 57), "%d Scrip" % int(_survey().scrip(me.team)), TEXT, 15)
 	var door := _outpost_to_enter(me)
 	if door != null:
 		_button(Rect2(W - 292, 40, 280, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
