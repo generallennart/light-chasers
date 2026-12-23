@@ -4132,7 +4132,7 @@ func stick_toward(ship: Node, world_point: Vector3) -> Vector2:
 		return -_stick_px
 	var local: Vector3 = ship.global_basis.inverse() * to.normalized()
 	# Angle off the nose, right (+x) and down (+y) like the mouse.
-	var err := Vector2(atan2(local.x, -local.z), -atan2(local.y, -local.z))
+	var err := Vector2(atan2(local.x, -local.z), -asin(clampf(local.y, -1.0, 1.0)))   # elevation: a point behind never tips the nose over
 	var want := (err / 0.6).limit_length(1.0) * STICK_PX
 	return want - _stick_px
 

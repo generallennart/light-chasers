@@ -46,11 +46,11 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("charge_bang", "reactor_blast"), ("charge_bang", "hit_hull"), ("charge_bang", "explosion_small"), ("charge_bang", "explosion_large"), ("charge_bang", "break_cannon"), ("charge_bang", "ward_clap"),
             ("probe_launch", "missile_launch_s"), ("probe_launch", "emp_launch"), ("probe_launch", "bomb_launch"), ("probe_land", "breach_hit"), ("probe_land", "pod_land"), ("probe_land", "spike_hit"),
             ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready"),
-            ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
-            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt"),
             ("halberd_wind", "incoming_warning"), ("halberd_wind", "missile_launch_s"), ("halberd_wind", "missile_launch_m"), ("halberd_wind", "missile_ignite"), ("halberd_wind", "alert_fire"),
             ("halberd_wind", "alert_breach"), ("halberd_wind", "alert_reactor"), ("halberd_wind", "halberd_fire"), ("halberd_wind", "boost_burst"), ("halberd_wind", "cruise_charge"), ("halberd_wind", "array_catch"),
-            ("halberd_wind", "probe_pulse"), ("charge_defused", "charge_tick"), ("charge_defused", "hit_hull"), ("charge_defused", "door_broken"), ("charge_defused", "probe_off"), ("charge_defused", "charge_bang")]
+            ("halberd_wind", "probe_pulse"), ("charge_defused", "charge_tick"), ("charge_defused", "hit_hull"), ("charge_defused", "door_broken"), ("charge_defused", "probe_off"), ("charge_defused", "charge_bang"),
+            ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
+            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]

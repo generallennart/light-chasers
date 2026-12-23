@@ -1040,6 +1040,15 @@ func _draw() -> void:
 				var rr: Rect2 = r[0]
 				draw_rect(rr.grow(2.0 + 9.0 * (1.0 - fa)), Color(1, 1, 1, 0.75 * ease), false, 2.0 + 3.0 * fa)
 				draw_rect(rr, Color(1, 1, 1, 0.16 * ease))
+	# A dense shell came through whole armour: said on the room that took it, over
+	# its name for a moment. Its icon and what is left of it stay readable.
+	for r in _rects:
+		if str(r[1]) == "sys" and FabGear.shows_through(_ship, _sys[r[2]].parts):
+			var rr: Rect2 = r[0]
+			var tw := f.get_string_size(FabGear.THROUGH, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var tag := Rect2(rr.position.x + 26.0, rr.position.y + 1.0, tw + 8.0, 15.0)
+			draw_rect(tag, Color.WHITE)
+			draw_string(f, tag.position + Vector2(4, 12), FabGear.THROUGH, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.03, 0.04, 0.07))
 	if _foot != "":
 		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
 		var fl := _foot.split("\n")
