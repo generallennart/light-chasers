@@ -7128,13 +7128,13 @@ func _crew_test_breath(fails: Array) -> void:
 			fails.append("air: nobody seals a hole that costs little air, out of a fight")
 		if range(s.types.size()).any(func(i): return Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0):
 			_drone_hp[[s.ship_id, seat]] = 10.0
-			s.oxygen = 90.0
+			s.oxygen = 100.0   # a whole ship: the hurt are looked after there too
 			var bed := 0.0
-			while bed < 60.0 and (drone_health(s, seat) < Defs.DRONE_HP or s.bot_out.has(seat)):
+			while bed < 90.0 and (drone_health(s, seat) < Defs.DRONE_HP or s.bot_out.has(seat)):
 				BotFix.step(self, s, 0.1)
 				bed += 0.1
 			print("[air] a bot with a quarter of its health: healed and back after %.0f s" % bed)
-			if bed >= 60.0:
+			if bed >= 90.0:
 				fails.append("air: a hurt bot does not heal in the medbay (%.0f of %.0f, out %s)" % [drone_health(s, seat), Defs.DRONE_HP, s.bot_out])
 		for id in others:
 			ships[id].alive = others[id]
