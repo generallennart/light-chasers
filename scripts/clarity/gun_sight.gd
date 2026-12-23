@@ -98,6 +98,7 @@ func _draw() -> void:
 			why = "blocked"
 	Clarity.gun_bears = ok > 0
 	Clarity.gun_bears_frame = Engine.get_process_frames()
+	_drone(cam, font, ship, from, dir, Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon]))
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return
@@ -144,6 +145,50 @@ func _draw() -> void:
 					at = p + off
 					break
 			_caps(font, at, [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RMB", "zoom"]], SIGHT)
+
+
+## What the mark says, for the guard test ("" = no enemy drone near the sight).
+var drone_said := ""
+const DRONE_CONE := 9.0      # degrees round the sight
+const DRONE_REACH := 500.0
+
+## An enemy drone near the sight: brackets in its team's colour, what it is and
+## its health, and a ring where to shoot so the bolt meets it.
+func _drone(cam: Camera3D, font: Font, ship: Node, from: Vector3, dir: Vector3, speed: float) -> void:
+	drone_said = ""
+	var e := OutDrones.in_sight(arena, ship, from, dir, DRONE_REACH, deg_to_rad(DRONE_CONE), speed)
+	if e.is_empty():
+		return
+	var d: Dictionary = e[0].house_drones[e[1]]
+	var fig = e[0].get_meta("out_figs", {}).get(e[1])
+	var at: Vector3 = fig.global_position if is_instance_valid(fig) else OutDrones.world(e[0], d)
+	if cam.is_position_behind(at) or cam.is_position_behind(e[2]):
+		return
+	var p := cam.unproject_position(at)
+	var c := Clarity.glow(e[0].team)
+	var edge := cam.unproject_position(at + cam.global_basis.x * 5.0)
+	var h := maxf(12.0, p.distance_to(edge))
+	for w in [[Color(0, 0, 0, 0.7), 5.0], [c, 2.5]]:
+		for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var k: Vector2 = p + q * h
+			draw_line(k, k - Vector2(q.x * h * 0.5, 0), w[0], w[1])
+			draw_line(k, k - Vector2(0, q.y * h * 0.5), w[0], w[1])
+		var l := cam.unproject_position(e[2])
+		if l.distance_to(p) > 7.0:
+			draw_line(p, l + (p - l).normalized() * 6.0, w[0], w[1] - 1.0)
+			draw_arc(l, 6.0, 0.0, TAU, 20, w[0], w[1])
+	var full: float = BayDrones.HP[d.kind]
+	drone_said = "%s  %d %%" % ["GUARD DRONE" if d.kind == "guard" else "FIGHTING DRONE", ceili(100.0 * d.hp / full)]
+	var wide := font.get_string_size(drone_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var box := Rect2(p + Vector2(-wide / 2.0 - 6.0, h + 8.0), Vector2(wide + 12.0, 24.0))
+	for y in [h + 8.0, -h - 32.0, h + 40.0, -h - 64.0]:
+		box.position.y = p.y + y
+		if not Clarity.under_hud(box):
+			break
+	draw_rect(box, Color(0, 0, 0, 0.65))
+	draw_string(font, box.position + Vector2(6, 14), drone_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, SIGHT)
+	draw_rect(Rect2(box.position + Vector2(6, 18), Vector2(wide, 3)), Color(1, 1, 1, 0.25))
+	draw_rect(Rect2(box.position + Vector2(6, 18), Vector2(wide * clampf(d.hp / full, 0.0, 1.0), 3)), c)
 
 
 ## Which way the ship must turn so gun g faces dir (vision r3: the pilot is

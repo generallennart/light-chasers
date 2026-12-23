@@ -398,6 +398,33 @@ func _fighting_drone() -> void:
 	b.global_position = a.global_position + Vector3(0, 0, -900.0)
 	run.call(30.0)
 	_check(not a.house_drones[bay].get("free", false) and arena._projectiles.is_empty(), "the enemy is out of reach: it comes home")
+	# The locked ship too far off, another one near that hit us: that one.
+	var c: Node = arena.ships[arena.spawn_design(b.team, "Sparrow", a.global_position + Vector3(260.0, 0, 0), 0.0)]
+	a.target_id = b.ship_id
+	_check(OutDrones.prey(arena, a) == null and OutDrones.line(arena, a).contains("waits, ") and OutDrones.line(arena, a).contains("over 600 m"), "a lock too far, nobody else hit us: %s" % OutDrones.line(arena, a))
+	OutDrones.shot_at(arena, a.ship_id, c.ship_id)
+	_check(OutDrones.prey(arena, a) == c, "a lock too far away: it takes the near one that hit us")
+	run.call(12.0)
+	_check(OutDrones.line(arena, a).contains(c.display_name() + "  ·  ") and OutDrones.line(arena, a).contains("over 600 m"), "and says why: %s" % OutDrones.line(arena, a))
+	# It is in the air: a gunner bot with nothing else to shoot takes it, and a
+	# human's sight finds it.
+	b.global_position = home + Vector3(0, 9000, 0)
+	var there := OutDrones.world(a, a.house_drones[bay])
+	var saw := OutDrones.in_sight(arena, c, there + Vector3(0, 0, 100), Vector3(0, 0, -1), 500.0, 0.15, 400.0)
+	_check(saw.size() == 3 and saw[0] == a and saw[1] == bay, "aimed at, it is found")
+	_check(OutDrones.in_sight(arena, c, there + Vector3(0, 0, 100), Vector3(1, 0, 0), 500.0, 0.15, 400.0).is_empty(), "aimed elsewhere, it is not")
+	var v: Node = arena.ships[arena.spawn_design(b.team, "Vanguard", there + Vector3(0, 0, 90), 0.0)]
+	a.alive = false   # no ship to shoot
+	var aims := 0
+	for k in 8:
+		v.rotation.y = TAU * k / 8.0
+		v.force_update_transform()
+		for gun: String in v.seats():
+			var got := BotBrain.think(v, gun, arena) if gun != "helm" else {}
+			if got.has("aim") and (got.aim as Vector3).angle_to(there - v.global_position) < 0.3:
+				aims += 1
+	a.alive = true
+	_check(aims > 0, "a gunner bot with nothing better to shoot aims at the drone (%d of its views)" % aims)
 	b.global_position = home
 	arena._projectiles.clear()
 

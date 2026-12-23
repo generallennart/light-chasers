@@ -3,6 +3,7 @@ class_name BotBrain
 ## Deliberately a bit clumsy: they should lose to an attentive player.
 
 const AIM_ERROR := 0.035
+const DRONE_RANGE := 300.0   # m: farther off, a shot at a drone is a wasted one
 const ENGAGE_RANGE := 480.0
 ## Vision 12-19 r2 (provisional): bots open fire at the seat's own gun range
 ## (capped at sight) instead of ENGAGE_RANGE, so a duel that starts just
@@ -107,7 +108,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
 	if target == null:
-		return {}
+		return {} if seat == "helm" else _at_drone(ship, seat, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
 	if ship.has_meta("dev_hold_lock"):
@@ -225,9 +226,37 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+	var fires: bool = dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)
+	if not fires:   # nothing better in its arc: an enemy drone is (vision 23 Dec)
+		var other := _at_drone(ship, seat, arena)
+		if not other.is_empty():
+			return other
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
+	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel}
+
+
+## A gunner with no ship to shoot takes the nearest enemy drone its guns can
+## bear on, or {}. Rockets are not spent on drones.
+static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+	if float(w.get("damage", 0.0)) <= 0.0 or w.type == Defs.Dmg.ROCKET:
+		return {}
+	var best := {}
+	var far := minf(engage_range(ship, seat), DRONE_RANGE)
+	for e in OutDrones.foes(arena, ship):
+		var at: Vector3 = OutDrones.world(e[0], e[0].house_drones[e[1]])
+		var d := at.distance_to(ship.global_position)
+		if d >= far:
+			continue
+		var to: Vector3 = at + (OutDrones.vel(e[0], e[1]) - ship.velocity) * (d / Clarity.speed(w)) - ship.global_position
+		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+		if _clear_shot(ship, seat, aim):
+			far = d
+			best = {"aim": aim}
+	if not best.is_empty():
+		best["volley"] = _volley(ship, seat, true)
+	return best
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns

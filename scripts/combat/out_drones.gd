@@ -17,7 +17,7 @@ const KINDS := ["guard", "fight"]
 const RING := 12.0          # m beyond the ship's own reach
 const SPEED := 45.0         # m/s along the ring
 const PATROL := 6.0         # m/s with nothing to do
-const BODY := 1.6           # m: a shot this close to it hits
+const BODY := 2.5           # m: a shot this close to it hits (its body and half a wing)
 const THINK := 0.25         # s between looks for the nearest threat
 const SEES := 420.0         # m: it takes the side of a threat this far off
 
@@ -32,6 +32,36 @@ static func ring(s: Node) -> float:
 
 static func world(s: Node, d: Dictionary) -> Vector3:
 	return d.at if d.get("free", false) else s.global_transform * (d.at as Vector3)
+
+
+## How fast that body moves, in m/s: the host knows, a client reads it off the
+## figure it draws.
+static func vel(s: Node, i: int) -> Vector3:
+	var d: Dictionary = s.house_drones.get(i, {})
+	var fig = s.get_meta("out_figs", {}).get(i)
+	if not d.get("free", false):
+		return s.velocity
+	var m: Dictionary = BayDrones._minds(s).get(i, {})
+	if m.has("vel"):
+		return m.vel
+	return fig.get_meta("vel", Vector3.ZERO) if is_instance_valid(fig) else Vector3.ZERO
+
+
+## The enemy drone nearest to the line `from` + `dir`, within `cone` (radians)
+## and `reach`: [ship, bay part, where to shoot it with a bolt this fast], or [].
+static func in_sight(arena: Node, s: Node, from: Vector3, dir: Vector3, reach: float, cone: float, speed: float) -> Array:
+	var out := []
+	for e in foes(arena, s):
+		var at := world(e[0], e[0].house_drones[e[1]])
+		var far := from.distance_to(at)
+		if far > reach or far < 1.0:
+			continue
+		var to: Vector3 = at + (vel(e[0], e[1]) - s.velocity) * (far / maxf(speed, 1.0))
+		var off := minf(dir.angle_to(at - from), dir.angle_to(to - from))
+		if off < cone:
+			cone = off
+			out = [e[0], e[1], to]
+	return out
 
 
 ## Where a body leaves the hull: straight out from its bay.
@@ -137,12 +167,13 @@ static func _grudges(s: Node) -> Dictionary:
 
 
 ## Whom a fighting drone of ship s goes for, or null. The pilot's lock comes
-## first, whoever it is; without one the nearest enemy that fired on s.
+## first, whoever it is; without one in reach the nearest enemy that fired on s
+## (vision 23 Dec: a lock too far away does not leave the drone idle).
 ## Traders and ships that belong to nobody only by lock.
 static func prey(arena: Node, s: Node) -> Node:
 	var t = arena.ships.get(s.target_id)
-	if t != null:
-		return t if _in_reach(arena, s, t) else null   # a lock out of reach is no leave to pick another
+	if t != null and _in_reach(arena, s, t):
+		return t
 	var best: Node = null
 	var far := INF
 	var old := _grudges(s)
@@ -253,12 +284,19 @@ static func line(arena: Node, s: Node) -> String:
 			return "FIGHTING DRONE: comes home"
 		if foe != null:
 			var there: bool = d.get("free", false) and world(s, d).distance_to(foe.global_position) < foe.radius + AIM_FROM
-			return "FIGHTING DRONE: %s %s" % ["attacks" if there else "flies to", foe.display_name()]
-		var t = arena.ships.get(s.target_id)
-		if t != null and t.team != s.team:
-			return "FIGHTING DRONE: waits, %s is over %d m away" % [t.display_name(), int(REACH)]
-		return "FIGHTING DRONE: waits for a locked ship"
+			return "FIGHTING DRONE: %s %s%s" % ["attacks" if there else "flies to", foe.display_name(), "  ·  " + _too_far(arena, s) if foe.ship_id != s.target_id and _too_far(arena, s) != "" else ""]
+		if _too_far(arena, s) != "":
+			return "FIGHTING DRONE: waits, " + _too_far(arena, s)
+		return "FIGHTING DRONE: waits: nobody locked, nobody has hit us"
 	return ""
+
+
+## Why the locked ship is not the one it goes for ("" = no lock, or in reach).
+static func _too_far(arena: Node, s: Node) -> String:
+	var t = arena.ships.get(s.target_id)
+	if t == null or not t.alive or t.team == s.team or _in_reach(arena, s, t):
+		return ""
+	return "%s is over %d m away" % [t.display_name(), int(REACH)]
 
 
 ## Off a round thing: 1 at its edge, 0 from 30 m on.
@@ -411,6 +449,7 @@ static func look(s: Node) -> void:
 		if delta <= 0.0:
 			continue
 		var way := (f.position - was) / delta
+		f.set_meta("vel", (f.get_meta("vel", way) as Vector3).lerp(way, 0.2) if free else s.velocity)
 		var ahead := way
 		if d.kind == "guard" and d.job in ["guard", "shoot"]:
 			ahead = f.position                                  # out, to the side it covers
