@@ -1435,6 +1435,10 @@ func _physics_process(delta: float) -> void:
 		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
 			var before := _det_hold
 			_det_hold += delta
+			for k in 3:   # three ticks on the way: at once, then every third of the hold
+				var at := Defs.DETONATE_HOLD * k / 3.0
+				if before <= at and _det_hold > at:
+					arena.charge_ticked.rpc()
 			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
 				_detonates += 1
 				_show_notice("CHARGES DETONATED")

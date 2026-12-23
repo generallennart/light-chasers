@@ -70,6 +70,24 @@ func _ready() -> void:
 	if _mode() == "far-hits":
 		await _far_hits_guard()
 		return
+	if _mode() == "wave1":
+		await _wave1_clip()
+		return
+	if _mode() == "hits":
+		await _hits_clip()
+		return
+	if _mode() == "parts":
+		await _parts_clip()
+		return
+	if _mode() == "wave2":
+		await _wave2_clip()
+		return
+	if _mode() == "ram":
+		await _ram_clip()
+		return
+	if _mode() == "breaks":
+		await _breaks_clip()
+		return
 	if _mode() == "rocks":
 		await _rocks_clip()
 		return
@@ -117,7 +135,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | far-hits
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -216,6 +234,399 @@ func _board_clip() -> void:
 		await _phase("SPACEWALK OUT: %s" % words[part], {}, 1.8)
 		arena.board_heard("eva_in", bid if part == "attacker" else _ship.ship_id, arena.get_meta("snd_ear"), 0, 0.0)
 		await _phase("AND BACK IN: %s" % words[part], {}, 1.8)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: ion, EMP, stun EMP, fire and breach bombs and the bomb ward. Real
+## shots from a real ship through the game's own hit rules, heard first from the
+## far end of the ship they hit, then from the ship that fired.
+func _wave1_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["hit", "shooter"]:
+		await _clear()
+		var bd := DesignLib.normalize(DesignLib.get_design("Siege Barge"))
+		for c in bd.cells:
+			if c[0] == "hull":
+				c[0] = "ward"
+				break
+		var tid: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": tid, "team": 1, "design": "WardTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, -80), "yaw": 0.0})
+		_ship = arena.ships[tid]
+		var ward: int = _ship.types.find("ward")
+		for i in _ship.types.size():   # its point defence would stop them all
+			if Defs.family(_ship.types[i]) == "pd":
+				_ship.hp[i] = 0.0
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 80), 0.0)
+		await _frames(5)
+		arena.set_meta("snd_mine", _ship.ship_id if part == "hit" else _hooker.ship_id)
+		var ear := Vector3.ZERO
+		for i in _ship.types.size():   # the shots come from +z: listen from the tile furthest from there
+			if _ship.cell_pos(i).z < ear.z:
+				ear = _ship.cell_pos(i)
+		arena.set_meta("snd_ear", ear)
+		var words := "you are in the ship that is hit, far end" if part == "hit" else "you fired it"
+		mark.call("%s: volley" % part)
+		var own: Node = _ship if part == "hit" else _hooker
+		for i in own.types.size():
+			if Defs.MODULES[own.types[i]].has("weapon"):
+				Sfx.weapon(own.types[i], own.to_global(own.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 1.5)
+		for w in ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"]:
+			_ship.shield_hp = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = 0.0
+				_ship._arc_delay[a] = 30.0
+			var aim: int = maxi(0, _ship.seat_of.find("helm"))
+			_ship.cooldown[ward] = 0.0 if w == "ward" else 99.0   # only the last shot meets a charged ward
+			var weapon: String = "firebomb" if w == "ward" else w
+			mark.call("%s: %s fired" % [part, w])
+			var from: Vector3 = _hooker.global_position - _hooker.global_basis.z * (_hooker.radius + 4.0)
+			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
+			for k in int(Defs.WEAPONS[weapon].get("burst", 1)):
+				arena.fire(_hooker, weapon, from, (to - from).normalized() * float(Defs.WEAPONS[weapon].speed), "")
+				await _phase("%s: %s" % [w.to_upper(), words], {}, 0.2)
+			await _phase("%s: %s" % [w.to_upper(), words], {}, 5.0)
+			_ship.fires = {}
+			_ship.breaches = {}
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: oxygen, jump drive and booster blowing up, from the seat (the ship
+## bar must say it too), then from outside; last, four big losses at the same moment.
+func _parts_clip() -> void:
+	var me := multiplayer.get_unique_id()
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+		_label.text = what
+	for part in ["seat", "outside"]:
+		for fam in ["volley", "o2", "jump", "booster", "thruster", "medbay", "all"]:
+			if part == "outside" and fam == "all":
+				continue
+			if fam != "medbay":
+				await _clear()
+				_ship = null
+				for design in ["Vanguard", "Citadel", "Needle", "Lancer", "Dart", "Mosquito"]:
+					_ship = _spawn(1, design, Vector3(0, 400, 0), 0.0)
+					await _frames(5)
+					if fam in ["volley", "all"] or Array(_ship.types).any(func(t): return Defs.family(t).trim_suffix("_l") == fam):
+						break
+					await _clear()
+				_hooker = _spawn(0, "Lancer", Vector3(0, 400, 90), 0.0)
+				await _frames(5)
+			if part == "seat":
+				arena.crew[me] = {"team": 1, "ship": _ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			else:
+				arena.crew.erase(me)
+				arena.set_meta("snd_mine", _hooker.ship_id)
+			await _frames(60)
+			mark.call("%s: %s" % [part, fam])
+			if fam == "volley":
+				for i in _ship.types.size():
+					if Defs.MODULES[_ship.types[i]].has("weapon"):
+						Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+				await _frames(120)
+				continue
+			var hit := []
+			for want in (["jump", "medbay", "o2", "helm"] if fam == "all" else [fam]):
+				for i in _ship.types.size():
+					if Defs.family(_ship.types[i]).trim_suffix("_l") == want or (want == "helm" and Defs.family(_ship.types[i]) in Defs.BRAINS):
+						hit.append(i)
+						break
+			if hit.is_empty():
+				print("PARTS CLIP: no ship with a %s" % fam)
+			for i in hit:
+				_ship._hurt(i, _ship.hp[i] + 1.0, arena)
+				arena._impact(_ship.to_global(_ship.cell_pos(i)), arena.IMPACT_HULL, 0, 0, "", _ship.ship_id, i, 40.0, true, "laser")   # what a shot tells every peer
+			await _frames(330 if fam == "all" else 180)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: the second wave of hidden weapons through the game's own rules.
+## Heard at the far end of the Vanguard they are used on, then by whoever uses them.
+func _wave2_clip() -> void:
+	var me := multiplayer.get_unique_id()
+	for part in ["hit", "user"]:
+		var mark := func(what: String) -> void:
+			print("BOARDCLIP frame %d %s: %s" % [Engine.get_frames_drawn(), part, what])
+			_label.text = "%s\n%s" % [what, "you are in the ship it is used on, far end" if part == "hit" else "you are in the ship that uses it"]
+		var pair := func(design: String, gap: float) -> void:
+			await _clear()
+			_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+			_hooker = _spawn(0, design, Vector3(0, 400, gap), 0.0)
+			await _frames(5)
+			_hooker.target_id = _ship.ship_id
+			arena.set_meta("snd_mine", _ship.ship_id if part == "hit" else _hooker.ship_id)
+			var ear := Vector3.ZERO
+			if part == "hit":
+				for i in _ship.types.size():
+					if _ship.cell_pos(i).z < ear.z:
+						ear = _ship.cell_pos(i)
+			arena.set_meta("snd_ear", ear)
+			for i in _ship.types.size():   # its point defence would stop the probe
+				if Defs.family(_ship.types[i]) == "pd":
+					_ship.hp[i] = 0.0
+		var bare := func() -> void:
+			_ship.shield_hp = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = 0.0
+				_ship._arc_delay[a] = 60.0
+		await pair.call("Halberdier", 80.0)
+		await _frames(90)   # the camera has to get there
+		mark.call("own volley (level reference)")
+		var own: Node = _ship if part == "hit" else _hooker
+		for i in own.types.size():
+			if Defs.MODULES[own.types[i]].has("weapon"):
+				Sfx.weapon("laser", own.to_global(own.cell_pos(i)), 2.0)
+		await _frames(90)
+		var y: int = _hooker.types.find("halberd")
+		var dir: Vector3 = (_ship.global_position - _hooker.to_global(_hooker.cell_pos(y))).normalized()
+		mark.call("halberd stopped by a shield")
+		for a in _ship.shield_arc_hp.size():
+			_ship.shield_arc_hp[a] = maxf(_ship.shield_arc_hp[a], Defs.SHIELD_LAYER * 3.0)
+		_ship.global_rotation.y = PI   # its shield faces the gun
+		await _frames(3)
+		ShipSystems._fire_halberd(_hooker, y, dir, Defs.WEAPONS.halberd, arena)
+		await _frames(120)
+		bare.call()
+		for i in _ship.types.size():
+			if Defs.family(_ship.types[i]) in ["hull", "armor"]:
+				_ship.hp[i] = 5.0
+		mark.call("halberd cuts, parts break")
+		ShipSystems._fire_halberd(_hooker, y, dir, Defs.WEAPONS.halberd, arena)
+		await _frames(150)
+		await pair.call("Prism", 70.0)
+		bare.call()
+		for i in _ship.types.size():
+			_ship.hp[i] = 9000.0
+		mark.call("beam array burns until it overheats")
+		var ap: int = _hooker.types.find("aperture")
+		_hooker.aim_gun1 = (_ship.global_position - _hooker.to_global(_hooker.cell_pos(ap))).normalized()
+		ShipSystems.fire_special(_hooker, ap, _hooker.aim_gun1, arena)
+		for k in 1500:
+			_hooker.fuel = 100.0
+			await _frames(1)
+			if not _hooker.array_on:
+				break
+		await _frames(60)
+		mark.call("beam array bursts")
+		_hooker._hurt(_hooker.types.find("emitter"), 999.0, arena)
+		await _frames(150)
+		await pair.call("Hacker", 80.0)
+		bare.call()
+		mark.call("probe launched, lands, bites")
+		var to: Vector3 = _ship.to_global(_ship.cell_pos(_ship.types.find("medbay")))
+		var from: Vector3 = _hooker.global_position - _hooker.global_basis.z * (_hooker.radius + 2.0)
+		arena.fire(_hooker, "probe", from, (to - from).normalized() * float(Defs.WEAPONS.probe.speed), "")
+		for k in 300:
+			await _frames(1)
+			if not _ship.hacks.is_empty():
+				break
+		await _frames(240)
+		mark.call("probe pulsed again")
+		ShipSystems.hack_pulse(_hooker, arena)
+		await _frames(150)
+		mark.call("crew tear the probe off")
+		if _ship.hacks.is_empty():
+			print("WAVE2 CLIP: the probe did not stick")
+		else:
+			var h: Array = _ship.hacks.values()[0]
+			if part == "hit":
+				arena.set_meta("snd_ear", _ship.cell_pos(h[3]))
+			for k in 200:
+				ShipSystems.crew_work(_ship, Interior.tile_center(h[0]), 1.0 / 60.0)
+				if _ship.hacks.is_empty():
+					break
+		await _frames(90)
+		await pair.call("Bomber", 0.0)
+		_ship.global_position = _hooker.global_position + Vector3(0, 0, -(_hooker.radius + _ship.radius) * 0.5 - 6.0)
+		if part == "hit":
+			mark.call("charges go off alongside")
+		var was: Dictionary = arena.crew.get(me, {}).duplicate()
+		if part == "user":
+			# A boarder in the charge's room hears the pilot's ticks, one tile further nobody does.
+			var ch: int = _hooker.types.find("charge")
+			arena.crew[990] = {"team": 0, "ship": _hooker.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			arena.crew[me] = {"team": 1, "ship": 0, "seat": "", "walk": _hooker.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			var tiles := {"in the room of a charge": _hooker.cells[ch]}
+			for t in _hooker.cell_owner:
+				if Interior.can_stand(_hooker, Interior.tile_center(t)) and _hooker.types[_hooker.cell_owner[t]] != "charge":
+					tiles["in the room behind it"] = t
+			for where in tiles:
+				mark.call("boarder " + where)
+				for k in 3:   # set again every time: the walking code moves an avatar it does not own
+					arena.avatar_pos[me] = [_hooker.ship_id, Interior.tile_center(tiles[where]), 0.0]
+					arena._charge_tick(990)
+					await _frames(20)
+			arena.crew.erase(990)
+			arena.avatar_pos.erase(me)
+			mark.call("pilot holds K, then the charges go off alongside")
+			arena.crew[me] = {"team": 0, "ship": _hooker.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			for k in 3:
+				arena._charge_tick(me)
+				await _frames(20)
+		_hooker.inputs["helm"] = {"detonate": 1}
+		await _frames(120)
+		if was.is_empty():
+			arena.crew.erase(me)
+		else:
+			arena.crew[me] = was
+		await pair.call("Bomber", 60.0)
+		bare.call()
+		mark.call("ram spike at 25 m/s")
+		for k in 260:
+			if is_instance_valid(_hooker) and is_instance_valid(_ship) and _hooker.velocity.z > -24.0 and k < 100:
+				_hooker.velocity = Vector3(0, 0, -25.0)
+			await _frames(1)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: a Siege Barge runs into a Lancer, slowly, then hard. Heard in the
+## Lancer, at the far end of the barge, then from outside.
+func _ram_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["rammed", "rammer", "outside"]:
+		for speed in [12.0, 30.0]:
+			await _clear()
+			_ship = _spawn(1, "Lancer", Vector3(0, 400, 0), 0.0)
+			_hooker = _spawn(0, "Siege Barge", Vector3(0, 400, 60), 0.0)
+			await _frames(5)
+			arena.set_meta("snd_mine", {"rammed": _ship.ship_id, "rammer": _hooker.ship_id, "outside": 0}[part])
+			var ear := Vector3.ZERO
+			if part == "rammer":   # the barge hits with its nose (-z): listen at its stern
+				for i in _hooker.types.size():
+					if _hooker.cell_pos(i).z > ear.z:
+						ear = _hooker.cell_pos(i)
+			arena.set_meta("snd_ear", ear)
+			var words: String = {"rammed": "you are in the ship that is rammed", "rammer": "you are at the stern of the ship that rams", "outside": "you watch from outside"}[part]
+			mark.call("%s: volley" % part)
+			for i in _ship.types.size():
+				if Defs.MODULES[_ship.types[i]].has("weapon"):
+					Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+			_label.text = "own volley (level reference)"
+			await _frames(90)
+			mark.call("%s: ram at %d m/s" % [part, int(speed)])
+			_label.text = "ships collide at %d m/s: %s" % [int(speed), words]
+			for k in 420:
+				if k < 240 and _hooker.global_position.distance_to(_ship.global_position) > _hooker.radius + _ship.radius:
+					_hooker.velocity = Vector3(0, 0, -speed)
+				await _frames(1)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: a Vanguard loses one part after the other to real shots from
+## above, the bridge last, which ends it. Heard from its far end, then from outside, 45 m away.
+func _hits_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var show := {"laser": "LASER", "cannon": "CANNON", "rocket_m": "MISSILE", "rocket_l": "HEAVY MISSILE"}
+	for part in ["outside", "aboard"]:
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 90), 0.0)
+		await _frames(5)
+		arena.set_meta("snd_mine", _ship.ship_id if part == "aboard" else _hooker.ship_id)
+		var words := "it hits the ship you are aboard" if part == "aboard" else "it hits another ship, 90 m away"
+		var land := func(w: String, broke := false) -> void:
+			var m: int = randi() % _ship.types.size()
+			var dmg: float = Defs.WEAPONS[w].damage
+			arena._impact(_ship.to_global(_ship.cell_pos(m)), arena.IMPACT_HULL, _hooker.ship_id, 0, "gun1", _ship.ship_id, m, _ship.max_hp[m] * 0.25 if w != "rocket_l" else dmg, broke, w)
+		await _phase("...", {}, 1.0)
+		for w in show:
+			mark.call("%s: %s x3" % [part, show[w]])
+			for k in 3:
+				land.call(w)
+				await _phase("%s: %s" % [show[w], words], {}, 1.0 if w != "rocket_l" else 1.8)
+			await _phase("%s: %s" % [show[w], words], {}, 0.6)
+		mark.call("%s: volley of eight lasers" % part)
+		for k in 8:
+			land.call("laser")
+			await _phase("A VOLLEY OF EIGHT LASERS: " + words, {}, 0.08)
+		await _phase("A VOLLEY OF EIGHT LASERS: " + words, {}, 1.5)
+		mark.call("%s: a missile breaks a gun" % part)
+		var gun := -1
+		for i in _ship.types.size():
+			if Defs.family(_ship.types[i]) == "laser":
+				gun = i
+		arena._impact(_ship.to_global(_ship.cell_pos(gun)), arena.IMPACT_HULL, _hooker.ship_id, 0, "gun1", _ship.ship_id, gun, 100.0, true, "rocket_m")
+		await _phase("A MISSILE BREAKS A GUN: " + words, {}, 2.0)
+		mark.call("%s: heavy missile on a shield" % part)
+		arena._impact(_ship.to_global(Vector3(0, 0, 12)), arena.IMPACT_SHIELD, _hooker.ship_id, 0, "gun1", _ship.ship_id, -1, 1000.0, false, "rocket_l")
+		await _phase("HEAVY MISSILE ON A SHIELD: " + words, {}, 2.5)
+		mark.call("%s: mixed fight" % part)
+		for k in 24:
+			for i in _ship.types.size():
+				if k % 6 == 0 and Defs.MODULES[_ship.types[i]].has("weapon"):
+					Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0 if part == "aboard" else 0.0)
+			land.call(["laser", "laser", "cannon", "laser", "rocket_m", "laser", "cannon", "rocket_m"][k % 8])
+			if k == 14:
+				mark.call("%s: heavy missile in the fight" % part)
+				land.call("rocket_l")
+			await _phase("MIXED FIGHT%s: %s" % [", HEAVY MISSILE" if k in range(14, 19) else "", words], {}, 0.3)
+	mark.call("the smallest ship dies")
+	_ship = _spawn(1, "Dart", Vector3(0, 400, 30), 0.0)
+	await _frames(5)
+	for i in _ship.types.size():
+		if Defs.family(_ship.types[i]) == "reactor":
+			_ship._hurt(i, 9999.0, arena)
+	_ship._check_destroyed(arena)
+	for k in 80:
+		_label.text = "THE SMALLEST SHIP DIES (level reference)"
+		await _frames(1)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+func _breaks_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["aboard", "outside"]:
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 90), 0.0)
+		await _frames(5)
+		arena.set_meta("snd_mine", _ship.ship_id if part == "aboard" else _hooker.ship_id)
+		var words := "you are aboard" if part == "aboard" else "you watch from outside, 45 m away"
+		mark.call("%s: volley" % part)
+		var own: Node = _ship if part == "aboard" else _hooker
+		for i in own.types.size():
+			if Defs.MODULES[own.types[i]].has("weapon"):
+				Sfx.weapon(own.types[i], own.to_global(own.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 2.0)
+		for fam in ["laser", "cannon", "rocket", "hull", "medbay", "bridge"]:
+			var aim := -1
+			for i in _ship.types.size():
+				if Defs.family(_ship.types[i]) == fam and _ship.hp[i] > 0.0:
+					aim = i
+			_ship.shield_hp = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = 0.0
+				_ship._arc_delay[a] = 30.0
+			_ship.hp[aim] = 1.0
+			mark.call("%s: %s" % [part, fam])
+			_label.text = "%s breaks: %s" % [fam.to_upper(), words]
+			# Another part may cover it from above: try its cells, then from below.
+			var tries := []
+			for up in [1.0, -1.0]:
+				tries.append([_ship.cell_pos(aim), up])
+				for c in _ship.cells_of(aim):
+					tries.append([Vector3(c) * Unit.CELL, up])
+			for t in tries:
+				var up: Vector3 = _ship.global_basis.y * t[1]
+				arena.fire(_hooker, "laser", _ship.to_global(t[0]) + up * 25.0, -up * float(Defs.WEAPONS.laser.speed), "")
+				await _frames(20)
+				if not is_instance_valid(_ship) or _ship.hp[aim] <= 0.0:
+					break
+			await _frames(int((2.5 if fam != "bridge" else 8.0) * Engine.physics_ticks_per_second))
+			if is_instance_valid(_ship) and _ship.hp[aim] > 0.0:
+				print("BREAKS CLIP: the %s did not break" % fam)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 
