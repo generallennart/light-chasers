@@ -1629,7 +1629,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type).get_slice("\n", 0) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 station", "gun2": "GUNNER 2 station", "gun3": "GUNNER 3 station", "gun4": "GUNNER 4 station"}.get(seat, "") if seat != "" else "")
 	if type in Defs.BRAINS:
-		label.text = module_label(type).get_slice("\n", 0) + "\nfly the ship here"
+		label.text = module_label(type).get_slice("\n", 0) + ("\nman the base here" if ship.design.get("base", false) else "\nfly the ship here")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 34
 	label.pixel_size = 0.006

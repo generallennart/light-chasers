@@ -5558,6 +5558,14 @@ func _run_crew_test() -> void:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
 	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
 		fails.append("store plate: the start money line runs past the plate")
+	if eh23.notice_col("HOME: you earn 35 Scrip") == eh23.WARN or eh23.notice_col("NOT ENOUGH") != eh23.WARN:
+		fails.append("good news from home shares the warning's yellow")
+	var pc23 = load("res://scripts/combat/player_controller.gd")
+	for id23 in ships:
+		if pc23.helm_row(ships[id23]).contains("fly") == bool(ships[id23].design.get("base", false)):
+			fails.append("pilot seat row: %s" % pc23.helm_row(ships[id23]))
+	if not FileAccess.get_file_as_string("res://scripts/clarity/ship_bar.gd").contains("\"AT BASE\""):
+		fails.append("crew chip: AT BASE when the room is unknown")
 	for n23 in [["Bartholomew W"], ["Bartholomew", "Maximilianna"], ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]]:
 		var at23: float = 12.0 + 18.0 + f23.get_string_size("999999 Scrip", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14.0
 		for r23 in [110.0, 0.0]:

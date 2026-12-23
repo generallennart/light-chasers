@@ -699,6 +699,11 @@ const PRINT_SIZE := 15
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
+## Yellow is for what needs you: good news from home reads in the plain tone.
+static func notice_col(t: String) -> Color:
+	return TEXT if t.begins_with("HOME:") else WARN
+
+
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
 	return "+%d start money waits for room: spend some, or add storage" % n
@@ -783,7 +788,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.82))
 		for l in lines:
 			var lw := _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			_text(Vector2(vw * 0.5 - lw * 0.5, ny), l, WARN, 18)
+			_text(Vector2(vw * 0.5 - lw * 0.5, ny), l, notice_col(str(n[0])), 18)
 			ny += 24
 		Clarity.add_block(box)
 		rects.append(box)

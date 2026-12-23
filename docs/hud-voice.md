@@ -42,7 +42,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Seated with fire, breach or a broken system aboard: the ship bar's foot line says `F: stand up and fix` (no chip row repeats the rows).
 
 ## On foot (walk_hud, crew_overlay, interior)
-- `[F] fly the ship (COCKPIT)`, `[F] MAN the GUNNER 1 station`, `[E] open this door`
+- `[F] fly the ship (COCKPIT)`, at a base `[F] MAN the COMMAND DECK`, `[F] MAN the GUNNER 1 station`, `[E] open this door`
 - At a ladder: `[SPACE] up to DECK 3   [C] down to DECK 1` (only the ways that exist). 3D marks: `LADDER UP: SPACE`, `HATCH DOWN: C`.
 - Deck peek: hold G for the deck below, hold H for the deck above. The peek card reads `DECK 3 of 3 (above you)`, and the in-world label reads `DECK 3: ... above`.
 - Deck stack (left, under the ship card): `DECKS` list, `DECK 2  YOU`, trouble icon per deck.
