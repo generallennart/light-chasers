@@ -729,6 +729,7 @@ func _draw() -> void:
 		for c in cards.size():
 			if _rects[c + 1].size.x > 0.0:
 				_card(c, font)
+	_sensed()
 	_shooters(font)
 	Outside.signs(self, func(w): return _project(0, w), _rects[0], arena, mine)
 	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
@@ -802,6 +803,26 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([tri + Vector2(0, -11), tri + Vector2(10, 8), tri + Vector2(-10, 8)]), Color(1, 1, 1, pulse))
 		draw_string(font, tri + Vector2(-2, 6), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
 		_label(font, tri + Vector2(16, 6), txt, Color(1, 1, 1, pulse), 17)
+
+
+## The Slug's sight (Skill.sensed): the ROOM an enemy is in, as a body in a
+## disc, on your locked target only, in the main view and on its card, big
+## enough to read (vision, 23 Dec). Rough on purpose: the room's middle, every 2 s, no name.
+func _sensed() -> void:
+	if not arena.get("sensed"):
+		return
+	var s: Node = arena.ships.get(int(mine.target_id))
+	if s == null or not arena.sensed.has(s.ship_id) or not s.alive or not s.visible or not Clarity.fog_sees(mine.global_position, s):
+		return
+	for i in VIEWS:
+		if _rects[i].size.x <= 0.0 or _tile_px(i, s) < 2.0:
+			continue
+		for part: int in arena.sensed[s.ship_id]:
+			if part >= s.types.size():
+				continue
+			var p = _project(i, s.global_transform * s.cell_pos(part))
+			if p != null and _rects[i].has_point(p):
+				DoorMark.person(self, p, clampf(_tile_px(i, s) * Unit.CELL, 12.0, 34.0), arena.sensed[s.ship_id][part])
 
 
 func _tile_px(i: int, ship: Node) -> float:

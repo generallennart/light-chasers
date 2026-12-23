@@ -72,7 +72,6 @@ var _more := 0            # people left out of the one-line chips
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
 var _words: Dictionary = {}
 var _doors: Dictionary = {}   # RoomAlarm.doors' memory
-var _foe_seen: Dictionary = {}   # boarder -> when somebody last saw them
 var _doors_of := 0            # ... of this ship
 var _loose_shot := ""         # shots in a room without a row: its name and deck
 var _nbroke: Dictionary = {}
@@ -396,6 +395,12 @@ func _collect() -> void:
 					g["sun"] = 4
 				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge", "SUN HEAT down"][g.sun]
 				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
+		# A Crystal closed the room: a state, white and still, and only while
+		# nothing is wrong in it (vision's words, the same as at its doors).
+		for i in g.parts:
+			if g.word == "" and s.seal_left.has(i):
+				g["wall"] = ceili(s.seal_left[i])
+				g["word"] = "CRYSTAL WALL"
 		# Boarders at its door: the shortest clock of all, so it has the line
 		# while they work, over a fire too. Once through, it says so and
 		# gives way to fire and breach.
@@ -431,7 +436,7 @@ func _collect() -> void:
 		var foe: bool = c.team != me.get("team", -1)
 		if foreign and foe:
 			continue   # aboard an enemy ship you see your own people only
-		var e := {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": p == me_id, "hp": clampf(float(c.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
+		var e := {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": p == me_id, "hp": clampf(float(c.get("hp", Skill.top_hp(c))) / Skill.top_hp(c), 0.0, 1.0),
 			"where": "", "tile": null, "job": "", "kind": "", "bot": false, "foe": foe, "seat": "", "carry": int(c.get("carry", 0))}
 		if seated and not afoot:
 			e.seat = c.seat
@@ -453,11 +458,9 @@ func _collect() -> void:
 				e.job = "carrying %d" % e.carry
 		if foe:
 			e.name = "BOARDER"
-			# ABOARD, always; the room only while somebody sees them, and 2 s on.
-			var now := Time.get_ticks_msec() / 1000.0
-			if e.tile != null and RoomAlarm.seen(arena, s, arena.avatar_pos[p][1] if arena.avatar_pos.has(p) else Interior.tile_center(e.tile)):
-				_foe_seen[p] = now
-			if now - float(_foe_seen.get(p, -10.0)) > 2.0:
+			# That one is aboard you always know; where, only if somebody sees
+			# them (PeopleSeen, vision 23 Dec).
+			if PeopleSeen.level(arena, s, int(me.get("team", -1)), p) == PeopleSeen.NOT:
 				e.where = ""
 				e.tile = null
 				e.job = ""
@@ -1220,13 +1223,15 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		var waits: bool = g.has("line") and int(g.line.n) > 0 and g.broken + g.gone == n
 		if breaking:
 			word = "DOOR  %d s" % g.door.secs
+		elif word == "CRYSTAL WALL":
+			word = "CRYSTAL WALL  %d s" % g.wall
 		elif waits:
 			pass   # all of them: the room goes to the people it keeps waiting
 		elif word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
 			word = "LOST %d/%d" % [g.gone, n]
-		var wc := Color.WHITE if st >= 3 else WARN
+		var wc := Color.WHITE if st >= 3 or g.has("wall") else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
 			# in the row's own voice (the row never grows); the whole
@@ -1573,6 +1578,8 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append([("%d of %d LOST: %s" % [g.gone, n, how]) if n > 1 else "LOST: " + how, BAD.lightened(0.3)])
 	if g.has("door"):
 		out.append(["Boarders broke this door" if g.door.broken else "BOARDERS ARE BREAKING THIS DOOR: %d s" % g.door.secs, BAD.lightened(0.3)])
+	if g.has("wall"):
+		out.append(["CRYSTAL WALL: nobody gets in for %d s, those inside can leave" % g.wall, PALE])
 	if g.has("shot"):
 		out.append(["SHOTS FIRED HERE", PALE])
 	if g.fires > 0:

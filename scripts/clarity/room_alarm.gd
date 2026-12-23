@@ -58,26 +58,6 @@ static func behind(arena: Node, s: Node, k: Vector4i) -> Vector3i:
 	return out
 
 
-## Does anybody of ship s see a body at `local` aboard it (vision 23 Dec: the
-## BOARDER chip names the room only then)? The cameras of a manned control
-## room, crew and drones with a clear line on the same deck.
-static func seen(arena: Node, s: Node, local: Vector3) -> bool:
-	if s.control_manned("cameras"):
-		return true
-	var eyes := []
-	for p in arena.crew:
-		var c: Dictionary = arena.crew[p]
-		if c.team != s.team or c.get("dead", 0.0) > 0.0:
-			continue
-		if c.get("walk", 0) == s.ship_id and arena.avatar_pos.has(p):
-			eyes.append(arena.avatar_pos[p][1])
-		elif c.get("walk", 0) == 0 and c.get("ship", 0) == s.ship_id and str(c.get("seat", "")) != "":
-			eyes.append(ShipInterior.tile_center(ShipInterior.seat_tile(s, c.seat)))
-	for seat in arena.drone_seats(s):
-		eyes.append(ShipInterior.tile_center(ShipInterior.seat_tile(s, seat)))
-	return eyes.any(func(e): return ShipInterior.line_of_sight(s, e, local))
-
-
 ## Every door the bar has to tell of: {k, tile, secs, broken}. `seen` is the
 ## caller's memory of the doors under attack: k -> [tile, broken since or -1].
 static func doors(arena: Node, s: Node, seen: Dictionary) -> Array:

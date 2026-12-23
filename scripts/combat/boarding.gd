@@ -98,6 +98,9 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 		for side in [["a", "a_tile", "b", "b_tile"], ["b", "b_tile", "a", "a_tile"]]:
 			if d[side[0]] == s.ship_id and Vector3i(d[side[1]]) == tile and arena.ships.has(d[side[2]]):
 				var other: Node = arena.ships[d[side[2]]]
+				if other.sealed.has(Vector3i(d[side[3]])):
+					arena._tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
+					return
 				arena._put_on_foot(peer, other.ship_id, Interior.tile_center(Vector3i(d[side[3]])))
 				if other.team != s.team:
 					arena._warn_team(other.team, "ALARM", "BOARDERS coming through the docking spike!")
@@ -117,7 +120,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 			return
 		if s.store_max[i] > 0.0:
 			s.store[i] -= 1.0
-		var to := _target_tile(t, s.target_module)
+		var to := RoomSeal.beside(t, _target_tile(t, s.target_module))
 		arena.board_heard.rpc("tele_out", s.ship_id, s.cell_pos(i), peer, 0.0)
 		arena.board_heard.rpc("tele_in", t.ship_id, Interior.tile_center(to), peer, 0.3)
 		arena._put_on_foot(peer, t.ship_id, Interior.tile_center(to))

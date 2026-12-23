@@ -132,7 +132,7 @@ func _doors() -> String:
 		# Nobody has eyes on the raider: aboard, and no more than that. (The
 		# pilot sits two rooms away; then the control room's cameras.)
 		var chip: Array = bar._crew.filter(func(e): return e.foe)
-		if chip.size() != 1 or chip[0].where != "" or chip[0].tile != null or RoomAlarm.seen(arena, _me, _spot):
+		if chip.size() != 1 or chip[0].where != "" or chip[0].tile != null:
 			return "an unseen boarder's chip reads %s" % [chip]
 		arena.crew[1].seat = "control"
 		await _wait(0.3)
@@ -253,6 +253,23 @@ func _shots() -> String:
 		if (bar.head_rects[i] as Rect2).end.x > bar._base.x:
 			return "words over the rows leave the bar"
 	_air = 100.0
+	# A Crystal's wall: the row says the seconds of its doors, calmly.
+	var part: int = ShipInterior.tiles(_me)[med[2]][0]
+	RoomSeal.start(_me, part)
+	await _wait(0.4)
+	var w := _row("medbay")
+	if w.word != "CRYSTAL WALL" or w.wall != ceili(_me.seal_left[part]) or int(w.state) > 1:
+		return "a closed medbay's row is %s" % w
+	await _snap("crystal")
+	_me.fires[med[2]] = 1.0
+	await _wait(0.3)
+	if _row("medbay").word != "FIRE":
+		return "the wall hides a fire (%s)" % _row("medbay").word
+	_me.fires = {}
+	_me.seal_left[part] = 0.01
+	await _wait(0.4)
+	if _row("medbay").word != "" or not _me.seal_left.is_empty():
+		return "the wall is gone, its row says '%s'" % _row("medbay").word
 	if _size == SIZES[0]:
 		await _wait(RoomAlarm.SHOT_SHOWS)
 		if _row("medbay").has("shot") or bar._loose_shot != "":

@@ -220,7 +220,7 @@ static func cost(s: Node, i: int) -> float:
 static func use(s: Node, i: int) -> void:
 	var src := source_of(s, i)
 	if src >= 0 and s.store_max[src] > 0.0:
-		s.store[src] = maxf(0.0, s.store[src] - cost(s, i))
+		s.store[src] = maxf(0.0, s.store[src] - cost(s, i) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0))
 
 
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every
@@ -237,7 +237,7 @@ static func thrust_drain(s: Node, usage: float, delta: float) -> void:
 		usage *= TRAVEL_DRAIN_SHARE
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
-			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta)
+			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta * float(s.thrift.get(i, 1.0)))
 
 
 const TRAVEL_RANGE := 1500.0
@@ -272,7 +272,7 @@ static func has_charge(s: Node, i: int) -> bool:
 static func shield_draw(s: Node, i: int, want_hp: float) -> float:
 	if s.store_max[i] <= 0.0:
 		return want_hp
-	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0)
+	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0) / float(s.thrift.get(i, 1.0))
 	var can: float = s.store[i] * per
 	var got := minf(want_hp, can)
 	s.store[i] = maxf(0.0, s.store[i] - got / per)

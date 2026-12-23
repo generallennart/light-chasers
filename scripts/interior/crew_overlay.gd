@@ -99,6 +99,8 @@ func _draw() -> void:
 		_label(cam.unproject_position(hw) - Vector2(0, 74.0 + 26.0 * SkillSigns.rise()), up, 18, Color.WHITE, 9)
 	_action_bar(s, cam)
 	_door_rings(s, cam)
+	_seal_rings(s, cam)
+	_air_warnings(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	if s.team != me.get("team", -1):
@@ -818,6 +820,38 @@ func _door_rings(s: Node, cam: Camera3D) -> void:
 			_ring(s, cam, k, f, Color("d55e00"), "" if action.has("secs") else "BREAKS IN %d s" % RoomAlarm.secs(s, k), RoomAlarm.swell(arena, k))
 
 
+## A Lanius of yours is in a room: said over each way in, before you walk in
+## (vision, 23 Dec). Not to a Lanius, and only near enough to matter.
+func _air_warnings(s: Node, cam: Camera3D) -> void:
+	var me: Dictionary = controller.my()
+	if Skill.race(me).has("airless"):
+		return
+	var at: Vector3i = Interior.tile_of(controller._walk_pos)
+	var bad := Skill.breathless(arena, s, int(me.get("team", -1)))
+	for part: int in bad:
+		if part in Interior.tiles(s).get(at, []):
+			continue   # the head tag says it now
+		for w: Array in RoomSeal.ways(s, part):
+			var mid: Vector3 = Interior.door_mid(Interior.door_key(w[0], w[1]))
+			if w[0].y != at.y or mid.distance_to(controller._walk_pos) > 9.0:
+				continue
+			var spot: Vector3 = s.interior.global_transform * (mid + Vector3(0, 1.3, 0))
+			if not cam.is_position_behind(spot):
+				_label(cam.unproject_position(spot), "NO AIR: %s (Lanius)" % str(bad[part]).to_upper(), 16, Color("ffc46b"), 5)
+
+
+## A room a Crystal closed: the count over each way in on your deck.
+func _seal_rings(s: Node, cam: Camera3D) -> void:
+	var at: Vector3i = Interior.tile_of(controller._walk_pos)
+	for part: int in s.seal_left:
+		if s.sealed.get(at, -1) == part:
+			continue   # inside: the line at the bottom says it
+		var left: float = s.seal_left[part]
+		for w: Array in RoomSeal.ways(s, part):
+			if w[0].y == at.y:
+				_ring(s, cam, Interior.door_key(w[0], w[1]), left / RoomSeal.SECS, DoorMark.CRYSTAL, "CRYSTAL WALL %d s" % ceili(left))
+
+
 func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: String, swell := -1.0) -> void:
 	var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + Vector3(0, 1.3, 0))
 	if cam.is_position_behind(w):
@@ -874,8 +908,8 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var t := Interior.tile_of(here)
 	var fire: bool = s.fires.has(t)
-	var thin: bool = s.air.get(t, 100.0) < Hazards.O2_DANGER and not (s.wreck >= 0.0 and Hulk.suit(me) > 0.0)
-	var hp: float = clampf(float(me.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0)
+	var thin: bool = not Skill.race(me).has("airless") and s.air.get(t, 100.0) < Hazards.O2_DANGER and not (s.wreck >= 0.0 and Hulk.suit(me) > 0.0)
+	var hp: float = clampf(float(me.get("hp", Skill.top_hp(me))) / Skill.top_hp(me), 0.0, 1.0)
 	var boarding: bool = s.team != me.get("team", -1)
 	var low: bool = hp < LOW_HEALTH
 	if not low:

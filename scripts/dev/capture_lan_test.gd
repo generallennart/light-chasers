@@ -180,6 +180,10 @@ func _host() -> void:
 	arena.crew[foe].erase("eva")
 	arena._put_on_foot(foe, id, d[2])
 	arena._sync_crew.rpc(arena.crew)
+	if arena.crew[foe].get("race", "") != "slug":
+		await _end("the race the client picked in its menu did not arrive (%s)" % arena.crew[foe].get("race", ""))
+		return
+	arena._seal_room.rpc(id, s.types.find("medbay") if "medbay" in s.types else 0, foe)
 	await _wait(1.0)
 	# Step 3: without its reactor it falls into two pieces, the same for both.
 	s.global_position += Vector3(0, 900, 0)   # its blast took the ship next to it too
@@ -394,6 +398,13 @@ func _client() -> void:
 		await _end("the level I earned is not here (%s)" % [arena.crew[me].get("skill")])
 		return
 	print("CAPTURE plate mended from outside, %d to %d in %.1f s" % [low, w.hp[o], (Time.get_ticks_msec() - m0) / 1000.0])
+	if arena.crew[me].get("race", "") != "slug":
+		await _end("my race here is %s" % arena.crew[me].get("race", ""))
+		return
+	if not await _until(func(): return not w.sealed.is_empty(), 5.0) or arena.seal_wait <= 0.0:
+		await _end("the crystal wall is not here")
+		return
+	print("CAPTURE my race and the crystal wall are here")
 	if not await _until(func(): return arena.scraps.size() == 2 and arena.scraps[0].t > 1.5, 20.0):
 		await _end("its two pieces are not here (%d)" % arena.scraps.size())
 		return

@@ -102,6 +102,7 @@ func _build_ui() -> void:
 	set_btn.pressed.connect(func():
 		var sp := SettingsPanel.new()
 		add_child(sp))
+	name_row.add_child(RacePanel.button(self))
 	name_row.add_child(set_btn)
 	box.add_child(name_row)
 
@@ -1067,6 +1068,8 @@ func _handle_command_line() -> void:
 		elif a.begins_with("--lab-") and "=" in a:   # --lab-seat=foot, --lab-drill=all, --lab-my-count=2 ...
 			var kv := a.trim_prefix("--").split("=")
 			Net.settings[kv[0].replace("-", "_")] = int(kv[1]) if kv[1].is_valid_int() else kv[1]
+		elif a == "--race-panel":   # with --menu-shot: the race pick open
+			(find_child("Race", true, false) as Button).pressed.emit()
 		elif a.begins_with("--menu-shot="):
 			_menu_shot(a.trim_prefix("--menu-shot="))
 			return

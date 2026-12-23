@@ -171,6 +171,8 @@ static func step(arena: Node, delta: float) -> void:
 		if c == null or not c.get("eva", false) or c.get("dead", 0.0) > 0.0:
 			arena.evas.erase(peer)
 			continue
+		if Skill.race(c).has("airless"):
+			e.air = AIR_SECS   # needs none
 		# Forcing a hatch: stuck to it, helpless, until it gives.
 		if e.has("forcing"):
 			var fsh = arena.ships.get(e.forcing.ship)
