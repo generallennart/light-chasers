@@ -45,7 +45,7 @@ func _ready() -> void:
 		rect.material = _mat
 		add_child(rect)
 	if hold < 0.0:
-		_snd = Sfx.ui("sp_worm_transit", -6.0)
+		_snd = Sfx.ui("sp_worm_transit", -10.0)
 		_tunnel = PhenomenaArt.wormhole_tunnel(get_parent())
 		# Art draws echoes of your own ship in the folded space when it can.
 		if ship != null and _tunnel.has_method("set_ship"):

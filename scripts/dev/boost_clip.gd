@@ -246,10 +246,13 @@ func _rocks_clip() -> void:
 	mark.call("wormhole")
 	var me := multiplayer.get_unique_id()
 	var was: Dictionary = arena.crew.get(me, {}).duplicate()
-	arena.crew[me] = {"team": 0, "ship": _ship.ship_id, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}   # the ride is only for those aboard
+	arena.crew[me] = {"team": 0, "ship": _ship.ship_id, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}   # the ride is only for those aboard
 	WormTransitFx.play(arena, 6.5, _ship)
 	await _phase("through a wormhole", {}, 7.2)
-	arena.crew[me] = was
+	if was.is_empty():
+		arena.crew.erase(me)
+	else:
+		arena.crew[me] = was
 	for k in 2:
 		mark.call("throat")
 		arena.board_heard("sp_throat", _ship.ship_id, Vector3.ZERO, 0, 0.0)
