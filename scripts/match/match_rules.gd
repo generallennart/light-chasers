@@ -767,7 +767,7 @@ func _take_out(t: int, peer: int, b: Node, delta: float) -> bool:
 	arena.log_event("core_taken_out", {"team": t, "to": ship.display_name()})
 	for p in arena.crew:
 		if _peer_team(p) == t:
-			arena._tile_notice_to(p, "CORE", "Your Core is aboard %s. Enemies can't see it, but the ship is slower." % ship.display_name())
+			arena._tile_notice_to(p, "CORE", "aboard %s, which flies slower now" % ("your ship" if ship.ship_id == arena.crew[p].get("own", 0) else ship.display_name()))
 	_sync_all()
 	return true
 
@@ -780,7 +780,7 @@ func can_walk_in(from: Node, b: Node) -> bool:
 			and from.global_position.distance_to(b.global_position) < b.radius + maxf(EconDefs.DOCK_RANGE, from.radius + OutpostDesign.DOCK_GAP)
 
 
-## The ship it goes aboard: your own (fleet slot) if near, else one with a
+## The ship it goes aboard: the one you last sat in if near, else one with a
 ## player aboard, else the nearest that is no farmer or parked spare.
 func _takeout_ship(peer: int, b: Node) -> Node:
 	var best: Node = null
@@ -792,7 +792,7 @@ func _takeout_ship(peer: int, b: Node) -> Node:
 		var gap: float = s.global_position.distance_to(b.global_position) - s.radius - b.radius
 		if gap > TAKEOUT_RANGE:
 			continue
-		var mine: bool = s.has_meta("slot") and s.get_meta("slot") == arena.crew[peer].get("home", -1)
+		var mine: bool = id == arena.crew[peer].get("own", 0)
 		if not mine and not arena._has_human(id) and arena.economy and FarmBot.wants(s, arena.economy):
 			continue
 		var k := gap + (0.0 if mine else (1.0e4 if arena._has_human(id) else 2.0e4))

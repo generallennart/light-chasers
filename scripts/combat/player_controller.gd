@@ -1116,6 +1116,10 @@ func _process(delta: float) -> void:
 		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
 		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
 			_notice.offset_top = ti.end.y + 6.0
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.core_line_frame <= 2:
+		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
+		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
+			_notice.offset_top = cl.end.y + 6.0
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
 		Clarity.notice_frame = Engine.get_process_frames()
@@ -1710,6 +1714,8 @@ func _use_hits_door() -> bool:
 		return false
 	if Interior.nearest_door(ws, _walk_pos, 2.2).is_empty():
 		return false
+	if arena.match_rules and arena.match_rules.vault_prompt(ws, _walk_pos, _my().get("team", -1)) != "":
+		return false   # at your vault USE is for the Core; own crew pass doors anyway
 	var ua: Dictionary = Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id())
 	return ua.get("module", -1) < 0
 
@@ -2012,7 +2018,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch else []
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKDOWN · your crew pass, boarders must break it")

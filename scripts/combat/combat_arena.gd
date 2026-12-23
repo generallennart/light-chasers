@@ -940,6 +940,7 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
+		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
 	# Batteries in hand go back to the reactor of the ship you stood in (G
 	# v0.15), with a line saying so; only what does not fit is lost.
 	# What does not fit (store full, no working reactor) stays in your hands
