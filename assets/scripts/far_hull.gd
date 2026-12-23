@@ -16,6 +16,7 @@ var _dirty := {}
 
 static var _box: ArrayMesh
 static var _mat: StandardMaterial3D
+static var _ash: StandardMaterial3D
 static var _rim: ShaderMaterial
 
 
@@ -134,7 +135,12 @@ static func piece(s: Node, parts: PackedInt32Array, centre: Vector3, radius: flo
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "FarPiece"
 	mi.multimesh = _new_boxes(parts.size())
-	mi.material_override = _paint_mat()
+	if _ash == null:   # soot: no glint, unlike painted steel
+		_ash = _paint_mat().duplicate()
+		_ash.roughness = 1.0
+		_ash.metallic = 0.0
+		_ash.metallic_specular = 0.05
+	mi.material_override = _ash
 	for k in parts.size():
 		var n: Node3D = s._meshes[parts[k]]
 		mi.multimesh.set_instance_transform(k, Transform3D(Basis.IDENTITY, -centre) * n.transform * _box_of(s, parts[k]))

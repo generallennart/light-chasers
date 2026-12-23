@@ -209,7 +209,7 @@ static func _balls(s: Node, g: PackedInt32Array, mid: Vector3) -> Array:
 		var r := 0.0
 		for c in blocks[k]:
 			r = maxf(r, m.distance_to(c))
-		out.append([m - mid, r + Unit.CELL * 0.5])
+		out.append([m - mid, r + Unit.CELL * 0.7])   # to the corner: no seams between blocks
 	return out
 
 
@@ -223,6 +223,7 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 		c.visible = true
 		root.add_child(c)
 		HulkLook.char_all(c)
+	_melt(root)
 	root.add_child(FarHull.piece(s, g, mid, p.r))
 	root.add_child(FarHull.edge(s, g, mid))
 	if p.wid >= 0 and arena.economy and arena.economy.view:
@@ -230,3 +231,38 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 			root.add_child(load("res://scripts/economy/econ_view.gd").wreck_tag(p.r))
 		arena.economy.view.adopt_wreck(p.wid, root)
 	return root
+
+
+## A dead piece never changes: its hundreds of part models become one mesh per
+## material (a pair would cost more to draw than the living ship did).
+static func _melt(root: Node3D) -> void:
+	var by := {}      # [material, vertex format, detail range] -> SurfaceTool
+	var models := root.get_children()
+	for c in models:
+		_gather(c, Transform3D.IDENTITY, by)
+	for k in by:
+		var mi := MeshInstance3D.new()
+		mi.mesh = by[k].commit()
+		mi.material_override = k[0]
+		if k[2] > 0.0:
+			mi.visibility_range_end = k[2]
+		root.add_child(mi)
+	for c in models:
+		root.remove_child(c)
+		c.free()
+
+
+static func _gather(n: Node, xf: Transform3D, by: Dictionary) -> void:
+	if n is Node3D:
+		if not n.visible:
+			return
+		xf = xf * n.transform
+	if n is MeshInstance3D and n.mesh:
+		for i in n.mesh.get_surface_count():
+			var mat: Material = n.material_override if n.material_override else n.get_active_material(i)
+			var k := [mat, n.mesh.surface_get_format(i) if n.mesh is ArrayMesh else 0, n.visibility_range_end]
+			if not by.has(k):
+				by[k] = SurfaceTool.new()
+			by[k].append_from(n.mesh, i, xf)
+	for c in n.get_children():
+		_gather(c, xf, by)
