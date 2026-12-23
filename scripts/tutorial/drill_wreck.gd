@@ -117,14 +117,14 @@ func _break_cockpit(t: Node) -> void:
 ## The burning wreck with its name and clock whole, the globe left out.
 func _hot_box() -> Dictionary:
 	var b := screen_box(them().global_position, 2.0, 2.0)
-	b.box = [b.box[0] - 122, b.box[1] - 100, b.box[0] + 238, b.box[1] + 140]
+	b.box = [b.box[0] - 135, b.box[1] - 118, b.box[0] + 255, b.box[1] + 142]
 	return b
 
 
 ## The target with its cockpit (p) ringed and its name whole.
 func _ringed(p: Variant) -> Dictionary:
 	var b := screen_box(p, 2.0, 2.0, 22.0)
-	b.box = [b.ring[0] - 152, b.ring[1] - 125, b.ring[0] + 368, b.ring[1] + 168]
+	b.box = [b.ring[0] - 160, b.ring[1] - 140, b.ring[0] + 390, b.ring[1] + 170]
 	return b
 
 
@@ -184,7 +184,7 @@ func _solve_shut() -> void:
 		await walk_to(them(), _reactor(), 20.0)
 		key(Keybinds.key("use"), true)
 		if tut.sheet_shots != "":   # a second still in this step: hands on the reactor
-			tut._sheet_shot(tut.act, tut.step_i, {"id": "down", "sheet": 2.0, "sheet_keep": ["keys"], "sheet_out": func(): return [_shot_box(_me_world(), 0.0)]})
+			tut._sheet_shot(tut.act, tut.step_i, {"id": "down", "sheet": 2.0, "sheet_keep": ["keys"], "sheet_hide": ["clock"], "sheet_out": func(): return [_shot_box(_me_world(), 0.0)]})
 		await until(func(): return _shut or not _aboard(), Hulk.SHUT + 3.0)
 		key(Keybinds.key("use"), false)
 		if _shut:

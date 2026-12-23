@@ -719,6 +719,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	Clarity.sheet_bare = not keep.has("window")
 	Clarity.sheet_no_aim = "aim" in st.get("sheet_hide", [])
 	Clarity.sheet_no_marks = "marks" in st.get("sheet_hide", [])
+	Clarity.sheet_no_clock = "clock" in st.get("sheet_hide", [])
 	for k in 5:
 		if not keep.has("keys"):
 			Clarity.dialog_up()
@@ -750,6 +751,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	Clarity.sheet_bare = false
 	Clarity.sheet_no_aim = false
 	Clarity.sheet_no_marks = false
+	Clarity.sheet_no_clock = false
 	hud.visible = true
 	# What the picture is about (vision: crop tight on it, ring it): the
 	# step's "sheet_focus" gives points; the first is the crop centre, each
