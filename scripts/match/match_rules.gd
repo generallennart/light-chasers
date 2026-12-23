@@ -122,6 +122,40 @@ func _sync(st: Dictionary) -> void:
 		_show_end()
 
 
+# --- Core sounds ------------------------------------------------------------------
+
+## A sound at the Core itself reaches this far (m).
+const CORE_HEAR := 300.0
+## Who last had each team's Core away from home (host): its return is bad news for them.
+var _taker: Dictionary = {}
+
+
+## Host: tell every player. near = sound at the Core ("" = none), news = the
+## match-wide sound ("" = none), good / bad = the team it is good / bad news for.
+func _core_sound(t: int, near: String, news := "", good := -1, bad := -1) -> void:
+	var c: Dictionary = cores.get(t, {})
+	_core_heard.rpc(near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
+
+
+@rpc("authority", "call_local", "reliable")
+func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, bad: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var team: int = int(me.get("team", get_meta("snd_team", -1)))
+	if news != "":
+		var mood := 0
+		if team >= 0 and team == bad:
+			mood = -1
+		elif team >= 0 and (team == good or (news == "team_out" and not out.has(team))):
+			mood = 1
+		Sfx.news(news, mood)
+	# Systems can share coordinates: only what happens in your own system is near.
+	var ship = arena.ships.get(int(me.get("ship", arena.get_meta("snd_mine", -1))))
+	if near != "" and ship != null and is_instance_valid(ship) and galaxy != null and galaxy.ship_system(ship) == sys:
+		arena._play_near(near, pos, 0.03, null, CORE_HEAR)
+
+
 func _process(delta: float) -> void:
 	if not multiplayer.is_server():
 		clock += delta   # smooth between syncs
@@ -619,6 +653,7 @@ func _tick_countdown(t: int, delta: float) -> void:
 	if c.countdown <= 0.0:
 		c.state = "broken"
 		arena.log_event("core_broken", {"team": t})
+		_core_sound(t, "core_break")   # team out follows, match-wide
 		_announce_all("CORE BROKEN", "%s Core broke. %s is out." % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[t % 4]])
 		_eliminate(t, "Core broke")
 
@@ -644,6 +679,8 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				c.state = "on_foot"
 				c["peer"] = peer
 				arena.log_event("core_grabbed", {"team": t, "by": team})
+				c.pos = vault_world(s)
+				_core_sound(t, "core_grab")
 				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()])
 			else:
 				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d%%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
@@ -661,6 +698,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			c.state = c.get("was", "home")
 			c.pos = vault_world(b)
 			c.sys = galaxy.ship_system(b)
+			_core_sound(t, "core_set")
 			_announce_all("CORE", "The boarder fell: the %s Core is back in the vault" % Clarity.TEAM_NAMES[t % 4])
 		else:
 			_drop_core(t, c.pos, "its boarder fell")
@@ -684,6 +722,11 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			elif stats.has(cr.team):
 				stats[cr.team].cores_taken += 1
 			arena.log_event("core_handoff", {"team": t, "to": s.display_name()})
+			if cr.team != t:
+				_taker[t] = cr.team
+				_core_sound(t, "core_handoff", "core_taken", cr.team, t)
+			else:
+				_core_sound(t, "core_handoff")
 			_announce_all("CORE STOLEN" if cr.team != t else "CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], b.display_name(), s.display_name()])
 			return
 
@@ -712,6 +755,7 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	if moved != "":
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
+	_core_sound(t, "core_drop")
 	# One colon, "loose" once (vision, QA r15): "CORE: BLUE Core knocked loose (its carrier was destroyed)".
 	_announce_all("CORE", "%s Core knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
@@ -787,6 +831,7 @@ func _step_core_safety(delta: float) -> void:
 		var was: String = c.state
 		var moved := _core_keep_safe(t)
 		if moved != "":
+			_core_sound(t, "core_drop")
 			var text := "%s Core %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
 			# A devourer's own "nothing is left" notice lands in the same
 			# moment and would cover this one: say it a few seconds later.
@@ -812,6 +857,7 @@ func _try_pickup(t: int) -> void:
 	if best.team == t:
 		c.state = "carried"
 		c.carrier = best.ship_id
+		_core_sound(t, "core_grab")
 		if c.holder >= 0:
 			_announce_all("CORE", "%s retook their Core" % Clarity.TEAM_NAMES[t % 4])
 		c.holder = -1
@@ -822,6 +868,8 @@ func _try_pickup(t: int) -> void:
 	if stats.has(best.team):
 		stats[best.team].cores_taken += 1
 	arena.log_event("core_taken", {"team": t, "by": best.team, "ship": best.display_name()})
+	_taker[t] = best.team
+	_core_sound(t, "core_grab", "core_taken", best.team, t)
 	_announce_all("CORE STOLEN", "%s took the %s Core. It shows on every map." % [Clarity.TEAM_NAMES[best.team % 4], Clarity.TEAM_NAMES[t % 4]])
 
 
@@ -835,6 +883,8 @@ func _core_home(t: int, b: Node) -> void:
 	c.pos = vault_world(b)
 	c.sys = galaxy.ship_system(b)
 	arena.log_event("core_home", {"team": t})
+	_core_sound(t, "core_set", "core_home", t, int(_taker.get(t, -1)))
+	_taker.erase(t)
 	_announce_all("CORE", "%s Core is back home" % Clarity.TEAM_NAMES[t % 4])
 
 
@@ -858,6 +908,7 @@ func _try_deliver(t: int, carrier: Node) -> void:
 		if stats.has(carrier.team):
 			stats[carrier.team].cores_delivered += 1
 		arena.log_event("core_delivered", {"team": t, "to": carrier.team})
+		_core_sound(t, "core_set", "core_delivered", carrier.team, t)
 		_announce_all("CORE CAPTURED", "%s Core is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)])
 		return
 
@@ -958,6 +1009,7 @@ func _eliminate(t: int, why: String) -> void:
 	out[t] = why
 	out_order.append(t)
 	arena.log_event("team_out", {"team": t, "why": why})
+	_core_sound(t, "", "team_out", -1, t)
 	_announce_all("TEAM OUT", "%s is out: %s" % [Clarity.TEAM_NAMES[t % 4], why])
 
 
@@ -1679,7 +1731,15 @@ func _jump_clip(ship: Node, cam: Camera3D, gate: Vector3, out: Vector3) -> void:
 	other.set_meta("test_helm", {"pilot": 1, "ejump": 1})
 	await follow.call(0.5, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
 	print("JUMPCLIP other emergency: charge %.3f kind %d note '%s' at %d m" % [other.jump_charge, other.jump_kind, other.jump_note, int(other.global_position.distance_to(ship.global_position))])
-	if "--clip-fight" in OS.get_cmdline_user_args():
+	if "--clip-lost" in OS.get_cmdline_user_args():
+		# A hit on the other ship's drive stops its emergency charge.
+		await follow.call(8.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+		for i in other.types.size():
+			if int(Defs.MODULES[other.types[i]].get("jump", 0)) > 0:
+				other._hurt(i, 5.0, arena)
+				break
+		await follow.call(4.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+	elif "--clip-fight" in OS.get_cmdline_user_args():
 		# Both ships "fire" (their guns' real Sfx.weapon sounds, +2 dB for yours)
 		# every 2.3 s: the pulses must be findable between the volleys.
 		var tf := 0.0
@@ -2303,6 +2363,60 @@ func _hug_dist(sy: Dictionary, st: Dictionary) -> float:
 	return (kill_max + heat_min) * 0.5 if heat_min > kill_max else kill_max + 200.0
 
 
+## --core-sounds (dev; with --write-movie, xvfb, --spectate, --teams=4): plays the
+## Core's story through the real match code, heard first by the thieves' team
+## (0), then by the robbed team (1), then by a team not involved (2).
+func run_core_sounds() -> void:
+	await get_tree().create_timer(2.0).timeout
+	var ship = null
+	var mate = null
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if is_base(s) or not s.alive or spares.has(id):
+			continue
+		if s.team == 0 and ship == null:
+			ship = s
+		elif s.team == 1 and mate == null:
+			mate = s
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	add_child(cam)
+	for heard in [0, 1, 2]:
+		set_meta("snd_team", heard)
+		for part in ["taken", "delivered", "home", "out"]:
+			var who = mate if part == "home" else ship
+			var c: Dictionary = cores[1]
+			var base = null
+			for id in arena.ships:
+				var b = arena.ships[id]
+				if b.alive and is_base(b) and b.team == who.team and has_vault(b):
+					base = b
+			galaxy.place(who, galaxy.ship_system(base), base.global_position + Vector3(base.radius + who.radius + (3000.0 if part == "taken" else 40.0), 0, 0))
+			arena.set_meta("snd_mine", who.ship_id)
+			cam.global_position = who.global_position + Vector3(40, 25, 60)
+			cam.look_at(who.global_position, Vector3.UP)
+			cam.current = true
+			await get_tree().physics_frame
+			print("CORESOUND team %d hears %s" % [heard, part])
+			match part:
+				"taken":
+					c.state = "dropped"
+					c.pos = who.global_position
+					c.sys = galaxy.ship_system(who)
+					_try_pickup(1)
+				"delivered", "home":
+					c.state = "carried"
+					c.carrier = who.ship_id
+					_try_deliver(1, who)
+				"out":
+					out.erase(1 if heard != 2 else 3)
+					_eliminate(1 if heard != 2 else 3, "clip")
+			await get_tree().create_timer(4.0).timeout
+			out.clear()
+	print("CORESOUND done")
+	get_tree().quit(0)
+
+
 ## --core-clip (with --write-movie, xvfb, the player's own view): the
 ## devourer case for vision. Staging, said in the clip: your ship is held in
 ## place and kept alive, and the devourer's meal is brought forward so it
@@ -2615,6 +2729,23 @@ func run_galaxy_test() -> void:
 				if (mk[0] as PackedInt32Array)[iz * G + ix] != (mk[1] as Array).find(str(f.kind)):
 					gh.free()
 					return fail.call("map label of %s in %s is off its region" % [f.kind, sy.name])
+	# Guard (vision 23 Dec): the YOU chip and the gate names never touch,
+	# wherever you stand round a gate or an already placed name.
+	if gh._font == null:
+		gh._font = ThemeDB.fallback_font
+	for k in 24:
+		var you := Vector2(500, 400) + Vector2(cos(TAU * k / 24.0), sin(TAU * k / 24.0)) * (18.0 + 5.0 * (k % 5))
+		gh._ml_used.clear()
+		gh._ml_used.append(Rect2(you.x - 60.0, you.y - 30.0, 50.0, 15.0))   # a base's name, up left
+		var fixed: Rect2 = gh._ml_used[0]
+		var chip: Rect2 = gh._you_spot(you, 11.0, 25.0)
+		var at: Vector2 = gh._ml_spot(Vector2(500, 400), 11.0, "> Oscorpe", 12, true)
+		var nr: Rect2 = gh._ml_used[-1]
+		if chip.intersects(nr) or chip.intersects(fixed) or at == Vector2.INF:
+			gh.free()
+			return fail.call("the map's YOU chip touches a name (%d)" % k)
+	gh._ml_used.clear()
+	print("map YOU chip ok")
 	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")
@@ -2639,6 +2770,22 @@ func run_galaxy_test() -> void:
 		if ship.has_meta("edge_block"):
 			ship.remove_meta("edge_block")
 		print("plane words ok")
+	# Guard (QA r18b, vision): the lock line never says a station might close
+	# in, and still says it of a ship that can.
+	var ph := preload("res://scripts/combat/pilot_hud.gd")
+	var n_base := 0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		var hw: String = ph.hold_words(ship, o, 1.0e9)
+		if o.design.get("base", false):
+			n_base += 1
+			if "CLOSE" in hw:
+				return fail.call("the lock line lets a station close in: '%s'" % hw)
+	if n_base == 0 or ph.hold_words(ship, ship, 1.0e9) != "LETS IT CLOSE IN":
+		return fail.call("lock line check: %d stations, own ship '%s'" % [n_base, ph.hold_words(ship, ship, 1.0e9)])
+	print("lock line on stations ok (%d)" % n_base)
 	# Guard (vision 19 Dec): world labels keep off the target/card windows.
 	var keep_cards: Array[Rect2] = Clarity.card_windows
 	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
@@ -3169,6 +3316,7 @@ func run_dust_guard() -> void:
 						legs.append([sy0, ga - ga.normalized() * 850.0, ls[j]])
 	var fails := 0
 	var shot_done := false
+	var way_done := false
 	for leg in legs:
 		var sy: Dictionary = leg[0]
 		var hs: int = int(sy.id)
@@ -3278,6 +3426,15 @@ func run_dust_guard() -> void:
 					# Clarity guard: at the stop the SHIFT row names the dust.
 					var dwd: String = preload("res://scripts/combat/pilot_hud.gd").dust_words(s, Phenomena.grit_at(sy, s.global_position - sy.offset, clock))
 					print("DUST LINE GUARD %s: '%s'" % ["PASS" if "dust" in dwd else "FAIL", dwd])
+					if not way_done and not hand:
+						way_done = true
+						if not await _clear_way_guard(s, sy, hs, ctl):
+							fails += 1
+						if "--clear-way-only" in args:
+							print("DUST DONE fails %d (CLEAR WAY only)" % fails)
+							get_tree().quit(1 if fails > 0 else 0)
+							return
+						break
 				if t_stop < 0.0:
 					t_stop = clock
 					for x in args:
@@ -3322,6 +3479,156 @@ func run_dust_guard() -> void:
 				s.hp[i] = s.max_hp[i] if "max_hp" in s else s.hp[i]
 	print("DUST DONE fails %d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## CLEAR WAY at a real dust stop: the arrow is up, it stands on a spot free
+## of grit, its plate names the region the stop line names, and flying where
+## it points (cruise key held, like a new player) gets the ship cruising.
+func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
+	var note: String = s.jump_note
+	# Headless builds no HUD, so the guard steps the arrow itself there.
+	var bare := DisplayServer.get_name() == "headless"
+	for w in 200:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		if bare:
+			ClearWay.update(arena, s, _hud)
+		if ClearWay.active:
+			break
+	if not ClearWay.active:
+		print("CLEAR WAY GUARD FAIL: no arrow at the stop ('%s'), me %s, fight %s, why %s" % [note, ctl.my(), ShipSystems.in_fight(s, arena), ClearWay.why(galaxy, s)])
+		return false
+	var word: String = ClearWay.NAME.get(ClearWay.kind, "?")
+	var free: bool = not Phenomena.grit_at(sy, ClearWay.point - sy.offset, clock)
+	var same: bool = note.contains(word) and ClearWay.plate().contains(word)
+	var through := ClearWay.share_blocked(galaxy)   # first try: a straight line, 60 % dust
+	var first: float = ClearWay.point.distance_to(s.global_position)
+	print("CLEAR WAY plate '%s', goal %s, point %.1f km off, %d route points, %.0f%% of the way in a region" % [ClearWay.plate(), ClearWay.goal_kind, first / 1000.0, ClearWay.path.size(), through * 100.0])
+	var t0 := clock
+	var cruised := 0.0
+	var from: Vector3 = s.global_position
+	var aim: Vector3 = ClearWay.point
+	var target: Vector3 = ClearWay.goal
+	var hull0: float = maxf(Array(s.hp).reduce(func(x, y): return x + y, 0.0), 1.0)
+	# The whole way with --clear-way-only; 60 s of it in the many-seed guard.
+	var full := "--clear-way-only" in OS.get_cmdline_user_args()
+	var hp_was: PackedFloat32Array = s.hp.duplicate()   # a nova on the way is not the route's fault: healed as it flies
+	var best := 0.0        # longest cruise, s
+	var nova := false
+	var again := -1.0      # when the cruise had run 5 s
+	var plate0 := ClearWay.plate()
+	var grit := 0.0
+	var stops := 0
+	var was := true
+	var there := false
+	while clock - t0 < (900.0 if full else 60.0) and is_instance_valid(s) and s.alive:
+		if bare:
+			ClearWay.update(arena, s, _hud)
+		s.hp = hp_was.duplicate()
+		if ClearWay.active:
+			aim = ClearWay.point
+		elif s.global_position.distance_to(aim) < 1500.0:
+			aim = target   # round the corner: the player looks for the goal again
+		ctl.dev_input = {"pilot": 1, "lock": false, "heading": (aim - s.global_position).normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": true}
+		await get_tree().physics_frame
+		cruised = cruised + get_physics_process_delta_time() if s.cruise_state == 2 else 0.0
+		best = maxf(best, cruised)
+		if again < 0.0 and cruised >= 5.0:
+			again = clock - t0
+		if s.has_meta("dust_brake") and not was:
+			stops += 1
+		was = s.has_meta("dust_brake")
+		if Phenomena.grit_at(sy, s.global_position - sy.offset, clock):
+			grit += get_physics_process_delta_time()
+		if "--clear-way-only" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 1800 == 0:
+			print("CLEAR WAY .. %.0f s, %.0f m/s, cruise %d, aim %.1f km, goal %.1f km, up %s, at %.2f R, hull %d%%, shadow '%s' harm '%s'" % [clock - t0, s.velocity.length(), s.cruise_state, s.global_position.distance_to(aim) / 1000.0, s.global_position.distance_to(target) / 1000.0, ClearWay.active, (s.global_position - sy.offset).length() / GalaxyGen.radius_of(sy), roundi(100.0 * Array(s.hp).reduce(func(x, y): return x + y, 0.0) / hull0), galaxy.phenomena.shadow_why(s.global_position, hs), str(s.get_meta("last_harm", ""))])
+		if s.global_position.distance_to(target) < 3000.0:
+			there = true
+			break
+	cruised = best
+	if is_instance_valid(s) and not s.alive:
+		# The star's own nova kills in one hit wherever you fly: not the route.
+		var harm := str(s.get_meta("last_harm", "?"))
+		nova = harm.contains("flare")
+		print("CLEAR WAY ship lost: %s" % harm)
+	print("CLEAR WAY flown: %s after %.0f s, %.0f s in grit, %d more stops, %.1f km left" % ["there" if there else ("on the way" if not full else "NOT there"), clock - t0, grit, stops, s.global_position.distance_to(target) / 1000.0 if is_instance_valid(s) else -1.0])
+	var ok: bool = free and same and cruised >= 5.0 and through < 0.02 and (there or not full or nova) and grit < 1.0
+	print("CLEAR WAY GUARD %s: point free %s, plate '%s' and stop '%s' name '%s' %s, cruising again after %.0f s, %.1f km flown" % ["PASS" if ok else "FAIL", free, plate0, note, word, same, again, s.global_position.distance_to(from) / 1000.0 if is_instance_valid(s) else 0.0])
+	return ok
+
+
+## --shot-clear-way=dust|ring|disc|wind[,out][,turn]: the CLEAR WAY arrow at
+## a region of that kind (clarity stills): nose on a gate behind it, or with
+## "out" where no gate lies ahead; "turn" looks away so the edge arrow shows.
+func _shot_clear_way(what: String) -> void:
+	var opts := what.split(",")
+	var k: String = opts[0]
+	var out := "out" in opts
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null:
+		return
+	for sy in galaxy.data.systems:
+		var sid: int = int(sy.id)
+		var R := GalaxyGen.radius_of(sy)
+		var spot := Vector3.INF
+		var aim := Vector3.ZERO
+		for ring in [0.75, 0.6, 0.45, 0.3, 0.2]:
+			for i in 48:
+				var p: Vector3 = Vector3(cos(TAU * i / 48.0), 0, sin(TAU * i / 48.0)) * R * float(ring)
+				var inside: bool = ClearWay.blocked(galaxy, k, sy, sid, p, clock)
+				if inside == (k in ["dust", "soot"]):
+					continue   # stopped in front of dust; crawling inside the others
+				var aims: Array = []
+				if out:
+					for j in 16:
+						aims.append(p + Vector3(cos(TAU * j / 16.0), 0, sin(TAU * j / 16.0)) * R * 0.5)
+				else:
+					for to in sy.get("links", []):
+						if sy.jumps.has(to):
+							aims.append(sy.jumps[to])
+				for q: Vector3 in aims:
+					var d: Vector3 = (q - p) * Vector3(1, 0, 1)
+					if d.length() < R * 0.25:
+						continue
+					d = d.normalized()
+					if k in ["dust", "soot"] and (not ClearWay.blocked(galaxy, k, sy, sid, p + d * 1800.0, clock) or not ClearWay.blocked(galaxy, k, sy, sid, p + d * 4000.0, clock)):
+						continue
+					if out:
+						var gate := false
+						for to in sy.get("links", []):
+							if sy.jumps.has(to) and d.dot((((sy.jumps[to] as Vector3) - p) * Vector3(1, 0, 1)).normalized()) > ClearWay.GATE_COS - 0.05:
+								gate = true
+						if gate:
+							continue
+					spot = p
+					aim = p + d * 10000.0
+					break
+				if spot != Vector3.INF:
+					break
+			if spot != Vector3.INF:
+				break
+		if spot == Vector3.INF:
+			continue
+		if "turn" in opts:
+			aim = spot + (aim - spot).rotated(Vector3.UP, PI * 0.8)
+		galaxy.place(s, sid, sy.offset + spot)
+		s.look_at(sy.offset + aim, Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		ClearWay.shot = k
+		if k in ["dust", "soot"]:
+			preload("res://scripts/combat/pilot_hud.gd").shot_dust_stop = true
+		if _hud:
+			_hud.shot_sys = sid
+		var t0 := Time.get_ticks_usec()
+		while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
+			pass
+		print("[shot] grid of %s ready after %d more ms, kinds %s" % [sy.name, (Time.get_ticks_usec() - t0) / 1000, ClearWay.kinds_in(sy)])
+		await get_tree().create_timer(5.0).timeout
+		print("[shot] clear way %.0f%% in a region, %s in %s (%s): '%s' %s, goal %s, crawl line '%s'" % [ClearWay.share_blocked(galaxy) * 100.0, k, sy.name, sy.type, ClearWay.plate(), "up" if ClearWay.active else "MISSING", ClearWay.goal_kind, ClearWay.crawl_line()])
+		return
+	print("[shot] clear way: no %s region in this galaxy" % k)
 
 
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
@@ -3616,7 +3923,25 @@ func take_galaxy_shots(prefix: String) -> void:
 						var mt: int = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
 						galaxy.known[mt][int(sy.id)] = 1
 				print("[map] %s homes %s%s" % [sy.name, str(sy.homes), " cool" if sy.has("cool") else ""])
+	if "--shot-lock-base" in OS.get_cmdline_user_args():
+		# Clarity still: locked on an enemy Outpost (the hold line's words).
+		var lme: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		var ls = arena.ships.get(lme.get("ship", 0))
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if ls and o.design.get("base", false) and o.team != ls.team:
+				var lsys: int = galaxy.ship_system(o)
+				galaxy.place(ls, lsys, o.global_position + Vector3(640, 60, 0))
+				ls.look_at(o.global_position, Vector3.UP)
+				ls.velocity = Vector3.ZERO
+				ls.hold_range = 640.0
+				ls.target_id = id
+				arena.controller._lock_on = true
+				await get_tree().create_timer(2.0).timeout
+				break
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-clear-way="):
+			await _shot_clear_way(a.trim_prefix("--shot-clear-way="))
 		if a.begins_with("--shot-rad-zone") and galaxy:
 			# Clarity still: a blue giant's radiation zone, from inside (=in,
 			# plate line) or just outside its edge looking in (label).

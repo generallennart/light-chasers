@@ -137,6 +137,7 @@ func _storage_checks(f: Node) -> void:
 			cells += f.cells_of(i).size()
 	var total := st.squares_total(f)
 	var zs: Array = st.zones(f)
+	_check(EconDefs.value_of(EconDefs.part_cost("vault")) >= EconDefs.value_of(EconDefs.part_cost("yard")), "a lost vault costs a real price (%d value)" % int(EconDefs.value_of(EconDefs.part_cost("vault"))))
 	_check(total == cells * Items.SQUARES_PER_CELL and zs.size() >= 1, "storage: %d cargo cells form %d storage(s), %d squares" % [cells, zs.size(), total])
 	st.put(f, "ferrite", 2)
 	_check(st.squares_used(f) == zs[0].squares, "storage: 2 Ferrite take a whole storage (one kind per storage)")
