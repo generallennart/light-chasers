@@ -8177,7 +8177,7 @@ func _run_crew_test() -> void:
 		break
 	# Every race, with the most each may carry when it is at its best.
 	for r: String in Skill.RACES:
-		var most := mini(2 * Defs.CARRY_LOADS, Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}}))
+		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})   # the Zoltan: 8, and one more per level (G, 23 Dec: "twice as many")
 		var seen := AABB()
 		for kind in ["", "cell", "shell", "rocket", "ore", "core"]:
 			var av: Dictionary = Art.avatar(0, r)

@@ -93,8 +93,8 @@ func _figure(team: int, race: String, pose: String, t: float, at: Vector3) -> No
 	var fig := RoomArt.crew_figure(team, race)
 	fig.position = at
 	match pose:
-		"carry8":
-			RoomArt.crew_hold(fig, CrewProps.make_stack("cell", 8), "pile")
+		"carry8", "carry12":
+			RoomArt.crew_hold(fig, CrewProps.make_stack("cell", int(pose.trim_prefix("carry"))), "pile")
 			RoomArt.crew_pose(fig, "walk", 4.0, t)
 		"walk":
 			RoomArt.crew_pose(fig, "walk", 4.0, t)

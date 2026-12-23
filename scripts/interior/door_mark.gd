@@ -84,16 +84,24 @@ static func room(on: CanvasItem, r: Rect2, n := 1) -> void:
 	person(on, r.get_center(), clampf(minf(r.size.x, r.size.y) * 0.3, 7.0, 12.0), n)
 
 
+const SEEN_LEAST := 24.0   # px: a room smaller than this gets no outline
+
+
+static func box_of(outline: PackedVector2Array) -> Rect2:
+	var box := Rect2(outline[0], Vector2.ZERO)
+	for q in outline:
+		box = box.expand(q)
+	return box
+
+
 ## The same on the hull of a ship outside (G's Slug; vision passed the plan 23
 ## Dec): the room's outline in dashes, a figure and how many. No ring, that is
 ## the aiming circle's shape; no spot, only the room is known. White with a
 ## dark edge, for red and blue hulls and for grey. Under 24 px across only the
 ## figure and the number are left. a = how strong, 0..1.
 static func room_seen(on: CanvasItem, outline: PackedVector2Array, n: int, a := 1.0) -> void:
-	var box := Rect2(outline[0], Vector2.ZERO)
-	for q in outline:
-		box = box.expand(q)
-	if minf(box.size.x, box.size.y) >= 24.0:
+	var box := box_of(outline)
+	if minf(box.size.x, box.size.y) >= SEEN_LEAST:
 		for pass_ in 2:
 			var left := 0.0   # the dashes run on round the corners
 			for k in outline.size():

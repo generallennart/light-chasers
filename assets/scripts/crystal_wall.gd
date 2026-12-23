@@ -14,7 +14,7 @@ const CRUMBLE := 2.0     # s before the end
 const HIGH := 1.3        # m, the door leaf's height: the camera sees into the room
 const PALE := Color(0.8, 0.94, 1.0)
 
-static var _mesh: ArrayMesh
+static var _meshes := {}
 
 var left := 8.0          # s, RoomSeal sets it every step
 var open := false        # somebody is walking out through it
@@ -23,7 +23,8 @@ var _mat: ShaderMaterial
 var _pieces: CPUParticles3D
 
 
-static func make(team_col: Color) -> CrystalWall:
+## ladder: a clump over a ladder or its hatch instead of a wall in a doorway.
+static func make(team_col: Color, ladder := false) -> CrystalWall:
 	var w := CrystalWall.new()
 	w._mat = ShaderMaterial.new()
 	w._mat.shader = preload("res://assets/shaders/crystal_wall.gdshader")
@@ -31,12 +32,14 @@ static func make(team_col: Color) -> CrystalWall:
 	w._mat.set_shader_parameter("pale", PALE)
 	var mi := MeshInstance3D.new()
 	mi.name = "Spikes"
-	mi.mesh = _spikes()
+	mi.mesh = _spikes(ladder)
 	mi.material_override = w._mat
-	mi.custom_aabb = AABB(Vector3(-1, 0, -0.6), Vector3(2, 1.6, 1.6))
+	mi.custom_aabb = AABB(Vector3(-1, 0, -1), Vector3(2, 1.6, 2))
 	w.add_child(mi)
 	w._pieces = _chips(PALE.lerp(team_col, 0.2))
 	w.add_child(w._pieces)
+	if ladder:
+		w._pieces.position = Vector3(0, 0.6, 0)
 	return w
 
 
@@ -75,19 +78,31 @@ static func _plan() -> Array:
 	return out
 
 
-static func _spikes() -> ArrayMesh:
-	if _mesh:
-		return _mesh
+## Over a ladder: a tight clump, points up and out on every side.
+static func _clump() -> Array:
+	var out := [[Vector3(0, 0, 0), Vector3(0.05, 1.05, -0.04), 0.24]]
+	for k in 6:
+		var way := Vector3(cos(k * TAU / 6 + 0.3), 0, sin(k * TAU / 6 + 0.3))
+		out.append([way * 0.3, way * [0.5, 0.42, 0.55][k % 3] + Vector3(0, [0.8, 0.95, 0.7][k % 3], 0), 0.18])
+	for k in 7:
+		var way := Vector3(cos(k * TAU / 7), 0, sin(k * TAU / 7))
+		out.append([way * 0.42, way * 0.8 + Vector3(0, [0.42, 0.3, 0.5][k % 3], 0), 0.12])
+	return out
+
+
+static func _spikes(ladder: bool) -> ArrayMesh:
+	if _meshes.has(ladder):
+		return _meshes[ladder]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_custom_format(0, SurfaceTool.CUSTOM_RGB_FLOAT)
 	st.set_custom_format(1, SurfaceTool.CUSTOM_RGB_FLOAT)
 	st.set_smooth_group(-1)
-	var plan := _plan()
+	var plan := _clump() if ladder else _plan()
 	for n in plan.size():
 		_spike(st, plan[n][0], plan[n][1], plan[n][2], fmod(n * 0.618, 1.0))
-	_mesh = st.commit()
-	return _mesh
+	_meshes[ladder] = st.commit()
+	return _meshes[ladder]
 
 
 ## Six-sided, a little thicker at the shoulder, then a point off its middle.

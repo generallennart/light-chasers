@@ -76,6 +76,12 @@ static func near(s: Node, local: Vector3) -> int:
 	for d: Vector3i in ShipInterior.FLAT:
 		if s.sealed.has(t + d) and ShipInterior.connected(s, t, t + d) and local.distance_to(ShipInterior.tile_center(t + d)) < ShipInterior.TILE * 1.4:
 			return s.sealed[t + d]
+	for d in [1, -1]:
+		var n: Vector3i = t + Vector3i(0, d, 0)
+		if s.sealed.has(n) and ShipInterior.has_ladder(s, t, d):
+			var at := ladder_at(s, t, n)
+			if Vector2(local.x - at.x, local.z - at.z).length() < 1.4:
+				return s.sealed[n]
 	return -1
 
 
@@ -108,7 +114,27 @@ static func ways(s: Node, part: int) -> Array:
 	return out
 
 
-## {door key: CrystalWall} of a closed room.
+## The same over ladders and deck hatches: [tile inside, tile outside].
+static func ladders(s: Node, part: int) -> Array:
+	var out := []
+	for t in ShipInterior.tiles(s):
+		if not part in ShipInterior.tiles(s)[t]:
+			continue
+		for d in [1, -1]:
+			var n: Vector3i = t + Vector3i(0, d, 0)
+			if ShipInterior.has_ladder(s, t, d) and not part in ShipInterior.tiles(s).get(n, []):
+				out.append([t, n])
+	return out
+
+
+## Where the ladder between two stacked tiles stands, on the floor of `on`.
+static func ladder_at(s: Node, on: Vector3i, other: Vector3i) -> Vector3:
+	var c := ShipInterior.tile_center(on)
+	c.y = ShipInterior.floor_y(on.y)
+	return c + (ShipInterior.ladder_spot_of(s, on if on.y < other.y else other)[0] as Vector3)
+
+
+## {door key, or [tile, tile] at a ladder: CrystalWall} of a closed room.
 static func _walls(s: Node, part: int) -> Dictionary:
 	var out: Dictionary = s.get_meta("seal_walls", {}).get(part, {})
 	for k in out.keys():
@@ -129,6 +155,12 @@ static func _picture(s: Node, part: int, team: int) -> void:
 		wall.rotation.y = atan2(out.x, out.z)
 		s.interior._deck(k.y).add_child(wall)
 		made[k] = wall
+	for w in ladders(s, part):
+		for q in [[w[0], w[1]], [w[1], w[0]]]:   # seen from both decks
+			var plug := CrystalWall.make(Clarity.hull(team), true)
+			plug.position = ladder_at(s, q[0], q[1])
+			s.interior._deck(q[0].y).add_child(plug)
+			made[q + [w[1]]] = plug
 	var all: Dictionary = s.get_meta("seal_walls", {})
 	all[part] = made
 	s.set_meta("seal_walls", all)
@@ -141,6 +173,16 @@ static func part_ways(arena: Node, s: Node, delta: float) -> void:
 		var walls := _walls(s, part)
 		for k in walls:
 			var wall: CrystalWall = walls[k]
+			if k is Array:   # a ladder: whoever has just come out by it
+				var been: Dictionary = wall.get_meta("near", {})
+				for p in arena.avatar_pos:
+					var t := ShipInterior.tile_of(arena.avatar_pos[p][1])
+					if arena.avatar_pos[p][0] == s.ship_id and t == k[2] and been.get(p, t) in [k[0], k[1]] and been.get(p, t) != t:
+						wall.set_meta("until", Defs.game_time() + 0.4)
+					been[p] = t
+				wall.set_meta("near", been)
+				wall.open = Defs.game_time() < float(wall.get_meta("until", 0.0))
+				continue
 			var out := wall.basis.z
 			var last: Dictionary = wall.get_meta("near", {})
 			var near := {}

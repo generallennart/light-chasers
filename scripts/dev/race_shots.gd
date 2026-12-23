@@ -53,7 +53,7 @@ func _go() -> void:
 			arena.avatar_pos[9500 + n] = [foe.ship_id, ShipInterior.tile_center(t), 0.0, ""]
 			n += 1
 	s.target_id = foe.ship_id
-	for m in [70, 300]:
+	for m in [35, 70, 300]:
 		for k in 30:
 			foe.global_position = s.global_position + Vector3(0.62, 0.3, -0.72).normalized() * float(m)
 			await _wait(0.1)
@@ -71,7 +71,8 @@ func _go() -> void:
 	await _wait(1.0)
 	await _still("seal_inside")
 	var part: int = s.seal_left.keys()[0]
-	var way: Array = RoomSeal.ways(s, part)[0]
+	var by := RoomSeal.ways(s, part) + RoomSeal.ladders(s, part)
+	var way: Array = by[0]
 	arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(way[1]))
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)
