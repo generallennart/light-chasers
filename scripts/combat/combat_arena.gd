@@ -6096,6 +6096,12 @@ func _crew_test_races(fails: Array) -> void:
 			var room: int = Interior.tiles(far)[den][0]
 			if (int(saw.get(room, 0)) > 0) != (r == "slug"):
 				fails.append("race: with a %s aboard the sight shows %s" % [r, saw])
+			# Steps inside the room change nothing: the mark never glides with
+			# them (vision, 23 Dec). It is a room and a count, no place.
+			avatar_pos[9404][1] = Interior.tile_center(den) + Vector3(0.6, 0, -0.5)
+			if Skill.sensed(self, 1).get(far.ship_id, {}) != saw or saw.values().any(func(v): return typeof(v) != TYPE_INT):
+				fails.append("race: the Slug's sight follows a step inside the room")
+			avatar_pos[9404][1] = Interior.tile_center(den)
 		# The same enemy aboard us, on another deck or behind walls: hidden
 		# until cameras, a Slug or one of ours has them (PeopleSeen).
 		var hide := Interior.nearest_walkable(s, s.cells[0])
