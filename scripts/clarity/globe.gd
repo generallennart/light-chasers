@@ -25,6 +25,8 @@ const ENEMY := Color("e66a00")
 const LOCK := Clarity.TARGET
 const WARN := Color("ffffff")
 const BEADS := 600
+const N_AT := Vector3(0, 0.01, -0.86)   # where the N stands on the rim
+const LABEL_OFF_N := 84
 
 static var big := false
 ## SIMPLE view starts without the globe (one view per job); F8 brings it.
@@ -430,7 +432,7 @@ func _update_scene() -> void:
 		var n_card := cards.find(s)
 		var tag := str(n_card + 1) if n_card >= 0 else ""
 		if big:
-			tag = ("%s %s %dm" % [tag, s.design.name, roundi(rel.length())]).strip_edges()
+			tag = ("%s %s %d m" % [tag, s.design.name, roundi(rel.length())]).strip_edges()
 		if shooters.has(s.ship_id):
 			tag = "! " + tag
 		if s == locked:
@@ -451,7 +453,10 @@ func _update_scene() -> void:
 		for q in placed:
 			if absf(q.x - h[0].x) < 90.0 and absf(q.y + 16.0 * k2 - h[0].y) < 16.0:
 				k2 += 1
-		lab2.offset = Vector2(26, 10 - 46 * k2)
+		# Clear of the N on the rim: a target dead ahead of a ship flying
+		# north sits on the letter (audit 23 Dec, "1 LOCK" over the N).
+		var near_n: bool = _cam.unproject_position(_root.global_transform * N_AT).distance_to(h[0]) < 26.0
+		lab2.offset = Vector2(26 + (LABEL_OFF_N if near_n else 0), 10 - 46 * k2)
 		placed.append(h[0])
 	for k in range(ng, _ghosts.size()):
 		(_ghosts[k] as Node3D).visible = false

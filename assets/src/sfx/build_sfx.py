@@ -236,8 +236,7 @@ out("missile_launch_m", [[L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fou
 out("missile_launch_l", [[L(F("r", 730041), start=4.2, dur=2.4, pitch=0.82, fout=1.0), L(S("Potato Gun Shot Without"), dur=0.5, pitch=0.8, gain=-2, fout=0.2),
         SUB(36, dur=0.8, gain=-6, fout=0.4)]])
 out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.5, hp=150)]])
-out("pod_launch", [[L(S("heavy_metal_impact_metal_plate_medium"), dur=0.6, fout=0.3, snap=True), L(S("Potato Gun Shot Without"), at=0.08, dur=0.5, pitch=0.7, gain=-3, fout=0.25),
-        L(S("dry hard sheet metal movement 05"), start=0.5, at=0.1, dur=0.9, gain=-8, hp=300, fout=0.4), L(S("spaceship_passby_017"), at=0.25, dur=1.6, gain=-5, fin=0.2, fout=0.7)]], tilt=(0.4, 0.5))
+# (pod_launch: see Boarding at the end)
 
 # ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
 HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
@@ -550,3 +549,112 @@ out("jump_arrive", [[L(F("j", 438494), start=14.4, dur=2.0, hp=60, fout=1.0, sna
 # Emergency spin-up pulse (own ship and every crew within ~600 m; the game quickens them over the 25 s):
 # a short heavy discharge with a sub thump - a rhythm of throbs, unlike the gate charge's steady crackle.
 out("jump_pulse", [[L(F("j", 438494), start=s, dur=0.5, hp=80, fout=0.3, snap=True, notch=(150.0, 298.0, 450.0)), SUB(36, dur=0.45, gain=-6, fout=0.3, snap=True)] for s in (0.35, 1.5)], tilt=(0.4, 0.6))   # 0.95 dropped: 4 dB louder than the others and humming (vision: takes within ~2 dB)
+# ---- Answers to what a crew just did (vision 2026-12-23) --------------------------------------
+# Emergency jump LOST (heard by every crew within ~600 m: "you stopped it"): the breaker trips (contactor 644035),
+# the arcs sputter out (522690, the charge bed's own source) and a big motor runs down (685765, a vacuum cleaner
+# switched off). Falls and dies: no crack and no sub punch, those mean a jump that worked.
+out("jump_lost", [[L(F("j", 644035), start=s - 0.02, dur=0.35, pitch=0.7, hp=120, fout=0.2, notch=(1113.0, 1143.0, 1175.0)),
+    L(F("j", 522690), start=a, at=0.03, dur=1.3, hp=250, lp=8000, gain=-3, env=[(0, 1), (0.25, 0.7), (0.3, 0.15), (0.45, 0.6), (0.6, 0.1), (0.8, 0.35), (1.3, 0.0)]),
+    L(F("ev", 685765), start=6.2, at=0.02, dur=2.4, pitch=1.4, hp=70, lp=1400, gain=-2, fin=0.02, fout=0.9, env=[(0, 1), (0.8, 0.7), (2.4, 0.0)])]
+    for s, a in ((1.1, 12.0), (2.16, 30.0))], tilt=(0.5, 0.6))
+# A hook biting into a hull tile: steel jaws snapping shut (644245, a bear trap), a vise arm hit (386197), a heavy thud (640204).
+out("hook_bite", [[L(F("ev", 644245), start=s, dur=0.5, pitch=p, hp=150, lp=3500, fout=0.2, snap=True, notch=n), L(F("ev", 386197), at=0.01, dur=0.5, pitch=p * 0.7, lp=2800, gain=-4, fout=0.3, snap=True),
+    L(F("m", 640204), start=0.15, at=0.01, dur=0.7, pitch=p, gain=-3, fout=0.45, snap=True)] for s, p, n in ((0.7, 0.8, (749.0, 1283.0, 1303.0, 4831.0)), (3.98, 0.7, (987.0, 1122.0, 4229.0)))], tilt=(0.4, 0.6))
+# Tractor beam taking hold ("caught"): a large metal clamp snapping shut (657769, slowed; never
+# the contactor 644035, that opens jump_lost) and a big neon lamp striking
+# (351430: ballast thunk and flicker), body 300 Hz - 3 kHz so laptops play it; the sub is only an extra
+# (vision: every cue must still read through a 200 Hz high-pass).
+out("tractor_grab", [[L(F("ev", 351430), start=0.25, dur=0.9, pitch=p, hp=280, lp=6000, gain=0, fout=0.5, snap=True, sat=6),
+    L(F("ev", 657769), start=s - 0.03, at=0.005, dur=0.35, pitch=0.55, hp=280, lp=6000, gain=-1, fout=0.2, snap=True),
+    SUB(40, dur=0.4, gain=-14, fout=0.3, snap=True)] for p, s in ((1.0, 1.13), (0.9, 2.01))], tilt=(0.6, 0.6))
+# A ship door giving way to boarders (inside): someone breaking out through a metal door (188063), an old metal door hit, metal tearing (35279).
+out("door_broken", [[L(F("ev", 188063), start=s, dur=0.9, pitch=0.85, fout=0.5, snap=True), L(S("Creepy Door, Metal,Door,Medium,Impact_01"), start=c, at=0.02, dur=1.0, pitch=0.8, gain=-3, fout=0.6, snap=True),
+    L(F("h", 35279), at=0.05, dur=0.6, pitch=0.7, hp=250, gain=-5, fout=0.35, snap=True)] for s, c in ((1.3, 0.0), (6.7, 3.2))], tilt=(0.4, 0.6))
+# ---- The Core, match-wide (vision 2026-12-23): every player hears these flat, wherever they are ------------
+# Told apart by rhythm and material, never a tune. good = as recorded; bad = the same thing lower (about 4
+# semitones), darker, with a sub drop. No voices.
+def core(name, layers, sub_at=0.0, dark=2000, sub=-8):
+    """layers(k, lp) -> list of L(); k = pitch factor, lp = top end (Hz), None for the good version, dark for the bad one.
+    tools/cue_check.py guards that bad stays at least a quarter lower than good."""
+    out(name + "_good", [layers(1.0, None)], tilt=(0.5, 0.6))
+    out(name + "_bad", [layers(0.79, dark) + [SUB(36, dur=1.0, at=sub_at, gain=sub, fout=0.7, snap=True)]], tilt=(0.6, 0.2))
+# TAKEN: a big metal door goes (814976), then an anchor chain is dragged away (477129), fading off unfinished.
+core("core_taken", lambda k, lp: [L(F("co", 814976), start=0.0, dur=0.5, pitch=k, lp=lp, fout=0.3, snap=True),
+    L(F("co", 477129), start=8.0, at=0.4, dur=1.7, pitch=k, hp=200, lp=lp, gain=-3, fin=0.02, notch=(336.0 * k, 1383.0 * k), env=[(0, 1), (0.7, 0.8), (1.7, 0.0)])])
+# DELIVERED: three drum hits, each bigger, the last left to ring out (Sonniss drum hits; the big drum's 107 Hz note
+# notched), each with a hard stick crack on top (a drumstick on steel, its 2 kHz ring notched) so small speakers play it.
+# Bad news: the same three, dull and deep, almost no stick.
+core("core_delivered", lambda k, lp: [y for at, g, d in ((0.0, -7, 0.3), (0.32, -4, 0.3), (0.64, 0, 1.5)) for y in (
+    L(S("Impact_Drum Hit_03"), at=at, dur=d, pitch=(1.9 if lp is None else 1.5), hp=200, lp=lp, gain=g, fout=d * 0.7, snap=True),
+    L(S("03 Hit Big Drum"), at=at, dur=d, pitch=1.3 * k, hp=90, lp=lp, gain=g - 9, fout=d * 0.7, snap=True, notch=(139.0 * k,)),
+    L(S("Spade - HIT - Drumstick - Ring - Mute"), at=at, dur=0.25, pitch=k, hp=1000 if lp is None else 400, lp=lp, gain=g + (0 if lp is None else -14), fout=0.18, snap=True, notch=(2030.0 * k, 1880.0 * k)))],
+    dark=700, sub=-14)
+# HOME: a big door rolling closed (814881), one slam (814976 and a tank hatch), then quiet. The roll before the slam is
+# what tells it from a gun: a slam alone sat as close to the small cannon as two cannon takes do.
+core("core_home", lambda k, lp: [L(F("co", 814881), start=1.0, dur=0.95, pitch=k, hp=200, lp=lp, gain=-3, fin=0.3, fout=0.04, sat=8),
+    L(F("co", 814976), start=2.95, at=0.93, dur=1.0, pitch=k, hp=80, lp=lp, fout=0.7, snap=True),
+    L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=0.4, at=0.93, dur=0.5, pitch=0.8 * k, hp=200, lp=min(lp or 9000, 9000), gain=-4, fout=0.3, snap=True)], sub_at=0.93)
+# Team OUT: a wreck giving way. One struck steel tank, opening on its ring (no low end: that would be a cannon), then a
+# hull groaning and rubble falling away. (A far gun salute was tried: a gun in a gun fight can only mean a gun.)
+core("team_out", lambda k, lp: [L(S("heavy_metal_impact_large_tank_01_03"), dur=1.2, pitch=k, hp=450 if lp is None else 300, lp=lp, gain=-2, fout=0.9, snap=True),
+    L(S("submarine deformation under pressure 07"), start=0.6, at=0.2, dur=3.0, pitch=1.6 * k, hp=250 if lp is None else 180, lp=lp, fin=0.1, fout=1.6),
+    L(S("collapse_debris_falling_rock_008"), start=1.5, at=0.4, dur=2.7, pitch=k, hp=200, lp=lp or 6000, gain=-6 if lp is None else -12, fin=0.2, fout=1.5)], sub_at=0.35, dark=800, sub=-12)
+# At the Core itself (positional, near): lifted out, knocked loose, passed on to a ship, set down in a vault, breaking.
+out("core_grab", [[L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=5.9, dur=0.5, pitch=0.9, hp=120, fout=0.3, snap=True),
+    L(S("Metal_Chain_Hit_10"), at=0.03, dur=0.5, pitch=0.8, hp=250, gain=-6, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
+out("core_drop", [[L(F("m", 640204), start=0.15, dur=0.8, pitch=0.9, hp=220, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6, hp=250, lp=5000, gain=-1, fout=0.4, snap=True),
+    L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=1.1, hp=220, gain=-7, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
+out("core_handoff", [[L(S("Metal_Chain_Hit_10"), dur=0.35, pitch=0.7, hp=200, gain=-3, fout=0.25, snap=True),
+    L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=0.4, at=0.28, dur=0.6, pitch=0.85, hp=120, fout=0.4, snap=True)]], tilt=(0.5, 0.6))
+out("core_set", [[L(F("co", 541029), dur=0.9, pitch=1.4, hp=60, lp=3000, gain=-16, fout=0.6, snap=True), L(F("co", 814976), start=2.95, at=0.0, dur=0.8, pitch=0.8, hp=250, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
+out("core_break", [[L(S("dry rusty metal impact with collapse 08"), dur=1.8, pitch=0.75, hp=120, fout=1.0, snap=True, notch=(2662.0,)),
+    L(S("Metal_Plate_Hit_02_06"), at=0.02, dur=0.8, pitch=0.5, hp=150, lp=4000, gain=-5, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
+# ---- Boarding (vision 2026-12-23, wave A) -------------------------------------------------------
+# Heard by the boarded crew anywhere in their ship, duller with distance (Sfx.through_hull). Never the alarm, never an
+# explosion. Pairs that can happen together open differently (tools/cue_check.py).
+# Teleporter, leaving: an electric snap (512471), then the air falling into the gap (457294, fading and dark).
+out("tele_out", [[L(F("e", 512471), dur=0.2, pitch=0.8, hp=400, fout=0.1, snap=True), L(S("ELECZap_Bug zapper"), start=0.05, at=0.01, dur=0.35, pitch=p, hp=400, gain=-6, fout=0.2),
+    L(F("c", 457294), start=9.0, at=0.06, dur=0.8, pitch=0.8 * p, hp=250, lp=3500, gain=-3, fin=0.02, env=[(0, 1), (0.25, 0.45), (0.8, 0.0)])] for p in (1.0, 0.85)], tilt=(0.6, 0.6))
+# Teleporter, arriving: the air pushed aside first, rising (an air hiss 367125 backwards), then the snap and a body landing on deck plate.
+out("tele_in", [[L(F("bo", 367125), start=0.0, dur=0.42, pitch=0.75 * p, rev=True, hp=250, lp=5000, gain=-3, fin=0.05, fout=0.01),
+    L(F("e", 512471), at=0.42, dur=0.2, pitch=0.7, hp=350, fout=0.1, snap=True), L(S("ELECZap_Bug zapper"), start=0.05, at=0.43, dur=0.3, pitch=0.8 * p, hp=400, gain=-6, fout=0.2),
+    L(F("m", 640204), start=0.15, at=0.5, dur=0.5, pitch=1.2 * p, hp=150, gain=-5, fout=0.3, snap=True)] for p in (1.0, 0.88)], tilt=(0.6, 0.6))
+# Pod launch: a bolt drawn, then a short kick of gas (a nail gun's air line let go, 131302).
+out("pod_launch", [[L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=s, dur=0.2, pitch=0.7, hp=200, gain=-3, fout=0.1, snap=True),
+    L(F("bo", 131302), start=0.24, at=0.14, dur=0.7, pitch=0.6, hp=150, lp=7000, fout=0.45, snap=True)] for s in (0.04,)], tilt=(0.6, 0.5))
+# Pod landing: sheet steel tearing open as it bores in (35279 twice, a steel frame dragged), one clang inside that, then
+# the pod's pressure let out. The tear leads: a hit alone sat as close to an ordinary hull hit as two of those do.
+out("pod_land", [[L(F("h", 35279), dur=0.8, pitch=0.6 * p, hp=250, fout=0.3), L(F("h", 35279), at=0.28, dur=0.6, pitch=0.45 * p, hp=250, gain=-2, fout=0.3),
+    L(S("steel frame dragged long 03"), start=2.0, dur=1.0, pitch=0.9 * p, hp=250, gain=-3, fin=0.03, fout=0.4), L(S("Metal_Sheets_Sledgehammer_Hit_02"), at=0.12, dur=0.5, pitch=0.7 * p, hp=200, gain=-5, fout=0.35, snap=True, notch=(108.0 * p,)),
+    L(S("MECHHydr_Hydraulic Pressure Releasing"), start=2.6, at=0.95, dur=0.55, pitch=0.9, hp=400, gain=-9, fin=0.03, fout=0.4)] for p in (1.0, 0.88)], tilt=(0.5, 0.6))
+# Docking spike: one narrow punch through plate, then a winch ratcheting the two ships together (454148).
+out("spike_hit", [[L(F("bo", 614062), dur=0.35, pitch=0.7 * p, hp=220, lp=3500, fout=0.25, snap=True, notch=(202.0 * p, 798.0 * p, 818.0 * p)), L(F("ev", 386197), dur=0.3, pitch=0.6, hp=220, lp=3000, gain=-3, fout=0.2, snap=True),
+    L(F("bo", 454148), start=2.3, at=0.3, dur=0.9, pitch=0.8 * p, hp=200, gain=-2, fin=0.02, fout=0.3)] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
+# Forcing a hatch from outside (loop while they work): a crowbar striking (443243, uneven by nature) and steel under strain.
+out("hatch_force_loop", [[L(F("bo", 443243), start=0.0, dur=9.0, pitch=0.75, hp=200, gain=0, **BED),
+    L(S("steel frame dragged long 03"), start=0.5, dur=9.0, pitch=0.8, hp=200, lp=4000, gain=-10, **BED)]], loop=True, tilt=(0.6, 0.5))
+# Spacewalk. Out: the lock's air bursting out, then quiet. In: the latch, the lock filling, the inner latch.
+out("eva_out", [[L(F("bo", 367125), dur=1.3, pitch=0.8, hp=250, lp=6000, fin=0.02, env=[(0, 1), (0.4, 0.5), (1.3, 0.0)])]], tilt=(0.6, 0.5))
+out("eva_in", [[L(S("Exterior Metal Door Gate Bolt Latch 7"), dur=0.25, pitch=0.8, hp=200, notch=(256.0, 862.0), gain=-2, fout=0.1, snap=True),
+    L(F("bo", 367125), at=0.15, dur=0.75, pitch=0.9, rev=True, hp=300, lp=5000, gain=-6, fin=0.15, fout=0.1),
+    L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=1.2, at=0.88, dur=0.3, pitch=0.6, hp=200, fout=0.15, snap=True)]], tilt=(0.6, 0.5))
+# Boarders arriving, as heard at the far end of the ship: the same takes with the top end gone (shelf -20 dB from 1.2 kHz)
+# but held at a light volley's level, so a fight never masks them (vision; tools/cue_check.py guards it). at = loudest
+# tenth of a second in the file; with the cue's level in Sfx.MIX it lands at -17.9 dB. Sfx.through_hull fades to these.
+def far(name, takes, at):
+    if ONLY and name + "_far" not in ONLY:
+        return
+    for i in range(takes):
+        suf = "" if i == 0 else "~%d" % (i + 1)
+        r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", os.path.join(OUT, name + suf + ".wav"), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
+        x = np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64)
+        q = (np.fft.rfftfreq(len(x), 1.0 / SR) / 1200.0) ** 4
+        x = np.fft.irfft(np.fft.rfft(x) * np.sqrt((1 + 0.01 * q) / (1 + q)), len(x))
+        w = int(0.1 * SR)
+        for _ in range(6):
+            x = limit(x * 10 ** ((at - 10 * np.log10(np.convolve(x ** 2, np.ones(w) / w, 'same').max() + 1e-12)) / 20), 10 ** (-1.0 / 20))
+        write(name + "_far" + suf, x)
+    print(name + "_far", takes)
+far("pod_land", 2, -16.9)
+far("spike_hit", 2, -13.9)
+far("tele_in", 2, -13.9)
