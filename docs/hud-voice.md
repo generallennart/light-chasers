@@ -216,3 +216,11 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Questions in the builder (AskBox): our panel, centred, the builder dimmed. The safe answer comes first, is marked and takes Enter (`Save  (Enter)`, `Cancel  (Esc)`, `Discard`; `Show me  (Enter)`, `Fly anyway`). Nothing but a click on it ever discards.
 - CHECKS, a ship with cannons or rockets from corvette up with no storage room a dock may fill: `NO SPARE ROUNDS: Cannons and rockets have only the rounds inside them. Add a second storage room: docks fill one with spare rounds, one stays free for cargo.` Advice, never must-fix. Shuttles and bases never get it.
 - Audit (23 Dec): the part the pilot calls is `TARGET PART: CANNON S` everywhere (gun window, under the bracket, Tab plan; lost: `TARGET PART LOST: click another`), never "declared tile" or "aiming at". Titles read `TARGET  Corvette Ranger   668 m`, no colon. Number, space, unit: `668 m`, `26 s` (crew test scans every string). On a spacewalk your ship is `YOUR SHIP 13 m`. Only the fire prompt has the amber plate and the fire symbol, and its arrival never moves another prompt.
+
+## Deep survey and the Core in hiding (clarity, 23 Dec)
+- Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
+- Buyer: `DEEP SURVEY of RED · result in 19 s`, `RED is on your maps · 80 s left · M: maps`. Never "close areas" (reads as near you).
+- On an open map the same lines drop what the map shows: no `M: maps`, no `to 61 km`, no `result in`. While the big notice says the same news, the side line waits for it to go.
+- Searched team: `BLUE IS SEARCHING FOR YOU · result in 19 s`, `BLUE KNOWS YOUR AREA · to 61 km, 80 s left`, `BLUE SEES WHERE YOU ARE · 60 s left`.
+- Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
+- Your own Core out of its vault: `YOUR CORE is aboard your ship: hidden from enemies, ship flies slower`; at the dock `The vault takes it back once you have been 2 km away`. Enemies are told of the place only: `BLUE VAULT`.

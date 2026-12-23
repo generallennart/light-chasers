@@ -629,6 +629,11 @@ func _show_notice(text: String) -> void:
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
+## The big notice as the player reads it now ("" = none, or fading out).
+func notice_now() -> String:
+	return _notice.text if _notice != null and _notice.visible and _notice.modulate.a > 0.5 else ""
+
+
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false
@@ -1125,6 +1130,8 @@ func _process(delta: float) -> void:
 		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
 		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
 			_notice.offset_top = cl.end.y + 6.0
+	# Under an open map a notice shows through as ghost words: it waits.
+	_notice.visible = not Clarity.map_open
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
