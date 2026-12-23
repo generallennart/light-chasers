@@ -960,8 +960,8 @@ const OUTPOST := {
 			"# h + + + + + h i # ",
 			"# h h R + h h M + # ",
 			"# h h + + h h + + # ",
-			"# QeQeQfQfQgQgQhQh# ",
-			". QeQeQfQfQgQgQhQh. ",
+			"# QeQeQfQfQiQiQhQh# ",
+			". QeQeQfQfQiQiQhQh. ",
 		],
 	},
 }
