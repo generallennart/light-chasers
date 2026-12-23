@@ -377,7 +377,8 @@ func _init() -> void:
 		print("HOMES %d galaxies, extra route the region costs, spread between homes (system radii): median %.3f, worst %.3f" % [home_ratio.size(), home_ratio[home_ratio.size() / 2], home_ratio[-1]])
 	print("COOL first standouts over 200 galaxies: %s" % str(cool_count))
 	gen_ms.sort()
-	print("GEN TIME per galaxy (ms): median %d, 95%% %d, worst %d" % [gen_ms[gen_ms.size() / 2], gen_ms[int(gen_ms.size() * 0.95)], gen_ms[-1]])
+	if not gen_ms.is_empty():
+		print("GEN TIME per galaxy (ms): median %d, 95%% %d, worst %d" % [gen_ms[gen_ms.size() / 2], gen_ms[int(gen_ms.size() * 0.95)], gen_ms[-1]])
 	for t in cover_stats:
 		var cv: Array = cover_stats[t]
 		print("COVERAGE %s: %d systems, lane in %d, regions cover %.0f%% of the play disc on average (least %.0f%%), shapes %s" % [t, cv[0], cv[3], 100.0 * cv[1] / cv[0], 100.0 * cv[2], str(cv[4])])

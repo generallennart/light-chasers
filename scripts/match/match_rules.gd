@@ -2645,10 +2645,25 @@ func run_ejump_test() -> void:
 	get_tree().quit(0)
 
 
+## What is wrong with the names on a system map ([words, room], ...); "" = fine.
+static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array) -> String:
+	for i in names.size():
+		if not frame.grow(0.5).encloses(names[i][1]):
+			return "%s leaves the map" % names[i][0]
+		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
+			return "%s lies on a gate" % names[i][0]
+		for j in i:
+			if (names[i][1] as Rect2).intersects(names[j][1]):
+				return "%s lies on %s" % [names[i][0], names[j][0]]
+	for g in gates:
+		if not names.any(func(n): return n[0] == g):
+			return "gate %s has no name" % g
+	return ""
+
+
 # --- CI test: --galaxy-test ------------------------------------------------------
 # Runs a scripted match headless: jump a ship, break a vault, steal the Core,
 # deliver it, let the countdown run out, and check the win. Exits 0 or 1.
-
 func run_galaxy_test() -> void:
 	var fail := func(why: String):
 		print("GALAXY TEST FAILED: ", why)
@@ -2746,6 +2761,39 @@ func run_galaxy_test() -> void:
 			return fail.call("the map's YOU chip touches a name (%d)" % k)
 	gh._ml_used.clear()
 	print("map YOU chip ok")
+	# Guard (vision 23 Dec): on every system map no name lies on another, on a
+	# gate or outside the map, and every gate is named close to its ring.
+	add_child(gh)
+	var known0 = galaxy.known.duplicate(true)
+	for sy in galaxy.data.systems:
+		galaxy.known[gh._my_team()][int(sy.id)] = 1
+	var map_names := 0
+	for sy in galaxy.data.systems:
+		# The found case, on every map: a meteor field whose name would lie on a gate.
+		var by_gate: bool = not sy.has("tangle") and not sy.links.is_empty()
+		if by_gate:
+			var Rm: float = GalaxyGen.radius_of(sy)
+			sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
+		for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
+			gh.map_only = [vs, int(sy.id)]
+			gh.queue_redraw()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var log: Array = gh._ml_log
+			map_names += log.size()
+			var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at)
+			if bad != "":
+				galaxy.known = known0
+				gh.queue_free()
+				return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
+		if by_gate:
+			sy.storms.pop_back()
+	galaxy.known = known0
+	remove_child(gh)
+	if map_names < 20:
+		gh.free()
+		return fail.call("map names were not measured (%d)" % map_names)
+	print("map names ok (%d)" % map_names)
 	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")
@@ -3076,6 +3124,8 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 	var wps: Array = []
 	var r_arc := rl if out else r_out
 	var n := int(ceil(absf(angle_difference(a, g)) / 0.12))
+	if stand:
+		rl = float(ring.inner) * 0.8   # a goal well inside, not pressed to the rock
 	if via_gap:
 		for k in range(1, n + 1):
 			var b2 := a + angle_difference(a, g) * k / n
@@ -3125,7 +3175,7 @@ func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
 		if wi < wps.size() - 1 and to.length() < (clampf(v * 2.0, 2500.0, 5000.0) if stand else maxf(2500.0, v * 2.0)):
 			wi += 1
 			continue
-		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise}
+		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise and (not stand or (-s.global_basis.z).dot(to.normalized()) > 0.6)}   # a pilot eases off in a sharp turn
 		if direct:
 			s.set_meta("dev_helm", inp)
 		else:
@@ -3162,7 +3212,7 @@ func run_wind_cross() -> void:
 	if "--belt-cross" in args:
 		for x in galaxy.data.systems:
 			for f in x.features:
-				if f.get("stand", false) and not f.has("shards"):
+				if f.get("stand", false):
 					await _ring_cross(x, GalaxyGen.radius_of(x), args)
 					return
 		print("RING no standing belt")
@@ -3880,19 +3930,39 @@ func take_galaxy_shots(prefix: String) -> void:
 						c = sy.offset + GalaxyGen.feature_pos(f, clock)
 						break
 			# Stay inside the play disc (vision views: no LEAVING THE PLANE note).
+			var side_c := Vector3(0.6, 0, 0.75)
+			if parts.size() == 1:
+				# From the side with no world in the way; a pair is seen broadside
+				# (both holes or suns in frame).
+				var pair: Vector3 = GalaxyGen.binary_pos(sy, clock + 5.0)[0] if float(GalaxyGen.star_of(sy).binary) > 0.0 else Vector3.ZERO
+				var best_c := -INF
+				for ka in 72:
+					var uc := Vector3(cos(ka * TAU / 72.0), 0, sin(ka * TAU / 72.0))
+					var sc := 0.0
+					for pw in sy.planets:
+						var pp: Vector3 = GalaxyGen.planet_pos(pw, clock)
+						pp.y = 0.0
+						if pp.dot(uc) < dist:
+							sc = minf(sc, (pp - uc * dist).normalized().dot(-uc) * -1.0 + 0.8 if (pp - uc * dist).normalized().dot(-uc) > 0.8 else 0.0)
+					if pair.length() > 1.0:
+						sc -= absf(uc.dot(pair.normalized())) * 0.5
+					if sc > best_c + 0.0001:
+						best_c = sc
+						side_c = uc * 0.96
 			var up_c: float = minf(dist * 0.35, GalaxyGen.radius_of(sy) * Galaxy.PLANE_H * 0.7)
 			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 			var s = arena.ships.get(me.get("ship", 0))
 			if s:
-				galaxy.place(s, sy.id, c + Vector3(dist * 0.6, up_c, dist * 0.75))
+				galaxy.place(s, sy.id, c + side_c * dist + Vector3(0, up_c, 0))
 				s.look_at(c, Vector3.UP)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)
 				print("[shot] looking at %s from %s (%s)" % [c, s.global_position, sy.type])
 			if _hud:
 				_hud.shot_sys = int(sy.id)   # its system map too
+			print("[shot] side %s, pair now %s, R %.0f" % [side_c, GalaxyGen.binary_pos(sy, clock)[0], GalaxyGen.radius_of(sy)])
 			# Own camera: the look check must not depend on the chase view.
-			var eye: Vector3 = c + Vector3(dist * 0.6, up_c, dist * 0.75)
+			var eye: Vector3 = c + side_c * dist + Vector3(0, up_c, 0)
 			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
 			# Override whatever camera draws, right before each frame is drawn.
 			RenderingServer.frame_pre_draw.connect(func():
