@@ -3720,6 +3720,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 				CameraShake.request(pos, 0.4, 12.0, "broke")
 
 
+var _float_stack := {}
+
 func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0) -> void:
 	var l := Label3D.new()
 	# Texts on the same ship within a second stack upward instead of overlapping.
@@ -5527,6 +5529,32 @@ func _run_crew_test() -> void:
 	var hr: Array = HitWords.put(HitWords.put([], "EMP · SYSTEMS OFF\nCREW STUNNED", Color.WHITE, 10.0), "CREW STUNNED", Color.WHITE, 10.5)
 	if hr.size() != 2 or HitWords.put(hr, "FIRE", Color.WHITE, 13.0).size() != 1:
 		fails.append("hit words: the same words once, old rows gone")
+	# Guard (HUD thread, 2026-12-23): a lost O2 generator or jump drive says what
+	# it means, once no other one works; parts of a row read "1 of 2 BROKEN".
+	for id23 in ships:
+		var s23: Node = ships[id23]
+		for fam23 in ["o2", "jump"]:
+			var own23: Array = range(s23.types.size()).filter(func(q): return Defs.family(s23.types[q]) == fam23 and not s23.ghost[q])
+			if own23.is_empty():
+				continue
+			var hp23: Array = own23.map(func(q): return s23.hp[q])
+			for q in own23:
+				s23.hp[q] = 1.0
+			if pcs16.loss_state(s23, fam23) != "":
+				fails.append("loss lines: %s works and reads %s" % [fam23, pcs16.loss_state(s23, fam23)])
+			for q in own23:
+				s23.hp[q] = 0.0
+			if pcs16.loss_state(s23, fam23) != "BROKEN":
+				fails.append("loss lines: broken %s reads '%s'" % [fam23, pcs16.loss_state(s23, fam23)])
+			for q in own23.size():
+				s23.hp[own23[q]] = hp23[q]
+	if pcs16.loss_words("o2", "LOST") != "O2 GENERATOR LOST: air runs out, suit up or rebuild" or pcs16.loss_words("jump", "LOST") != "JUMP DRIVE LOST: you cannot jump" or not pc15.contains("\t_loss_alerts(sh)"):
+		fails.append("loss lines: vision's words, called every frame")
+	var sbs23 := load("res://scripts/clarity/ship_bar.gd")
+	if sbs23.off_row("OFF", 1, 8, 3, "EMP") != "1 of 8 OFF 3 s" or sbs23.off_row("OFF", 2, 2, 3, "EMP") != "OFF 3 s · EMP" or FileAccess.get_file_as_string("res://scripts/clarity/ship_bar.gd").contains("%d/%d"):
+		fails.append("ship bar: 1 of 8 OFF 3 s, never 1/8")
+	if sbs23.ward_words([1, 1, 0, 1.0]) != "READY: stops a fire or breach bomb" or sbs23.ward_words([0, 1, 8, 0.3]) != "BACK IN 8 s":
+		fails.append("ship bar: the ward's words")
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
 	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":

@@ -23,7 +23,7 @@ func _ready() -> void:
 	var bar: Node = ctl.ship_bar
 	var at := _row(bar)
 	if at < 0:
-		return _end("no BOMB WARD in the ship bar")
+		return _end("no BOMB WARD in the ship bar of the %s: %s" % [me.design_name, bar._sys.map(func(g): return g.name)])
 	bar._fake = "sys:%d" % at
 	for s in [me, foe]:   # both sides of the same event
 		var mine: bool = s == me

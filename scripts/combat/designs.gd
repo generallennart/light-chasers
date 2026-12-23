@@ -901,7 +901,7 @@ const WARD_RANGER := {
 		0: [
 			". . Lp^kLp. . ",
 			". Tb+ H + Tb. ",
-			". + h h h + . ",
+			". + k h h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
 			"~ h h h h h # ",

@@ -959,7 +959,7 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 		# gives it a named row): full = stops the next bomb, a dim icon over a
 		# line that fills = coming back (vision, 23 Dec).
 		var ws := ShipSystems.ward_state(_ship)
-		if ws[0] == 0:
+		if ws[1] > 0 and ws[0] == 0:
 			fill = maxf(ws[3], 0.04)
 			col = Color(col, 0.45)
 	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
@@ -990,7 +990,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if dead:
 		col = Color(0.6, 0.6, 0.65)
 	# A row lost outright is the worst state and reads at least as loud as
-	# LOST 1/2 (QA r13: the grey LOST chip looked calmest).
+	# 1 of 2 LOST (QA r13: the grey LOST chip looked calmest).
 	var loud := st >= 2
 	# Urgency reads by fill and shape, not hue alone (QA r11, vision):
 	# 3 = fire / breach: the whole row filled, thick frame;
@@ -1066,9 +1066,9 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		# LOST, NO MISSILES / NO SHELLS / NO BATTERY, LOW, NO CREW, NO PILOT, OFF 4 s · EMP, HACKED.
 		var word: String = g.word
 		if word == "BROKEN" and n > 1:
-			word = "BROKEN %d/%d" % [g.broken, n]
+			word = "BROKEN" if g.broken == n else "%d of %d BROKEN" % [g.broken, n]
 		elif word == "LOST" and n > 1 and g.gone < n:
-			word = "LOST %d/%d" % [g.gone, n]
+			word = "%d of %d LOST" % [g.gone, n]
 		elif word in ["OFF", "HACKED"]:
 			word = off_row(word, g.zap, n, g.off_s, g.off_by)
 		var wc := Color.WHITE if st >= 3 else WARN
@@ -1220,14 +1220,14 @@ func _deck_word(t) -> String:
 
 
 ## What is empty, by name (vision r12: "EMPTY must say what is empty"):
-## NO MISSILES, NO SHELLS, NO BATTERY; with "1/6" when only some of the
+## NO MISSILES, NO SHELLS, NO BATTERY; with "1 of 6" in front when only some of the
 ## row's stores of that kind are out. The plate says the same words.
 func _empty_word(g: Dictionary) -> String:
 	for what: String in ["missiles", "bombs", "shells", "battery"]:
 		var c := _supply_count(g, what)
 		if c[2] > 0:
 			var w: String = "NO " + str(what).to_upper()
-			return w if c[2] == c[3] else "%s %d/%d" % [w, c[2], c[3]]
+			return w if c[2] == c[3] else "%d of %d %s" % [c[2], c[3], w]
 	return "EMPTY"
 
 
@@ -1340,6 +1340,8 @@ func _sys_lines(g: Dictionary) -> Array:
 		var worst := 1.0
 		for f in g.pips:
 			worst = minf(worst, maxf(f, 0.0))
+		if g.key == "ward" and worst >= 0.6:
+			return out   # READY / BACK IN says it
 		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d%%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.

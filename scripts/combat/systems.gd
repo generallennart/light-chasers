@@ -1913,7 +1913,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			# Shown to the shooter's side and to the ship it happened to.
 			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
-				var col: Color = arena.shot_color(rel, data[3])
+				# A stopped bomb is good news for one side: no shooter's colour.
+				var col: Color = Color.WHITE if data[1] == "BOMB STOPPED" else arena.shot_color(rel, data[3])
 				var hw = arena.controller.hit_words if arena.controller else null
 				if hw and not Clarity.walking:
 					hw.add(data[0], data[1], col)   # beside the ship, never on it

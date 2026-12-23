@@ -111,6 +111,10 @@ func half_rect(i: int) -> Rect2:
 	return _rects[i]
 
 
+const CARD_FADE := 0.25
+var _card_a := 0.0          # the target window, 0 = gone
+var _card_last := Rect2()
+
 ## Screen rectangles: view 0 is your ship, views 1.. are the cards.
 func _layout(n_cards: int) -> void:
 	var vs := get_viewport().get_visible_rect().size
@@ -164,14 +168,23 @@ func _layout(n_cards: int) -> void:
 			else:
 				_card_low = false
 			_rects[1] = Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch) if _card_low else top
+		# It comes and goes over CARD_FADE, not in one frame (flash check: 4 to
+		# 5 % of the screen jumped). Going, it is only a picture: the last one,
+		# frozen; nothing keeps off it any more.
+		_card_a = move_toward(_card_a, 1.0 if n_cards > 0 else 0.0, get_process_delta_time() / CARD_FADE)
+		if n_cards > 0:
+			_card_last = _rects[1]
 		for i in VIEWS:
 			var on := _rects[i].size.x > 0.0 and visible
-			_holders[i].visible = on
+			_holders[i].visible = on or (i == 1 and visible and _card_a > 0.0)
 			_subs[i].render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 			if on:
 				_holders[i].position = _rects[i].position
 				_holders[i].size = _rects[i].size
+		_holders[1].modulate.a = _card_a
 		return
+	_card_a = 1.0
+	_holders[1].modulate.a = 1.0
 	var left_w := floorf(vs.x * (0.58 if battle else 0.5)) - 2.0
 	_rects[0] = Rect2(0, 0, left_w, vs.y)
 	var x := left_w + 4.0
@@ -682,6 +695,8 @@ func _draw() -> void:
 		_simple_marks(font)
 		if not cards.is_empty() and _rects[1].size.x > 0.0:
 			_simple_card(font)
+		elif _card_a > 0.0:
+			_card_frame(_card_last, _lock_a, _card_a)
 	else:
 		# Your ship's view: your parts and facing, brackets on every other ship.
 		_ship_parts(0, mine, font)
@@ -745,9 +760,11 @@ func _draw() -> void:
 				continue
 			var np = _project(i, nose)
 			if np != null and _rects[i].has_point(np):
-				draw_arc(np, 10.0, 0, TAU, 20, Color(0.75, 0.95, 1.0, 0.9), 2.0)
-				draw_line(np + Vector2(-16, 0), np + Vector2(-6, 0), Color(0.75, 0.95, 1.0, 0.9), 2.0)
-				draw_line(np + Vector2(16, 0), np + Vector2(6, 0), Color(0.75, 0.95, 1.0, 0.9), 2.0)
+				# Dark first: on a white star the pale ring was gone (vision).
+				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:
+					draw_arc(np, 10.0, 0, TAU, 24, w[0], w[1])
+					for sx: float in [-1.0, 1.0]:
+						draw_line(np + Vector2((16.0 + w[2]) * sx, 0), np + Vector2((6.0 - w[2]) * sx, 0), w[0], w[1])
 	# Aim point, in the view you point in and in the big view.
 	if aim_point != null and controller.my().get("seat", "") != "helm":
 		for i in [0, _aim_view]:
@@ -1317,14 +1334,23 @@ func _simple_marks(font: Font) -> void:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 
 
+## A white frame needs a dark edge: in front of a bright star it had none.
+var _lock_a := 0.0   # 0 = just looked at, 1 = the locked target
+
+func _card_frame(r: Rect2, lock: float, a: float) -> void:
+	draw_rect(r.grow(2.5), Color(0, 0, 0, 0.8 * a), false, 2.0)
+	draw_rect(r, Color(TARGET_COL, lerpf(0.35, 1.0, lock) * a), false, lerpf(1.5, 3.0, lock))
+
+
 ## The target window (SIMPLE): name, distance and hull; the live picture
 ## from your side with clickable tiles (gunners aim here).
 func _simple_card(font: Font) -> void:
 	var s: Node = cards[0]
 	var hr := _rects[1]
 	var locked: bool = mine.target_id == s.ship_id
-	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))   # title strip: red name on dark, not grey (vision r11b)
-	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9 * _card_a))   # title strip: red name on dark, not grey (vision r11b)
+	_lock_a = move_toward(_lock_a, float(locked), get_process_delta_time() / CARD_FADE)
+	_card_frame(hr, _lock_a, _card_a)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
 	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.mark_title(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
@@ -1335,7 +1361,7 @@ func _simple_card(font: Font) -> void:
 		title = title.replace(s.mark_title(), s.mark_name())
 	while tfs > 12 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > room:
 		tfs -= 1
-	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), tfs)
+	_label(font, hr.position + Vector2(12, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _card_a), tfs)
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
 	var roof := Gunnery.roof_gun_words(s, mine) if locked else ""

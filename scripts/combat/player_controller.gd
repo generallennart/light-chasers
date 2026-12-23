@@ -999,6 +999,59 @@ func _station_alerts() -> void:
 			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
 				else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
+	_loss_alerts(sh)
+
+
+## What you have lost that changes what you do next, said once in the line for
+## broken stations (vision, 23 Dec): most urgent first, one after the other.
+const LOSSES := ["o2", "jump"]
+const LOSS_WAIT := 2.0      # s it lets the notice before it stand
+var _loss_seen := {}        # family -> last state
+var _loss_ship := 0
+var _loss_queue := []       # families still to say
+var _loss_t := 0.0
+
+func _loss_alerts(sh: Node) -> void:
+	var fresh: bool = _loss_ship != sh.ship_id
+	if fresh:
+		_loss_ship = sh.ship_id
+		_loss_queue = []
+	for fam: String in LOSSES:
+		var now := loss_state(sh, fam)
+		if not fresh and now != "" and now != _loss_seen.get(fam, "") and not fam in _loss_queue:
+			if _loss_queue.is_empty():
+				_loss_t = 0.0
+			_loss_queue.append(fam)
+		_loss_seen[fam] = now
+	_loss_queue = LOSSES.filter(func(q): return q in _loss_queue and _loss_seen[q] != "")   # mended meanwhile: nothing to say
+	if _loss_queue.is_empty():
+		return
+	_loss_t += get_process_delta_time()
+	if notice_idle() or _loss_t >= LOSS_WAIT:
+		_loss_t = 0.0
+		var next: String = _loss_queue.pop_front()
+		_show_notice(loss_words(next, _loss_seen[next]))
+
+
+## "" = one of them works, or the ship never had one; BROKEN = a hand can mend
+## it; LOST = every one has broken off.
+static func loss_state(sh: Node, fam: String) -> String:
+	var n := 0
+	var gone := 0
+	for i in sh.types.size():
+		if Defs.family(sh.types[i]) != fam or (sh.ghost[i] and not sh.part_gone(i)):
+			continue
+		if sh.hp[i] > 0.0:
+			return ""
+		n += 1
+		gone += int(sh.part_gone(i))
+	return "" if n == 0 else ("LOST" if gone == n else "BROKEN")
+
+
+static func loss_words(fam: String, state: String) -> String:
+	if fam == "o2":
+		return "O2 GENERATOR LOST: air runs out, suit up or rebuild" if state == "LOST" else "O2 GENERATOR BROKEN: air runs out, go there and hold {fix}"
+	return "JUMP DRIVE LOST: you cannot jump" if state == "LOST" else "JUMP DRIVE BROKEN: you cannot jump, go there and hold {fix}"
 
 
 func _process(delta: float) -> void:

@@ -21,6 +21,10 @@ var W := 460.0
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}
 const FILL := Color("8ccbff")
 const READY := Color("fffbe8")
+const READY_FADE := 0.2
+var _white := {}   # gun -> 0..1, how far its tile has turned pale
+var _fill := {}    # gun -> the charge its tile shows: it drains when it fires
+var _lift := 0.0
 
 
 func _ready() -> void:
@@ -40,6 +44,9 @@ func _process(delta: float) -> void:
 	_pulse_t += delta
 	var vs := get_viewport_rect().size
 	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
+	# Glides to make room for the LOCKED ON line and back, no jump.
+	_lift = move_toward(_lift, lift, delta * 36.0 / 0.25) if _lift > 0.0 and absf(lift - _lift) < 40.0 else lift
+	lift = _lift
 	W = W_MAX
 	# Gun view: a narrower bar keeps the lower middle clear for the target.
 	if Clarity.gun_pov and Clarity.at_gun:
@@ -129,7 +136,9 @@ func _draw() -> void:
 	_was_ready = ready
 	# Main bar: one segment per gun.
 	var bar := Rect2(0, 8, W, 30)
-	draw_rect(bar.grow(3), Color(0.02, 0.04, 0.08, 0.8))
+	# Its dark ground reaches past the pale frame, so the bar keeps an edge in
+	# front of a bright star (vision, 23 Dec).
+	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
 	var n := maxi(guns.size(), 1)
 	var gap := 4.0
 	var sw := (W - gap * (n - 1)) / n
@@ -142,8 +151,14 @@ func _draw() -> void:
 		draw_rect(r, Color(0.1, 0.12, 0.17))
 		if dry.has(g):
 			c = 0.0   # empty: a dark tile, its word beside the name
+		# Turns pale, and dark again when it fires, over READY_FADE, not in
+		# one frame (flash check: 3.1 % of the screen jumped).
+		var full_on: bool = on and c >= 1.0
+		_white[g] = move_toward(float(_white.get(g, float(full_on))), float(full_on), get_process_delta_time() / READY_FADE)
 		if on:
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(c, 0, 1), r.size.y)), READY if c >= 1.0 else FILL.darkened(0.25))
+			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.25))
+			draw_rect(r, Color(READY, _white[g]))
 		elif alive:
 			# Off (no Command Points): hatched.
 			for x in range(0, int(r.size.x), 8):
@@ -178,14 +193,14 @@ func _draw() -> void:
 		# The name reads at every charge level (vision r13: "CHEAP CANN" on
 		# the fill, "ON" dark on dark): dark on the full pale tile, else
 		# white with a dark edge that holds on the fill and on the empty part.
-		if on and c >= 1.0:
+		if on and _white[g] > 0.6:
 			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color(0.04, 0.05, 0.08))
 		else:
 			draw_string_outline(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, 4, Color(0.02, 0.03, 0.06, 0.95 if alive else 0.5))
 			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color("f0e442") if offs.has(g) else Color(1, 1, 1, 0.95 if alive else 0.5))
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
-	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
-	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
+	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0) * clampf(_pulse_t / READY_FADE, 0.0, 1.0)
+	draw_rect(bar.grow(3), frame, false, 2.0 + 2.0 * flash)
 	# Nothing to shoot at (cruise, empty space): ready guns are just ready.
 	var quiet: bool = ready and controller.nothing_to_shoot(ship)
 	# Gun view, pointing where no gun of the seat can fire: no call to click.
