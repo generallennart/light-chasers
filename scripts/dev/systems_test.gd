@@ -69,14 +69,14 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 
 ## A crew member of ship s stands at local and holds R: the whole way a key
 ## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
-func _hold_r(s: Node, local: Vector3, secs: float) -> void:
+func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 	var id: int = arena.multiplayer.get_unique_id()
 	var was_crew = arena.crew.get(id)
 	var was_at = arena.avatar_pos.get(id)
-	arena.crew[id] = {"walk": s.ship_id, "team": s.team, "seat": "", "hp": Defs.CREW_HP}
+	arena.crew[id] = {"ship": 0, "walk": s.ship_id, "team": s.team if team < 0 else team, "seat": "", "hp": Defs.CREW_HP}
 	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
 	for k in ceili(secs * 60.0):
-		arena.work(s.ship_id, Interior.work_target(s, local, true), 1.0 / 60.0)
+		arena.work(s.ship_id, Interior.work_target(s, local, team < 0), 1.0 / 60.0)
 	arena.crew.erase(id)
 	arena.avatar_pos.erase(id)
 	if was_crew != null:
@@ -281,10 +281,13 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
-	for k in 19:
-		ShipSystems.defuse(a, ch[0], 0.1, arena)
+	# By the key's own way (arena.work), from inside the charge's room: its locked
+	# door is within reach too and must not take the job (QA r21).
+	var at_ch: Vector3 = Interior.tile_center(Interior.nearest_walkable(a, a.cells[ch[0]]))
+	_check(not Interior.nearest_door(a, at_ch, 1.6).is_empty(), "the charge stands beside a door")
+	_hold_r(a, at_ch, 1.8, 1 - a.team)
 	_check(a.hp[ch[0]] > 0.0, "a charge is not defused before 2 s")
-	ShipSystems.defuse(a, ch[0], 0.11, arena)
+	_hold_r(a, at_ch, 0.3, 1 - a.team)
 	var hull1 := 0.0
 	for v in a.hp:
 		hull1 += v

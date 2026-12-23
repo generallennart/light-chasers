@@ -1971,6 +1971,12 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			_hold_t = 0.0
 		_hold_t += delta
 		return {"frac": minf(_hold_t / MatchRules.CORE_GRAB_TIME, 1.0), "label": "TAKING THE CORE", "kind": "energy"}
+	if key_down(Keybinds.key("fix")) and not friendly and target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0:
+		if _hold_key != "defuse:%d" % target:
+			_hold_key = "defuse:%d" % target
+			_hold_t = 0.0
+		_hold_t += delta
+		return {"frac": minf(_hold_t / Defs.DEFUSE_TIME, 1.0), "label": "DEFUSING THE CHARGE", "kind": "defuse"}
 	_hold_key = ""
 	_hold_t = 0.0
 	if not key_down(Keybinds.key("fix")):
@@ -1986,12 +1992,6 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 		var work: Array = ShipSystems.work_now(ship, _walk_pos)
 		if not work.is_empty():   # what R really does here: the host works on this before any repair
 			return {"frac": work[1], "label": work[0], "kind": "repair"}
-	if target >= 0 and not friendly and ship.types[target] == "charge" and ship.hp[target] > 0.0:
-		if _hold_key != "defuse:%d" % target:
-			_hold_key = "defuse:%d" % target
-			_hold_t = 0.0
-		_hold_t += delta
-		return {"frac": minf(_hold_t / Defs.DEFUSE_TIME, 1.0), "label": "DEFUSING THE CHARGE", "kind": "repair"}
 	if target >= 0:
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
