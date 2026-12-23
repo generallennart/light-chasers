@@ -13,10 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [164ef65de9c0441b28d8ae1f300ba6cd88134416]
-        run: ["--soak-far=2 --match-soak=20", "--soak-far=3 --match-soak=20", "--match-soak=35"]
-        posts: [0, 1]
-        seed: [3, 7, 11, 15]
+        ref: [38d3c7847374c5584a87d779d3e8155b8d9471ef]
+        rate: [20, 15]
+        seed: [3, 9, 11, 17]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +28,5 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 3300 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --pirates=0 --seed=${{ matrix.seed }} --field-posts --soak-posts=${{ matrix.posts }} ${{ matrix.run }} --soak-debug > soak.log 2>&1 || true
-          grep -aE "^\[soak\]|SCRIPT ERROR|\[match\]" soak.log | cut -c1-700
-          grep -a "\[far\]" soak.log | awk 'NR%6==1' | cut -c1-130 | head -60
+          timeout 3300 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=45 --passive-money --soak-people=4 --soak-stay=4 --soak-stay-team=0 --soak-home-rate=${{ matrix.rate }} > soak.log 2>&1 || true
+          grep -aE "^\[soak\] (min (5|10|15|20|25|30|35|40|45) |STATS|END|DOWN)|SCRIPT ERROR|\[match\]" soak.log | cut -c1-700
