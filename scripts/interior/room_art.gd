@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "drones", "drones_watch": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "drones": "bay_mend", "drones_watch": "bay_watch", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -1830,7 +1830,9 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 		# one-spot models (about 1 m) grow with the cluster.
 		var big2: bool = b.kit[3] in ["crates", "rack_shelves", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
 		var k := clampf(minf(span.x, span.y) / (2.0 if big2 else 1.0), 0.6, 1.6)
-		var yaw := float(b.get("wall_yaw", 0.0))
+		if b.kit[3] == "drone_bay":
+			k = SPOT / FloorPlan.SPOT   # true size: bodies at crew scale hang from it (BayRack)
+		var yaw := 0.0 if b.kit[3] == "drone_bay" else float(b.get("wall_yaw", 0.0))
 		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
 		hm.set_meta("solid", true)
 		if b.kit[3] == "engine_block":
