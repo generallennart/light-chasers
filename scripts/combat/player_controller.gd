@@ -1521,7 +1521,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_det_hold = 0.0
 		input["detonate"] = _detonates
-		input["arming"] = _det_hold
+		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
 		# Tractor beam: pulls by default, Q held pushes.

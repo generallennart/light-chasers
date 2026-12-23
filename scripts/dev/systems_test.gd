@@ -89,10 +89,16 @@ func _looks_guard() -> void:
 		_check(ShotLook.borrowed(w) == owed, "%s: %s" % [w, "still owed a look" if owed else "has its own look in flight"])
 		if not owed and not Defs.WEAPONS[w].has("kind") and not "laser" in w:
 			_check(ArtFx.weapon_class(w)[0] != "laser", w + ": does not hit like a laser")
+	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
+	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
+	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
+	var ball: Node3D = arena._fx_root.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D and n.mesh == TouchFx._sphere).back()
+	await get_tree().create_timer(TouchFx.BALL_GROW * 2.0).timeout
+	_check(ball.mesh.radius * ball.scale.x > reach * 0.98 and ball.mesh.radius * ball.scale.x < reach * 1.02, "a charge's ball stands at its reach (%.1f of %.1f m)" % [ball.scale.x, reach])
 
 
 func _run() -> void:
-	_looks_guard()
+	await _looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
 	var a = pr[0]
