@@ -148,7 +148,10 @@ func _halberd(size: Vector2i) -> String:
 			foe._arc_delay[k] = 99.0
 		me.cooldown[g] = 0.0
 		await _frames(12)
-		if _head().contains("SHIELD") != (e[1] != "") or (e[1] != "" and not _head().contains(e[1])):
+		# The shield may cover only a part of the 12 m: then the line and the plate say that.
+		var part: String = str(e[1]).trim_suffix("IT") + "A PART"
+		var partly: bool = e[1] != "" and _head().contains(part)
+		if _head().contains("SHIELD") != (e[1] != "") or (e[1] != "" and not partly and not _head().contains(e[1])):
 			return "%d shield in the way, the line reads '%s'" % [e[0], _head()]
 		if ctl._cut_line.drawn.is_empty():
 			return "no cut line over the target"
@@ -161,10 +164,10 @@ func _halberd(size: Vector2i) -> String:
 		ShipSystems.fire_special(me, g, ctl._aim_dir(me), arena)
 		await _frames(3)
 		var lost: float = hp0 - Array(foe.hp).reduce(func(a, b): return a + b, 0.0)
-		if (lost > 5.0) == (e[1] == "SHIELD STOPS IT"):
+		if (lost > 5.0) == (e[1] == "SHIELD STOPS IT" and not partly):
 			return "promised '%s', the hull lost %d" % [e[1], lost]
 		var said: String = str(ctl.hit_words._rows)
-		if e[2] != "" and not said.contains("%s BY THE SHIELD" % e[2]):
+		if e[2] != "" and not said.contains(("PARTLY " if partly else "") + "%s BY THE SHIELD" % e[2]):
 			return "after the shot the plate says %s" % said
 		_snap("halberd_%d_after" % e[0], size)
 		await get_tree().create_timer(1.0).timeout
@@ -183,7 +186,7 @@ func _aimed(size: Vector2i) -> String:
 		while float(foe.wind[0] if not foe.wind.is_empty() else 0.0) > at and Defs.game_time() - t0 < 4.0:
 			await get_tree().process_frame
 		await _frames(1)
-		if not ctl._incoming.text.begins_with("INCOMING  Halberd "):
+		if not ctl._incoming.text.begins_with("INCOMING  Halberd ") or not ctl._incoming.text.ends_with(" s: turn a shield to it"):
 			return "%.1f s before the cut the pilot reads '%s' (wind %s)" % [at, ctl._incoming.text, foe.wind]
 		if line == null or line.drawn != 2:
 			return "no line from the Halberd to the spot it will cut"
@@ -433,12 +436,23 @@ func _boarder(size: Vector2i) -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(1.0).timeout
 	_snap("boarder_enters", size)
+	# From another room an arrow leads to the nearest charge.
+	var helm: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(foe, "helm"))
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, helm)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(0.6).timeout
+	_snap("boarder_next_room", size)
+	if not ctl._crew_overlay.job_said.begins_with("CHARGE: hold ") or ctl._crew_overlay.arrows_drawn != 1:
+		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, at)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(0.4).timeout
 	_aboard = true
 	_arm = 1.0
 	await _frames(20)
 	_snap("boarder_charge", size)
 	var want := _charge_words()
-	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN 4 s: hold ") and want.ends_with("to defuse it")
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nhold " % roundi(Defs.DETONATE_HOLD - 1.0)) and want.ends_with("to defuse it")
 	_arm = 0.0
 	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
 

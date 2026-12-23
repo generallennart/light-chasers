@@ -84,14 +84,14 @@ static func halberd(arena: Node, s: Node, i: int, a: Vector3, b: Vector3, time: 
 		var on_skin: Vector3 = where.call(t, skin)
 		if on_hull.is_finite():
 			to = on_hull
-		elif on_skin.is_finite() and hull.is_empty():
-			to = on_skin   # two layers or more: it stops there
+		elif on_skin.is_finite():
+			to = on_skin   # two layers or more in this step's way: it stops there
 		else:
 			to += (to - from).normalized() * 40.0   # past the ship
 		past = from + (past - from).normalized() * from.distance_to(to)
 		aim(edge, from, to)
 		var split := 1.0
-		if on_skin.is_finite() and not hull.is_empty():
+		if on_skin.is_finite() and on_hull.is_finite():
 			split = clampf(from.distance_to(on_skin) / maxf(from.distance_to(to), 0.1), 0.0, 1.0)
 		edge.material_override.set_shader_parameter("split", split)
 		flat.material_override.set_shader_parameter("from", from)

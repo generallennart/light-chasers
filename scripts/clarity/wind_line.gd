@@ -66,15 +66,9 @@ static func cut_marks(t: Node, from: Vector3, a: Vector3, b: Vector3) -> PackedV
 	if t == null or not t.alive:
 		return out
 	var dir := ((a + b) * 0.5 - from).normalized()
-	for k in ShipSystems.HALBERD_STEPS + 1:
-		var way := ShipSystems.halberd_ray(t, a, b, dir, k)
-		var met = t.hull_entry(way[0], way[1])
-		if met == null:
-			continue
-		var sb: Array = t.shield_blocks(from, met)
-		if not sb.is_empty() and t.shield_arc_hp[sb[0].arc] > Defs.SHIELD_LAYER * 1.001:
-			met = sb[0].point
-		out.append(met - dir * 0.2)
+	for e: Dictionary in ShipSystems.halberd_steps(t, from, a, b):
+		if e.part >= 0:
+			out.append((e.skin if e.layers >= 2 else e.hull) - dir * 0.2)
 	return out
 
 
