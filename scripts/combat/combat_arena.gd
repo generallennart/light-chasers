@@ -4104,7 +4104,13 @@ func _crew_test_near_wall(own: Node, fails: Array) -> void:
 	var tried := 0
 	for t: Vector3i in Interior.tiles(own):
 		for cam: Vector3 in [Vector3.BACK, Vector3.RIGHT, Vector3.FORWARD, Vector3.LEFT]:
-			var walls: Array = Interior.near_walls(own, t, cam).filter(func(k): return inn._walls.has(k))
+			var walls: Array = Interior.near_walls(own, t, cam)
+			if DisplayServer.get_name() == "headless":   # no geometry there: a stand-in wall
+				for k in walls:
+					inn._walls[k] = [Node3D.new(), Node3D.new()]
+					for n: Node3D in inn._walls[k]:
+						inn.add_child(n)
+			walls = walls.filter(func(k): return inn._walls.has(k))
 			if walls.is_empty():
 				continue
 			tried += 1
@@ -4413,7 +4419,22 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	if early or crew[a].dead > 0.0:
 		fails.append("respawn: entering a clone-cockpit ship is not 30 s")
 	if brain < own.store.size() and own.store_max[brain] > 0.0:
+		var cock := Supply.cockpit_of(own)
+		own.store[cock] = own.store_max[cock]
+		Supply._clone_drain(own, 10.0, self)
+		var took: float = own.store_max[cock] - own.store[cock]
+		if took < 10.0 * Defs.CLONE_DRAIN or not is_equal_approx(took, 10.0 * Respawn.drain(own)):
+			fails.append("respawn: the clone tank takes %.2f segments in 10 s from the cockpit" % took)
+		var was_manned: bool = own.helm_manned
+		own.helm_manned = true
+		var with_tank: int = own.cp_supply()
+		own.types[stations[0]] = "medbay"
+		if own.cp_supply() <= with_tank or Respawn.drain(own) != 0.0:
+			fails.append("respawn: a clone cockpit gives as many Command Points as a medbay ship, or a medbay ship drains")
+		own.types[stations[0]] = "hull"
+		own.helm_manned = was_manned
 		own.store[brain] = 0.0
+		own.store[cock] = 0.0
 		if Respawn.station(own).why != "unpowered":
 			fails.append("respawn: a clone cockpit with an empty battery still works")
 	own.store = saved_store

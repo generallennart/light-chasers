@@ -52,11 +52,23 @@ static func clone_cockpit(s: Node) -> bool:
 	return true
 
 
+## Battery segments per second the clone tank takes from the cockpit, on duty
+## or not; 0 on a ship with a medbay.
+static func drain(s: Node) -> float:
+	if not clone_cockpit(s):
+		return 0.0
+	if not s.has_meta("clone_cells"):
+		s.set_meta("clone_cells", DesignLib.owners(s.design.cells).size())
+	return Defs.CLONE_DRAIN + Defs.CLONE_DRAIN_PER_CELL * float(s.get_meta("clone_cells"))
+
+
 ## The station that takes people in now: {part (-1 = none), why}. why is "",
 ## "broken" or "unpowered" (a clone cockpit whose battery is empty).
 static func station(s: Node) -> Dictionary:
 	if clone_cockpit(s):
-		for i in s.types.size():
+		# The cockpit whose battery the tank drains, else any that still works.
+		var at := Supply.cockpit_of(s)
+		for i in ([at] if at >= 0 else range(s.types.size())):
 			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and not s.ghost[i]:
 				if i < s.store.size() and i < s.store_max.size() and s.store_max[i] > 0.0 and s.store[i] <= 0.0:
 					return {"part": -1, "why": "unpowered"}
