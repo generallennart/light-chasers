@@ -2456,7 +2456,7 @@ const CREW_DEATHS := {
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
 	"room_hit": "your room was hit",
-	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
+	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
 	"pod_shield": "your boarding pod hit a shield",

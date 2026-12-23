@@ -18,9 +18,9 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
         "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
         "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off",
-        "hit_laser", "hit_missile", "hit_heavy"]
+        "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
-HITS = ["hit_laser", "hit_missile", "hit_heavy"]
+HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
 HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
               "charge_bang", "probe_land", "ram_punch", "ship_ram", "spike_hit", "pod_land", "ward_clap", "explosion_small", "explosion_large", "reactor_blast"]
 # Parts breaking: every take of these opens unlike every take of the other breaks.

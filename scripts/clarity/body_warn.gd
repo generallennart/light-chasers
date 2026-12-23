@@ -212,6 +212,8 @@ var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
 var _whole_line := ""  # what the whole system does to you (colliding winds, white hole)
+var zone_names := {}       # zone -> its plate in a duel (_draw_zone_names)
+var _strange_line := "" # in the zone a strange warhead left (StrangeZone)
 var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
@@ -238,6 +240,7 @@ const REGION_LINES := {
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
 	"radiation": "RADIATION · drains shields, then hurts crew",
+	"strangelet": "STRANGELETS · convert unshielded parts",
 }
 
 
@@ -247,6 +250,10 @@ func _fog() -> void:
 	var g = arena.get("galaxy") if arena else null
 	Clarity.fog_phen = g.phenomena if g != null else null
 	_in_storm = false
+	_strange_line = ""
+	var own = arena.ships.get(int(controller.my().get("ship", 0))) if arena and controller else null
+	if own and own.alive and not own.get("stowed"):
+		_strange_line = StrangeZone.line_at(own)   # also in a duel, where no galaxy is
 	if g == null or g.phenomena == null:
 		return
 	var ms = arena.ships.get(int(controller.my().get("ship", 0))) if controller else null
@@ -360,7 +367,7 @@ func _fog() -> void:
 static func rad_belt_line(ship: Node) -> String:
 	if ship.shield_max <= 0.0 or ship.shield_hp <= 0.0:
 		return PhenomenaArt.RAD_BELT_LINE.replace("drains shields, then hurts crew", "no shields, it hurts your crew")
-	return PhenomenaArt.RAD_BELT_LINE.replace("drains shields", "drains shields (%d%% left)" % ceili(100.0 * ship.shield_hp / ship.shield_max))
+	return PhenomenaArt.RAD_BELT_LINE.replace("drains shields", "drains shields (%d %% left)" % ceili(100.0 * ship.shield_hp / ship.shield_max))
 
 
 ## From this share of the plane's limit the plate shows the height against it.
@@ -672,6 +679,54 @@ static func cloud_gap(f: Dictionary, rel: Vector3) -> float:
 	return INF
 
 
+## A duel has no galaxy to place world labels: the name of a strange warhead's
+## zone (StrangeZone) stands over it here, on the same plate as theirs.
+func _draw_zone_names() -> void:
+	var before := zone_names   # its own mark of the last frame does not push it away
+	zone_names = {}
+	if Clarity.view_sys >= 0 or Clarity.map_open or Clarity.walking or controller == null:
+		return
+	var own = arena.ships.get(int(controller.my().get("ship", 0)))
+	var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	if own == null or cam == null:
+		return
+	for z: StrangeZone in StrangeZone.near(own, StrangeZone.NEAR):
+		var top := z.label.global_position
+		if z.global_position.distance_to(own.global_position) <= z.radius or cam.is_position_behind(top) or cam.is_position_behind(z.global_position):
+			continue   # inside: the YOU plate says it
+		var f := ThemeDB.fallback_font
+		var txt := z.world_line()
+		var sz := Vector2(f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 12.0, 22.0)
+		var dot := cam.unproject_position(z.global_position)
+		var p := cam.unproject_position(top)
+		if not Rect2(Vector2.ZERO, size).has_point(p):
+			continue
+		var steps: Array = []
+		for k in range(-3, 7):
+			for fx in [0.0, 0.25, -0.25, 0.5, -0.5]:
+				steps.append(Vector2(sz.x * fx, -26.0 * k))
+		steps.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
+		for dv: Vector2 in steps:
+			var r := Rect2(p - sz * 0.5 + dv, sz)
+			r.position.x = clampf(r.position.x, 6.0, size.x - sz.x - 6.0)
+			if not Rect2(Vector2.ZERO, size).grow(-4.0).encloses(r) or Clarity.under_hud(r.grow(4.0)) or r.grow(6.0).has_point(dot) \
+					or (Clarity.under_marks(r) and (before.get(z, Rect2()) as Rect2).position.distance_to(r.position) > 12.0) \
+					or Clarity.own_ship_rect.intersects(r) or (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.grow(6.0).intersects(r)):
+				continue
+			var tip := Vector2(clampf(dot.x, r.position.x, r.end.x), r.end.y if dot.y > r.end.y else r.position.y)
+			if not Clarity.under_hud(Rect2(dot, Vector2.ZERO).expand(tip).grow(2.0)):
+				draw_line(tip, dot, Color(0, 0, 0, 0.7), 3.0)
+				draw_line(tip, dot, Color(z.label.modulate, 0.6), 1.2)
+				draw_circle(dot, 4.5, Color(0, 0, 0, 0.8))
+				draw_circle(dot, 2.8, z.label.modulate)
+			draw_rect(r, Color(0, 0, 0, 0.82))   # the zone's bright net lies behind it
+			draw_rect(r, Color(z.label.modulate, 0.4), false, 1.0)
+			draw_string(f, r.position + Vector2(6.0, 16.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, z.label.modulate)
+			Clarity.add_mark(r)
+			zone_names[z] = r
+			break
+
+
 func _draw_wind() -> void:
 	wind_rect = Rect2()
 	if not wind_push or _wind_ship == null or not is_instance_valid(_wind_ship) or Clarity.map_open or Clarity.walking:
@@ -760,7 +815,9 @@ func _draw_fog() -> void:
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
-	if _region != "":
+	if _strange_line != "":
+		lines.append(_strange_line)
+	if _region != "" and not (_region == "strangelet" and _strange_line != ""):
 		var rl := str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED)))
 		if _region == "dust" and _region_wind:
 			rl = PhenomenaArt.WIND_LINE   # one line, same as its world label
@@ -868,6 +925,7 @@ func _draw() -> void:
 	_draw_home()
 	_draw_clear()
 	_draw_wind()
+	_draw_zone_names()
 	if _w.is_empty() or Clarity.map_open:
 		return
 	# Dead: no ship of yours to warn (QA r11: "TURN AWAY" on the killcam).

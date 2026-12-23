@@ -73,6 +73,15 @@ func _ready() -> void:
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
+	if _mode() in ["strange_beside", "strange_end"]:
+		await _strange_beside(_mode() == "strange_end")
+		return
+	if _mode() == "strange_look":
+		await _strange_look()
+		return
+	if _mode() == "strange":
+		await _strange_clip()
+		return
 	if _mode() == "hits":
 		await _hits_clip()
 		return
@@ -523,6 +532,148 @@ func _ram_clip() -> void:
 
 ## Sound check: a Vanguard loses one part after the other to real shots from
 ## above, the bridge last, which ends it. Heard from its far end, then from outside, 45 m away.
+## The look of it from a fixed camera: --looks-out=DIR --looks-dist=70,300.
+func _strange_look() -> void:
+	var args := {}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks-"):
+			args[a.get_slice("=", 0)] = a.get_slice("=", 1)
+	var out: String = args.get("--looks-out", "/tmp/strange")
+	DirAccess.make_dir_recursive_absolute(out)
+	for ds: String in String(args.get("--looks-dist", "70,300")).split(","):
+		var d := float(ds)
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 1500), 0.0)
+		var cam := Camera3D.new()
+		cam.far = 20000.0
+		cam.fov = 60.0
+		get_tree().root.add_child(cam)
+		var aim := func() -> void:
+			cam.look_at_from_position(Vector3(0, 400, 0) + Vector3(0.75, 0.6, 0.35).normalized() * d, Vector3(0, 400, 0))
+			cam.make_current()
+		RenderingServer.frame_pre_draw.connect(aim)
+		await _frames(240)
+		var hit: Vector3 = _ship.to_global(_ship.cell_pos(0))
+		ShipSystems.strange_erase(arena, _ship, hit, _hooker.ship_id)
+		_ship = _hooker
+		var t0 := Engine.get_physics_frames()
+		for ms: int in [0, 200, 400, 600, 800, 1000, 1100, 1300, 1800, 3000, 5000, 9000]:
+			while Engine.get_physics_frames() - t0 < ms * Engine.physics_ticks_per_second / 1000:
+				await get_tree().physics_frame
+			if not args.has("--looks-quiet"):
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s/strange_%03d_%04d.png" % [out, int(d), ms])
+		arena.strange_clouds.clear()
+		if ds != args.get("--looks-dist", "70,300").split(",")[-1]:   # the last one holds: no cut at a film's end
+			RenderingServer.frame_pre_draw.disconnect(aim)
+			cam.queue_free()
+			for n in get_tree().root.find_children("StrangeHaze*", "", true, false):
+				n.queue_free()
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## The zone a strange warhead leaves beside a shield under fire at 300 m
+## (both at 300 m, then the zone at 900 m and the ship at 80 m, where
+## they are the same size on screen), or
+## (`end`) its last ten seconds. --looks-out=DIR
+func _strange_beside(end: bool) -> void:
+	var out := "/tmp/strange"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks-out="):
+			out = a.get_slice("=", 1)
+	DirAccess.make_dir_recursive_absolute(out)
+	var eye := Vector3(0, 400, 300)
+	var cam := Camera3D.new()
+	cam.far = 20000.0
+	cam.fov = 60.0
+	get_tree().root.add_child(cam)
+	var aim := func() -> void:
+		cam.look_at_from_position(eye, Vector3(0, 400, 0))
+		cam.make_current()
+	var snap := func(name: String) -> void:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, name])
+	for far: float in ([300.0] if end else [300.0, 900.0]):
+		await _clear()
+		var near := 80.0 if far > 300.0 else 300.0
+		_ship = _spawn(1, "Redoubt", eye + Vector3(0.3, 0, -1) * near, 0.6)
+		var to_eye: Vector3 = (eye - _ship.global_position).normalized()
+		_ship.global_basis = Basis(Quaternion((_ship.global_basis * _ship.arc_dir(0)).normalized(), to_eye.rotated(Vector3.UP, 0.5))) * _ship.global_basis
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 2500), 0.0)
+		if not RenderingServer.frame_pre_draw.is_connected(aim):
+			RenderingServer.frame_pre_draw.connect(aim)
+		await _frames(120)
+		var side := Vector3(-0.42, 0.0, -1.0).normalized() if not end else Vector3.FORWARD
+		var life := 14.0 if end else 60.0
+		ArtFx.strange_haze(arena._fx_root, eye + side * far, Defs.STRANGE_CLOUD_RADIUS, life, 0.1)
+		var t0 := Engine.get_physics_frames()
+		var stamps: Array = [4.0, 7.9, 9.0, 10.0, 11.0, 12.0, 13.0, 13.7, 14.3] if end else [4.0, 4.3, 4.6, 4.9]
+		for t: float in stamps:
+			while Engine.get_physics_frames() - t0 < t * Engine.physics_ticks_per_second:
+				if not end and Engine.get_physics_frames() % 4 == 0:   # a volley that never stops, from your side
+					for k in _ship.shield_arc_hp.size():
+						_ship.shield_arc_hp[k] = Defs.SHIELD_LAYER * 1.9
+					# Into the arc that faces you.
+					var face: Vector3 = (_ship.global_basis * _ship.arc_dir(0)).normalized()
+					var from: Vector3 = _ship.global_position + face * 70.0 + face.cross(Vector3.UP).normalized() * randf_range(-6, 6) + Vector3.UP * randf_range(-4, 4)
+					arena.fire_hazard("laser_m", from, -face * 400.0)
+				await get_tree().physics_frame
+			await snap.call("end_%04.1f" % (life - t) if end else "beside_%d_%d" % [int(far), int(t * 10)])
+		for n in get_tree().root.find_children("StrangeHaze*", "", true, false):
+			n.queue_free()
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+func _strange_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	for part in ["from the third ship, 400 m", "from the shooter, 700 m", "aboard the ship it hits", "two warheads, 0.8 s apart"]:
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		var second: Node = _spawn(1, "Lancer", Vector3(60, 400, 0), 0.0) if part.begins_with("two") else null
+		var gap := 700.0 if "shooter" in part else (400.0 if "third" in part else 80.0)
+		_hooker = _spawn(0, "Lancer", Vector3(0, 400, gap), 0.0)
+		await _frames(5)
+		arena.set_meta("snd_mine", _ship.ship_id if "aboard" in part else _hooker.ship_id)
+		var fight := func(secs: float, own: bool) -> void:   # guns around you all the while
+			for k in int(secs / 0.3):
+				var ear: Vector3 = get_viewport().get_camera_3d().global_position
+				Sfx.play(["laser_fire_m", "cannon_fire_m", "laser_fire_m"][k % 3], ear + Vector3(30.0 * (-1) ** k, 0, -40))
+				if own and k % 3 == 1:
+					Sfx.hit(ear + Vector3(0, 0, -20), 0.4, "cannon", 4.0)
+				await _phase("STRANGE WARHEAD: " + part, {}, 0.3)
+		mark.call(part + ": fight before")
+		await fight.call(2.0, false)
+		mark.call(part + ": it hits")
+		ShipSystems.strange_erase(arena, _ship, _ship.to_global(_ship.cell_pos(0)), _hooker.ship_id)
+		_ship = _hooker
+		if second:
+			await fight.call(0.8, false)
+			ShipSystems.strange_erase(arena, second, second.global_position, _hooker.ship_id)
+		elif "third" in part:
+			await fight.call(2.0, true)   # your own ship is being hit meanwhile
+		elif "shooter" in part:
+			await _phase("STRANGE WARHEAD: " + part, {}, 1.25)
+			for k in 4:   # and yours, in the silence: hull, shield, an alert, a part lost
+				var at: Vector3 = _hooker.global_position
+				if k == 2:
+					Sfx.alert("alert_fire")
+				else:
+					var m: int = _hooker.types.size() - 1
+					arena._impact(at, arena.IMPACT_SHIELD if k == 1 else arena.IMPACT_HULL, 0, 0, "gun1", _hooker.ship_id, m, 60.0, k == 3, "cannon")
+				await _phase("STRANGE WARHEAD: " + part, {}, 0.18)
+		else:
+			await _phase("STRANGE WARHEAD: " + part, {}, 2.0)
+		mark.call(part + ": after")
+		await fight.call(2.5, false)
+		arena.strange_clouds.clear()
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
 func _hits_clip() -> void:
 	var mark := func(what: String) -> void:
 		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])

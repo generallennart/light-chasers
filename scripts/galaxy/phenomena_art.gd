@@ -11,8 +11,8 @@ const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
-const RAD_ZONE_LINE := "RADIATION ZONE · drains shields, then hurts crew"
-const RAD_ZONE_NAME := "RADIATION ZONE"
+const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
+const RAD_ZONE_NAME := "RADIATION"
 ## A belt's one name and its world line (label, map word; vision: one name
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.

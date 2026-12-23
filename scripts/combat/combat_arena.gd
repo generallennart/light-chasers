@@ -157,6 +157,8 @@ func _ready() -> void:
 				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
+	else:
+		_ask_strange_clouds.rpc_id(1)   # joined late: what already hangs in space
 	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
 	if _smoke:
 		_run_smoke_test()
@@ -188,6 +190,16 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-labels=") and match_rules:
 			match_rules.take_label_shots(a.trim_prefix("--shot-labels="))
+		if a.begins_with("--strange-lan="):
+			var sl: Node = load("res://scripts/dev/strange_lan.gd").new()
+			sl.arena = self
+			sl.role = a.trim_prefix("--strange-lan=")
+			add_child(sl)
+		if a.begins_with("--strange-shots="):
+			var ss: Node = load("res://scripts/dev/strange_shots.gd").new()
+			ss.arena = self
+			ss.out = a.trim_prefix("--strange-shots=")
+			add_child(ss)
 		if a.begins_with("--shot-glare=") and match_rules:
 			match_rules.take_glare_shots(a.trim_prefix("--shot-glare="))
 		if a.begins_with("--galaxy-shot=") and match_rules:
@@ -3030,9 +3042,25 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 var strange_clouds: Array = []
 
 
+const STRANGE_SEEN := Sfx.STRANGE_TAKE + Sfx.STRANGE_HUSH   # s from the hit until the zone's dust shows
+
+
 func add_strange_cloud(at: Vector3, sys := -1) -> void:
-	strange_clouds.append({"pos": at, "until": _time + Defs.STRANGE_CLOUD_TIME, "sys": sys})
-	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME)
+	# It hurts nobody before the dust shows (vision 23 Dec): the same moment
+	# as in _strange_cloud_fx.
+	strange_clouds.append({"pos": at, "from": _time + STRANGE_SEEN, "until": _time + Defs.STRANGE_CLOUD_TIME, "sys": sys})
+	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME, sys, 0.0)
+
+
+## Someone who joins while such a zone is there must see what can hurt them
+## (vision 23 Dec): their game asks once its arena stands.
+@rpc("any_peer", "reliable")
+func _ask_strange_clouds() -> void:
+	if not multiplayer.is_server():
+		return
+	for c in strange_clouds:
+		var age: float = _time - (float(c.until) - Defs.STRANGE_CLOUD_TIME)
+		_strange_cloud_fx.rpc_id(multiplayer.get_remote_sender_id(), c.pos, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME, int(c.sys), age)
 
 
 func _step_strange_clouds(delta: float) -> void:
@@ -3042,6 +3070,8 @@ func _step_strange_clouds(delta: float) -> void:
 	for c in strange_clouds.duplicate():
 		if _time > float(c.until):
 			strange_clouds.erase(c)
+			continue
+		if _time < float(c.from):
 			continue
 		for id in ships:
 			var s = ships[id]
@@ -3060,27 +3090,13 @@ func _step_strange_clouds(delta: float) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _strange_cloud_fx(at: Vector3, r: float, life: float) -> void:
+func _strange_cloud_fx(at: Vector3, r: float, life: float, sys: int, age: float) -> void:
+	if StrangeZone.has_one(self, at, sys):
+		return   # asked for just as it was made
+	var zone := StrangeZone.make(_fx_root, at, r, life, STRANGE_SEEN, sys, age)   # its words come with the dust too
 	if DisplayServer.get_name() == "headless":
 		return
-	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = r
-	sm.height = r * 2.0
-	mi.mesh = sm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(0.7, 0.53, 1.0, 0.07)
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_fx_root.add_child(mi)
-	mi.global_position = at
-	var tw := mi.create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, life)
-	tw.tween_callback(mi.queue_free)
+	ArtFx.strange_haze(zone, at, r, life - age, maxf(STRANGE_SEEN - age, 0.0))   # seen in its own system only
 
 
 ## Salvage chunks still drifting after breaking off (host): keeps
@@ -3693,13 +3709,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 				if weapon == "halberd":
 					Sfx.cut_break(hs.types[module] if ok_part else "hull", pos, Defs.HALBERD_SWEEP_TIME)
 				else:
-					Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
+					Sfx.part_break(hs.types[module] if ok_part else "hull", pos, 0.0, inside >= 0.0)
 			elif weapon not in ["ram", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
 				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside)
 		IMPACT_SHIELD:
 			if broke or weapon != "halberd":
-				Sfx.play("shield_down" if broke else "hit_shield", pos)
+				Sfx.shield_hit(broke, pos, _inside_dist(target_ship, pos) >= 0.0)
 			if Sfx.hit_sound(weapon) == "hit_heavy":
 				Sfx.blast_under(weapon, pos, _inside_dist(target_ship, pos))
 	match kind:
@@ -3843,13 +3859,33 @@ func _explode(pos: Vector3, size: float, quiet := false) -> void:
 	_rumble_near(pos, size)
 
 
+## A strange warhead took a ship, the one death that takes sound away (vision
+## 2026-12-23): ice cracking outward, a breath drawn in, then silence where the
+## blast would be. Everyone within STRANGE_HEAR hears it, its crew and the
+## shooter always. Alerts, news and your own ship's damage are never lowered.
+const STRANGE_HEAR := 600.0
+
+func strange_heard(s: Node, at: Vector3, by: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var mine := _aboard()
+	var ear = Ear.at(self)
+	var d: float = (ear as Vector3).distance_to(at) if ear != null else 0.0
+	if mine == s.ship_id:
+		Sfx.strange_take(at, true)
+	elif d < STRANGE_HEAR or (mine != 0 and mine == by):
+		Sfx.strange_take(at, false)
+
+
 ## A ship died: the show scales with its size (ArtFx.ship_death).
 @rpc("authority", "call_local", "reliable")
 func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
-	if s and is_instance_valid(s):
+	if s and is_instance_valid(s) and s.get_meta("erased", false):
+		ArtFx.strange_death(_fx_root, s, s.get_meta("erased_at", Vector3.ZERO), Sfx.STRANGE_TAKE)
+	elif s and is_instance_valid(s):
 		# ArtFx.ship_death plays its own sound on the frames of its fx
 		# (Sfx.ship_death: pops per part family, crumble, the BAM at the
 		# breakup, the energy wave), so picture and sound stay in sync.
