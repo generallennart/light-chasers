@@ -5537,6 +5537,15 @@ func _run_crew_test() -> void:
 		if absf(m19 - 437.0) > 1.0:
 			fails.append("INCOMING line: after a long line the next one stands off its place (%s, should be 437)" % str(middle19))
 			break
+	# Guard (art, 2026-12-23): a dying ship's far plating (Low and Medium) goes
+	# with its hull, or an unharmed ship stands in the middle of its own fire.
+	var dying: Node = ships[spawn_design(1, "Ranger", Vector3(0, 0, -9000.0), 0.0)]
+	dying._far_hull.visible = true
+	ArtFx.hide_hull(dying)   # ship_death itself does nothing headless
+	if dying._far_hull.visible:
+		fails.append("ship death: the far plating stays standing in the explosion")
+	ships.erase(dying.ship_id)
+	dying.queue_free()
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
 	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":

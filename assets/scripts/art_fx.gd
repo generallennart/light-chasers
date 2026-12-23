@@ -464,6 +464,17 @@ static func _jitter(r: float) -> Vector3:
 ## When the last ship_death's final blast goes off (seconds after the call).
 static var last_chain_time := 0.0
 
+## The living hull goes out of sight at its death; the charred snapshot takes over.
+static func hide_hull(ship: Node3D) -> void:
+	var meshes_node = ship.get("_meshes")
+	if meshes_node is Array:
+		for node in meshes_node:
+			if is_instance_valid(node):
+				node.visible = false
+	if ship.get("_far_hull"):   # the plain far plating too, or an unharmed ship stands in its own fire
+		ship._far_hull.visible = false
+
+
 static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 	if _headless() or parent == null or ship == null:
 		return 0.0
@@ -507,13 +518,7 @@ static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 			mm.material_override = char_material()
 			mm.position = Vector3.ZERO
 			m.add_child(mm)
-	var meshes_node = ship.get("_meshes")
-	if meshes_node is Array:
-		for node in meshes_node:
-			if is_instance_valid(node):
-				node.visible = false
-	if ship.get("_far_hull"):   # the plain far plating too, or an unharmed ship stands in its own fire
-		ship._far_hull.visible = false
+	hide_hull(ship)
 	# Chain reaction: parts cook off one after another.
 	var chain_time := clampf(0.25 + stakes * 1.6, 0.25, 4.5)
 	var pops := int(clampf(n * 0.3, 1, 24))
