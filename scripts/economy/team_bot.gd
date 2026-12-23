@@ -113,6 +113,8 @@ static func _think(econ: Node, t: int) -> void:
 		if small != "" and not _try(econ, t, small, true):
 			_balance_stock(econ, t, small)
 		return
+	if armed >= MIN_WARSHIPS and _fund_survey(econ, t):
+		return   # a beaten or hiding enemy: find it before the next big ship
 	if farmers < FARMERS:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), false)
 		return
@@ -146,10 +148,38 @@ static func _think(econ: Node, t: int) -> void:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), true)
 
 
+## An enemy is beaten or in hiding and the deep survey is open: sell cargo for
+## the Scrip it costs. True while the team saves for it.
+static func _fund_survey(econ: Node, t: int) -> bool:
+	var rules = econ.arena.get("match_rules")
+	if rules == null or rules.get("survey") == null or econ.merchants == null:
+		return false
+	var short: float = rules.survey.bot_short(t)
+	if short <= 0.0:
+		return false
+	_note(econ, t, "saving for a deep survey (%d Scrip short)" % ceili(short))
+	var last: Dictionary = econ.get_meta("team_bot_trade", {})
+	if econ.time - float(last.get(t, -99.0)) < TRADE_EVERY:
+		return true
+	for kind in ["ferrite", "volatiles"]:
+		for b in econ.team_bases(t):
+			var have: float = econ.store().count(b, kind)
+			if have < 30.0:
+				continue
+			last[t] = econ.time
+			econ.set_meta("team_bot_trade", last)
+			# At least one full load: ever smaller sales never reach the price.
+			var n: float = minf(have, maxf(SELL_LEAST, short * 1.6) / float(EconDefs.MATERIALS[kind].value))
+			if econ.merchants.bot_trade(b, kind, n, "") > 0.0:
+				return true
+	return true
+
+
 ## Home systems are mostly Ferrite; recipes want about a third Volatiles by
 ## value. A bot team short of Volatiles trades surplus Ferrite at its home
 ## Exchange (merchants.bot_trade), like a human team hauling it there.
 const TRADE_EVERY := 30.0
+const SELL_LEAST := 100.0   # value of the smallest sale for a survey
 
 static func _balance_stock(econ: Node, t: int, design: String) -> void:
 	if econ.merchants == null:

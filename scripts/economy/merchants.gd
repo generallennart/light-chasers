@@ -197,6 +197,9 @@ func bot_trade(base: Node, sell_kind: String, n: float, buy_kind: String) -> flo
 	var pay := got * sell_price(k, sell_kind) * (1.0 - loss)
 	_move_demand(k, sell_kind, -got)
 	econ._count(base.team, "sold", pay)
+	if buy_kind == "":   # sold for Scrip (the deep survey is paid in it)
+		add_scrip(base.team, pay)
+		return pay
 	var price := buy_price(k, buy_kind)
 	var can: float = minf(floorf(pay / price), econ.store().room_for(base, buy_kind))
 	var bought: float = econ.store().put(base, buy_kind, can) if can > 0.0 else 0.0

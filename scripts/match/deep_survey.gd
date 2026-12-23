@@ -27,7 +27,6 @@ const HIDE_MIN := 12.0                   # rule C: minutes with no fight and no 
 const LAST_SHIPS := 2                    # rule B: ships out at most
 const LAST_SHARE := 0.25                 # rule B: armed value below this share of its best
 const GROUP := 1500.0                    # m: ships this close count as one group
-const BOT_CASH := 2.0                    # a bot team buys with Scrip >= this x the price
 const BOT_LEAD := 300.0                  # s a bot team keeps a survey area as a goal
 const BOT_REACHED := 1500.0              # m: a hunter at an area's centre has looked there
 const TICK := 0.5
@@ -424,10 +423,22 @@ func _bots_buy() -> void:
 		for on in rules.teams:
 			if on == by or not can_buy(by, on):
 				continue
-			if not no_cost() and scrip(by) < price(by, on) * BOT_CASH:
+			if not no_cost() and scrip(by) < price(by, on):
 				continue
 			buy(by, on)
 			break
+
+
+## Scrip a bot team still needs for the survey it could buy now (0 = none to
+## buy, or paid for): TeamBot sells cargo for it. While its ships still look
+## through the last areas it does not save for the next one.
+func bot_short(by: int) -> float:
+	if no_cost() or rules.clock < float(ready_at.get(by, 0.0)) or not (leads.get(by, {}).get("areas", []) as Array).is_empty():
+		return 0.0
+	for on in rules.teams:
+		if on != by and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):
+			return maxf(0.0, price(by, on) - scrip(by))
+	return 0.0
 
 
 ## A goal for MatchRules._bot_decide, or {}.

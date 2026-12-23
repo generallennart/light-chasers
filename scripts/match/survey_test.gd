@@ -258,17 +258,30 @@ func run(r: Node) -> void:
 	sv.uses.clear()
 	sv.ready_at.clear()
 	sv.results.clear()
-	arena.economy.merchants.scrip[0] = DeepSurvey.PRICES[0] * DeepSurvey.BOT_CASH - 100.0
+	# Too little Scrip and nothing to sell: no survey.
+	var econ = arena.economy
+	var base0: Node = rules.home_base(0)
+	econ.prints.clear()
+	econ.set_materials(base0, {})
+	econ.merchants.scrip[0] = DeepSurvey.PRICES[0] - 100.0
 	var hunter := _spawn(0, "Vanguard", far, spot + Vector3(0, 0, -9000))
 	them.global_position = galaxy.to_world(far, spot + Vector3(0, 0, 9000))
 	set.galaxy_bots = true
 	await _wait(3.0)
 	if not sv.bought.is_empty() and float(sv.bought[-1][0]) * 60.0 > rules.clock - 3.0:
 		return _fail("a bot team bought with too little Scrip")
-	arena.economy.merchants.scrip[0] = DeepSurvey.PRICES[0] * DeepSurvey.BOT_CASH + 100.0
-	await _wait(2.0)
+	# Cargo in the store: the team sells it and pays the survey itself (a team
+	# with 840 in store never bought one in 25 minutes, soak 23 Dec).
+	_spawn(0, "Needle", galaxy.ship_system(base0), galaxy.local_of(base0.global_position) + Vector3(0, 0, 500))
+	econ.prints.clear()
+	econ.set_materials(base0, {"ferrite": 900.0})
+	var t0: float = rules.clock
+	while sv.charges.is_empty() and rules.clock - t0 < 60.0:
+		await _wait(0.5)
+		econ.prints = econ.prints.filter(func(j): return j.team != 0)
 	if sv.charges.is_empty():
-		return _fail("a bot team with the Scrip does not survey: %s" % sv.card_line(0, 1))
+		return _fail("a bot team with 900 Ferrite pays for no survey: %s, %d Scrip, it says '%s'" % [sv.card_line(0, 1), int(econ.merchants.team_scrip(0)), econ.get_meta("team_bot_note", {}).get(0, "")])
+	print("survey: a bot team sold cargo and bought after %.0f s" % (rules.clock - t0))
 	arena.economy.merchants.scrip[0] = 0.0
 	await _wait(DeepSurvey.CHARGE + 4.0)
 	var hg: Dictionary = sv.bot_goal(hunter)
@@ -288,7 +301,7 @@ func run(r: Node) -> void:
 	sv._land({"by": 0, "on": 1, "ends": 0.0, "stage": 3})
 	if not sv.evade.is_empty():
 		return _fail("bots run from an exact fix")
-	print("survey: bots ok: buy at 2x the price, hunt the area, found stragglers move out, stay on an exact fix")
+	print("survey: bots ok: sell cargo for it, hunt the area, found stragglers move out, stay on an exact fix")
 	print("SURVEY TEST PASSED")
 	get_tree().quit(0)
 
