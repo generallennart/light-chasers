@@ -132,6 +132,15 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 		draw_line(c - r2.normalized() * 12.0, c + r2.normalized() * 12.0, col, 2.0)
 
 
+## What the lock's hold does about the target's own moves. A station (or a
+## ship with no thrust left) never closes in, so the line never says it might
+## (QA r18b, at the Outpost).
+static func hold_words(ship: Node, target: Node, dist: float) -> String:
+	if target != null and target.is_stuck():
+		return "IT CANNOT MOVE"
+	return "LETS IT CLOSE IN" if ship.hold_yields(dist) else "BACKS OFF IF IT CLOSES"
+
+
 ## SIMPLE view (and chase): the camera sits behind your nose, so draw where
 ## you steer (a small cross where the mouse aim points) and where the nose
 ## points now (a ring); one line of keys at the bottom, nothing else. The
@@ -149,7 +158,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# Which hold (vision 19 Dec): a ship that backs off by itself says so.
 		var tt = arena.ships.get(ship.target_id) if arena else null
 		var dd: float = ship.global_position.distance_to(tt.global_position) if tt else hr
-		var how := "LETS IT CLOSE IN" if ship.hold_yields(dd) else "BACKS OFF IF IT CLOSES"
+		var how := hold_words(ship, tt, dd)
 		# Vision 19 Dec (builder's cold run: the lock swapped the whole row for
 		# a second key set mid-flight): the same keys stay in the same places,
 		# only the words that changed are marked; the two extras (H side, R
@@ -272,7 +281,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 	# Every key row gets a dark backing, so it reads over a white-hot star
 	# too (the travel row is also a size up: G found SHIFT/SPACE the most
 	# confusing part of v0.15).
-	var back := Rect2(x - 10.0, y - fs - 8.0, total - 12.0, fs + 18.0)
+	# total ends with the 22 px gap after the last words: 10 px stay on both sides.
+	var back := Rect2(x - 10.0, y - fs - 8.0, total - 2.0, fs + 18.0)
 	if big:
 		# Its real width now known: never over the seat line, another panel,
 		# a target window or your own ship (vision r5; 1280x720 laptops).
@@ -284,7 +294,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var t: String = it[1]
 			var b := t.find(" (")
 			var n: Array = it.duplicate()
-			n[1] = t.left(b) if b > 0 else t
+			n[1] = CLEAR_SHORT if t.ends_with(CLEAR_TAIL) else (t.left(b) if b > 0 else t)
 			short.append(n)
 		var wrapped := []
 		for it in short:
@@ -313,7 +323,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			for fi in forms.size():
 				var lp: Array = _row_parts(forms[fi], fs)
 				var lsx: float = lcx - float(lp[1]) / 2.0
-				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 12.0, back.size.y)
+				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 2.0, back.size.y)
 				if lsx >= 8.0 and lsx + float(lp[1]) <= vw - 8.0 and _row_free(lr):
 					y += lr.position.y - back.position.y
 					items = forms[fi]
@@ -335,7 +345,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 				for sx in xs:
 					if sx < 8.0 or sx + ftotal > vw - 8.0:
 						continue
-					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 12.0, back.size.y)
+					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 2.0, back.size.y)
 					if _row_free(r) and (off >= -60.0 or not Clarity.under_marks(r)):
 						_row_last = [fi, sx + ftotal / 2.0, r.position.y]
 						items = forms[fi]
@@ -359,7 +369,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			parts = np[0]
 			total = ntotal
 			x = nsx
-			back = Rect2(nsx - 10.0, back.position.y, ntotal - 12.0, back.size.y)
+			back = Rect2(nsx - 10.0, back.position.y, ntotal - 2.0, back.size.y)
 		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
 	# Every key row is a HUD block: the bar's pointing plate and world labels
@@ -471,10 +481,17 @@ static var shot_dust_stop := "--shot-dust-stop" in OS.get_cmdline_user_args()   
 ## cruise will not start (QA R17, vision); at a dust edge the cruise dropped
 ## out, and the reason sits on the SHIFT key's own row where the pilot looks
 ## (clarity, R17 fix: it read "cruise off, slowing down"). Guards call it.
+## The dust stop while the CLEAR WAY arrow is up, and the row's short form
+## (HUD: narrow rows; under ROW_ONE_LINE so it never wraps).
+const CLEAR_LONG := "cruise stopped: dust ahead, follow CLEAR WAY"
+const CLEAR_TAIL := ", follow CLEAR WAY"
+const CLEAR_SHORT := "stopped: follow CLEAR WAY"
 static func dust_words(ship: Node, inside: bool) -> String:
 	if inside:
 		return "no cruise in dust: grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
-	if ship.jump_note == ShipSystems.dust_note() or shot_dust_stop:
+	if (ShipSystems.is_dust_note(ship.jump_note) and ship.cruise_state != 2) or shot_dust_stop:
+		if ClearWay.active:
+			return CLEAR_LONG.replace("dust", ClearWay.kind)
 		return "cruise stopped: dust ahead, grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
 	return ""
 

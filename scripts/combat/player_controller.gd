@@ -1248,6 +1248,10 @@ func _process(delta: float) -> void:
 			_hud.custom_minimum_size.x = 0.0
 		_hud.size = Vector2.ZERO
 	_fit_left_column()
+	# On Tab the ship plan stands in the globe's place and is wider: the info
+	# lines beside it start right of it (audit 23 Dec: "Power Core O|Heading").
+	if own_panel != null and own_panel.over_globe() > 0.0:
+		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size))
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
@@ -2065,8 +2069,8 @@ func _controls_text() -> String:
 		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
 		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
 		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
-		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
-		"Chase view: Alt frees the mouse, click a tile on the target panel to declare it",
+		"Gunner in the split view: point at an enemy tile, click fires there, right click makes it the TARGET PART for the crew",
+		"Chase view: Alt frees the mouse, click a part on the target panel: it is the TARGET PART",
 		"{man}  leave the seat: walk inside, {use} use / carry power, hold {fix} fix, {man} at another station mans it",
 		"V or middle mouse ping   Wheel zoom",
 	]))
@@ -2437,11 +2441,11 @@ const CREW_DEATHS := {
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
 	"room_hit": "your room was hit",
-	"radiation": "killed by radiation",
+	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
 	"pod_shield": "your boarding pod hit a shield",
-	"pod_missed": "your boarding pod missed the target",
+	"pod_missed": "your boarding pod missed and was lost",
 }
 
 
@@ -2486,6 +2490,11 @@ func _shooter_name(cause: String, me: Dictionary) -> String:
 
 static func incoming_shown(dead: bool, text: String) -> String:
 	return "" if dead else text
+
+
+## Left edge of the Tab info lines (three rows from top y): right of the ship plan.
+static func info_x(x: float, y: float, plan: Rect2) -> float:
+	return maxf(x, plan.end.x + 14.0) if plan.grow(4.0).intersects(Rect2(x, y - 16.0, 380.0, 66.0)) else x
 
 
 ## The notice's top, moved below `block` when it would touch it.
@@ -2762,13 +2771,14 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		lines.append("Right click: lock on   click: volley")
 	elif Clarity.split():
-		lines.append("Point at an enemy tile: click fires, right click declares it")
+		lines.append("Point at an enemy tile: click fires, right click makes it the TARGET PART")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
 	if Clarity.compact() and (_split_on() or Clarity.gun_pov):
 		# The ship bar names ship and seat and carries these keys as caps on
 		# its top line: no floating seat line (vision batch 3 B).
-		if Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open):
+		# Under the shipyard or trade panel the bar hides: no seat line either.
+		if Clarity.modal_rect.size.x > 0.0 or (Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open)):
 			return ""
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
 		return Keybinds.fmt("%s   %s   {man} leave seat   %sTab info   F1 help%s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   "),
@@ -2843,10 +2853,13 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(jn if row_on else "CRUISING   " + jn)
 			elif not row_on:
 				out.append("CRUISING")
+			# Held to a crawl (rock ring, burning disc, wind): why, and the way.
+			if ClearWay.crawl_line() != "":
+				out.append(ClearWay.crawl_line())
 		elif ship.cruise_state == 1:
 			if not Clarity.travel_row_on():
 				out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
-		elif ship.jump_note == ShipSystems.dust_note():
+		elif ShipSystems.is_dust_note(ship.jump_note):
 			# Dust stop: the travel row's SHIFT entry says it; here only while
 			# the row is hidden (locked on), in notice voice. Never "SPACE:".
 			if not Clarity.travel_row_on():
@@ -3405,6 +3418,10 @@ func _publish_hud_blocks() -> void:
 		out.append(Clarity.status_block)
 	else:
 		Clarity.status_block = Rect2()
+	# The OUTSIDE window on foot: room labels step off it (audit 23 Dec: it
+	# cut the top off "FIRE: hold R").
+	if _window and _window.is_visible_in_tree():
+		out.append(_window.get_global_rect().grow(4.0))
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.

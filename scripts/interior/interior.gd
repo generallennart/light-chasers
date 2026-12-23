@@ -3816,8 +3816,8 @@ func _update_doors() -> void:
 		var door: Node3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)
 		var was: int = _door_heard.get(k, state)
-		if was != state and heard and state != DOOR_BROKEN:
-			var snd := "hatch" if is_hatch(k) else ("door" if state == DOOR_OPEN else "door_close")
+		if was != state and heard:
+			var snd := "door_broken" if state == DOOR_BROKEN else "hatch" if is_hatch(k) else ("door" if state == DOOR_OPEN else "door_close")
 			Sfx.play(snd, door.global_position, 0.0, 0.05)
 		_door_heard[k] = state
 		DoorArt.set_state(door, state, get_process_delta_time(), ship.has_method("door_locked") and ship.door_locked(k))

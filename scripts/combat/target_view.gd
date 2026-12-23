@@ -24,6 +24,8 @@ func _ready() -> void:
 	style.border_color = Clarity.TARGET
 	style.set_border_width_all(2)
 	style.set_content_margin_all(6)
+	style.content_margin_left = 12   # the pilot's target window has the same edge
+	style.content_margin_right = 12
 	add_theme_stylebox_override("panel", style)
 	var box := VBoxContainer.new()
 	add_child(box)
@@ -91,10 +93,10 @@ func _process(delta: float) -> void:
 	var dist := 0.0
 	if mine:
 		dist = mine.global_position.distance_to(t.global_position)
-	_title.text = "TARGET: %s   %d m" % [t.display_name(), roundi(dist)]
+	_title.text = "TARGET  %s   %d m" % [t.display_name(), roundi(dist)]
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
-		tile = "   Declared tile: %s" % Clarity.part_name(t.types[mine.target_module]).to_upper()
+		tile = "   " + Clarity.target_part_words(t.types[mine.target_module])
 	# Numbers only on Tab (G: no winning bar; damage reads from the tiles).
 	if Clarity.informed and _grow > 0.5:   # the numbers need the full window's width
 		_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [

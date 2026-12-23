@@ -1209,6 +1209,9 @@ var hold_set := false
 ## inside reach a distance set by hand is held, backing off if need be.
 func hold_yields(dist: float) -> bool:
 	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
+## Cannot move itself: a station, or a ship with no working thruster.
+func is_stuck() -> bool:
+	return _hulk != null or bool(design.get("base", false)) or thrust_by_dir().values().all(func(v): return float(v) <= 0.0)
 ## What the helm is doing, for the crew's HUD: "" free, "lock" orbiting.
 var helm_mode := ""
 var helm_face := Vector3.ZERO
