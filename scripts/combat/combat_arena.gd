@@ -292,6 +292,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	var own_snd := OwnShipSound.new()
+	own_snd.name = "OwnShipSound"
+	own_snd.arena = self
+	add_child(own_snd)
 	if "--ear-check" in OS.get_cmdline_user_args():
 		var ec: Node = load("res://scripts/dev/ear_check.gd").new()
 		ec.arena = self

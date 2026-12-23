@@ -75,6 +75,8 @@ static var _rumble_ms := 0
 static var _alert_ms: Dictionary = {}
 ## Last time (ms) a combat sound or an alert played: SpaceSound ducks its beds under them.
 static var combat_ms := -100000
+## Last time (ms) a fight sound proper played (weapons, hits, blasts): OwnShipSound steps back.
+static var fight_ms := -100000
 static var alert_last_ms := -100000
 static var _streams: Dictionary = {}
 ## Volume categories for the Settings page: [id, label]. Each has a child bus
@@ -251,6 +253,8 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	_track(name, p)
 	if not name.begins_with("sp_"):
 		combat_ms = Time.get_ticks_msec()
+		if category(name) == "combat":
+			fight_ms = combat_ms
 	return p
 
 

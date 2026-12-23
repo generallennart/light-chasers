@@ -209,6 +209,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [640204](https://freesound.org/s/640204/) | 7of9Designs | Heavy Metal Thud on Ground | metal |
 | [675760](https://freesound.org/s/675760/) | craigsmith | S16-18 Tesla coil sparking and humming.wav | electric |
 | [536509](https://freesound.org/s/536509/) | PostProdDog | Running mobile generator then throttle down | generator (hot wreck reactor hum) |
+| [243763](https://freesound.org/s/243763/) | NickPeeters | gas vuur dakwerken gasbrander luchtballon.wav | roofing gas burner (your own drive, dark) |
+| [778358](https://freesound.org/s/778358/) | YannSauvin | Hot air balloon burner | gas burner (your own drive, bright) |
+| [74915](https://freesound.org/s/74915/) | mrmayo | ferry engine room2.wav | ship engine (the hum of your ship) |
 | [335891](https://freesound.org/s/335891/) | Yoyodaman234 | Bamboo Creaking in Wind | wood creak |
 | [397620](https://freesound.org/s/397620/) | laft2k | Wood Creaking.wav | wood creak |
 | [234550](https://freesound.org/s/234550/) | Electroviolence | Bonfire 2 | fire |

@@ -1749,6 +1749,52 @@ func _jump_clip(ship: Node, cam: Camera3D, gate: Vector3, out: Vector3) -> void:
 		await follow.call(27.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
 	print("JUMPCLIP done: other charge %.3f" % other.jump_charge)
 
+## Sound clip (dev, --cruise-clip --clip-flight): your own ship in quiet
+## flight: rest, push, coast, cruise, coast, a turn, a boost, a far shot, reactor lost.
+func _flight_clip(ship: Node, cam: Camera3D, fwd: Vector3) -> void:
+	var label := Label.new()
+	label.add_theme_font_size_override("font_size", 30)
+	label.position = Vector2(40, 30)
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	layer.add_child(label)
+	get_tree().root.add_child(layer)
+	var go := Vector3(0, 0, -1)
+	var steps := [["at rest", 5.0, Vector3.ZERO, fwd, false], ["pushing", 5.0, go, fwd, false], ["coasting", 4.0, Vector3.ZERO, fwd, false],
+		["cruise key held", 7.0, go, fwd, true], ["cruise let go, coasting", 7.0, Vector3.ZERO, fwd, false],
+		["turning", 3.0, Vector3.ZERO, -fwd, false], ["pushing, then a boost", 3.0, go, -fwd, false], ["the boost", 2.5, go, -fwd, false],
+		["at rest again", 5.0, Vector3.ZERO, -fwd, false], ["at rest, heard on foot", 4.0, Vector3.ZERO, -fwd, false], ["a laser shot 250 m away", 4.0, Vector3.ZERO, -fwd, false], ["reactor lost", 3.0, Vector3.ZERO, -fwd, false]]
+	for st in steps:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), st[0]])
+		label.text = String(st[0]).to_upper()
+		match st[0]:
+			"at rest again":
+				ship.velocity = Vector3.ZERO
+			"the boost":
+				Sfx.play("boost_burst", ship.global_position, 0.0, 0.0, ship)
+			"at rest, heard on foot":
+				arena.set_meta("snd_foot", true)
+			"a laser shot 250 m away":
+				arena.remove_meta("snd_foot")
+				Sfx.play("laser_fire_m", ship.global_position + Vector3(0, 0, 250))
+			"reactor lost":
+				for i in ship.types.size():
+					if Defs.family(ship.types[i]) == "reactor":
+						ship.hp[i] = 0.0
+		var t := 0.0
+		var pushed := 0.0
+		while t < float(st[1]):
+			ship.set_meta("test_helm", {"pilot": 1, "move": st[2], "heading": st[3], "cruise": st[4]})
+			var b: Basis = ship.global_basis
+			cam.global_position = ship.global_position + b.z * 45.0 + b.y * 14.0
+			cam.look_at(ship.global_position - b.z * 30.0, Vector3.UP)
+			cam.current = true
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			pushed = maxf(pushed, arena.get_node("OwnShipSound").push)
+		print("FLIGHT %s: state %d, %d m/s, hardest push %.2f, now %.2f" % [st[0], ship.cruise_state, roundi(ship.velocity.length()), pushed, arena.get_node("OwnShipSound").push])
+
+
 func run_cruise_test() -> void:
 	var clip := "--cruise-clip" in OS.get_cmdline_user_args() or "--jump-clip" in OS.get_cmdline_user_args()
 	if not clip:
@@ -1798,6 +1844,10 @@ func run_cruise_test() -> void:
 		get_tree().root.add_child(cam)
 		if "--jump-clip" in OS.get_cmdline_user_args():
 			await _jump_clip(ship, cam, gate, out)
+			get_tree().quit(0)
+			return
+		if "--clip-flight" in OS.get_cmdline_user_args():
+			await _flight_clip(ship, cam, fwd)
 			get_tree().quit(0)
 			return
 		var steps := [[2.0, false], [0.3, true], [2.5, false], [5.0, true], [5.0, false]]
