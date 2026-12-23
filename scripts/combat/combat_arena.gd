@@ -963,6 +963,31 @@ func drone_down(s: Node, seat: String, by := 0) -> void:
 	log_event("drone_killed", {"ship": s.display_name(), "seat": seat, "by": by})
 
 
+## Host: out of a fight a working station gives a ship one drone back at a time,
+## after every waiting person (respawn sheet, section 10). Also on a captured
+## ship and on one whose crew was wiped but which was not taken.
+func _step_drone_returns(s: Node, delta: float) -> void:
+	if s.drones_down.is_empty() and not s.has_meta("bots_gone"):
+		return
+	if not s.alive or Respawn.is_base(s) or Respawn.fighting(self, s) or Respawn.station(s).why != "" \
+			or crew.values().any(func(c): return int(c.get("rs", {}).get("to", 0)) == s.ship_id):
+		s.set_meta("drone_back_t", 0.0)
+		return
+	if s.has_meta("bots_gone"):
+		s.remove_meta("bots_gone")
+		s.drones_down = PackedStringArray(s.seats())
+	if not _bots_allowed(s.team, s):
+		return
+	var t: float = float(s.get_meta("drone_back_t", 0.0)) + delta
+	if t >= Respawn.queue_time(s):
+		t = 0.0
+		var d: PackedStringArray = s.drones_down.duplicate()
+		log_event("drone_back", {"ship": s.display_name(), "seat": d[0]})
+		d.remove_at(0)
+		s.drones_down = d
+	s.set_meta("drone_back_t", t)
+
+
 ## Click (pistol) at a drone in reach, as at enemy crew.
 @rpc("any_peer", "reliable")
 func shoot_drone(ship_id: int, seat: String) -> void:
@@ -2804,6 +2829,8 @@ func _physics_process(delta: float) -> void:
 	Eva.step(self, delta)
 	_step_captures(delta)
 	_step_drones(delta)
+	for id in ships:
+		_step_drone_returns(ships[id], delta)
 	_broadcast_evas(delta)
 	if economy:
 		economy.step(delta)
@@ -4552,12 +4579,53 @@ func _crew_test_capture(fails: Array) -> void:
 	Respawn.step(self, 0.1)
 	if crew[9101].rs.to == cid or _respawn_lines.has(cid) or Respawn.offers(self, 9101).any(func(o): return o.id == cid):
 		fails.append("capture: the old crew still waits for a ship that was taken")
-	_crew_test_hand_los(cs, fails)
 	crew.erase(9101)
+	_crew_test_drone_returns(cs, fails)
+	_crew_test_hand_los(cs, fails)
 	crew[1].ship = 0
 	crew[1].seat = ""
 	ships.erase(cid)
 	cs.queue_free()
+
+
+## Drones come back out of a fight only, one per station time, after people.
+func _crew_test_drone_returns(s: Node, fails: Array) -> void:
+	var keep: Dictionary = crew
+	crew = {}
+	var need: float = Respawn.queue_time(s) + 1.0
+	s.drones_down = PackedStringArray(s.seats())
+	var n: int = s.drones_down.size()
+	s.set_meta("last_fire", Defs.game_time())
+	_step_drone_returns(s, need)
+	if s.drones_down.size() != n:
+		fails.append("drones: one came back in a fight")
+	s.set_meta("last_fire", -100.0)
+	s.set_meta("foe_hit_t", -100.0)
+	if Respawn.fighting(self, s):
+		fails.append("drones: the test ship is still in a fight")
+	crew = {9102: {"team": s.team, "ship": 0, "seat": "", "walk": 0, "dead": 5.0, "rs": {"to": s.ship_id}}}
+	_step_drone_returns(s, need)
+	if s.drones_down.size() != n:
+		fails.append("drones: one came back before a waiting person")
+	crew = {}
+	_step_drone_returns(s, need)
+	if _bots_allowed(s.team, s) and s.drones_down.size() != n - 1:
+		fails.append("drones: none came back out of a fight (%d of %d down)" % [s.drones_down.size(), n])
+	var med: int = -1
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Respawn.STATIONS:
+			med = i
+	if med >= 0:
+		if controller != null and controller.sabotage_why(s, med) != "no respawn aboard":
+			fails.append("sabotage: the last medbay does not say what breaking it does")
+		var was: float = s.hp[med]
+		s.hp[med] = 0.0
+		var left: int = s.drones_down.size()
+		_step_drone_returns(s, need)
+		if s.drones_down.size() != left:
+			fails.append("drones: one came back through a broken medbay")
+		s.hp[med] = was
+	crew = keep
 
 
 ## Hand shots (pistol, drones) stop at walls, closed doors and decks (vision r4).
