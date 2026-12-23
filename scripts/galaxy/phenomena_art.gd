@@ -224,6 +224,12 @@ static func centre(s: Dictionary) -> Node3D:
 		sp.extra_cull_margin = big
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(sp)
+	var gz := GalaxyGen.giant_zone(s)
+	if gz > 0.0 and st.kind == "star":
+		# Giants (vision 20 Dec): the zone edge in the world, graded like the
+		# damage (heat: mild at the edge, deadly at the surface).
+		var rad := GalaxyGen.GIANT_RAD.has(str(s.type))
+		root.add_child(ZoneEdge.make(gz, float(st.kill), float(st.r), 1 if rad else 0, disc_seed(s)))
 	if st.kind == "star":
 		# Under the star (the heat band's label sits above): what it does.
 		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
@@ -615,6 +621,13 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 			m.set_shader_parameter("brightness", 1.0)
 			m.set_shader_parameter("tint", Vector3(col.r, col.g * 0.78, col.b * 0.6))
 	m.set_shader_parameter("flares", 0.7 if cool else 0.45)
+	if ty == "blue_giant":
+		# Vision: a blue giant is blue-white at every distance (up close too),
+		# never the red giant's orange fire with a violet halo.
+		m.set_shader_parameter("hot", 1.0)
+		# Not a white wall: held under the red giant's disc lightness so the
+		# blue reads and team hulls with dark edges hold on it.
+		m.set_shader_parameter("brightness", 0.82)
 	body.material_override = m
 	body.scale = Vector3.ONE * r
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -649,7 +662,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
 		# disc (QA r6).
-		var hb := glow(r, float(st.heat) * 1.15, col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
+		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
 		n.add_child(hb)
@@ -1178,6 +1191,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("rim_lit", float(opts.get("rim", 0.0)))
 	m.set_shader_parameter("shell", 1.0 if f.get("shell", false) and str(f.kind) == "nebula_emission" else 0.0)
 	m.set_shader_parameter("wind", float(opts.get("wind", 0.0)))
+	m.set_shader_parameter("shed", float(opts.get("shed", 0.0)))
 	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
 	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
@@ -1245,6 +1259,14 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			wf.wind = true
 			n.add_child(wf)
 			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
+		"dust" when f.get("shed", false):
+			# Red giant shed shell (vision 20 Dec): the giant's cast-off outer
+			# layers. Sooty rust (not Wolf-Rayet amber, not plain brown dust),
+			# nested thin layers round the star, lit warm on the star side.
+			# Same physics as dust (grit), same label.
+			n.add_child(cloud(f, Color(0.5, 0.25, 0.17), 0.32, {"seed": seed, "noise_scale": 4.0, "speed": 0.006, "dull": 1.0, "shed": 1.0}))
+			n.add_child(NebulaFog.make_cap(f, Color(0.36, 0.2, 0.15), 0.62))
+			n.add_child(label(REGION_NAME["dust"] + " · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
 		"dust":
 			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
 			n.add_child(cloud(f, Color(0.38, 0.32, 0.26), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01, "dull": 1.0}))
