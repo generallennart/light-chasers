@@ -162,6 +162,9 @@ const MODULES := {
 	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 3)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 4)},
+	# The Outpost's roof guns (vision 23 Dec): big barrels that turn too slowly
+	# for anything under frigate size. Base only, not in the builder.
+	"laser_heavy": {"hp": 120.0, "color": Color("c62828"), "weapon": "laser_heavy", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 4), "model": "laser_l", "hidden": true, "base_only": true},
 	"cannon":  {"size": Vector3i(2, 1, 2), "hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
 	"cannon_lite": {"size": Vector3i(1, 1, 2), "hp": 50.0, "color": Color("a0a0a0"), "weapon": "cannon_lite", "family": "cannon", "cp": 3},
 	"cannon_m": {"hp": 170.0, "color": Color("cfcfcf"), "weapon": "cannon_m", "family": "cannon", "cp": 6, "size": Vector3i(3, 1, 3)},
@@ -296,7 +299,7 @@ const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
 	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
 		"charge": 7.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
+		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.008, "look": "bolt", "color": Color("ff5252")},
 	"laser_rapid": {"type": Dmg.LASER, "damage": 10.0, "burst": 10, "burst_gap": 0.05, "speed": 480.0,
 		"charge": 4.0, "range": 480.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 95.0, "pierce": 0, "spread": 0.04, "look": "bolt", "size": [0.12, 3.0], "color": Color("ff5252")},
@@ -307,6 +310,11 @@ const WEAPONS := {
 	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
+	# Roof gun of a base: "tracks" = the only ship classes it can follow.
+	"laser_heavy": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
+		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
 	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,
 		"charge": 5.0, "range": 760.0, "fuel": 3.0, "dmg_vs_shield": 0.5, "splash": 0.0,
@@ -355,17 +363,17 @@ const WEAPONS := {
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
-		"charge": 7.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 10.0, "splash": 0.0,
-		"effect": "ion", "size": [0.32, 0.9]},
+		"charge": 6.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 10.0, "splash": 0.0,
+		"effect": "ion", "look": "ion", "size": [0.32, 0.9]},
 	# EMP torpedo: slow, point defence can shoot it. On a shield it reaches the
 	# generator and switches it off; on hull it switches off everything near.
 	# No hull damage (G). The stunner variant also stuns crew at stations.
 	"emp":    {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 16.0, "range": 700.0, "fuel": 2.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 16.0, "effect": "emp", "size": [0.5, 1.0]},
+		"hp": 16.0, "effect": "emp", "look": "emp", "size": [0.5, 1.0]},
 	"stunner": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
 		"charge": 18.0, "range": 700.0, "fuel": 2.0, "dmg_vs_shield": 0.0, "splash": 0.0,
-		"hp": 16.0, "effect": "emp", "stun": true, "size": [0.5, 1.0]},
+		"hp": 16.0, "effect": "emp", "stun": true, "look": "stun_emp", "size": [0.5, 1.0]},
 	# Halberd beam (FTL): instant, sweeps a line of rooms. Gets through one
 	# shield layer at half damage; two or more layers stop it (one is stripped).
 	"halberd": {"type": Dmg.LASER, "kind": "beam", "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
@@ -385,10 +393,10 @@ const WEAPONS := {
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
 	"firebomb": {"type": Dmg.ROCKET, "damage": 15.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
 		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
-		"hp": 12.0, "effect": "fire", "ammo": "charge", "size": [0.55, 1.1]},
-	"breachbomb": {"type": Dmg.ROCKET, "damage": 40.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
-		"hp": 12.0, "effect": "breach", "ammo": "charge", "size": [0.55, 1.1]},
+		"hp": 12.0, "effect": "fire", "ammo": "charge", "look": "firebomb", "size": [0.55, 1.1]},
+	"breachbomb": {"type": Dmg.ROCKET, "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
+		"charge": 12.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
 	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
@@ -462,7 +470,7 @@ const DRONE_REPAIR := 8.0        # repair drone: part HP per second
 const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a crew's speed
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
-const DETONATE_HOLD := 1.0       # pilot holds K this long to detonate
+const DETONATE_HOLD := 2.0       # pilot holds K this long to detonate; a boarder must have a chance (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
@@ -533,6 +541,9 @@ const HELM_AIM_ASSIST := 0.14
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.
 const HELM_SPREAD_PER_MODULE := 0.0006
+## Cells a pilot can aim for without scatter: a small ship's first volley at a
+## still target hits (23 Dec: it missed one time in five).
+const HELM_SPREAD_FREE := 15.0
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).

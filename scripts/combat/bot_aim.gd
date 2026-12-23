@@ -1,0 +1,148 @@
+class_name BotAim
+## What a bot gunner aims at with a weapon that does more than damage (vision
+## 23 Dec, specs/weapons-wave1-weapons-plan.md): by purpose, not at random.
+##   ion, EMP     the shield generator while its shield stands, then the guns,
+##                then the engines; engines first on a runner. Never a part
+##                that is off already.
+##   stun EMP     the helm, and only for a boarding (about to start or under
+##                way). A ship that cannot board uses it like an EMP.
+##   fire bomb    reactor, then ammo stores (rooms that burn worst)
+##   breach bomb  helm, then the gun rooms (crew there lose their air)
+## A part a human called (TARGET PART) always wins.
+
+const GUNS := ["laser", "cannon", "rocket", "ion", "emp", "stunner", "firebomb", "breachbomb"]
+const HELM := ["helm", "bridge", "command"]
+const ENGINES := ["thruster", "jump"]
+const STORES := ["shell", "rocket", "charge"]
+## A choice stands this long unless its part goes off or breaks: a slow shot
+## needs the same aim from trigger to hit.
+const KEEP := 2.5
+## Worth of one hit in "damage", for fight-or-flee sums only.
+const WORTH := {"ion": 60.0, "emp": 220.0, "fire": 110.0, "breach": 90.0}
+## A ship whose guns break nothing stays while a friend with real guns is this near.
+const FRIEND_RANGE := 1500.0
+
+
+static func effect(weapon: String) -> String:
+	return str(Defs.WEAPONS.get(weapon, {}).get("effect", ""))
+
+
+## The seat's working gun with an effect, else the one given.
+static func effect_gun(ship: Node, seat: String, other: String) -> String:
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and ship.hp[i] > 0.0:
+			var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
+			if effect(w) in WORTH:
+				return w
+	return other
+
+
+## The part this seat should aim at, or -1 = no opinion.
+static func part_for(ship: Node, seat: String, weapon: String, target: Node, arena: Node) -> int:
+	var e := effect(weapon)
+	if not e in WORTH:
+		return -1
+	var now := Defs.game_time()
+	var key := "bot_aim_" + seat
+	var had: Array = ship.get_meta(key, [])   # [target id, part, until]
+	if had.size() == 3 and had[0] == target.ship_id and now < float(had[2]) and _good(target, had[1], e):
+		return had[1]
+	var m := _choose(ship, weapon, e, target, arena)
+	ship.set_meta(key, [target.ship_id, m, now + KEEP])
+	return m
+
+
+static func _good(t: Node, m: int, e: String) -> bool:
+	return m >= 0 and m < t.types.size() and t.hp[m] > 0.0 and not (e in ["ion", "emp"] and m < t.ion_t.size() and t.ion_t[m] > 1.0)
+
+
+static func _choose(ship: Node, weapon: String, e: String, t: Node, arena: Node) -> int:
+	var order: Array = []
+	match e:
+		"ion", "emp":
+			if Defs.WEAPONS[weapon].get("stun", false) and can_board(ship):
+				order = [HELM]
+			elif BotBrain.is_fleeing(t, arena):
+				order = [ENGINES, ["shield"], GUNS]
+			elif t.shield_hp > 1.0:
+				order = [["shield"], GUNS, ENGINES]
+			else:
+				order = [GUNS, ENGINES, ["shield"]]
+		"fire":
+			order = [["reactor"], STORES, GUNS]
+		"breach":
+			order = [HELM, GUNS]
+	for fams in order:
+		var m := _nearest(ship, t, fams, e)
+		if m >= 0:
+			return m
+	return -1
+
+
+## The nearest part of these kinds to the shooter: the least hull in the way.
+static func _nearest(ship: Node, t: Node, fams: Array, e: String) -> int:
+	var best := -1
+	var bd := INF
+	for i in t.types.size():
+		var hit: bool = Defs.family(t.types[i]) in fams
+		if fams == STORES:
+			hit = t.types[i] == "cargo" or Supply.ammo_kind(t.types[i]) != ""
+		if not hit or not _good(t, i, e):
+			continue
+		var d: float = (t.global_transform * t.cell_pos(i)).distance_to(ship.global_position)
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## Parts a ship boards with.
+static func can_board(ship: Node) -> bool:
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and (Defs.family(ship.types[i]) in ["pod", "teleporter"] or ship.types[i] in ["teleporter_l", "dock_spike"]):
+			return true
+	return false
+
+
+## Our crew are aboard that ship, or stand ready to go (a loaded pod, or a
+## human off their seat on a ship that can board).
+static func boarding(ship: Node, target: Node, arena: Node) -> bool:
+	if ship.pod_loaded:
+		return true
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.team != ship.team or float(c.get("dead", 0.0)) > 0.0:
+			continue
+		if c.walk == target.ship_id or (c.walk == ship.ship_id and can_board(ship)):
+			return true
+	return false
+
+
+## Keep the shot for later? Only the stun EMP of a ship that boards.
+static func holds(ship: Node, weapon: String, target: Node, arena: Node) -> bool:
+	return Defs.WEAPONS.get(weapon, {}).get("stun", false) and can_board(ship) and not boarding(ship, target, arena)
+
+
+## True when every working gun aboard only switches things off.
+static func breaks_nothing(ship: Node) -> bool:
+	var any := false
+	for i in ship.types.size():
+		var md: Dictionary = Defs.MODULES[ship.types[i]]
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
+			continue
+		if effect(md.weapon) in ["ion", "emp"]:
+			any = true
+		elif float(Defs.WEAPONS[md.weapon].damage) > 0.0:
+			return false
+	return any
+
+
+## A friend close by whose guns do break things.
+static func has_friend(ship: Node, arena: Node) -> bool:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s != ship and s.team == ship.team and s.alive and not s.stowed and arena.same_system(s, ship) \
+				and s.global_position.distance_to(ship.global_position) < FRIEND_RANGE \
+				and not breaks_nothing(s) and BotBrain.firepower(s) > 0.0:
+			return true
+	return false

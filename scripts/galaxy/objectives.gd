@@ -18,6 +18,7 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 	if rules.winner != -2 or rules.out.has(team):
 		return out
 	var tn := func(t: int) -> String: return Clarity.TEAM_NAMES[t % 4]
+	var known: Dictionary = rules.cores_for(team)   # an enemy's own-carried Core is hidden
 	# Marks (vision 19 Dec): a goal mark takes the colour of the thing it sits
 	# on (your Outpost and a teammate's ship in your team colour, a thief or
 	# an enemy vault in theirs, a loose Core in its own), and its words name
@@ -25,13 +26,18 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 	# alone: gold is a team colour in 3 and 4 team games.
 	var ours := Clarity.glow(team)
 	# 1) Our Core.
-	var mine: Dictionary = rules.cores.get(team, {})
+	var mine: Dictionary = known.get(team, {})
 	match str(mine.get("state", "home")):
 		"dropped":
 			out.append(_g("core", "RETAKE YOUR CORE: it is loose in %s" % _sys(galaxy, mine), mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE"))
 		"carried":
 			var cs = arena.ships.get(mine.carrier)
-			if cs and cs == me:
+			if cs and mine.get("from", 0) != 0:
+				# Taken out of the vault to hide it: nothing to fetch or bring
+				# home. The Core line says where it is; teammates see the ship.
+				if cs != me and cs.ship_id != arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("own", 0):
+					out.append(_g("core", "GUARD YOUR CORE: aboard %s" % cs.display_name(), cs.global_position, ours, galaxy.ship_system(cs), "YOUR CORE"))
+			elif cs and cs == me:
 				# You are the one carrying it (the line used to say "ESCORT ...
 				# (carried by <your own ship>)" with the mark on yourself). The
 				# words say what YOU do, the mark is where it goes.
@@ -46,8 +52,8 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 		"on_foot":
 			out.append(_g("core", "A BOARDER HAS YOUR CORE: stop them inside your base", mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE"))
 	# 2) Enemy Cores.
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
+	for t in known:
+		var c: Dictionary = known[t]
 		if int(t) == team:
 			continue
 		var theirs: String = "%s CORE" % tn.call(int(t))

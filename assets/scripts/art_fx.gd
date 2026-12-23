@@ -89,7 +89,7 @@ static func fireball(parent: Node, pos: Vector3, radius: float, life: float, hea
 
 
 ## A short, warm light pulse (lights up nearby hulls; big blasts only).
-static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: float, life: float, delay := 0.0) -> void:
+static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: float, life: float, delay := 0.0, rise := 0.05) -> void:
 	if _live_lights >= MAX_LIGHTS:
 		return
 	_live_lights += 1
@@ -104,7 +104,7 @@ static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: floa
 	var tw := parent.create_tween()
 	if delay > 0.0:
 		tw.tween_interval(delay)
-	tw.tween_property(l, "light_energy", energy, 0.05)
+	tw.tween_property(l, "light_energy", energy, rise)
 	tw.tween_property(l, "light_energy", 0.0, life).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(l.queue_free)
 
@@ -369,7 +369,8 @@ static func char_material(team := -1) -> StandardMaterial3D:
 
 ## A blast of the given radius (metres). Small ones are a pop of fire and
 ## sparks; big ones add smoke, chunks, a light pulse and a shockwave.
-static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO) -> void:
+## `swell`: seconds in which the fire grows to its size (0 = it is there at once).
+static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO, swell := 0.0) -> void:
 	if _headless() or parent == null:
 		return
 	radius *= U
@@ -378,12 +379,12 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 	var life := clampf(0.9 + sqrt(radius) * 0.35, 1.0, 4.0)
 	# Fire: a few rendered fireballs (volumetric flipbooks), one big at the
 	# heart and smaller ones thrown out, each turned differently.
-	flip(parent, pos, radius * 1.15, life, delay, 2.2)
+	flip(parent, pos, radius * 1.15, life, delay, 2.2, Vector3.ZERO, swell)
 	var n := int(clampf((1.0 + radius / 3.0) * q, 1, 9))
 	for k in n:
 		var dir := _jitter(1.0).normalized()
 		flip(parent, pos + dir * radius * randf_range(0.25, 0.6), radius * randf_range(0.55, 0.85),
-			life * randf_range(0.7, 1.0), delay + randf() * 0.15 * life, 1.8, dir * radius * 0.6 + drift)
+			life * randf_range(0.7, 1.0), delay + randf() * 0.15 * life, 1.8, dir * radius * 0.6 + drift, swell)
 	if heavy:
 		sparks_delayed(parent, pos, int(clampf(radius * 6.0 * q, 8, 90)), radius * 9.0 + 10.0, life * 0.6, delay)
 		if radius > 1.5:
@@ -396,12 +397,14 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 			field.add(pos + dir * radius * 0.4, radius * randf_range(1.2, 1.9), randf_range(7.0, 12.0) * (0.6 + 0.4 * q),
 				dir * randf_range(1.0, 3.0) + drift * 0.3, randf_range(0.55, 0.8), randf_range(0.2, 0.6), delay + life * randf_range(0.25, 0.5))
 	if radius > 3.0:
-		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay)
+		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay, maxf(0.05, swell * 0.4))
 
 
 ## One rendered fireball: a camera-facing flipbook that plays once over
 ## `life` seconds; radius in metres. brightness = fire HDR (<= ~3, clarity).
-static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, brightness := 2.0, vel := Vector3.ZERO) -> void:
+static var _flip_order := 0
+
+static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, brightness := 2.0, vel := Vector3.ZERO, swell := 0.0) -> void:
 	if _live_fireballs >= MAX_FIREBALLS * 2:
 		return
 	_live_fireballs += 1
@@ -428,8 +431,14 @@ static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay :
 		tw.tween_interval(delay)
 		tw.tween_callback(func(): m.visible = true)
 	tw.tween_method(func(a: float): mat.set_shader_parameter("frame", a), 0.0, 1.0, life)
+	if swell > 0.0:
+		# One fixed order: two balls that drift past each other must not swap in one frame.
+		_flip_order = (_flip_order + 1) % 12
+		m.sorting_offset = float(_flip_order) * radius * 2.0
+		# And it thins out at the end instead of being cut off.
+		tw.parallel().tween_method(func(o: float): mat.set_shader_parameter("opacity", o), 1.0, 0.0, life * 0.35).set_delay(life * 0.65)
 	tw.parallel().tween_property(m, "position", pos + vel * life * 0.5, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	tw.parallel().tween_property(m, "scale", Vector3.ONE * radius * 1.25, life)
+	tw.parallel().tween_method(func(a: float): m.scale = Vector3.ONE * radius * lerpf(1.0, 1.25, a) * (1.0 if swell <= 0.0 else lerpf(0.35, 1.0, minf(a * life / swell, 1.0))), 0.0, 1.0, life)
 	tw.tween_callback(m.queue_free)
 
 
@@ -460,9 +469,151 @@ static func _jitter(r: float) -> Vector3:
 ## then its heart goes up in a blast with two shockwaves, a flash that lights
 ## the whole field, and its real parts tumble away as burning wreckage.
 ## Works from a snapshot, so it keeps playing after the ship node is freed.
-## Returns how long the show lasts (seconds).
+## Returns how long the show lasts (seconds). `own`: it is the player's ship.
 ## When the last ship_death's final blast goes off (seconds after the call).
 static var last_chain_time := 0.0
+
+## A ship a strange warhead reached: no fire, no pieces. Cracks race over the
+## hull from the hit (`at`, in the ship's space); behind them it is dark crystal,
+## and part after part goes out, drawn towards the hit. All gone after `secs`,
+## then nothing moves in the silence. Sound: Sfx.strange_take.
+static func strange_death(parent: Node, ship: Node3D, at: Vector3, secs: float) -> void:
+	if _headless() or parent == null or ship == null:
+		return
+	var cell: float = cell_of(ship)
+	var snap := Node3D.new()
+	parent.add_child(snap)
+	snap.global_transform = ship.global_transform
+	var vel: Vector3 = ship.get("velocity") if ship.get("velocity") != null else Vector3.ZERO
+	var ice := ShaderMaterial.new()
+	ice.shader = preload("res://assets/shaders/strange_take.gdshader")
+	ice.set_shader_parameter("hit", at)
+	var far := 0.1
+	for i in ship.types.size():
+		far = maxf(far, ship.cell_pos(i).distance_to(at) + cell)
+	const LINGER := 0.24   # s a part stands as crystal before it goes out
+	var run := secs - LINGER
+	for i in ship.types.size():
+		if ship.ghost[i]:
+			continue
+		var p: Vector3 = ship.cell_pos(i)
+		var real: Node3D = ship._meshes[i]
+		var m := real.duplicate(0) as Node3D   # as it stands, with its damage and paint
+		m.visible = true
+		var holder := Node3D.new()             # shrinks round the part's middle
+		holder.position = p
+		snap.add_child(holder)
+		holder.add_child(m)
+		m.transform = Transform3D(real.transform.basis, real.transform.origin - p)
+		for g: Node in [m] + m.find_children("*", "GeometryInstance3D", true, false):
+			if g is GeometryInstance3D:
+				g.material_overlay = ice
+				g.visibility_range_end = 0.0   # whole at any distance: no far plating stands in for it
+		var goes: float = run * _strange_when(clampf(p.distance_to(at) / far, 0.0, 1.0)) + LINGER * 0.5
+		var tw := holder.create_tween()
+		tw.tween_interval(goes)
+		tw.tween_property(holder, "scale", Vector3.ONE * 0.001, LINGER * 0.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.parallel().tween_property(holder, "position", p.lerp(at, 0.12), LINGER * 0.5).set_ease(Tween.EASE_IN)
+		tw.tween_callback(holder.queue_free)
+	var cracks := snap.create_tween()
+	cracks.tween_method(func(t: float) -> void:
+		ice.set_shader_parameter("to_ship", snap.global_transform.affine_inverse())
+		ice.set_shader_parameter("front", (far + 2.0) * _strange_reach(t / run)), 0.0, secs, secs)
+	hide_hull(ship)
+	var drift := snap.create_tween()
+	drift.tween_property(snap, "global_position", snap.global_position + vel * (secs + 0.1), secs + 0.1)
+	drift.tween_callback(snap.queue_free)
+
+
+## How far the cracks are after share t of their time (they race, faster and
+## faster), and the other way round: when they reach share u of the way.
+static func _strange_reach(t: float) -> float:
+	return pow(clampf(t, 0.0, 1.0), 1.5)
+
+static func _strange_when(u: float) -> float:
+	return pow(u, 1.0 / 1.5)
+
+
+## The violet of strange matter, for the zone, its label and its ring on the globe.
+const STRANGE_TINT := Color(0.68, 0.50, 1.0)
+
+
+## What stays where the ship was: crystal dust in a thin haze, and round it a net
+## of cracks exactly where the rule starts to hurt you (`r`), for as long as it
+## does (`life`). It comes only after the silence (`wait`).
+static func strange_haze(parent: Node, at: Vector3, r: float, life: float, wait: float) -> void:
+	if _headless() or parent == null:
+		return
+	var root := Node3D.new()
+	root.name = "StrangeHaze"
+	parent.add_child(root)
+	root.global_position = at
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	ball.mesh = sm
+	ball.scale = Vector3.ONE * r
+	var haze := ShaderMaterial.new()
+	haze.shader = preload("res://assets/shaders/strange_haze.gdshader")
+	ball.material_override = haze
+	var edge := MeshInstance3D.new()
+	var shell := SphereMesh.new()
+	shell.radius = 1.0
+	shell.height = 2.0
+	shell.radial_segments = 96
+	shell.rings = 48
+	edge.mesh = shell
+	edge.scale = Vector3.ONE * r
+	var rim := ShaderMaterial.new()
+	rim.shader = preload("res://assets/shaders/strange_edge.gdshader")
+	edge.material_override = rim
+	var dust := MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _shards()[0]
+	mm.instance_count = 500
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(at)
+	for i in mm.instance_count:
+		var d := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized() * r * pow(rng.randf(), 0.42)
+		mm.set_instance_transform(i, Transform3D(Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU), d))
+		mm.set_instance_custom_data(i, Color(rng.randf(), 0, 0))
+	dust.multimesh = mm
+	var fleck := ShaderMaterial.new()
+	fleck.shader = preload("res://assets/shaders/strange_fleck.gdshader")
+	dust.material_override = fleck
+	for n: GeometryInstance3D in [ball, dust, edge]:
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(n)
+	var show := func(a: float) -> void:
+		haze.set_shader_parameter("amount", a * 0.17)
+		fleck.set_shader_parameter("amount", a)
+		rim.set_shader_parameter("amount", a)
+	for m: ShaderMaterial in [haze, fleck, rim]:
+		m.set_shader_parameter("tint", STRANGE_TINT)
+	show.call(0.0)
+	var tw := root.create_tween()
+	tw.tween_interval(wait)
+	tw.tween_method(show, 0.0, 1.0, 2.5)
+	tw.tween_interval(maxf(life - wait - 2.5 - 6.0, 0.1))
+	root.set_meta("tween", tw)   # StrangeZone.set_age moves it on after a stall
+	tw.tween_method(show, 1.0, 0.0, 6.0)
+	tw.tween_callback(root.queue_free)
+
+
+## The real hull goes when its burning or freezing copy takes over, the plain
+## far plating too (or an unharmed ship stands in its own fire at range).
+static func hide_hull(ship: Node3D) -> void:
+	var meshes_node = ship.get("_meshes")
+	if meshes_node is Array:
+		for node in meshes_node:
+			if is_instance_valid(node):
+				node.visible = false
+	if ship.get("_far_hull"):   # the plain far plating too, or an unharmed ship stands in its own fire
+		ship._far_hull.visible = false
+
 
 ## How long a ship of n parts cooks off before the final blast.
 static func chain_time(n: int) -> float:
@@ -471,7 +622,7 @@ static func chain_time(n: int) -> float:
 
 ## `flying`: at most so many of its parts tumble away; fewer when the ship
 ## itself falls into two pieces (Scrap).
-static func ship_death(parent: Node, ship: Node3D, sound := true, flying := 40) -> float:
+static func ship_death(parent: Node, ship: Node3D, sound := true, own := false, flying := 40) -> float:
 	if _headless() or parent == null or ship == null:
 		return 0.0
 	var cell: float = cell_of(ship)
@@ -514,11 +665,7 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, flying := 40) 
 			mm.material_override = char_material()
 			mm.position = Vector3.ZERO
 			m.add_child(mm)
-	var meshes_node = ship.get("_meshes")
-	if meshes_node is Array:
-		for node in meshes_node:
-			if is_instance_valid(node):
-				node.visible = false
+	hide_hull(ship)
 	# Chain reaction: parts cook off one after another.
 	var chain := chain_time(n)
 	var pops := int(clampf(n * 0.3, 1, 24))
@@ -549,16 +696,18 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, flying := 40) 
 	if sound:
 		Sfx.ship_death(pop_sounds, heart, chain, stakes)
 	last_chain_time = chain
-	explosion(parent, heart, big, chain)
-	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes, chain + 0.02, 3.0)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
+	# Next to you the fire of a big ship swells over some frames instead of being there at once.
+	var swell := 0.0 if own else clampf(big * 0.055, 0.1, 1.1)
+	explosion(parent, heart, big, chain, Vector3.ZERO, swell)
+	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes + swell, chain + 0.02, 3.0, Vector3.ZERO, swell)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
 	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
 	if stakes > 0.6:
-		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain)
+		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain, maxf(0.05, swell * 0.4))
 	# The breakup is a huge deal (G): an energy wave tears out through the
 	# ship's plane, bigger and longer for bigger ships.
-	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain)
+	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain, 1.0, not own)
 	if stakes > 1.2:
-		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain + 0.12, 0.6)
+		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain + 0.12, 0.6, not own)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
 	parent.get_tree().create_timer(chain).timeout.connect(func():
 		if not is_instance_valid(snap):
@@ -571,7 +720,7 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, flying := 40) 
 		hot.vertex_color_use_as_albedo = false
 		hot.albedo_color = Color(0.07, 0.065, 0.06)
 		hot.emission = Color(1.0, 0.35, 0.08)
-		hot.emission_energy_multiplier = 0.22
+		hot.emission_energy_multiplier = 0.22 if own else 0.14
 		parent.create_tween().tween_property(hot, "emission_energy_multiplier", 0.03, 1.6).set_ease(Tween.EASE_OUT)
 		var cam := parent.get_viewport().get_camera_3d() if parent.is_inside_tree() else null
 		for j in parts.size():
@@ -705,7 +854,7 @@ static var _wave_quad: QuadMesh
 
 ## A torn energy shockwave in the plane facing `normal` (ship breakups,
 ## reactor blasts). radius in metres.
-static func energy_wave(parent: Node, pos: Vector3, normal: Vector3, radius: float, life: float, delay := 0.0, strength := 1.0) -> void:
+static func energy_wave(parent: Node, pos: Vector3, normal: Vector3, radius: float, life: float, delay := 0.0, strength := 1.0, calm := true) -> void:
 	if _headless() or parent == null:
 		return
 	if _wave_quad == null:
@@ -718,6 +867,7 @@ static func energy_wave(parent: Node, pos: Vector3, normal: Vector3, radius: flo
 	mat.shader = ENERGY_WAVE
 	mat.set_shader_parameter("seed", randf() * 100.0)
 	mat.set_shader_parameter("strength", strength)
+	mat.set_shader_parameter("calm", 1.0 if calm else 0.0)
 	mat.render_priority = 2
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -743,10 +893,14 @@ static func weapon_class(type: String) -> Array:
 	elif type.ends_with("_l"):
 		size = 1.7
 	var fam := "laser"
-	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type:
+	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type or type in ["hook", "meteor"]:
 		fam = "cannon"
-	elif "missile" in type or "rocket" in type or "torpedo" in type or type in ["emp", "stunner"]:
+	elif "missile" in type or "rocket" in type or "torpedo" in type or type == "strange_warhead":
 		fam = "missile"
+	elif type in ["ion", "emp", "stunner"]:
+		fam = "switch"
+	elif type in ["firebomb", "breachbomb"]:
+		fam = type
 	return [fam, size]
 
 
@@ -757,10 +911,20 @@ static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3,
 	var wc := weapon_class(type)
 	var fam: String = wc[0]
 	var size: float = wc[1] * U
-	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9}[fam])
+	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9, "switch": 0.5, "firebomb": 0.7, "breachbomb": 0.7}[fam])
+	if fam == "firebomb" and proj:
+		_fuse_smoke(proj, big)
 	if fam == "missile" and proj:
 		var ign := float(Defs.WEAPONS.get(type, {}).get("ignite", 0.0))
 		rocket_exhaust(proj, big * size, ign)
+
+
+## The fire bomb's thin smoke, left hanging behind it.
+static func _fuse_smoke(node: Node3D, scale: float) -> void:
+	if _headless() or not Clarity.damage_fx:
+		return
+	_exhaust_parts(node, 0.55 * scale, true)
+	node.get_child(node.get_child_count() - 2).queue_free()   # smoke only: no engine flame
 
 
 ## Muzzle flash at a gun: brief, warm, pointing along the shot.
@@ -1042,6 +1206,27 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			if fx:
 				sparks(parent, pos, 26, 38.0 * k, 0.5, n, 120.0, 1.4)
 				fireball(parent, pos + n * 2.0, minf(2.6 * k, 5.0), 1.8, 0.1, 0.3, n * 3.0, 0.4)
+		"firebomb":
+			# Bursts low and wide; burning drops fly along the plates and cling.
+			var side := n.cross(Vector3.FORWARD if absf(n.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+			impact_flash(parent, pos + n * 0.5, Color(1.0, 0.6, 0.2), 2.6 * big, 0.3, 0.0)
+			for q in 5:
+				var way := side.rotated(n, TAU * q / 5.0 + randf() * 0.6)
+				flip(parent, pos + way * 1.5 * big + n * 0.4, randf_range(1.5, 2.1) * big, randf_range(0.7, 1.0), q * 0.03, 1.9, way * 3.0)
+				if fx:
+					fireball(parent, pos + way * randf_range(1.6, 3.2) * big + n * 0.25, 0.35 * big, randf_range(1.6, 2.4), 1.2, 0.12)
+			if fx:
+				sparks(parent, pos, 22, 16.0, 0.9, n, 88.0, 1.6)
+		"breachbomb":
+			# A hard white crack, plating thrown straight out. No fire at all.
+			impact_flash(parent, pos + n * 0.6, Color(0.92, 0.96, 1.0), 4.2 * big, 0.2, 1.6)
+			chunks(parent, pos + n * 0.5, 9, 20.0, 1.1 * big, 2.6, _shards())
+			if fx:
+				chunks(parent, pos + n * 0.4, 8, 30.0, 0.5 * big, 1.6, _shards())
+		"switch":
+			# Ion and EMP break nothing: a soft glint in the shooter's colour.
+			# The ring that shows what went off is ring_wave.
+			impact_flash(parent, pos + n * 0.5, col, 1.5 * big, 0.22, 0.0)
 		_:
 			# Scorch: a sharp flash in the shooter's colour with spikes, a
 			# fan of fast sparks, and a molten glint that cools on the plate.
@@ -1051,13 +1236,83 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 				sparks(parent, pos, 18, 42.0, 0.32, n, 60.0, 1.0)
 
 
+const RING_WAVE := preload("res://assets/shaders/ring_wave.gdshader")
+
+
+## Rings switch things off. EMP: a cold ring grows to `radius`, the exact reach
+## of the switch-off, and stands a moment. Ion (closing): a ring closes in on
+## the part that was hit. `pos` is local to `parent`, the ship that was hit.
+static func ring_wave(parent: Node, pos: Vector3, radius: float, life: float, closing := false, delay := 0.0) -> void:
+	if _headless() or parent == null:
+		return
+	if _flash_quad == null:
+		_flash_quad = QuadMesh.new()
+		_flash_quad.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _flash_quad
+	var m := ShaderMaterial.new()
+	m.shader = RING_WAVE
+	m.set_shader_parameter("closing", 1.0 if closing else 0.0)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = radius
+	mi.visible = false
+	parent.add_child(mi)
+	mi.position = pos
+	mi.scale = Vector3.ONE * radius
+	var tw := mi.create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+	tw.tween_callback(mi.show)
+	tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, life)
+	tw.tween_callback(mi.queue_free)
+
+
+const WARD_DOME := preload("res://assets/shaders/ward_dome.gdshader")
+static var _dome: SphereMesh
+
+
+## The bomb ward stops a bomb at `pos` (world) on `ship`: a dome of short lines
+## lights up over the hull there and rides along with the ship.
+static func ward_dome(parent: Node, ship: Node3D, pos: Vector3, col: Color) -> void:
+	if _headless() or parent == null:
+		return
+	if _dome == null:
+		_dome = SphereMesh.new()
+		_dome.radius = 1.0
+		_dome.height = 1.0
+		_dome.is_hemisphere = true
+		_dome.radial_segments = 32
+		_dome.rings = 8
+	var c := cell_of(ship)
+	var at := ship.to_local(pos)
+	var flat := Vector3(at.x, 0.0, at.z)
+	var out := (Vector3.UP * 1.2 + (flat.normalized() if flat.length() > 0.1 else Vector3.ZERO)).normalized()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _dome
+	var m := ShaderMaterial.new()
+	m.shader = WARD_DOME
+	var tint := col.lerp(Color.WHITE, 0.7)   # pale: a guard, not one more blast
+	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ship.add_child(mi)
+	mi.basis = Basis(Quaternion(Vector3.UP, out)).scaled(Vector3.ONE * c * 2.6)
+	mi.position = at - out * c * 0.6
+	var tw := mi.create_tween()
+	tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, 1.1)
+	tw.tween_callback(mi.queue_free)
+	# The bomb goes out like a match: a wink and a puff.
+	impact_flash(parent, pos + (ship.global_basis * out) * c * 0.9, Color(0.9, 0.95, 1.0), 1.0, 0.18, 0.0)
+
+
 const IMPACT_FLASH := preload("res://assets/shaders/impact_flash.gdshader")
 static var _flash_quad: QuadMesh
 
 
 ## A hit's flash of light (replaces the old flat fading spheres): white-hot
 ## core, the shooter's colour round it, short spikes for hull hits. size =
-## radius in metres; it stays at least ~10 px wide far away.
+## radius in metres; it stays a few pixels wide far away, more for a bigger hit.
 static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, life := 0.3, spikes := 1.0) -> void:
 	if _headless() or parent == null:
 		return

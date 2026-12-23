@@ -103,6 +103,7 @@ func _draw() -> void:
 	_air_warnings(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
+	_stunned(s, cam)
 	if s.team != me.get("team", -1):
 		_drones(s, cam)
 	_hand_shots(s, cam, me)
@@ -547,11 +548,11 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			if d < best_d:
 				best_d = d
 				pick = i
-				word = ("FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+				word = ("COMMAND SEAT: %s" if st == "helm" and s.design.get("base", false) else "FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
 	# Standing at that station already: its bracket carries the key and the
 	# prompt row says the words; an arrow on your own head only stacks on
 	# your health tag (vision, no-air still: three things on one figure).
-	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
+	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("COMMAND") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
 		_arrow_to(s, cam, pick, word, pulse, null, false, pick_spot)
@@ -966,6 +967,22 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
 ## what); enemies boarding you show theirs too, so sabotage is noticed.
+## STUNNED and the seconds over everyone frozen on this deck, you included.
+func _stunned(s: Node, cam: Camera3D) -> void:
+	for peer in arena.avatar_pos:
+		var e = arena.avatar_pos[peer]
+		var left: float = arena.person_stun(peer)
+		if e[0] != s.ship_id or left <= 0.0:
+			continue
+		var at: Vector3 = controller._walk_pos if peer == multiplayer.get_unique_id() else e[1]
+		if Interior.tile_of(at).y != Interior.tile_of(controller._walk_pos).y:
+			continue
+		var w: Vector3 = s.interior.global_transform * (at + Vector3(0, 1.25, 0))
+		if not cam.is_position_behind(w):
+			# White, a state like OFF; yellow is for things to do. Just over the helmet.
+			_label(cam.unproject_position(w) - Vector2(0, 22), preload("res://scripts/clarity/volley_bar.gd").stun_words(left), 16, Color.WHITE, 5)
+
+
 func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var mine := multiplayer.get_unique_id()
 	for peer in arena.avatar_pos:
@@ -1042,13 +1059,7 @@ func _flush() -> void:
 		if e[7] and Clarity.head_frame == Engine.get_process_frames():
 			body = Clarity.head_rect
 			body.size.y += BODY_BELOW_HEAD
-		var tries: Array = []
-		for k in 3:
-			for sx in [0.0, 1.0, -1.0]:
-				tries.append(Vector2(sx * (w * 0.5 + 18.0), -k * (sz + 9.0)))
-		# Under a panel's lower edge there is only room below.
-		for k in range(1, 4):
-			tries.append(Vector2(0.0, k * (sz + 9.0)))
+		var tries := label_steps(w, sz)
 		if body.has_area():
 			# Just clear of your figure: door side, below, then the far side.
 			var lx: float = e[2].x - w / 2.0
@@ -1056,28 +1067,51 @@ func _flush() -> void:
 			for k in range(1, 4):
 				tries.append(Vector2(0.0, k * (sz + 9.0)))
 			tries.append(Vector2(body.position.x - 8.0 - (lx + w), 0.0))
-		for dv: Vector2 in tries:
-			var at := Vector2(e[2].x - w / 2.0, e[2].y) + dv
-			var rect := Rect2(at.x - 2.0, at.y - sz + 2.0, w + 4.0, sz + 1.0)   # cap height to baseline+3, clear of its own bar
-			# Room prompts give way to HUD panels and the top card (hud-tut7).
-			if Clarity.under_hud(rect) or not get_viewport_rect().encloses(rect):
-				continue
-			var clash := body.has_area() and body.intersects(rect)
-			for c: Rect2 in Clarity.card_windows:   # never under the OUTSIDE / target card
-				clash = clash or c.intersects(rect)
-			for o in _placed:
-				if o.intersects(rect.grow(4.0)):   # backings (grow 3) never touch
-					clash = true
-					break
-			if not clash:
-				_placed.append(rect.grow(3.0))
-				# Dark backing: yellow prompts over pale FTL floors (vision).
-				draw_rect(rect.grow(3.0), Color(0, 0, 0, 0.55))
-				_text_at(at, e[3], sz, e[5])
-				if (e[6] as Callable).is_valid():
-					(e[6] as Callable).call()
-				break
+		var at := free_spot(Vector2(e[2].x - w / 2.0, e[2].y), w, sz, tries, body, _placed, get_viewport_rect())
+		if at.is_finite():
+			var plate := label_rect(at, w, sz).grow(3.0)
+			_placed.append(plate)
+			# Dark backing: yellow prompts over pale FTL floors (vision).
+			draw_rect(plate, Color(0, 0, 0, 0.55))
+			_text_at(at, e[3], sz, e[5])
+			if (e[6] as Callable).is_valid():
+				(e[6] as Callable).call()
 	_q.clear()
+
+
+static func label_steps(w: float, sz: int) -> Array:
+	var tries: Array = []
+	for k in 3:
+		for sx in [0.0, 1.0, -1.0]:
+			tries.append(Vector2(sx * (w * 0.5 + 18.0), -k * (sz + 9.0)))
+	# Under a panel's lower edge there is only room below.
+	for k in range(1, 4):
+		tries.append(Vector2(0.0, k * (sz + 9.0)))
+	return tries
+
+
+## Cap height to baseline + 3, clear of its own bar. "at" is the baseline.
+static func label_rect(at: Vector2, w: float, sz: int) -> Rect2:
+	return Rect2(at.x - 2.0, at.y - sz + 2.0, w + 4.0, sz + 1.0)
+
+
+## The first of the tries that is clear of every panel (the OUTSIDE window
+## too), the target cards, your own figure and the labels already placed.
+## Vector2.INF when there is none: the label is not drawn.
+static func free_spot(at: Vector2, w: float, sz: int, tries: Array, body: Rect2, placed: Array, view: Rect2) -> Vector2:
+	for dv: Vector2 in tries:
+		var rect := label_rect(at + dv, w, sz)
+		if Clarity.under_hud(rect) or not view.encloses(rect):
+			continue
+		if body.has_area() and body.intersects(rect):
+			continue
+		if Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(rect)):
+			continue
+		# Backings (grow 3) never touch.
+		if placed.any(func(o: Rect2) -> bool: return o.intersects(rect.grow(4.0))):
+			continue
+		return at + dv
+	return Vector2.INF
 
 
 func _text_at(at: Vector2, txt: String, sz: int, col: Color) -> void:
