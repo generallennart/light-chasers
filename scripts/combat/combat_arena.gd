@@ -192,6 +192,12 @@ func _ready() -> void:
 		match_rules.run_wind_cross()
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
+	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
+		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
+		tb.arena = self
+		tb.rules = match_rules
+		add_child(tb)
+		tb.run()
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
@@ -5186,6 +5192,58 @@ func _run_crew_test() -> void:
 	if pcs16.notice_below(130.0, 300.0, 600.0, 52.0, Rect2(300, 130, 680, 80)) < 210.0 or pcs16.notice_below(40.0, 300.0, 600.0, 52.0, Rect2()) != 40.0 \
 			or not pc15.contains("Net.quiet_rect())\n"):
 		fails.append("notice: below HOST NOT RESPONDING, never on it")
+	# Guard (HUD thread, QA r18b): empty guns never read as a full bar.
+	var os18 = null
+	for sid in ships:
+		if ships[sid].alive and range(ships[sid].types.size()).any(func(g): return ships[sid].hp[g] > 0.0 and ships[sid].seat_of[g] != "" and Defs.MODULES[ships[sid].types[g]].has("weapon") and Supply.shots_left(ships[sid], g).y > 0):
+			os18 = ships[sid]
+			break
+	if os18 == null:
+		fails.append("crew volleys guard: no ship with a gun that needs a store to test on")
+	else:
+		var keep18: PackedFloat32Array = PackedFloat32Array(os18.store)
+		var tested18 := 0
+		for k18 in os18.store.size():
+			os18.store[k18] = os18.store_max[k18]   # full, whatever the tests before spent
+		for q18 in os18.seats():
+			var needs18 := false
+			for g18 in os18.types.size():
+				if ControlLinks.gun_seat(os18, g18, os18.control_guns) == q18 and Defs.MODULES[os18.types[g18]].has("weapon") and Supply.shots_left(os18, g18).y > 0:
+					needs18 = true
+			if not needs18 or vbs16.seat_out(os18, q18) != "":
+				continue
+			tested18 += 1
+			for k18 in os18.store.size():
+				os18.store[k18] = 0.0
+			if not vbs16.seat_out(os18, q18) in ["NO BATTERY", "NO SHELLS", "NO MISSILES"]:
+				fails.append("crew volleys: seat %s with empty stores must say so, not show a full bar" % q18)
+			for k18 in os18.store.size():
+				os18.store[k18] = os18.store_max[k18]
+		for k18 in os18.store.size():
+			os18.store[k18] = keep18[k18]
+		if tested18 == 0 or not FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd").contains("seat_full_charge(st) if out == \"\" else 0.0"):
+			fails.append("crew volleys: the strip must read seat_out (seats tested: %d)" % tested18)
+		# A bot's failed tractor try tells nobody; a person at the seat is told.
+		var seat18 := "guard_seat"
+		if not ShipSystems._label_to_seat(self, os18, seat18, "GUARD").is_empty():
+			fails.append("tractor notice: an empty or bot seat must tell nobody")
+		var me18 := multiplayer.get_unique_id()
+		if crew.has(me18):
+			var was18 := [crew[me18].get("ship", 0), crew[me18].get("seat", "")]
+			crew[me18]["ship"] = os18.ship_id
+			crew[me18]["seat"] = seat18
+			if ShipSystems._label_to_seat(self, os18, seat18, "GUARD") != [me18]:
+				fails.append("tractor notice: the person at the tractor must be told")
+			crew[me18]["ship"] = was18[0]
+			crew[me18]["seat"] = was18[1]
+	var sys18: String = FileAccess.get_file_as_string("res://scripts/combat/systems.gd")
+	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
+		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
+	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
+	if not sv18.contains("_mark_label(font, p, r, \"FIRING AT YOU\""):
+		fails.append("FIRING AT YOU: placed clear of the TARGET name")
+	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
+		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	# Guard (HUD thread, QA r18): the greyed boost reasons stay on one line.
 	for why18 in ["not while a jump charges", "not while cruising", "not while docked"]:

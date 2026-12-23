@@ -270,6 +270,8 @@ func _fog() -> void:
 		var bf: Dictionary = Phenomena.burn_ring_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if not bf.is_empty():
 			_burn_line = PhenomenaArt.belt_line(bf)
+		elif Phenomena.giant_rad_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO)) >= 0.0:
+			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 	wind_push = false
 	_wind_ship = null

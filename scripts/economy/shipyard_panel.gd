@@ -313,7 +313,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var can: bool = q.ok
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
-	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NOT ENOUGH TO LAUNCH IT")
+	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NEED MORE MATERIALS")
 	if not can:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
