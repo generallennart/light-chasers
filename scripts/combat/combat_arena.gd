@@ -1969,7 +1969,7 @@ var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
 ## Doors under R: boarders hack through a closed door in reach; the crew
 ## mend a broken one. Returns true if the press went to a door.
 func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
-	var found := Interior.nearest_door(s, local, 1.6)
+	var found := Interior.work_door(s, local)
 	if found.is_empty():
 		return false
 	var k: Vector4i = found[0]
@@ -5756,6 +5756,27 @@ func _crew_test_skill(fails: Array) -> void:
 ## Mending from outside (EvaMend): plating three times as fast as inside,
 ## machines not at all, not in a star's heat, holding on to a moving hull.
 func _crew_test_outside(fails: Array) -> void:
+	# A door for R: an open one never hides a shut one a step farther.
+	var w: Node = ships[crew[1].home] if ships.has(crew[1].get("home", 0)) else ships.values()[0]
+	var was: Dictionary = w.doors.duplicate()
+	var tried := 0
+	for k: Vector4i in Interior.door_edges(w):
+		var at := Interior.door_mid(k)
+		var others: Array = Interior.door_edges(w).filter(func(o): return o != k and o.y == k.y and Interior.door_mid(o).distance_to(at) < 1.5)
+		if others.is_empty():
+			continue
+		tried += 1
+		var d: Dictionary = was.duplicate()
+		for o in Interior.door_edges(w):
+			d[o] = Interior.DOOR_OPEN
+		d[others[0]] = Interior.DOOR_CLOSED
+		w.doors = d
+		if Interior.work_door(w, at) != [others[0]]:
+			fails.append("door: R at an open door does not find the shut one beside it")
+			break
+	w.doors = was
+	if tried == 0:
+		print("[crew-test] no two doors near each other on %s" % w.display_name())
 	var mine: int = crew[1].team
 	var id: int = _next_ship_id
 	_next_ship_id += 1

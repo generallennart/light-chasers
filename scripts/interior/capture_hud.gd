@@ -51,9 +51,18 @@ func _draw() -> void:
 	var me: Dictionary = arena.crew.get(me_id, {})
 	var my_team: int = int(me.get("team", -1))
 	var size_v := get_viewport_rect().size
-	var top: float = Clarity.card_rect().end.y + 24.0 if Clarity.card_rect().size.y > 0.0 else size_v.y * 0.16
+	# Below a card only where they would touch: a card at the side must not
+	# push the plate down onto your own body (boarding drill, 23 Dec).
+	var top: float = size_v.y * 0.16
+	var card: Rect2 = Clarity.card_rect()
+	if card.size.y > 0.0 and card.grow(12.0).intersects(Rect2((size_v.x - PLATE_W) / 2.0, top, PLATE_W, PLATE_H)):
+		top = card.end.y + 24.0
+	var cx := size_v.x / 2.0
+	if top + PLATE_H > size_v.y * 0.42:   # a tall card: stand left of the body instead
+		cx = 16.0 + PLATE_W / 2.0
+		top = size_v.y * 0.3
 	var dead: bool = float(me.get("dead", 0.0)) > 0.0
-	if dead:   # the death lines stand top left and can reach this far in
+	if dead and cx == size_v.x / 2.0:   # the death lines stand top left and can reach this far in
 		var lines: Rect2 = controller._hud.get_global_rect()
 		if lines.end.x > (size_v.x - PLATE_W) / 2.0 - 12.0:
 			top = maxf(top, lines.end.y + 14.0)
@@ -61,7 +70,7 @@ func _draw() -> void:
 	if _hot != null:
 		# Aboard a wreck: the clock, and the two ways out of it.
 		var end: bool = _hot.wreck <= Hulk.WARN
-		_plate(Vector2(size_v.x / 2.0, top), "REACTOR BLOWS: GET OUT" if end else "REACTOR RUNNING HOT",
+		_plate(Vector2(cx, top), "REACTOR BLOWS: GET OUT" if end else "REACTOR RUNNING HOT",
 			Keybinds.fmt("or hold {use} at the reactor for %d s to shut it down" % roundi(Hulk.SHUT)) if end else Keybinds.fmt("Hold {use} at the reactor for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT)),
 			_hot.wreck / Hulk.MELT, _hot.wreck, Color("d55e00"), end, 6)
 		row += 1
@@ -74,7 +83,7 @@ func _draw() -> void:
 		var left := _left(p)
 		var frac := 1.0 - left / maxf(need, 0.1)
 		if p == me_id:
-			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "TAKING THE SHIP: %s" % s.display_name(),
+			_plate(Vector2(cx, top + row * (PLATE_H + 10.0)), "TAKING THE SHIP: %s" % s.display_name(),
 				("Stay at the %s. Another team coming aboard stops it" if Hulk.is_wreck(s) else "Stay at the %s. An owner coming back aboard stops it") % Clarity.brain_word(s), frac, left, Color("fffbe8"), false)
 			row += 1
 		elif s.team == my_team and int(arena.crew[p].team) != my_team:
@@ -86,7 +95,7 @@ func _draw() -> void:
 			if dead:
 				where = Respawn.take_race(arena, s, left)
 				dist = ""
-			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), owner_title(s.display_name(), int(arena.crew[p].team)),
+			_plate(Vector2(cx, top + row * (PLATE_H + 10.0)), owner_title(s.display_name(), int(arena.crew[p].team)),
 				where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)), true)
 			row += 1
 			if mine != s:
