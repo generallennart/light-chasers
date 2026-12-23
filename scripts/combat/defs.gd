@@ -342,7 +342,7 @@ const WEAPONS := {
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
-		"charge": 7.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 10.0, "splash": 0.0,
+		"charge": 6.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 10.0, "splash": 0.0,
 		"effect": "ion", "size": [0.32, 0.9]},
 	# EMP torpedo: slow, point defence can shoot it. On a shield it reaches the
 	# generator and switches it off; on hull it switches off everything near.
