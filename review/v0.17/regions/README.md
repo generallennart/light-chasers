@@ -12,6 +12,8 @@ Branch features-big. Belt views use art's belt-art d30f81be, everything else is 
 
 Belt crossings (s, straight / by an opening, travel-speed merged in):
 Dart 75/25 and 78/39, Vanguard 88/36 and 94/41 (rich, seeds 3 and 8).
+Shattered belt: Dart 88/46 and 82/41, Vanguard 127/52. No hull lost in any crossing.
+Generator check on 201 maps (seeds 0-200): 0 faults.
 
 Unsheltered in one blast: flare Dart 74-100% hull, nova Dart 44-53%, giant eruption Dart 40-45%, Gleaner 54-56%.
 Low graphics, software renderer, frame ms with the far rock: belt face 115, ring face 114, belt inside 216, ring inside 143.
