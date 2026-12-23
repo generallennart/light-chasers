@@ -7,7 +7,7 @@ render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never;
 uniform vec3 warm_white : source_color = vec3(1.0, 0.965, 0.90);
 uniform float lit = 0.0;   // 0..1, swells up when the opening is made
 
-uniform float min_px = 7.0;   // half a cell never shrinks under half of this on screen
+uniform float min_px = 9.0;   // half a cell never shrinks under half of this on screen
 
 // Far away the opening stays a small steady light, so "take it here" still
 // reads at the edge of a fight. TANGENT and BINORMAL span the opening.

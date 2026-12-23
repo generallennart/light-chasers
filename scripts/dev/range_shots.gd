@@ -6,6 +6,8 @@ extends "res://scripts/dev/playtest.gd"
 ##   --playtest=range --range-out=/tmp/x --range-dists=150,400 [--range-cases=alive,shut,open,scrap]
 
 var _dist := 150.0
+var _yaw := 0.7      # --range-yaw / --range-pitch turn the wreck
+var _pitch := 0.35
 var _me: Node
 var _foe: Node
 var _hp := {}
@@ -17,7 +19,7 @@ func _physics_process(_d: float) -> void:
 		return
 	var at := Vector3(0, 3000, 0)
 	_me.global_transform = Transform3D(Basis.IDENTITY, at)
-	_foe.global_transform = Transform3D(Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, 0.35), at + Vector3(0, 0, -_dist))
+	_foe.global_transform = Transform3D(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _pitch), at + Vector3(0, 0, -_dist))
 	for s in [_me, _foe]:
 		s.velocity = Vector3.ZERO
 		if _hp.has(s):
@@ -53,6 +55,8 @@ func _run() -> void:
 	await _frames(5)
 	await click(MOUSE_BUTTON_RIGHT)
 	await _frames(20)
+	_yaw = float(_arg("--range-yaw", "0.7"))
+	_pitch = float(_arg("--range-pitch", "0.35"))
 	var out := _arg("--range-out", "/tmp/range")
 	for what in _arg("--range-cases", "alive,shut,open,scrap").split(","):
 		_dress(what)

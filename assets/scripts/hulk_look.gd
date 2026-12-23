@@ -241,6 +241,7 @@ func set_ways(list: Array) -> void:
 				var t: float = q[j][1]
 				sh.set_uv(Vector2(0, t))
 				sh.set_normal(q[j][0])
+				sh.set_tangent(Plane(n, 1.0))   # the shaft's own direction
 				sh.add_vertex(at + n * (0.05 + ln * t) + q[j][0] * lerpf(r0, r1, t))
 	_open.mesh = op.commit()
 	_shafts.mesh = sh.commit()

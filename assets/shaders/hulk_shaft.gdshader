@@ -8,6 +8,8 @@ render_mode unshaded, fog_disabled, depth_draw_never, blend_mix, cull_back;
 uniform vec3 warm_white : source_color = vec3(1.0, 0.965, 0.90);
 uniform float lit = 0.0;   // 0..1, swells up when the opening is made
 uniform float strength = 0.72;
+uniform float shaft_len = 6.4;    // m, as built
+uniform float min_px = 44.0;      // it never gets shorter than this on screen, seen side on
 
 varying vec3 v_p;
 varying float far_k;
@@ -16,8 +18,9 @@ void vertex() {
 	v_p = VERTEX;
 	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
-	VERTEX += NORMAL * px * 1.5 * smoothstep(120.0, 350.0, d);   // never a hairline
-	far_k = smoothstep(120.0, 350.0, d);
+	VERTEX += NORMAL * px * (1.5 + 3.5 * UV.y) * smoothstep(90.0, 250.0, d);   // never a hairline
+	VERTEX += TANGENT * UV.y * max(0.0, px * min_px - shaft_len);
+	far_k = smoothstep(90.0, 250.0, d);
 }
 
 float wave(vec3 p) {
@@ -27,7 +30,7 @@ float wave(vec3 p) {
 void fragment() {
 	float side = clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0);
 	float soft = smoothstep(0.0, 0.85, side);
-	float along = pow(1.0 - UV.y, 1.4) * smoothstep(0.0, 0.03, UV.y);
+	float along = pow(1.0 - UV.y, mix(1.4, 1.0, far_k)) * smoothstep(0.0, 0.03, UV.y);
 	float dust = 0.88 + 0.12 * wave(v_p * 1.1 - vec3(0.0, TIME * 0.12, 0.0));
 	ALBEDO = warm_white;
 	ALPHA = lit * mix(strength, 1.0, far_k) * soft * along * dust;
