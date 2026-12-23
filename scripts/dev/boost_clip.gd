@@ -67,6 +67,9 @@ func _ready() -> void:
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return
+	if _mode() == "looks":
+		await _looks()
+		return
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
@@ -218,6 +221,84 @@ func _board_clip() -> void:
 		await _phase("AND BACK IN: %s" % words[part], {}, 1.8)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
+
+
+## Stills (art): each weapon of the first wave in flight, at the hit and while
+## it works, on a real ship through the real hit rules. --looks-out=DIR
+## [--looks-dist=70,300] [--looks-weapons=ion,emp,...] [--looks-shield]
+func _looks() -> void:
+	var out := "/tmp/looks"
+	var dists := [70.0]
+	var weapons := ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"]
+	var shield := "--looks-shield" in OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks-out="):
+			out = a.trim_prefix("--looks-out=")
+		elif a.begins_with("--looks-dist="):
+			dists = Array(a.trim_prefix("--looks-dist=").split(",")).map(func(d): return float(d))
+		elif a.begins_with("--looks-weapons="):
+			weapons = Array(a.trim_prefix("--looks-weapons=").split(","))
+	DirAccess.make_dir_recursive_absolute(out)
+	await _clear()
+	var bd := DesignLib.normalize(DesignLib.get_design("Ranger"))
+	for c in bd.cells:
+		if c[0] == "hull":
+			c[0] = "ward"
+			break
+	var tid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": tid, "team": 1, "design": "LookTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	_ship = arena.ships[tid]
+	_hooker = _spawn(0, "Lancer", Vector3(0, 400, 400), 0.0)
+	var ward: int = _ship.types.find("ward")
+	for i in _ship.types.size():   # its point defence would stop them all
+		if Defs.family(_ship.types[i]) == "pd":
+			_ship.hp[i] = 0.0
+	_ship.team = 1
+	await _frames(5)
+	_label.text = ""
+	var aim := maxi(0, _ship.seat_of.find("helm"))
+	for i in _ship.types.size():
+		if Defs.family(_ship.types[i]) in ["laser", "cannon"]:
+			aim = i
+	for d: float in dists:
+		_look_from = Vector3(0.75, 0.45, 0.75).normalized() * d
+		for w: String in weapons:
+			for i in _ship.ion_t.size():
+				_ship.ion_t[i] = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = _ship.shield_arc_hp[a] if shield else 0.0
+				_ship._arc_delay[a] = 0.0 if shield else 60.0
+			_ship.fires = {}
+			_ship.breaches = {}
+			_ship.cooldown[ward] = 0.0 if w == "ward" else 99.0
+			var weapon: String = "firebomb" if w == "ward" else w
+			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
+			var from: Vector3 = to + Vector3(0.9, 0.5, 0.35).normalized() * 45.0
+			var speed := float(Defs.WEAPONS[weapon].speed)
+			arena.fire(_hooker, weapon, from, (to - from).normalized() * speed, "")
+			await _secs(22.0 / speed)
+			await _snap("%s/%s_%03d_1flight" % [out, w, int(d)])
+			await _secs(23.0 / speed - 0.02)
+			for k in 4:
+				await _frames(3)
+				await _snap("%s/%s_%03d_2hit%d" % [out, w, int(d), k])
+			await _secs(1.5)
+			await _snap("%s/%s_%03d_3works" % [out, w, int(d)])
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+var _look_from := Vector3.ZERO
+
+
+func _secs(t: float) -> void:
+	await _frames(maxi(1, int(t * Engine.physics_ticks_per_second)))
+
+
+func _snap(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path + ".png")
 
 
 ## Sound check: ion, EMP, stun EMP, fire and breach bombs and the bomb ward. Real
@@ -398,6 +479,11 @@ func _process(_delta: float) -> void:
 		var side: Vector3 = (_ship.global_position - _hooker.global_position).cross(Vector3.UP).normalized()
 		_cam.global_position = mid + side * (gap * 0.9 + 40.0) + Vector3.UP * (gap * 0.3 + 15.0)
 		_cam.look_at(mid, Vector3.UP)
+		return
+	if m == "looks":
+		_cam.fov = 45.0
+		_cam.global_position = _ship.global_position + _look_from
+		_cam.look_at(_ship.global_position, Vector3.UP)
 		return
 	var want: Vector3 = _ship.global_position + b.z * 34.0 + b.x * 22.0 + b.y * 12.0
 	_cam.global_position = want
