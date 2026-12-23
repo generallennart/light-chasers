@@ -5,6 +5,9 @@ extends Node3D
 ##   light pouring out of an opening   take it, and that opening is the way in
 ##   one dark piece                    the reactor lives but there is no way in
 ##   dark pieces drifting apart        the reactor is gone: scrap only
+## On top of the first two, while the reactor runs hot (ship.wreck > 0): the
+## plates round it glow and swell, quicker toward the blast. Shut down, the
+## glow dies and only a calm, weaker light stands in the way in.
 ## A part rebuilt on a wreck shows as bare steel by itself.
 ## The rules are crew's. They call wear(ship, ways) on a wreck in one piece,
 ## set_ways() when a breach is cut, take_off(cockpit) after the change of team when somebody takes it, and
@@ -13,6 +16,10 @@ extends Node3D
 const SHAFT := 3.2          # cells, the length of the light outside
 const SEG := 14
 const SWELL := 1.2          # s, light coming up in a new opening
+const COOL := 1.5           # s, the reactor's glow dying after the shut down
+const SAFE_LIGHT := 0.6     # the light in the way in once safe (hot = 1)
+const HOT_WAY := Color(1.0, 0.78, 0.55)     # light at the way in: hot
+const SAFE_WAY := Color(1.0, 0.965, 0.90)   # and safe
 const TAKE_TIME := 2.0      # s, the new team's colour runs over the hull
 
 var ship: Node
@@ -24,6 +31,9 @@ var _charred: PackedByteArray = []   # while the new colour runs: 1 = not reache
 var _lit := 0.0
 var glow := 1.0               # crew's rule (Hulk): swells while the reactor runs hot, 1 = steady
 var _shown := -1.0
+var _heat: MultiMeshInstance3D   # hull plates glowing round the reactor
+var _halos: Array[MeshInstance3D] = []
+var _hot := 0.0               # 0..1, comes and goes over COOL s
 var _t := -1.0
 var _from := Vector3.ZERO
 var _far := 1.0
@@ -51,10 +61,65 @@ static func wear(s: Node, way_list: Array) -> HulkLook:
 			whole.append(i)
 	h._edge = FarHull.edge(s, whole)
 	h.add_child(h._edge)
+	h._make_heat(whole)
 	if s._far_hull:
 		s._far_hull.mark_all()
 	h.set_ways(way_list)
 	return h
+
+
+## The reactors' glow: one draw call for the plates, one per reactor for the
+## light round them (four at most).
+func _make_heat(whole: PackedInt32Array) -> void:
+	var hearts: Array[Vector4] = []
+	for i in whole:
+		if Defs.family(ship.types[i]) == "reactor" and ship.hp[i] > 0.0 and hearts.size() < 4:
+			var at: Vector3 = ship.cell_pos(i)
+			hearts.append(Vector4(at.x, at.y, at.z, clampf(ship.radius * 0.6, ship.CELL * 2.0, ship.CELL * 4.5)))
+	if hearts.is_empty():
+		return
+	_heat = FarHull.edge(ship, whole)
+	_heat.name = "Heat"
+	var m: ShaderMaterial = _shader_mat("res://assets/shaders/hulk_heat.gdshader").duplicate()
+	var hv := PackedVector4Array(hearts)
+	while hv.size() < 4:
+		hv.append(Vector4.ZERO)
+	m.set_shader_parameter("heart", hv)
+	_heat.material_override = m
+	_heat.visible = false
+	add_child(_heat)
+	for h in hearts:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(2, 2)
+		q.mesh = qm
+		var hm: ShaderMaterial = _shader_mat("res://assets/shaders/hulk_halo.gdshader").duplicate()
+		hm.set_shader_parameter("size", h.w * 0.9)
+		hm.set_shader_parameter("ship_r", ship.radius)
+		q.material_override = hm
+		q.position = Vector3(h.x, h.y, h.z)
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.extra_cull_margin = 60.0
+		q.visible = false
+		add_child(q)
+		_halos.append(q)
+
+
+## Every frame: the glow follows the clock, and is gone COOL s after the
+## reactor is shut down.
+func _show_heat(dt: float) -> void:
+	var was := _hot
+	_hot = move_toward(_hot, 1.0 if ship.wreck > 0.0 and _t < 0.0 else 0.0, dt / COOL)
+	if _hot <= 0.0 and was <= 0.0:
+		return
+	var k := smoothstep(0.0, 1.0, _hot)
+	var beat := k * (glow if ship.wreck > 0.0 else 1.0)
+	for mi in [_heat] + _halos:
+		if mi:
+			mi.visible = k > 0.0
+			(mi.material_override as ShaderMaterial).set_shader_parameter("lit", beat)
+	for mi in [_open, _shafts]:
+		(mi.material_override as ShaderMaterial).set_shader_parameter("warm_white", SAFE_WAY.lerp(HOT_WAY, k))
 
 
 ## Ways in, as [{"cell": Vector3i, "dir": Vector3i, "torn": bool}]: the ship's
@@ -270,7 +335,8 @@ func take_off(from: Vector3) -> void:
 func _process(dt: float) -> void:
 	if _lit < 1.0 and _open.mesh != null:
 		_lit = minf(1.0, _lit + dt / SWELL)
-	var now := smoothstep(0.0, 1.0, _lit) * glow
+	_show_heat(dt)
+	var now := smoothstep(0.0, 1.0, _lit) * glow * lerpf(SAFE_LIGHT, 1.0, smoothstep(0.0, 1.0, _hot))
 	if _open.mesh != null and absf(now - _shown) > 0.004:
 		_shown = now
 		for mi in [_open, _shafts]:
