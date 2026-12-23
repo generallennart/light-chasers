@@ -851,10 +851,18 @@ func _seal_rings(s: Node, cam: Camera3D) -> void:
 		for w: Array in RoomSeal.ways(s, part):
 			if w[0].y == at.y:
 				_ring(s, cam, Interior.door_key(w[0], w[1]), left / RoomSeal.SECS, DoorMark.CRYSTAL, "CRYSTAL WALL %d s" % ceili(left))
+		for w: Array in RoomSeal.ladders(s, part):
+			if w[1].y == at.y:
+				_ring_at(s, cam, RoomSeal.ladder_at(s, w[1], w[0]), left / RoomSeal.SECS, DoorMark.CRYSTAL, "CRYSTAL WALL %d s" % ceili(left))
 
 
 func _ring(s: Node, cam: Camera3D, k: Vector4i, f: float, col: Color, words: String, swell := -1.0) -> void:
-	var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + Vector3(0, 1.3, 0))
+	_ring_at(s, cam, Interior.door_mid(k), f, col, words, swell)
+
+
+## `foot`: the spot on the floor it stands over, in the ship.
+func _ring_at(s: Node, cam: Camera3D, foot: Vector3, f: float, col: Color, words: String, swell := -1.0) -> void:
+	var w: Vector3 = s.interior.global_transform * (foot + Vector3(0, 1.3, 0))
 	if cam.is_position_behind(w):
 		return
 	var p := cam.unproject_position(w)
