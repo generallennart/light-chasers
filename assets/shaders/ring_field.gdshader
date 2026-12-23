@@ -70,7 +70,7 @@ float vn2(vec2 p) {
 // Returns how much of the full rock density stands here (BeltField.keep_at).
 float in_ring_fast(vec3 q) {
 	float rho = length(q.xz);
-	if (abs(q.y) > half_h * 0.93) return 0.0;
+	if (abs(q.y) > half_h * (loose > 0.5 ? 0.985 : 0.93)) return 0.0;
 	float k0 = 1.0;
 	float post = 0.0;   // an arc's end stands full, like a gatepost
 	if (arc_n > 0) {

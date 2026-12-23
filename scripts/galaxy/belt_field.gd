@@ -215,7 +215,7 @@ static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -
 	var prof := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u))
 	if f.get("disc_ring", false):
 		prof = smoothstep(0.0, 0.04, u) * (1.0 - smoothstep(0.96, 1.0, u))   # a wall with faces (disc ring)
-	var thick := 1.0 - smoothstep(half_h(f) * THICK_IN / THICK_OUT if not f.has("half_h") else float(f.half_h) * 0.85, half_h(f), absf(local.y))
+	var thick := 1.0 - smoothstep(half_h(f) * THICK_IN / THICK_OUT if not f.has("half_h") else float(f.half_h) * (0.97 if f.get("stand", false) else 0.85), half_h(f), absf(local.y))
 	if f.get("stand", false):
 		var yk := local.y / (float(f.half_h) * CORE_H)
 		thick *= lerpf(EDGE_K, 1.0, exp(-yk * yk))
