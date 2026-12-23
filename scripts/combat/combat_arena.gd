@@ -2434,7 +2434,6 @@ func _mend_light(a: Node3D, job: Array) -> void:
 		m.albedo_texture = g
 		m.billboard_keep_scale = true
 		m.render_priority = 20   # after the hull's own see-through layers
-		m.no_depth_test = true   # hidden by hand below: the hull's coat covers it else
 		q.material = m
 		glow.mesh = q
 		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2446,15 +2445,14 @@ func _mend_light(a: Node3D, job: Array) -> void:
 		a.add_child(glow)
 	glow.position = a.global_basis.inverse() * (to.limit_length(1.1))
 	# From afar it keeps its size on the screen, so a working figure is seen
-	# at a fighting distance (vision: at 150 m) and is gone again by 400 m.
-	var cam := get_viewport().get_camera_3d()
-	var d := cam.global_position.distance_to(glow.global_position) if cam else 0.0
+	# at a fighting distance (vision: at 150 m); beyond 210 m it shrinks.
+	var cam: Camera3D = controller._range.main_cam() if controller and controller.get("_range") else get_viewport().get_camera_3d()
+	var d: float = cam.global_position.distance_to(glow.global_position) if cam else 0.0
 	glow.scale = Vector3.ONE * clampf(d / 30.0, 1.0, 7.0)
 	# ... in front of the hull it lights, not half inside it.
 	if cam and d > 30.0:
 		glow.global_position += (cam.global_position - glow.global_position) / d * 2.0
-	# Seen from the side it lights only: the hull hides the back.
-	glow.visible = bool(job[2]) and (cam == null or (cam.global_position - plate).dot(-to) > 0.0)
+	glow.visible = bool(job[2])
 	if glow.visible and Clarity.damage_fx and randf() < 0.12:
 		ArtFx.sparks(_fx_root, glow.global_position, 3, 3.0, 0.35, -to.normalized(), 60.0, 0.4)
 
