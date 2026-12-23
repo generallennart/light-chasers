@@ -552,6 +552,11 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 					return str(f.kind)
 				continue
 			if local.distance_to(fp) < rr + 400.0:
+				# A cloud holds the pulse only where it is drawn: its bounding
+				# sphere reaches up to 5 km past the way round (CLEAR WAY), and
+				# ships crawled there for 40 s in open space.
+				if CloudShape.is_cloud(f) and not CloudShape.inside(f, local - fp):
+					continue
 				return str(f.kind)
 	return ""
 

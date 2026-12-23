@@ -35,7 +35,10 @@ func view() -> Camera3D:
 
 func _follow() -> void:
 	var cam := view()
-	if cam:
+	# The killcam shows your last moments: stay with your wreck until it is over,
+	# although the camera behind the replay already looks at an ally.
+	var replay: bool = controller != null and controller._kc_rect != null and controller._kc_rect.visible
+	if cam and not replay:
 		global_transform = cam.global_transform
 	if not is_current():
 		make_current()

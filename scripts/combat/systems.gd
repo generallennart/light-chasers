@@ -671,6 +671,8 @@ static func rock_in_system(arena: Node, k: int, s: Node) -> bool:
 # --- Tractor beam -----------------------------------------------------------------------
 
 static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> bool:
+	if s.has_meta("let_go") and not arena._has_human(s.ship_id):
+		return false   # bots on the way with a Core, or to one (match_rules)
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	var best := ""
@@ -792,7 +794,7 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 # when it is stretched past HOOK_SNAP (a much stronger ship tears free).
 
 static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> void:
-	if s.hook_on != "" or not s.alive or not o.alive or o == s or o.hp[k] <= 0.0:
+	if s.hook_on != "" or not s.alive or not o.alive or o == s or o.hp[k] <= 0.0 or (s.has_meta("let_go") and not arena._has_human(s.ship_id)):
 		return   # a broken tile gives the harpoon nothing to bite
 	var best := -1
 	for i in s.types.size():

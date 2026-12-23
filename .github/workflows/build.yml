@@ -75,7 +75,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
 
-      - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death) (xvfb)
+      - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death, in the replay, watching an ally) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 320x180 -- --offline --galaxy --seed=5 --systems=3 --pirates=0 --no-bot-teams --ear-check | tee /tmp/ear.log
@@ -224,7 +224,9 @@ jobs:
 
       - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 2400 tools/travel_guard.sh godot
+        run: |
+          timeout 2400 tools/travel_guard.sh godot
+          timeout 600 tools/travel_guard.sh godot 6 Dart,Ranger,Lancer,Vanguard
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
@@ -239,6 +241,9 @@ jobs:
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Bots take the Core out of a broken vault and leave with it
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-fetch-test --seed=3 | tee /tmp/cf.log; grep -q "CORE FETCH TEST PASSED" /tmp/cf.log
       - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: |
@@ -248,6 +253,10 @@ jobs:
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: bash tools/econ_test.sh godot
+
+      - name: Trade test (merchants, contracts, finds; a rock keeps its size when cut and is gone when empty)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3
 
       - name: Greed test (farming-only team, Behemoth timing, informational)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
