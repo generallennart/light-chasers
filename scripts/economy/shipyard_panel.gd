@@ -137,6 +137,9 @@ static func lacks(d: Dictionary, galaxy := true) -> Array:
 		out.append(j)
 	if not has_guns(d):
 		out.append("NO GUNS: can't fight")
+	var loose := DesignLib.loose_count(d)
+	if loose > 0:
+		out.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])
 	return out
 
 

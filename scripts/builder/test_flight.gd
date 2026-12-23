@@ -48,6 +48,7 @@ static func way_back(layer: CanvasLayer) -> void:
 	c.name = "WayBack"
 	c.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var loose := DesignLib.loose_count(DesignLib.get_design(str(Net.settings.get("my_ship", ""))))
 	c.draw.connect(func():
 		var f := ThemeDB.fallback_font
 		var a := "TEST FLIGHT"
@@ -60,6 +61,11 @@ static func way_back(layer: CanvasLayer) -> void:
 		c.draw_string(f, Vector2(x + 12, 25), a, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("8ccbff"))
 		c.draw_rect(Rect2(x + wa + 28, 8, 42, 22), Color.WHITE, false, 1.5)
 		c.draw_string(f, Vector2(x + wa + 28, 25), "Esc", HORIZONTAL_ALIGNMENT_CENTER, 42, 15, Color.WHITE)
-		c.draw_string(f, Vector2(x + wa + 80, 25), b, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE))
+		c.draw_string(f, Vector2(x + wa + 80, 25), b, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+		if loose > 0:
+			var l := "%d PART%s LEFT BEHIND: not attached" % [loose, "" if loose == 1 else "S"]
+			var wl := f.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			c.draw_rect(Rect2((c.size.x - wl) * 0.5 - 8.0, 36, wl + 16.0, 22), Color(0.02, 0.035, 0.07, 0.85))
+			c.draw_string(f, Vector2((c.size.x - wl) * 0.5, 52), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("f0e442")))
 	layer.add_child(c)
 	c.resized.connect(c.queue_redraw)

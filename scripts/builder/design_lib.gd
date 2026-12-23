@@ -436,6 +436,58 @@ static func class_of(cells: Array) -> String:
 	return class_for(power_command(cells))
 
 
+## Indices of the parts that hang together, face to face, with the ship's
+## brain (the biggest such group), {} without a brain.
+static func held_parts(cells: Array) -> Dictionary:
+	var at := {}
+	for i in cells.size():
+		for p in covered(cells[i]):
+			at[p] = i
+	var best := {}
+	var done := {}
+	for b in cells.size():
+		if done.has(b) or not (Defs.family(cells[b][0]) in Defs.BRAINS or cells[b][0] in Defs.BRAINS):
+			continue
+		var seen := {b: true}
+		var todo := [b]
+		while not todo.is_empty():
+			for p in covered(cells[todo.pop_back()]):
+				for dv in Doorways.SIX:
+					var j: int = at.get(p + dv, -1)
+					if j >= 0 and not seen.has(j):
+						seen[j] = true
+						todo.append(j)
+		done.merge(seen)
+		if seen.size() > best.size():
+			best = seen
+	return best
+
+
+## Parts of a design that would not fly with it: NOT ATTACHED in the builder.
+## A base may stand in pieces; a design with planned (ghost) parts is judged
+## when they are built.
+static func loose_count(d: Dictionary) -> int:
+	if d.get("category", "") == "Base" or d.get("base", false) or class_of(d.cells) == "Base" or d.cells.any(func(c): return c.size() > 7 and c[7]):
+		return 0
+	var held := held_parts(d.cells)
+	return 0 if held.is_empty() else d.cells.size() - held.size()
+
+
+## The design as it flies: without its loose parts (weapons, vision
+## 2026-12-23). They are never built or paid, so nothing breaks off, no
+## salvage, no alarm, and mass and thrust are right from the start.
+static func flying(d: Dictionary) -> Dictionary:
+	if loose_count(d) == 0:
+		return d
+	var held := held_parts(d.cells)
+	var out := d.duplicate(true)
+	out.cells = []
+	for i in d.cells.size():
+		if held.has(i):
+			out.cells.append(d.cells[i].duplicate())
+	return out
+
+
 ## The class for [power used, CP used].
 static func class_for(pc: Vector2i) -> String:
 	var score := class_score(pc)
@@ -960,28 +1012,14 @@ static func check(d: Dictionary) -> Dictionary:
 	if deck == 0 and not cells.is_empty():
 		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the crew deck (deck 0): crew have nowhere to stand.")
 	# Connected to the helm, face to face.
-	var start := -1
-	for i in cells.size():
-		if cells[i][0] in Defs.BRAINS:
-			start = i
-			break
-	if start >= 0:
-		var seen := {start: true}
-		var todo := [start]
-		while not todo.is_empty():
-			var i: int = todo.pop_back()
-			for p in covered(cells[i]):
-				for dv in Doorways.SIX:
-					var j: int = at.get(p + dv, -1)
-					if j >= 0 and not seen.has(j):
-						seen[j] = true
-						todo.append(j)
+	var seen_held := held_parts(cells)
+	if not seen_held.is_empty():
 		var loose := []
 		for i in cells.size():
-			if not seen.has(i):
+			if not seen_held.has(i):
 				loose.append_array(covered(cells[i]))
 		if not loose.is_empty():
-			add.call("loose", STOP, "NOT ATTACHED", "%d part(s) not connected to the cockpit: they would break off. Join them to the ship face to face." % (cells.size() - seen.size()), loose)
+			add.call("loose", STOP, "NOT ATTACHED", "%d part(s) not connected to the cockpit: they stay behind when you fly. Join them to the ship face to face." % (cells.size() - seen_held.size()), loose)
 	# Guns that face into their own hull cannot fire straight ahead.
 	for i in cells.size():
 		var c: Array = cells[i]
@@ -1073,6 +1111,8 @@ static func check(d: Dictionary) -> Dictionary:
 			var shut := []
 			var names := {}
 			for i in lost:
+				if not seen_held.is_empty() and not seen_held.has(i):
+					continue   # NOT ATTACHED says it already
 				var nm := str(cells[i][0]).capitalize().replace("_", " ")
 				if i in sealed and Defs.family(cells[i][0]) == "hull":
 					# A corridor nobody can walk into harms nothing aboard: advice,

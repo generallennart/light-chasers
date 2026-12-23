@@ -551,9 +551,10 @@ static func start_gap() -> float:
 ## Host: puts a ship of a design into the world. Returns its id. data = the
 ## design dictionary (default: the named design).
 func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0, data := {}, sys := -1) -> int:
+	data = DesignLib.flying(data if not data.is_empty() else DesignLib.get_design(design))
 	var id := _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": id, "no": _name_no(team, data if not data.is_empty() else DesignLib.get_design(design)), "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
+	_spawner.spawn({"id": id, "no": _name_no(team, data), "team": team, "design": design, "design_data": data,
 		"slot": slot, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	return id
 
@@ -573,7 +574,7 @@ func _name_no(team: int, d: Dictionary) -> int:
 
 
 func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float, sys := -1) -> int:
-	var d := design_data if not design_data.is_empty() else DesignLib.get_design(design)
+	var d := DesignLib.flying(design_data if not design_data.is_empty() else DesignLib.get_design(design))
 	var id := _next_ship_id
 	_spawner.spawn({"id": id, "no": _name_no(team, d), "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	_next_ship_id += 1

@@ -408,6 +408,7 @@ var _more_btn: Button
 var _rare_btn: Button
 var _rare_row: HFlowContainer
 var _deck_title: Label
+var _deck_dn: Button
 var _times_box: CheckBox
 var _seat_title: Label
 var _seat_row: Control
@@ -524,7 +525,7 @@ func _process(delta: float) -> void:
 			_on_badge = ob
 			_ed_dirty = true
 		var lm := _ed.get_local_mouse_position()
-		var hand := _on_badge >= 0 or (_fs_close.has_point(lm) and _first_steps_left() > 0) or (view_axis == 0 and _fit_btn.has_point(lm))
+		var hand := _on_badge >= 0 or (_fs_close.has_point(lm) and _first_steps_left() > 0) or _fit_btn.has_point(lm)
 		_ed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hand else Control.CURSOR_ARROW
 	if _check_hi_t > 0.0:
 		_check_hi_t -= delta
@@ -1009,7 +1010,7 @@ func _draw_arcs() -> void:
 		if arc >= 180.0 or absf(gd.y) > 0.5:
 			continue
 		var bad := _gun_blocked(p)
-		if not bad and not show_guns:
+		if not show_guns or e[0] != tool:   # the gun in your hand only: all at once hid the ship
 			continue
 		# Begin only once a cone is drawn: an empty surface logs engine errors.
 		if not guns:
@@ -1285,9 +1286,9 @@ func _cursor_card(ed: Control, font: Font) -> void:
 	if not door_mode:
 		var sz := DesignLib.footprint(tool, rot)
 		var f := facing if _faces(tool) else ""
-		keep = _cell_rect(_hover, sz)
+		keep = _view_rect(_hover, sz)
 		for k in _sym(_hover, sz, f):   # mirror copies are part of the ghost
-			keep = keep.merge(_cell_rect(k[0], sz))
+			keep = keep.merge(_view_rect(k[0], sz))
 		var why := _why_not(_hover, sz, f).trim_prefix("X  ")
 		var nm := _pname(tool)
 		if why != "":
@@ -1324,7 +1325,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 				rows.append(["Mirror copy left out (%s)" % cp_no.get_slice(" (", 0).get_slice(": ", 0), WARN, 13, ""])
 			elif cp_swap > 0:
 				rows.append(["Mirror copy swaps too.", WARN, 13, ""])
-		if layer != 0 and why == "" and _touches_ship(_hover, sz):
+		if view_axis == 0 and layer != 0 and why == "" and _touches_ship(_hover, sz):
 			var under := 0
 			for dx in sz.x:
 				for dz in sz.z:
@@ -1352,7 +1353,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		if not held.is_empty():
 			rows.append([", ".join(held).capitalize().substr(0, 1) + ", ".join(held).substr(1), Color(1, 1, 1, 0.75), 13, ""])
 	if door_mode and not _door_v.is_empty():
-		keep = _cell_rect(_hover)
+		keep = _view_rect(_hover)
 		var dv := _door_v
 		rows.append([dv.head, OK_COLOR.lightened(0.25) if dv.ok and not dv.has else (Color(1, 1, 1, 0.92) if dv.ok else BAD_COLOR.lightened(0.35)), 15, ("ok" if not dv.has else "") if dv.ok else "no"])
 		rows.append([dv.why, Color(1, 1, 1, 0.85), 13, ""])
@@ -1361,7 +1362,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 	elif _owner.has(_hover):
 		var ho: Vector3i = _owner[_hover]
 		var he: Array = cells[ho]
-		keep = keep.merge(_cell_rect(ho, DesignLib.footprint(he[0], he[3]))) if keep.size != Vector2.ZERO else _cell_rect(ho, DesignLib.footprint(he[0], he[3]))
+		keep = keep.merge(_view_rect(ho, DesignLib.footprint(he[0], he[3]))) if keep.size != Vector2.ZERO else _view_rect(ho, DesignLib.footprint(he[0], he[3]))
 		var txt := "Here: " + _pname(he[0])
 		if DesignLib.is_weapon(he[0]) and DesignLib.SEAT_NAMES.get(he[1], "") != "":
 			txt += " (" + DesignLib.SEAT_NAMES.get(he[1], "").to_lower() + ")"
@@ -1374,7 +1375,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		if _auto.has(ho) and not he[4]:
 			rows.append(["Grey skin wraps the ship by itself: build over it freely.", Color(0.8, 0.84, 0.9), 13, ""])
 	elif keep.size == Vector2.ZERO:
-		keep = _cell_rect(_hover)
+		keep = _view_rect(_hover)
 	var hi := _issue_at(_hover)
 	if hi >= 0:
 		var it: Dictionary = _issues[hi]
@@ -1403,8 +1404,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 	# on, so the card keeps off it too (vision cold run 2026-12-18).
 	var under := _base_deck() if layer != 0 else layer
 	for q: Vector3i in _owner:
-		if q.y == layer or q.y == under:
-			solid.append(_cell_rect(q))
+		if _in_slice(q, Vector3i.ONE) if view_axis != 0 else (q.y == layer or q.y == under):
+			solid.append(_view_rect(q))
 	var cands := [Vector2(keep.end.x + 12.0, keep.position.y), Vector2(keep.position.x - 12.0 - cw, keep.position.y),
 		Vector2(keep.get_center().x - cw * 0.5, keep.end.y + 10.0), Vector2(keep.get_center().x - cw * 0.5, keep.position.y - th - 10.0),
 		Vector2(4.0, keep.position.y), Vector2(ed.size.x - cw - 4.0, keep.position.y)]   # free grid at either edge
@@ -2122,6 +2123,8 @@ func _preview_input(event: InputEvent) -> void:
 # --- Prototype B: build in 3D on the deck slice --------------------------------------
 
 func _set_build3d(on: bool) -> void:
+	if on and view_axis != 0:
+		_set_view(0)   # 3D builds on a deck
 	build3d = on
 	if on:
 		_vp3d_box.reparent(_ui)
@@ -2134,6 +2137,9 @@ func _set_build3d(on: bool) -> void:
 		_vp3d_box.custom_minimum_size = Vector2.ZERO
 		_vp3d_box.tooltip_text = ""
 		_ed.visible = false
+		_cam_yaw = 0.6
+		_cam_pitch = 0.72   # from above, whatever view came before
+		_place_camera()
 		_say("3D build on (B): click the glowing deck to place, right-click removes. Drag turns the view, E / Q change deck.")
 	else:
 		_vp3d_box.reparent(_pin_box)
@@ -2327,7 +2333,7 @@ func _draw_side() -> void:
 		if on:
 			sd.draw_rect(row, Color(OK_COLOR, 0.22))
 			sd.draw_rect(row, Color(OK_COLOR, 1.0), false, 2.5)
-		sd.draw_string(font, Vector2(10, ry + 19), _deck_label(y), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 1.0 if on else 0.75))
+		sd.draw_string(font, Vector2(10, ry + (_side_row - 2.0) * 0.5 + 4.5), _deck_label(y), HORIZONTAL_ALIGNMENT_LEFT, -1, mini(12, int(_side_row * 0.72)), Color(1, 1, 1, 1.0 if on else 0.75))
 		for z in range(g.z0, g.z1 + 1):
 			var k := Vector2i(y, z)
 			if not col_of.has(k):
@@ -2941,7 +2947,13 @@ func _build_ui() -> void:
 	var dn := Button.new()
 	dn.text = "Deck down (Q)"
 	dn.tooltip_text = "Build one deck lower."
-	dn.pressed.connect(func(): _set_layer(layer - 1); _say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck you see below shows through, shaded."]))
+	_deck_dn = dn
+	dn.pressed.connect(func():
+		if view_axis != 0:
+			_step_slice(-1)
+			return
+		_set_layer(layer - 1)
+		_say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck you see below shows through, shaded."]))
 	tbox.add_child(dn)
 	_deck_buttons = HBoxContainer.new()
 	tbox.add_child(_deck_buttons)
@@ -2952,7 +2964,12 @@ func _build_ui() -> void:
 	up.text = "Deck up (E)"
 	up.tooltip_text = "Build one deck higher: stack parts on top of the ship."
 	_deck_up_btn = up
-	up.pressed.connect(func(): _set_layer(layer + 1); _say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck below shows through, shaded: build on top of it. Ladders join decks by themselves."]))
+	up.pressed.connect(func():
+		if view_axis != 0:
+			_step_slice(1)
+			return
+		_set_layer(layer + 1)
+		_say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck below shows through, shaded: build on top of it. Ladders join decks by themselves."]))
 	tbox.add_child(up)
 	tbox.add_child(_deck_title)
 	_layer_label = Label.new()
@@ -3001,7 +3018,7 @@ func _build_ui() -> void:
 		vb.toggle_mode = true
 		vb.button_pressed = i == 0
 		vb.focus_mode = Control.FOCUS_NONE
-		vb.tooltip_text = ["Top-down sheet, one deck at a time", "Front/back sheet: one row across the ship, decks stacked", "Left/right sheet: one column along the ship, decks stacked"][i] + "  (V cycles)"
+		vb.tooltip_text = ["Deck plan: one deck from above", "From the front: one row across the ship, decks stacked", "From the right side: one column along the ship, decks stacked"][i] + "  (V: next view)"
 		vb.pressed.connect(_set_view.bind(i))
 		g_view.add_child(vb)
 		_view_buttons.append(vb)
@@ -3715,8 +3732,7 @@ func _set_layer(l: int) -> void:
 		_side_open = true   # another deck: the side view opens and stays
 		_relayout.call_deferred()
 	_layer_label.text = "Deck %d%s" % [layer, "  (crew)" if layer == 0 else ""]
-	if _deck_title:
-		_deck_title.text = " " + _deck_label(layer)
+	_name_deck_bar()
 	_place_camera()
 	_rebuild()
 	if _side:
@@ -4004,7 +4020,7 @@ func _view_cell(g: Vector2) -> Vector3i:
 
 
 ## Screen rect of a footprint on the current sheet.
-func _view_rect(a: Vector3i, sz: Vector3i) -> Rect2:
+func _view_rect(a: Vector3i, sz := Vector3i.ONE) -> Rect2:
 	var o := _ed_origin()
 	match view_axis:
 		1: return Rect2(o + (Vector2(a.x, -(a.y + sz.y - 1)) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.x, sz.y) * _ed_cs)
@@ -4024,11 +4040,13 @@ func _step_slice(d: int) -> void:
 	match view_axis:
 		1:
 			slice_z = clampi(slice_z - d, -MAX_BOUNDS.z, MAX_BOUNDS.z)
-			_say("Front sheet: row %d (%s)." % [slice_z, "toward the bow" if d > 0 else "toward the stern"])
+			_say("Row %d, %s." % [slice_z, "toward the bow" if d > 0 else "toward the stern"])
+			_name_deck_bar()
 			_rebuild()
 		2:
 			slice_x = clampi(slice_x + d, -MAX_BOUNDS.x, MAX_BOUNDS.x)
-			_say("Side sheet: column %d (%s)." % [slice_x, "toward the right" if d > 0 else "toward the left"])
+			_say("Column %d, %s." % [slice_x, "toward the right" if d > 0 else "toward the left"])
+			_name_deck_bar()
 			_rebuild()
 		_:
 			_set_layer(layer + d)
@@ -4036,6 +4054,11 @@ func _step_slice(d: int) -> void:
 
 func _set_view(v: int) -> void:
 	view_axis = v
+	if v == 1:
+		slice_z = _fullest(1)
+	elif v == 2:
+		slice_x = _fullest(2)
+	_name_deck_bar()
 	_fit_btn = Rect2()
 	for i in _view_buttons.size():
 		_view_buttons[i].button_pressed = i == v
@@ -4043,15 +4066,15 @@ func _set_view(v: int) -> void:
 		1:
 			_cam_yaw = PI
 			_cam_pitch = 0.3
-			_say("Front sheet: you look at the ship from the bow, one row of cells across it. Up is up. E / Q move the row forward / back.")
+			_say("From the front: you build on one row across the ship. Q / E: other row.")
 		2:
 			_cam_yaw = PI * 0.5
 			_cam_pitch = 0.3
-			_say("Side sheet: you look at the right flank, front to the left. E / Q move the column right / left.")
+			_say("From the right side: you build on one column. Q / E: other column.")
 		_:
 			_cam_yaw = 0.6
 			_cam_pitch = 0.72
-			_say("Top sheet: one deck seen from above. E / Q change deck.")
+			_say("Deck plan: one deck from above. Q / E: other deck.")
 	_place_camera()
 	_ed_fit()
 	_rebuild()
@@ -4186,7 +4209,9 @@ func _editor_input(event: InputEvent) -> void:
 				_toggle_door(b == MOUSE_BUTTON_LEFT)
 			elif not _door_v.is_empty():
 				_say("%s: %s" % [_door_v.head, _door_v.why])
-		elif b == MOUSE_BUTTON_LEFT and view_axis == 0 and _fit_btn.has_point(event.position):
+		elif b == MOUSE_BUTTON_LEFT and view_axis != 0 and _fit_btn.has_point(event.position):
+			_set_view(0)
+		elif b == MOUSE_BUTTON_LEFT and _fit_btn.has_point(event.position):
 			_ed_fit()
 			_ed_dirty = true
 		elif b == MOUSE_BUTTON_LEFT and _fs_close.has_point(event.position) and _first_steps_left() > 0:
@@ -4536,27 +4561,25 @@ func _draw_sheet() -> void:
 		var sy := o.y + (y - 0.5) * cs
 		ed.draw_line(Vector2(0, sy), Vector2(ed.size.x, sy), ED_LINE, 1.0)
 	var font := ThemeDB.fallback_font
-	# Deck bands: each row of the sheet is a deck; the crew deck is marked.
+	# The whole ship behind the row you build on, as one shape.
+	var seen := {}
+	for q: Vector3i in _owner:
+		seen[_view_xy(q)] = true
+	for v: Vector2 in seen:
+		ed.draw_rect(Rect2(o + (v - Vector2(0.5, 0.5)) * cs, Vector2(cs, cs)), Color(0.12, 0.16, 0.23))
+	for v: Vector2 in seen:
+		var c := o + (v - Vector2(0.5, 0.5)) * cs
+		for e in [[Vector2.LEFT, Vector2.ZERO, Vector2(0, cs)], [Vector2.RIGHT, Vector2(cs, 0), Vector2(cs, cs)], [Vector2.UP, Vector2.ZERO, Vector2(cs, 0)], [Vector2.DOWN, Vector2(0, cs), Vector2(cs, cs)]]:
+			if not seen.has(v + e[0]):
+				ed.draw_line(c + e[1], c + e[2], Color(0.45, 0.58, 0.78, 0.8), 1.5)
+	# Each row of the view is a deck; the names keep clear of the head and foot.
 	for y in range(-MAX_BOUNDS.y, MAX_BOUNDS.y + 1):
 		var sy := o.y + (-y) * cs
-		if sy < -cs or sy > ed.size.y + cs:
+		if sy < SHEET_HEAD + 8.0 or sy > ed.size.y - SHEET_FOOT - 8.0:
 			continue
-		ed.draw_string(font, Vector2(6, sy + 5), ("deck +%d" % y) if y > 0 else ("crew deck 0" if y == 0 else "deck %d" % y), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.75, 1.0, 0.7 if y == 0 else 0.4))
+		ed.draw_string(font, Vector2(6, sy + 5), ("deck +%d" % y) if y > 0 else ("crew deck 0" if y == 0 else "deck %d" % y), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 0.78, 1.0, 0.9 if y == 0 else 0.6))
 	if view_axis == 1 and mirror:
 		ed.draw_line(Vector2(o.x, 0), Vector2(o.x, ed.size.y), Color(OK_COLOR, 0.35), 2.0)
-	var title := "FRONT SHEET  row %d  (across the ship, left is left; E / Q move the row)" % slice_z if view_axis == 1 else "SIDE SHEET  column %d  (right flank, front to the LEFT; E / Q move the column)" % slice_x
-	ed.draw_string(font, Vector2(10, 22), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5, 0.85))
-	ed.draw_string(font, Vector2(ed.size.x - 60, 40), "UP", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.6))
-	if view_axis == 2:
-		ed.draw_string(font, Vector2(10, 40), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.95, 0.9, 0.5, 0.7))
-	# Ghost of the next slice behind (dim), so the sheet lines up.
-	for a in cells:
-		var e: Array = cells[a]
-		var sz := DesignLib.footprint(e[0], e[3])
-		if _in_slice(a, sz):
-			continue
-		if _in_slice(a, sz, 1 if view_axis == 1 else -1):
-			ed.draw_rect(_view_rect(a, sz).grow(-1), Color(0.55, 0.7, 1.0, 0.12))
 	# Parts cut by the slice.
 	for a in cells:
 		var e: Array = cells[a]
@@ -4588,9 +4611,53 @@ func _draw_sheet() -> void:
 			var r := _view_rect(k[0], sz)
 			ed.draw_rect(r, Color(OK_COLOR if ok else BAD_COLOR, 0.22))
 			ed.draw_rect(r, OK_COLOR if ok else BAD_COLOR, false, 2.0)
-		if _owner.has(_hover):
-			ed.draw_string(font, Vector2(10, 58), _pname(cells[_owner[_hover]][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
-	ed.draw_string(font, Vector2(10, ed.size.y - 12), "LMB place   RMB remove   E / Q move the slice   V next sheet (Top / Front / Side)   Wheel zoom   R turn   F facing", HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
+	# Head: what you look at, and the way back to the deck plan.
+	ed.draw_rect(Rect2(0, 0, ed.size.x, SHEET_HEAD), Color(0.02, 0.03, 0.05, 0.94))
+	ed.draw_string(font, Vector2(10, 21), _view_title(), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5))
+	var back := "BACK TO THE DECK PLAN"
+	var bw := font.get_string_size(back, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.0
+	_fit_btn = Rect2(ed.size.x - bw - 6.0, 4.0, bw, 24.0)
+	ed.draw_rect(_fit_btn, Color(0.12, 0.28, 0.42))
+	ed.draw_rect(_fit_btn, Color(0.55, 0.8, 1.0), false, 1.5)
+	ed.draw_string(font, _fit_btn.position + Vector2(10, 17), back, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+	ed.draw_rect(Rect2(0, ed.size.y - SHEET_FOOT, ed.size.x, SHEET_FOOT), Color(0.02, 0.03, 0.05, 0.94))
+	ed.draw_string(font, Vector2(10, ed.size.y - 8), "Left-click place   Right-click remove   Q / E other row   V next view   Wheel zoom   R turn", HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.6))
+	if _hover_ok:
+		_cursor_card(ed, font)
+
+
+const SHEET_HEAD := 32.0
+const SHEET_FOOT := 22.0
+
+
+func _view_title() -> String:
+	if view_axis == 1:
+		return "FRONT VIEW · row %d" % slice_z
+	return "SIDE VIEW · column %d   < FRONT" % slice_x
+
+
+## The deck bar names what Q and E move: decks on the plan, rows in a view.
+func _name_deck_bar() -> void:
+	if _deck_dn == null:
+		return
+	var plan := view_axis == 0
+	_deck_dn.text = "Deck down (Q)" if plan else ("Row back (Q)" if view_axis == 1 else "Column left (Q)")
+	_deck_up_btn.text = "Deck up (E)" if plan else ("Row forward (E)" if view_axis == 1 else "Column right (E)")
+	_deck_buttons.visible = plan
+	_deck_title.text = " " + (_deck_label(layer) if plan else _view_title().get_slice("   ", 0))
+
+
+## A view opens on the row that cuts the most of the ship.
+func _fullest(axis: int) -> int:
+	var n := {}
+	for q: Vector3i in _owner:
+		var k: int = q.z if axis == 1 else q.x
+		n[k] = int(n.get(k, 0)) + 1
+	var best := 0
+	for k in n:
+		if int(n[k]) > int(n.get(best, 0)) or (int(n[k]) == int(n.get(best, 0)) and absi(k) < absi(best)):
+			best = k
+	return best
 
 
 ## Which way a thruster pushes the ship: a bold arrow over the part (up: a
@@ -5853,6 +5920,7 @@ func _selftest() -> void:
 	_selftest_twins(fails)
 	_selftest_run3(fails)
 	await _selftest_run5(fails)
+	await _selftest_handplay(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
@@ -5952,7 +6020,6 @@ func _selftest_run3(fails: Array) -> void:
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
 		fails.append("Redoubt with one storage room: no NO SPARE ROUNDS tip")
 	_selftest_r16(fails)
-	await _selftest_handplay(fails)
 
 
 ## Cold run 5 guards (vision 2026-12-23): More tools, Skin off, ghosts,
@@ -6163,6 +6230,15 @@ func _selftest_run5(fails: Array) -> void:
 	_new()
 
 
+func _editor_input_click(at: Vector2) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = at
+		_editor_input(ev)
+
+
 ## Hand play 2026-12-23: what vanished, misled or lost work at 1280x720.
 func _selftest_handplay(fails: Array) -> void:
 	# The flight's settings never stay in the menu; its Undo comes back.
@@ -6245,6 +6321,31 @@ func _selftest_handplay(fails: Array) -> void:
 		fails.append("START HERE: %d steps left after picking a part, kept %s" % [_first_steps_left(), _cfg_get("first_steps", 0)])
 	_cfg_set("first_steps", 0)
 	_cfg_set("first_steps_done", had)
+	# Loose parts: never flown, never printed, one word for each.
+	var ld: Dictionary = DesignLib.get_design("Ranger").duplicate(true)
+	var full: int = ld.cells.size()
+	ld.cells.append(["laser", 20, 0, 0, "helm", "", 0, false])
+	ld.cells.append(["hull", 20, 0, 2, "", "", 0, false])
+	if DesignLib.loose_count(ld) != 2 or DesignLib.flying(ld).cells.size() != full or DesignLib.flying(DesignLib.get_design("Ranger")).cells.size() != full:
+		fails.append("loose parts: %d counted, %d of %d fly" % [DesignLib.loose_count(ld), DesignLib.flying(ld).cells.size(), full])
+	if DesignLib.loose_count(DesignLib.get_design("Outpost")) != 0:
+		fails.append("a base loses its parts")
+	var kinds: Array = DesignLib.check(ld).issues.map(func(it): return it.tag)
+	if kinds.count("NOT ATTACHED") != 1 or "BOXED IN" in kinds:
+		fails.append("a loose gun is told twice: %s" % [kinds])
+	ld.cells[-1][7] = true
+	if DesignLib.flying(ld).cells.size() != full + 2:
+		fails.append("a design with planned parts loses its loose ones")
+	# Front and side view: named for what Q and E move, a way back.
+	_load("Ranger")
+	_set_view(1)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _deck_buttons.visible or not _deck_title.text.contains("FRONT VIEW") or _fit_btn.size.x < 50.0 or slice_z != _fullest(1):
+		fails.append("front view: bar '%s', deck numbers %s, way back %s" % [_deck_title.text, _deck_buttons.visible, _fit_btn])
+	_editor_input_click(_fit_btn.get_center())
+	if view_axis != 0 or not _deck_buttons.visible:
+		fails.append("BACK TO THE DECK PLAN does not go back")
 	# The problems box names a thing once.
 	var twice := {"tag": "BOXED IN", "kind": "x", "sev": DesignLib.STOP, "cells": []}
 	_ask_fly([twice, twice.duplicate()])
