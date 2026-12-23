@@ -52,6 +52,19 @@ func _init() -> void:
 		if absf(got - float(w[3])) > 0.01:
 			printerr("FAIL formula at %s: %.4f" % [w, got])
 			fails += 1
+	# The first turn has no hole in it: dust in every direction, at every time.
+	var ring := _fixed()
+	ring.holes = []
+	for k in 12:
+		for q in 48:
+			var th := TAU * q / 48.0 - PI
+			var most := 0.0
+			for m in 60:
+				var rho: float = ring.r0 + ring.step * (m + 0.5) / 60.0
+				most = maxf(most, Arm.at(ring, Vector3(cos(th), 0, sin(th)) * rho, Gen.BINARY_PERIOD * k / 12.0))
+			if most < 0.9:
+				printerr("FAIL no dust in the first turn, direction %.2f, time %.0f" % [th, Gen.BINARY_PERIOD * k / 12.0])
+				fails += 1
 	var seen := 0
 	var longest := 0.0
 	var least := 1.0
