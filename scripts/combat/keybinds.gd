@@ -25,6 +25,7 @@ const ACTIONS := [
 	["peek_up", "Hold: see the plan of the deck above", KEY_H],
 	["race", "Crystal: close the room you stand in, nobody gets in for 8 s", KEY_X],
 	["shells", "Switch what a gun or the fabricator uses", KEY_J],
+	["kit", "Helm: load a base kit (tap), unfold it (hold)", KEY_O],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 ]
 

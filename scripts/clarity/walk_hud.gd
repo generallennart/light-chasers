@@ -471,7 +471,7 @@ const DANGER_ICON := 26.0
 ## What the plate says: a boarder can stop it, the ship's own crew cannot.
 static func charge_words(s: Node, enemy: bool) -> String:
 	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
-	return Keybinds.fmt("CHARGES GO OFF IN %d s: hold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
+	return Keybinds.fmt("CHARGES GO OFF IN %d s\nhold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
 
 var run_drawn := Rect2()   # guard: the plate
 const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
@@ -530,14 +530,19 @@ func _big_top() -> float:
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
 ## [KEY, what it does] on a second line.
 func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
-	var fs := 34 if words.length() < 30 else 26
-	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 84.0
+	var rows := words.split("\n")
+	var fs := 34 if rows.size() == 1 and words.length() < 30 else 26
+	var w := 0.0
+	for row in rows:
+		w = maxf(w, _font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 84.0)
 	var kw := 0.0
 	if not act.is_empty():
 		kw = _font.get_string_size(act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0 if act[0] != "" else -10.0
 		w = maxf(w, 68.0 + kw + 10.0 + _font.get_string_size(act[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
-	var size_ := Vector2(w, 56.0 if act.is_empty() else 92.0)
-	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect()]), size_)
+	var size_ := Vector2(w, (56.0 if rows.size() == 1 else 84.0) + (0.0 if act.is_empty() else 36.0))
+	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
+	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
+		Rect2(win.position, win.size) if win != null and win.visible else Rect2()]), size_)
 	Clarity.add_block(r)
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)
@@ -545,10 +550,12 @@ func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
 	draw_colored_polygon(PackedVector2Array([m + Vector2(0, -20), m + Vector2(20, 15), m + Vector2(-20, 15)]), COL.fire)
 	draw_line(m + Vector2(0, -8), m + Vector2(0, 5), Color.BLACK, 4.5)
 	draw_circle(m + Vector2(0, 10.5), 2.6, Color.BLACK)
-	draw_string_outline(_font, r.position + Vector2(68.0, 40.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
-	draw_string(_font, r.position + Vector2(68.0, 40.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	for k in rows.size():
+		var q := r.position + Vector2(68.0, (40.0 if rows.size() == 1 else 35.0) + 34.0 * k)
+		draw_string_outline(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
+		draw_string(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	if not act.is_empty():
-		var kr := Rect2(r.position + Vector2(68.0, 55.0), Vector2(kw, 25.0))
+		var kr := Rect2(r.position + Vector2(68.0, size_.y - 37.0), Vector2(kw, 25.0))
 		if act[0] != "":
 			draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
 			draw_rect(kr, Clarity.ACT, false, 1.5)

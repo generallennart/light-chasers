@@ -673,13 +673,35 @@ static func _step_wind(s: Node, delta: float, arena: Node) -> void:
 		if now.is_empty() or s._wind_t[i] < now[0]:
 			var plan := halberd_plan(s, i, dir, arena)
 			var t = plan.ship
-			var off: Vector3 = dir * (t.radius if t else 0.0)   # before the hull, not inside it
-			now = [snappedf(s._wind_t[i], 0.05), plan.muzzle, plan.a - off, plan.b - off, t.ship_id if t else 0, i]
+			now = [snappedf(s._wind_t[i], 0.05), plan.muzzle, plan.a, plan.b, t.ship_id if t else 0, i]
 	if now != s.wind:
 		s.wind = now
 
 
 const HALBERD_STEPS := 14     # rays across the sweep
+
+
+## The blade over ship t, step by step: where it meets the hull (null = nowhere),
+## the part there, the shield in the way of this very step and its layers. The
+## cut, the mark shown before it (WindLine) and the HUD's promise all ask here,
+## so nothing is cut where no mark lay, and each part of the stroke meets the
+## shield by itself (vision 23 Dec).
+static func halberd_steps(t: Node, muzzle: Vector3, a: Vector3, b: Vector3) -> Array:
+	var out := []
+	var dir := ((a + b) * 0.5 - muzzle).normalized()
+	for k in HALBERD_STEPS + 1:
+		var p := a.lerp(b, float(k) / HALBERD_STEPS)
+		var from: Vector3 = p - dir * (t.radius + 2.0)
+		var to: Vector3 = p + dir * (t.radius + 2.0)
+		var met = t.hull_entry(from, to)
+		var e := {"hull": met, "part": t.raycast_module(from, to) if met != null else -1, "arc": -1, "skin": null, "layers": 0}
+		var sb: Array = t.shield_blocks(muzzle, met if met != null else p + (p - muzzle).normalized() * t.radius)
+		if not sb.is_empty():
+			e.arc = sb[0].arc
+			e.skin = sb[0].point
+			e.layers = ceili(t.shield_arc_hp[e.arc] / Defs.SHIELD_LAYER - 0.001)
+		out.append(e)
+	return out
 
 
 ## Where a Halberd shot from gun i along dir would cut, and how many shield
@@ -699,21 +721,23 @@ static func halberd_plan(s: Node, i: int, dir: Vector3, arena: Node) -> Dictiona
 	var side: Vector3 = dir.cross(Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT).normalized()
 	var a: Vector3 = aim_point - side * Defs.HALBERD_SWEEP * 0.5
 	var b: Vector3 = aim_point + side * Defs.HALBERD_SWEEP * 0.5
-	var entry: Vector3 = aim_point
-	var arc := -1
-	var layers := 0
-	if t and (t.team != s.team or Gunnery.friendly_fire()):
-		var hsb: Array = t.shield_blocks(muzzle, aim_point + dir * t.radius)
-		if not hsb.is_empty():
-			arc = hsb[0].arc
-			entry = hsb[0].point
-			layers = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
-	return {"ship": t, "muzzle": muzzle, "a": a, "b": b, "arc": arc, "entry": entry, "layers": layers}
+	var steps := halberd_steps(t, muzzle, a, b) if t and (t.team != s.team or Gunnery.friendly_fire()) else []
+	return {"ship": t, "muzzle": muzzle, "a": a, "b": b, "steps": steps, "layers": halberd_layers(steps)}
+
+
+## The whole stroke over the steps that meet hull: 0 no shield in the way,
+## 1 halved, 2 stopped, 3 a part of it stopped, 4 a part of it halved.
+static func halberd_layers(steps: Array) -> int:
+	var kinds := {}
+	for e: Dictionary in steps:
+		if e.part >= 0:
+			kinds[mini(e.layers, 2)] = true
+	return 0 if kinds.is_empty() else (kinds.keys()[0] if kinds.size() == 1 else (3 if kinds.has(2) else 4))
 
 
 ## What the shield in the way does to a Halberd, "" = nothing.
 static func halberd_word(layers: int) -> String:
-	return "" if layers <= 0 else ("SHIELD HALVES IT" if layers == 1 else "SHIELD STOPS IT")
+	return ["", "SHIELD HALVES IT", "SHIELD STOPS IT", "SHIELD STOPS A PART", "SHIELD HALVES A PART"][clampi(layers, 0, 4)]
 
 
 ## Returns what every screen is told to draw (tests compare it with the damage).
@@ -724,46 +748,45 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var a: Vector3 = plan.a
 	var b: Vector3 = plan.b
 	var blocked := false
-	var mult := 1.0
 	# What the screens draw (CutBeams.halberd): where the blade met the shield
 	# and the plating, step by step in the target's space, and the part there.
 	var hull := PackedVector3Array()
 	var skin := PackedVector3Array()
 	var parts := PackedInt32Array()
-	var n := HALBERD_STEPS
 	if t and (t.team != s.team or Gunnery.friendly_fire()):
-		var entry: Vector3 = plan.entry
-		var arc: int = plan.arc
-		var layers: int = plan.layers
-		if arc >= 0:
-			for k in n + 1:
-				var p: Vector3 = a.lerp(b, float(k) / n)
-				var sb: Array = t.shield_blocks(muzzle, p + (p - muzzle).normalized() * t.radius)
-				skin.append(t.to_local(sb[0].point) if not sb.is_empty() else Vector3.INF)
-			t.damage_shield(Defs.SHIELD_LAYER, arc)
+		var steps: Array = plan.steps
+		var arcs := {}   # arc -> where the blade first met it
+		for e: Dictionary in steps:
+			if e.arc >= 0 and not arcs.has(e.arc):
+				arcs[e.arc] = e.skin
+		if not arcs.is_empty():
+			for e: Dictionary in steps:
+				skin.append(t.to_local(e.skin) if e.skin != null else Vector3.INF)
+			var said: String = ["", "HALVED", "STOPPED", "PARTLY STOPPED", "PARTLY HALVED"][plan.layers]
+			if said != "":
+				_label(arena, arcs.values()[arcs.size() / 2], "HALBERD · %s BY THE SHIELD" % said, {"owner": s.ship_id, "team": s.team, "seat": s.seat_of[i]})
+			for arc: int in arcs:
+				var had: float = t.shield_arc_hp[arc]
+				t.damage_shield(Defs.SHIELD_LAYER, arc)
+				arena._impact.rpc(arcs[arc], arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
+					minf(Defs.SHIELD_LAYER, had), t.shield_arc_hp[arc] <= 0.0, "halberd")
 			mark_foe_hit(t, s.team)
-			_label(arena, entry, "HALBERD · %s BY THE SHIELD" % ("STOPPED" if layers >= 2 else "HALVED"), {"owner": s.ship_id, "team": s.team, "seat": s.seat_of[i]})
-			arena._impact.rpc(entry, arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
-				minf(Defs.SHIELD_LAYER, Defs.SHIELD_LAYER * layers), t.shield_arc_hp[arc] <= 0.0, "halberd")
-			if layers >= 2:
-				blocked = true
-			else:
-				mult = Defs.HALBERD_ONE_LAYER_MULT
+		blocked = plan.layers == 2
 		if not blocked:
 			var done := {}
-			for k in n + 1:
-				var p: Vector3 = a.lerp(b, float(k) / n)
-				var from: Vector3 = p - dir * (t.radius + 2.0)
-				var to: Vector3 = p + dir * (t.radius + 2.0)
-				var met = t.hull_entry(from, to)
-				var m: int = t.raycast_module(from, to) if met != null else -1
-				hull.append(t.to_local(met) if met != null else Vector3.INF)
-				parts.append(m)
-				if m >= 0 and not done.has(m):
-					done[m] = float(k) / n
+			var share := {}   # part -> what the shield leaves of the blow there
+			for k in steps.size():
+				var e: Dictionary = steps[k]
+				var through: bool = e.part >= 0 and e.layers < 2
+				hull.append(t.to_local(e.hull) if through else Vector3.INF)
+				parts.append(e.part if through else -1)
+				if through:
+					if not done.has(e.part):
+						done[e.part] = float(k) / HALBERD_STEPS
+					share[e.part] = maxf(share.get(e.part, 0.0), Defs.HALBERD_ONE_LAYER_MULT if e.layers == 1 else 1.0)
 			for m in done:
 				var before: float = t.hp[m]
-				t.damage_module(m, minf(w.damage, t.max_hp[m] * Defs.HALBERD_CUT) * mult, 0.0, arena)
+				t.damage_module(m, minf(w.damage, t.max_hp[m] * Defs.HALBERD_CUT) * share[m], 0.0, arena)
 				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
 				# The damage is done at once; the burst shows when the blade gets there.
@@ -925,7 +948,7 @@ static func array_explode(s: Node, i: int, arena: Node) -> void:
 		return
 	if s.array_mod in chain:
 		s.array_on = false
-	_label_to_crew(arena, s, "BEAM ARRAY BLEW UP: " + ("it was hit while hot" if s.array_heat > Defs.ARRAY_HOT else "its Beam muzzle was shot"))
+	_label_to_crew(arena, s, ARRAY_BLEW + ("it was hit while hot" if s.array_heat > Defs.ARRAY_HOT else "its Beam muzzle was shot"))
 	arena.sys_fx.rpc(Fx.BLAST, [s.global_transform * s.cell_pos(i), 2.0 * s.CELL])
 	arena.board_heard.rpc("array_burst", s.ship_id, s.cell_pos(i), 0, 0.0)
 	arena.log_event("array_exploded", {"ship": s.display_name(), "parts": chain.size()})
@@ -1424,6 +1447,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			o._check_destroyed(arena)
 
 
+const ARRAY_BLEW := "BEAM ARRAY BLEW UP: "
 const CHARGE_HARM := "blown up by its own charges"
 
 
