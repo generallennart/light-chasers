@@ -637,6 +637,14 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 			m.set_shader_parameter("brightness", 1.0)
 			m.set_shader_parameter("tint", Vector3(col.r, col.g * 0.78, col.b * 0.6))
 	m.set_shader_parameter("flares", 0.7 if cool else 0.45)
+	if ty == "colliding_wind":
+		# Two Wolf-Rayet stars are far hotter than the ordinary ramp: burnt out
+		# to white with orange lanes, they looked like flaking paint. Cold ramp,
+		# larger and softer cells, no white wall.
+		m.set_shader_parameter("hot", 1.0)
+		m.set_shader_parameter("brightness", 0.8)
+		m.set_shader_parameter("cell_scale", 26.0)
+		m.set_shader_parameter("boil", 0.9)
 	if ty == "blue_giant":
 		# Vision: a blue giant is blue-white at every distance (up close too),
 		# never the red giant's orange fire with a violet halo.
