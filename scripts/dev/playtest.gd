@@ -1195,11 +1195,14 @@ func lock_cam() -> void:
 	var last := -1.0
 	var gap := INF
 	var n := 0
+	var cut := 0
 	var was: bool = ctl().get("_pair") == true
 	while t < 14.0 and edge > 0.0:
 		_pin.dist = edge * (1.0 + 0.35 * sin(t * TAU / 2.0))
 		await get_tree().process_frame
 		t += get_process_delta_time()
+		if not Rect2(Vector2.ZERO, vs).grow(6.0).encloses(_own_rect()):
+			cut += 1   # your ship swings out of the picture during the change
 		var now: bool = ctl().get("_pair") == true
 		if now != was:
 			if last >= 0.0:
@@ -1207,10 +1210,10 @@ func lock_cam() -> void:
 			last = t
 			n += 1
 			was = now
-	var ok: bool = edge > 0.0 and n >= 1 and gap >= 3.9
+	var ok: bool = edge > 0.0 and n >= 1 and gap >= 3.9 and cut == 0
 	if not ok:
 		bad += 1
-	report("hover", {"edge_m": roundi(edge), "in_m": in_m, "out_m": out_m, "switches": n, "min_gap_s": snappedf(gap, 0.1) if n > 1 else -1, "ok": ok})
+	report("hover", {"edge_m": roundi(edge), "in_m": in_m, "out_m": out_m, "switches": n, "own_cut_off_frames": cut, "min_gap_s": snappedf(gap, 0.1) if n > 1 else -1, "ok": ok})
 	print("LOCK CAM %s  %s  free %s" % ["PASS" if bad == 0 else "FAIL (%d)" % bad, ship().display_name(), free_rect.size.round()])
 
 

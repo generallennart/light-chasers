@@ -3113,6 +3113,7 @@ const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their dis
 const PAIR_OUT := 0.12     # your ship narrower than this share of the width: leave the pair view
 const PAIR_IN := 0.15      # ... and it must reach this to come (back) in
 const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
+const PAIR_GLIDE := 1.0    # 1/s: the change between the views takes this long
 var _pair := false         # locked on in the pair view
 var _pair_hold := false    # ... with the ship that holds us in the frame
 var _pair_t := 0.0         # s until the view may switch again
@@ -3263,11 +3264,30 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 		else:
 			_pair = false
 			_pair_id = 0
-	_tele = move_toward(_tele, 1.0 if _pair and not acro else 0.0, delta * 1.6)
+	_tele = move_toward(_tele, 1.0 if _pair and not acro else 0.0, delta * PAIR_GLIDE)
 	var base := _chase_cam(ship, delta)
 	if _tele <= 0.0:
 		return base
-	return base.interpolate_with(_lock_xf, smoothstep(0.0, 1.0, _tele))
+	# Glide between the views by where your ship is ON SCREEN and how big, not
+	# by the camera's place: a straight camera path swung it out of the picture.
+	var k := smoothstep(0.0, 1.0, _tele)
+	var own := Smooth.pos(ship)
+	var f0 := 70.0 if _split_on() else 75.0
+	var a := _on_screen(base, f0, own)
+	var b := _on_screen(_lock_xf, _lock_fov, own)
+	var at := a.lerp(b, k)
+	var tn := tan(deg_to_rad(pilot_fov(f0)) * 0.5)
+	var z := exp(-at.z) / tn
+	var rot := base.basis.orthonormalized().slerp(_lock_xf.basis.orthonormalized(), k)
+	return Transform3D(rot, own - rot * Vector3(at.x * tn * z, at.y * tn * z, -z))
+
+
+## A point as a camera with this lens sees it: x, y in half screen heights
+## from the middle, z = log of its apparent size.
+func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
+	var q := xf.basis.orthonormalized().inverse() * (p - xf.origin)
+	var zt := maxf(-q.z, 0.1) * tan(deg_to_rad(fov) * 0.5)
+	return Vector3(q.x / zt, q.y / zt, -log(zt))
 
 
 func _chase_cam(ship: Node, delta: float) -> Transform3D:
