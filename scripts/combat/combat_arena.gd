@@ -2510,7 +2510,7 @@ func _update_eva_nodes() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	for peer in _eva_nodes.keys():
-		if not _eva_view.has(peer):
+		if not _eva_view.has(peer) or _other_race(_eva_nodes[peer], peer):
 			_eva_nodes[peer].queue_free()
 			_eva_nodes.erase(peer)
 	for peer in _eva_view:
@@ -2960,7 +2960,7 @@ func _update_avatars() -> void:
 	for peer in _avatars.keys():
 		var c = crew.get(peer)
 		var gone: bool = not is_instance_valid(_avatars[peer])   # went with its ship
-		if gone or c == null or c.walk == 0 or not ships.has(c.walk):
+		if gone or c == null or c.walk == 0 or not ships.has(c.walk) or _other_race(_avatars[peer], peer):
 			if not gone:
 				_avatars[peer].queue_free()
 			_avatars.erase(peer)
@@ -3149,9 +3149,14 @@ func _tool_sparks(prop: Node3D, on: bool) -> void:
 		sp.emitting = on
 
 
+## This person has changed race since the figure was made: make a new one.
+func _other_race(a: Node3D, peer: int) -> bool:
+	return crew.has(peer) and str(a.get_node("Body").get_meta("race", "human")) != str(crew[peer].get("race", "human"))
+
+
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
-	var body := RoomArt.crew_figure(team)
+	var body := RoomArt.crew_figure(team, str(crew.get(peer, {}).get("race", "human")))
 	body.name = "Body"
 	a.add_child(body)
 	var tag := Label3D.new()
@@ -8127,18 +8132,22 @@ func _run_crew_test() -> void:
 	own.fires = {}
 	# v0.15 (G): a crew member with whatever they carry fits inside one
 	# block (2 m): nothing pokes through the deck above when people look in.
-	for kind in ["cell", "shell", "rocket", "ore", "core"]:
-		var av: Dictionary = Art.avatar(0)
-		var root: Node3D = av.root
-		var stack := CrewProps.make_stack(kind, Defs.CARRY_LOADS if kind != "core" else 1)
-		Art.avatar_hold(av, stack, "pile" if av.has("pile") else "shoulder")
-		var box := CrewProps._aabb(root, Transform3D.IDENTITY)
-		var top := box.end.y
-		var foot := box.position.y
-		print("[crew-test] avatar + %d %s: %.2f m tall (%.2f..%.2f), %.2f x %.2f m" % [Defs.CARRY_LOADS, kind, top - foot, foot, top, box.size.x, box.size.z])
-		if top - foot > Unit.CELL * 0.95 or box.size.x > Unit.CELL * 0.6 or box.size.z > Unit.CELL * 0.6:
-			fails.append("crew carrying %d %s is %.2f x %.2f x %.2f m: must fit one 2 m block" % [Defs.CARRY_LOADS, kind, box.size.x, top - foot, box.size.z])
-		root.free()
+	# Every race, with the most each may carry when it is at its best.
+	for r: String in Skill.RACES:
+		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})
+		var seen := AABB()
+		for kind in ["", "cell", "shell", "rocket", "ore", "core"]:
+			var av: Dictionary = Art.avatar(0, r)
+			var root: Node3D = av.root
+			if kind != "":
+				Art.avatar_hold(av, CrewProps.make_stack(kind, most if kind != "core" else 1), "pile" if av.has("pile") else "shoulder")
+			Art.avatar_pose(av, 0.0, 0.0)
+			var box := CrewProps._aabb(root, Transform3D.IDENTITY)
+			seen = seen.merge(box) if seen.size.y > 0.0 else box
+			if box.size.y > Unit.CELL * 0.95 or box.size.x > Unit.CELL * 0.6 or box.size.z > Unit.CELL * 0.6:
+				fails.append("a %s carrying %d %s is %.2f x %.2f x %.2f m: must fit one 2 m block" % [r, most, kind, box.size.x, box.size.y, box.size.z])
+			root.free()
+		print("[crew-test] %s with up to %d loads: %.2f m tall, %.2f x %.2f m" % [r, most, seen.size.y, seen.size.x, seen.size.z])
 	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
 	var lost_i := -1
 	for i in own.types.size():

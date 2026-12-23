@@ -1,6 +1,7 @@
 extends Node
 ## Dev: stills of what a race does that can be seen, from the real rules.
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Ranger --enemy-ship=Vanguard --race-shots=DIR
+## [--race-figures=rock,mantis,...]: only those races standing about in your ship.
 ## seal: the Crystal's closed medbay from the corridor; sense: the Slug's sight.
 
 var arena: Node
@@ -30,6 +31,11 @@ func _go() -> void:
 		await _wait(0.2)
 	await _wait(6.0)
 	var s: Node = arena.ships[arena.crew[1].ship]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--race-figures="):
+			await _figures(s, a.get_slice("=", 1).split(","))
+			get_tree().quit()
+			return
 	var foe: Node = null
 	for id in arena.ships:
 		if arena.ships[id].team != s.team:
@@ -123,3 +129,22 @@ func _go() -> void:
 			await _wait(0.5)
 			await _still("race_match")
 	get_tree().quit()
+
+
+## You are each race once, in the room with a medbay; the others stand round.
+func _figures(s: Node, races: PackedStringArray) -> void:
+	var bed: int = maxi(s.types.find("medbay"), 0)
+	var at: Vector3 = ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[bed]))
+	arena._put_on_foot(1, s.ship_id, at)
+	for k in races.size():
+		Skill.become(arena, 1, races[k])
+		for j in races.size() - 1:
+			var id := 9500 + j
+			arena.crew[id] = {"team": s.team, "ship": s.ship_id, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}, "race": races[(k + j + 1) % races.size()]}
+			arena.avatar_pos[id] = [s.ship_id, at + Vector3(-1.3 + 1.3 * j, 0, -1.5 - 0.3 * (j % 2)), [0.0, 2.6, -1.2][j % 3], ""]
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(2.5)
+		await _still("figures_" + races[k])
+	for j in races.size() - 1:
+		arena.crew.erase(9500 + j)
+		arena.avatar_pos.erase(9500 + j)

@@ -1,0 +1,104 @@
+extends Node
+## Art dev still: the races side by side on a deck floor in work light.
+##   godot --path . scripts/dev/race_look.tscn -- --out=/tmp/races.png
+##     [--view=crew|close|front|side] [--races=human,rock,...] [--team=0] [--t=0.35]
+## crew = every race (columns) in every pose (rows), as big as the crew view
+## shows them (about 120 px); close = one row, bigger, --pose=NAME.
+
+const POSES := ["idle", "walk", "carry8", "sit", "repair", "reach", "seal", "spray"]
+
+
+func _arg(key: String, def: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--%s=" % key):
+			return a.get_slice("=", 1)
+	return def
+
+
+func _ready() -> void:
+	var team := int(_arg("team", "0"))
+	var races := _arg("races", ",".join(Skill.RACES.keys())).split(",")
+	var view := _arg("view", "crew")
+	var t := float(_arg("t", "0.35"))
+	var poses: Array = POSES if view == "crew" else [_arg("pose", "idle")]
+	if view == "crew" and _arg("pose", "") != "":
+		poses = Array(_arg("pose", "").split(","))
+	var root := Node3D.new()
+	add_child(root)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.08, 0.09, 0.1)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.55, 0.57, 0.62)
+	e.ambient_light_energy = 0.7
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.environment = e
+	root.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-1.0, 0.5, 0)
+	sun.light_energy = 1.1
+	sun.shadow_enabled = true
+	root.add_child(sun)
+	var floor_m := StandardMaterial3D.new()
+	floor_m.albedo_color = Color(0.42, 0.42, 0.41)
+	var fl := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(60, 60)
+	fl.mesh = pm
+	fl.material_override = floor_m
+	root.add_child(fl)
+	var gap := 2.0 if view == "crew" else 1.5
+	for r in poses.size():
+		for k in races.size():
+			var at := Vector3((k - (races.size() - 1) * 0.5) * gap, 0.9, (r - (poses.size() - 1) * 0.5) * 2.6)
+			root.add_child(_figure(team, races[k], poses[r], t, at))
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.far = 100.0
+	root.add_child(cam)
+	var dir := {"crew": Vector3(0, 1.0, 1.0), "close": Vector3(0, 1.0, 1.0), "front": Vector3(-0.35, 0.22, -1), "side": Vector3(-1, 0.1, 0.02)}[view] as Vector3
+	cam.size = 720.0 / 85.0 if view == "crew" else (2.6 if view == "side" else races.size() * gap * 0.62)
+	if view == "crew" and poses.size() > 4:
+		cam.size *= poses.size() / 4.0
+	cam.look_at_from_position(Vector3(0, 0.85, 0) + dir.normalized() * 30.0, Vector3(0, 0.85, 0))
+	cam.make_current()
+	for i in 8:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var out := _arg("out", "/tmp/races.png")
+	get_viewport().get_texture().get_image().save_png(out)
+	print("RACE LOOK ", out)
+	get_tree().quit()
+
+
+func _figure(team: int, race: String, pose: String, t: float, at: Vector3) -> Node3D:
+	var fig := RoomArt.crew_figure(team, race)
+	fig.position = at
+	match pose:
+		"carry8":
+			RoomArt.crew_hold(fig, CrewProps.make_stack("cell", 8), "pile")
+			RoomArt.crew_pose(fig, "walk", 4.0, t)
+		"walk":
+			RoomArt.crew_pose(fig, "walk", 4.0, t)
+		"sit", "sit_work":
+			var chair := MeshInstance3D.new()
+			var b := BoxMesh.new()
+			b.size = Vector3(0.6, 0.45, 0.6)
+			chair.mesh = b
+			chair.position = Vector3(0, -0.58 - 0.225, 0.05)
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.25, 0.26, 0.28)
+			chair.material_override = m
+			fig.add_child(chair)
+			fig.position.y = 0.45 + 0.58
+			RoomArt.crew_pose(fig, pose, 0.0, t)
+		"repair", "reach", "seal":
+			RoomArt.crew_hold(fig, CrewProps.make_stack("repair_tool", 1), "hand_r")
+			RoomArt.crew_pose(fig, "work" if pose == "repair" else pose, 0.0, t)
+		"spray":
+			RoomArt.crew_hold(fig, CrewProps.make_stack("extinguisher", 1), "carry")
+			RoomArt.crew_pose(fig, "spray", 0.0, t)
+		_:
+			RoomArt.crew_pose(fig, "idle", 0.0, 0.0)
+	return fig

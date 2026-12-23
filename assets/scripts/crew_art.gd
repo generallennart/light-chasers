@@ -21,20 +21,33 @@ const PIVOTS := {
 }
 const PARENT := {"torso": "upper", "arm_l": "upper", "arm_r": "upper",
 	"fore_l": "arm_l", "fore_r": "arm_r", "leg_l": "root", "leg_r": "root",
-	"shin_l": "leg_l", "shin_r": "leg_r"}
+	"shin_l": "leg_l", "shin_r": "leg_r", "tail": "shin_l"}
+## Arms that are not built like a human's: [upper arm, forearm, which way the
+## elbow points]. Poses turn invisible human arms (guides) and the real arm
+## reaches for the same hand, so every pose holds for them too.
+const LONG_ARMS := {"mantis": [0.34, 0.6, Vector3(0.75, 1.0, 0.2)]}
 const UPPER_PIVOT := Vector3(0, -0.15, 0)   # waist: leaning bends here
 
-static var _crew: Dictionary = {}     # name -> mesh
+static var _crew: Dictionary = {}     # race -> {name: mesh}
+static var _joints: Dictionary = {}   # race -> {part: pivot}, read from its model
 static var _props: Dictionary = {}    # prop -> {suffix: mesh}
 
 
-static func _load_crew() -> void:
-	if not _crew.is_empty() or not ResourceLoader.exists(CREW_PATH):
-		return
-	var sc: Node = (load(CREW_PATH) as PackedScene).instantiate()
-	for n in sc.find_children("*", "MeshInstance3D", true, false):
-		_crew[str(n.name)] = n.mesh
-	sc.free()
+## The race's meshes and joints ("human" = crew.glb, the others <race>.glb,
+## make_races.py). A race without a model yet comes as a human.
+static func _load_crew(race: String) -> String:
+	var path := CREW_PATH if race == "human" else CREW_PATH.get_base_dir() + "/%s.glb" % race
+	if not ResourceLoader.exists(path):
+		return _load_crew("human") if race != "human" else race
+	if not _crew.has(race):
+		_crew[race] = {}
+		_joints[race] = PIVOTS.duplicate()
+		var sc: Node = (load(path) as PackedScene).instantiate()
+		for n in sc.find_children("*", "MeshInstance3D", true, false):
+			_crew[race][str(n.name)] = n.mesh
+			_joints[race][str(n.name).get_slice("__", 0)] = (n as Node3D).position
+		sc.free()
+	return race
 
 
 static var _outlines: Dictionary = {}   # mesh -> outline mesh
@@ -61,11 +74,15 @@ static func _outline(mi: MeshInstance3D, ink: Material, margin := 0.018) -> void
 	mi.add_child(o)
 
 
+## race: Skill.RACES key; every race has the same parts and sockets, so poses
+## and loads work alike (specs/races-look-plan.md).
 ## Returns {root, upper, torso, torso_metal, visor, arm_l/r, fore_l/r, leg_l/r,
 ## shin_l/r, hand_l, hand_r, carry, shoulder}. hand_*, carry and shoulder are Marker3D sockets:
 ## add a prop as a child to hold it (Art.avatar_hold does that).
-static func avatar(team: int) -> Dictionary:
-	_load_crew()
+static func avatar(team: int, race := "human") -> Dictionary:
+	race = _load_crew(race)
+	var meshes: Dictionary = _crew[race]
+	var piv: Dictionary = _joints[race]
 	var ink := _ink(team)
 	var suit := StandardMaterial3D.new()
 	suit.vertex_color_use_as_albedo = true
@@ -89,26 +106,30 @@ static func avatar(team: int) -> Dictionary:
 	upper.name = "upper"
 	upper.position = UPPER_PIVOT
 	root.add_child(upper)
-	var out := {"root": root, "upper": upper}
+	var out := {"root": root, "upper": upper, "race": race}
 	var abs_of := {"root": Vector3.ZERO, "upper": UPPER_PIVOT}
-	for part in ["torso", "arm_l", "arm_r", "fore_l", "fore_r", "leg_l", "leg_r", "shin_l", "shin_r"]:
+	for part in ["torso", "arm_l", "arm_r", "fore_l", "fore_r", "leg_l", "leg_r", "shin_l", "shin_r", "tail"]:
+		if part == "tail" and not piv.has(part):
+			continue
 		var node := Node3D.new()
 		node.name = part
 		var par: String = PARENT[part]
-		node.position = PIVOTS[part] - abs_of[par]
-		abs_of[part] = PIVOTS[part]
+		node.position = piv[part] - abs_of[par]
+		abs_of[part] = piv[part]
 		(out[par] as Node3D).add_child(node)
 		out[part] = node
 		for suf in ["", "__p", "__g", "__v"]:
-			if not _crew.has(part + suf):
+			if not meshes.has(part + suf):
 				continue
 			var mi := MeshInstance3D.new()
 			mi.name = part + suf
-			mi.mesh = _crew[part + suf]
+			mi.mesh = meshes[part + suf]
 			mi.material_override = {"": suit, "__p": plates, "__g": glow, "__v": glass}[suf]
 			node.add_child(mi)
 			if suf in ["", "__p"]:
 				_outline(mi, ink)
+	if race in LONG_ARMS:
+		_add_guides(out)
 	# Old names (avatar v1 callers bob these): torso = plates, visor = glow.
 	out["torso_metal"] = out.torso
 	out["visor"] = out.torso
@@ -116,7 +137,7 @@ static func avatar(team: int) -> Dictionary:
 		var h := Marker3D.new()
 		h.name = "hand_" + side
 		h.position = Vector3(0, -0.33, -0.04)
-		(out["fore_" + side] as Node3D).add_child(h)
+		(out["fore_" + side] as Node3D).add_child(h)   # a guide's hand is where the long arm's claw closes
 		out["hand_" + side] = h
 	var carry := Marker3D.new()
 	carry.name = "carry"
@@ -140,10 +161,11 @@ static func avatar(team: int) -> Dictionary:
 	# The carry frame shows only while a load rides on it (vision 12-18):
 	# empty-handed = slim pack, no tubes off the silhouette; the frame itself
 	# is the "is carrying" cue at play distance. avatar_hold toggles it.
-	if _crew.has("frame"):
+	_load_crew("human")   # every race carries on the same frame
+	if _crew.get("human", {}).has("frame"):
 		var fr := MeshInstance3D.new()
 		fr.name = "frame"
-		fr.mesh = _crew["frame"]
+		fr.mesh = _crew.human["frame"]
 		fr.material_override = suit
 		_outline(fr, ink)
 		fr.visible = false
@@ -211,6 +233,81 @@ static func avatar_pose(av: Dictionary, phase: float, amount: float, mode := "")
 	_rx(av, "fore_r", fore_r)
 	(av.arm_l as Node3D).rotation.z = z_l
 	(av.arm_r as Node3D).rotation.z = z_r
+	fit_race(av, phase, walk)
+
+
+## Long arms: the parts posed by everybody ("arm_l" ...) become bare guides on
+## human joints, the visible arms move to "real_arm_l" ...
+static func _add_guides(av: Dictionary) -> void:
+	for side in ["l", "r"]:
+		var arm: Node3D = av["arm_" + side]
+		var fore: Node3D = av["fore_" + side]
+		arm.remove_child(fore)
+		(av.upper as Node3D).add_child(fore)
+		av["real_arm_" + side] = arm
+		av["real_fore_" + side] = fore
+		var g := Node3D.new()
+		g.position = PIVOTS["arm_" + side] - UPPER_PIVOT
+		(av.upper as Node3D).add_child(g)
+		var f := Node3D.new()
+		f.position = PIVOTS["fore_" + side] - PIVOTS["arm_" + side]
+		g.add_child(f)
+		av["arm_" + side] = g
+		av["fore_" + side] = f
+
+
+## What a race's build adds to the pose just set. Every pose ends with this.
+static func fit_race(av: Dictionary, phase := 0.0, walk := 0.0) -> void:
+	var race: String = av.get("race", "human")
+	if race in LONG_ARMS:
+		var how: Array = LONG_ARMS[race]
+		for side in ["l", "r"]:
+			var g: Node3D = av["arm_" + side]
+			var f: Node3D = av["fore_" + side]
+			var arm: Node3D = av["real_arm_" + side]
+			var fore: Node3D = av["real_fore_" + side]
+			var ft: Transform3D = g.transform * f.transform
+			var hand: Vector3 = ft * Vector3(0, -0.33, 0)
+			var out_x := -1.0 if side == "l" else 1.0
+			# Hanging arms are held ready instead: hands higher, further out and
+			# forward. Hands at work stay where the pose puts them.
+			var ready := Vector3(0.1 * out_x, 0.26, -0.16) * smoothstep(0.2, -0.0, hand.y)
+			hand += ready
+			(av["hand_" + side] as Node3D).position = Vector3(0, -0.33, -0.04) + ft.basis.inverse() * ready
+			var d := hand - arm.position
+			var l1: float = how[0]
+			var l2: float = how[1]
+			var r := clampf(d.length(), absf(l1 - l2) + 0.02, l1 + l2 - 0.01)
+			d = d.normalized()
+			var pole: Vector3 = how[2]
+			pole.x *= out_x
+			pole = (pole - d * pole.dot(d)).normalized()
+			var c := (l1 * l1 + r * r - l2 * l2) / (2.0 * l1 * r)
+			var elbow := arm.position + (d * c + pole * sqrt(maxf(0.0, 1.0 - c * c))) * l1
+			arm.basis = _hang(elbow - arm.position, pole)
+			fore.position = elbow
+			fore.basis = _hang(arm.position + d * r - elbow, pole)
+	if race == "slug":
+		# One foot: it leans a little and ripples along, the tail follows.
+		if (av.leg_r as Node3D).rotation.x < 1.0 and absf((av.shin_l as Node3D).rotation.x) < 1.2:
+			(av.leg_l as Node3D).rotation.x = -0.07 * walk
+			(av.shin_l as Node3D).rotation.x = 0.07 * walk
+		elif (av.leg_l as Node3D).rotation.x < 1.0:   # the kneel of others: the foot folds under
+			(av.leg_l as Node3D).rotation.x = 1.4
+			(av.shin_l as Node3D).rotation.x = -1.4
+		var w := sin(phase) * walk
+		(av.shin_l as Node3D).scale = Vector3(1.0 - 0.05 * w, 1.0, 1.0 + 0.09 * w)
+		if av.has("tail"):
+			(av.tail as Node3D).rotation.y = 0.22 * cos(phase * 0.5) * walk
+			(av.tail as Node3D).scale.z = 1.0 - 0.14 * w
+
+
+## A limb modelled hanging down (-Y), turned to run along dir, its back (+Z)
+## towards `back`.
+static func _hang(dir: Vector3, back: Vector3) -> Basis:
+	var y := -dir.normalized()
+	var z := (back - y * back.dot(y)).normalized()
+	return Basis(y.cross(z), y, z)
 
 
 static func _rx(av: Dictionary, k: String, v: float) -> void:

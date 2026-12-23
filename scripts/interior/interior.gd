@@ -2465,6 +2465,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	for p in crew:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
+			RoomArt.figure_race(fig, ship.team, str(crew[p].get("race", "human")))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
 		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")) and not m.seat in ship.drones_down and ship.wreck < 0.0:
 			who = "DRONE"
