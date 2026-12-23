@@ -12,6 +12,9 @@ var _cam: Camera3D
 var _title: Label
 var _stats: Label
 var _empty: Label
+var _marks: Control
+var _shown: Node = null
+var off_drawn := []    # guard: what _draw_marks drew
 var _angle := 0.0
 var _grow := 0.0
 ## True while the target itself would sit under the window: it then stands lower right.
@@ -48,6 +51,11 @@ func _ready() -> void:
 	_cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE & ~Clarity.LAYER_FAR
 	_sub.add_child(_cam)
 	_cam.current = true
+	_marks = Control.new()   # signs on parts a hit switched off
+	_marks.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.draw.connect(_draw_marks)
+	holder.add_child(_marks)
 	_empty = Label.new()
 	_empty.text = "No target.\nPilot: right click locks on.  Anyone: T locks the nearest enemy."
 	_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -78,6 +86,8 @@ func _process(delta: float) -> void:
 		t = arena.ships[mine.target_id]
 	_empty.visible = t == null
 	_sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS if t else SubViewport.UPDATE_DISABLED
+	_shown = t
+	_marks.queue_redraw()
 	if t == null:
 		_title.text = "TARGET"
 		_stats.text = ""
@@ -104,6 +114,9 @@ func _process(delta: float) -> void:
 			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
 	else:
 		_stats.text = tile.strip_edges()
+	var off := OffMarks.status(t)
+	if off != "":
+		_stats.text = preload("res://scripts/clarity/volley_bar.gd").wrap_items(_stats.get_theme_font("font"), off, want.x, 13) + ("" if _stats.text == "" else "\n" + _stats.text)
 	var roof := Gunnery.roof_gun_words(t, mine)
 	if roof != "":
 		_stats.text = roof + ("" if _stats.text == "" else "\n" + _stats.text)
@@ -112,3 +125,16 @@ func _process(delta: float) -> void:
 	if t.get("loading_in") == true:
 		_stats.text = "LOADING IN: takes no damage, can't fire yet"
 
+
+## The same signs and names as in the pilot's target window.
+func _draw_marks() -> void:
+	off_drawn = []
+	if _shown == null or not is_instance_valid(_shown):
+		return
+	var k: Vector2 = _marks.size / Vector2(_sub.size)
+	var at := func(m: int):
+		var w: Vector3 = _shown.global_transform * _shown.cell_pos(m)
+		return null if _cam.is_position_behind(w) else _cam.unproject_position(w) * k
+	var mid = _cam.unproject_position(_shown.global_position)
+	var h := clampf(mid.distance_to(_cam.unproject_position(_shown.global_position + _cam.global_basis.x * _shown.CELL)) * k.x * 0.42, 6.0, 10.0)
+	off_drawn = OffMarks.draw(_marks, ThemeDB.fallback_font, _shown, at, Rect2(Vector2.ZERO, _marks.size).grow(-3.0), h, [])

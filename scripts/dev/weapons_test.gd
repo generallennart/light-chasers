@@ -559,6 +559,9 @@ func _run() -> void:
 ## ahead, thruster exhaust clear, DesignLib.check errors. Prints one line per
 ## preset and AUDIT PASS/FAIL; quits 1 on failure.
 const ARC_MIN_CLEAR := 0.5
+## Presets bigger than a shuttle left without a medbay on purpose (vision
+## 23 Dec 2026): Lancer is the light strike corvette, Mallet tests the drain.
+const CLONE_COCKPIT_ON_PURPOSE := ["Lancer", "Mallet"]
 
 static func arc_report(arena_node: Node) -> void:
 	var base := Vector3(0, 900, 0)
@@ -613,6 +616,13 @@ static func arc_report(arena_node: Node) -> void:
 			problems.append("needs %d Command Points, its %d crew give %d: parts OFF at spawn" % [cp_cost, crew_n, cp_full])
 		elif cp_cost > cp_solo and not str(d.get("note", "")).contains("Command Points"):
 			problems.append("flown alone %d of %d Command Points: its note must say part of it stays off" % [cp_solo, cp_cost])
+		# Crew must come back aboard: every ship bigger than a shuttle has a
+		# medbay, but the ones that are a clone cockpit on purpose.
+		if DesignLib.respawn_kind(d) != "medbay" and not DesignLib.class_of(d.cells) in ["Shuttle", DesignLib.CLASS_BELOW]:
+			if not name in CLONE_COCKPIT_ON_PURPOSE and DesignLib.is_preset(name):
+				problems.append("no medbay (add one, or list it in CLONE_COCKPIT_ON_PURPOSE)")
+		elif name in CLONE_COCKPIT_ON_PURPOSE:
+			problems.append("listed as a clone cockpit on purpose, but it is not one")
 		# Size tag must match the class the game shows (vision 2026-12-16).
 		var cls := DesignLib.class_of(d.cells)
 		var want: String = {"Shuttle": "S", "Corvette": "M"}.get(cls, "L")
@@ -852,11 +862,11 @@ func _crew_note_check() -> void:
 	# An ion hit is never told as a lack of crew (hazard tour, 23 Dec 2026).
 	var r = arena.ships.values().filter(func(x): return x != l and x.alive and x.offline_summary() == "")
 	if not r.is_empty():
-		var zi: int = range(r[0].types.size()).filter(func(i): return r[0].hp[i] > 0.0)[0]
+		var zi: int = range(r[0].types.size()).filter(func(i): return ShipSystems.can_be_off(r[0], i))[0]
 		ShipSystems.ion(r[0], zi, 3.0)
 		var zn: String = r[0].offline_note("helm")
 		print("  ion hit: " + zn)
-		_check(zn.begins_with("ION HIT: ") and not "Command" in zn, "an ion hit part reads ION HIT, not a lack of Command Points")
+		_check(zn.begins_with("OFF 3 s: ") and not "Command" in zn, "an ion hit part reads OFF with its seconds, not a lack of Command Points")
 	else:
 		_check(false, "a ship with everything running for the ion hit line")
 	print("  pick note: " + DesignLib.solo_note("Lancer"))

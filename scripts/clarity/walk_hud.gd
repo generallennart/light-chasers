@@ -195,7 +195,7 @@ func _draw() -> void:
 	y = _deck_stack(ship, Vector2(x, y + 32.0)) - 32.0
 	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
-	var acts: Array = info.get("acts", [])
+	var acts: Array = acts_now(info.get("acts", []), arena.person_stun(multiplayer.get_unique_id()))
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
@@ -407,6 +407,11 @@ static func is_fix_row(key: String) -> bool:
 ## Decided once, as the fire row appears; kept until it is gone.
 static func danger_on_top(was: bool, now: bool, had_fix: bool) -> bool:
 	return now and (was or not had_fix)
+
+
+## Stunned: no key does anything, so none is offered; one line says why.
+static func acts_now(acts: Array, stun: float) -> Array:
+	return acts if stun <= 0.0 else [["", preload("res://scripts/clarity/volley_bar.gd").stun_words(stun) + ": you can't move or act"]]
 
 
 static func place_danger(acts: Array, top: bool) -> Array:

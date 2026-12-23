@@ -101,7 +101,7 @@ func _next_job(s: Node, me: Dictionary) -> Dictionary:
 	# Hurt: heal first (a medbay, if the ship has one).
 	if float(me.get("hp", 100.0)) < Defs.CREW_HP * 0.45:
 		for i in s.types.size():
-			if s.types[i] == "medbay" and s.hp[i] > 0.0:
+			if Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0:
 				return {"kind": "heal", "tile": s.cells[i], "module": i}
 	for t: Vector3i in s.fires:
 		var d := float((t - here).length())

@@ -93,6 +93,7 @@ func _draw() -> void:
 	_action_bar(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
+	_stunned(s, cam)
 	_flush()
 
 
@@ -712,6 +713,22 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
 ## what); enemies boarding you show theirs too, so sabotage is noticed.
+## STUNNED and the seconds over everyone frozen on this deck, you included.
+func _stunned(s: Node, cam: Camera3D) -> void:
+	for peer in arena.avatar_pos:
+		var e = arena.avatar_pos[peer]
+		var left: float = arena.person_stun(peer)
+		if e[0] != s.ship_id or left <= 0.0:
+			continue
+		var at: Vector3 = controller._walk_pos if peer == multiplayer.get_unique_id() else e[1]
+		if Interior.tile_of(at).y != Interior.tile_of(controller._walk_pos).y:
+			continue
+		var w: Vector3 = s.interior.global_transform * (at + Vector3(0, 1.25, 0))
+		if not cam.is_position_behind(w):
+			# White, a state like OFF; yellow is for things to do. Just over the helmet.
+			_label(cam.unproject_position(w) - Vector2(0, 22), preload("res://scripts/clarity/volley_bar.gd").stun_words(left), 16, Color.WHITE, 5)
+
+
 func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var mine := multiplayer.get_unique_id()
 	for peer in arena.avatar_pos:

@@ -406,5 +406,8 @@ func wreck_value(id: int) -> float:
 
 @rpc("authority", "call_local", "reliable")
 func notice(text: String) -> void:
+	var ctl = econ.arena.controller
+	if ctl:
+		ctl.said.emit(text)   # the strip over the builder says it too
 	if hud:
 		hud.notice(text)

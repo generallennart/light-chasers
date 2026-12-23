@@ -665,6 +665,8 @@ func _econ_test() -> void:
 					s.damage_module(k, 10000.0, 0.0, arena)
 			_t0 = t
 			_phase = 11
+		12:
+			_step_mend(t)
 		11:
 			var c: Dictionary = arena.crew[77]
 			if c.dead <= 0.0 and (c.walk != 0 or c.ship != 0):
@@ -698,10 +700,79 @@ func _econ_test() -> void:
 					arena.crew[1] = keep
 				else:
 					arena.crew.erase(1)
-				_finish()
+				# Scrap follows the builder: a taken ship is no 95% wreck.
+				var taken = arena.ships[spare]
+				_check(Economy.builder_team(taken) == 0, "a ship its own team built is scrapped at the own rate")
+				econ._ship_team(spare, 1)
+				_check(taken.team == 1 and econ.salvage_rate(1, Economy.builder_team(taken)) == EconDefs.SALVAGE_ENEMY and econ.salvage_rate(0, Economy.builder_team(taken)) == EconDefs.SALVAGE_OWN, "a taken ship scraps at the enemy rate for its taker, at the own rate for its builders")
+				# Its hull pays by the builder, its cargo by whoever flew it.
+				econ.clear_materials(taken)
+				var ore: float = Storage.current.put(taken, "ferrite", 40.0)
+				var hull := {}
+				for k in taken.types.size():
+					if taken.ghost[k] != 1:
+						EconDefs.add_to(hull, EconDefs.part_cost(taken.types[k]))
+				var ammo_f := 0.0
+				for k in taken.types.size():
+					if EconDefs.AMMO.has(taken.types[k]) and taken.ghost[k] != 1:
+						ammo_f += float(EconDefs.AMMO[taken.types[k]].cost.get("ferrite", 0.0)) * Supply.shots_left(taken, k).x
+				var known: Array = econ.wrecks.keys()
+				econ.on_ship_destroyed(taken)
+				var tw := {}
+				for wk in econ.wrecks.keys():
+					if not wk in known:
+						tw = econ.wrecks[wk]
+						econ.wrecks.erase(wk)
+				var fe: float = tw.pool.ferrite
+				var taker_gets: float = fe * econ.wreck_rate(1, tw, "ferrite")
+				var builder_gets: float = fe * econ.wreck_rate(0, tw, "ferrite")
+				var own_f := ore + ammo_f
+				_check(ore > 0.0 and absf(fe - own_f - hull.ferrite) < 0.1 and absf(taker_gets - (own_f * 0.95 + hull.ferrite * 0.35)) < 0.1 and absf(builder_gets - (own_f * 0.35 + hull.ferrite * 0.95)) < 0.1,
+					"a taken ship's wreck: the taker's own %d Ferrite pays 95%%, the hull's %d pays 35%%" % [int(own_f), int(hull.ferrite)])
+				econ._ship_team(spare, 2)
+				econ._ship_team(spare, 0)
+				_check(Economy.builder_team(taken) == 0, "the builder stays the same however often a ship changes hands")
+				# Destroy every medbay of the base, in a fight.
+				var yb = econ.yard_of(0)
+				for k in yb.types.size():
+					if yb.types[k] == "medbay":
+						yb.damage_module(k, 1.0e5, 0.0, arena)
+				yb.set_meta("foe_hit_t", Defs.game_time())
+				_ids.base = yb.ship_id
+				_t0 = t
+				_phase = 12
 			elif t - _t0 > 30.0:
 				_check(false, "a player who lost their ship respawns inside the base")
 				_finish()
+
+
+func _step_mend(t: float) -> void:
+	var b = arena.ships.get(_ids.base)
+	if b == null or not b.alive:
+		_check(false, "the base survives losing its medbay")
+		_finish()
+		return
+	var works: bool = b.count_alive("medbay") > 0
+	if t - _t0 < 25.0:
+		b.set_meta("foe_hit_t", Defs.game_time())   # still under attack
+		if works or econ.medbay_mend_left(b.ship_id) >= 0.0:
+			_check(false, "no medbay mending while the base is in a fight")
+			_finish()
+	elif not works and ShipSystems.in_fight(b, arena):
+		_ids["quiet"] = t   # the other base is in sight, so the lull still counts as the fight
+		if econ.medbay_mend_left(b.ship_id) >= 0.0:
+			_check(false, "no medbay mending in a lull with the foe in sight")
+			_finish()
+	elif works:
+		var lull: float = float(_ids.get("quiet", _t0)) - _t0 - 25.0
+		var took: float = t - float(_ids.get("quiet", _t0))
+		_check(absf(lull - Defs.FIGHT_HOLD) < 2.0, "with the foe in sight the fight ends %.0f s after the last hit" % lull)
+		_check(absf(took - EconDefs.MEDBAY_MEND_TIME) < 2.0, "base staff mend one medbay %.0f s after the fight, none during it" % took)
+		_check(econ.medbay_mend_left(b.ship_id) < 0.0, "the mending countdown ends with the job")
+		_finish()
+	elif t - _t0 > 90.0:
+		_check(false, "base staff mend a broken medbay out of a fight")
+		_finish()
 
 
 func _find(design: String) -> int:

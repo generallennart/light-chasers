@@ -691,6 +691,12 @@ func _draw() -> void:
 	# G 2026-12-09: store, cargo and fuel show on Tab, unobtrusive (and in
 	# the places where they matter: at a yard, the shipyard panel, the map).
 	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed
+	# The yard has its own store line and print queue: this block would only
+	# show half cut behind it (vision 2026-12-23).
+	if _yard.visible:
+		Clarity.top_reserved = 0.0
+		_draw_notices()
+		return
 	if not map_open and not _panel.visible and docked != null and me.get("seat", "") == "helm":
 		_draw_rock_name(docked)
 	if not full:
@@ -807,7 +813,10 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		_text(Vector2(Clarity.under_globe_x + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
 		Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 		py += plate.size.y + 4.0
-	# Notices.
+	_draw_notices()
+
+
+func _draw_notices() -> void:
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
 	if Clarity.map_open:
