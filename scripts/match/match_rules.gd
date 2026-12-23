@@ -3927,6 +3927,8 @@ func run_shade_guard() -> void:
 		for p in sy.planets.slice(0, 2):   # beside a world, on its sunny side
 			var pp: Vector3 = GalaxyGen.planet_pos(p, ph.clock())
 			starts.append(pp - pp.normalized() * (float(p[1]) * 1.6 + 1500.0))
+	if "--shade-quick" in OS.get_cmdline_user_args():   # CI: one start on the route, one beside a world
+		starts = [starts[0], starts[-1]] if starts.size() > 2 else starts
 	var key := "%d:%s" % [int(sy.get("id", -1)), kind]
 	for n in starts.size():
 		for name in ["Dart", "Vanguard"]:

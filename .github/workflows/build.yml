@@ -89,6 +89,9 @@ jobs:
       - name: Sweep guard (ships that follow the arrow get out of a jet's path)
         run: timeout 900 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=5 --systems=3 --system-types=common,microquasar,common --pirates=0 --no-bot-teams --sweep-guard
 
+      - name: Shade guard (ships that follow SHADE hide from a flare in time, the words are true)
+        run: timeout 600 godot --headless --path . --fixed-fps 60 -- --offline --galaxy --seed=3 --systems=3 --system-types=flare,flare,flare --pirates=0 --no-bot-teams --shade-guard --shade-quick
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
