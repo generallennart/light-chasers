@@ -219,4 +219,4 @@ A number is said once: while R is held the bar over your head shows the percent 
 
 ## What an effect weapon did (clarity, 23 Dec; scripts/clarity/hit_words.gd)
 
-On a small plate beside the bracket of the ship that was hit, never on its hull: one row each, at most three, gone after 2.4 s. what is off and for how long: `THRUSTER OFF 5 s`, `SHIELD NOT CHARGING 5 s`, `4 SYSTEMS OFF 4 s`, `SHIELD OFF 4 s`, `CREW STUNNED 3 s`, `HACKED · CANNON`, `FIRE`, `HULL BREACH`, `BOMB WARDED`. What an EMP switches off is always called SYSTEMS (never rooms), one alone goes by its name.
+On a small plate beside the bracket of the ship that was hit, never on its hull: one row each, at most three, gone after 2.4 s. what is off and for how long: `THRUSTER OFF 5 s`, `SHIELD NOT CHARGING 5 s`, `4 SYSTEMS OFF 4 s`, `SHIELD OFF 4 s`, `CREW STUNNED 3 s`, `HACKED · CANNON`, `FIRE`, `HULL BREACH`, `BOMB STOPPED`. What an EMP switches off is always called SYSTEMS (never rooms), one alone goes by its name.

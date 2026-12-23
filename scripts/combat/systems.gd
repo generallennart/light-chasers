@@ -223,7 +223,7 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 			s.cooldown[i] = Defs.WARD_RECHARGE
 			var at: Vector3 = s.global_transform * s.cell_pos(m)
 			arena.sys_fx.rpc(Fx.WARD_POP, [at, s.ship_id])
-			_label(arena, at, "BOMB WARDED", p)
+			_label(arena, at, "BOMB STOPPED", p)
 			_heard(arena, "ward_clap", s, m, p)
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
 			return true
