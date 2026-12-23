@@ -642,7 +642,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			# The asteroid belt band round the star (art's look; its far specks
 			# are visual only, the real rocks are its mining pockets).
 			if DisplayServer.get_name() != "headless":
-				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi)
+				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi, s)
 				root.add_child(belt)
 				if belts:
 					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
@@ -1048,6 +1048,9 @@ func _process(delta: float) -> void:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
 				star.position = bp[k]
+				var hole := star.get_child(0) as MeshInstance3D if star.get_node_or_null("HoleWatch") else null
+				if hole:
+					(hole.material_override as ShaderMaterial).set_shader_parameter("partner", bp[1 - k] - bp[k])
 	var ws: Array = data.get("wormholes", [])
 	for i in mini(ws.size(), _worm_nodes.size()):
 		var w: Dictionary = ws[i]
@@ -1341,12 +1344,13 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
-	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
+	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
+	if crawl < 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary
 		# size (BeltField.RING_CRAWL_REF): straight costs about the same ratio.
-		m *= BeltField.RING_CRUISE * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
+		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
 	return m * cruise_floor(ship, now - last) * env
@@ -1967,7 +1971,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		if th.get("exit_only", false):
 			_tangle_tell(s, "stairs", "NO WAY BACK", "This mouth only lets you in: fly into it and you come straight back out of it. Find another throat.")
 		elif eh.get("heart", false):
-			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich exotic rock here.")
+			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich rock here.")
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
 		return
@@ -2296,6 +2300,22 @@ static func disc_hits(dr: Rect2, r: Rect2) -> bool:
 	return q.length() < 1.0
 
 
+const HOLE_DARK := 2.6   # the dark disc a hole shows, in horizon radii (5.2 M)
+
+## Is a point hidden behind a black hole's dark disc? A label there reads as
+## the hole's own name (vision 23 Dec: "GAS GIANT" on a black hole).
+func _behind_hole(from: Vector3, p: Vector3) -> bool:
+	if phenomena == null or view_system >= data.systems.size():
+		return false
+	for st in phenomena.stars(data.systems[view_system]):
+		if str(st[1].kind) != "hole":
+			continue
+		var c: Vector3 = st[0]
+		if from.distance_to(p) > from.distance_to(c) and Geometry3D.get_closest_point_to_segment(c, from, p).distance_to(c) < float(st[1].kill) * HOLE_DARK:
+			return true
+	return false
+
+
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if phenomena == null or view_system >= data.systems.size():
@@ -2304,6 +2324,8 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	for st in phenomena.stars(data.systems[view_system]):
 		var c: Vector3 = st[0]
 		var r: float = float(st[1].r) * 1.08   # disc plus its rim glow
+		if str(st[1].kind) == "hole":
+			r = float(st[1].kill) * HOLE_DARK
 		var d: float = cp.distance_to(c)
 		if d <= r or cam.is_position_behind(c):
 			continue
@@ -2455,6 +2477,10 @@ func _declutter_labels() -> void:
 		# What it names: the parent node (feature, star) or an explicit spot.
 		var par: Node3D = l.get_parent() as Node3D
 		var body: Vector3 = par.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and par else (par.global_position if par and par != _roots[view_system] else l.global_position)
+		if not l.has_meta("label_first") and _behind_hole(cam.global_position, body):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		var bp = null
 		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)
@@ -2843,35 +2869,44 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Di
 	return best
 
 
-const NPC_WAY_EVERY := 4.0      # s between route updates of a ship without a player
-const NPC_WAY_NEXT := 1500.0    # m: turn to the next point this close
-var _npc_way := {}              # ship id -> {"b", "sys", "at", "pts"}
-
-
-## Where a ship without a player steers on its way to dest: the next turning
-## point of the CLEAR WAY round the dust, rings and winds that hold a cruise.
-## Without it bots flew straight in, lost their cruise and crawled 100 km at
-## engine speed: whole teams never met (soak seed 7, 23 Dec).
-func npc_way(ship: Node, dest: Vector3) -> Vector3:
-	var pos: Vector3 = ship.global_position
-	if pos.distance_to(dest) < 2500.0:
-		return dest
-	var w: Dictionary = _npc_way.get(ship.ship_id, {})
-	var now := Defs.game_time()
-	if w.is_empty() or w.sys != ship.system or now > w.at or (w.b as Vector3).distance_to(dest) > 2000.0:
-		var pts: Array = ClearWay.points_for(self, ship.system, pos, dest, phenomena.clock() if phenomena else 0.0)
-		w = {"b": dest, "sys": ship.system, "pts": pts,
-			"at": now + (NPC_WAY_EVERY + (ship.ship_id % 8) * 0.25 if not pts.is_empty() else 0.5)}
-		_npc_way[ship.ship_id] = w
-	while w.pts.size() > 1 and pos.distance_to(w.pts[0]) < NPC_WAY_NEXT:
-		w.pts.remove_at(0)
-	return w.pts[0] if w.pts.size() > 1 else dest
-
-
 ## Where to steer on the way from a to b so the leg stays outside every
 ## hazard: b itself when the line is clear, else a waypoint beside the first
 ## hazard on the side the line already passes (margin metres clear).
 ## Tangled space: nav_local already handles routing there.
+## The next point of the clear way round this system's regions (dust, clouds,
+## rock rings, belts) for a ship bound for `dest` (world), or `dest` itself
+## when the line is open. One source for the bots and the CLEAR WAY arrow
+## (GalaxyGen.clear_way). The way is kept on the ship and refreshed when the
+## goal moves or after WAY_KEEP seconds.
+const WAY_KEEP := 15.0
+var _way_free := {}   # sys id -> route grid
+
+
+func way_round(ship: Node, dest: Vector3) -> Vector3:
+	var sd := system(ship_system(ship))
+	if sd.is_empty() or sd.has("tangle"):
+		return dest
+	var R := Gen.radius_of(sd)
+	var a: Vector3 = ship.global_position - sd.offset
+	var b: Vector3 = dest - sd.offset
+	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
+		return dest
+	if not _way_free.has(sd.id):
+		_way_free[sd.id] = Gen.clear_way_free(sd)
+	var w: Dictionary = ship.get_meta("way_round", {})
+	var now: float = arena._time
+	if w.is_empty() or int(w.sys) != int(sd.id) or (w.to as Vector3).distance_to(b) > 3000.0 or now - float(w.t) > WAY_KEEP:
+		var pts: Array = [] if Gen.line_clear(sd, a, b, _way_free[sd.id]) else Gen.clear_way(sd, a, b, _way_free[sd.id])
+		w = {"sys": int(sd.id), "to": b, "t": now, "pts": pts}
+		ship.set_meta("way_round", w)
+	var near := clampf(ship.velocity.length() * 2.0, 2500.0, 5000.0)
+	while w.pts.size() > 1 and Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < near:
+		w.pts.remove_at(0)
+	if w.pts.size() <= 1:
+		return dest
+	return sd.offset + Vector3(w.pts[0].x, a.y, w.pts[0].z)
+
+
 func safe_detour(a: Vector3, b: Vector3, margin := 400.0, in_sys := -1) -> Vector3:
 	var h := segment_hazard(a, b, margin, in_sys)
 	if h.is_empty():

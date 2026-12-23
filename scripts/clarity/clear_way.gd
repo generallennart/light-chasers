@@ -1,7 +1,7 @@
 class_name ClearWay
 ## CLEAR WAY (vision plan PASS 23 Dec, HUD agreed the placement): when a
 ## region stops the cruise (dust ahead) or holds it to a crawl for a few
-## seconds (rock ring, burning disc, the wind going inward), one warm arrow
+## seconds (rock ring, standing belt, burning disc, the wind going inward), one warm arrow
 ## shows the way round: the first turning point of a route on a grid of what
 ## holds a cruise in this system (GalaxyGen.route_len's own grid is too
 ## coarse here: beside a cloud it found no way, and a straight line went
@@ -27,12 +27,14 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 ## disc and a wind only slow a ship that is already inside).
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
+	"belt": "out of the asteroid belt", "shards": "out of the shattered belt",
 	"disc": "out of the burning disc", "wind": "out of the stellar wind"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
-const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "disc": "burning disc", "wind": "stellar wind"}
+const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt",
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind"}
 
 static var active := false
-static var kind := ""              # dust / soot / ring / disc / wind
+static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
 static var crawl := false          # cruise slowed (not stopped)
 static var inside := false         # you are in the region now
 static var point := Vector3.ZERO   # world: where the arrow points now
@@ -88,6 +90,8 @@ static func why(g, ship: Node) -> Array:
 		k = "disc"
 	elif g.get("belts") and g.belts.in_disc_ring(sid, local):
 		k = "ring"
+	elif g.get("belts") and not g.belts.stand_at(sid, local).is_empty():
+		k = "shards" if g.belts.stand_at(sid, local).has("shards") else "belt"
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
 		k = "wind"
 	if k == "":
@@ -126,6 +130,8 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return Phenomena.grit_at(sy, local, t)
 		"ring":
 			return g.get("belts") != null and g.belts.in_disc_ring(sid, local)
+		"belt", "shards":
+			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and g.belts.stand_at(sid, local).has("shards") == (k == "shards")
 		"disc":
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
@@ -211,7 +217,6 @@ static var _grid_i := 0
 static var _rim := PackedInt32Array()   # free by their middle, but a corner lies in a region
 static var _kinds: Array = []
 static var _grid: AStarGrid2D = null
-static var _kept := {}   # key -> the five above, for the systems not in use right now
 
 
 static func _cell(sy: Dictionary) -> float:
@@ -238,6 +243,8 @@ static func kinds_in(sy: Dictionary) -> Array:
 			k = "disc"
 		elif f.get("disc_ring", false):
 			k = "ring"
+		elif f.get("stand", false):
+			k = "shards" if f.has("shards") else "belt"
 		elif f.get("shell", false):
 			k = "wind"
 		if k != "" and not k in out:
@@ -245,44 +252,11 @@ static func kinds_in(sy: Dictionary) -> Array:
 	return out
 
 
-static func _keep() -> void:
-	if _grid_key != "":
-		_kept[_grid_key] = [_mask, _grid_i, _rim, _kinds, _grid]
-	for k: String in _kept.keys():   # grids of a galaxy that is gone
-		if not is_instance_id_valid(int(k.get_slice("|", 0))):
-			_kept.erase(k)
-
-
-## For ships without a player (host): the turning points of the way from a to
-## b (world) round what holds a cruise in system sid, b last. Empty while the
-## system's grid is still being built, or when nothing there holds a cruise.
-static func points_for(g, sid: int, a: Vector3, b: Vector3, t: float) -> Array:
-	var sy: Dictionary = g.system(sid)
-	if sy.has("tangle") or kinds_in(sy).is_empty() or not build(g, sid, sy, t, BUILD_MS):
-		return []
-	var off: Vector3 = sy.offset
-	return _route(g, sid, sy, a - off, b - off, t).slice(1).map(func(p: Vector3) -> Vector3: return p + off)
-
-
 ## True when the grid of this system is ready.
 static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 	var key := "%d|%d" % [g.get_instance_id(), sid]
-	if key != _grid_key and _kept.has(key):
-		# Bots fly in every system at once: each keeps its grid.
-		var was: Array = _kept[key]
-		_keep()
-		_kept.erase(key)
+	if key != _grid_key:
 		_grid_key = key
-		_mask = was[0]
-		_grid_i = was[1]
-		_rim = was[2]
-		_kinds = was[3]
-		_grid = was[4]
-	elif key != _grid_key:
-		_keep()
-		_grid_key = key
-		_mask = PackedByteArray()
-		_rim = PackedInt32Array()
 		_mask.resize(N * N)
 		_mask.fill(0)
 		_grid_i = 0
@@ -437,7 +411,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "ring", "disc", "wind"]:
+			for kd in ["dust", "ring", "belt", "shards", "disc", "wind"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

@@ -1263,6 +1263,8 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			for b in near:
 				zones.append([off + b[0], float(b[1]) + s.radius * 0.5, "an asteroid"])
 	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius, ph.ship_system(s))
+	if here.is_empty() and spd >= 5.0 and _cruise_sweep(s, ph, zones, spd, dt):
+		return
 	if not here.is_empty():
 		# Inside: kill the inward motion and shove out.
 		var out_dir: Vector3 = here[1]
@@ -1315,6 +1317,40 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		# Boxed in: brake.
 		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
 	s.jump_note = "Steering round %s" % label
+
+
+## Cruise also keeps out of where a jet WILL be (vision 23 Dec): the check
+## above sees the jet where it stands now, but it sweeps sideways faster than
+## many ships fly. When this course meets it within CRUISE_SWEEP_LOOK s, the
+## velocity bends to the nearest heading that does not. True = steering.
+const CRUISE_SWEEP_LOOK := 12.0
+static func _cruise_sweep(s: Node, ph, zones: Array, spd: float, dt: float) -> bool:
+	var sy: Dictionary = ph.system(ph.ship_system(s))
+	if ph.phenomena == null or not "jets" in ph.phenomena.effects(sy) or "--sweep-no-steer" in OS.get_cmdline_user_args():
+		return false
+	var local: Vector3 = s.global_position - sy.offset
+	var now: float = ph.phenomena.clock()
+	var extra: float = Phenomena.JET_RADIUS * 3.0   # clear of the hot sheath too
+	if SweepWarn.next_hit(sy, local, s.velocity, s.radius, now, CRUISE_SWEEP_LOOK, extra).is_empty():
+		return false
+	var dir: Vector3 = s.velocity / spd
+	var side: Vector3 = dir.cross(Vector3.UP)
+	if side.length() < 0.1:
+		side = dir.cross(Vector3.RIGHT)
+	side = side.normalized()
+	var up: Vector3 = side.cross(dir).normalized()
+	var reach: float = maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN)
+	for deg in [6.0, 12.0, 25.0, 45.0, 75.0, 110.0]:
+		for k in 8:
+			var a := TAU * k / 8.0
+			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + (side * cos(a) + up * sin(a)) * sin(deg_to_rad(deg))).normalized()
+			if SweepWarn.next_hit(sy, local, cand * spd, s.radius, now, CRUISE_SWEEP_LOOK, extra).is_empty() \
+					and _path_hit(ph, zones, s.global_position, cand, reach, s.radius, ph.ship_system(s)) < 0.0:
+				s.velocity = dir.slerp(cand, minf(1.0, CRUISE_TURN * dt / maxf(dir.angle_to(cand), 0.01))).normalized() * spd
+				s.set_meta("cruise_detour", [cand, Engine.get_physics_frames()])
+				s.jump_note = "Steering clear of a jet's path"
+				return true
+	return false
 
 
 ## Distance along dir to the first dangerous point (sampled), or -1.
