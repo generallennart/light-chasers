@@ -23,6 +23,9 @@ func _physics_process(_d: float) -> void:
 	if is_instance_valid(_own):
 		_own.set_meta("last_fire", -100.0)
 		_own.set_meta("foe_hit_t", Defs.game_time() if _fight else -100.0)
+		for id in arena.ships:   # another ship of ours in its own fight: the greyed row
+			if arena.ships[id].design_name == "Dart" and arena.ships[id].team == 0:
+				arena.ships[id].set_meta("foe_hit_t", Defs.game_time())
 
 
 func _wait(s: float) -> void:
@@ -115,6 +118,18 @@ func _go() -> void:
 		await _skip_to(1.0)
 		await _wait(2.5)
 		await _still("05_awake_in_the_medbay")
+	if part == "clip":
+		# The whole wait in one take; the line's time is moved on twice so it
+		# fits half a minute (never the last 6 s of either wake).
+		await _crew_up("Vanguard")
+		_fight = true
+		await _wait(0.5)
+		await _die("room_hit", [901])
+		await _wait(6.0)
+		await _skip_to(6.0)
+		await _wait(8.0)
+		await _skip_to(7.0)
+		await _wait(11.0)
 	if part in ["", "menu"]:
 		await _crew_up("Vanguard")
 		_fight = true

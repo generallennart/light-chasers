@@ -308,28 +308,59 @@ static func _clear(c: Dictionary) -> void:
 static func wake(arena: Node, peer: int, s: Node) -> void:
 	var c: Dictionary = arena.crew[peer]
 	var i: int = station(s).part
+	var at := wake_spot(s, i, _people(arena, s))
 	c.dead = 0.0
 	c.hp = Defs.CREW_HP
 	_clear(c)
-	arena._put_on_foot(peer, s.ship_id, wake_spot(s, i))
+	arena._put_on_foot(peer, s.ship_id, at)
 	arena.log_event("respawned", {"peer": peer, "ship": s.display_name(), "part": s.types[i] if i >= 0 else "none"})
 
 
-## A place to stand in the station's own room, else the nearest to it.
-static func wake_spot(s: Node, part: int) -> Vector3:
-	if part < 0:
-		var t0 := Interior.seat_tile(s, "helm")
-		return Interior.open_spot(s, t0, Interior.tile_center(t0))
-	var bed := RoomArt.wake_spot(s, part)   # the marked frame beside the respawn bed
-	if bed != Vector3.INF and Interior.can_stand(s, bed):
-		return bed
-	for t: Vector3i in s.cells_of(part):
-		if Interior.walkable(s, t):
-			var p := Interior.open_spot(s, t, Interior.tile_center(t))
+## A place to stand: the marked frame by the respawn bed, else a free spot in
+## the station's room, else the nearest one outside it. Never inside somebody
+## (`people` = where the living stand, ship-local).
+static func wake_spot(s: Node, part: int, people: Array = []) -> Vector3:
+	var home: Vector3i = s.cells[part] if part >= 0 else Interior.seat_tile(s, "helm")
+	var fallback := Vector3.INF
+	if part >= 0:
+		var bed := RoomArt.wake_spot(s, part)
+		if bed != Vector3.INF and Interior.can_stand(s, bed):
+			if _clear_of(bed, people):
+				return bed
+			fallback = bed
+	var room: Array = s.cells_of(part) if part >= 0 else [home]
+	var near: Array = Interior.tiles(s).keys() if Interior.tiles(s) is Dictionary else Interior.tiles(s)
+	near = near.filter(func(t): return not t in room and t.y == home.y and Vector3(t - home).length() < 6.0)
+	near.sort_custom(func(x, y): return Vector3(x - home).length_squared() < Vector3(y - home).length_squared())
+	for t: Vector3i in room + near:
+		if not Interior.walkable(s, t):
+			continue
+		var c := Interior.tile_center(t)
+		for off in [Vector3.ZERO, Vector3(0.6, 0, 0), Vector3(-0.6, 0, 0), Vector3(0, 0, 0.6), Vector3(0, 0, -0.6)]:
+			var p := Interior.open_spot(s, t, c + off)
 			if Interior.can_stand(s, p):
-				return p
-	var n := Interior.nearest_walkable(s, s.cells[part])
+				if _clear_of(p, people):
+					return p
+				if fallback == Vector3.INF:
+					fallback = p
+	if fallback != Vector3.INF:
+		return fallback
+	var n := Interior.nearest_walkable(s, home)
 	return Interior.open_spot(s, n, Interior.tile_center(n))
+
+
+static func _clear_of(at: Vector3, people: Array) -> bool:
+	return people.all(func(p: Vector3): return absf(p.y - at.y) > 1.0 or Vector2(p.x - at.x, p.z - at.z).length() > 0.9)
+
+
+## Where living people stand aboard s (ship-local).
+static func _people(arena: Node, s: Node) -> Array:
+	var out := []
+	for p in arena.avatar_pos:
+		if arena.avatar_pos[p][0] == s.ship_id and arena.crew.has(p) and float(arena.crew[p].get("dead", 0.0)) <= 0.0 \
+				and arena.crew[p].get("walk", 0) == s.ship_id:
+			out.append(arena.avatar_pos[p][1])
+	return out
 
 
 ## "" when you may leave your body and wake elsewhere, else why not. Only out
@@ -348,14 +379,14 @@ static func leave_block(arena: Node, peer: int) -> String:
 			var o = arena.ships[id]
 			if o.alive and o.team != c.team and ShipSystems.fight_foe_team(c.team, o) \
 					and arena.galaxy_system_of(o) == int(e.get("sys", -1)) and o.global_position.distance_to(e.pos) < Defs.FIGHT_RANGE:
-				return "not in a fight"
+				return "not during a fight"
 		return ""
 	var s = arena.ships.get(int(c.get("ship", 0)))
 	if s == null:
 		s = arena.ships.get(int(c.get("walk", 0)))
 	if s == null or not s.alive:
 		return "you are not aboard anything"
-	return "not in a fight" if s.team != c.team or fighting(arena, s) else ""
+	return "not during a fight" if s.team != c.team or fighting(arena, s) else ""
 
 
 ## What a ship's station shows (art, ship bar), the same on every peer:

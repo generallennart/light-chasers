@@ -4299,6 +4299,8 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(0.2)
 	if crew[a].dead > 0.0 or crew[b].dead > 0.0:
 		fails.append("respawn: the line outlived the fight")
+	elif (avatar_pos[a][1] as Vector3).distance_to(avatar_pos[b][1]) < 0.8:
+		fails.append("respawn: two people woke inside each other")
 	dead2.call([a])
 	run.call(9.5)
 	var early: bool = crew[a].dead <= 0.0
@@ -4391,7 +4393,7 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	if Respawn.leave_block(self, a) != "" and not tutorial:
 		fails.append("respawn: 'Respawn elsewhere' refused out of a fight (%s)" % Respawn.leave_block(self, a))
 	fight.call(true)
-	if Respawn.leave_block(self, a) != "not in a fight":
+	if Respawn.leave_block(self, a) != "not during a fight":
 		fails.append("respawn: 'Respawn elsewhere' offered in a fight")
 	fight.call(false)
 	crew = saved_crew
