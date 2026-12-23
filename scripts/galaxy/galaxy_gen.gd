@@ -2057,7 +2057,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			if miss < best_t and _routes_clear(l0, g0s, hubs, R, lo):
 				s.features = before.duplicate()
 				s.features.append_array(l0)
-				miss += 0.001 * maxi(0, _home_corners(s, g0s, maxf(hz / R, float(sets[0].io) * 0.6), float(sets[0].get("turn", 0.0))) - HOME_CORNERS)
+				miss += 0.001 * maxi(0, _home_corners(s, g0s, maxf(hz / R, float(sets[0].io) * 0.6), float(sets[0].get("turn", 0.0)), R / float(sets[0].get("R", R))) - HOME_CORNERS)
 				s.features = before
 				looked += 1
 				if miss < best_t:
@@ -2087,15 +2087,15 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			covs.append(_cover_quick(lane, R, io_max * R, 28))
 			dets.append(_home_detour(s, gates, Basis(), hz_h / R))
 			var turns_before := turns
-			turns = maxi(turns, _home_corners(s, gates, maxf(hz_h / R, float(hset.io) * 0.6), float(hset.get("turn", 0.0))))
+			turns = maxi(turns, _home_corners(s, gates, maxf(hz_h / R, float(hset.io) * 0.6), float(hset.get("turn", 0.0)), R / float(hset.get("R", R))))
 			if turns > HOME_CORNERS and turns < 98 and not dets.is_empty() and float(dets[-1]) < 1.6:
 				var wlo := maxf(hz_h / R, float(hset.io) * 0.6)
-				var trim := _home_straighten(s, lane, gates, wlo)
+				var trim := _home_straighten(s, lane, gates, wlo, R / float(hset.get("R", R)))
 				if trim != lane:
 					s.features = before.duplicate()
 					s.features.append_array(trim)
 					var d2 := _home_detour(s, gates, Basis(), hz_h / R)
-					var t2 := _home_corners(s, gates, wlo, float(hset.get("turn", 0.0)))
+					var t2 := _home_corners(s, gates, wlo, float(hset.get("turn", 0.0)), R / float(hset.get("R", R)))
 					if OS.has_environment("REGION_DEBUG2"):
 						print("TRIM %s turns %d to %d, detour %.2f to %.2f" % [str(hset.name), turns, t2, dets[-1], d2])
 					if d2 >= HOME_DETOUR_MIN and t2 < 98:
@@ -2134,7 +2134,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 				turns = 0
 				for hset in sets:
 					s.features = before + (lanes[str(hset.name)] as Array)
-					turns = maxi(turns, _home_corners(s, (hset.gates as Array).map(func(v): return (v as Vector3) * R), maxf(float(hset.get("lo", hz / R)), float(hset.io) * 0.6), float(hset.get("turn", 0.0))))
+					turns = maxi(turns, _home_corners(s, (hset.gates as Array).map(func(v): return (v as Vector3) * R), maxf(float(hset.get("lo", hz / R)), float(hset.io) * 0.6), float(hset.get("turn", 0.0)), R / float(hset.get("R", R))))
 			s.features = before
 			score -= maxf(0.0, LANE_MIN + 0.01 - cmin)
 			if OS.has_environment("REGION_DEBUG2"):
@@ -2162,7 +2162,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		best.info.turns = 0
 		for hset in sets:
 			s.features = before + (best.lanes[str(hset.name)] as Array)
-			best.info.turns = maxi(best.info.turns, _home_corners(s, (hset.gates as Array).map(func(v): return (v as Vector3) * R), maxf(float(hset.get("lo", hz / R)), float(hset.io) * 0.6), float(hset.get("turn", 0.0))))
+			best.info.turns = maxi(best.info.turns, _home_corners(s, (hset.gates as Array).map(func(v): return (v as Vector3) * R), maxf(float(hset.get("lo", hz / R)), float(hset.io) * 0.6), float(hset.get("turn", 0.0)), R / float(hset.get("R", R))))
 		s.features = before
 	# The real cover of the pick (the re-roll above compares it).
 	var creal := INF
@@ -3333,9 +3333,9 @@ const HOME_FILL_TOL := 0.015
 ## clouds, and the clouds it cuts shrink by the cut (HOME_TRIM of their size
 ## at most, else the lane comes back unchanged). s.features holds the lane.
 const HOME_TRIM := 0.22
-static func _home_straighten(s: Dictionary, lane: Array, gates: Array, lo_f: float) -> Array:
+static func _home_straighten(s: Dictionary, lane: Array, gates: Array, lo_f: float, small := 1.0) -> Array:
 	var R := radius_of(s)
-	var w := clear_way(s, Vector3(outpost_r(s), 0, 0), gates[0], route_free(s, true, lo_f))
+	var w := clear_way(s, Vector3(outpost_r(s), 0, 0), gates[0], route_free(s, true, lo_f, 1500.0 * small))
 	if w.size() - 1 <= HOME_CORNERS:
 		return lane
 	# The way as even points, start and gate included.
@@ -3345,7 +3345,7 @@ static func _home_straighten(s: Dictionary, lane: Array, gates: Array, lo_f: flo
 		var n := maxi(1, int(round(a.distance_to(p) / (0.09 * R))))
 		for k in range(1, n + 1):
 			pts.append(a.lerp(p, float(k) / n))
-	var room := 1500.0 + 1.1 * R * 2.2 / float(ROUTE_N)   # what the route grid keeps free, plus a cell
+	var room := 1500.0 * small + 1.1 * R * 2.2 / float(ROUTE_N)   # what the route grid keeps free, plus a cell
 	var cut := func(a: Vector3, b: Vector3, f: Dictionary) -> float:
 		var c := Vector3(f.pos.x, 0, f.pos.z)
 		return maxf(0.0, float(f.radius) * 0.9 + room - c.distance_to(Geometry3D.get_closest_point_to_segment(c, a, b)))
@@ -3402,7 +3402,10 @@ static func _home_straighten(s: Dictionary, lane: Array, gates: Array, lo_f: flo
 ## at most about HOME_CORNERS turns, a first trip must be easy to follow).
 ## s holds the clouds to judge, in the aligned frame. 99 = no way, 98 = the
 ## way is nearly straight (the region costs nothing).
-static func _home_corners(s: Dictionary, gates: Array, lo_f: float, turn: float) -> int:
+## small: how much smaller the judged home is than s. The homes are built in
+## one size, and the metres a ship keeps from a cloud weigh more in a small
+## system: a gap open in a 320 km home was shut in an 85 km one.
+static func _home_corners(s: Dictionary, gates: Array, lo_f: float, turn: float, small := 1.0) -> int:
 	if gates.is_empty():
 		return 0
 	# Judged as the finished home lies on the route grid (turned back).
@@ -3416,7 +3419,7 @@ static func _home_corners(s: Dictionary, gates: Array, lo_f: float, turn: float)
 	var at := un * Vector3(outpost_r(s), 0, 0)
 	var goal := un * (gates[0] as Vector3)
 	goal.y = 0.0
-	var w := clear_way(t, at, goal, route_free(t, true, lo_f))
+	var w := clear_way(t, at, goal, route_free(t, true, lo_f, 1500.0 * small))
 	if w.is_empty():
 		return 99
 	var straight := at.distance_to(goal)
