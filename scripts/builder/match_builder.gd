@@ -313,6 +313,19 @@ func status() -> Dictionary:
 	return {"text": where_line(s, m), "bad": false, "count": false}
 
 
+## What your time earns (HomeMarket: money for everyone who is at home), or
+## where it would. "" = no such money in this match, or you only just got home.
+func home_line(s: Node) -> String:
+	var h: Array = arena.economy.view.snap.get("home", {}).get(int(me().get("team", -1)), []) if arena.economy else []
+	if h.is_empty() or float(h[0]) <= 0.0 or float(me().get("dead", 0.0)) > 0.0:
+		return ""
+	if multiplayer.get_unique_id() in h[1]:
+		return "Home: +%d Scrip a minute" % int(HomeMarket.HOME_PER_MIN)
+	if s != null and not Respawn.is_base(s) and arena.economy.docked_base(s) == null:
+		return "Design at your base to earn %d Scrip a minute" % int(HomeMarket.HOME_PER_MIN)
+	return ""
+
+
 func where_line(s: Node, m: Dictionary) -> String:
 	if Respawn.is_base(s):
 		return "You are in your base"
@@ -394,13 +407,15 @@ func _draw_strip() -> void:
 		fs -= 1
 	var tw := font.get_string_size(st.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	_strip.draw_string(font, Vector2(x, 25), st.text, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color.WHITE)
-	# Match news (Core, TEAM OUT, prints) beside it, in what is left.
-	if not _news.is_empty():
+	# Match news (Core, TEAM OUT, prints) beside it, in what is left; with no
+	# news, what your time here earns.
+	var beside: String = _news[0] if not _news.is_empty() else (home_line(s) if not st.bad else "")
+	if beside != "":
 		var nx := x + tw + 22.0
 		var nroom := right - nx - 6.0
 		if nroom > 120.0:
 			var nf := 14
-			while nf > 10 and font.get_string_size(_news[0], HORIZONTAL_ALIGNMENT_LEFT, -1, nf).x > nroom:
+			while nf > 10 and font.get_string_size(beside, HORIZONTAL_ALIGNMENT_LEFT, -1, nf).x > nroom:
 				nf -= 1
 			_strip.draw_line(Vector2(nx - 11, 9), Vector2(nx - 11, STRIP_H - 9), Color(1, 1, 1, 0.35), 1.0)
-			_strip.draw_string(font, Vector2(nx, 25), _news[0], HORIZONTAL_ALIGNMENT_LEFT, nroom, nf, Color("f0e442"))
+			_strip.draw_string(font, Vector2(nx, 25), beside, HORIZONTAL_ALIGNMENT_LEFT, nroom, nf, Color("f0e442") if not _news.is_empty() else Color(1, 1, 1, 0.8))

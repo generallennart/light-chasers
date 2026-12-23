@@ -127,6 +127,99 @@ func _rock_near(team: int) -> Vector3:
 	return best
 
 
+## Passive Scrip, who counts as home, and the base's market (home_market.gd).
+func _home_checks() -> void:
+	var h: HomeMarket = econ.home
+	var m: Merchants = econ.merchants
+	var b: Node = h.base_of(0)
+	var keep_crew: Dictionary = arena.crew.duplicate(true)
+	var keep_store: Dictionary = econ.store().store(b.ship_id).duplicate()
+	var keep_scrip := m.team_scrip(0)
+	arena.crew.clear()
+	h.home_for.clear()
+	var earn := func(secs: float) -> float:
+		var was := m.team_scrip(0)
+		for k in roundi(secs * 10.0):
+			h.step(0.1)
+		return m.team_scrip(0) - was
+	econ.set_materials(b, {"ferrite": 300.0, "volatiles": 100.0})
+	var alone: float = earn.call(60.0)
+	_check(absf(alone - HomeMarket.TEAM_PER_MIN) < 0.5 and absf(EconDefs.value_of(econ.team_refined(0)) - 500.0) < 0.5, "a team earns %d Scrip a minute by itself, and no material" % roundi(alone))
+	var who := func(ship: int, walk: int, dead := 0.0) -> Dictionary:
+		return {"team": 0, "ship": ship, "seat": "helm" if ship else "", "walk": walk, "hp": 100.0, "dead": dead, "carry": 0}
+	var ds: int = arena.spawn_design(0, "Dart", b.global_position + Vector3(0, 0, b.radius + 40.0), 0.0, 0, {}, econ.sys_of(b))
+	var s = arena.ships[ds]
+	arena.crew[71] = who.call(0, b.ship_id)
+	arena.crew[72] = who.call(ds, 0)
+	arena.crew[73] = who.call(0, 0, 20.0)
+	var first: float = earn.call(9.5)
+	_check(h.at_home(0).is_empty() and absf(first - alone * 9.5 / 60.0) < 0.5, "coming home starts to pay after %d s" % int(HomeMarket.HOME_AFTER))
+	earn.call(1.0)
+	_check(h.at_home(0) == [71, 72, 73], "home: on foot in the base, in a docked ship, waiting to wake up")
+	var three: float = earn.call(60.0)
+	_check(absf(three - alone - 3.0 * HomeMarket.HOME_PER_MIN) < 0.5, "three at home bring %d Scrip a minute" % roundi(three))
+	s.battle_left = 5.0
+	var in_fight := h.is_home(72)
+	s.battle_left = 0.0
+	s.global_position += Vector3(0, 0, 3000)
+	var out := h.is_home(72)
+	s.global_position -= Vector3(0, 0, 3000)
+	b.battle_left = 5.0
+	var raided := h.is_home(71) or h.is_home(73)
+	b.battle_left = 0.0
+	_check(not in_fight and not out and not raided and h.is_home(72), "nobody is home in a fight, out flying, or while the base is attacked")
+	# Prices: always a loss, and an Exchange is always better.
+	m.scrip[0] = 1000.0
+	h.can_sell[0] = 600.0
+	h.can_take[0] = 600.0
+	var got := h.buy(0, "ferrite", 100.0)
+	var paid := 1000.0 - m.team_scrip(0)
+	var back := h.sell(0, "ferrite", 100.0)
+	_check(got == 100.0 and absf(paid - 150.0) < 0.1 and absf(back - 50.0) < 0.1, "100 Ferrite cost %d Scrip at the base and bring %d back" % [roundi(paid), roundi(back)])
+	_check(HomeMarket.BUY_AT > Merchants.BUY_MARKUP and HomeMarket.SELL_AT < Merchants.SELL_SHARE and Merchants.SELL_SHARE * Merchants.WANT_FACTOR < HomeMarket.BUY_AT,
+		"an Exchange is the better price for most goods, and base goods cannot be flown there for a profit")
+	# The limit, both ways.
+	econ.set_materials(b, {"ferrite": 100.0})
+	m.scrip[0] = 5000.0
+	h.can_sell[0] = 120.0
+	var cut := h.buy(0, "ferrite", 500.0)
+	var none := h.buy(0, "ferrite", 500.0)
+	_check(cut == 120.0 and none == 0.0, "the market sells what it has (%d of 500), then nothing" % int(cut))
+	arena.crew.clear()
+	earn.call(60.0)
+	_check(absf(h.left_to_buy(0) - HomeMarket.FLOW_PER_MIN) < 0.5, "a minute later it has %d value again" % roundi(h.left_to_buy(0)))
+	h.can_take[0] = 30.0
+	_check(absf(h.sell(0, "ferrite", 100.0) - 15.0) < 0.1, "it also takes only so much")
+	m.scrip[0] = 30.0
+	h.can_sell[0] = 600.0
+	_check(h.buy(0, "volatiles", 50.0) == 10.0 and m.team_scrip(0) >= 0.0 and h.buy(0, "strange_matter", 1.0) == 0.0 and h.buy(0, "ferrite", -5.0) == 0.0 and h.sell(0, "ferrite", -5.0) == 0.0, "never more than the purse holds, no rare matter, no negative amounts")
+	# BUY THE REST makes a short store pay a whole ship.
+	var cost: Dictionary = econ.quote(0, "Dart").cost
+	econ.set_materials(b, {"ferrite": floorf(cost.ferrite * 0.6), "volatiles": floorf(cost.volatiles * 0.6)})
+	m.scrip[0] = 5000.0
+	h.can_sell[0] = 600.0
+	var was_full: bool = econ.quote(0, "Dart").full
+	var rest := HomeMarket.rest_of(econ.team_refined(0), cost)
+	h.buy_rest(0, "Dart")
+	_check(not was_full and econ.quote(0, "Dart").full and absf(5000.0 - m.team_scrip(0) - rest.scrip) < 0.1, "BUY THE REST pays a Dart in full for %d Scrip" % roundi(rest.scrip))
+	# A bot team turns its Scrip into both materials by itself.
+	econ.set_materials(b, {"ferrite": 100.0, "volatiles": 100.0})
+	m.scrip[0] = 0.0
+	h.can_sell[0] = 0.0
+	econ.team_bots_on = true
+	earn.call(600.0)
+	econ.team_bots_on = false
+	var bot := EconDefs.value_of(econ.team_refined(0)) - 300.0
+	_check(absf(bot / 10.0 - HomeMarket.TEAM_PER_MIN / HomeMarket.BUY_AT) < 5.0, "a bot team buys %d value a minute with it (the old income: %d)" % [roundi(bot / 10.0), int(EconDefs.BASE_INCOME_PER_MIN)])
+	arena.ships.erase(ds)
+	s.queue_free()
+	arena.crew = keep_crew
+	h.home_for.clear()
+	m.scrip[0] = keep_scrip
+	econ.clear_materials(b)
+	econ.store().store(b.ship_id).merge(keep_store)
+
+
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
 ## The dock fills a hold with spare rounds, paid per round, and leaves the
@@ -161,6 +254,53 @@ func _dock_load_checks(miner: Node) -> void:
 	st.store(b.ship_id).merge(keep)
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
+
+
+## Every mineral a system card names can be mined, and every ore rock cut
+## (found 23 Dec 2026: one ore rock in four refused the laser).
+func _ore_checks() -> void:
+	var dead := {}
+	var named := {}
+	var n := 0
+	for sd in range(1000, 1020):
+		var g := GalaxyGen.generate(sd, {"teams": 2, "systems": 4}, 6)
+		for s in g.systems:
+			for r in s.rocks:
+				n += 1
+				if not str(r[2]) in ["", "strange_matter"] and not EconDefs.MATERIALS.has(r[2]):
+					dead[r[2]] = int(dead.get(r[2], 0)) + 1
+			var card: Dictionary = s.info
+			for m in card.common + card.uncommon + card.rare:
+				if not EconDefs.MATERIALS.has(m):
+					named[m] = true
+			if not card.rare_matter.is_empty():
+				named["rare_matter"] = true
+	_check(n > 1000 and dead.is_empty() and named.is_empty(), "20 galaxies: every ore rock can be mined, no card names more (%d rocks, dead %s, named %s)" % [n, dead, named.keys()])
+
+
+## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
+## every storage, Volatiles had no room, and the team never printed a ship.
+func _base_room_checks(b: Node) -> void:
+	var st: Node = econ.store()
+	var saved: Dictionary = st.store(b.ship_id).duplicate()
+	econ.clear_materials(b)
+	econ.bank_owed[b.team] = econ.start_bank() * 2.0
+	econ._pay_bank(b)
+	var first: float = EconDefs.value_of(econ.team_refined(b.team))
+	_check(st.count(b, "volatiles") > 200.0 and st.count(b, "ferrite") > 600.0 and absf(first + econ.bank_owed.get(b.team, 0.0) - econ.start_bank() * 2.0) < 1.0,
+		"a double starting bank brings both materials (%d now, %d owed)" % [int(first), int(econ.bank_owed.get(b.team, 0.0))])
+	st.take(b, "ferrite", 500.0)
+	st.take(b, "volatiles", 250.0)
+	var before: float = EconDefs.value_of(econ.team_refined(b.team))
+	econ._pay_bank(b)
+	_check(EconDefs.value_of(econ.team_refined(b.team)) > before + 100.0, "the owed bank follows when storage frees up")
+	econ.bank_owed.erase(b.team)
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
+	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
+	econ.clear_materials(b)
+	for k in saved:
+		st.store(b.ship_id)[k] = saved[k]
 
 
 func _storage_checks(f: Node) -> void:
@@ -274,6 +414,8 @@ func _trade_test() -> void:
 			Storage.current.put(s, one, float(acost[one]))
 		var has_parts: bool = acost.size() > 1 or econ.can_rebuild(s, ai)
 		_check(no_parts and has_parts and (acost.size() > 1 or Storage.current.count(s, one) == float(acost[one])), "can_rebuild: empty hold = not enough parts, recipe in hold = yes, nothing paid")
+		if econ.home:
+			_home_checks()
 		# Contracts: force a delivery contract and fill it.
 		st.quests.clear()
 		var q := {"id": 999, "kind": "deliver", "item": want, "n": 20.0, "reward": 100.0, "until": econ.time + 300.0, "text": "test delivery"}
@@ -351,6 +493,8 @@ func _econ_test() -> void:
 			var bank: Dictionary = econ.team_refined(0)
 			_check(econ.yard_of(0) != null, "team 0 has an Outpost with a shipyard")
 			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
+			_ore_checks()
+			_base_room_checks(econ.team_bases(0)[0])
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])

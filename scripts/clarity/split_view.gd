@@ -849,13 +849,18 @@ var _names_frame := -1
 ## locked TARGET plate stays darker so it still stands out). Free place:
 ## above, below, right, left of the bracket; never over the HUD, a mark or
 ## another ship's name.
-func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int) -> void:
+## off_ring: rather beside the aiming circle than on it (a warning there hides
+## what you aim at; builder's still, 23 Dec).
+func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int, off_ring := false) -> void:
 	if Engine.get_process_frames() != _names_frame:
 		_names_frame = Engine.get_process_frames()
 		_names_placed.clear()
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
 		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
+	if off_ring:
+		var ring := Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
+		tries = clear_of_ring_first(tries, w, size, ring)
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		if not plate_free(plate) or Clarity.own_ship_rect.intersects(plate):
@@ -868,6 +873,19 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
 		_label(font, at, text, col, size)
 		return
+
+
+## The same places, those whose plate stays clear of the aiming circle first.
+static func clear_of_ring_first(tries: Array, w: float, size: int, ring: Rect2) -> Array:
+	if not ring.has_area():
+		return tries
+	var c := ring.get_center()
+	var clear := []
+	var on := []
+	for at: Vector2 in tries:
+		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
+		(clear if c.distance_to(c.clamp(plate.position, plate.end)) > ring.size.x * 0.5 + 4.0 else on).append(at)
+	return clear + on
 
 
 ## A part label that is skipped when it would overlap one already drawn.
@@ -1057,6 +1075,8 @@ func _simple_marks(font: Font) -> void:
 	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters: Dictionary = controller._fx.shooters
+	if "--shot-firing" in OS.get_cmdline_user_args():
+		shooters = arena.ships   # dev still: every enemy in sight fires at you
 	var me_p = _project(0, mine.global_position)
 	# The target names first, then the nearest (QA r16: an attacker's plate
 	# lost its place to a farther ship's): one plate per ship, first come.
@@ -1171,7 +1191,7 @@ func _simple_marks(font: Font) -> void:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 				# Placed like a name, after the names: beside the bracket it was
 				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
-				_mark_label(font, p, r, "FIRING AT YOU", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15)
+				_mark_label(font, p, r, "FIRING AT YOU", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true)
 		else:
 			# Off screen: an arrow on the edge pointing at it.
 			var c := _rects[0].get_center()

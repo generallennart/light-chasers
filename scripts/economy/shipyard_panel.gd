@@ -47,6 +47,7 @@ func _ready() -> void:
 func open() -> void:
 	visible = true
 	econ().ask_team_designs.rpc_id(1)
+	size = Vector2(W, H + _market_h())
 	position = ((get_viewport_rect().size - size) * 0.5).floor()
 	if not _user_picked:
 		_default_pick()
@@ -202,13 +203,150 @@ func _draw() -> void:
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
 	_icon(Vector2(hx + 7, 52), "volatiles", 13)
 	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
-	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
-	_draw_categories(Rect2(12, 80, 160, 380))
-	_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
-	_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
-	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
-	_draw_take(Rect2(12, 478, 400, 150), me)
-	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+	var o := _market_h()   # the market's rows push the rest down
+	if o > 0.0:
+		_draw_market(Rect2(12, 68, W - 24, o - 4), me.team)
+	draw_line(Vector2(12, 70 + o), Vector2(W - 12, 70 + o), Color(LINE, 0.6), 1.0)
+	_draw_categories(Rect2(12, 80 + o, 160, 380))
+	_draw_cards(Rect2(182, 80 + o, 2 * (CARD.x + 8), 380), me.team)
+	_draw_detail(Rect2(W - 282, 80 + o, 270, 380), me.team)
+	draw_line(Vector2(12, 470 + o), Vector2(W - 12, 470 + o), Color(LINE, 0.6), 1.0)
+	_draw_take(Rect2(12, 478 + o, 400, 150), me)
+	_draw_queue(Rect2(424, 478 + o, W - 436, 150), me.team)
+
+
+# --- The base's own market (home_market.gd; only when passive Scrip is on) ---------
+
+## [Scrip a minute from the base, peers home, value it can sell, value it can take]
+func _home(team: int) -> Array:
+	return hud.view.snap.get("home", {}).get(team, [])
+
+
+func _market_h() -> float:
+	var me := _me()
+	return 58.0 if not me.is_empty() and not _home(me.team).is_empty() else 0.0
+
+
+func _scrip(team: int) -> float:
+	return float(hud.view.snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
+
+
+func _draw_market(r: Rect2, team: int) -> void:
+	var home := _home(team)
+	var purse := _scrip(team)
+	var works: bool = float(home[0]) > 0.0
+	var rate: float = float(home[0]) + (HomeMarket.HOME_PER_MIN * home[1].size() if works else 0.0)
+	draw_rect(r, Color(1, 1, 1, 0.04))
+	var x := r.position.x + 10
+	var y := r.position.y + 22
+	_t(Vector2(x, y), "MARKET", TEXT, 15)
+	_t(Vector2(x, y + 23), "at your base", DIM, 12)
+	x += 92
+	hud._scrip_icon_on(self, Vector2(x + 6, y - 5), 13)
+	_t(Vector2(x + 18, y), "%d Scrip" % int(purse), TEXT, 15)
+	_t(Vector2(x, y + 23), "+%d a minute" % int(rate), DIM, 12)
+	x += 122
+	var have: Dictionary = econ().team_refined(team)
+	for m in HomeMarket.GOODS:
+		var worth: float = EconDefs.MATERIALS[m].value
+		_icon(Vector2(x + 7, y - 4), m, 13)
+		var step: float = HomeMarket.STEP
+		var bp: float = step * HomeMarket.price(m, true)
+		var sp: float = step * HomeMarket.price(m, false)
+		var kind: String = m
+		var b := Rect2(x + 20, r.position.y + 6, 142, 24)
+		_choice(b, "Buy %d: %d Scrip" % [int(step), int(bp)], works and purse >= bp and float(home[2]) >= step * worth,
+			func(): econ().request_home_trade.rpc_id(1, kind, step, true))
+		_choice(Rect2(b.position + Vector2(150, 0), b.size), "Sell %d: %d Scrip" % [int(step), int(sp)], works and have.get(m, 0.0) >= step and float(home[3]) >= step * worth,
+			func(): econ().request_home_trade.rpc_id(1, kind, step, false))
+		x += 330
+	x = r.position.x + 224
+	if not works:
+		_t(Vector2(x, y + 23), "CLOSED: your base has no working dock", WARN, 12)
+		return
+	_t(Vector2(x, y + 23), "Can sell goods worth %d and take %d, +%d a minute. You pay 150 %%, you get 50 %%. An Exchange is mostly better." % [int(home[2]), int(home[3]), int(HomeMarket.FLOW_PER_MIN)], DIM, 12)
+
+
+## A button that is dim and dead while `on` is false.
+func _choice(b: Rect2, label: String, on: bool, f: Callable) -> void:
+	if on:
+		_button(b, label, f)
+		return
+	draw_rect(b, Color(1, 1, 1, 0.04))
+	draw_rect(b, Color(LINE, 0.5), false, 1.0)
+	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, DIM, 13)
+
+
+## BUY THE REST: what the store still lacks for this ship, in one click, with
+## the price at the cheapest Exchange beside it. Returns the block's height.
+func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary) -> float:
+	var home := _home(team)
+	if home.is_empty() or float(home[0]) <= 0.0:
+		return 0.0
+	var rest := HomeMarket.rest_of(econ().team_refined(team), cost)
+	if rest.units.is_empty():
+		return 0.0
+	var purse := _scrip(team)
+	var by_market: float = float(home[2])
+	var by_scrip: float = purse / HomeMarket.BUY_AT
+	var got: float = minf(rest.value, minf(by_market, by_scrip))
+	var whole: bool = got >= rest.value - 0.5
+	var why := ""
+	if not whole:
+		var rate: float = float(home[0]) + HomeMarket.HOME_PER_MIN * home[1].size()
+		if by_market < by_scrip:
+			why = "The market has %d of the %d value. The rest in %s." % [int(by_market), int(rest.value), _wait((rest.value - by_market) / HomeMarket.FLOW_PER_MIN * 60.0)]
+		else:
+			why = "The rest costs %d Scrip, you have %d. Enough in %s." % [int(rest.scrip), int(purse), _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)]
+	var far := _exchange_price(rest.units)
+	var note := ""
+	if far > 0.0:
+		note = "At an Exchange about %d, if you fly there." % int(far) if far < rest.scrip else "An Exchange would ask more (%d)." % int(far)
+	var b := Rect2(r.position.x + 12, r.end.y - 118, r.size.x - 24, 32)   # CHANGE THIS SHIP and PRINT are under it
+	var label := "BUY THE REST: %d SCRIP" % int(rest.scrip) if whole else ("BUY A PART: %d SCRIP" % int(got * HomeMarket.BUY_AT) if got >= 10.0 else "BUY THE REST: %d SCRIP" % int(rest.scrip))
+	_choice(b, label, got >= 10.0, func(): econ().request_home_trade.rpc_id(1, "", 0.0, true, design))
+	# Three lines fit under the materials; the Exchange hint is the one to go.
+	if note != "" and why != "" and _lines(note, r.size.x - 24, 12) + _lines(why, r.size.x - 24, 12) > 3:
+		note = ""
+	var lines := 0
+	for l in [note, why]:
+		if l != "":
+			lines += _lines(l, r.size.x - 24, 12)
+	var y := b.position.y - 6 - (lines - 1) * 16
+	for l in [why, note]:
+		if l != "":
+			y = _wrap(Vector2(b.position.x, y), l, b.size.x, DIM, 12)
+	return 118.0 + 6.0 + lines * 16.0
+
+
+static func _wait(secs: float) -> String:
+	return "%d s" % ceili(secs) if secs < 90.0 else "%d min" % ceili(secs / 60.0)
+
+
+## What the missing units cost at the cheapest Exchange (0 = none known).
+func _exchange_price(units: Dictionary) -> float:
+	var best := 0.0
+	for st in hud.view.snap.get("merchants", {}).get("stations", []):
+		var sum := 0.0
+		for m in units:
+			sum += float(units[m]) * float(st[4].get(m, [0.0])[0])
+		if best <= 0.0 or sum < best:
+			best = sum
+	return best
+
+
+func _lines(s: String, width: float, sz: int) -> int:
+	var n := 1
+	var line := ""
+	for w in s.split(" "):
+		var tryl := (line + " " + w).strip_edges()
+		if _font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > width and line != "":
+			n += 1
+			line = w
+		else:
+			line = tryl
+	return n
 
 
 func _draw_categories(r: Rect2) -> void:
@@ -317,9 +455,11 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	for m in lacks(d, _galaxy()):
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
+	# Buying what is missing goes before the ship's description when both don't fit.
+	var rest_h := _draw_rest(r, team, selected, cost)
 	var note: String = d.get("note", "")
 	# Whole sentences while they fit above the buttons.
-	var room := r.end.y - (106.0 if not q.ok else 86.0) - y
+	var room := r.end.y - (rest_h if rest_h > 0.0 else (106.0 if not q.ok else 86.0)) - y
 	while note != "" and _font.get_multiline_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 12).y > room:
 		var cut := note.trim_suffix(".").rfind(". ")
 		note = note.substr(0, cut + 1) if cut > 0 else ""
@@ -330,7 +470,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
 	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NEED MORE MATERIALS")
-	if not can:
+	if not can and rest_h <= 0.0:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
 		_wrap(Vector2(b.position.x, b.position.y - 46), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)

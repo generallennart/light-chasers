@@ -221,6 +221,23 @@ func _run() -> void:
 	await _key(KEY_F10)
 	_ok(not mb.is_open, "F10 goes back")
 	_ok(str(Net.settings) == rules_was, "the match's settings are untouched")
+	# What designing at home earns, only when the match has such money.
+	if HomeMarket.switched_on():
+		s.set_meta("foe_hit_t", -100.0)
+		s.set_meta("last_fire", -100.0)
+		mb.open()
+		await _wall(12.0)
+		_ok(mb.home_line(s) == "Home: +35 Scrip a minute", "docked: the strip says what you earn (%s)" % mb.home_line(s))
+		await _snap("11-home")
+		var at: Vector3 = s.global_position
+		s.global_position += Vector3(0, 0, 3000)
+		await _wall(2.0)
+		_ok(mb.home_line(s).begins_with("Design at your base"), "away: where you would earn (%s)" % mb.home_line(s))
+		await _snap("12-away")
+		s.global_position = at
+		mb.close()
+	else:
+		_ok(mb.home_line(s) == "", "no home money in this match: the strip is silent")
 	# One word for the whole count, and shots meant for you are an attack.
 	s.set_meta("foe_hit_t", -100.0)
 	s.set_meta("last_fire", -100.0)
