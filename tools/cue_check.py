@@ -15,13 +15,13 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
-        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "ship_ram",
+        "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
         "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
         "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off"]
 # Parts breaking: every take of these opens unlike every take of the other breaks.
-BREAKS = ["break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge"]
+BREAKS = ["break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster"]
 # Heard at the same strength all over the ship: never under a light volley.
-SHIP_WIDE = ["break_medbay", "break_bridge"]
+SHIP_WIDE = ["break_medbay", "break_bridge", "break_oxygen", "break_jump"]
 # Can happen together: their first 150 ms must differ (dB, over time and pitch).
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),

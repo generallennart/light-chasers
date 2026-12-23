@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "wave1":
 		await _wave1_clip()
 		return
+	if _mode() == "parts":
+		await _parts_clip()
+		return
 	if _mode() == "wave2":
 		await _wave2_clip()
 		return
@@ -126,7 +129,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -282,6 +285,57 @@ func _wave1_clip() -> void:
 			await _phase("%s: %s" % [w.to_upper(), words], {}, 5.0)
 			_ship.fires = {}
 			_ship.breaches = {}
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: oxygen, jump drive and booster blowing up, from the seat (the ship
+## bar must say it too), then from outside; last, four big losses at the same moment.
+func _parts_clip() -> void:
+	var me := multiplayer.get_unique_id()
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+		_label.text = what
+	for part in ["seat", "outside"]:
+		for fam in ["volley", "o2", "jump", "booster", "thruster", "medbay", "all"]:
+			if part == "outside" and fam == "all":
+				continue
+			if fam != "medbay":
+				await _clear()
+				_ship = null
+				for design in ["Vanguard", "Citadel", "Needle", "Lancer", "Dart", "Mosquito"]:
+					_ship = _spawn(1, design, Vector3(0, 400, 0), 0.0)
+					await _frames(5)
+					if fam in ["volley", "all"] or Array(_ship.types).any(func(t): return Defs.family(t).trim_suffix("_l") == fam):
+						break
+					await _clear()
+				_hooker = _spawn(0, "Lancer", Vector3(0, 400, 90), 0.0)
+				await _frames(5)
+			if part == "seat":
+				arena.crew[me] = {"team": 1, "ship": _ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			else:
+				arena.crew.erase(me)
+				arena.set_meta("snd_mine", _hooker.ship_id)
+			await _frames(60)
+			mark.call("%s: %s" % [part, fam])
+			if fam == "volley":
+				for i in _ship.types.size():
+					if Defs.MODULES[_ship.types[i]].has("weapon"):
+						Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+				await _frames(120)
+				continue
+			var hit := []
+			for want in (["jump", "medbay", "o2", "helm"] if fam == "all" else [fam]):
+				for i in _ship.types.size():
+					if Defs.family(_ship.types[i]).trim_suffix("_l") == want or (want == "helm" and Defs.family(_ship.types[i]) in Defs.BRAINS):
+						hit.append(i)
+						break
+			if hit.is_empty():
+				print("PARTS CLIP: no ship with a %s" % fam)
+			for i in hit:
+				_ship._hurt(i, _ship.hp[i] + 1.0, arena)
+				arena._impact(_ship.to_global(_ship.cell_pos(i)), arena.IMPACT_HULL, 0, 0, "", _ship.ship_id, i, 40.0, true, "laser")   # what a shot tells every peer
+			await _frames(330 if fam == "all" else 180)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

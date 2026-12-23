@@ -3857,6 +3857,7 @@ func _boost_sounds() -> void:
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
 	_array_sounds()
+	_step_break_news(get_physics_process_delta_time())
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_grab_sounds()
@@ -3947,24 +3948,47 @@ func effect_heard(snd: String, ship_id: int, local: Vector3, by: int) -> void:
 		board_heard(snd, ship_id, local, 0, 0.0)
 
 
-## Parts whose loss the whole crew must know: the bridge or cockpit (it is the
-## ship) and the medbay (where you wake up).
+## Parts whose loss the whole crew must know, because it changes what you do next,
+## most urgent first: the bridge or cockpit (it is the ship), oxygen (you will
+## choke), the medbay (where you wake up), the jump drive (you cannot leave).
+const BREAK_NEWS := ["break_bridge", "break_oxygen", "break_medbay", "break_jump"]
+const BREAK_NEWS_GAP := 1.0   # never on top of each other
+var _break_queue: Array = []   # sound names waiting
+var _break_free := 0.0
+
 func _is_news(type: String) -> bool:
-	return Defs.family(type) == "medbay" or Defs.family(type) in Defs.BRAINS
+	return Sfx.break_sound(type) in BREAK_NEWS
 
 
-## Every peer: part i of ship s just broke, whatever broke it. For the parts
-## above everyone aboard hears it at full strength wherever they stand, the
-## guns stepping back a moment; outside it is a break like any other.
+## Every peer (from ship.set_module_hp, so whatever broke it): the crew hear the
+## parts above at full strength anywhere aboard, others as an ordinary break.
 func part_broke(s: Node, i: int) -> void:
 	if DisplayServer.get_name() == "headless" or not _is_news(s.types[i]):
 		return
-	var pos: Vector3 = s.to_global(s.cell_pos(i))
+	var snd := Sfx.break_sound(s.types[i])
 	if _aboard() == s.ship_id:
-		Sfx.duck(-6.0, 0.8, 0.5, [Sfx.BUS_OUT])
-		Sfx.through_hull(Sfx.break_sound(s.types[i]), pos, 0.0, null)   # not in the ship: it may be gone a moment later
+		if snd not in _break_queue:
+			_break_queue.append(snd)
 	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
-		Sfx.part_break(s.types[i], pos)
+		Sfx.part_break(s.types[i], s.to_global(s.cell_pos(i)))
+
+
+## Plays the waiting news one after the other, the most urgent first.
+func _step_break_news(dt: float) -> void:
+	_break_free = maxf(0.0, _break_free - dt)
+	if _break_queue.is_empty() or _break_free > 0.0:
+		return
+	var s = ships.get(_aboard())
+	if s == null or not is_instance_valid(s) or not s.alive:
+		_break_queue.clear()   # the ship is gone: its death says it all
+		return
+	for snd in BREAK_NEWS:
+		if snd in _break_queue:
+			_break_queue.erase(snd)
+			_break_free = BREAK_NEWS_GAP
+			Sfx.duck(-6.0, 0.8, 0.5, [Sfx.BUS_OUT])
+			Sfx.through_hull(snd, s.global_position, 0.0, null)   # not in the ship: it may be gone a moment later
+			return
 
 
 ## Every peer (from ShipSystems' BEAM effect): a halberd struck. The arc cracks at

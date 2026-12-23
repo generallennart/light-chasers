@@ -256,7 +256,7 @@ out("explosion_small", [[L(S("explosion_large_no_tail_03"), dur=0.9, fout=0.4, s
         L(F("r", 730041), start=5.0, dur=0.9, gain=-11, hp=1200, at=0.1, fout=0.4)] for r in (2.45, 7.98)]
     + [[L(S("explosion_mortar_002"), dur=1.2, fout=0.5, snap=True), L(S("metal_debris_097"), at=0.05, dur=1.0, gain=-5, fout=0.5), L(F("r", 730041), start=5.4, dur=0.9, gain=-11, hp=1200, at=0.1, fout=0.4)],
        [L(S("Medium Realistic Explosion 15"), dur=1.4, fout=0.6, snap=True), L(S("metal_debris_097"), at=0.05, dur=1.0, gain=-5, fout=0.5)]], tilt=(0.55, 0.8))
-out("explosion_large", [[L(S("explosion_outdoors_large_005"), dur=2.6, fout=1.2, sat=4, snap=True), L(S("metal_debris_055"), at=0.15, dur=2.0, gain=-5, fout=0.9), L(S("explosion_large_no_tail_03"), dur=0.5, gain=-4, hp=400, fout=0.2, snap=True), SUB(5, dur=1.5, gain=-4, fout=0.8)],
+out("explosion_large", [[L(S("explosion_outdoors_large_005"), dur=2.6, fout=1.2, sat=4, snap=True), L(S("metal_debris_055"), at=0.15, dur=2.0, gain=-5, fout=0.9), L(S("explosion_large_no_tail_03"), dur=0.5, gain=-4, hp=300, lp=1500, fout=0.2, snap=True), SUB(5, dur=1.5, gain=-4, fout=0.8)],
     [L(S("explosion_large_08"), dur=2.8, fout=1.2, sat=4, snap=True), L(S("explosion_urban_004"), dur=1.8, gain=-5, fout=0.9, snap=True), L(S("metal_debris_097"), at=0.1, dur=1.8, gain=-5, fout=0.9), SUB(91, dur=1.5, gain=-4, fout=0.8)],
     [L(F("x", 165808), dur=1.5, lp=5000, fout=0.7, snap=True, env=[(0, 1.0), (0.4, 0.55), (1.2, 0.3), (3.0, 0.2)]), L(S("Guns, Bullets and Explosions/explosion_large_07"), dur=1.8, gain=-4, fout=0.8, snap=True), L(S("metal_debris_055"), at=0.15, dur=1.8, gain=-6, fout=0.8), SUB(5, dur=1.5, gain=-4, fout=0.8)]], tilt=(0.25, 0.7))
 out("explosion_huge", [[L(S("BigExplosion02"), dur=6.5, gain=-2, fout=3.0, sat=2, snap=True, env=[(0, 1.0), (0.5, 0.75), (2.0, 0.5), (6.5, 0.35)]), L(S("Nuclear Explosion 07"), dur=5.5, gain=-6, fout=2.5, snap=True, env=[(0, 1.0), (1.0, 0.6), (5.5, 0.3)]),
@@ -265,7 +265,7 @@ out("explosion_huge", [[L(S("BigExplosion02"), dur=6.5, gain=-2, fout=3.0, sat=2
         L(S("metal_debris_055"), at=0.6, dur=3.0, gain=-4, fout=1.5), L(S("metal_debris_097"), at=1.6, dur=2.0, gain=-7, fout=1.0), SUB(5, dur=2.5, gain=-4, lp=120, fout=1.2),
         L(S("explosion_large_no_tail_03"), dur=0.5, gain=0, hp=300, fout=0.25, snap=True), L(S("MK44 - 03"), start=0.28, dur=0.14, gain=-2, hp=1200, fout=0.08, snap=True)]], tilt=(0.35, 0.7))
 # ---- your own ship is hit: a felt hull thud (no siren). Flat, close, dry. ------------------------------
-out("alarm_hit_on_you", [[L(S(h), dur=0.8, fout=0.4, snap=True), L(S("heavy_metal_impact_metal_plate_medium"), dur=0.5, gain=-5, hp=400, fout=0.25, snap=True),
+out("alarm_hit_on_you", [[L(S(h), dur=0.8, fout=0.4, snap=True), L(S("heavy_metal_impact_metal_plate_medium"), dur=0.5, gain=-5, hp=300, lp=1500, fout=0.25, snap=True),
         L(S(i), dur=0.6, gain=-8, lp=300, fout=0.3, snap=True)] for h, i in (("heavy_metal_impact_large_tank_01", "Impact 059"), ("heavy_metal_impact_steel_barrel_01", "Impact 038"), ("cinematic_metal_impact_069", "Impact 059"))], tilt=(0.45, 0.5))
 out("inside_rumble", [[L(S(b), dur=2.0, lp=900, fout=0.9, snap=True), L(S("dry hard sheet metal movement 05"), start=r, dur=1.3, gain=-5, hp=300, at=0.03, fout=0.6),
         SUB(k, dur=1.2, gain=-6, fout=0.6)] for b, r, k in (("Distant Blast 26", 0.5, 5), ("Distant Blast 38", 3.0, 91), ("Distant Blast 17", 5.5, 40))], tilt=(0.3, 0.3))
@@ -397,6 +397,16 @@ out("break_bridge", [[L(S("PaverTV"), start=0.08, dur=0.4, env=CUT, pitch=0.8 + 
         L(S("Impact 045"), dur=0.4, env=CUT, gain=-5, lp=900, fout=0.1, snap=True)]
         + [L(F("bk", 139970), start=1.38, at=t, dur=0.2, pitch=q, gain=g, fout=0.1, sat=8, snap=True) for t, q, g in ((0.36, 1.25, 0), (0.56, 1.0, 1), (0.80, 0.78, 3))]
     for i in range(3)], tilt=(0.5, 0.5))
+# oxygen generator: its tank bursts and the air rushes out, dying away in a second.
+out("break_oxygen", [[L(b, start=bs, at=0.08, dur=0.6, pitch=p, hp=1800, fout=0.35, snap=True), L(S("heavy_metal_impact_large_tank_01_03"), start=2.3, dur=0.3, pitch=1.3 * p, gain=-2, hp=300, lp=1500, fout=0.2, snap=True), L(S("Compressed Air 06"), start=1.27, dur=0.2, pitch=p, gain=2, hp=600, fout=0.1, snap=True),
+        L(F("pt", 479300), start=r, at=0.08, dur=1.2, pitch=1.25 * p, gain=-3, hp=900, fin=0.05, env=[(0, 1.0), (0.35, 0.8), (1.2, 0.0)]), L(F("pt", 504865), start=0.05, at=0.1, dur=1.2, pitch=0.8 * p, gain=2, hp=900, fin=0.05, fout=0.7)]
+    for b, bs, r, p in ((F("pt", 504865), 0.0, 1.0, 1.0), (F("pt", 140578), 0.45, 12.2, 0.9))], peak=-5.0, tilt=(0.5, 0.4))
+# jump drive: its charge lets go in one deep discharge, then the big rotor runs down.
+out("break_jump", [[L(F("e", 415962), start=t, dur=0.45, pitch=0.45, hp=200, lp=5000, fout=0.2, sat=6, snap=True), L(F("j", 438494), start=j, dur=0.7, pitch=0.7, gain=-4, hp=150, fout=0.4, snap=True),
+        L(F("pt", 680117), start=25.6, at=0.2, dur=1.7, pitch=q, gain=1, hp=170, fin=0.15, fout=0.4)] for t, j, q in ((7.25, 1.0, 0.62), (10.65, 2.45, 0.56))], tilt=(0.6, 0.6))
+# booster: full of fuel. It catches with a spit of flame, then goes in one heavy short burst.
+out("break_booster", [[L(S("Steampunk Weapons - Firestorm Flamer - set_1"), start=0.50, dur=0.95, pitch=p, gain=2, hp=200, lp=4000, fin=0.01, fout=0.45, sat=4), L(S("explosion_med_long_tail_01"), at=0.17, dur=0.7, pitch=p, hp=150, fout=0.4, sat=4, snap=True)]
+    for p in (0.9, 0.8)], peak=-4.0, tilt=(0.6, 0.6))
 # reactors: two more takes beside v3's
 REACTOR_SIG = lambda: [L(S("electricity_surge_discharge_electrical_arc_crackling_002"), dur=0.8, gain=-4, hp=800, fout=0.4, snap=True),
                        L(S("Weapon Power Down 04"), dur=1.4, pitch=0.65, gain=-5, hp=150, fout=0.6)]
@@ -715,7 +725,7 @@ out("halberd_cut", [[L(W2(386094), start=s, dur=0.66, pitch=0.62, hp=220, env=CU
 # ... stopped by a shield: water on a hot plate, dull. No metal in it.
 out("halberd_sizzle", [[L(S("water_dropped_on_electric_stove"), start=s, dur=0.75, pitch=0.5, hp=250, lp=2800, fin=0.15, fout=0.35)] for s in (0.05, 0.6)], tilt=(0.4, 0.5))
 # Beam array: it catches, burns (rougher the hotter it gets: the two loops cross over with ship.array_heat), and goes out.
-out("array_catch", [[L(S("torch_whoosh_20"), start=0.12, dur=0.6, pitch=1.1, hp=150, fout=0.3), L(W2(256915), start=2.38, at=0.05, dur=0.4, gain=-3, hp=400, fout=0.2)]], tilt=(0.5, 0.5))
+out("array_catch", [[L(S("torch_whoosh_20"), start=0.12, dur=0.6, pitch=1.1, hp=150, fout=0.3), L(W2(256915), start=2.38, at=0.05, dur=0.4, gain=-3, hp=300, lp=1500, fout=0.2)]], tilt=(0.5, 0.5))
 out("array_loop", [[L(F("b", 453408), start=8.0, dur=4.0, pitch=0.6, hp=200, lp=4000), L(W2(362975), start=6.0, dur=4.0, pitch=0.45, notch=(5060.0,), hp=250, lp=4000, gain=-6)]], loop=True, peak=-5.0, tilt=(0.4, 0.5))
 out("array_hot_loop", [[L(S("High Voltage Electric Arcs 2"), start=0.4, dur=4.0, pitch=0.8, hp=350, sat=8, notch=(96.0, 98.0, 144.0, 192.0, 239.0, 288.0, 338.0, 384.0)), L(W2(396240), start=0.2, dur=1.0, gain=-3, hp=400, sat=4), L(W2(396240), start=1.5, at=1.0, dur=2.8, gain=-3, hp=400, sat=4)]], loop=True, tilt=(0.4, 0.4))
 out("array_off", [[L(S("sizzling_crackling_006"), start=1.3, dur=0.6, pitch=0.6, hp=300, fout=0.45), L(F("bk", 139970), start=1.38, dur=0.2, gain=-3, fout=0.1, snap=True)]], tilt=(0.4, 0.5))

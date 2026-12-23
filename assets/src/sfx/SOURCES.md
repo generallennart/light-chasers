@@ -182,6 +182,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Coll Anderson - Guns | EFX EXT Mortar Explosion 08.wav |
 | GDC 2024 | Jake Fielding - Drill - Foley & Bursts | TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav |
+| GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
+| GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
+| GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -293,3 +296,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [362975](https://freesound.org/s/362975/) | follytowers | Big Tesla coil sound cut.wav | halberd, beam array |
 | [396240](https://freesound.org/s/396240/) | weaveofkev | Welding_Electric Sparks.wav | halberd, beam array |
 | [609588](https://freesound.org/s/609588/) | unfa | Firecracker Explosion | demolition charge |
+| [504865](https://freesound.org/s/504865/) | rabbydaw | air_brakes_loud_fade_out.wav | oxygen generator breaking |
+| [140578](https://freesound.org/s/140578/) | alexmol | depressurized and pressurized air tank ST.aif | oxygen generator breaking |
+| [479300](https://freesound.org/s/479300/) | craigsmith | R28-37-Big Blasts of Air.wav | oxygen generator breaking |
+| [680117](https://freesound.org/s/680117/) | sketchy.dog | Generator or Lawn Mower Engine Ignition & Shutdown | jump drive breaking |

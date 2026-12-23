@@ -30,7 +30,7 @@ const MIX := {
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 	# v4: every part family breaks with its own sound; ship deaths in beats.
 	"break_hull": [-2.0, 100.0], "break_armor": [-2.0, 110.0], "break_weapon": [-2.0, 100.0], "break_thruster": [-2.0, 100.0],
-	"break_laser": [-2.0, 100.0], "break_cannon": [-2.0, 100.0], "break_rocket": [-2.0, 100.0], "break_medbay": [-3.0, 100.0], "break_bridge": [-1.0, 120.0],
+	"break_laser": [-2.0, 100.0], "break_cannon": [-2.0, 100.0], "break_rocket": [-2.0, 100.0], "break_medbay": [-3.0, 100.0], "break_oxygen": [-2.0, 100.0], "break_jump": [-2.0, 100.0], "break_booster": [-3.0, 100.0], "break_bridge": [-1.0, 120.0],
 	"break_shield": [-2.0, 100.0], "break_storage": [-2.0, 90.0], "break_machine": [-3.0, 90.0],
 	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [3.0, 400.0], "death_bam_l": [7.0, 700.0],
 	"death_wave": [0.0, 400.0],
@@ -452,8 +452,12 @@ static func break_sound(type: String) -> String:
 	var d: Dictionary = Defs.MODULES.get(type, {})
 	if fam == "reactor":
 		return "reactor_blast"
-	if fam in ["armor", "thruster", "shield"]:
+	if fam in ["armor", "thruster", "shield", "booster"]:
 		return "break_" + fam
+	if fam == "o2":
+		return "break_oxygen"
+	if fam in ["jump", "jump_l"]:
+		return "break_jump"
 	if fam in Defs.BRAINS:
 		return "break_bridge"   # the one break to recognise
 	if fam in ["laser", "cannon", "rocket", "medbay"]:
