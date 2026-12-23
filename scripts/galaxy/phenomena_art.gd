@@ -8,6 +8,10 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
+## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
+## edge, the plate inside and the map word share this one name.
+const RAD_ZONE_LINE := "RADIATION ZONE · drains shields, then hurts crew"
+const RAD_ZONE_NAME := "RADIATION ZONE"
 ## A belt's one name and its world line (label, map word; vision: one name
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
