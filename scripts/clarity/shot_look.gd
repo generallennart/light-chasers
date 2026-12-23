@@ -10,8 +10,8 @@ class_name ShotLook
 ## get inside ("firebomb", "breachbomb").
 
 const ION_PX := 9.0    # smallest width on a screen 720 pixels high
-const EMP_PX := 15.0
-const BOMB_PX := 13.0
+const EMP_PX := 18.0
+const BOMB_PX := 16.0
 const SOLID := 0.8     # these shapes are full, so they need less size than a streak
 
 static var _mesh_cache := {}

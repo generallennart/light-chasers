@@ -19,5 +19,5 @@ void fragment() {
 	if (round_trip > left) discard;
 	// Far away the line would fill the part and make it the brightest thing on
 	// the ship: it dims, so the part still reads as dark.
-	ALBEDO = tint * mix(0.22, 0.95, smoothstep(6.0, 18.0, 2.0 / max(px.x, px.y)));
+	ALBEDO = tint * mix(0.22, 0.95, smoothstep(4.0, 11.0, 2.0 / max(px.x, px.y)));
 }
