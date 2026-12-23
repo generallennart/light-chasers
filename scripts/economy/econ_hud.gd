@@ -590,6 +590,11 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
+	if map_open and x - 12 + STORE_W > gh.map_left_edge(get_viewport_rect().size):
+		# The same beside an open map; the globe under it keeps its place.
+		Clarity.top_reserved = 12.0 + rows * 19.0
+		_draw_jobs_and_notices(snap, team)
+		return
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.top_reserved = 12.0 + rows * 19.0
