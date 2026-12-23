@@ -24,7 +24,8 @@ const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
 const ACCENT := Color("9fd8ff")
 const WARN := Color("ffb000")
-const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs"]
+const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
+const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", SURVEY]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
 	"Allrounder": "A bit of everything: guns, shields, some cargo.",
@@ -34,6 +35,7 @@ const ROLE := {
 	"Boarding": "Delivers crew into enemy ships.",
 	"Frame": "Bare frames to fill in later at a dock.",
 	"Your designs": "Ships you saved in the builder.",
+	"Deep survey": "Find a team that is beaten or hiding. They are told at once.",
 }
 
 
@@ -195,8 +197,11 @@ func _draw() -> void:
 	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	_draw_categories(Rect2(12, 80, 160, 380))
-	_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
-	_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
+	if category == SURVEY and _survey() != null:
+		_draw_survey(Rect2(182, 80, W - 194, 380), me.team)
+	else:
+		_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
+		_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
 	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478, 400, 150), me)
 	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
@@ -205,7 +210,7 @@ func _draw() -> void:
 func _draw_categories(r: Rect2) -> void:
 	var y := r.position.y
 	for cat in CATEGORY_ORDER:
-		if _designs(cat).is_empty():
+		if _designs(cat).is_empty() and not (cat == SURVEY and _survey() != null):
 			continue
 		var row := Rect2(r.position.x, y, r.size.x, 34)
 		var on: bool = cat == category
@@ -222,6 +227,41 @@ func _draw_categories(r: Rect2) -> void:
 			selected = l[0] if not l.is_empty() else ""])
 		y += 38
 	_t(Vector2(r.position.x, r.end.y - 6), "", DIM, 12)
+
+
+func _survey() -> DeepSurvey:
+	var rules = econ().arena.get("match_rules")
+	return rules.survey if rules != null else null
+
+
+## One row per enemy team: what the next survey shows, its price, and either
+## the button or in plain words why it is shut.
+func _draw_survey(r: Rect2, team: int) -> void:
+	var sv := _survey()
+	_t(r.position + Vector2(0, 14), ROLE[SURVEY], DIM, 13)
+	var y := r.position.y + 26.0
+	for on in sv.rules.teams:
+		if on == team:
+			continue
+		var row := Rect2(r.position.x, y, r.size.x, 108)
+		var ok := sv.can_buy(team, on)
+		draw_rect(row, Color(1, 1, 1, 0.07 if ok else 0.03))
+		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
+		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
+		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
+		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next shows" if sv.shut_word(team, on) in ["CHARGING", "WAIT"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
+			"free" if sv.no_cost() else "%d Scrip" % int(sv.price(team, on))], TEXT if ok else DIM, 14)
+		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
+		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
+		if ok:
+			var target: int = on
+			_button(b, "Send survey", func(): sv.request.rpc_id(1, target))
+		else:
+			draw_rect(b, Color(LINE, 0.4), false, 1.0)
+			var word := sv.shut_word(team, on)
+			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			_t(b.position + Vector2((b.size.x - ww) * 0.5, 22), word, DIM, 13)
+		y += 116.0
 
 
 func _draw_cards(r: Rect2, team: int) -> void:

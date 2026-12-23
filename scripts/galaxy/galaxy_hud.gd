@@ -79,6 +79,7 @@ func _draw() -> void:
 		_draw_status(vs)
 		_draw_goals(vs)
 		if map_mode == 0:
+			_draw_survey_marks(vs)
 			_draw_tangle_beacons(vs)
 	# Nothing on the target cards: the system map fills that column, so the
 	# idle screen still says where to go next (clarity layout pass).
@@ -394,6 +395,10 @@ func _draw_status(vs: Vector2) -> void:
 			# A Core line is match news, not a caption: draw it on a dark plate
 			# with a team-colour stripe so it reads over any planet or star.
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
+	# Deep survey: charge and result, on the same plates as the Core news.
+	if rules.get("survey"):
+		for l in rules.survey.lines_for(team):
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), l[0], Clarity.glow(int(l[1])), true)
 	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
@@ -667,6 +672,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_text_c(Vector2(centre.x, uy), ul, 12, Color(0.8, 0.82, 0.9))
 		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
+	_draw_survey_on(sys_id, team, to_map, scale)
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
@@ -742,6 +748,8 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 	for rt in rules.reveal_pos:
 		for e in rules.reveal_pos[rt]:
 			revealed[int(e[0])] = true
+	if rules.get("survey"):
+		revealed.merge(rules.survey.exact_for(team))
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or galaxy.ship_system(s) != sys_id:
@@ -779,6 +787,63 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if s == me:
 			_you_mark(p, 11.0, true)
 		_height_tick(p, local.y, col)
+
+
+## Third survey: the nearest three found ships here, as marks in space.
+func _draw_survey_marks(vs: Vector2) -> void:
+	var me := _my_ship()
+	if me == null or not rules.get("survey"):
+		return
+	var here: int = galaxy.ship_system(me)
+	for r in rules.survey.results:
+		if int(r.by) != me.team:
+			continue
+		var l: Array = r.get("exact", []).filter(func(e): return int(e[2]) == here and not int(e[0]) in galaxy.contacts.get(me.team, []))
+		l.sort_custom(func(a, b): return me.global_position.distance_squared_to(a[1]) < me.global_position.distance_squared_to(b[1]))
+		for e in l.slice(0, 3):
+			_waypoint(vs, e[1], "SURVEY: %s ship%s" % [Clarity.TEAM_NAMES[int(r.on) % 4], _hazard_words(e)], Clarity.glow(int(r.on)))
+
+
+## Words on a dark plate, so they read over clouds, lanes and rings.
+func _survey_plate(p: Vector2, t: String, col: Color) -> void:
+	var w: float = _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var box := Rect2(p.x - w * 0.5 - 6.0, p.y - 14.0, w + 12.0, 19.0)
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.9))
+	draw_rect(Rect2(box.position, Vector2(3.0, box.size.y)), col)
+	draw_string(_font, Vector2(p.x - w * 0.5, p.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.96, 0.94, 0.9, col.a))
+	_ml_used.append(box)
+
+
+func _hazard_words(e: Array) -> String:
+	return ", in the %s" % str(e[3]).to_lower() if e.size() > 3 and str(e[3]) != "" else ""
+
+
+## Deep survey areas in this system, for both teams: the buyer sees a dashed
+## ring in the searched team's colour, the found team one in the searcher's.
+func _draw_survey_on(sys_id: int, team: int, to_map: Callable, scale: float) -> void:
+	if not rules.get("survey"):
+		return
+	for r in rules.survey.seen_by(team):
+		var fade: float = clampf((float(r.until) - rules.clock) / DeepSurvey.FADE, 0.0, 1.0)
+		var found: bool = int(r.on) == team
+		var col: Color = Clarity.glow(int(r.by) if found else int(r.on))
+		for a in r.areas:
+			if int(a.sys) != sys_id:
+				continue
+			var p: Vector2 = to_map.call(a.c)
+			var rad: float = maxf(float(a.r) * scale, 14.0)
+			draw_circle(p, rad, Color(col, 0.10 * fade))
+			var n := maxi(16, int(rad * TAU / 14.0))
+			for k in n:
+				draw_arc(p, rad, TAU * k / n, TAU * (k + 0.55) / n, 4, Color(col.lerp(Color.WHITE, 0.4), fade), 3.0)   # pale enough to read in grey
+			var what := "SHIPS + CORE" if a.core and int(a.n) > 0 else ("CORE" if a.core else "SHIPS")
+			var words := "%s SEES: YOUR %s" % [Clarity.TEAM_NAMES[int(r.by) % 4], what] if found else "SURVEY: %s %s" % [Clarity.TEAM_NAMES[int(r.on) % 4], what]
+			# On the ring's top edge; a small ring carries them below, clear of
+			# the ship and Outpost names drawn at its middle.
+			_survey_plate(p + Vector2(0, 5.0 - rad if rad > 60.0 else rad + 18.0), words, Color(col, maxf(fade, 0.5)))
+		for e in r.get("exact", []):
+			if int(r.by) == team and int(e[2]) == sys_id and _hazard_words(e) != "":
+				_ml(to_map.call(galaxy.local_of(e[1])), 30.0, _hazard_words(e).trim_prefix(", ").to_upper(), 12, col)
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
@@ -1318,6 +1383,15 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		# there (the scouting line names it).
 		if s.has("cool") and not galaxy.visited(team, s.id):
 			_text_c(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
+		if rules.get("survey"):
+			for r in rules.survey.seen_by(team):
+				if r.areas.any(func(a): return int(a.sys) == int(s.id)):
+					var found: bool = int(r.on) == team
+					var sc: Color = Clarity.glow(int(r.by) if found else int(r.on))
+					for k in 12:
+						draw_arc(p, 36.0, TAU * k / 12.0, TAU * (k + 0.55) / 12.0, 4, sc.lerp(Color.WHITE, 0.4), 3.0)
+					_survey_plate(p + Vector2(0, -44), "%s SEES YOU" % Clarity.TEAM_NAMES[int(r.by) % 4] if found else "SURVEY", sc)
+					break
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if galaxy.visited(team, s.id):   # homes only where you have been (vision 19 Dec)
