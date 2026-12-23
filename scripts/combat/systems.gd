@@ -1091,9 +1091,18 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 static func charge_blast(s: Node, i: int, arena: Node) -> void:
 	var center: Vector3 = s.global_transform * s.cell_pos(i)
 	arena.sys_fx.rpc(Fx.BLAST, [center, Defs.CHARGE_RADIUS * s.CELL])
-	if int(s.get_meta("bang_frame", -1)) != Engine.get_physics_frames():   # charges that go off together are one bang
-		s.set_meta("bang_frame", Engine.get_physics_frames())
-		arena.board_heard.rpc("charge_bang", s.ship_id, s.cell_pos(i), 0, 0.0)
+	# Charges that go off together are one bang, a little bigger the more there are (three = full).
+	var bangs: int = s.get_meta("bangs", 0) + 1
+	s.set_meta("bangs", bangs)
+	if bangs == 1:
+		var id: int = s.ship_id
+		var at: Vector3 = s.cell_pos(i)
+		(func():
+			var n := 1
+			if is_instance_valid(s):
+				n = s.get_meta("bangs", 1)
+				s.remove_meta("bangs")
+			arena.board_heard.rpc("charge_bang", id, at, 0, 0.0, minf(0.0, 2.5 * log(n / 3.0) / log(3.0)))).call_deferred()
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	for id in arena.ships:
 		var o = arena.ships[id]

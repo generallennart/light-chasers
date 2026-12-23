@@ -732,7 +732,7 @@ out("charge_tick", [[L(W2(112844), start=1.495, dur=0.12, pitch=1.15, hp=300, fo
 DRILL = S("TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22")
 out("probe_launch", [[L(W2(384701), dur=0.12, hp=300, fout=0.06, snap=True), L(DRILL, start=s, at=0.12, dur=0.7, pitch=1.35, gain=-7, hp=500, lp=5000, fin=0.05, fout=0.4)] for s in (3.72, 5.35)], tilt=(0.4, 0.5))
 out("probe_land", [[L(W2(181635), start=c, dur=0.3, pitch=0.7, hp=200, gain=2, fout=0.15, sat=6, snap=True), L(W2(181635), start=c, at=0.17, dur=0.25, pitch=0.6, hp=200, fout=0.12, sat=6, snap=True),
-    L(DRILL, start=s, at=0.4, dur=0.75, pitch=0.72, hp=250, gain=-1, fin=0.03, fout=0.12)] for c, s in ((1.4, 3.0), (0.42, 4.6))], tilt=(0.5, 0.6))
+    L(DRILL, start=s, at=0.4, dur=0.75, pitch=0.72, hp=250, gain=-1, fin=0.03, fout=0.12)] for c, s in ((1.4, 3.0), (0.42, 3.5))], tilt=(0.5, 0.6))
 CHATTER = [(0.0, 1.0), (0.10, 0.9), (0.15, 1.05), (0.22, 0.95), (0.26, 1.1), (0.33, 0.9), (0.37, 0.8)]
 out("probe_pulse", [[L(W2(112844), start=1.495, at=t * k, dur=0.05, pitch=p * q, hp=200, fout=0.03) for t, p in CHATTER]
     + [L(S("Electric_Mower_Engine_Isolated"), start=3.0, at=0.42 * k, dur=1.2, pitch=0.9 * q, gain=-2, hp=200, env=[(0, 0.6), (0.3, 1.0), (1.2, 0.0)])] for k, q in ((1.0, 1.0), (1.15, 0.9))], tilt=(0.5, 0.6))

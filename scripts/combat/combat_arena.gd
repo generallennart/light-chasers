@@ -3875,11 +3875,11 @@ const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0}
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
 ## it and always hears it; others only close by, from outside.
 @rpc("authority", "call_local", "reliable")
-func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: float) -> void:
+func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: float, db := 0.0) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if delay > 0.0:
-		get_tree().create_timer(delay).timeout.connect(board_heard.bind(snd, ship_id, local, peer, 0.0))
+		get_tree().create_timer(delay).timeout.connect(board_heard.bind(snd, ship_id, local, peer, 0.0, db))
 		return
 	var s = ships.get(ship_id)
 	if s == null or not is_instance_valid(s):
@@ -3890,9 +3890,11 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 		var d: float = 0.0 if peer == me or snd in WHOLE_SHIP else _ear_in(s).distance_to(local)
 		var reach: float = BOARD_NEAR.get(snd, INF)
 		if d < reach:
-			Sfx.through_hull(snd, pos, d, s, 0.0 if is_inf(reach) else linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))
+			Sfx.through_hull(snd, pos, d, s, db if is_inf(reach) else db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))
 	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
-		_play_near(snd, pos, 0.04, s)
+		var p := _play_near(snd, pos, 0.04, s, BOOST_HEAR, db)
+		if p:
+			p.max_db += db   # the close-up cap must not hide the step
 
 
 ## Every peer: two ships ran into each other at `closing` m/s. The crews of both
@@ -3932,14 +3934,15 @@ func ships_crashed(at: Vector3, a_id: int, b_id: int, closing: float, spiked := 
 ## or breach bomb, bomb ward). Its crew hear it through the hull wherever they
 ## stand; whoever fired gets a quieter confirmation at any distance (`by` =
 ## their ship); others only close by.
-const CONFIRM_DB := -9.0
+const CONFIRM_DB := -16.0
+const CONFIRM_SOFT := {"probe_land": -13.0}   # softer than a hit: the least at which it still stands out of the owner's own volley
 
 @rpc("authority", "call_local", "reliable")
 func effect_heard(snd: String, ship_id: int, local: Vector3, by: int) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if by != 0 and by != ship_id and _aboard() == by:
-		Sfx.ui(snd, float(Sfx.MIX[snd][0]) + CONFIRM_DB + 4.0)   # ui() takes 4 off
+		Sfx.ui(snd, float(Sfx.MIX[snd][0]) + float(CONFIRM_SOFT.get(snd, CONFIRM_DB)) + 4.0)   # ui() takes 4 off
 	else:
 		board_heard(snd, ship_id, local, 0, 0.0)
 
@@ -4042,7 +4045,7 @@ func _array_sounds() -> void:
 			_eat_loop = Sfx.loop("array_eat_loop", mine)
 		if _eat_loop:
 			_eat_loop.bus = Sfx.cat_bus("combat", Sfx.BUS_IN)
-			Sfx.set_hull(_eat_loop, float(Sfx.MIX["array_eat_loop"][0]), eaten)
+			Sfx.set_hull(_eat_loop, float(Sfx.MIX["array_eat_loop"][0]), eaten * 0.4)   # a danger cue: over a light volley anywhere aboard
 
 
 ## The pilot holds K: three ticks before the charges go. The pilot hears them,
