@@ -460,11 +460,11 @@ static func _jitter(r: float) -> Vector3:
 ## then its heart goes up in a blast with two shockwaves, a flash that lights
 ## the whole field, and its real parts tumble away as burning wreckage.
 ## Works from a snapshot, so it keeps playing after the ship node is freed.
-## Returns how long the show lasts (seconds).
+## Returns how long the show lasts (seconds). `own`: it is the player's ship.
 ## When the last ship_death's final blast goes off (seconds after the call).
 static var last_chain_time := 0.0
 
-static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
+static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) -> float:
 	if _headless() or parent == null or ship == null:
 		return 0.0
 	var cell: float = cell_of(ship)
@@ -549,9 +549,9 @@ static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time)
 	# The breakup is a huge deal (G): an energy wave tears out through the
 	# ship's plane, bigger and longer for bigger ships.
-	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain_time)
+	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain_time, 1.0, not own)
 	if stakes > 1.2:
-		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain_time + 0.12, 0.6)
+		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain_time + 0.12, 0.6, not own)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
 	parent.get_tree().create_timer(chain_time).timeout.connect(func():
 		if not is_instance_valid(snap):
@@ -698,7 +698,7 @@ static var _wave_quad: QuadMesh
 
 ## A torn energy shockwave in the plane facing `normal` (ship breakups,
 ## reactor blasts). radius in metres.
-static func energy_wave(parent: Node, pos: Vector3, normal: Vector3, radius: float, life: float, delay := 0.0, strength := 1.0) -> void:
+static func energy_wave(parent: Node, pos: Vector3, normal: Vector3, radius: float, life: float, delay := 0.0, strength := 1.0, calm := true) -> void:
 	if _headless() or parent == null:
 		return
 	if _wave_quad == null:
@@ -711,6 +711,7 @@ static func energy_wave(parent: Node, pos: Vector3, normal: Vector3, radius: flo
 	mat.shader = ENERGY_WAVE
 	mat.set_shader_parameter("seed", randf() * 100.0)
 	mat.set_shader_parameter("strength", strength)
+	mat.set_shader_parameter("calm", 1.0 if calm else 0.0)
 	mat.render_priority = 2
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

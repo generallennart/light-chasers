@@ -3804,7 +3804,7 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		# ArtFx.ship_death plays its own sound on the frames of its fx
 		# (Sfx.ship_death: pops per part family, crumble, the BAM at the
 		# breakup, the energy wave), so picture and sound stay in sync.
-		ArtFx.ship_death(_fx_root, s)
+		ArtFx.ship_death(_fx_root, s, true, crew.get(multiplayer.get_unique_id(), {}).get("ship", 0) == ship_id)
 		_rumble_near(pos, maxf(size, 12.0) * 0.5)
 		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
