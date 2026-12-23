@@ -433,6 +433,13 @@ func _collect() -> void:
 				e.job = "carrying %d" % e.carry
 		if foe:
 			e.name = "BOARDER"
+			# That one is aboard you always know; where, only if somebody sees
+			# them (PeopleSeen, vision 23 Dec).
+			if PeopleSeen.level(arena, s, int(me.get("team", -1)), p) == PeopleSeen.NOT:
+				e.where = ""
+				e.tile = null
+				e.job = ""
+				e.kind = ""
 		_crew.append(e)
 	if not BOARDERS_ALWAYS:
 		var seen := {}

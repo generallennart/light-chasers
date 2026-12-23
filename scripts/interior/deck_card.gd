@@ -101,7 +101,8 @@ func _draw() -> void:
 		lo = Vector2(minf(lo.x, t.x), minf(lo.y, t.z))
 		hi = Vector2(maxf(hi.x, t.x), maxf(hi.y, t.z))
 	var area := Rect2(card.position + Vector2(14, maxf(66.0, sy - card.position.y + 8.0)), Vector2.ZERO)
-	area.size = card.end - Vector2(14, 14) - area.position
+	var gap := PeopleSeen.gap(arena, s, int(controller.my().get("team", -1)))
+	area.size = card.end - Vector2(14, 14 if gap == "" else 36) - area.position
 	var span := hi - lo + Vector2.ONE
 	var c := minf(area.size.x / span.x, area.size.y / span.y)
 	var org := area.position + (area.size - span * c) / 2.0 - lo * c
@@ -210,13 +211,25 @@ func _draw() -> void:
 		var k := -1.0 if _deck > _mine else 1.0   # arrow up on screen = climb up
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, k * e * 0.8), m + Vector2(-e * 0.6, -k * e * 0.3), m + Vector2(e * 0.6, -k * e * 0.3)]), Color(0.1, 0.08, 0.0))
 	# Crew on that deck.
+	var team := int(controller.my().get("team", -1))
+	if gap != "":
+		_text(Vector2(card.position.x + 14, card.end.y - 12), gap, 13, Color("fffbe8"))
+	for part: int in arena.sensed.get(s.ship_id, {}):
+		if s.cells[part].y == _deck:
+			var mid := Vector2(s.cells[part].x + s.sizes[part].x * 0.5, s.cells[part].z + s.sizes[part].z * 0.5)
+			DoorMark.person(self, org + mid * c, clampf(c * 0.55, 8.0, 14.0), arena.sensed[s.ship_id][part])
 	if "avatar_pos" in arena:
 		for peer in arena.avatar_pos:
 			var ap: Array = arena.avatar_pos[peer]
 			if int(ap[0]) != s.ship_id:
 				continue
 			var lp: Vector3 = ap[1]
-			if ShipInterior.tile_of(lp).y != _deck:
+			if ShipInterior.tile_of(lp).y != _deck or not arena.crew.has(peer):
+				continue
+			if arena.crew[peer].team != team:
+				# An enemy is never a dot like your own: the same body as the Slug's mark.
+				if PeopleSeen.level(arena, s, team, peer) == PeopleSeen.SPOT:
+					DoorMark.person(self, org + Vector2(lp.x, lp.z) / ShipInterior.TILE * c + Vector2(c, c) * 0.5, clampf(c * 0.45, 8.0, 12.0))
 				continue
 			draw_circle(org + Vector2(lp.x, lp.z) / ShipInterior.TILE * c + Vector2(c, c) * 0.5, maxf(4.0, c * 0.2), Color(1, 1, 1))
 	# You are here, projected onto that deck.

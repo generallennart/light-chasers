@@ -96,6 +96,23 @@ func _go() -> void:
 	arena.controller._dev_peek = "down" if up.y > way[1].y else "up"
 	await _wait(1.0)
 	await _still("seal_peek")
+	# The same plan with a boarder in the reactor: unseen, then by cameras.
+	Net.players.erase(9600)
+	arena.crew.erase(9600)
+	arena.avatar_pos.erase(9600)
+	arena.crew[9601] = {"team": foe.team, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[9601] = [s.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[s.types.find("reactor")])), 0.0, ""]
+	await _wait(1.0)
+	await _still("plan_unseen")
+	arena.crew[9602] = {"team": s.team, "ship": s.ship_id, "seat": "control", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(1.0)
+	await _still("plan_cameras")
+	arena.crew.erase(9602)
+	Skill.become(arena, 1, "slug")
+	await _wait(3.0)
+	await _still("plan_slug")
+	arena.crew.erase(9601)
+	arena.avatar_pos.erase(9601)
 	arena.controller._dev_peek = ""
 	for c in arena.get_children():
 		if c is GameMenu:

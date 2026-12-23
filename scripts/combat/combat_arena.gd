@@ -6056,6 +6056,36 @@ func _crew_test_races(fails: Array) -> void:
 			var room: int = Interior.tiles(far)[den][0]
 			if (int(saw.get(room, 0)) > 0) != (r == "slug"):
 				fails.append("race: with a %s aboard the sight shows %s" % [r, saw])
+		# The same enemy aboard us, on another deck or behind walls: hidden
+		# until cameras, a Slug or one of ours has them (PeopleSeen).
+		var hide := Interior.nearest_walkable(s, s.cells[0])
+		for t in Interior.tiles(s):
+			if Interior.walkable(s, t) and RoomSeal.room_at(s, t) >= 0 and not Interior.line_of_sight(s, spot, Interior.tile_center(t)):
+				hide = t
+		crew[9404].walk = s.ship_id
+		avatar_pos[9404] = [s.ship_id, Interior.tile_center(hide), 0.0, ""]
+		c = crew[1]
+		for how in ["none", "slug", "camera", "same"]:
+			c["race"] = "slug" if how == "slug" else "human"
+			_put_on_foot(1, s.ship_id, Interior.tile_center(hide) if how == "same" else spot)
+			c = crew[1]
+			c.dead = 0.0
+			if how == "camera":
+				if not s.types.has("control") and not s.types.has("control_l"):
+					continue
+				c.walk = 0
+				c.ship = s.ship_id
+				c.seat = "control"
+			sensed = Skill.sensed(self, 1)
+			var got := PeopleSeen.level(self, s, int(c.team), 9404)
+			var need: int = {"none": PeopleSeen.NOT, "slug": PeopleSeen.ROOM}.get(how, PeopleSeen.SPOT)
+			if got != need or (PeopleSeen.gap(self, s, int(c.team)) != "") != (how == "none"):
+				fails.append("plan: with '%s' a boarder shows at level %d, wanted %d (%s)" % [how, got, need, PeopleSeen.gap(self, s, int(c.team))])
+		sensed = {}
+		c.seat = ""
+		c.ship = 0
+		_put_on_foot(1, s.ship_id, spot)
+		c = crew[1]
 		crew.erase(9404)
 		avatar_pos.erase(9404)
 	else:
