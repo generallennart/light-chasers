@@ -154,6 +154,20 @@ func _storage_checks(f: Node) -> void:
 	for i in f.types.size():
 		if Defs.family(f.types[i]) == "cargo" and "ferrite" in st.kinds_at(f, i):
 			bay = i
+	# "Your ship is ready": the one who ordered it, or a whole team with nothing else to fly.
+	arena.crew[9002] = arena.crew[peer].duplicate()
+	var own: int = f.team
+	for t in [own, 77]:
+		f.team = t
+		for p in [peer, 9002]:
+			arena.crew[p].team = t
+		var alone: bool = t == 77
+		var others: bool = arena.ships.values().any(func(o): return o != f and o.team == t and o.alive and not o.design.get("base", false))
+		var ears: Array = arena.ready_ears(f.ship_id, peer)
+		_check(peer in ears and (9002 in ears) == not others and others != alone, "a printed ship is heard by %s" % ("the whole team when it is their only ship" if alone else "whoever ordered it, and nobody else"))
+	f.team = own
+	arena.crew[peer].team = 0
+	arena.crew.erase(9002)
 	var before := st.count(f, "ferrite")
 	_check(st.pick_up(peer, f, bay) and arena.crew[peer].item.get("n", 0.0) == Items.per_hand(arena.crew[peer].item.get("kind", "")), "storage: a crew member picks up one hand load (%s)" % str(arena.crew[peer].item))
 	# Carry lots (G answer 9): more loads of the same kind up to

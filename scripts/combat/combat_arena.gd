@@ -3265,20 +3265,23 @@ func notify_peer(peer: int, text: String) -> void:
 		_notice.rpc_id(peer, text)
 
 
-## Host: a ship printed. Whoever ordered it hears it, wherever they are; the
-## whole team when it is their only ship (they were all waiting for it).
+## Host: a ship printed; everyone it matters to hears it, wherever they are.
 func ship_ready(id: int, peer: int) -> void:
-	var s = ships.get(id)
-	if s == null:
-		return
-	var only := not ships.values().any(func(o): return o != s and o.team == s.team and o.alive and not o.design.get("base", false))
-	for p in crew:
-		if p != peer and not (only and crew[p].team == s.team):
-			continue
+	for p in ready_ears(id, peer):
 		if p == multiplayer.get_unique_id():
 			_ship_ready_heard()
 		elif multiplayer.get_peers().has(p):
 			_ship_ready_heard.rpc_id(p)
+
+
+## Whoever ordered it; the whole team when it is the only ship they have (they
+## were all waiting for it).
+func ready_ears(id: int, peer: int) -> Array:
+	var s = ships.get(id)
+	if s == null:
+		return []
+	var only := not ships.values().any(func(o): return o != s and o.team == s.team and o.alive and not o.design.get("base", false))
+	return crew.keys().filter(func(p): return p == peer or (only and crew[p].team == s.team))
 
 
 @rpc("authority", "reliable")

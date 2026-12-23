@@ -47,7 +47,7 @@ const MIX := {
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
 	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
-	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-5.0, 30.0], "hand_shot_drone": [-5.0, 30.0], "take_drop": [-3.0, 40.0],
+	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-2.0, 30.0], "hand_shot_drone": [-2.0, 30.0], "take_drop": [-3.0, 40.0],
 	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-6.0, 25.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "sp_throat": [-8.0, 60.0],

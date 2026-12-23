@@ -285,6 +285,7 @@ func _hands_clip() -> void:
 	_hooker = _ship
 	await _frames(5)
 	arena.set_meta("snd_mine", _ship.ship_id)
+	arena.crew[me] = arena.crew.get(me, {"team": 0, "ship": _ship.ship_id, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}})
 	var helm: Vector3 = _ship.cell_pos(maxi(0, _ship.seat_of.find("helm")))
 	var far := helm
 	for i in _ship.types.size():
@@ -320,7 +321,7 @@ func _hands_clip() -> void:
 				volley.call()
 				await _phase("%s, %s" % [what, when], {}, 0.4)
 			if what == "your ship is ready":
-				Sfx.news("ship_ready", 1)
+				arena.ship_ready(_ship.ship_id, me)
 			else:
 				Sfx.ping(what == "your own ping")
 			await _phase("%s, %s" % [what, when], {}, 2.0)

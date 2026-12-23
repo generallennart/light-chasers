@@ -714,10 +714,10 @@ NAIL = [(F("hg", 131304), 0.18, 1.0), (F("hg", 362329), 0.0, 1.05), (F("hg", 583
 def nail(f, t, p, sat):
     return [L(f, start=t, dur=0.28, pitch=p, hp=180, sat=sat, fout=0.15, snap=True), L(F("hg", 185515), dur=0.25, pitch=1.2, gain=-9, hp=800, fout=0.15, snap=True)]
 out("hand_shot", [nail(f, t, p, 12) for f, t, p in NAIL], tilt=(0.55, 0.6))
-far("hand_shot", 5, -13.5, 1000.0)
+far("hand_shot", 5, -16.5, 1000.0)
 # A drone's is the same tool a quarter lower: a person or a machine, by ear.
 out("hand_shot_drone", [nail(f, t, p * 0.72, sat) for (f, t, p), sat in zip(NAIL, (16, 2, 2))], tilt=(0.55, 0.6))
-far("hand_shot_drone", 3, -13.5, 900.0)
+far("hand_shot_drone", 3, -16.5, 900.0)
 # You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
 out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
     for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))
