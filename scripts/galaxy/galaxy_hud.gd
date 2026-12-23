@@ -838,6 +838,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_ml(to_map.call(n), 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
+			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
 		_draw_finds(sys_id, to_map)
 	else:
@@ -1538,51 +1539,12 @@ static func binary_word(holes: bool) -> String:
 const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
-static func _static_cloud(f: Dictionary) -> bool:
-	return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt" and str(f.kind) != "ion_storm"
-
-
 func _cloud_mask(sys: Dictionary) -> Array:
 	var key := int(sys.id)
-	if _cloud_masks.has(key):
-		return _cloud_masks[key]
-	var G := CLOUD_MAP_GRID
-	var R := Gen.radius_of(sys)
-	var kinds: Array = []
-	var m := PackedInt32Array()
-	m.resize(G * G)
-	m.fill(-1)
-	var fs: Array = sys.features.filter(func(f): return _static_cloud(f))
-	# A disc's rock ring (variety disc pattern) is a region too: filled at
-	# its true band, openings left clear (drawn = measured).
-	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
-	for iz in G:
-		for ix in G:
-			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
-			var rho := Vector2(p.x, p.z).length()
-			for bf in rings:
-				var rs := rho - BeltField.arc_shift(bf, p)   # shattered arcs sit in or out
-				if rs > float(bf.inner) and rs < float(bf.radius) and BeltField.arc_k(bf, p) > 0.5:
-					var bk := "burn" if bf.get("burn", false) else "belt"
-					var kb := kinds.find(bk)
-					if kb < 0:
-						kinds.append(bk)
-						kb = kinds.size() - 1
-					m[iz * G + ix] = kb
-			if m[iz * G + ix] >= 0:
-				continue
-			for f in fs:
-				var q: Vector3 = p
-				q.y = (f.pos as Vector3).y
-				if CloudShape.inside(f, q - (f.pos as Vector3)):
-					var k := kinds.find(str(f.kind))
-					if k < 0:
-						kinds.append(str(f.kind))
-						k = kinds.size() - 1
-					m[iz * G + ix] = k
-					break
-	_cloud_masks[key] = [m, kinds]
+	if not _cloud_masks.has(key):
+		_cloud_masks[key] = Gen.region_mask(sys, CLOUD_MAP_GRID)
 	return _cloud_masks[key]
+
 
 
 ## The centre of the drawn map cell of `kind` nearest `near` (system-local),
@@ -1731,14 +1693,14 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
-		if _static_cloud(f):
+		if Gen.static_cloud(f):
 			# Drawn as its measured shape above; one label per kind, at the biggest.
 			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 			var nm: String = fd0.get("name", f.kind)
 			if not seen.has(nm):
 				var big: Dictionary = f
 				for g2 in sys.features:
-					if _static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
+					if Gen.static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
 						big = g2
 				seen[nm] = true
 				# The world's word for it (one name, vision), on the region itself:
@@ -1952,8 +1914,24 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 func show_end() -> void:
 	if _end:
 		return
+	# The flight is over: the whole display goes dark behind the board, so no
+	# label sticks out from under it cut in half (vision 23 Dec 2026).
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.025, 0.04)
+	shade.size = Vector2(16000, 9000)   # (this display has no size of its own; any window fits)
+	var over := CanvasLayer.new()
+	over.layer = 80   # over the store's panel, under the Esc menu
+	add_child(over)
+	over.add_child(shade)
 	_end = PanelContainer.new()
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Solid: the flight HUD goes on behind it and showed through the numbers.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
+	sb.border_color = Color.WHITE if rules.winner < 0 else Clarity.glow(rules.winner)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(18)
+	_end.add_theme_stylebox_override("panel", sb)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	_end.add_child(box)
@@ -1970,10 +1948,11 @@ func show_end() -> void:
 	box.add_child(sub)
 	var grid := GridContainer.new()
 	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 24)   # the longest name never touches its number
 	box.add_child(grid)
 	for h in ["Team", "Ships lost", "Value lost", "Cores taken", "Cores delivered", "Survey Data"]:
 		var l := Label.new()
-		l.text = h + "   "
+		l.text = h
 		grid.add_child(l)
 	for t in rules.teams:
 		var st: Dictionary = rules.stats.get(t, {})
@@ -1986,17 +1965,53 @@ func show_end() -> void:
 			if k == 0:
 				l.add_theme_color_override("font_color", Clarity.glow(t))
 			grid.add_child(l)
+	box.add_child(_keep_row())
 	var leave := Button.new()
 	leave.text = "Back to the menu"
 	leave.pressed.connect(func():
 		Net.leave()
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	box.add_child(leave)
-	add_child(_end)
-	_end.set_anchors_preset(Control.PRESET_CENTER)
-	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
+	var middle := CenterContainer.new()   # a longer row ("out: ...") widens the board evenly
+	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	over.add_child(middle)
 	_end.custom_minimum_size = Vector2(600, 0)
+	middle.add_child(_end)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Keep the map you just played. Only here: during a match the file would show
+## you every home and system your team has not found.
+func _keep_row() -> Control:
+	var row := HBoxContainer.new()
+	row.name = "Keep"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var said := Label.new()
+	said.name = "Said"
+	var title := str(galaxy.recipe.get("title", ""))
+	if title != "" and title in GalaxyLib.names():
+		said.text = "Galaxy: %s (in your galaxies)" % title
+		row.add_child(said)
+		return row
+	var edit := LineEdit.new()
+	edit.name = "Name"
+	edit.max_length = GalaxyLib.TITLE_MAX
+	edit.custom_minimum_size = Vector2(260, 36)
+	edit.text = title if title != "" else "Galaxy of %s" % galaxy.data.systems[0].name
+	var save := Button.new()
+	save.name = "Save"
+	save.text = "Save this galaxy"
+	save.pressed.connect(func():
+		var name := edit.text.strip_edges()
+		var why := ("you already have a galaxy with this name" if name in GalaxyLib.names() else GalaxyLib.save(galaxy.recipe, name))
+		said.text = "Saved: play it again with Galaxy in the menu" if why == "" else "Not saved: " + why
+		edit.visible = why != ""
+		save.visible = why != "")
+	for n in [edit, save, said]:
+		row.add_child(n)
+	return row
 
 
 func _next_step(team: int) -> String:

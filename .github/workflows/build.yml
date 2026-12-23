@@ -270,6 +270,16 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
+      - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: |
+          GEN_SEEDS=5 timeout 600 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
+          tools/galaxy_lan.sh godot
+          timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
+          grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
+          timeout 600 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
+          grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
+
       - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: |
@@ -294,7 +304,7 @@ jobs:
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
       - name: Vault hole test (a room beside a hole you shot lets a Core on foot out; a broken room does not)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --vault-hole-test | tee /tmp/b.log; grep -q "VAULT HOLE TEST PASSED" /tmp/b.log

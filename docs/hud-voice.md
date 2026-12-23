@@ -298,6 +298,19 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
 - `GUN 1 · DESIGNING` (or `DESIGNING` alone) in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
 
+## Inside a star system (Galaxies screen, CHANGE INSIDE)
+- Button `CHANGE INSIDE` under the system's picture (a double-click on the system does the same); tangled space: `Knotted space can't be changed inside.`
+- First time, once: `Drag a piece to move it, turn the wheel to size it. You never set a height: clouds fill it from top to bottom.` After that: `Click a piece to take it. Wheel over empty space: nearer. Middle-drag: move the view.`
+- Beside the mouse: the piece's name, what it does to a ship, what the hands can do. A piece in hand shows only the last line, the left panel has the rest. Region names are the world's own (PhenomenaArt.region_name): `Hides ships past 600 m.` / `Slows you, and its grit hurts.` / `Shields recharge slower.` / `Cruise crawls in it. The gaps are the fast way.`
+- Left panel: `IN YOUR HAND`, `HOW LONG` (Ring, Half, Quarter), `HOW THICK`, `MADE OF`, `Open a gap`, `Remove it`; with empty hands `ADD A PIECE  (keys 1 to 6)`: Cloud, Rock ring, World, Ore field, Exchange, Pirate nest. Picked: `Click where it goes. Right-click puts it back.` One that can't be had says why: `A home has no exchange: its Outpost trades.` A home adds `THIS IS A HOME: All homes share their clouds: change one and every home follows.`
+- Checks: `NO WAY OUT` (stops PLAY), `NO WAY IN`, `LONG WAY IN` (the way is dashed on the map), `TOO LITTLE COVER` / `TOO MUCH COVER` (the dotted ring is where it counts; an open system that never had a cloud may have one small one), `TOO CLOSE TO THE STAR`, `ON TOP OF EACH OTHER`, `HOMES NOT EQUAL` (a warning, also under the Galaxies map). Nothing wrong: `✓ Every way is open, nothing burns.`
+- Players never read "region": it is `clouds and rock`. The ore squares have a key under THIS SYSTEM: grey `14 ore fields`, white `6 rich ore fields`.
+- Galaxies screen: `Petal is kept now: ROLL SYSTEMS leaves it alone. Its lock frees it.` after a change inside; `. All homes got new clouds, the same for each` when a change at one home shows at all.
+- Fix says what it did: `Opened a gap on the straight way. Every home follows. Ctrl+Z takes it back.` None found: `No small change helps here. Move or remove a piece by hand.`
+- Galaxies screen: `STOP: nobody can leave the home Quul. Pick it, then CHANGE INSIDE.`
+- System headers use the game's own word: `KADRA   Protoplanetary disc · HOSTILITY 2 · AVERAGE`.
+- `FLY HERE (T)`: your ship alone in that system. In flight, top middle: `TRYING KADRA  [Esc] back to the editor`; Esc goes straight back (no menu). Back: `Back from your flight.`
+
 ## Deep survey and the Core in hiding (clarity, 23 Dec)
 - Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
 - Buyer: `DEEP SURVEY of RED · result in 19 s`, `RED is on your maps · 80 s left · M: maps`. Never "close areas" (reads as near you).
