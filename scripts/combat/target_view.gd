@@ -108,4 +108,7 @@ func _process(delta: float) -> void:
 	# gone the frame it clears. It takes the line under the picture.
 	if t.get("loading_in") == true:
 		_stats.text = "LOADING IN: takes no damage, can't fire yet"
+	# Your own people are on it: before anything else.
+	if t.team != mine.team and TakeWords.friends(arena, t, mine.team) > 0:
+		_stats.text = "YOUR CREW ABOARD: " + TakeWords.WARN
 

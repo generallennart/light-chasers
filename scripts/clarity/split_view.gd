@@ -1321,7 +1321,13 @@ func _simple_card(font: Font) -> void:
 		return   # still opening or closing: frame, name and picture only
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
-	if s.get("loading_in") == true:
+	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
+		TakeWords.figure(self, hr.position + Vector2(20, 41), 16.0)
+		var cw := "YOUR CREW ABOARD: " + TakeWords.WARN
+		if font.get_string_size(cw, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > hr.size.x - 44.0:
+			cw = "YOUR CREW ABOARD"   # the small window; the plate at the target has the rest
+		_label(font, hr.position + Vector2(32, 54), cw, TakeWords.INK, 14)
+	elif s.get("loading_in") == true:
 		# Still under its loading cover (clarity's words, plain colour):
 		# said while true, gone the frame it clears. Shields are moot then.
 		var lw := "LOADING IN: takes no damage, can't fire yet"
@@ -1485,6 +1491,11 @@ func _card(c: int, font: Font) -> void:
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 		_label(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", Color(1.0, 0.25, 0.15, 0.5 + 0.5 * pulse), 18)
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
+	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
+		var cat := Vector2(hr.position.x + 14, hr.position.y + TITLE_H + 32)
+		draw_rect(Rect2(cat, Vector2(330.0, 24.0)), Color(0.02, 0.03, 0.06, 0.86))
+		TakeWords.figure(self, cat + Vector2(12, 4), 16.0)
+		_label(font, cat + Vector2(24, 17), "YOUR CREW ABOARD: " + TakeWords.WARN, TakeWords.INK, 14)
 	_ship_parts(i, s, font)
 	_facing(i, s)
 	_you_marker(i, s, font)

@@ -99,6 +99,25 @@ func _case(design: String, team: int, what: String) -> Node3D:
 	var ship := _ship(design, team)
 	if what == "alive":
 		return ship
+	if what in ["quarter", "half", "bare", "new"]:   # being taken (TakeLook)
+		TakeLook.hold(ship, {"quarter": 0.25, "half": 0.5}.get(what, 1.0))
+		ship._take.set_process(false)
+		if what == "new":
+			ship.set_team(0)
+		ship._take.step(TakeLook.RUN * 0.5)
+		return ship
+	if what in ["off", "broken"]:   # the same half of the ship switched off, or broken
+		TakeLook.hold(ship, 0.0)
+		var half: Array = ship._take._order.slice(0, ship.types.size() / 2)
+		ship._take.free()
+		ship._take = null
+		for i: int in half:
+			if what == "off":
+				ship.ion_t[i] = 99.0
+			else:
+				ship.hp[i] = 0.0
+			ship._paint(i)
+		return ship
 	_wound(ship)
 	ship.rotation = Vector3(0.12, 0.3, 0.16)
 	if what in ["open", "take"]:

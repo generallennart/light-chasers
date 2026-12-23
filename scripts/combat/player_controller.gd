@@ -52,6 +52,8 @@ var _split: Control
 var _fx: Node
 var _target_view: Control
 var _help: Label
+var _cap_hud: Control
+var take_words: TakeWords
 var own_panel: Control
 var _help_overlay: Control
 var _volley_bar: Control
@@ -220,6 +222,11 @@ func _ready() -> void:
 	cap_hud.arena = arena
 	cap_hud.controller = self
 	layer.add_child(cap_hud)
+	_cap_hud = cap_hud
+	take_words = TakeWords.new()   # the same take, seen from outside by everyone else
+	take_words.arena = arena
+	take_words.controller = self
+	layer.add_child(take_words)
 	var own := preload("res://scripts/combat/ship_panel.gd").new()
 	own.arena = arena
 	own.controller = self

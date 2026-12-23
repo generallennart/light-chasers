@@ -34,6 +34,12 @@ func _process(delta: float) -> void:
 	for p in arena.crew:
 		if arena.crew[p].has("capture") and not _seen.has(p):
 			_seen[p] = _t
+	# Everyone sees the ship itself lose its colours (TakeLook).
+	for p in _seen:
+		var cap: Dictionary = arena.crew[p].capture
+		var s = arena.ships.get(int(cap.get("ship", 0)))
+		if s != null and int(arena.crew[p].team) != s.team:
+			TakeLook.hold(s, 1.0 - _left(p) / maxf(float(cap.get("need", Defs.CAPTURE_HOLD)), 0.1))
 	var here = arena.ships.get(int(controller.my().get("walk", 0)))
 	_hot = here if here != null and here.wreck > 0.0 else null
 	visible = not (_seen.is_empty() and _hot == null) and not Clarity.map_open

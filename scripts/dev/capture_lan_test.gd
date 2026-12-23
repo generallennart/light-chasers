@@ -252,12 +252,15 @@ func _client() -> void:
 	var stopped := [0]
 	var was := [false]
 	var pressed := [-1000]
+	var pale := [0]   # most parts seen without colours while the take ran
 	# Press F whenever no take runs, as a player would.
 	var ok: bool = await _until(func():
 		var on: bool = arena.crew[me].has("capture")
 		if was[0] and not on:
 			stopped[0] += 1
 		was[0] = on
+		if arena.ships.has(id) and arena.ships[id].team != mine:
+			pale[0] = maxi(pale[0], Array(arena.ships[id]._worn).count(Art.BARE))
 		if arena.ships[id].team != mine and not on and Time.get_ticks_msec() - pressed[0] > 500:
 			pressed[0] = Time.get_ticks_msec()
 			arena.request_sit.rpc_id(1)
@@ -266,6 +269,12 @@ func _client() -> void:
 		await _end("the ship is not mine here")
 		return
 	await _wait(1.0)
+	if pale[0] < arena.ships[id]._worn.size() * 0.8:
+		await _end("the ship did not lose its colours while it was taken (%d of %d parts)" % [pale[0], arena.ships[id]._worn.size()])
+		return
+	if not await _until(func(): return Array(arena.ships[id]._worn).count(mine) == arena.ships[id]._worn.size(), TakeLook.RUN + 2.0):
+		await _end("the taken ship does not wear my colours")
+		return
 	if arena.crew[me].ship != id or arena.crew[me].seat != "helm":
 		await _end("I am not in its cockpit")
 		return

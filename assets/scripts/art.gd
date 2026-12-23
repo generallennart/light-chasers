@@ -25,6 +25,8 @@ const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
 ## Weathered bare metal for frames, machinery and trim.
+const BARE := -2      # "team" of a part whose colours went out (TakeLook): pale plates, lamps off
+const BARE_STEEL := Color(0.86, 0.88, 0.90)
 const GUNMETAL := Color(0.52, 0.51, 0.49)   # warm-neutral weathered steel (Cosmoteer-like)
 ## How much of a ship wears its team colour: 0 = only the painted panels,
 ## 1 = the bare metal is painted too. Vision keeper's start value 0.35 (hull
@@ -118,6 +120,8 @@ static func hull_paint(team: int) -> StandardMaterial3D:
 		var c: Color = Defs.MODULES.hull.color
 		if team >= 0:
 			c = c.lerp(Clarity.glow(team), 0.25)
+		elif team == BARE:
+			c = BARE_STEEL
 		var m := body_material(c)
 		weather(m)
 		_hull_paints[team] = m
@@ -138,7 +142,7 @@ static func metal_material(team: int) -> StandardMaterial3D:
 
 static func _tint_metal(team: int) -> void:
 	var hull := Clarity.hull(team) if team >= 0 else GUNMETAL
-	_metal_mats[team].albedo_color = GUNMETAL.lerp(hull, coverage)
+	_metal_mats[team].albedo_color = GUNMETAL.lerp(hull, coverage) if team != BARE else BARE_STEEL
 
 
 ## Change how much of every ship is team-painted (0..1), live.
@@ -173,6 +177,9 @@ static func body_material(color: Color) -> StandardMaterial3D:
 ## team colour so a ship's lights say its team too.
 static func glow_material(team: int) -> StandardMaterial3D:
 	if _glow_mats.has(team):
+		return _glow_mats[team]
+	if team == BARE:
+		_glow_mats[team] = metal_material(BARE).duplicate()   # its own copy: reteam tells the paints apart
 		return _glow_mats[team]
 	var col := Clarity.glow(team).lerp(Color.WHITE, 0.45) if team >= 0 else Color(0.9, 0.92, 1.0)
 	var m := StandardMaterial3D.new()
