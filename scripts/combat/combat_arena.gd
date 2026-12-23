@@ -4095,6 +4095,31 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 			fails.append("%s: auto doors leave %s unreachable" % [design_name, d.cells[lost[0]][0]])
 
 
+## A room one cell deep must not hide behind the wall next to the camera: it
+## sinks while you stand there and comes back when you leave.
+func _crew_test_near_wall(own: Node, fails: Array) -> void:
+	var inn = own.get("interior")
+	if inn == null or not is_instance_valid(inn):
+		return
+	var tried := 0
+	for t: Vector3i in Interior.tiles(own):
+		for cam: Vector3 in [Vector3.BACK, Vector3.RIGHT, Vector3.FORWARD, Vector3.LEFT]:
+			var walls: Array = Interior.near_walls(own, t, cam).filter(func(k): return inn._walls.has(k))
+			if walls.is_empty():
+				continue
+			tried += 1
+			inn.show_room(t, cam)
+			inn._step_walls(1.0)
+			var low: float = inn._walls[walls[0]][0].scale.y
+			inn._wall_want.clear()
+			inn._step_walls(1.0)
+			if low > 0.5 or not is_equal_approx(inn._walls[walls[0]][0].scale.y, 1.0):
+				fails.append("near wall: a shallow room's wall did not sink and come back (%.2f)" % low)
+				return
+	if tried == 0:
+		fails.append("near wall: no shallow room's wall found to sink")
+
+
 func _crew_test_light(own: Node, fails: Array) -> void:
 	var inn = own.get("interior")
 	if inn == null or not is_instance_valid(inn):
@@ -4669,6 +4694,7 @@ func _run_crew_test() -> void:
 	# Ship-state light (vision passed 18 Dec; once lost in a merge): the
 	# fight dims the lamps, a hit dips them, an unpowered room goes dark.
 	_crew_test_light(own, fails)
+	_crew_test_near_wall(own, fails)
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)

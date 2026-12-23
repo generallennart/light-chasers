@@ -859,7 +859,7 @@ func _ready() -> void:
 			if walkable(ship, t + d) and (d.x < 0 or d.z < 0 or connected(ship, t, t + d)):
 				continue
 			if walkable(ship, t + d):
-				_partition(c, d, root)
+				_walls[_edge(t, d)] = _partition(c, d, root)
 				RoomLook.ao_strip(root, c, d, TILE)
 				RoomLook.ao_strip(root, c + Vector3(d.x, 0, d.z) * TILE, -d, TILE)
 				continue
@@ -872,7 +872,7 @@ func _ready() -> void:
 			if d.x != 0:
 				wl.rotation.y = PI / 2.0
 			root.add_child(wl)
-			_wall_cap(c + off, d, root, true)
+			_walls[_edge(t, d)] = [wl] + _wall_cap(c + off, d, root, true)
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
 			var sp := _ladder_spot(t)
@@ -1120,7 +1120,7 @@ func _stencil(text: String, pos: Vector3, right: Vector3, size: int, ink: Color,
 
 
 ## A full wall on the edge between two parts that have no door between them.
-func _partition(c: Vector3, d: Vector3i, root: Node3D) -> void:
+func _partition(c: Vector3, d: Vector3i, root: Node3D) -> Array:
 	var off := Vector3(d.x, 0, d.z) * (TILE / 2.0)
 	var wl := MeshInstance3D.new()
 	wl.mesh = InteriorSkin.wall(TILE, WALL_H)
@@ -1129,23 +1129,90 @@ func _partition(c: Vector3, d: Vector3i, root: Node3D) -> void:
 	if d.x != 0:
 		wl.rotation.y = PI / 2.0
 	root.add_child(wl)
-	_wall_cap(c + off, d, root, false)
+	return [wl] + _wall_cap(c + off, d, root, false)
 
 
 ## Wall top (rooms-allin, FTL read): a dark cap the full wall width, so rooms
 ## read as crisp dark outlines from above, in grey too. Outer walls also
 ## carry a thin, quiet team line (whose ship this is).
-func _wall_cap(at: Vector3, d: Vector3i, root: Node3D, outer: bool) -> void:
+func _wall_cap(at: Vector3, d: Vector3i, root: Node3D, outer: bool) -> Array:
 	if _cap_mat == null:
 		_cap_mat = StandardMaterial3D.new()
 		_cap_mat.albedo_color = Color(0.11, 0.12, 0.14)
 		_cap_mat.roughness = 0.8
 	var along_z := d.x != 0
 	var size := Vector3(0.2, 0.05, TILE + 0.2) if along_z else Vector3(TILE + 0.2, 0.05, 0.2)
-	_box(at + Vector3(0, WALL_H + 0.025, 0), size, _cap_mat, root)
+	var made := [_box(at + Vector3(0, WALL_H + 0.025, 0), size, _cap_mat, root)]
 	if outer:
 		var line := Vector3(0.045, 0.02, TILE) if along_z else Vector3(TILE, 0.02, 0.045)
-		_box(at + Vector3(d.x, 0, d.z) * 0.06 + Vector3(0, WALL_H + 0.055, 0), line, _trim_mat, root)
+		made.append(_box(at + Vector3(d.x, 0, d.z) * 0.06 + Vector3(0, WALL_H + 0.055, 0), line, _trim_mat, root))
+	return made
+
+
+## In a room only one cell deep the wall between you and the camera hides half
+## the floor, with the bed or console on it. That wall sinks to a sill while
+## you stand in the room; deeper rooms keep theirs, you see over them.
+const WALL_SILL := 0.35
+const WALL_SINK_RATE := 6.0   # full heights per second
+var _walls := {}              # _edge -> [wall, cap, team line?]
+var _wall_sunk := {}          # _edge -> 0 (full height) .. 1 (sill)
+var _wall_want := {}          # _edge -> true for the walls that should sink
+var _wall_want_at := -1000    # msec of the last show_room
+
+
+static func _edge(t: Vector3i, d: Vector3i) -> Vector4i:
+	var low := t + d if d.x < 0 or d.z < 0 else t
+	return Vector4i(low.x, low.y, low.z, 0 if d.x != 0 else 1)
+
+
+## The walls that hide a shallow room from a camera that stands towards
+## `to_cam` (ship space) of somebody on tile `t`.
+static func near_walls(s: Node, t: Vector3i, to_cam: Vector3) -> Array:
+	var layout := tiles(s)
+	if not layout.has(t):
+		return []
+	var room: int = layout[t][0]
+	if is_structure(s.types[room]):
+		return []
+	var d := Vector3i(signi(roundi(to_cam.x)), 0, 0) if absf(to_cam.x) > absf(to_cam.z) else Vector3i(0, 0, signi(roundi(to_cam.z)))
+	if d == Vector3i.ZERO:
+		return []
+	var out := []
+	for q: Vector3i in layout:
+		if q.y != t.y or not (room in layout[q]):
+			continue
+		if layout.has(q + d) and room in layout[q + d] or layout.has(q - d) and room in layout[q - d]:
+			return []
+		out.append(_edge(q, d))
+	return out
+
+
+## Called every tick by the player who walks this ship.
+func show_room(t: Vector3i, to_cam: Vector3) -> void:
+	_wall_want.clear()
+	_wall_want_at = Time.get_ticks_msec()
+	for k: Vector4i in near_walls(ship, t, to_cam.normalized()):
+		if _walls.has(k):
+			_wall_want[k] = true
+			if not _wall_sunk.has(k):
+				_wall_sunk[k] = 0.0
+
+
+func _step_walls(delta: float) -> void:
+	# Nobody asks any more (left the ship, took a seat): back up.
+	if Time.get_ticks_msec() - _wall_want_at > 1500:
+		_wall_want.clear()
+	for k: Vector4i in _wall_sunk.keys():
+		var f: float = move_toward(_wall_sunk[k], 1.0 if _wall_want.has(k) else 0.0, delta * WALL_SINK_RATE)
+		var drop := (WALL_H - WALL_SILL) * f
+		var parts: Array = _walls[k]
+		(parts[0] as Node3D).scale.y = (WALL_H - drop) / WALL_H
+		for i in range(1, parts.size()):
+			(parts[i] as Node3D).position.y += (WALL_H - WALL_SILL) * (_wall_sunk[k] - f)
+		if f <= 0.0:
+			_wall_sunk.erase(k)
+		else:
+			_wall_sunk[k] = f
 
 
 ## All geometry of one deck hangs under one node, so viewers can cut away
@@ -2105,6 +2172,7 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_follow_bar_pointer()
+	_step_walls(delta)
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)
 	var mood := _ship_mood(now, delta)

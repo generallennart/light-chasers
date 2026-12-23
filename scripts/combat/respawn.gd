@@ -329,7 +329,7 @@ static func wake_spot(s: Node, part: int, people: Array = []) -> Vector3:
 				return bed
 			fallback = bed
 	var room: Array = s.cells_of(part) if part >= 0 else [home]
-	var near: Array = Interior.tiles(s).keys() if Interior.tiles(s) is Dictionary else Interior.tiles(s)
+	var near: Array = Interior.tiles(s).keys()
 	near = near.filter(func(t): return not t in room and t.y == home.y and Vector3(t - home).length() < 6.0)
 	near.sort_custom(func(x, y): return Vector3(x - home).length_squared() < Vector3(y - home).length_squared())
 	for t: Vector3i in room + near:
@@ -472,7 +472,8 @@ static func plate(arena: Node, peer: int) -> Array:
 			out.append("repair it aboard: no other place can take you now")
 		return out
 	if st != "cool" and (stuck or s == null or float(best.eta) + 3.0 < float(r.get("eta", 0.0))):
-		out.append("or %s in %d s  ·  R  pick another place" % [_name(arena, best.id), _secs(best.eta)])
+		var when := "now" if float(best.eta) <= 0.0 else "in %d s" % _secs(best.eta)
+		out.append("or %s %s  ·  R  pick another place" % [_name(arena, best.id), when])
 	else:
 		out.append("R  pick another place" + ("  (you lose your place)" if st == "queue" else ""))
 	return out
