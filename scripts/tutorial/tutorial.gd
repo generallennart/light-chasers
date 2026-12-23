@@ -113,6 +113,20 @@ const COURSES := [
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
 				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
+	{"id": "take", "title": "TAKE A SHIP", "prefix": 4,
+		"blurb": "Cross to a pirate ship, break in, clear it and hold its cockpit until it is yours.",
+		"done": "You can take a ship with nobody left aboard. Next: TAKE A WRECK.",
+		"acts": [{"id": "drill_take", "title": "TAKE A SHIP", "script": "res://scripts/tutorial/drill_take.gd"}],
+		"length": "5 min",
+		"sheet": {"sub": "getting into an enemy ship, and making it yours",
+			"cards": []}},
+	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
+		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
+		"done": "You can turn a wreck into your ship. Next: FINDING THINGS.",
+		"acts": [{"id": "drill_wreck", "title": "TAKE A WRECK", "script": "res://scripts/tutorial/drill_wreck.gd"}],
+		"length": "6 min",
+		"sheet": {"sub": "a dead ship with a live reactor can be yours",
+			"cards": []}},
 	{"id": "finding", "title": "FINDING THINGS", "prefix": 4,
 		"blurb": "The globe, the system map and the galaxy map: find what's near and what's far.",
 		"done": "You can find your way: globe, maps, labels. Next: MINING AND TRADE.",
@@ -429,6 +443,11 @@ func safe() -> bool:
 	return not free_play
 
 
+## A drill about respawning or boarding runs the match's own stations.
+func real_respawns() -> bool:
+	return lesson != null and lesson.has_method("real_respawns") and lesson.real_respawns()
+
+
 func seat_input(s: Node, seat: String) -> bool:
 	# While you learn, the other team's ships wait at home (they start playing
 	# with free play); pirates (team 8) are the lesson's own.
@@ -613,6 +632,8 @@ func _autoplay() -> void:
 			if hit >= 0 and me.hp[hit] < me.max_hp[hit]:
 				fails.append("end/damage under the done panel")
 		print("[tutorial] end state: fires %d, hurt parts %d" % [me.fires.size(), range(me.types.size()).filter(func(i): return not me.ghost[i] and me.max_hp[i] > 0.0 and me.hp[i] < me.max_hp[i]).size()])
+	if lesson and lesson.has_method("end_faults"):
+		fails.append_array(lesson.end_faults())
 	if reading and not course.is_empty():
 		var gt := Defs.game_time() - _gt0
 		print("[tutorial] READING PACE %s: %.0f s game time = %d min (rounded up); the list says %s" % [str(course.get("id", "")), gt, ceili(gt / 60.0), str(course.get("length", "?"))])
