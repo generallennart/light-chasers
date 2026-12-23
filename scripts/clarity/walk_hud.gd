@@ -219,12 +219,13 @@ func _draw() -> void:
 	# --- Actions, bottom centre -------------------------------------------------
 	var acts: Array = acts_now(info.get("acts", []), arena.person_stun(multiplayer.get_unique_id()))
 	run_drawn = Rect2()
-	if charge_alarm(ship, controller._walk_pos):
+	var enemy: bool = ship.team != controller.my().get("team", ship.team)
+	if ship.charge_hold > 0.0 and enemy or charge_alarm(ship, controller._walk_pos):
 		air_drawn = []
-		_run_plate(vs)
+		_run_plate(vs, charge_words(ship, enemy))
 	else:
 		# Not while you are at it: then the row's progress is the thing to read.
-		_burns = ship.fires.has(here_t) and not Skill.race(controller.my()).has("fireproof") and str(controller.my_job().get("kind", "")) != "fire"
+		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") and str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire"
 		_air_plate(vs, false)
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
@@ -292,7 +293,7 @@ func _draw_seated() -> void:
 		return
 	var seat: Vector3i = ShipInterior.seat_tile(ship, controller.my().seat)
 	_breath = Hazards.breath(ship, seat, controller.my())
-	_burns = ship.fires.has(seat) and not Skill.race(controller.my()).has("fireproof")
+	_burns = room_burns(ship, seat) and not Skill.race(controller.my()).has("fireproof")
 	_air_plate(get_viewport_rect().size, true)
 	if _breath.back:
 		_room_air = _breath.air
@@ -466,8 +467,13 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 var _danger_top := false
 var _had_fix := false
 const DANGER_ICON := 26.0
-const CHARGE_WORDS := "CHARGE GOING OFF: RUN"
-var run_drawn := Rect2()   # guard: the RUN plate
+
+## What the plate says: a boarder can stop it, the ship's own crew cannot.
+static func charge_words(s: Node, enemy: bool) -> String:
+	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
+	return Keybinds.fmt("CHARGES GO OFF IN %d s: hold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
+
+var run_drawn := Rect2()   # guard: the plate
 const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
 
 
@@ -513,8 +519,8 @@ static func place_danger(acts: Array, top: bool) -> Array:
 
 ## The one line here that saves a life in two seconds: large and where the eye
 ## is, at INCOMING's height (vision, 23 Dec), never among the key rows.
-func _run_plate(vs: Vector2) -> void:
-	run_drawn = _big_plate(vs, CHARGE_WORDS, _big_top())
+func _run_plate(vs: Vector2, words: String) -> void:
+	run_drawn = _big_plate(vs, words, _big_top())
 
 
 func _big_top() -> float:
@@ -524,7 +530,7 @@ func _big_top() -> float:
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
 ## [KEY, what it does] on a second line.
 func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
-	var fs := 34
+	var fs := 34 if words.length() < 30 else 26
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 84.0
 	var kw := 0.0
 	if not act.is_empty():
@@ -554,7 +560,7 @@ func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
 ## The air where you are, seated or on foot (Hazards.breath), and the plate it
 ## puts at the centre while it costs you health.
 var _breath := {}
-var _burns := false       # your seat's tile is on fire, and fire hurts you
+var _burns := false       # your room is on fire, and fire hurts you
 var air_drawn := []   # guard: [words, act, rect] of the plate last frame, [] = none
 
 func _air_plate(vs: Vector2, seated: bool) -> void:
@@ -572,6 +578,14 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	else:
 		return
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act)]
+
+
+## A fire anywhere in the room of tile t: it is at you in seconds.
+static func room_burns(s: Node, t: Vector3i) -> bool:
+	if s.fires.has(t):
+		return true
+	var on: Array = ShipInterior.tiles(s).get(t, [])
+	return not on.is_empty() and s.fires.keys().any(func(o): return on[0] in ShipInterior.tiles(s).get(o, []))
 
 
 ## In reach of a broken O2 generator: only there HOLD R mends it.

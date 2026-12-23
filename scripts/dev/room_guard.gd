@@ -295,6 +295,22 @@ func _lost_air() -> String:
 	var foot: Array = hud.air_drawn
 	await _snap("no_air_foot")
 	_me.breaches = {}
+	_thin = -1.0   # a fire needs air
+	for q in _me.air:
+		_me.air[q] = 100.0
+	_me.fires = {t: 0.8}
+	await _wait(0.4)
+	var hot: Array = hud.air_drawn
+	await _snap("fire_foot")
+	_me.fires = {}
+	_thin = 2.0
+	for q in _me.air:
+		_me.air[q] = 3.0
+	if hot.size() != 3 or hot[0] != "THIS ROOM: FIRE" or hot[1][1] != "put out the fire":
+		return "on foot in a burning room you read %s" % [hot]
+	for row: Array in hud.rows_drawn:
+		if (row[1] as Rect2).intersects(bar.get_global_rect()):
+			return "'%s' runs under the ship bar" % row[0]
 	var gen: int = _me.types.find("o2")
 	var cause := []
 	if gen >= 0:

@@ -205,6 +205,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_hacks(s, delta, arena)
 	BayDrones.step(arena, s, delta)
 	_step_jump(s, delta, arena)
+	_step_wind(s, delta, arena)
 	_step_detonate(s, arena)
 	_step_tractor(s, delta, arena)
 	_step_hook(s, delta, arena)
@@ -588,6 +589,18 @@ static func work_label(s: Node, local: Vector3) -> String:
 	return ""
 
 
+## The same job while R is held: [words, 0..1 done], [] = none here.
+static func work_now(s: Node, local: Vector3) -> Array:
+	var what := work_label(s, local)
+	if what.contains("PROBE"):
+		for k in s.hacks.keys():
+			if _near_tile(local, s.hacks[k][0]):
+				return ["TEARING OFF THE PROBE", float(s.hacks[k][1])]
+	if what.contains("BEAM ARRAY"):
+		return ["COOLING THE BEAM ARRAY", 1.0 - clampf(s.array_heat / 100.0, 0.0, 1.0)]
+	return []
+
+
 # --- Special weapons (fired from combat_ship.simulate) ------------------------------
 
 ## Beam, array and tractor fire here instead of spawning a projectile.
@@ -635,6 +648,35 @@ static func _first_ship_on_ray(s: Node, from: Vector3, dir: Vector3, length: flo
 			best_t = t
 			best_p = closest
 	return [best, best_p] if best else []
+
+
+## Host: Halberds on their way from the trigger to the cut. It goes where the
+## gun points at the end; a gun that is hit, off, stunned or can no longer bear
+## stops and keeps its charge.
+static func _step_wind(s: Node, delta: float, arena: Node) -> void:
+	var now := []
+	for i: int in s._wind_t.keys():
+		var seat := ControlLinks.gun_seat(s, i, s.control_guns)
+		var w: Dictionary = Defs.WEAPONS.halberd
+		var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
+		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
+		if not s.alive or s.hp[i] <= 0.0 or not s.is_online(i) or not s.has_power() or disabled(s, i) or stunned(s, seat) or Gunnery.can_bear(s, i, dir) != "":
+			s._wind_t.erase(i)
+			continue
+		s._wind_t[i] -= delta
+		if s._wind_t[i] <= 0.0:
+			s._wind_t.erase(i)
+			if Supply.can_fire(s, i) and fire_special(s, i, dir, arena):
+				s.cooldown[i] = w.charge
+				Supply.use(s, i)
+			continue
+		if now.is_empty() or s._wind_t[i] < now[0]:
+			var plan := halberd_plan(s, i, dir, arena)
+			var t = plan.ship
+			var off: Vector3 = dir * (t.radius if t else 0.0)   # before the hull, not inside it
+			now = [snappedf(s._wind_t[i], 0.05), plan.muzzle, plan.a - off, plan.b - off, t.ship_id if t else 0, i]
+	if now != s.wind:
+		s.wind = now
 
 
 const HALBERD_STEPS := 14     # rays across the sweep
@@ -883,6 +925,7 @@ static func array_explode(s: Node, i: int, arena: Node) -> void:
 		return
 	if s.array_mod in chain:
 		s.array_on = false
+	_label_to_crew(arena, s, "BEAM ARRAY BLEW UP: " + ("it was hit while hot" if s.array_heat > Defs.ARRAY_HOT else "its Beam muzzle was shot"))
 	arena.sys_fx.rpc(Fx.BLAST, [s.global_transform * s.cell_pos(i), 2.0 * s.CELL])
 	arena.board_heard.rpc("array_burst", s.ship_id, s.cell_pos(i), 0, 0.0)
 	arena.log_event("array_exploded", {"ship": s.display_name(), "parts": chain.size()})
@@ -986,6 +1029,7 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get(seat, {})
 	if seat != "helm" and not stunned(s, seat):
 		mode = float(inp.get("tractor", -1.0))
+	s.tractor_push = mode > 0.0
 	var to: Vector3 = end[0] - s.global_position
 	var dist := to.length()
 	if dist < 0.01:
@@ -1310,16 +1354,39 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	var d: int = inp.get("detonate", 0)
 	# Everyone aboard sees the hold (HUD): it is synced from here.
-	s.charge_hold = 0.0 if stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
+	var off: bool = s.get_meta("det_off", false)   # a boarder defused one: K must come up before it counts again
+	if off and float(inp.get("arming", 0.0)) <= 0.0:
+		off = false
+		s.remove_meta("det_off")
+	s.charge_hold = 0.0 if off or stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
-	if stunned(s, "helm"):
+	if off or stunned(s, "helm"):
 		return
 	for i in s.types.size():
 		if s.types[i] == "charge" and s.hp[i] > 0.0:
 			s._hurt(i, s.hp[i] + 1.0, arena)   # dying charges blow (on_part_destroyed)
 	s._check_destroyed(arena)
+
+
+## Host, while a boarder holds R at charge i. After DEFUSE_TIME it is dead
+## without a bang, and a blast that was coming is off (vision 23 Dec).
+static func defuse(s: Node, i: int, delta: float, arena: Node) -> void:
+	var was: Array = s.get_meta("defusing", [-1, 0.0, 0.0])
+	var done: float = float(was[1]) if was[0] == i and Defs.game_time() - float(was[2]) < 0.5 else 0.0
+	done += delta
+	s.set_meta("defusing", [i, done, Defs.game_time()])
+	if done < Defs.DEFUSE_TIME:
+		return
+	s.remove_meta("defusing")
+	s.set_module_hp.rpc(i, 0.0)
+	arena.log_event("charge_defused", {"ship": s.display_name(), "during_hold": s.charge_hold > 0.0})
+	if s.charge_hold > 0.0:
+		s.set_meta("det_off", true)
+		s.charge_hold = 0.0
+		s.charges_off += 1
+		_label_to_crew(arena, s, "BLAST CALLED OFF: a charge was defused")
 
 
 ## Explosion of charge part i: hurts every part of every ship within the radius,
@@ -1340,6 +1407,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 				s.remove_meta("bangs")
 			arena.board_heard.rpc("charge_bang", id, at, 0, 0.0, minf(0.0, 2.5 * log(n / 3.0) / log(3.0)))).call_deferred()
 	arena.log_event("charge_blast", {"ship": s.display_name()})
+	s.set_meta("last_harm", CHARGE_HARM)
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not o.alive or not arena.same_system(s, o) or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
@@ -1354,6 +1422,9 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		blast_people(o, local, arena)
 		if o != s:
 			o._check_destroyed(arena)
+
+
+const CHARGE_HARM := "blown up by its own charges"
 
 
 ## Metres (ship frame) from a spot to the nearest live charge aboard, INF without one.

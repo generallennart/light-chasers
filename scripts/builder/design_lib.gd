@@ -121,8 +121,8 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture",
-	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "ward", "drones", "drones_watch"]
+const LATER_PARTS := ["ion", "emp", "stunner", "halberd",
+	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "drones", "drones_watch"]
 
 
 static func all_parts() -> bool:
