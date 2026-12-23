@@ -298,6 +298,10 @@ func _ready() -> void:
 		var rs: Node = load("res://scripts/dev/respawn_shots.gd").new()
 		rs.arena = self
 		add_child(rs)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--respawn-film=")):
+		var rf: Node = load("res://scripts/dev/respawn_film.gd").new()
+		rf.arena = self
+		add_child(rf)
 	if DEV_FIGHT_TRACE:
 		var ft: Node = load("res://scripts/dev/fight_trace.gd").new()
 		ft.arena = self
@@ -1399,7 +1403,7 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 ## `cause`: why a crew member died on their own (not with their ship), as a
 ## plain key the HUD's death head turns into words (HUD thread + vision,
 ## 23 Dec): air, fire, room_hit, radiation, shot:PEER, suit_air,
-## outside_hit, pod_shot, pod_rock, pod_shield, pod_missed. "" = unknown:
+## outside_hit, blown_hit, pod_shot, pod_rock, pod_shield, pod_missed. "" = unknown:
 ## the head then says only YOU DIED, never a guess. A ship death sets its
 ## own cause after this.
 func _kill(peer: int, cause := "") -> void:
@@ -1873,6 +1877,7 @@ func _hurt_crew_inside(delta: float) -> void:
 			var wp: Vector3 = vs.global_transform * (vs.interior.transform * (avatar_pos[peer][1] as Vector3)) if vs.interior else vs.global_transform * (avatar_pos[peer][1] as Vector3)
 			var out: Vector3 = (wp - vs.global_position).normalized()
 			eva_start(peer, wp + out * 1.5, vs.velocity + out * Eva.BLOWN_OUT_SPEED, vs)
+			evas[peer]["blown"] = true
 			changed = true
 			continue
 		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
@@ -2051,6 +2056,8 @@ func eva_take_scrap() -> void:
 
 
 func eva_dies(peer: int, cause := "") -> void:
+	if cause == "outside_hit" and evas.get(peer, {}).get("blown", false):
+		cause = "blown_hit"   # they were inside a moment ago: say how they got out
 	evas.erase(peer)
 	var c = crew.get(peer)
 	if c:
@@ -2471,8 +2478,10 @@ func _update_avatars() -> void:
 		return
 	for peer in _avatars.keys():
 		var c = crew.get(peer)
-		if c == null or c.walk == 0 or not ships.has(c.walk):
-			_avatars[peer].queue_free()
+		var gone: bool = not is_instance_valid(_avatars[peer])   # went with its ship
+		if gone or c == null or c.walk == 0 or not ships.has(c.walk):
+			if not gone:
+				_avatars[peer].queue_free()
 			_avatars.erase(peer)
 	for peer in crew:
 		var c = crew[peer]
@@ -5280,6 +5289,7 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Respawning on the HUD (vision, 23 Dec): the plate, the places, the bar.
 func _guard_respawn_hud(fails: Array) -> void:
+	var cases_run := 0
 	var rp = load("res://scripts/combat/respawn_picker.gd")
 	var sb = load("res://scripts/clarity/ship_bar.gd")
 	for vs: Vector2 in [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]:
@@ -5311,6 +5321,45 @@ func _guard_respawn_hud(fails: Array) -> void:
 			fails.append("ship bar station words: %s, not %s" % [c[2], sb.station_words(c[0], c[1])])
 	if not "medbay" in sb.MAIN:
 		fails.append("ship bar: MEDBAY has a fixed row")
+	# The bar never touches the globe: ten aboard, two boarders, four bots,
+	# every row broken, both foot lines (vision, 23 Dec).
+	var ctl: Node = Controller.new()
+	ctl.arena = self
+	var bar: Control = sb.new()
+	bar.arena = self
+	bar.controller = ctl
+	bar.visible = false
+	add_child(ctl)
+	add_child(bar)
+	for n in [ctl, bar]:
+		n.set_process(false)
+	for id in ships:
+		if ships[id].alive:
+			bar._ship = ships[id]
+	for people in [1, 4, 6, 10, 12, 20]:
+		bar._crew = []
+		for k in people:
+			bar._crew.append({"you": k == 0, "foe": k == 11, "bot": false, "name": "Crew %d" % k, "where": "COMMAND DECK", "job": "", "seat": "", "hp": 1.0, "tile": null, "kind": ""})
+		bar._bots = []
+		for k in 4:
+			bar._bots.append({"where": "GUN 1", "job": "", "seat": "gun1", "tile": null})
+		bar._sys = []
+		for k in ["helm", "control", "reactor", "thruster", "shield", "gun1", "gun2", "gun3", "gun4", "medbay", "helm_guns", "pd", "o2", "pod", "storage", "jump"]:
+			bar._sys.append({"key": k, "name": k.to_upper(), "word": "BROKEN", "parts": [0], "gone": 0, "broken": 1, "fires": 0, "breaches": 0, "low": 0, "supply": [], "you": false, "by": "", "state": 2})
+		for vs: Vector2 in [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]:
+			bar._scale = clampf(vs.y / 900.0, 0.8, 1.0) * 1.15
+			bar._layout_in(vs)
+			var globe_end: float = 12.0 + Clarity.top_reserved + minf(300.0 * bar._scale / 1.15, vs.y * 0.34)
+			if bar.position.y < globe_end + 4.0:
+				fails.append("ship bar, %d aboard: reaches the globe at %s (%d over %d)" % [people, vs, bar.position.y, globe_end])
+			var named: int = bar._rects.filter(func(r): return r[1] == "sys").size()
+			var crew_n: int = bar._rects.filter(func(r): return r[1] == "crew").size()
+			if named != 16 or crew_n + bar._more != people or (people <= 10 and bar._more > 0):
+				fails.append("ship bar, %d aboard at %s: %d rows, %d chips, %d left out" % [people, vs, named, crew_n, bar._more])
+			if people == 20 and not bar._rects.any(func(r): return r[1] == "crew" and bar._crew[r[2]].foe):
+				fails.append("ship bar: a boarder is never folded into +N")
+	ctl.queue_free()
+	bar.queue_free()
 	# Second in line on a live ship: a number; once the medbay breaks a cross,
 	# with your place in line kept.
 	var ship: Node = null
@@ -5327,9 +5376,63 @@ func _guard_respawn_hud(fails: Array) -> void:
 	if ps.secs != 44 or not ps.about or ps.line != "2nd in line" or ps.chips.size() != 2 or not ps.chips[1][1]:
 		fails.append("respawn plate, second in line: %s" % ps)
 	crew[9902].rs.st = "broken"
+	var wc: Dictionary = sb.waiting_chip(self, ship, 9902, {"team": ship.team})
+	if wc.where != "IN LINE" or not wc.stuck:
+		fails.append("crew chip with the medbay broken: IN LINE and a cross, as the MEDBAY row says (%s)" % wc.where)
 	ps = rp.plate_state(self, 9902)
 	if ps.secs != -1 or ps.frac >= 0.0 or not ps.title.begins_with("NO RESPAWN") or ps.line == "" or ps.chips.size() != 2:
 		fails.append("respawn plate, medbay broken: %s" % ps)
+	# The cross stands only while no place takes you: with the station out it is
+	# there in a fight and gone after it, crewmate aboard or not (vision, 23 Dec).
+	var hp1: PackedFloat32Array = PackedFloat32Array(ship.hp)
+	var saved_crew: Dictionary = crew.duplicate(true)
+	var foe_t = ship.get_meta("foe_hit_t", -100.0)
+	for i in ship.types.size():
+		if Respawn.clone_cockpit(ship) or Defs.family(ship.types[i]) in Respawn.STATIONS:
+			ship.hp[i] = 0.0
+	for mate in [false, true]:
+		for fight in [true, false]:
+			crew.clear()
+			crew[9902] = {"team": ship.team, "ship": 0, "seat": "", "walk": 0, "dead": 20.0, "last_ship": ship.ship_id, "cool": 0.0}
+			if mate:
+				crew[9903] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "dead": 0.0}
+			ship.set_meta("foe_hit_t", Defs.game_time() if fight else -100.0)
+			if Respawn.fighting(self, ship) != fight:
+				continue   # a foe is near anyway: nothing to compare
+			Respawn.step(self, 0.0)
+			ps = rp.plate_state(self, 9902)
+			var cross: bool = ps.title.begins_with("NO RESPAWN")
+			if cross != (crew[9902].rs.st in ["broken", "unpowered", "closed", "none"]) or (cross and not fight) \
+					or (fight and crew[9902].rs.to == ship.ship_id and not cross) or (cross and not mate and not ps.line.begins_with("after the fight you wake at the ")):
+				fails.append("respawn cross, fight %s, mate %s: %s / %s" % [fight, mate, ps.title, ps.line])
+			cases_run += 1
+	if cases_run < 2:
+		fails.append("respawn cross: only %d of 4 cases ran" % cases_run)
+	ship.set_meta("foe_hit_t", foe_t)
+	for blown in [false, true]:
+		crew[9902] = {"team": ship.team, "ship": 0, "seat": "", "walk": 0, "dead": 0.0, "hp": 1.0, "last_ship": ship.ship_id, "cool": 0.0}
+		evas[9902] = {"pos": Vector3.ZERO, "vel": Vector3.ZERO, "team": ship.team, "air": 1.0, "blown": blown, "from": ship.ship_id}
+		eva_dies(9902, "outside_hit")
+		if crew[9902].get("cause", "") != ("blown_hit" if blown else "outside_hit"):
+			fails.append("death outside, blown out %s: recorded as '%s'" % [blown, crew[9902].get("cause", "")])
+	crew.clear()
+	crew.merge(saved_crew)
+	_respawn_lines.clear()
+	for i in ship.types.size():
+		ship.hp[i] = hp1[i]
+	# No station left and no fight: you come round at the controls, and both
+	# the plate and the greeting say so.
+	var hp0: PackedFloat32Array = PackedFloat32Array(ship.hp)
+	for i in ship.types.size():
+		if Respawn.clone_cockpit(ship) or Defs.family(ship.types[i]) in Respawn.STATIONS:
+			ship.hp[i] = 0.0
+	crew[9902].rs = {"to": ship.ship_id, "st": "cool", "n": 0, "eta": 40.0}
+	ps = rp.plate_state(self, 9902)
+	var woke: String = load("res://scripts/combat/player_controller.gd").woke_words(ship)
+	if ps.title.contains("MEDBAY") or ps.secs != 40 or ps.line == "" or woke.contains("medbay"):
+		fails.append("respawn without a station: %s / %s" % [ps.title, woke])
+	for i in ship.types.size():
+		ship.hp[i] = hp0[i]
 	crew.erase(9901)
 	crew.erase(9902)
 
@@ -6592,7 +6695,7 @@ func _run_crew_test() -> void:
 			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
-	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
+	for k23 in ["air", "fire", "suit_air", "outside_hit", "blown_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":
 			fails.append("death screen: no words for the crew death '%s'" % k23)
 	if pcs16.death_head(true, pcs16.crew_death_words("shot:1", "RED Dana")) != "YOU DIED: shot by RED Dana" \

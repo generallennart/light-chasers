@@ -109,7 +109,7 @@ static func pick_rect(vs: Vector2, n: int) -> Rect2:
 # --- What the plate says -------------------------------------------------------
 
 ## {secs (-1 = nothing counts: a cross), about, title, line, frac (-1 = no
-## bar), chips [[name, you]], other (the quickest open place, or "")}.
+## bar), chips [[name, you]], other (the quickest open place, or ""), places}.
 static func plate_state(a: Node, peer: int) -> Dictionary:
 	var c: Dictionary = a.crew.get(peer, {})
 	var r: Dictionary = c.get("rs", {})
@@ -118,7 +118,7 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 	var n := int(r.get("n", 0))
 	var eta := float(r.get("eta", 0.0))
 	var s = a.ships.get(to)
-	var out := {"secs": -1, "about": false, "title": "", "line": "", "frac": -1.0, "chips": [], "other": ""}
+	var out := {"secs": -1, "about": false, "title": "", "line": "", "frac": -1.0, "chips": [], "other": "", "places": Respawn.places(a, peer).size()}
 	if st == "rebuild":
 		out.secs = Respawn._secs(eta)
 		out.title = "YOUR SHIP IS BEING REBUILT"
@@ -132,13 +132,15 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 		match st:
 			"broken", "unpowered":
 				var mend := Respawn._mend(a, to) if st == "broken" else -1.0
-				out.title = "NO RESPAWN  %s %s" % [at, "is broken" if st == "broken" else "has no energy"]
+				var lost := st == "broken" and station_lost(s)
+				out.title = "NO RESPAWN  %s %s" % [at, "is lost" if lost else ("is broken" if st == "broken" else "has no energy")]
 				if mend >= 0.0:
 					out.title = "NO RESPAWN  %s back in %d s" % [at, Respawn._secs(mend)]
-				elif Respawn._friend_aboard(a, s):
+				elif not lost and Respawn._friend_aboard(a, s):
 					out.line = "your crew can repair it" if st == "broken" else "your crew can bring it a battery"
 				else:
-					out.line = "nobody is aboard to repair it" if st == "broken" else "nobody is aboard to charge it"
+					# Nobody can mend it now: say what comes instead.
+					out.line = "after the fight you wake at the %s" % Clarity.brain_word(s)
 				if place != "":
 					out.line = place if out.line == "" or n > 2 else out.line
 			"queue":
@@ -150,6 +152,11 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 			_:
 				out.secs = Respawn._secs(eta)
 				out.title = "RESPAWN  " + at
+				if Respawn.station(s).why != "":
+					# Out of a fight with no station left: the slow way in.
+					out.title = "RESPAWN  %s %s" % [Respawn._name(a, to), Clarity.brain_word(s)]
+					out.line = "no medbay works, so this takes longer" if not Respawn.clone_cockpit(s) else "the clone cockpit is out, so this takes longer"
+					return out
 				out.frac = clampf(1.0 - eta / maxf(Respawn.enter_time(s), 0.1), 0.0, 1.0) if not r.get("slow", false) else -1.0
 		if n > 0:
 			var line := []
@@ -168,6 +175,17 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 	if not best.is_empty() and st != "cool" and (out.secs < 0 or float(best.eta) + 3.0 < eta):
 		out.other = "%s %s" % [Respawn._name(a, best.id), "now" if float(best.eta) <= 0.0 else "%d s" % Respawn._secs(best.eta)]
 	return out
+
+
+## Every station part of s broke off: no hand can repair it now.
+static func station_lost(s: Node) -> bool:
+	var any := false
+	for i in s.types.size():
+		if (s.types[i] in Defs.BRAINS) if Respawn.clone_cockpit(s) else (Defs.family(s.types[i]) in Respawn.STATIONS):
+			any = true
+			if not (s.ghost[i] and s.part_gone(i)):
+				return false
+	return any
 
 
 ## The chips that fit w, right to left from the plate's edge: the first in
@@ -274,12 +292,18 @@ func _draw_plate(r: Rect2) -> void:
 
 
 func _draw_keys(r: Rect2) -> void:
+	# R only when your team has another place at all, taking you or not.
+	var pick: bool = open or state.places > 1
+	if not pick and controller.watch_count <= 1:
+		return
 	draw_rect(r, Color(PLATE, 0.8))
 	var y := r.position.y + 5.0
-	var x := _cap(Vector2(r.position.x + 10, y), "R")
-	var t := "close" if open else ("pick another place" + (" (%s)" % state.other if state.other != "" else ""))
-	_t(Vector2(x, y + 16), t, 14, INK)
-	x += _w(t, 14) + 20.0
+	var x := r.position.x + 10.0
+	if pick:
+		x = _cap(Vector2(x, y), "R")
+		var t := "close" if open else ("pick another place" + (" (%s)" % state.other if state.other != "" else ""))
+		_t(Vector2(x, y + 16), t, 14, INK)
+		x += _w(t, 14) + 20.0
 	if controller.watch_count > 1:
 		x = _cap(Vector2(x, y), "Q")
 		x = _cap(Vector2(x - 3.0, y), "E")

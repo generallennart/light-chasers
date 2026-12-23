@@ -192,9 +192,15 @@ static func default_offer(arena: Node, peer: int) -> Dictionary:
 	for o in all:
 		var s = arena.ships[o.id]
 		if o.st in ["broken", "unpowered"] and not fighting(arena, s):
-			var left := maxf(0.0, Defs.RESPAWN_QUEUE_CLONE - float(c.get("cool", 0.0)))
-			return {"id": o.id, "st": "cool" if left > 0.0 else "ready", "eta": left, "n": 0, "slow": true}
+			return slow_way(arena, peer, s)
 	return held
+
+
+## In by the controls of a ship whose station is out, a long time after your
+## own death. Only out of a fight.
+static func slow_way(arena: Node, peer: int, s: Node) -> Dictionary:
+	var left := maxf(0.0, Defs.RESPAWN_QUEUE_CLONE - float(arena.crew[peer].get("cool", 0.0)))
+	return {"id": s.ship_id, "st": "cool" if left > 0.0 else "ready", "eta": left, "n": 0, "slow": true}
 
 
 ## Host, from _kill, before the crew entry forgets where you were.
@@ -248,6 +254,10 @@ static func step(arena: Node, delta: float) -> void:
 				lines[o.id] = []
 			lines[o.id].append(peer)
 			continue
+		if o.st in ["broken", "unpowered"] and _mend(arena, o.id) < 0.0:
+			# Also with a crewmate aboard, who may be unable to mend it (a
+			# medbay that broke off); a repair still brings the short wait.
+			o = slow_way(arena, peer, s)
 		if o.st == "ready":
 			wake(arena, peer, s)
 			changed = true

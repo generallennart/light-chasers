@@ -57,7 +57,7 @@ func _skip_to(left: float) -> void:
 	await _wait(0.7)
 
 
-const NAMES := {901: "Mara", 902: "Jonas", 903: "Tilda", 904: "Oskar", 905: "Bartholomew"}
+const NAMES := {901: "Mara", 902: "Jonas", 903: "Tilda", 904: "Oskar", 905: "Bartholomew", 906: "Yusuf", 907: "Ines", 908: "Pavel", 909: "Greta"}
 
 
 func _crew_up(design: String, mates := [901, 902]) -> void:
@@ -171,7 +171,7 @@ func _go() -> void:
 		# The tallest ship bar: the preset with the most rows, five aboard,
 		# nearly every system broken (each one takes a named row).
 		for dn in ["Beacon", "Lighthouse"]:
-			await _crew_up(dn, [901, 902, 903, 904])
+			await _crew_up(dn, NAMES.keys())
 			await _wait(1.0)
 			for i in _own.types.size():
 				if not Defs.family(_own.types[i]) in ["helm", "reactor", "hull", "armor"]:

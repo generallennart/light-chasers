@@ -270,14 +270,21 @@ func _octahedron() -> ArrayMesh:
 func diameter() -> float:
 	var d := (520.0 if big else 300.0) * clampf(Clarity.panel_scale(), 0.8, 1.5) / 1.15
 	if big and is_inside_tree():
-		# Never cover your HUD and ship panel underneath.
+		# Never cover your HUD and the ship bar underneath.
 		var h := get_viewport().get_visible_rect().size.y
 		d = minf(d, h - 290.0 * Clarity.panel_scale() - 130.0)
+		if Clarity.bar_h > 0.0:
+			d = minf(d, h - Clarity.bar_h - 12.0 - (12.0 + Clarity.top_reserved) - 6.0)
+		return maxf(d, small_diameter(h))
 	if not big and is_inside_tree():
-		# Laptop screens (1280x720, 1366x768): the globe shrinks with the
-		# screen height so the left column still fits.
-		d = minf(d, get_viewport().get_visible_rect().size.y * 0.34)
+		return small_diameter(get_viewport().get_visible_rect().size.y)
 	return maxf(d, 200.0)
+
+
+## The normal globe. Laptop screens (1280x720, 1366x768): it shrinks with the
+## screen height so the left column still fits. The ship bar ends under it.
+static func small_diameter(h: float, scale := Clarity.panel_scale()) -> float:
+	return maxf(minf(300.0 * clampf(scale, 0.8, 1.5) / 1.15, h * 0.34), 200.0)
 
 
 ## Ships our sensors see. For now everything within SENSOR_RANGE; later

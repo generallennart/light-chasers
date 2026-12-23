@@ -1414,8 +1414,7 @@ func _physics_process(delta: float) -> void:
 			if rs.design.get("base", false) and arena.economy:
 				_show_notice("RESPAWNED at %s. Press Y to %s" % [rs.display_name(), arena.economy.rejoin_hint(int(me.get("team", 0)))])
 			else:
-				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
-					else ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(rs) else "RESPAWNED in the medbay of %s")) % rs.display_name())
+				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" % rs.display_name()) if rs.design.get("base", false) else woke_words(rs))
 		if _was_dead and _wake_fade:
 			_wake_fade.color.a = 1.0
 			create_tween().tween_property(_wake_fade, "color:a", 0.0, WAKE_FADE)
@@ -2469,7 +2468,8 @@ func _update_dead_view(me: Dictionary) -> void:
 	# say so, and say you go back to it (QA r5).
 	# "home" is your fleet slot: your ship is the live one in that slot.
 	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
-	# Taken by boarders while you waited: say that, not "your other ship flies on".
+	# Taken by boarders while you waited: the news line says so, and "your
+	# other ship flies on" would be beside the point.
 	var taken: Node = home if home != null and home.alive and home.team != me.get("team", -1) else null
 	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
 		home = null
@@ -2488,8 +2488,6 @@ func _update_dead_view(me: Dictionary) -> void:
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
 		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
-	if taken != null and record != "left":
-		head += "  ·  your " + taken.display_name() + " was taken by " + Clarity.TEAM_NAMES[int(taken.team) % 4]
 	var lines := respawn_lines(me, wait)
 	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
 	# A big panel (shipyard) over the screen: the header moves below it.
@@ -2502,6 +2500,14 @@ func _update_dead_view(me: Dictionary) -> void:
 
 
 const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
+
+
+## Where you woke. With no station left you came round at the controls, so
+## the words never name a medbay that is gone (seen on a LAN client, 23 Dec).
+static func woke_words(s: Node) -> String:
+	if Respawn.station(s).part < 0:
+		return "RESPAWNED at the %s of %s" % [Clarity.brain_word(s).to_lower(), s.display_name()]
+	return ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(s) else "RESPAWNED in the medbay of %s") % s.display_name()
 
 
 ## Where and when you come back, one or two lines (Respawn has the rules).
@@ -2539,6 +2545,7 @@ const CREW_DEATHS := {
 	"fire": "burned in a fire",
 	"suit_air": "suit air ran out",
 	"outside_hit": "hit outside the ship",
+	"blown_hit": "blown out, then hit outside the ship",
 	"room_hit": "your room was hit",
 	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
 	"pod_shot": "your boarding pod was shot down",
