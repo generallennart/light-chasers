@@ -4779,10 +4779,12 @@ func _boost_sounds() -> void:
 	_hook_strain_sound(mine)
 	_array_sounds()
 	_step_break_news(get_physics_process_delta_time())
+	_hulk_hums()
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_grab_sounds()
 	_hatch_force_sound()
+	_door_pry_sound()
 	_wake_sounds()
 	_take_sounds()
 
@@ -5185,6 +5187,42 @@ func _hatch_force_sound() -> void:
 var _force_loops: Dictionary = {}   # peer -> its hatch_force_loop
 
 
+## A boarder breaking a locked door open (ship.door_work, synced): everyone
+## aboard hears it through the hull, from the door, for as long as it goes on.
+## Never heard outside. The door plate and the ship panel show the same thing.
+var _pry_loops: Dictionary = {}   # door -> its loop, on the ship you are in
+
+func _door_pry_sound() -> void:
+	var s = ships.get(_aboard())
+	var aboard: bool = s != null and is_instance_valid(s)
+	for k in _pry_loops.keys():
+		var lp = _pry_loops[k]
+		if not is_instance_valid(lp) or not aboard or lp.get_parent() != s or not s.door_work.get(k, [0, false])[1]:
+			if aboard and is_instance_valid(lp) and lp.get_parent() == s and s.doors.get(k, 0) == Interior.DOOR_BROKEN \
+					and int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) == 0:
+				# Through: at your seat you hear it give (on foot interior.gd plays it).
+				Sfx.through_hull("door_broken", lp.global_position, _ear_in(s).distance_to(lp.position) * 0.4, s)
+			if is_instance_valid(lp):
+				lp.queue_free()
+			_pry_loops.erase(k)
+	if not aboard:
+		return
+	for k in s.door_work:
+		if not s.door_work[k][1]:
+			continue
+		var ts: Array = Interior.door_tiles(k)
+		var at: Vector3 = (Interior.tile_center(ts[0]) + Interior.tile_center(ts[1])) * 0.5
+		if not _pry_loops.has(k):
+			var lp := Sfx.loop("door_pry_loop", s)
+			if lp == null:
+				return
+			lp.position = at
+			lp.bus = Sfx.cat_bus("crew", Sfx.BUS_IN)
+			_pry_loops[k] = lp
+		# Boarders on their way to you: it must reach the far end too.
+		Sfx.set_hull(_pry_loops[k], Sfx.MIX["door_pry_loop"][0], _ear_in(s).distance_to(at) * 0.4)
+
+
 ## A hook biting and a tractor taking hold, heard near where it happens
 ## (synced hook_on / tractor_on, so every crew close by hears them).
 func _grab_sounds() -> void:
@@ -5263,6 +5301,60 @@ func _hook_strain_sound(mine: int) -> void:
 		if is_instance_valid(lp):
 			lp.queue_free()
 		remove_meta("snd_strain")
+
+
+## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
+## until it blows. Aboard it is heard through the hull wherever you stand,
+## outside within HULK_HEAR. Shut down, it runs down in HULK_DOWN seconds.
+const HULK_HEAR := 200.0
+const HULK_DOWN := 1.5
+var _hums: Dictionary = {}   # ship id -> its loop
+
+func _hulk_hums() -> void:
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s):
+			continue
+		var lp = _hums.get(sid)
+		if lp != null and not is_instance_valid(lp):
+			_hums.erase(sid)
+			lp = null
+		if s.wreck <= 0.0 or not s.visible:
+			if lp != null:
+				_hums.erase(sid)
+				if s.wreck == 0.0:
+					var tw: Tween = lp.create_tween().set_parallel()
+					tw.tween_property(lp, "pitch_scale", 0.3, HULK_DOWN).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+					tw.tween_property(lp, "volume_db", lp.volume_db - 30.0, HULK_DOWN).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+					tw.chain().tween_callback(lp.queue_free)
+				else:
+					lp.queue_free()
+			continue
+		if lp == null:
+			lp = Sfx.loop("hulk_hum_loop", s, -60.0)
+			if lp == null:
+				return
+			_hums[sid] = lp
+		var core: int = s.types.find("reactor")
+		if core >= 0:
+			lp.position = s.cell_pos(core)
+		var hot := 1.0 - clampf(s.wreck / Hulk.MELT, 0.0, 1.0)
+		var glow: float = s._hulk.glow if s._hulk else 1.0
+		var db: float = float(Sfx.MIX["hulk_hum_loop"][0]) + lerpf(-12.0, 0.0, clampf((glow - 0.45) / 0.55, 0.0, 1.0)) + lerpf(-4.0, 0.0, hot)
+		lp.pitch_scale = lerpf(0.75, 1.4, hot)
+		if _aboard() == sid:
+			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_IN)
+			Sfx.set_hull(lp, db, _ear_in(s).distance_to(lp.position) * 0.4)   # a danger cue: it must reach the far end too
+		else:
+			var ear = Ear.at(self)
+			var d: float = (ear as Vector3).distance_to(lp.global_position) if ear != null else 0.0
+			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_OUT)
+			lp.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+			lp.attenuation_filter_db = 0.0
+			lp.volume_db = db + linear_to_db(maxf(1.0 - smoothstep(HULK_HEAR * 0.7, HULK_HEAR, d), 0.001))
+	for sid in _hums.keys():
+		if ships.get(sid) == null or not is_instance_valid(_hums[sid]):
+			_hums.erase(sid)   # blown up: its loop went with it
 
 
 ## A hook torn out (or its line snapping): one clear crack at the bite, heard near.

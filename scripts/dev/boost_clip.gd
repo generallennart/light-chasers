@@ -97,6 +97,9 @@ func _ready() -> void:
 	if _mode() == "breaks":
 		await _breaks_clip()
 		return
+	if _mode() == "pry":
+		await _pry_clip()
+		return
 	if _mode() == "take":
 		await _take_clip()
 		return
@@ -150,7 +153,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits | take | wake
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits | take | wake | pry
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -832,6 +835,44 @@ func _take_clip() -> void:
 				_ship.team = 0
 			await _phase("%s: %s" % ["TAKEN" if done else "BROKEN OFF", words], {}, 3.0)
 		arena.crew.erase(peer)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: boarders break a locked door, heard from the seat beside it and
+## from the far end of a big ship; once they give up, once they get through.
+func _pry_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	_ship = _spawn(0, "Siege Barge", Vector3(0, 400, -60), 0.0)
+	_hooker = _spawn(1, "Lancer", Vector3(30, 400, 40), 0.0)
+	await _frames(10)
+	var door: Vector4i = _ship.doors.keys().filter(func(k): return not ShipInterior.is_hatch(k))[0]
+	var at := ShipInterior.tile_center(ShipInterior.door_tiles(door)[0])
+	var far := at
+	for i in _ship.types.size():
+		if _ship.cell_pos(i).distance_to(at) > far.distance_to(at):
+			far = _ship.cell_pos(i)
+	arena.set_meta("snd_mine", _ship.ship_id)
+	for part in ["near", "far"]:
+		arena.set_meta("snd_ear", at + Vector3(3, 0, 0) if part == "near" else far)
+		var words := "you are 3 m from it" if part == "near" else "you are %.0f m from it" % far.distance_to(at)
+		mark.call("%s: volley" % part)
+		for i in _hooker.types.size():
+			if Defs.MODULES[_hooker.types[i]].has("weapon"):
+				Sfx.weapon(_hooker.types[i], _hooker.to_global(_hooker.cell_pos(i)), 2.0)
+		await _phase("volley (level reference)", {}, 2.0)
+		for through in [false, true]:
+			_ship.doors[door] = ShipInterior.DOOR_CLOSED
+			mark.call("%s: breaking a locked door" % part)
+			for pc in 20:
+				_ship.door_work = {door: [pc * 5, true]}
+				await _phase("A LOCKED DOOR IS BEING BROKEN %d%%: %s" % [pc * 5, words], {}, 0.25)
+			if through:
+				_ship.doors[door] = ShipInterior.DOOR_BROKEN
+			_ship.door_work = {}
+			mark.call("%s: %s" % [part, "through" if through else "gave up"])
+			await _phase(("THROUGH: " if through else "GAVE UP: ") + words, {}, 1.5)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

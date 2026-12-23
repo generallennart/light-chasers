@@ -114,6 +114,30 @@ func _go() -> void:
 		await _scrap()
 		get_tree().quit(0)
 		return
+	if part == "hum":   # the hot reactor's sound: outside at three moments, then aboard, shut down
+		var mark := func(what: String) -> void:
+			print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+		_kill_cockpit()
+		await _wait(6.0)   # the kill dies away
+		for left in [54.0, 30.0, 9.0]:
+			_foe.wreck = left
+			mark.call("outside, %d s left" % left)
+			await _wait(5.0)
+		var brain := 0
+		for i in _foe.types.size():
+			if Defs.family(_foe.types[i]) in Defs.BRAINS:
+				brain = i
+		arena._put_on_foot(1, _foe.ship_id, _doorway(brain))
+		arena._sync_crew.rpc(arena.crew)
+		for left in [54.0, 30.0, 9.0]:
+			_foe.wreck = left
+			mark.call("aboard, %d s left" % left)
+			await _wait(5.0)
+		mark.call("aboard, shut down")
+		Hulk.shut_down(arena, _foe, 1)
+		await _wait(4.0)
+		get_tree().quit(0)
+		return
 	if part == "clip":
 		_kill_cockpit()
 		await _wait(1.0)
