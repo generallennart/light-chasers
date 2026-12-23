@@ -70,6 +70,9 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	if not galaxy.built:
 		return
+	if not map_only.is_empty():
+		_draw_system_map(map_only[0], map_only[1])
+		return
 	var vs := get_viewport_rect().size
 	Clarity.map_open = map_mode != 0
 	var helping: bool = arena.controller != null and arena.controller.get("_show_help") == true
@@ -455,6 +458,11 @@ var _ml_rings: Array = []
 
 
 var _ml_q: Array = []
+var _ml_first := 0            # how many at the front of the queue are gate names
+var _ml_frame := Rect2()      # names stay inside the map; no size = anywhere
+var _ml_log: Array = []       # [words, room taken] of this frame, for the guard
+var _ml_rings_at: Array = []  # gate rings of this frame, for the guard
+var map_only: Array = []      # [screen size, system]: only this map (guard)
 
 
 ## Labels wait until every marker of the map is drawn (and known as taken),
@@ -463,35 +471,57 @@ func _ml(anchor: Vector2, off: float, t: String, size: int, col: Color, must := 
 	_ml_q.append([anchor, off, t, size, col, must])
 
 
+## A gate's name goes first: it is where you steer, so it keeps the place by
+## its ring and every other name steps round it (vision, 23 Dec).
+func _ml_gate(anchor: Vector2, off: float, t: String, size: int, col: Color) -> void:
+	_ml_q.insert(_ml_first, [anchor, off, t, size, col, true])
+	_ml_first += 1
+
+
 func _ml_flush() -> void:
 	for e in _ml_q:
 		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5])
 	_ml_q.clear()
+	_ml_first = 0
 
 
 func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
 	var c := _ml_spot(anchor, off, t, size, must)
 	if c != Vector2.INF:
+		_ml_log.append([t, _ml_used[-1]])
 		_text_l(c, t, size, col)
 
 
 ## Where a map word goes (and takes its room): the first free place round its
-## anchor, else INF, or for a `must` word a step farther out, then the first.
+## anchor and inside the map, else INF, or for a `must` word a step farther
+## out, then the place that covers least.
 func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var cands: Array = []
-	for far in ([0.0, size + 4.0, 2.0 * size + 8.0] if must else [0.0]):
+	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
 		var o: float = off + far
 		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
-			anchor + Vector2(off, 4 + size + 2 + far), anchor + Vector2(off, 4 - size - 2 - far), anchor + Vector2(-off - w, 4 + size + 2 + far), anchor + Vector2(-off - w, 4 - size - 2 - far)])
+			anchor + Vector2(off, 4 + size + 2 + far), anchor + Vector2(off, 4 - size - 2 - far), anchor + Vector2(-off - w, 4 + size + 2 + far), anchor + Vector2(-off - w, 4 - size - 2 - far),
+			anchor + Vector2(-w * 0.75, o + size), anchor + Vector2(-w * 0.25, o + size), anchor + Vector2(-w * 0.75, -o - 2.0), anchor + Vector2(-w * 0.25, -o - 2.0)])
+	var best := Vector2.INF
+	var least := INF
 	for c: Vector2 in cands:
 		var r := Rect2(c.x - 2.0, c.y - size, w + 4.0, size + 3.0)
-		if not _ml_used.any(func(u: Rect2): return u.intersects(r)):
+		var bad := 0.0
+		if _ml_frame.has_area():
+			bad += r.get_area() - r.intersection(_ml_frame).get_area()
+		for u in _ml_used:
+			if u.intersects(r):
+				bad += maxf(u.intersection(r).get_area(), 0.1)
+		if bad < 0.05:
 			_ml_used.append(r)
 			return c
+		if bad < least:
+			least = bad
+			best = c
 	if must:
-		_ml_used.append(Rect2(cands[0].x - 2.0, cands[0].y - size, w + 4.0, size + 3.0))
-		return cands[0]
+		_ml_used.append(Rect2(best.x - 2.0, best.y - size, w + 4.0, size + 3.0))
+		return best
 	return Vector2.INF
 
 
@@ -531,6 +561,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_used.clear()
 	_ml_rings.clear()
 	_ml_q.clear()
+	_ml_first = 0
+	_ml_log.clear()
+	_ml_rings_at.clear()
 	_you_at = Vector2.INF
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
@@ -545,6 +578,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
 	# Small windows: the store panel reaches under a 16 px title's first letters.
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), title, 16 if vs.x >= 1500.0 else 14, Color(0.85, 0.9, 1.0))
+	_ml_frame = Rect2(centre - Vector2(size, size) * 0.5 - Vector2(6, 6), Vector2(size + 12, size + 20))
 	var to_map := func(local: Vector3) -> Vector2:
 		return centre + Vector2(local.x, local.z) * scale
 	# Range rings (with clarity, vision 18 Dec): at most six, on a round
@@ -651,6 +685,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				var hh := sqrt(maxf(0.0, rr * rr - o.x * o.x)) * 0.8
 				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
 			_ml(c, rr + 4, "METEOR FIELD", 12, mc)
+			if rr < 60.0:   # a small field is a mark: no name runs into it
+				_ml_used.append(Rect2(c - Vector2(rr, rr) * 0.85, Vector2(rr, rr) * 1.7))
 		if sys.has("tangle"):
 			# Hollows only: where throats lead cannot be drawn on a flat map.
 			for h in sys.tangle.hollows:
@@ -686,13 +722,14 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	for to in sys.links:
 		var p: Vector2 = to_map.call(sys.jumps[to])
 		draw_arc(p, 8.0, 0, TAU, 16, Color("9fd8ff"), 2.0)
-		_ml(p, 11, "> %s" % galaxy.system(to).name, 12, Color("9fd8ff"))
+		_ml_used.append(Rect2(p - Vector2(9, 9), Vector2(18, 18)))
+		_ml_rings_at.append(Rect2(p - Vector2(8, 8), Vector2(16, 16)))
+		_ml_gate(p, 11, "> %s" % galaxy.system(to).name, 12, Color("9fd8ff"))
 	if area.size.x <= 0.0 and galaxy.type_known(team, sys_id):
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	if _you_at != Vector2.INF:
 		_you_mark(_you_at, 11.0, true)
 	_ml_flush()
-
 
 
 ## CLEAR WAY on your system's map (vision 23 Dec, HUD's rules): a warm

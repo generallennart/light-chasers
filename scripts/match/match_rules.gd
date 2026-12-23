@@ -2645,10 +2645,25 @@ func run_ejump_test() -> void:
 	get_tree().quit(0)
 
 
+## What is wrong with the names on a system map ([words, room], ...); "" = fine.
+static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array) -> String:
+	for i in names.size():
+		if not frame.grow(0.5).encloses(names[i][1]):
+			return "%s leaves the map" % names[i][0]
+		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
+			return "%s lies on a gate" % names[i][0]
+		for j in i:
+			if (names[i][1] as Rect2).intersects(names[j][1]):
+				return "%s lies on %s" % [names[i][0], names[j][0]]
+	for g in gates:
+		if not names.any(func(n): return n[0] == g):
+			return "gate %s has no name" % g
+	return ""
+
+
 # --- CI test: --galaxy-test ------------------------------------------------------
 # Runs a scripted match headless: jump a ship, break a vault, steal the Core,
 # deliver it, let the countdown run out, and check the win. Exits 0 or 1.
-
 func run_galaxy_test() -> void:
 	var fail := func(why: String):
 		print("GALAXY TEST FAILED: ", why)
@@ -2746,6 +2761,39 @@ func run_galaxy_test() -> void:
 			return fail.call("the map's YOU chip touches a name (%d)" % k)
 	gh._ml_used.clear()
 	print("map YOU chip ok")
+	# Guard (vision 23 Dec): on every system map no name lies on another, on a
+	# gate or outside the map, and every gate is named close to its ring.
+	add_child(gh)
+	var known0 = galaxy.known.duplicate(true)
+	for sy in galaxy.data.systems:
+		galaxy.known[gh._my_team()][int(sy.id)] = 1
+	var map_names := 0
+	for sy in galaxy.data.systems:
+		# The found case, on every map: a meteor field whose name would lie on a gate.
+		var by_gate: bool = not sy.has("tangle") and not sy.links.is_empty()
+		if by_gate:
+			var Rm: float = GalaxyGen.radius_of(sy)
+			sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
+		for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
+			gh.map_only = [vs, int(sy.id)]
+			gh.queue_redraw()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var log: Array = gh._ml_log
+			map_names += log.size()
+			var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at)
+			if bad != "":
+				galaxy.known = known0
+				gh.queue_free()
+				return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
+		if by_gate:
+			sy.storms.pop_back()
+	galaxy.known = known0
+	remove_child(gh)
+	if map_names < 20:
+		gh.free()
+		return fail.call("map names were not measured (%d)" % map_names)
+	print("map names ok (%d)" % map_names)
 	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")
