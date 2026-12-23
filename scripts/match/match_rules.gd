@@ -1210,6 +1210,7 @@ func _check_elimination() -> void:
 ## the others see a dark Outpost if they come and look. A stolen Core has no
 ## part in this: a team with power or a ship never gets this clock.
 const DARK_OUT := 300.0
+const DARK_WAY := "Restart a reactor or launch a ship."
 var dark_ends: Dictionary = {}   # team -> clock at which it is out (clients: own team only)
 
 func _step_dark(t: int) -> void:
@@ -1243,7 +1244,23 @@ func dark_lines(team: int) -> Array:
 	if not dark_ends.has(team) or out.has(team) or winner != -2:
 		return []
 	var left := maxi(0, ceili(float(dark_ends[team]) - clock))
-	return ["YOUR TEAM IS OUT IN %d:%02d · no ships, no powered Outpost" % [left / 60, left % 60], "Restart a reactor or launch a ship."]
+	return ["YOUR TEAM IS OUT IN %d:%02d · no ships, no powered Outpost" % [left / 60, left % 60], _dark_way(team)]
+
+
+## What the team can still do. With nobody alive and no clone bay to wake in,
+## no one can reach a reactor: only the yard, which the dead can open.
+func _dark_way(team: int) -> String:
+	for p in arena.crew:
+		if arena.crew[p].team == team and float(arena.crew[p].get("dead", 0.0)) <= 0.0:
+			return DARK_WAY
+	var yard := false
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == team and s.alive and is_base(s):
+			if s.count_alive("clone") > 0:
+				return DARK_WAY
+			yard = yard or s.count_alive("yard") > 0
+	return "Print a ship in the yard (Y)." if yard else "Nobody can wake and the yard is broken."
 
 
 func _eliminate(t: int, why: String) -> void:
@@ -3011,6 +3028,23 @@ func run_team_dark_test() -> void:
 	await get_tree().create_timer(1.5).timeout
 	if int(arena.crew[778].get("walk", 0)) != b.ship_id:
 		fail.call("a dark Outpost wakes nobody: %s" % arena.crew[778])
+		return
+	# No clone bay either and everyone dead: the line names the one way left.
+	var bay: int = b.types.find("clone")
+	var bay_hp: float = b.hp[bay]
+	if dark_lines(1)[1] != DARK_WAY:
+		fail.call("someone is awake and the line says '%s'" % dark_lines(1)[1])
+		return
+	arena.crew[778].dead = 30.0
+	for i in b.types.size():
+		if b.types[i] == "clone":
+			b.hp[i] = 0.0
+	if dark_lines(1)[1] != "Print a ship in the yard (Y).":
+		fail.call("nobody can wake and the line says '%s'" % dark_lines(1)[1])
+		return
+	b.hp[bay] = bay_hp
+	if dark_lines(1)[1] != DARK_WAY:
+		fail.call("the clone bay works and the line says '%s'" % dark_lines(1)[1])
 		return
 	arena.crew.erase(778)
 	power.call(true)
