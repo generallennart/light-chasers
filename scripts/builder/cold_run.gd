@@ -517,6 +517,16 @@ func _wait_scene(part: String, limit := 25.0) -> bool:
 	return _scene().contains(part)
 
 
+## The "Not saved yet" question, when it is up: logs it and answers.
+func _answer_unsaved(a: String) -> void:
+	if b._unsaved_dlg == null or not b._unsaved_dlg.visible:
+		_log("no question about unsaved work")
+		return
+	_log("asked: '%s'" % b._unsaved_dlg.dialog_text.replace("\n", " / "))
+	b._unsaved_dlg.hide()
+	b._unsaved_answer(a)
+
+
 func _find_type(root: Node, cls: String) -> Array:
 	var out := []
 	if root.get_script() and str(root.get_script().resource_path).contains(cls):
@@ -740,6 +750,9 @@ func _run_tools() -> void:
 	_log("More tools opened: row %s; status '%s'" % [row, _status()])
 	await _wait(2.5)
 	for name in ["Mirror F|B", "Ghost", "3D build", "Front", "Skin", "Walk times"]:
+		if name == "Walk times":
+			await _click(b._rare_btn.get_global_rect().get_center())
+			await _wait(0.8)
 		var c := _find(name, b._more_row)
 		if c == null:
 			_log("!! no %s in More tools" % name)
@@ -768,7 +781,7 @@ func _run_tools() -> void:
 	_log("looks for PAINT: right panel scroll %d of %d" % [b._rscroll.scroll_vertical, int(b._rscroll.get_v_scroll_bar().max_value)])
 	if b._shade_buttons.size() > 2:
 		var sh: Control = b._shade_buttons[2]
-		var vis: bool = b._rscroll.get_global_rect().encloses(sh.get_global_rect())
+		var vis: bool = sh.is_visible_in_tree() and b.get_viewport().get_visible_rect().encloses(sh.get_global_rect())
 		_log("PAINT shades on screen without scrolling: %s" % vis)
 		if not vis:
 			b._rscroll.ensure_control_visible(sh)
@@ -788,6 +801,8 @@ func _run_tools() -> void:
 	await _wait(2.0)
 	_log("Copy code: status '%s'; clipboard starts '%s'" % [_status(), DisplayServer.clipboard_get().left(12)])
 	await _press("New")
+	await _wait(2.0)
+	await _answer_unsaved("save")
 	await _wait(1.5)
 	_log("New: status '%s'; name '%s'" % [_status(), b._name_edit.text])
 	await _press("Paste code")

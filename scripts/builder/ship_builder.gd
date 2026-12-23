@@ -2127,7 +2127,7 @@ func _set_build3d(on: bool) -> void:
 		_vp3d_box.custom_minimum_size = Vector2.ZERO
 		_vp3d_box.tooltip_text = ""
 		_ed.visible = false
-		_say("Build in 3D: click on the glowing deck to place, right-click to remove, drag to turn the view, E / Q change deck. B goes back to the grid.")
+		_say("3D build on (B): click the glowing deck to place, right-click removes. Drag turns the view, E / Q change deck.")
 	else:
 		_vp3d_box.reparent(_pin_box)
 		_pin_box.move_child(_vp3d_box, 0)
@@ -2135,7 +2135,7 @@ func _set_build3d(on: bool) -> void:
 		_vp3d_box.custom_minimum_size = Vector2(360, 250)
 		_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H shows all decks."
 		_ed.visible = true
-		_say("Back to the deck grid.")
+		_say("3D build off (B): back to the deck grid.")
 	_hover_ok = false
 	_rebuild()
 	_update_preview()
@@ -2998,7 +2998,7 @@ func _build_ui() -> void:
 	_b3_box = _toggle(g_view, "3D build (B)", build3d, _set_build3d)
 	_b3_box.tooltip_text = "Swap the grid for a big 3D view and build on the deck slice with the mouse. Decks above are cut away, the deck below is dimmed."
 	var g_plan := _tool_group(mflow, "PLAN")
-	_ghost_box = _toggle(g_plan, "Ghost (G)", ghost_brush, func(on): ghost_brush = on; _say("Ghost on (G): new parts are planned only; your crew builds them later with R." if on else "Ghost off (G): parts are built for real."))
+	_ghost_box = _toggle(g_plan, "Ghost (G)", ghost_brush, func(on): ghost_brush = on; _say("Ghost on (G): new parts are only planned, crew build them later (R)." if on else "Ghost off (G): parts are built for real."))
 	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. They count for nothing until the crew builds them in the field with R."
 	var g_help := _tool_group(mflow, "HELPERS")
 	_auto_box = _toggle(g_help, "Skin (K)", auto_skin, func(on):
@@ -3042,7 +3042,6 @@ func _build_ui() -> void:
 	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
 	_times_box = _toggle(_rare_row, "Walk times", show_times, func(on): show_times = on; _say("Walk times on: seconds on foot from the cockpit to each station." if on else "Walk times off."))
 	_times_box.tooltip_text = "Seconds a crew member walks from the cockpit to each station."
-	_sync_toggles()
 	for row in [tbox, mflow, _rare_row]:
 		row.add_theme_constant_override("h_separation", 3)
 		row.add_theme_constant_override("v_separation", 3)
@@ -3401,9 +3400,13 @@ func _toggle(box: Node, text: String, on: bool, cb: Callable) -> CheckBox:
 	c.add_theme_font_size_override("font_size", 13)
 	c.set_meta("name", text)
 	# The word says the state; an empty tick box only pushed it aside.
-	for k in ["checked", "unchecked"]:
+	for k in ["checked", "unchecked", "radio_checked", "radio_unchecked", "checked_disabled", "unchecked_disabled", "radio_checked_disabled", "radio_unchecked_disabled"]:
 		c.add_theme_icon_override(k, _no_icon)
 	c.add_theme_constant_override("h_separation", 0)
+	c.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# As wide as "OFF" from the start: a switch never moves its neighbours.
+	c.text = text + ": OFF"
+	(func(): c.custom_minimum_size.x = maxf(c.custom_minimum_size.x, c.get_combined_minimum_size().x)).call_deferred()
 	_toggles.append(c)
 	return c
 
@@ -4652,7 +4655,7 @@ func _draw_door_spots() -> void:
 func _door_lit_rect(k: Vector4i) -> Rect2:
 	var ab := Doorways.cells_of(k)
 	if Doorways.is_deck_hatch(k):
-		return _cell_rect(ab[0]).grow(-maxf(2.0, _ed_cs * 0.08))
+		return _cell_rect(ab[0]).grow(-maxf(1.0, _ed_cs * 0.08))
 	var mid := (_cell_rect(ab[0]).get_center() + _cell_rect(ab[1]).get_center()) * 0.5
 	var long := _ed_cs
 	var wide := maxf(4.0, _ed_cs * 0.22)
@@ -5839,12 +5842,20 @@ func _selftest_run5(fails: Array) -> void:
 			fails.append("tool button does not say its state: '%s'" % c.text)
 	if _attach_box.is_visible_in_tree() or not _auto_box.is_visible_in_tree():
 		fails.append("More tools: rare tools must be folded, Skin must show")
-	for c: CheckBox in [_auto_box, _auto_door_box, _mirror_fb_box, _ghost_box, _all_box]:
+	var tall := _top_panel.size.y
+	for c in [_auto_box, _ghost_box]:
+		c.button_pressed = not c.button_pressed
+		for i in 3:
+			await get_tree().process_frame
+		if _top_panel.size.y != tall or _rare_btn.global_position.y > _auto_box.get_global_rect().end.y:
+			fails.append("switching %s moved the tool rows" % c.get_meta("name"))
+		c.button_pressed = not c.button_pressed
+	for c: CheckBox in [_auto_box, _auto_door_box, _mirror_fb_box, _ghost_box, _all_box, _b3_box]:
 		for k in 2:
 			_say("")
 			c.button_pressed = not c.button_pressed
 			var key: String = str(c.get_meta("name")).get_slice("(", 1).left(1)
-			if not _status.text.contains("(%s)" % key):
+			if not _status.text.contains("(%s)" % key) or _status.text.length() < 30:
 				fails.append("%s says no key in the status line: '%s'" % [c.get_meta("name"), _status.text])
 	# B. Skin off and on again leaves the design alone.
 	for nm in ["Ranger", "Vanguard"]:
