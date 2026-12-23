@@ -81,7 +81,7 @@ func _ready() -> void:
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-")):
-		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones_fight"] if "--drone-fight" in OS.get_cmdline_user_args() else ["drones_guard"] if "--drone-out" in OS.get_cmdline_user_args() else ["drones", "drones_watch"])
+		load("res://scripts/dev/drone_shots.gd").swap_bays("Vanguard", ["drones_fight"] if "--drone-fight" in OS.get_cmdline_user_args() else ["drones_guard", "drones_fight"] if "--drone-out" in OS.get_cmdline_user_args() else ["drones", "drones_watch"])
 	Smooth.enable(self, not "--no-smooth" in OS.get_cmdline_user_args())
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--motion-log")):
 		var ml: Node = load("res://scripts/dev/motion_log.gd").new()

@@ -17,7 +17,7 @@ const KINDS := ["guard", "fight"]
 const RING := 12.0          # m beyond the ship's own reach
 const SPEED := 45.0         # m/s along the ring
 const PATROL := 6.0         # m/s with nothing to do
-const BODY := 1.6           # m: a shot this close to it hits
+const BODY := 2.5           # m: a shot this close to it hits (its body and half a wing)
 const THINK := 0.25         # s between looks for the nearest threat
 const SEES := 420.0         # m: it takes the side of a threat this far off
 
@@ -32,6 +32,66 @@ static func ring(s: Node) -> float:
 
 static func world(s: Node, d: Dictionary) -> Vector3:
 	return d.at if d.get("free", false) else s.global_transform * (d.at as Vector3)
+
+
+## How fast that body moves, in m/s: the host knows, a client reads it off the
+## figure it draws.
+static func vel(s: Node, i: int) -> Vector3:
+	var d: Dictionary = s.house_drones.get(i, {})
+	var fig = s.get_meta("out_figs", {}).get(i)
+	if not d.get("free", false):
+		return s.velocity
+	var m: Dictionary = BayDrones._minds(s).get(i, {})
+	if m.has("vel"):
+		return m.vel
+	return fig.get_meta("vel", Vector3.ZERO) if is_instance_valid(fig) else Vector3.ZERO
+
+
+## How it turns, rad/s round this axis: on its circle a straight lead misses.
+static func spin(s: Node, i: int) -> Vector3:
+	var m: Dictionary = BayDrones._minds(s).get(i, {})
+	if m.has("spin"):
+		return m.spin
+	var fig = s.get_meta("out_figs", {}).get(i)
+	return fig.get_meta("spin", Vector3.ZERO) if is_instance_valid(fig) else Vector3.ZERO
+
+
+## From one velocity to the next in `delta` s, smoothed.
+static func _spin(was: Vector3, a: Vector3, b: Vector3, delta: float) -> Vector3:
+	var axis := a.cross(b)
+	if axis.length() < 0.0001 or delta <= 0.0:
+		return was * 0.95
+	return was.lerp(axis.normalized() * a.angle_to(b) / delta, 0.08)
+
+
+## Where a bolt from ship s at `from` meets that drone.
+static func meet(o: Node, i: int, s: Node, from: Vector3, speed: float) -> Vector3:
+	var at := world(o, o.house_drones[i])
+	var v := vel(o, i)
+	var w := spin(o, i) if o.house_drones[i].get("free", false) else Vector3.ZERO
+	var to := at
+	for k in 3:
+		var t := from.distance_to(to) / maxf(speed, 1.0)
+		var a := minf(w.length() * t * 0.5, PI * 0.5)
+		to = at + (v.rotated(w.normalized(), a) if a > 0.01 else v) * t * (sin(a) / a if a > 0.01 else 1.0) - s.velocity * t
+	return to
+
+
+## The enemy drone nearest to the line `from` + `dir`, within `cone` (radians)
+## and `reach`: [ship, bay part, where to shoot it with a bolt this fast], or [].
+static func in_sight(arena: Node, s: Node, from: Vector3, dir: Vector3, reach: float, cone: float, speed: float) -> Array:
+	var out := []
+	for e in foes(arena, s):
+		var at := world(e[0], e[0].house_drones[e[1]])
+		var far := from.distance_to(at)
+		if far > reach or far < 1.0:
+			continue
+		var to := meet(e[0], e[1], s, from, speed)
+		var off := minf(dir.angle_to(at - from), dir.angle_to(to - from))
+		if off < cone:
+			cone = off
+			out = [e[0], e[1], to]
+	return out
 
 
 ## Where a body leaves the hull: straight out from its bay.
@@ -137,12 +197,13 @@ static func _grudges(s: Node) -> Dictionary:
 
 
 ## Whom a fighting drone of ship s goes for, or null. The pilot's lock comes
-## first, whoever it is; without one the nearest enemy that fired on s.
+## first, whoever it is; without one in reach the nearest enemy that fired on s
+## (vision 23 Dec: a lock too far away does not leave the drone idle).
 ## Traders and ships that belong to nobody only by lock.
 static func prey(arena: Node, s: Node) -> Node:
 	var t = arena.ships.get(s.target_id)
-	if t != null:
-		return t if _in_reach(arena, s, t) else null   # a lock out of reach is no leave to pick another
+	if t != null and _in_reach(arena, s, t):
+		return t
 	var best: Node = null
 	var far := INF
 	var old := _grudges(s)
@@ -233,6 +294,7 @@ static func _steer(arena: Node, s: Node, d: Dictionary, m: Dictionary, to: Vecto
 				push += _away(at, o.global_position, o.radius + 4.0)
 	want = (want + push * FIGHT_SPEED * 2.0).limit_length(FIGHT_SPEED)
 	var vel: Vector3 = (m.get("vel", Vector3.ZERO) as Vector3).move_toward(want, FIGHT_TURN * delta * (1.0 + push.length() * 3.0))
+	m["spin"] = _spin(m.get("spin", Vector3.ZERO), m.get("vel", vel), vel, delta)
 	m["vel"] = vel
 	d.at = at + vel * delta
 	if vel.length() > 1.0:
@@ -253,12 +315,19 @@ static func line(arena: Node, s: Node) -> String:
 			return "FIGHTING DRONE: comes home"
 		if foe != null:
 			var there: bool = d.get("free", false) and world(s, d).distance_to(foe.global_position) < foe.radius + AIM_FROM
-			return "FIGHTING DRONE: %s %s" % ["attacks" if there else "flies to", foe.display_name()]
-		var t = arena.ships.get(s.target_id)
-		if t != null and t.team != s.team:
-			return "FIGHTING DRONE: waits, %s is over %d m away" % [t.display_name(), int(REACH)]
-		return "FIGHTING DRONE: waits for a locked ship"
+			return "FIGHTING DRONE: %s %s%s" % ["attacks" if there else "flies to", foe.display_name(), "  ·  " + _too_far(arena, s) if foe.ship_id != s.target_id and _too_far(arena, s) != "" else ""]
+		if _too_far(arena, s) != "":
+			return "FIGHTING DRONE: waits, " + _too_far(arena, s)
+		return "FIGHTING DRONE: waits: nobody locked, nobody has hit us"
 	return ""
+
+
+## Why the locked ship is not the one it goes for ("" = no lock, or in reach).
+static func _too_far(arena: Node, s: Node) -> String:
+	var t = arena.ships.get(s.target_id)
+	if t == null or not t.alive or t.team == s.team or _in_reach(arena, s, t):
+		return ""
+	return "%s is over %d m away" % [t.display_name(), int(REACH)]
 
 
 ## Off a round thing: 1 at its edge, 0 from 30 m on.
@@ -371,8 +440,8 @@ static func wanted(arena: Node, s: Node) -> bool:
 
 # --- What you see (every peer with a screen) ---------------------------------------
 
-## Stand-in until art's flying body: the round-eyed drone, larger, with a
-## steady light in the team's colour.
+## Bodies: FlyerArt. A guard turns its eye and plates to the side it covers, a
+## fighting drone points where it flies and at the ship it shoots.
 static func look(s: Node) -> void:
 	var figs: Dictionary = s.get_meta("out_figs", {})
 	if figs.is_empty() and s.house_drones.is_empty():
@@ -380,47 +449,50 @@ static func look(s: Node) -> void:
 	for i in figs.keys():
 		if not s.house_drones.has(i) or not is_instance_valid(figs[i]):
 			if is_instance_valid(figs[i]):
-				figs[i].queue_free()
+				if figs[i].get_meta("home", false) or not s.alive:
+					figs[i].queue_free()
+				else:
+					FlyerArt.fall_apart(figs[i], s.velocity)
 			figs.erase(i)
+	var now := Defs.game_time()
 	for i: int in s.house_drones:
 		var d: Dictionary = s.house_drones[i]
 		if not is_out(d.kind):
 			continue
 		var f: Node3D = figs.get(i)
 		if f == null:
-			f = _figure(s.team)
+			f = FlyerArt.figure(s.team, d.kind)
+			FlyerArt.launch(f)
 			f.position = d.at
+			f.top_level = false
 			s.add_child(f)
 			figs[i] = f
+			f.set_meta("seen", now)
+		var delta := clampf(now - float(f.get_meta("seen")), 0.0, 0.2)
+		f.set_meta("seen", now)
+		f.set_meta("home", d.get("home", false))
 		var free: bool = d.get("free", false)
 		if f.top_level != free:   # it leaves the ship's frame, or comes back to it
 			f.top_level = free
 			f.position = d.at
-			f.rotation = Vector3(0.0, float(d.yaw), 0.0)
-		f.position = f.position.lerp(d.at, 0.35) if f.position.distance_to(d.at) < 10.0 else d.at
-		f.rotation.y = lerp_angle(f.rotation.y, float(d.yaw), 0.2)
-		(f.get_node("Lamp") as Node3D).visible = d.job != "off"
+		var was := f.position
+		f.position = f.position.lerp(d.at, 1.0 - exp(-22.0 * delta)) if f.position.distance_to(d.at) < 10.0 else d.at
+		if delta <= 0.0:
+			continue
+		var way := (f.position - was) / delta
+		var before: Vector3 = f.get_meta("vel", way)
+		f.set_meta("vel", (f.get_meta("vel", way) as Vector3).lerp(way, 0.2) if free else s.velocity)
+		f.set_meta("spin", _spin(f.get_meta("spin", Vector3.ZERO), before, f.get_meta("vel"), delta) if free else Vector3.ZERO)
+		var ahead := way
+		if d.kind == "guard" and d.job in ["guard", "shoot"]:
+			ahead = f.position                                  # out, to the side it covers
+		elif d.kind == "fight" and free and s.arena_node != null:
+			var foe = s.arena_node.ships.get(int(d.get("foe", 0)))
+			if foe != null and f.position.distance_to(foe.global_position) < foe.radius + AIM_FROM:
+				ahead = foe.global_position - f.position
+		var into: bool = d.get("home", false) and not free and f.position.distance_to(gate(s, i)) < SPEED * 0.5 * FlyerArt.GROW
+		FlyerArt.pose(f, d.job != "off", ahead, way, delta, into)
 	s.set_meta("out_figs", figs)
-
-
-static func _figure(team: int) -> Node3D:
-	var root := Node3D.new()
-	var body := RoomArt.drone_figure(team)
-	body.scale = Vector3.ONE * 2.0
-	root.add_child(body)
-	var lamp := MeshInstance3D.new()
-	lamp.name = "Lamp"
-	var ball := SphereMesh.new()
-	ball.radius = 0.35
-	ball.height = 0.7
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Clarity.glow(team)
-	ball.material = m
-	lamp.mesh = ball
-	lamp.position = Vector3(0, 2.4, 0)
-	root.add_child(lamp)
-	return root
 
 
 ## The drone's shot: a bright line, white inside, gone after 0.16 s. Its width

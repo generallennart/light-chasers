@@ -336,4 +336,5 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.
 
 ## Fighting drone (weapons, 23 Dec): one line under the weapon bar when nothing more urgent stands there
-- `FIGHTING DRONE: flies to Ranger`, `attacks Ranger`, `comes home`, `waits, Ranger is over 600 m away`, `waits for a locked ship`, `OFF, its bay has no power`.
+- `FIGHTING DRONE: flies to Ranger`, `FIGHTING DRONE: attacks Ranger`, `FIGHTING DRONE: comes home`, `FIGHTING DRONE: waits, Ranger is over 600 m away`, `FIGHTING DRONE: waits: nobody locked, nobody has hit us`, `OFF, its bay has no power`. When the locked ship is too far and it takes another: `attacks Ranger  ·  Lancer is over 600 m away`. The line is pale: it tells, it asks for nothing.
+- An enemy drone near a gunner's sight gets brackets in its team's colour, `FIGHTING DRONE  60 %` or `GUARD DRONE  100 %` with a bar, and a ring where to shoot.
