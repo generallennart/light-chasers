@@ -806,7 +806,7 @@ func _door_rings(s: Node, cam: Camera3D) -> void:
 	var deck: int = Interior.tile_of(controller._walk_pos).y
 	var mine: Array = controller.door_ring(s)
 	if not mine.is_empty():
-		_ring(s, cam, mine[0], mine[1], EDGE, "")
+		_ring(s, cam, mine[0], mine[1], Color("fffbe8"), "")
 	for k: Vector4i in s.door_work:
 		var w: Array = s.door_work[k]
 		if w[1] and k.y == deck:

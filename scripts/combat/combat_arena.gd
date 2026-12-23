@@ -298,6 +298,10 @@ func _ready() -> void:
 		var rs: Node = load("res://scripts/dev/respawn_shots.gd").new()
 		rs.arena = self
 		add_child(rs)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--lock-shots=")):
+		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
+		lk.arena = self
+		add_child(lk)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-shots=")):
 		var wk: Node = load("res://scripts/dev/wreck_shots.gd").new()
 		wk.arena = self
