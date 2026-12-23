@@ -25,9 +25,7 @@ def mend():
     def body(s, p, g, v):
         sphere(s, 0.34, (0, 0.05, 0.03), 2, SUIT, (0.98, 0.52, 1.12))
         box(s, (0.6, 0.09, 0.6), (0, 0.0, 0.03), DARKS, 0.035)
-        box(p, (0.13, 0.04, 0.5), (0, 0.222, -0.02), PLATE, 0.012)              # a stripe along the back
-        for sx in (-1, 1):
-            box(p, (0.17, 0.035, 0.3), (0.2 * sx, 0.18, -0.06), PLATE, 0.012, rot=eul(0, 0, -0.5 * sx))
+        box(p, (0.17, 0.04, 0.5), (0, 0.222, -0.02), PLATE, 0.012)              # a stripe along the back
         cyl(s, 0.09, 0.09, 0.44, (0, 0.21, 0.27), "x", 12, SEAM)                # its tank, across
         for sx in (-1, 1):
             cyl(s, 0.1, 0.1, 0.05, (0.13 * sx, 0.21, 0.27), "x", 12, DARKS)

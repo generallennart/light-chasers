@@ -128,11 +128,13 @@ static func _to(now: Dictionary, k: String, v: float, delta: float) -> float:
 
 
 ## `gone` = metres walked so far: the legs move by the way made, not by time.
-static func pose(fig: Node3D, state: String, t: float, gone: float, delta: float) -> void:
+## going: its feet move although the state says something else (a watch drone
+## that walks and aims).
+static func pose(fig: Node3D, state: String, t: float, gone: float, delta: float, going := false) -> void:
 	var now: Dictionary = fig.get_meta("now")
 	var kind: String = fig.get_meta("kind")
 	var off := _to(now, "off", 1.0 if state == "off" else 0.0, delta * 0.45)
-	var walk := _to(now, "walk", 1.0 if state == "walk" else 0.0, delta)
+	var walk := _to(now, "walk", 1.0 if state == "walk" or (going and state != "off") else 0.0, delta)
 	var lit := state != "off"
 	if lit != fig.get_meta("lit"):
 		fig.set_meta("lit", lit)
@@ -178,6 +180,82 @@ static func _mend(fig: Node3D, now: Dictionary, state: String, t: float, cyc: fl
 		hand = hand.lerp(Vector3(sx * 0.3, FLOOR + 0.05, -0.62), off)
 		_limb(fig.get_node("ArmL" if s == 0 else "ArmR"), fig.get_node("ForeL" if s == 0 else "ForeR"), root, hand, Vector3(sx, 0.35 + work, 0.1), LIMBS.mend_arm)
 	(fig.get_node("ForeR/Tip") as Node3D).scale = Vector3.ONE * lerpf(0.45, 1.25, work)
+	_stream(fig, "Sparks", state in ["mend", "breach"])
+	_stream(fig, "Cloud", state == "fire")
+
+
+## What comes out of the working hand: sparks as when crew repair, or a cloud.
+static func _stream(fig: Node3D, which: String, on: bool) -> void:
+	var tip: Node3D = fig.get_node("ForeR/Tip")
+	var p := tip.get_node_or_null(which) as CPUParticles3D
+	if p == null:
+		if not on or not fig.is_inside_tree():
+			return
+		p = RoomArt.work_sparks() if which == "Sparks" else _cloud()
+		p.name = which
+		tip.add_child(p)
+	p.emitting = on
+
+
+static func _cloud() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.09
+	ball.height = 0.18
+	ball.radial_segments = 8
+	ball.rings = 4
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(0.9, 0.95, 1.0)
+	ball.material = m
+	p.mesh = ball
+	p.amount = 26
+	p.lifetime = 0.7
+	p.direction = Vector3(0, -1, 0)      # out of the nozzle
+	p.spread = 14.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = 1.2
+	p.initial_velocity_max = 1.9
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.4))
+	grow.add_point(Vector2(1, 2.4))
+	grow.max_value = 3.0
+	p.scale_amount_curve = grow
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.55))
+	fade.set_color(1, Color(1, 1, 1, 0.0))
+	p.color_ramp = fade
+	return p
+
+
+## Shot to pieces: its limbs and body drop where it stood, lie there for three
+## seconds and sink away. No fire and no scorch: that would read as damage to
+## the ship.
+static func fall_apart(fig: Node3D) -> void:
+	for mi: MeshInstance3D in fig.get_meta("lights"):
+		mi.material_override = fig.get_meta("dark")
+	for q in fig.find_children("*", "CPUParticles3D", true, false):
+		(q as CPUParticles3D).emitting = false
+	var n := 0
+	for part: Node3D in fig.get_children():
+		n += 1
+		var rnd := fmod(n * 0.618, 1.0)
+		var a := rnd * TAU
+		var from := part.transform
+		var rest := Vector3(from.origin.x + cos(a) * (0.15 + 0.35 * rnd), FLOOR + (0.18 if part.name == "Body" else 0.05), from.origin.z + sin(a) * (0.15 + 0.35 * rnd))
+		var lie := Basis.from_euler(Vector3(0.25, rnd * 2.0, 0.3) if part.name == "Body" else Vector3(PI / 2.0, a, 0)).orthonormalized()
+		var hop := 0.25 + 0.35 * rnd
+		var tw := fig.create_tween()
+		tw.tween_method(func(u: float):
+			part.transform = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(lie.get_rotation_quaternion(), minf(1.0, u * 1.2))),
+				Vector3(lerpf(from.origin.x, rest.x, u), lerpf(from.origin.y, rest.y, u * u) + hop * 4.0 * u * (1.0 - u) * 0.5, lerpf(from.origin.z, rest.z, u)))
+			, 0.0, 1.0, 0.45 + 0.15 * rnd)
+	var end := fig.create_tween()
+	end.tween_interval(3.0)
+	end.tween_property(fig, "position:y", fig.position.y - 0.45, 0.7)
+	end.tween_callback(fig.queue_free)
 
 
 static func _watch(fig: Node3D, now: Dictionary, state: String, t: float, cyc: float, walk: float, off: float, delta: float) -> void:

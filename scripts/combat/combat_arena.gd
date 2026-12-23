@@ -1289,7 +1289,7 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 	var s = ships.get(ship_id)
 	if s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
-		ArtFx.sparks(self, s.interior.global_transform * (at + Vector3(0, 0.3, 0)), 40, 5.0, 0.6)
+		ArtFx.sparks(self, s.interior.global_transform * (at + Vector3(0, 0.1, 0)), 14, 2.2, 0.45)   # the body itself falls apart (WalkerArt.fall_apart)
 
 
 ## Host: one drone shot at crew p. True when it killed them.
@@ -1348,6 +1348,7 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> v
 		return
 	if controller and controller.get("_crew_overlay") != null:
 		controller._crew_overlay.note_hand_shot(ship_id, from_l, to_l, team)
+	BayDrones.note_shot(s, from_l)
 	var xf: Transform3D = s.interior.global_transform
 	var a: Vector3 = xf * from_l
 	var b: Vector3 = xf * to_l

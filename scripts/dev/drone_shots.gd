@@ -2,6 +2,7 @@ extends Node
 ## Dev: stills of the drones out of a bay, from the real rules. Two storage
 ## rooms of the own ship become bays (no preset has one yet).
 ##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --drone-shots=DIR
+## [--drone-bodies]: only the bodies, posed round you in a lit and a dark room.
 
 var arena: Node
 var _dir := ""
@@ -71,6 +72,10 @@ func _go() -> void:
 	arena.crew[9602] = {"team": s.team, "ship": s.ship_id, "seat": "control", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	Net.players[9602] = "Ben"
 	await _wait(1.0)
+	if "--drone-bodies" in OS.get_cmdline_user_args():
+		await _bodies(s)
+		get_tree().quit()
+		return
 	var mend: int = s.types.find("drones")
 	var watch: int = s.types.find("drones_watch")
 	print("[drone] bays ", mend, " ", watch, " powered ", s.is_online(mend), s.is_online(watch))
@@ -138,3 +143,57 @@ func _go() -> void:
 	await _still("watch_shot")
 	print("[drone] watch left: ", s.house_drones.has(watch))
 	get_tree().quit()
+
+
+## Rows: ours and the enemy's; the mending drone at work, the watch drone from
+## behind, taking aim and without power; then the same without light.
+func _bodies(s: Node) -> void:
+	var room := ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[s.types.find("drones")]))
+	var best := 0
+	for t in ShipInterior.tiles(s):   # the spot with the most free floor ahead
+		if not ShipInterior.walkable(s, t):
+			continue
+		var c := ShipInterior.tile_center(t)
+		var free := 0
+		for x in range(-3, 4):
+			for z in range(-5, 2):
+				var q := c + Vector3(x * 0.6, 0, z * 0.6)
+				if ShipInterior.can_stand(s, q) and ShipInterior.line_of_sight(s, c, q):
+					free += 1
+		if free > best:
+			best = free
+			room = c
+	await _stand(s, room + Vector3(0, 0, 1.0), room + Vector3(0, 0, -3))
+	var states := [["mend", "mend", Vector3(-1.4, 0, -0.9)], ["watch", "stand", Vector3(0.1, 0, -1.3)], ["watch", "aim", Vector3(1.4, 0, -0.7)], ["mend", "off", Vector3(-1.1, 0, 0.6)], ["watch", "off", Vector3(1.2, 0, 0.7)]]
+	# --drone-dark --room-state=reactor:off = in a room whose lights are out.
+	for dark in ["--drone-dark" in OS.get_cmdline_user_args()]:
+		if dark:
+			var core: int = s.types.find("reactor")
+			room = ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[core]))
+			await _stand(s, room, room + Vector3(0, 0, -3))
+			await _wait(1.5)
+			for q in states:
+				q[2] = ShipInterior.open_spot(s, ShipInterior.tile_of(room + q[2]), room + q[2]) - room
+		for team in 2:
+			var figs := []
+			for q in states:
+				var f := WalkerArt.figure(team, q[0])
+				f.position = room + q[2]
+				s.interior.add_child(f)
+				figs.append(f)
+			for k in 40:
+				for j in figs.size():
+					WalkerArt.pose(figs[j], states[j][1], k * 0.05, 0.0, 0.05)
+				await get_tree().process_frame
+			await _still("bodies_%s_%s" % ["dark" if dark else "lit", ["blue", "red"][team]])
+			if not dark:
+				for f in figs:
+					WalkerArt.fall_apart(f)
+				await _wait(0.25)
+				await _still("fall_%s_1" % ["blue", "red"][team])
+				await _wait(1.0)
+				await _still("fall_%s_2" % ["blue", "red"][team])
+				await _wait(3.0)
+			for f in figs:
+				if is_instance_valid(f):
+					f.queue_free()
