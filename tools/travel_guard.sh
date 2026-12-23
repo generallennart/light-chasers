@@ -8,7 +8,7 @@
 # Full round (vision's rule): tools/travel_guard.sh godot 2,3,5,7,8,9,10,11,12,34 all
 GODOT=${1:-godot}
 SEEDS=${2:-3,8,10}
-SHIPS=${3:-Dart,Vanguard,Citadel,Wasp,Anvil,Mallet,Tug}
+SHIPS=${3:-all}
 ONLY=()
 [ "$SHIPS" != all ] && ONLY=("--travel-only=$SHIPS")
 T=$(mktemp -d)
