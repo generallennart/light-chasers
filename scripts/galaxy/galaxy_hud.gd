@@ -242,7 +242,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
 			_text_c(tp, text, 14, col)
-			_claim_goal(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -281,16 +281,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_text_c(tp, text, 14, col)
-	_claim_goal(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
-
-
-## World labels yield to the goal piece; edge arrows read its exact place.
-## The first one drawn in a frame is the match goal.
-func _claim_goal(r: Rect2) -> void:
-	Clarity.add_mark(r)
-	if Clarity.goal_frame != Engine.get_process_frames():
-		Clarity.goal_rect = r
-		Clarity.goal_frame = Engine.get_process_frames()
+	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 
 
 # --- Compass and status --------------------------------------------------------
@@ -1278,11 +1269,40 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
+const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Numbers: your ships in your colour, red: enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant."
+var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
+
+
+## [map side, height under it for the footer]: the panel holds every footer line
+## and ends on the screen (audit 23 Dec: the third line hung out at 1280x720).
+static func map_fit(font: Font, vs: Vector2) -> Vector2:
+	var side := minf(vs.x, vs.y) * 0.8
+	var foot := 0.0
+	for k in 40:
+		foot = 8.0 + font.get_multiline_string_size(MAP_FOOTER, HORIZONTAL_ALIGNMENT_LEFT, side, 12).y + 4.0
+		if vs.y * 0.5 + 20.0 + side * 0.5 + foot <= vs.y - 6.0:
+			break
+		side -= 8.0
+	return Vector2(side, foot)
+
+
+## Centred words slid sideways so they end inside the map.
+static func inside_x(x: float, w: float, ends: Vector2) -> float:
+	return clampf(x, ends.x + w * 0.5, maxf(ends.x + w * 0.5, ends.y - w * 0.5))
+
+
+func _text_map(p: Vector2, text: String, size: int, col: Color) -> void:
+	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	_text_c(Vector2(inside_x(p.x, w, _map_x), p.y), text, size, col)
+
+
 func _draw_galaxy_map(vs: Vector2) -> void:
 	var team := _my_team()
-	var size := minf(vs.x, vs.y) * 0.8
 	var centre := vs * 0.5 + Vector2(0, 20)
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 62)), Color(0.02, 0.03, 0.06, 0.97))
+	var fit := map_fit(_font, vs)
+	var size := fit.x
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), Color(0.02, 0.03, 0.06, 0.97))
+	_map_x = Vector2(centre.x - size * 0.5 - 2.0, centre.x + size * 0.5 + 2.0)
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0
 	for s in galaxy.data.systems:
@@ -1318,15 +1338,15 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
 		if s.id == galaxy.view_system:
 			_you_mark(p, 26.0)
-		_text_c(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
+		_text_map(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
-		_text_c(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
+		_text_map(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_c(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
+			_text_map(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		# The standout is hinted, never named, until someone of yours goes
 		# there (the scouting line names it).
 		if s.has("cool") and not galaxy.visited(team, s.id):
-			_text_c(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
+			_text_map(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if galaxy.visited(team, s.id):   # homes only where you have been (vision 19 Dec)
@@ -1363,7 +1383,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		"Point at a system for its notes (hold CTRL: full detail). Numbers: your ships in your colour, red: enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
+		MAP_FOOTER,
 		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 3, Color(0.75, 0.8, 0.9))
 
 
@@ -1461,6 +1481,10 @@ func _you_mark(p: Vector2, r: float, left := false) -> void:
 	var chip := Rect2(p + Vector2(r * 0.72 + 2.0, -r * 0.72 - 17.0), Vector2(tw + 8.0, 17.0))
 	if left:   # system map: names (Outpost, Core) are drawn to the right
 		chip.position.x = p.x - r * 0.72 - 2.0 - chip.size.x
+		# Taken ground: names (a gate you stand at) go elsewhere (clarity,
+		# 23 Dec: the chip covered the start of the gate's name).
+		_ml_used.append(chip.grow(2.0))
+		_ml_used.append(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
 	draw_rect(chip.grow(1.0), Color(0, 0, 0, 0.9))
 	draw_rect(chip, Color("fffbe8"))
 	draw_string(_font, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)

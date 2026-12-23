@@ -810,6 +810,85 @@ func _make_ship(data: Dictionary) -> Node:
 	return ship
 
 
+const AUDIT_SIZES := [Vector2(1280, 720), Vector2(1366, 768), Vector2(1920, 1080), Vector2(2560, 1080)]
+
+
+func _guard_hud_audit(fails: Array) -> void:
+	var pc = load("res://scripts/combat/player_controller.gd")
+	var wh = load("res://scripts/clarity/walk_hud.gd")
+	var gh = load("res://scripts/galaxy/galaxy_hud.gd")
+	var eh = load("res://scripts/economy/econ_hud.gd")
+	var src := func(p: String) -> String: return FileAccess.get_file_as_string("res://scripts/" + p)
+	var font: Font = ThemeDB.fallback_font
+	# 1: Tab info lines right of the ship plan; 11 and 12: galaxy map inside its panel.
+	if pc.info_x(271.0, 110.0, Rect2(16, 98, 276, 190)) < 292.0 or pc.info_x(20.0, 400.0, Rect2(16, 98, 276, 190)) != 20.0:
+		fails.append("Tab info lines run into the ship plan")
+	for vs: Vector2 in AUDIT_SIZES:
+		var fit: Vector2 = gh.map_fit(font, vs)
+		var foot: float = font.get_multiline_string_size(gh.MAP_FOOTER, HORIZONTAL_ALIGNMENT_LEFT, fit.x, 12).y
+		if fit.y < 8.0 + foot or vs.y * 0.5 + 20.0 + fit.x * 0.5 + fit.y > vs.y or fit.x < vs.y * 0.6:
+			fails.append("galaxy map footer hangs out of its panel at %s" % vs)
+	var ends := Vector2(350, 930)
+	for x in [360.0, 640.0, 925.0]:
+		var mx: float = gh.inside_x(x, 200.0, ends)
+		if mx - 100.0 < ends.x or mx + 100.0 > ends.y:
+			fails.append("galaxy map: system words run past the map edge")
+	if not src.call("galaxy/galaxy_hud.gd").contains("_ml_used.append(chip.grow(2.0))"):
+		fails.append("system map: names must step off the YOU chip")
+	# 2: the cargo boxes ("+N" behind them) end inside the store plate.
+	if eh.STORE_W - 12.0 < 335.0 + 8 * 13.0 + 2.0 + font.get_string_size("+99", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x:
+		fails.append("cargo boxes stick out of the store plate")
+	# 3, 4, 8, 13, 14: margins, the OUTSIDE window, the spacewalk mark, the yard.
+	if not src.call("combat/pilot_hud.gd").contains("total - 2.0, fs + 18.0)") or src.call("combat/pilot_hud.gd").contains("total - 12.0"):
+		fails.append("key row: the same margin on both sides of its plate")
+	if not src.call("combat/player_controller.gd").contains("out.append(_window.get_global_rect()"):
+		fails.append("room labels must step off the OUTSIDE window")
+	if not src.call("combat/markers.gd").contains("label = \"YOUR SHIP %d m\""):
+		fails.append("spacewalk: your ship is named YOUR SHIP")
+	var keep_modal: Rect2 = Clarity.modal_rect
+	Clarity.modal_rect = Rect2(120, 40, 1040, 660)
+	if not Clarity.dialog_open() or not src.call("combat/player_controller.gd").contains("if Clarity.modal_rect.size.x > 0.0 or (Clarity.supply_in_bar"):
+		fails.append("shipyard open: key rows and seat line must hide")
+	Clarity.modal_rect = keep_modal
+	# 5: a fire starting never moves another prompt, with and without a fix row.
+	var fly := ["F", "fly the ship (BRIDGE)"]
+	var door := ["E", "open this door"]
+	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]
+	var fix := ["Hold R", "REPAIR the cockpit (40%)"]
+	for c in [[[fly, door], [fly, fire, door]], [[fly, fix, door], [fly, fire, door]], [[], [fire]]]:
+		var had: bool = c[0].any(func(a): return wh.is_fix_row(a[0]))
+		var after: Array = wh.place_danger(c[1], wh.danger_on_top(false, true, had))
+		for a in c[0]:
+			if a != fix and c[0].size() - c[0].find(a) != after.size() - after.find(a):
+				fails.append("a fire starting moved the prompt '%s'" % a[1])
+		if not after.has(fire):
+			fails.append("the fire prompt is missing")
+	if wh.is_danger_row(fix[1]) or wh.is_danger_row(fly[1]) or not wh.is_danger_row(fire[1]):
+		fails.append("only the fire prompt gets the amber plate")
+	# 6, 7: one wording for the part the pilot called, one title form.
+	for f in ["combat/target_view.gd", "combat/ship_panel.gd", "combat/markers.gd"]:
+		if not src.call(f).contains("Clarity.target_part_words(") or src.call(f).contains("Declared tile") or src.call(f).contains("\"TARGET: %s"):
+			fails.append("%s: TARGET PART: X, and TARGET without a colon" % f)
+	# 10: the lock label leaves the N free.
+	if not src.call("clarity/globe.gd").contains("LABEL_OFF_N if near_n"):
+		fails.append("globe: the LOCK label must step off the N")
+	# 7, 14, 15: number, space, unit, in every string a player can read.
+	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
+	var todo := ["res://scripts"]
+	while not todo.is_empty():
+		var dir: String = todo.pop_back()
+		if dir.ends_with("/dev"):
+			continue
+		for sub in DirAccess.get_directories_at(dir):
+			todo.append(dir + "/" + sub)
+		for f in DirAccess.get_files_at(dir):
+			if not f.ends_with(".gd"):
+				continue
+			for ln in FileAccess.get_file_as_string(dir + "/" + f).split("\n"):
+				if bad.search(ln) and not (ln.contains("print(") or ln.contains("near.append(") or ln.strip_edges().begins_with("#") or ln.contains("push_") or ln.contains("_check(")):
+					fails.append("%s: a number needs a space before its unit: %s" % [f, ln.strip_edges().left(90)])
+
+
 func _on_ship_destroyed(ship: Node) -> void:
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
 	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
@@ -5244,6 +5323,9 @@ func _run_crew_test() -> void:
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
+	# Guards (HUD thread, audit 23 Dec): the 15 faults of the audit sheet, at
+	# the four sizes it was shot at.
+	_guard_hud_audit(fails)
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	# Guard (HUD thread, QA r18): the greyed boost reasons stay on one line.
 	for why18 in ["not while a jump charges", "not while cruising", "not while docked"]:

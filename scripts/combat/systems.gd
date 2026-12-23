@@ -1449,7 +1449,7 @@ static func _fight_why(s: Node, arena: Node) -> String:
 	var g = arena.get("galaxy")
 	if g and g.in_fight(s): out += "galaxy "
 	if out == "" and now < float(s.get_meta("fight_until", -1.0)):
-		out = "linger %.1fs " % (float(s.get_meta("fight_until", -1.0)) - now)   # FIGHT_LINGER after a cause
+		out = "linger %.1f s " % (float(s.get_meta("fight_until", -1.0)) - now)   # FIGHT_LINGER after a cause
 	return out
 
 
