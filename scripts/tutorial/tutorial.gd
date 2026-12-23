@@ -135,7 +135,7 @@ const COURSES := [
 		"sheet": {"sub": "a dead ship with a live reactor can be yours",
 			"cards": [
 				["AIM FOR THE COCKPIT", "Without its cockpit a ship is dead. Spare its reactor: no reactor left means scrap only.", "kill"],
-				["60 SECONDS", "Nobody controls the reactor now, so it blows in 60 s. The light shows a way in.", "shut"],
+				["60 SECONDS", "Nobody controls the reactor now, so it blows in 60 s. The light shows a way in.", "hot"],
 				["SHUT IT DOWN", "Hold {use} at the reactor for 5 s. Then the wreck is safe and there is no hurry.", "down"],
 				["WHAT IS MISSING", "One line names the next part: hold {fix} at it. Material comes from its hold, then from your ships and base within 100 m.", "mend"],
 				["YOURS", "Press {man} in the cockpit and stay 20 s. Its builders can do the same, so bring a friend.", "fly"],

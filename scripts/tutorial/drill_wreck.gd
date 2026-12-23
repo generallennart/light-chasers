@@ -7,7 +7,6 @@ extends "res://scripts/tutorial/drill_take.gd"
 ## and a fresh wreck stands there with its clock at 60 s.
 
 const FAR := 75.0          # m, ship to ship
-const GEAR := {"ferrite": 200.0, "volatiles": 60.0}   # in its hold: enough to rebuild with
 
 var _blown := 0
 var _shut := false
@@ -62,6 +61,8 @@ func tick(_delta: float) -> void:
 	var t := them()
 	if t != null and t.alive:
 		t.fires = {}
+		if tut.step().get("id", "") == "kill" and _locked_on("them") and my_ship().target_module < 0:
+			_aim_at_part("them", "helm")   # as in Flight School: the part the step names
 		for i in t.types.size():
 			# The lesson is the wreck, not the aim: its reactor takes no harm
 			# while the ship lives (in a match you have to spare it yourself).
@@ -101,6 +102,18 @@ func _break_cockpit(t: Node) -> void:
 	t._check_destroyed(arena)
 
 
+## The burning wreck with its name and clock whole, the globe left out.
+func _hot_box() -> Dictionary:
+	var b := screen_box(them().global_position, 2.0, 2.0)
+	b.box = [b.box[0] - 122, b.box[1] - 100, b.box[0] + 238, b.box[1] + 140]
+	return b
+
+
+## A sheet picture with p ringed.
+func _ringed(p: Variant) -> Dictionary:
+	return screen_box(p, 400.0, 225.0, 22.0)
+
+
 func _wrecked() -> bool:
 	return Hulk.is_wreck(them())
 
@@ -136,7 +149,11 @@ func _their_hatch() -> Variant:
 func _solve_shoot() -> void:
 	await _lock_solve("them")
 	_aim_at_part("them", "helm")
+	if tut.sheet_shots != "":
+		await wait(4.0)   # the still is taken before the first shot
 	await _hold_fire_until(_wrecked, 90.0)
+	if tut.sheet_shots != "":
+		await tut._sheet_shot(tut.act, tut.step_i, {"id": "hot", "sheet": 0.0, "sheet_out": func(): return [_hot_box()]})
 
 
 func _solve_shut() -> void:
@@ -164,9 +181,28 @@ func _solve_mend() -> void:
 		if i < 0:
 			i = _worst()
 		await walk_to(them(), i, 25.0)
+		await _lean_on(i)
 		key(Keybinds.key("fix"), true)
 		await until(func(): return _need_part() != i and not (_need_part() < 0 and not Hulk.needs(them()).is_empty()) or not _aboard(), 60.0)
 		key(Keybinds.key("fix"), false)
+
+
+## A cockpit shot away has no floor: it is mended from its doorway, so open
+## the door and stand right in it.
+func _lean_on(i: int) -> void:
+	var t := them()
+	if not _aboard() or Interior.in_reach(t, my_local(), i):
+		return
+	var d: Vector3 = Interior.tile_center(Vector3i(t.cells[i])) - (my_local() as Vector3)
+	ctl()._walk_yaw = atan2(-d.x, -d.z)
+	await hold(KEY_W, 0.6)
+	var near: Array = Interior.nearest_door(t, my_local(), 1.6)
+	if not near.is_empty() and t.doors.get(near[0], Interior.DOOR_OPEN) == Interior.DOOR_CLOSED:
+		await tap(Keybinds.key("use"))
+		await wait(0.4)
+	key(KEY_W, true)
+	await until(func(): return not _aboard() or Interior.in_reach(t, my_local(), i), 3.0)
+	key(KEY_W, false)
 
 
 func _worst() -> int:
@@ -195,12 +231,12 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "TAKE A WRECK",
 			"text": "Break a ship's cockpit and it is dead. If its reactor still lives, the wreck can be rebuilt, by anyone. So: hit the cockpit, spare the reactor."},
-		{"id": "kill", "sheet": 0.0, "sheet_keep": ["marker"], "sheet_pre": func(): await until(func(): return them().hp[Hulk.brain(them())] < them().max_hp[Hulk.brain(them())] * 0.45, 60.0), "sheet_out": func(): return [_shot_box(them().global_position, 0.0)],
-			"text": "{RMB} locks on to that pirate. Aim at its **cockpit** and hold {LMB}.",
+		{"id": "kill", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _locked_on("them"), 40.0); await wait(1.0), "sheet_out": func(): return [_ringed(part_world(them(), Hulk.brain(them())))],
+			"text": "{RMB} locks on to that pirate. Its **cockpit** is in its nose, facing you: hold {LMB}.",
 			"check": func(): return _wrecked() or _shut,
 			"skip": func(): _break_cockpit(them()),
 			"marker": func(): return part_world(them(), Hulk.brain(them())), "label": "COCKPIT",
-			"hint": "Its guns are broken, take your time. In a fight you pick the part with your crosshair too.",
+			"hint": "To pick a part yourself: Alt frees the mouse, click the part in the target window. All guns aim there.",
 			"solve": _solve_shoot, "limit": 60.0},
 		{"id": "shut", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _suit_pos() != null and (_suit_pos() as Vector3).distance_to(_their_hatch()) < 14.0, 60.0), "sheet_out": func(): return [_shot_box(them().global_position, 0.0)],
 			"text": "Its reactor blows in 60 s. Get over there and hold {USE} at the **reactor** for 5 s.",
@@ -210,15 +246,15 @@ func steps() -> Array:
 			"marker": func(): return _lead(part_world(them(), _reactor())), "label": "REACTOR",
 			"hint": "Out by your hatch, straight across, in by the hole you shot: the light shows it. Too late? The next one starts at 60 s again.",
 			"solve": _solve_shut, "limit": 150.0},
-		{"id": "mend", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _need_part() >= 0 and them().hp[_need_part()] > them().max_hp[_need_part()] * 0.2, 90.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
-			"text": "Safe. The line below says what it still needs: hold {FIX} at that **part**.",
+		{"id": "mend", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _need_part() >= 0 and them().hp[_need_part()] > them().max_hp[_need_part()] * 0.2, 90.0), "sheet_out": func(): return [_shot_box(_me_world(), -20.0).merged({"above": [505, 612, 775, 646]})],
+			"text": "Safe. The line below names what it needs. Go right up to that **part** and hold {FIX}.",
 			"check": func(): return _ready_seen or _taken,
 			"skip": func():
 				for i in them().types.size():
 					if Defs.family(them().types[i]) in ["helm", "thruster"]:
 						them().set_module_hp.rpc(i, them().max_hp[i]),
 			"marker": func(): return _lead(part_world(them(), _need_part())), "label": "REBUILD",
-			"hint": "Half speed until it is yours. Two people halve the time.",
+			"hint": "A cockpit shot away has no floor: open its door and mend it from there. Watch your suit air.",
 			"solve": _solve_mend, "limit": 120.0},
 		{"id": "take", "text": "Stand in its **cockpit**, press {MAN} and stay 20 s.",
 			"check": func(): return _taken,

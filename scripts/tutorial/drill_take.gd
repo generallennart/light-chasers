@@ -15,6 +15,7 @@ const GAP := 40.0          # m from hatch to hatch
 const WAKE_AT := 10.0      # s into the take the owner wakes
 const OWNER_SPEED := 2.2   # m/s
 const FLY_OFF := 100.0
+const GEAR := {"ferrite": 200.0, "volatiles": 60.0}   # in its hold: it comes with the ship
 
 var _stopped := false      # an owner out of the medbay stopped the take
 var _order: PackedStringArray = []
@@ -68,6 +69,9 @@ func setup_host() -> void:
 	for i in t.types.size():
 		if Defs.MODULES[t.types[i]].has("weapon"):
 			t.set_module_hp.rpc(i, 0.0)
+	for m in GEAR:
+		if Economy.current:
+			Economy.current.store().put(t, m, GEAR[m])
 	# Every door on the way is shut, the last one before the cockpit LOCKED.
 	var way := _door_way(t)
 	for k in t.doors.keys():
@@ -278,11 +282,12 @@ func _lock_work() -> float:
 	return float(them().door_work.get(k, [0, false])[0]) if k != null else 0.0
 
 
-## A sheet picture round p, `down` pixels lower.
-func _shot_box(p: Variant, down: float) -> Dictionary:
-	var b := screen_box(p, 480.0, 270.0)
-	var y: float = clampf(b.box[1] + down, 0.0, 450.0)
-	b.box = [b.box[0], int(y), b.box[2], int(y) + 270]
+## A sheet picture round p, `down` pixels lower, w wide.
+func _shot_box(p: Variant, down: float, w := 480.0) -> Dictionary:
+	var h := roundf(w * 9.0 / 16.0)
+	var b := screen_box(p, w, h)
+	var y: float = clampf(b.box[1] + down, 0.0, 720.0 - h)
+	b.box = [b.box[0], int(y), b.box[2], int(y + h)]
 	return b
 
 
@@ -320,7 +325,7 @@ func _solve_aboard() -> void:
 			await tap(Keybinds.key("man"))
 			await until(walking, 5.0)
 		if not _outside():
-			await walk_to(my_ship(), _hatch_part(), 25.0)
+			await _to_own_hatch()
 			await tap(Keybinds.key("use"))
 			await until(_outside, 5.0)
 		# The way in may turn with a drifting wreck: look at where it is now.
@@ -334,6 +339,32 @@ func _solve_aboard() -> void:
 		key(KEY_W, false)
 		await tap(Keybinds.key("use"))
 		await until(_aboard, Eva.FORCE_TIME + 6.0)
+
+
+## Onto your own hatch from anywhere aboard (you wake in the medbay), opening
+## the shut doors on the way.
+func _to_own_hatch() -> void:
+	var s := my_ship()
+	var to := Vector3i(s.cells[_hatch_part()])
+	for tries in 6:
+		if my_local() == null:
+			return
+		var path := tile_path(s, Interior.tile_of(my_local()), to)
+		var stop := to
+		var shut = null
+		for n in range(1, path.size()):
+			var k: Vector4i = Doorways.key(path[n - 1], path[n])
+			if s.doors.get(k, Interior.DOOR_OPEN) == Interior.DOOR_CLOSED:
+				shut = [k, path[n] - path[n - 1]]
+				stop = path[n - 1]
+				break
+		await _walk_tile(stop, s)
+		if shut == null:
+			return
+		ctl()._walk_yaw = atan2(-float(shut[1].x), -float(shut[1].z))
+		await hold(KEY_W, 0.4)
+		await tap(Keybinds.key("use"))
+		await until(func(): return s.doors.get(shut[0], Interior.DOOR_OPEN) != Interior.DOOR_CLOSED, 2.0)
 
 
 ## Hold {FIX} at each shut door on the way to tile `to`.
@@ -360,8 +391,7 @@ func _break_way(to: Vector3i) -> void:
 		key(Keybinds.key("fix"), false)
 
 
-func _walk_tile(to: Vector3i) -> void:
-	var t := them()
+func _walk_tile(to: Vector3i, t: Node = them()) -> void:
 	var path := tile_path(t, Interior.tile_of(my_local()), to)
 	var k := [0]   # (a lambda keeps its own copy of a plain number)
 	key(KEY_W, true)
@@ -419,6 +449,10 @@ func _solve_drones() -> void:
 			if Interior.line_of_sight(them(), Interior.tile_center(n), Interior.tile_center(st)):
 				await _walk_tile(n)
 				break
+		if tut.sheet_shots != "" and _aboard():   # the picture: a drone at its station, in the sights
+			var to: Vector3 = Interior.tile_center(st) - (my_local() as Vector3)
+			ctl()._walk_yaw = atan2(-to.x, -to.z)
+			await beat()
 		await _shoot_at(func(): return _seat_world(seat), func(): return not seat in _drones_left(), 12.0)
 
 
@@ -485,13 +519,13 @@ func steps() -> Array:
 				await tap(Keybinds.key("use"))
 				await until(_outside, 5.0),
 			"limit": 50.0},
-		{"id": "force", "sheet": 0.0, "sheet_keep": ["keys", "marker"], "sheet_pre": func(): await until(func(): return _forcing() > 0.35, 60.0), "sheet_out": func(): return [_shot_box(_their_hatch(), 0.0)],
+		{"id": "force", "sheet": 0.0, "sheet_keep": ["keys", "marker"], "sheet_pre": func(): await until(func(): return _forcing() > 0.35, 60.0), "sheet_out": func(): return [_shot_box(_their_hatch(), -72.0, 540.0)],
 			"text": "Fly to **their hatch** and press {USE}. Forcing it takes 10 s, and you can't shoot meanwhile.",
 			"check": _aboard, "skip": _skip_aboard,
 			"marker": func(): return _lead(null), "label": "HATCH",
 			"hint": "A hole in the hull lets you in at once. Their crew is told the moment you start on a hatch.",
 			"solve": _solve_aboard, "limit": 60.0},
-		{"id": "doors", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _lock_work() > 35.0, 60.0), "sheet_out": func(): return [_shot_box(_me_world(), 60.0)],
+		{"id": "doors", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _lock_work() > 35.0, 60.0), "sheet_out": func(): return [_shot_box(_me_world(), 10.0)],
 			"text": "The air pours out behind you: go on. Hold {FIX} at a door to break it, 3 s. The **LOCKED** one takes 10 s.",
 			"enter": _owner_waits,
 			"check": _through, "skip": func(): them().locked_doors = {},
@@ -500,7 +534,7 @@ func steps() -> Array:
 				await _solve_aboard()
 				await _break_way(Interior.seat_tile(them(), "helm")),
 			"limit": 90.0},
-		{"id": "drones", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return not arena._drone_hp.is_empty(), 30.0), "sheet_out": func(): return [_shot_box(_me_world(), -40.0)],
+		{"id": "drones", "sheet": 0.0, "sheet_keep": ["keys"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_world(), -40.0)],
 			"text": "**Drones** at the stations shoot at you. Click to shoot them, 2 hits each.",
 			"check": func(): return _drones_left().is_empty(),
 			"skip": func():
@@ -509,7 +543,7 @@ func steps() -> Array:
 			"marker": func(): return _lead(_seat_world(_drones_left()[0]) if not _drones_left().is_empty() else null),   # (the game names it DRONE itself)
 			"hint": "Shots stop at walls and shut doors: break the door first. If they get you, you wake in your own medbay; come across again.",
 			"solve": _solve_drones, "limit": 60.0},
-		{"id": "sit", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _taking_frac() > 0.3, 40.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+		{"id": "sit", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _taking_frac() > 0.3, 40.0), "sheet_out": [{"box": [345, 195, 935, 527]}],
 			"text": "Nobody left. Stand in their **cockpit** and press {MAN}: 20 s and it is yours.",
 			"enter": _owner_waits,
 			"check": func(): return _stopped or _taken or (_medbay_broken() and _taking()),
