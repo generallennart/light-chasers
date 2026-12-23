@@ -295,6 +295,7 @@ func _draw_seated() -> void:
 	_breath = Hazards.breath(ship, seat, controller.my())
 	_burns = room_burns(ship, seat) and not Skill.race(controller.my()).has("fireproof")
 	_air_plate(get_viewport_rect().size, true)
+	_asked_row(get_viewport_rect().size)
 	if _breath.back:
 		_room_air = _breath.air
 	var chips := _chips(ship)
@@ -603,6 +604,44 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		act = [Keybinds.fmt("{man}").to_upper() if seated else "W", "you are dying: go now"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
+
+
+## A friend wants my station (SeatSwap): once and small, over the weapon bar.
+## What saves you goes before it, and it covers nothing that is there.
+var asked_drawn := []   # guard: [words, rect] of the row last frame, [] = none
+
+func _asked_row(vs: Vector2) -> void:
+	var was: Rect2 = asked_drawn[1] if not asked_drawn.is_empty() else Rect2()
+	asked_drawn = []
+	var a: Dictionary = controller.my().get("asked", {})
+	if a.is_empty() or not air_drawn.is_empty() or controller._incoming.text != "" or Clarity.dialog_open() or arena.person_stun(multiplayer.get_unique_id()) > 0.0:
+		return
+	var who := SeatSwap.who(a.by)
+	var words := "%s wants your station" % (who if who.length() <= 16 else who.left(15) + "…")
+	var cap := Keybinds.label("man")
+	var act := "give it to them"
+	var w1 := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var kw := _font.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 16.0
+	var w := 12.0 + w1 + 16.0 + kw + 8.0 + _font.get_string_size(act, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 12.0
+	var vb: Control = controller._volley_bar
+	var bar := vb.get_global_rect() if vb != null and vb.visible and vb.shows else Rect2(vs.x / 2.0, vs.y - 110.0, 0.0, 0.0)
+	var r := Rect2(clampf(bar.get_center().x - w / 2.0, 8.0, vs.x - w - 8.0), bar.position.y - 58.0, w, 34.0)
+	var there := Clarity.all_blocks().filter(func(b): return b != was)
+	for k in 12:
+		var hit := there.filter(func(b): return b.intersects(r))
+		if hit.is_empty():
+			break
+		r.position.y = minf(r.position.y - 4.0, (hit[0] as Rect2).position.y - r.size.y - 4.0)
+	Clarity.add_block(r)
+	draw_rect(r, Color(0.02, 0.03, 0.06, 0.9))
+	draw_rect(r, Color(1, 1, 1, 0.75), false, 1.5)
+	_text(r.position + Vector2(12.0, 23.0), words, 16, Color.WHITE)
+	var kr := Rect2(r.position + Vector2(12.0 + w1 + 16.0, 5.0), Vector2(kw, 24.0))
+	draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
+	draw_rect(kr, Clarity.ACT, false, 1.5)
+	draw_string(_font, kr.position + Vector2(8.0, 17.5), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Clarity.ACT)
+	_text(Vector2(kr.end.x + 8.0, r.position.y + 23.0), act, 16, Clarity.ACT)
+	asked_drawn = ["%s: %s %s" % [words, cap, act], r]
 
 
 ## A fire anywhere in the room of tile t: it is at you in seconds.

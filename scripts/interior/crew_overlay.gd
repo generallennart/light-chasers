@@ -603,6 +603,9 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# your health tag (vision, no-air still: three things on one figure).
 	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("COMMAND") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
 		pick = -1
+	# At a friend's station F asks for it: no arrow says F for another one.
+	elif pick >= 0 and word.contains(Keybinds.label("man")) and not SeatSwap.near(arena, multiplayer.get_unique_id(), s, here).is_empty():
+		pick = -1
 	if pick >= 0:
 		job_said = word
 		_arrow_to(s, cam, pick, word, pulse, null, false, pick_spot)

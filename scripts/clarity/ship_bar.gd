@@ -367,6 +367,10 @@ func _collect() -> void:
 			groups[key]["away"] = str(s.bot_out[seat].get("job", ""))
 		groups[key].you = me.get("ship", 0) == s.ship_id and me.get("seat", "") == seat
 		groups[key]["seat"] = seat
+		for p in arena.crew:
+			var o: Dictionary = arena.crew[p]
+			if p != me_id and o.get("ship", 0) == s.ship_id and o.get("seat", "") == seat and SeatSwap.gone(o):
+				groups[key]["idle"] = "is designing" if o.get("designing", false) else "is away"
 	# Who waits to respawn here: on the MEDBAY row, or on the COCKPIT row of
 	# a ship designed without a medbay (vision, 23 Dec).
 	if not foreign and not Respawn.is_base(s):
@@ -1619,10 +1623,14 @@ func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 
 
 ## Read when drawn, never cached: it clears the moment the builder closes.
-func designing(e: Dictionary) -> bool:
-	if e.bot or e.foe:
-		return false
-	return controller.designing if e.you else bool(arena.crew.get(e.peer, {}).get("designing", false))
+## DESIGNING, AWAY (60 s without a key or the mouse, SeatSwap) or "".
+func gone_word(e: Dictionary) -> String:
+	if e.bot or e.foe or e.get("dead", false):
+		return ""
+	var c: Dictionary = arena.crew.get(e.peer, {})
+	if controller.designing if e.you else bool(c.get("designing", false)):
+		return "DESIGNING"
+	return "AWAY" if c.get("away", false) and not e.you else ""
 
 
 func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
@@ -1697,12 +1705,14 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = word if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
-	if designing(e):
-		# In the builder over the match: aboard, but not at the controls.
-		low = "%s · designing" % where
+	var off := gone_word(e)
+	if off != "":
+		# Aboard, but not at the controls: F at their station takes it.
+		low = "%s · %s" % [where, off]
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
-			low = "designing"
+			low = off
 		lc = Color.WHITE
+	chip_low[e.peer] = low
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 	if e.get("stuck", false):
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
@@ -1710,6 +1720,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 
 ## What this person is good at: the best alone, left of `end`; returns where
 ## the words must stop. On Tab all three, from `end` on (SkillSigns).
+var chip_low := {}       # guard: peer -> the second line
 var names_drawn := {}    # guard: peer -> the name as cut
 var skills_drawn := {}   # guard: peer -> [[what, level], ...]
 
@@ -1775,14 +1786,15 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.get("stuck", false):
 		_cross(Vector2(end - 4.0, r.position.y + 8.5), 3.0)
 		end -= 13.0
-	var low := word if word != "" else where
+	var off := gone_word(e)
+	var low := off if off != "" else (word if word != "" else where)
 	var ww := f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	var name := "YOU" if e.you else str(e.name)
 	if _name_w(name, 11) <= end - SkillSigns.NUMBER_W - 3.0 - ww - 11.0 - r.position.x:
 		end = _draw_skills(e, end, r.position.y + 8.5, true)
 	else:
 		skills_drawn.erase(e.peer)
-	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, WARN if word != "" else Color(0.75, 0.86, 1.0))
+	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, Color.WHITE if off != "" else WARN if word != "" else Color(0.75, 0.86, 1.0))
 	names_drawn[e.peer] = _fit(name, 11, end - ww - 6.0 - r.position.x - 5.0)
 	_txt(Vector2(r.position.x + 5.0, r.position.y + 12.5), names_drawn[e.peer], 11, PALE if e.you else Color.WHITE)
 	if not e.get("dead", false):
@@ -1908,7 +1920,10 @@ func _sys_lines(g: Dictionary) -> Array:
 		elif g.by == "bot":
 			out.append(["A bot is at this station", Color(1, 1, 1, 0.8)])
 		elif g.by != "":
-			out.append(["%s is at this station" % g.by, Color(1, 1, 1, 0.8)])
+			if g.has("idle"):
+				out.append([Keybinds.fmt("%s %s: walk to it, {man} takes it") % [g.by, g.idle], WARN])
+			else:
+				out.append(["%s is at this station" % g.by, Color(1, 1, 1, 0.8)])
 		else:
 			out.append([Keybinds.fmt("NO ONE here: walk to it, {man} to man it"), WARN])
 	if g.has("line"):

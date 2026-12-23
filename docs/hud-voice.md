@@ -294,7 +294,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `YOUR BASE IS UNDER ATTACK` is red too, without a count: you decide. Dead: the match's own death line and its wait.
 - Match news (Core, TEAM OUT, prints, refusals) stand beside it in yellow, one after the other.
 - TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
-- `designing` in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
+- `GUN 1 · DESIGNING` (or `DESIGNING` alone) in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
 
 ## Deep survey and the Core in hiding (clarity, 23 Dec)
 - Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
@@ -343,5 +343,5 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 
 ## A friend's station (crew, vision 24 Dec)
 - At a station a friend holds: `F ask Cleo for GUN 1`, then `ASKED Cleo for GUN 1`. Away or designing: `F take GUN 1, Cleo is away`. F is a key cap.
-- The friend reads, never over the weapon bar or a danger plate: `Dan wants your station: F gives it to them`. Chip: `AWAY` / `DESIGNING`.
+- The friend reads, never over the weapon bar or a danger plate: `Dan wants your station  [F] give it to them`. Fire, no air, INCOMING and a stun go before it. Chip: `GUN 1 · AWAY` / `GUN 1 · DESIGNING`, the word alone when both do not fit. Pointing at the station: `Cleo is away: walk to it, F takes it`.
 - A stun during a take: `PAUSED: STUNNED. It goes on by itself, nothing is lost`.
