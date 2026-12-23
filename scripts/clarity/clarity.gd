@@ -118,6 +118,9 @@ static func notice_now() -> Rect2:
 ## lines) this frame: notices step below them (QA r14).
 static var tab_info_rect := Rect2()
 static var tab_info_frame := -10
+## The Core lines under the globe (top right on foot): notices step below them.
+static var core_line_rect := Rect2()
+static var core_line_frame := -10
 static var top_plate_frame := -10
 static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
 static var travel_row_frame := -10

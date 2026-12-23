@@ -193,6 +193,9 @@ func _draw() -> void:
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
 	_icon(Vector2(hx + 7, 52), "volatiles", 13)
 	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
+	var door := _outpost_to_enter(me)
+	if door != null:
+		_button(Rect2(W - 292, 40, 280, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	_draw_categories(Rect2(12, 80, 160, 380))
 	_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
@@ -200,6 +203,18 @@ func _draw() -> void:
 	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478, 400, 150), me)
 	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+
+
+## Your Outpost, when you are docked at it and not inside it yet.
+func _outpost_to_enter(me: Dictionary) -> Node:
+	var arena: Node = econ().arena
+	if arena.match_rules == null:
+		return null
+	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	for id in arena.ships:
+		if arena.match_rules.can_walk_in(here, arena.ships[id]):
+			return arena.ships[id]
+	return null
 
 
 func _draw_categories(r: Rect2) -> void:
