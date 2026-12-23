@@ -134,6 +134,7 @@ func _look() -> void:
 	var known := _known
 	_known = {}
 	_task = WorkerThreadPool.add_task(func():
+		GalaxyLib.work.lock()
 		# (a Fix has looked at its own result already)
 		var got: Dictionary = known.look if not known.is_empty() and var_to_str(known.recipe) == var_to_str(r) else SystemEdit.look(r, index)
 		var mk: Array = Gen.region_mask(got.s, MASK)
@@ -144,6 +145,7 @@ func _look() -> void:
 		im.fix_alpha_edges()
 		im.resize(MASK * 2 / 3, MASK * 2 / 3, Image.INTERPOLATE_LANCZOS)   # round edges, not steps
 		im.resize(MASK * 4, MASK * 4, Image.INTERPOLATE_CUBIC)
+		GalaxyLib.work.unlock()
 		_seen.call_deferred(r, got, im), false, "system picture")
 
 
@@ -813,7 +815,7 @@ func fix(k: int) -> void:
 	var m: Dictionary = marks[k]
 	var now := s
 	var was := marks
-	_task = WorkerThreadPool.add_task(func(): _fixed.call_deferred(SystemEdit.fix(r, index, now, was, m)), false, "system fix")
+	_task = WorkerThreadPool.add_task(func(): _fixed.call_deferred(GalaxyLib.in_turn(SystemEdit.fix.bind(r, index, now, was, m))), false, "system fix")
 
 
 func _fixed(got: Dictionary) -> void:

@@ -285,7 +285,7 @@ func _changed() -> void:
 	_again = false
 	var r := recipe.duplicate(true)
 	var keys: Array = range(r.systems.size()).map(func(i): return _key(i))
-	_task = WorkerThreadPool.add_task(func(): _paint.call_deferred(r, keys, _make(r)), false, "galaxy pictures")
+	_task = WorkerThreadPool.add_task(func(): _paint.call_deferred(r, keys, GalaxyLib.in_turn(_make.bind(r))), false, "galaxy pictures")
 
 
 ## In the worker: the real galaxy, and what its picture needs.

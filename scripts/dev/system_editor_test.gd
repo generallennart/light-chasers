@@ -107,8 +107,10 @@ func run(menu: Control, dir: String) -> void:
 		await _key(KEY_ESCAPE)
 		await _frames(3)
 		_p.open(GalaxyLib.fresh(9, 4, 2))
-	if not part in ["hands", "tray", "fly"]:
+	if not part in ["hands", "tray", "fly", "load"]:
 		await _guards(free, part)
+	if part in ["", "load"]:
+		await _under_load()
 	if part in ["", "fly"]:
 		await _flight(free)
 	printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -433,3 +435,21 @@ func _flight(free: int) -> void:
 	await _frames(3)
 	await _pics()
 	_ok("the pictures come back too", _p.ready_pics())
+
+
+## The main thread makes galaxies while a worker does: they once shared
+## caches, and the game crashed.
+func _under_load() -> void:
+	for k in 6:
+		_p.open(GalaxyLib.fresh(100 + k, 5, 4))   # pictures start in the worker
+		for q in 3:
+			var g: Dictionary = GalaxyGen.generate(0, {"recipe": GalaxyLib.fresh(200 + k * 3 + q, 3, 2)}, 2)
+			for s in g.systems:
+				SystemCheck.marks(s)
+			await _frames(1)
+	await _pics()
+	var theirs: Array = []
+	var job := WorkerThreadPool.add_task(func(): theirs.append(CloudShape._own(CloudShape._cache)); theirs.append(GalaxyGen._own(GalaxyGen._home_template)))
+	WorkerThreadPool.wait_for_task_completion(job)
+	_ok("a worker never shares the main thread's caches", not is_same(theirs[0], CloudShape._own(CloudShape._cache)) and not is_same(theirs[1], GalaxyGen._own(GalaxyGen._home_template)))
+	_ok("both threads at work, nothing broke", _p.ready_pics())
