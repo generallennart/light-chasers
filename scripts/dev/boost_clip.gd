@@ -281,7 +281,7 @@ func _wave1_clip() -> void:
 
 
 ## Sound check: a Vanguard loses one part after the other to real shots from
-## above, the bridge last, which ends it. Heard from its far end, then from 90 m off.
+## above, the bridge last, which ends it. Heard from its far end, then from outside, 45 m away.
 func _breaks_clip() -> void:
 	var mark := func(what: String) -> void:
 		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
@@ -291,7 +291,7 @@ func _breaks_clip() -> void:
 		_hooker = _spawn(0, "Lancer", Vector3(0, 400, 90), 0.0)
 		await _frames(5)
 		arena.set_meta("snd_mine", _ship.ship_id if part == "aboard" else _hooker.ship_id)
-		var words := "you are aboard" if part == "aboard" else "you watch from 90 m"
+		var words := "you are aboard" if part == "aboard" else "you watch from outside, 45 m away"
 		mark.call("%s: volley" % part)
 		var own: Node = _ship if part == "aboard" else _hooker
 		for i in own.types.size():
