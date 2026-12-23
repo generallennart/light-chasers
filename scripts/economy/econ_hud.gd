@@ -597,7 +597,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		if j[3]:
 			continue
 		elif j[6]:
-			label = "Printing %s  %d%%  about %ds of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
+			label = "Printing %s  %d%%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
 			label = "Queued %s: waiting for materials" % j[1]
 		# The weight of the other lines about your own side (the Core chip):
@@ -757,7 +757,7 @@ func _refresh_panel() -> void:
 		var b := Button.new()
 		var cost: Dictionary = q.cost
 		var state := "ready" if q.full else ("%d ghost parts" % q.ghosts if q.ok else "not enough")
-		b.text = "%s  ·  %d  ·  %ds  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
+		b.text = "%s  ·  %d  ·  %d s  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.tooltip_text = DesignLib.get_design(n).get("note", "")
 		if not q.ok:
