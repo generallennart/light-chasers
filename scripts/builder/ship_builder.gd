@@ -3094,6 +3094,14 @@ func _pname(t: String) -> String:
 
 func _theme() -> Theme:
 	var th := Theme.new()
+	# A hover text is a solid plate, so no other words shine through it.
+	var tip := StyleBoxFlat.new()
+	tip.bg_color = Color(0.03, 0.045, 0.075, 1.0)
+	tip.border_color = Color(0.45, 0.65, 1.0, 0.6)
+	tip.set_border_width_all(1)
+	tip.set_content_margin_all(7)
+	th.set_stylebox("panel", "TooltipPanel", tip)
+	th.set_font_size("font_size", "TooltipLabel", 13)
 	th.default_font_size = 15
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = PANEL_BG
@@ -3443,7 +3451,6 @@ func _build_ui() -> void:
 	_side.offset_bottom = -104
 	_side.offset_top = -104 - 160
 	_side.mouse_filter = Control.MOUSE_FILTER_STOP
-	_side.tooltip_text = "Side view: every deck from the side, front to the left. Click a deck to edit it; wheel or E / Q steps up and down."
 	_side.draw.connect(_draw_side)
 	_side.gui_input.connect(_side_input)
 	_ui.add_child(_side)
