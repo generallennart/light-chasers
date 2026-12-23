@@ -549,6 +549,8 @@ func before_simulate(s: Node, delta: float) -> void:
 			for seat in s.seats():
 				s.inputs[seat] = {}
 			return
+	if s.has_meta("let_go"):
+		s.remove_meta("let_go")
 	if not arena.seat_taken(s.ship_id, "helm") and _bot_flies(s):
 		_bot_navigate(s, delta)
 
@@ -1235,13 +1237,20 @@ func _announce_all(title: String, text: String) -> void:
 
 func _bot_navigate(s: Node, _delta: float) -> void:
 	var st: Dictionary = _bot_state.get(s.ship_id, {"goal": "guard", "at": -99.0})
-	if clock - st.at > 2.0:
+	if clock - st.at > 2.0 or (st.goal == "fetch" and carried_core(s.ship_id) >= 0):   # got it: leave at once
 		st = _bot_decide(s)
 		st.at = clock
 		_bot_state[s.ship_id] = st
 	var target = arena.ships.get(s.target_id)
 	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6
-	if fighting and st.goal != "carry":
+	# On the way with a Core or to one a beam or line of its own would only
+	# anchor it: a raider towed the whole Outpost behind it at 2 m/s.
+	if st.goal == "carry" or (st.goal == "fetch" and _fetches(s, st)):
+		s.set_meta("let_go", true)
+		if not arena._has_human(s.ship_id):
+			s.tractor_on = ""
+			ShipSystems.hook_release(s, arena, "let go")
+	if fighting and st.goal != "carry" and not (st.goal == "fetch" and _fetches(s, st)):
 		# Raiders keep shooting at the vault while they are close.
 		if st.goal == "raid" and target.ship_id == st.get("base", -1):
 			var vi: int = vault_index(target)
@@ -1280,6 +1289,25 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			var vi: int = vault_index(b)
 			if vi >= 0 and b.hp[vi] > 0.0:
 				s.target_module = vi
+
+
+## One ship breaks off a fight for a loose Core close by: its team's nearest
+## (QA R19: the raiders fired on at the Outpost and the Core lay there). The
+## others keep the enemy busy.
+const FETCH_NEAR := 3000.0
+
+func _fetches(s: Node, st: Dictionary) -> bool:
+	var d: float = s.global_position.distance_to(st.dest)
+	if d > FETCH_NEAR or galaxy.ship_system(s) != int(st.sys):
+		return false
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != s and o.alive and o.team == s.team and not is_base(o) and not spares.has(id) and arena.same_system(o, s) \
+				and st_prev(o) == "fetch" and not arena.seat_taken(id, "helm"):
+			var od: float = o.global_position.distance_to(st.dest)
+			if od < d or (od == d and id < s.ship_id):
+				return false
+	return true
 
 
 func _bot_decide(s: Node) -> Dictionary:
@@ -2545,6 +2573,73 @@ func run_core_hide_test() -> void:
 	print("core hide: taken out of the own vault, enemy data unchanged, empty vault gives nothing, back home after a trip")
 	print("CORE HIDE TEST PASSED")
 	get_tree().quit(0)
+
+
+# --- Test: --core-fetch-test: a bot takes the Core out of a broken vault ------------
+# The Outpost still stands and shoots. QA R19: the raider broke the vault, then
+# hovered 108 m off and fired on while the Core lay loose.
+
+const FETCH_LIMIT := 60.0      # s from 300 m off to the Core aboard
+const FETCH_AWAY := 400.0      # m: then it leaves with it (a frigate makes 10 m/s) ...
+const FETCH_AWAY_IN := 75.0    # ... within this many s
+
+func run_core_fetch_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var b := home_base(0)
+	var sid: int = galaxy.ship_system(b)
+	var core_at := vault_world(b)
+	b.hp[vault_index(b)] = 0.0
+	for id in arena.ships.keys():   # only the Outpost and the raider
+		var o = arena.ships[id]
+		if not is_base(o):
+			arena.ships.erase(id)
+			o.queue_free()
+	var out_dir: Vector3 = core_at - b.global_position
+	out_dir.y = 0.0
+	out_dir = out_dir.normalized() if out_dir.length() > 1.0 else Vector3.RIGHT
+	var bad := []
+	var whole := "--fetch-home" in OS.get_cmdline_user_args()   # dev: one trip to its end, the enemy vault
+	print("core fetch: vault %.0f m from the Outpost's middle, radius %.0f" % [core_at.distance_to(b.global_position), b.radius])
+	for turn in ([0.0, 90.0, 180.0, 270.0] if "--all-sides" in OS.get_cmdline_user_args() else [0.0, 180.0]):
+		await get_tree().physics_frame
+		cores[0].state = "home"
+		_drop_core(0, core_at, "test")
+		cores[0].sys = sid
+		var at: Vector3 = b.global_position + out_dir.rotated(Vector3.UP, deg_to_rad(turn)) * 300.0
+		var id: int = arena.spawn_ship_at(1, "Vanguard", with_jump_drive(DesignLib.get_design("Vanguard")), at, 0.0, sid)
+		var s = arena.ships[id]
+		s.look_at(b.global_position, Vector3.UP)
+		var t0 := clock
+		var got := -1.0
+		var away := -1.0
+		var next := 10.0
+		while (away < 0.0 and clock - t0 < (FETCH_LIMIT if got < 0.0 else got + FETCH_AWAY_IN)) or (whole and clock - t0 < 1500.0):
+			await get_tree().physics_frame
+			for i in s.hp.size():
+				s.hp[i] = s.max_hp[i]   # it is about where the bot flies, not who wins
+			if got < 0.0 and cores[0].state == "carried":
+				got = clock - t0
+			elif got >= 0.0 and away < 0.0 and (galaxy.ship_system(s) != sid or s.global_position.distance_to(b.global_position) > FETCH_AWAY):
+				away = clock - t0
+			if clock - t0 > next:
+				next += 10.0
+				print("  %3.0f s: %s, %.0f m from the Core, %.0f m from the Outpost, %.0f m/s, core %s" % [clock - t0, st_prev(s), s.global_position.distance_to(core_at), s.global_position.distance_to(b.global_position), s.velocity.length(), cores[0].state])
+			if whole and cores[0].state == "captured":
+				print("core fetch: delivered at home after %.0f s" % (clock - t0))
+				get_tree().quit(0)
+				return
+		print("core fetch from %d degrees: %s, %s" % [int(turn), "Core aboard after %.0f s" % got if got >= 0.0 else "NOT taken", "gone with it after %.0f s" % away if away >= 0.0 else "did not leave"])
+		if away < 0.0:
+			bad.append(int(turn))
+		arena.ships.erase(id)
+		s.queue_free()
+	if bad.is_empty():
+		print("CORE FETCH TEST PASSED")
+	else:
+		print("CORE FETCH TEST FAILED: from %s degrees" % [bad])
+	get_tree().quit(0 if bad.is_empty() else 1)
 
 
 # --- Test: --bots-way-test: bots cross a system whose dust stops a cruise ----------

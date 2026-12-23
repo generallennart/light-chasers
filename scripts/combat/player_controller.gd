@@ -133,6 +133,9 @@ func _ready() -> void:
 	_camera.fov = 75
 	add_child(_camera)
 	_camera.make_current()
+	var ear := Ear.new()
+	ear.controller = self
+	add_child(ear)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_hud = Label.new()
@@ -1060,7 +1063,7 @@ func _process(delta: float) -> void:
 				break
 	if seat_snd != _seat_sound and _camera:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
-			Sfx.play("man_station", _camera.global_position)
+			Sfx.play("man_station", Ear.at(self))   # at your own ear
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
 		_seat_sound = seat_snd

@@ -58,6 +58,7 @@ func _init(g: Node = null) -> void:
 
 func _enter_tree() -> void:
 	_inst = self
+	process_priority = 95   # after Ear has moved: the beds ride with it
 
 
 func _exit_tree() -> void:
@@ -70,9 +71,7 @@ func _ph() -> Node:
 
 
 func _listener() -> Variant:
-	var vp := get_viewport()
-	var cam := vp.get_camera_3d() if vp else null
-	return cam.global_position if cam else null
+	return Ear.at(self)
 
 
 ## 0 beyond reach, 1 at `inner` and closer; eased so the last stretch rises fast.
