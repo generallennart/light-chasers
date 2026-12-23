@@ -2146,16 +2146,23 @@ func run_core_hide_test() -> void:
 			return fail.call("%s reads rules.cores directly" % f)
 	var t := 1
 	var c: Dictionary = cores[t]
-	var spot := Vector3(GalaxyGen.inner_orbit(galaxy.system(0)) * 1.5, 0, 0)
-	var own_id: int = arena.spawn_ship_at(t, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(0, spot), 0.0, 0)
-	var thief_id: int = arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(0, spot + Vector3(0, 0, 9000)), 0.0, 0)
+	# A system with no Outpost: near one, the thief's Dart delivers the Core.
+	var far := -1
+	for sy in galaxy.data.systems:
+		if sy.homes.is_empty() and not galaxy.no_entry(sy.id) and not sy.has("tangle"):
+			far = sy.id
+	if far < 0:
+		return fail.call("setup: no system without an Outpost")
+	var spot := Vector3(GalaxyGen.inner_orbit(galaxy.system(far)) * 1.5, 0, 0)
+	var own_id: int = arena.spawn_ship_at(t, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(far, spot), 0.0, far)
+	var thief_id: int = arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), galaxy.to_world(far, spot + Vector3(0, 0, 9000)), 0.0, far)
 	await get_tree().physics_frame
 	var own = arena.ships[own_id]
 	var thief = arena.ships[thief_id]
 	# Loose: everyone sees it (that is how it gets fought over).
 	c.state = "carried"
 	c.carrier = own_id
-	c.sys = 0
+	c.sys = far
 	_drop_core(t, own.global_position + Vector3(0, 0, 3000), "test")
 	await get_tree().create_timer(1.5).timeout
 	if cores_for(0)[t].state != "dropped" or not reveal_pos.has(t):
