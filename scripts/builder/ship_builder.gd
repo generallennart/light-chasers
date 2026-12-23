@@ -238,9 +238,9 @@ const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": 
 const SEAT_DIGIT := {"helm": "P", "gun1": "1", "gun2": "2", "gun3": "3", "gun4": "4", "control": "C"}
 const ARC_COLOR := Color(0.34, 0.71, 0.91, 0.14)
 const OK_COLOR := Color(0.34, 0.71, 0.91)      # placement fits (sky blue)
-const BAD_COLOR := Color(0.9, 0.42, 0.0)       # blocked (vermillion)
+const BAD_COLOR := Marks.STOP_COLOR       # blocked (vermillion)
 const ACCENT := Color("56b4e9")
-const WARN := Color("f0e442")
+const WARN := Marks.ADVICE_COLOR
 const ERR := Color("ff9a6a")
 const PANEL_BG := Color(0.035, 0.05, 0.085, 0.9)
 
@@ -6306,13 +6306,13 @@ func _selftest_marks(fails: Array) -> void:
 		for k in rng.randi_range(1, 9):
 			ids.append(rng.randi_range(0, 5))
 			homes.append(Vector2(rng.randi_range(0, 5), rng.randi_range(0, 5)) * 22.0 + Vector2(200, 200))
-		var at := lay_marks(homes, ids, 9.0, 0.0, [] as Array[Rect2], 0.0)
+		var at := Marks.lay_marks(homes, ids, 9.0, 0.0, [] as Array[Rect2], 0.0)
 		for a in at.size():
 			for b in range(a + 1, at.size()):
 				if (ids[a] != ids[b] or at[a] != at[b]) and absf(at[a].x - at[b].x) < 18.0 and absf(at[a].y - at[b].y) < 18.0:
 					fails.append("marks %d and %d pile up: %s" % [a, b, homes])
 					return
-	if lay_marks([Vector2(50, 50)] as Array[Vector2], [0], 9.0, 0.0, [] as Array[Rect2], 0.0)[0] != Vector2(50, 50):
+	if Marks.lay_marks([Vector2(50, 50)] as Array[Vector2], [0], 9.0, 0.0, [] as Array[Rect2], 0.0)[0] != Vector2(50, 50):
 		fails.append("a lone mark left its cell")
 
 
@@ -6941,26 +6941,13 @@ func _analysis() -> Dictionary:
 
 ## Badge shapes, so the kind of problem never rests on colour alone (G is
 ## deutan/protan): STOP = octagon, ADVICE = triangle.
-func _shape_points(stop: bool, c: Vector2, r: float) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	if stop:
-		for i in 8:
-			var a := TAU * (i + 0.5) / 8.0
-			pts.append(c + Vector2(cos(a), sin(a)) * r)
-	else:
-		for i in 3:
-			var a := -PI * 0.5 + TAU * i / 3.0
-			pts.append(c + Vector2(cos(a), sin(a)) * r * 1.15 + Vector2(0, r * 0.18))
-	return pts
-
-
 func _shape_texture(stop: bool) -> Texture2D:
 	var key := "stop" if stop else "advice"
 	if _shape_tex.has(key):
 		return _shape_tex[key]
 	var n := 32
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var poly := _shape_points(stop, Vector2(n, n) * 0.5, n * 0.46)
+	var poly := Marks.shape_points(stop, Vector2(n, n) * 0.5, n * 0.46)
 	var col := BAD_COLOR if stop else WARN
 	for y in n:
 		for x in n:
@@ -6975,18 +6962,6 @@ func _shape_texture(stop: bool) -> Texture2D:
 			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
 	_shape_tex[key] = ImageTexture.create_from_image(img)
 	return _shape_tex[key]
-
-
-func _badge(c: Vector2, stop: bool, num: int, r: float) -> void:
-	var pts := _shape_points(stop, c, r)
-	_ed.draw_colored_polygon(pts, BAD_COLOR if stop else WARN)
-	pts.append(pts[0])
-	_ed.draw_polyline(pts, Color(0, 0, 0, 0.9), 2.0)
-	var font := ThemeDB.fallback_font
-	var fs := int(clampf(r * 1.15, 10, 18))
-	var t := str(num)
-	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_ed.draw_string(font, c + Vector2(-w * 0.5, fs * 0.36 + (r * 0.12 if not stop else 0.0)), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE if stop else Color(0.02, 0.03, 0.05))
 
 
 ## Every problem on the deck you edit: the cells darkened and hatched (must
@@ -7068,10 +7043,7 @@ func _symbol_rects() -> Array[Rect2]:
 
 func _draw_issues() -> void:
 	_badge_hits.clear()
-	var font := ThemeDB.fallback_font
 	var cs := _ed_cs
-	var tags := []                    # drawn after every badge (below)
-	var blocks: Array[Rect2] = []     # badges and tags already on the grid
 	var homes: Array[Vector2] = []    # where each badge belongs
 	var marks := []
 	var mid_x := _cell_rect(Vector3i(0, layer, 0)).get_center().x
@@ -7145,182 +7117,17 @@ func _draw_issues() -> void:
 			homes.append(bc)
 			marks.append({"stop": stop, "i": i, "br": br, "tag": it.tag if cs >= 12.0 and not labelled else "", "col": col.lightened(0.25)})
 			labelled = true
-	# Marks never pile up: those that would touch line up side by side above
-	# their cells, one per problem, each with its own line to its spot (vision 2026-12-23).
-	var ids := marks.map(func(m): return m.i)
 	var ship: Array[Rect2] = []
-	for q: Vector3i in _owner:
-		if q.y == layer:
-			ship.append(_cell_rect(q))
-	var at := lay_marks(homes, ids, clampf(cs * 0.32, 8.0, 13.0), _hover_y() + 2.0, ship, cs * 4.0)
-	var drawn_at := {}   # one badge for a problem's spots in the same row
-	for k in marks.size():   # every line under every badge
-		if at[k].distance_to(homes[k]) > 1.0:
-			_ed.draw_line(at[k], homes[k], Color(0, 0, 0, 0.9), 4.0)
-			_ed.draw_line(at[k], homes[k], marks[k].col, 1.5)
-			_ed.draw_circle(homes[k], 4.0, Color(0, 0, 0, 0.9))
-			_ed.draw_circle(homes[k], 2.5, marks[k].col)
-	for k in marks.size():
-		var m: Dictionary = marks[k]
-		var bc: Vector2 = at[k]
-		if drawn_at.has([m.i, bc]):
-			continue
-		drawn_at[[m.i, bc]] = true
-		var box := Rect2(bc - Vector2(m.br, m.br), Vector2(m.br, m.br) * 2.0)
-		_badge(bc, m.stop, m.i + 1, m.br)
-		_badge_hits.append([box.grow(3.0), m.i])
-		blocks.append(box)
-		if m.tag != "":
-			tags.append({"bc": bc, "br": m.br, "side": -1.0 if bc.x < mid_x - 1.0 else 1.0, "tag": m.tag, "col": m.col})
-	# Tags last, so no badge covers one and none prints over another.
-	# One tag per kind (mirror twins share it: the badge numbers say how many).
-	# The tag a lesson step is about is placed first, so it gets the best spot.
-	# Each tag tries its badge's side (from the midline) then the other side,
-	# on the badge's line, then a line below or above; a spot is taken only if
-	# it is clear and nearer its own badge than any other (vision 2026-12-19).
-	# Tags keep off the key legend, the FRONT label and room/door symbols.
-	var fs := 12
-	var drawn := {}
-	var badges: Array[Vector2] = []
-	for r: Rect2 in blocks:
-		badges.append(r.get_center())
-	blocks.append(Rect2(0, _ed.size.y - 66.0, _ed.size.x, 66.0))
-	blocks.append(_front_rect())
-	blocks.append_array(_symbol_rects())
 	var hull: Array[Rect2] = []
 	for q: Vector3i in _owner:
 		if q.y == layer:
+			ship.append(_cell_rect(q))
 			hull.append(_cell_rect(q).grow(-1.0))
-	var step_text := ""
-	if _guide != null and _guide.active():
-		step_text = str(_guide._text.text)
-	var order := tags.duplicate()
-	order.sort_custom(func(x, y): return step_text.contains(x.tag) and not step_text.contains(y.tag))
-	for tg in order:
-		if drawn.has(tg.tag):
-			continue
-		var tw := font.get_string_size(tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var own_side: float = -1.0 if tg.bc.x < mid_x - 1.0 else 1.0
-		if absf(tg.bc.x - mid_x) < _ed_cs:
-			# On the midline: away from the nearest other badge.
-			var best := INF
-			for c: Vector2 in badges:
-				var d := c.distance_to(tg.bc)
-				if d > 1.0 and d < best:
-					best = d
-					own_side = 1.0 if c.x < tg.bc.x else -1.0
-		var spot = null
-		var moved := false
-		var ln := fs + 4.0
-		# Strict first: the tag is nearer its own badge than any other.
-		# Then, in a crowded spot: with a leader, kept 16 px clear of every
-		# other badge, and the leader passing no other badge.
-		for lvl in 4:
-			var strict := lvl % 2 == 0
-			var off_ship := lvl < 2   # 0 strict off the hull, 1 leader off the hull, then on it
-			for dy in [0.0, -ln, ln, -2.0 * ln, 2.0 * ln, -3.0 * ln, 3.0 * ln]:
-				for sx in [own_side, -own_side]:
-					for slide in [0.0, 12.0, 24.0, 40.0, 60.0, 80.0, 100.0]:
-						var x0: float = tg.bc.x + tg.br + 8.0 + slide if sx > 0.0 else tg.bc.x - tg.br - 8.0 - tw - slide
-						var tr := Rect2(Vector2(x0, tg.bc.y + fs * 0.38 + dy - fs), Vector2(tw, fs + 3))
-						if blocks.any(func(o): return o.intersects(tr)):
-							continue
-						if off_ship and hull.any(func(o): return o.intersects(tr)):
-							continue
-						var near_own := _rect_dist(tr, tg.bc)
-						var others := badges.filter(func(c): return c.distance_to(tg.bc) > 1.0)
-						if strict:
-							if others.any(func(c): return _rect_dist(tr, c) < near_own):
-								continue
-						else:
-							if others.any(func(c): return _rect_dist(tr, c) < 16.0):
-								continue
-							var near := Vector2(clampf(tg.bc.x, tr.position.x, tr.end.x), clampf(tg.bc.y, tr.position.y, tr.end.y))
-							if others.any(func(c): return Geometry2D.get_closest_point_to_segment(c, tg.bc, near).distance_to(c) < tg.br + 2.0):
-								continue
-						spot = tr
-						moved = dy != 0.0 or slide > 0.0 or not strict
-						break
-					if spot != null:
-						break
-				if spot != null:
-					break
-			if spot != null:
-				break
-		if spot == null:
-			continue
-		blocks.append(spot)
-		drawn[tg.tag] = true
-		var tp: Vector2 = spot.position + Vector2(0, fs)
-		if moved:
-			# Off its badge's line: a short leader says whose it is.
-			var sr: Rect2 = spot
-			var near := Vector2(clampf(tg.bc.x, sr.position.x, sr.end.x), clampf(tg.bc.y, sr.position.y, sr.end.y))
-			var from: Vector2 = tg.bc + (near - tg.bc).normalized() * (tg.br + 1.0)
-			_ed.draw_line(from, near, Color(0, 0, 0, 0.9), 3.5)
-			_ed.draw_line(from, near, tg.col, 1.5)
-		_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
-		_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
-
-
-## Where to draw badges that belong at homes: alone at home; touching ones in
-## a row above the highest of them, on free grid when some is within `reach`
-## (below the lowest when a card is in the way). One badge per problem (ids)
-## in a row, left to right as their spots are. Rows that meet become one row.
-static func lay_marks(homes: Array[Vector2], ids: Array, br: float, top: float, ship: Array[Rect2], reach: float) -> Array[Vector2]:
-	var gap := br * 2.0 + 8.0
-	var groups := []
-	for k in homes.size():
-		groups.append([k])
-	var out: Array[Vector2] = homes.duplicate()
-	var again := true
-	while again:
-		again = false
-		for g in groups:
-			if g.size() == 1:
-				out[g[0]] = homes[g[0]]
-				continue
-			var lo := INF
-			var hi := -INF
-			var mid := 0.0
-			var xs := {}   # problem -> x of its spots, summed, and how many
-			for k in g:
-				lo = minf(lo, homes[k].y)
-				hi = maxf(hi, homes[k].y)
-				mid += homes[k].x / g.size()
-				xs[ids[k]] = xs.get(ids[k], Vector2.ZERO) + Vector2(homes[k].x, 1.0)
-			var order := xs.keys()
-			order.sort_custom(func(a, b):
-				var xa: float = xs[a].x / xs[a].y
-				var xb: float = xs[b].x / xs[b].y
-				return xa < xb - 0.5 or (absf(xa - xb) <= 0.5 and a < b))
-			var wide := (order.size() - 1) * gap + br * 2.0
-			var y := lo - br - 12.0
-			for up in range(0, int(reach), 4):
-				var row := Rect2(mid - wide * 0.5, y - up - br, wide, br * 2.0).grow(3.0)
-				if row.position.y < top:
-					break
-				if not ship.any(func(o): return o.intersects(row)):
-					y -= up
-					break
-			if y - br < top:
-				y = hi + br + 12.0
-			for k in g:
-				out[k] = Vector2(mid + (order.find(ids[k]) - (order.size() - 1) * 0.5) * gap, y)
-		for a in groups.size():
-			for b in range(a + 1, groups.size()):
-				if groups[a].any(func(p): return groups[b].any(func(q): return absf(out[p].x - out[q].x) < gap - 1.0 and absf(out[p].y - out[q].y) < gap - 1.0)):
-					groups[a].append_array(groups[b])
-					groups.remove_at(b)
-					again = true
-					break
-			if again:
-				break
-	return out
-
-
-static func _rect_dist(r: Rect2, p: Vector2) -> float:
-	return p.distance_to(Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y)))
+	# Tags keep off the key legend, the FRONT label and room/door symbols.
+	var keep_off: Array[Rect2] = [Rect2(0, _ed.size.y - 66.0, _ed.size.x, 66.0), _front_rect()]
+	keep_off.append_array(_symbol_rects())
+	var step := str(_guide._text.text) if _guide != null and _guide.active() else ""
+	_badge_hits = Marks.draw(_ed, homes, marks, _hover_y() + 2.0, ship, cs * 4.0, hull, keep_off, mid_x, _ed_cs, step)
 
 
 ## First steps: a small card over the grid that says what to do first,
