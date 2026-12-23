@@ -238,7 +238,8 @@ void fragment() {
 		dif *= side;
 		vec3 rock = tint * tone * (0.1 + 0.75 * dif) * limb + (loose > 0.5 ? vec3(0.073) : dust_col) * (0.55 + 0.3 * tone) + tint * rim * 0.3 + fill * tone * limb * side * 1.35;
 		// Near rocks stand out from the rubble behind them, far ones are part of it.
-		if (loose > 0.5) rock *= mix(1.75, 0.9, smoothstep(3500.0, 9000.0, hit_t)) * mix(1.0, 0.45, dif);   // marks and amber words keep 3:1 on the lightest of them
+		if (loose > 0.5) rock *= mix(2.0, 0.9, smoothstep(3500.0, 9000.0, hit_t)) * mix(1.0, 0.28, smoothstep(0.0, 0.7, dif));   // marks and amber words keep 3:1 on the lightest of them
+		if (loose > 0.5) rock /= 1.0 + dot(rock, vec3(0.2126, 0.7152, 0.0722)) / 1.0;   // the palest one still carries an amber word
 		// Fade in past `start` (dust takes it in, no pop at the seam).
 		float fin = smoothstep(start, start + 700.0, hit_t);
 		col = dsum + trans * rock;

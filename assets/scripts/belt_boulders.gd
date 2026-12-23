@@ -45,7 +45,7 @@ func _ready() -> void:
 			mat = mat.duplicate()
 			mat.emission_enabled = true
 			mat.emission = Color(0.055, 0.055, 0.056)
-			mat.albedo_color = mat.albedo_color.darkened(0.12)
+			mat.albedo_color = mat.albedo_color.darkened(0.34)
 			break
 	for v in VARIANTS:
 		var mesh: Mesh = WorldArt._rock_meshes[v][0]

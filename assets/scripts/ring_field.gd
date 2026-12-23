@@ -61,10 +61,10 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 		m.set_shader_parameter("edge_k", BeltField.EDGE_K)
 		var bodies := PackedVector4Array()
 		if not sys.is_empty():
-			bodies.append(Vector4(0, 0, 0, float(GalaxyGen.star_of(sys).r) * 1.7))
+			bodies.append(Vector4(0, 0, 0, float(GalaxyGen.star_of(sys).r) * 2.6))
 			for p in sys.get("planets", []):
 				if bodies.size() < 6 and float(p[1]) > 1500.0:
-					bodies.append(Vector4(p[0].x, p[0].y, p[0].z, float(p[1]) * 1.25))
+					bodies.append(Vector4(p[0].x, p[0].y, p[0].z, float(p[1]) * 1.6))
 		m.set_shader_parameter("body_n", bodies.size())
 		while bodies.size() < 6:
 			bodies.append(Vector4.ZERO)
