@@ -1008,13 +1008,14 @@ const FIRESTARTER := {
 	"layers": {
 		0: [
 			". FpbpFp. ",
-			"# h H h # ",
+			"# h h h # ",
 			"TrR + h Tl",
 			"+ + + h + ",
 			"# Sf+ h ~ ",
 			"# + + h # ",
 			"# + + h # ",
 			"# Bt+ h # ",
+			"# h H h # ",
 			"# QaQah # ",
 			"= QaQaJ = ",
 			". T . T . ",
