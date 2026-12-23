@@ -69,14 +69,14 @@ func _pair(a: String, b: String, gap := 60.0) -> Array:
 
 ## A crew member of ship s stands at local and holds R: the whole way a key
 ## press takes (arena.work), not the rule alone. -1 = nothing damaged in reach.
-func _hold_r(s: Node, local: Vector3, secs: float) -> void:
+func _hold_r(s: Node, local: Vector3, secs: float, enemy := -1) -> void:   # enemy: a boarder at this part
 	var id: int = arena.multiplayer.get_unique_id()
 	var was_crew = arena.crew.get(id)
 	var was_at = arena.avatar_pos.get(id)
-	arena.crew[id] = {"walk": s.ship_id, "team": s.team, "seat": "", "hp": Defs.CREW_HP}
+	arena.crew[id] = {"walk": s.ship_id, "team": s.team if enemy < 0 else s.team + 1, "ship": 0, "seat": "", "hp": Defs.CREW_HP}
 	arena.avatar_pos[id] = [s.ship_id, local, 0.0]
 	for k in ceili(secs * 60.0):
-		arena.work(s.ship_id, Interior.work_target(s, local, true), 1.0 / 60.0)
+		arena.work(s.ship_id, Interior.work_target(s, local, true) if enemy < 0 else enemy, 1.0 / 60.0)
 	arena.crew.erase(id)
 	arena.avatar_pos.erase(id)
 	if was_crew != null:
@@ -297,6 +297,23 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
+	# Beside a shut door R still defuses: the door can wait, the charge cannot.
+	var tried := false
+	for q: int in ch.slice(1):
+		var by: Vector3 = Interior.open_spot(a, Interior.nearest_walkable(a, a.cells[q]), Interior.tile_center(a.cells[q]))
+		var dr: Array = Interior.nearest_door(a, by, 1.6)
+		if dr.is_empty() or not Interior.in_reach(a, by, q):
+			continue
+		var were: Dictionary = a.doors.duplicate()
+		a.doors[dr[0]] = Interior.DOOR_CLOSED
+		var full: float = a.hp[q]
+		await _hold_r(a, by, 2.2, q)
+		_check(a.hp[q] <= 0.0, "a boarder at a charge beside a shut door defuses it, not the door")
+		a.hp[q] = full
+		a.doors = were
+		tried = true
+		break
+	_check(tried, "a charge with a door beside it was tried")
 	a.inputs.clear()
 	# The Halberd: never charged at the start; the trigger winds up for 3 s and
 	# the ship it points at can read that; the cut goes where it points then.
