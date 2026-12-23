@@ -3873,12 +3873,13 @@ func _refresh_info_now() -> void:
 	var guns := []
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
-			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s].map(func(g): return _pname(g).to_lower()))])
+			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], _count_parts(st.guns[s])])
 	if st.ghosts > 0:
 		var pl := []
 		for t in st.planned:
-			pl.append(_pname(t).to_lower() + (" x%d" % st.planned[t] if st.planned[t] > 1 else ""))
-		guns.append("[color=#9fb4d0]Planned (ghosts, not built)[/color]: " + ", ".join(pl))
+			for k in st.planned[t]:
+				pl.append(t)
+		guns.append("[color=#9fb4d0]Planned (ghosts, not built)[/color]: " + _count_parts(pl))
 	if st.guns.is_empty():
 		guns.push_front("No weapons")
 	_stats.text = "%.0f m long, %.0f m wide, %s, %s\nValue [b]%d[/b]   %s, %s%s\n%s" % [
@@ -3901,6 +3902,23 @@ func _refresh_info_now() -> void:
 		_must.queue_redraw()
 	_fill_checks()
 	_refresh_decks()
+
+
+## Part types in words, repeats counted (vision 2026-12-23): "4 cheap lasers",
+## "2 laser S, cannon M". A size letter stays a capital and takes no plural.
+func _count_parts(types: Array) -> String:
+	var n := {}
+	for t in types:
+		n[t] = int(n.get(t, 0)) + 1
+	var out := []
+	for t in n:
+		var w := _pname(t)
+		var sized := w.length() > 2 and w[-2] == " "
+		w = w.left(-1).to_lower() + w[-1] if sized else w.to_lower()
+		if n[t] > 1:
+			w = "%d %s%s" % [n[t], w, "" if sized or w.ends_with("s") else "s"]
+		out.append(w)
+	return ", ".join(out)
 
 
 # --- The grid editor (Cosmoteer style, top-down, front up) ---------------------------
@@ -5786,6 +5804,9 @@ func _selftest_respawn(fails: Array) -> void:
 			if it.kind == "no_medbay":
 				return it
 		return {}
+	var words := _count_parts(["laser_lite", "laser_lite", "laser", "laser", "cannon_m"])
+	if words != "2 %ss, 2 laser S, cannon M" % _pname("laser_lite").to_lower():
+		fails.append("repeated guns read '%s'" % words)
 	for dn in DesignLib.names():
 		if not DesignLib.is_preset(dn):
 			continue

@@ -204,7 +204,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 
 ## Builder extra tools, paint, codes, unsaved work (builder-run5, vision 23 Dec)
 - More tools: three named groups, VIEW / PLAN / HELPERS, the rare ones behind `More` (`More  (1 on)` when a hidden one is on). A toggle says its state on itself: `Skin (K): ON`. Every switch writes one status line with its key: `Skin off (K): the grey armour stays, new parts get none. K turns it back on.` / `Ghost on (G): new parts are only planned, crew build them later (R).` / `Auto doors on (O): added 2 doors.`
-- Ghosts are a plan, never a part: no skin round them, no check counts them, the grid shows a dashed box with `GHOST`, the sheet lists `Planned (ghosts, not built): laser s x2`. Placing one: `Planned Laser S and its mirror copy as a ghost: your crew builds it in the field (R).` The only cockpit or reactor a ghost: `ONLY A GHOST`.
+- Ghosts are a plan, never a part: no skin round them, no check counts them, the grid shows a dashed box with `GHOST`, the sheet lists `Planned (ghosts, not built): 2 laser S`. Placing one: `Planned Laser S and its mirror copy as a ghost: your crew builds it in the field (R).` The only cockpit or reactor a ghost: `ONLY A GHOST`.
 - PAINT sits right under the 3D picture, which never scrolls away. A click closes the hull in the picture until the mouse is back on the grid and says `Paint: dark, stripes. Hull and armour change, your team colour stays.`
 - Codes: `Code of Ranger copied: a friend gets it with Paste code.` No character counts, no `LC1:`. A bad paste says which of three it is: `That is not a ship code. ...` / `This ship code is cut short: its end is missing. ...` / `This ship is from a newer version of the game. ...`
 - Unsaved work: New, Load, Paste, Menu and the lessons ask once, only when the ship changed since its last save: `Ranger has changes you did not save.` Save / Discard / Cancel.
@@ -216,3 +216,4 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Stats line on every ship: `Respawn: medbay, 30 s each in a fight` / `Respawn: CLONE COCKPIT, 1 min each in a fight` / `Respawn: none, no medbay`.
 - An old ship opens with one status line: `Clone bays are gone: Hornet has a Medbay S in its place.` / `Clone bays are gone: Hornet has corridor in its place.`
 - Fix: `Added a Medbay S: your crew come back here, and it heals them.` Tiles: `crew wake, heals` (Medbay S), `crew wake, heals 2x` (Medbay).
+- Repeated parts are counted, number first: `PILOT: 4 cheap lasers`, `2 laser S, cannon M` (size letter capital, no plural).
