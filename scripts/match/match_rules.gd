@@ -2690,9 +2690,47 @@ func run_bots_apart_test() -> void:
 			get_tree().quit(1)
 			return
 	gaps.sort()
+	var close: float = gaps.filter(func(g): return g < Defs.DEATH_BLAST_REACH).size() / float(gaps.size())
 	print("bots apart: least hull gap in the group: typically %.0f m, at worst %.0f m" % [gaps[gaps.size() / 2], gaps[0]])
+	if gaps[gaps.size() / 2] < 30.0 or close > 0.1:
+		print("BOTS APART TEST FAILED: within a blast's reach of each other %d%% of the time" % int(close * 100.0))
+		get_tree().quit(1)
+		return
 	print("BOTS APART TEST PASSED")
 	get_tree().quit(0)
+
+
+# --- Test: --bots-rebuild-test: a beaten team arms itself again with what it has ----
+
+func run_bots_rebuild_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var econ = arena.economy
+	var b := home_base(0)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o) and o.team == 0:
+			o.queue_free()
+			arena.ships.erase(id)
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	for k in 3:
+		arena.spawn_ship_at(0, "Prospector", DesignLib.get_design("Prospector"), b.global_position + Vector3(120, 0, k * 40), 0.0, galaxy.ship_system(b))
+	econ.set_meta("team_bot_had", {0: true})
+	econ.time = 37.0 * 60.0
+	econ.set_materials(b, {"ferrite": 1500.0})   # and not one Volatile, as it was
+	var t0 := clock
+	while clock - t0 < 120.0:
+		await get_tree().physics_frame
+		for j in econ.prints:
+			if j.team == 0 and TeamBot._shoots(DesignLib.get_design(j.design).cells.map(func(c): return c[0])):
+				print("bots rebuild: ordered %s after %.0f s" % [j.design, clock - t0])
+				print("BOTS REBUILD TEST PASSED")
+				get_tree().quit(0)
+				return
+	print("bots rebuild: nothing armed ordered in 120 s, it says '%s', store %s" % [econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+	print("BOTS REBUILD TEST FAILED")
+	get_tree().quit(1)
 
 
 func _least_gap(ids: Array) -> float:

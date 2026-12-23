@@ -51,6 +51,29 @@ static func _note(econ: Node, t: int, text: String) -> void:
 	econ.set_meta("team_bot_note", n)
 
 
+## Teams that once had MIN_WARSHIPS armed ships.
+static func _had(econ: Node) -> Dictionary:
+	if not econ.has_meta("team_bot_had"):
+		econ.set_meta("team_bot_had", {})
+	return econ.get_meta("team_bot_had")
+
+
+static func _shoots(types: Array) -> bool:
+	return types.any(func(ty): return Defs.family(ty) in ["laser", "cannon", "rocket"])
+
+
+static func cheapest_armed(econ: Node, t: int) -> String:
+	var best := ""
+	var least := INF
+	for cat in WAR_CATEGORIES:
+		for n in Designs.CATEGORIES.get(cat, []):
+			var v: float = econ.quote(t, n).value
+			if v < least and _shoots(DesignLib.get_design(n).cells.map(func(c): return c[0])):
+				least = v
+				best = n
+	return best
+
+
 static func _think(econ: Node, t: int) -> void:
 	if econ.yard_of(t) == null:
 		_note(econ, t, "no yard")
@@ -66,6 +89,7 @@ static func _think(econ: Node, t: int) -> void:
 		return
 	var farmers := 0
 	var war := 0
+	var armed := 0
 	for id in econ.arena.ships:
 		var s = econ.arena.ships[id]
 		if not s.alive or s.team != t or econ.is_base(s):
@@ -74,7 +98,21 @@ static func _think(econ: Node, t: int) -> void:
 			farmers += 1
 		else:
 			war += 1
+			if not econ.is_parked(id) and _shoots(s.types):
+				armed += 1
 	var minute: float = econ.time / 60.0
+	# Beaten: it had warships and is down to fewer than two that shoot. The
+	# cheapest armed ship comes before every other plan, and the store is
+	# traded for that one (a team sat on 1,500 for 8 minutes, saving for a
+	# big ship, until its Outpost fell; vision 23 Dec).
+	if armed >= MIN_WARSHIPS:
+		_had(econ)[t] = true
+	elif _had(econ).has(t) and farmers > 0:
+		var small := cheapest_armed(econ, t)
+		_note(econ, t, "rebuilding: " + small)
+		if small != "" and not _try(econ, t, small, true):
+			_balance_stock(econ, t, small)
+		return
 	if farmers < FARMERS:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), false)
 		return
