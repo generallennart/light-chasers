@@ -5181,7 +5181,7 @@ func _unsaved_pick() -> void:
 ## UNSAVED WORK (vision 2026-12-23): New, Load, Paste and Menu ask once
 ## before they replace a ship that changed since its last save.
 var _saved_code := ""   # the ship as last saved, loaded or started
-var _unsaved_dlg: ConfirmationDialog
+var _unsaved_dlg: AskBox
 var _unsaved_then := Callable()
 
 
@@ -5202,21 +5202,12 @@ func _ask_unsaved(what: String, then: Callable) -> void:
 		return
 	_unsaved_then = then
 	if _unsaved_dlg == null:
-		_unsaved_dlg = ConfirmationDialog.new()
-		_unsaved_dlg.title = "Not saved yet"
-		_unsaved_dlg.ok_button_text = "Save"
-		_unsaved_dlg.cancel_button_text = "Cancel"
-		_unsaved_dlg.add_button("Discard", false, "discard")
-		_unsaved_dlg.theme = _theme()
-		_unsaved_dlg.dialog_autowrap = true
-		_unsaved_dlg.min_size = Vector2i(520, 0)
-		_unsaved_dlg.confirmed.connect(_unsaved_answer.bind("save"))
-		_unsaved_dlg.canceled.connect(_unsaved_answer.bind("cancel"))
-		_unsaved_dlg.custom_action.connect(func(_a): _unsaved_dlg.hide(); _unsaved_answer("discard"))
-		add_child(_unsaved_dlg)
-	_unsaved_dlg.dialog_text = "%s has changes you did not save.\n\nSave: keep them, then %s.\nDiscard: lose them.\nCancel: keep building." % [
-		design_name if design_name.strip_edges() != "" else "This ship", what.left(1).to_lower() + what.substr(1)]
-	_unsaved_dlg.popup_centered()
+		_unsaved_dlg = AskBox.new()
+		_ui.add_child(_unsaved_dlg)
+		_unsaved_dlg.answered.connect(_unsaved_answer)
+	_unsaved_dlg.ask("Not saved yet", "%s has changes you did not save.\n\nSave: keep them, then %s.\nCancel: keep building.\nDiscard: lose them." % [
+		design_name if design_name.strip_edges() != "" else "This ship", what.left(1).to_lower() + what.substr(1)],
+		[["save", "Save"], ["cancel", "Cancel"], ["discard", "Discard"]], "cancel")
 
 
 func _to_menu() -> void:
@@ -5384,11 +5375,13 @@ func _test(anyway := false) -> void:
 	Net.start_offline()
 
 
-var _fly_dlg: ConfirmationDialog
+var _fly_dlg: AskBox
 
 
 ## What a problem is about, in a name: the part on its first marked cell.
 func _issue_what(it: Dictionary) -> String:
+	if str(it.kind).begins_with("no_"):
+		return ""   # it marks a good place for what is missing, not a part
 	for c in it.get("cells", []):
 		if c is Vector3i and _owner.has(c) and not _auto.has(_owner[c]):
 			var t: String = cells[_owner[c]][0]
@@ -5399,14 +5392,13 @@ func _issue_what(it: Dictionary) -> String:
 
 func _ask_fly(stops: Array) -> void:
 	if _fly_dlg == null:
-		_fly_dlg = ConfirmationDialog.new()
-		_fly_dlg.title = "This ship has problems"
-		_fly_dlg.ok_button_text = "Fly anyway"
-		_fly_dlg.cancel_button_text = "Show me"
-		_fly_dlg.theme = _theme()
-		_fly_dlg.confirmed.connect(func(): _test(true))
-		_fly_dlg.canceled.connect(func(): if not _issues.is_empty(): _goto_issue(0))
-		add_child(_fly_dlg)
+		_fly_dlg = AskBox.new()
+		_ui.add_child(_fly_dlg)
+		_fly_dlg.answered.connect(func(a):
+			if a == "fly":
+				_test(true)
+			elif not _issues.is_empty():
+				_goto_issue(0))
 	# Names only, one line each (vision 2026-12-19 (e)): the long lines are
 	# in CHECKS, Show me goes there.
 	var lines := []
@@ -5414,10 +5406,8 @@ func _ask_fly(stops: Array) -> void:
 		lines.append("%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag))
 	if stops.size() > 6:
 		lines.append("... and %d more" % (stops.size() - 6))
-	_fly_dlg.dialog_text = "\n".join(lines) + "\n\nShow me: go to the first one.   Fly anyway: test it as it is."
-	_fly_dlg.dialog_autowrap = true
-	_fly_dlg.min_size = Vector2i(560, 0)
-	_fly_dlg.popup_centered()
+	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\nFly anyway: test it as it is.",
+		[["show", "Show me"], ["fly", "Fly anyway"]], "show")
 	_sfx("build_invalid")
 
 
@@ -5983,12 +5973,29 @@ func _selftest_run5(fails: Array) -> void:
 		_ask_unsaved("Test", go)
 		if ran[0] != n0 or not _unsaved_dlg.visible:
 			fails.append("unsaved work was not asked about (%s)" % a)
-		_unsaved_dlg.hide()
-		_unsaved_answer(a)
+		_unsaved_dlg.answer(a)
 		if ran[0] != n0 + (0 if a == "cancel" else 1):
 			fails.append("unsaved dialog, %s: went on %d times" % [a, ran[0] - n0])
 	if _is_unsaved() or not DesignLib.has("Selftest Unsaved"):
 		fails.append("Save in the unsaved dialog did not save")
+	# Enter saves, Esc cancels, nothing but a click on it discards.
+	for kc in [[KEY_ESCAPE, "cancel"], [KEY_ENTER, "save"], [KEY_KP_ENTER, "save"]]:
+		var got := [""]
+		var hear := func(a): got[0] = a
+		_unsaved_dlg.ask("Not saved yet", "x", [["save", "Save"], ["cancel", "Cancel"], ["discard", "Discard"]], "cancel")
+		_unsaved_dlg.answered.connect(hear, CONNECT_ONE_SHOT)
+		for key in [KEY_TAB, KEY_RIGHT, KEY_RIGHT, KEY_SPACE, kc[0]]:
+			var ev := InputEventKey.new()
+			ev.keycode = key
+			ev.physical_keycode = key
+			ev.pressed = true
+			get_viewport().push_input(ev)
+			await get_tree().process_frame
+		if got[0] != kc[1]:
+			fails.append("unsaved question: %s answers '%s', want %s" % [OS.get_keycode_string(kc[0]), got[0], kc[1]])
+	var ids: Array = _unsaved_dlg.buttons.keys()
+	if ids != ["save", "cancel", "discard"]:
+		fails.append("unsaved question buttons in the order %s" % [ids])
 	_do_undo()
 	if not _is_unsaved():
 		fails.append("a change after saving does not count as unsaved")
@@ -6914,10 +6921,13 @@ func _place_flight_hint() -> void:
 		_ui.add_child(_flight_hint)
 	var on: bool = not bool(_cfg_get_cached("flown_once")) and not (_guide and _guide.active())
 	_flight_hint.visible = on
+	# Its own strip between the sheet and the bottom bar, on neither.
+	if _right_panel:
+		_right_panel.offset_bottom = -84.0 if on else -62.0
 	if on:
 		var r := _mode_pick.get_global_rect()
 		var w := _flight_hint.get_combined_minimum_size().x
-		_flight_hint.global_position = Vector2(minf(r.position.x, get_viewport().get_visible_rect().size.x - w - 6.0), r.position.y - 24.0)
+		_flight_hint.global_position = Vector2(minf(r.position.x, get_viewport().get_visible_rect().size.x - w - 10.0), get_viewport().get_visible_rect().size.y - 79.0)
 
 
 var _cfg_cache := {}

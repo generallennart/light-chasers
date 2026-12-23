@@ -209,10 +209,10 @@ func _run() -> void:
 	await _wait(1.0)
 	var dlg = b._fly_dlg if is_instance_valid(b) else null
 	if dlg and dlg.visible:
-		_log("!! 'This ship has problems' dialog: " + dlg.dialog_text.replace("\n", " / "))
+		_log("!! 'This ship has problems' dialog: " + dlg.text.replace("\n", " / "))
 		await _wait(3.0)   # reads the dialog
-		var ok: Button = dlg.get_ok_button()
-		await _move(Vector2(dlg.position) + ok.get_global_rect().get_center())
+		var ok: Button = dlg.buttons["fly"]
+		await _move(ok.get_global_rect().get_center())
 		await _wait(0.3)
 		_log("presses Fly anyway")
 		ok.pressed.emit()
@@ -458,9 +458,9 @@ func _run_big() -> void:
 	await _wait(1.0)
 	var dlg = b._fly_dlg if is_instance_valid(b) else null
 	if dlg and dlg.visible:
-		_log("!! problems dialog: " + dlg.dialog_text.replace("\n", " / "))
+		_log("!! problems dialog: " + dlg.text.replace("\n", " / "))
 		await _wait(3.0)
-		var ok: Button = dlg.get_ok_button()
+		var ok: Button = dlg.buttons["fly"]
 		await _move(ok.get_global_rect().get_center())
 		await _wait(0.3)
 		_log("presses Fly anyway")
@@ -522,9 +522,8 @@ func _answer_unsaved(a: String) -> void:
 	if b._unsaved_dlg == null or not b._unsaved_dlg.visible:
 		_log("no question about unsaved work")
 		return
-	_log("asked: '%s'" % b._unsaved_dlg.dialog_text.replace("\n", " / "))
-	b._unsaved_dlg.hide()
-	b._unsaved_answer(a)
+	_log("asked: '%s'" % b._unsaved_dlg.text.replace("\n", " / "))
+	await _click(b._unsaved_dlg.buttons[a].get_global_rect().get_center())
 
 
 func _find_type(root: Node, cls: String) -> Array:
