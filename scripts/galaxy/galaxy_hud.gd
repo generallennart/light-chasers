@@ -207,6 +207,21 @@ func _draw_goals(vs: Vector2) -> void:
 			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col)
 
 
+var _way_used: Array[Rect2] = []   # edge arrows placed this frame
+var _way_frame := -1
+
+static var _steps: Array[Vector2] = []
+
+## Steps [inward, along the edge] an edge arrow may take, shortest first.
+static func _way_steps() -> Array[Vector2]:
+	if _steps.is_empty():
+		for inward in 13:
+			for al in range(-18, 19):
+				_steps.append(Vector2(inward, al) * 24.0)
+		_steps.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() * 100.0 + a.y * 0.01 < b.length() * 100.0 + b.y * 0.01)
+	return _steps
+
+
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
 func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0) -> void:
 	# The world is drawn by the split view's own camera when it is on; the
@@ -274,17 +289,30 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var e := e0
 	var tp := Vector2.ZERO
 	var tr := Rect2()
-	for st in 12:
-		e = e0 + step * 24.0 * st
+	# Straight inward first, then along the edge: with the goal behind and
+	# below, the gun bar and your own ship fill the whole way up (label sweep,
+	# 23 Dec: "BEACON > Nivasmor" lay across the hull in Tangled space).
+	if Engine.get_process_frames() != _way_frame:
+		_way_frame = Engine.get_process_frames()
+		_way_used.clear()
+	var along := Vector2(absf(step.y), absf(step.x))
+	for sp: Vector2 in _way_steps():   # nearest to the edge spot first
+		e = e0 + step * sp.x + along * sp.y
+		if not area.grow(1.0).has_point(e):
+			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core
 		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
 		tp = e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
 		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
 		tr = Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
 		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
-		if not Clarity.under_hud(piece.grow(GOAL_MARGIN)):
+		if not Clarity.under_hud(piece.grow(GOAL_MARGIN)) and not piece.intersects(Clarity.own_ship_rect) \
+				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(piece)) \
+				and not _way_used.any(func(u: Rect2) -> bool: return u.intersects(piece)):
+			_way_used.append(piece)
 			break
-	var tri := PackedVector2Array([e + dir * 14.0, e - dir * 8.0 + side * 10.0, e - dir * 8.0 - side * 10.0])
+	# Long and notched: with three equal sides nobody could tell the tip.
+	var tri := PackedVector2Array([e + dir * 17.0, e - dir * 9.0 + side * 9.0, e - dir * 4.0, e - dir * 9.0 - side * 9.0])
 	draw_colored_polygon(tri, col)
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
