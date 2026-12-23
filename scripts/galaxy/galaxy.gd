@@ -2215,6 +2215,8 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 const SOOT_LINE := "SOOT CLOUD · slows you, hides ships past %d m"
 
 
+## What a dot on a star's or hole's disc may name: the disc itself.
+const DISC_NAMES := ["STAR", "COMPANION STAR", "HEAT BAND", "RADIATION ZONE", "RADIATION BELT", "RADIATION", "BURNING DISC", "BLACK HOLE", "TWO BLACK HOLES", "WHITE HOLE"]
 ## Hazard world labels ("NAME · effect") shown at once, nearest first.
 const HAZARD_LINES_MAX := 3
 ## The feature a system type is named after keeps one of those slots
@@ -2526,6 +2528,7 @@ func _declutter_labels() -> void:
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
 	var discs := _star_discs(cam, split)
+	var huds: Array[Rect2] = Clarity.all_blocks()
 	_flat_layer()
 	for it in items:
 		var r0: Rect2 = it[2]
@@ -2544,6 +2547,13 @@ func _declutter_labels() -> void:
 		# a small window crowds them (vision, 1280x720): they step up or down
 		# with a leader line back to their spot. Plain names just yield.
 		var hazard: bool = " · " in str(it[1].text)
+		# Something in front of a star or hole: a dot on the disc would say
+		# the STAR is the dust cloud (label sweep, 23 Dec). No dot there.
+		if (hazard or it[1].text == "POINT OF NO RETURN") and it[5] != null and not str(it[1].text).get_slice(" · ", 0) in DISC_NAMES:
+			for dr: Rect2 in discs:
+				if dr.size.x > 24.0 and disc_hits(dr, Rect2(it[5] - Vector2(3, 3), Vector2(6, 6))):
+					it[5] = null
+					break
 		var steps: Array = [Vector2.ZERO]
 		if hazard:
 			# Nearest first: sideways, then up/down, then both (a crowded
@@ -2611,7 +2621,10 @@ func _declutter_labels() -> void:
 				clash = true
 			if not clash:
 				var lead = it[5] if it[5] != null else (it[3] if dv != Vector2.ZERO else null)
-				if lead != null and _leader_crosses(r, lead, kept):
+				# Nor through a HUD row: its line was dropped there and left a
+				# dot alone, far from its label (label sweep, 23 Dec). A dot
+				# that lies under the HUD itself keeps its edge tick.
+				if lead != null and (_leader_crosses(r, lead, kept) or (_leader_crosses(r, lead, huds) and not huds.any(func(b: Rect2) -> bool: return b.grow(10.0).has_point(lead)))):
 					if plain_dv == null:
 						plain_dv = dv
 					clash = true

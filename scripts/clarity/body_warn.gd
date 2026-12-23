@@ -806,7 +806,7 @@ func _top_place(box: Rect2, own: Rect2) -> Rect2:
 			y += 4.0
 	for t: float in tries:
 		var r := Rect2(Vector2(box.position.x, t), box.size)
-		if not Clarity.under_hud_but(r.grow(1.0), own) and (t < end or not Clarity.under_marks(r, own)):
+		if not Clarity.under_hud_but(r.grow(1.0), own) and not Clarity.notice_now().intersects(r) and (t < end or not Clarity.under_marks(r, own)):
 			return r
 	return box
 

@@ -385,6 +385,19 @@ static func _in_extra(r: Rect2, skip := Rect2()) -> bool:
 	return false
 
 
+## Every HUD block and window known now (for one pass over many labels).
+static func all_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	out.append_array(hud_blocks)
+	out.append_array(card_windows)
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 1:
+		out.append_array(_extra_prev)
+	return out
+
+
 ## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:

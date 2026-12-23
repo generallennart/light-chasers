@@ -4251,6 +4251,7 @@ func take_label_shots(prefix: String) -> void:
 	var s = arena.ships.get(me.get("ship", 0))
 	if s == null:
 		return
+	_shot_keep_whole(s)
 	for sy in galaxy.data.systems:
 		var R := GalaxyGen.radius_of(sy)
 		var gate: Vector3 = sy.jumps[sy.links[0]]
@@ -4275,6 +4276,15 @@ func take_label_shots(prefix: String) -> void:
 			get_viewport().get_texture().get_image().save_png("%s-%s-%s.png" % [prefix, sy.type, k])
 			print("[labels] %s %s: %s%s" % [sy.type, k, " | ".join(galaxy.label_texts()), "" if galaxy.label_faults().is_empty() else "   FAULTS: " + ", ".join(galaxy.label_faults())])
 	get_tree().quit()
+
+
+## Dev stills: what burns or rots there does not break the ship.
+func _shot_keep_whole(s: Node) -> void:
+	var whole: Array = Array(s.hp).duplicate()
+	while is_instance_valid(s) and s.alive:
+		for i in mini(whole.size(), s.hp.size()):
+			s.hp[i] = whole[i]
+		await get_tree().physics_frame
 
 
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
