@@ -358,14 +358,18 @@ func _look_touch(path: String, d: float) -> void:
 	await _secs(1.5)
 	# Back against the enemy: that is where a bomber blows itself up.
 	# The seat's own (empty) keys are written every step: hold K just before the picture is drawn.
+	var held := [0.1]
 	var arm := func() -> void:
 		s.global_position = _ship.global_position + touching + Vector3(0, 0, 0.6)
 		s.velocity = Vector3.ZERO
-		s.arming = 0.8
+		s.arming = held[0]
 		TouchFx.tend(s, arena)
 	RenderingServer.frame_pre_draw.connect(arm)
 	await _frames(4)
-	await _snap(path + "_3armed")
+	for h: float in [0.1, 0.5, 1.0]:
+		held[0] = h
+		await _frames(4)
+		await _snap("%s_3armed_%03d" % [path, int(h * 100)])
 	RenderingServer.frame_pre_draw.disconnect(arm)
 	s.inputs["helm"] = {"arming": 0.0, "detonate": s._det_seen + 1}
 	for k in 6:

@@ -5,7 +5,7 @@ class_name TouchFx
 
 const BALL_GROW := 0.10      # s until the ball stands at its full reach
 const BALL_LIFE := 1.1
-const LAMPS_FROM := 60.0     # m, an armed charge's lamps are for those close by
+const LAMPS_FROM := 75.0     # m, an armed charge's lamp is for those close by
 
 static var _sphere: SphereMesh
 
@@ -25,32 +25,38 @@ static func tend(s: Node, arena: Node) -> void:
 		_tend_spikes(s, arena, have.ram)
 
 
-## The pilot holds the detonate key: a lamp comes on on every canister, in the
-## owner's colour, swelling with the seconds left. Not blinking.
+## The pilot holds the detonate key: the stripes go dark and one lamp comes on
+## in the middle of every charge, in the owner's colour, swelling until it
+## covers the canisters. Not blinking. The one warning the other side gets.
 static func _tend_charges(s: Node, parts: Array) -> void:
 	var lamps: MultiMeshInstance3D = s.get_meta("charge_lamps") if s.has_meta("charge_lamps") else null
-	if s.arming <= 0.0 or not s.alive:
-		if lamps:
-			lamps.visible = false
+	var on: bool = s.arming > 0.0 and s.alive
+	if lamps == null and not on:
+		return
+	for i: int in parts:   # dark stripes, so that nothing else there shines
+		if s._parts[i].get("glow"):
+			CutBeams._lamps(s, i).set_shader_parameter("fill", -0.1 if on else 1.1)
+	if not on:
+		lamps.visible = false
 		return
 	if lamps == null:
 		lamps = MultiMeshInstance3D.new()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		var ball := SphereMesh.new()
-		ball.radius = 0.065 * Unit.CELL
-		ball.height = 0.13 * Unit.CELL
-		ball.radial_segments = 10
-		ball.rings = 5
+		ball.radius = 0.36 * Unit.CELL
+		ball.height = 0.72 * Unit.CELL
+		ball.radial_segments = 16
+		ball.rings = 8
 		mm.mesh = ball
-		mm.instance_count = parts.size() * 4
+		mm.instance_count = parts.size()
 		lamps.multimesh = mm
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
 		m.distance_fade_min_distance = LAMPS_FROM * 1.3
 		m.distance_fade_max_distance = LAMPS_FROM
-		m.albedo_color = Clarity.glow(s.team).lerp(Color.WHITE, 0.5)
+		m.albedo_color = Clarity.glow(s.team).lerp(Color.WHITE, 0.45)
 		lamps.material_override = m
 		lamps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		s.add_child(lamps)
@@ -59,10 +65,9 @@ static func _tend_charges(s: Node, parts: Array) -> void:
 	lamps.layers = Clarity.LAYER_OUTSIDE if s.get("_cutaway") != null and s._cutaway != -999 else 1
 	var k := 0
 	for i: int in parts:
-		for c: Vector2 in [Vector2(-0.14, -0.14), Vector2(0.14, -0.14), Vector2(-0.14, 0.14), Vector2(0.14, 0.14)]:
-			var by: float = (0.6 + 0.9 * clampf(s.arming, 0.0, 1.0)) if s.hp[i] > 0.0 else 0.0
-			lamps.multimesh.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3.ONE * by), s.cell_pos(i) + Vector3(c.x, 0.34, c.y) * Unit.CELL))
-			k += 1
+		var by: float = lerpf(0.4, 1.0, clampf(s.arming, 0.0, 1.0)) if s.hp[i] > 0.0 else 0.0
+		lamps.multimesh.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3(by, by * 0.6, by)), s.cell_pos(i) + Vector3(0, 0.3, 0) * Unit.CELL))
+		k += 1
 
 
 ## The spike's cutting edges are dark steel until a hit would hurt: then they
