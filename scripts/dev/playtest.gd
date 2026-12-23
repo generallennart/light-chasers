@@ -295,6 +295,8 @@ func _run() -> void:
 			await gunner()
 		"lock_cam":
 			await lock_cam()
+		"kill_cam":
+			await kill_cam()
 		"lock_clip":
 			await lock_clip()
 		"gunner_pov":
@@ -1246,3 +1248,81 @@ func lock_clip() -> void:
 			await get_tree().process_frame
 			t += get_process_delta_time()
 	await wait(1.0)
+
+
+## The camera after a kill (vision 2026-12-23: calm, never a swing). The locked
+## target dies next to you while you still hold D, then nobody touches anything.
+## --kill-far kills it out in the far view, --kill-side shows it your broadside.
+## Prints how fast the camera turns and how far your ship turns by itself.
+func kill_cam() -> void:
+	var args := OS.get_cmdline_user_args()
+	_pin_start()
+	_pin.dist = 600.0 if "--kill-far" in args else 75.0
+	_pin.yaw = PI * 0.6 if "--kill-side" in args else 0.0
+	_pin.at = _rocky_spot()   # bright rocks sweeping past are what flashes
+	await wait(1.0)
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(2.0)
+	key(KEY_D, true)
+	await wait(0.5)
+	var foe = arena.ships[_pin.foe]
+	_pin = {}
+	for i in foe.types.size():
+		if Defs.family(foe.types[i]) == "reactor":
+			foe.hp[i] = 0.0
+	foe._check_destroyed(arena)
+	var cam: Camera3D = ctl()._split._cams[0]
+	var q := cam.global_basis.get_rotation_quaternion()
+	var nose: Vector3 = -ship().global_basis.z
+	var turned := 0.0
+	var t := 0.0
+	var worst := 0.0
+	var worst_t := 0.0
+	var sec := 0.0
+	var line := []
+	while t < 9.0:
+		await get_tree().process_frame
+		var dt := get_process_delta_time()
+		t += dt
+		if t > 2.0:
+			key(KEY_D, false)
+		var q2 := cam.global_basis.get_rotation_quaternion()
+		var w := rad_to_deg(q.angle_to(q2)) / maxf(dt, 0.001)
+		q = q2
+		var n2: Vector3 = -ship().global_basis.z
+		turned += rad_to_deg(nose.angle_to(n2))
+		nose = n2
+		sec = maxf(sec, w)
+		if w > worst:
+			worst = w
+			worst_t = t
+		if int(t * 2.0) != int((t - dt) * 2.0):
+			line.append(roundi(sec))
+			sec = 0.0
+	report("kill_cam", {"worst_deg_s": roundi(worst), "at_s": snappedf(worst_t, 0.1), "deg_s_per_half_s": line, "ship_turned_deg": roundi(turned)})
+
+
+## The place in the rock field with the most rocks within 200 m that still has
+## 45 m of free space round it (and round a target 75 m north of it).
+func _rocky_spot() -> Vector3:
+	var best: Vector3 = ship().global_position
+	var most := -1
+	var rocks: Array = arena.rocks_near(Vector3.ZERO, ship().system)
+	for x in range(-600, 601, 40):
+		for z in range(-600, 601, 40):
+			var p := Vector3(x, 0, z)
+			var n := 0
+			var free := true
+			for rk in rocks:
+				var c: Vector3 = rk[0]
+				var gap := minf(c.distance_to(p), c.distance_to(p + Vector3.FORWARD * 75.0)) - float(rk[1])
+				if gap < 45.0:
+					free = false
+					break
+				if gap < 200.0:
+					n += 1
+			if free and n > most:
+				most = n
+				best = p
+	print("[playtest] rocky spot %s, %d rocks within 200 m" % [best, most])
+	return best
