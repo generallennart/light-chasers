@@ -1473,7 +1473,7 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 	if nj[1] > JUMP_RANGE and system(ship_system(ship)).has("tangle"):
 		var bs := tangle_beacons(ship.global_position, ship_system(ship))
 		if not bs.is_empty():
-			return "Tangled space: follow the gold BEACON (%s) through the throats to a jump gate" % " / ".join(bs.map(func(b): return system(b[1]).name))
+			return "Follow the gold BEACON (%s) through the throats to a jump gate" % " / ".join(bs.map(func(b): return system(b[1]).name))
 	if nj[1] > JUMP_RANGE:
 		return "Fly to a jump point (%s, %.1f km)" % [system(nj[0]).name, nj[1] / 1000.0]
 	return ""
@@ -2216,7 +2216,7 @@ const SOOT_LINE := "SOOT CLOUD · slows you, hides ships past %d m"
 
 
 ## What a dot on a star's or hole's disc may name: the disc itself.
-const DISC_NAMES := ["STAR", "COMPANION STAR", "HEAT BAND", "RADIATION ZONE", "RADIATION BELT", "RADIATION", "BURNING DISC", "BLACK HOLE", "TWO BLACK HOLES", "WHITE HOLE"]
+const DISC_NAMES := ["STAR", "SECOND SUN", "COMPANION STAR", "HEAT BAND", "RADIATION ZONE", "RADIATION BELT", "RADIATION", "BURNING DISC", "BLACK HOLE", "TWO BLACK HOLES", "WHITE HOLE"]
 ## Hazard world labels ("NAME · effect") shown at once, nearest first.
 const HAZARD_LINES_MAX := 3
 ## The feature a system type is named after keeps one of those slots
@@ -2330,7 +2330,14 @@ static func disc_hits(dr: Rect2, r: Rect2) -> bool:
 	return q.length() < 1.0
 
 
+## What stands in the middle of a system, for the way back: a starless void
+## has no star to turn back to (label sweep, 23 Dec).
+func middle_word(sid: int) -> String:
+	return {"star": "star", "gas": "brown dwarf", "hole": "black hole", "white_hole": "white hole"}.get(str(Gen.star_of(system(sid)).kind), "middle")
+
+
 const HOLE_DARK := 2.6   # the dark disc a hole shows, in horizon radii (5.2 M)
+const HOLES := ["hole", "white_hole"]
 
 ## Is a point hidden behind a black hole's dark disc? A label there reads as
 ## the hole's own name (vision 23 Dec: "GAS GIANT" on a black hole).
@@ -2338,7 +2345,7 @@ func _behind_hole(from: Vector3, p: Vector3) -> bool:
 	if phenomena == null or view_system >= data.systems.size():
 		return false
 	for st in phenomena.stars(data.systems[view_system]):
-		if str(st[1].kind) != "hole":
+		if not str(st[1].kind) in HOLES:
 			continue
 		var c: Vector3 = st[0]
 		if from.distance_to(p) > from.distance_to(c) and Geometry3D.get_closest_point_to_segment(c, from, p).distance_to(c) < float(st[1].kill) * HOLE_DARK:
@@ -2353,7 +2360,7 @@ func _solids() -> Array:
 		return out
 	var sy: Dictionary = data.systems[view_system]
 	for st in phenomena.stars(sy):
-		if str(st[1].kind) != "hole":
+		if not str(st[1].kind) in HOLES:
 			out.append([st[0], float(st[1].r)])
 	for pl in sy.planets:
 		out.append([GalaxyGen.planet_pos(pl, phenomena.clock()) + sy.offset, float(pl[1])])
@@ -2371,9 +2378,10 @@ static func hidden_behind(from: Vector3, p: Vector3, solids: Array) -> bool:
 	return false
 
 
-## Names of small things: with the thing hidden the name goes too. A region
+## Names of small things: with the thing hidden the name goes too, like every
+## plain name (a station's name stood on the star before it). A region
 ## (cloud, belt, field) keeps its name and only loses the dot.
-const SMALL_NAMES := ["COMET", "BLACK HOLE", "WHITE HOLE", "POINT OF NO RETURN", "COMPANION STAR", "DERELICTS"]
+const SMALL_NAMES := ["COMET", "SECOND SUN", "BLACK HOLE", "WHITE HOLE", "POINT OF NO RETURN", "COMPANION STAR", "DERELICTS"]
 
 
 func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
@@ -2384,7 +2392,7 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 	for st in phenomena.stars(data.systems[view_system]):
 		var c: Vector3 = st[0]
 		var r: float = float(st[1].r) * 1.08   # disc plus its rim glow
-		if str(st[1].kind) == "hole":
+		if str(st[1].kind) in HOLES:
 			r = float(st[1].kill) * HOLE_DARK
 		var d: float = cp.distance_to(c)
 		if d <= r or cam.is_position_behind(c):
@@ -2485,6 +2493,11 @@ func _declutter_labels() -> void:
 	var k := vs.y / 900.0
 	var items: Array = []
 	var solids := _solids()
+	var twin: Array = []   # the two suns of a star pair (not a companion: that has its own name)
+	if phenomena and view_system < data.systems.size():
+		var mid := Gen.star_of(data.systems[view_system])
+		if str(mid.kind) == "star" and float(mid.binary) > 0.0:
+			twin = phenomena.stars(data.systems[view_system]).slice(0, 2)
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -2517,6 +2530,10 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
+		if twin.size() > 1 and l.has_meta("label_first") and l.text.begins_with("STAR"):
+			# Twin stars: the one name stood between them and pointed at nothing.
+			var near: Array = twin[0] if cam.global_position.distance_to(twin[0][0]) < cam.global_position.distance_to(twin[1][0]) else twin[1]
+			l.global_position = near[0] + Vector3.UP * float(near[1].r) * 1.05
 		var p0 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
 		if p0 == null:
 			continue
@@ -2548,7 +2565,7 @@ func _declutter_labels() -> void:
 		if l.has_meta("label_last"):
 			thing = cam.global_position + (body - cam.global_position).normalized() * 1.0e6
 		var seen := not hidden_behind(cam.global_position, thing, solids) and not (thing != body and _behind_hole(cam.global_position, thing))
-		if not seen and (l.has_meta("label_last") or l.text.get_slice(" · ", 0) in SMALL_NAMES):
+		if not seen and (l.has_meta("label_last") or not " · " in l.text or l.text.get_slice(" · ", 0) in SMALL_NAMES):
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
@@ -2595,6 +2612,11 @@ func _declutter_labels() -> void:
 				if dr.size.x > 24.0 and disc_hits(dr, Rect2(it[5] - Vector2(3, 3), Vector2(6, 6))):
 					it[5] = null
 					break
+		# A far system's name on a star's disc reads as that star's name.
+		if it[1].has_meta("label_last") and discs.any(func(dr: Rect2) -> bool: return dr.size.x > 24.0 and disc_hits(dr, r0)):
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			continue
 		var steps: Array = [Vector2.ZERO]
 		if hazard:
 			# Nearest first: sideways, then up/down, then both (a crowded

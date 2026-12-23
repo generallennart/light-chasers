@@ -222,6 +222,7 @@ var _wind_ship: Node = null
 var wind_rect := Rect2()        # last drawn cue (guard + shots)
 var _region_wind := false   # a Wolf-Rayet's dust shell: its wind pushes you out
 var _edge_name := ""
+var _edge_what := "star"   # what stands in the middle (Galaxy.middle_word)
 var _edge_home := Vector3.ZERO
 var _edge_plane := 0   # past the plane's height: +1 above, -1 below (0 = the rim)
 var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
@@ -303,6 +304,7 @@ func _fog() -> void:
 		if float(e[0]) > g.EDGE_WARN:
 			_edge_name = str(g.system(sid).get("name", "the system")).to_upper()
 			_edge_home = g.to_world(sid, Vector3.ZERO)
+			_edge_what = g.middle_word(sid)
 			if plane:
 				# The way back is straight down (or up) to the plane, not the star.
 				_edge_plane = 1 if (e[1] as Vector3).y > 0.0 else -1
@@ -388,7 +390,7 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 func _draw_home() -> void:
 	if _edge_name == "" or Clarity.map_open or Clarity.walking or SweepWarn.active or shade_rect.has_area():
 		return
-	_way_mark(_edge_home, "PLANE · the way back" if _edge_plane != 0 else "STAR · the way back")
+	_way_mark(_edge_home, "PLANE · the way back" if _edge_plane != 0 else _edge_what.to_upper() + " · the way back")
 
 
 ## The pilot's own ship while CLEAR WAY may show: at the helm, alive, not in
@@ -748,7 +750,7 @@ func _draw_fog() -> void:
 	if _edge_plane != 0:
 		lines.append(plane_line(_edge_plane))
 	elif _edge_name != "":
-		lines.append("LEAVING %s · nothing out here, turn back to its star" % _edge_name)
+		lines.append("LEAVING %s · nothing out here, turn back to its %s" % [_edge_name, _edge_what])
 	elif _plane_near != "":
 		lines.append(_plane_near)
 	if Clarity.walking:

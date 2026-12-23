@@ -244,6 +244,11 @@ static func centre(s: Dictionary) -> Node3D:
 		stl.set_meta("no_leader", true)   # sits on the disc it names
 		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
 		root.add_child(stl)
+	elif st.kind == "gas":
+		# The one thing to see here had no name (label sweep, 23 Dec).
+		var gl := label("BROWN DWARF · crushing deep inside", Vector3(0, float(st.r) * 1.05, 0), Color(0.95, 0.85, 0.7))
+		gl.set_meta("no_leader", true)
+		root.add_child(gl)
 	elif st.kind in ["hole", "white_hole"]:
 		# Vision 23 Dec: a first-timer read the hole as the gas giant beside it.
 		var words := "WHITE HOLE · pushes you outward" if st.kind == "white_hole" else ("TWO BLACK HOLES · pull you in, no way back" if float(st.binary) > 0.0 else "BLACK HOLE · pulls you in, no way back")
@@ -252,7 +257,7 @@ static func centre(s: Dictionary) -> Node3D:
 		hl.set_meta("label_first", true)
 		root.add_child(hl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
-		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * 1.5), 0), Color(1.0, 0.75, 0.45))
+		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * (2.8 if st.kind == "white_hole" else 1.5)), 0), Color(1.0, 0.75, 0.45))
 		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
 		root.add_child(hbl)
 	return root
@@ -1381,8 +1386,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(stream)
 			var txt := "COMPANION STAR · being eaten" if f.get("doomed", false) else "COMPANION STAR · feeding its partner"
 			if wide:
-				txt = "SECOND SUN"
-			n.add_child(label(txt, Vector3(0, f.heat + 120.0, 0), Color(1.0, 0.85, 0.65)))
+				txt = "SECOND SUN · burns close, kills on touch"
+			var cl := label(txt, Vector3(0, float(f.radius) * 1.05 if wide else f.heat + 120.0, 0), Color(1.0, 0.85, 0.65))
+			if wide:   # kills like the first sun, so it keeps its name like it (label sweep, 23 Dec)
+				cl.set_meta("no_leader", true)
+				cl.set_meta("label_first", true)
+			n.add_child(cl)
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))

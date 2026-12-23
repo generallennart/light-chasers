@@ -675,7 +675,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if e.size() > 2 and e[2]:
 			greys.append([shift, "no cruise: leaving the plane, turn back %s" % ("down" if (e[1] as Vector3).y > 0.0 else "up")])
 		else:
-			greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
+			greys.append([shift, "no cruise: leaving %s, turn back to its %s" % [str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper(), g.middle_word(g.ship_system(ship))]])
 	else:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).
