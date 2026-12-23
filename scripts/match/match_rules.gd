@@ -19,7 +19,7 @@ extends Node
 ##   - Pirates never touch a Core.
 ## Ships: no free starters (G). Every player starts in a ship; the base also
 ## holds spare ships (51% of the team's players, rounded). A dead player
-## respawns at a clone bay and takes a spare or joins a teammate.
+## respawns at a medbay and takes a spare or joins a teammate.
 ## A team is out with no ships and no bases left, or when its Core broke.
 ## Last team standing wins.
 
@@ -530,7 +530,7 @@ func _shipless(c: Dictionary) -> bool:
 		return true
 	var sh = arena.ships.get(int(c.get("ship", 0)))
 	var wk = arena.ships.get(int(c.get("walk", 0)))
-	# Waking at the clone bay puts you on the Outpost: still shipless.
+	# Waking at the medbay puts you on the Outpost: still shipless.
 	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
 
 
@@ -1496,7 +1496,7 @@ func run_hangar_test() -> void:
 
 # --- Bench: --camp-bench=Design:N (a camped team's comeback) --------------------
 ## Team 0 is wiped, then an enemy group parks off its Outpost and stays\n## (Design:N[,Design:N][@metres][+hold], default 900 m; +hold keeps the
-## spare waiting 90 s, like a player still at the clone bay).
+## spare waiting 90 s, like a player still at the medbay).
 ## Prints every 20 s what team 0 gets out and how long it lives, for 8 minutes.
 ## Compare with --no-hangar (spares parked in the open, launched anywhere).
 ##   godot --headless --fixed-fps 20 --path . -- --offline --spectate --galaxy
@@ -2673,6 +2673,11 @@ func run_galaxy_test() -> void:
 	var disc: Array[Rect2] = [Rect2(600, 250, 100, 100)]
 	if Galaxy.compass_clear(Rect2(640, 280, 12, 16), no_k, disc) or not Galaxy.compass_clear(Rect2(100, 100, 12, 16), no_k, disc):
 		return fail.call("compass letters do not yield to a star disc")
+	# ...also a giant's disc bigger than the screen, and as a circle: the
+	# corner of its square is open sky (vision disc group: W on the giant).
+	var giant: Array[Rect2] = [Rect2(1000, -1500, 3000, 3000)]
+	if Galaxy.compass_clear(Rect2(1010, 270, 12, 16), no_k, giant) or not Galaxy.compass_clear(Rect2(1002, -1490, 4, 4), no_k, giant):
+		return fail.call("star discs are not tested as circles of any size")
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
@@ -3586,6 +3591,29 @@ func take_galaxy_shots(prefix: String) -> void:
 						var mt: int = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
 						galaxy.known[mt][int(sy.id)] = 1
 				print("[map] %s homes %s%s" % [sy.name, str(sy.homes), " cool" if sy.has("cool") else ""])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-rad-zone") and galaxy:
+			# Clarity still: a blue giant's radiation zone, from inside (=in,
+			# plate line) or just outside its edge looking in (label).
+			var inside := a == "--shot-rad-zone=in"
+			for sy in galaxy.data.systems:
+				if not Gen.GIANT_RAD.has(str(sy.type)) or not sy.homes.is_empty():
+					continue
+				var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+				var s = arena.ships.get(me.get("ship", 0))
+				if s:
+					var rz := Gen.giant_zone(sy)
+					var dir := Vector3(1, 0, 0.35).normalized()
+					var at: Vector3 = sy.offset + dir * (rz * (0.85 if inside else 1.12))
+					galaxy.place(s, sy.id, at)
+					s.look_at(sy.offset + dir.cross(Vector3.UP) * rz * 0.6, Vector3.UP)
+					s.velocity = Vector3.ZERO
+					s.set_meta("shot_hold", s.global_position)
+					print("[shot] radiation zone of %s (%s) %s, zone %d m" % [sy.name, sy.type, "inside" if inside else "outside", int(rz)])
+				if _hud:
+					_hud.shot_sys = int(sy.id)
+				break
+			await get_tree().create_timer(5.0).timeout
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode
@@ -3617,6 +3645,14 @@ func take_galaxy_shots(prefix: String) -> void:
 							if n.get_meta("ring_f", {}) == f and str(n.text).begins_with(PhenomenaArt.belt_name(f)) and PhenomenaArt.belt_name(f) in ["ROCK RING", "BURNING DISC"]:
 								ring_ok += 1
 								break
+			if "--shot-rad-zone=in" in OS.get_cmdline_user_args():
+				print("RAD PLATE %s (plate %s)" % ["PASS" if PhenomenaArt.RAD_ZONE_NAME in Clarity.plate_names else "FAIL", str(Clarity.plate_names)])
+			if Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--shot-rad-zone")):
+				var zl_ok := false
+				for n in galaxy.find_children("*", "Label3D", true, false):
+					if str(n.text) == PhenomenaArt.RAD_ZONE_LINE:
+						zl_ok = true
+				print("RAD LABEL %s" % ("PASS" if zl_ok else "FAIL"))
 			if "--shot-burn-ring" in OS.get_cmdline_user_args():
 				# Inside a feeding hole's burning disc the plate says so (clarity).
 				print("BURN PLATE %s (plate %s)" % ["PASS" if "BURNING DISC" in Clarity.plate_names else "FAIL", str(Clarity.plate_names)])

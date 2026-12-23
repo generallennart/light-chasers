@@ -4,7 +4,7 @@ extends RefCounted
 ## specs/respawn-stations-rules.md).
 ##  - A ship in a fight takes back only those who were in or with it when
 ##    they died, one at a time, through its station: 30 s at a medbay, 60 s
-##    at the clone-bay cockpit (a ship designed without a medbay).
+##    at the clone cockpit (a ship designed without a medbay).
 ##  - Out of a fight it is a personal cooldown from your own death (10 s, or
 ##    30 s into a clone-cockpit ship), then any own-team ship or the base.
 ##  - You always wake on foot AT the station. A broken station takes nobody.
@@ -16,9 +16,8 @@ extends RefCounted
 ## (your own choice, 0 = the default), "cool" (game s since death), and "rs"
 ## {to, st, n, eta}: where you are headed and how it stands.
 
-## The part families that are a medbay. "clone" is the old clone bay part: it
-## counts as one until the builder's swap removes it (same roll-out).
-const STATIONS := ["medbay", "clone"]
+## The part families that are a medbay (medbay, medbay_s).
+const STATIONS := ["medbay"]
 const Interior := preload("res://scripts/interior/interior.gd")
 const REBUILD := -1   # rs.to while your own destroyed ship is being rebuilt
 
@@ -46,8 +45,9 @@ static func is_base(s: Node) -> bool:
 static func clone_cockpit(s: Node) -> bool:
 	if is_base(s):
 		return false
-	for t in s.types:
-		if Defs.family(t) in STATIONS:
+	for i in s.types.size():
+		# A medbay only planned (a design ghost) is none until crew build it.
+		if Defs.family(s.types[i]) in STATIONS and not (i < s.design.cells.size() and s.design.cells[i][7]):
 			return false
 	return true
 

@@ -2,14 +2,14 @@ name: Outpost
 const: OUTPOST
 category: Base
 size: L
-note: Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, clone bays.
+note: Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, a medbay.
 deck 0:
 . QaQaQbQbQcQcQdQd. 
 ~ QaQaQbQbQcQcQdQd# 
 # f o h y f o f h # 
-# h B W W W B h m # 
-# h B W W W B h i # 
+# h h W W W h h m # 
+# h h W W W h h i # 
 # h h R R h h M M # 
 # h h R R h h M M # 
-# QeQeQfQfQgQgQhQh# 
-. QeQeQfQfQgQgQhQh. 
+# QeQeQfQfQiQiQhQh# 
+. QeQeQfQfQiQiQhQh. 

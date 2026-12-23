@@ -568,6 +568,20 @@ func string_boost(ship: Node) -> float:
 
 ## Inside a Wolf-Rayet dust shell, where the stellar wind shoves outward
 ## (system-local position)? Host physics and the HUD's drift cue (clarity) share it.
+## Blue giant radiation zone (variety disc group): -1 outside, else how deep
+## you are, 0 at the zone's edge (Gen.giant_zone) to 1 at the star's kill
+## radius. One source for the drain, the plate line and the drawn edge.
+static func giant_rad_at(s: Dictionary, local: Vector3) -> float:
+	if not Gen.GIANT_RAD.has(str(s.type)):
+		return -1.0
+	var rz := Gen.giant_zone(s)
+	var dd0 := Vector2(local.x, local.z).length()
+	if dd0 >= rz:
+		return -1.0
+	var kz: float = float(Gen.star_of(s).kill)
+	return clampf(1.0 - (dd0 - kz) / maxf(rz - kz, 1.0), 0.0, 1.0)
+
+
 static func in_shell_wind(s: Dictionary, local: Vector3) -> bool:
 	if s.get("lane", {}).get("shape", "") != "shell" or not ("wind" in ST.T.get(str(s.type), {}).get("effects", [])):
 		return false
@@ -945,11 +959,8 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		# Blue giant (vision 19 Dec, option B): the radiation zone is the
 		# system's region, graded: shields drain faster toward the star,
 		# and with shields down the crew takes it.
-		var rz := Gen.giant_zone(s)
-		var dd0 := Vector2(local.x, local.z).length()
-		if dd0 < rz:
-			var kz: float = float(Gen.star_of(s).kill)
-			var fz := clampf(1.0 - (dd0 - kz) / maxf(rz - kz, 1.0), 0.0, 1.0)
+		var fz := giant_rad_at(s, local)
+		if fz >= 0.0:
 			_drain_shields(ship, RADIATION_SHIELD * (0.5 + 3.5 * fz * fz) * dt)
 			if ship.shield_hp <= 0.0:
 				_hurt_crew(ship, RADIATION_CREW * (0.3 + fz) * dt, "radiation")

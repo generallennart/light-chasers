@@ -476,8 +476,13 @@ var _mend := {}   # base ship_id -> seconds worked
 
 func _mend_medbay(b: Node, delta: float) -> void:
 	var i := -1
-	if b.count_alive("medbay") == 0:
-		i = b.types.find("medbay")
+	var works := false
+	for k in b.types.size():
+		if Defs.family(b.types[k]) == "medbay":
+			works = works or b.hp[k] > 0.0
+			i = k if i < 0 else i
+	if works:
+		i = -1
 	if i < 0 or ShipSystems.in_fight(b, arena) or _enemy_aboard(b):
 		_mend.erase(b.ship_id)
 		return

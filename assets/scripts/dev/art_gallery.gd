@@ -5,7 +5,7 @@ extends Node3D
 
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const TYPES := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield",
-	"laser", "cannon", "rocket", "pd", "clone", "medbay", "pod"]
+	"laser", "cannon", "rocket", "pd", "medbay", "medbay_s", "pod"]
 
 var out := "/tmp/gallery.png"
 var mode := "parts"
