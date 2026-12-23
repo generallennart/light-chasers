@@ -83,6 +83,10 @@ func _ready() -> void:
 		cam.size = races.size() * 6.6 * 0.5625
 	cam.look_at_from_position(Vector3(0, 0.85, 0) + dir.normalized() * 30.0, Vector3(0, 0.85, 0))
 	cam.make_current()
+	if _arg("film", "") != "":
+		await _film(root, team)
+		get_tree().quit()
+		return
 	for i in 8:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -90,6 +94,33 @@ func _ready() -> void:
 	get_viewport().get_texture().get_image().save_png(out)
 	print("RACE LOOK ", out)
 	get_tree().quit()
+
+
+## --film=1 with --write-movie X.avi --fixed-fps 30 --view=crew: both drones walk
+## across, do their work, lose their power and get it back, and fall apart.
+func _film(root: Node3D, team: int) -> void:
+	for c in root.get_children():
+		if c is Node3D and not (c is Light3D or c is Camera3D or c is WorldEnvironment or c is MeshInstance3D):
+			c.queue_free()
+	var figs := [WalkerArt.figure(team, "mend"), WalkerArt.figure(team, "watch")]
+	for k in 2:
+		root.add_child(figs[k])
+		figs[k].rotation.y = -PI / 2.0
+	var gone := 0.0
+	for f in 330:
+		var t := f / 30.0
+		var state := "walk" if t < 2.4 else ("work" if t < 5.0 else ("off" if t < 7.0 else ("stand" if t < 8.0 else "gone")))
+		if state == "walk":
+			gone += BayDrones.PACE / 30.0
+		for k in 2:
+			if f == 240:
+				WalkerArt.fall_apart(figs[k])
+			elif state != "gone":
+				figs[k].position = Vector3(gone - 5.5, 0.9, -1.2 + 2.4 * k)
+				WalkerArt.pose(figs[k], ["mend", "aim"][k] if state == "work" else state, t, gone, 1.0 / 30.0)
+				if k == 1 and f in [110, 140]:
+					WalkerArt.fired(figs[k], t)
+		await get_tree().process_frame
 
 
 ## "mend" and "watch" among the races = the drones; their work is "repair".
