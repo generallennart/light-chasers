@@ -147,6 +147,9 @@ jobs:
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
+      - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
+        run: timeout 2400 tools/travel_guard.sh godot
+
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
       - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)

@@ -3278,6 +3278,14 @@ func run_dust_guard() -> void:
 		print("DUST no ship")
 		get_tree().quit(1)
 		return
+	# --dust-ship=NAME: the same legs in a big ship (cruise floor, QA R18).
+	var heavy := false
+	for x in args:
+		if x.begins_with("--dust-ship="):
+			var hn: String = x.trim_prefix("--dust-ship=")
+			s = arena.ships.get(arena.spawn_ship_at(0, hn, with_jump_drive(DesignLib.get_design(hn)), s.global_position + Vector3(0, 400, 0), 0.0, galaxy.ship_system(s)))
+			s.set_meta("test_helm", {})
+			heavy = true
 	var legs: Array = []   # [system, Outpost local, gate id] for every home team
 	for sy0 in galaxy.data.systems:
 		for tm in sy0.get("outposts", {}):
@@ -3379,6 +3387,8 @@ func run_dust_guard() -> void:
 				break
 			var inp := {"pilot": 1, "lock": false, "heading": to_g.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": not hand}
 			ctl.dev_input = inp
+			if heavy:
+				s.set_meta("test_helm", inp)
 			await get_tree().physics_frame
 			# (clarity: only after a real dust stop; at < 60 m/s right after
 			# the start it caught a plain cruise cool-down, no dust seen.)
