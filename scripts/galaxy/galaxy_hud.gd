@@ -413,7 +413,7 @@ func _draw_status(vs: Vector2) -> void:
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
 		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
 				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), "The vault takes it back once you have been %d km away" % int(rules.TAKEOUT_AWAY / 1000.0), Clarity.glow(int(t)), false)
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), false)
 	# Deep survey: charge and result, on the same plates as the Core news.
 	if rules.get("survey"):
 		var said: String = arena.controller.notice_now() if arena.controller and arena.controller.has_method("notice_now") else ""

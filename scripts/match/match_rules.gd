@@ -812,6 +812,13 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 			else:
 				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d%%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
 			return true
+	if s.team == team and can_put_back(team, s):
+		_grab[peer] = _grab.get(peer, 0.0) + delta
+		if _grab[peer] >= CORE_GRAB_TIME:
+			_grab.erase(peer)
+			_core_home(team, s)
+			_sync_all()
+		return true
 	if s.team != team and cores.get(s.team, {}).get("from", 0) == s.ship_id:
 		_grab[peer] = _grab.get(peer, 0.0) + delta
 		if _grab[peer] >= CORE_GRAB_TIME:
@@ -844,6 +851,17 @@ func _take_out(t: int, peer: int, b: Node, delta: float) -> bool:
 	arena.log_event("core_taken_out", {"team": t, "to": ship.display_name()})
 	_sync_all()
 	return true
+
+
+## The same hold puts it back (vision 23 Dec): your Core is aboard a ship of
+## yours that stands as near as a take-out reaches.
+func can_put_back(t: int, b: Node) -> bool:
+	var c: Dictionary = cores.get(t, {})
+	if str(c.get("state", "")) != "carried" or not is_base(b) or b.team != t or not has_vault(b):
+		return false
+	var s = arena.ships.get(int(c.get("carrier", 0)))
+	return s != null and s.alive and s.team == t and arena.same_system(s, b) \
+			and s.global_position.distance_to(b.global_position) - s.radius - b.radius <= TAKEOUT_RANGE
 
 
 ## Close enough to walk into your own Outpost: the same reach that puts
@@ -882,6 +900,8 @@ func vault_prompt(s: Node, local: Vector3, team: int) -> String:
 	var i := vault_index(s)
 	if i < 0 or s.hp[i] <= 0.0 or not ShipInterior.in_reach(s, local, i):
 		return ""
+	if s.team == team and can_put_back(team, s):
+		return "Hold {use}: put your Core back into the vault"
 	var known := cores_for(team)
 	for t in known:
 		if known[t].base != s.ship_id or not known[t].state in ["home", "vault", "captured"]:
@@ -2748,6 +2768,20 @@ func run_core_hide_test() -> void:
 			return fail.call("a take-out tells the enemy: %s, was %s" % [told.call(), before])
 	if cores_for(t)[t].state != "carried" or reveal_pos.has(t):
 		return fail.call("after the take-out the owners must see the carrier, nobody else")
+	# The same hold puts it back, silently, and takes it out again.
+	var told1 := told_all
+	hold.call(t, 4.0)
+	if c.state != "carried":
+		return fail.call("the Core went back after 4 s, before the hold ended")
+	await get_tree().create_timer(1.0).timeout
+	hold.call(t, 5.2)
+	if c.state != "home" or told_all != told1 or told.call() != before:
+		return fail.call("putting it back: %s, news to all %d, enemy knows %s" % [c.state, told_all - told1, told.call()])
+	await get_tree().create_timer(1.0).timeout
+	hold.call(t, 5.2)
+	own = arena.ships.get(c.carrier)
+	if c.state != "carried" or own == null:
+		return fail.call("it cannot be taken out again after it was put back (%s)" % c.state)
 	hold.call(0, 6.0)   # a boarder finds the vault empty
 	if c.state != "carried" or c.carrier != own.ship_id:
 		return fail.call("a boarder stole a Core that is not there")
