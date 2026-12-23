@@ -3,8 +3,8 @@ class_name Outpost
 ## ship without thrusters, built from the same parts with the same inside,
 ## so it can be shot, boarded, sabotaged and repaired like any ship.
 ##
-## Home advantage is modest on purpose (G): it shoots a bit (2 lasers, 2
-## point defence, shields) and mainly REPAIRS friendly ships within 1 km.
+## Home advantage is modest on purpose (G): it shoots a bit (2 side lasers, 2
+## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS friendly ships within 1 km.
 ## Economy parts (cargo, refinery, dock, yard) come from the economy branch;
 ## where a part type does not exist yet it is built as hull, so the shape and
 ## the inside stay the same either way.
@@ -16,20 +16,34 @@ const NAME := "Outpost"
 ## like Supply.BOT_HAUL_TIME 9 s for a bot playing a player's part). Lobby
 ## "base_staff_haul". Tuned with --vault-bench (2026-12-09).
 const STAFF_HAUL_TIME := 9.0
-const SHIELDS := 2   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
+const SHIELDS := 4   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
 const VAULT_ARMOR := true
 ## Multiplier on the HP of the Outpost's plain structure (hull, armour, cargo,
 ## refinery, dock, yard, clone bay, medbay); lobby "outpost_structure".
 ## Provisional, tuned with --vault-bench toward a 3k raid in 3-4 min.
 const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min of siege (was ~6 at 1.0); 2 Darts hold
 
+## Multiplier on everything else (vault, reactor, command rooms, guns, shield
+## generators): lobby "outpost_systems". An undefended vault takes one stocked
+## Vanguard, or three Rangers, a few minutes, and one Ranger can't break it
+## (vision 23 Dec). A frigate carries about 3 min of rounds, so above ~3 it
+## runs dry first. Guard: tools/outpost_guard.sh.
+const SYSTEMS_HP := 2.5
+
+## A base is wrecked below this share of its hull (ships: 0.35): a raid that
+## only came for the vault must not end the whole base (vision 23 Dec).
+const WRECKED_BELOW := 0.08
+
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser", "D": "pd", "B": "clone", "M": "medbay",
+	"L": "laser_m", "C": "laser_heavy", "D": "pd", "B": "clone", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
+## The two roof guns ("Cf", "Cb"): seat and side. Their own seats, because
+## they fire at other ships than the side guns do (Defs "tracks").
+const GUN_SIDES := {"f": ["gun3", "front"], "b": ["gun4", "back"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -48,13 +62,13 @@ const LAYERS := {
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
+		". . . . Cf. . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . G G . G G . G G . . . . ",
+		". . G G . . . . G G . G G . ",
 		". . . . . . Sf. . . . . . . ",
 		". . G G . . . . . G G . . . ",
 		". Sl. . . . . . . . . . Sr. ",
-		". . G G . . . . . G G . . . ",
+		". . G G . . . Cb. G G . . . ",
 		". . . . . . Sb. . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
@@ -84,7 +98,10 @@ static func design() -> Dictionary:
 					part = "hull"   # economy part not on this branch yet
 				var seat := ""
 				var facing := ""
-				if part in ["laser", "cannon", "rocket"]:
+				if code[0] == "C":
+					seat = GUN_SIDES[code[1]][0]
+					facing = GUN_SIDES[code[1]][1]
+				elif Defs.family(part) in ["laser", "cannon", "rocket"]:
 					seat = SEATS.get(code[1], "gun1")
 				elif part == "shield":
 					facing = FACINGS.get(code[1], "")
@@ -96,7 +113,7 @@ static func design() -> Dictionary:
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
-	return {"name": NAME, "structure_hp": sh, "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per
@@ -123,6 +140,10 @@ static func _zone_cargo(cells: Array) -> void:
 				if at.has(c + d) and not done.has(c + d):
 					done[c + d] = true
 					todo.append(c + d)
+
+
+## What bot staff aim at on a raider.
+const STAFF_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
 
 
 static func is_base(ship: Node) -> bool:

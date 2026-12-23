@@ -157,6 +157,9 @@ jobs:
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+      - name: Outpost guard (an undefended base holds for minutes, hurts a frigate, does not swat one corvette)
+        run: bash tools/outpost_guard.sh godot
+
       - name: Core visibility test (its own team's carried Core never reaches an enemy's screen or network data; a stolen one shows to all)
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
       - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)

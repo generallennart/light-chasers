@@ -1475,9 +1475,23 @@ func _shields_hit(b: Node) -> bool:
 	return false
 
 
+func _vault_secs() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-secs="):
+			return float(a.trim_prefix("--vault-secs="))
+	return 1200.0
+
+
+func _bench_dist() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-dist="):
+			return float(a.trim_prefix("--vault-dist="))
+	return 2500.0
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
-	Engine.physics_ticks_per_second = 20
+	Engine.physics_ticks_per_second = 60 if "--vault-60" in OS.get_cmdline_user_args() else 20
 	Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(1.0).timeout
 	var b0 := home_base(0)
@@ -1497,22 +1511,93 @@ func run_vault_bench(spec: String) -> void:
 		var bits := part.split(":")
 		var n := int(bits[1]) if bits.size() > 1 else 1
 		for k in n:
-			var pos: Vector3 = op + out_dir * 2500.0 + side * (ids.size() * 80.0)
+			var pos: Vector3 = op + out_dir * _bench_dist() + side * (ids.size() * 80.0)
 			var d: Dictionary = with_jump_drive(DesignLib.get_design(bits[0]))
 			ids.append(arena.spawn_ship_at(1, bits[0], d, pos, atan2(out_dir.x, out_dir.z), galaxy.ship_system(b0)))
 			value += EconDefs.design_value(d)
 	await get_tree().physics_frame
 	for id in ids:
 		_bot_state[id] = {"goal": "raid", "dest": op, "base": b0.ship_id, "sys": galaxy.ship_system(b0), "at": 1e9}
+	if "--vault-parts" in OS.get_cmdline_user_args():
+		var by := {}
+		for i in b0.types.size():
+			var k: String = b0.types[i]
+			if not by.has(k):
+				by[k] = []
+			by[k].append("%s %d%s" % [str(b0.cells[i]), int(b0.max_hp[i]), "" if b0.hp[i] > 0.0 else " DEAD"])
+		for k in by:
+			print("PARTS %s x%d: %s" % [k, by[k].size(), "; ".join(by[k].slice(0, 12))])
+		print("PARTS total %d, radius %.0f, cells %d" % [b0.types.size(), b0.radius, b0.total_cells])
+	# --vault-stock: holds carry the rounds a skirmish ship starts with (a
+	# normally stocked ship); without it a printed ship's hold is empty.
+	# --vault-dock: what a home dock loads in a galaxy match instead.
+	if "--vault-dock" in OS.get_cmdline_user_args():
+		for id in ids:
+			var spares: Dictionary = Storage.current.dock_targets(arena.ships[id])
+			for kind in spares:
+				Storage.current.put(arena.ships[id], kind, spares[kind])
+			print("VAULT BENCH docked %s: %s" % [arena.ships[id].display_name(), str(Storage.current.store(id))])
+	elif "--vault-stock" in OS.get_cmdline_user_args():
+		for id in ids:
+			Storage.current.stock_default(arena.ships[id])
+			print("VAULT BENCH stocked %s: %s" % [arena.ships[id].display_name(), str(Storage.current.store(id))])
+	# --vault-human: one player at the first raider's helm (flown by the bot
+	# pilot's stick), bots in its other seats, so only the bots haul.
+	var human = arena.ships.get(ids[0]) if "--vault-human" in OS.get_cmdline_user_args() else null
+	var full := "--vault-full" in OS.get_cmdline_user_args()   # go on until the whole base is dead
+	if human:
+		arena.crew[1] = {"team": 1, "ship": human.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		var stc := Supply.storage()
+		print("VAULT BENCH human aboard: %s, bots hauling %d, hold %s" % [str(arena._has_human(human.ship_id)), Supply.bot_hands(human, arena), str(stc.store(human.ship_id)) if stc else "-"])
+	var last_log := 0.0
+	var notes := []   # when the human's ship lost something that matters
+	var aimed := {}   # what the base's crew declared as its target
+	var gone := {}
+	var hurt := {}
 	var t0 := clock
 	var vi := vault_index(b0)
 	var vault_at := -1.0
 	var base_at := -1.0
 	var first_loss := -1.0
-	while clock - t0 < 600.0:
-		await get_tree().create_timer(0.5).timeout
+	while clock - t0 < (float(_vault_secs()) if full else 600.0):
+		for fr in Engine.physics_ticks_per_second / 2:
+			await get_tree().physics_frame
+			if is_instance_valid(b0) and b0.target_module >= 0:
+				var aim_at = arena.ships.get(b0.target_id)
+				if aim_at and is_instance_valid(aim_at) and b0.target_module < aim_at.types.size():
+					aimed[Defs.family(aim_at.types[b0.target_module])] = true
+			if human and is_instance_valid(human) and human.alive:
+				human.set_meta("test_helm", Bot.think(human, "helm", arena))
+				for k in human.types.size():
+					if human.hp[k] <= 0.0 and not gone.has(k) and not human.ghost[k]:
+						gone[k] = true
+						if Defs.family(human.types[k]) in ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command", "tractor"]:
+							notes.append("%s %.0f s" % [human.types[k], clock - t0])
+				for q in [0.9, 0.75, 0.5]:
+					if human.health_fraction() < q and not hurt.has(q):
+						hurt[q] = clock - t0
+						notes.append("HULL<%d%% %.0f s" % [q * 100, clock - t0])
+		if human and is_instance_valid(human) and clock - last_log > (10.0 if clock - t0 < 200.0 else 30.0) and is_instance_valid(b0):
+			last_log = clock
+			var sh := 0.0
+			for a in human.shield_arc_hp.size():
+				sh += human.shield_arc_hp[a]
+			var bsh := 0.0
+			for a in b0.shield_arc_hp.size():
+				bsh += b0.shield_arc_hp[a]
+			var bg := []
+			for k in b0.types.size():
+				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
+					bg.append("%s %.1f" % [b0.types[k], b0.store[k]])
+			print("VAULT   reactor %d command %d power %s; ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base hits on us shield/hull %d" % [b0.count_alive("reactor"), b0.count_brains(), str(b0.has_power()), sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), arena.sim_shield_hits])
+			var dry := []
+			for k in human.types.size():
+				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
+					dry.append("%s %.1f/%d%s" % [human.types[k], human.store[k], human.store_max[k], "" if human.hp[k] > 0.0 else " LOST"])
+			print("VAULT t %.0f s dist %.0f m base %d%% vault %d%% ship %d%% guns %s" % [clock - t0, human.global_position.distance_to(b0.global_position), roundi(b0.health_fraction() * 100), roundi(b0.hp[vi] / b0.max_hp[vi] * 100), roundi(human.health_fraction() * 100), ", ".join(dry)])
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
+			notes.append("VAULT at hull %d%%" % (roundi(human.health_fraction() * 100) if human and is_instance_valid(human) else -1))
 		if _bench_first < 0.0 and is_instance_valid(b0) and (b0.health_fraction() < 0.999 or _shields_hit(b0)):
 			_bench_first = clock
 		if base_at < 0.0 and (not is_instance_valid(b0) or not b0.alive):
@@ -1524,7 +1609,7 @@ func run_vault_bench(spec: String) -> void:
 				alive += 1
 		if first_loss < 0.0 and alive < ids.size():
 			first_loss = clock - t0
-		if alive == 0 or vault_at >= 0.0:
+		if alive == 0 or (vault_at >= 0.0 and not full) or base_at >= 0.0:
 			break
 	var left := 0
 	var hull := 0.0
@@ -1541,6 +1626,8 @@ func run_vault_bench(spec: String) -> void:
 			total += b0.max_hp[i]
 			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
 	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	print("VAULT BENCH base crew aimed at: ", ", ".join(aimed.keys()))
+	print("VAULT BENCH story: ", ", ".join(notes))
 	print("VAULT BENCH first shot on base at %.0f s; vault %s after it" % [_bench_first - t0 if _bench_first > 0.0 else -1.0,
 		("%.0f s" % (vault_at - (_bench_first - t0))) if vault_at >= 0.0 and _bench_first > 0.0 else "-"])
 	print("VAULT BENCH damage to base hull %d of %d HP (%.1f HP/s over %.0f s)" % [int(lost), int(total), lost / maxf(1.0, secs), secs])
