@@ -373,16 +373,18 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window.visible = false
 	layer.add_child(_window)
 	var place := func():
-		var vs := get_viewport().get_visible_rect().size
-		# Top right, under the status lines: the left side keeps only your
-		# ship panel, the room view keeps the middle.
-		# Below the top-right status lines (they can wrap to more lines).
-		var wy: float = 172.0 + Clarity.top_reserved
-		if Clarity.under_globe_x > vs.x * 0.5:
-			wy = maxf(wy, Clarity.under_globe_next + 10.0)
-		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, wy)
+		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	place.call()
 	get_viewport().size_changed.connect(place)
+
+
+## Top right, under the status lines (they can wrap to more lines): the left
+## side keeps only your ship panel, the room view keeps the middle.
+static func outside_at(vs: Vector2) -> Vector2:
+	var y: float = 172.0 + Clarity.top_reserved
+	if Clarity.under_globe_x > vs.x * 0.5:
+		y = maxf(y, Clarity.under_globe_next + 10.0)
+	return Vector2(vs.x - 320.0 - 8.0 - 16.0, y)
 
 
 func _place_volley_label() -> void:
@@ -1254,11 +1256,7 @@ func _process(delta: float) -> void:
 	var inside_ship = arena.ships.get(me.get("walk", 0))
 	_window.visible = inside_ship != null
 	if inside_ship:
-		var wvs := get_viewport().get_visible_rect().size
-		var wy: float = 172.0 + Clarity.top_reserved
-		if Clarity.under_globe_x > wvs.x * 0.5:
-			wy = maxf(wy, Clarity.under_globe_next + 10.0)   # below wrapped status lines
-		_window.position = Vector2(wvs.x - 320.0 - 8.0 - 16.0, wy)
+		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	if inside_ship:
 		var r: float = inside_ship.radius
 		var wx: Transform3D = Smooth.xf(inside_ship)
