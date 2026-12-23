@@ -717,7 +717,7 @@ static func notice_col(t: String) -> Color:
 
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
-	return "+%d start money waits for room: spend some, or add storage" % n
+	return "+%d start money: follows as you spend" % n
 
 
 ## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara
