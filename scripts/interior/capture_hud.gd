@@ -49,6 +49,8 @@ func _left(p: int) -> float:
 
 
 func _draw() -> void:
+	if Clarity.sheet_no_clock:
+		return
 	var me_id := multiplayer.get_unique_id()
 	var me: Dictionary = arena.crew.get(me_id, {})
 	var my_team: int = int(me.get("team", -1))

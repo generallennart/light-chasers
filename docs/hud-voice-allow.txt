@@ -7,7 +7,6 @@ Clone bays are gone: Hornet has a Medbay S in its place.	"a Medbay S" or "corrid
 IN YOUR HAND: Nothing. Pick a part above to build. Point at a room to read what it is.	a heading and a card with colour tags between the words
 The gunner's Laser S is buried	the part's name is filled in by the code
 One O2 generator is enough: ...	the part's name is filled in by the code
-PILOT: 4 cheap lasers	plural s is added by the code
 TAKE STOPPED: the enemy left your Frigate Vanguard's COCKPIT. It is still yours	the ship's name with 's is put in by the code
 ALARM: an enemy is in your Frigate Vanguard's COCKPIT. It is theirs in N s unless you get aboard	the ship's name with 's is put in by the code
 DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each	the last word stands alone after a number

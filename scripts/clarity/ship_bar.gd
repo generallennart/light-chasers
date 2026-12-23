@@ -25,6 +25,7 @@ const CREW_H := 38.0
 const BOT_H := 20.0
 const DRONE_H := 24.0
 const BAYS := ["drones", "drones_watch", "drones_guard", "drones_fight"]
+const FLYERS := ["drones_guard", "drones_fight"]
 const DRONE_JOB := {"fire": "FIRE", "breach": "SEALING", "mend": "REPAIRING", "aim": "AIMING", "shoot": "SHOOTING", "guard": "GUARDING", "fly": "FLYING"}
 const LINE_H := 18.0          # a crew chip of one line, when the bar runs out of room
 const ENERGY := Color("8ccbff")
@@ -58,7 +59,7 @@ var controller: Node
 var _ship: Node
 var _sys: Array = []      # [{key, name, icon, parts, pips, state, by, you, fires, breaches, lines}]
 var _bots: Array = []     # bots at seats (compact chips, or one BOTS n chip)
-const JOB_WORD := {"breach": "SEALING", "fix": "REPAIRING", "fire": "FIRE"}
+const JOB_WORD := {"breach": "SEALING", "fix": "REPAIRING", "fire": "FIRE", "defuse": "DEFUSING"}
 var _crew: Array = []     # [{peer, name, you, hp, where, tile, job, kind, bot, foe, seat}]
 var _drones: Array = []   # drones out of a bay: [{bay, kind, hp, where, tile, job, home, off}]
 var _rects: Array = []    # [[Rect2 (unscaled), "sys"|"crew", index]]
@@ -1265,7 +1266,7 @@ func _draw_drone(r: Rect2, d: Dictionary, hot: bool, pulse: float) -> void:
 		draw_rect(r, Color(1, 1, 1, 0.3), false, 1.0)
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
-	_body(Rect2(r.position + Vector2(6.0, 2.0), Vector2(15.0, 16.0)), Color(0.6, 0.6, 0.65) if d.off else OK)
+	_body(Rect2(r.position + Vector2(6.0, 2.0), Vector2(15.0, 16.0)), Color(0.6, 0.6, 0.65) if d.off else OK, OutDrones.is_out(d.kind))
 	var hr := Rect2(r.position + Vector2(4.0, 19.5), Vector2(19.0, 2.5))
 	draw_rect(hr.grow(0.5), Color(0, 0, 0, 0.9))
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x * d.hp, hr.size.y)), _ramp(d.hp))
@@ -1291,25 +1292,33 @@ func _draw_drones(r: Rect2, hot: bool, pulse: float) -> void:
 
 ## The bodies on a bay's racks, right end at x: one small drone each, an
 ## empty square for each that is missing. Several bays: one and a number.
-func _draw_bodies(x: float, y: float, b: Dictionary) -> float:
+func _draw_bodies(x: float, y: float, b: Dictionary, flies := false) -> float:
 	if b.n > 1:
 		var n := "x %d" % b.left
 		var nw := ThemeDB.fallback_font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		_txt(Vector2(x - nw, y + 9.0), n, 10, Color.WHITE)
-		_body(Rect2(x - nw - 11.0, y, 8.0, 9.0))
+		_body(Rect2(x - nw - 11.0, y, 8.0, 9.0), OK, flies)
 		return x - nw - 11.0
 	for k in BayDrones.BODIES:
 		var r := Rect2(x - 11.0 * (BayDrones.BODIES - k) + 2.0, y, 8.0, 9.0)
 		if k < b.left:
-			_body(r)
+			_body(r, OK, flies)
 		else:
 			draw_rect(Rect2(r.position + Vector2(0.5, 1.0), Vector2(7.0, 7.0)), Color(1, 1, 1, 0.5), false, 1.0)
 	return x - 11.0 * BayDrones.BODIES
 
 
-## A drone, drawn for 8 x 9 px: square head with one round eye, two legs.
-func _body(r: Rect2, col := OK) -> void:
+## A drone, drawn for 8 x 9 px: square head with one round eye, two legs; one
+## that flies outside has two swept wings instead.
+func _body(r: Rect2, col := OK, flies := false) -> void:
 	var k := r.size.x / 8.0
+	if flies:
+		var o := r.position
+		draw_rect(Rect2(o + Vector2(2.0, 0.5) * k, Vector2(4.0, 6.0) * k), col)
+		draw_circle(o + Vector2(4.0, 3.0) * k, 1.3 * k, Color(0.05, 0.07, 0.11))
+		draw_colored_polygon(PackedVector2Array([o + Vector2(2.0, 2.5) * k, o + Vector2(2.0, 6.0) * k, o + Vector2(-0.6, 8.8) * k]), col)
+		draw_colored_polygon(PackedVector2Array([o + Vector2(6.0, 2.5) * k, o + Vector2(6.0, 6.0) * k, o + Vector2(8.6, 8.8) * k]), col)
+		return
 	draw_rect(Rect2(r.position, Vector2(8.0, 6.0) * k), col)
 	draw_circle(r.position + Vector2(4.0, 3.0) * k, 1.5 * k, Color(0.05, 0.07, 0.11))
 	draw_line(r.position + Vector2(2.2, 6.0) * k, r.position + Vector2(0.6, 9.0) * k, col, 1.5 * k)
@@ -1508,7 +1517,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if g.has("bay") and st != 5:
 		var need := 26.0 if g.bay.n > 1 else 11.0 * BayDrones.BODIES
 		if hx + need <= line2_right:
-			bays_drawn[g.key] = [bay_word(g.bay) if g.word == "" else str(g.word), hx - 4.0, _draw_bodies(line2_right, py, g.bay)]
+			bays_drawn[g.key] = [bay_word(g.bay) if g.word == "" else str(g.word), hx - 4.0, _draw_bodies(line2_right, py, g.bay, g.key in FLYERS)]
 	if g.has("line"):
 		var sw := station_words(g.line, g.clone)
 		var sww := f.get_string_size(sw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x

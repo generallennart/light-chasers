@@ -45,7 +45,7 @@ static func open(parent: Node, c: Dictionary, with_play := true) -> GlanceSheet:
 ## In a match (vision 19 Dec): the sheets open from the Esc menu and from
 ## F1 help, on the sheet for what you are doing. No Play button there.
 const ROLE_SHEET := {"pilot": "flying", "pilot_lock": "flying", "gunner": "gunnery",
-	"walk": "crew", "board": "eva", "none": "match"}
+	"walk": "crew", "board": "take", "none": "match"}
 
 
 static func courses() -> Array:
