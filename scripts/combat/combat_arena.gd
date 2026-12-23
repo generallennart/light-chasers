@@ -1825,9 +1825,16 @@ var seal_wait := 0.0               # this player's own seconds until they can ag
 @rpc("authority", "call_local", "reliable")
 func _seal_room(ship_id: int, part: int, peer: int) -> void:
 	if ships.has(ship_id):
-		RoomSeal.start(ships[ship_id], part)
+		RoomSeal.start(ships[ship_id], part, int(crew.get(peer, {}).get("team", -1)))
 	if peer == multiplayer.get_unique_id():
 		seal_wait = RoomSeal.COOL
+
+
+## Every peer: the light of a Zoltan who just died (Skill.burst has the harm).
+@rpc("authority", "call_local", "unreliable")
+func _race_burst(ship_id: int, local: Vector3, team: int) -> void:
+	if ships.has(ship_id):
+		RaceBurst.light(ships[ship_id], local, team)
 
 
 ## Every peer.
@@ -1840,6 +1847,7 @@ func _step_seals(delta: float) -> void:
 	for id in ships:
 		if not ships[id].seal_left.is_empty():
 			RoomSeal.note(self, ships[id])
+			RoomSeal.part_ways(self, ships[id], delta)
 			RoomSeal.step(ships[id], delta)
 
 

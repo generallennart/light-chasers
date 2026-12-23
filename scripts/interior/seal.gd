@@ -18,22 +18,22 @@ static func room_at(s: Node, t: Vector3i) -> int:
 	return -1
 
 
-static func start(s: Node, part: int) -> void:
+## `team`: whose Crystal closed it (its light tint), -1 = the ship's own.
+static func start(s: Node, part: int, team := -1) -> void:
 	var on: Dictionary = s.sealed.duplicate()
 	for t in ShipInterior.tiles(s):
 		if part in ShipInterior.tiles(s)[t]:
 			on[t] = part
 	s.sealed = on
 	s.seal_left[part] = SECS
-	_picture(s, part)
+	_picture(s, part, s.team if team < 0 else team)
 
 
 static func step(s: Node, delta: float) -> void:
 	for part in s.seal_left.keys():
 		s.seal_left[part] -= delta
-		var ice: Node3D = s.interior.get_node_or_null("Seal%d" % part) if s.interior else null
-		if ice:
-			ice.scale.y = clampf(s.seal_left[part] / 0.5, 0.05, 1.0)
+		for wall: CrystalWall in _walls(s, part).values():
+			wall.left = s.seal_left[part]   # at 0 it drops and clears itself away
 		if s.seal_left[part] > 0.0:
 			continue
 		s.seal_left.erase(part)
@@ -42,8 +42,8 @@ static func step(s: Node, delta: float) -> void:
 			if on[t] == part:
 				on.erase(t)
 		s.sealed = on
-		if ice:
-			ice.queue_free()
+		var all: Dictionary = s.get_meta("seal_walls", {})
+		all.erase(part)
 
 
 ## Every peer: who just walked out of a closed room, and through which side.
@@ -108,34 +108,55 @@ static func ways(s: Node, part: int) -> Array:
 	return out
 
 
-## Stand-in picture until art's: a row of pale spikes across each way in.
-static func _picture(s: Node, part: int) -> void:
-	if DisplayServer.get_name() == "headless" or s.interior == null:
+## {door key: CrystalWall} of a closed room.
+static func _walls(s: Node, part: int) -> Dictionary:
+	var out: Dictionary = s.get_meta("seal_walls", {}).get(part, {})
+	for k in out.keys():
+		if not is_instance_valid(out[k]):   # the rooms were rebuilt around it
+			out.erase(k)
+	return out
+
+
+static func _picture(s: Node, part: int, team: int) -> void:
+	if DisplayServer.get_name() == "headless" or s.interior == null or not _walls(s, part).is_empty():
 		return
-	var root := Node3D.new()
-	root.name = "Seal%d" % part
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.8, 0.95, 1.0, 0.75)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.emission_enabled = true
-	m.emission = Color(0.5, 0.75, 0.9)
-	m.emission_energy_multiplier = 0.35
-	m.roughness = 0.15
+	var made := {}
 	for w in ways(s, part):
-		var a := ShipInterior.tile_center(w[0])
-		var b := ShipInterior.tile_center(w[1])
-		var side := (b - a).cross(Vector3.UP).normalized()
-		for k in 5:
-			var p := MeshInstance3D.new()
-			var c := CylinderMesh.new()
-			c.radial_segments = 5
-			c.rings = 1
-			c.top_radius = 0.02
-			c.bottom_radius = 0.24
-			c.height = 1.3 + 0.35 * float((k * 7) % 3)
-			c.material = m
-			p.mesh = c
-			p.position = (a + b) * 0.5 + side * (k - 2) * 0.32 + Vector3(0, c.height * 0.5, 0)
-			p.rotation = Vector3(0.12 * (k % 2), k, 0.16 * (k - 2))
-			root.add_child(p)
-	s.interior.add_child(root)
+		var k := ShipInterior.door_key(w[0], w[1])
+		var wall := CrystalWall.make(Clarity.hull(team).lightened(0.3))
+		var out := Vector3(w[1] - w[0])
+		wall.position = ShipInterior.door_mid(k)
+		wall.rotation.y = atan2(out.x, out.z)
+		s.interior._deck(k.y).add_child(wall)
+		made[k] = wall
+	var all: Dictionary = s.get_meta("seal_walls", {})
+	all[part] = made
+	s.set_meta("seal_walls", all)
+
+
+## The wall sinks in front of whoever is on the way out and shuts behind them.
+## Standing at it inside keeps it shut: an open look would call the enemy in.
+static func part_ways(arena: Node, s: Node, delta: float) -> void:
+	for part in s.seal_left:
+		var walls := _walls(s, part)
+		for k in walls:
+			var wall: CrystalWall = walls[k]
+			var out := wall.basis.z
+			var last: Dictionary = wall.get_meta("near", {})
+			var near := {}
+			wall.open = false
+			for p in arena.avatar_pos:
+				var a: Array = arena.avatar_pos[p]
+				if a[0] != s.ship_id or ShipInterior.tile_of(a[1]).y != k.y:
+					continue
+				var d: Vector3 = a[1] - wall.position
+				var z := d.dot(out)
+				if absf(d.dot(wall.basis.x)) > 1.0 or z < -1.3 or z > 0.8:
+					continue
+				var was: Dictionary = last.get(p, {"z": z, "speed": 0.0, "from": z < 0.0})
+				# Others' places come in steps over the net: a speed that fades.
+				var speed := lerpf(was.speed, (z - was.z) / maxf(delta, 0.001), minf(1.0, delta * 12.0))
+				near[p] = {"z": z, "speed": speed, "from": was.from}
+				if was.from and speed > 0.5:
+					wall.open = true
+			wall.set_meta("near", near)
