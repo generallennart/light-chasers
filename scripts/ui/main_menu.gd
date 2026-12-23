@@ -347,6 +347,13 @@ func _galaxy_row(opts: GridContainer) -> void:
 	_galaxy_opt.item_selected.connect(_pick_galaxy)
 	opts.add_child(_galaxy_opt)
 	_refresh_galaxies()
+	var l2 := Label.new()
+	opts.add_child(l2)
+	var make := Button.new()
+	make.text = "GALAXIES..."
+	make.tooltip_text = "Roll a galaxy, change it, save it and play in it."
+	make.pressed.connect(_open_galaxies)
+	opts.add_child(make)
 
 
 func _refresh_galaxies() -> void:
@@ -357,6 +364,23 @@ func _refresh_galaxies() -> void:
 		_galaxy_opt.add_item(t)
 		if t == cur:
 			_galaxy_opt.selected = _galaxy_opt.item_count - 1
+
+
+## The Galaxies screen. PLAY there always starts your own game.
+func _open_galaxies() -> GalaxiesPanel:
+	var gp := GalaxiesPanel.new()
+	gp.recipe = Net.settings.get("recipe", {}).duplicate(true)
+	gp.closed.connect(func():
+		_refresh_galaxies()
+		if _galaxy_opt.selected <= 0:
+			Net.settings.erase("recipe")   # the saved one it showed is gone
+		_show_teams())
+	gp.play.connect(func(recipe):
+		Net.settings.recipe = recipe
+		_set_mode("galaxy")
+		_start_host())
+	add_child(gp)
+	return gp
 
 
 func _pick_galaxy(i: int) -> void:
@@ -1046,6 +1070,10 @@ func _handle_command_line() -> void:
 			_name_edit.text = a.trim_prefix("--name=")
 		elif a == "--galaxy":
 			Net.settings.mode = "galaxy"
+		elif a.begins_with("--galaxies-test"):   # [=FOLDER for stills]
+			var gt = load("res://scripts/dev/galaxies_test.gd").new()
+			set_meta("galaxies_test", gt)   # keeps it alive while it waits
+			gt.run(self, a.trim_prefix("--galaxies-test").trim_prefix("="))
 		elif a.begins_with("--galaxy-code=") or a.begins_with("--galaxy-file="):
 			# A saved galaxy: --galaxy-code=LCG1:... or --galaxy-file=TITLE
 			var got := GalaxyLib.from_code(a.trim_prefix("--galaxy-code=")) if a.begins_with("--galaxy-code=") else GalaxyLib.load_named(a.trim_prefix("--galaxy-file="))

@@ -1198,9 +1198,14 @@ static func _static_cloud(f: Dictionary) -> bool:
 
 func _cloud_mask(sys: Dictionary) -> Array:
 	var key := int(sys.id)
-	if _cloud_masks.has(key):
-		return _cloud_masks[key]
-	var G := CLOUD_MAP_GRID
+	if not _cloud_masks.has(key):
+		_cloud_masks[key] = region_mask(sys)
+	return _cloud_masks[key]
+
+
+## Which region covers each cell of the map (also the Galaxies screen's
+## pictures): [cell kinds (-1 none), kind names].
+static func region_mask(sys: Dictionary, G := CLOUD_MAP_GRID) -> Array:
 	var R := Gen.radius_of(sys)
 	var kinds: Array = []
 	var m := PackedInt32Array()
@@ -1235,8 +1240,7 @@ func _cloud_mask(sys: Dictionary) -> Array:
 						k = kinds.size() - 1
 					m[iz * G + ix] = k
 					break
-	_cloud_masks[key] = [m, kinds]
-	return _cloud_masks[key]
+	return [m, kinds]
 
 
 ## The centre of the drawn map cell of `kind` nearest `near` (system-local),

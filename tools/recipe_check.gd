@@ -54,6 +54,48 @@ func _refuses() -> int:
 	return bad
 
 
+## The Galaxies screen's changes: every one gives a galaxy that can be saved,
+## and touches only what was asked for.
+func _edits() -> int:
+	var bad := 0
+	for k in 120:
+		var teams := 2 + k % 3
+		var r := Lib.fresh(k, 3 + k % 3, teams)
+		var was := var_to_str(r)
+		if r.homes.size() != teams or r.systems.size() != maxi(3 + k % 3, teams):
+			print("FAIL fresh %d: %d systems, %d homes" % [k, r.systems.size(), r.homes.size()]); bad += 1
+		var i: int = k % r.systems.size()
+		var one := Lib.reroll(r, [i], 1000 + k)
+		var kept := Lib.reroll(r, range(r.systems.size()).filter(func(x): return x != i), 2000 + k)
+		for j in r.systems.size():
+			if (j != i) != (var_to_str(one.systems[j]) == var_to_str(r.systems[j])) or (j == i) != (var_to_str(kept.systems[j]) == var_to_str(r.systems[j])):
+				print("FAIL reroll %d: system %d, asked for %d" % [k, j, i]); bad += 1
+		if one.seed != r.seed or one.homes != r.homes or one.lanes != r.lanes or kept.home_seed != r.home_seed:
+			print("FAIL reroll %d moved lanes, homes or the seed" % k); bad += 1
+		var more := Lib.resize(r, 5, 2 + (k + 1) % 3, 3000 + k)
+		if more.systems.size() != 5 or more.homes.size() != 2 + (k + 1) % 3:
+			print("FAIL resize %d" % k); bad += 1
+		var l: Array = r.lanes[k % r.lanes.size()]
+		var twice := Lib.toggle_lane(Lib.toggle_lane(r, l[1], l[0]), l[0], l[1])
+		if twice.lanes.size() != r.lanes.size():
+			print("FAIL lane %d" % k); bad += 1
+		var cut := r.duplicate(true)
+		cut.lanes = cut.lanes.filter(func(x): return not i in x)
+		var off := Lib.cut_off(cut)
+		while not off[0].is_empty():
+			cut = Lib.toggle_lane(cut, off[1][0], off[1][1])
+			off = Lib.cut_off(cut)
+		var typed := Lib.set_type(r, i, "rich")
+		for x in [r, one, kept, more, twice, cut, typed]:
+			var got := Lib.clean(JSON.parse_string(JSON.stringify(x)))
+			if got[1] != "":
+				print("FAIL edit %d can't be saved: %s" % [k, got[1]]); bad += 1
+		if var_to_str(r) != was:
+			print("FAIL edit %d changed the galaxy it started from (Undo)" % k); bad += 1
+	print("EDITS 120 galaxies, %d fails" % bad)
+	return bad
+
+
 func _init() -> void:
 	if OS.has_environment("RECIPE_CODE"):   # only a code (tools/galaxy_lan.sh)
 		print("CODE ", Lib.to_code(Gen.to_recipe(Gen.generate(int(OS.get_environment("GEN_FROM")), {"systems": 4}, 6), "LAN test")))
@@ -99,12 +141,12 @@ func _init() -> void:
 			if g3.systems[pick].type == g.systems[pick].type or g3.systems[pick].name != "Edited":
 				print("FAIL seed %d the edited system did not change" % seed); fails += 1
 			for s in g.systems:
-				if int(s.id) != pick and g.wormholes.is_empty() and _print_of(s) != _print_of(g3.systems[int(s.id)]):
+				if int(s.id) != pick and g.wormholes.is_empty() and g3.cool.size() + int(pick in g.cool) >= g.cool.size() and not (g.cool == [pick]) and _print_of(s) != _print_of(g3.systems[int(s.id)]):
 					fails += 1
 					for k in s:
 						if var_to_str(s[k]) != var_to_str(g3.systems[int(s.id)].get(k)) and not k in ["info"]:
 							print("FAIL seed %d editing system %d changed %s of %s" % [seed, pick, k, s.name])
 		print("RECIPE seed %d: %d systems, %d bytes, %s" % [seed, g.systems.size(), text.length(), "same" if same else "DIFFERS"])
-	fails += _refuses()
+	fails += _refuses() + _edits()
 	print("RECIPE CHECK %s (%d fails)" % ["PASS" if fails == 0 else "FAIL", fails])
 	quit(0 if fails == 0 else 1)

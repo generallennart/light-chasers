@@ -163,3 +163,98 @@ static func _num(v: Variant) -> bool:
 
 static func _int(v: Variant, other: int) -> int:
 	return int(v) if _num(v) and absf(float(v)) < 9.0e15 else other
+
+
+# --- Changing a galaxy (the Galaxies screen). Each takes a recipe and gives a
+# new one; the old stays as it was, for Undo.
+
+## A new random galaxy.
+static func fresh(seed_value: int, systems: int, teams: int) -> Dictionary:
+	return Gen.to_recipe(Gen.generate(seed_value, {"systems": systems, "teams": teams, "layout_only": true}, 2))
+
+
+## Rolls the systems in `which` again (type, name, content); all others stay
+## exactly as they are.
+static func reroll(recipe: Dictionary, which: Array, dice: int) -> Dictionary:
+	var r := recipe.duplicate(true)
+	if which.size() >= r.systems.size():
+		r["seed"] = dice   # nothing kept: new wormholes too
+		r["home_seed"] = dice
+	for i in which:
+		r.systems[i] = {"ly": r.systems[i].ly}
+	return _fill(r, dice)
+
+
+## Another number of systems or teams: the first systems stay, lanes and
+## homes are laid out anew.
+static func resize(recipe: Dictionary, systems: int, teams: int, dice: int) -> Dictionary:
+	var r := recipe.duplicate(true)
+	r.erase("lanes")
+	r.erase("homes")
+	r["teams"] = teams
+	r.systems.resize(clampi(maxi(systems, teams), 3, 5))
+	for i in r.systems.size():
+		if r.systems[i] == null:
+			r.systems[i] = {}
+		r.systems[i].erase("ly")
+	return _fill(r, dice)
+
+
+static func _fill(r: Dictionary, dice: int) -> Dictionary:
+	r["roll"] = dice
+	var pins: Array = r.systems
+	var out := Gen.to_recipe(Gen.generate(int(r.seed), {"recipe": r, "layout_only": true}, 2), str(r.get("title", "")))
+	for i in pins.size():
+		if pins[i].has("extra") and pins[i].type == out.systems[i].type:
+			out.systems[i]["extra"] = pins[i].extra
+	return out
+
+
+static func set_type(recipe: Dictionary, i: int, type: String) -> Dictionary:
+	var r := recipe.duplicate(true)
+	r.systems[i].type = type
+	r.systems[i].erase("extra")
+	r.systems[i]["trader"] = float(Gen.TYPES[type].traders) >= 0.5
+	return r
+
+
+## Team t starts in system i. A team that lived there takes t's old home.
+static func set_home(recipe: Dictionary, t: int, i: int) -> Dictionary:
+	var r := recipe.duplicate(true)
+	for o in r.homes.size():
+		if int(r.homes[o]) == i:
+			r.homes[o] = r.homes[t]
+	r.homes[t] = i
+	return r
+
+
+## Adds the lane a-b, or takes it away.
+static func toggle_lane(recipe: Dictionary, a: int, b: int) -> Dictionary:
+	var r := recipe.duplicate(true)
+	for l in r.lanes:
+		if (int(l[0]) == a and int(l[1]) == b) or (int(l[0]) == b and int(l[1]) == a):
+			r.lanes.erase(l)
+			return r
+	r.lanes.append([a, b])
+	return r
+
+
+## The systems no lane leads to from team 1's home (that match can't be
+## played), and the shortest lane that would join one: [[ids], [a, b]].
+static func cut_off(recipe: Dictionary) -> Array:
+	var reach := {int(recipe.homes[0]): true}
+	for round in recipe.systems.size():
+		for l in recipe.lanes:
+			if reach.has(int(l[0])) or reach.has(int(l[1])):
+				reach[int(l[0])] = true
+				reach[int(l[1])] = true
+	var out: Array = range(recipe.systems.size()).filter(func(i): return not reach.has(i))
+	var lane: Array = []
+	var best := INF
+	for a in reach:
+		for b in out:
+			var d := Vector2(recipe.systems[a].ly[0], recipe.systems[a].ly[1]).distance_to(Vector2(recipe.systems[b].ly[0], recipe.systems[b].ly[1]))
+			if d < best:
+				best = d
+				lane = [a, b]
+	return [out, lane]
