@@ -561,9 +561,12 @@ out("jump_lost", [[L(F("j", 644035), start=s - 0.02, dur=0.35, pitch=0.7, hp=120
 # A hook biting into a hull tile: steel jaws snapping shut (644245, a bear trap), a vise arm hit (386197), a heavy thud (640204).
 out("hook_bite", [[L(F("ev", 644245), start=s, dur=0.5, pitch=p, hp=150, lp=3500, fout=0.2, snap=True, notch=n), L(F("ev", 386197), at=0.01, dur=0.5, pitch=p * 0.7, lp=2800, gain=-4, fout=0.3, snap=True),
     L(F("m", 640204), start=0.15, at=0.01, dur=0.7, pitch=p, gain=-3, fout=0.45, snap=True)] for s, p, n in ((0.7, 0.8, (749.0, 1283.0, 1303.0, 4831.0)), (3.98, 0.7, (987.0, 1122.0, 4229.0)))], tilt=(0.4, 0.6))
-# Tractor beam taking hold: a big neon lamp striking (351430: ballast thunk and flicker), slowed, with a soft low thump. Energy, no metal clank.
-out("tractor_grab", [[L(F("ev", 351430), start=0.25, dur=1.3, pitch=p, hp=60, lp=5000, fout=0.6, snap=True, notch=tuple(k * p for k in (246.0, 250.0, 254.0, 299.0))),
-    SUB(40, dur=0.6, gain=-6, fout=0.4, snap=True)] for p in (0.65, 0.58)], tilt=(0.4, 0.6))
+# Tractor beam taking hold ("caught"): a contactor clamping shut (644035, slowed) and a big neon lamp striking
+# (351430: ballast thunk and flicker), body 300 Hz - 3 kHz so laptops play it; the sub is only an extra
+# (vision: every cue must still read through a 200 Hz high-pass).
+out("tractor_grab", [[L(F("ev", 351430), start=0.25, dur=0.9, pitch=p, hp=280, lp=6000, gain=0, fout=0.5, snap=True, sat=6),
+    L(F("j", 644035), start=s - 0.02, at=0.005, dur=0.35, pitch=0.6, hp=280, gain=-1, fout=0.2, notch=(954.0, 980.0, 1007.0)),
+    SUB(40, dur=0.4, gain=-14, fout=0.3, snap=True)] for p, s in ((1.0, 1.64), (0.9, 2.16))], tilt=(0.6, 0.6))
 # A ship door giving way to boarders (inside): someone breaking out through a metal door (188063), an old metal door hit, metal tearing (35279).
 out("door_broken", [[L(F("ev", 188063), start=s, dur=0.9, pitch=0.85, fout=0.5, snap=True), L(S("Creepy Door, Metal,Door,Medium,Impact_01"), start=c, at=0.02, dur=1.0, pitch=0.8, gain=-3, fout=0.6, snap=True),
     L(F("h", 35279), at=0.05, dur=0.6, pitch=0.7, hp=250, gain=-5, fout=0.35, snap=True)] for s, c in ((1.3, 0.0), (6.7, 3.2))], tilt=(0.4, 0.6))
