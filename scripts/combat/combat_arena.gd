@@ -8576,7 +8576,8 @@ func _run_crew_test() -> void:
 	var ip17b: Vector2 = pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, [Rect2(300, 130, 680, 80)])
 	if Rect2(ip17, Vector2(520, 40)).intersects(win17) or ip17b.y < 210.0 \
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
-			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
+			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets" \
+			or pcs16.incoming_two_lines("INCOMING  Halberd   0.8 s: turn a shield to it") != "INCOMING  Halberd   0.8 s\nturn a shield to it":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.
