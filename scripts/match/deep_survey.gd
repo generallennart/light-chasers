@@ -437,12 +437,18 @@ func _plan_evade(t: int, res: Dictionary) -> void:
 			evade[s.ship_id] = {"dest": dest, "sys": sys, "until": res.until}
 
 
+## A bot team raids an Outpost that still stands (its place is known); it pays
+## for a survey only against a team that has none left.
+func _bot_wants(on: int) -> bool:
+	return rules.home_base(on) == null
+
+
 func _bots_buy() -> void:
 	for by in rules.teams:
 		if not TeamBot._is_bot_team(arena, by):
 			continue
 		for on in rules.teams:
-			if on == by or not can_buy(by, on):
+			if on == by or not _bot_wants(on) or not can_buy(by, on):
 				continue
 			if not no_cost() and scrip(by) < price(by, on):
 				continue
@@ -457,7 +463,7 @@ func bot_short(by: int) -> float:
 	if no_cost() or rules.clock < float(ready_at.get(by, 0.0)) or not (leads.get(by, {}).get("areas", []) as Array).is_empty():
 		return 0.0
 	for on in rules.teams:
-		if on != by and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):
+		if on != by and _bot_wants(on) and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):
 			return maxf(0.0, price(by, on) - scrip(by))
 	return 0.0
 
