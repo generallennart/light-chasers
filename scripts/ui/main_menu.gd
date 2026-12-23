@@ -29,10 +29,7 @@ var _host_rows: Array = []    # options the host decides: hidden while a network
 
 func _ready() -> void:
 	# Back from a builder test flight: the menu's own mode returns.
-	if Net.settings.has("mode_before_test"):
-		Net.settings.mode = Net.settings["mode_before_test"]
-		Net.settings.erase("mode_before_test")
-	Net.settings.erase("test_flight")
+	TestFlight.end()
 	_build_ui()
 	Net.games_changed.connect(_refresh_games)
 	Net.session_started.connect(_on_session_started)
