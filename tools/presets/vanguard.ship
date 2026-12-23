@@ -29,10 +29,10 @@ deck 0:
 D h h R R h SfSfh @ @ h D 
 # h h R R h SfSfh @ @ h # 
 # h m h h h SfSfh h i h # 
-# h M M h h h h h h O h # 
-# h M M h h h h h h O h # 
-# h h QaQah h h QbQbh h # 
-# h h QaQah h h QbQbh h # 
+# h M M h QcQch h h O h # 
+# h M M h QcQch h h O h # 
+# h h QaQaQah QbQbQbh h # 
+# h h QaQaQah QbQbQbh h # 
 TrT T h h j j h h h T T Tl
 TrT T . . j j . . . T T Tl
 deck -1:

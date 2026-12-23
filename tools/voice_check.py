@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Every line written in docs/hud-voice.md must still exist in the code.
+
+Takes each `line` of the doc, cuts it at the parts that change (numbers, names,
+key caps, example names) and looks for the fixed words in the game's string literals. Prints
+the lines whose words are gone. A line may be left out only in
+docs/hud-voice-allow.txt, one per row with its reason after a tab. The rules
+at the top are grammar, not lines; a table row marked "not built" waits.
+
+    python3 tools/voice_check.py [--list]
+"""
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DOC = ROOT / "docs" / "hud-voice.md"
+ALLOW = ROOT / "docs" / "hud-voice-allow.txt"
+LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+MIN_RUN = 3
+# Names and stand-ins the doc uses inside its examples.
+EXAMPLE = re.compile(r"\b(Corlo b|Corlo|Zandra|Vasni|Lony|Anna's|reason|tl;dr)\b", re.I)
+FORMAT = re.compile(r"%[-+0-9.]*[sdf]|\{\w*\}")
+
+
+def norm(s):
+    s = s.replace("\\n", " ").replace("\\t", " ").replace('\\"', '"')
+    return re.sub(r"\s+", " ", re.sub(r"[^\w%'&]+", " ", s)).strip().lower()
+
+
+def code_strings():
+    """The words of every literal; a format hole splits it."""
+    out = set()
+    for d in ("scripts", "assets/scripts"):
+        for p in (ROOT / d).rglob("*.gd"):
+            if "dev" in p.parts:
+                continue
+            for line in p.read_text(encoding="utf-8").splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                for lit in LITERAL.findall(line):
+                    for bit in FORMAT.split(lit):
+                        w = norm(bit)
+                        if w:
+                            out.add(w)
+    return out
+
+
+def doc_lines():
+    rules = False
+    for n, line in enumerate(DOC.read_text(encoding="utf-8").splitlines(), 1):
+        if line.startswith("## "):
+            rules = line.startswith("## The five rules")
+        if rules or "not built" in line and line.startswith("|"):
+            continue
+        for span in re.findall(r"`([^`]+)`", line):
+            yield n, span
+
+
+def is_code(span):
+    """Names of things in the code, colours and paths are not player lines."""
+    return bool(re.search(r"\w_\w|\.gd|\.md|\(\)|^#|^[0-9a-f]{6}$|[A-Za-z]\.[A-Za-z]", span)) \
+        or not re.search(r"[A-Za-z]{2}", span)
+
+
+def covered(words, strings, blob):
+    """Can the span's words be laid out from runs that stand in the code?
+    Runs of one word need to be a whole literal bit, so 'jump' alone proves
+    nothing about a sentence. Returns the words left over."""
+    left, i = [], 0
+    while i < len(words):
+        for j in range(len(words), i, -1):
+            run = " ".join(words[i:j])
+            if (j - i >= MIN_RUN and " " + run + " " in blob) or run in strings:
+                break
+        else:
+            left.append(words[i])
+            j = i + 1
+        i = j
+    return left
+
+
+def main():
+    strings = code_strings()
+    blob = " " + " | ".join(sorted(strings)) + " "
+    allow = {}
+    if ALLOW.exists():
+        for row in ALLOW.read_text(encoding="utf-8").splitlines():
+            if row.strip() and not row.startswith("#"):
+                key, _, why = row.partition("\t")
+                allow[key] = why
+    bad, seen, used = [], 0, set()
+    for n, span in doc_lines():
+        if is_code(span):
+            continue
+        seen += 1
+        text = re.sub(r"\[[^\]]*\]|\{[^}]*\}|\.\.\.", " ", EXAMPLE.sub(" ", span))
+        words = [w for w in norm(text).split() if not re.search(r"\d", w)]
+        left = covered(words, strings, blob)
+        if not left:
+            continue
+        if span in allow:
+            used.add(span)
+            continue
+        bad.append((n, span, left))
+    for n, span, left in bad:
+        print("hud-voice.md:%d  `%s`  not in the code: %s" % (n, span, " ".join(left)))
+    for key in allow:
+        if key not in used:
+            print("note: hud-voice-allow.txt: `%s` is found now (or gone from the doc), its row can go" % key)
+    print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if bad else "PASS", seen, len(bad)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

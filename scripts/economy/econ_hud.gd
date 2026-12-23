@@ -42,6 +42,8 @@ func _ready() -> void:
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
+		if a.begins_with("--dock-shots="):
+			_dock_shots(a.trim_prefix("--dock-shots="))
 
 
 ## Once per player: a galaxy match with saved ships of their own says where
@@ -79,6 +81,34 @@ func _trade_panel_shot(path: String) -> void:
 	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(path)
 	print("trade panel shot: ", path)
+	get_tree().quit(0)
+
+
+## Dev: three ships in turn at my Outpost, the dock filling their holds, with
+## a rich and with a nearly empty store: PREFIX_dart_rich.png and so on.
+func _dock_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me: int = multiplayer.get_unique_id()
+	var first = e.arena.ships.get(_me().get("ship", 0))
+	var b: Node = e.team_bases(first.team)[0]
+	var at: Vector3 = b.global_position + (first.global_position - b.global_position).normalized() * (b.radius + 60.0)
+	first.global_position += Vector3(0, 900, 0)
+	for ship in ["Dart", "Vanguard", "Reclaimer"]:
+		var id: int = e.arena.spawn_design(first.team, ship, at, 0.0, 0, {}, e.sys_of(b))
+		e.arena._put_in_seat(me, id, "helm")
+		e.arena._sync_crew(e.arena.crew)
+		var s = e.arena.ships[id]
+		for shot in ["rich", "poor"]:
+			Storage.current.store(id).clear()
+			s.remove_meta("dock_load")
+			e.set_materials(b, {"ferrite": 1500, "volatiles": 600} if shot == "rich" else {"ferrite": 400, "volatiles": 90})
+			for k in 60:
+				e._load_hold(s, 1.0)
+			await get_tree().create_timer(1.5).timeout
+			get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, ship.to_lower(), shot])
+			print("dock shot: ", ship, " ", shot, " ", s.get_meta("dock_load", []))
+		s.global_position += Vector3(0, 1800, 0)
 	get_tree().quit(0)
 
 
@@ -505,8 +535,13 @@ func _draw() -> void:
 		rows = 3
 	var docked = econ().arena.ships.get(sid)
 	var is_docked: bool = docked != null and econ().docked_base(docked) != null
-	if is_docked:
+	# A gun ship's rounds take a row of their own: the cargo boxes hang into
+	# the right end of it.
+	var armed: bool = docked != null and Array(docked.types).any(func(t): return Supply.ammo_kind(t) != "")
+	if armed and rows == 3:
 		rows = 4
+	if is_docked:
+		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
 	# Calm flight: one compact line (G's "focus on play"). The full block
 	# shows at a yard, with cargo aboard, with the shipyard panel or map
 	# open, or while Alt is held (clarity HUD pass, v1).
@@ -529,8 +564,8 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
-	draw_rect(Rect2(x - 12, 4, 430, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
-	Clarity.add_block(Rect2(x - 12, 4, 430, 8 + rows * 19))   # world labels step clear (QA r13)
+	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
+	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	_row(x, y, "TEAM STORE", ref, raw)
 	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
@@ -553,9 +588,22 @@ func _draw() -> void:
 		var xs := x
 		if e[6] > 0:
 			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 14
-		if e.size() > 12 and (e[11] > 0.0 or e[12] > 0.0):
-			xs += _text(Vector2(xs, y), "STORED %d shells %d rockets" % [int(e[11]), int(e[12])], DIM, 13) + 14
 		var s = econ().arena.ships.get(sid)
+		if e.size() > 12:
+			# Spare rounds in the hold. Amber only for a gun kind that could have
+			# spares and has none (vision 23 Dec); a miner's hold is for ore.
+			var kinds: Array = Array(s.types).map(func(t): return Supply.ammo_kind(t)) if s else []
+			var want: Dictionary = econ().spares_for(s) if s else {}
+			for r in [[11, "shell", "shells"], [12, "rocket", "missiles"]]:
+				if e[r[0]] >= 1.0:
+					xs += _text(Vector2(xs, y), "%d spare %s" % [int(e[r[0]]), r[2]], DIM, 13) + 14
+				elif float(want.get(r[1], 0.0)) >= 1.0:
+					xs += _text(Vector2(xs, y), "NO SPARE %s" % r[2].to_upper(), WARN, 13) + 14
+				elif r[1] in kinds:
+					xs += _text(Vector2(xs, y), "no spare %s%s" % [r[2], ": hold kept for ore" if "mining" in s.types else ""], DIM, 13) + 14
+		if armed:
+			y += 19
+			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
 			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 14
@@ -563,6 +611,12 @@ func _draw() -> void:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
 			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: shipyard", DIM, 13)
+			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
+			if not words.is_empty():
+				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
+				for m in words[1]:
+					_icon(Vector2(xl, y + 33), m, 10.0)
+					xl += 9 + _text(Vector2(xl + 9, y + 38), "%d" % roundi(words[1][m]), TEXT, 13) + 12
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit
@@ -574,6 +628,9 @@ func _draw() -> void:
 
 
 const PRINT_SIZE := 15
+## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
+## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
+const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
@@ -589,7 +646,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		if j[3]:
 			continue
 		elif j[6]:
-			label = "Printing %s  %d%%  about %ds of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
+			label = "Printing %s  %d%%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
 			label = "Queued %s: waiting for materials" % j[1]
 		# The weight of the other lines about your own side (the Core chip):
@@ -752,7 +809,7 @@ func _refresh_panel() -> void:
 		var b := Button.new()
 		var cost: Dictionary = q.cost
 		var state := "ready" if q.full else ("%d ghost parts" % q.ghosts if q.ok else "not enough")
-		b.text = "%s  ·  %d  ·  %ds  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
+		b.text = "%s  ·  %d  ·  %d s  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.tooltip_text = DesignLib.get_design(n).get("note", "")
 		if not q.ok:
