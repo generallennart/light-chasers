@@ -89,6 +89,12 @@ func _looks_guard() -> void:
 		_check(ShotLook.borrowed(w) == owed, "%s: %s" % [w, "still owed a look" if owed else "has its own look in flight"])
 		if not owed and not Defs.WEAPONS[w].has("kind") and not "laser" in w:
 			_check(ArtFx.weapon_class(w)[0] != "laser", w + ": does not hit like a laser")
+	# The DISRUPT sheet says the game's own seconds, and hides with its parts.
+	var c := GlanceSheet.course_by_id("disrupt")
+	var says: Array = c.sheet.cards.map(func(k): return str(k[1]))
+	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME], [5, Defs.WARD_RECHARGE]]:
+		_check(says[k[0]].contains(" %d s" % int(k[1])), "DISRUPT sheet, card %d: %d s" % [k[0] + 1, int(k[1])])
+	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == not c.needs.any(func(t): return Defs.MODULES[t].get("hidden", false)), "DISRUPT sheet is listed only with its parts")
 
 
 func _run() -> void:

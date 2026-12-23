@@ -8,6 +8,8 @@ extends Control
 ##
 ## The data lives in the course (tutorial.gd COURSES, key "sheet"):
 ##   {"sub": "...", "cards": [[TITLE, TEXT, PIC], ...]}
+## DISRUPT's cards have a fourth word, what stops it, and show the part's tile
+## (the course's "needs", in the order of the cards).
 ## PIC is a file name in res://assets/guides/<course id>/, shot by the drill
 ## itself: tools/guides/sheet_shots.sh <course id> (the drill's autoplay with
 ## --sheet-shots, so the pictures never show an old screen).
@@ -43,6 +45,11 @@ const ROLE_SHEET := {"pilot": "flying", "pilot_lock": "flying", "gunner": "gunne
 
 static func courses() -> Array:
 	return load("res://scripts/tutorial/tutorial.gd").COURSES
+
+
+## A course about parts nobody can build yet stays off the lists.
+static func listed(c: Dictionary) -> bool:
+	return not c.get("needs", []).any(func(t): return Defs.MODULES[t].get("hidden", false))
 
 
 static func course_by_id(id: String) -> Dictionary:
@@ -192,7 +199,20 @@ func _card(i: int, c: Array) -> Control:
 	h.text = "%d  %s" % [i + 1, c[0]]
 	h.add_theme_font_size_override("font_size", 15)
 	h.add_theme_color_override("font_color", HUE)
-	v.add_child(h)
+	var stops: String = c[3] if c.size() > 3 and c[3] is String else ""
+	if stops == "":
+		v.add_child(h)
+	else:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		v.add_child(row)
+		var tile := TextureRect.new()   # the part's own tile, as in the builder
+		tile.texture = load("res://assets/guides/%s/tile_%s.png" % [course.id, course.needs[i]])
+		tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tile.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tile.custom_minimum_size = Vector2(44, 30)
+		row.add_child(tile)
+		row.add_child(h)
 	var tx := RichTextLabel.new()
 	tx.bbcode_enabled = true
 	tx.fit_content = true
@@ -204,6 +224,14 @@ func _card(i: int, c: Array) -> Control:
 	tx.custom_minimum_size = Vector2(200, 0)
 	tx.text = caps(str(c[1]))
 	v.add_child(tx)
+	if stops != "":
+		var st := Label.new()
+		st.text = stops
+		st.add_theme_font_size_override("font_size", 14)
+		st.add_theme_color_override("font_color", Color("8fe0b0"))
+		st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		st.custom_minimum_size = Vector2(200, 0)
+		v.add_child(st)
 	return p
 
 

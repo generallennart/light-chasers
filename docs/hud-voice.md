@@ -255,3 +255,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Match news (Core, TEAM OUT, prints, refusals) stand beside it in yellow, one after the other.
 - TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
 - `designing` in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
+
+## DISRUPT at a glance (Learn sheet, listed once its parts are)
+- Six cards, title = the part's name with its tile. First what it does, then one green line: `STOPS IT: point defence shoots it down.` / `STOPS THEM: point defence, or a Bomb ward.` / `NEEDS: a working reactor.`
+- Seconds are the game's own (systems test checks them). A switched-off part is `dark, with a white edge`.

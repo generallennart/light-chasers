@@ -190,6 +190,18 @@ const COURSES := [
 	{"id": "fixship", "title": "FIX THIS SHIP", "builder": "fix",
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
+	# A sheet without a drill; not listed while its parts are hidden ("needs").
+	{"id": "disrupt", "title": "DISRUPT", "needs": ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"],
+		"blurb": "The guns that switch things off, burn and let the air out, and what stops each of them.",
+		"sheet": {"sub": "guns that don't break a ship but stop it from working",
+			"cards": [
+				["ION PULSER", "Strips a shield, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a strong shield. Point defence can't."],
+				["EMP LAUNCHER", "Drops a shield, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
+				["STUN EMP", "Like the EMP, and the crew there can't move or act for 3 s. Fire it just before you board.", "stun", "STOPS IT: point defence shoots it down."],
+				["FIRE BOMBS", "A sure fire in the room it hits, straight through any shield. It burns on until the crew puts it out.", "fire", "STOPS THEM: point defence, or a Bomb ward."],
+				["BREACH BOMBS", "A sure hole in the room it hits, straight through any shield. The air streams out until it is sealed.", "breach", "STOPS THEM: point defence, or a Bomb ward."],
+				["BOMB WARD", "Stops one fire or breach bomb every 12 s, anywhere on your ship. It does nothing against ions and EMPs.", "ward", "NEEDS: a working reactor."],
+			]}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).

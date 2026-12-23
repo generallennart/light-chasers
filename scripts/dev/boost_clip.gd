@@ -225,7 +225,7 @@ func _board_clip() -> void:
 
 ## Stills (art): each weapon of the first wave in flight, at the hit and while
 ## it works, on a real ship through the real hit rules. --looks-out=DIR
-## [--looks-dist=70,300] [--looks-weapons=ion,emp,...] [--looks-shield]
+## [--looks-dist=70,300] [--looks-weapons=ion,emp,...] [--looks-shield] [--looks-sheet]
 func _looks() -> void:
 	var out := "/tmp/looks"
 	var dists := [70.0]
@@ -266,6 +266,11 @@ func _looks() -> void:
 			aim = i
 	for d: float in dists:
 		_look_from = Vector3(0.75, 0.45, 0.75).normalized() * d
+		if "--looks-sheet" in OS.get_cmdline_user_args():   # for a learn sheet: no HUD, close on the hit
+			_look_to = _ship.cell_pos(aim) * 0.85
+			for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+				n.visible = false
+			Clarity.trails = false   # no hit pins
 		for w: String in weapons:
 			for i in _ship.ion_t.size():
 				_ship.ion_t[i] = 0.0
@@ -346,6 +351,7 @@ func _look_states(path: String) -> void:
 
 
 var _look_from := Vector3.ZERO
+var _look_to := Vector3.ZERO
 
 
 func _secs(t: float) -> void:
@@ -542,8 +548,8 @@ func _process(_delta: float) -> void:
 		return
 	if m == "looks":
 		_cam.fov = 45.0
-		_cam.global_position = _ship.global_position + _look_from
-		_cam.look_at(_ship.global_position, Vector3.UP)
+		_cam.global_position = _ship.to_global(_look_to) + _look_from
+		_cam.look_at(_ship.to_global(_look_to), Vector3.UP)
 		return
 	var want: Vector3 = _ship.global_position + b.z * 34.0 + b.x * 22.0 + b.y * 12.0
 	_cam.global_position = want
