@@ -2645,6 +2645,31 @@ func _declutter_labels() -> void:
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
 
+func label_texts() -> Array:
+	return _flat_labels.map(func(it): return str(it[0]))
+
+
+## Dev (--shot-labels): labels drawn now that touch each other, the HUD or
+## the screen edge, and leaders that touch another label.
+func label_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var bad: Array = leader_faults()
+	var boxes: Array = []
+	for it in _flat_labels:
+		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+		var r := Rect2(it[1] + Vector2(-w * 0.5 - 4.0, -it[3] * 0.6), Vector2(w + 8.0, it[3] * 1.2))
+		var n := str(it[0]).get_slice(" · ", 0)
+		if Clarity.under_hud(r):
+			bad.append(n + " under the HUD")
+		if not Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(r):
+			bad.append(n + " cut by the edge")
+		for o in boxes:
+			if r.intersects(o[0]):
+				bad.append("%s on %s" % [n, o[1]])
+		boxes.append([r, n])
+	return bad
+
+
 ## Guard: labels drawn this frame whose leader or dot touches ANOTHER
 ## label's box (same box math as _draw_flat_labels). Texts of the faults.
 func leader_faults() -> Array:

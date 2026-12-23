@@ -4241,6 +4241,42 @@ func _shot_clear_way(what: String) -> void:
 	print("[shot] clear way: no %s region in this galaxy" % k)
 
 
+## --shot-labels=PREFIX: the world labels of every system in this galaxy (the
+## clarity sweep), two stills each: "gate" as you arrive, "near" beside the
+## biggest region, looking at the star. PREFIX-TYPE-gate.png / -near.png;
+## prints what the labels say and any that touch each other or the HUD.
+func take_label_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null:
+		return
+	for sy in galaxy.data.systems:
+		var R := GalaxyGen.radius_of(sy)
+		var gate: Vector3 = sy.jumps[sy.links[0]]
+		var spots := {"gate": gate - gate.normalized() * GalaxyGen.ARRIVE_IN}
+		var big := {}
+		for f in sy.features:
+			if f.get("pos") is Vector3 and (f.pos as Vector3).length() > R * 0.1 and float(f.get("radius", 0.0)) > float(big.get("radius", 0.0)):
+				big = f
+		var c: Vector3 = big.pos if not big.is_empty() else gate.rotated(Vector3.UP, 2.0) * 0.6
+		var off := c.normalized() * (float(big.get("radius", 0.0)) * 1.15 + 600.0)
+		spots["near"] = c + off.rotated(Vector3.UP, 0.5)
+		for k: String in spots:
+			var at: Vector3 = sy.offset + (spots[k] as Vector3)
+			galaxy.place(s, int(sy.id), at)
+			s.look_at(sy.offset, Vector3.UP)
+			s.velocity = Vector3.ZERO
+			s.set_meta("shot_hold", at)
+			if _hud:
+				_hud.shot_sys = int(sy.id)
+			await get_tree().create_timer(4.0).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s-%s-%s.png" % [prefix, sy.type, k])
+			print("[labels] %s %s: %s%s" % [sy.type, k, " | ".join(galaxy.label_texts()), "" if galaxy.label_faults().is_empty() else "   FAULTS: " + ", ".join(galaxy.label_faults())])
+	get_tree().quit()
+
+
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
 func take_galaxy_shots(prefix: String) -> void:
 	await get_tree().create_timer(6.0).timeout
