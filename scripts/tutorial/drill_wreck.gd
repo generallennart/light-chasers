@@ -117,7 +117,7 @@ func _break_cockpit(t: Node) -> void:
 ## The burning wreck with its name and clock whole, the globe left out.
 func _hot_box() -> Dictionary:
 	var b := screen_box(them().global_position, 2.0, 2.0)
-	b.box = [b.box[0] - 135, b.box[1] - 118, b.box[0] + 255, b.box[1] + 142]
+	b.box = [b.box[0] - 135, b.box[1] - 104, b.box[0] + 255, b.box[1] + 156]
 	return b
 
 
