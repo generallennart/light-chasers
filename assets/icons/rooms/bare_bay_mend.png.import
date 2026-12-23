@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://biscuoqgasij7"
-path="res://.godot/imported/bare_drone_mend.png-7e894702f1ded186627c960735327c45.ctex"
+uid="uid://b0a1uasrddjxk"
+path="res://.godot/imported/bare_bay_mend.png-03e823fe74f8c0ec79ea9844a55988f8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/rooms/bare_drone_mend.png"
-dest_files=["res://.godot/imported/bare_drone_mend.png-7e894702f1ded186627c960735327c45.ctex"]
+source_file="res://assets/icons/rooms/bare_bay_mend.png"
+dest_files=["res://.godot/imported/bare_bay_mend.png-03e823fe74f8c0ec79ea9844a55988f8.ctex"]
 
 [params]
 

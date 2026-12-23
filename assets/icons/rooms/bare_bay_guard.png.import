@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dmbmues5qsnia"
-path="res://.godot/imported/icon_drone_watch.png-383ce6dd480b6764e4919997c6ea2986.ctex"
+uid="uid://cuijr6m6pvxjx"
+path="res://.godot/imported/bare_bay_guard.png-c92cf6481f69333d09ab6f7e291e9841.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/rooms/icon_drone_watch.png"
-dest_files=["res://.godot/imported/icon_drone_watch.png-383ce6dd480b6764e4919997c6ea2986.ctex"]
+source_file="res://assets/icons/rooms/bare_bay_guard.png"
+dest_files=["res://.godot/imported/bare_bay_guard.png-c92cf6481f69333d09ab6f7e291e9841.ctex"]
 
 [params]
 

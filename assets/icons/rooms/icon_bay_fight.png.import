@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dpds5beeynjje"
-path="res://.godot/imported/icon_drone_mend.png-ed240eb6c9db04723e9acd7b30b95f8e.ctex"
+uid="uid://detws6srew68g"
+path="res://.godot/imported/icon_bay_fight.png-9aa232d6b41a47f5dfff9b5e621cee91.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/rooms/icon_drone_mend.png"
-dest_files=["res://.godot/imported/icon_drone_mend.png-ed240eb6c9db04723e9acd7b30b95f8e.ctex"]
+source_file="res://assets/icons/rooms/icon_bay_fight.png"
+dest_files=["res://.godot/imported/icon_bay_fight.png-9aa232d6b41a47f5dfff9b5e621cee91.ctex"]
 
 [params]
 

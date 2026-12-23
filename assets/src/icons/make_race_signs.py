@@ -28,20 +28,23 @@ def mantis(s):  # a wedge with two big eyes, feelers, elbows high on both sides
     s.both(lambda m: (s.oval(m(13), 21, 11, 12), s.oval(m(13), 21, 4.5, 5.5, 0), s.line((m(25), 14), (m(20), 3), 5),
         s.line((m(5), 42), (m(20), 61), 7)))
     s.poly([(24, 64), (27, 53), (37, 53), (40, 64)])
-def zoltan(s):  # tall and narrow, a line of light, the ring begins below
-    s.oval(32, 23, 13, 23); s.box(28.5, 7, 35.5, 36, 3, 0); s.oval(32, 73, 27, 25); s.oval(32, 73, 15, 14, 0)
+def zoltan(s):  # tall and narrow with a line of light, its ring round it: no shoulders, so never the Human
+    s.oval(32, 46, 31, 14); s.oval(32, 45, 22, 6.5, 0)
+    s.oval(32, 32, 18, 36, 0); s.oval(32, 31, 12, 31); s.box(28.5, 9, 35.5, 38, 3, 0)
+    s.poly([(10, 47), (54, 47), (47, 60), (17, 60)])
 def slug(s):    # two eye stalks, a soft body
     s.both(lambda m: (s.line((m(24), 34), (m(14), 10), 8), s.oval(m(13), 10, 10, 10), s.oval(m(13), 10, 3.6, 3.6, 0)))
     s.oval(32, 40, 15, 13); s.oval(32, 68, 25, 19)
-def lanius(s):  # crest, long beak pointing down, plates standing apart
-    s.poly([(32, 0), (44, 20), (32, 52), (20, 20)]); s.poly([(32, 11), (36, 21), (28, 21)], 0)
-    s.both(lambda m: (s.poly([(m(2), 24), (m(16), 30), (m(24), 50), (m(8), 44)]), s.poly([(m(4), 51), (m(22), 56), (m(24), 64), (m(6), 64)])))
+def lanius(s):  # all points down: a long beak between two hanging plates
+    s.poly([(20, 0), (44, 0), (46, 18), (32, 64), (18, 18)]); s.both(lambda m: s.poly([(m(23), 11), (m(29.5), 15), (m(29), 21), (m(24), 18)], 0))
+    s.both(lambda m: s.poly([(m(0), 8), (m(12), 16), (m(22), 48), (m(17), 60)]))
 def rock(s):    # a small block sunk between square shoulders
     s.box(18, 8, 46, 40, 3); s.box(23, 18, 41, 25, 1, 0); s.box(2, 24, 62, 64, 4)
     s.box(12, 24, 18, 40, 0, 0); s.box(46, 24, 52, 40, 0, 0); s.box(12, 34, 52, 40, 0, 0)
-def crystal(s): # an open crown of spikes, the head between
-    s.both(lambda m: (s.poly([(m(0), 22), (m(19), 40), (m(10), 50)]), s.poly([(m(8), 3), (m(25), 34), (m(14), 40)])))
-    s.poly([(32, 12), (41, 24), (39, 42), (25, 42), (23, 24)]); s.poly([(4, 64), (14, 46), (50, 46), (60, 64)])
+def crystal(s): # all points up: three thick spikes on a broad foot
+    s.poly([(32, 0), (43, 20), (39, 46), (25, 46), (21, 20)])
+    s.both(lambda m: s.poly([(m(1), 12), (m(16), 26), (m(19), 46), (m(8), 46)]))
+    s.poly([(6, 52), (58, 52), (62, 64), (2, 64)])
 
 if __name__ == "__main__":
     for f in (human, engi, mantis, zoltan, slug, lanius, rock, crystal):
