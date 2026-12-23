@@ -17,7 +17,7 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
         "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
         "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
-        "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off",
+        "charge_bang", "charge_tick", "halberd_wind", "charge_defused", "probe_launch", "probe_land", "probe_pulse", "probe_off",
         "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
 HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
@@ -43,7 +43,10 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("array_catch", "halberd_fire"), ("array_catch", "missile_launch_s"), ("array_burst", "break_laser"), ("array_burst", "break_medbay"), ("array_burst", "reactor_blast"),
             ("charge_bang", "reactor_blast"), ("charge_bang", "hit_hull"), ("charge_bang", "explosion_small"), ("charge_bang", "explosion_large"), ("charge_bang", "break_cannon"), ("charge_bang", "ward_clap"),
             ("probe_launch", "missile_launch_s"), ("probe_launch", "emp_launch"), ("probe_launch", "bomb_launch"), ("probe_land", "breach_hit"), ("probe_land", "pod_land"), ("probe_land", "spike_hit"),
-            ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready")]
+            ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready"),
+            ("halberd_wind", "incoming_warning"), ("halberd_wind", "missile_launch_s"), ("halberd_wind", "missile_launch_m"), ("halberd_wind", "missile_ignite"), ("halberd_wind", "alert_fire"),
+            ("halberd_wind", "alert_breach"), ("halberd_wind", "alert_reactor"), ("halberd_wind", "halberd_fire"), ("halberd_wind", "boost_burst"), ("halberd_wind", "cruise_charge"), ("halberd_wind", "array_catch"),
+            ("halberd_wind", "probe_pulse"), ("charge_defused", "charge_tick"), ("charge_defused", "hit_hull"), ("charge_defused", "door_broken"), ("charge_defused", "probe_off"), ("charge_defused", "charge_bang")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
