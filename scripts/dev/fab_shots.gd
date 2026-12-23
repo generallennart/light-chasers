@@ -95,6 +95,9 @@ static func fight(econ: Node, prefix: String) -> void:
 	arena.switch_shells()
 	await tree.create_timer(0.6).timeout
 	shot.call("gun_tile_dense")
+	if "--fab-tile" in OS.get_cmdline_user_args():
+		tree.quit(0)
+		return
 	# A dense and a normal shell side by side, the clock nearly stopped
 	# (aimed over the target: it is needed whole below).
 	for w in ["cannon", "cannon_m", "cannon_l"]:

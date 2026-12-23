@@ -169,8 +169,9 @@ static func tile_word(s: Node, i: int) -> String:
 	return "DENSE  %d LEFT" % n if armed(s, i) else "%d DENSE" % n
 
 
-## Draws them at the right end of a gun's tile, behind the key's cap or, while
-## they are fired, behind the dart (volley_bar.gd). Returns the width used.
+## Draws them at the right end of a gun's tile, behind the key's cap (it works
+## both ways) and, while they are fired, the dart (volley_bar.gd). Returns the
+## width used.
 static func draw_tile(on: Control, font: Font, r: Rect2, s: Node, i: int, ink: Color) -> float:
 	var word := tile_word(s, i)
 	if word == "":
@@ -178,24 +179,25 @@ static func draw_tile(on: Control, font: Font, r: Rect2, s: Node, i: int, ink: C
 	var ww := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var dark := Color(0.03, 0.04, 0.07)
 	var key := Keybinds.label("shells")
-	var kw := 26.0 if armed(s, i) else maxf(20.0, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0)
+	var kw := maxf(20.0, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0)
+	var sign_w := 32.0 if armed(s, i) else 0.0
 	var x := r.end.x - ww - 8.0
 	var mid := r.position.y + r.size.y * 0.5
 	if ink.get_luminance() > 0.5:
 		on.draw_string_outline(font, Vector2(x, r.position.y + 20), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, dark)
 	on.draw_string(font, Vector2(x, r.position.y + 20), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
-	x -= kw + 6.0
 	if armed(s, i):
 		# The dart: a long point with a cross bar at its tail, as in flight.
+		x -= sign_w
 		on.draw_colored_polygon(PackedVector2Array([Vector2(x + 2, mid - 2.5), Vector2(x + 18, mid - 2.5), Vector2(x + 26, mid), Vector2(x + 18, mid + 2.5), Vector2(x + 2, mid + 2.5)]), ink)
 		on.draw_line(Vector2(x + 5, mid - 7), Vector2(x + 5, mid + 7), ink, 3.0)
-	else:
-		var cap := Rect2(x, mid - 10, kw, 20)
-		on.draw_rect(cap, dark)
-		on.draw_rect(cap, Color.WHITE, false, 1.5)
-		var lw := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		on.draw_string(font, Vector2(x + (kw - lw) * 0.5, mid + 4.5), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
-	return ww + kw + 20.0
+	x -= kw + 6.0
+	var cap := Rect2(x, mid - 10, kw, 20)
+	on.draw_rect(cap, dark)
+	on.draw_rect(cap, Color.WHITE, false, 1.5)
+	var lw := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	on.draw_string(font, Vector2(x + (kw - lw) * 0.5, mid + 4.5), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	return ww + kw + sign_w + 20.0
 
 
 # --- Snapshot ---------------------------------------------------------------------
