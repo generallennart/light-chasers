@@ -2078,6 +2078,11 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		var sw := _home_swell(s, sets, best.lanes, best.info.detours, hubs, R, lo, io_max, hz, gclear)
 		best.lanes = sw[0]
 		best.info.detours = sw[1]
+		best.info.turns = 0
+		for hset in sets:
+			s.features = before + (best.lanes[str(hset.name)] as Array)
+			best.info.turns = maxi(best.info.turns, _home_corners(s, (hset.gates as Array).map(func(v): return (v as Vector3) * R), maxf(float(hset.get("lo", hz / R)), float(hset.io) * 0.6), float(hset.get("turn", 0.0))))
+		s.features = before
 	# The real cover of the pick (the re-roll above compares it).
 	var creal := INF
 	for hset in sets:
