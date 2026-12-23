@@ -199,23 +199,32 @@ static func _figure(team: int) -> Node3D:
 	return root
 
 
-## The drone's shot: a thin bright line that is gone at once.
+## The drone's shot: a bright line, white inside, gone after 0.16 s. Its width
+## grows with the distance to the eye, so it is there at 60 m as at 25 m.
 static func streak(root: Node, a: Vector3, b: Vector3) -> void:
 	if DisplayServer.get_name() == "headless" or a.distance_to(b) < 0.5:
 		return
-	var line := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.18, 0.18, a.distance_to(b))
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.5, 1.0, 0.9)
-	box.material = m
-	line.mesh = box
-	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(line)
+	var cam := root.get_viewport().get_camera_3d()
+	if Clarity.shot_cam:
+		cam = Clarity.shot_cam
+	var eye: Vector3 = cam.global_position if cam else a
+	var near := Geometry3D.get_closest_point_to_segment(eye, a, b).distance_to(eye)
+	var wide := clampf(near * 0.006, 0.3, 1.5)
 	var d := (b - a).normalized()
-	line.look_at_from_position((a + b) / 2.0, b, Vector3.RIGHT if absf(d.y) > 0.95 else Vector3.UP)
-	var t := line.create_tween()
-	t.tween_property(m, "albedo_color:a", 0.0, 0.16)
-	t.tween_callback(line.queue_free)
+	for part in [[wide, Color(0.3, 1.0, 0.85, 0.45)], [wide * 0.45, Color(0.9, 1.0, 0.98, 1.0)]]:
+		var line := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(part[0], part[0], a.distance_to(b))
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = part[1]
+		box.material = m
+		line.mesh = box
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(line)
+		line.look_at_from_position((a + b) / 2.0, b, Vector3.RIGHT if absf(d.y) > 0.95 else Vector3.UP)
+		var t := line.create_tween()
+		t.tween_interval(0.08)
+		t.tween_property(m, "albedo_color:a", 0.0, 0.08)
+		t.tween_callback(line.queue_free)

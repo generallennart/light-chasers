@@ -4345,6 +4345,8 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 			p.hp -= dmg
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
+				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
+					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
 		if pod.team != ship.team and _shot_in(pod, ship) and pod.pos.distance_to(at) <= reach:
