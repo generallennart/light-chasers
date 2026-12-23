@@ -112,7 +112,9 @@ func _hands() -> int:
 		var s: Dictionary = g.systems[i]
 		var to := int(s.links[0])
 		r.systems[i]["regions"] = [{"kind": "dust", "r": 0.55, "w": 0.15, "from": 0.0, "to": 4.0, "gaps": [[1.5, 0.2]]}, {"kind": "belt", "r": 0.8, "w": 0.06, "from": 0.0, "to": TAU, "gaps": [[1.0, 0.2]]}]
-		r.systems[i]["places"] = {"gates": {str(to): 1.25}, "worlds": {"0": [0.3, -0.4, 1.5]}, "ore": {"0": [-0.5, 0.5]}, "nests": [[0.1, 0.6]]}
+		r.systems[i]["places"] = {"gates": {str(to): 1.25}, "worlds": {"0": [0.3, -0.4, 1.5]}, "ore": {"0": [-0.5, 0.5]}, "nests": [[0.1, 0.6]],
+			"more_worlds": [[0.6, 0.1, 1.0, "gas"]], "more_ore": [[-0.2, -0.7, "volatiles", true]], "no_ore": [1], "station": [-0.6, 0.1]}
+		r.systems[i]["trader"] = true
 		r["home_regions"] = [{"kind": "nebula_ion", "r": 0.5, "w": 0.15, "from": 1.0, "to": 5.0, "gaps": []}]
 		var got := Lib.from_code(Lib.to_code(r))
 		if got[1] != "":
@@ -126,6 +128,10 @@ func _hands() -> int:
 			"world": flat.call(h.planets[0][0]).distance_to(Vector2(0.3, -0.4)) < 0.002 and absf(float(h.planets[0][1]) / float(s.planets[0][1]) - 1.5) < 0.01,
 			"ore": h.pockets.is_empty() or flat.call(h.pockets[0].pos).distance_to(Vector2(-0.5, 0.5)) < 0.002,
 			"nest": h.nests.size() == 1 and flat.call(h.nests[0]).distance_to(Vector2(0.1, 0.6)) < 0.002,
+			"new world": flat.call(h.planets[-1][0]).distance_to(Vector2(0.6, 0.1)) < 0.002 and h.planets[-1][3] == "gas" and h.planets.size() == s.planets.size() + 1,
+			"new ore": flat.call(h.pockets[-1].pos).distance_to(Vector2(-0.2, -0.7)) < 0.002 and h.pockets.size() >= s.pockets.size(),
+			"rocks belong to a field": h.rocks.all(func(x): return int(x[5]) < 0 or (int(x[5]) < h.pockets.size())),
+			"exchange": h.has("station") and flat.call(h.station).distance_to(Vector2(-0.6, 0.1)) < 0.002,
 			"region": Gen.shapes_of(h).any(func(x): return x.kind == "dust" and absf(float(x.r) - 0.55) < 0.05),
 			"belt": h.features.any(func(f): return f.get("hand", false) and BeltField.is_wall(f)),
 			"homes": n.systems.all(func(x): return x.homes.is_empty() or x.has("tangle") or Gen.shapes_of(x).any(func(y): return y.kind == "nebula_ion")),
@@ -133,7 +139,21 @@ func _hands() -> int:
 		for what in asked:
 			if not asked[what]:
 				print("FAIL hands %d (%s): %s" % [k, h.type, what]); bad += 1
-	for p in [5, {"gates": 3}, {"gates": {"x": 1}}, {"gates": {"9": 1.0}}, {"worlds": {"0": [1, 2]}}, {"ore": {"0": "a"}}, {"station": [1]}, {"nests": [1]}, {"worlds": {"0": [NAN, 0, 1]}}]:
+	# Every rolled world and field taken away: an empty system, nothing left hanging.
+	for k in 4:
+		var r := Gen.to_recipe(Gen.generate(60 + k, {"systems": 3}, 2))
+		var all := range(40)
+		for x in r.systems:
+			x["places"] = {"no_worlds": all, "no_ore": all}
+		var n := Gen.generate(0, {"recipe": Lib.from_code(Lib.to_code(r))[0]}, 2)
+		for x in n.systems:
+			if x.has("tangle"):
+				continue
+			if not x.planets.is_empty() or x.features.any(func(f): return int(f.get("planet", -1)) >= 0) or x.has("station_planet"):
+				print("FAIL emptied %d %s: %d worlds" % [k, x.type, x.planets.size()]); bad += 1
+			if not x.pockets.is_empty() or x.rocks.any(func(q): return int(q[5]) >= 0):
+				print("FAIL emptied %d %s: %d fields" % [k, x.type, x.pockets.size()]); bad += 1
+	for p in [5, {"gates": 3}, {"gates": {"x": 1}}, {"gates": {"9": 1.0}}, {"worlds": {"0": [1, 2]}}, {"ore": {"0": "a"}}, {"station": [1]}, {"nests": [1]}, {"worlds": {"0": [NAN, 0, 1]}}, {"no_ore": [-1]}, {"more_worlds": [[0, 0, 1, "moon"]]}, {"more_ore": [[0, 0, "gold", true]]}]:
 		if Lib.clean_places(p, 4)[1] == "":
 			print("FAIL places %s were taken" % str(p)); bad += 1
 	for p in [5, [1], [{"kind": "cheese"}], [{"kind": "dust", "r": "a"}], [{"kind": "dust", "r": 0.5, "w": 0.1, "from": 0.0, "to": 1.0, "gaps": [7]}]]:

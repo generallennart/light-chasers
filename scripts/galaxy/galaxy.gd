@@ -540,6 +540,11 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 		arena.gas_clouds.append({"pos": s.offset + g[0], "radius": g[1], "material": g[2], "amount": g[3], "system": s.id})
 
 
+## Proportions by shape. The longest side stays near the collision sphere: what
+## looks solid is solid, and nothing solid is much bigger than it looks.
+const ROCK_SHAPES := {"slab": Vector3(1.2, 0.5, 1.05), "shard": Vector3(0.6, 0.65, 1.25),
+	"spire": Vector3(0.6, 1.25, 0.6), "round": Vector3(1.0, 0.95, 1.0)}
+
 ## A rock's look by kind (system_types ROCK_KINDS): shape first (round,
 ## slab, shard, spire, lumpy), then brightness, then a muted tint (G is
 ## colourblind: colour is never the only cue). Sculpted models from the art.
@@ -550,15 +555,7 @@ func _rock_node(r: Array, kind: String) -> Node3D:
 	tint = tint.lightened(rk.bright) if rk.bright > 0.0 else tint.darkened(-rk.bright)
 	var holder := Node3D.new()
 	var model := WorldArt.rock(r[1], rs, tint, rk.crystals)
-	match rk.shape:
-		"slab":
-			model.scale = Vector3(1.35, 0.45, 1.15)
-		"shard":
-			model.scale = Vector3(0.6, 0.7, 1.9)
-		"spire":
-			model.scale = Vector3(0.75, 1.7, 0.75)
-		"round":
-			model.scale = Vector3(1.0, 0.95, 1.0)
+	model.scale *= ROCK_SHAPES.get(rk.shape, Vector3.ONE)   # times: it already has the rock's size
 	var spin := Vector3(fposmod(rs * 0.37, TAU), fposmod(rs * 0.11, TAU), fposmod(rs * 0.53, TAU))
 	model.rotation = spin
 	holder.add_child(model)

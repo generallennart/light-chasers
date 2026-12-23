@@ -760,6 +760,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_ml(to_map.call(n), 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
+			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
 	else:
 		# What a crew knows from afar (vision 19 Dec): the star, its heat, the

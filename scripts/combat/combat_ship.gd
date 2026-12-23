@@ -1798,11 +1798,15 @@ func _unpack_online() -> void:
 		online[i] = 1 if i / 8 < online_bits.size() and online_bits[i / 8] & (1 << (i % 8)) else 0
 
 
-## Names of systems that are off for lack of control (for HUDs).
-func offline_summary() -> String:
+## Names of systems that are switched off (for HUDs). which: "" all of them,
+## "control" those short of Command Points or a pilot, "ion" / "hacked" those
+## an enemy or a storm knocked out for a few seconds.
+func offline_summary(which := "") -> String:
 	var n := {}
 	for i in types.size():
 		if hp[i] > 0.0 and not is_online(i):
+			if which != "" and which != ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else "control")):
+				continue
 			n[types[i]] = n.get(types[i], 0) + 1
 	var out := []
 	for t in n:
@@ -1814,8 +1818,14 @@ func offline_summary() -> String:
 ## the cause a solo player can act on (vision 2026-12-16: a crewed preset
 ## flown alone must not read as a fault). "" when everything runs.
 func offline_note(seat: String = "") -> String:
-	var off := offline_summary()
+	var off := offline_summary("control")
 	if off == "":
+		# An ion hit is not a lack of crew (hazard tour, 23 Dec: the line told
+		# a pilot in an ion storm to find more Command Points).
+		for k in [["ion", "ION HIT"], ["hacked", "HACKED"]]:
+			var hit := offline_summary(k[0])
+			if hit != "":
+				return "%s: %s, back by itself soon" % [k[1], hit]
 		return ""
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
