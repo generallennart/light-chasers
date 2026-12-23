@@ -4410,6 +4410,19 @@ func _guard_respawn_hud(fails: Array) -> void:
 	ps = rp.plate_state(self, 9902)
 	if ps.secs != -1 or ps.frac >= 0.0 or not ps.title.begins_with("NO RESPAWN") or ps.line == "" or ps.chips.size() != 2:
 		fails.append("respawn plate, medbay broken: %s" % ps)
+	# No station left and no fight: you come round at the controls, and both
+	# the plate and the greeting say so.
+	var hp0: PackedFloat32Array = PackedFloat32Array(ship.hp)
+	for i in ship.types.size():
+		if Respawn.clone_cockpit(ship) or Defs.family(ship.types[i]) in Respawn.STATIONS:
+			ship.hp[i] = 0.0
+	crew[9902].rs = {"to": ship.ship_id, "st": "cool", "n": 0, "eta": 40.0}
+	ps = rp.plate_state(self, 9902)
+	var woke: String = load("res://scripts/combat/player_controller.gd").woke_words(ship)
+	if ps.title.contains("MEDBAY") or ps.secs != 40 or ps.line == "" or woke.contains("medbay"):
+		fails.append("respawn without a station: %s / %s" % [ps.title, woke])
+	for i in ship.types.size():
+		ship.hp[i] = hp0[i]
 	crew.erase(9901)
 	crew.erase(9902)
 

@@ -234,4 +234,5 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Ship bar: MEDBAY is a fixed row: `2 IN LINE  14 s` in a fight, `1 BACK IN 6 s` out of one, `BROKEN  2 IN LINE`. Without a medbay the COCKPIT row says `CLONE COCKPIT`, with people waiting `CLONE  1 IN LINE  38 s`: the word CLONE never leaves, since that battery always falls. A waiting crewmate's chip says the same as the row: `IN LINE  28 s`, or `IN LINE` and a white cross while the station takes nobody (never DEAD).
 - When the bar would reach the globe, crew chips become one line (name, place); past the room left, `+3 more`. System rows never shrink.
 - Travel row: `HOLD SPACE` away from a gate, allowed or not: `no jump: drive broken`, `no jump: no drive aboard`.
+- A medbay that broke off: `NO RESPAWN  VANGUARD MEDBAY is lost`, `it can only be rebuilt after the fight`. Out of a fight with no station: `RESPAWN  VANGUARD BRIDGE`, `no medbay works, so this takes longer`, then `RESPAWNED at the bridge of Frigate Vanguard`: never a medbay that is gone.
 - `R pick another place` shows only when your team has another place.

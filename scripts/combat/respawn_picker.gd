@@ -124,9 +124,12 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 		match st:
 			"broken", "unpowered":
 				var mend := Respawn._mend(a, to) if st == "broken" else -1.0
-				out.title = "NO RESPAWN  %s %s" % [at, "is broken" if st == "broken" else "has no energy"]
+				var lost := st == "broken" and station_lost(s)
+				out.title = "NO RESPAWN  %s %s" % [at, "is lost" if lost else ("is broken" if st == "broken" else "has no energy")]
 				if mend >= 0.0:
 					out.title = "NO RESPAWN  %s back in %d s" % [at, Respawn._secs(mend)]
+				elif lost:
+					out.line = "it can only be rebuilt after the fight"
 				elif Respawn._friend_aboard(a, s):
 					out.line = "your crew can repair it" if st == "broken" else "your crew can bring it a battery"
 				else:
@@ -142,6 +145,11 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 			_:
 				out.secs = Respawn._secs(eta)
 				out.title = "RESPAWN  " + at
+				if Respawn.station(s).why != "":
+					# Out of a fight with no station left: the slow way in.
+					out.title = "RESPAWN  %s %s" % [Respawn._name(a, to), Clarity.brain_word(s)]
+					out.line = "no medbay works, so this takes longer" if not Respawn.clone_cockpit(s) else "the clone cockpit is out, so this takes longer"
+					return out
 				out.frac = clampf(1.0 - eta / maxf(Respawn.enter_time(s), 0.1), 0.0, 1.0) if not r.get("slow", false) else -1.0
 		if n > 0:
 			var line := []
@@ -160,6 +168,17 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 	if not best.is_empty() and st != "cool" and (out.secs < 0 or float(best.eta) + 3.0 < eta):
 		out.other = "%s %s" % [Respawn._name(a, best.id), "now" if float(best.eta) <= 0.0 else "%d s" % Respawn._secs(best.eta)]
 	return out
+
+
+## Every station part of s broke off: no hand can repair it now.
+static func station_lost(s: Node) -> bool:
+	var any := false
+	for i in s.types.size():
+		if (s.types[i] in Defs.BRAINS) if Respawn.clone_cockpit(s) else (Defs.family(s.types[i]) in Respawn.STATIONS):
+			any = true
+			if not (s.ghost[i] and s.part_gone(i)):
+				return false
+	return any
 
 
 ## The chips that fit w, right to left from the plate's edge: the first in
