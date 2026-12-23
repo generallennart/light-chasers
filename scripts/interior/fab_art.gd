@@ -1,0 +1,201 @@
+class_name FabArt
+extends RefCounted
+## The fabricator room's machine and the things that go through it
+## (specs/fabricator-room-plan.md section 3). IN = an empty hexagon frame on a
+## post, OUT = a flat tray with a raised edge: told apart by shape alone. What
+## lies there is the real item. The press between them works while a job runs.
+## Positions in floor-plan spots (RoomArt.SPOT); show() drives it every frame.
+
+const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell"]
+const TOP := 0.8           # hand height of both trays
+const STROKE := 0.2         # travel of the press head
+const HEAD_UP := 0.94        # its lower face when open (above the bed)
+const BED := 0.58         # the whole machine stays under the wall tops (1.5 m)
+const GLOW := Color(1.0, 0.62, 0.28)
+
+
+static func build(b: Dictionary, w: int, h: int) -> void:
+	var at := func(x: float, z: float) -> Vector3:
+		return Vector3((x - (w - 1) * 0.5) * RoomArt.SPOT, 0.0, (z - (h - 1) * 0.5) * RoomArt.SPOT)
+	var steel := RoomArt._mat_flat(Color(0.52, 0.53, 0.55), 0.55)
+	var dark := RoomArt._mat_flat(Color(0.2, 0.21, 0.23), 0.6)
+	var bare := RoomArt._mat_flat(Color(0.74, 0.74, 0.72), 0.4)
+	var p: Vector3 = at.call(2.5, 0.12)
+	# The room's lamp stands in front of the press: a gap that glows must mean
+	# "working" and nothing else.
+	b["hero_pos"] = p + Vector3(0, 0, 2.0)
+	# Bed, two columns, crosshead; the crew side is +z.
+	RoomArt._box(b, p + Vector3(0, BED * 0.5, 0), Vector3(1.9, BED, 1.16), steel)
+	RoomArt._box(b, p + Vector3(0, 0.07, 0.03), Vector3(2.0, 0.14, 1.26), dark)
+	RoomArt._box(b, p + Vector3(0, BED * 0.62, 0.585), Vector3(1.7, 0.1, 0.02), RoomArt._stripe_mat())
+	for x in [-0.78, 0.78]:
+		RoomArt._box(b, p + Vector3(x, 0.9, -0.05), Vector3(0.26, 0.64, 0.8), steel)
+	RoomArt._box(b, p + Vector3(0, 1.33, -0.05), Vector3(1.9, 0.22, 0.9), steel)
+	RoomArt._box(b, p + Vector3(0, 1.45, -0.05), Vector3(1.0, 0.05, 0.6), dark)
+	# The head: a ram and a wide plate, the one thing that moves.
+	var head := Node3D.new()
+	head.position = p + Vector3(0, HEAD_UP, -0.05)
+	(b.root as Node3D).add_child(head)
+	var hb := b.duplicate()
+	hb.root = head
+	RoomArt._box(hb, Vector3(0, 0.07, 0), Vector3(1.14, 0.14, 0.8), bare)
+	RoomArt._cyl(hb, Vector3(0, 0.26, 0), 0.17, 0.3, bare)
+	# The hot piece in the gap, and its light on the bed.
+	var hot := StandardMaterial3D.new()
+	hot.albedo_color = GLOW
+	hot.emission_enabled = true
+	hot.emission = GLOW
+	hot.emission_energy_multiplier = 2.2
+	var piece := RoomArt._cyl(b, p + Vector3(0, BED + 0.06, 0.0), 0.36, 0.12, hot, Vector3.ZERO, -1.0, 6)
+	piece.visible = false
+	var lamp := OmniLight3D.new()
+	lamp.position = p + Vector3(0, BED + 0.3, 0.55)
+	lamp.light_color = GLOW
+	lamp.omni_range = 2.2
+	lamp.light_energy = 0.0
+	(b.root as Node3D).add_child(lamp)
+	# IN: a hexagon frame lying open on a post.
+	var i: Vector3 = at.call(0.0, 0.0) + Vector3(0.14, 0, 0.14)
+	RoomArt._cyl(b, i + Vector3(0, 0.05, 0), 0.34, 0.1, dark)
+	RoomArt._cyl(b, i + Vector3(0, TOP * 0.5, 0), 0.13, TOP - 0.1, steel)
+	RoomArt._cyl(b, i + Vector3(0, TOP - 0.05, 0), 0.42, 0.04, RoomArt._mat_flat(Color(0.06, 0.065, 0.075), 0.9), Vector3.ZERO, -1.0, 6)
+	for k in 6:
+		var a := TAU * (k + 0.5) / 6.0
+		var side := i + Vector3(sin(a) * 0.5, TOP, cos(a) * 0.5)
+		RoomArt._box(b, side, Vector3(0.64, 0.14, 0.1), bare, Vector3(0, a, 0))
+	# OUT: a flat tray with a raised edge on a cabinet.
+	var o: Vector3 = at.call(5.0, 0.0) + Vector3(-0.14, 0, 0.14)
+	RoomArt._box(b, o + Vector3(0, (TOP - 0.08) * 0.5, 0), Vector3(0.96, TOP - 0.08, 0.9), steel)
+	RoomArt._box(b, o + Vector3(0, TOP - 0.06, 0), Vector3(1.16, 0.05, 1.16), RoomArt._mat_flat(Color(0.06, 0.065, 0.075), 0.9))
+	var rim := RoomArt._mat_flat(Color(0.74, 0.74, 0.72), 0.4)   # lights up when something lies ready
+	rim.emission_enabled = true
+	rim.emission = Color(1.0, 0.97, 0.9)
+	rim.emission_energy_multiplier = 0.0
+	for e in [[Vector3(0, 0, 0.56), Vector3(1.2, 0.14, 0.08)], [Vector3(0, 0, -0.56), Vector3(1.2, 0.14, 0.08)],
+			[Vector3(0.56, 0, 0), Vector3(0.08, 0.14, 1.2)], [Vector3(-0.56, 0, 0), Vector3(0.08, 0.14, 1.2)]]:
+		RoomArt._box(b, o + Vector3(0, TOP, 0) + e[0], e[1], rim)
+	# The bar above the press: empty track, fill, seconds. Only while it works.
+	var bar := Node3D.new()
+	bar.position = p + Vector3(0, 1.33, 0.43)
+	bar.visible = false
+	(b.root as Node3D).add_child(bar)
+	var bb := b.duplicate()
+	bb.root = bar
+	RoomArt._box(bb, Vector3.ZERO, Vector3(1.7, 0.18, 0.04), RoomArt._mat_flat(Color(0.05, 0.05, 0.06)))
+	var fill_m := StandardMaterial3D.new()
+	fill_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fill_m.albedo_color = Color(0.95, 0.95, 0.92)
+	var fill := RoomArt._box(bb, Vector3(0, 0, 0.03), Vector3(1.6, 0.11, 0.02), fill_m)
+	var secs := Label3D.new()
+	secs.font_size = 64
+	secs.pixel_size = 0.0055
+	secs.outline_size = 18
+	secs.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	secs.position = p + Vector3(0, 1.8, 0.3)
+	secs.visible = false
+	(b.root as Node3D).add_child(secs)
+	# Trays: item holders, undoing the floor squeeze of plan art.
+	var trays := {}
+	for t in [["in", i], ["out", o]]:
+		var n := Node3D.new()
+		n.position = (t[1] as Vector3) + Vector3(0, TOP + 0.01, 0)
+		(b.root as Node3D).add_child(n)
+		trays[t[0]] = n
+	b["fab"] = {"head": head, "head_y": head.position.y, "piece": piece, "lamp": lamp, "bar": bar, "fill": fill, "secs": secs, "rim": rim,
+		"in": trays["in"], "out": trays["out"], "in_key": "", "out_key": ""}
+
+
+## j = Fabricator.state of this part ({} = idle and empty).
+static func show(m: Dictionary, j: Dictionary, works: bool, now: float) -> void:
+	var f: Dictionary = m.fab
+	var kind: String = j.get("kind", "")
+	var left: float = j.get("left", 0.0)
+	var busy: bool = left > 0.0
+	# One stroke every 2 s: a slow way up, a quick way down.
+	var u := fposmod(now * 0.5, 1.0)
+	var down := 0.0
+	if busy and works:
+		down = smoothstep(0.55, 0.7, u) * (1.0 - smoothstep(0.8, 1.0, u))
+	f.head.position.y = f.head_y - STROKE * down
+	f.piece.visible = busy
+	f.lamp.light_energy = (0.8 + 0.7 * down) if busy and works else 0.0
+	((f.piece as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = (1.6 + 1.4 * down) if works else 0.15
+	f.bar.visible = busy
+	f.secs.visible = busy
+	if busy:
+		var done := clampf(1.0 - left / Fabricator.JOB_TIME, 0.0, 1.0)
+		f.fill.scale.x = maxf(done, 0.01)
+		f.fill.position.x = -0.8 * (1.0 - done)
+		f.secs.text = "%d s" % ceili(left) if works else "NO POWER"
+	_lay(f, "in", kind, int(j.get("rare", 0)))
+	(f.rim as StandardMaterial3D).emission_energy_multiplier = 0.9 if int(j.get("out", 0)) > 0 and works else 0.0
+	var made := Fabricator.make_of(kind)
+	_lay(f, "out", made, ceili(int(j.get("out", 0)) / Items.per_hand(made)) if made != "" else 0)
+
+
+static func _lay(f: Dictionary, tray: String, kind: String, n: int) -> void:
+	var key := "%s%d" % [kind, n] if n > 0 else ""
+	if f[tray + "_key"] == key:
+		return
+	f[tray + "_key"] = key
+	var holder: Node3D = f[tray]
+	for c in holder.get_children():
+		c.queue_free()
+	for k in mini(n, 3):
+		var it := item(kind)
+		var h: float = it.get_meta("h", 0.2)
+		it.position.y = h * (k + 0.5)
+		it.rotation.y = 0.12 * k
+		# The machine's floor plan is squeezed to the real spots; the thing
+		# in the tray keeps its true shape and the size it has in your hands.
+		it.scale = Vector3(1.0 / _squeeze(), 1.0, 1.0 / _squeeze())
+		holder.add_child(it)
+
+
+static func _squeeze() -> float:
+	return FloorPlan.SPOT / RoomArt.SPOT
+
+
+## The things themselves, centred, sizes in metres. Also what crew carry.
+static func item(kind: String) -> Node3D:
+	var b := {"root": Node3D.new(), "metal": null}
+	var root: Node3D = b.root
+	var col: Color = Items.KINDS.get(kind, {}).get("color", Color.GRAY)
+	match kind:
+		"neutronium":
+			# A heavy hexagon block in a steel band.
+			RoomArt._cyl(b, Vector3.ZERO, 0.17, 0.2, _metal(col, 0.25), Vector3.ZERO, -1.0, 6)
+			RoomArt._cyl(b, Vector3.ZERO, 0.185, 0.05, _metal(Color(0.16, 0.17, 0.2), 0.6), Vector3.ZERO, -1.0, 6)
+			root.set_meta("h", 0.21)
+		"heavy_metals":
+			# Two ingots side by side.
+			for x in [-0.09, 0.09]:
+				RoomArt._box(b, Vector3(x, 0, 0), Vector3(0.15, 0.11, 0.36), _metal(col, 0.35))
+			root.set_meta("h", 0.12)
+		"plate":
+			# A thick hexagon plate: dark, a bright seam, a bolt in each corner.
+			RoomArt._cyl(b, Vector3.ZERO, 0.27, 0.07, _metal(Color(0.2, 0.23, 0.27), 0.35), Vector3.ZERO, -1.0, 6)
+			RoomArt._cyl(b, Vector3(0, 0.004, 0), 0.2, 0.07, _metal(col, 0.3), Vector3.ZERO, -1.0, 6)
+			RoomArt._cyl(b, Vector3(0, 0.008, 0), 0.17, 0.07, _metal(Color(0.2, 0.23, 0.27), 0.35), Vector3.ZERO, -1.0, 6)
+			for k in 6:
+				var a := TAU * k / 6.0
+				RoomArt._cyl(b, Vector3(sin(a) * 0.23, 0.02, cos(a) * 0.23), 0.02, 0.06, _metal(Color(0.85, 0.86, 0.88), 0.3), Vector3.ZERO, -1.0, 6)
+			root.set_meta("h", 0.085)
+		_:
+			# Dense shells: six slim dark darts standing in a carrier, a normal
+			# shell is fat and brass.
+			RoomArt._box(b, Vector3(0, -0.13, 0), Vector3(0.34, 0.07, 0.24), _metal(Color(0.5, 0.51, 0.53), 0.5))
+			for x in [-0.11, 0.0, 0.11]:
+				for z in [-0.06, 0.06]:
+					RoomArt._cyl(b, Vector3(x, 0.0, z), 0.032, 0.24, _metal(Color(0.22, 0.23, 0.26), 0.3), Vector3.ZERO, -1.0, 8)
+					RoomArt._cyl(b, Vector3(x, 0.16, z), 0.032, 0.09, _metal(col, 0.25), Vector3.ZERO, 0.003, 8)
+			root.set_meta("h", 0.36)
+	return root
+
+
+static func _metal(c: Color, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.metallic = 0.55
+	m.roughness = rough
+	return m

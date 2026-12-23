@@ -28,7 +28,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
 	"yard": "yard", "drones": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
-	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
+	"collector": "collector", "refinery": "refinery", "fabricator": "fabricator", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
 ## Cosmoteer-like room colours (floor accent + icon): warm reactor, orange
@@ -845,6 +845,7 @@ const ROOM_KIT := {
 	"mining": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"collector": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
 	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
+	"fabricator": [Color(1.0, 0.86, 0.66), "cabinet", "", "", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -1505,6 +1506,10 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			var hp: Vector3 = at.call(corner)
 			b["hero_pos"] = hp
 			_model(b, b.hero_model, b.acc, b.acc, hp, 0.0).set_meta("solid", true)
+		_key_light(b, f, w, h)
+		return b
+	if f == Fabricator.PART:
+		FabArt.build(b, w, h)
 		_key_light(b, f, w, h)
 		return b
 	# Station consoles: on the machine spot next to the station (front

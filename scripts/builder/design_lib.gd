@@ -45,6 +45,8 @@ static func is_weapon(t: String) -> bool:
 
 ## Out of the prototype: in LATER_PARTS or marked "hidden" in Defs.
 static func is_later(t: String) -> bool:
+	if t == Fabricator.PART:
+		return not Fabricator.on()
 	return t in LATER_PARTS or Defs.MODULES.get(t, {}).get("hidden", false)
 
 ## Value from the design bible (recipe in materials). Control costs live in
@@ -74,6 +76,7 @@ const BIBLE := {
 	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
 	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2},
 	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
+	"fabricator": {"value": 250, "cp": 0},
 }
 
 ## What a part really costs, from the yard's own recipes (EconDefs.RECIPES).
@@ -384,7 +387,7 @@ const CLASS_CP_WEIGHT := 1.0
 ## Parts the bank code does not drain yet (economy runs them at fixed rates)
 ## use UNDRAINED_POWER, same units, so farmers can still be technical
 ## Behemoths. Remove an entry once that part really drains the banks.
-const UNDRAINED_POWER := {"mining": 20.0, "collector": 10.0, "refinery": 30.0, "yard": 45.0}
+const UNDRAINED_POWER := {"mining": 20.0, "collector": 10.0, "refinery": 30.0, "yard": 45.0, "fabricator": 30.0}
 
 
 ## Bank units per minute that one running part of this type drains.

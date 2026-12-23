@@ -665,7 +665,8 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
 	if kind == "battery":
 		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
-	return true
+	# Rare matter and Ferrite: only the fabricator works with them.
+	return Fabricator.room(s, i, kind) > 0
 
 
 ## The tile where a seat's console stands: the module itself.
@@ -731,7 +732,7 @@ static func module_label(type: String) -> String:
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
-		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
+		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
 		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
 
 
@@ -2192,6 +2193,8 @@ func _process(delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		RoomArt.set_working(m.machine, frac, online, now)
+		if (m.machine as Dictionary).has("fab"):
+			FabArt.show(m.machine, Fabricator.state(ship, i), frac > 0.0 and Fabricator.has_power(ship, i), now)
 		# Power coming back: screens boot once (dark, dim, on), the glow
 		# strips and key light come up with the room's lamps.
 		if online and frac > 0.0 and _power_on_at.has(i):

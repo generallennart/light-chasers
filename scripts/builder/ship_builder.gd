@@ -35,7 +35,7 @@ const CATEGORIES := [
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "strange_seeder", "strange_launcher", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
 	["Crew & sensors", ["clone", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
+	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cockpit", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
@@ -49,7 +49,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
 	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
-	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
+	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "fabricator": "Fabricator", "dock": "Dock", "yard": "Ship yard"}
 ## One line per part tile: what it is best for (vision 2026-12-18: tiles
 ## that tell parts apart at a glance). Missing ones show the first words
 ## of PART_HELP.
@@ -73,7 +73,7 @@ const BEST_FOR := {
 	"clone": "respawn aboard", "medbay": "heals crew", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "repairs by itself", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
-	"refinery": "refines cargo", "dock": "rearm and repair", "yard": "prints ships",
+	"refinery": "refines cargo", "fabricator": "rare matter to gear", "dock": "rearm and repair", "yard": "prints ships",
 }
 
 
@@ -221,6 +221,7 @@ const PART_HELP := {
 	"ward": "Stops one fire or breach bomb every 12 s.",
 	"drones": "Repair drones: put out fires, seal breaches, mend parts while switched on.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
+	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
 	"yard": "Prints ships.",
 }
@@ -4726,7 +4727,7 @@ static func job_of(t: String) -> String:
 	if DesignLib.is_weapon(t) or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
 	if f in ["medbay", "clone", "o2", "extinguisher"] or t in ["medbay", "clone", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
-	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "factory", "yard", "dock"] or t == "cargo": return "cargo"
+	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "fabricator", "factory", "yard", "dock"] or t == "cargo": return "cargo"
 	return "other"
 
 static func _hue(t: String) -> Color:

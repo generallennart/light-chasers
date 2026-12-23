@@ -127,6 +127,83 @@ func _rock_near(team: int) -> Vector3:
 	return best
 
 
+## The fabricator room: rare matter in by hand, Ferrite from the store next
+## door, JOB_TIME later the thing lies ready; a hit costs what is inside; the
+## words at the machine say each step.
+func _fabricator_checks() -> void:
+	var F := Fabricator
+	var I := preload("res://scripts/interior/interior.gd")
+	var st := Storage.current
+	var b: Node = econ.team_bases(0)[0]
+	_check(DesignLib.is_later(F.PART) != F.on(), "the fabricator is on the builder's list only with its switch")
+	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
+	var i: int = s.types.find(F.PART)
+	st.store(s.ship_id).clear()
+	var run := func(ship: Node, secs: float) -> void:
+		for k in int(secs * 10.0):
+			F.step(econ, ship, 0.1)
+	var said := [F.line(s, i), F.line(s, i, "exotics")]
+	# By hand, through the same path as the E key.
+	var spot: Vector3 = I.tile_center(FabShots.ROOM[2])
+	var c := {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {"kind": "neutronium", "n": 1}}
+	arena.crew[901] = c
+	var act: Dictionary = I.use_action(s, spot, c, arena.crew, 901)
+	var into: bool = act.get("do", "") == "econ_put" and act.module == i and st.put_down(901, s, i) and st.item_of(901).is_empty()
+	said.append(F.line(s, i))
+	c["item"] = {"kind": "exotics", "n": 1}
+	var refused: bool = not st.put_down(901, s, i) and I.use_action(s, spot, c, arena.crew, 901).get("do", "") == ""
+	c["item"] = {"kind": "ferrite", "n": 20}
+	var no_gun := true
+	for k in s.types.size():
+		no_gun = no_gun and (k == i or Defs.family(s.types[k]) == "cargo" or not I._takes(s, k, Defs.family(s.types[k]), "ferrite"))
+	c["item"] = {}
+	_check(into and refused and no_gun, "E loads rare matter into the fabricator, nothing it cannot use, and Ferrite into no other machine (%s)" % act.get("text", ""))
+	F.bring(s, i, "neutronium", 1)
+	run.call(s, 1.0)
+	said.append(F.line(s, i))
+	st.put(s, "ferrite", 60)
+	run.call(s, 10.0)
+	said.append(F.line(s, i))
+	var paid := 60.0 - st.count(s, "ferrite")
+	run.call(s, 21.0)
+	said.append(F.line(s, i))
+	act = I.use_action(s, spot, c, arena.crew, 901)
+	var out: bool = act.get("do", "") == "econ_take" and act.module == i and st.pick_up(901, s, i) and st.item_of(901) == {"kind": "plate", "n": 1.0}
+	_check(out and paid == 20.0 and F.state(s, i).kind == "", "2 neutronium + 20 Ferrite from the store next door make one plate (%s)" % act.get("text", ""))
+	c["item"] = {}
+	F.bring(s, i, "heavy_metals", 1)
+	run.call(s, 31.0)
+	said.append(F.line(s, i, "neutronium"))
+	_check(F.state(s, i).out == 6 and F.room(s, i, "neutronium") == 0, "1 heavy metals makes 6 dense shells, and the tray must be empty for another kind")
+	# A hit: the finished shells stay, the matter inside is gone.
+	F.bring(s, i, "heavy_metals", 1)
+	run.call(s, 5.0)
+	s.hp[i] -= 40.0
+	run.call(s, 0.2)
+	said.append(F.line(s, i))
+	_check(F.state(s, i).left == 0.0 and F.state(s, i).rare == 0 and F.state(s, i).out == 6, "a hit loses what is in the press, not what lies ready")
+	print("[econ] fabricator lines: ", said)
+	_check(said[0] == "FABRICATOR: bring rare matter" and said[1] == "Exotic matter: sell it at an Exchange" and said[2] == "Neutronium plate: 1 more Neutronium"
+		and said[3] == "Neutronium plate: 20 Ferrite missing" and said[4].begins_with("Neutronium plate: 2") and said[5] == "Neutronium plate ready: take it"
+		and said[7] == "FABRICATOR HIT: the Heavy metals inside is lost", "the machine says each step")
+	s.hp[i] = 0.0
+	run.call(s, 0.1)
+	_check(F.state(s, i).is_empty() and F.ready(s, i) == "", "a destroyed fabricator loses all in it")
+	arena.crew.erase(901)
+	# On a base: from the store and back into it, by itself.
+	var home = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 1500, 0), 0.0, 0, FabShots.design(true))]
+	st.store(home.ship_id).clear()
+	st.put(home, "neutronium", 2)
+	st.put(home, "ferrite", 40)
+	run.call(home, 32.0)
+	_check(econ.is_base(home) and st.count(home, "plate") == 1.0 and st.count(home, "ferrite") == 20.0 and st.count(home, "neutronium") == 0.0, "a base's fabricator works from its own store")
+	for g in [s, home]:
+		st.store(g.ship_id).clear()
+		g.alive = false
+		arena.ships.erase(g.ship_id)
+		g.queue_free()
+
+
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
 ## The dock fills a hold with spare rounds, paid per round, and leaves the
@@ -546,6 +623,7 @@ func _econ_test() -> void:
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])
+			_fabricator_checks()
 			_phase = 1
 		1:
 			var f = arena.ships.get(_ids.farmer)

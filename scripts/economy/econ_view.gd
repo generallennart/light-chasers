@@ -112,6 +112,13 @@ func receive(data: Dictionary) -> void:
 	snap = data
 	if not multiplayer.is_server():
 		econ.refresh_rock_info()
+		var fabs: Dictionary = data.get("fabs", {})
+		for id in arena().ships:
+			var fs: Node = arena().ships[id]
+			if fabs.has(id):
+				fs.set_meta("fabs", fabs[id])
+			elif fs.has_meta("fabs"):
+				fs.remove_meta("fabs")
 		var amounts: PackedFloat32Array = data.get("rocks", PackedFloat32Array())
 		for i in mini(amounts.size(), econ.rock_info.size()):
 			econ.rock_info[i].amount = amounts[i]
