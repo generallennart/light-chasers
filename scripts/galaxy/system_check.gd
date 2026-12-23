@@ -21,9 +21,10 @@ static func marks(s: Dictionary) -> Array:
 	if s.has("lane"):
 		var cov := Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)) if not s.homes.is_empty() else -1.0)
 		if cov < COVER[0]:
-			_add(out, "region_small", false, Vector3.ZERO, "Regions cover %d %% of the space outside the dotted ring. They matter from %d %%." % [roundi(cov * 100.0), roundi(COVER[0] * 100.0)])
+			if not s.homes.is_empty() or s.lane.get("rolled", true):   # an open system may have one small cloud: the player's call
+				_add(out, "region_small", false, Vector3.ZERO, "Clouds and rock cover %d %% of the space outside the dotted ring. From %d %% on there is enough to hide in." % [roundi(cov * 100.0), roundi(COVER[0] * 100.0)])
 		elif cov > COVER[1]:
-			_add(out, "region_big", false, Vector3.ZERO, "Regions cover %d %% of the space outside the dotted ring: little of it is open." % roundi(cov * 100.0))
+			_add(out, "region_big", false, Vector3.ZERO, "Clouds and rock cover %d %% of the space outside the dotted ring: little of it is open." % roundi(cov * 100.0))
 	return out
 
 
@@ -31,6 +32,18 @@ static func marks(s: Dictionary) -> Array:
 ## way from the Outpost to the nearest gate, system radii).
 const HOME_WAY := 0.6     # difference allowed, system radii
 const HOME_COVER := 0.15  # difference in how much regions cover
+const HOME_ORE := 1.5     # the richest home may have this many times the ore of the poorest
+
+
+## What a home has to mine: its ore fields, a rich one counts double.
+static func home_ore(s: Dictionary) -> int:
+	var sum := 0
+	for p in s.pockets:
+		if str(p.material) != "strange_matter":
+			sum += 2 if p.rich else 1
+	return sum
+
+
 static func homes_equal(g: Dictionary) -> Array:
 	var out: Array = []
 	var seen: Array = []   # [system, way, cover]
@@ -47,6 +60,12 @@ static func homes_equal(g: Dictionary) -> Array:
 		seen.append([s, way, Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)))])
 	if seen.size() < 2:
 		return out
+	# Ore only once somebody changed it by hand: rolled homes still differ more
+	# than this (variety evens them out in the generator, 23 Dec 2026).
+	if seen.any(func(h): return h[0].get("ore_by_hand", false)):
+		seen.sort_custom(func(a, b): return home_ore(a[0]) < home_ore(b[0]))
+		if home_ore(seen[-1][0]) > HOME_ORE * home_ore(seen[0][0]):
+			_add(out, "homes_ore", false, Vector3.ZERO, "HOMES NOT EQUAL: %s has %d ore fields, %s only %d (rich ones count double)." % [seen[-1][0].name, home_ore(seen[-1][0]), seen[0][0].name, home_ore(seen[0][0])])
 	seen.sort_custom(func(a, b): return a[1] < b[1])
 	var near: Array = seen[0]
 	var far: Array = seen[-1]
@@ -54,7 +73,7 @@ static func homes_equal(g: Dictionary) -> Array:
 		_add(out, "homes_way", false, Vector3.ZERO, "HOMES NOT EQUAL: from %s the way out is %s, from %s %s." % [far[0].name, _far_text(far), near[0].name, _far_text(near)])
 	seen.sort_custom(func(a, b): return a[2] < b[2])
 	if float(seen[-1][2]) - float(seen[0][2]) > HOME_COVER:
-		_add(out, "homes_cover", false, Vector3.ZERO, "HOMES NOT EQUAL: regions cover %d %% of %s but %d %% of %s." % [roundi(seen[-1][2] * 100.0), seen[-1][0].name, roundi(seen[0][2] * 100.0), seen[0][0].name])
+		_add(out, "homes_cover", false, Vector3.ZERO, "HOMES NOT EQUAL: clouds and rock cover %d %% of %s but %d %% of %s." % [roundi(seen[-1][2] * 100.0), seen[-1][0].name, roundi(seen[0][2] * 100.0), seen[0][0].name])
 	return out
 
 

@@ -1155,6 +1155,8 @@ func _sync_state(k: Dictionary, sd: Dictionary) -> void:
 
 
 func _announce_team(team: int, text: String) -> void:
+	if Net.settings.has("fly_here"):
+		return   # the editor's test flight: no match news
 	for peer in arena.crew:
 		if arena.crew[peer].team == team:
 			arena._tile_notice_to(peer, "SCOUTING", text)

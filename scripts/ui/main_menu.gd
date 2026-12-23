@@ -1104,6 +1104,11 @@ func _handle_command_line() -> void:
 			var gt = load("res://scripts/dev/galaxies_test.gd").new()
 			set_meta("galaxies_test", gt)   # keeps it alive while it waits
 			gt.run(self, a.trim_prefix("--galaxies-test").trim_prefix("="))
+		elif a.begins_with("--drive=") and not get_tree().root.has_node("Drive"):   # a cold run by hand, from a shell
+			var dr: Node = load("res://scripts/dev/drive.gd").new()
+			dr.name = "Drive"
+			dr.dir = a.trim_prefix("--drive=")
+			get_tree().root.add_child.call_deferred(dr)
 		elif a.begins_with("--system-editor-test") and not get_tree().root.has_meta("system_editor_test"):   # [=FOLDER for stills]
 			var et = load("res://scripts/dev/system_editor_test.gd").new()
 			set_meta("system_editor_test", et)
