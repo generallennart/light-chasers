@@ -1345,6 +1345,8 @@ func kill_cam() -> void:
 		_pin = {"foe": foes.pop_front(), "at": spot[0], "dir": spot[1], "dist": 600.0 if "--kill-far" in args else 75.0,
 			"yaw": 0.0}
 		await wait(2.0)
+		while ctl().get("_back") == true:   # letting go of the last one: the camera is still on its way
+			await get_tree().process_frame
 		if not await _kill_case(how):
 			bad += 1
 	print("KILL CAM %s" % ("PASS" if bad == 0 else "FAIL (%d)" % bad))
