@@ -2646,12 +2646,14 @@ func run_ejump_test() -> void:
 
 
 ## What is wrong with the names on a system map ([words, room], ...); "" = fine.
-static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array) -> String:
+static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array, off_belts := true) -> String:
 	for i in names.size():
 		if not frame.grow(0.5).encloses(names[i][1]):
 			return "%s leaves the map" % names[i][0]
 		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
 			return "%s lies on a gate" % names[i][0]
+		if off_belts and float(names[i][2]) > 0.0:
+			return "%s lies on a belt" % names[i][0]
 		for j in i:
 			if (names[i][1] as Rect2).intersects(names[j][1]):
 				return "%s lies on %s" % [names[i][0], names[j][0]]
@@ -2769,27 +2771,45 @@ func run_galaxy_test() -> void:
 		galaxy.known[gh._my_team()][int(sy.id)] = 1
 	var map_names := 0
 	for sy in galaxy.data.systems:
-		# The found case, on every map: a meteor field whose name would lie on a gate.
-		var by_gate: bool = not sy.has("tangle") and not sy.links.is_empty()
-		if by_gate:
-			var Rm: float = GalaxyGen.radius_of(sy)
-			sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
-		for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
-			gh.map_only = [vs, int(sy.id)]
-			gh.queue_redraw()
-			await get_tree().process_frame
-			await get_tree().process_frame
-			var log: Array = gh._ml_log
-			map_names += log.size()
-			var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at)
-			if bad != "":
-				galaxy.known = known0
-				gh.queue_free()
-				return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
-		if by_gate:
-			sy.storms.pop_back()
+		# Each map as it is; then the found case on it: a meteor field whose name
+		# would lie on a gate (squeezed in there, it may end up on a belt).
+		for by_gate in [false, true]:
+			if by_gate and (sy.has("tangle") or sy.links.is_empty()):
+				continue
+			if by_gate:
+				var Rm: float = GalaxyGen.radius_of(sy)
+				sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
+			for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
+				gh.map_only = [vs, int(sy.id)]
+				gh.queue_redraw()
+				await get_tree().process_frame
+				await get_tree().process_frame
+				var log: Array = gh._ml_log
+				map_names += log.size()
+				var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at, not by_gate)
+				if bad != "":
+					galaxy.known = known0
+					gh.queue_free()
+					return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
+			if by_gate:
+				sy.storms.pop_back()
 	galaxy.known = known0
 	remove_child(gh)
+	# A belt right of a mark: its name goes elsewhere.
+	var cells := PackedInt32Array()
+	cells.resize(gh.CLOUD_MAP_GRID * gh.CLOUD_MAP_GRID)
+	cells.fill(-1)
+	for iz in gh.CLOUD_MAP_GRID:
+		for ix in range(4, gh.CLOUD_MAP_GRID):
+			cells[iz * gh.CLOUD_MAP_GRID + ix] = 0
+	gh._ml_used.clear()
+	gh._ml_frame = Rect2()
+	gh._ml_band = [cells, [0], Vector2(500, 200), 5.0]
+	gh._ml_spot(Vector2(500, 400), 11.0, "METEOR FIELD", 12, true, true)
+	if gh._on_belt(gh._ml_used[-1]) > 0.0 or gh._on_belt(Rect2(515, 400, 40, 12)) <= 0.0:
+		gh.free()
+		return fail.call("a map name lies on a belt with free room beside it")
+	gh._ml_band.clear()
 	if map_names < 20:
 		gh.free()
 		return fail.call("map names were not measured (%d)" % map_names)
