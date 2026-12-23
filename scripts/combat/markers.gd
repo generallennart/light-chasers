@@ -35,6 +35,7 @@ func _process(_delta: float) -> void:
 var _names_placed: Array[Rect2] = []
 ## Every ship bracket on screen this frame (names keep off other brackets).
 var _brackets: Array[Rect2] = []
+var part_rect := Rect2()   # the words TARGET PART this frame
 var off_drawn := []   # guard: the off signs on the target this frame
 var _names_frame := -1
 
@@ -139,6 +140,7 @@ func _draw() -> void:
 	# showing where to point so a shot meets it.
 	var tgt = arena.ships.get(locked) if my_ship else null
 	off_drawn = []
+	part_rect = Rect2()
 	if tgt and tgt.alive and tgt_seen and Clarity.bracket_now().has_area():
 		var at := func(m: int):
 			var w: Vector3 = tgt.global_transform * tgt.cell_pos(m)
@@ -186,7 +188,8 @@ func _draw() -> void:
 					at = cand
 					break
 			Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28, 28)))
-			Clarity.add_mark(Rect2(at + Vector2(-2, -13), Vector2(tw + 4.0, 17.0)))
+			part_rect = Rect2(at + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
+			Clarity.add_mark(part_rect)
 			draw_string_outline(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
 			draw_string(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 

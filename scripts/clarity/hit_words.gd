@@ -106,6 +106,7 @@ func _draw_rows(box: Rect2, rows: Array, now: float, right_first: bool) -> void:
 	var others: Array = Clarity.card_windows + controller._split._names_placed + controller._markers._names_placed
 	if controller._markers.is_visible_in_tree():
 		others += controller._markers.off_drawn.map(func(d: Array) -> Rect2: return d[0])   # the off sign at the bracket
+		others.append(controller._markers.part_rect.grow(3.0))
 	var at := place(box, sz, size, func(q: Rect2) -> bool: return Clarity.under_hud(q) or q.intersects(Clarity.own_ship_rect) or others.any(func(c: Rect2) -> bool: return c.intersects(q)), right_first)
 	var a := clampf((LIVE - (now - float(rows[-1][2]))) / FADE, 0.0, 1.0)
 	# The line to the ship, from the plate's near edge.
@@ -132,6 +133,12 @@ static func place(box: Rect2, sz: Vector2, view: Vector2, taken: Callable, right
 		Vector2(c.x - sz.x * 0.5, box.end.y + GAP), Vector2(c.x - sz.x * 0.5, box.position.y - GAP - 22.0 - sz.y)]
 	if not right_first:
 		spots = [spots[1], spots[0], spots[2], spots[3]]
+	# All four taken (names, signs, keys): a step up or down at either side,
+	# then further out; the line still joins it to the ship.
+	for out_x: float in [0.0, 50.0, 110.0]:
+		for dy: float in [-34.0, 34.0, -68.0, 68.0, 0.0]:
+			for k in 2:
+				spots.append(spots[k] + Vector2(out_x if spots[k].x > c.x else -out_x, dy))
 	for p in spots:
 		var r := Rect2(p, sz)
 		if Rect2(Vector2.ZERO, view).grow(-6.0).encloses(r) and not taken.call(r):

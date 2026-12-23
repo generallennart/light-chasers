@@ -38,6 +38,7 @@ func _ready() -> void:
 						if s.hp[i] > 0.0:
 							s.hp[i] = s.max_hp[i]
 					s.stun = {}
+				me.target_module = _part_of(foe, "gun1") if gap < 200.0 else -1
 				await _frames(3)
 				if ctl._volley_bar.head_now.contains("OFF") or not view_marks(ctl).is_empty():
 					return _end("%s: says OFF with everything running" % seat)
@@ -104,6 +105,8 @@ func _check(ctl: Node, me: Node, foe: Node, seat: String, pid: int) -> String:
 		for b in a:
 			if plates[a].intersects(plates[b]):
 				return "two plates lie on each other"
+		if ctl._markers.is_visible_in_tree() and ctl._markers.part_rect.intersects(plates[a]):
+			return "TARGET PART lies under the plate at %s" % plates[a]
 		for m in marks:
 			if m[0] == 0 and m[1].intersects(plates[a]):
 				return "%s lies under the plate at %s" % [m, plates[a]]
