@@ -221,7 +221,7 @@ const PART_HELP := {
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
 	"probe": "Click again to switch the part off. Slow: point defence stops the probe.",
-	"charge": "The pilot holds K to set it off. It also goes off when it is shot.",
+	"charge": "Holding K opens every inner door, so boarders can still reach it and defuse it. It also goes off when it is shot.",
 	"ram": "300 HP. Put it at the very front: only what touches first counts.",
 	"jump": "Jump drive for ships up to 45 cells. Pilot presses Space at a jump point.",
 	"jump_l": "Jump drive for any ship size.",

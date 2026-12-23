@@ -1405,6 +1405,19 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 
 # --- Explosive charges ---------------------------------------------------------------------
 
+## The price of K (vision 23 Dec): every door aboard opens, locked or not, and
+## stays open afterwards until somebody shuts it by hand. Outer hatches keep shut.
+static func _open_doors(s: Node) -> void:
+	var d: Dictionary = {}
+	for k in s.doors:
+		if s.doors[k] == Interior.DOOR_CLOSED and not Interior.is_hatch(k):
+			d[k] = Interior.DOOR_OPEN
+	if d.is_empty():
+		return
+	s.doors = s.doors.merged(d, true)
+	s.locked_doors = {}
+
+
 static func _step_detonate(s: Node, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	var d: int = inp.get("detonate", 0)
@@ -1414,6 +1427,8 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 		off = false
 		s.remove_meta("det_off")
 	s.charge_hold = 0.0 if off or stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
+	if s.charge_hold > 0.0:
+		_open_doors(s)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
