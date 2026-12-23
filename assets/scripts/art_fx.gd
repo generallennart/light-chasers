@@ -89,7 +89,7 @@ static func fireball(parent: Node, pos: Vector3, radius: float, life: float, hea
 
 
 ## A short, warm light pulse (lights up nearby hulls; big blasts only).
-static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: float, life: float, delay := 0.0) -> void:
+static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: float, life: float, delay := 0.0, rise := 0.05) -> void:
 	if _live_lights >= MAX_LIGHTS:
 		return
 	_live_lights += 1
@@ -104,7 +104,7 @@ static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: floa
 	var tw := parent.create_tween()
 	if delay > 0.0:
 		tw.tween_interval(delay)
-	tw.tween_property(l, "light_energy", energy, 0.05)
+	tw.tween_property(l, "light_energy", energy, rise)
 	tw.tween_property(l, "light_energy", 0.0, life).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(l.queue_free)
 
@@ -369,7 +369,8 @@ static func char_material(team := -1) -> StandardMaterial3D:
 
 ## A blast of the given radius (metres). Small ones are a pop of fire and
 ## sparks; big ones add smoke, chunks, a light pulse and a shockwave.
-static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO) -> void:
+## `swell`: seconds in which the fire grows to its size (0 = it is there at once).
+static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO, swell := 0.0) -> void:
 	if _headless() or parent == null:
 		return
 	radius *= U
@@ -378,12 +379,12 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 	var life := clampf(0.9 + sqrt(radius) * 0.35, 1.0, 4.0)
 	# Fire: a few rendered fireballs (volumetric flipbooks), one big at the
 	# heart and smaller ones thrown out, each turned differently.
-	flip(parent, pos, radius * 1.15, life, delay, 2.2)
+	flip(parent, pos, radius * 1.15, life, delay, 2.2, Vector3.ZERO, swell)
 	var n := int(clampf((1.0 + radius / 3.0) * q, 1, 9))
 	for k in n:
 		var dir := _jitter(1.0).normalized()
 		flip(parent, pos + dir * radius * randf_range(0.25, 0.6), radius * randf_range(0.55, 0.85),
-			life * randf_range(0.7, 1.0), delay + randf() * 0.15 * life, 1.8, dir * radius * 0.6 + drift)
+			life * randf_range(0.7, 1.0), delay + randf() * 0.15 * life, 1.8, dir * radius * 0.6 + drift, swell)
 	if heavy:
 		sparks_delayed(parent, pos, int(clampf(radius * 6.0 * q, 8, 90)), radius * 9.0 + 10.0, life * 0.6, delay)
 		if radius > 1.5:
@@ -396,12 +397,14 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 			field.add(pos + dir * radius * 0.4, radius * randf_range(1.2, 1.9), randf_range(7.0, 12.0) * (0.6 + 0.4 * q),
 				dir * randf_range(1.0, 3.0) + drift * 0.3, randf_range(0.55, 0.8), randf_range(0.2, 0.6), delay + life * randf_range(0.25, 0.5))
 	if radius > 3.0:
-		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay)
+		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay, maxf(0.05, swell * 0.4))
 
 
 ## One rendered fireball: a camera-facing flipbook that plays once over
 ## `life` seconds; radius in metres. brightness = fire HDR (<= ~3, clarity).
-static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, brightness := 2.0, vel := Vector3.ZERO) -> void:
+static var _flip_order := 0
+
+static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, brightness := 2.0, vel := Vector3.ZERO, swell := 0.0) -> void:
 	if _live_fireballs >= MAX_FIREBALLS * 2:
 		return
 	_live_fireballs += 1
@@ -428,8 +431,14 @@ static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay :
 		tw.tween_interval(delay)
 		tw.tween_callback(func(): m.visible = true)
 	tw.tween_method(func(a: float): mat.set_shader_parameter("frame", a), 0.0, 1.0, life)
+	if swell > 0.0:
+		# One fixed order: two balls that drift past each other must not swap in one frame.
+		_flip_order = (_flip_order + 1) % 12
+		m.sorting_offset = float(_flip_order) * radius * 2.0
+		# And it thins out at the end instead of being cut off.
+		tw.parallel().tween_method(func(o: float): mat.set_shader_parameter("opacity", o), 1.0, 0.0, life * 0.35).set_delay(life * 0.65)
 	tw.parallel().tween_property(m, "position", pos + vel * life * 0.5, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	tw.parallel().tween_property(m, "scale", Vector3.ONE * radius * 1.25, life)
+	tw.parallel().tween_method(func(a: float): m.scale = Vector3.ONE * radius * lerpf(1.0, 1.25, a) * (1.0 if swell <= 0.0 else lerpf(0.35, 1.0, minf(a * life / swell, 1.0))), 0.0, 1.0, life)
 	tw.tween_callback(m.queue_free)
 
 
@@ -542,11 +551,13 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) 
 	if sound:
 		Sfx.ship_death(pop_sounds, heart, chain_time, stakes)
 	last_chain_time = chain_time
-	explosion(parent, heart, big, chain_time)
-	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes, chain_time + 0.02, 3.0)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
+	# Next to you the fire of a big ship swells over some frames instead of being there at once.
+	var swell := 0.0 if own else clampf(big * 0.055, 0.1, 1.1)
+	explosion(parent, heart, big, chain_time, Vector3.ZERO, swell)
+	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes + swell, chain_time + 0.02, 3.0, Vector3.ZERO, swell)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
 	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain_time, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
 	if stakes > 0.6:
-		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time)
+		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time, maxf(0.05, swell * 0.4))
 	# The breakup is a huge deal (G): an energy wave tears out through the
 	# ship's plane, bigger and longer for bigger ships.
 	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain_time, 1.0, not own)
@@ -564,7 +575,7 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false) 
 		hot.vertex_color_use_as_albedo = false
 		hot.albedo_color = Color(0.07, 0.065, 0.06)
 		hot.emission = Color(1.0, 0.35, 0.08)
-		hot.emission_energy_multiplier = 0.22
+		hot.emission_energy_multiplier = 0.22 if own else 0.14
 		parent.create_tween().tween_property(hot, "emission_energy_multiplier", 0.03, 1.6).set_ease(Tween.EASE_OUT)
 		var cam := parent.get_viewport().get_camera_3d() if parent.is_inside_tree() else null
 		for j in parts.size():
