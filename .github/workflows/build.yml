@@ -101,6 +101,8 @@ jobs:
 
       - name: Bots haul with a human aboard (5 game minutes at an Outpost)
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --bot-haul-test
+      - name: Rounds guard (every preset can fire its shell and missile guns for 3 minutes in a skirmish)
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --spectate --bots=1 --rounds-test
 
       - name: Weapons test in a galaxy (cross-system missiles come out of the far gate)
         run: timeout 300 godot --headless --path . -- --offline --spectate --weapons-test --galaxy --seed=3
