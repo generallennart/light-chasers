@@ -146,7 +146,7 @@ jobs:
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=binary,cepheid --core-need=binary,cepheid,edge
 
       - name: Capture over LAN (a ship changes hands on host and client)
-        run: timeout 200 bash tools/capture_lan.sh godot
+        run: timeout 200 bash tools/capture_lan.sh godot && timeout 200 bash tools/capture_lan.sh godot --economy
 
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         run: bash tools/econ_test.sh godot

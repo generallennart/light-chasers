@@ -96,8 +96,20 @@ func _host() -> void:
 	if not await _until(func(): return s.wreck == 0.0, 30.0):
 		await _end("the client did not shut the reactor down (clock %.1f)" % s.wreck)
 		return
+	if arena.economy:
+		# Someone paid one lost part, the other is unpaid: the client's label
+		# must know the difference (economy's paid list, hulk-pay).
+		var lost := _thrusters(s)
+		for i in lost:
+			s._hurt(i, 99999.0, arena)
+			s.ghost[i] = 1
+		arena.economy._rebuild_paid[Vector2i(id, lost[0])] = true
 	await _wait(2.0)
 	await _end("" if is_instance_valid(s) and s.wreck == 0.0 else "the safe wreck did not stay")
+
+
+func _thrusters(s: Node) -> Array:
+	return range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "thruster")
 
 
 func _reactor(s: Node) -> int:
@@ -160,4 +172,14 @@ func _client() -> void:
 		return w.wreck == 0.0, 15.0):
 		await _end("holding use did not make it safe here (clock %.1f)" % w.wreck)
 		return
+	if arena.economy:
+		var t := _thrusters(w)
+		if not await _until(func(): return arena.economy.can_rebuild(w, t[0], mine), 5.0):
+			await _end("a part someone paid for reads as not payable here")
+			return
+		var hold: float = arena.economy.store().count(w, "ferrite")
+		if hold <= 0.0 and arena.economy.can_rebuild(w, t[1], mine):
+			await _end("an unpaid part reads as payable with nothing in range")
+			return
+		print("CAPTURE paid list seen by the client (wreck's hold: %d Ferrite)" % hold)
 	await _end("")
