@@ -93,7 +93,7 @@ func _process(delta: float) -> void:
 	var dist := 0.0
 	if mine:
 		dist = mine.global_position.distance_to(t.global_position)
-	_title.text = "TARGET  %s   %d m" % [t.display_name(), roundi(dist)]
+	_title.text = "TARGET  %s   %d m" % [t.mark_title(), roundi(dist)]
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
 		tile = "   " + Clarity.target_part_words(t.types[mine.target_module])
