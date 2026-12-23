@@ -54,7 +54,7 @@ func _host() -> void:
 	g.place(s, sys, home.global_position + home.global_basis.x * (home.radius + 30.0))
 	s.velocity = Vector3.ZERO
 	await _until(func(): return posts.carries(s), 60.0)
-	await _wait(3.0)   # the client reads why it may not unfold beside its home
+	await _wait(8.0)   # the client reads why it may not unfold beside its home
 	for k in 400:
 		var at: Vector3 = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (2000.0 + 150.0 * k)
 		if posts.refusal(s.team, at, sys) == "":
