@@ -1753,9 +1753,13 @@ func scene_botcore() -> void:
 	# The raid orders of minute 12 on, with this ship alone as the raid fleet.
 	Net.settings["bot_raid_minute"] = 0.0
 	Net.settings["bot_raid_value"] = 1.0
-	var id: int = arena.spawn_design(my_team, "Vanguard", eb.global_position + out * (eb.radius + 1000.0), atan2(out.x, out.z), 0, DesignLib.get_design("Vanguard"), es)
+	var far := 200.0 if "--qa-vault-low" in OS.get_cmdline_user_args() else 1000.0
+	var id: int = arena.spawn_design(my_team, "Vanguard", eb.global_position + out * (eb.radius + far), atan2(out.x, out.z), 0, DesignLib.get_design("Vanguard"), es)
 	await wait(1.0)
 	stock_ship(arena.ships[id])
+	var eb_ship = arena.ships[eb.ship_id]
+	if "--qa-vault-low" in OS.get_cmdline_user_args():   # straight to the fetch
+		eb_ship.hp[mr.vault_index(eb_ship)] = 1.0
 	var t0 := now_s()
 	var last := -99.0
 	var st := ""
