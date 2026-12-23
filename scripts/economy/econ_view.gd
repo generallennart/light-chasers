@@ -69,18 +69,26 @@ func _dress_rocks() -> void:
 		stud_mat.emission_enabled = true
 		stud_mat.emission = EconDefs.ore_info(m).color
 		stud_mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.3
-		var r: float = maxf(rock.scale.x, 0.1)
-		for k in 6:
+		# Galaxy rocks hold a model with its own size and proportions; elsewhere
+		# the node itself is a unit rock scaled by its radius.
+		var body: Node3D = rock.get_child(0) if rock.get_child_count() > 0 else null
+		var skin: Basis = body.transform.basis if body != null and body.name == "Rock" else Basis.IDENTITY
+		var r: float = maxf(float(arena().rocks[i][1]), 0.1)
+		var unit: float = maxf(rock.scale.x, 0.1)
+		# A rare rock wears a crown of long bright spikes, standing straight out:
+		# its outline alone tells it from a common one with little studs.
+		var rare: bool = Items.is_rare(m)
+		for k in (12 if rare else 6):
 			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 			var stud := MeshInstance3D.new()
-			var size := clampf(r * 0.22, 0.8, 3.0) / r   # in the rock's unit space
+			var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
 			if m == "ferrite":
 				var bm := BoxMesh.new()
 				bm.size = Vector3.ONE * size
 				stud.mesh = bm
-			elif Items.is_rare(m):
+			elif rare:
 				var pm := PrismMesh.new()
-				pm.size = Vector3(size * 0.7, size * 1.8, size * 0.7)
+				pm.size = Vector3(size * 0.8, size * rng.randf_range(2.2, 4.0), size * 0.8)
 				stud.mesh = pm
 			else:
 				var sm := SphereMesh.new()
@@ -88,8 +96,11 @@ func _dress_rocks() -> void:
 				sm.height = size * 1.4
 				stud.mesh = sm
 			stud.material_override = stud_mat
-			stud.position = dir * 0.9
-			stud.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
+			stud.position = skin * dir * 0.9
+			if rare:
+				stud.quaternion = Quaternion(Vector3.UP, stud.position.normalized())
+			else:
+				stud.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
 			stud.name = "Stud%d" % k
 			stud.set_meta("stud", true)
 			rock.add_child(stud)

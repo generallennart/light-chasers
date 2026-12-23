@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bjf6k4tn5c4n7"
-path="res://.godot/imported/label.png-7d9002413fb703d8e521ca3877291096.ctex"
+uid="uid://p1d5rnv2ly7m"
+path="res://.godot/imported/radiation.png-96cfa4515a5bf90bf7823173e80d2283.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/hazards/label.png"
-dest_files=["res://.godot/imported/label.png-7d9002413fb703d8e521ca3877291096.ctex"]
+source_file="res://assets/guides/hazards/radiation.png"
+dest_files=["res://.godot/imported/radiation.png-96cfa4515a5bf90bf7823173e80d2283.ctex"]
 
 [params]
 
