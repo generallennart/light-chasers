@@ -1684,6 +1684,7 @@ func run_vault_bench(spec: String) -> void:
 			left += 1
 			hull += r.health_fraction()
 	var bh: float = b0.health_fraction() if is_instance_valid(b0) else 0.0
+	print("VAULT BENCH base without its vault: %.1f%% left, wrecked below %.0f%%" % [100.0 * Outpost.hull_left(b0) if is_instance_valid(b0) else 0.0, 100.0 * Outpost.WRECKED_BELOW])
 	var lost := 0.0
 	var total := 0.0
 	if is_instance_valid(b0):
