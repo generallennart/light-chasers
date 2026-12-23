@@ -10,9 +10,14 @@ uniform float lit = 0.0;   // 0..1, swells up when the opening is made
 uniform float strength = 0.72;
 
 varying vec3 v_p;
+varying float far_k;
 
 void vertex() {
 	v_p = VERTEX;
+	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	VERTEX += NORMAL * px * 1.5 * smoothstep(120.0, 350.0, d);   // never a hairline
+	far_k = smoothstep(120.0, 350.0, d);
 }
 
 float wave(vec3 p) {
@@ -25,5 +30,5 @@ void fragment() {
 	float along = pow(1.0 - UV.y, 1.4) * smoothstep(0.0, 0.03, UV.y);
 	float dust = 0.88 + 0.12 * wave(v_p * 1.1 - vec3(0.0, TIME * 0.12, 0.0));
 	ALBEDO = warm_white;
-	ALPHA = lit * strength * soft * along * dust;
+	ALPHA = lit * mix(strength, 1.0, far_k) * soft * along * dust;
 }

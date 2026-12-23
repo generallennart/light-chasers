@@ -17,6 +17,7 @@ const TAKE_TIME := 2.0      # s, the new team's colour runs over the hull
 
 var ship: Node
 var _open: MeshInstance3D
+var _edge: MultiMeshInstance3D
 var _shafts: MeshInstance3D
 var _dead: Array[bool] = []   # parts already lost when it became a wreck
 var _charred: PackedByteArray = []   # while the new colour runs: 1 = not reached yet
@@ -42,6 +43,14 @@ static func wear(s: Node, way_list: Array) -> HulkLook:
 		s._win.visible = false
 	if s._tank:
 		char_all(s._tank)
+	var whole := PackedInt32Array()
+	for i in s.types.size():
+		if not s.ghost[i]:
+			whole.append(i)
+	h._edge = FarHull.edge(s, whole)
+	h.add_child(h._edge)
+	if s._far_hull:
+		s._far_hull.mark_all()
 	h.set_ways(way_list)
 	return h
 
@@ -149,6 +158,8 @@ func repainted(i: int) -> void:
 	char_all(ship._meshes[i])
 	if _dead[i] and ship.hp[i] > 0.0 and ship.ghost[i] == 0:
 		_steel(ship._meshes[i])
+	if ship._far_hull:
+		ship._far_hull.mark(i)
 
 
 func _steel(n: Node) -> void:
@@ -214,6 +225,7 @@ func set_ways(list: Array) -> void:
 			op.set_color(col)
 			op.set_uv(uv[k])
 			op.set_normal(n)
+			op.set_tangent(Plane(u, 1.0 if n.cross(u).dot(v) > 0.0 else -1.0))
 			op.add_vertex(p[k])
 		# The shaft opens slowly; its sides are soft, so it needs no cap.
 		var r0 := cell * 0.26
@@ -244,6 +256,7 @@ func take_off(from: Vector3) -> void:
 	_charred.fill(1)
 	_open.visible = false
 	_shafts.visible = false
+	_edge.visible = false
 	_from = from
 	_far = 1.0
 	for n in ship._meshes:

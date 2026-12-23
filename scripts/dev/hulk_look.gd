@@ -135,6 +135,8 @@ func _case(design: String, team: int, what: String) -> Node3D:
 			c.position = ship.cell_pos(i) - mid
 			piece.add_child(c)
 			HulkLook.char_all(c)
+			FarHull.keep_detail(c)
+		piece.add_child(FarHull.edge(ship, g, mid))
 	ship.queue_free()
 	return root
 
@@ -199,9 +201,15 @@ func _bench() -> void:
 	cam.position = Vector3(0, 60, 150)
 	cam.look_at(Vector3.ZERO, Vector3.UP)
 	var sets := [[], []]
+	var far_only := "--bench-far" in flags   # eight living ships without and with FarHull
+	if far_only:
+		cam.position *= 1.6
 	for on in 2:
 		for k in 8:
-			var s := _case("Ranger", k % 4, "open" if on == 1 else "alive")
+			var s := _case("Ranger", k % 4, "open" if on == 1 and not far_only else "alive")
+			if far_only and on == 0:
+				s._far_hull.free()
+				s._far_hull = null
 			s.position = Vector3((k % 4 - 1.5) * 50.0, 0, (k / 4 - 0.5) * 60.0)
 			sets[on].append(s)
 	for i in 40:
@@ -218,5 +226,5 @@ func _bench() -> void:
 			for i in 12:
 				await get_tree().process_frame
 			sum[on] += (Time.get_ticks_usec() - t0) / 120000.0
-	print("BENCH Low, 8 Rangers: alive %.1f ms, takeable wrecks %.1f ms" % sum)
+	print(("BENCH Low, 8 Rangers: bare %.1f ms, with FarHull %.1f ms" if far_only else "BENCH Low, 8 Rangers: alive %.1f ms, takeable wrecks %.1f ms") % sum)
 	get_tree().quit()
