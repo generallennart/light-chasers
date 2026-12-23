@@ -1839,6 +1839,7 @@ func _step_seals(delta: float) -> void:
 	seal_wait = maxf(0.0, seal_wait - delta)
 	for id in ships:
 		if not ships[id].seal_left.is_empty():
+			RoomSeal.note(self, ships[id])
 			RoomSeal.step(ships[id], delta)
 
 
@@ -6213,6 +6214,12 @@ func _seal_checks(fails: Array, s: Node) -> void:
 			fails.append("seal: someone walked into the closed room")
 		if not walk.call(a, b):
 			fails.append("seal: someone inside could not leave")
+		avatar_pos[1] = [s.ship_id, a, 0.0, ""]
+		RoomSeal.note(self, s)
+		avatar_pos[1] = [s.ship_id, b, 0.0, ""]
+		RoomSeal.note(self, s)
+		if not s.seal_out.has(Interior.door_key(ways[0][0], ways[0][1])):
+			fails.append("seal: nobody was noted walking out (%s)" % [s.seal_out])
 		avatar_pos[1] = [s.ship_id, b, 0.0, ""]
 		avatar_state(s.ship_id, a, 0.0)
 		if Interior.tile_of(avatar_pos[1][1]) != ways[0][1]:

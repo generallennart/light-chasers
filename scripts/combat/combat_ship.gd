@@ -134,6 +134,9 @@ var air_eaters: Dictionary = {}
 var worn: Dictionary = {}
 var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
 var seal_left: Dictionary = {}    # {part: seconds}
+## {door key: game time} when somebody last walked out through that wall, on
+## every peer, for its picture: the wall itself never opens (RoomSeal.note).
+var seal_out: Dictionary = {}
 var wearing := false   # what hurts right now is the system itself
 var door_work: Dictionary = {}   # the second value is how fast (Skill), or false
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):

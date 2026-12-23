@@ -46,6 +46,21 @@ static func step(s: Node, delta: float) -> void:
 			ice.queue_free()
 
 
+## Every peer: who just walked out of a closed room, and through which side.
+static func note(arena: Node, s: Node) -> void:
+	var last: Dictionary = s.get_meta("seal_last", {})
+	for p in arena.avatar_pos:
+		if arena.avatar_pos[p][0] != s.ship_id:
+			last.erase(p)
+			continue
+		var t := ShipInterior.tile_of(arena.avatar_pos[p][1])
+		var was: Vector3i = last.get(p, t)
+		if was != t and s.sealed.has(was) and s.sealed.get(t, -1) != s.sealed[was]:
+			s.seal_out[ShipInterior.door_key(was, t)] = Defs.game_time()
+		last[p] = t
+	s.set_meta("seal_last", last)
+
+
 ## Does a closed room stop a step from tile a to tile b?
 static func stops(s: Node, a: Vector3i, b: Vector3i) -> bool:
 	return not s.sealed.is_empty() and s.sealed.has(b) and s.sealed[b] != s.sealed.get(a, -1)
