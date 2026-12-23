@@ -1839,6 +1839,7 @@ func _step_seals(delta: float) -> void:
 	seal_wait = maxf(0.0, seal_wait - delta)
 	for id in ships:
 		if not ships[id].seal_left.is_empty():
+			RoomSeal.note(self, ships[id])
 			RoomSeal.step(ships[id], delta)
 
 
@@ -2416,6 +2417,8 @@ func eva_enter_as(peer: int) -> void:
 		return
 	if e.has("forcing") and float(e.forcing.t) < float(e.forcing.need):
 		return   # still working the hatch
+	if not w.hatch:
+		w["tile"] = Eva.hole_landing(w.ship, w.hole, w.tile)
 	if Hulk.is_wreck(w.ship):
 		crew[peer]["suit"] = float(e.air)
 	evas.erase(peer)
@@ -6220,6 +6223,12 @@ func _seal_checks(fails: Array, s: Node) -> void:
 			fails.append("seal: someone walked into the closed room")
 		if not walk.call(a, b):
 			fails.append("seal: someone inside could not leave")
+		avatar_pos[1] = [s.ship_id, a, 0.0, ""]
+		RoomSeal.note(self, s)
+		avatar_pos[1] = [s.ship_id, b, 0.0, ""]
+		RoomSeal.note(self, s)
+		if not s.seal_out.has(Interior.door_key(ways[0][0], ways[0][1])):
+			fails.append("seal: nobody was noted walking out (%s)" % [s.seal_out])
 		avatar_pos[1] = [s.ship_id, b, 0.0, ""]
 		avatar_state(s.ship_id, a, 0.0)
 		if Interior.tile_of(avatar_pos[1][1]) != ways[0][1]:
@@ -6408,6 +6417,17 @@ func _crew_test_wrecks(fails: Array) -> void:
 			hatch = k
 	if crew[1].team == b.team or Eva.entries(self, crew[1].team, Eva.hatch_outside(b, hatch), Eva.ENTER_DIST).is_empty():
 		fails.append("wreck: no way in by its hatch")
+	# In by the hole where the cockpit was: you land where the reactor can be
+	# walked to, not in a closed gun bay beside the hole.
+	var holes: Array = Eva.entries(self, crew[1].team, b.global_transform * (b.interior.transform * Interior.tile_center(Vector3i(b.cells[Hulk.brain(b)]))), 12.0).filter(func(w): return w.ship == b and not w.hatch)
+	if holes.is_empty():
+		fails.append("wreck: no hole where its cockpit was")
+	else:
+		eva_start(1, holes[0].pos, Vector3.ZERO)
+		eva_enter()
+		var land := Interior.tile_of(avatar_pos[1][1]) if crew[1].walk == b.ship_id else Vector3i(99, 99, 99)
+		if not Eva.reach(b, land).has(Interior.nearest_walkable(b, b.cells[r])):
+			fails.append("wreck: in by the cockpit's hole you stand at %s, cut off from the reactor" % land)
 	_put_on_foot(1, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, b.cells[r])))
 	for i in 30 * 4:
 		use_item(b.ship_id, 1.0 / 30.0, i == 0)
