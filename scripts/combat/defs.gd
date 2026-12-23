@@ -29,6 +29,25 @@ const CP_PER_PLAYER := 4
 ## the helm's control is gone until someone sits down again.
 const CP_HOLD_WHEN_HELM_EMPTY := true
 const CP_HOLD_SECONDS := 12.0
+## CAPTURE route B (specs/capture-rules.md; G 2026-12-16 "enter a crewless
+## ship"). PROVISIONAL knobs (vision's reading, not G's words):
+## seconds at an enemy cockpit, with no living owner crew aboard, to take it;
+const CAPTURE_HOLD := 20.0   # vision r2: 10 s left owners 70 m away no real chance
+## when a crewed ship's invisible seat bots leave for good: "boarded" = once
+## its last living crew is gone AND enemy crew are aboard (a player dying
+## alone in a skirmish keeps the gunners); "always" = as soon as the last
+## living crew is gone;
+const CAPTURE_BOTS_LEAVE := "boarded"
+## a player who JOINS the match may be seated on a ship that has enemies on it.
+## (Respawns follow the station's line instead, boarders or not: respawn.gd.)
+const RESPAWN_ABOARD_WHEN_BOARDED := false
+## Drone bodies (vision: "weak, one per seat bot, killable like FTL crew"):
+## every bot-run seat has a drone sitting at it. Kill it and the seat stops.
+## PROVISIONAL: hit points (pistol does PISTOL_DAMAGE 20), and drones shoot
+## back at boarders on their deck within PISTOL_RANGE.
+const DRONE_HP := 40.0
+const DRONE_DAMAGE := 8.0
+const DRONE_SHOT_GAP := 1.5
 ## Solo pilot away (vision, pending G): the autopilot keeps flying the
 ## preferred spot, and the one station the player physically mans stays
 ## online past the hold; everything else drops.
@@ -158,7 +177,6 @@ const MODULES := {
 	# Flak: longer reach, hurts every missile, pod and probe near its burst.
 	"pd_l":    {"hp": 120.0, "color": Color("4db6ac"), "point_defense": true, "family": "pd", "cp": 3, "size": Vector3i(1, 1, 2),
 		"pd_range": 160.0, "pd_damage": 6.0, "pd_cooldown": 0.25, "pd_burst": 12.0},
-	"clone":   {"hp": 110.0,  "color": Color("cc79a7"), "size": Vector3i(1, 1, 2)},
 	# Life inside (FTL): the O2 generator refills every room's air while it
 	# works and the reactor runs; damage slows it, broken = no refill. Ships
 	# without one only get a weak sealed-cockpit refill from the helm.
@@ -178,7 +196,10 @@ const MODULES := {
 	"control":   {"size": Vector3i(2, 1, 2), "hp": 60.0,  "color": Color("4fc3f7"), "cp": 2, "controls": ["doors", "cameras"], "link_range": 4},
 	"control_l": {"hp": 180.0, "color": Color("29b6f6"), "family": "control", "cp": 4, "size": Vector3i(3, 1, 3),
 		"controls": ["doors", "cameras", "drones", "scanners", "guns", "mining"], "link_range": 10},
-	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
+	# Respawn station and healing room (G 17 Dec: the clone bay is gone). "heal"
+	# = crew HP per second; both sizes bring crew back equally fast.
+	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2), "heal": 15.0},
+	"medbay_s": {"hp": 110.0, "color": Color("f4a3c8"), "family": "medbay", "size": Vector3i(1, 1, 2), "heal": 8.0},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Boarding (G Q27, scripts/combat/boarding.gd). Teleporter: beams one
 	# player into the targeted room when no shield covers the line of sight;
@@ -423,6 +444,8 @@ const HOOK_HOLD_BASE := 60.0
 ## ours in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
 const FIGHT_RANGE := 480.0
 const FIGHT_MEMORY := 8.0
+const FIGHT_HOLD := 25.0    # ... or this long, while a foe is within FIGHT_SIGHT
+const FIGHT_SIGHT := 1200.0
 ## Cruise can't be started inside a fight (vision 2026-12-16, provisional;
 ## settle with galaxy + controls). Running cruise continues while held.
 const CRUISE_FIGHT_LOCK := true
@@ -613,6 +636,7 @@ static func game_time() -> float:
 
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
+const OUTSIDE_MEND := 3.0        # times that for plating worked on from outside (EvaMend)
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships
 const PISTOL_DAMAGE := 20.0
 const PISTOL_COOLDOWN := 0.35
@@ -624,12 +648,25 @@ const ROCK_DAMAGE_SPEED := 6.0   # impacts slower than this only bounce
 const ROCK_DAMAGE_PER_SPEED := 9.0
 const PING_TIME := 8.0
 
-const RESPAWN_TIME := 10.0
+## Respawn (scripts/combat/respawn.gd). Out of a fight: your own cooldown.
+const RESPAWN_TIME := 10.0         # onto a medbay ship or the base (G)
+const RESPAWN_TIME_CLONE := 30.0   # onto a clone-cockpit ship (vision's reading of G)
+## In a fight: per person, one at a time.
+const RESPAWN_QUEUE := 30.0        # at a medbay (G)
+const RESPAWN_QUEUE_CLONE := 60.0  # at a clone cockpit (G: 1 min)
+## What a clone cockpit costs all the time (G: "large constant energy drain
+## even idle", "cockpit slightly worse"): battery segments per second, more on
+## a bigger ship, and a smaller share of the cockpit's Command Points.
+const CLONE_DRAIN := 0.01
+const CLONE_DRAIN_PER_CELL := 0.0004
+const CLONE_CP := 0.85
 const SHIP_REBUILD_TIME := 20.0
 ## Interior defence (FTL): doors, medbay.
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
+const LOCK_BREAK := 10.0         # seconds a boarder needs for a LOCKED door (as for an outer hatch)
+const LOCK_PASS := 1.0           # seconds its own crew wait while a LOCKED door lets them through
+const LOCK_HOLD := 1.0           # hold the door key this long to lock or unlock
 const DOOR_FIX_TIME := 2.0       # crew mend a broken door
-const MEDBAY_HEAL := 15.0        # crew HP per second standing in a working medbay
 ## Boarding pods: the only way aboard an enemy ship.
 const POD_RANGE := 260.0
 const POD_SPEED := 60.0

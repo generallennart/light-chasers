@@ -406,6 +406,13 @@ static func all_blocks() -> Array[Rect2]:
 	return out
 
 
+## This frame's add_block rects (empty when stale).
+static func extra_blocks() -> Array[Rect2]:
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		return _extra
+	return []
+
+
 ## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
@@ -695,7 +702,7 @@ static func part_name(type: String) -> String:
 		var cut := n.find(" (")
 		return n.substr(0, cut) if cut > 0 else n
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Cockpit",
-		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Power core",
+		"deep_scanner": "Deep scanner", "shield": "Shield", "medbay_s": "Medbay S", "core_s": "Power core",
 		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}
 	if special.has(type):
@@ -806,3 +813,11 @@ static func panel_env(world: World3D) -> Environment:
 		_panel_env.fog_enabled = false
 		_panel_env.volumetric_fog_enabled = false
 	return _panel_env
+
+
+## What a locked ship is called before its name: a wreck is no target
+## (vision 23 Dec). WRECK = can be taken, SCRAP = only its material.
+static func target_word(s: Node) -> String:
+	if s == null or s.get("_hulk") == null:
+		return "TARGET"
+	return "WRECK" if s.count_alive("reactor") > 0 else "SCRAP"

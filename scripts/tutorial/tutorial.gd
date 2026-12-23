@@ -120,6 +120,7 @@ const COURSES := [
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
+				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
 	{"id": "finding", "title": "FINDING THINGS", "prefix": 4,
 		"blurb": "The globe, the system map and the galaxy map: find what's near and what's far.",

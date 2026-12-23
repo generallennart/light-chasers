@@ -189,6 +189,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
+| GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | hotel_door_metal_deadbolt_unlock_02.wav |
+| GDC 2017 | SoundBits - Electric Typewriters | Levers_Sliders_233.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -310,3 +312,11 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [244394](https://freesound.org/s/244394/) | Werra | Bang/Explosion Metallic | heavy missile hit |
 | [342546](https://freesound.org/s/342546/) | timbreknight | Ice cracking | strange warhead (cracks) |
 | [453850](https://freesound.org/s/453850/) | kyles | cool hollow wind cavern effect chimney fireplace air suck.flac | strange warhead (air drawn in) |
+| [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
+| [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
+| [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |
+| [130154](https://freesound.org/s/130154/) | sribubba | Circuit Breaker 3 DP.wav | taking a ship |
+| [520722](https://freesound.org/s/520722/) | pimstoltz | Old server turning on and off | ship taken, take broken off |
+| [125300](https://freesound.org/s/125300/) | alienistcog | hostpital-automatic-bed.aif | waking at a medbay |
+| [80932](https://freesound.org/s/80932/) | nigelcoop | drain gurgle 1-1.wav | waking at a clone cockpit |
+| [834029](https://freesound.org/s/834029/) | IENBA | Footsteps On Metal | waking |

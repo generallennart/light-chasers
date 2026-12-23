@@ -19,7 +19,7 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tra
 	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2), "control_l": Vector3i(2, 1, 2),
 	# multi-cell rooms (builder-3d sizes): one model spans the whole footprint
 	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
-	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "clone": Vector3i(1, 1, 2), "medbay": Vector3i(2, 1, 2),
+	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "medbay": Vector3i(2, 1, 2),
 	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
@@ -80,6 +80,33 @@ static func part_mesh(type: String, _footprint := Vector3i.ONE) -> Mesh:
 
 static func native(type: String) -> Vector3i:
 	return NATIVE.get(type, Vector3i.ONE)
+
+
+## A ship changed hands: its parts' shared paints (plating, bare metal, lamps,
+## engine plumes) become the new team's. A part a wreck look has covered
+## (HulkLook, meta "hulk_was") changes underneath.
+static func reteam(n: Node, from: int, to: int) -> void:
+	if n is ThrusterPlume:
+		(n as ThrusterPlume).set_team(to)
+		return
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		var under := mi.has_meta("hulk_was")
+		var was = mi.get_meta("hulk_was") if under else mi.material_override
+		var now: Material = null
+		if was == glow_material(from):
+			now = glow_material(to)
+		elif was == metal_material(from):
+			now = metal_material(to)
+		elif was == hull_paint(from):
+			now = hull_paint(to)
+		if now != null:
+			if under:
+				mi.set_meta("hulk_was", now)
+			else:
+				mi.material_override = now
+	for c in n.get_children():
+		reteam(c, from, to)
 
 
 ## Bare-metal material per team (shared): gunmetal, tinted toward the team

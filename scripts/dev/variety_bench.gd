@@ -1074,7 +1074,7 @@ func _run() -> void:
 			var sc := await _spawn("Dart", sy.offset + th0.pos - into0 * (float(th0.r) + 80.0))
 			var saved = arena.evas
 			var suit_rel := Vector3(0, 25, 30)
-			arena.evas = {999: {"pos": sc.global_transform * suit_rel, "vel": Vector3.ZERO}}
+			arena.evas = {999: {"pos": sc.global_transform * suit_rel, "vel": Vector3.ZERO, "team": sc.team, "from": sc.ship_id}}
 			var old_xf: Transform3D = sc.global_transform
 			sc.global_position += Vector3(0, 5000, 0)
 			galaxy._carry_along(sc, old_xf)

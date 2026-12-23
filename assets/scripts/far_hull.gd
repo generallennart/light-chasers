@@ -8,6 +8,8 @@ extends MultiMeshInstance3D
 ## The ship calls mark(i) whenever part i is repainted.
 
 const UNIT := 0.6           # the shade of HullSkin's metal plates
+const ASH := Color(0.34, 0.33, 0.32)            # burnt out hull adrift: far lighter than space
+const ASH_LIGHT := Color(0.10, 0.104, 0.115)   # starlight on its night side
 const TOP_GAP := 0.06       # cells the box stays under the painted top plate
 
 var ship: Node
@@ -16,6 +18,9 @@ var _dirty := {}
 
 static var _box: ArrayMesh
 static var _mat: StandardMaterial3D
+static var _ash: StandardMaterial3D
+static var _rim: ShaderMaterial
+static var _rim_solid: ShaderMaterial
 
 
 static func make(s: Node, reach: float) -> FarHull:
@@ -95,12 +100,69 @@ func _placed(i: int) -> Transform3D:
 
 
 func _colour(i: int) -> Color:
+	var body: MeshInstance3D = ship._parts[i].body
+	if body.has_meta("hulk_was"):
+		return (body.material_override as BaseMaterial3D).albedo_color
 	if ship.hp[i] <= 0.0:
 		return Art.wreck_material().albedo_color
 	var c := Art.metal_material(ship.team).albedo_color
 	if not ship.is_online(i):
 		c = c.darkened(0.45)
 	return c
+
+
+## The starlight edge of a dead hull: a thin cool line round the outline of
+## the given parts, a pixel or so wide at any range, so a charred wreck still
+## shows against black space. `centre` is where the holder sits in ship space.
+## solid = scrap adrift (a body to steer round, nothing else marks it): a
+## stronger line, and from closer up.
+static func edge(s: Node, parts: PackedInt32Array, centre := Vector3.ZERO, solid := false) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "StarEdge"
+	mi.multimesh = _new_boxes(parts.size())
+	for k in parts.size():
+		var xf: Transform3D = s._meshes[parts[k]].transform * _box_of(s, parts[k])
+		# Along the ship's axes, as the shader pushes the corners out along them.
+		var ab := xf * AABB(Vector3.ONE * -0.5, Vector3.ONE)
+		mi.multimesh.set_instance_transform(k, Transform3D(Basis.from_scale(ab.size), ab.get_center() - centre))
+		mi.multimesh.set_instance_color(k, Color.WHITE)
+	if _rim == null:
+		_rim = ShaderMaterial.new()
+		_rim.shader = load("res://assets/shaders/hulk_edge.gdshader")
+		_rim.render_priority = -2   # under the light of the openings
+		_rim_solid = _rim.duplicate()
+		_rim_solid.render_priority = 20   # through its own smoke: it is solid from the first moment
+		_rim_solid.set_shader_parameter("tint", Color(0.50, 0.54, 0.60))
+		_rim_solid.set_shader_parameter("width_px", 0.6)
+		_rim_solid.set_shader_parameter("near_fade", Vector2(20.0, 45.0))
+	mi.material_override = _rim_solid if solid else _rim
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## The stand-in for a piece of a dead ship (Scrap): charred, one draw call.
+static func piece(s: Node, parts: PackedInt32Array, centre: Vector3, radius: float) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "FarPiece"
+	mi.multimesh = _new_boxes(parts.size())
+	if _ash == null:   # soot: no glint, unlike painted steel
+		_ash = _paint_mat().duplicate()
+		_ash.roughness = 1.0
+		_ash.metallic = 0.0
+		_ash.metallic_specular = 0.05
+		_ash.emission_enabled = true
+		_ash.emission = ASH_LIGHT
+	mi.material_override = _ash
+	for k in parts.size():
+		var n: Node3D = s._meshes[parts[k]]
+		mi.multimesh.set_instance_transform(k, Transform3D(Basis.IDENTITY, -centre) * n.transform * _box_of(s, parts[k]))
+		mi.multimesh.set_instance_color(k, ASH)
+	var reach := Quality.detail_range()
+	if reach > 0.0:
+		mi.visibility_range_begin = maxf(1.0, reach - radius)
+	else:
+		mi.visible = false
+	return mi
 
 
 ## A piece that leaves the ship carries no stand-in, so it keeps its own trim.
@@ -130,6 +192,14 @@ static func _unit_box() -> ArrayMesh:
 			var k := UNIT * (0.85 if n.y < -0.5 else 0.95)
 			shade.append(Color(k, k, k))
 		a[Mesh.ARRAY_COLOR] = shade
+		# Which corner of the box a vertex is, for the edge shader.
+		var uv := PackedVector2Array()
+		var uv2 := PackedVector2Array()
+		for v: Vector3 in a[Mesh.ARRAY_VERTEX]:
+			uv.append(Vector2(v.x, v.y))
+			uv2.append(Vector2(v.z, 0.0))
+		a[Mesh.ARRAY_TEX_UV] = uv
+		a[Mesh.ARRAY_TEX_UV2] = uv2
 		a[Mesh.ARRAY_TANGENT] = null
 		_box = ArrayMesh.new()
 		_box.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)

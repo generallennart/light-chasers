@@ -150,7 +150,7 @@ func _process(d: float) -> void:
 	var f := Engine.get_physics_interpolation_fraction()
 	for id in _snap:
 		var s = arena.ships.get(id)
-		if s == null or not is_instance_valid(s) or not s.alive:
+		if s == null or not is_instance_valid(s) or not (s.alive or s.wreck >= 0.0):
 			continue
 		var pc: Array = _snap[id]
 		var prev: Transform3D = pc[0]

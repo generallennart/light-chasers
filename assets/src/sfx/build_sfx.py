@@ -803,3 +803,27 @@ def _ICE(n=26, span=0.85):
     return v
 out("strange_take", [[L(S("thick ice hits impacts debris bright 03"), start=0.0, dur=0.5, gain=4, hp=120, fout=0.3, snap=True), L(S("Ice,Impact,Medium,Slide_04"), start=0.18, dur=0.6, pitch=0.85, gain=0, hp=150, fout=0.35, snap=True)] + _ICE()
     + [L(F("i", 453850), start=0.4, at=0.62, dur=0.62, pitch=1.5, gain=-5, hp=130, lp=2500, fin=0.02, fout=0.012, env=[(0, 0.02), (0.3, 0.25), (0.55, 1.0), (0.62, 1.0)])]], tilt=(0.4, 0.5))
+# ---- Respawn stations, taking a ship, locked doors (vision 2026-12-23) -----------------------
+# Waking at a medbay: the bed's latch and its motor (a real hospital bed, 125300), then two feet on deck plate.
+out("wake_medbay", [[L(F("st", 125300), start=b, dur=0.6, pitch=0.8, hp=200, fout=0.2, snap=True), L(F("st", 125300), start=9.25, at=0.25, dur=0.7, pitch=0.7, hp=200, gain=-8, fin=0.1, fout=0.3),
+    L(F("st", 834029), start=1.09, at=0.95, dur=0.5, pitch=0.8, hp=100, gain=-3, fout=0.2, snap=True), L(F("st", 834029), start=1.58, at=1.4, dur=0.5, pitch=0.75, hp=100, gain=-4, fout=0.2, snap=True)] for b in (0.57, 3.24)], tilt=(0.6, 0.5))
+# Waking at a clone cockpit: the tank drains (80932, water only, no hiss: hissing air means a leak), the seal gives, wet feet.
+out("wake_clone", [[L(F("st", 80932), start=s, dur=1.5, pitch=0.6, hp=120, fin=0.02, fout=0.3), L(S("Exterior Metal Door Gate Bolt Latch 7"), at=1.4, dur=0.5, pitch=0.55, hp=150, gain=-3, notch=(176.0, 592.0), fout=0.3, snap=True),
+    L(F("st", 834029), start=3.73, at=1.95, dur=0.4, pitch=0.7, hp=100, gain=-5, fout=0.2, snap=True)] for s in (1.95, 1.8)], tilt=(0.6, 0.5))
+# The last three seconds of your own wait: one soft click each.
+out("wake_tick", [[L(S("Levers_Sliders_233"), start=2.18, dur=0.15, pitch=1.0, hp=400, fout=0.08, snap=True)]], tilt=(0.6, 0.4))
+# Taking a ship: one big breaker thrown (the game times them, quickening). Broken off: they all fall back. Taken: the ship
+# spins up again (a server's fans, 520722); for those who lose it, the same fans run down.
+def throw(at=0.0, p=1.0, k=130154, gain=0.0):
+    return [L(F("st", 131599), start=0.3, at=at, dur=0.7, pitch=0.75 * p, hp=130, gain=gain, fout=0.3, snap=True), L(F("st", k), start=0.04, at=at + 0.005, dur=0.4, pitch=0.6 * p, hp=250, gain=gain - 4, fout=0.1, snap=True)]
+out("take_throw", [throw(0.0, p, k) for p, k in ((1.0, 130154), (0.94, 130153), (1.06, 130152), (0.97, 130152))], tilt=(0.6, 0.6))
+out("take_drop", [sum([throw(t, p, 130153, g) for t, p, g in ((0.0, 0.95, 0), (0.09, 0.85, -1), (0.2, 0.75, -1), (0.33, 0.62, 0))], []) + [L(F("st", 520722), start=9.0, at=0.35, dur=1.2, pitch=0.8, hp=150, gain=-9, fin=0.05, fout=0.9)]], tilt=(0.6, 0.6))
+out("ship_taken_good", [throw(0.0, 1.15) + [L(F("st", 520722), start=1.9, at=0.1, dur=2.4, pitch=1.5, hp=250, gain=-3, fin=0.1, fout=0.8, notch=(800.0, 2400.0, 3200.0))] + throw(0.45, 1.3, 130152, -2) + throw(0.75, 1.45, 130153, -1)], tilt=(0.6, 0.7))
+out("ship_taken_bad", [throw(0.0, 0.7) + [L(F("st", 520722), start=7.0, at=0.1, dur=2.4, pitch=0.7, hp=100, lp=1500, gain=-3, fin=0.05, fout=1.4, notch=(272.0, 1488.0))] + throw(0.5, 0.55, 130153, -1)], tilt=(0.6, 0.3), peak=-4.0)
+# Doors: the bolt shot home and drawn; a boarder prying at a bolted one (loop). The crowbar's strain leads there, its
+# strikes lead on an outer hatch (hatch_force_loop), so the two are told apart at once.
+out("door_bolt", [[L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=0.22, dur=0.3, pitch=0.6, hp=150, gain=-4, fout=0.1, snap=True), L(S("hotel_door_metal_deadbolt_unlock_02"), start=0.57, at=0.16, dur=0.6, pitch=0.6, hp=130, fout=0.25, snap=True)]], tilt=(0.6, 0.5))
+out("door_unbolt", [[L(S("hotel_door_metal_deadbolt_unlock_02"), start=0.57, dur=0.45, pitch=0.8, hp=200, fout=0.2, snap=True), L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=0.58, at=0.14, dur=0.35, pitch=0.7, hp=200, gain=-4, fout=0.1, snap=True)]], tilt=(0.6, 0.5))
+out("door_pry_loop", [[L(S("steel frame dragged long 03"), start=2.5, dur=8.0, pitch=1.15, hp=350, notch=(768.0, 1197.0), **BED), L(F("bo", 443243), start=0.9, dur=8.0, pitch=1.05, hp=350, gain=-7, **BED)]], loop=True, tilt=(0.6, 0.6))
+far("take_throw", 4, -14.9)
+far("take_drop", 1, -14.9)

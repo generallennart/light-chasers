@@ -6,12 +6,13 @@ const Interior := preload("res://scripts/interior/interior.gd")
 ## the suit's air runs out. Host-authoritative like boarding pods: the
 ## client sends where it wants to go, the host moves the body and syncs it.
 ##
-## arena.evas: peer -> {pos, vel, want, air, team}
+## arena.evas: peer -> {pos, vel, want, air, team, sys, from = the ship left}
 ## crew[peer].eva = true while outside (walk 0, ship 0, seat "").
 ## All numbers are PROVISIONAL knobs (not G's).
 
 const SPEED := 5.0          # m/s relative to the nearest ship (or still space)
 const ACCEL := 2.5          # m/s^2: suit thrusters are weak
+const CARRY_RANGE := 600.0  # m from the hull: a ship that jumps takes you along
 const AIR_SECS := 90.0      # suit air
 const CHOKE_DAMAGE := 20.0  # per second once the air is gone
 const ENTER_DIST := 3.5     # m from a hatch / hole to get in
@@ -59,12 +60,12 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: in
 		var s = arena.ships[id]
 		if not _in_sys(arena, s, sys):
 			continue
-		if not s.alive or s.interior == null or s.global_position.distance_to(near) > s.radius + max_d + 4.0:
+		if not (s.alive or s.wreck >= 0.0) or s.interior == null or s.global_position.distance_to(near) > s.radius + max_d + 4.0:
 			continue
 		for k in s.doors:
 			if not Interior.is_hatch(k):
 				continue
-			if s.team != team and (ENEMY_HATCH_ENTRY == "never" or (ENEMY_HATCH_ENTRY == "open_or_broken" and s.doors[k] == Interior.DOOR_CLOSED)):
+			if not Hulk.ours(s, team) and (ENEMY_HATCH_ENTRY == "never" or (ENEMY_HATCH_ENTRY == "open_or_broken" and s.doors[k] == Interior.DOOR_CLOSED)):
 				continue
 			# A hatch blown away is a hole now (QA r5: entering there threw you
 			# straight back out); the hole list below covers it.
@@ -73,7 +74,7 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: in
 			var p := hatch_outside(s, k)
 			if p.distance_to(near) <= max_d:
 				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true, "key": k})
-		if s.team != team and not ENEMY_HOLE_ENTRY:
+		if not Hulk.ours(s, team) and not ENEMY_HOLE_ENTRY:
 			continue
 		for h: Vector3i in Interior.severed_tiles(s):
 			var p2: Vector3 = s.global_transform * (s.interior.transform * Interior.tile_center(h))
@@ -93,7 +94,7 @@ static func frame_ship(arena: Node, pos: Vector3, sys: int = -1) -> Node:
 	var best_d := FRAME_RANGE
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or not _in_sys(arena, s, sys):
+		if not (s.alive or s.wreck >= 0.0) or not _in_sys(arena, s, sys):
 			continue
 		var d: float = s.global_position.distance_to(pos) - s.radius
 		if d < best_d:
@@ -123,6 +124,45 @@ static func wreck_near(pos: Vector3, sys: int = -1) -> Dictionary:
 	return {}
 
 
+## Does a jump of ship s take this suit along? `xf` = the ship's place before it.
+## Whoever is at a hull goes or stays with that ship, whoever's it is; anybody
+## else belongs to the ship they came out of (`from`), within CARRY_RANGE
+## (vision, 23 Dec: nobody is ever pulled off the hull they work on). When that
+## ship is gone, any ship of their own team in range takes them.
+static func comes_along(arena: Node, s: Node, xf: Transform3D, pos: Vector3, team: int, from: int, sys := -1) -> bool:
+	var at := at_hull(arena, pos, sys, s, xf)
+	if at != null:
+		return at == s
+	if team != s.team or pos.distance_to(xf.origin) - s.radius > CARRY_RANGE:
+		return false
+	var home = arena.ships.get(from)
+	return home == s or not is_instance_valid(home) or not home.alive
+
+
+## The ship whose hull is in a suit's reach, the nearest one; null in open space.
+static func at_hull(arena: Node, pos: Vector3, sys: int, moved: Node = null, moved_xf := Transform3D()) -> Node:
+	var best: Node = null
+	var best_d: float = EvaMend.REACH
+	for o in arena.ships.values():
+		if not is_instance_valid(o) or not (o.alive or Hulk.is_wreck(o)):
+			continue
+		# The jumping ship has its new system already; its suits were checked.
+		if o != moved and not _in_sys(arena, o, sys):
+			continue
+		var xf: Transform3D = moved_xf if o == moved else o.global_transform
+		if pos.distance_to(xf.origin) > o.radius + EvaMend.REACH + Unit.CELL:
+			continue
+		var local := xf.affine_inverse() * pos
+		for i in o.types.size():
+			if o.ghost[i]:
+				continue
+			var d: float = EvaMend._off(o, i, local)
+			if d <= best_d and (best == null or d < best_d):
+				best = o
+				best_d = d
+	return best
+
+
 ## Host, every physics tick.
 static func step(arena: Node, delta: float) -> void:
 	for peer in arena.evas.keys():
@@ -144,6 +184,13 @@ static func step(arena: Node, delta: float) -> void:
 				if float(e.forcing.t) >= float(e.forcing.need):
 					arena.eva_enter_as(peer)
 					continue
+				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
+					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
+					arena.eva_dies(peer, "outside_hit")
+				continue
+		if EvaMend.step(arena, e, delta):
+			e.air = maxf(0.0, float(e.air) - delta)
+			if e.air > 0.0:   # (choking lets go: the usual end below)
 				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 					arena.eva_dies(peer, "outside_hit")
@@ -173,6 +220,12 @@ static func step(arena: Node, delta: float) -> void:
 			e["frame"] = -1
 			e.vel = (e.vel as Vector3).move_toward((e.vel as Vector3) + (e.want as Vector3).limit_length(1.0) * SPEED, ACCEL * delta)
 			e.pos = (e.pos as Vector3) + (e.vel as Vector3) * delta
+		if not arena.scraps.is_empty():
+			var held := Scrap.hold_off(arena, e.pos, int(e.get("sys", -1)))
+			if held != e.pos:
+				e.pos = held
+				if fs != null:
+					e.local = fs.global_transform.affine_inverse() * held
 		e.air = maxf(0.0, float(e.air) - delta)
 		if e.air <= 0.0 and not c.get("covered", false):
 			c.hp -= CHOKE_DAMAGE * delta
