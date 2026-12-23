@@ -1190,6 +1190,9 @@ func _base_of(team: int) -> Node:
 	return null
 
 
+var _core_shot_t := -1.0   # game time of the first volley at the Outpost
+
+
 func _hp_frac(s: Node) -> float:
 	var a := 0.0
 	var m := 0.0
@@ -1226,7 +1229,10 @@ func phase_core(secs: float) -> void:
 			st = "carried_by_me"
 		if st != _core_last:
 			_core_last = st
-			qa("core_state", {"state": st, "sys": c.get("sys", -1), "countdown": roundi(float(c.get("countdown", 0.0)))})
+			# "dropped" = the vault broke, "carried_by_me" = the Core is taken
+			# (vision R19: both timed from the first shot).
+			qa("core_state", {"state": st, "sys": c.get("sys", -1), "countdown": roundi(float(c.get("countdown", 0.0))),
+				"since_first_shot": snappedf(now_s() - _core_shot_t, 0.1) if _core_shot_t >= 0.0 else -1.0})
 			await shot("core_" + st)
 		var here: int = gx.system_of(ship().global_position)
 		match st:
@@ -1267,6 +1273,9 @@ func phase_core(secs: float) -> void:
 				if s_full() and aim < 12.0 and d < 700.0:
 					await click(MOUSE_BUTTON_LEFT)
 					fired += 1
+					if _core_shot_t < 0.0:
+						_core_shot_t = now_s()
+						qa("core_first_shot", {"d": roundi(d)})
 				if now_s() - last_log > 10.0:
 					last_log = now_s()
 					var v: int = mr.vault_index(b)
