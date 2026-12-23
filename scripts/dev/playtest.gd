@@ -1122,6 +1122,29 @@ func _own_rect() -> Rect2:
 	return r if r != null else Rect2()
 
 
+## Does the hull itself (each part's outline, not the box round the ship) lie
+## over this piece of the screen? A tilted ship's box has big empty corners.
+func _hull_over(area: Rect2) -> bool:
+	if not _own_rect().intersects(area):
+		return false
+	var hud = ctl()._pilot_hud
+	var v: Array = hud._view()
+	var zone := PackedVector2Array([area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y)])
+	var s = ship()
+	for i in s.cells.size():
+		if s.hp[i] <= 0.0:
+			continue
+		var h: Vector3 = Vector3(s.sizes[i]) * s.CELL * 0.5
+		var pts := PackedVector2Array()
+		for k in 8:
+			var p = hud._project(v, s.global_transform * AABB(s.cell_pos(i) - h, h * 2.0).get_endpoint(k))
+			if p != null:
+				pts.append(p)
+		if pts.size() == 8 and not Geometry2D.intersect_polygons(Geometry2D.convex_hull(pts), zone).is_empty():
+			return true
+	return false
+
+
 func lock_cam() -> void:
 	var vs := get_viewport().get_visible_rect().size
 	_pin_start()
@@ -1155,7 +1178,7 @@ func lock_cam() -> void:
 	for d in ([150.0, 200.0, 250.0, 350.0] if "--lock-near" in OS.get_cmdline_user_args() else [150.0, 200.0, 250.0, 350.0, 500.0, 660.0, 900.0]):
 		for yaw in [0.0, PI / 2.0]:
 			cases.append(["%dm_%s" % [d, "side" if yaw > 0.0 else "nose"], Vector3.FORWARD, d, yaw])
-	if in_m > 75.0 and foe.radius + ship().radius < 40.0:
+	if in_m > 75.0:
 		cases.append(["75m_nose", Vector3.FORWARD, 75.0, 0.0])   # the lift over the gun bar
 	cases.append(["close_nose", Vector3.FORWARD, near, 0.0])
 	cases.append(["close_side", Vector3.FORWARD, near, PI / 2.0])
@@ -1198,7 +1221,7 @@ func lock_cam() -> void:
 			await get_tree().process_frame
 			there += get_process_delta_time()
 			var now_at: Rect2 = _own_rect()
-			if there > 0.4 and now_at.intersects(ctl()._volley_bar.get_global_rect().grow_side(SIDE_TOP, 8.0)):
+			if there > 0.4 and _hull_over(ctl()._volley_bar.get_global_rect().grow_side(SIDE_TOP, 8.0)):
 				behind_bar += 1
 			if not Rect2(Vector2.ZERO, vs).grow(6.0).encloses(now_at):
 				off += 1
@@ -1251,7 +1274,7 @@ func lock_cam() -> void:
 		if ctl()._split._holders[1].visible and ctl()._split._rects[1].intersects(own):
 			why.append("target window over your own ship")
 		var bar: Rect2 = ctl()._volley_bar.get_global_rect()
-		if own.intersects(bar.grow_side(SIDE_TOP, 20.0)):
+		if _hull_over(bar.grow_side(SIDE_TOP, 20.0)):
 			why.append("volley bar over your own ship")
 		if mark.size.x > 0.0 and own.intersects(Clarity.target_label_rect):
 			why.append("target name on your own ship")
