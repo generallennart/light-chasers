@@ -17,6 +17,7 @@ deck 1:
 . g2g2g2. . . . . g2g2g2. 
 . g2g2g2. . . . . g2g2g2. 
 . . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
 . . . . . j j . . . . . . 
 . . . . . j j . . . . . . 
 deck 0:
@@ -26,8 +27,9 @@ deck 0:
 D h h h h W W W h h h h D 
 # h m B R R SfSfM M h i # 
 # h h B R R SfSfM M h h # 
-# h O h h h SfSfh h h h # 
-# h O h QaQa@ @ h h h h # 
-# h h h QaQa@ @ h h h h # 
+# h O h QaQaSfSfQbQbh h # 
+# h O h QaQa@ @ QbQbh h # 
+# h QcQcQaQa@ @ QbQbh h # 
+# h QcQcQaQah h Qbh h h # 
 TrT T h h j j h h h T T Tl
 TrT T . . j j . . . T T Tl

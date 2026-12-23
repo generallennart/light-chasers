@@ -95,7 +95,7 @@ const LBV_WARN := 30.0
 const JET_PERIOD := 150.0          # microquasar jet precession (s)
 const JET_CONE := 0.6              # radians: half-angle of the precession cone
 const JET_RADIUS := 90.0           # metres: a jet's thickness
-const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
+const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (colliding-wind binary)
 const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
 const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
 const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
@@ -1179,7 +1179,7 @@ func _hurt_crew(ship: Node, amount: float, why: String) -> void:
 		changed = true
 		if c.hp <= 0.0:
 			arena.log_event("crew_killed", {"by": why, "target": peer})
-			arena._kill(peer)
+			arena._kill(peer, why)
 	if changed and randf() < 0.25:
 		arena._sync_crew.rpc(arena.crew)
 

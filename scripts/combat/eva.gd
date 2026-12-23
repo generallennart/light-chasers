@@ -146,7 +146,7 @@ static func step(arena: Node, delta: float) -> void:
 					continue
 				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
-					arena.eva_dies(peer)
+					arena.eva_dies(peer, "outside_hit")
 				continue
 		# Near a ship you move in ITS frame (QA r5: a ship turning or under
 		# autopilot left you behind at once): you keep your place beside the
@@ -178,12 +178,12 @@ static func step(arena: Node, delta: float) -> void:
 			c.hp -= CHOKE_DAMAGE * delta
 			if c.hp <= 0.0:
 				arena.log_event("crew_killed", {"by": "suit_air", "target": peer})
-				arena.eva_dies(peer)
+				arena.eva_dies(peer, "suit_air")
 				continue
 		# Any shot passing close kills (G: outside, one hit is death).
 		if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
 			arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
-			arena.eva_dies(peer)
+			arena.eva_dies(peer, "outside_hit")
 
 
 static func _shot_near(arena: Node, at: Vector3, delta: float, sys: int = -1) -> bool:

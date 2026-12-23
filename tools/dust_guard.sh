@@ -20,7 +20,7 @@ done
 wait
 FAIL=0
 for f in "$T"/*.log; do
-	if ! grep -q "DUST DONE fails 0" "$f" || grep -q "DUST LINE GUARD FAIL" "$f"; then
+	if ! grep -q "DUST DONE fails 0" "$f" || grep -q "DUST LINE GUARD FAIL\|CLEAR WAY GUARD FAIL" "$f"; then
 		FAIL=$((FAIL + 1)); echo "DUST GUARD seed $(basename "$f" .log) FAILED:"; grep -h "^DUST\|SCRIPT ERROR\|^exit" "$f" | tail -6
 	fi
 done

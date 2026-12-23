@@ -236,8 +236,7 @@ out("missile_launch_m", [[L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fou
 out("missile_launch_l", [[L(F("r", 730041), start=4.2, dur=2.4, pitch=0.82, fout=1.0), L(S("Potato Gun Shot Without"), dur=0.5, pitch=0.8, gain=-2, fout=0.2),
         SUB(36, dur=0.8, gain=-6, fout=0.4)]])
 out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.5, hp=150)]])
-out("pod_launch", [[L(S("heavy_metal_impact_metal_plate_medium"), dur=0.6, fout=0.3, snap=True), L(S("Potato Gun Shot Without"), at=0.08, dur=0.5, pitch=0.7, gain=-3, fout=0.25),
-        L(S("dry hard sheet metal movement 05"), start=0.5, at=0.1, dur=0.9, gain=-8, hp=300, fout=0.4), L(S("spaceship_passby_017"), at=0.25, dur=1.6, gain=-5, fin=0.2, fout=0.7)]], tilt=(0.4, 0.5))
+# (pod_launch: see Boarding at the end)
 
 # ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
 HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
@@ -610,3 +609,68 @@ out("core_handoff", [[L(S("Metal_Chain_Hit_10"), dur=0.35, pitch=0.7, hp=200, ga
 out("core_set", [[L(F("co", 541029), dur=0.9, pitch=1.4, hp=60, lp=3000, gain=-16, fout=0.6, snap=True), L(F("co", 814976), start=2.95, at=0.0, dur=0.8, pitch=0.8, hp=250, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
 out("core_break", [[L(S("dry rusty metal impact with collapse 08"), dur=1.8, pitch=0.75, hp=120, fout=1.0, snap=True, notch=(2662.0,)),
     L(S("Metal_Plate_Hit_02_06"), at=0.02, dur=0.8, pitch=0.5, hp=150, lp=4000, gain=-5, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
+# ---- Boarding (vision 2026-12-23, wave A) -------------------------------------------------------
+# Heard by the boarded crew anywhere in their ship, duller with distance (Sfx.through_hull). Never the alarm, never an
+# explosion. Pairs that can happen together open differently (tools/cue_check.py).
+# Teleporter, leaving: an electric snap (512471), then the air falling into the gap (457294, fading and dark).
+out("tele_out", [[L(F("e", 512471), dur=0.2, pitch=0.8, hp=400, fout=0.1, snap=True), L(S("ELECZap_Bug zapper"), start=0.05, at=0.01, dur=0.35, pitch=p, hp=400, gain=-6, fout=0.2),
+    L(F("c", 457294), start=9.0, at=0.06, dur=0.8, pitch=0.8 * p, hp=250, lp=3500, gain=-3, fin=0.02, env=[(0, 1), (0.25, 0.45), (0.8, 0.0)])] for p in (1.0, 0.85)], tilt=(0.6, 0.6))
+# Teleporter, arriving: the air pushed aside first, rising (an air hiss 367125 backwards), then the snap and a body landing on deck plate.
+out("tele_in", [[L(F("bo", 367125), start=0.0, dur=0.42, pitch=0.75 * p, rev=True, hp=250, lp=5000, gain=-3, fin=0.05, fout=0.01),
+    L(F("e", 512471), at=0.42, dur=0.2, pitch=0.7, hp=350, fout=0.1, snap=True), L(S("ELECZap_Bug zapper"), start=0.05, at=0.43, dur=0.3, pitch=0.8 * p, hp=400, gain=-6, fout=0.2),
+    L(F("m", 640204), start=0.15, at=0.5, dur=0.5, pitch=1.2 * p, hp=150, gain=-5, fout=0.3, snap=True)] for p in (1.0, 0.88)], tilt=(0.6, 0.6))
+# Pod launch: a bolt drawn, then a short kick of gas (a nail gun's air line let go, 131302).
+out("pod_launch", [[L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=s, dur=0.2, pitch=0.7, hp=200, gain=-3, fout=0.1, snap=True),
+    L(F("bo", 131302), start=0.24, at=0.14, dur=0.7, pitch=0.6, hp=150, lp=7000, fout=0.45, snap=True)] for s in (0.04,)], tilt=(0.6, 0.5))
+# Pod landing: sheet steel tearing open as it bores in (35279 twice, a steel frame dragged), one clang inside that, then
+# the pod's pressure let out. The tear leads: a hit alone sat as close to an ordinary hull hit as two of those do.
+out("pod_land", [[L(F("h", 35279), dur=0.8, pitch=0.6 * p, hp=250, fout=0.3), L(F("h", 35279), at=0.28, dur=0.6, pitch=0.45 * p, hp=250, gain=-2, fout=0.3),
+    L(S("steel frame dragged long 03"), start=2.0, dur=1.0, pitch=0.9 * p, hp=250, gain=-3, fin=0.03, fout=0.4), L(S("Metal_Sheets_Sledgehammer_Hit_02"), at=0.12, dur=0.5, pitch=0.7 * p, hp=200, gain=-5, fout=0.35, snap=True, notch=(108.0 * p,)),
+    L(S("MECHHydr_Hydraulic Pressure Releasing"), start=2.6, at=0.95, dur=0.55, pitch=0.9, hp=400, gain=-9, fin=0.03, fout=0.4)] for p in (1.0, 0.88)], tilt=(0.5, 0.6))
+# Docking spike: one narrow punch through plate, then a winch ratcheting the two ships together (454148).
+out("spike_hit", [[L(F("bo", 614062), dur=0.35, pitch=0.7 * p, hp=220, lp=3500, fout=0.25, snap=True, notch=(202.0 * p, 798.0 * p, 818.0 * p)), L(F("ev", 386197), dur=0.3, pitch=0.6, hp=220, lp=3000, gain=-3, fout=0.2, snap=True),
+    L(F("bo", 454148), start=2.3, at=0.3, dur=0.9, pitch=0.8 * p, hp=200, gain=-2, fin=0.02, fout=0.3)] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
+# Forcing a hatch from outside (loop while they work): a crowbar striking (443243, uneven by nature) and steel under strain.
+out("hatch_force_loop", [[L(F("bo", 443243), start=0.0, dur=9.0, pitch=0.75, hp=200, gain=0, **BED),
+    L(S("steel frame dragged long 03"), start=0.5, dur=9.0, pitch=0.8, hp=200, lp=4000, gain=-10, **BED)]], loop=True, tilt=(0.6, 0.5))
+# Spacewalk. Out: the lock's air bursting out, then quiet. In: the latch, the lock filling, the inner latch.
+out("eva_out", [[L(F("bo", 367125), dur=1.3, pitch=0.8, hp=250, lp=6000, fin=0.02, env=[(0, 1), (0.4, 0.5), (1.3, 0.0)])]], tilt=(0.6, 0.5))
+out("eva_in", [[L(S("Exterior Metal Door Gate Bolt Latch 7"), dur=0.25, pitch=0.8, hp=200, notch=(256.0, 862.0), gain=-2, fout=0.1, snap=True),
+    L(F("bo", 367125), at=0.15, dur=0.75, pitch=0.9, rev=True, hp=300, lp=5000, gain=-6, fin=0.15, fout=0.1),
+    L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=1.2, at=0.88, dur=0.3, pitch=0.6, hp=200, fout=0.15, snap=True)]], tilt=(0.6, 0.5))
+# Boarders arriving, as heard at the far end of the ship: the same takes with the top end gone (shelf -20 dB from 1.2 kHz)
+# but held at a light volley's level, so a fight never masks them (vision; tools/cue_check.py guards it). at = loudest
+# tenth of a second in the file; with the cue's level in Sfx.MIX it lands at -17.9 dB. Sfx.through_hull fades to these.
+def far(name, takes, at):
+    if ONLY and name + "_far" not in ONLY:
+        return
+    for i in range(takes):
+        suf = "" if i == 0 else "~%d" % (i + 1)
+        r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", os.path.join(OUT, name + suf + ".wav"), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
+        x = np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64)
+        q = (np.fft.rfftfreq(len(x), 1.0 / SR) / 1200.0) ** 4
+        x = np.fft.irfft(np.fft.rfft(x) * np.sqrt((1 + 0.01 * q) / (1 + q)), len(x))
+        w = int(0.1 * SR)
+        for _ in range(6):
+            x = limit(x * 10 ** ((at - 10 * np.log10(np.convolve(x ** 2, np.ones(w) / w, 'same').max() + 1e-12)) / 20), 10 ** (-1.0 / 20))
+        write(name + "_far" + suf, x)
+    print(name + "_far", takes)
+far("pod_land", 2, -16.9)
+far("spike_hit", 2, -13.9)
+far("tele_in", 2, -13.9)
+# ---- Rocks and folded space (vision 2026-12-23, wave B) --------------------------------------
+# A shot stopped by an asteroid: one dry stone crack and a few chips, small and near. No metal, no blast under it.
+out("rock_hit", [[L(S(src), start=s, dur=0.3, pitch=p, hp=300, fout=0.2, snap=True, notch=n), L(F("wb", 179365), start=c, at=0.07, dur=0.5, pitch=0.9, hp=400, gain=-9, fout=0.3)]
+    for src, s, p, c, n in (("PM_RI_Source_92", 0.0, 0.9, 0.0, ()), ("PM_RI_Source_53", 0.0, 0.85, 4.2, ()), ("BC0297_stone_impact_015", 0.0, 0.7, 9.9, (2357.0,)), ("BC0297_stone_impact_041", 0.0, 0.75, 12.8, ()))], tilt=(0.6, 0.5))
+# A ship running into an asteroid: a boulder dropped on stones, then rubble let go. Heavier and lower than a shot's crack.
+out("rock_crash", [[L(S("boulder_impact_on_stones_14"), dur=0.8, pitch=0.75 * p, hp=110, fout=0.4, snap=True), L(S("Smash Rock On Debris"), start=s, at=0.05, dur=1.0, pitch=0.7 * p, hp=200, gain=-3, fout=0.5),
+    L(S("rock tumble down debris long 06"), start=1.0, at=0.35, dur=1.4, pitch=0.8, hp=250, gain=-7, fin=0.1, fout=0.9)] for p, s in ((1.0, 0.0), (0.88, 1.5))], tilt=(0.6, 0.6))
+# Wormhole transit, for those aboard: wind drawn through a gap. It pulls harder and harder for the first half, lets go when
+# the ship comes out (3.25 s, Galaxy.WORM_TRANSIT / 2) and falls away behind you.
+WORM = [(0, 0.12), (1.5, 0.4), (3.1, 1.0), (3.4, 0.8), (4.6, 0.3), (6.5, 0.0)]
+out("sp_worm_transit", [[L(S("Howl,Forceful,Tonal"), start=3.2, dur=6.5, pitch=0.8, hp=90, notch=(600.0, 740.0), fin=0.3, env=WORM),
+    L(S("strong_hurricane blast 3"), start=20.0, dur=6.5, pitch=0.6, hp=150, lp=3000, gain=-3, fin=0.3, env=WORM),
+    L(S("strong_hurricane blast 3"), start=52.0, at=3.2, dur=2.2, pitch=1.2, hp=500, gain=-5, fin=0.08, fout=1.8)]], tilt=(0.5, 0.6))
+# Tangled space, through a throat: water, not wind. A drain gulping under water (hydrophone 422655), then the swirl closing.
+out("sp_throat", [[L(F("wb", 422655), start=s, dur=1.1, pitch=0.6 * p, hp=130, fin=0.02, fout=0.4), L(S("Water-Swirled_M_012"), at=0.55, dur=1.5, pitch=0.7 * p, hp=150, gain=-3, fin=0.1, fout=0.9)]
+    for s, p in ((10.1, 1.0), (13.0, 0.9))], tilt=(0.5, 0.6))

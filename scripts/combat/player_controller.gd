@@ -229,7 +229,7 @@ func _ready() -> void:
 	tgt.show_target = true
 	_tgt_panel = tgt
 	layer.add_child(tgt)
-	_pilot_hud = preload("res://scripts/combat/pilot_hud.gd").new()
+	_pilot_hud = PilotHud.new()
 	_pilot_hud.arena = arena
 	_pilot_hud.controller = self
 	layer.add_child(_pilot_hud)
@@ -373,16 +373,18 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window.visible = false
 	layer.add_child(_window)
 	var place := func():
-		var vs := get_viewport().get_visible_rect().size
-		# Top right, under the status lines: the left side keeps only your
-		# ship panel, the room view keeps the middle.
-		# Below the top-right status lines (they can wrap to more lines).
-		var wy: float = 172.0 + Clarity.top_reserved
-		if Clarity.under_globe_x > vs.x * 0.5:
-			wy = maxf(wy, Clarity.under_globe_next + 10.0)
-		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, wy)
+		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	place.call()
 	get_viewport().size_changed.connect(place)
+
+
+## Top right, under the status lines (they can wrap to more lines): the left
+## side keeps only your ship panel, the room view keeps the middle.
+static func outside_at(vs: Vector2) -> Vector2:
+	var y: float = 172.0 + Clarity.top_reserved
+	if Clarity.under_globe_x > vs.x * 0.5:
+		y = maxf(y, Clarity.under_globe_next + 10.0)
+	return Vector2(vs.x - 320.0 - 8.0 - 16.0, y)
 
 
 func _place_volley_label() -> void:
@@ -1120,6 +1122,9 @@ func _process(delta: float) -> void:
 		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
 		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
 			_notice.offset_top = cl.end.y + 6.0
+	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
+	if _notice.text != "":
+		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, 2.0 * nfs + 12.0)
 		Clarity.notice_frame = Engine.get_process_frames()
@@ -1242,6 +1247,10 @@ func _process(delta: float) -> void:
 			_hud.custom_minimum_size.x = 0.0
 		_hud.size = Vector2.ZERO
 	_fit_left_column()
+	# On Tab the ship plan stands in the globe's place and is wider: the info
+	# lines beside it start right of it (audit 23 Dec: "Power Core O|Heading").
+	if own_panel != null and own_panel.over_globe() > 0.0:
+		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size))
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
@@ -1251,11 +1260,7 @@ func _process(delta: float) -> void:
 	var inside_ship = arena.ships.get(me.get("walk", 0))
 	_window.visible = inside_ship != null
 	if inside_ship:
-		var wvs := get_viewport().get_visible_rect().size
-		var wy: float = 172.0 + Clarity.top_reserved
-		if Clarity.under_globe_x > wvs.x * 0.5:
-			wy = maxf(wy, Clarity.under_globe_next + 10.0)   # below wrapped status lines
-		_window.position = Vector2(wvs.x - 320.0 - 8.0 - 16.0, wy)
+		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	if inside_ship:
 		var r: float = inside_ship.radius
 		var wx: Transform3D = Smooth.xf(inside_ship)
@@ -2071,8 +2076,8 @@ func _controls_text() -> String:
 		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
 		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
 		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
-		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
-		"Chase view: Alt frees the mouse, click a tile on the target panel to declare it",
+		"Gunner in the split view: point at an enemy tile, click fires there, right click makes it the TARGET PART for the crew",
+		"Chase view: Alt frees the mouse, click a part on the target panel: it is the TARGET PART",
 		"{man}  leave the seat: walk inside, {use} use / carry power, hold {fix} fix, {man} at another station mans it",
 		"V or middle mouse ping   Wheel zoom",
 	]))
@@ -2382,9 +2387,13 @@ func _update_dead_view(me: Dictionary) -> void:
 			break
 	var ship_lives: bool = home != null
 	var how := _respawn_how(false, null)
-	var head := death_head(false, _death_cause(me))
+	# With no record and your ship alive the head says only YOU DIED: the
+	# last ship that shot at you is a guess (vision 2026-12-23).
+	var record := str(me.get("cause", ""))
+	var own := crew_death(record)
+	var head := death_head(own, _death_cause(me))
 	if ship_lives:
-		head = death_head(true, _death_cause(me)) + "   " + home.display_name() + " flies on"
+		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
 		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else ("Back aboard in %d s" if not arena.economy else how)
 	_hud.text = (head + "\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
 	# A big panel (shipyard) over the screen: the header moves below it.
@@ -2422,6 +2431,34 @@ static func death_cause(cause: String, killer := "") -> String:
 	return c
 
 
+## Vision's words for a death that was only yours (2026-12-23); the keys are
+## what arena._kill records. A shot also has a name: "shot:PEER".
+const CREW_DEATHS := {
+	"air": "ran out of air",
+	"fire": "burned in a fire",
+	"suit_air": "suit air ran out",
+	"outside_hit": "hit outside the ship",
+	"room_hit": "your room was hit",
+	"radiation": "killed by the RADIATION ZONE",   # a region outside, never a zone aboard
+	"pod_shot": "your boarding pod was shot down",
+	"pod_rock": "your boarding pod hit a rock",
+	"pod_shield": "your boarding pod hit a shield",
+	"pod_missed": "your boarding pod missed and was lost",
+}
+
+
+## A record of your own death, not of your ship's: the head says YOU DIED.
+static func crew_death(cause: String) -> bool:
+	return CREW_DEATHS.has(cause) or cause.begins_with("shot:")
+
+
+## `shooter` = side word and name of who shot you, "" when they have left.
+static func crew_death_words(cause: String, shooter := "") -> String:
+	if cause.begins_with("shot:"):
+		return ("shot by " + shooter) if shooter != "" else "shot"
+	return str(CREW_DEATHS.get(cause, ""))
+
+
 ## The head line of every death screen: what happened and why.
 static func death_head(ship_lives: bool, why: String) -> String:
 	var head := "YOU DIED" if ship_lives else "YOUR SHIP WAS DESTROYED"
@@ -2430,6 +2467,8 @@ static func death_head(ship_lives: bool, why: String) -> String:
 
 func _death_cause(me: Dictionary) -> String:
 	var cause := str(me.get("cause", ""))
+	if crew_death(cause):
+		return crew_death_words(cause, _shooter_name(cause, me))
 	var killer: Node = null
 	# The last shooter counts only for a weapon death (or none on record):
 	# after a fight, a star must not be blamed on the last pirate.
@@ -2438,8 +2477,29 @@ func _death_cause(me: Dictionary) -> String:
 	return death_cause(cause, _side_name(killer, me) if killer else "")
 
 
+## "RED Dana" for the crew member who shot you, "" if they are gone.
+func _shooter_name(cause: String, me: Dictionary) -> String:
+	var peer := int(cause.get_slice(":", 1))
+	if not cause.begins_with("shot:") or not Net.players.has(peer) or not arena.crew.has(peer):
+		return ""
+	var t := int(arena.crew[peer].get("team", 0))
+	return "%s %s" % ["ally" if t == int(me.get("team", -1)) else str(Clarity.TEAM_NAMES[t % 4]), str(Net.players[peer])]
+
+
 static func incoming_shown(dead: bool, text: String) -> String:
 	return "" if dead else text
+
+
+## Left edge of the Tab info lines (three rows from top y): right of the ship plan.
+static func info_x(x: float, y: float, plan: Rect2) -> float:
+	return maxf(x, plan.end.x + 14.0) if plan.grow(4.0).intersects(Rect2(x, y - 16.0, 380.0, 66.0)) else x
+
+
+## The notice's top, moved below `block` when it would touch it.
+static func notice_below(top: float, x: float, w: float, h: float, block: Rect2) -> float:
+	if block.size.x > 0.0 and block.grow(6.0).intersects(Rect2(x, top, w, h)):
+		return block.end.y + 8.0
+	return top
 
 
 ## Where the INCOMING line goes: centred at its usual height; when a window
@@ -2713,13 +2773,14 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		lines.append("Right click: lock on   click: volley")
 	elif Clarity.split():
-		lines.append("Point at an enemy tile: click fires, right click declares it")
+		lines.append("Point at an enemy tile: click fires, right click makes it the TARGET PART")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
 	if Clarity.compact() and (_split_on() or Clarity.gun_pov):
 		# The ship bar names ship and seat and carries these keys as caps on
 		# its top line: no floating seat line (vision batch 3 B).
-		if Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open):
+		# Under the shipyard or trade panel the bar hides: no seat line either.
+		if Clarity.modal_rect.size.x > 0.0 or (Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open)):
 			return ""
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
 		return Keybinds.fmt("%s   %s   {man} leave seat   %sTab info   F1 help%s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   "),
@@ -2794,10 +2855,13 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(jn if row_on else "CRUISING   " + jn)
 			elif not row_on:
 				out.append("CRUISING")
+			# Held to a crawl (rock ring, burning disc, wind): why, and the way.
+			if ClearWay.crawl_line() != "":
+				out.append(ClearWay.crawl_line())
 		elif ship.cruise_state == 1:
 			if not Clarity.travel_row_on():
 				out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
-		elif ship.jump_note == ShipSystems.dust_note():
+		elif ShipSystems.is_dust_note(ship.jump_note):
 			# Dust stop: the travel row's SHIFT entry says it; here only while
 			# the row is hidden (locked on), in notice voice. Never "SPACE:".
 			if not Clarity.travel_row_on():
@@ -3109,27 +3173,38 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 
 
 ## Pilot camera. G (2026-12-08): "a smooth back view". Straight behind your
-## ship's nose, a little above, horizon kept level, smoothly damped, in
-## free flight AND when locked on (the target is then shown by its marker,
-## the edge arrow and the target window, not by swinging the camera).
-## The old views keep the old cameras.
-## Lock-on framing (0..1): locked on a near enemy, the pilot camera moves
-## back along the line through your ship to the enemy, rises so your ship
-## sits above and behind, and sets its lens so the pair spans LOCK_SPAN of the
-## screen width (vision r11: see which tile your shot hit in the MAIN view),
-## always keeping both ships whole in frame. Provisional knobs.
+## ship's nose, a little above, horizon kept level, smoothly damped.
+## Locked on there are two views (vision 2026-12-23):
+## - FAR: the free-flight view, your ship just as big and low in the middle,
+##   but looking along the line to the target instead of along your nose, so
+##   the target stays on screen whatever side you show it. Bracket and target
+##   window carry the target; the camera never zooms out to fit it.
+## - PAIR (close fights): from the side and above, the lens set so the two
+##   ships span LOCK_SPAN of the width and you see which tile your shot hit.
+##   Used while your own ship stays readable there, and always through the
+##   distance bots fight at (BotBrain.preferred_range) plus a margin.
+## _tele is the blend: 0 = free/far view, 1 = pair view. Provisional knobs.
 var _tele := 0.0
-## Target width in the main view while the lock framing runs (px).
-var lock_target_px := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
+const PilotHud := preload("res://scripts/combat/pilot_hud.gd")
 const LOCK_SHIFT := 0.06
 const LOCK_SPAN := 0.76    # the two ships together span this much of the width (r5: ships and hits big)
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
 const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their distance
-const LOCK_RANGE := 700.0  # m: farther targets keep the normal chase view
+const PAIR_IN := 0.095     # your ship at least this share of the width there: the pair view comes in
+const PAIR_OUT := 0.075    # ... narrower than this it goes (Vanguard on a Ranger: 243 m in, 320 m out)
+const PAIR_FIGHT := 1.35   # x BotBrain.preferred_range: inside this a fight is on, so the pair view
+const PAIR_FIGHT_IN := 0.07    # holds down to these smaller shares (a shuttle against a frigate)
+const PAIR_FIGHT_OUT := 0.06
+const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
+const PAIR_GLIDE := 1.0    # 1/s: the change between the views takes this long
+var _pair := false         # locked on in the pair view
+var _pair_hold := false    # ... with the ship that holds us in the frame
+var _pair_t := 0.0         # s until the view may switch again
+var _pair_id := 0          # the target _pair was decided for
 
 
 func pilot_fov(base: float) -> float:
@@ -3149,7 +3224,9 @@ func _holding_us(ship: Node) -> Node:
 	return null
 
 
-func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
+## The pair view of your ship and a target at en: {xf, fov, own (your ship's
+## share of the screen width)}.
+func _pair_view(ship: Node, en: Vector3, en_r: float, holder: Node) -> Dictionary:
 	var own: Vector3 = Smooth.pos(ship)
 	var to := en - own
 	var d := maxf(to.length(), 1.0)
@@ -3162,9 +3239,7 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	# of the pair; then the lens is set so the two ships span ~LOCK_SPAN of
 	# the width. Far back + narrow lens keeps your ship from looming.
 	var mid := own.lerp(en, 0.5)
-	# A ship holding us (hook or tractor) joins the frame (vision v15: it
-	# matters more than anything else on screen): three-body framing.
-	var holder := _holding_us(ship)
+	# A ship holding us (hook or tractor) joins the frame (vision v15).
 	var fit: Array = [[own, r], [en, en_r]]
 	if holder:
 		fit.append([holder.global_position, float(holder.radius)])
@@ -3188,74 +3263,170 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 		th = maxf(th, (absf(q.x) + float(e[1])) / z / LOCK_SPAN)
 		tv = maxf(tv, (absf(q.y) + float(e[1])) / z / 0.8)
 	tv = maxf(tv, th / aspect)
-	var v := 2.0 * atan(tv)
-	var want_fov := clampf(rad_to_deg(v), 10.0, 72.0)
+	var want_fov := clampf(rad_to_deg(2.0 * atan(tv)), 10.0, 72.0)
+	var th_f := maxf(tan(deg_to_rad(want_fov) * 0.5) * aspect, 0.01)
+	# Your ship's width on screen, from its cells' bounds.
+	var box := PilotHud.ship_box(ship)
+	var sxf := Smooth.xf(ship)
+	var lo := INF
+	var hi := -INF
+	for k in 8:
+		var c: Vector3 = inv * (sxf * box.get_endpoint(k) - pos)
+		var x := c.x / maxf(-c.z, 1.0) / th_f * 0.5
+		lo = minf(lo, x)
+		hi = maxf(hi, x)
 	# The ship panel and globe sit on the left: slide the pair LOCK_SHIFT of
 	# the width to the right (camera moves, lens and fit stay the same).
-	var th_f := tan(deg_to_rad(want_fov) * 0.5) * aspect
 	pos -= cb.x * (LOCK_SHIFT * 2.0 * th_f * (mid - pos).length())
-	var want := Transform3D(cb, pos)
-	# How wide the target reads in the main view (px): the split view only
-	# brings the target window back when the ship is too small to read here.
-	var qe: Vector3 = inv * (en - pos)
-	lock_target_px = en_r / maxf(-qe.z, 1.0) / maxf(th_f, 0.01) * vs.x
+	return {"xf": Transform3D(cb, pos), "fov": want_fov, "own": hi - lo}
+
+
+## Does the pair view fit now? Looser when it is already on (hysteresis).
+func _pair_fits(ship: Node, t: Node, own: float, on: bool) -> bool:
+	if own >= (PAIR_OUT if on else PAIR_IN):
+		return true
+	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
+	return d <= BotBrain.preferred_range(t, ship) * PAIR_FIGHT and own >= (PAIR_FIGHT_OUT if on else PAIR_FIGHT_IN)
+
+
+## Decides pair or far view for a locked target and moves the pair camera.
+func _lock_frame(ship: Node, t: Node, delta: float) -> void:
+	_pair_t = maxf(0.0, _pair_t - delta)
+	var en := Smooth.pos(t)
+	var en_r := float(t.radius)
+	var id: int = t.ship_id
+	var holder := _holding_us(ship)
+	var v := _pair_view(ship, en, en_r, null)
+	if id != _pair_id:
+		# A new target: decide at once, no dwell.
+		_pair_id = id
+		_pair = _pair_fits(ship, t, v.own, false)
+		_pair_t = PAIR_DWELL
+	elif _pair_t <= 0.0 and _pair != _pair_fits(ship, t, v.own, _pair):
+		_pair = not _pair
+		_pair_t = PAIR_DWELL
+	if holder and _pair:
+		# It joins only while your own ship stays readable; else its marker shows it.
+		var vh := _pair_view(ship, en, en_r, holder)
+		_pair_hold = float(vh.own) >= (PAIR_FIGHT_OUT if _pair_hold else PAIR_FIGHT_IN)
+		if _pair_hold:
+			v = vh
+	else:
+		_pair_hold = false
+	_pair_cam(v, delta)
+
+
+func _pair_cam(v: Dictionary, delta: float) -> void:
+	var want: Transform3D = v.xf
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0:
 		_lock_xf = want
-		_lock_fov = want_fov
+		_lock_fov = v.fov
 	else:
 		_lock_xf = Transform3D(_lock_xf.basis.slerp(want.basis, k).orthonormalized(), _lock_xf.origin.lerp(want.origin, k))
-		_lock_fov = lerpf(_lock_fov, want_fov, k)
+		_lock_fov = lerpf(_lock_fov, v.fov, k)
 
 
-## The pilot camera: chase view, blended into the lock framing while locked.
-## When the locked ship dies the framing stays on its wreck for KILL_HOLD s,
-## so the kill is the picture (G's ship-death clip standard), not a snap
-## back to a speck in the distance.
+## The pilot camera: free/far view, blended into the pair view when close.
+## When the locked ship dies the camera stays on its wreck for KILL_HOLD s
+## (pair view: framed as before; far view: it keeps facing it), so the kill
+## is the picture (G's ship-death clip standard), not a snap away.
 const KILL_HOLD := 3.5
 var _kill_hold := 0.0
 var _kill_at := Vector3.ZERO
 var _kill_r := 10.0
 var _framed_id := 0
+var _look_at = null   # where the locked target (or its fresh wreck) is, or null
 
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var t = arena.ships.get(ship.target_id)
-	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
-		and Smooth.pos(t).distance_to(Smooth.pos(ship)) < LOCK_RANGE
-	if tele_on:
+	_look_at = null
+	if pilot_locked() and t != null and t.alive:
 		_framed_id = t.ship_id
 		_kill_at = Smooth.pos(t)
 		_kill_r = float(t.radius)
 		_kill_hold = 0.0
-		_lock_frame(ship, _kill_at, _kill_r, delta)
-	elif _framed_id != 0:
-		var was = arena.ships.get(_framed_id)
-		if (was == null or not was.alive) and _tele > 0.0:
-			_kill_hold = KILL_HOLD   # it died while framed: hold on the wreck
-		_framed_id = 0
-	if _kill_hold > 0.0 and not tele_on:
+		_look_at = _kill_at
+		_lock_frame(ship, t, delta)
+	else:
+		if _framed_id != 0:
+			var was = arena.ships.get(_framed_id)
+			if was == null or not was.alive:
+				_kill_hold = KILL_HOLD   # it died while locked: hold on the wreck
+			_framed_id = 0
 		_kill_hold -= delta
-		tele_on = _kill_hold > 0.0
-		_lock_frame(ship, _kill_at, _kill_r, delta)
-	_tele = move_toward(_tele, 1.0 if tele_on else 0.0, delta * 1.6)
+		if _kill_hold > 0.0:
+			_look_at = _kill_at
+			if _pair:
+				_pair_cam(_pair_view(ship, _kill_at, _kill_r, null), delta)
+		else:
+			_pair = false
+			_pair_id = 0
+	_tele = move_toward(_tele, 1.0 if _pair and not acro else 0.0, delta * PAIR_GLIDE)
 	var base := _chase_cam(ship, delta)
+	_far_lift = lerpf(_far_lift, _bar_overlap(ship, base) if _look_at != null else 0.0, clampf(delta * 4.0, 0.0, 1.0))
+	base.origin -= base.basis.y * _far_lift
 	if _tele <= 0.0:
 		return base
-	return base.interpolate_with(_lock_xf, smoothstep(0.0, 1.0, _tele))
+	# Glide between the views by where your ship is ON SCREEN and how big, not
+	# by the camera's place: a straight camera path swung it out of the picture.
+	var k := smoothstep(0.0, 1.0, _tele)
+	var own := Smooth.pos(ship)
+	var f0 := 70.0 if _split_on() else 75.0
+	var a := _on_screen(base, f0, own)
+	var b := _on_screen(_lock_xf, _lock_fov, own)
+	var at := a.lerp(b, k)
+	var tn := tan(deg_to_rad(pilot_fov(f0)) * 0.5)
+	var z := exp(-at.z) / tn
+	var rot := base.basis.orthonormalized().slerp(_lock_xf.basis.orthonormalized(), k)
+	return Transform3D(rot, own - rot * Vector3(at.x * tn * z, at.y * tn * z, -z))
+
+
+## Far lock: how far (m) the camera must drop so that your ship, drawn that
+## much higher, clears the volley bar and its title line.
+var _far_lift := 0.0
+const BAR_TITLE := 26.0   # px the bar's title line and a gap take above it
+
+func _bar_overlap(ship: Node, cam: Transform3D) -> float:
+	if _volley_bar == null or not _volley_bar.visible or not _volley_bar.shows:
+		return 0.0
+	var h := get_viewport().get_visible_rect().size.y
+	var tn := tan(deg_to_rad(70.0 if _split_on() else 75.0) * 0.5)
+	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_TITLE) / h * 2.0   # -1 bottom, 1 top
+	var inv := cam.affine_inverse() * Smooth.xf(ship)
+	var box := PilotHud.ship_box(ship)
+	var need := 0.0
+	for k in 8:
+		var c: Vector3 = inv * box.get_endpoint(k)
+		need = maxf(need, floor_y * maxf(-c.z, 1.0) * tn - c.y)
+	return need
+
+
+## A point as a camera with this lens sees it: x, y in half screen heights
+## from the middle, z = log of its apparent size.
+func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
+	var q := xf.basis.orthonormalized().inverse() * (p - xf.origin)
+	var zt := maxf(-q.z, 0.1) * tan(deg_to_rad(fov) * 0.5)
+	return Vector3(q.x / zt, q.y / zt, -log(zt))
 
 
 func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
-	var t = arena.ships.get(ship.target_id)
 	var zm: float = _zoom
-
-
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
 		var bq: Basis = Smooth.xf(ship).basis.orthonormalized() * Basis(Vector3.RIGHT, -0.16)
 		var ka := clampf(delta * 6.0, 0.0, 1.0)
 		_pilot_xform.basis = _pilot_xform.basis.slerp(bq, ka).orthonormalized()
+		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
+		return _pilot_xform
+	if _look_at != null:
+		# Far lock: the free-flight view turned to the target, so your ship
+		# keeps its size and place, and the target sits above it.
+		var lb: Basis = ship.los_basis(Smooth.pos(ship), _look_at, _pilot_xform.basis.y) * Basis(Vector3.RIGHT, -0.16)
+		var kl := clampf(delta * 5.0, 0.0, 1.0)
+		_pilot_xform.basis = _pilot_xform.basis.slerp(lb, kl).orthonormalized()
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
 	if Clarity.simple() or not Clarity.split():
@@ -3274,15 +3445,9 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 		# Position always exactly behind (no lag sideways), only the turn eases.
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
-	if pilot_locked() and t:
-		var b: Basis = ship.los_basis(Smooth.pos(ship), Smooth.pos(t), Vector3.UP)
-		var pos: Vector3 = Smooth.pos(ship) + b * (Vector3(0, r * 1.1, r * 3.2) * zm)
-		var look: Vector3 = Smooth.pos(ship).lerp(Smooth.pos(t), 0.6)
-		want = Transform3D(Basis.looking_at(look - pos, b.y), pos)
-	else:
-		var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
-		b = b * Basis(Vector3.RIGHT, -0.12)
-		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
+	var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
+	b = b * Basis(Vector3.RIGHT, -0.12)
+	want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
 	var k := clampf(delta * 8.0, 0.0, 1.0)
 	_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, k).orthonormalized(), _pilot_xform.origin.lerp(want.origin, clampf(delta * 14.0, 0.0, 1.0)))
 	if _pilot_xform.origin.distance_to(want.origin) > r * 8.0:
@@ -3356,6 +3521,10 @@ func _publish_hud_blocks() -> void:
 		out.append(Clarity.status_block)
 	else:
 		Clarity.status_block = Rect2()
+	# The OUTSIDE window on foot: room labels step off it (audit 23 Dec: it
+	# cut the top off "FIRE: hold R").
+	if _window and _window.is_visible_in_tree():
+		out.append(_window.get_global_rect().grow(4.0))
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.

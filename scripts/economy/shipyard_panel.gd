@@ -266,7 +266,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
 	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
-	_t(r.position + Vector2(112, 80), "%d value · %ds" % [int(q.value), int(q.time)], DIM, 12)
+	_t(r.position + Vector2(112, 80), "%d value · %d s" % [int(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -299,7 +299,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_silhouette(Rect2(r.position + Vector2(75, 54), Vector2(120, 92)), d)
 	var y := r.position.y + 164
 	var lines := [
-		"Value %d  ·  prints in %ds" % [int(q.value), int(q.time)],
+		"Value %d  ·  prints in %d s" % [int(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
 		"Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)],
 	]
@@ -332,7 +332,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if not can:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
-		_wrap(Vector2(b.position.x, b.position.y - 22), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
+		_wrap(Vector2(b.position.x, clampf(y + 6, b.position.y - 16, b.position.y - 6)), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
 	# Fit the button (vision: no clipped words); shrink, never cut.
 	var fs := 15
 	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

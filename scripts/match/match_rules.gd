@@ -2972,10 +2972,25 @@ func run_ejump_test() -> void:
 	get_tree().quit(0)
 
 
+## What is wrong with the names on a system map ([words, room], ...); "" = fine.
+static func map_name_faults(names: Array, frame: Rect2, gates: Array, rings: Array) -> String:
+	for i in names.size():
+		if not frame.grow(0.5).encloses(names[i][1]):
+			return "%s leaves the map" % names[i][0]
+		if rings.any(func(r): return (names[i][1] as Rect2).intersects(r)):
+			return "%s lies on a gate, the YOU mark or a beam" % names[i][0]
+		for j in i:
+			if (names[i][1] as Rect2).intersects(names[j][1]):
+				return "%s lies on %s" % [names[i][0], names[j][0]]
+	for g in gates:
+		if not names.any(func(n): return n[0] == g):
+			return "gate %s has no name" % g
+	return ""
+
+
 # --- CI test: --galaxy-test ------------------------------------------------------
 # Runs a scripted match headless: jump a ship, break a vault, steal the Core,
 # deliver it, let the countdown run out, and check the win. Exits 0 or 1.
-
 func run_galaxy_test() -> void:
 	var fail := func(why: String):
 		print("GALAXY TEST FAILED: ", why)
@@ -3056,6 +3071,82 @@ func run_galaxy_test() -> void:
 				if (mk[0] as PackedInt32Array)[iz * G + ix] != (mk[1] as Array).find(str(f.kind)):
 					gh.free()
 					return fail.call("map label of %s in %s is off its region" % [f.kind, sy.name])
+	# Guard (vision 23 Dec): the YOU chip and the gate names never touch,
+	# wherever you stand round a gate or an already placed name.
+	if gh._font == null:
+		gh._font = ThemeDB.fallback_font
+	for k in 24:
+		var you := Vector2(500, 400) + Vector2(cos(TAU * k / 24.0), sin(TAU * k / 24.0)) * (18.0 + 5.0 * (k % 5))
+		gh._ml_used.clear()
+		gh._ml_used.append(Rect2(you.x - 60.0, you.y - 30.0, 50.0, 15.0))   # a base's name, up left
+		var fixed: Rect2 = gh._ml_used[0]
+		var chip: Rect2 = gh._you_spot(you, 11.0, 25.0)
+		var at: Vector2 = gh._ml_spot(Vector2(500, 400), 11.0, "> Oscorpe", 12, true)
+		var nr: Rect2 = gh._ml_used[-1]
+		if chip.intersects(nr) or chip.intersects(fixed) or at == Vector2.INF:
+			gh.free()
+			return fail.call("the map's YOU chip touches a name (%d)" % k)
+	gh._ml_used.clear()
+	print("map YOU chip ok")
+	var sw := sweep_guard()
+	if sw != "":
+		gh.free()
+		return fail.call(sw)
+	# Guard (vision 23 Dec): on every system map no name lies on another, on a
+	# gate or outside the map, and every gate is named close to its ring.
+	add_child(gh)
+	var known0 = galaxy.known.duplicate(true)
+	for sy in galaxy.data.systems:
+		galaxy.known[gh._my_team()][int(sy.id)] = 1
+	var map_names := 0
+	for sy in galaxy.data.systems:
+		# The found case, on every map: a meteor field whose name would lie on a gate.
+		var by_gate: bool = not sy.has("tangle") and not sy.links.is_empty()
+		if by_gate:
+			var Rm: float = GalaxyGen.radius_of(sy)
+			sy.get_or_add("storms", []).append({"pos": sy.jumps[sy.links[0]] - Vector3(Rm * 0.22, 0, 0), "radius": Rm * 0.08})
+		for vs: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
+			gh.map_only = [vs, int(sy.id)]
+			gh.queue_redraw()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var log: Array = gh._ml_log
+			map_names += log.size()
+			var bad := map_name_faults(log, gh._ml_frame, sy.links.map(func(to): return "> %s" % galaxy.system(to).name), gh._ml_rings_at)
+			if bad != "":
+				galaxy.known = known0
+				gh.queue_free()
+				return fail.call("map of %s at %s: %s" % [sy.name, vs, bad])
+		if by_gate:
+			sy.storms.pop_back()
+	# The jet map (vision 23 Dec): beside the hole, no name under the YOU mark
+	# or across a jet, all the way round.
+	var js: Dictionary = galaxy.data.systems[0]
+	var was: String = js.type
+	var jet_bad := ""
+	for ty in ["microquasar", "pulsar"]:
+		js.type = ty
+		for k in 12:
+			gh.map_only = [Vector2(1280, 720), int(js.id), Vector3(cos(TAU * k / 12.0), 0, sin(TAU * k / 12.0)) * GalaxyGen.radius_of(js) * 0.09]
+			gh.queue_redraw()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			if gh._ml_beam_at.is_empty():
+				jet_bad = "no beam drawn"
+			elif jet_bad == "":
+				jet_bad = map_name_faults(gh._ml_log, gh._ml_frame, [], gh._ml_rings_at + gh._ml_beam_at)
+			if jet_bad != "":
+				js.type = was
+				galaxy.known = known0
+				gh.queue_free()
+				return fail.call("%s map, you at %d of 12: %s" % [ty, k, jet_bad])
+	js.type = was
+	galaxy.known = known0
+	remove_child(gh)
+	if map_names < 20:
+		gh.free()
+		return fail.call("map names were not measured (%d)" % map_names)
+	print("map names ok (%d)" % map_names)
 	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")
@@ -3080,6 +3171,22 @@ func run_galaxy_test() -> void:
 		if ship.has_meta("edge_block"):
 			ship.remove_meta("edge_block")
 		print("plane words ok")
+	# Guard (QA r18b, vision): the lock line never says a station might close
+	# in, and still says it of a ship that can.
+	var ph := preload("res://scripts/combat/pilot_hud.gd")
+	var n_base := 0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		var hw: String = ph.hold_words(ship, o, 1.0e9)
+		if o.design.get("base", false):
+			n_base += 1
+			if "CLOSE" in hw:
+				return fail.call("the lock line lets a station close in: '%s'" % hw)
+	if n_base == 0 or ph.hold_words(ship, ship, 1.0e9) != "LETS IT CLOSE IN":
+		return fail.call("lock line check: %d stations, own ship '%s'" % [n_base, ph.hold_words(ship, ship, 1.0e9)])
+	print("lock line on stations ok (%d)" % n_base)
 	# Guard (vision 19 Dec): world labels keep off the target/card windows.
 	var keep_cards: Array[Rect2] = Clarity.card_windows
 	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
@@ -3577,6 +3684,14 @@ func run_dust_guard() -> void:
 		print("DUST no ship")
 		get_tree().quit(1)
 		return
+	# --dust-ship=NAME: the same legs in a big ship (cruise floor, QA R18).
+	var heavy := false
+	for x in args:
+		if x.begins_with("--dust-ship="):
+			var hn: String = x.trim_prefix("--dust-ship=")
+			s = arena.ships.get(arena.spawn_ship_at(0, hn, with_jump_drive(DesignLib.get_design(hn)), s.global_position + Vector3(0, 400, 0), 0.0, galaxy.ship_system(s)))
+			s.set_meta("test_helm", {})
+			heavy = true
 	var legs: Array = []   # [system, Outpost local, gate id] for every home team
 	for sy0 in galaxy.data.systems:
 		for tm in sy0.get("outposts", {}):
@@ -3593,6 +3708,7 @@ func run_dust_guard() -> void:
 						legs.append([sy0, ga - ga.normalized() * 850.0, ls[j]])
 	var fails := 0
 	var shot_done := false
+	var way_done := false
 	for leg in legs:
 		var sy: Dictionary = leg[0]
 		var hs: int = int(sy.id)
@@ -3677,6 +3793,8 @@ func run_dust_guard() -> void:
 				break
 			var inp := {"pilot": 1, "lock": false, "heading": to_g.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": not hand}
 			ctl.dev_input = inp
+			if heavy:
+				s.set_meta("test_helm", inp)
 			await get_tree().physics_frame
 			# (clarity: only after a real dust stop; at < 60 m/s right after
 			# the start it caught a plain cruise cool-down, no dust seen.)
@@ -3702,6 +3820,15 @@ func run_dust_guard() -> void:
 					# Clarity guard: at the stop the SHIFT row names the dust.
 					var dwd: String = preload("res://scripts/combat/pilot_hud.gd").dust_words(s, Phenomena.grit_at(sy, s.global_position - sy.offset, clock))
 					print("DUST LINE GUARD %s: '%s'" % ["PASS" if "dust" in dwd else "FAIL", dwd])
+					if not way_done and not hand:
+						way_done = true
+						if not await _clear_way_guard(s, sy, hs, ctl):
+							fails += 1
+						if "--clear-way-only" in args:
+							print("DUST DONE fails %d (CLEAR WAY only)" % fails)
+							get_tree().quit(1 if fails > 0 else 0)
+							return
+						break
 				if t_stop < 0.0:
 					t_stop = clock
 					for x in args:
@@ -3746,6 +3873,336 @@ func run_dust_guard() -> void:
 				s.hp[i] = s.max_hp[i] if "max_hp" in s else s.hp[i]
 	print("DUST DONE fails %d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## CLEAR WAY at a real dust stop: the arrow is up, it stands on a spot free
+## of grit, its plate names the region the stop line names, and flying where
+## it points (cruise key held, like a new player) gets the ship cruising.
+func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
+	var note: String = s.jump_note
+	# Headless builds no HUD, so the guard steps the arrow itself there.
+	var bare := DisplayServer.get_name() == "headless"
+	for w in 200:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		if bare:
+			ClearWay.update(arena, s, _hud)
+		if ClearWay.active:
+			break
+	if not ClearWay.active:
+		print("CLEAR WAY GUARD FAIL: no arrow at the stop ('%s'), me %s, fight %s, why %s" % [note, ctl.my(), ShipSystems.in_fight(s, arena), ClearWay.why(galaxy, s)])
+		return false
+	var word: String = ClearWay.NAME.get(ClearWay.kind, "?")
+	var free: bool = not Phenomena.grit_at(sy, ClearWay.point - sy.offset, clock)
+	var same: bool = note.contains(word) and ClearWay.plate().contains(word)
+	var through := ClearWay.share_blocked(galaxy)   # first try: a straight line, 60 % dust
+	var first: float = ClearWay.point.distance_to(s.global_position)
+	print("CLEAR WAY plate '%s', goal %s, point %.1f km off, %d route points, %.0f%% of the way in a region" % [ClearWay.plate(), ClearWay.goal_kind, first / 1000.0, ClearWay.path.size(), through * 100.0])
+	var t0 := clock
+	var cruised := 0.0
+	var from: Vector3 = s.global_position
+	var aim: Vector3 = ClearWay.point
+	var target: Vector3 = ClearWay.goal
+	var hull0: float = maxf(Array(s.hp).reduce(func(x, y): return x + y, 0.0), 1.0)
+	# The whole way with --clear-way-only; 60 s of it in the many-seed guard.
+	var full := "--clear-way-only" in OS.get_cmdline_user_args()
+	var hp_was: PackedFloat32Array = s.hp.duplicate()   # a nova on the way is not the route's fault: healed as it flies
+	var best := 0.0        # longest cruise, s
+	var nova := false
+	var again := -1.0      # when the cruise had run 5 s
+	var plate0 := ClearWay.plate()
+	var grit := 0.0
+	var stops := 0
+	var was := true
+	var there := false
+	while clock - t0 < (900.0 if full else 60.0) and is_instance_valid(s) and s.alive:
+		if bare:
+			ClearWay.update(arena, s, _hud)
+		s.hp = hp_was.duplicate()
+		if ClearWay.active:
+			aim = ClearWay.point
+		elif s.global_position.distance_to(aim) < 1500.0:
+			aim = target   # round the corner: the player looks for the goal again
+		ctl.dev_input = {"pilot": 1, "lock": false, "heading": (aim - s.global_position).normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": true}
+		await get_tree().physics_frame
+		cruised = cruised + get_physics_process_delta_time() if s.cruise_state == 2 else 0.0
+		best = maxf(best, cruised)
+		if again < 0.0 and cruised >= 5.0:
+			again = clock - t0
+		if s.has_meta("dust_brake") and not was:
+			stops += 1
+		was = s.has_meta("dust_brake")
+		if Phenomena.grit_at(sy, s.global_position - sy.offset, clock):
+			grit += get_physics_process_delta_time()
+		if "--clear-way-only" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 1800 == 0:
+			print("CLEAR WAY .. %.0f s, %.0f m/s, cruise %d, aim %.1f km, goal %.1f km, up %s, at %.2f R, hull %d%%, shadow '%s' harm '%s'" % [clock - t0, s.velocity.length(), s.cruise_state, s.global_position.distance_to(aim) / 1000.0, s.global_position.distance_to(target) / 1000.0, ClearWay.active, (s.global_position - sy.offset).length() / GalaxyGen.radius_of(sy), roundi(100.0 * Array(s.hp).reduce(func(x, y): return x + y, 0.0) / hull0), galaxy.phenomena.shadow_why(s.global_position, hs), str(s.get_meta("last_harm", ""))])
+		if s.global_position.distance_to(target) < 3000.0:
+			there = true
+			break
+	cruised = best
+	if is_instance_valid(s) and not s.alive:
+		# The star's own nova kills in one hit wherever you fly: not the route.
+		var harm := str(s.get_meta("last_harm", "?"))
+		nova = harm.contains("flare")
+		print("CLEAR WAY ship lost: %s" % harm)
+	print("CLEAR WAY flown: %s after %.0f s, %.0f s in grit, %d more stops, %.1f km left" % ["there" if there else ("on the way" if not full else "NOT there"), clock - t0, grit, stops, s.global_position.distance_to(target) / 1000.0 if is_instance_valid(s) else -1.0])
+	var ok: bool = free and same and cruised >= 5.0 and through < 0.02 and (there or not full or nova) and grit < 1.0
+	print("CLEAR WAY GUARD %s: point free %s, plate '%s' and stop '%s' name '%s' %s, cruising again after %.0f s, %.1f km flown" % ["PASS" if ok else "FAIL", free, plate0, note, word, same, again, s.global_position.distance_to(from) / 1000.0 if is_instance_valid(s) else 0.0])
+	return ok
+
+
+## Guard (vision 23 Dec): a sweeping beam is announced before it kills. At ten
+## places in the swept path the warning names the moment the rule's own beam
+## arrives, a ship that then turns and flies out the way the arrow points is not
+## touched, and one flying across is warned too. "" = fine.
+func sweep_guard() -> String:
+	var ahead_max := 0.0
+	for e in [[30.0, 1.0], [45.0, 3.0], [12.0, 20.0]]:   # radius, push m/s^2
+		var rad: float = e[0]
+		var acc: float = e[1]
+		for t in ["microquasar", "pulsar"]:
+			var sy: Dictionary = {"id": 2, "type": t, "size": 1.0, "offset": Vector3.ZERO, "features": [], "planets": [], "links": [], "jumps": {}}
+			var R := GalaxyGen.radius_of(sy)
+			for n in 10:
+				var clk := 37.0 * n
+				var d := R * (0.1 + 0.08 * n)
+				var edge: float = Phenomena.JET_RADIUS + rad if t == "microquasar" else SweepWarn.PULSAR_H
+				var off := edge * lerpf(-0.9, 0.9, n / 9.0)
+				var p: Vector3
+				if t == "microquasar":
+					p = PhenomenaArt.jet_dir_at(sy, 11.0 * n + 5.0, d / R, n % 2) * d
+					p += (SweepWarn.jet_look(sy, n % 2, p, clk, edge)[2] as Vector3) * off
+				else:
+					p = Vector3(cos(n * 1.7) * d, off, sin(n * 1.7) * d)
+				var on := func(q: Vector3, c: float) -> bool:   # the rule itself
+					if t == "pulsar":
+						var a := TAU * fmod(c / Phenomena.PULSAR_PERIOD, 1.0)
+						var b := Vector2(cos(a), sin(a))
+						var fl := Vector2(q.x, q.z)
+						return absf(q.y) < 200.0 and absf(b.x * fl.y - b.y * fl.x) < 40.0 and b.dot(fl) > 0.0
+					for k in 2:
+						var jd := PhenomenaArt.jet_dir_at(sy, c, q.length() / R, k)
+						if q.dot(jd) > 0.0 and (q - jd * q.dot(jd)).length() < Phenomena.JET_RADIUS + rad:
+							return true
+					return false
+				var dt := 0.01
+				var real := 0.0
+				while real < 160.0 and not on.call(p, clk + real):
+					real += dt
+				var h := SweepWarn.next_hit(sy, p, Vector3.ZERO, rad, clk, 160.0)
+				if h.is_empty() or absf(float(h.eta) - real) > 1.0:
+					return "sweep warning: %s at %.0f km comes in %.1f s, warned for %s" % [t, d / 1000.0, real, h.get("eta", "never")]
+				var ahead := SweepWarn.ahead_for(edge, acc)
+				ahead_max = maxf(ahead_max, ahead)
+				if real < ahead:
+					continue   # already closer than the warning when the test starts
+				# Reads it, turns, flies out; the beam must miss.
+				var t0 := real - ahead
+				var way: Vector3 = (h.out as Vector3) * (1.0 if float(h.off) >= 0.0 else -1.0)
+				var u := 0.0
+				while u < ahead + 3.0:   # (turn rate 1 rad/s)
+					var fl := maxf(u - SweepWarn.REACT * 0.8 - SweepWarn.TURN - 0.5, 0.0)
+					var vt := Defs.PILOT_SPEED_FRAC * acc / Defs.DAMPING
+					var up := minf(fl, vt / acc)
+					var q := p + way * (0.5 * acc * up * up + vt * (fl - up))
+					if on.call(q, clk + t0 + u):
+						return "sweep warning: %s at %.0f km still hits a ship (%.0f m/s2) that follows the arrow for %.0f s" % [t, d / 1000.0, acc, ahead]
+					u += 0.02
+				# Flying into the path so that both arrive together.
+				var v := way.cross(Vector3.UP).normalized() * 30.0 + way * 40.0
+				var h2 := SweepWarn.next_hit(sy, p - v * real, v, rad, clk, real + 5.0)
+				if h2.is_empty() or absf(float(h2.eta) - real) > 2.0:
+					return "sweep warning: %s misses a ship flying into the path (%.1f s, warned %s)" % [t, real, h2.get("eta", "never")]
+	print("sweep warning ok (up to %.0f s ahead)" % ahead_max)
+	return ""
+
+
+## --sweep-guard (with --system-types=common,microquasar,common): real flights
+## under the real rule. Ships stand still in the jet's swept path, nose along
+## it. One that stays is destroyed (the test bites); one whose pilot reads the
+## arrow for 3 s and then flies where it points lives. Exit 1 on a fault.
+func run_sweep_guard() -> void:
+	await get_tree().create_timer(4.0).timeout
+	var sy := {}
+	for x in galaxy.data.systems:
+		if x.type == "microquasar":
+			sy = x
+	var fails := 0 if not sy.is_empty() else 1
+	if not sy.is_empty():
+		var R := GalaxyGen.radius_of(sy)
+		for c in [["Dart", 0.3, false], ["Dart", 0.12, true], ["Dart", 0.6, true], ["Vanguard", 0.12, true], ["Vanguard", 0.5, true], ["Citadel", 0.3, true], ["Lighthouse", 0.3, true], ["Lighthouse", 0.7, true]]:
+			var id: int = arena.spawn_ship_at(0, c[0], {}, sy.offset + Vector3(0, 0, R * 0.7), 0.0, int(sy.id))
+			await get_tree().create_timer(0.3).timeout
+			var s = arena.ships[id]
+			s.set_meta("test_helm", {"pilot": 1, "lock": false, "volley": 0, "heading": Vector3.FORWARD, "move": Vector3.ZERO})   # no bot captain
+			var pw: Array = SweepWarn.power(s)
+			var ahead := SweepWarn.ahead_for(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1])
+			var arrive := clock + ahead + 3.0
+			var d: float = R * float(c[1])
+			var at: Vector3 = PhenomenaArt.jet_dir_at(sy, arrive, d / R, 0) * d
+			galaxy.place(s, int(sy.id), sy.offset + at)
+			s.look_at(sy.offset + at * 2.0, Vector3.UP)
+			s.velocity = Vector3.ZERO
+			SweepWarn.clear()
+			var warned := -1.0
+			var hold: Vector3 = -s.global_basis.z
+			var aim := hold
+			while clock < arrive + 6.0 and is_instance_valid(s) and s.alive:
+				SweepWarn.update(galaxy, s)
+				if SweepWarn.active and warned < 0.0:
+					warned = arrive - clock
+				var go: bool = c[2] and warned > 0.0 and arrive - clock < warned - 3.0
+				if go and SweepWarn.active:
+					aim = (SweepWarn.point - s.global_position).normalized()
+				s.set_meta("test_helm", {"pilot": 1, "lock": false, "volley": 0, "heading": aim if go else hold, "move": Vector3(0, 0, -1) if go else Vector3.ZERO})
+				if "--sweep-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 120 == 0:
+					var lk := SweepWarn.jet_look(sy, 0, s.global_position - sy.offset, clock, Phenomena.JET_RADIUS + s.radius)
+					print("SWEEP .. %s T-%.1f v %.1f (%s) moved %.0f off %.0f wait %.1f active %s eta %.1f side %.0f nose.aim %.2f piloted %s" % [c[0], arrive - clock, s.velocity.length(), s.velocity.snapped(Vector3.ONE * 0.1), s.global_position.distance_to(sy.offset + at), lk[0], lk[1], SweepWarn.active, SweepWarn.eta, SweepWarn._side, (-s.global_basis.z).dot(aim), s.helm_manned])
+				await get_tree().physics_frame
+			var lives: bool = is_instance_valid(s) and s.alive
+			var off: float = SweepWarn.jet_look(sy, 0, s.global_position - sy.offset, clock, 0.0)[0] if lives else 0.0
+			var ok: bool = lives == bool(c[2]) and warned >= ahead - 1.5
+			if not ok:
+				fails += 1
+			print("SWEEP GUARD %s: %s at %.0f km, %s, warned %.0f s ahead (needs %.0f), %s, %.0f m off the path" % ["ok" if ok else "FAIL", c[0], d / 1000.0, "follows the arrow" if c[2] else "stays", warned, SweepWarn.time_out(Phenomena.JET_RADIUS + s.radius, pw[0], pw[1]) if is_instance_valid(s) else 0.0, "alive" if lives else "destroyed", absf(off)])
+			if lives:
+				galaxy.place(s, int(sy.id), sy.offset + Vector3(0, 0, R * 0.8))
+	print("SWEEP GUARD %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
+	get_tree().quit(0 if fails == 0 else 1)
+
+
+## --shot-sweep=SECONDS[,sheath][,ship=NAME]: your ship in a sweeping beam's path, that many
+## seconds before it arrives (jet: microquasar, else the pulsar); the beam
+## keeps coming, the stills are take_galaxy_shots's.
+func _shot_sweep(what: String) -> void:
+	var secs := float(what.get_slice(",", 0))
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null:
+		return
+	for o in what.split(","):
+		if o.begins_with("ship="):   # another ship under you (the starter has no shields)
+			var nid: int = arena.spawn_ship_at(s.team, o.trim_prefix("ship="), {}, s.global_position + Vector3(0, 300, 0), 0.0, int(s.system))
+			await get_tree().create_timer(0.5).timeout
+			s = arena.ships[nid]
+			me["ship"] = nid
+			me["seat"] = "helm"
+	for sy in galaxy.data.systems:
+		if not str(sy.type) in ["microquasar", "pulsar"]:
+			continue
+		var R := GalaxyGen.radius_of(sy)
+		var jet: bool = sy.type == "microquasar"
+		var fr := 0.12 if jet else 0.2
+		var arrive := clock + 5.0 + secs   # the still is taken 5 s from now
+		var spot: Vector3 = PhenomenaArt.jet_dir_at(sy, arrive, fr, 0) * R * fr if jet else Vector3(cos(TAU * fmod(arrive / Phenomena.PULSAR_PERIOD, 1.0)), 0, sin(TAU * fmod(arrive / Phenomena.PULSAR_PERIOD, 1.0))) * R * fr
+		if "sheath" in what:
+			spot += (SweepWarn.jet_look(sy, 0, spot, clock, 0.0)[2] as Vector3) * 250.0
+		galaxy.place(s, int(sy.id), sy.offset + spot)
+		# Nose along the path's edge, so the beam comes in from the side.
+		s.look_at(sy.offset + spot * (0.2 if not "away" in what.split(",") else 2.0), Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		if _hud:
+			_hud.shot_sys = int(sy.id)
+		await get_tree().create_timer(5.0).timeout
+		print("[shot] sweep in %s (%s): '%s' in %.1f s, line '%s', push %s, alive %s" % [sy.name, sy.type, SweepWarn.plate() if SweepWarn.active else "MISSING", SweepWarn.eta, SweepWarn.line(), SweepWarn.power(s), s.alive])
+		return
+	print("[shot] sweep: no microquasar or pulsar in this galaxy")
+
+
+## --shot-place=TYPE,OUT: your ship in the first system of that type, OUT of
+## its radius from the star, nose past the star (stills of the plate lines).
+func _shot_place(what: String) -> void:
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	for sy in galaxy.data.systems:
+		if s == null or str(sy.type) != what.get_slice(",", 0):
+			continue
+		var spot := Vector3(0.94, 0.12, 0.32).normalized() * GalaxyGen.radius_of(sy) * float(what.get_slice(",", 1))
+		galaxy.place(s, int(sy.id), sy.offset + spot)
+		s.look_at(sy.offset + Vector3(0, spot.length() * 0.2, 0), Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		if _hud:
+			_hud.shot_sys = int(sy.id)
+		await get_tree().create_timer(3.0).timeout
+		print("[shot] place in %s (%s), alive %s" % [sy.name, sy.type, s.alive])
+		return
+	print("[shot] place: no %s in this galaxy" % what)
+
+
+## --shot-clear-way=dust|ring|disc|wind[,out][,turn]: the CLEAR WAY arrow at
+## a region of that kind (clarity stills): nose on a gate behind it, or with
+## "out" where no gate lies ahead; "turn" looks away so the edge arrow shows.
+func _shot_clear_way(what: String) -> void:
+	var opts := what.split(",")
+	var k: String = opts[0]
+	var out := "out" in opts
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	if s == null:
+		return
+	for sy in galaxy.data.systems:
+		var sid: int = int(sy.id)
+		var R := GalaxyGen.radius_of(sy)
+		var spot := Vector3.INF
+		var aim := Vector3.ZERO
+		for ring in [0.75, 0.6, 0.45, 0.3, 0.2]:
+			for i in 48:
+				var p: Vector3 = Vector3(cos(TAU * i / 48.0), 0, sin(TAU * i / 48.0)) * R * float(ring)
+				var inside: bool = ClearWay.blocked(galaxy, k, sy, sid, p, clock)
+				if inside == (k in ["dust", "soot"]):
+					continue   # stopped in front of dust; crawling inside the others
+				var aims: Array = []
+				if out:
+					for j in 16:
+						aims.append(p + Vector3(cos(TAU * j / 16.0), 0, sin(TAU * j / 16.0)) * R * 0.5)
+				else:
+					for to in sy.get("links", []):
+						if sy.jumps.has(to):
+							aims.append(sy.jumps[to])
+				for q: Vector3 in aims:
+					var d: Vector3 = (q - p) * Vector3(1, 0, 1)
+					if d.length() < R * 0.25:
+						continue
+					d = d.normalized()
+					if k in ["dust", "soot"] and (not ClearWay.blocked(galaxy, k, sy, sid, p + d * 1800.0, clock) or not ClearWay.blocked(galaxy, k, sy, sid, p + d * 4000.0, clock)):
+						continue
+					if out:
+						var gate := false
+						for to in sy.get("links", []):
+							if sy.jumps.has(to) and d.dot((((sy.jumps[to] as Vector3) - p) * Vector3(1, 0, 1)).normalized()) > ClearWay.GATE_COS - 0.05:
+								gate = true
+						if gate:
+							continue
+					spot = p
+					aim = p + d * 10000.0
+					break
+				if spot != Vector3.INF:
+					break
+			if spot != Vector3.INF:
+				break
+		if spot == Vector3.INF:
+			continue
+		if "turn" in opts:
+			aim = spot + (aim - spot).rotated(Vector3.UP, PI * 0.8)
+		galaxy.place(s, sid, sy.offset + spot)
+		s.look_at(sy.offset + aim, Vector3.UP)
+		s.velocity = Vector3.ZERO
+		s.set_meta("shot_hold", s.global_position)
+		ClearWay.shot = k
+		if k in ["dust", "soot"]:
+			preload("res://scripts/combat/pilot_hud.gd").shot_dust_stop = true
+		if _hud:
+			_hud.shot_sys = sid
+		var t0 := Time.get_ticks_usec()
+		while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
+			pass
+		print("[shot] grid of %s ready after %d more ms, kinds %s" % [sy.name, (Time.get_ticks_usec() - t0) / 1000, ClearWay.kinds_in(sy)])
+		await get_tree().create_timer(5.0).timeout
+		print("[shot] clear way %.0f%% in a region, %s in %s (%s): '%s' %s, goal %s, crawl line '%s'" % [ClearWay.share_blocked(galaxy) * 100.0, k, sy.name, sy.type, ClearWay.plate(), "up" if ClearWay.active else "MISSING", ClearWay.goal_kind, ClearWay.crawl_line()])
+		return
+	print("[shot] clear way: no %s region in this galaxy" % k)
 
 
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
@@ -4037,7 +4494,29 @@ func take_galaxy_shots(prefix: String) -> void:
 						var mt: int = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
 						galaxy.known[mt][int(sy.id)] = 1
 				print("[map] %s homes %s%s" % [sy.name, str(sy.homes), " cool" if sy.has("cool") else ""])
+	if "--shot-lock-base" in OS.get_cmdline_user_args():
+		# Clarity still: locked on an enemy Outpost (the hold line's words).
+		var lme: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		var ls = arena.ships.get(lme.get("ship", 0))
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if ls and o.design.get("base", false) and o.team != ls.team:
+				var lsys: int = galaxy.ship_system(o)
+				galaxy.place(ls, lsys, o.global_position + Vector3(640, 60, 0))
+				ls.look_at(o.global_position, Vector3.UP)
+				ls.velocity = Vector3.ZERO
+				ls.hold_range = 640.0
+				ls.target_id = id
+				arena.controller._lock_on = true
+				await get_tree().create_timer(2.0).timeout
+				break
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-place="):
+			await _shot_place(a.trim_prefix("--shot-place="))
+		if a.begins_with("--shot-sweep="):
+			await _shot_sweep(a.trim_prefix("--shot-sweep="))
+		if a.begins_with("--shot-clear-way="):
+			await _shot_clear_way(a.trim_prefix("--shot-clear-way="))
 		if a.begins_with("--shot-rad-zone") and galaxy:
 			# Clarity still: a blue giant's radiation zone, from inside (=in,
 			# plate line) or just outside its edge looking in (label).
