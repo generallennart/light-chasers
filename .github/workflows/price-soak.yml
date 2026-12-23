@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [33dce3b8afc4c593459a3a1210b3dae20be176a7]
+        ref: [164ef65de9c0441b28d8ae1f300ba6cd88134416]
         run: ["--soak-far=2 --match-soak=20", "--soak-far=3 --match-soak=20", "--match-soak=35"]
         posts: [0, 1]
         seed: [3, 7, 11, 15]
