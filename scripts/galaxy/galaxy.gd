@@ -1931,6 +1931,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		s.set_meta(key, int(ex.h))
 		_tangle_cd[s.ship_id] = now + 3.0
 		_tangle_flash.rpc(old, s.global_position, true)
+		arena.board_heard.rpc("sp_throat", s.ship_id, Vector3.ZERO, 0, 0.0)
 		arena.log_event("throat", {"ship": s.display_name(), "team": s.team, "from": int(th.h), "to": int(ex.h)})
 		if th.get("exit_only", false):
 			_tangle_tell(s, "stairs", "NO WAY BACK", "This mouth only lets you in: fly into it and you come straight back out of it. Find another throat.")

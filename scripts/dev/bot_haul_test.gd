@@ -1,6 +1,7 @@
 extends "res://scripts/dev/systems_test.gd"
 ## Guard (vision 23 Dec, QA r18 addendum 2): a Vanguard with one human at the
-## helm and bots in the other seats still fires after 5 minutes at an Outpost.
+## helm and bots in the other seats still has its energy guns after 5 minutes
+## at an Outpost, and has loaded every round its hold held, not one more.
 ##   -- --offline --spectate --bots=1 --bot-haul-test   (with --fixed-fps 20)
 ## Both ships are kept whole: this times supply, not the fight.
 
@@ -23,10 +24,15 @@ func _ready() -> void:
 	var shots := {}
 	var dry := {}        # gun -> s without ammo or battery in the last LATE s
 	var last := {}
+	var fired := {}      # gun -> rounds spent
+	var full := {}
+	var hold: Dictionary = st.store(a.ship_id).duplicate() if st else {}
 	for i in a.types.size():
 		if Defs.MODULES[a.types[i]].has("weapon") and a.store_max[i] > 0.0:
 			last[i] = a.store[i]
 			shots[i] = []
+			fired[i] = 0.0
+			full[i] = a.store[i]
 			dry[i] = 0.0
 	var steps := int(SECS * Engine.physics_ticks_per_second)
 	for n in steps:
@@ -41,6 +47,7 @@ func _ready() -> void:
 		for i in shots:
 			if a.store[i] < last[i] - 0.001:
 				shots[i].append(t)
+				fired[i] += last[i] - a.store[i]
 			last[i] = a.store[i]
 			if t > SECS - LATE and not Supply.can_fire(a, i):
 				dry[i] += 1.0 / Engine.physics_ticks_per_second
@@ -49,7 +56,13 @@ func _ready() -> void:
 		var what := "%s %s" % [a.seat_of[i], a.types[i]]
 		var share: float = dry[i] / LATE
 		print("  %s: %d rounds fired, dry %d %% of the last minute" % [what, shots[i].size(), roundi(100.0 * share)])
-		_check(share < 0.7, "%s is not dry after 5 minutes" % what)
-	_check(shots.values().any(func(l): return not l.is_empty() and l[-1] > SECS - 20.0), "the bot gunners are still shooting")
+		if Supply.kind(a.types[i]) == "energy":
+			_check(share < 0.7, "%s is not dry after 5 minutes" % what)
+		else:
+			# Magazine + hold is all there is, for bots as for players.
+			var k: String = Supply.ammo_kind(a.types[i])
+			var had: float = full[i] + float(hold.get(k, 0.0))
+			_check(st.count(a, k) == 0, "the hold's %ss were all brought up" % k)
+			_check(fired[i] <= had + 0.01, "%s fired %.0f of the %.0f %ss aboard, none from nowhere" % [what, fired[i], had, k])
 	print("BOT HAUL TEST ", "PASS" if fails.is_empty() else "FAIL %s" % [fails])
 	get_tree().quit(0 if fails.is_empty() else 1)

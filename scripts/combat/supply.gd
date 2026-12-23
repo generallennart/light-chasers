@@ -37,10 +37,9 @@ const BOT_HAUL_TIME := 9.0
 ## a frigate with one friend at the helm ran dry in 90 s and stalled). One
 ## delivery per bot every so many seconds; a player walking a battery over
 ## takes about 6 s and carries several loads, so carrying stays worth it.
-## With the hold empty they still find BOT_SCRAPED rounds per trip, as the
-## crew of a ship without players does (their rounds were never counted).
+## An empty hold gives them nothing, as it gives a player nothing (vision 23
+## Dec): they then bring batteries only.
 const BOT_HELP_TIME := 14.0
-const BOT_SCRAPED := {"shell": 2, "rocket": 1}
 const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 ## Reactors and cores make BATTERIES (Defs "power_out" per second) and hold
 ## "power_store" of them ready; crew carry one at a time; one battery fills
@@ -348,7 +347,7 @@ static func _bot_help(s: Node, delta: float, arena: Node) -> void:
 	if t < BOT_HELP_TIME:
 		s.set_meta("bot_haul_t", t)
 		return
-	var i := _emptiest(s)
+	var i := _emptiest(s, true)
 	if i < 0:
 		return   # nothing to fetch now: the next gap is filled at once
 	s.set_meta("bot_haul_t", 0.0)
@@ -359,18 +358,22 @@ static func _bot_help(s: Node, delta: float, arena: Node) -> void:
 	var k: String = ammo_kind(s.types[i])
 	var st := storage()
 	var got := 0 if st == null else int(st.take(s, k, mini(int(HAND_ROUNDS.get(k, 1)), ammo_room(s, i))))
-	s.store[i] += maxi(got, mini(int(BOT_SCRAPED.get(k, 1)), ammo_room(s, i)))
+	s.store[i] += got
 
 
 ## The working battery or magazine with the smallest share left (-1 = none to
-## fill); batteries only while a reactor has one ready.
-static func _emptiest(s: Node) -> int:
+## fill); batteries only while a reactor has one ready, and with `from_hold`
+## a magazine only while the hold has a round for it.
+static func _emptiest(s: Node, from_hold := false) -> int:
+	var st := storage() if from_hold else null
 	var best := -1
 	var best_f := 0.999
 	for i in s.types.size():
 		if s.store_max[i] <= 0.0 or s.hp[i] <= 0.0:
 			continue
 		if kind(s.types[i]) == "energy" and s.reactor_store < 1.0:
+			continue
+		if st != null and kind(s.types[i]) != "energy" and st.count(s, ammo_kind(s.types[i])) <= 0:
 			continue
 		var f: float = s.store[i] / s.store_max[i]
 		if f < best_f:

@@ -158,6 +158,11 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2023 | 344 Audio - Cymbals From Hell | Bowed Alien Metals 02.wav |
 | GDC 2016 | Hzandbits - Urban Winds | Wind,Ext,Urban,Metal,Signpost,Distinct clanking,Howling,Nervous.Mono.wav |
 | GDC 2023 | Justsoundeffects - Metal Movements | METLFric_Metal Squeal 02_JSE_MM_Stereo.wav |
+| GDC 2020 | PMSFX - Rocky Impacts | PM_RI_Source_92 Rocks Impact Hit Single Stone.wav, PM_RI_Source_53 Rocks Impact Hit Single Stone.wav |
+| GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_015.wav, Bluezone_BC0297_stone_impact_041.wav |
+| GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Smash Rock On Debris_RBD 04.wav |
+| GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -238,3 +243,5 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [614062](https://freesound.org/s/614062/) | magnuswaker | Heavy Metal Impact | docking spike |
 | [454148](https://freesound.org/s/454148/) | kyles | ratchet pulley winch pull metal plastic junk slide rattle.flac | docking spike |
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
+| [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
+| [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |

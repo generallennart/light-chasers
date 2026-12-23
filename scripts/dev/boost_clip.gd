@@ -67,6 +67,9 @@ func _ready() -> void:
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return
+	if _mode() == "rocks":
+		await _rocks_clip()
+		return
 	if _mode() == "board":
 		await _board_clip()
 		return
@@ -111,7 +114,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -210,6 +213,50 @@ func _board_clip() -> void:
 		await _phase("SPACEWALK OUT: %s" % words[part], {}, 1.8)
 		arena.board_heard("eva_in", bid if part == "attacker" else _ship.ship_id, arena.get_meta("snd_ear"), 0, 0.0)
 		await _phase("AND BACK IN: %s" % words[part], {}, 1.8)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: shots cracking on an asteroid (near and further off), your ship
+## running into one, a wormhole transit and a tangle's throat. Volleys = level reference.
+func _rocks_clip() -> void:
+	arena.set_meta("snd_mine", _ship.ship_id)
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var volley := func() -> void:
+		mark.call("volley")
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+	await _phase("start", {}, 1.0)
+	volley.call()
+	await _phase("own volley (level reference)", {}, 2.0)
+	for d in [40.0, 100.0]:
+		mark.call("shots on a rock %d m off" % d)
+		for k in 4:
+			arena._impact(_ship.global_position - _ship.global_basis.z * d + _ship.global_basis.x * (k * 3.0 - 4.5), arena.IMPACT_ROCK, 1, 0, "", 0, -1, 0.0, false)
+			await _phase("shots hit an asteroid %d m away" % d, {}, 0.5)
+		await _phase("", {}, 0.7)
+	for k in 2:
+		mark.call("ship runs into a rock")
+		arena.board_heard("rock_crash", _ship.ship_id, Vector3(0, 0, -_ship.radius * 0.7), 0, 0.0)
+		await _phase("your ship runs into an asteroid", {}, 2.0)
+	volley.call()
+	await _phase("own volley (level reference)", {}, 1.5)
+	mark.call("wormhole")
+	var me := multiplayer.get_unique_id()
+	var was: Dictionary = arena.crew.get(me, {}).duplicate()
+	arena.crew[me] = {"team": 0, "ship": _ship.ship_id, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}   # the ride is only for those aboard
+	WormTransitFx.play(arena, 6.5, _ship)
+	await _phase("through a wormhole", {}, 7.2)
+	if was.is_empty():
+		arena.crew.erase(me)
+	else:
+		arena.crew[me] = was
+	for k in 2:
+		mark.call("throat")
+		arena.board_heard("sp_throat", _ship.ship_id, Vector3.ZERO, 0, 0.0)
+		await _phase("through a tangle's throat", {}, 2.6)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 
