@@ -263,6 +263,10 @@ func _ready() -> void:
 		tb.rules = match_rules
 		add_child(tb)
 		tb.run()
+	if match_rules and Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--post-raid=")):
+		var pr := preload("res://scripts/dev/post_raid_bench.gd").new()
+		pr.rules = match_rules
+		add_child(pr)
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--bots-way-test" in OS.get_cmdline_user_args() and match_rules:
