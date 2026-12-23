@@ -5478,6 +5478,13 @@ func _run_crew_test() -> void:
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
 			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
+	# Guard (clarity, 2026-12-23): world labels keep off the INCOMING place for
+	# the whole fight, also between volleys, and get it back after.
+	var ik: Rect2 = pcs16.incoming_keep(true, Rect2(), Rect2(), 1280.0)
+	var ik2: Rect2 = pcs16.incoming_keep(true, ik, Rect2(340, 148, 600, 40), 1280.0)
+	if ik.size.x < 400.0 or pcs16.incoming_keep(true, ik2, Rect2(), 1280.0) != ik2 or not ik2.encloses(Rect2(340, 148, 600, 40)) \
+			or pcs16.incoming_keep(false, ik2, Rect2(), 1280.0) != Rect2() or not FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd").contains("Clarity.incoming_keep.grow"):
+		fails.append("world labels: they must keep off INCOMING's place for the whole fight")
 	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
 	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
 		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":

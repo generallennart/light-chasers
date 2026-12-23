@@ -392,6 +392,11 @@ static func under_hud(r: Rect2) -> bool:
 			return true
 	return _in_extra(r)
 
+## Where the INCOMING line comes and goes in a fight. World labels keep off it
+## for the whole fight, so a name does not jump each time a volley is on its
+## way (builder's overlap note, 23 Dec). Empty outside a fight.
+static var incoming_keep := Rect2()
+
 ## under_hud, ignoring one rect (your own block from the last frame, so a
 ## row that steps clear of the HUD does not keep stepping away from itself).
 static func under_hud_but(r: Rect2, skip: Rect2) -> bool:

@@ -2522,8 +2522,27 @@ static func incoming_two_lines(text: String) -> String:
 
 
 var _incoming_rect := Rect2()
+const INCOMING_W := 420.0   # what world labels keep free in a fight, before the first volley
+var _incoming_keep := Rect2()   # every place the line had in this fight, together
+
+## The place world labels leave free (Clarity.incoming_keep): from the start of
+## a fight to its end, never smaller than the lines shown so far.
+static func incoming_keep(fight: bool, keep: Rect2, line: Rect2, view_w: float) -> Rect2:
+	if not fight and line.size.x <= 0.0:
+		return Rect2()
+	if keep.size.x <= 0.0:
+		keep = Rect2((view_w - INCOMING_W) / 2.0, INCOMING_Y - 2.0, INCOMING_W, 40.0)
+	return keep if line.size.x <= 0.0 else keep.merge(line)
+
 
 func _place_incoming() -> void:
+	_put_incoming()
+	var s = arena.ships.get(my().get("ship", 0)) if arena else null
+	_incoming_keep = incoming_keep(s != null and s.alive and ShipSystems.in_fight(s, arena), _incoming_keep, _incoming_rect, _incoming.get_viewport_rect().size.x if _incoming else 1280.0)
+	Clarity.incoming_keep = _incoming_keep
+
+
+func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming == null or _incoming.text == "":
 		return
