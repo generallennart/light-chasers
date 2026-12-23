@@ -786,6 +786,8 @@ static func panel_env(world: World3D) -> Environment:
 
 
 ## What a locked ship is called before its name: a wreck is no target
-## (vision 23 Dec: a wreck's title starts with WRECK).
+## (vision 23 Dec). WRECK = can be taken, SCRAP = only its material.
 static func target_word(s: Node) -> String:
-	return "WRECK" if s != null and s.get("_hulk") != null else "TARGET"
+	if s == null or s.get("_hulk") == null:
+		return "TARGET"
+	return "WRECK" if s.count_alive("reactor") > 0 else "SCRAP"

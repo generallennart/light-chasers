@@ -325,7 +325,7 @@ static func wreck_tag(radius: float) -> Label3D:
 	tag.font_size = 48
 	tag.modulate = Color("d8d4c8", 0.8)
 	tag.name = "Tag"
-	tag.text = "WRECK"
+	tag.text = "SCRAP"   # WRECK = a hull you can take (hud-voice)
 	tag.add_to_group("world_labels")   # galaxy declutter places it (clarity)
 	return tag
 

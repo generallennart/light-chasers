@@ -3485,7 +3485,7 @@ func _collide_rocks(s: Node) -> void:
 				var local_hit: Vector3 = s.global_transform.affine_inverse() * (rk[0] + n * rk[1])
 				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
 				if m >= 0:
-					s.set_meta("last_harm", "hit %s at %d m/s" % ["wreckage" if scrap else "an asteroid", roundi(into)])
+					s.set_meta("last_harm", "hit %s at %d m/s" % ["scrap" if scrap else "an asteroid", roundi(into)])
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false, "asteroid")
 					board_heard.rpc("rock_crash", s.ship_id, local_hit, 0, 0.0)
@@ -5470,6 +5470,8 @@ func _crew_test_scrap(fails: Array, kill: Callable) -> void:
 		fails.append("scrap: after 15 s only %.1f m of free space between the pieces" % clear)
 	if FarHull.ASH.get_luminance() < 0.3 or not FarHull.edge(s, a.data.groups[0], a.data.mids[0], true).material_override.get_shader_parameter("tint").get_luminance() > 0.4:
 		fails.append("scrap: too dark to be seen against space")
+	if load("res://scripts/economy/econ_view.gd").wreck_tag(5.0).text != "SCRAP":
+		fails.append("scrap: its tag does not say SCRAP")
 	# Every square of it is solid, and what is solid is near a square.
 	var parts := 0
 	for p in [a, b]:
@@ -5493,7 +5495,7 @@ func _crew_test_scrap(fails: Array, kill: Callable) -> void:
 	other.global_position = ball[0] + out * (ball[1] + other.radius * 0.7 - 0.2)
 	other.velocity = -out * 20.0
 	_collide_rocks(other)
-	if other.velocity.dot(out) <= 0.0 or not "wreckage" in str(other.get_meta("last_harm", "")):
+	if other.velocity.dot(out) <= 0.0 or not "hit scrap" in str(other.get_meta("last_harm", "")):
 		fails.append("scrap: a ship flies through it (%s, %s)" % [other.velocity, other.get_meta("last_harm", "")])
 	other.global_transform = was
 	other.velocity = Vector3.ZERO
@@ -6300,7 +6302,7 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 		if Defs.family(own.types[i]) == "reactor":
 			own.hp[i] = 0.0
 	if StationMark.line(self, own, false) != StationMark.WRECK.scrap:
-		fails.append("wreck words: a wreck without a reactor is not SCRAP ONLY")
+		fails.append("wreck words: a wreck without a reactor reads as takeable")
 	own.hp = hp_now
 	own._hulk.free()
 	own._hulk = null

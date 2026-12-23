@@ -149,6 +149,7 @@ func _host() -> void:
 	if not s.door_locked(d[0]):
 		await _end("the lock did not hold behind it")
 		return
+	await _wait(1.0)   # let the client see that it is through
 	arena._put_on_foot(foe, id, d[2])
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.0)

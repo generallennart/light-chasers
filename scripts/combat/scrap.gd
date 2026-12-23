@@ -231,6 +231,7 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 	root.add_child(FarHull.edge(s, g, mid, true))
 	if named:
 		var tag: Label3D = load("res://scripts/economy/econ_view.gd").wreck_tag(p.r)
+		tag.text = "SCRAP  " + s.display_name()
 		if arena.galaxy == null:   # there the declutter sizes and places it
 			tag.fixed_size = true
 			tag.pixel_size = 0.0006
