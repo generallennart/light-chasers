@@ -1603,6 +1603,12 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 func show_end() -> void:
 	if _end:
 		return
+	# The flight is over: the whole display goes dark behind the board, so no
+	# label sticks out from under it cut in half (vision 23 Dec 2026).
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.025, 0.04, 0.97)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(shade)
 	_end = PanelContainer.new()
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
 	# Solid: the flight HUD goes on behind it and showed through the numbers.
