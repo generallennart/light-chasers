@@ -343,7 +343,8 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 
 
 ## An ore chunk: the lump plus studs in the material's shape (square
-## Ferrite studs, Volatiles droplets, pointed or six-sided rare matter), the cue players learn.
+## Ferrite studs, Volatiles droplets). Rare matter of any kind is a near-black lump
+## with long bright spikes standing straight out, as on the uncut rock.
 static func ore_mesh(material: String) -> Mesh:
 	if _ore_meshes.has(material):
 		return _ore_meshes[material]
@@ -351,7 +352,8 @@ static func ore_mesh(material: String) -> Mesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Vertex colour = shade: the lump stays rock-dark, the studs take the
 	# material's full colour and glow (see _mat).
-	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, Color(0.42, 0.42, 0.42))
+	var rare := Items.is_rare(material)
+	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, Color.WHITE * (0.12 if rare else 0.42))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
 	var stud: Mesh
@@ -363,25 +365,18 @@ static func ore_mesh(material: String) -> Mesh:
 			sm.radial_segments = 6
 			sm.rings = 3
 			stud = sm
-		"exotics", "strange_matter", "heavy_metals":
-			var pm := PrismMesh.new()   # spikes, shards, nuggets: pointed, unlike any common ore
-			pm.size = {"exotics": Vector3(0.14, 0.6, 0.14), "strange_matter": Vector3(0.34, 0.4, 0.12)}.get(material, Vector3(0.26, 0.3, 0.26))
-			stud = pm
-		"neutronium":
-			var hm := CylinderMesh.new()   # hexagon plates
-			hm.top_radius = 0.2
-			hm.bottom_radius = 0.2
-			hm.height = 0.14
-			hm.radial_segments = 6
-			hm.rings = 0
-			stud = hm
 		_:
 			var bm := BoxMesh.new()
 			bm.size = Vector3.ONE * 0.26
 			stud = bm
-	for k in 9:
+	for k in (7 if rare else 9):
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.56)
+		if rare:
+			var spike := PrismMesh.new()
+			spike.size = Vector3(0.22, rng.randf_range(0.7, 1.3), 0.22)
+			stud = spike
+			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)), d * 0.75)
 		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
 	var mesh := st.commit()
@@ -422,12 +417,13 @@ func _mat(material: String, ore: bool, tint: Color) -> Material:
 	m.vertex_color_use_as_albedo = true
 	m.roughness = 1.0
 	if ore:
-		# Lump vertices are shaded 0.42 (rock-dark), studs 1.0: bright ore.
+		# Lump vertices are shaded 0.42 (rare: 0.12), studs 1.0: bright ore. The glow
+		# falls on the lump too, so it stays low or the lump turns pale.
 		var col: Color = EconDefs.ore_info(material).color
 		m.albedo_color = tint.lerp(col, 0.75).lightened(0.35)
 		m.emission_enabled = true
 		m.emission = col
-		m.emission_energy_multiplier = 0.7 if Items.is_rare(material) else 0.18
+		m.emission_energy_multiplier = 0.12 if Items.is_rare(material) else 0.18
 	else:
 		m.albedo_color = tint
 	_mats[key] = m

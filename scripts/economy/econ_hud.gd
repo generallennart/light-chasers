@@ -124,13 +124,13 @@ func _rare_shots(prefix: String) -> void:
 	for m in Items.RARE + ["ferrite"]:
 		var at := -1
 		for k in e.rock_info.size():
-			if e.rock_info[k].material == m and e.arena.rocks[k][1] > 9.0 and e.arena.rocks[k][1] < 25.0 and g.system(e.rock_sys(k)).homes.is_empty():
+			if e.rock_info[k].material == m and e.arena.rocks[k][1] > 11.0 and e.arena.rocks[k][1] < 25.0 and g.system(e.rock_sys(k)).homes.is_empty():
 				at = k
 				break
 		if at < 0:
 			continue
 		var r: float = e.arena.rocks[at][1]
-		var pos: Vector3 = e.arena.rocks[at][0] + Vector3(0, -4, r + 24.0)
+		var pos: Vector3 = e.arena.rocks[at][0] + Vector3(0, -4, r + 46.0)
 		var id: int = e.arena.spawn_design(int(_me().team), "Gleaner", pos, 0.0, 0, {}, e.rock_sys(at))
 		e.arena._put_in_seat(me, id, "helm")
 		e.arena._sync_crew(e.arena.crew)
