@@ -264,7 +264,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Beam array, Halberd, charges and ram in the builder (wave2-builder, vision 23 Dec)
 - One name for where the beam leaves, everywhere a player reads: `Beam muzzle`. Never "aperture" (that is the part's key in the code).
 - The array is one thing. Over its tiles: `SOURCE`, `PRISM`, `MUZZLE` joined by light, `Side by side,` / `with one muzzle.` The fourth tile is the `Ready-made array`: five normal parts.
-- At the array: `BEAM ARRAY` / `100 damage/s` / `Overheats after 10 s`. With a piece in the hand, what the click changes: `75 → 100 damage/s` / `Overheats after 20 → 10 s`. If it changes nothing: `This prism adds nothing: no more prisms than emitters.` / `Not joined: put it beside another piece of the array.` / `Can't fire yet: put an emitter beside it.` / `It needs a Beam muzzle to fire.`
+- At the array: `BEAM ARRAY` / `80 damage/s` / `Overheats after 10 s`. With a piece in the hand, what the click changes: `60 → 80 damage/s` / `Overheats after 20 → 10 s`. If it changes nothing: `This prism adds nothing: no more prisms than emitters.` / `Not joined: put it beside another piece of the array.` / `Can't fire yet: put an emitter beside it.` / `It needs a Beam muzzle to fire.`
 - Tips: `NO MUZZLE`, `NO SOURCE` (both with a Fix), `NOT JOINED`, `PRISM ADDS NOTHING`, `ONE BEAM`, `BLAST BESIDE` (array or charge: `If this array blows up while hot, it takes the cockpit with it.`), `RAM BEHIND`.
 - A charge shows its true reach on the grid, in the hand or pointed at: `BLAST  4 m`.
 
