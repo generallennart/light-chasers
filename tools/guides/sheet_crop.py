@@ -17,7 +17,7 @@ import math, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
 CROP_FRAC = 1.0 / 3.0      # crop width as a share of the frame width
-RING = (240, 228, 66)      # f0e442, the look-here yellow
+RING = (255, 251, 232)     # fffbe8 = Clarity.ACT: yellow is only the yellow team
 PLATE = (0, 0, 0)
 try:
     FONT = ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-Medium.otf", 18)
@@ -29,7 +29,7 @@ except OSError:
 
 
 def ring(d, p, x0, y0):
-    """A callout: a ring round a point, or a box round a panel, yellow on a
+    """A callout: a ring round a point, or a box round a panel, pale on a
     dark plate (a wider black stroke under it)."""
     x, y = p[0] - x0, p[1] - y0
     if len(p) >= 3 and p[2] < 0:
@@ -46,7 +46,7 @@ def ring(d, p, x0, y0):
 
 def path(d, p, x0, y0):
     """A drawn path (an orbit round a target): dashed, arrow at the end,
-    yellow over a dark under-stroke like every callout."""
+    pale over a dark under-stroke like every callout."""
     pts = [(x - x0, y - y0) for x, y in p["path"]]
     for wd, col in ((8, PLATE), (3, RING)):
         for k in range(0, len(pts) - 1, 2):   # every other segment: dashed

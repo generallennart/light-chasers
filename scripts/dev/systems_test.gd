@@ -271,6 +271,7 @@ func _run() -> void:
 	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
 	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
 	arena.crew.erase(88)
+	_check(arena.ticks_at(0.0) == 0 and arena.ticks_at(0.01) == 1 and [2.99, 3.01, 3.51, 4.01, 4.26, 4.9].map(func(t): return arena.ticks_at(t, 5.0)) == [3, 4, 5, 6, 7, 9] and [5.99, 6.01, 7.9].map(func(t): return arena.ticks_at(t, 8.0)) == [6, 7, 12], "the ticks quicken towards the end of the hold, 5 s or 8 s")
 	# A boarder at a charge: 2 s of R, no bang, and the blast that was coming is off
 	# until the pilot lets K go (vision 23 Dec, QA round 20).
 	var ch: Array = range(a.types.size()).filter(func(q): return a.types[q] == "charge" and a.hp[q] > 0.0)
@@ -323,6 +324,7 @@ func _run() -> void:
 	for v in b.hp:
 		hp_after += v
 	_check(a.wind.size() == 6 and is_equal_approx(a.wind[0], 2.0) and int(a.wind[4]) == b.ship_id and hp_after == hp_b, "it winds up for all to see before it cuts: %s" % str(a.wind))
+	_check(arena.wind_heard(b.ship_id).get("aimed") == a and arena.wind_heard(a.ship_id).get("own") == a and arena.wind_heard(-7).is_empty(), "the wind-up is heard by the crew it points at and by its own, by nobody else")
 	ShipSystems._step_wind(a, 1.9, arena)
 	ShipSystems._step_wind(a, 0.2, arena)
 	hp_after = 0.0

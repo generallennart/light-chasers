@@ -506,6 +506,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 		if _rects[i].size.x <= 0.0:
 			continue
 		var line: Vector3 = (Smooth.pos(s) - Smooth.pos(mine)).normalized()
+		if line == Vector3.ZERO:
+			continue   # the frame you take a ship its card still shows it, now yours
 		var b := _side_basis(i, line, delta)
 		if _cship[i] != s.ship_id:
 			_reset_inspect(i)
