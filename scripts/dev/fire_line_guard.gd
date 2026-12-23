@@ -1,6 +1,6 @@
 extends Node
-## Every attacker is named once: on its ship while it is on screen, on the side
-## line while it is not (vision, 23 Dec). Needs a display (xvfb):
+## Every attacker is named once: on its ship, on its edge arrow when it is off
+## screen, or on the side line when neither can say it (vision, 23 Dec). Needs a display (xvfb):
 ##   --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard[=DIR]
 ## Your ship turns once round; every drawn frame is checked.
 
@@ -18,9 +18,11 @@ func _ready() -> void:
 	var start: Basis = me.global_basis
 	var marked := 0
 	var listed := 0
+	var edged := 0
 	var moves := 0
 	var unplaced := 0
 	var was := {}
+	var covered := {}
 	var shots := {}
 	for k in 121:
 		me.global_basis = start.rotated(Vector3.UP, TAU * k / 120.0)
@@ -43,18 +45,36 @@ func _ready() -> void:
 				print("[guard] step %d: %s on screen at %s, on the side line" % [k, arena.ships[id].display_name(), se[0]])
 			marked += int(on)
 			listed += int(side)
-			if was.has(id) and was[id] != on:
+			# On its arrow: the plate lies on screen, off every panel and name.
+			var arrow: bool = view.fire_edged.has(id)
+			if arrow:
+				var pr: Rect2 = view.fire_edged[id]
+				if not view._rects[0].encloses(pr):
+					return _end("step %d: the arrow's plate %s runs off the screen" % [k, pr])
+				# One frame of lag is fine: a panel moved, or the ship just came into view.
+				if se[1] or Clarity.under_hud(pr) or pr.intersects(Clarity.own_ship_rect):
+					covered[id] = int(covered.get(id, 0)) + 1
+					if covered[id] > 1:
+						return _end("step %d: the arrow's plate %s of %s is covered or its ship is on screen" % [k, pr, arena.ships[id].display_name()])
+				else:
+					covered[id] = 0
+				for other in view.fire_edged:
+					if other != id and pr.intersects(view.fire_edged[other]):
+						return _end("step %d: two arrow plates overlap" % k)
+			edged += int(arrow)
+			if was.has(id) and was[id] != arrow:
 				moves += 1
-			was[id] = on
-		var kind := "%d_%d" % [view.fire_marked.size(), view.fire_listed.size()]
+			was[id] = arrow
+		var kind := "%d_%d_%d" % [view.fire_marked.size() - view.fire_edged.size(), view.fire_edged.size(), view.fire_listed.size()]
 		if dir != "" and not shots.has(kind):
 			shots[kind] = true
 			get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, kind])
 	if unplaced > 0:
 		return _end("%d times 'out of view' for a ship on screen" % unplaced)
-	if marked == 0 or listed == 0 or moves < 2:
-		return _end("saw %d marks, %d on the line, %d moves" % [marked, listed, moves])
-	print("FIRE LINE GUARD PASS (%d marks, %d on the line, %d moves)" % [marked, listed, moves])
+	var seen := "%d on ships, %d on edge arrows, %d on the line, %d moves" % [marked - edged, edged, listed, moves]
+	if marked == edged or edged == 0 or moves < 2 or listed * 5 > edged:
+		return _end("saw " + seen)
+	print("FIRE LINE GUARD PASS (%s)" % seen)
 	get_tree().quit(0)
 
 

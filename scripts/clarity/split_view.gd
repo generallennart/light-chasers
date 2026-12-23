@@ -675,6 +675,7 @@ func _draw() -> void:
 	if mine == null:
 		return
 	fire_marked.clear()
+	fire_edged.clear()
 	if Clarity.simple():
 		_ship_parts(0, mine, font)
 		_simple_marks(font)
@@ -1235,21 +1236,31 @@ func _simple_marks(font: Font) -> void:
 			var txt := ("TARGET %s %d m" % [s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
 			var named: bool = is_t or s.team != mine.team
 			var fsz := 18 if is_t else 13
-			var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+			# It fires at you: said here, on the plate that already names it
+			# and points at it (vision, 23 Dec), not on the side line.
+			var head := "FIRING AT YOU:  " if firing and named else ""
+			if firing and not is_t:
+				fsz = 15
+			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x if head != "" else 0.0
+			var tw := hw + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 			# Arrow and plate together find a free place (QA r16: two attackers'
 			# names overprinted each other under the weapon bar): along the
 			# edge first, then a little inward. One plate per ship, never on a
 			# panel, a card, your own ship or another name.
 			var spot := edge_spot(p, dir, tw, fsz, is_t, named)
 			p = spot[0]
-			_edge_arrow(p, dir, col, 22.0 if is_t else 12.0)
+			_edge_arrow(p, dir, col, 22.0 if is_t else (16.0 if firing else 12.0))
 			if named and spot[2]:
 				var lp: Vector2 = spot[1]
 				var pr := Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8))
 				_names_placed.append(pr)
 				Clarity.add_mark(pr)
 				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
-				_label(font, lp, txt, col, fsz)
+				if head != "":
+					fire_marked[id] = true
+					fire_edged[id] = pr
+					_label(font, lp, head, Color(1, 1, 1, 0.6 + 0.4 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0))), fsz)
+				_label(font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 
@@ -1684,7 +1695,8 @@ func _lane(c: int, r: Rect2) -> void:
 
 
 var _marks_at := []     # brackets of the ships on screen this frame
-var fire_marked := {}   # ship id -> true: wears its own FIRING AT YOU this frame
+var fire_marked := {}   # ship id -> true: says FIRING AT YOU itself (ship or edge arrow) this frame
+var fire_edged := {}    # ship id -> plate: says it on its edge arrow this frame
 var fire_listed := []   # ship ids on the side line this frame
 var fire_drawn := 0     # frames drawn (guard)
 
@@ -1700,8 +1712,9 @@ func _attackers() -> Dictionary:
 	return controller._fx.shooters
 
 
-## The attackers you cannot see, on one line at the left. A ship on screen
-## wears its own FIRING AT YOU, so nobody is named twice (vision, 23 Dec).
+## The attackers with no mark of their own, on one line at the left: hidden by
+## murk, or no room for their plate. A ship on screen and an edge arrow say
+## FIRING AT YOU themselves, so nobody is named twice (vision, 23 Dec).
 func _shooters(font: Font) -> void:
 	fire_listed = []
 	var who := []
