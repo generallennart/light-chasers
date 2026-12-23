@@ -5412,6 +5412,17 @@ func _run_crew_test() -> void:
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
 			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets":
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
+	# Guard (HUD thread, 2026-12-23): crew deaths in vision's words, no guess.
+	for k23 in ["air", "fire", "suit_air", "outside_hit", "room_hit", "radiation", "pod_shot", "pod_rock", "pod_shield", "pod_missed", "shot:1"]:
+		if not pcs16.crew_death(k23) or pcs16.crew_death_words(k23, "RED Dana") == "":
+			fails.append("death screen: no words for the crew death '%s'" % k23)
+	if pcs16.death_head(true, pcs16.crew_death_words("shot:1", "RED Dana")) != "YOU DIED: shot by RED Dana" \
+			or pcs16.death_head(true, pcs16.crew_death_words("air")) != "YOU DIED: ran out of air" \
+			or pcs16.crew_death("") or pcs16.crew_death("Laser S from Dart") or not pc15.contains("if record != \"\" else \"\""):
+		fails.append("death screen: a crew death reads YOU DIED: <cause>, or only YOU DIED with none on record")
+	if pcs16.notice_below(130.0, 300.0, 600.0, 52.0, Rect2(300, 130, 680, 80)) < 210.0 or pcs16.notice_below(40.0, 300.0, 600.0, 52.0, Rect2()) != 40.0 \
+			or not pc15.contains("Net.quiet_rect())\n"):
+		fails.append("notice: below HOST NOT RESPONDING, never on it")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	# Guard (HUD thread, QA r18): the greyed boost reasons stay on one line.
 	for why18 in ["not while a jump charges", "not while cruising", "not while docked"]:
@@ -5447,6 +5458,10 @@ func _dev_hatch(sh: Node, peer: int) -> void:
 
 
 func _take_screenshots(prefix: String) -> void:
+	var shot_died := ""
+	for sa in OS.get_cmdline_user_args():
+		if sa.begins_with("--shot-died="):
+			shot_died = sa.trim_prefix("--shot-died=")
 	# Optional: --view=N (Clarity view), --seat=gun1, --mouse=x,y, --f=F3F4 toggles.
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--view="):
@@ -5703,6 +5718,8 @@ func _take_screenshots(prefix: String) -> void:
 					for hi in hs.hp.size():
 						hs.hp[hi] = 0.0
 					hs._check_destroyed(self)
+				elif shot_died != "":
+					_kill(me, shot_died)   # dev still: --shot-died=KEY (crew death causes)
 				elif "--shot-dead" in OS.get_cmdline_user_args():
 					# Death view test: the nearest enemy "killed" us.
 					var foe := _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)

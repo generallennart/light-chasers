@@ -242,7 +242,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
 			_text_c(tp, text, 14, col)
-			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+			_claim_goal(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -281,7 +281,16 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_text_c(tp, text, 14, col)
-	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+	_claim_goal(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+
+
+## World labels yield to the goal piece; edge arrows read its exact place.
+## The first one drawn in a frame is the match goal.
+func _claim_goal(r: Rect2) -> void:
+	Clarity.add_mark(r)
+	if Clarity.goal_frame != Engine.get_process_frames():
+		Clarity.goal_rect = r
+		Clarity.goal_frame = Engine.get_process_frames()
 
 
 # --- Compass and status --------------------------------------------------------
