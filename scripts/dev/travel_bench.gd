@@ -106,7 +106,8 @@ func run() -> void:
 		var start: Vector3 = op + dir * (700.0 + (i / 5) * 350.0) + side * ((i % 5) - 2) * 350.0
 		# Undock spot clear of rocks (a ship placed inside a rock is the tool's fault).
 		for k in 40:
-			var hit := false
+			# ... and of the ships placed before it: moved on for a rock, one started inside another.
+			var hit := runs.any(func(o): return (o.start as Vector3).distance_to(start) < 250.0)
 			for r in arena.rocks_near(sy.offset + start, hs):
 				if (r[0] as Vector3).distance_to(sy.offset + start) < float(r[1]) + 120.0:
 					hit = true
