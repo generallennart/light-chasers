@@ -4094,6 +4094,10 @@ func _clear_way_guard(s: Node, sy: Dictionary, hs: int, ctl: Node) -> bool:
 	var note: String = s.jump_note
 	# Headless builds no HUD, so the guard steps the arrow itself there.
 	var bare := DisplayServer.get_name() == "headless"
+	# Its grid is built a few ms per frame: under load here (4 flights at
+	# once) 200 frames were not enough and the stop had let go by then.
+	while not ClearWay.build(galaxy, int(sy.id), sy, clock, 200.0):
+		pass
 	for w in 200:
 		await get_tree().physics_frame
 		await get_tree().process_frame
