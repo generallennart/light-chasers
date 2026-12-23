@@ -271,6 +271,65 @@ func _run() -> void:
 	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
 	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
 	arena.crew.erase(88)
+	# A boarder at a charge: 2 s of R, no bang, and the blast that was coming is off
+	# until the pilot lets K go (vision 23 Dec, QA round 20).
+	var ch: Array = range(a.types.size()).filter(func(q): return a.types[q] == "charge" and a.hp[q] > 0.0)
+	var one: float = a.hp[ch[0]]
+	var hull0 := 0.0
+	for v in a.hp:
+		hull0 += v
+	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
+	for k in 19:
+		ShipSystems.defuse(a, ch[0], 0.1, arena)
+	_check(a.hp[ch[0]] > 0.0, "a charge is not defused before 2 s")
+	ShipSystems.defuse(a, ch[0], 0.11, arena)
+	var hull1 := 0.0
+	for v in a.hp:
+		hull1 += v
+	_check(a.hp[ch[0]] <= 0.0 and hull0 - hull1 < one + 1.0 and a.charge_hold == 0.0 and a.charges_off == 1, "defused without a bang, blast called off (%.0f lost)" % (hull0 - hull1))
+	a.inputs["helm"] = {"arming": 5.0, "detonate": a._det_seen + 1}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] > 0.0 and a.charge_hold == 0.0, "K still held: nothing blows")
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
+	a.inputs.clear()
+	# The Halberd: never charged at the start; the trigger winds up for 3 s and
+	# the ship it points at can read that; the cut goes where it points then.
+	pr = await _pair("Halberdier", "Ranger", 200.0)
+	a = pr[0]
+	b = pr[1]
+	var hg: int = a.types.find("halberd")
+	_check(a.cooldown[hg] > 5.0, "a Halberd starts a fight empty (%.1f s to go)" % a.cooldown[hg])
+	var aim: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hg)).normalized()
+	a.look_at(b.global_position)
+	for g in ["gun1", "gun2", "gun3", "gun4"]:
+		a.set("aim_" + g, aim)
+	a.target_id = b.ship_id
+	a.cooldown[hg] = 0.0
+	a._wind_t = {hg: Defs.HALBERD_WIND}
+	var hp_b := 0.0
+	for v in b.hp:
+		hp_b += v
+	ShipSystems._step_wind(a, 1.0, arena)
+	var hp_after := 0.0
+	for v in b.hp:
+		hp_after += v
+	_check(a.wind.size() == 6 and is_equal_approx(a.wind[0], 2.0) and int(a.wind[4]) == b.ship_id and hp_after == hp_b, "it winds up for all to see before it cuts: %s" % str(a.wind))
+	ShipSystems._step_wind(a, 1.9, arena)
+	ShipSystems._step_wind(a, 0.2, arena)
+	hp_after = 0.0
+	for v in b.hp:
+		hp_after += v
+	_check(a.wind.is_empty() and hp_after < hp_b - 50.0 and a.cooldown[hg] > 6.0, "3 s after the trigger it cuts (%.0f damage)" % (hp_b - hp_after))
+	a._wind_t = {hg: 1.0}
+	a.hp[hg] = 0.0
+	ShipSystems._step_wind(a, 0.1, arena)
+	_check(a._wind_t.is_empty() and a.wind.is_empty(), "shoot the gun and the cut never comes")
 	# Guns that break nothing: leave alone, stay beside a friend.
 	pr = await _pair("Sparrow", "Ranger")
 	a = _spawn(0, "Sparrow@laser_lite>ion", Vector3(200, 400, 0))
@@ -361,6 +420,13 @@ func _run() -> void:
 	for k in 20:
 		ShipSystems._step_array(a, 0.5, arena)
 	_check(not a.array_locked, "a bot crew cools an overheated array")
+	# QA round 20: the bar over your head says what R does at a hot array.
+	a.array_heat = 78.0
+	var muzzle_at: int = _find(a, "aperture")
+	var spot: Vector3 = Interior.tile_center(Interior.nearest_walkable(a, a.cells[muzzle_at])) if muzzle_at >= 0 else Vector3.ZERO
+	_check(muzzle_at >= 0 and str(ShipSystems.work_now(a, spot)) == str(["COOLING THE BEAM ARRAY", 0.22]), "cooling the array is called cooling: %s" % str(ShipSystems.work_now(a, spot)))
+	a.array_heat = 0.0
+	_check(ShipSystems.work_now(a, spot).is_empty(), "a cold array is no job")
 	a.array_on = true
 	a.array_heat = Defs.ARRAY_HOT + 10.0
 	a._hurt(em, 999.0, arena)

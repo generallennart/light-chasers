@@ -1120,6 +1120,8 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
+			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
+				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -1562,6 +1564,8 @@ func work(ship_id: int, module: int, delta: float) -> void:
 		return
 	if s.team == c.team:
 		s.heal_module(module, Defs.REPAIR_RATE * delta)
+	elif s.types[module] == "charge":
+		ShipSystems.defuse(s, module, delta, self)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
 
