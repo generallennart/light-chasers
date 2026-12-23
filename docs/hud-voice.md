@@ -220,6 +220,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 ## Deep survey and the Core in hiding (clarity, 23 Dec)
 - Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
 - Buyer: `DEEP SURVEY of RED · result in 19 s`, `RED is on your maps · 80 s left · M: maps`. Never "close areas" (reads as near you).
+- On an open map the same lines drop what the map shows: no `M: maps`, no `to 61 km`, no `result in`. While the big notice says the same news, the side line waits for it to go.
 - Searched team: `BLUE IS SEARCHING FOR YOU · result in 19 s`, `BLUE KNOWS YOUR AREA · to 61 km, 80 s left`, `BLUE SEES WHERE YOU ARE · 60 s left`.
 - Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
 - Your own Core out of its vault: `YOUR CORE is aboard your ship: hidden from enemies, ship flies slower`; at the dock `The vault takes it back once you have been 2 km away`. Enemies are told of the place only: `BLUE VAULT`.

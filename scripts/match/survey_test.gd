@@ -367,6 +367,9 @@ func _shots_found(prefix: String, hud, me) -> void:
 		sv.charges[0].ends = rules.clock
 		await _wait(1.5)
 		await _shot("%s_found%d_view" % [prefix, st])
+		if st == 1:
+			await _wait(5.0)
+			await _shot(prefix + "_found1_later")
 		hud.map_mode = 1
 		await _shot("%s_found%d_system" % [prefix, st])
 		hud.map_mode = 2

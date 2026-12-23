@@ -137,7 +137,7 @@ func card_line(by: int, on: int) -> String:
 				if c.by == by and c.on == on:
 					return "Charging: result in %d s." % ceili(float(c.ends) - rules.clock)
 		"shut":
-			return "Ready once %s has no Outpost, is down to its last ships, or has hidden for %d min (from minute %d on)." % [
+			return "Ready once %s has no Outpost, is down to its last ships, or has hidden for %d min (from minute %d)." % [
 				tn, int(knob("survey_hide_minutes", HIDE_MIN)), int(knob("survey_hide_after", HIDE_AFTER_MIN))]
 		"wait":
 			return "Next survey in %d s." % _wait_left(by)
@@ -509,15 +509,17 @@ func sees_core(team: int, on: int) -> bool:
 	return results.any(func(r): return int(r.by) == team and int(r.on) == on and int(r.stage) >= 3)
 
 
-## Status lines for the HUD: [[text, team colour index]].
-func lines_for(team: int) -> Array:
+## Status lines for the HUD: [[text, team colour index, how the big notice of
+## the same news starts]]. Short on an open map: the map itself shows the
+## place, and the narrow column beside it holds one row.
+func lines_for(team: int, on_map := false) -> Array:
 	var out := []
 	for c in charges:
 		var left := ceili(float(c.ends) - rules.clock)
 		if int(c.on) == team:
-			out.append(["%s IS SEARCHING FOR YOU · result in %d s" % [Clarity.TEAM_NAMES[int(c.by) % 4], left], int(c.by)])
+			out.append(["%s IS SEARCHING FOR YOU · %s%d s" % [Clarity.TEAM_NAMES[int(c.by) % 4], "" if on_map else "result in ", left], int(c.by), "%s IS SEARCHING" % Clarity.TEAM_NAMES[int(c.by) % 4]])
 		elif int(c.by) == team:
-			out.append(["DEEP SURVEY of %s · result in %d s" % [Clarity.TEAM_NAMES[int(c.on) % 4], left], int(c.on)])
+			out.append(["DEEP SURVEY of %s · %s%d s" % [Clarity.TEAM_NAMES[int(c.on) % 4], "" if on_map else "result in ", left], int(c.on), ""])
 	for r in results:
 		var left := ceili(float(r.until) - rules.clock)
 		var km := 0
@@ -525,9 +527,9 @@ func lines_for(team: int) -> Array:
 			km = maxi(km, roundi(float(a.r) / 1000.0))
 		if int(r.on) == team:
 			if int(r.stage) >= 3:
-				out.append(["%s SEES WHERE YOU ARE · %d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], left], int(r.by)])
+				out.append(["%s SEES WHERE YOU ARE · %d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], left], int(r.by), "%s SEES WHERE" % Clarity.TEAM_NAMES[int(r.by) % 4]])
 			else:
-				out.append(["%s KNOWS YOUR AREA · to %d km, %d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], km, left], int(r.by)])
+				out.append(["%s KNOWS YOUR AREA · %s%d s left" % [Clarity.TEAM_NAMES[int(r.by) % 4], "" if on_map else "to %d km, " % km, left], int(r.by), "%s KNOWS YOUR" % Clarity.TEAM_NAMES[int(r.by) % 4]])
 		elif int(r.by) == team:
-			out.append(["%s is on your maps · %d s left · M: maps" % [Clarity.TEAM_NAMES[int(r.on) % 4], left], int(r.on)])
+			out.append(["%s is on your maps · %d s left%s" % [Clarity.TEAM_NAMES[int(r.on) % 4], left, "" if on_map else " · M: maps"], int(r.on), "%s FOUND" % Clarity.TEAM_NAMES[int(r.on) % 4]])
 	return out

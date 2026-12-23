@@ -369,7 +369,7 @@ func _watch_frame_rate() -> void:
 			test = true
 			if str(sa).contains("="):
 				test_from = 6 - int(str(sa).get_slice("=", 1))
-	var still: bool = Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--sheet-shots="))
+	var still: bool = Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--sheet-shots=") or str(a).begins_with("--survey-shots="))
 	if (Engine.get_write_movie_path() != "" or still) and not test:
 		return   # recordings and sheet stills run slow on purpose; the hint would sit in every one
 	var slow := [test_from if test else 0]

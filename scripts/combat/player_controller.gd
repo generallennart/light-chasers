@@ -626,6 +626,11 @@ func _show_notice(text: String) -> void:
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
+## The big notice as the player reads it now ("" = none, or fading out).
+func notice_now() -> String:
+	return _notice.text if _notice != null and _notice.visible and _notice.modulate.a > 0.5 else ""
+
+
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false

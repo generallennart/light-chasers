@@ -558,6 +558,11 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
+	if Clarity.modal_rect.intersects(Rect2(x - 12, 4, STORE_W, 8 + rows * 19)):
+		# The open panel shows the store itself; half a plate beside it reads as broken.
+		Clarity.top_reserved = 0.0
+		_draw_jobs_and_notices(snap, team)
+		return
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.top_reserved = 12.0 + rows * 19.0

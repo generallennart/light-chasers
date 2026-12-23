@@ -416,7 +416,10 @@ func _draw_status(vs: Vector2) -> void:
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), "The vault takes it back once you have been %d km away" % int(rules.TAKEOUT_AWAY / 1000.0), Clarity.glow(int(t)), false)
 	# Deep survey: charge and result, on the same plates as the Core news.
 	if rules.get("survey"):
-		for l in rules.survey.lines_for(team):
+		var said: String = arena.controller.notice_now() if arena.controller and arena.controller.has_method("notice_now") else ""
+		for l in rules.survey.lines_for(team, map_mode != 0):
+			if l[2] != "" and said.begins_with(l[2]):
+				continue   # the big notice says it now; this line takes over after it (vision)
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), l[0], Clarity.glow(int(l[1])), true)
 	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
