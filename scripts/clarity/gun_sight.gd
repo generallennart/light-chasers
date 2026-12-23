@@ -65,12 +65,9 @@ func _draw() -> void:
 	elif _seat_t < 12.0 or Clarity.informed:
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
 		# Said for the first seconds in the seat, then only on Tab.
-		var hint := "T: lock the nearest enemy (shows where to lead)"
-		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		var hp: Vector2 = Vector2(size.x / 2.0 - hw / 2.0, size.y * 0.16)
-		if not Clarity.under_hud(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20))):
-			draw_rect(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20)), Color(0, 0, 0, 0.5))
-			draw_string(font, hp, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(SIGHT, 0.85))
+		var hp := Vector2(size.x / 2.0, size.y * 0.16)
+		if not Clarity.under_hud(Rect2(hp + Vector2(-190, -22), Vector2(380, 32))):
+			_caps(font, hp, [["T", "lock the nearest enemy (shows where to lead)", 1.0]], SIGHT)
 
 	# Cone edge of the first working gun (a seat's guns share a facing).
 	var g: int = guns[0]

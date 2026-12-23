@@ -528,8 +528,8 @@ func _big_top() -> float:
 
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
-## [KEY, what it does] on a second line.
-func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
+## [KEY, what it does] on a second line; `health` 0..1 = your own bar under it.
+func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.0) -> Rect2:
 	var rows := words.split("\n")
 	var fs := 34 if rows.size() == 1 and words.length() < 30 else 26
 	var w := 0.0
@@ -539,7 +539,7 @@ func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
 	if not act.is_empty():
 		kw = _font.get_string_size(act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0 if act[0] != "" else -10.0
 		w = maxf(w, 68.0 + kw + 10.0 + _font.get_string_size(act[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
-	var size_ := Vector2(w, (56.0 if rows.size() == 1 else 84.0) + (0.0 if act.is_empty() else 36.0))
+	var size_ := Vector2(w, (56.0 if rows.size() == 1 else 84.0) + (0.0 if act.is_empty() else 36.0) + (24.0 if health >= 0.0 else 0.0))
 	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
 		Rect2(win.position, win.size) if win != null and win.visible else Rect2()]), size_)
@@ -554,8 +554,19 @@ func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
 		var q := r.position + Vector2(68.0, (40.0 if rows.size() == 1 else 35.0) + 34.0 * k)
 		draw_string_outline(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
 		draw_string(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	if health >= 0.0:
+		# The bar over your head on foot, the same colours: at a seat nothing
+		# else tells how long you have (QA r24).
+		var hy := r.end.y - 26.0
+		_text(Vector2(r.position.x + 68.0, hy + 11.0), "HEALTH", 13, Color.WHITE)
+		var hb := Rect2(r.position.x + 126.0, hy, size_.x - 142.0, 13.0)
+		draw_rect(hb.grow(1.0), Color(0, 0, 0, 0.95))
+		draw_rect(Rect2(hb.position, Vector2(hb.size.x * health, hb.size.y)), preload("res://scripts/interior/crew_overlay.gd").health_col(health))
+		for k in range(1, 4):
+			draw_line(Vector2(hb.position.x + hb.size.x * k / 4.0, hb.position.y), Vector2(hb.position.x + hb.size.x * k / 4.0, hb.end.y), Color(0, 0, 0, 0.8), 1.5)
+		draw_rect(hb, Color.WHITE, false, 1.0)
 	if not act.is_empty():
-		var kr := Rect2(r.position + Vector2(68.0, size_.y - 37.0), Vector2(kw, 25.0))
+		var kr := Rect2(r.position + Vector2(68.0, size_.y - 37.0 - (24.0 if health >= 0.0 else 0.0)), Vector2(kw, 25.0))
 		if act[0] != "":
 			draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
 			draw_rect(kr, Clarity.ACT, false, 1.5)
@@ -568,7 +579,9 @@ func _big_plate(vs: Vector2, words: String, top: float, act := []) -> Rect2:
 ## puts at the centre while it costs you health.
 var _breath := {}
 var _burns := false       # your room is on fire, and fire hurts you
-var air_drawn := []   # guard: [words, act, rect] of the plate last frame, [] = none
+var air_drawn := []   # guard: [words, act, rect, health shown] of the plate last frame, [] = none
+
+const DYING := 0.25   # of your health: no more fixing, out (vision, 23 Dec)
 
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
@@ -584,7 +597,12 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		act = air_act(_breath.why, seated, not seated and _at_o2())
 	else:
 		return
-	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act)]
+	var me: Dictionary = controller.my()
+	var hp := clampf(float(me.get("hp", Skill.top_hp(me))) / Skill.top_hp(me), 0.0, 1.0)
+	if hp <= DYING:
+		act = [Keybinds.fmt("{man}").to_upper() if seated else "W", "you are dying: go now"]
+	# On foot the bar over your head stands right under the plate.
+	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 
 
 ## A fire anywhere in the room of tile t: it is at you in seconds.

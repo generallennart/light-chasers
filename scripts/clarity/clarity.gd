@@ -109,6 +109,8 @@ static var sheet_bare := false
 static var sheet_no_aim := false
 ## Dev sheet stills (training): no ship brackets or name plates.
 static var sheet_no_marks := false
+## Dev sheet stills (training): no wreck clock or take plate.
+static var sheet_no_clock := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()

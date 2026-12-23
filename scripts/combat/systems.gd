@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -1405,6 +1405,7 @@ static func defuse(s: Node, i: int, delta: float, arena: Node) -> void:
 	s.remove_meta("defusing")
 	s.set_module_hp.rpc(i, 0.0)
 	arena.log_event("charge_defused", {"ship": s.display_name(), "during_hold": s.charge_hold > 0.0})
+	arena.sys_fx.rpc(Fx.DEFUSED, [s.ship_id, i, s.charge_hold > 0.0])
 	if s.charge_hold > 0.0:
 		s.set_meta("det_off", true)
 		s.charge_hold = 0.0
@@ -2330,6 +2331,9 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			TouchFx.blast(arena, data[0], data[1])
 		Fx.RAM:
 			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])
+		Fx.DEFUSED:
+			if arena.ships.get(int(data[0])) != null and arena.has_method("charge_defused_heard"):
+				arena.charge_defused_heard(arena.ships[int(data[0])], int(data[1]), data[2])
 		Fx.BLAST:
 			arena._flash(data[0], Color(1.0, 0.65, 0.25, 0.85), data[1], 0.7)
 			arena._flash(data[0], Color(1.0, 0.95, 0.8, 0.95), data[1] * 0.45, 0.3)

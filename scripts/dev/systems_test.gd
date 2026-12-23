@@ -85,6 +85,58 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 		arena.avatar_pos[id] = was_at
 
 
+## A big ship's pilot scatters more, but never beyond the cap, and every bolt
+## stays inside the ring the pilot sees (vision 23 Dec: a Vanguard hit a still
+## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
+func _pilot_scatter() -> void:
+	var share := {}
+	var added := {}   # ship -> scatter its size adds
+	for who in ["Vanguard", "Lancer", "Mallet", "Ranger"]:
+		for gap in [75.0, 150.0]:
+			var pr := await _pair(who, "Ranger", gap)
+			var a: Node = pr[0]
+			var b: Node = pr[1]
+			a.look_at(b.global_position)
+			a.force_update_transform()
+			var shots := 0
+			var hits := 0
+			var worst := 0.0
+			var wide: float = a.pilot_scatter()
+			added[who] = a.helm_scatter()
+			arena._projectiles.clear()
+			var lines := []
+			for round_ in 4:
+				for i in a.types.size():
+					var def: Dictionary = Defs.MODULES[a.types[i]]
+					if a.seat_of[i] != "helm" or not def.has("weapon") or Defs.WEAPONS[def.weapon].has("kind") or Defs.WEAPONS[def.weapon].type == Defs.Dmg.ROCKET:
+						continue
+					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
+					lines.append(line)
+					for k in 40:
+						a._queued.append([0.0, i, line, a.helm_scatter(), false])
+				await _frames(1)
+				for id in arena._projectiles:
+					var p: Dictionary = arena._projectiles[id]
+					var go: Vector3 = (p.vel - a.velocity).normalized()
+					if p.owner != a.ship_id:
+						continue
+					shots += 1
+					worst = maxf(worst, lines.map(func(l): return go.angle_to(l)).min() - 0.0005)
+					if b.raycast_module(p.pos - go * 3.0, p.pos + go * gap * 1.6) >= 0:
+						hits += 1
+				arena._projectiles.clear()
+			share["%s %d" % [who, gap]] = 100.0 * hits / maxi(shots, 1)
+			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
+	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
+		"with a lock the steering ring shows only while the mouse pulls")
+	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
+	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
+	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
+	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
+	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
+		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
+
+
 func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
@@ -271,6 +323,7 @@ func _run() -> void:
 	BotRam._charges(a, b, arena, 0.0, 0.1, kd)
 	_check(kd.arming == 0.0 and kd.detonate == 0, "bots: never set charges off with a teammate aboard")
 	arena.crew.erase(88)
+	_check(arena.ticks_at(0.0) == 0 and arena.ticks_at(0.01) == 1 and [2.99, 3.01, 3.51, 4.01, 4.26, 4.9].map(func(t): return arena.ticks_at(t, 5.0)) == [3, 4, 5, 6, 7, 9] and [5.99, 6.01, 7.9].map(func(t): return arena.ticks_at(t, 8.0)) == [6, 7, 12], "the ticks quicken towards the end of the hold, 5 s or 8 s")
 	# A boarder at a charge: 2 s of R, no bang, and the blast that was coming is off
 	# until the pilot lets K go (vision 23 Dec, QA round 20).
 	var ch: Array = range(a.types.size()).filter(func(q): return a.types[q] == "charge" and a.hp[q] > 0.0)
@@ -323,6 +376,7 @@ func _run() -> void:
 	for v in b.hp:
 		hp_after += v
 	_check(a.wind.size() == 6 and is_equal_approx(a.wind[0], 2.0) and int(a.wind[4]) == b.ship_id and hp_after == hp_b, "it winds up for all to see before it cuts: %s" % str(a.wind))
+	_check(arena.wind_heard(b.ship_id).get("aimed") == a and arena.wind_heard(a.ship_id).get("own") == a and arena.wind_heard(-7).is_empty(), "the wind-up is heard by the crew it points at and by its own, by nobody else")
 	ShipSystems._step_wind(a, 1.9, arena)
 	ShipSystems._step_wind(a, 0.2, arena)
 	hp_after = 0.0
@@ -419,6 +473,8 @@ func _run() -> void:
 	for i in b.hp.size():
 		fair = fair and (b.hp[i] < full[i]) == open_.has(i)
 	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
+
+	await _pilot_scatter()
 
 	# --- Beam array: burns, heats, chain blows.
 	pr = await _pair("Prism", "Vanguard", 70.0)
