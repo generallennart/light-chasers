@@ -120,6 +120,7 @@ func _reread() -> void:
 			shapes = hand
 	if not held.is_empty() and ((held[0] == "region" and held[1] >= shapes.size()) or held[0] != "region" and not held in pieces()):
 		held = []   # it may be gone
+	_look_under()
 	_look()
 	_refresh()
 
@@ -161,6 +162,7 @@ func _seen(r: Dictionary, got: Dictionary, im: Image) -> void:
 		shapes = SystemEdit.shapes(r, index, s)
 		if not held.is_empty() and held[0] == "region" and held[1] >= shapes.size():
 			held = []
+		_look_under()
 	_mark_at = -1
 	_refresh()
 
@@ -452,6 +454,13 @@ func _hit(at: Vector2) -> Array:
 		if _in_shape(shapes[k], q):
 			return [["region", k], ""]
 	return [[], ""]
+
+
+## What lies under the resting mouse may have changed or gone.
+func _look_under() -> void:
+	var h := _hit(_mouse)
+	_over = h[0]
+	_part = h[1]
 
 
 # --- Hands -------------------------------------------------------------------------------

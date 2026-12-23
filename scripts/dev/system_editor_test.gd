@@ -99,11 +99,14 @@ func run(menu: Control, dir: String) -> void:
 		await _still("1_open")
 		await _hands()
 		await _homes()
+	_p.open(GalaxyLib.fresh(9, 4, 2))   # each part starts from the same untouched galaxy
+	await _frames(3)
 	if part in ["", "tray"]:
 		await _open(free)
 		await _tray()
 		await _key(KEY_ESCAPE)
 		await _frames(3)
+		_p.open(GalaxyLib.fresh(9, 4, 2))
 	if not part in ["hands", "tray", "fly"]:
 		await _guards(free, part)
 	if part in ["", "fly"]:
@@ -216,6 +219,11 @@ func _hands() -> void:
 func _tray() -> void:
 	var before := var_to_str(_p.recipe)
 	await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)
+	await _wait()
+	await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)   # the mouse rests where the last region was
+	await _wait()
+	_ok("all regions gone, nothing left under the mouse", _e.shapes.is_empty() and (_e._over.is_empty() or _e._over[0] != "region"))
+	await _key(KEY_Z, true)
 	await _wait()
 	var world: Array = _e.pieces().filter(func(p): return p[0] == "world")[0]
 	_e.held = []
