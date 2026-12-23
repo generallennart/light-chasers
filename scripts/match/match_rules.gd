@@ -2337,6 +2337,10 @@ func run_core_hide_test() -> void:
 	var near: Vector3 = b.global_position + Vector3(0, 0, b.radius + own.radius + 100.0)
 	own.global_position = near + Vector3(0, 0, TAKEOUT_AWAY + 500.0)
 	await get_tree().create_timer(0.5).timeout
+	# What the owners' map draws YOUR CORE from follows the ship off the dock.
+	var map_pos: Vector3 = _state(t).cores[t].pos
+	if map_pos.distance_to(own.global_position) > 50.0 or map_pos.distance_to(b.global_position) < TAKEOUT_AWAY:
+		return fail.call("YOUR CORE on the owners' map does not follow the carrier: %.0f m off" % map_pos.distance_to(own.global_position))
 	own.global_position = near
 	own.velocity = Vector3.ZERO
 	await get_tree().create_timer(0.5).timeout
