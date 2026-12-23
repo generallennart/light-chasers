@@ -2013,6 +2013,23 @@ func scene_charges() -> void:
 				out = t
 	qa("boarder", {"ship": s.display_name(), "at": str(my_tile()), "m_from_charge": snappedf(ShipSystems.charge_near(s, Vector3(my_tile()) * s.CELL), 0.1), "reach": ring, "steps_out": best - 1 if out != null else -1, "charges": s.count_alive("charge")})
 	await shot("charge_before")
+	var made := {}
+	for t in tiles:   # 0.8 s to react, walk, 100 / SABOTAGE_RATE a locked door, then the defusing
+		var best_t := INF
+		for i in s.types.size():
+			if s.types[i] == "charge":
+				for k in reach_tiles(s, i):
+					var p := path_to(s, t, k)
+					if p.is_empty() and k != t:
+						continue
+					var sum: float = 0.8 + Defs.DEFUSE_TIME
+					for q in maxi(p.size() - 1, 0):
+						sum += s.CELL / Interior.walk_speed(s, Interior.tile_center(p[q]))
+						if Interior.door_blocks(s, p[q], p[q + 1]):
+							sum += Defs.DOOR_HP / Defs.SABOTAGE_RATE
+					best_t = minf(best_t, sum)
+		made[str(t)] = snappedf(best_t, 0.1)
+	qa("defuse_reach", {"door_s": Defs.DOOR_HP / Defs.SABOTAGE_RATE, "secs": made, "in_time": made.values().filter(func(v): return v <= Defs.DETONATE_HOLD).size(), "of": made.size()})
 	if "--qa-sabotage" in OS.get_cmdline_user_args():   # what the prompt offers: hold R at the charge
 		var ts := now_s()
 		key(KEY_R, true)
@@ -2029,7 +2046,7 @@ func scene_charges() -> void:
 	var seen := -1.0
 	var ran := false
 	var n := 0
-	while now_s() - t0 < Defs.DETONATE_HOLD + 0.05:
+	while now_s() - t0 < Defs.DETONATE_HOLD + 0.05 and s.charges_off == 0:
 		var h: float = minf(now_s() - t0, Defs.DETONATE_HOLD)
 		s.set_meta("test_helm", {"pilot": 1, "move": Vector3.ZERO, "volley": 0, "arming": h, "detonate": 0})
 		if seen < 0.0 and ctl().walk_hud.run_drawn.size.x > 0.0:
@@ -2040,16 +2057,44 @@ func scene_charges() -> void:
 			await shot("charge_%d" % n)
 		if not ran and seen >= 0.0 and now_s() - t0 >= seen + react and out != null:
 			ran = true
-			walk_to(out, 4.0, "run")
+			if "--qa-defuse" in OS.get_cmdline_user_args():
+				_go_defuse(s, t0)
+			else:
+				walk_to(out, 4.0, "run")
 		await get_tree().physics_frame
-	s.set_meta("test_helm", {"pilot": 1, "move": Vector3.ZERO, "volley": 0, "arming": 0.0, "detonate": 1})
-	qa("charge_go", {"seen_after": snappedf(seen, 0.01), "at": str(my_tile()), "m_from_charge": snappedf(ShipSystems.charge_near(s, Vector3(my_tile()) * s.CELL), 0.1), "crew_hp": me().get("hp", -1.0)})
+	s.set_meta("test_helm", {"pilot": 1, "move": Vector3.ZERO, "volley": 0, "arming": 0.0, "detonate": int(s.charges_off == 0)})
+	qa("charge_go", {"called_off": s.charges_off > 0, "secs": snappedf(now_s() - t0, 0.1), "seen_after": snappedf(seen, 0.01), "at": str(my_tile()), "m_from_charge": snappedf(ShipSystems.charge_near(s, Vector3(my_tile()) * s.CELL), 0.1), "crew_hp": me().get("hp", -1.0)})
 	for k in 4:
 		await wait(0.4)
 		var up: bool = is_instance_valid(s) and s.alive
 		qa("charge_done", {"ship_alive": up, "ship_hp": snappedf(s.health_fraction(), 0.01) if up else 0.0, "crew_hp": me().get("hp", -1.0), "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", "")})
 		if k in [0, 3]:
 			await shot("charge_done")
+
+
+## Boarder: to the charge with the shortest way, hold R at it.
+func _go_defuse(s: Node, t0: float) -> void:
+	var best := []
+	for i in s.types.size():
+		if s.types[i] != "charge" or s.hp[i] <= 0.0:
+			continue
+		for k in reach_tiles(s, i):
+			var p := path_to(s, my_tile(), k)
+			if (not p.is_empty() or k == my_tile()) and (best.is_empty() or p.size() < best[0]):
+				best = [p.size(), k]
+	if best.is_empty():
+		qa("defuse", {"note": "no way to a charge"})
+		return
+	await walk_to(best[1], 6.0, "defuse")
+	qa("defuse", {"steps": best[0], "there_after": snappedf(now_s() - t0, 0.1), "at_goal": my_tile() == best[1]})
+	key(KEY_R, true)
+	var tr := now_s()
+	await wait(1.0)
+	await shot("defusing")
+	while now_s() - tr < 4.0 and is_instance_valid(s) and s.alive and s.charges_off == 0:
+		await get_tree().physics_frame
+	key(KEY_R, false)
+	await shot("defused")
 
 
 ## Gunner of a beam array (--my-ship=Prism): beam on, look at the bar as the
@@ -2076,6 +2121,12 @@ func scene_prism() -> void:
 			await wait(0.5)
 			if s.array_on and on_t < 0.0:
 				on_t = now_s()
+		if "--qa-blow" in OS.get_cmdline_user_args() and on_t > 0.0 and now_s() - on_t > 2.0:   # the script shoots the muzzle
+			s._hurt(g, s.hp[g] + 1.0, arena)
+			await wait(0.6)
+			qa("array_blew", {"notice": ctl().notice_now()})
+			await shot("array_blew")
+			return
 		while not due.is_empty() and s.array_heat >= due[0]:
 			due.pop_front()
 			qa("prism_heat", {"heat": roundi(s.array_heat), "left": snappedf(ShipSystems.array_secs(s, g), 0.1), "beam_secs": snappedf(now_s() - on_t, 0.1)})
@@ -2317,6 +2368,91 @@ func _prop(foe) -> void:
 		for i in foe.hp.size():
 			foe.max_hp[i] = 100000.0
 			foe.hp[i] = 100000.0
+
+
+## A Halberd winds up at you while you fly side-on, unlocked. After
+## --qa-react=S (default 0.8) you do --qa-do=nothing|lock|boost|dive. The
+## enemy is kept whole. Logs what the cut cost you.
+func scene_wind() -> void:
+	var react := 0.8
+	var what := "nothing"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-react="):
+			react = float(a.trim_prefix("--qa-react="))
+		elif a.begins_with("--qa-do="):
+			what = a.trim_prefix("--qa-do=")
+	var foe = null
+	for id in arena.ships:
+		if arena.ships[id].types.has("halberd") and arena.ships[id].team != me().get("team", 0):
+			foe = arena.ships[id]
+	arena.create_tween().set_loops().tween_callback(_prop.bind(foe)).set_delay(0.1)
+	var t0 := now_s()
+	var n := 0
+	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null:
+		var s = ship()
+		# Side-on until the wind-up starts.
+		while now_s() - t0 < qa_secs and ship() != null and (foe.wind.size() < 5 or int(foe.wind[4]) != s.ship_id):
+			var e := _bearing(s, foe)
+			key(KEY_A, e < 75.0)
+			key(KEY_D, e > 105.0)
+			await get_tree().physics_frame
+		key(KEY_A, false)
+		key(KEY_D, false)
+		if ship() == null or now_s() - t0 >= qa_secs:
+			break
+		n += 1
+		var tw := now_s()
+		var hp0: float = s.health_fraction()
+		var parts0: int = Array(s.hp).filter(func(h): return h > 0.0).size()
+		var b0 := _bearing(s, foe)
+		if n <= 2:
+			await shot("wind_%d_start" % n)
+		while now_s() - tw < react and not foe.wind.is_empty():
+			await get_tree().physics_frame
+		match what:
+			"lock": await click(MOUSE_BUTTON_RIGHT)
+			"boost": key(KEY_SHIFT, true)
+			"dive": key(KEY_E, true)
+		var pic := false
+		var last := {}
+		while not foe.wind.is_empty() and now_s() - tw < 6.0 and ship() != null:
+			if n <= 2 and not pic and float(foe.wind[0]) < 0.8:
+				pic = true
+				await shot("wind_%d_late" % n)
+			if foe.wind.size() > 5 and float(foe.wind[0]) < 0.35:   # which of the 15 rays of the cut would a shield stop now?
+				var g: int = foe.wind[5]
+				var mid: Vector3 = (foe.wind[2] + foe.wind[3]) * 0.5
+				var pl: Dictionary = ShipSystems.halberd_plan(foe, g, (mid - foe.wind[1]).normalized(), arena)
+				var stopped := 0
+				for k in 15:
+					var pt: Vector3 = pl.a.lerp(pl.b, k / 14.0)
+					stopped += int(not s.shield_blocks(pl.muzzle, pt + (pt - pl.muzzle).normalized() * s.radius).is_empty())
+				last = {"left": foe.wind[0], "rays_on_shield": stopped, "middle_ray": pl.arc >= 0, "bearing": roundi(_bearing(s, foe)), "layers": pl.layers}
+			await get_tree().physics_frame
+		if ship() == null:
+			break
+		var arc: int = s.shield_arc_for(foe.global_position)
+		var info := {"n": n, "do": what, "secs": snappedf(now_s() - tw, 0.1), "m": roundi(s.global_position.distance_to(foe.global_position)), "bearing_before": roundi(b0), "bearing_cut": roundi(_bearing(s, foe)), "arc": arc, "layers": snappedf(s.shield_arc_hp[arc] / Defs.SHIELD_LAYER, 0.01) if arc >= 0 else 0.0, "ch": snappedf(foe.charges[foe.types.find("halberd")], 0.01)}
+		info["last"] = last
+		await wait(0.6)
+		if ship() == null:
+			break
+		info["hull_lost_pct"] = snappedf(100.0 * (hp0 - s.health_fraction()), 0.1)
+		info["parts_lost"] = parts0 - Array(s.hp).filter(func(h): return h > 0.0).size()
+		qa("wind_cut", info)
+		if n <= 2:
+			await shot("wind_%d_after" % n)
+		key(KEY_SHIFT, false)
+		key(KEY_E, false)
+		if ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+	qa("wind_end", {"cuts": n, "secs": roundi(now_s() - t0), "alive": ship() != null})
+	await shot("wind_end")
+
+
+## Degrees between a ship's nose and another ship.
+func _bearing(s: Node, o: Node) -> float:
+	return rad_to_deg((-s.global_basis.z).angle_to(o.global_position - s.global_position))
 
 
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,

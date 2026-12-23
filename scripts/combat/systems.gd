@@ -957,7 +957,7 @@ static func array_explode(s: Node, i: int, arena: Node) -> void:
 		return
 	if s.array_mod in chain:
 		s.array_on = false
-	_label_to_crew(arena, s, "BEAM ARRAY BLEW UP: " + ("it was hit while hot" if s.array_heat > Defs.ARRAY_HOT else "its Beam muzzle was shot"))
+	_label_to_crew(arena, s, ARRAY_BLEW + ("it was hit while hot" if s.array_heat > Defs.ARRAY_HOT else "its Beam muzzle was shot"))
 	arena.sys_fx.rpc(Fx.BLAST, [s.global_transform * s.cell_pos(i), 2.0 * s.CELL])
 	arena.board_heard.rpc("array_burst", s.ship_id, s.cell_pos(i), 0, 0.0)
 	arena.log_event("array_exploded", {"ship": s.display_name(), "parts": chain.size()})
@@ -1455,6 +1455,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			o._check_destroyed(arena)
 
 
+const ARRAY_BLEW := "BEAM ARRAY BLEW UP: "
 const CHARGE_HARM := "blown up by its own charges"
 
 
