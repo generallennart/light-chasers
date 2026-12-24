@@ -5449,6 +5449,20 @@ func _clear_way_outposts(s: Node) -> int:
 				print("CLEAR WAY to an Outpost in %s, %.0f km off: goal %s, ends %.1f km from it%s" % [sy.name, d0 / 1000.0, ClearWay.goal_kind, left / 1000.0, "" if ok else "  FAIL"])
 				fails += 0 if ok else 1
 				ClearWay.clear()
+				# Out of a belt: the arrow may lead on, but the status line no
+				# longer says the belt slows you (it stayed up for 48 s).
+				if Phenomena.grit_at(sy, s.global_position - sy.offset, clock) or galaxy.belts.in_disc_ring(sid, s.global_position - sy.offset) or not galaxy.belts.stand_at(sid, s.global_position - sy.offset).is_empty():
+					continue
+				ClearWay.shot = "belt"
+				ClearWay.update(arena, s, null, true)
+				ClearWay.shot = ""
+				var said: String = ClearWay.crawl_line()
+				ClearWay._seen_in -= 2.0
+				ClearWay.update(arena, s, null, true)
+				if said == "" or not ClearWay.active or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
+					print("CLEAR WAY out of a belt: '%s' in it, then '%s' with '%s'  FAIL" % [said, ClearWay.crawl_line(), ClearWay.plate()])
+					fails += 1
+				ClearWay.clear()
 	s.system = sys
 	s.global_transform = was
 	s.velocity = vel

@@ -987,8 +987,8 @@ const TUG := {
 }
 
 const BOMBER := {
-	"name": "Bomber", "category": "Boarding", "size": "M",
-	"note": "Suicide ship: ram spikes, three demolition charges amidships behind side armour, and a front shield to get there. Job: ram the target, lay your side against it, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
+	"name": "Bomber", "category": "Boarding", "size": "S",
+	"note": "Suicide ship: ram spikes, three explosive charges amidships behind side armour, and a front shield to get there. Job: ram the target, lay your side against it, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
 		0: [
 			". V V V . ",
