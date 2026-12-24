@@ -130,6 +130,7 @@ func _once(cue: String, db: float) -> void:
 static func eats_shield(g: Node, s: Dictionary, local: Vector3) -> bool:
 	var fx: Array = SystemTypes.T.get(str(s.type), {}).get("effects", [])
 	return Phenomena.in_jet_lobe(s, local) or Phenomena.in_charged_belt(s, local) or SweepWarn.in_sheath(g, s, local) \
+		or (GalaxyGen.strange_wind(s) > 0.0 and Phenomena.in_strange_wind(s, local)) \
 		or ("radiation" in fx and not GalaxyGen.GIANT_RAD.has(str(s.type)) and local.length() < Phenomena.RADIATION_RANGE * Space.of(str(s.type)))
 
 
