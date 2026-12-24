@@ -6664,6 +6664,23 @@ func scene_alone() -> void:
 		var gap: float = s.global_position.distance_to(foe.global_position)
 		var jobs := _jobs(s)
 		waiting["none" if jobs.is_empty() else ("one" if jobs.size() == 1 else "two_or_more")] += dt
+		if float(me().get("hp", 100.0)) < 65.0 and _seat_air() < 40:   # the plate says: stand up, you die here
+			for k in [KEY_W, KEY_S, KEY_A, KEY_D]:
+				key(k, false)
+			var o0 := now_s()
+			qa("al_no_air", {"at": snappedf(now_s() - t0, 0.1), "hp": roundi(float(me().get("hp", 0.0))), "breaches": s.breaches.size()})
+			await tap(Keybinds.key("man"))
+			await wait(0.8)
+			if walk_ship() != null:
+				if not s.breaches.is_empty():
+					crew_urgent = true
+					await phase_crew(8.0)
+				if walk_ship() != null and float(me().get("hp", 0.0)) < 80.0:
+					await _get_out(s)
+				if walk_ship() != null:
+					await go_sit("helm")
+			spent["out of bad air"] = float(spent.get("out of bad air", 0.0)) + now_s() - o0
+			continue
 		var now2 := jobs.filter(func(j): return j[1] == 2)
 		if duo and arena.crew.has(mate) and float(arena.crew[mate].get("dead", 0.0)) <= 0.0:   # my friend does the rest
 			now2 = now2.filter(func(j): return j[0] in ["guns empty", "dry helm", "broken helm"] and arena.crew[mate].get("walk", 0) == 0)
