@@ -163,7 +163,7 @@ static func tile_word(s: Node, i: int) -> String:
 ## itself, never "click to fire" (QA round 50).
 static func bar_word(s: Node) -> String:
 	if s.doors_bow == CLOSE:
-		return "TOO CLOSE: it needs %d m" % roundi(DUD)
+		return "TOO CLOSE: it needs %d m" % roundi(NEAR)
 	if s.doors_t > 0.0:
 		return "WARHEAD LEAVES IN %d s" % ceili(s.doors_t)
 	return "WARHEAD WAITS FOR A CLEAR WAY" if s.doors_bow == NO_WAY else "POINT AT IT: THE WARHEAD LEAVES BY ITSELF"

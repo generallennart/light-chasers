@@ -485,7 +485,7 @@ func _doors(foe: Node) -> String:
 	said.append(_ctl._volley_bar.head_now)
 	await _snap("doors_close")
 	Warhead._shut(_me)
-	if not said[0].begins_with("WARHEAD LEAVES IN ") or said[1] != "TOO CLOSE: it needs 150 m":
+	if not said[0].begins_with("WARHEAD LEAVES IN ") or said[1] != "TOO CLOSE: it needs %d m" % roundi(Warhead.NEAR):
 		return "over the open doors the weapon bar reads %s" % [said]
 	return ""
 
