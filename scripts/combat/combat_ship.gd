@@ -2112,7 +2112,8 @@ func assign_control() -> void:
 		helm_empty_for += get_physics_process_delta_time()
 		return   # nobody at the helm: what was on runs on stored power for a bit
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
-	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size()]
+	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
+	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size(), watch]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key
@@ -2138,6 +2139,11 @@ func assign_control() -> void:
 	else:
 		for g in mode.order:
 			order.append_array(groups[g])
+	if not helm_manned and cp_mode == 0:
+		# Nobody flies: point defence first, so no pod gets in while the player
+		# is away. A mode picked with [P] stands (vision, 24 Dec).
+		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
+		order = pds + order.filter(func(i): return not i in pds)
 	var budget := cp_supply()
 	var used := 0
 	for i in order:
@@ -2155,6 +2161,11 @@ func assign_control() -> void:
 		for i in types.size():
 			if hp[i] > 0.0 and Defs.MODULES[types[i]].get("bay", "") in ["mend", "watch"]:
 				online[i] = 1
+	# A watch drone somebody started hunts on when the last of the crew is down
+	# (vision, 24 Dec). It still needs its bay and power (BayDrones.running).
+	for i: int in watch:
+		if i >= 0 and i < types.size() and hp[i] > 0.0:
+			online[i] = 1
 	cp_used = used
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)

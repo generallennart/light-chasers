@@ -2289,7 +2289,20 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 ## outside_hit, blown_hit, pod_shot, pod_rock, pod_shield, pod_missed. "" = unknown:
 ## the head then says only YOU DIED, never a guess. A ship death sets its
 ## own cause after this.
+## A boarder fell: everybody of that ship's crew reads it for a moment
+## (WalkHud, vision 24 Dec: one was shot and nothing said so).
+@rpc("authority", "call_local", "reliable")
+func _boarder_down(ship_id: int) -> void:
+	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if controller != null and controller.walk_hud != null and ships.has(ship_id) and Hulk.ours(ships[ship_id], int(me.get("team", -1))) \
+			and ship_id in [int(me.get("walk", 0)), int(me.get("ship", 0))]:
+		controller.walk_hud.down_until = _time + 2.0
+
+
 func _kill(peer: int, cause := "") -> void:
+	var on = ships.get(int(crew[peer].get("walk", 0)))
+	if on != null and on.team != crew[peer].team and on.wreck < 0.0:
+		_boarder_down.rpc(on.ship_id)
 	if BotBoard.is_bot(self, peer):
 		return BotBoard.died(self, peer)
 	if storage:
@@ -7791,6 +7804,36 @@ func _crew_test_drones(fails: Array) -> void:
 		runs.append(BayDrones.running(s, mend))
 	if runs != [true, false]:
 		fails.append("drones: no pilot, bay runs with 1 aboard / with 0: %s" % [runs])
+	# Nobody flies, one person aboard: point defence is served first, unless [P] says guns.
+	var mode: int = s.cp_mode
+	var served := []
+	s.types[mend] = "pd"
+	s.crew_aboard = 1
+	for m in [0, 1]:
+		s.cp_mode = m
+		s._ctl_key = []
+		s.assign_control()
+		served.append(s.is_online(mend))
+	s.types[mend] = "drones"
+	s.cp_mode = mode
+	s.crew_aboard = 0
+	s._ctl_key = []
+	if served != [true, false]:
+		fails.append("empty helm: point defence on in BALANCED / GUNS FIRST: %s" % [served])
+	# A watch drone somebody started hunts on without them, one still in its bay does not wake.
+	var left_on := []
+	for started in [false, true]:
+		if started:
+			BayDrones._put(s, watch, {"kind": "watch", "hp": BayDrones.HP.watch, "at": Interior.tile_center(s.cells[watch]), "yaw": 0.0, "job": ""})
+		s.assign_control()
+		left_on.append(BayDrones.running(s, watch))
+	s.hp[watch] = 0.0
+	s.assign_control()
+	left_on.append(BayDrones.running(s, watch))
+	s.hp[watch] = s.max_hp[watch]
+	BayDrones._drop(s, watch)
+	if left_on != [false, true, false]:
+		fails.append("drones: nobody aboard, the watch drone runs unstarted / started / with a broken bay: %s" % [left_on])
 	s.helm_manned = was[0]
 	s.crew_aboard = was[1]
 	s.helm_empty_for = was[2]
@@ -8130,6 +8173,39 @@ func _crew_test_breath(fails: Array) -> void:
 			if not up or secs >= 40.0 or seat in s.drones_down or s.bot_out.has(seat):
 				fails.append("air: a bot with a %s at its station: got up %s, %.0f s, dead %s, still up %s" % [harm, up, secs, seat in s.drones_down, s.bot_out.has(seat)])
 			print("[air] a bot and a %s at its station: back in its seat after %.1f s with %d of %d health" % [harm, secs, left, Defs.DRONE_HP])
+		# Air lost where nothing can be sealed (a hatch blown open): it flees, the
+		# station is empty, and it is back in its seat once the room has air.
+		var hatches: Array = s.doors.keys().filter(func(k): return Interior.is_hatch(k))
+		if not hatches.is_empty():
+			var doors_were: Dictionary = s.doors.duplicate()
+			s.bot_out = {}
+			s.remove_meta("bot_fix")
+			_drone_hp.erase([s.ship_id, seat])
+			s.fires = {}
+			s.breaches = {}
+			for k in s.air:
+				s.air[k] = 100.0
+			for k in s.doors:
+				if s.doors[k] == Interior.DOOR_OPEN:
+					s.doors[k] = Interior.DOOR_CLOSED
+			for q: Vector3i in Interior.tiles(s):
+				if Hazards.same_room(s, t, q):
+					s.doors[Vector4i(q.x, q.y, q.z, hatches[0].w)] = Interior.DOOR_OPEN
+			var fled := false
+			var home_at := -1.0
+			for k in 900:
+				if k == 200:
+					s.doors = doors_were
+				s.set_meta("air_why", {})
+				Hazards._step_air(s, 0.1)
+				BotFix.step(self, s, 0.1)
+				fled = fled or s.bot_out.has(seat) and k < 200
+				if k > 200 and home_at < 0.0 and not s.bot_out.has(seat):
+					home_at = (k - 200) * 0.1
+			print("[air] a bot whose station lost its air for 20 s: fled %s, back %.1f s after the air came back" % [fled, home_at])
+			if not fled or home_at < 0.0 or seat in s.drones_down:
+				fails.append("air: a bot whose station had no air: fled %s, back after %.1f s, dead %s" % [fled, home_at, seat in s.drones_down])
+			s.doors = doors_were
 		# Calm: a hole that costs no air is sealed too, and a hurt one heals.
 		var fought := [s.get_meta("foe_hit_t", -99.0), s.get_meta("last_fire", -99.0)]
 		s.set_meta("foe_hit_t", -99.0)
@@ -8392,6 +8468,19 @@ func _crew_test_hired(fails: Array) -> void:
 	s.drones_lost = 1
 	if CrewDrones.alone(self, s).size() != 2:
 		fails.append("hired: one of three is dead, and nothing says that boarders can take the ship")
+	var bay: int = s.types.find("medbay")
+	if bay < 0:
+		bay = s.types.find("cargo")
+	var was: String = s.types[bay]
+	s.types[bay] = "drones_watch"
+	BayDrones._put(s, bay, {"kind": "watch", "hp": BayDrones.HP.watch, "at": Vector3.ZERO, "yaw": 0.0, "job": ""})
+	s.assign_control()
+	s.online[bay] = 1
+	var stands: Array = CrewDrones.alone(self, s)
+	BayDrones._drop(s, bay)
+	if not stands.is_empty() or CrewDrones.alone(self, s).is_empty():
+		fails.append("hired: with a watch drone up the yard says %s" % [stands])
+	s.types[bay] = was
 	# More than guns: at most one a station, and nobody else's ship keeps them.
 	s.drones_lost = 0
 	s.crew_drones = CrewDrones.room(s)
@@ -8735,6 +8824,23 @@ func _crew_test_races(fails: Array) -> void:
 	s.breaches = {}
 	if lost[1] <= lost[0]:
 		fails.append("race: a Lanius takes %.1f %% of the air, a breach %.1f" % [lost[1], lost[0]])
+	# The biggest room of the ship loses it as fast as a small one.
+	var most := []
+	for t: Vector3i in Interior.tiles(s):
+		var room: Array = Interior.tiles(s).keys().filter(func(q): return Interior.walkable(s, q) and Hazards.same_room(s, t, q))
+		if Interior.walkable(s, t) and room.size() > most.size() and not Interior.tiles(s)[t].any(func(i): return Defs.family(s.types[i]) == "medbay"):
+			most = room
+	_put_on_foot(1, s.ship_id, Interior.tile_center(most[0]))
+	crew[1]["race"] = "lanius"
+	for t in Interior.tiles(s):
+		s.air[t] = 100.0
+	Skill.step_races(self)
+	for k in 6:
+		Hazards._step_air(s, 0.5)
+	if s.air.get(most[0], 100.0) > 45.0:
+		fails.append("race: 3 s of a Lanius leave %.0f %% air in a room of %d tiles" % [s.air[most[0]], most.size()])
+	_put_on_foot(1, s.ship_id, spot)
+	c = crew[1]
 	s.air[tile] = 0.0
 	s.breaches = {tile: 0.0}
 	s.air_low[tile] = -99.0
@@ -10229,23 +10335,27 @@ func _crew_test_near_hazard(own: Node, fails: Array) -> void:
 	var t0: Vector3i = Vector3i(-999, 0, 0)
 	var t2: Vector3i
 	for t: Vector3i in Interior.tiles(own):
-		var far := t + Vector3i(2, 0, 0)
-		if Interior.walkable(own, t) and Interior.walkable(own, far):
-			t0 = t
-			t2 = far
-			break
+		for far: Vector3i in Interior.tiles(own):
+			if far != t and far.y == t.y and Interior.walkable(own, t) and Interior.walkable(own, far) and Hazards.same_room(own, t, far) \
+					and Interior.tile_center(far).distance_to(Interior.tile_center(t)) > 2.0 * Interior.TILE - 0.1:
+				t0 = t
+				t2 = far
 	if t0.x != -999:
 		var here := Interior.tile_center(t0)
 		own.breaches = {t2: 0.3}
 		if not Hazards.near_label(own, here).begins_with("SEAL THE HULL BREACH"):   # no key: here it does not work yet
-			fails.append("R row: a breach two tiles away did not outrank the part repair")
+			fails.append("R row: a breach two tiles away in your room did not outrank the part repair")
 		own.breaches = {t0: 0.3}
 		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
 			fails.append("R row: a breach in reach must show its progress row, not the step-to-it row")
 		# Vision R16: anywhere on your deck the breach names the row ...
+		# (24 Dec: in the room itself; from farther off the one arrow names it.)
 		own.breaches = {t0 + Vector3i(40, 0, 0): 0.3}
+		if Hazards.near_label(own, here) != "":
+			fails.append("R row: a breach in another room took the row")
+		own.breaches = {t2: 0.3}
 		if not Hazards.near_label(own, here, 2.0, false).contains("SEAL"):
-			fails.append("R row: a breach on your deck lost the row to a job you are not facing")
+			fails.append("R row: a breach in your room lost the row to a job you are not facing")
 		# ... unless you are nearer to another job and facing it.
 		if Hazards.near_label(own, here, 2.0, true) != "":
 			fails.append("R row: the breach kept the row while you faced a nearer job")
