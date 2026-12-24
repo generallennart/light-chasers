@@ -192,9 +192,14 @@ func _hunted() -> String:
 		if n > best:
 			best = n
 			here = c
+	for k in 3:   # hands enough for the bay's power
+		arena.crew[9610 + k] = {"team": _foe.team, "ship": _foe.ship_id, "seat": ["helm", "control", "gun1"][k], "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		Net.players[9610 + k] = ["Cleo", "Dan", "Eva"][k]
 	arena._put_on_foot(1, _foe.ship_id, here)
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.6)
+	if not BayDrones.running(_foe, b):
+		return "the watch bay has no power: %s" % BayDrones._off(_foe, b)
 	arena.set_physics_process(false)   # it stands where the test puts it
 	var bad := ""
 	var told := 0
@@ -242,6 +247,8 @@ func _hunted() -> String:
 	_foe.house_drones = {}
 	_foe.types[b] = was
 	arena.set_physics_process(true)
+	for k in 3:
+		arena.crew.erase(9610 + k)
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.4)

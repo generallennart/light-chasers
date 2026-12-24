@@ -510,11 +510,9 @@ func _rammed(size: Vector2i) -> String:
 			s.hp[i] = s.max_hp[i]
 	if size != SIZES[-1]:
 		return ""
-	# The blow may have cost the pilot's life: the next part needs them.
-	var you: Dictionary = arena.crew[multiplayer.get_unique_id()]
-	print("[wave2] after the ram: dead %s, cause '%s', hp %s" % [you.get("dead", 0.0), you.get("cause", ""), you.hp])
-	you.dead = 0.0
-	you.hp = Defs.CREW_HP
+	# A shot from our own ship could set off a charge beside you while the
+	# next part reads the words: no shot hurts it now.
+	foe.set_meta("tutorial_safe", true)
 	return await _boarder(size)
 
 
