@@ -6418,7 +6418,7 @@ func _sweep_cruise(sy: Dictionary, design: String, share: float, got: Array) -> 
 	got.append(ok)
 
 
-## --shot-sweep=SECONDS[,sheath][,ship=NAME]: your ship in a sweeping beam's path, that many
+## --shot-sweep=SECONDS[,sheath][,fight][,ship=NAME]: your ship in a sweeping beam's path, that many
 ## seconds before it arrives (jet: microquasar, else the pulsar); the beam
 ## keeps coming, the stills are take_galaxy_shots's.
 func _shot_sweep(what: String) -> void:
@@ -6451,6 +6451,17 @@ func _shot_sweep(what: String) -> void:
 		s.set_meta("shot_hold", s.global_position)
 		if _hud:
 			_hud.shot_sys = int(sy.id)
+		if "fight" in what.split(","):
+			# Level with you, so both ships stand in the picture.
+			s.look_at(s.global_position + s.global_basis.x, Vector3.UP)
+			var foe: int = arena.spawn_ship_at(1, "Vanguard", {}, s.global_position - s.global_basis.z * 260.0 + s.global_basis.x * 30.0, 0.0, int(sy.id))
+			await get_tree().create_timer(0.3).timeout
+			arena.ships[foe].set_meta("shot_hold", arena.ships[foe].global_position)
+			arena.ships[foe].look_at(s.global_position, Vector3.UP)
+			s.target_id = foe
+			s.target_module = 0
+			arena.controller._lock_on = true
+			_shot_foe_fires(arena.ships[foe], s)
 		await get_tree().create_timer(5.0).timeout
 		print("[shot] sweep in %s (%s): '%s' in %.1f s, line '%s', push %s, alive %s" % [sy.name, sy.type, SweepWarn.plate() if SweepWarn.active else "MISSING", SweepWarn.eta, SweepWarn.line(), SweepWarn.power(s), s.alive])
 		return
@@ -6529,7 +6540,7 @@ func _shot_shade(what: String) -> void:
 		if _hud:
 			_hud.shot_sys = int(sy.id)
 		if "fight" in opts:
-			var foe: int = arena.spawn_ship_at(1, "Ranger", {}, s.global_position - s.global_basis.z * 220.0 + s.global_basis.x * 30.0, 0.0, int(sy.id))
+			var foe: int = arena.spawn_ship_at(1, "Vanguard" if "--shot-film" in OS.get_cmdline_user_args() else "Ranger", {}, s.global_position - s.global_basis.z * 220.0 + s.global_basis.x * 30.0, 0.0, int(sy.id))
 			await get_tree().create_timer(0.3).timeout
 			arena.ships[foe].set_meta("shot_hold", arena.ships[foe].global_position)
 			arena.ships[foe].look_at(s.global_position, Vector3.UP)
@@ -6539,7 +6550,7 @@ func _shot_shade(what: String) -> void:
 			if "fire" in opts:
 				_shot_foe_fires(arena.ships[foe], s)
 		ph._events["%d:%s" % [int(sy.id), kind]] = {"next": clock + 60.0, "warned": false}
-		await get_tree().create_timer(60.0 - left).timeout
+		await get_tree().create_timer(maxf(60.0 - left, 0.0)).timeout
 		print("[shot] shade in %s (%s): line '%s', arrow %s '%s' needs %.0f s, alive %s" % [sy.name, sy.type, ShadeWay.line(), ShadeWay.arrow, ShadeWay.plate(), ShadeWay.need, s.alive])
 		return
 	print("[shot] shade: no such place in this galaxy")
@@ -7159,6 +7170,8 @@ func take_galaxy_shots(prefix: String) -> void:
 			await ca.done
 			get_tree().quit(0)
 			return
+	if "--shot-film" in OS.get_cmdline_user_args():   # with --write-movie: the scene goes on until --quit-after
+		return
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

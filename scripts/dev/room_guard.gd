@@ -31,6 +31,7 @@ func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_me):
 		return
 	_me.oxygen = _air
+	_me.fire_clock = 0.0   # a set fire never creeps on: once in 300 it reached your feet as the far one was looked at
 	if _thin >= 0.0:
 		_me.air[ShipInterior.seat_tile(_me, "helm")] = _thin
 	if arena.crew.has(RAIDER):

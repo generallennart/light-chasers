@@ -126,7 +126,7 @@ func _draw() -> void:
 			var mine = arena.ships.get(int(me.get("ship", 0)), arena.ships.get(int(me.get("walk", 0))))
 			if mine != null and mine != s:
 				dist = ". %s away" % _metres(mine.global_position.distance_to(s.global_position))
-			var where := "Get aboard and kill them, or it is theirs" if mine != s else ("They are in the %s. Get there and shoot them" % Clarity.brain_word(s))
+			var where := "Get aboard and kill them, or it is theirs" if mine != s else (("They are in the %s with you: shoot them" if controller.in_part(s, Hulk.brain(s)) else "They are in the %s. Get there and shoot them") % Clarity.brain_word(s))
 			if dead:
 				where = Respawn.take_race(arena, s, left)
 				dist = ""

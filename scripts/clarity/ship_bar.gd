@@ -491,7 +491,7 @@ func _collect() -> void:
 		else:
 			var local = controller._walk_pos if p == me_id else (arena.avatar_pos[p][1] if arena.avatar_pos.has(p) else null)
 			if local != null:
-				e.where = Interior.alarm_room(s, Interior.tile_of(local)) if foe else Interior.room_here(s, local)   # as the alarm says it
+				e.where = Interior.room_here(s, local)
 				e.tile = Interior.tile_of(local)
 			var job: Dictionary = arena.avatar_job(p) if arena.has_method("avatar_job") else {}
 			if p == me_id and controller.has_method("my_job"):
@@ -506,10 +506,10 @@ func _collect() -> void:
 			# That one is aboard you always know; where, only if somebody sees
 			# them (PeopleSeen, vision 23 Dec).
 			if PeopleSeen.level(arena, s, int(me.get("team", -1)), p) == PeopleSeen.NOT:
-				e.where = ""
 				e.tile = null
 				e.job = ""
 				e.kind = ""
+			e.where = controller.boarder_room(s, p)   # the same as the alarm at the top
 		_crew.append(e)
 	# Who went out from here (vision, 23 Dec): still your crew, with their air.
 	if not foreign:
