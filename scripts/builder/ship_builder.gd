@@ -317,6 +317,8 @@ var _part_grid: GridContainer
 var _elsewhere: HBoxContainer        # greyed tiles that lead to another tab
 var _recipe: Control               # how a beam array goes together, over its tiles
 var array_view := ArrayView.new(self)
+var fit_spots := FitSpots.new(self)   # where the part in the hand fits and works
+var _hover_fine := false              # a click at the mouse would be fine: no outlines then
 var _part_buttons: Dictionary = {}
 var _icons: Dictionary = {}
 var _right_panel: Control
@@ -633,6 +635,8 @@ func _process(delta: float) -> void:
 		_info_dirty = true
 	if _info_dirty:
 		_refresh_info_now()
+	if fit_spots.step():
+		_ed_dirty = true
 	# Redraw the grid only when something changed or moves (a big ship's
 	# grid costs tens of ms to draw: drawing it every frame was builder lag).
 	_redraw_t += delta
@@ -1446,6 +1450,9 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			elif DroneGate.needs(tool) and _bx_gate != null and _bx_gate.is_empty():
 				rows[0] = ["CLICK: place %s, NO WAY OUT after" % nm, WARN, 15, "warn"]
 				rows.append(["Every side is walled in: its %s can't get out." % DroneGate.what(tool), Color(1, 1, 1, 0.85), 13, ""])
+			elif _in_line(_hover, sz):
+				rows[0] = ["CLICK: place %s, LINE BLOCKED after" % nm, WARN, 15, "warn"]
+				rows.append(["A gun behind it would shoot into it.", Color(1, 1, 1, 0.85), 13, ""])
 		if why == "" and not _same_here(_hover, sz):
 			var cp := _cp_after(_hover, sz, f)
 			if cp != Vector2i.ZERO:
@@ -1516,6 +1523,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		keep = _view_rect(_hover)
 		if _hand_empty:
 			rows.append(["Your hand is empty: pick a part on the left.", Color(1, 1, 1, 0.8), 13, ""])
+	if not looking and not _hover_fine and fit_spots.say() != "":
+		rows.append([fit_spots.say(), Color(1, 1, 1, 0.92), 13, "", true])
 	var bay := _bay_reach()
 	if not bay.is_empty():
 		var bw := DroneReach.words(bay.reach, bay.list)
@@ -2240,6 +2249,21 @@ func _put_back(keep: Array) -> void:
 	_rev = keep[5]   # nothing really changed: caches stay valid
 
 
+var _ln_rev := -1
+var _ln_val := {}
+
+
+## Before the click: would the held part stand in the line of fire of one of
+## our guns? A swap changes nothing about that.
+func _in_line(p: Vector3i, sz: Vector3i) -> bool:
+	if ghost_brush or _swap_at(p, sz) != null:
+		return false
+	if _ln_rev != _rev:
+		_ln_rev = _rev
+		_ln_val = _lanes()
+	return DesignLib.covered([tool, p.x, p.y, p.z, "", "", rot]).any(func(q): return _ln_val.has(q))
+
+
 var _af_key := ""
 var _af_list := []       # the ship as it would be after the click
 var _af_said := ["", []]  # key -> the lines made from it
@@ -2326,6 +2350,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 ## THE SKIN NEVER BOXES IN (vision 2026-12-19, cold run 1): an auto-skin
 ## cell between a room or system and the walkable ship turns corridor in the
 ## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
+var _dig_depth := 3     # how far _open_skin digs a corridor (FitSpots looks nearer)
 var _skin_opened := 0   # skin cells opened into corridor by the last reskin
 var _skin_open_cells := {}
 var _gun_lanes := {}    # cells in front of the guns: a corridor goes there only if there is no other way
@@ -2370,13 +2395,13 @@ func _open_skin() -> void:
 						seen[n] = true
 						paths.append([n])
 			var depth := 1
-			while not paths.is_empty() and depth <= 3 and not done:
+			while not paths.is_empty() and depth <= _dig_depth and not done:
 				var next := []
 				for path in paths:
 					if _try_corridor(path, anchor):
 						done = true
 						break
-					if depth < 3:
+					if depth < _dig_depth:
 						var last: Vector3i = path[-1]
 						for dv in _FLAT4:
 							var n2: Vector3i = last + dv
@@ -5217,6 +5242,7 @@ func _draw_editor_now() -> void:
 			ed.draw_dashed_line(c - Vector2(0, sz.z * cs * 0.5), Vector2(c.x, 0), Color(BAD_COLOR, 0.8) if blocked else Color(WARN, 0.35), 2.0, 6.0)
 
 	_drew_disc = Rect2()
+	_hover_fine = false
 	# Hover: the part you are about to place (blue fits, orange blocked),
 	# with its mirror copies. In door mode: the door spot instead.
 	if door_mode:
@@ -5241,7 +5267,9 @@ func _draw_editor_now() -> void:
 			var loose := ok and not _touches_ship(k[0], sz)
 			var swap := ok and gone != null
 			# The outline says what the card says: a click with a fault after it is not blue.
-			var after: bool = ok and not loose and (_boxed_after(_hover, sz, f) != "" or not _useless_after(_hover, sz, f).is_empty() or (DroneGate.needs(tool) and _bx_gate != null and _bx_gate.is_empty()) or _cp_after(_hover, sz, f) != Vector2i.ZERO)
+			var after: bool = ok and not loose and (_boxed_after(_hover, sz, f) != "" or _in_line(_hover, sz) or not _useless_after(_hover, sz, f).is_empty() or (DroneGate.needs(tool) and _bx_gate != null and _bx_gate.is_empty()) or _cp_after(_hover, sz, f) != Vector2i.ZERO)
+			if k[0] == _hover:
+				_hover_fine = ok and not loose and not swap and not after
 			var r := _cell_rect(k[0], sz)
 			if DesignLib.is_weapon(tool):
 				_gun_fan(k[0], [tool, seat, k[1], rot, false], gun_reach * cs * 0.75, Color(WARN, 0.045), true)
@@ -5290,6 +5318,8 @@ func _draw_editor_now() -> void:
 		var rr := r0.merge(r1)
 		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
+	if not _hover_fine:
+		fit_spots.draw(ed)
 	_draw_front_plate()
 	var way := _bay_gate()
 	if not way.is_empty():
@@ -5321,8 +5351,10 @@ func _draw_editor_now() -> void:
 	var gun := "" if (_hover_ok and _card_docked) or _hover_y() > 0.0 else _range_part()   # (docked: the card draws it slim)
 	if gun != "":   # the reach of the gun in the hand takes the place of the key legend
 		RangeLine.draw(ed, gun, _built_types())
+	if fit_spots.say() != "":
+		lines = [fit_spots.say()]
 	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
-		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
+		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4 if fit_spots.say() == "" else 0.95))
 	# Deck label.
 	if gun == "" and not (_hover_ok and _card_docked):
 		ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
@@ -7740,6 +7772,84 @@ func _selftest_run3(fails: Array) -> void:
 	_selftest_round2(fails)
 
 
+## Every place an outline shows is fine after the click: no fault or tip on the
+## new part. No single look takes so long that a giant stutters.
+func _fit_spots_test(fails: Array) -> void:
+	var keep := [_state(), tool, seat, rot, facing, mirror, _guide, layer]
+	_guide = null
+	mirror = false
+	rot = 0
+	var slow := 0
+	var lit := 0
+	for n in ["Ranger", "Mosquito", "Beacon"]:
+		var sum := 0
+		_load(n)
+		_set_layer(0)
+		for t in ["thruster", "booster", "drones_guard", "mines", "pod", "saw", "grinder"]:
+			if DesignLib.is_later(t) and not DesignLib.all_parts():
+				continue
+			_empty_hand()
+			_set_tool(t)
+			_hand_empty = false
+			_set_facing("")
+			var looks := 0
+			fit_spots.step(0)
+			while not fit_spots.done and looks < 20000:
+				var t0 := Time.get_ticks_usec()
+				fit_spots._look()
+				var took := Time.get_ticks_usec() - t0
+				slow = maxi(slow, took)
+				sum += took
+				looks += 1
+			var there := fit_spots.good.duplicate()
+			lit += there.size()
+			if there.is_empty() == (fit_spots.say() == ""):
+				fails.append("%s on %s: %d places, but it says '%s'" % [t, n, there.size(), fit_spots.say()])
+			if "--fit-say" in OS.get_cmdline_user_args():
+				print("FIT %s %s: %d places, %d looks, %.0f ms so far, slowest %.0f, %s" % [n, t, there.size(), looks, sum / 1000.0, slow / 1000.0, fit_spots.say()])
+			for p in there:
+				if _in_line(p, DesignLib.footprint(t, 0)):
+					fails.append("%s on %s: the outline at %s stands before a gun" % [t, n, p])
+			for p in there.slice(0, 4 if n == "Beacon" else 40):
+				_snapshot()
+				_place(p)
+				_refresh_info_now()
+				if not cells.has(p) or cells[p][0] != t:
+					fails.append("%s on %s: the outline at %s takes no click" % [t, n, p])
+				var mine := DesignLib.covered(_entry(p, cells[p])) if cells.has(p) else []
+				for it in _issues:
+					if it.cells.any(func(q): return q in mine):
+						fails.append("%s on %s: the outline at %s ends in %s" % [t, n, p, it.tag])
+				_do_undo()
+				_refresh_info_now()
+	# Before a gun the card warns, and the click proves it.
+	_load("Ranger")
+	_set_layer(0)
+	_set_tool("hull")
+	for a in cells.keys():
+		if cells.has(a) and cells[a][0] == "laser":
+			var ahead: Vector3i = a + Vector3i.FORWARD
+			_snapshot()
+			var said := _in_line(ahead, Vector3i.ONE)
+			_place(ahead)
+			_refresh_info_now()
+			if not said or not _issues.any(func(it): return it.tag in ["GUN BLOCKED", "LINE BLOCKED"]):
+				fails.append("hull before the laser at %s: the card warns %s, the checks say %s" % [a, said, _issues.map(func(it): return it.tag)])
+			_do_undo()
+	print("[builder] outlines: %d places, slowest look %.1f ms" % [lit, slow / 1000.0])
+	if lit == 0:
+		fails.append("no part shows where it fits")
+	_restore(keep[0])
+	_guide = keep[6]
+	mirror = keep[5]
+	rot = keep[3]
+	_set_tool(keep[1])
+	_set_seat(keep[2])
+	_set_facing(keep[4])
+	_set_layer(keep[7])
+	_refresh_info_now()
+
+
 ## What the card says before a click is what the click does, the trial leaves no
 ## trace, any cell of a gun stands for it, and the bars mark what was.
 func _change_test(fails: Array) -> void:
@@ -7782,7 +7892,7 @@ func _change_test(fails: Array) -> void:
 		if not is_equal_approx(_was.get("guns", -1.0), bar) or not is_equal_approx(_shown.guns, b.guns.dps):
 			fails.append("%s: the Guns bar marks %s, it stood at %s" % [t, _was.get("guns"), bar])
 		said[t] = " ".join(say)
-	if not "Guns 51 → 65/s, on shields 39 → 46/s" in said.get("laser_rapid", "") or not "reach 560 → 480" in said.get("laser_rapid", ""):
+	if not "Guns 51 → 65 damage/s, on shields 39 → 46" in said.get("laser_rapid", "") or not "reach 560 → 480" in said.get("laser_rapid", ""):
 		fails.append("Laser S to Rapid laser says '%s'" % said.get("laser_rapid", ""))
 	_set_tool("laser_rapid")
 	for q in DesignLib.covered(_entry(gun, cells[gun])):
@@ -7864,6 +7974,7 @@ func _selftest_round2(fails: Array) -> void:
 	if g < 0 or _issues[g].sev != DesignLib.STOP or _issues[g].tag != "GUNS STAY OFF" or not "GUNS STAY OFF" in _checks.get_parsed_text():
 		fails.append("too many guns for the crew: no orange GUNS STAY OFF line")
 	_change_test(fails)
+	_fit_spots_test(fails)
 	# 4, 11. Help texts carry no size (the grey line has it) and open with a use.
 	var size := RegEx.create_from_string("\\d ?x ?\\d|cells? long")
 	var bare := RegEx.create_from_string("^[\\d\\s]")

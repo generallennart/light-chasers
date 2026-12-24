@@ -80,7 +80,7 @@ static func span(a: float, b: float) -> String:
 static func head(g: Dictionary) -> String:
 	if g.dps <= 0.0:
 		return "none with a number" if not g.plus.is_empty() else "none"
-	return "%s/s, on shields %s/s" % [Items.num(roundi(g.dps)), Items.num(roundi(g.shield))]
+	return "%s damage/s, on shields %s" % [Items.num(roundi(g.dps)), Items.num(roundi(g.shield))]
 
 
 ## The small line under it.
@@ -104,7 +104,7 @@ static func change(a: Dictionary, b: Dictionary) -> Array:
 	var ga: Dictionary = a.guns
 	var gb: Dictionary = b.guns
 	if roundi(ga.dps) != roundi(gb.dps) or roundi(ga.shield) != roundi(gb.shield):
-		guns = "Guns %s/s, on shields %s/s" % [_to(ga.dps, gb.dps), _to(ga.shield, gb.shield)]
+		guns = "Guns %s damage/s, on shields %s" % [_to(ga.dps, gb.dps), _to(ga.shield, gb.shield)]
 	if ga.dps > 0.0 and gb.dps > 0.0:
 		for k in [["reach", "near", "far", "m", "shortest reach", "longest reach"], ["one load lasts", "short", "long", "s", "first gun empty after", "last gun empty after"]]:
 			var lo: bool = roundi(ga[k[1]]) != roundi(gb[k[1]])
