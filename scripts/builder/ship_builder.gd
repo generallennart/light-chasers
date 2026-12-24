@@ -36,9 +36,11 @@ const CATEGORIES := [
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
+	["Industry", ["mining", "collector", "cargo", "refinery", "fabricator", "dock", "yard"]],
 ]
-const HIDDEN_PARTS := ["vault"]
+## Not in the part list. The Storage block does what four Storage cells do
+## (vision 24 Dec); ships saved with one keep it.
+const HIDDEN_PARTS := ["vault", "storage_l"]
 ## Small headings inside a tab, over the first part of each kind.
 const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS", "halberd": "BEAM", "drones_fight": "DRONES"}
 const PART_NAMES := DesignLib.PART_NAMES
@@ -92,7 +94,7 @@ func _tallest_card() -> String:
 	var most := 0
 	for c in _categories():
 		for t in c[1]:
-			var n: int = _weapon_facts(t).length() if DesignLib.is_weapon(t) else 0
+			var n: int = _weapon_facts(t).length() + beats_line(t).length() if DesignLib.is_weapon(t) else 0
 			if n > most:
 				most = n
 				best = t
@@ -159,6 +161,19 @@ func _best_for(t: String) -> String:
 
 const NO_MODEL := ["o2", "hatch", "extinguisher", "fabricator", "booster", "booster_s", "hook", "strange_seeder", "drones", "drones_watch", "drones_guard", "drones_fight"]
 
+## What stops a special part, on its card (vision 24 Dec). Plain guns carry
+## none: a line on every card is read by nobody. {ward} = Defs.WARD_RECHARGE.
+const BEATS := {
+	"halberd": "two shield layers. One halves it.",
+	"emitter": "shoot any piece while it glows: it all blows up.",
+	"prism": "shoot any piece while it glows: it all blows up.",
+	"aperture": "shoot any piece while it glows: it all blows up.",
+	"ward": "a second bomb within {ward} s.",
+	"firebomb": "point defence, or a Bomb ward.",
+	"breachbomb": "point defence, or a Bomb ward.",
+	"ram": "break sideways in time.",
+}
+
 const PART_HELP := {
 	"hull": "Corridor cell: crew walk here. Cheap.",
 	"armor": "Solid wall that soaks hits. Crew can't walk through it. The auto skin lays it for you.",
@@ -173,7 +188,7 @@ const PART_HELP := {
 	"wedge": "A triangular half-cell for corners (F turns it). Soaks a hit like armour.",
 	"nose": "A pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",
 	"storage_l": "Holds 16 squares of cargo, each one kind of thing. Line several up for a hold.",
-	"thruster_l": "Big thruster: pushes nearly as hard as three Thrusters, but never boosts. Needs 2 clear cells behind.",
+	"thruster_l": "Big thruster: pushes harder than three Thrusters on the same floor, but never boosts. Needs 2 clear cells behind.",
 	"shield": "A bubble of 200 HP, 6 cells out, 45 degrees each side of its facing: only what sits behind the bubble is covered. Works through hull. Breaks under focus and stays down 8 s.",
 	"shield_l": "Big shield: 700 HP bubble 11.5 cells out, 80 degrees each side of its facing. Must sit on the OUTER hull with nothing in front of its face.",
 	"laser_lite": "Cheap and a bit wild. Half damage on shields, armour shrugs it off.",
@@ -232,7 +247,7 @@ const PART_HELP := {
 	"drones": "Puts out fires, then closes breaches, then mends parts, half as fast as a person. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_watch": "Walks to boarders and shoots them. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_guard": "Flies round your ship and shoots down missiles, bombs, pods and drones. Not lasers or shells. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
-	"drones_fight": "Flies up to 600 m to the ship you locked, or to the nearest one that shot at you, and fires a Laser S volley every 9 s. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again. Best on small ships.",
+	"drones_fight": "Flies up to 600 m to the ship you locked, or to the nearest one that shot at you, and fires a Laser S volley every 15 s. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again. Best on small ships.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
 	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
@@ -3016,7 +3031,7 @@ func _weapon_facts(t: String) -> String:
 	var wn: String = Defs.MODULES.get(t, {}).get("weapon", "")
 	var say := weapon_effect(t)
 	if t == "halberd":
-		return "[color=#f0e442]%s[/color]\n[color=#9aa6b8]Every %s\u00a0s, all round, %d\u00a0m[/color]\n" % [say, _num(Defs.WEAPONS[wn].charge), int(Defs.WEAPONS[wn].range)]
+		return "[color=#f0e442]%s[/color]\n[color=#9aa6b8]Every %s\u00a0s, all round, %d\u00a0m[/color]\n" % [say, _num(Defs.WEAPONS[wn].charge + Defs.HALBERD_WIND), int(Defs.WEAPONS[wn].range)]
 	if not Defs.WEAPONS.has(wn) or Defs.WEAPONS[wn].get("kind", "") != "":
 		return "[color=#f0e442]%s[/color]\n" % say if say != "" else ""
 	var w: Dictionary = Defs.WEAPONS[wn]
@@ -3030,6 +3045,10 @@ func _weapon_facts(t: String) -> String:
 	return "%s[color=#9aa6b8]%s[/color]\n" % ["[color=#f0e442]%s[/color]\n" % weapon_effect(t) if weapon_effect(t) != "" else "", txt]
 
 
+static func beats_line(t: String) -> String:
+	return "BEATS IT: " + BEATS[t].format({"ward": _num(Defs.WARD_RECHARGE)}) if BEATS.has(t) else ""
+
+
 static func _num(v: float) -> String:
 	return String.num(v, 1).trim_suffix(".0")
 
@@ -3040,13 +3059,13 @@ static func _num(v: float) -> String:
 static func weapon_effect(t: String) -> String:
 	match t:
 		"halberd":
-			return "Cuts %s m across, %d a room, after a %s s wind-up. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
+			return "Cuts %s m across, %d a room, after a %s s wind-up they see." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
 		"charge":
 			return "%d damage to everything within %s m, your own ship too. The pilot holds K." % [int(Defs.CHARGE_DAMAGE), _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":
-			return "Ram at %s m/s or more: they take %s times the damage, you a fifth." % [_num(Defs.RAM_MIN_SPEED), _num(Defs.RAM_SPIKE_DEALS)]
+			return "Ram at %s m/s or more: it breaks the first two rooms it meets. Boosting in, you hardly turn." % _num(Defs.RAM_MIN_SPEED)
 		"emitter":
 			return "The source of the beam. It must touch the rest of the array."
 		"prism":
@@ -3056,7 +3075,9 @@ static func weapon_effect(t: String) -> String:
 	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES.get(t, {}).get("weapon", ""), {})
 	if w.is_empty():
 		return ""
-	var through := ". Shields don't stop it." if Defs.BOMBS_PIERCE_SHIELDS else "."
+	var through := ", through shields." if Defs.BOMBS_PIERCE_SHIELDS else "."
+	if w.has("turns"):
+		through += " Steers a little: a sharp turn shakes it off."
 	match str(w.get("effect", "")):
 		"ion":
 			return "Strips a shield, or switches a part off for %s s. Barely scratches the hull." % _num(Defs.ION_TIME)
@@ -4071,6 +4092,8 @@ func _set_tool(t: String) -> void:
 		help = help.get_slice(". ", 0).trim_suffix(".") + "."
 	if Defs.MODULES.get(t, {}).has("bay"):   # the whole help, and what beats it
 		help = Keybinds.fmt(PART_HELP[t]) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[Defs.MODULES[t].bay]]
+	elif beats_line(t) != "":
+		help = (help + "\n" if help != "" else "") + "[color=#%s]%s[/color]" % [WARN.to_html(false), beats_line(t)]
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
 	_scatter_note()
 	_tool_icon.visible = true
@@ -6861,6 +6884,18 @@ func _selftest_wave1(fails: Array) -> void:
 			if not _tool_card.get_parsed_text().contains("\u00a0per\u00a0min") or _tool_card.get_parsed_text().contains("/min"):
 				fails.append("%s: power is not written 'per min': %s" % [_pname(t), _tool_card.get_parsed_text()])
 				break
+	# What beats a special part stands on its card, numbers from the game.
+	for t in BEATS:
+		_set_tool(t)
+		if not _tool_card.get_parsed_text().contains(beats_line(t)) or beats_line(t).contains("{"):
+			fails.append("%s: its card does not say what beats it: %s" % [_pname(t), _tool_card.get_parsed_text()])
+	_set_tool("halberd")
+	if not _tool_card.get_parsed_text().contains("Every %s\u00a0s" % _num(Defs.WEAPONS.halberd.charge + Defs.HALBERD_WIND)):
+		fails.append("the Halberd's card leaves the wind-up out of its time")
+	if absf(RangeLine.cut_cells() * DesignLib.CELL_M - Defs.HALBERD_SWEEP) > 0.01:
+		fails.append("the Halberd's picture draws another cut than the gun makes")
+	# A part in the list is on a ship people meet (vision 24 Dec).
+	fails.append_array(PresetAudit.unmet(_categories()))
 	for c in CATEGORIES:
 		if c[0] == "Weapons" and c[1].any(func(t): return t in ["ion", "emp", "hook", "tractor"]):
 			fails.append("a disrupting part is back on the Weapons tab")

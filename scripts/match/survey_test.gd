@@ -203,6 +203,15 @@ func run(r: Node) -> void:
 		if not await _cooled(st):
 			return
 	print("survey: stages, expiry and cooldown ok")
+	# Exact again: half the last price each time, down to the first one's.
+	var had: int = sv.uses[DeepSurvey.key(0, 1)]
+	var prices := []
+	for n in range(2, 7):
+		sv.uses[DeepSurvey.key(0, 1)] = n
+		prices.append(sv.price(0, 1))
+	sv.uses[DeepSurvey.key(0, 1)] = had
+	if prices != [1000.0, 500.0, 400.0, 400.0, 400.0]:
+		return _fail("the exact surveys cost %s" % str(prices))
 
 	# --- a Core on a sun-hugger is pointed at, never moved ---
 	var plain := -1
@@ -222,7 +231,7 @@ func run(r: Node) -> void:
 			return _fail("setup: the hugger does not carry the Core (%s)" % rules.cores[1].state)
 		if rules._core_leak(0, 1) != "":
 			return _fail("before the survey the hidden Core leaks: %s" % rules._core_leak(0, 1))
-		var hr := await _survey(3, DeepSurvey.PRICES[2])
+		var hr := await _survey(3, sv.price(0, 1))
 		if _failed:
 			return
 		if not hr.areas.any(func(a): return a.core and int(a.sys) == plain):
@@ -298,13 +307,24 @@ func run(r: Node) -> void:
 	for sight in [300.0, 450.0, 600.0, 3000.0]:
 		if DeepSurvey.reach_for(sight) > sight * 0.6:
 			return _fail("a hunter ticks a place off from %.0f m where it sees %.0f m" % [DeepSurvey.reach_for(sight), sight])
-	# Third use: nobody runs from an exact fix.
+	# A team in hiding ran at the warning, with everything it has.
+	if not bool(sv.evade[them.ship_id].get("core", false)):
+		return _fail("the team in hiding waited for the result before it ran")
+	# The hunters wait near, spread out, also while the paid survey charges.
+	sv.leads.clear()
+	econ.merchants.scrip[0] = 0.0
+	sv.charges.append({"by": 0, "on": 1, "ends": rules.clock + 99.0, "stage": 3})
+	var w: Dictionary = sv.bot_goal(hunter)
+	if w.get("goal", "") != "survey_wait" or int(w.sys) != int(sv.near[0].sys):
+		return _fail("the hunter leaves while the exact survey charges (%s)" % str(w))
+	sv.charges.clear()
+	# Third use: a landed exact fix starts no new run.
 	sv.evade.clear()
 	sv.results.clear()
 	sv._land({"by": 0, "on": 1, "ends": 0.0, "stage": 3})
 	if not sv.evade.is_empty():
 		return _fail("bots run from an exact fix")
-	print("survey: bots ok: sell cargo for it, hunt the area, found stragglers move out, stay on an exact fix")
+	print("survey: bots ok: sell cargo for it, hunt the area, found stragglers move out, hunters stay while it charges")
 	print("SURVEY TEST PASSED")
 	get_tree().quit(0)
 

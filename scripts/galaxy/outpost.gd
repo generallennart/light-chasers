@@ -26,12 +26,12 @@ const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min o
 ## Multiplier on everything else (reactor, command rooms, guns, shield
 ## generators): lobby "outpost_systems".
 const SYSTEMS_HP := 2.5
-## The vault's own multiplier: lobby "outpost_vault". Vision's rule 23 Dec: one
-## frigate alone needs clearly more than 2 minutes from its first shot (at 2.5
-## a well-aimed Vanguard took 58 s), and three corvettes still manage it. A
-## frigate carries 3 to 4 min of rounds (Storage.STOCK_SECS), so above ~7 it
-## runs dry first. Guard: tools/outpost_guard.sh.
-const VAULT_HP := 6.0
+## The vault's own multiplier: lobby "outpost_vault". Vision 24 Dec: one frigate
+## opens an undefended vault 3 to 4 min after its first shot and leaves with
+## systems lost, three corvettes in 2 to 3 min, a lone corvette cannot. At 3.6
+## it was open after 100 s, above 5 the frigate runs dry or loses its cannon
+## first. Goes with the roof guns' 9 a bolt. Guard: tools/outpost_guard.sh.
+const VAULT_HP := 4.8
 
 ## A base is wrecked below this share of its hull, the vault not counted (ships:
 ## 0.35): a raid that only came for the vault must not end the whole base
@@ -58,9 +58,11 @@ const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": 
 	"L": "laser_m", "C": "laser_heavy", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
-## The two roof guns ("Cf", "Cb"): seat and side. Their own seats, because
-## they fire at other ships than the side guns do (Defs "tracks").
-const GUN_SIDES := {"f": ["gun3", "front"], "b": ["gun4", "back"]}
+## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
+## they fire at other ships than the side guns do (Defs "tracks"). They turn
+## all round and stand a deck above everything else, left and right, so only
+## exactly beside the base does one hide the other.
+const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -79,14 +81,26 @@ const LAYERS := {
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
-		". . . . Cf. . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . G G . . . . G G . G G . ",
 		". . . . . . Sf. . . . . . . ",
-		". . G G . . . . . G G . . . ",
+		"# . G G . . . . . G G . . # ",
 		". Sl. . . . . . . . . . Sr. ",
-		". . G G . . . Cb. G G . . . ",
+		". . G G . . . . . G G . . . ",
 		". . . . . . Sb. . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+	],
+	2: [
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		"Cl. . . . . . . . . . . Cr. ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],

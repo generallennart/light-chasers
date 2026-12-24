@@ -30,6 +30,9 @@ func _ready() -> void:
 			_limit = float(a.trim_prefix("--duel-time="))
 		elif a.begins_with("--duel-station="):
 			_station = int(a.trim_prefix("--duel-station="))
+		elif a.begins_with("--duel-crew="):   # aim error, patience of crew drones
+			CrewDrones.AIM_ERROR = float(a.trim_prefix("--duel-crew=").split(",")[0])
+			CrewDrones.PATIENCE = float(a.trim_prefix("--duel-crew=").split(",")[1])
 		elif a.begins_with("--duel-gap="):
 			_gap = float(a.trim_prefix("--duel-gap="))
 	await _frames(3)
@@ -71,6 +74,7 @@ func _matchup(a: Array, b: Array) -> void:
 		var sh0: int = arena.sim_shield_hits
 		var rk0: int = arena.sim_rock_hits
 		arena.sim_fired.clear()
+		arena.sim_landed.clear()
 		var winner := 2
 		while arena._time - t0 < _limit:
 			await _frames(30)
@@ -121,7 +125,7 @@ func _matchup(a: Array, b: Array) -> void:
 			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0,
 			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)], "  died ", ",".join(why))
 		if OS.get_cmdline_user_args().has("--duel-verbose"):
-			print("  fired ", arena.sim_fired)
+			print("  fired ", arena.sim_fired, "  landed ", arena.sim_landed)
 			for t in 2:
 				for s in sides[t]:
 					if is_instance_valid(s):
@@ -144,7 +148,16 @@ func _matchup(a: Array, b: Array) -> void:
 
 func _gear(s: Node, gear: PackedStringArray) -> void:
 	for g in gear.slice(1):
-		if g.begins_with("dense"):
+		if g.begins_with("crew"):
+			# "Ranger*crew1" = a pilot and one crew drone; "*crew0*gunners1" = a
+			# pilot, one more person at the first gun, the other guns empty.
+			s.set_meta("crew_rule", true)
+			s.set_meta("crew_start", int(g.trim_prefix("crew")))
+			if not s.has_meta("dev_people"):
+				s.set_meta("dev_people", ["helm"])
+		elif g.begins_with("gunners"):
+			s.set_meta("dev_people", ["helm"] + CrewDrones.guns(s).slice(0, int(g.trim_prefix("gunners"))))
+		elif g.begins_with("dense"):
 			s.set_meta("bench_dense", int(g.trim_prefix("dense")))
 		elif g.begins_with("plate"):
 			# Front (-z) first: where a ship that faces its enemy is hit.

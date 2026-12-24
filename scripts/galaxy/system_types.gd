@@ -530,7 +530,7 @@ const FEATURES := {
 	"nebula_dark":     {"name": "Dark nebula (Bok globule)", "line": "Ships inside can't be seen past 300 m: ambush or escape."},
 	"nebula_ion":      {"name": "Ion nebula (H II region)", "line": "Ionised hydrogen: shields recharge slower inside."},
 	"ion_storm":       {"name": "Plasma storm", "line": "Drifting magnetised plasma: discharges switch parts off, drain shields."},
-	"dust":            {"name": "Dust cloud", "line": "Drag: top speed -40 %; grit hurts above 40 m/s."},
+	"dust":            {"name": "Dust cloud", "line": "Drag: top speed 40 % lower; grit hurts above 40 m/s."},
 	"comet":           {"name": "Comet", "line": "Fast icy body: the nucleus kills, the tail gives Volatiles."},
 	"radiation":       {"name": "Radiation", "line": "Drains shields, then hurts crew."},
 	"antimatter":      {"name": "Antimatter trap", "line": "A derelict containment holding antihydrogen: one shot and it annihilates in a huge blast."},
@@ -563,6 +563,7 @@ const PLANETS := {
 	"lava":  {"name": "Lava world", "solid": true, "r": [800.0, 1800.0], "art": 3, "heat": true},
 	"gas":   {"name": "Gas giant", "solid": false, "r": [2400.0, 4200.0], "art": 0},
 	"moon":  {"name": "Moon", "solid": true, "r": [250.0, 520.0], "art": 6},
+	"dwarf": {"name": "Dwarf planet", "solid": true, "r": [450.0, 600.0], "art": 6},   # only landing_sites.gd puts one
 	"ice_giant": {"name": "Ice giant", "solid": false, "r": [1800.0, 2800.0], "art": 0},
 	"iron":  {"name": "Iron world", "solid": true, "r": [700.0, 1500.0], "art": 1},
 	"strange_planet": {"name": "Strange planet", "solid": true, "r": [150.0, 320.0], "art": 4, "strange": true},

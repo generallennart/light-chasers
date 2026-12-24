@@ -109,7 +109,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	# Mining loop: collector (tractor beams for drifting ore).
 	"&": "collector",
 	# Boost (v0.15): small and large booster (builder owns the catalogue).
-	"]": "booster_s", ")": "booster"}
+	"]": "booster_s", ")": "booster",
+	# Parts that had no letter of their own.
+	"8": "laser_rapid", "9": "teleporter", "0": "teleporter_l", "?": "dock_spike"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
@@ -124,7 +126,7 @@ static var _loaded := false
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
 const LATER_PARTS := ["ion", "emp", "stunner",
-	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "drones", "drones_watch", "drones_guard", "drones_fight"]
+	"probe", "probe2", "charge", "ram", "drones_watch", "drones_guard", "drones_fight"]
 
 
 static func all_parts() -> bool:

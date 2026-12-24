@@ -27,7 +27,10 @@ func _ready() -> void:
 	var ground := false
 	var side := Vector3(1, 0.1, 0)
 	var kind := ""   # --post-kind=moon
+	var leave := -1.0
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--post-leave="):
+			leave = float(a.trim_prefix("--post-leave="))
 		if a.begins_with("--post-kind="):
 			kind = a.trim_prefix("--post-kind=")
 	var size := 0.0   # --post-size=M: the world nearest to this radius, else the smallest
@@ -70,6 +73,13 @@ func _ready() -> void:
 		sy = g.system(g.home_system(0))
 		var si: Dictionary = sy.sites.filter(func(q): return q.team == 0)[0]
 		body = sy.planets[si.world]
+		if "--post-site-out" in OS.get_cmdline_user_args():   # the biggest world with a site instead
+			for x in g.data.systems:
+				for q in x.sites:
+					if float(x.planets[q.world][1]) > float(body[1]):
+						sy = x
+						si = q
+						body = x.planets[q.world]
 		up = si.up
 	if "--post-find" in OS.get_cmdline_user_args():   # which world is it, then stop
 		print("POST WORLD %s %s %s" % [sy.get("type", "-"), body[3] if body.size() > 3 else "-", body[1] if body.size() > 1 else 0])
@@ -92,8 +102,12 @@ func _ready() -> void:
 			posts.finish(p)
 	await get_tree().create_timer(5.0 if shot == "" else 0.5).timeout
 	var place: Vector3 = p.global_position
+	print("POST on %s %.0f m" % [body[3], float(body[1])])
 	print("POST stands at %d s" % (Time.get_ticks_msec() / 1000))
 	PostGround.step(arena)
+	if "--post-land" in OS.get_cmdline_user_args():
+		await _land(p, sy, place, up)
+		return
 	if "--post-works-test" in OS.get_cmdline_user_args():
 		await _works(p, posts, place, up)
 		return
@@ -134,9 +148,13 @@ func _ready() -> void:
 	var crashed := 0
 	var log_at := 0.0
 	var low := INF
+	var hurt := {}   # raider -> when its hull was first hit
 	while rules.clock - t0 < SECS:
 		await get_tree().physics_frame
 		var t: float = rules.clock - t0
+		if leave >= 0.0 and _leave(ids, hurt, leave, t, p):
+			get_tree().quit()
+			return
 		var alive: Array = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive)
 		var gone: bool = not is_instance_valid(p) or not p.alive
 		for i in alive:
@@ -155,7 +173,7 @@ func _ready() -> void:
 			print("POST t %3.0f  post %3.0f%% shield %s hit by %s   raiders %s" % [t, 100.0 * p.health_fraction(), str(Array(p.shield_arc_hp).map(func(x): return roundi(x))), str(p.get_meta("last_harm", "-")), ", ".join(alive.map(func(i): return "%.0f%% at %.0f m" % [100.0 * arena.ships[i].health_fraction(), arena.ships[i].global_position.distance_to(place)]))])
 		var silent: bool = is_instance_valid(p) and Hulk.is_wreck(p)
 		var away: bool = not alive.is_empty() and alive.all(func(i): return arena.ships[i].global_position.distance_to(place) > 3000.0)
-		if gone or silent or away or alive.is_empty():
+		if gone or silent or away or alive.is_empty() and leave < 0.0:
 			var why := []
 			for i in ids:
 				if not i in alive and arena.ships.has(i):
@@ -167,6 +185,34 @@ func _ready() -> void:
 			return
 	print("POST RAID DONE %s: undecided after %.0f s, post %.0f%%" % ["GROUND" if ground else "SPACE", SECS, 100.0 * p.health_fraction()])
 	get_tree().quit()
+
+
+## --post-leave=SECS: every raider breaks off that long after its hull was first
+## hit, the way a person does: nose away, full thrust, boost, no emergency jump.
+## True once nobody is left inside the reach of the post's guns.
+func _leave(ids: Array, hurt: Dictionary, secs: float, t: float, p: Node) -> bool:
+	var open := false
+	for i in ids:
+		var s = rules.arena.ships.get(i)
+		var d: float = s.global_position.distance_to(p.global_position) if s != null else 0.0
+		if not hurt.has(i) and s != null and s.health_fraction() < 0.999:
+			hurt[i] = t
+		if hurt.has(i) and t - hurt[i] >= secs and s.alive and not s.has_meta("bench_left"):
+			s.set_meta("bench_left", [t, d, s.health_fraction(), s.count_alive("thruster")])
+		if s.has_meta("bench_left") and not s.has_meta("bench_done"):
+			var way: Vector3 = (s.global_position - p.global_position).normalized()
+			s.set_meta("test_helm", {"pilot": 1, "heading": way, "move": Vector3(0, 0, -1), "boost": true})
+			if Engine.get_physics_frames() % 200 == 0 and s.alive:
+				print("LV %.0f d %.0f v %.1f %.0f%% thr %d" % [t, d, s.velocity.length(), 100.0 * s.health_fraction(), s.count_alive("thruster")])
+			if d > 700.0 or not s.alive:
+				var l: Array = s.get_meta("bench_left")
+				s.set_meta("bench_done", true)
+				print("POST LEFT %s: %s, broke off at %.0f s (%.0f m, %.0f%%, %d thrusters), %.0f s later %.0f m, %.0f%%, %d thrusters" % ["%.0f s" % secs, "AWAY" if s.alive else "DEAD", l[0], l[1], 100.0 * l[2], l[3], t - l[0], d, 100.0 * s.health_fraction(), s.count_alive("thruster")])
+		elif not s.alive and not s.has_meta("bench_done"):
+			s.set_meta("bench_done", true)
+			print("POST LEFT %.0f s: DEAD before it broke off, %.0f s" % [secs, t])
+		open = open or not s.has_meta("bench_done")
+	return not open
 
 
 ## Bots leave wrecks alone: the silent post plays a living one until it has
@@ -289,7 +335,7 @@ func _works(p: Node, posts, place: Vector3, up: Vector3) -> void:
 	check.call(p.global_position.distance_to(place) < 0.1, "the post has not moved")
 	# A ship pushed into a leg is stopped by it.
 	var me: Node = arena.ships.values().filter(func(s): return s != p and s.alive)[0]
-	var leg: Array = g.solids[4]
+	var leg: Array = g.solids[8]
 	me.system = p.system
 	me.global_position = leg[0] + (leg[0] - g.at).slide(up).normalized() * (float(leg[1]) + me.radius * 0.3)
 	me.velocity = Vector3.ZERO
@@ -306,4 +352,46 @@ func _works(p: Node, posts, place: Vector3, up: Vector3) -> void:
 	PostGround.step(arena)
 	check.call(arena.ground_works.size() == 1 and arena.ground_works[0].post == again.ship_id, "a new post takes the ruin's place")
 	print("WORKS GUARD %s" % ("PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad)))
+	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## The way down with the pilot's own controls (--post-raid=x --post-ground
+## --post-land): from 1500 m to the dock on top, off again, then down beside
+## the slab. Counts what the ship loses and what it bumps into.
+func _land(p: Node, sy: Dictionary, place: Vector3, up: Vector3) -> void:
+	var arena: Node = rules.arena
+	var g: Node = rules.galaxy
+	var id: int = arena.spawn_ship_at(p.team, "Vanguard", {}, place + up * 1500.0, 0.0, int(sy.id))
+	for k in 3:
+		await get_tree().physics_frame
+	var s: Node = arena.ships[id]
+	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+	g.place(s, int(sy.id), place + up * 1500.0 + side * 300.0)
+	print("POST LAND %s, half length %.0f m, post top %.0f m over the ground" % [s.design.name, s.radius, PostGround.HALF + 9.5 * Unit.CELL + PostGround.PAD_H])
+	var bad := []
+	for leg in [["to the dock", up * (9.5 * Unit.CELL + s.radius + 12.0), 150.0], ["off again", up * 300.0 + side * 200.0, 120.0], ["beside the slab", side * (PostGround.PAD + s.radius + 25.0) - up * (PostGround.HALF - s.radius * 0.7 - 12.0), 120.0]]:
+		var goal: Vector3 = place + leg[1]
+		var hull: float = s.health_fraction()
+		var held := 0.0
+		var t := 0.0
+		s.set_meta("last_harm", "-")
+		while t < float(leg[2]) and held < 6.0:
+			var gap: Vector3 = goal - s.global_position
+			# SHIFT held while far, let go in time; far off the nose points where it goes, near the spot it is level.
+			var fast: bool = gap.length() > maxf(200.0, s.velocity.length() * 9.0) and (-s.global_basis.z).dot(gap.normalized()) > 0.9
+			var nose: Vector3 = gap.normalized() if gap.length() > 60.0 else side.cross(up)
+			var push: Vector3 = s.global_basis.inverse() * (gap.normalized() * minf(6.0, gap.length() / 5.0) - s.velocity).limit_length(1.0)
+			s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": nose, "move": push if not fast else Vector3(0, 0, -1), "volley": 0, "cruise": fast})
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+			if fmod(t, 10.0) < 0.017:
+				print("POST LAND   %3.0f s  %5.0f m off  %4.1f m/s  accel %.1f  %s" % [t, gap.length(), s.velocity.length(), s.fwd_accel, s.jump_note])
+			held = held + get_physics_process_delta_time() if gap.length() < 12.0 and s.velocity.length() < 4.0 else 0.0
+		var docked: bool = arena.economy.docked_base(s) == p
+		print("POST LAND %s: %.0f s, ends %.0f m from the spot at %.1f m/s, docked %s, hull %.0f%% -> %.0f%%, hit by %s, %s" % [leg[0], t, goal.distance_to(s.global_position), s.velocity.length(), docked, hull * 100.0, s.health_fraction() * 100.0, s.get_meta("last_harm", "-"), "held" if held >= 6.0 else "NOT HELD"])
+		if held < 6.0 or s.health_fraction() < hull - 0.001:
+			bad.append(leg[0])
+		if leg[0] == "to the dock" and not docked:
+			bad.append("docking")
+	print("POST LAND %s" % ("PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad)))
 	get_tree().quit(0 if bad.is_empty() else 1)

@@ -8,6 +8,7 @@ extends Node
 
 const SHADER := preload("res://assets/shaders/hull_damage.gdshader")
 const SLOTS := 12
+const HOLES := 16          # lost cells whose soot is drawn (the ones furthest apart)
 const COOL := 2.5          # seconds for a hit's ember to cool
 
 var ship: Node3D
@@ -96,6 +97,31 @@ func add_hit(world_pos: Vector3, radius: float) -> void:
 	_cover_near(lp, radius)
 
 
+## The lost cells of the ship (Vector4: ship space middle, reach): the plates
+## round them stay sooted until the part is rebuilt.
+var _holes: Array = []
+
+func set_holes(all: Array) -> void:
+	_holes = all.slice(0, 1)
+	var rest: Array = all.slice(1)
+	while _holes.size() < HOLES and not rest.is_empty():
+		var best := 0
+		var far := -1.0
+		for k in rest.size():
+			var gap := INF
+			for h: Vector4 in _holes:
+				gap = minf(gap, h.distance_squared_to(rest[k]))
+			if gap > far:
+				far = gap
+				best = k
+		_holes.append(rest.pop_at(best))
+	for h: Vector4 in _holes:
+		_cover_near(Vector3(h.x, h.y, h.z), h.w * 1.5)   # the ring widens far off (shader)
+	var far = ship.get("_far_hull")
+	if far != null:   # the plain plating at range too
+		far.material_overlay = material(0.0, 0.0)
+
+
 ## A part at world_pos was repaired: hits centred on it are washed off.
 func heal(world_pos: Vector3, reach: float) -> void:
 	if ship == null:
@@ -111,9 +137,14 @@ func _cover_near(lp: Vector3, radius: float) -> void:
 	var meshes = ship.get("_meshes")
 	if not (meshes is Array) or not ship.has_method("cell_pos"):
 		return
-	var reach: float = radius + float(ship.get("CELL") if ship.get("CELL") != null else 2.0)
+	var unit: float = float(ship.get("CELL") if ship.get("CELL") != null else 2.0)
+	var reach: float = radius + unit
 	for i in meshes.size():
-		if is_instance_valid(meshes[i]) and ship.cell_pos(i).distance_to(lp) <= reach:
+		if not is_instance_valid(meshes[i]):
+			continue
+		# By its nearest cell: the middle of a big room can be far from the
+		# hit on its corner, and it stayed clean.
+		if ship.cell_pos(i).distance_to(lp) <= reach or ship.cells_of(i).any(func(c: Vector3i) -> bool: return (Vector3(c) * unit).distance_to(lp) <= reach):
 			cover(meshes[i])
 
 
@@ -128,6 +159,14 @@ func _process(delta: float) -> void:
 		var w: Vector3 = xf * _local[k]
 		hits.append(Vector4(w.x, w.y, w.z, _radius[k]))
 		heat.append(_heat[k] * _heat[k])
+	var holes := PackedVector4Array()
+	for h: Vector4 in _holes:
+		var w: Vector3 = xf * Vector3(h.x, h.y, h.z)
+		holes.append(Vector4(w.x, w.y, w.z, h.w))
+	var hole_n := holes.size()
+	holes.resize(HOLES)
 	for m in _mats.values():
+		m.set_shader_parameter("holes", holes)
+		m.set_shader_parameter("hole_n", hole_n)
 		m.set_shader_parameter("hits", hits)
 		m.set_shader_parameter("hit_heat", heat)

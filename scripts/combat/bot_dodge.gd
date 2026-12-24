@@ -1,0 +1,109 @@
+class_name BotDodge
+## Bot pilots break away from a bomb thrown at them and from a ram's run-in,
+## the way the warning tells a player to: nose across its way in, full boost.
+## Like people they do not always look (vision 24 Dec): each volley of bombs and
+## each run is noticed or not, once, and answered a moment later.
+
+const LOOKS := 0.5       # share of bombs and rams a bot notices (knob; --bot-looks=0.8)
+const REACT := 1.0       # s until it answers
+const LATEST := 0.5      # s before the blow at which breaking away is no use any more
+
+
+static var looks := -1.0
+
+
+static func share() -> float:
+	if looks < 0.0:
+		looks = LOOKS
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--bot-looks="):
+				looks = float(a.trim_prefix("--bot-looks="))
+	return looks
+
+
+## Whether this ship's pilot notices that one: the same answer all the way in.
+## nth: a ram that came once is watched, so its next runs surprise less and
+## less (half, three quarters, seven eighths ...).
+static func notices(ship: Node, key: int, nth := 1) -> bool:
+	return float(absi(hash([ship.ship_id, key])) % 1000) < (1.0 - pow(1.0 - share(), nth)) * 1000.0
+
+
+## Which volley a bomb belongs to: bombs of one ship thrown within VOLLEY s are
+## one, with one answer. Asked each on its own, seven volleys of three in eight
+## were noticed (QA round 38).
+const VOLLEY := 1.5
+
+static func volley_of(ship: Node, id: int, thrower: int) -> int:
+	var now := Defs.game_time()
+	var known: Dictionary = ship.get_meta("bomb_volleys", {})   # thrower -> [volley, last new bomb at, {its bombs}]
+	var v: Array = known.get(thrower, [0, -INF, {}])
+	if not v[2].has(id):
+		v = [v[0], now, v[2]] if now - float(v[1]) < VOLLEY else [int(v[0]) + 1, now, {}]
+		v[2][id] = true
+		known[thrower] = v
+		ship.set_meta("bomb_volleys", known)
+	return int(v[0]) * 1000 + thrower % 1000
+
+
+## How often that ship has come at this one with its ram: a new run begins
+## when the warning does, after a pause. Bots and people ram alike.
+const RUN_PAUSE := 2.0
+
+static func run_of(ship: Node, rammer: Node) -> int:
+	var now := Defs.game_time()
+	var seen: Dictionary = ship.get_meta("ram_runs_seen", {})   # rammer -> [runs, last warned at]
+	var r: Array = seen.get(rammer.ship_id, [0, -INF])
+	seen[rammer.ship_id] = [int(r[0]) + (1 if now - float(r[1]) > RUN_PAUSE else 0), now]
+	ship.set_meta("ram_runs_seen", seen)
+	return seen[rammer.ship_id][0]
+
+
+## The way out (world direction), or ZERO: nothing comes, or nobody looked.
+static func way_out(ship: Node, arena: Node) -> Vector3:
+	if ship.has_meta("tutorial_pirate") or ship.has_meta("tutorial_safe") or arena._has_human(ship.ship_id):
+		return Vector3.ZERO
+	var from := Vector3.ZERO
+	var soon := INF
+	var key := 0
+	for id in arena._projectiles:
+		var p: Dictionary = arena._projectiles[id]
+		if int(p.target) != ship.ship_id or not Defs.WEAPONS[p.weapon].has("turns"):
+			continue
+		var volley := volley_of(ship, int(id), int(p.owner))
+		if not notices(ship, volley):
+			continue
+		var to: Vector3 = ship.global_position - p.pos
+		var secs: float = to.length() / maxf(((p.vel as Vector3) - ship.velocity).dot(to.normalized()), 1.0)
+		if secs < soon:
+			soon = secs
+			from = p.pos
+			key = volley
+	var ram := ShipSystems.ram_coming(ship, arena)
+	if not ram.is_empty():
+		var nth := run_of(ship, ram[1])
+		var run: int = -(nth * 1000 + int(ram[1].ship_id) % 1000)
+		if ram[0] < soon and notices(ship, run, nth):
+			soon = ram[0]
+			from = ram[1].global_position
+			key = run
+	if soon == INF or soon < LATEST:
+		return Vector3.ZERO
+	var now := Defs.game_time()
+	if int(ship.get_meta("dodge_key", 0)) != key:
+		ship.set_meta("dodge_key", key)
+		ship.set_meta("dodge_from", now)
+	if now - float(ship.get_meta("dodge_from")) < REACT:
+		return Vector3.ZERO
+	var line: Vector3 = (ship.global_position - from).normalized()
+	var nose: Vector3 = -ship.global_basis.z
+	var off: Vector3 = nose - line * nose.dot(line)
+	if off.length() < 0.3:   # it comes from ahead or behind: to the side
+		off = ship.global_basis.x * (1.0 if key % 2 == 0 else -1.0)
+		off -= line * off.dot(line)
+	return off.normalized()
+
+
+static func think(ship: Node, off: Vector3) -> Dictionary:
+	var local: Vector3 = ship.global_basis.inverse() * off
+	var turn := Vector3(clampf(local.y * 2.5, -1, 1), clampf(-local.x * 2.5, -1, 1), 0.0)
+	return {"move": local, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "boost": true}

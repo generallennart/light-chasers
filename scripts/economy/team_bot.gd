@@ -15,8 +15,11 @@ const THINK_EVERY := 5.0
 const FARMERS := 3
 const FARMERS_RICH := 3          # with lots of rocks and no threat: more farmers
 const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L]
-const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Boarding"]
-const LAUNCH_AFTER := 75.0       # seconds a stalled print waits before launching with ghosts
+# No Boarding: bots do not board, and those ships are weak in a gunfight (soak
+# 24 Dec: a team printed 8 Needles and lost them all). Until bots can.
+const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Allrounder"]
+const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
+const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const MIN_WARSHIPS := 2
 const SAVE_PATIENCE := 180.0    # seconds saving for one ship before buying smaller         # below this, buy a smaller ship rather than bank
 
@@ -82,9 +85,17 @@ static func _think(econ: Node, t: int) -> void:
 	for j in econ.prints:
 		if j.team != t or j.free:
 			continue
+		if int(j.get("bot_next", -1)) != int(j.next):
+			j["bot_next"] = j.next
+			j["bot_since"] = econ.time
 		if j.started and j.next >= j.get("core", 0) and not j.get("launch", false):
 			if econ.time - float(j.get("bot_since", econ.time)) > LAUNCH_AFTER:
 				econ.launch_now(t, j.design)
+		if str(j.get("short", "")) != "":
+			var left := {}   # what the rest of it costs
+			for c in j.costs.slice(j.next):
+				EconDefs.add_to(left, c)
+			_balance_stock(econ, t, left)
 		_note(econ, t, "printing " + str(j.design))
 		return
 	var farmers := 0
@@ -111,7 +122,7 @@ static func _think(econ: Node, t: int) -> void:
 		var small := cheapest_armed(econ, t)
 		_note(econ, t, "rebuilding: " + small)
 		if small != "" and not _try(econ, t, small, true):
-			_balance_stock(econ, t, small)
+			_balance_stock(econ, t, econ.quote(t, small).cost)
 		return
 	if armed >= MIN_WARSHIPS and _fund_survey(econ, t):
 		return   # a beaten or hiding enemy: find it before the next big ship
@@ -130,9 +141,10 @@ static func _think(econ: Node, t: int) -> void:
 		return
 	var top: int = mini(tier, list.size() - 1)
 	_note(econ, t, "saving for " + str(list[top]) + " (" + str(int(econ.quote(t, list[top]).value)) + ")")
-	if _try(econ, t, list[top], true):
+	var price: Dictionary = econ.quote(t, list[top]).cost
+	if _try(econ, t, list[top], not _store_full(econ, t, price)):
 		return
-	_balance_stock(econ, t, list[top])
+	_balance_stock(econ, t, price)
 	# Saving too long (the material mix is wrong or income is thin): settle
 	# for the next size down rather than sit on the bank.
 	var since: Dictionary = econ.get_meta("team_bot_saving", {})
@@ -181,13 +193,40 @@ static func _fund_survey(econ: Node, t: int) -> bool:
 const TRADE_EVERY := 30.0
 const SELL_LEAST := 100.0   # value of the smallest sale for a survey
 
-static func _balance_stock(econ: Node, t: int, design: String) -> void:
+## What the store should hold for something that costs `need`: all of it, or,
+## when it costs more than the store takes, the same mix as far as it fits (a
+## frigate needs 1,600 to 2,100 Ferrite and an Outpost holds about 1,000: bot
+## teams saved for one till the end of the match, soak 23 Dec).
+static func _target(econ: Node, t: int, need: Dictionary) -> Dictionary:
+	var share := 1.0
+	for k in need:
+		var fits := 0.0
+		for b in econ.team_bases(t):
+			fits += econ.store().count(b, k) + econ.store().room_for(b, k)
+		if float(need[k]) > fits:
+			share = minf(share, STORE_FULL * fits / float(need[k]))
+	var out := {}
+	for k in need:
+		out[k] = float(need[k]) * share
+	return out
+
+
+## The price does not fit the store, and the store holds its share of it: time
+## to start the print, which is paid part by part as income comes in.
+static func _store_full(econ: Node, t: int, need: Dictionary) -> bool:
+	var target := _target(econ, t, need)
+	var have: Dictionary = econ.team_refined(t)
+	return need.keys().any(func(k): return target[k] < float(need[k]) - 0.5) \
+			and need.keys().all(func(k): return float(have.get(k, 0.0)) >= target[k])
+
+
+static func _balance_stock(econ: Node, t: int, price: Dictionary) -> void:
 	if econ.merchants == null:
 		return
 	var last: Dictionary = econ.get_meta("team_bot_trade", {})
 	if econ.time - float(last.get(t, -99.0)) < TRADE_EVERY:
 		return
-	var need: Dictionary = econ.quote(t, design).cost
+	var need := _target(econ, t, price)
 	var have: Dictionary = econ.team_refined(t)
 	# Trade whichever way the next design is short (soak 2026-12-10: a team
 	# sat on 700 Volatiles with no Ferrite for 30 min and never rebuilt).

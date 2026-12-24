@@ -4,6 +4,7 @@ extends "res://scripts/dev/systems_test.gd"
 ## soak, full friendly fire, aim prediction, synced barrels, flak.
 ## Prints WEAPONS TEST PASS or the failures and quits.
 
+const BaseBot := preload("res://scripts/combat/bot.gd")
 const W_DESIGNS := {
 	# A cannon on the nose (gun1), outward = forward.
 	"ArcTest": {"name": "ArcTest", "layers": {0: ["h C1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
@@ -123,7 +124,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 13 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "13 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 10 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "10 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -378,6 +379,152 @@ func _run() -> void:
 		age += 1.0 / 60.0
 		mv = arena.missile_step(sb, part, Vector3(0, 400, 200), mv, wr, 1.0 / 60.0, age)
 	_check(absf(mv.length() - Clarity.speed(wr)) < 0.5, "then it accelerates to top speed")
+
+	# --- Bombs steer a little (vision 24 Dec): seen, said, one pass, never a new target.
+	for bn in ["firebomb", "breachbomb"]:
+		var bw: Dictionary = Defs.WEAPONS[bn]
+		_check(bw.has("turns") and not bw.has("homing") and float(bw.get("turns", 9.0)) * (Clarity.speed(bw) + 40.0) < 2.7, "%s turns less than a Ranger pulls sideways (2.7 m/s2), even thrown from a fast ship" % bn)
+		var throw := func(off: Vector3, locked: bool) -> Dictionary:
+			sa.target_id = sb.ship_id if locked else 0
+			sa.target_module = part
+			var bid0: int = arena._next_proj_id
+			arena.fire(sa, bn, part_at + Vector3(0, 0, 200) + off, Vector3(0, 0, -Clarity.speed(bw)))
+			var shot: Dictionary = arena._projectiles[bid0].duplicate()
+			arena._projectiles.erase(bid0)
+			return shot
+		var fly := func(shot: Dictionary, secs: float) -> float:
+			var near := INF
+			for k in int(secs * 60.0):
+				arena._home(shot, bw, 1.0 / 60.0)
+				shot.pos += shot.vel / 60.0
+				near = minf(near, shot.pos.distance_to(part_at))
+			return near
+		var shot1: Dictionary = throw.call(Vector3(5, 0, 0), true)
+		_check(shot1.target == sb.ship_id and shot1.module == part, "%s goes for the locked ship's part" % bn)
+		_check(fly.call(shot1, 5.0) < 2.0, "%s thrown 5 m wide steers onto the part" % bn)
+		var gone: Vector3 = shot1.vel
+		_check(shot1.target == 0, "%s is done with its target once past it" % bn)
+		fly.call(shot1, 6.0)
+		_check(shot1.vel.is_equal_approx(gone) and shot1.target == 0, "%s never comes round for a second pass" % bn)
+		_check(fly.call(throw.call(Vector3(70, 0, 0), true), 6.0) > 20.0, "%s can't make a sharp turn" % bn)
+		# The ship that flies on is hit; the one that burns aside is not.
+		var was_at: Vector3 = sb.global_position
+		for burns in [false, true]:
+			var chase: Dictionary = throw.call(Vector3.ZERO, true)
+			sb.velocity = Vector3.ZERO if burns else Vector3(20, 0, 0)
+			chase.vel = chase.vel + sb.velocity
+			var close := INF
+			for k in 300:
+				var spot: Vector3 = sb.global_transform * sb.cell_pos(part)
+				close = minf(close, chase.pos.distance_to(spot))
+				if burns and chase.pos.distance_to(spot) < 180.0:
+					sb.velocity.x += 2.7 / 60.0
+				arena._home(chase, bw, 1.0 / 60.0)
+				chase.pos += chase.vel / 60.0
+				sb.global_position += sb.velocity / 60.0
+			sb.global_position = was_at
+			sb.velocity = Vector3.ZERO
+			if burns:
+				_check(close > 4.0, "%s: a ship that sidesteps as a Ranger can, from the throw on, shakes it off (%.1f m)" % [bn, close])
+			else:
+				_check(close < 2.0, "%s: a ship that flies on as it did is hit (%.1f m)" % [bn, close])
+		var loose: Dictionary = throw.call(Vector3(20, 0, 0), false)
+		var held: Vector3 = loose.vel
+		fly.call(loose, 3.0)
+		_check(loose.target == 0 and loose.vel.is_equal_approx(held), "%s thrown with nothing locked flies straight, it picks nobody" % bn)
+		var orphan: Dictionary = throw.call(Vector3(20, 0, 0), true)
+		orphan.target = 999999
+		fly.call(orphan, 3.0)
+		_check(orphan.vel.is_equal_approx(held), "%s whose target is gone takes no other" % bn)
+		_check(load("res://scripts/builder/ship_builder.gd").weapon_effect(bn).contains("teers a little: a sharp turn shakes it off"), "%s says so on its card" % bn)
+		var ball := MeshInstance3D.new()
+		ball.mesh = SphereMesh.new()
+		arena.add_child(ball)
+		ShotLook.side_jet(ball, Vector3(0, 0, -60), Vector3(0, 0, -60), 1.0 / 60.0)
+		_check(ball.get_child_count() == 0, "%s flying straight shows no side jet" % bn)
+		ShotLook.side_jet(ball, Vector3(0, 0, -60), Vector3(0.4, 0, -60), 1.0 / 60.0)
+		var jet: Node3D = ball.get_node_or_null("SideJet")
+		_check(jet != null and jet.visible and jet.global_basis.y.x < -0.9, "%s turning right blows its jet out to the left" % bn)
+		ball.queue_free()
+
+	# Bots break away from some bombs, not from all (vision: people do not always look).
+	var seen := 0
+	for k in 400:
+		seen += int(BotDodge.notices(sb, 1000 + k))
+	_check(absf(seen / 400.0 - BotDodge.LOOKS) < 0.1 and BotDodge.LOOKS > 0.2 and BotDodge.LOOKS < 0.8, "bots notice some bombs, not all (%d of 400)" % seen)
+	var second := 0
+	for k in 400:
+		second += int(BotDodge.notices(sb, 5000 + k, 2))
+	_check(second > seen + 40, "a ram that came once is watched for (%d, then %d of 400)" % [seen, second])
+	sa.target_id = sb.ship_id
+	sa.target_module = part
+	sb.set_meta("bomb_volleys", {})
+	while not BotDodge.notices(sb, BotDodge.volley_of(sb, -1, sa.ship_id)):   # the next volley is one it sees
+		var vs: Dictionary = sb.get_meta("bomb_volleys")
+		vs[sa.ship_id] = [int(vs[sa.ship_id][0]), -INF, {}]
+	var bomb_id: int = arena._next_proj_id
+	arena.fire(sa, "firebomb", sb.global_position + Vector3(0, 0, 250), Vector3(0, 0, -60))
+	var at_once: Vector3 = BotDodge.way_out(sb, arena)
+	sb.set_meta("dodge_from", Defs.game_time() - 2.0)
+	var breaks: Vector3 = BotDodge.way_out(sb, arena)
+	_check(at_once == Vector3.ZERO and breaks != Vector3.ZERO and absf(breaks.z) < 0.1, "a bot that noticed breaks across the bomb's way, a second later (%s)" % breaks)
+	_check(BotDodge.volley_of(sb, 70001, sa.ship_id) == BotDodge.volley_of(sb, 70002, sa.ship_id), "bombs thrown together get one answer")
+	# A person's ram counts its runs like a bot's: the warning begins them.
+	var one := BotDodge.run_of(sb, sa)
+	var still := BotDodge.run_of(sb, sa)
+	var rs: Dictionary = sb.get_meta("ram_runs_seen")
+	rs[sa.ship_id][1] = Defs.game_time() - BotDodge.RUN_PAUSE - 0.1
+	_check(one == 1 and still == 1 and BotDodge.run_of(sb, sa) == 2, "each ram run is noticed or not on its own, whoever flies it")
+	arena._projectiles.erase(bomb_id)
+
+	# A bot pilot leads for the bomb that is loaded, and its guns never wait 13 s for it.
+	await _clear()
+	var fire_id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": fire_id, "team": 0, "design": "Firestarter", "design_data": DesignLib.get_design("Firestarter"), "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	await get_tree().physics_frame
+	var fs = arena.ships[fire_id]
+	var bombs := []
+	for i in fs.types.size():
+		if Defs.MODULES[fs.types[i]].has("weapon"):
+			fs.charges[i] = 1.0
+			if Defs.WEAPONS[Defs.MODULES[fs.types[i]].weapon].has("turns"):
+				bombs.append(i)
+	_check(bombs.size() == 3 and BotAim.loaded_bomb(fs, "helm") in ["firebomb", "breachbomb"], "a bot pilot with a bomb loaded aims the bomb")
+	for i in bombs:
+		fs.charges[i] = 0.2
+	_check(BotAim.loaded_bomb(fs, "helm") == "" and BotAim.seat_ready(fs, "helm"), "no bomb loaded: it aims and fires the laser, which waits for no bomb")
+
+	# The Outpost: wherever a frigate stands, level or above, both roof guns
+	# reach it. With one it sat in front of the base unhurt (1 raid in 5).
+	await _clear()
+	var op_id: int = arena._next_ship_id
+	arena._next_ship_id += 2
+	arena._spawner.spawn({"id": op_id, "team": 0, "design": "Outpost", "design_data": Outpost.design(), "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	arena._spawner.spawn({"id": op_id + 1, "team": 1, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, 400, -300), "yaw": 0.0})
+	await get_tree().physics_frame
+	var op = arena.ships[op_id]
+	op.target_id = op_id + 1
+	var blind := []
+	var roofs := []
+	for i in op.types.size():
+		if op.types[i] != "laser_heavy":
+			continue
+		roofs.append(str(op.cells[i]))
+		for az in range(0, 360, 15):
+			for el in [0, 10, 30, 60]:
+				var stand: Vector3 = Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * 110.0
+				if Gunnery.can_bear(op, i, (op.global_basis * (stand - op.cell_pos(i))).normalized()) != "":
+					blind.append(Vector3i(i, az, el))
+	# Exactly beside the base, level, one hides the other: nowhere else.
+	var bad := blind.filter(func(b): return b.z != 0 or absi(b.y % 180 - 90) > 15)
+	var raider = arena.ships[op_id + 1]
+	var picks := {}
+	for k in 60:
+		picks[BaseBot._staff_part(op, raider)] = true
+	_check(picks.size() >= 4 and picks.keys().all(func(i): return BaseBot._open_to(op, raider, i) and Defs.family(raider.types[i]) in Outpost.STAFF_AIM),
+			"base staff aim at parts that face them, never through the whole ship (%d different)" % picks.size())
+	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
 	await _clear()
