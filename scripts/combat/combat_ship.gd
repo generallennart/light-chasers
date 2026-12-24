@@ -1439,6 +1439,8 @@ func simulate(delta: float, arena: Node) -> void:
 			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
 			# standing far off misses more and closing in is rewarded.
 			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
+			if wd.has("straight"):
+				sp = 0.0
 			if sp > 0.0:
 				if seat_of[m] == "helm":   # a disc, no wider than the ring in the pilot's sight
 					var right := qdir.cross(global_basis.y if absf(qdir.dot(global_basis.y)) < 0.9 else global_basis.x).normalized()
@@ -1911,10 +1913,18 @@ func helm_scatter() -> float:
 ## widest of them. The ring in the pilot's sight is this wide at the target.
 func pilot_scatter() -> float:
 	var wide := 0.0
+	var harpoon := false
+	var guns := false
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
 		if seat_of[i] == "helm" and hp[i] > 0.0 and def.has("weapon") and not Defs.WEAPONS[def.weapon].has("kind"):
+			if Defs.WEAPONS[def.weapon].has("straight"):
+				harpoon = true
+				continue
+			guns = true
 			wide = maxf(wide, float(Defs.WEAPONS[def.weapon].get("spread", 0.0)))
+	if harpoon and not guns:
+		return 0.0   # a harpoon flies straight
 	return wide + Defs.GUN_SPREAD + helm_scatter()
 
 

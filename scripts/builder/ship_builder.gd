@@ -119,7 +119,7 @@ func _family_sizes(t: String) -> int:
 func _best_for(t: String) -> String:
 	if BEST_FOR.has(t):
 		return BEST_FOR[t]
-	var h: String = Keybinds.fmt(PART_HELP.get(t, "")).get_slice(".", 0).get_slice(":", 0).to_lower()
+	var h: String = _help(t).get_slice(".", 0).get_slice(":", 0).to_lower()
 	var words := h.split(" ")
 	return " ".join(words.slice(0, 3))
 
@@ -211,7 +211,7 @@ const PART_HELP := {
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
 	"charge": "Holding K opens every inner door, so boarders can still reach it and defuse it. It also goes off when it is shot.",
 	"ram": "Put it at the very front: only what touches first counts.",
-	"jump": "Jump drive for ships up to 45 cells. Pilot presses Space at a jump point.",
+	"jump": "Jumps a ship of up to {parts} parts. The pilot presses Space at a jump point.",
 	"jump_l": "Jump drive for any ship size.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
 	"drones": "Puts out fires, then closes holes, then mends parts, half as fast as a person.",
@@ -2065,7 +2065,7 @@ var _bx_gate = null               # the same for a bay whose drone flies outside
 ## Before the click: would the held part, or a mirror copy of it, never work
 ## there? {} or DesignLib.useless. The skin's own cells give way before it.
 func _useless_after(p: Vector3i, sz: Vector3i, f: String) -> Dictionary:
-	if ghost_brush or not (DesignLib.works_ahead(tool) or Defs.MODULES[tool].get("cloak", false) or Defs.MODULES[tool].get("spiked", false)):
+	if ghost_brush or not (DesignLib.works_ahead(tool) or Defs.MODULES[tool].get("cloak", false) or Defs.MODULES[tool].has("jump") or Defs.MODULES[tool].get("spiked", false)):
 		return {}
 	var k := "%s|%s|%s|%d|%d" % [p, tool, f, rot, _rev]
 	if k == _ul_key:
@@ -2081,6 +2081,15 @@ func _useless_after(p: Vector3i, sz: Vector3i, f: String) -> Dictionary:
 		if was != null:
 			gone[was] = true
 		add.append([tool, s[0].x, s[0].y, s[0].z, "", s[1], rot, false])
+	if Defs.MODULES[tool].has("jump"):
+		var all := add.duplicate()
+		for a in cells:
+			if not gone.has(a) and not cells[a][4]:
+				all.append(_entry(a, cells[a]))
+		var weak := DesignLib.weak_drive(all)
+		if weak != Vector2i.ZERO:
+			_ul_val = {"kind": "jump_weak", "tag": "JUMP DRIVE TOO SMALL", "text": DesignLib.weak_say(weak)}
+		return _ul_val
 	var list := add.duplicate()
 	var open := {}
 	for e in add:
@@ -4308,12 +4317,12 @@ const SCATTER := "Pilot guns scatter on a ship this big: add gunner seats."
 
 
 ## Is that true for this gun, fired from this seat, on the ship as it stands?
-## Homing missiles steer themselves.
+## Homing missiles steer themselves, a harpoon flies straight.
 func _scatters(t: String, s: String) -> bool:
 	if s != "helm" or not DesignLib.is_weapon(t):
 		return false
 	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
-	if w.get("kind", "") != "" or w.has("homing"):
+	if w.get("kind", "") != "" or w.has("homing") or w.has("straight"):
 		return false
 	return is_equal_approx(Defs.helm_scatter(_owner.values().filter(func(a): return not cells[a][4]).size()), Defs.HELM_SPREAD_MAX)
 
@@ -4355,9 +4364,13 @@ func _say_seat() -> void:
 
 
 ## IN YOUR HAND: name, size, cost, numbers, what it does, what beats it.
+static func _help(t: String) -> String:
+	return Keybinds.fmt(str(PART_HELP.get(t, "")).replace("{parts}", str(Defs.MODULES.jump.jump)))
+
+
 ## All a tile's tooltip says of the part.
 static func _tip(t: String) -> String:
-	return "\n".join([weapon_effect(t), use_line(t), beats_line(t)]) if use_line(t) != "" else Keybinds.fmt(PART_HELP.get(t, ""))
+	return "\n".join([weapon_effect(t), use_line(t), beats_line(t)]) if use_line(t) != "" else _help(t)
 
 
 func _card_say(t: String) -> void:
@@ -4370,7 +4383,7 @@ func _card_say(t: String) -> void:
 		facts.append("power\u00a0%.0f\u00a0per\u00a0min" % DesignLib.power_draw(t))
 	# Short screens: the help text's first sentence only (the tile says what
 	# it is best for, the tooltip has the rest), so a whole tab of tiles fits.
-	var help := Keybinds.fmt(PART_HELP.get(t, ""))
+	var help := _help(t)
 	if get_viewport().get_visible_rect().size.y < 850.0 and _weapon_facts(t) != "":
 		help = ""
 	elif get_viewport().get_visible_rect().size.y < 850.0:
@@ -7194,7 +7207,7 @@ func _selftest_hidden_wave(fails: Array) -> void:
 			fails.append("hidden wave, %s: before the click it says '%s'" % [where, said.get("tag", "")])
 		if tags.call(kind).is_empty() == want:
 			fails.append("hidden wave, %s: %d faults, wanted %s" % [where, tags.call(kind).size(), want])
-		elif want and tags.call(kind)[0].text != said.get("text", ""):
+		elif want and kind != "jump_weak" and tags.call(kind)[0].text != said.get("text", ""):   # the drive counts parts: the skin adds some
 			fails.append("hidden wave, %s: '%s' before the click, '%s' after" % [where, said.get("text", ""), tags.call(kind)[0].text])
 	for k in [["saw", "saw_reach"], ["grinder", "mouth_blocked"]]:
 		hull.call()
@@ -7243,6 +7256,12 @@ func _selftest_hidden_wave(fails: Array) -> void:
 		fails.append("hidden wave: no room for a cloak in the Beacon, the test proves nothing")
 	else:
 		both.call("cloak", spot, "cloak_big", true, "a cloak on a Behemoth")
+	# A small jump drive on a big ship (QA's Shade, one part too many).
+	for a: Vector3i in cells.keys():
+		if cells.has(a) and cells[a][0] == "jump_l":
+			_do_op({"op": "remove", "at": a})
+	both.call("jump", Vector3i(0, 0, 4), "jump_weak", true, "a small jump drive on a Behemoth")
+	both.call("jump_l", Vector3i(0, 0, 4), "jump_weak", false, "a big jump drive on a Behemoth")
 	# The mine rack: any side out to space will do, boxed in is a fault.
 	hull.call()
 	put.call("mines", Vector3i(4, 0, 4))
@@ -7449,7 +7468,7 @@ func _selftest_scatter(fails: Array) -> void:
 		ship.free()
 		if big != (n != "Ranger"):
 			fails.append("scatter: %s counts as big: %s" % [n, big])
-		for c in [["laser", "helm", big], ["laser", "gun1", false], ["rocket", "helm", false], ["cannon", "helm", big]]:
+		for c in [["laser", "helm", big], ["laser", "gun1", false], ["rocket", "helm", false], ["cannon", "helm", big], ["hook", "helm", false]]:
 			_set_tool(c[0])
 			_set_seat(c[1])
 			if _tool_card.text.contains(SCATTER) != c[2] or _tool_card.text.count(SCATTER) > 1:

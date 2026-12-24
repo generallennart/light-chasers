@@ -274,7 +274,7 @@ const MODULES := {
 	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
-	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 45, "cp": 0},
+	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 64, "cp": 0},   # parts it moves: every corvette of ours (the biggest has 61), no frigate but the Redoubt
 	"jump_l":  {"hp": 200.0, "color": Color("9575cd"), "jump": 100000, "cp": 0, "size": Vector3i(2, 2, 2)},
 	# Base parts (scripts/economy/). A ship with a dock and no thrusters is a
 	# base: ships nearby unload, refine, rearm and repair; a yard prints ships.
@@ -415,7 +415,8 @@ const WEAPONS := {
 	# E pulls, click again lets go.
 	"hook": {"type": Dmg.BALLISTIC, "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 220.0,
 		"charge": 6.0, "range": 260.0, "fuel": 0.5, "dmg_vs_shield": 0.2, "splash": 0.0,
-		"effect": "hook", "arc": 60.0, "look": "shell", "color": Color("ffcc80")},
+		"effect": "hook", "arc": 60.0, "straight": true,   # one aimed shot: it never scatters (vision 24 Dec)
+		"look": "shell", "color": Color("ffcc80")},
 	"tractor": {"type": Dmg.LASER, "kind": "tractor", "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
