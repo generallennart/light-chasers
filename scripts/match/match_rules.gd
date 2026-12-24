@@ -1642,6 +1642,13 @@ func _bot_decide(s: Node) -> Dictionary:
 		if d < prey_d:
 			prey_d = d
 			prey = e
+	if prey == null and _armed(s) and not raid_mode:
+		# The starless void: a streak is seen from anywhere. Go and look.
+		for id in galaxy.void_marks:
+			var m: Array = galaxy.void_marks[id]
+			var e = arena.ships.get(id)
+			if e and e.alive and int(m[4]) == here_sys and int(m[3]) != t and int(m[3]) < 4 and s.global_position.distance_to(m[0]) < VOID_HUNT and not _outmatched(s, e):
+				return {"goal": "hunt", "dest": m[0], "sys": here_sys}
 	if prey and _armed(s) and not _outmatched(s, prey):
 		return {"goal": "hunt", "dest": prey.global_position, "sys": galaxy.ship_system(prey)}
 	# A deep survey: hunters go to the areas it showed, found stragglers move on.
@@ -2063,7 +2070,31 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			break
 	# Long legs: cruise like a player holding Space (it drops near enemies),
 	# letting go early enough to coast in rather than skid past (G: no scuffs).
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9}
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9 and not _goes_dark(s)}
+
+
+## Bots hide in the starless void as a player would: with an enemy near that
+## they would not take on, they stop cruising and are unseen. Not for ever.
+const VOID_HUNT := 40000.0    # m a streak lures a hunter
+const VOID_HIDE := 25000.0    # m to an enemy's streak that makes a weak ship go dark
+const VOID_DARK := 40.0       # s it stays dark at a time ...
+const VOID_GO := 60.0         # ... and then flies on at least this long
+func _goes_dark(s: Node) -> bool:
+	if not VoidSight.here(galaxy.system(galaxy.ship_system(s))) or carried_core(s.ship_id) >= 0:
+		return false
+	var since: float = clock - float(s.get_meta("dark_at", -1000.0))
+	if since < VOID_DARK:
+		return true
+	if since < VOID_DARK + VOID_GO:
+		return false
+	for id in galaxy.void_marks:
+		var m: Array = galaxy.void_marks[id]
+		var e = arena.ships.get(id)
+		if e and e.alive and int(m[4]) == galaxy.ship_system(s) and int(m[3]) != s.team and _armed(e) and s.global_position.distance_to(m[0]) < VOID_HIDE \
+				and (not _armed(s) or _outmatched(s, e)):
+			s.set_meta("dark_at", clock)
+			return true
+	return false
 
 
 # --- Benchmark: --vault-bench=DESIGN:N[,DESIGN:N] -------------------------------
@@ -4638,7 +4669,7 @@ func run_galaxy_test() -> void:
 		gh.free()
 		return fail.call("map names were not measured (%d)" % map_names)
 	print("map names ok (%d)" % map_names)
-	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
+	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("soot", "carbon_star") != "SOOT" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")
 	gh.free()
@@ -6046,7 +6077,7 @@ func _shot_clear_way(what: String) -> void:
 			for i in 48:
 				var p: Vector3 = Vector3(cos(TAU * i / 48.0), 0, sin(TAU * i / 48.0)) * R * float(ring)
 				var inside: bool = ClearWay.blocked(galaxy, k, sy, sid, p, clock)
-				if inside == (k in ["dust", "soot"]):
+				if inside == (k == "dust"):
 					continue   # stopped in front of dust; crawling inside the others
 				var aims: Array = []
 				if out:
@@ -6061,7 +6092,7 @@ func _shot_clear_way(what: String) -> void:
 					if d.length() < R * 0.25:
 						continue
 					d = d.normalized()
-					if k in ["dust", "soot"] and (not ClearWay.blocked(galaxy, k, sy, sid, p + d * 1800.0, clock) or not ClearWay.blocked(galaxy, k, sy, sid, p + d * 4000.0, clock)):
+					if k == "dust" and (not ClearWay.blocked(galaxy, k, sy, sid, p + d * 1800.0, clock) or not ClearWay.blocked(galaxy, k, sy, sid, p + d * 4000.0, clock)):
 						continue
 					if out:
 						var gate := false
@@ -6086,7 +6117,7 @@ func _shot_clear_way(what: String) -> void:
 		s.velocity = Vector3.ZERO
 		s.set_meta("shot_hold", s.global_position)
 		ClearWay.shot = k
-		if k in ["dust", "soot"]:
+		if k == "dust":
 			preload("res://scripts/combat/pilot_hud.gd").shot_dust_stop = true
 		if _hud:
 			_hud.shot_sys = sid

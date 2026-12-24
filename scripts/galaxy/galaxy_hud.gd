@@ -889,6 +889,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
 	_draw_post_rings(sys_id, team, to_map, scale, frame)
 	_draw_ships_on(sys_id, team, to_map, scale)
+	if arena.ships.values().any(func(s): return s.alive and s.team == team and galaxy.ship_system(s) == sys_id):
+		_draw_void_marks(sys_id, team, to_map)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
 		var p: Vector2 = to_map.call(sys.jumps[to])
@@ -1141,6 +1143,27 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if s == me:
 			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
+
+
+## The starless void's marks (VoidSight): a hollow arrow where a loud ship was
+## seen last, fading until it is renewed. Hollow = seen from afar, not sensed.
+func _draw_void_marks(sys_id: int, team: int, to_map: Callable) -> void:
+	for id in galaxy.void_marks:
+		var m: Array = galaxy.void_marks[id]
+		if int(m[4]) != sys_id or int(m[3]) == team or id in galaxy.contacts.get(team, []):
+			continue
+		var age := Defs.game_time() - float(m[2])
+		var col := Color(1, 1, 1, clampf(1.0 - age / (VoidSight.MARK + 1.0), 0.0, 1.0) * 0.7 + 0.3)
+		var p: Vector2 = to_map.call(galaxy.local_of(m[0]))
+		var dir := Vector2(m[1].x, m[1].z)
+		if dir.length() < 0.01:
+			draw_arc(p, 6.0, 0, TAU, 16, col, 2.0, true)   # a shot: a place, no way
+		else:
+			dir = dir.normalized()
+			var n := dir.orthogonal()
+			draw_polyline(PackedVector2Array([p + dir * 9.0, p - dir * 5.0 + n * 6.0, p - dir * 5.0 - n * 6.0, p + dir * 9.0]), col, 2.0, true)
+			draw_line(p - dir * 7.0, p - dir * 24.0, Color(col, col.a * 0.6), 2.0, true)
+		_ship_icons.append(Rect2(p - Vector2(10, 10), Vector2(20, 20)))
 
 
 ## Third survey: the nearest three found ships here, as marks in space.
@@ -1596,7 +1619,7 @@ static func binary_word(holes: bool) -> String:
 	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
 
 
-const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 

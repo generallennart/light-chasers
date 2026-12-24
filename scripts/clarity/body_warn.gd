@@ -224,7 +224,6 @@ var _strange_line := "" # in the zone a strange warhead left (StrangeZone)
 var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
 var _string_line := "" # beside a cosmic string: whether it carries you
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
-var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
 ## host's own check): chevrons beside your ship show which way it shoves you.
 var wind_push := false
@@ -237,6 +236,7 @@ var _region_dust_ring := false
 var _edge_name := ""
 var _edge_what := "star"   # what stands in the middle (Galaxy.middle_word)
 var _edge_home := Vector3.ZERO
+var _void_line := ""   # starless void: seen by all, or unseen (VoidSight)
 var _edge_plane := 0   # past the plane's height: +1 above, -1 below (0 = the rim)
 var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
 
@@ -305,12 +305,12 @@ func _fog() -> void:
 		_string_line = tow_line(g, ms)
 		if _string_line == "":
 			_string_line = string_line(g, ms, bs)
-		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
 			_whole_line = ""   # the zone's own line says it
 		if _whole_line.begins_with("STAR GLARE"):
 			_near_line = rad_near_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), g.phenomena.clock())
+	_void_line = VoidSight.line(g, arena.get("match_rules"), ms) if ms and ms.alive and not ms.get("stowed") else ""
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -370,13 +370,12 @@ func _fog() -> void:
 		if Clarity.fog_kind == "" and g.phenomena.has_method("wind_at") and g.phenomena.wind_at(at, sys):
 			Clarity.fog_kind = "STELLAR WIND"
 		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
-			Clarity.fog_kind = "SOOT CLOUD"
+			Clarity.fog_kind = "SOOT"
 	if Clarity.fog_kind != "":
 		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
 	# No ship of your own (dead, spectating): the region where the view is.
 	if _region == "" and not (ms and ms.alive):
 		_region = _region_at(g, at, sys)
-		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
 
 
 ## By the Dyson plate that still works, or in a comet's tail.
@@ -941,7 +940,7 @@ func _draw_fog() -> void:
 	# the STELLAR WIND line when both are here.
 	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
 	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
-		lines.append("%s · you see only %s" % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
+		lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":
@@ -952,11 +951,11 @@ func _draw_fog() -> void:
 			rl = PhenomenaArt.WIND_LINE   # one line, same as its world label
 			if wind_fog:
 				rl = wind_plate_line(Clarity.fog_limit)
-		elif _region == "dust" and _region_soot:
-			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		elif _region == "dust" and _region_arm:
 			rl = PhenomenaArt.RING_LINE if _region_dust_ring else PhenomenaArt.ARM_LINE
 		lines.append(rl)
+	if _void_line != "":
+		lines.push_front(_void_line)   # the void's state: first, always there
 	if ShadeWay.line() != "":
 		lines.push_front(ShadeWay.line())
 	if SweepWarn.line() != "":

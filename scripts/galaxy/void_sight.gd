@@ -1,0 +1,101 @@
+class_name VoidSight
+extends MeshInstance3D
+## The starless void (vision 24 Dec): in the dark an engine at speed is the
+## only light. Whoever flies faster than SLOW, or fired in the last SHOT s, is
+## seen by everyone in the system: a streak in the world all the time, a mark on
+## the map every MARK s. Whoever is slow shows to nobody beyond UNSEEN m. (A
+## Core on board is seen by all at any speed: G's rule, the Core's own mark.)
+## The rule is here once, for host, clients, bots and labels; the node draws
+## the streaks.
+
+const SLOW := 150.0      # m/s: every ship flies slower than this without cruise or boost
+const UNSEEN := 300.0    # m
+const SHOT := 5.0        # s a shot gives you away
+const MARK := 5.0        # s between marks on the map
+const TAIL := 6.0        # s of flight a streak is long
+const FAR_K := 0.02      # ... and at least this share of its distance, so it reads right across the void
+const TYPE := "rogue"
+
+var galaxy: Node
+var _im := ImmediateMesh.new()
+var _mat := ShaderMaterial.new()
+
+
+static func here(s: Dictionary) -> bool:
+	return str(s.get("type", "")) == TYPE
+
+
+## What gives this ship away: "" (nothing), "cruising", "fast" or "fired".
+static func loud(g, ship: Node) -> String:
+	if ship.velocity.length() > SLOW:
+		return "cruising" if int(ship.get("cruise_state")) == 2 else "fast"
+	return "fired" if shot_left(g, ship) > 0.0 else ""
+
+
+## s until its last shot is forgotten. The host knows; clients are told.
+static func shot_left(g, ship: Node) -> float:
+	if g.multiplayer.is_server():
+		return maxf(0.0, SHOT - (Defs.game_time() - float(ship.get_meta("last_fire", -100.0))))
+	return maxf(0.0, float(g.void_shots.get(ship.ship_id, 0.0)) - Defs.game_time())
+
+
+## How far off this ship can be seen at most because of the dark.
+static func limit(g, ship: Node) -> float:
+	if not here(g.system(g.ship_system(ship))) or ship.design.get("base", false):
+		return INF
+	return UNSEEN if loud(g, ship) == "" else INF
+
+
+## The pilot's line for the plate at the top, "" outside the void (words and
+## place agreed with the HUD 24 Dec).
+static func line(g, rules, ship: Node) -> String:
+	if not here(g.system(g.ship_system(ship))):
+		return ""
+	if rules != null and rules.has_method("carried_core") and rules.carried_core(ship.ship_id) >= 0:
+		return "SEEN BY ALL · you carry a Core"
+	match loud(g, ship):
+		"cruising":
+			return "SEEN BY ALL · cruising"
+		"fast":
+			return "SEEN BY ALL · too fast"
+		"fired":
+			return "SEEN BY ALL · you fired, %d s" % ceili(shot_left(g, ship))
+	return "UNSEEN · slow and dark"
+
+
+func _ready() -> void:
+	name = "VoidStreaks"
+	mesh = _im
+	top_level = true
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	extra_cull_margin = 16384.0
+	_mat.shader = BoostTrail.SH
+	_mat.set_shader_parameter("core", Color(1.0, 0.97, 0.9))
+	_mat.set_shader_parameter("edge", Color(0.75, 0.85, 1.0))   # light only: whose it is, nobody can tell from here
+	_mat.set_shader_parameter("width_m", 8.0)
+	_mat.set_shader_parameter("min_px", 4.0)
+
+
+func _process(_delta: float) -> void:
+	_im.clear_surfaces()
+	global_transform = Transform3D.IDENTITY
+	if galaxy == null or not is_instance_valid(galaxy) or not here(galaxy.system(galaxy.view_system)):
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	for s in galaxy.arena.ships.values():
+		if not s.alive or galaxy.ship_system(s) != galaxy.view_system or s.velocity.length() <= SLOW:
+			continue
+		var d: float = cam.global_position.distance_to(s.global_position)
+		if d < s.radius * 4.0:
+			continue   # your own hull
+		var back: Vector3 = -s.velocity.normalized() * maxf(s.velocity.length() * TAIL, d * FAR_K)
+		_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _mat)
+		for i in 9:
+			for sd in [-1.0, 1.0]:
+				_im.surface_set_normal(back.normalized())
+				_im.surface_set_uv(Vector2(i / 8.0, sd))
+				_im.surface_set_color(Color(1, 1, 1, pow(1.0 - i / 8.0, 1.5)))
+				_im.surface_add_vertex(s.global_position + back * (i / 8.0))
+		_im.surface_end()

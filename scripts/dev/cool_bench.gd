@@ -32,6 +32,15 @@ func _ready() -> void:
 				await _views(g, s, func(): return [[gate * 0.97, gate * 0.5], [Vector3(hole.x, 0, hole.y) - inward * float(f.arm.ring) * 0.25, Vector3.ZERO]])
 				get_tree().quit(0)
 				return
+			if "--cool-kind=soot" in args and f.kind == "soot":
+				# From outside, at its edge, deep in it, and the map.
+				var sc: Vector3 = f.pos
+				var so := (sc.cross(Vector3.UP)).normalized()
+				await _views(g, s, func(): return [[sc + so * float(f.radius) * 1.7 + Vector3.UP * 3000.0, sc], [sc + so * float(f.radius) * 0.95, sc], [sc, sc + so * 5000.0]])
+				return
+			if "--cool-kind=void" in args and VoidSight.here(s):
+				await _void(g, s)
+				return
 			if "--cool-kind=dark_knot" in args and f.kind == "dark_knot":
 				await _lens(g, s, f)
 				return
@@ -140,6 +149,28 @@ func _plate(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	var ok: bool = a.alive and Supply.charged(a) > 0.95
 	print("COOL DONE plate %s" % ("ok" if ok else "FAILED"))
 	get_tree().quit(0 if ok else 1)
+
+
+## The starless void in pictures: two enemies cruise far off (24 and 60 km), one
+## sits dark 900 m ahead; my own ship at rest, then the system map.
+func _void(g: Node, sy: Dictionary) -> void:
+	var R := Gen.radius_of(sy)
+	var at := Vector3(R * 0.72, 0, 0)
+	var foes: Array = []
+	for one in [Vector3(R * 0.72 - 24000.0, 1500, -9000), Vector3(R * 0.72 - 60000.0, -2000, 14000), at + Vector3(-900, 60, 150)]:
+		var id: int = rules.arena.spawn_ship_at(1, "Dart", {}, sy.offset + (one as Vector3), 0.0, int(sy.id))
+		await get_tree().physics_frame
+		g.place(rules.arena.ships[id], sy.id, sy.offset + (one as Vector3))
+		foes.append([rules.arena.ships[id], one])
+	get_tree().physics_frame.connect(func():
+		for k in 2:   # they cross in front of you again and again
+			var f: Node = foes[k][0]
+			f.cruise_state = 2
+			f.velocity = Vector3(60, 0, 900 if k == 0 else -1800)
+			if absf((f.global_position - sy.offset - (foes[k][1] as Vector3)).z) > 15000.0:
+				f.global_position = sy.offset + (foes[k][1] as Vector3) - Vector3(0, 0, 9000 if k == 0 else -9000)
+		foes[2][0].velocity = Vector3.ZERO)
+	await _views(g, sy, func(): return [[at, at + Vector3(-5000, 0, 0)]])
 
 
 ## The dark matter lens: a scout holds still in its middle, an enemy flies on the

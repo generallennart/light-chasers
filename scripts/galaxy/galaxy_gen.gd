@@ -406,6 +406,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if pins[i].has("places") and not ps.has("tangle"):
 			_place_things(ps, pins[i].places)
 			ps["places"] = pins[i].places
+	for i in g.systems.size():
+		if g.systems[i].type == "common" and g.systems[i].homes.is_empty() and not (i < pins.size() and pins[i].has("regions")):
+			_fill_empty_way(g.systems[i], settings)
 	for s in g.systems:
 		_stand_belts(s)
 		if s.features.any(func(f): return f.get("torn", false)):
@@ -442,8 +445,32 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
+		if s.type == "carbon_star":
+			_dust_to_soot(s)
 		s["info"] = _info(g, s)
 	return g
+
+
+## A carbon star's clouds are laid by the rules of dust and are soot: slow and
+## hiding, harmless (vision 24 Dec). How much they slow follows from how much of
+## them lies between the gates, so the straight way costs about the same in
+## every carbon star system.
+const SOOT_REF := 115000.0   # m of soot on the straight way that is crossed at plain cruise; more of it is crossed faster (flown: straight 2 to 3 times the clear way)
+static func _dust_to_soot(s: Dictionary) -> void:
+	for f in s.features:
+		if f.kind == "dust":
+			f.kind = "soot"
+	var gates: Array = s.jumps.values()
+	var most := 0.0
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var way := a.distance_to(gates[j])
+			var n := 0
+			for k in 300:
+				n += int(Phenomena.soot_in(s, a.lerp(gates[j], (k + 0.5) / 300.0), 0.0))
+			most = maxf(most, way * n / 300.0)
+	s["soot_pace"] = maxf(0.7, most / SOOT_REF)
 
 
 ## A system's own dice for one purpose.
@@ -5293,7 +5320,40 @@ static func _has_region(s: Dictionary) -> bool:
 	return false
 
 
-static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false) -> void:
+## A yellow star stays the calm system people learn on, but never an empty one
+## (vision 24 Dec): when a straight way from gate to gate meets neither a cloud
+## nor a belt that stands, it gets a wide belt, or failing that a cloud.
+static func _fill_empty_way(s: Dictionary, settings: Dictionary) -> void:
+	if not _empty_way(s):
+		return
+	_make_belt(s, settings, TYPES[s.type].mats, true, true)
+	if _empty_way(s):
+		var ways: Array = s.jumps.values()
+		var mid: Vector3 = ((ways[0] as Vector3) + (ways[1] as Vector3)) * 0.5
+		var c := {"kind": "nebula_emission", "radius": radius_of(s) * 0.16, "pos": mid.lerp(ways[0], 0.4)}
+		c.pos.y = 0.0
+		s.features.append(c)
+
+
+static func _empty_way(s: Dictionary) -> bool:
+	var gates: Array = s.jumps.values()
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var hit := 0
+			for k in 200:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], (k + 0.5) / 200.0)
+				var rho := Vector2(p.x, p.z).length()
+				for f in s.features:
+					if f.kind == "belt":
+						hit += 5 * int(float(f.width) >= BELT_FIELD_W * radius_of(s) and rho > float(f.inner) and rho < float(f.radius))
+					elif CloudShape.is_cloud(f) and f.has("pos") and CloudShape.inside(f, p - (f.pos as Vector3)):
+						hit += 1
+			if hit < 14:   # under 7 % of the way in cloud and no belt
+				return true
+	return false
+
+
+static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
 	if not s.type in BELT_TYPES or s.has("tangle"):
 		return
 	var rng := RandomNumberGenerator.new()
@@ -5301,7 +5361,7 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 	# An orange dwarf's name promises crowded fields: outside the homes it
 	# always has its belt, wide enough to stand (vision 24 Dec), and its worlds
 	# make room for it.
-	var must: bool = s.type == "rich" and s.homes.is_empty()
+	var must: bool = wide or (s.type == "rich" and s.homes.is_empty())
 	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)

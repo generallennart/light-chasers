@@ -564,7 +564,7 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 		if local.distance_to(pk.pos) < 260.0 + int(pk.count) * 12.0:
 			return "asteroid pocket"
 	for f in s.features:
-		if f.kind in ["dust", "dyson_plates", "antimatter", "derelict", "strangelet", "ion_storm"]:
+		if f.kind in ["dust", "soot", "dyson_plates", "antimatter", "derelict", "strangelet", "ion_storm"]:
 			var fp := Gen.feature_pos(f, clock())
 			var rr: float = f.radius
 			if f.kind == "dyson_plates":
@@ -831,7 +831,7 @@ func thrust_mult(ship: Node) -> float:
 	if "dilation" in t.effects and local.length() < dilation_reach(s):
 		m *= DILATION
 	for f in s.features:
-		if f.kind == "dust" and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
+		if f.kind in ["dust", "soot"] and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
 			m *= DUST_THRUST
 			break
 	return m
@@ -888,14 +888,17 @@ func wind_at(pos: Vector3, in_sys := -1) -> bool:
 	return in_shell_wind(s, pos - s.offset)
 
 
-## Inside a carbon star's soot (its dust clouds)?
+## Inside a carbon star's soot? Soot is as fine as smoke (vision 24 Dec): it
+## grinds nothing and stops no cruise, it slows and hides: the slow way across
+## is the unseen one.
 func soot_at(pos: Vector3, in_sys := -1) -> bool:
 	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
-	if str(s.get("type", "")) != "carbon_star":
-		return false
-	var local: Vector3 = pos - s.offset
-	for f in s.features:
-		if f.kind == "dust" and CloudShape.is_cloud(f) and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
+	return soot_in(s, pos - s.offset, clock())
+
+
+static func soot_in(s: Dictionary, local: Vector3, t: float) -> bool:
+	for f in s.get("features", []):
+		if f.kind == "soot" and CloudShape.inside(f, local - Gen.feature_pos(f, t)):
 			return true
 	return false
 

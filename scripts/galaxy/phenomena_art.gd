@@ -2,11 +2,12 @@ class_name PhenomenaArt
 
 ## One name per region kind: world label, where-you-are plate and map word
 ## all read it (vision: one name for one thing; docs/hud-voice.md table).
-const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "ion_storm": "ION STORM"}
+const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "ion_storm": "ION STORM"}
 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const SOOT_LINE := "SOOT · slow, but nobody sees you"
 const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
 const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
@@ -46,7 +47,7 @@ static func belt_name(f: Dictionary) -> String:
 	return belt_line(f).get_slice(" · ", 0)
 static func region_name(kind: String, sys_type: String, shell := false) -> String:
 	if kind == "dust" and sys_type == "carbon_star":
-		return "SOOT CLOUD"
+		return "SOOT"   # (a drawn galaxy still says dust until it is made)
 	if kind == "dust" and sys_type == "colliding_wind":
 		return "DUST ARM"
 	if kind == "dust" and sys_type == "binary":
@@ -1325,6 +1326,13 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# Inside: a tan cast + darker grit sheets (regions are felt, vision r2).
 			n.add_child(NebulaFog.make_cap(f, Color(0.36, 0.28, 0.19), 0.62))
 			n.add_child(label(REGION_NAME["dust"] + " · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
+		"soot":
+			# A carbon star's soot (vision 24 Dec: never drawn as dust): big soft
+			# rolls of near-black smoke, lit a deep ember red on the star side.
+			n.add_child(cloud(f, Color(0.42, 0.13, 0.08), 0.55, {"seed": seed, "noise_scale": 2.6, "speed": 0.004, "lit": 0.5}))
+			var sf := NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.1, 0.04, 0.035))
+			n.add_child(sf)
+			n.add_child(label(SOOT_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.7, 0.62)))
 		"ion_storm":
 			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
 			n.add_child(label(REGION_NAME["ion_storm"] + " · switches parts off", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))

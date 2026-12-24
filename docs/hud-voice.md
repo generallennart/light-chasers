@@ -116,7 +116,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 |---|---|---|---|
 | emission | `GLOWING NEBULA · hides ships past {N} m` (plate: `GLOWING NEBULA · you see only {N} m`) | GLOWING NEBULA | Phenomena.EMISSION_SIGHT |
 | dark | `DARK NEBULA · hides ships past {N} m` (plate: `DARK NEBULA · you see only {N} m`) | DARK NEBULA | Phenomena.DARK_SIGHT |
-| soot (carbon star's dust) | `SOOT CLOUD · slows you, hides ships past {N} m` (plate: `SOOT CLOUD · you see only {N} m` + `SOOT CLOUD · slows you, grit hurts above 40 m/s`) | SOOT CLOUD | Phenomena.SOOT_SIGHT |
+| soot (carbon star) | `SOOT · slow, but nobody sees you` (plate: `SOOT · slow, nobody sees past {N} m`) | SOOT | Phenomena.SOOT_SIGHT |
 | dust | `DUST CLOUD · slows you, grit hurts` (plate: `... grit hurts above {N} m/s`) | DUST CLOUD | Phenomena.GRIT_SPEED |
 | wind shell (Wolf-Rayet dust shell) | `STELLAR WIND · pushes you outward, slows you`; plate inside: `STELLAR WIND · pushes you outward, you see only 600 m` (one line for push + sight wall); on your ship while it pushes: three chevrons pointing the push way + `WIND` plate (end-on: `WIND · pushing you out` under the hull) | STELLAR WIND | Phenomena.in_shell_wind, WIND_SIGHT (no push number shown: m/s² reads as jargon) |
 | protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | not built |
@@ -139,7 +139,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | jets (microquasar) | `JET · destroys any ship it touches`; plate: `JET · here in 12 s · destroys any ship it touches` while it comes for you, `JET · burns shields off, get away from the beam` in its hot sheath or end lobe | JET (the wedge it sweeps, dashed edge; the beam now; arrowheads its way round) | SweepWarn.JET_LINE |
 - The yellow-star lane names its own kind (one of the above), never a generic "cloud".
 - Moving regions: the map draws a pale outline of their full reach (or an arrow along the sweep) with the same word; the word never moves with the sweep.
-- Differences that must read (vision): DUST CLOUD (grit at speed), SOOT CLOUD (blind), STELLAR WIND (push), DUST DISC (rocks). Same verb means the same rule everywhere: "slows you" = thrust cut, "drains shields" = steady shield loss, "switches parts off" = parts stop until repaired or the field passes.
+- Differences that must read (vision): DUST CLOUD (grit at speed), SOOT (slow, hides, harmless), STELLAR WIND (push), DUST DISC (rocks). Same verb means the same rule everywhere: "slows you" = thrust cut, "drains shields" = steady shield loss, "switches parts off" = parts stop until repaired or the field passes.
 
 ## Ship bar (ship_bar, bottom left, only the ship you are aboard)
 - Headers: `CREW ABOARD`, then the ship's name (`ENEMY SHIP  NAME` in the enemy colour when boarding). Air once, on the systems line: `AIR 43 %`.
