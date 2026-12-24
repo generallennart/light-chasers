@@ -6534,6 +6534,10 @@ func take_galaxy_shots(prefix: String) -> void:
 			# label's leader or dot touches another label.
 			var bad: Array = galaxy.leader_faults()
 			print("LEADER GUARD %s (%d labels)" % ["PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad), galaxy._flat_labels.size()])
+			var wg: Node = load("res://scripts/dev/label_window_guard.gd").new()
+			wg.arena = arena
+			add_child(wg)
+			await wg.done
 			# A disc's rock ring is named ROCK RING on its world label (one
 			# source, PhenomenaArt.belt_line; it read SHATTERED BELT before).
 			var rings := 0

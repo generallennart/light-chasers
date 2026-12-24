@@ -4342,12 +4342,8 @@ func _publish_hud_blocks() -> void:
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.
-	var cards: Array[Rect2] = []
-	if _split_on():
-		for k in range(1, _split._rects.size()):
-			if _split._rects[k].size.x > 0.0 and _split._holders[k].visible:
-				cards.append(_split._rects[k])
-	Clarity.card_windows = cards
+	# (_split writes them again once it has laid them out for this frame).
+	Clarity.card_windows = _split.windows() if _split != null else ([] as Array[Rect2])
 
 
 ## Mouse motion on the free-flight stick. The mouse moves a virtual point
