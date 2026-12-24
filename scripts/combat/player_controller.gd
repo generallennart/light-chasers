@@ -1223,8 +1223,8 @@ func _process(delta: float) -> void:
 		hi = nvs.x - 16.0
 		var low_edge := 0.0
 		for b: Rect2 in nblocks:
-			if b == _notice_block:
-				continue   # its own plate: it pushed itself from side to side
+			if b == _notice_block or b in Clarity.side_notices:
+				continue   # its own plate: it pushed itself from side to side; the small ones queue under it
 			if b.intersects(band) and b.size.x < nvs.x * 0.6:
 				low_edge = maxf(low_edge, b.end.y)
 				if b.get_center().x < nvs.x * 0.5:

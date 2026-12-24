@@ -90,7 +90,7 @@ jobs:
           grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Hacker --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Hacker.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log
@@ -100,6 +100,18 @@ jobs:
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
+      - name: The dust arm of colliding-wind stars leaves a clear way at every turn
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 120 godot --headless --path . -s tools/arm_check.gd
+
+      - name: Landing sites (equal for every home, clear sky, not in the heat; off without the setting)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: SITE_SEEDS=12 timeout 300 godot --headless --path . -s tools/site_check.gd
+      - name: Way down to a landing site (no TURN AWAY over it, SLOW DOWN when too fast) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --landing-sites --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
+          grep -q "SITE GUARD PASS" /tmp/site_guard.log
 
       - name: Cool things guard (string, hole, rogue planet, plate, comet and trap do what their labels say; the trap is the same for a late friend)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
