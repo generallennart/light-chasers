@@ -200,44 +200,58 @@ static func _arm_seeder(arena: Node, peer: int, s: Node, i: int) -> void:
 	if FabGear.seedless(s, i):
 		arena._tile_notice_to(peer, "SEEDER EMPTY", "Needs a Strange seed: a fabricator makes one from 6 Strange matter")
 		return
-	var arm: Dictionary = s.get_meta("seed_arm", {})
-	if arm.get("i", -1) == i:
-		s.remove_meta("seed_arm")
+	if s.seed_part == i:
+		_seed_off(s)
 		arena._warn_team(s.team, "STRANGE SEED", "Seed disarmed")
 		return
 	var secs: float = float(Defs.MODULES[s.types[i]].seeder.arm)
-	s.set_meta("seed_arm", {"i": i, "at": arena._time + secs})
+	s.seed_part = i
+	s.seed_t = secs
 	arena._warn_team(s.team, "STRANGE SEED", "ARMED: in %d s this whole system starts turning to strange matter. Use again to disarm" % int(secs))
 	arena.log_event("seed_armed", {"ship": s.display_name()})
 
 
-static func _step_seeders(arena: Node) -> void:
+## Every peer: seconds until the armed strange seed in part i goes off, -1 = it is
+## not armed (never was, called off, broken or spent).
+static func seed_left(s: Node, i: int) -> float:
+	if i < 0 or s.seed_part != i or not s.alive or i >= s.hp.size() or s.hp[i] <= 0.0:
+		return -1.0
+	return s.seed_t
+
+
+static func _seed_off(s: Node) -> void:
+	s.seed_part = -1
+	s.seed_t = 0.0
+
+
+static func _step_seeders(arena: Node, delta: float) -> void:
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.has_meta("seed_arm"):
+		var i: int = s.seed_part
+		if i < 0:
 			continue
-		var arm: Dictionary = s.get_meta("seed_arm")
-		if not s.alive or s.hp[arm.i] <= 0.0:
-			s.remove_meta("seed_arm")
+		if seed_left(s, i) < 0.0:   # broken, or the ship is lost
+			_seed_off(s)
 			continue
-		if arena._time < float(arm.at):
+		s.seed_t = maxf(0.0, s.seed_t - delta)
+		if s.seed_t > 0.0:
 			continue
-		s.remove_meta("seed_arm")
+		_seed_off(s)
 		var g = arena.galaxy
-		var sys: int = g.ship_system(s)
+		var sys: int = g.ship_system(s) if g else -1
 		if sys < 0:
 			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
 			continue
 		g.phenomena.seed_system(sys, s.team)
 		if Fabricator.on():
-			FabGear.set_seedless(s, arm.i, true)   # a new seed can be carried in
+			FabGear.set_seedless(s, i, true)   # a new seed can be carried in
 		else:
-			s._destroy_part.rpc(arm.i)   # the seed is spent
+			s._destroy_part.rpc(i)   # the seed is spent
 		arena._warn_team(s.team, "STRANGE SEED", "Seed released: this system is turning into strange matter. Leave within minutes")
 
 
-static func step(arena: Node, _delta: float) -> void:
-	_step_seeders(arena)
+static func step(arena: Node, delta: float) -> void:
+	_step_seeders(arena, delta)
 	if arena.docks.is_empty():
 		return
 	var keep := []
