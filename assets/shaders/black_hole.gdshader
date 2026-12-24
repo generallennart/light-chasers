@@ -310,6 +310,14 @@ void fragment() {
 		p = np;
 		travelled += dt;
 	}
+	// The disc's haze reaches past this square at its sides: it thins out
+	// before the square ends, or the glow stops at an upright line.
+	if (!swallowed) {
+		vec2 sq = abs(UV * 2.0 - 1.0);
+		float rim = 1.0 - smoothstep(0.72, 0.99, max(sq.x, sq.y));
+		acc *= rim;
+		alpha *= rim;
+	}
 	// Gravitational lensing: what lies behind (stars, ships, worlds) is seen
 	// along the bent ray. Rays swallowed by the hole stay dark.
 	vec3 bg = vec3(0.0);
