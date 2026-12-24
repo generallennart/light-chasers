@@ -10,7 +10,6 @@ extends MultiMeshInstance3D
 const UNIT := 0.6           # the shade of HullSkin's metal plates
 const ASH := Color(0.34, 0.33, 0.32)            # burnt out hull adrift: far lighter than space
 const ASH_LIGHT := Color(0.10, 0.104, 0.115)   # starlight on its night side
-const SOOT := Color(0.03, 0.028, 0.027)
 const TOP_GAP := 0.06       # cells the box stays under the painted top plate
 
 var ship: Node
@@ -111,9 +110,6 @@ func _colour(i: int) -> Color:
 	var c := Art.metal_material(ship._worn[i]).albedo_color
 	if not ship.is_online(i):
 		c = c.darkened(0.45)
-	if ship.has_meta("hole_edge") and ship.get_meta("hole_edge").sooted.has(i):
-		# The soot round a hole, as far as one shade a part can say it.
-		c = c.lerp(SOOT, 0.7 / maxf(1.0, ship.cells_of(i).size() * 0.5))
 	return c
 
 

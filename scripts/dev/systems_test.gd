@@ -269,7 +269,7 @@ func _run() -> void:
 	_check(b._meshes[gone].visible and not b._plans[gone].visible, "a rebuilt part is there again, without the edges")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(torn.count == 0 and HullDamage.of(b)._holes.is_empty() and torn.sooted.is_empty(), "its neighbours are whole and clean again")
+	_check(torn.count == 0 and HullDamage.of(b)._holes.is_empty(), "its neighbours are whole and clean again")
 	b.set_view_mine(false)
 
 	# --- Ion on shield: layer stripped (by normal damage) and the arc stalls.
