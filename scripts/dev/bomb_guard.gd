@@ -42,6 +42,9 @@ func _ready() -> void:
 					await _frames(4)
 					_shot("incoming")
 				said = ctl._fx.incoming_text()
+				# The keys that get you out of its way now (vision, 24 Dec).
+				if mine and not ctl._incoming.text.ends_with("\n[A] or [D]  " + ("break sideways" if me.helm_mode == "lock" else "turn away")) and ctl._incoming.text.begins_with("INCOMING  1 Fire bomb"):
+					return _end("a bomb comes, helm '%s', and the plate reads '%s'" % [me.helm_mode, ctl._incoming.text])
 			if [me, foe].any(func(q): return q.seats().any(func(z): return q.seat_full_charge(z) < 0.0)):
 				return _end("a gun's charge reads below 0 %")
 			if _plate(s).has("BOMB STOPPED"):

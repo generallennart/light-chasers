@@ -52,7 +52,7 @@ static func is_later(t: String) -> bool:
 ## Value from the design bible (recipe in materials). Control costs live in
 ## Defs.MODULES ("cp"); the "cp" here is only the bible's reference number.
 const BIBLE := {
-	"hull": {"value": 4, "cp": 0}, "armor": {"value": 10, "cp": 0},
+	"hull": {"value": 4, "cp": 0}, "armor": {"value": 10, "cp": 0}, "spikes": {"value": 20, "cp": 0},
 	"helm": {"value": 60, "cp": 0}, "bridge": {"value": 150, "cp": 0}, "command": {"value": 390, "cp": 0},
 	"reactor": {"value": 80, "cp": 0},
 	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
@@ -93,7 +93,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"@": "control", "$": "control_l",
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
-	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
+	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "{": "spikes", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
 	# Drone bays: mending, watch, guard, fighting.
 	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
 	"f": "refinery", "o": "dock", "y": "yard",
@@ -182,7 +182,8 @@ static func _swapped(spec: String) -> Dictionary:
 	var cut := spec.rfind("@")
 	var d := get_design(spec.left(cut)).duplicate(true)
 	var from := spec.substr(cut + 1).get_slice(">", 0)
-	var to := spec.substr(cut + 1).get_slice(">", 1)
+	var every := ">>" in spec   # "Vanguard@armor>>spikes": all of them, else the last one
+	var to := spec.get_slice(">", spec.get_slice_count(">") - 1)
 	var free := []
 	for i in range(d.cells.size() - 1, -1, -1):
 		if d.cells[i][0] == from:
@@ -190,7 +191,8 @@ static func _swapped(spec: String) -> Dictionary:
 			d.cells[i][0] = to
 			for q in covered(d.cells[i]):
 				free.erase(q)
-			break
+			if not every:
+				break
 	for q: Vector3i in free:
 		d.cells.append(["hull", q.x, q.y, q.z, "", ""])
 	return normalize(d)
@@ -732,7 +734,7 @@ const PAINT_PATTERNS := ["Plain", "Stripes", "Two-tone"]
 static func paint_tint(base: Color, paint: Dictionary, p: Vector3i, type: String) -> Color:
 	var sh: Array = PAINT_SHADES[clampi(int(paint.get("shade", 0)), 0, PAINT_SHADES.size() - 1)]
 	var c := Color.from_hsv(base.h, clampf(base.s * float(sh[2]), 0.0, 1.0), clampf(base.v * float(sh[1]), 0.0, 1.0), base.a)
-	if not type in ["hull", "armor"]:
+	if not type in ["hull", "armor", "spikes"]:
 		return c
 	match int(paint.get("pattern", 0)):
 		1:
@@ -1138,13 +1140,13 @@ static func check(d: Dictionary) -> Dictionary:
 				touch += 1
 				if Defs.family(cells[occ[p + dv]][0]) != "armor":
 					holds = true
-		if touch == 0 or (c[0] == "armor" and not holds and touch <= 1):
+		if touch == 0 or (c[0] in ["armor", "spikes"] and not holds and touch <= 1):
 			loose_armour.append(p)
 	if not loose_armour.is_empty():
 		add.call("armour_loose", ADVICE, "LOOSE ARMOUR", "%d armour cell(s) barely touch the ship: armour should cover something." % loose_armour.size(), loose_armour)
 	var deck := 0
 	for c in cells:
-		if c[2] == 0 and c[0] != "armor":
+		if c[2] == 0 and Defs.family(c[0]) != "armor":
 			deck += 1
 	if deck == 0 and not cells.is_empty():
 		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the crew deck (deck 0): crew have nowhere to stand.")
@@ -1651,7 +1653,7 @@ static func thrust_spots(cells: Array) -> Array:
 
 ## Every part's name as the builder's tiles say it. CHECKS, cards and status
 ## lines all read it here: one part, one name (cold run 6).
-const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cockpit", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
+const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "spikes": "Spike plates", "helm": "Cockpit", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
 	"pd": "Point defence", "medbay_s": "Medbay S", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",

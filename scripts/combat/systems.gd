@@ -1487,10 +1487,21 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 	s.charge_hold = 0.0 if off or stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
 	if s.charge_hold > 0.0:
 		_open_doors(s)
+	if not inp.has("detonate"):
+		return   # nobody at the controls is no press
+	# Every pilot brings the count of their own presses: whoever takes the helm
+	# starts from it. Without this a pilot who had once blown a ship blew the
+	# next one by sitting down in it.
+	var who := 0
+	for p in arena.crew:
+		if arena.crew[p].ship == s.ship_id and arena.crew[p].seat == "helm":
+			who = p
+	var other: bool = s.get_meta("det_pilot", -1) != who
+	s.set_meta("det_pilot", who)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
-	if off or stunned(s, "helm"):
+	if other or off or stunned(s, "helm"):
 		return
 	for i in s.types.size():
 		if s.types[i] == "charge" and s.hp[i] > 0.0:
@@ -1697,7 +1708,7 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 		near = gap
 		var rv: Vector3 = s.velocity - o.velocity
 		var speed := rv.length()
-		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF}
+		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF, "plates": false}
 		if speed < 0.1 or best.speed <= 0.0:
 			continue
 		var dir := rv / speed
@@ -1710,6 +1721,8 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 				var secs: float = maxf(0.0, p.distance_to(at) - s.CELL * 0.5) / speed
 				if secs < best.secs:
 					best.secs = secs
+					var part: int = o.raycast_module(from, at + dir * o.CELL)
+					best.plates = part >= 0 and Defs.MODULES[o.types[part]].get("spiked", false)
 					best.hits = true
 					best.speed = speed
 	return best
@@ -1856,6 +1869,16 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	# Heavier ship hits harder.
 	var to_b: float = base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if b_ram else 1.0)
 	var to_a: float = base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if a_ram else 1.0)
+	# Spike plates take half of the blow and deal the other half, as heavy as
+	# their ship is, to the part that hit them. A ram spike has no edge there.
+	var a_plate: bool = Defs.MODULES[a.types[ia]].get("spiked", false)
+	var b_plate: bool = Defs.MODULES[b.types[ib]].get("spiked", false)
+	if b_plate and not a_plate:
+		to_a += base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * Defs.RAM_BACK
+		to_b *= 1.0 - Defs.RAM_BACK
+	elif a_plate and not b_plate:
+		to_b += base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * Defs.RAM_BACK
+		to_a *= 1.0 - Defs.RAM_BACK
 	var at := (pa + pb2) * 0.5
 	# Who rammed whom does not depend on who comes first in the list.
 	var a_did: bool = a_ram if a_ram != b_ram else a_came

@@ -287,7 +287,7 @@ var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 
 
-const STRUCTURE_PARTS := ["hull", "armor", "cargo", "refinery", "dock", "yard", "medbay", "medbay_s"]
+const STRUCTURE_PARTS := ["hull", "armor", "spikes", "cargo", "refinery", "dock", "yard", "medbay", "medbay_s"]
 
 
 func setup(data: Dictionary) -> void:
@@ -740,7 +740,7 @@ func _paint(i: int) -> void:
 	var friend := team == _view_team or _view_team < 0
 	var hull := Clarity.hull(_worn[i]) if _worn[i] >= 0 else Art.BARE_STEEL
 	var base: Color = Defs.MODULES[types[i]].color
-	var is_system: bool = types[i] in ["hull", "armor"]
+	var is_system: bool = types[i] in ["hull", "armor", "spikes"]
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
@@ -2291,7 +2291,7 @@ func side_strength(d: Vector3) -> float:
 			score += shield_arc_hp[a]
 	var step := Vector3i(roundi(d.x), roundi(d.y), roundi(d.z))
 	for i in types.size():
-		if types[i] != "armor" or hp[i] <= 0.0 or ghost[i]:
+		if not types[i] in ["armor", "spikes"] or hp[i] <= 0.0 or ghost[i]:
 			continue
 		var c: Vector3i = cells[i]
 		var open := true

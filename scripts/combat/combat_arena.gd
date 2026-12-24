@@ -435,6 +435,10 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--probe-bench=")):
+		var pb: Node = load("res://scripts/dev/probe_bench.gd").new()
+		pb.arena = self
+		add_child(pb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-bench=")):
 		var sb: Node = load("res://scripts/dev/saw_bench.gd").new()
 		sb.arena = self
@@ -508,6 +512,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--foot-guard")):
+		var fg: Node = load("res://scripts/dev/foot_guard.gd").new()
+		fg.arena = self
+		add_child(fg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
@@ -1022,7 +1030,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1734,7 +1742,7 @@ func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, wh
 	if not c.has("drone_told"):
 		# Once per boarding: who is shooting you and what to do.
 		c["drone_told"] = true
-		notify_peer(p, "A %s SHOOTS AT YOU: click the marked one, %d hits" % [who if who != "" else CrewDrones.word(s), shots])
+		notify_peer(p, "A %s SHOOTS AT YOU: [CLICK] the marked one, %d hits" % [who if who != "" else CrewDrones.word(s), shots])
 	c.hp = float(c.hp) - damage
 	log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
 	var dead: bool = c.hp <= 0.0
@@ -4655,6 +4663,12 @@ func mine_gone(id: int, how: int) -> void:
 		mines.erase(id)
 
 
+@rpc("authority", "call_local", "unreliable")
+func mine_hit(id: int) -> void:
+	if mines.has(id):
+		MineArt.hit(self, id)
+
+
 @rpc("any_peer", "reliable")
 func _ask_mines() -> void:
 	if not multiplayer.is_server():
@@ -5152,8 +5166,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 			suit = -1
 	var mine := Mines.for_pd(self, ship, origin, minf(rng, best))
 	if not mine.is_empty():
-		mine_gone.rpc(mine[0], Mines.DUD)
-		log_event("mine_shot", {"weapon": "pd"})
+		Mines.wear(self, mine[0], Mines.HP / Mines.PD_SECS * float(d.get("pd_cooldown", Defs.PD_COOLDOWN)) + 0.01, "pd")
 		_tracer_fx.rpc(origin, mine[1], spot != null)
 		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	if best == INF:

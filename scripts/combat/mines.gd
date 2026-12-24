@@ -3,7 +3,7 @@ extends RefCounted
 ## Proximity mines (specs/weapons-wave3-plan.md, passed by vision 24 Dec).
 ## The pilot of a ship with a mine rack presses C: a mine leaves the stern, brakes
 ## and stays. It wakes after WAKE seconds and goes off when an enemy hull comes
-## within NEAR metres of it. Any hit makes it a dud: no blast.
+## within NEAR metres of it. Shot to pieces (HP) it is a dud: no blast.
 ##   - None can be laid at a gate, a dock or in a belt's opening (NO_LAY).
 ##   - No map shows it; a pilot who looks sees its lamp from LAMP metres.
 ##   - One mine never kills a ship that was whole (vision: no shuttle).
@@ -21,6 +21,8 @@ const DAMAGE := 450.0      # on a hull without a shield there: one room, the res
 const ROOMS := 1           # it breaks no more (vision 24 Dec: a corvette loses about a room, a shuttle a third of its hull)
 const PARTS := 6           # ...and reaches no further
 const EDGE := 25.0         # m from the hull: beyond this the blast does nothing
+const HP := 150.0          # a laser volley or a cannon shot alone does not end it (QA round 41: one stray bolt did)
+const PD_SECS := 4.0       # s one point defence gun has to shoot at it
 const BODY := 3.0          # m: a shot this close hits it
 const BRAKE := 1.5         # 1/s: it stops after its speed / BRAKE metres
 const PUSH := 12.0         # m/s out of the stern
@@ -266,10 +268,21 @@ static func shot_meets(arena: Node, p: Dictionary, from: Vector3, to: Vector3) -
 			continue   # still at our own stern
 		var c := at(m, now)
 		if Geometry3D.get_closest_point_to_segment(c, from, to).distance_to(c) <= BODY:
-			arena.mine_gone.rpc(id, DUD)
-			arena.log_event("mine_shot", {"weapon": p.weapon})
+			var w: Dictionary = Defs.WEAPONS[p.weapon]
+			wear(arena, id, float(w.damage), str(p.weapon))
 			return true
 	return false
+
+
+## Host: a mine takes damage; its hull is nobody else's business.
+static func wear(arena: Node, id: int, amount: float, by: String) -> void:
+	var m: Dictionary = arena.mines[id]
+	m["hp"] = float(m.get("hp", HP)) - amount
+	if m.hp > 0.0:
+		arena.mine_hit.rpc(id)
+		return
+	arena.mine_gone.rpc(id, DUD)
+	arena.log_event("mine_shot", {"weapon": by})
 
 
 ## The enemy mine point defence can reach from `origin`: [id, spot, metres], [] = none.

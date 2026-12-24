@@ -41,6 +41,13 @@ static func gone(on: Node, mine: int, how: int) -> void:
 	a.queue_free()
 
 
+## A shot that did not end it: sparks off its shell.
+static func hit(on: Node, mine: int) -> void:
+	var a := on._fx_root.get_node_or_null("Mine%d" % mine) as MineArt if DisplayServer.get_name() != "headless" else null
+	if a and a.visible:
+		on._flash(a.position, Color(1.0, 0.8, 0.45), R * 1.6, 0.18, 0.0)
+
+
 func _ready() -> void:
 	var team := int(arena.mines[id].team)
 	var steel := StandardMaterial3D.new()

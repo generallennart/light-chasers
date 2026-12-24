@@ -86,7 +86,7 @@ static func _rams(cells: Array, add: Callable) -> void:
 
 
 static func _free(cells: Array, at: Dictionary, q: Vector3i) -> bool:
-	return not at.has(q) or cells[at[q]][0] == "armor"
+	return not at.has(q) or cells[at[q]][0] in ["armor", "spikes"]
 
 
 static func _exhausts(cells: Array) -> Dictionary:

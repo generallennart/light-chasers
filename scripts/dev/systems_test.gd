@@ -43,6 +43,8 @@ func _clear() -> void:
 
 
 const TEST_DESIGNS := {
+	"PlateTest": {"name": "PlateTest", "layers": {0: ["# # # # # ", "h h H h h ", "R + h R + ", "+ + h + + ", "h h h h h ", "T h h h T "]}},
+	"SpikeTest": {"name": "SpikeTest", "layers": {0: ["{ { { { { ", "h h H h h ", "R + h R + ", "+ + h + + ", "h h h h h ", "T h h h T "]}},
 	"WardTest": {"name": "WardTest", "layers": {0: ["k d k h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"HookTest": {"name": "HookTest", "layers": {0: ["h (1h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
@@ -143,7 +145,11 @@ func _mine_rules() -> void:
 	arena.mine_add(901, Vector3(0, 900, 0), Vector3.ZERO, -1, 0, a.ship_id, 10.0)
 	var p := {"team": 1, "owner": b.ship_id, "weapon": "laser", "sys": -1}
 	_check(not Mines.shot_meets(arena, p, Vector3(50, 910, 0), Vector3(-50, 910, 0)) and arena.mines.has(901), "a shot 10 m off misses it")
-	_check(Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0)) and not arena.mines.has(901), "any shot kills it, without a blast")
+	_check(Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0)) and arena.mines.has(901), "a mine survives one stray bolt")
+	for i in 9:
+		if arena.mines.has(901):
+			Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0))
+	_check(not arena.mines.has(901), "enough of them kill it, without a blast")
 	arena.mine_add(902, b.global_position + Vector3(0, b.radius + 40.0, 0), Vector3.ZERO, -1, 0, a.ship_id, 10.0)
 	_check(not Mines.for_pd(arena, b, b.global_position, 200.0).is_empty() and Mines.for_pd(arena, a, b.global_position, 200.0).is_empty(), "point defence takes enemy mines only")
 	# Told only of what lies in the way.
@@ -262,6 +268,8 @@ func _bomber_blast() -> void:
 			b.global_position = a.global_position + mine[1] - b.global_basis * its[1] + to * (mine[0] + its[0] + b.CELL)
 			var was: PackedFloat32Array = b.hp.duplicate()
 			_occupy(a, "helm")
+			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD - 0.1, "detonate": a._det_seen}
+			ShipSystems._step_detonate(a, arena)   # the pilot is there and holds K
 			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
 			ShipSystems._step_detonate(a, arena)
 			var lost := 0
@@ -299,6 +307,37 @@ func _probe_on_armour() -> void:
 			_check(b.hacks.size() == 1 and not Interior.is_structure(b.types[b.hacks.keys()[0]]), "a probe on %s goes on to a system" % b.types[i])
 	_check(seen.has("nose") or seen.has("wedge"), "tried on shaped armour too (%s)" % [seen.keys()])
 	b.hacks = {}
+
+
+## Spike plates (vision 24 Dec): half of a ram's blow goes back into the ram.
+func _spike_plates() -> void:
+	var got := {}
+	for who in ["PlateTest", "SpikeTest"]:
+		var pr: Array = await _pair("Bomber", who, 200.0)
+		var a: Node = pr[0]
+		var b: Node = pr[1]
+		var plate := range(b.types.size()).filter(func(i): return Defs.family(b.types[i]) == "armor")[2] as int   # the middle of its bow
+		var ram: int = a.types.find("ram")
+		b.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 400, 0))
+		a.global_basis = Basis(Vector3.UP, PI)
+		var at: Vector3 = b.global_transform * (b.cell_pos(plate) + Vector3(0, 0, -b.CELL * 0.9))
+		a.global_position += at - a.global_transform * a.cell_pos(ram)
+		a.velocity = Vector3(0, 0, 26.0)
+		b.velocity = Vector3.ZERO
+		var was_a: PackedFloat32Array = a.hp.duplicate()
+		var was_b: PackedFloat32Array = b.hp.duplicate()
+		ShipSystems._collide_pair(a, b, arena)
+		got[who] = [_hp_gone(a, was_a), _hp_gone(b, was_b)]
+	var bare: Array = got.PlateTest
+	var plated: Array = got.SpikeTest
+	_check(plated[0] > bare[0] * 2.0 and plated[1] < bare[1] * 0.8, "spike plates send half of a ram's blow back (rammer loses %d, was %d; the rammed ship %d, was %d)" % [plated[0], bare[0], plated[1], bare[1]])
+
+
+func _hp_gone(s: Node, was: PackedFloat32Array) -> float:
+	var n := 0.0
+	for i in s.hp.size():
+		n += maxf(0.0, was[i]) - maxf(0.0, s.hp[i])
+	return n
 
 
 func _ram_rules() -> void:
@@ -912,7 +951,15 @@ func _run() -> void:
 	for v in b.hp:
 		hp0 += v
 	_occupy(a, "helm")
-	a.inputs["helm"] = {"detonate": 1}
+	# A pilot who has blown three ships before takes the helm, then leaves it:
+	# no press, no blast.
+	a.inputs["helm"] = {"detonate": 3}
+	await _frames(3)
+	a.inputs["helm"] = {}
+	await _frames(3)
+	_check(a.count_alive("charge") > 0 and a._det_seen == 3, "charges: taking the helm of a ship is no press of K")
+	b.global_position = a.global_position + Vector3(0, 0, -(a.radius * 0.5 + b.radius * 0.5))
+	a.inputs["helm"] = {"detonate": 4}
 	await _frames(3)
 	hp1 = 0.0
 	for v in b.hp:
@@ -958,6 +1005,7 @@ func _run() -> void:
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	await _ram_rules()
+	await _spike_plates()
 	await _mine_rules()
 	await _saw_rules()
 	await _probe_on_armour()

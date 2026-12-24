@@ -26,7 +26,7 @@ signal op_applied(op: Dictionary)
 ## Catalogue: category -> parts. Parts in Defs that are in no list land in
 ## "Other", so new parts from other workstreams show up on their own.
 const CATEGORIES := [
-	["Structure", ["hull", "armor", "wedge", "nose"]],
+	["Structure", ["hull", "armor", "wedge", "nose", "spikes"]],
 	["Command", ["helm", "bridge", "command", "control", "control_l"]],
 	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "booster_s", "booster", "jump", "jump_l"]],
 	["Defence", ["shield", "shield_l", "pd", "pd_l", "drones_guard", "ward"]],
@@ -48,7 +48,7 @@ const PART_NAMES := DesignLib.PART_NAMES
 ## that tell parts apart at a glance). Missing ones show the first words
 ## of PART_HELP.
 const BEST_FOR := {
-	"hull": "crew corridor", "armor": "cheap protection", "wedge": "angled corners", "nose": "pointed ends",
+	"hull": "crew corridor", "armor": "cheap protection", "spikes": "hurts who rams you", "wedge": "angled corners", "nose": "pointed ends",
 	"helm": "small ships, 10 CP", "bridge": "corvettes, 24 CP", "command": "big ships, 50 CP",
 	"control": "doors from a seat", "control_l": "links nearby guns",
 	"core_s": "cheap power", "reactor": "steady power", "reactor_l": "big ships' power",
@@ -187,6 +187,7 @@ const PART_HELP := {
 	"thruster": "Pushes the ship one way, the way you face it (F). More of them for the same ship: faster, and turns better. Needs 2 clear cells behind its nozzle.",
 	"core_s": "Makes power, half as much as a Reactor, and cheap. Wants to explode when hit. Crew carry its batteries to the cockpit and thrusters.",
 	"thruster_s": "Small 2-way thruster: nozzles back and outward (F: left/right/up/down), counts 1.5 for turning. Needs 1 clear cell per nozzle. Pops when it dies.",
+	"spikes": "Armour with steel points. Whoever flies into it takes half of the blow back, a ram spike too. Put it where you expect the ram.",
 	"wedge": "A triangular half-cell for corners (F turns it). Soaks a hit like armour.",
 	"nose": "A pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",
 	"storage_l": "Holds 16 squares of cargo, each one kind of thing. Line several up for a hold.",
@@ -771,7 +772,7 @@ func _mat(type: String, state: int, is_ghost: bool, p: Vector3i) -> Material:
 
 ## The colour the part has in the fight (CombatShip._paint), with paint.
 func _part_color(type: String, p: Vector3i) -> Color:
-	var base: Color = Clarity.hull(TEAM).lerp(Defs.MODULES[type].color, 0.08 if type in ["hull", "armor"] else 0.35)
+	var base: Color = Clarity.hull(TEAM).lerp(Defs.MODULES[type].color, 0.08 if type in ["hull", "armor", "spikes"] else 0.35)
 	return DesignLib.paint_tint(base, paint, p, type)
 
 
@@ -1244,7 +1245,7 @@ func _blockers(p: Vector3i, sz: Vector3i):
 
 ## Swap groups: the held part may replace a part of its own family. Corridor
 ## and armour are one group (both plain structure).
-const SWAP_GROUP := {"hull": "structure", "armor": "structure"}
+const SWAP_GROUP := {"hull": "structure", "armor": "structure", "spikes": "structure"}
 
 
 func _swap_group(t: String) -> String:
@@ -5584,7 +5585,7 @@ func _draw_find() -> void:
 ## system on this deck gets its colour wash, an outline and a flat FTL icon
 ## on a dark badge, plus its name when the room is wide enough. Drawn over
 ## the floor plan so the walk view never hides what a room is.
-const TAG_SKIP := ["hull", "armor", "wedge", "nose"]
+const TAG_SKIP := ["hull", "armor", "spikes", "wedge", "nose"]
 
 func _draw_room_tags() -> void:
 	var ed := _ed
@@ -5687,6 +5688,16 @@ func _icon_rect(r: Rect2) -> Rect2:
 ## Armour on the grid. Auto skin = grey hatched tile, thin edge. Armour the
 ## player placed = brighter plate, thick edge and a bolt in each corner, so
 ## the two read apart by shape, not only shade (vision 2026-12-19).
+## Four points out of the plate: spike plates in the grid.
+func _draw_spikes(r: Rect2, alpha: float) -> void:
+	var ed := _ed
+	var c := r.get_center()
+	for d in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
+		var out: Vector2 = d * r.size.x * 0.42
+		var side: Vector2 = d.orthogonal() * r.size.x * 0.16
+		ed.draw_colored_polygon(PackedVector2Array([c + out, c + out * 0.35 + side, c + out * 0.35 - side]), Color(0.86, 0.89, 0.93, alpha))
+
+
 func _draw_plate(r: Rect2, alpha: float, hand: bool) -> void:
 	var ed := _ed
 	if not hand:
@@ -5736,6 +5747,9 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 			ed.draw_polyline(pts, Color(0.62, 0.68, 0.76, 0.8 * alpha), 1.5)
 		"armor":
 			_draw_plate(r, alpha, not is_auto)
+		"spikes":
+			_draw_plate(r, alpha, true)
+			_draw_spikes(r, alpha)
 		_:
 			ed.draw_rect(r, Color(col.darkened(0.62), alpha))
 			ed.draw_rect(r, Color(col.lightened(0.1), 0.85 * alpha), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.0)
@@ -5859,7 +5873,7 @@ func _render_icons() -> void:
 		for c in holder.get_children():
 			c.free()
 		var sz := DesignLib.footprint(t)
-		var col := Clarity.hull(TEAM).lerp(Defs.MODULES[t].color, 0.08 if t in ["hull", "armor"] else 0.35)
+		var col := Clarity.hull(TEAM).lerp(Defs.MODULES[t].color, 0.08 if t in ["hull", "armor", "spikes"] else 0.35)
 		var part := Art.make_part(t, TEAM, Art.body_material(col), Vector3.ZERO, Vector3i.ONE, false)
 		part.root.scale = Vector3(sz)
 		holder.add_child(part.root)

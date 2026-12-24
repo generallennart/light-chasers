@@ -121,7 +121,10 @@ static func words(s: Node, arena: Node) -> Array:
 		var o = arena.ships.get(s.saws[n + 1])
 		if o != null and s.saws[n + 2] >= 0 and s.saws[n + 2] < o.types.size():
 			return [true, "sawing: %s" % Clarity.part_name(o.types[s.saws[n + 2]])]
-	return [true, "saw turns: touch a hull with it" if s.saws.size() > 0 else "saw"]
+	# A key only in a cap, and only where it works (vision): on a hull.
+	if all.any(func(i): return s.is_online(i) and not touched(s, i, arena).is_empty()):
+		return [true, "saw"]
+	return [false, "saw: touch them with the arm"]
 
 
 # --- Bots ------------------------------------------------------------------------------

@@ -18,6 +18,7 @@ const SLICE := ["ferrite", "volatiles"]
 const RECIPES := {
 	"hull":     {"ferrite": 4},
 	"armor":    {"ferrite": 10},
+	"spikes":   {"ferrite": 20},
 	"helm":     {"ferrite": 30, "lumen": 10},
 	"bridge":   {"ferrite": 60, "lumen": 30},
 	"command":  {"ferrite": 150, "coil": 30, "focus": 5},
