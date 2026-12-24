@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [screen, signs, school, wind, lan, fight, travel, core, econ]
+        part: [screen, signs, camera, school, wind, lan, fight, travel, core, econ]
     steps:
       - uses: actions/checkout@v4
 
@@ -125,7 +125,7 @@ jobs:
           grep -q "EAR CHECK PASS" /tmp/ear.log
 
       - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
-        if: ${{ !cancelled() && matrix.part == 'school' }}
+        if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
           for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover" "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near"; do
             RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
@@ -133,7 +133,7 @@ jobs:
           done
 
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
-        if: ${{ !cancelled() && matrix.part == 'school' }}
+        if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
           for a in "--my-ship=Vanguard" "--my-ship=Mosquito --kill-side" "--my-ship=Vanguard --kill-far --kill-side"; do
             RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=5 $a" tools/playtest.sh godot kill_cam 3 | tee /tmp/kill_cam.log
