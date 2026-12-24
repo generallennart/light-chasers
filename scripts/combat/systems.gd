@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -208,7 +208,9 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_wind(s, delta, arena)
 	_step_detonate(s, arena)
 	Mines.step_rack(s, arena)
+	Cloak.step(s, delta, arena)
 	Saws.step(s, delta, arena)
+	Grinder.step(s, delta, arena)
 	_step_tractor(s, delta, arena)
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
@@ -349,6 +351,7 @@ static func strange_erase(arena: Node, s: Node, at: Vector3, by := 0) -> void:
 
 
 static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
+	Cloak.hull_hit(s, arena)
 	mark_foe_hit(s, int(p.get("team", -1)))
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
@@ -854,6 +857,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 			for m in done:
 				var before: float = t.hp[m]
 				t.damage_module(m, minf(w.damage, t.max_hp[m] * Defs.HALBERD_CUT) * share[m], 0.0, arena)
+				Cloak.hull_hit(t, arena)
 				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
 				# The damage is done at once; the burst shows when the blade gets there.
@@ -1216,6 +1220,8 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 			"the hook launcher broke": HookFree.LAUNCHER_BROKE}.get(why, HookFree.GONE)
 		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
 	var o = hook_target(s, arena)
+	if Grinder.hooked(s) != 0 and why in ["they cut the line", "the line snapped"]:
+		_label_to_crew(arena, s, "HOOK GONE: " + why)
 	s.hook_on = ""
 	s.hook_mod = -1
 	s.hook_strain = 0.0
@@ -1241,11 +1247,14 @@ static func hook_part(s: Node) -> int:
 static func hook_ends(s: Node, arena: Node) -> Array:
 	if s.hook_on == "" or s.hook_mod < 0 or s.hook_mod >= s.cells.size():
 		return []
+	var a: Vector3 = s.global_transform * s.cell_pos(s.hook_mod)
+	if Grinder.hooked(s) != 0:
+		var man = Grinder.man_at(s, arena)
+		return [] if man == null else [a, man]
 	var o = hook_target(s, arena)
 	var k := hook_part(s)
 	if o == null or k < 0 or k >= o.cells.size():
 		return []
-	var a: Vector3 = s.global_transform * s.cell_pos(s.hook_mod)
 	return [a, hook_bite_point(o, k, a)]
 
 
@@ -1397,6 +1406,9 @@ static func held_by(ship: Node, arena: Node) -> String:
 
 static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 	if s.hook_on == "":
+		return
+	if Grinder.hooked(s) != 0:
+		Grinder.step_line(s, arena)
 		return
 	var o = hook_target(s, arena)
 	var k := hook_part(s)
@@ -1790,19 +1802,26 @@ static func ram_coming(s: Node, arena: Node) -> Array:
 		var o = arena.ships[id]
 		if o.team == s.team or not o.alive or not "ram" in o.types or o.count_alive("ram") == 0 or not arena.same_system(s, o):
 			continue
-		var to: Vector3 = s.global_position - o.global_position
-		var rv: Vector3 = o.velocity - s.velocity
-		var speed := rv.length()
-		if speed < Defs.RAM_MIN_SPEED or rv.dot(to) <= 0.0 or (-o.global_basis.z).dot(to.normalized()) < 0.7:
-			continue
-		var along: float = to.dot(rv) / speed
-		if (to - rv / speed * along).length() > s.radius * RAM_NEAR + o.radius * 0.5:
-			continue
-		var sure := ram_ahead(o, arena)
-		var secs: float = sure.secs if not sure.is_empty() and sure.ship == s and sure.hits else maxf(0.0, along - (s.radius + o.radius) * 0.7) / speed
+		var secs := ram_from(s, o, arena)
 		if secs <= RAM_WARN and (out.is_empty() or secs < out[0]):
 			out = [secs, o]
 	return out
+
+
+## Seconds until ship o rams s, INF = not on its way.
+static func ram_from(s: Node, o: Node, arena: Node) -> float:
+	if not arena.same_system(s, o) or o.count_alive("ram") == 0:
+		return INF
+	var to: Vector3 = s.global_position - o.global_position
+	var rv: Vector3 = o.velocity - s.velocity
+	var speed := rv.length()
+	if speed < Defs.RAM_MIN_SPEED or rv.dot(to) <= 0.0 or (-o.global_basis.z).dot(to.normalized()) < 0.7:
+		return INF
+	var along: float = to.dot(rv) / speed
+	if (to - rv / speed * along).length() > s.radius * RAM_NEAR + o.radius * 0.5:
+		return INF
+	var sure := ram_ahead(o, arena)
+	return sure.secs if not sure.is_empty() and sure.ship == s and sure.hits else maxf(0.0, along - (s.radius + o.radius) * 0.7) / speed
 
 
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
@@ -1840,6 +1859,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 				ib = j
 	if ia < 0 or best > a.CELL * a.CELL:   # parts closer than one cell = touching
 		return
+	Cloak.end(a, arena, "it touched a ship")
+	Cloak.end(b, arena, "a ship touched it")
 	var pa: Vector3 = a.global_transform * a.cell_pos(ia)
 	var pb2: Vector3 = b.global_transform * b.cell_pos(ib)
 	var n: Vector3 = pb2 - pa
@@ -2517,6 +2538,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.remove_meta("lone_warn")
 		var from: Vector3 = s.global_position
 		s.remove_meta("ej_drive_hp")
+		Cloak.end(s, arena, "the ship jumped")
 		arena.sys_fx.rpc(Fx.JUMP_OUT, [from, s.radius])
 		if arena.has_method("on_jump"):
 			arena.on_jump(s, s.jump_target)
@@ -2578,6 +2600,10 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	match kind:
+		Fx.GROUND:
+			var grinds = arena.ships.get(data[0])
+			if grinds != null:
+				GrinderArt.bite(grinds, data[1], arena._fx_root)
 		Fx.NOTICE:
 			if arena.controller:
 				arena.controller._show_notice(data[0])
