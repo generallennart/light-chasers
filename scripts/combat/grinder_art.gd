@@ -79,7 +79,23 @@ func _ready() -> void:
 		lamp.omni_range = 9.0
 		lamp.position = Vector3(0, 0, -1.6)
 		root.add_child(lamp)
-		_all[i] = {"root": root, "rollers": rollers, "glow": glow, "lamp": lamp, "red": red, "speed": 0.0, "turn": 0.0, "fast": 0.0}
+		# From inside the opened ship: the hood's edges and the rollers as lines.
+		var near := [Vector3(-1.35, -1.35, 0.9), Vector3(1.35, -1.35, 0.9), Vector3(1.35, 1.35, 0.9), Vector3(-1.35, 1.35, 0.9)]
+		var far := near.map(func(q): return Vector3(q.x * 1.4, q.y * 1.4, -0.85))
+		var hood := LineGhost.closed(near) + LineGhost.closed(far)
+		for k in 4:
+			hood.append([near[k], far[k]])
+		LineGhost.node(root, LineGhost.mesh(hood, 0.045), LineGhost.STEEL)
+		var turning := []
+		for side in [1.0, -1.0]:
+			var bars := []
+			for k in 4:
+				var rim := Vector3(0, R + 0.3, 0).rotated(Vector3.RIGHT, TAU * k / 4.0)
+				bars.append([rim - Vector3(1.25, 0, 0), rim + Vector3(1.25, 0, 0)])
+			var l := LineGhost.node(root, LineGhost.mesh(bars, 0.05), LineGhost.STEEL)
+			l.position = Vector3(0, 0.72 * side, 0)
+			turning.append(l)
+		_all[i] = {"lines": turning, "root": root, "rollers": rollers, "glow": glow, "lamp": lamp, "red": red, "speed": 0.0, "turn": 0.0, "fast": 0.0}
 
 
 func _process(delta: float) -> void:
@@ -91,6 +107,8 @@ func _process(delta: float) -> void:
 		var on := Grinder.runs(ship, i)
 		a.glow.visible = on
 		a.lamp.visible = on
+		for l: MeshInstance3D in a.lines:   # red while it would grind you
+			(l.material_override as StandardMaterial3D).albedo_color = LineGhost.RED if on else LineGhost.STEEL
 		a.red.albedo_color = RED if on else RED.darkened(0.85)
 		a.fast = maxf(0.0, a.fast - delta)
 		var want := 0.0 if not on else (FAST if a.fast > 0.0 or Grinder.hooked(ship) != 0 else SPIN)
@@ -98,6 +116,8 @@ func _process(delta: float) -> void:
 		a.turn = fposmod(a.turn + a.speed * delta, TAU)
 		(a.rollers[0] as Node3D).rotation.x = -a.turn
 		(a.rollers[1] as Node3D).rotation.x = a.turn
+		for k in 2:
+			(a.lines[k] as Node3D).rotation.x = (a.rollers[k] as Node3D).rotation.x
 
 
 func _box(on: Node3D, size: Vector3, at: Vector3, mat: Material, turn := Vector3.ZERO) -> void:

@@ -1463,6 +1463,8 @@ static var _plate_mat: StandardMaterial3D
 ## wall (spots side by side merge: every piece fills its spot's full length)
 ## and a flat floor plate in the open, so the room's middle stays clear and
 ## the painted symbol shows. wall = the outward side (Vector2i) or ZERO.
+const UNIT_DIM := 0.2   # wall units in a room with a seat: the seat's own screen is the one lit thing at hand height
+
 static func _wall_unit(b: Dictionary, pos: Vector3, wall: Vector2i) -> void:
 	if _wall_mat == null:
 		_wall_mat = _mat_flat(Color(0.46, 0.48, 0.52), 0.55)
@@ -1478,7 +1480,11 @@ static func _wall_unit(b: Dictionary, pos: Vector3, wall: Vector2i) -> void:
 			dress = "cabinet"
 		if not RoomModels.has(dress):
 			dress = "cabinet"
-		_model(b, dress, b.get("paint2", b.team), b.acc, pos + out * 0.27, atan2(-out.x, -out.z)).set_meta("solid", true)
+		var unit := _model(b, dress, b.get("paint2", b.team), b.acc, pos + out * 0.27, atan2(-out.x, -out.z))
+		unit.set_meta("solid", true)
+		if b.get("seated", false):
+			unit.set_meta("dim", UNIT_DIM)
+			RoomModels.set_power(unit, 1.0)
 		return
 	var along_x := wall.y != 0
 	var size := Vector3(1.0, 0.62, 0.46) if along_x else Vector3(0.46, 0.62, 1.0)
@@ -1563,7 +1569,9 @@ static func wake_spot(ship: Node, part: int) -> Vector3:
 	return Vector3.INF
 
 
-static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
+## manned = somebody can sit at it: a gun the pilot fires has no seat, so it gets
+## no chair and no lit stand either.
+static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color, manned := true) -> Dictionary:
 	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
@@ -1602,7 +1610,8 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 	# Station consoles: on the machine spot next to the station (front
 	# first), facing the crew member who stands on it. Seat parts get a chair
 	# on the station spot itself.
-	var seat_part: bool = f in ["helm", "bridge", "command", "control"] or DesignLib.is_weapon(type)
+	var seat_part: bool = f in ["helm", "bridge", "command", "control"] or (DesignLib.is_weapon(type) and manned)
+	b["seated"] = seat_part
 	# Only the bow row of a bridge is the flight deck (one canopy each);
 	# stations further back get standing terminals (vision r2: no desk piles).
 	var front_row := 1 << 20
@@ -1775,17 +1784,15 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 	return b
 
 
-## What feeds the big machine: pipes up the walls, with a flat cable way across
-## the deck where the machine is near. Unlit, no screen, nothing to stand at, so
+## What feeds the big machine: pipes up the bare walls. Unlit, no screen, nothing to stand at, so
 ## nobody takes them for something to use. They fill the gaps between the wall
 ## units; one that would stand in a doorway carries "wall_cell" and "wall_dir"
 ## and the interior takes it out (as with the cockpit's canopies).
-const FEED_DUCT := 2.3   # m: a longer way would cut through the room's floor sign
+const BAND_GREY := Color(0.3, 0.31, 0.34)   # the band on the pipes is dull paint, never taken for a lamp
 
 static func _feeds(b: Dictionary, plan: Dictionary, w: int, h: int) -> void:
 	if not RoomModels.has("feed_riser"):
 		return
-	var hero: Vector3 = b.hero_pos
 	var mid := Vector2((w - 1) * 0.5, (h - 1) * 0.5)
 	for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
 		var cells := (w if d.x == 0 else h) / FloorPlan.SPOTS
@@ -1802,16 +1809,10 @@ static func _feeds(b: Dictionary, plan: Dictionary, w: int, h: int) -> void:
 					continue   # a window may sit there
 				var out := Vector3(d.x, 0, d.y)
 				var at := Vector3(edge.x - mid.x, 0, edge.y - mid.y) * SPOT
-				var made := [_model(b, "feed_riser", b.get("paint2", b.acc), b.acc, at + out * 0.32, atan2(-out.x, -out.z))]
-				var way := (hero - at).dot(-out) - 0.75   # to the machine's foot
-				if absf((hero - at).dot(Vector3(-out.z, 0, out.x))) < 0.8 and way > 0.3 and way < FEED_DUCT:
-					var duct := _model(b, "floor_duct", b.team, b.acc, at - out * (way * 0.5 - 0.1), atan2(out.x, out.z))
-					duct.scale.z = way + 0.2
-					made.append(duct)
+				var pipes := _model(b, "feed_riser", Color(b.get("paint2", b.acc)).lerp(BAND_GREY, 0.55), b.acc, at + out * 0.32, atan2(-out.x, -out.z))
 				if not between:
-					for n: Node3D in made:
-						n.set_meta("wall_cell", Vector2i(edge) / FloorPlan.SPOTS)
-						n.set_meta("wall_dir", d)
+					pipes.set_meta("wall_cell", Vector2i(edge) / FloorPlan.SPOTS)
+					pipes.set_meta("wall_dir", d)
 				break
 
 
@@ -1971,7 +1972,11 @@ static func _hero_gun(b: Dictionary, span: Vector2, f: String) -> void:
 		var k := clampf(minf(span.x, span.y) / 2.0, 0.75, 1.3) * 0.82
 		var wy := float(b.get("wall_yaw", 0.0))
 		var toward := Vector3(-sin(wy), 0, -cos(wy)) * minf(span.x, span.y) * 0.3
-		_model(b, big, b.acc, b.acc, toward, wy, k).set_meta("solid", true)
+		var gun := _model(b, big, b.acc, b.acc, toward, wy, k)
+		gun.set_meta("solid", true)
+		if b.get("seated", false):
+			gun.set_meta("dim_screen", UNIT_DIM)
+			RoomModels.set_power(gun, 1.0)
 		return
 	if f in ["rocket", "firebomb", "breachbomb"]:
 		# A rack of upright launch tubes, open at the top, hazard-striped.

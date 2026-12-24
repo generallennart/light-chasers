@@ -899,16 +899,7 @@ def feed_riser(b, p, g, s, k):
     cyl(p, 0.112, 0.112, 0.12, (0, 0.71, -0.04), "y", 12, 1.0)                           # what flows here
 
 
-def floor_duct(b, p, g, s, k):
-    """A covered cable way on the deck, flat enough to step on. Runs along Z,
-    1.0 long: laid end to end or stretched to fit."""
-    box(k, (0.40, 0.03, 1.0), (0, 0.015, 0), 1.0)                                       # dark gap at both sides
-    box(b, (0.30, 0.05, 1.0), (0, 0.035, 0), 0.62)
-    for x in (-0.085, 0.085):
-        box(b, (0.05, 0.02, 1.0), (x, 0.062, 0), 0.8)                                   # two raised rails
-
-
-MODELS = {"feed_riser": feed_riser, "floor_duct": floor_duct, "console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
+MODELS = {"feed_riser": feed_riser, "console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
           "canopy": canopy, "canopy_split": canopy_split, "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport,
           "breech": breech, "ammo": ammo, "emitter": emitter, "emitter_ring": emitter_ring, "capbank": capbank,
           "gun_cannon": gun_cannon, "gun_laser": gun_laser,

@@ -1790,7 +1790,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
 		var facing: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 		plan = FloorPlan.of_part(type, size, rot, facing)
-		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "")
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root

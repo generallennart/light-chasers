@@ -5,6 +5,7 @@ extends Node
 ##   --offline --bots=0 --scenario=1 --test-mode --no-loading --all-parts --calm --my-ship=X
 ##   --room-tour=PREFIX:reactor,medbay,saw@broken
 ## A name is a part type; @STATE: off, broken, damaged, fire, breach, air0.
+## @run: a saw turns. --tour-film=N: N pictures in a row instead of one.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
 
 const PERF_FRAMES := 12   # the frame time is only worth reading with nothing else running
@@ -13,6 +14,7 @@ var arena: Node
 var prefix := ""
 var rooms: PackedStringArray = []
 var wait := 1.6
+var film := 0
 var shift := Vector3.ZERO
 
 
@@ -23,6 +25,8 @@ func _ready() -> void:
 			rooms = a.trim_prefix("--room-tour=" + prefix + ":").split(",")
 		elif a.begins_with("--tour-secs="):
 			wait = float(a.trim_prefix("--tour-secs="))
+		elif a.begins_with("--tour-film="):
+			film = int(a.trim_prefix("--tour-film="))
 		elif a.begins_with("--tour-shift="):
 			var v := a.trim_prefix("--tour-shift=").split(",")
 			shift = Vector3(float(v[0]), 0, float(v[1]))
@@ -47,6 +51,11 @@ func _ready() -> void:
 			await tree.process_frame
 		var ms := (Time.get_ticks_usec() - t0) / 1000.0 / PERF_FRAMES
 		get_viewport().get_texture().get_image().save_png("%s%s.png" % [prefix, r.replace("@", "_")])
+		for k in film:
+			if state == "run":
+				_set_state(s, i, state)
+			await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg("%s%s_%03d.jpg" % [prefix, r.replace("@", "_"), k])
 		print("ROOM TOUR %s draws %d ms %.1f" % [r, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			ms])
 		if state != "":
@@ -71,6 +80,8 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 	match state:
 		"broken":
 			s.set_module_hp(i, 0.0)
+		"run":
+			s.saws = PackedInt32Array([i, 0, -1]) if s.saws is PackedInt32Array else [i, 0, -1]
 		"damaged":
 			s.set_module_hp(i, s.max_hp[i] * 0.3)
 		"off":
