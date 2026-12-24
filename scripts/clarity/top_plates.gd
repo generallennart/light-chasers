@@ -41,7 +41,7 @@ static func rank_of(text: String) -> int:
 	if NearEnd.is_line(text):
 		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
-			or text.begins_with("LOW HEALTH") or (text.begins_with("YOUR ") and text.contains(" IS A WRECK")):
+			or text.begins_with("LOW HEALTH") or (text.contains(" IS A WRECK") and (text.begins_with("YOUR ") or text.ends_with(Hulk.OURS))):
 		return TAKE
 	if text.begins_with("BOARD") or text.begins_with("ALARM"):
 		return BOARD
