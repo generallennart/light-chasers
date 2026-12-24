@@ -1,8 +1,10 @@
 extends Node
 ## Dev (--clutter-audit=DIR): the busiest honest screen, for the clutter audit
 ## (clarity, 24 Dec). A pilot in a radiation zone, three enemy ships that really
-## shoot, a boarder aboard, a fire and a lost gun. One still a second; the first
-## four are the fight alone. With --galaxy-shot=x --shot-rad-zone=in.
+## shoot, a boarder aboard, a gunner and a fire. The first four stills are the
+## fight alone. The bridge and the reactor are kept from dying. Needs a display:
+##   --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams
+##   --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/z --clutter-audit=DIR
 
 const Interior := preload("res://scripts/interior/interior.gd")
 const FOES := [["Ranger", Vector3(-60, 20, -330)], ["Bomber", Vector3(190, -30, -420)], ["Lancer", Vector3(-420, 40, 60)]]
