@@ -516,6 +516,10 @@ func _ready() -> void:
 		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
 		wc.arena = self
 		add_child(wc)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--news-clip=")):
+		var nc: Node = load("res://scripts/dev/news_clip.gd").new()
+		nc.arena = self
+		add_child(nc)
 	if "--silent-clip" in OS.get_cmdline_user_args():
 		var qc: Node = load("res://scripts/dev/silent_clip.gd").new()
 		qc.arena = self
@@ -6153,7 +6157,7 @@ func _boost_sounds() -> void:
 ## Spacewalk airlocks are only heard in the rooms around them.
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
-const WHOLE_SHIP := ["sp_throat"]
+const WHOLE_SHIP := ["sp_throat", "hull_wave"]
 const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
@@ -6513,7 +6517,7 @@ func _charge_sounds() -> void:
 		return
 	var n := ticks_at(hold)
 	if hold >= Defs.DETONATE_HOLD:   # armed: one a second, until they go off
-		_armed_for += get_process_delta_time()
+		_armed_for += get_physics_process_delta_time()   # (called once a physics tick)
 		n += int(_armed_for)
 	else:
 		_armed_for = 0.0

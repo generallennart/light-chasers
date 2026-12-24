@@ -1004,3 +1004,10 @@ out("dock_work_loop", [[L(F("wk", 519027), start=78.0, dur=9.4, pitch=0.75, hp=1
 YARD = F("wk", 609759)
 out("yard_loop", [[L(F("wk", 209219), start=4.0, dur=8.48, pitch=0.5, hp=150, gain=-15)] + [L(YARD, start=t, at=0.15 + 2.02 * k, dur=1.5, hp=130, sat=8, fin=0.03, fout=0.7) for k, t in enumerate((14.32, 17.95, 28.13, 36.72))]], loop=True, tilt=(0.5, 0.5), peak=-3.0)
 out("yard_done", [[L(YARD, start=28.38, dur=2.4, pitch=0.72, hp=110, sat=10, fin=0.01, fout=1.4)]], tilt=(0.5, 0.5))
+# ==== v0.20: what was still silent (24 Dec) =======================================================
+# A warhead is lowered into its launcher: a chain hoist runs, then a heavy steel lid falls shut.
+out("warhead_load", [[L(S("gear_chain_element_start_stop_014"), dur=1.25, pitch=0.8, hp=160, gain=-5, fin=0.02, fout=0.1), L(S("bearproof_trashcan_metal_open_close_10"), start=6.0, at=1.2, dur=0.9, pitch=0.85, hp=150, sat=10, fout=0.5, snap=True)]], tilt=(0.5, 0.5))
+# A shot is refused: one small lever that does nothing.
+out("dry_click", [[L(S("steampunk_mechanical_mechanism_metal_039_03"), start=t, dur=0.09, hp=300, fout=0.05, snap=False)] for t in (0.205,)], tilt=(0.5, 0.5))
+# A wave goes through the whole hull (two black holes merged, a supernova's shock front): a big steel sheet bends and swings back.
+out("hull_wave", [[L(S("Metal_Large_Sheet_Oscillating_19"), start=0.05, dur=2.8, pitch=0.75, hp=130, sat=10, fout=1.2)]], tilt=(0.5, 0.6))

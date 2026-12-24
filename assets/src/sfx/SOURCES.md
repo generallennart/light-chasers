@@ -217,6 +217,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
+| GDC 2023 | BluezoneCorp - Steampunk Mechanical Sounds | Bluezone_BC0282_steampunk_mechanical_gear_chain_element_start_stop_014.wav, Bluezone_BC0282_steampunk_mechanical_mechanism_metal_039_03.wav |
+| GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | bearproof_trashcan_metal_open_close_10.wav |
+| GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Large_Sheet_Oscillating_19.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
