@@ -836,6 +836,40 @@ def rack_shelves(b, p, g, s, k):
         box(g, (0.16, 0.06, 0.02), (0, 1.38, z + 0.29), 1.0)
 
 
+def _tray(b, k, w, d, x, y, z):
+    """An open tray: dark well, pale rim. y = its floor."""
+    box(k, (w, 0.02, d), (x, y - 0.01, z), 1.0)
+    for sx in (-1, 1):
+        box(b, (0.022, 0.09, d), (x + sx * (w / 2 - 0.011), y + 0.035, z), 1.0)
+    for sz in (-1, 1):
+        box(b, (w, 0.09, 0.03), (x, y + 0.035, z + sz * (d / 2 - 0.015)), 1.0)
+
+
+def stock_rack(b, p, g, s, k):
+    """Big storage's hero, true metres (1.33 x 1.33): a stepped rack of 2 x 4
+    trays, the near step low, the far one behind it higher, so the crew's camera
+    sees into all eight. StockShelf puts in what the ship really has."""
+    for z, y in ((0.32, 0.40), (-0.32, 0.86)):
+        box(b, (1.34, y - 0.10, 0.58), (0, (y - 0.10) / 2 + 0.02, z), 0.62, bevel=0.015)
+        box(p, (1.36, 0.06, 0.62), (0, y - 0.05, z), 1.0)
+        for i in range(4):
+            _tray(b, k, 0.325, 0.60, (i - 1.5) * 0.325, y, z)
+        for i in range(1, 4):
+            box(k, (0.02, y - 0.16, 0.012), ((i - 2) * 0.325, (y - 0.10) / 2, z + 0.292), 1.0)
+    for x in (-0.66, 0.66):                                                             # posts
+        for z in (-0.60, 0.60):
+            box(b, (0.05, 0.98 if z < 0 else 0.52, 0.05), (x, 0.49 if z < 0 else 0.26, z), SEAM)
+
+
+def stock_bin(b, p, g, s, k):
+    """One tray on a locker for a corner of the one-cell storage, true metres."""
+    box(b, (0.50, 0.40, 0.50), (0, 0.22, 0), 0.62, bevel=0.015)
+    box(k, (0.44, 0.04, 0.44), (0, 0.02, 0), 1.0)
+    box(p, (0.54, 0.06, 0.54), (0, 0.45, 0), 1.0)
+    _tray(b, k, 0.54, 0.54, 0, 0.50, 0)
+    box(k, (0.34, 0.18, 0.012), (0, 0.24, 0.252), 1.0)
+
+
 def respawn_bed(b, p, g, s, k):
     """The medbay's respawn bed (art, respawn stations): medbed's size and
     axes (head -X, wall -Z), but open: no curtain, no fixed arch, a lit
@@ -908,7 +942,7 @@ MODELS = {"feed_riser": feed_riser, "console": console, "chair": chair, "reactor
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
           "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
           "ion_coil": ion_coil, "veil": veil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
-          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves,
+          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves, "stock_rack": stock_rack, "stock_bin": stock_bin,
           "respawn_bed": respawn_bed, "respawn_arch": respawn_arch, "respawn_body": respawn_body, "queue_mark": queue_mark}
 
 

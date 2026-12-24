@@ -474,6 +474,15 @@ static func _console_model(b: Dictionary, pos: Vector3, yaw: float, with_chair: 
 
 ## Place a RoomModels model under the machine root; its screens follow the
 ## part's state (set_working).
+static func _stock(b: Dictionary, shelf: StockShelf) -> void:
+	(b.root as Node3D).add_child(shelf)
+	b["stock"] = shelf
+	if not b.has("models"):
+		b["models"] = []
+	for m in shelf.frame:
+		(b.models as Array).append(m)
+
+
 static func _model(b: Dictionary, name: String, paint: Color, accent: Color, pos: Vector3, yaw := 0.0, scale := 1.0) -> Node3D:
 	var glow: Color = accent if name == "reactor" else b.get("glow", accent)
 	var n := RoomModels.make(name, paint, glow, b.get("screen", RoomModels.SCREEN_COL))
@@ -899,9 +908,6 @@ static func _room_mood(b: Dictionary, f: String) -> void:
 		b["dress"] = kit[1]
 		if kit[2] != "":
 			b["hero_model"] = kit[2]
-		if b.get("type", "") == "storage_l":
-			kit = kit.duplicate()
-			kit[3] = "rack_shelves"   # storage reads as shelving, cargo as loose crates
 		b["kit"] = kit
 		return   # the kit is the whole mood (weapons must keep their own dressing)
 	match f:
@@ -1695,6 +1701,18 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue
+		if k == hero and type == "storage_l":
+			# What is really in it, tray by tray.
+			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
+			_stock(b, StockShelf.rack(b.hero_pos, b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
+			continue
+		if type == "cargo" and k0 == 0:
+			if b.has("stock"):
+				continue   # both far corners are on it already
+			var far: Array = plan.keys().filter(func(c): return c.y == 0 and plan[c] == "x")
+			far.sort()
+			_stock(b, StockShelf.bins(far.map(func(c): return at.call(c)), b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
+			continue
 		if k == hero:
 			var sub := Node3D.new()
 			sub.position = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
@@ -1887,7 +1905,7 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 	if b.has("kit") and RoomModels.has(b.kit[3]):
 		# Roll-out heroes: models built for 2 x 2 m stand at k = span / 2;
 		# one-spot models (about 1 m) grow with the cluster.
-		var big2: bool = b.kit[3] in ["crates", "rack_shelves", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
+		var big2: bool = b.kit[3] in ["crates", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
 		var k := clampf(minf(span.x, span.y) / (2.0 if big2 else 1.0), 0.6, 1.6)
 		if b.kit[3] == "drone_bay":
 			k = SPOT / FloorPlan.SPOT   # true size: bodies at crew scale hang from it (BayRack)

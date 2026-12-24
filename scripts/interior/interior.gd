@@ -1884,7 +1884,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
 	var fam := Defs.family(type)
-	if fam in ["thruster", "helm", "bridge", "command", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1:
+	if fam in ["thruster", "helm", "bridge", "command", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1 and not machine.has("stock"):
 		var top := _top_of_biggest(node)
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
@@ -2491,6 +2491,7 @@ func _process(delta: float) -> void:
 	_update_doors()
 	_update_vents(_clock)   # game clock: the rush lasts game seconds (clips run slower than real time)
 	_update_near_labels()
+	_show_stock()
 	for i in _machines.size():
 		var m = _machines[i]
 		if m == null:
@@ -4019,6 +4020,29 @@ func _vent_tiles(t: Vector3i) -> Array:
 		if walkable(ship, t + d) and edge_open(ship, t, t + d):
 			out.append(t + d)
 	return out
+
+
+var _stock_next := 0.0
+
+## The storages' trays hold what the ship holds (the same squares the hold's
+## window shows). Four looks a second are plenty.
+func _show_stock() -> void:
+	if _clock < _stock_next and _clock > _stock_next - 1.0:
+		return
+	_stock_next = _clock + 0.25
+	if Storage.current == null:
+		return
+	var by := {}
+	for i in _machines.size():
+		if _machines[i] != null and (_machines[i].machine as Dictionary).has("stock"):
+			by[i] = []
+	if by.is_empty():
+		return
+	for sq in Storage.current.squares(ship, Storage.current.view(ship.ship_id)):
+		if by.has(sq.module):
+			by[sq.module].append(sq)
+	for i in by:
+		(_machines[i].machine.stock as StockShelf).follow(by[i])
 
 
 func _update_vents(now: float, force := false) -> void:

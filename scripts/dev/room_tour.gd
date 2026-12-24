@@ -5,6 +5,7 @@ extends Node
 ##   --offline --bots=0 --scenario=1 --test-mode --no-loading --all-parts --calm --my-ship=X
 ##   --room-tour=PREFIX:reactor,medbay,saw@broken
 ## A name is a part type; @STATE: off, broken, damaged, fire, breach, air0.
+## @shell:23 (any storable kind): that is all the ship has in its hold.
 ## @run: a saw turns. --tour-film=N: N pictures in a row instead of one.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
 
@@ -50,12 +51,12 @@ func _ready() -> void:
 		for k in PERF_FRAMES:
 			await tree.process_frame
 		var ms := (Time.get_ticks_usec() - t0) / 1000.0 / PERF_FRAMES
-		get_viewport().get_texture().get_image().save_png("%s%s.png" % [prefix, r.replace("@", "_")])
+		get_viewport().get_texture().get_image().save_png("%s%s.png" % [prefix, r.replace("@", "_").replace(":", "_")])
 		for k in film:
 			if state == "run":
 				_set_state(s, i, state)
 			await tree.process_frame
-			get_viewport().get_texture().get_image().save_jpg("%s%s_%03d.jpg" % [prefix, r.replace("@", "_"), k])
+			get_viewport().get_texture().get_image().save_jpg("%s%s_%03d.jpg" % [prefix, r.replace("@", "_").replace(":", "_"), k])
 		print("ROOM TOUR %s draws %d ms %.1f" % [r, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			ms])
 		if state != "":
@@ -77,6 +78,12 @@ func spot(s: Node, i: int) -> Vector3:
 func _set_state(s: Node, i: int, state: String) -> Callable:
 	var hp: float = s.hp[i]
 	var air: Dictionary = s.air.duplicate()
+	if ":" in state:
+		var hold: Dictionary = Storage.current.store(s.ship_id)
+		var was := hold.duplicate()
+		hold.clear()
+		hold[state.get_slice(":", 0)] = float(state.get_slice(":", 1))
+		return func(): hold.assign(was)
 	match state:
 		"broken":
 			s.set_module_hp(i, 0.0)

@@ -26,13 +26,15 @@ float seg(vec2 p, vec2 a, vec2 b, float r) {
 	return length(p - a - ab * clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0)) - r;
 }
 
-// Outline of the person who would lie here, head at -x (the body's own sizes).
-float figure(vec2 p) {
-	p.y = abs(p.y);
-	float d = length(p - vec2(-0.63, 0.0)) - 0.135;
-	d = min(d, seg(p, vec2(-0.32, 0.0), vec2(-0.02, 0.0), 0.185));
-	d = min(d, seg(p, vec2(-0.38, 0.235), vec2(0.10, 0.265), 0.055));
-	return min(d, seg(p, vec2(0.08, 0.095), vec2(0.74, 0.11), 0.08));
+// The person who would lie here, head at -x: the same suited figure as in the
+// clone tank (clone_glass.gdshader), 0..2 tall, negative inside.
+float figure(vec2 at) {
+	vec2 q = vec2(abs(at.y), 0.97 - at.x / 0.86);
+	q.x /= 0.78;      // slimmer: the arms stay clear of the rails
+	float d = (length((q - vec2(0.0, 1.58)) / vec2(0.15, 0.18)) - 1.0) * 0.15;
+	d = min(d, seg(q, vec2(0.0, 1.20), vec2(0.0, 0.95), 0.21));
+	d = min(d, seg(q, vec2(0.26, 1.27), vec2(0.30, 0.84), 0.07));
+	return min(d, seg(q, vec2(0.11, 0.86), vec2(0.13, 0.26), 0.09));
 }
 
 void fragment() {
@@ -48,8 +50,8 @@ void fragment() {
 			// nobody: the empty place of a person, an unlit line and nothing
 			// in it, the same sign as in the clone tank
 			float d = figure(v_at);
-			float fw = fwidth(d) + 0.002;
-			float line = 1.0 - smoothstep(0.014, 0.014 + fw, abs(d));
+			float fw = fwidth(d) + 0.01;
+			float line = 1.0 - smoothstep(0.024, 0.024 + fw, abs(d));
 			ALBEDO = mix(ALBEDO, mix(vec3(0.17, 0.18, 0.20), vec3(0.05, 0.055, 0.065), power), line);
 		}
 	}
