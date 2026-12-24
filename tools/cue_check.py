@@ -22,7 +22,7 @@ CUES = ["jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "doo
         "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take",
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
-        "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "shield_drain_loop",
+        "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop",
         "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
 HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
@@ -60,7 +60,7 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt"),
             ("beam_tick", "mine_tick"), ("beam_tick", "charge_tick"), ("beam_tick", "jump_tick"), ("beam_tick", "ui_lock"), ("beam_tick", "ui_volley_ready"), ("beam_tick", "field_off"),
             ("field_off", "field_on"), ("field_off", "power_off"), ("field_off", "shield_down"), ("field_off", "take_throw"), ("field_off", "emp_hit"), ("field_off", "ion_hit"), ("field_on", "door_unbolt"), ("field_on", "take_throw"), ("field_on", "ship_ready"),
-            ("echo_charge", "halberd_wind"), ("echo_charge", "cruise_charge"), ("echo_charge", "sp_warn_rise"), ("echo_charge", "incoming_warning"), ("echo_charge", "echo_flash"),
+            ("echo_charge", "halberd_wind"), ("echo_charge", "cruise_charge"), ("echo_charge", "sp_warn_rise"), ("echo_charge", "incoming_warning"), ("echo_charge", "echo_flash"), ("blast_rise", "echo_charge"), ("blast_rise", "halberd_wind"), ("blast_rise", "cruise_charge"), ("blast_rise", "shield_drain_loop"),
             ("echo_flash", "shield_down"), ("echo_flash", "hit_shield"), ("echo_flash", "emp_hit"),
             ("shield_drain_loop", "hit_shield"), ("shield_drain_loop", "halberd_sizzle"), ("shield_drain_loop", "array_eat_loop"),
             ("mine_tick", "charge_tick"), ("mine_tick", "jump_tick"), ("mine_tick", "ui_lock"), ("mine_tick", "ui_volley_ready"), ("mine_tick", "footstep_metal"),
@@ -77,7 +77,7 @@ MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
 # Warnings played flat to everybody it threatens (Sfx.danger): never under it either.
-DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "shield_drain_loop", "mine_tick", "saw_cut_loop"]
+DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop"]
 # Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
 FOOT = -3.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one

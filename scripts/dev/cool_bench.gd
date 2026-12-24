@@ -86,7 +86,7 @@ func _ready() -> void:
 			var at := one.normalized() * Gen.radius_of(s) * 0.5
 			await _clip(g, s, at, Vector3.ZERO, Phenomena.PULSAR_PERIOD * (10.0 + atan2(at.z, at.x) / TAU) - 8.0, 30.0)
 			return
-		if "--cool-kind=danger_clip" in args and s.homes.is_empty() and s.type in ["pulsar", "magnetar", "cepheid", "microquasar"]:
+		if "--cool-kind=danger_clip" in args and s.homes.is_empty() and s.type in ["pulsar", "magnetar", "cepheid", "microquasar", "lbv"]:
 			await _danger(g, s)
 			return
 		if "--cool-kind=quake_clip" in args and s.type == "magnetar":
@@ -732,6 +732,9 @@ func _danger(g: Node, sy: Dictionary) -> void:
 	for round in 2:
 		if from >= 0.0:
 			arena._time = from + 760.0 * round   # both periods fit into it: the beam and the light do come again
+		if str(sy.type) == "lbv":   # its giant eruption 8 s from now
+			g.phenomena._alerts.erase(int(sy.id))
+			g.phenomena._events["%d:lbv" % int(sy.id)] = {"next": rules.clock + 8.0, "warned": false}
 		print("DANGER CLIP %s round %d from movie frame %d" % [sy.type, round, Engine.get_frames_drawn()])
 		for i in 960:   # 16 s: there by the middle, back at the end
 			var k := smoothstep(0.2, 0.45, i / 960.0) - smoothstep(0.65, 0.9, i / 960.0)
