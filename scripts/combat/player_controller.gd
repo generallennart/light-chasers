@@ -791,6 +791,7 @@ func _step_arrival() -> void:
 		return
 	var sys: int = g.ship_system(s)
 	arrival.step(_plate_t, s.ship_id, sys, str(g.system(sys).name), g.type_name(sys, s.team), Clarity.fight_now or plates.hush or plates.busy)
+	Clarity.since_arrival = _plate_t - arrival.at   # this frame: else all names flash once
 
 func _stand_notice() -> void:
 	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text)))

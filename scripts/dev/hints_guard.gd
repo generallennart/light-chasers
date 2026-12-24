@@ -223,6 +223,10 @@ func _arrives() -> String:
 			if said.is_empty() or said[-1][0] != now:
 				said.append([now, t, t])
 			said[-1][2] = t
+			var names: Array = g.label_texts().filter(func(l: String) -> bool: return " · " in l)
+			if t > 0.2 and t < 4.5 and names.size() > 1:
+				now += " + the names %s" % [names]
+				said.append([now, t, t])
 			if not taken and now != "":
 				taken = true
 				await _snap(shot)
@@ -232,6 +236,7 @@ func _arrives() -> String:
 	var spot: Vector3 = g.to_world(there, more.pos) + Vector3(0, 250, 0)   # clear of every gate (one says what SPACE does) and star
 	g.place(_me, there, spot)
 	await watch.call(14.0, "arrives_new")
+	print("  names once settled: ", g.label_texts())
 	print("  a new system: ", said)
 	var lines := said.filter(func(l): return l[0] != "")
 	if lines.size() != 2 or not lines[0][0].begins_with(name + " · ") or not " FINDS" in lines[1][0] or not "map" in lines[1][0]:

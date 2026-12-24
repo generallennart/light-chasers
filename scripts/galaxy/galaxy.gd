@@ -2303,6 +2303,11 @@ func _draw_flat_labels() -> void:
 	# Two passes: every leader and dot first, then every label on top, so a
 	# leader never runs through another label's words (vision, s8 720).
 	var placed: Array = []
+	for bd: Array in _bare_dots:
+		var spot := Rect2(bd[0] - Vector2(6, 6), Vector2(12, 12))
+		if not _label_blocked(spot) and not Clarity.under_marks(spot):
+			_flat_ctl.draw_circle(bd[0], 4.5, Color(0, 0, 0, 0.8))
+			_flat_ctl.draw_circle(bd[0], 2.8, bd[1])
 	for it in _flat_labels:
 		var fs: int = it[3]
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -2640,14 +2645,47 @@ func _star_soon(l: Label3D) -> bool:
 	return ship.global_position.distance_to(par.global_position) - float(l.get_meta("star_reach")) < ship.boost_speed() * STAR_SOON
 
 
+## The first seconds in a system: one danger has its name, the one your ship reaches
+## first as it flies, else the nearest that kills, else the nearest; of the others only
+## the dot stands (vision and HUD, 24 Dec, specs/arrival-plan.md C: it was seven lines).
+const ARRIVE_ONE := 5.0
+const REACHED_IN := 90.0   # s: a danger farther off is not what comes first
+const HURTS := ["burn", "kill", "die", "destroy", "pull", "crush", "hurt", "drain", "strip", "switches", "hit you"]
+const DEADLY := ["burn", "kill", "die", "destroy", "pull", "crush"]
+var _first := ""           # the name chosen on arrival
+var _bare_dots: Array = [] # [place, colour] of what has no name yet
+
+## things: [name, where (world)]; "" = nothing there is a danger.
+static func first_danger(things: Array, at: Vector3, vel: Vector3) -> String:
+	var best := ""
+	var best_t := REACHED_IN
+	var near := ["", INF]
+	var near_deadly := ["", INF]
+	for t: Array in things:
+		var does: String = str(t[0]).get_slice(" · ", 1)
+		if not HURTS.any(func(w: String) -> bool: return w in does):
+			continue
+		var way: Vector3 = t[1] - at
+		var d := way.length()
+		if d < near[1]:
+			near = [t[0], d]
+		if d < near_deadly[1] and DEADLY.any(func(w: String) -> bool: return w in does):
+			near_deadly = [t[0], d]
+		if vel.length() > 20.0 and vel.angle_to(way) < deg_to_rad(35.0) and d / vel.length() < best_t:
+			best = t[0]
+			best_t = d / vel.length()
+	return best if best != "" else near_deadly[0] if near_deadly[0] != "" else near[0]
+
+
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
 		return
 	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
 	if cam == null or Clarity.map_open or Clarity.modal_rect.size.x > 0.0 or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
-		if not _flat_labels.is_empty():
+		if not _flat_labels.is_empty() or not _bare_dots.is_empty():
 			_flat_labels = []
+			_bare_dots = []
 			if _flat_ctl:
 				_flat_ctl.queue_redraw()
 		# No space words over the rooms (QA r15): every 3D label stays hidden
@@ -2805,7 +2843,20 @@ func _declutter_labels() -> void:
 	var huds: Array[Rect2] = Clarity.all_blocks()
 	var own_now := Clarity.own_ship_now()
 	_flat_layer()
+	var arriving := Clarity.since_arrival < ARRIVE_ONE
+	_bare_dots = []
+	if not arriving:
+		_first = ""
+	elif not items.any(func(i: Array) -> bool: return i[1].text == _first):
+		_first = first_danger(items.filter(func(i: Array) -> bool: return " · " in i[1].text).map(func(i: Array) -> Array: return [i[1].text, _named_at(i[1])]), \
+			cam.global_position, Clarity.me_ship.velocity if is_instance_valid(Clarity.me_ship) else Vector3.ZERO)
 	for it in items:
+		if arriving and " · " in it[1].text and it[1].text != _first:
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			if it[5] != null:
+				_bare_dots.append([it[5], it[1].modulate])
+			continue
 		var r0: Rect2 = it[2]
 		# A crowded arrival: one label per kind of hazard in view, the
 		# nearest (vision on QA r10: six stacked world labels). The others
@@ -2963,6 +3014,14 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## Where the thing a label names is (world).
+func _named_at(l: Label3D) -> Vector3:
+	var par := l.get_parent() as Node3D
+	if l.has_meta("body_local") and par:
+		return par.to_global(l.get_meta("body_local"))
+	return par.global_position if par and par != _roots[view_system] else l.global_position
+
 
 ## Points of a cloud a leader from its label's plate r may end on (screen),
 ## the one toward the plate first. The label's own spot `top` stands 0.6

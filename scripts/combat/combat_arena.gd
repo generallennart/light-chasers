@@ -11497,6 +11497,15 @@ func _run_crew_test() -> void:
 			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:
 			fails.append("notice '%s' has rank %d, should be %d" % [rk[0], TopPlates.rank_of(rk[0]), rk[1]])
+	# Guard (clarity, 2026-12-24): on arrival one danger has its name.
+	var gx24 := preload("res://scripts/galaxy/galaxy.gd")
+	var star24 := ["STAR · kills on touch", Vector3(0, 0, -90000)]
+	var belt24 := ["METEOR FIELD · light ships die here", Vector3(0, 0, -9000)]
+	var neb24 := ["GLOWING NEBULA · hides ships past 600 m", Vector3(0, 0, -300)]
+	var ion24 := ["ION STORM · switches parts off", Vector3(2000, 0, 0)]
+	for c24: Array in [[[star24, belt24, neb24, ion24], Vector3(0, 0, -1000), belt24[0]], [[star24, neb24, ion24], Vector3.ZERO, star24[0]], [[neb24, ion24], Vector3.ZERO, ion24[0]], [[neb24], Vector3.ZERO, ""]]:
+		if gx24.first_danger(c24[0], Vector3.ZERO, c24[1]) != c24[2]:
+			fails.append("on arrival the one name is '%s', not '%s'" % [gx24.first_danger(c24[0], Vector3.ZERO, c24[1]), c24[2]])
 	# Guard (clarity, 2026-12-24): a ship that flies towards a shot meets it with its
 	# shield, wherever the shot stood between two ticks.
 	for sid24 in ships:
