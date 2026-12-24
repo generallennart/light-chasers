@@ -4640,7 +4640,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			# The row now offers the emergency jump there, so a tap far from a
 			# gate had no answer at all: say it for a few seconds.
 			if (bare or pilot_locked() or seat != "helm" or Defs.game_time() - _jump_tap_at < TAP_ANSWER) and not ship.jump_note.begins_with("LEAVING"):   # LEAVING: on the top plate
-				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
+				out.append(ship.jump_note if bare else jump_answer(ship.jump_note))
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
 		# The simple view has it as a key row (PilotHud._draw_way_out).
@@ -5650,3 +5650,12 @@ func _brain_word(ship) -> String:
 		if b in ship.types:
 			return ShipInterior.module_label(b)
 	return "COCKPIT"
+
+
+## Why the jump key did nothing (vision 24 Dec): the reason, then the place.
+static func jump_answer(note: String) -> String:
+	const FAR := "Fly to a jump point ("
+	var k := Keybinds.label("jump").to_upper()
+	if note.begins_with(FAR):
+		return "[%s] jumps only at a jump point: nearest %s" % [k, note.trim_prefix(FAR).trim_suffix(")")]
+	return "%s: %s" % [k, note]
