@@ -230,6 +230,8 @@ func seat_input(s: Node, seat: String) -> bool:
 	if s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not Saws.arms(s).is_empty() and not (_held_by and _free_t > LOST):
 		var t := Saws.bot_think(s, my_ship(), arena)
 		t["boost"] = false   # it holds on, it does not run after you
+		if my_ship().boosting:
+			t["move"] = Vector3.ZERO
 		s.inputs[seat] = t
 	return true
 
@@ -481,10 +483,7 @@ func _saw_solve() -> void:
 	key(Keybinds.key("saw"), true)
 	await until(func():
 		aim_step(_drone_at())
-		var s := my_ship()
-		key(KEY_W, s.velocity.length() < 5.0 and (s.saws.is_empty() or s.saws[1] == 0))
 		return _sawn, 60.0)
-	key(KEY_W, false)
 	key(Keybinds.key("saw"), false)
 
 
@@ -525,10 +524,10 @@ func _steps_all() -> Array:
 			"marker": _drone_at, "label": "HULL",
 			"solve": _hook_solve, "limit": 60.0},
 		{"id": "saw", "enter": func(): _lost = _dead_rooms(ship_of("drone")) if ship_of("drone") else [], "sheet": 0.0, "sheet_out": [{"to": "mines/saw", "box": [380, 200, 882, 482]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_saw, "sheet_post": _thaw_cam,
-			"text": "Now go slowly ({W}) until your arm touches them, and hold {SAW}. Their shield is up again: the saw does not care. Cut **one room** out.",
+			"text": "Hold {SAW}: the line reels them in, and at your arm the saw starts. Their shield is up again: the saw does not care. Cut **one room** out.",
 			"check": func(): return _sawn and Defs.game_time() - _look_t > 2.0,
 			"marker": _drone_at, "label": "HULL",
-			"hint": "Slower than %d m/s, or you ram them instead." % int(Defs.RAM_MIN_SPEED),
+			"hint": "Keep it held. Is the line gone, go slowly ({W}) until your arm touches them, under %d m/s." % int(Defs.RAM_MIN_SPEED),
 			"solve": _saw_solve, "limit": 90.0},
 		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "mines/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
