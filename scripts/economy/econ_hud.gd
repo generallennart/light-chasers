@@ -1245,10 +1245,12 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		# a dark plate with your team's stripe, light text (QA r16: small grey
 		# text was weak for the ship you are waiting for).
 		var lw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, PRINT_SIZE).x
-		var plate := Rect2(Clarity.under_globe_x - 6.0, py - PRINT_SIZE - 2.0, lw + 18.0, PRINT_SIZE + 10.0)
+		# Whole on the screen: on foot it stands at the right and ran off the edge at 1280.
+		var px := minf(Clarity.under_globe_x, get_viewport_rect().size.x - lw - 22.0)
+		var plate := Rect2(px - 6.0, py - PRINT_SIZE - 2.0, lw + 18.0, PRINT_SIZE + 10.0)
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.78))
 		draw_rect(Rect2(plate.position, Vector2(4.0, plate.size.y)), Clarity.glow(team))
-		_text(Vector2(Clarity.under_globe_x + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
+		_text(Vector2(px + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
 		Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 		py += plate.size.y + 4.0
 	_draw_notices()
