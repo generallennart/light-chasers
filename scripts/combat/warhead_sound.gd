@@ -43,7 +43,7 @@ static func step(arena: Node) -> void:
 
 static func _doors(arena: Node, s: Node) -> void:
 	var lp = s.get_meta("snd_doors") if s.has_meta("snd_doors") else null
-	var open: bool = s.alive and s.doors_part >= 0 and s.doors_bow != Warhead.NO_WAY
+	var open: bool = s.alive and s.doors_part >= 0 and not Warhead.held(s)
 	var aboard: bool = arena._aboard() == s.ship_id
 	if open and not aboard:   # a sound gives nobody away
 		var ear = Ear.at(arena)

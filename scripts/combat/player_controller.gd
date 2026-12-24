@@ -3561,13 +3561,8 @@ func _warhead_text(ship: Node) -> String:
 	WarheadWarn.update(arena, ship)
 	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
-	var out: String = {"gun": "shoot it down once it flies" if WarheadWarn.doors else "shoot it down", "pd": "your point defence must stop it",
-		"": "brace: no shield, no gun to stop it"}[WarheadWarn.stopper(ship)]
-	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
-		var on: bool = ship.shield_arc_for(WarheadWarn.point) >= 0
-		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
-	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), out]
+	var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), WarheadWarn.order(ship, helm, "lock" if pilot_locked() else ("acro" if acro else "free"))]
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in

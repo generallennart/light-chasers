@@ -7,6 +7,10 @@ extends Node
 ##            the open doors to the blast (--shielded = our shield takes it)
 ##       blast60, blast200, blast600  only the blast, from that far (free camera),
 ##            ownblast  from the target's own seat
+##       dud    shot down half way, by point defence or a gun, or too close
+##       by, near, gunner  the line seen by a third ship 260 m aside, by one that
+##            stands in its reach, and by the crew that fires it
+##       cost   ms a frame without a blast, with the charge's and with the warhead's
 ##       doors  the launcher from outside, step by step
 ##       side   the line, flight and blast seen by a third ship from the side
 ## --flash = no stills, for a film: only the blast of that seat.
@@ -79,6 +83,12 @@ func _go() -> void:
 		await _violet(me, foe)
 	elif _part == "doors":
 		await _open(me, foe)
+	elif _part == "dud":
+		await _dud(me, foe)
+	elif _part in ["by", "gunner", "near"]:
+		await _others(me, foe)
+	elif _part == "cost":
+		await _cost(me, foe)
 	elif "blast" in _part:
 		await _blast(me, foe)
 	else:
@@ -234,3 +244,94 @@ func _blast(me: Node, foe: Node) -> void:
 		t = q[0]
 		await _still(q[1])
 	await _wait(2.0)
+
+
+func _dud(me: Node, foe: Node) -> void:
+	_hold = func() -> void:
+		foe.global_position = me.global_position + Vector3(0, 3000, 0)
+	var at: Vector3 = me.global_position + me.global_basis * Vector3(0, 25, -60)
+	_free(at + me.global_basis * Vector3(14, 6, 30), at)
+	await _wait(1.0)
+	arena._impact.rpc(at, arena.IMPACT_SHOT, foe.ship_id, foe.team, "", 0, -1, 0.0, false, Warhead.WEAPON)
+	var t := 0.0
+	for q in [[0.06, "1_breaks"], [0.3, "2_dark"], [1.2, "3_drifts"]]:
+		await _wait(q[0] - t)
+		t = q[0]
+		await _still(q[1])
+
+
+## The same shot at a third ship, from the seats it does not fly at.
+func _others(me: Node, foe: Node) -> void:
+	var o: Vector3 = me.global_position
+	var basis: Basis = me.global_basis
+	var gunner := _part == "gunner"
+	var by: Node = me if gunner else foe
+	var goal: Node = foe
+	if not gunner:
+		goal = arena.ships[arena.spawn_ship_at(me.team, "Vanguard", DesignLib.get_design("Vanguard"), o + basis * Vector3(-90, 0, -260), 0.0)]
+	var aside := 45.0 if _part == "near" else 260.0
+	_hold = func() -> void:
+		for s in [me, foe, goal]:
+			_strong(s, false)
+		me.global_position = o
+		me.global_basis = basis
+		if gunner:
+			foe.global_position = o + basis * Vector3(30, 0, -320)
+		else:
+			goal.global_position = o + basis * Vector3(-aside * 0.35, 0, -aside * 0.95)
+			foe.global_position = goal.global_position + basis * Vector3(240, 0, -90)
+			foe.global_basis = Basis.looking_at(goal.global_position - foe.global_position, Vector3.UP)
+		by.target_id = goal.ship_id
+	await _wait(1.5)
+	var i: int = by.types.find("rocket_l")
+	Warhead.load_one(by, i)
+	Warhead.open(by, i, "helm", arena)
+	await _wait(3.0)
+	await _still("1_doors")
+
+
+func _cost(me: Node, foe: Node) -> void:
+	var o: Vector3 = me.global_position
+	_hold = func() -> void:
+		_strong(me, false)
+		_strong(foe, false)
+		me.global_position = o
+		foe.global_position = o + me.global_basis * Vector3(20, 0, -200)
+		foe.target_id = me.ship_id
+		if foe.doors_part >= 0:
+			foe.doors_t = 4.0
+	await _wait(1.5)
+	var ms := func() -> float:
+		var all := []
+		for k in 9:
+			var t := Time.get_ticks_usec()
+			await get_tree().process_frame
+			all.append((Time.get_ticks_usec() - t) / 1000.0)
+		all.sort()
+		return all[all.size() / 2]
+	# Our blast against the charge's it borrowed before, both held still at their
+	# fullest over the struck ship, turn by turn so that the machine's own load
+	# hits them alike.
+	var ball := MeshInstance3D.new()
+	ball.mesh = WarheadArt._ball()
+	ball.scale = Vector3.ONE * Warhead.REACH
+	arena._fx_root.add_child(ball)
+	ball.global_position = o + Vector3(0, 6, 0)
+	var old := ShaderMaterial.new()
+	old.shader = preload("res://assets/shaders/charge_ball.gdshader")
+	old.set_shader_parameter("size", Warhead.REACH)
+	old.set_shader_parameter("age", 0.3)
+	var got := {"none": [], "charge": [], "warhead": []}
+	for turn in 8:
+		for kind: String in got:
+			ball.visible = kind != "none"
+			ball.material_override = old if kind == "charge" else WarheadArt._mat("ball")
+			await _wait(0.2)
+			got[kind].append(await ms.call())
+	for kind: String in got:
+		var all: Array = got[kind]
+		var a := all.slice(0, 4)
+		var b := all.slice(4)
+		a.sort()
+		b.sort()
+		print("[warhead] cost, quality %d, %s: %.1f and %.1f ms" % [Quality.level, kind, (a[1] + a[2]) * 0.5, (b[1] + b[2]) * 0.5])
