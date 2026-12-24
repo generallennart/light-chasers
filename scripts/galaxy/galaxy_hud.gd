@@ -414,7 +414,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		if not Clarity.under_hud(piece.grow(GOAL_MARGIN if tries < spots.size() else 1.0)) and not piece.intersects(Clarity.own_ship_rect) \
 				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(piece)) \
 				and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(piece)) \
-				and not (tries < spots.size() and Clarity.on_marks(piece.grow(10.0) if quiet else piece, _way_mine)) \
+				and not ((quiet or tries < spots.size()) and Clarity.on_marks(piece.grow(10.0) if quiet else piece, _way_mine)) \
 				and not _way_used.any(func(u: Rect2) -> bool: return u.intersects(piece)):
 			found = true
 			_way_used.append(piece)
