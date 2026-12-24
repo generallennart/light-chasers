@@ -1,5 +1,6 @@
 extends "res://scripts/dev/lock_shots.gd"
-## On foot: three arrows at most, in the order of what kills soonest; HEALTH
+## On foot: ONE arrow, to the job most worth doing, by name; it leads out of a
+## room without air; NOBODY FLIES and BOARDER DOWN stand when they should; HEALTH
 ## thins to a line under a job's bar and is big again when hit or low; a watch
 ## drone says it has seen you, then that it hunts you, never on your own
 ## figure (vision, 24 Dec). Needs a display (xvfb):
@@ -59,7 +60,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_plate_at_once, _arrows, _ahead, _below, _health_line, _hunted]:
+		for part: Callable in [_plate_at_once, _arrows, _way_out, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -99,11 +100,16 @@ func _arrows() -> String:
 	for i in broken:
 		_me.hp[i] = 0.0
 	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
+	ctl.walk_hud._i_flew = _me.ship_id   # the plate that nobody flies has its own test
 	var bad := ""
-	# [holes, fires, a boarder, what the arrows must stand for]
-	for c: Array in [[{hole: 0.0}, {}, false, ["HULL BREACH", "COCKPIT", "BROKEN"]], [{hole: 0.0}, {fire: 0.4}, false, ["FIRE", "HULL BREACH", "COCKPIT"]], [{hole: 0.0}, {}, true, ["BOARDER", "HULL BREACH", "COCKPIT"]]]:
+	# [holes, fires, a boarder, what the arrow must stand for, its words]
+	for c: Array in [[{hole: 0.0}, {}, false, ["HULL BREACH", "COCKPIT"], ""], [{hole: 0.0}, {fire: 0.4}, false, ["FIRE"], ""], [{hole: 0.0}, {}, true, ["BOARDER", "HULL BREACH"], ""], [{}, {}, false, ["COCKPIT"], "TO THE "]]:
 		_me.breaches = c[0]
 		_me.fires = c[1]
+		_raider = null
+		for q in [RAIDER, 89]:
+			arena.crew.erase(q)
+			arena.avatar_pos.erase(q)
 		if c[2]:
 			_raider = ShipInterior.tile_center(fire)
 			arena.crew[RAIDER] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
@@ -120,10 +126,13 @@ func _arrows() -> String:
 		_me.breaches = c[0]
 		await _wait(0.1)
 		await _snap("arrows_%s" % str(c[3][0]).to_lower().replace(" ", "_"))
-		if over.troubles_said != c[3]:
-			bad = "arrows to %s, wanted %s" % [over.troubles_said, c[3]]
-		elif over.arrows_drawn > 3 or over.arrows_drawn < 1:
+		var first := str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
+		if not first in c[3] or over.troubles_said.size() < c[0].size() + c[1].size() + int(c[2]) + broken.size():
+			bad = "the arrow stands for %s, wanted %s first" % [over.troubles_said, c[3]]
+		elif over.arrows_drawn != 1:
 			bad = "%d arrows on the screen for %s" % [over.arrows_drawn, c[3]]
+		elif not over.job_said.begins_with(c[4] if c[4] != "" else first + " · ") and not over.job_said.begins_with("EXTINGUISHER: "):
+			bad = "the arrow to %s says '%s'" % [first, over.job_said]
 		if bad != "":
 			break
 	arena.crew.erase(RAIDER)
@@ -136,6 +145,128 @@ func _arrows() -> String:
 	for k in broken.size():
 		_me.hp[broken[k]] = was[k]
 	return bad
+
+
+## No air in the room: the plate names no key, the one arrow leads to a room
+## with air, and going there ends it.
+func _way_out() -> String:
+	var t := _far_spot()
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+	arena._sync_crew.rpc(arena.crew)
+	var air: Dictionary = _me.air.duplicate()
+	var hole := t
+	for q: Vector3i in ShipInterior.tiles(_me):
+		if ShipInterior.walkable(_me, q) and not Hazards.same_room(_me, t, q) and Doorways.key(t, q) in ShipInterior.links(_me):
+			hole = q
+	var doors: Dictionary = _me.doors.duplicate()
+	var stand := func() -> void:
+		if _me.doors.has(Doorways.key(t, hole)):
+			_me.doors[Doorways.key(t, hole)] = ShipInterior.DOOR_OPEN
+		_me.breaches = {hole: 0.0}
+		for q: Vector3i in ShipInterior.tiles(_me):
+			_me.air[q] = 3.0 if Hazards.same_room(_me, t, q) or Hazards.same_room(_me, hole, q) else 100.0
+	for k in 12:
+		stand.call()
+		await _wait(0.05)
+	var hud: Control = ctl.walk_hud
+	var said: Array = [hud.air_drawn, over.job_said, over.arrows_drawn]
+	await _snap("way_out")
+	var to = Hazards.refuge(_me, ShipInterior.tile_center(t))
+	_me.breaches = {}
+	_me.doors = doors
+	_me.air = air
+	if hole == t:
+		return "no neighbour room to test with"
+	if said[0].size() != 4 or not str(said[0][0]).begins_with("THIS ROOM: ") or said[0][1] != ["", hud.LEAVE]:
+		return "a room without air says %s" % [said[0]]
+	if not str(said[1]).begins_with("AIR") or said[2] != 1 or to == null:
+		return "a room without air: arrow '%s', %d of them, to %s" % [said[1], said[2], to]
+	return ""
+
+
+## The bot at the helm is gone in a fight: said large until somebody sits there.
+func _nobody_flies() -> String:
+	var hud: Control = ctl.walk_hud
+	hud._i_flew = 0
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_far_spot()))
+	arena._sync_crew.rpc(arena.crew)
+	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
+	await _wait(hud.NOBODY_AFTER + 0.6)
+	await _snap("nobody_flies")
+	var far: Array = [hud.air_drawn, over.job_said, over.arrows_drawn, ctl._danger_now()]
+	for q: Array in Clarity._pointers:
+		if hud.air_drawn.size() == 4 and (q[1] as Rect2).intersects((hud.air_drawn[2] as Rect2).grow(2.0)):
+			return "the arrow %s touches the plate NOBODY FLIES %s" % [q[1], hud.air_drawn[2]]
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm")))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.4)
+	await _snap("nobody_flies_at_helm")
+	var near: Array = hud.air_drawn
+	if hud.rows_drawn.any(func(r): return str(r[0]).begins_with("fly the ship")):
+		return "the plate and a key row both offer to fly the ship"
+	arena.crew[89] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(0.2)
+	var manned: Array = hud.air_drawn
+	arena.crew.erase(89)
+	hud._i_flew = _me.ship_id
+	if far[0].size() != 4 or far[0][0] != hud.NOBODY or far[0][1][0] != "" or not str(far[0][1][1]).begins_with("go to the ") or not str(far[1]).begins_with("TO THE ") or far[2] != 1 or not far[3]:
+		return "nobody flies: plate, arrow, arrows, danger = %s" % [far]
+	if near.size() != 4 or near[1] != [Keybinds.fmt("{man}").to_upper(), "fly the ship"]:
+		return "nobody flies, and at the helm you read %s" % [near]
+	return "" if manned.is_empty() else "a friend flies and the plate says %s" % [manned]
+
+
+## A boarder falls: two seconds of small words, on no plate and no key row.
+func _boarder_down() -> String:
+	var hud: Control = ctl.walk_hud
+	var spot := ShipInterior.tile_center(_far_spot())
+	arena._put_on_foot(1, _me.ship_id, spot)
+	arena.crew[RAIDER] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[RAIDER] = [_me.ship_id, spot, 0.0]
+	arena._kill(RAIDER)
+	await _wait(0.2)
+	await _snap("boarder_down")
+	var at: Rect2 = hud.down_drawn
+	var on: Array = hud.rows_drawn.filter(func(r): return (r[1] as Rect2).intersects(at))
+	await _wait(2.2)
+	arena.crew.erase(RAIDER)
+	if not at.has_area() or not on.is_empty():
+		return "BOARDER DOWN at %s, on %s" % [at, on]
+	return "BOARDER DOWN does not go" if hud.down_drawn.has_area() else ""
+
+
+## In a fight no row offers to mend a scratch; where batteries are handed out
+## the same key does not bolt the door; a bot's seat is no free station.
+func _rows() -> String:
+	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
+	var src: int = range(_me.types.size()).filter(func(i): return Defs.MODULES.get(_me.types[i], {}).has("power_out"))[0]
+	var spot = null
+	for q: Vector3i in ShipInterior.tiles(_me):
+		var c := ShipInterior.tile_center(q)
+		if spot == null and ShipInterior.walkable(_me, q) and ShipInterior.can_stand(_me, c) and ShipInterior.in_reach(_me, c, src) and not ShipInterior.nearest_door(_me, c, 2.2).is_empty():
+			spot = c
+	if spot == null:
+		return "no door by the reactor to test with"
+	arena._put_on_foot(1, _me.ship_id, spot)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.3)
+	var door: Vector4i = ShipInterior.nearest_door(_me, spot, 2.2)[0]
+	if ctl._can_lock(_me, door):
+		return "the key that takes a battery bolts the door"
+	for c: Array in [[0.95, false], [0.5, true]]:
+		_me.hp[src] = _me.max_hp[src] * c[0]
+		await _wait(0.2)
+		if ctl.trifle(_me, src) == c[1]:
+			return "a part at %d %% in a fight: offered %s" % [roundi(c[0] * 100), not c[1]]
+	_me.hp[src] = _me.max_hp[src]
+	Net.settings["bots"] = 1
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_far_spot()))
+	await _wait(0.5)
+	var word: String = over.job_said
+	await _snap("bot_seats")
+	Net.settings["bots"] = 0
+	await _wait(0.1)
+	return "bots at every station, and the arrow says '%s'" % word if word.contains("free station") or word.contains("fly the ship") else ""
 
 
 ## A hole a few steps ahead lies behind your own figure on the screen: its
@@ -397,6 +528,18 @@ func _hunted() -> String:
 		bad = "the cap in the notice stands at %s of %s" % [ctl.notice_caps, ctl._notice.size]
 	elif bad == "" and clicks.size() != 1:
 		bad = "aboard an enemy ship the rows read %s" % [ctl.walk_info.get("acts", [])]
+	elif bad == "" and "crew" in str(clicks[0][1]):
+		bad = "people aboard, and the key row tells it: '%s'" % clicks[0][1]
+	# At its cockpit: the key as on any ship; that people live aboard is told
+	# only to whoever presses it.
+	arena.crew[9610].seat = "gun2"
+	ctl._walk_pos = ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
+	arena.avatar_pos[1] = [_foe.ship_id, ctl._walk_pos, 0.0]
+	await _wait(0.4)
+	await _snap("enemy_cockpit")
+	var said := str(ctl.walk_info)
+	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship") or not arena.capture_block(_foe, arena.crew[1].team).begins_with("ENEMY CREW ABOARD")):
+		bad = "at an enemy cockpit with people aboard it says %s" % said
 	_foe.house_drones = {}
 	_foe.types[b] = was
 	arena.set_physics_process(true)

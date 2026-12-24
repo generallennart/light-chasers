@@ -105,7 +105,35 @@ static func air_here(ship: Node, tile: Vector3i) -> float:
 	return clampf(minf(ship.oxygen, float(ship.air.get(tile, 100.0))), 0.0, 100.0)
 
 
+var down_until := 0.0        # arena time: BOARDER DOWN stands until then
+var down_drawn := Rect2()    # guard
+const DOWN := "BOARDER DOWN"
+
+
+## Small, beside the middle where you aim, on no plate and no key row.
+func _boarder_down() -> void:
+	down_drawn = Rect2()
+	if arena._time >= down_until or Clarity.dialog_open():
+		return
+	var w := _font.get_string_size(DOWN, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var mid := get_viewport_rect().size / 2.0
+	for dy: float in [34.0, 62.0, 90.0, -40.0]:
+		var r := Rect2(mid + Vector2(30.0, dy - 17.0), Vector2(w + 14.0, 24.0))
+		if Clarity.all_blocks().any(func(b): return b.intersects(r)) or not air_drawn.is_empty() and (air_drawn[2] as Rect2).intersects(r):
+			continue
+		draw_rect(r, Color(0.02, 0.03, 0.06, 0.85))
+		_text(r.position + Vector2(7.0, 17.0), DOWN, 16, Color.WHITE)
+		Clarity.add_mark(r)
+		down_drawn = r
+		return
+
+
 func _draw() -> void:
+	_draw_all()
+	_boarder_down()
+
+
+func _draw_all() -> void:
 	rows_drawn.clear()
 	chips_drawn.clear()
 	if _outside:
@@ -229,7 +257,11 @@ func _draw() -> void:
 		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") \
 			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
-	if dying_now():
+	if nobody and air_drawn[1][0] != "":
+		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship"))   # the plate has the key
+	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
+		acts = [["CLICK", _shooter() + ": shoot back"]]   # nothing else to do now
+	elif dying_now():
 		acts = acts.filter(func(a): return not is_danger_row(str(a[1])) and not is_fix_row(str(a[0])) and not str(a[1]).ends_with("(step to it first)"))   # nothing here asks you to stay
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
@@ -331,8 +363,13 @@ func _draw_seated() -> void:
 	# Standing up fixes fires and broken parts, not a hook: a held pilot reads
 	# the big line instead ("break that part or out-pull the line").
 	if fixable and air_drawn.is_empty():
-		_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
-		x += 160.0
+		var key := Keybinds.fmt("{man}").to_upper()
+		var kw := ThemeDB.fallback_font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
+		draw_rect(Rect2(x + 4.0, y + 3.0, kw, 20.0), Color(0.05, 0.07, 0.12, 0.95))
+		draw_rect(Rect2(x + 4.0, y + 3.0, kw, 20.0), Color(1, 1, 1, 0.85), false, 1.5)
+		_text(Vector2(x + 10.0, y + 18.0), key, 13, Color.WHITE)
+		_text(Vector2(x + 10.0 + kw, y + 18.0), "stand up and fix", 13, Color(1, 1, 1, 0.8))
+		x += 160.0 + kw
 	Clarity.add_block(Rect2(global_position + Vector2(12.0, y - 2.0), Vector2(x - 8.0, 30.0)))
 
 
@@ -366,7 +403,8 @@ func _chips(ship: Node) -> Array:
 		if o == ship or not o.alive:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):
-			chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
+			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
+				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			chips.append(["held", "TRACTOR HOLDS US"])
 	var hk := str(ship.get("hook_on"))
@@ -507,7 +545,7 @@ static func is_danger_row(what: String) -> bool:
 ## A warning without a key: the same amber plate, a triangle instead of the
 ## flame, and always above everything else.
 static func is_warning_row(what: String) -> bool:
-	return what.begins_with("NO SHIELD UP")
+	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS)
 
 
 static func warnings_first(acts: Array) -> Array:
@@ -561,7 +599,7 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
 		Rect2(win.position, win.size) if win != null and win.visible else Rect2(),
-		controller._incoming_rect]), size_)   # INCOMING may stand on two lines (QA r30)
+		controller._incoming_rect] + Clarity.card_windows), size_)   # INCOMING may stand on two lines (QA r30)
 	Clarity.add_block(r)
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)
@@ -589,7 +627,7 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 		if act[0] != "":
 			draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
 			draw_rect(kr, Clarity.ACT, false, 1.5)
-			draw_string(_font, kr.position + Vector2(8.0, 18.0), act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Clarity.ACT)
+			Clarity.key_string(self, _font, kr.position + Vector2(8.0, 18.0), act[0], 16, Clarity.ACT)
 		_text(Vector2(kr.position.x + kw + 10.0, kr.position.y + 19.0), act[1], 18, Clarity.ACT)
 	return r
 
@@ -600,6 +638,7 @@ var _breath := {}
 var _burns := false       # your room is on fire, and fire hurts you
 var air_drawn := []   # guard: [words, act, rect, health shown] of the plate last frame, [] = none
 
+const SHOOTS := " SHOOTS YOU"
 const DYING := 0.25   # of your health: no more fixing, out (vision, 23 Dec)
 
 func _health() -> float:
@@ -609,7 +648,23 @@ func _health() -> float:
 
 ## The plate says you are dying: the words of the work at hand wait.
 func dying_now() -> bool:
-	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
+	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).contains("you are dying")
+
+
+## Who shoots at you on your own side's ship, "" = nobody.
+func _shooter() -> String:
+	var foe: String = arena.boarder_on_you()
+	return "" if foe == "" else foe + SHOOTS
+
+
+## At your seat: no air soon, or dying. INCOMING gives its place to that.
+func get_out_now() -> bool:
+	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
+
+
+## The plate says that a boarder shoots at you.
+func shot_now() -> bool:
+	return visible and not air_drawn.is_empty() and str(air_drawn[0]).ends_with(SHOOTS)
 
 
 ## On foot: is a fire or a hole near enough for the repair key?
@@ -618,23 +673,84 @@ func _in_reach(kind: String) -> bool:
 		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
 
 
+const LEAVE := "leave: follow the arrow"
+const DYING_OUT := "you are dying: follow the arrow"
+var leaving := false   # the plate sends you out: the one arrow leads to a room with air
+var nobody := false    # the plate says that nobody flies
+
+const NOBODY := "NOBODY FLIES"
+const NOBODY_AFTER := 1.5   # s: a bot that takes over at once is no news
+var _empty_for := 0.0
+var _i_flew := 0       # the ship whose helm I left myself: I know
+
+
+## Nobody at the helm while somebody shoots (the bot fled the cockpit): below
+## fire and air, on foot only.
+func _nobody_plate(vs: Vector2) -> void:
+	var s = arena.ships.get(controller.my().get("walk", 0))
+	var over: Control = controller._crew_overlay
+	if s == null or over == null or s.team != controller.my().get("team", -1) or not over._cockpit_empty(s):
+		_empty_for = 0.0
+		if s != null and "helm" in arena.drone_seats(s):
+			_i_flew = 0   # a bot had it since
+		return
+	_empty_for += get_process_delta_time()
+	if _empty_for < NOBODY_AFTER or _i_flew == s.ship_id or not over.action.is_empty():   # at work: the bar over your head has the place
+		return
+	nobody = true
+	var act := ["", "go to the " + SeatSwap.place(s, "helm").to_lower()]
+	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
+		act = [Keybinds.fmt("{man}").to_upper(), "fly the ship"]
+	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
-	if _breath.is_empty() or Clarity.dialog_open():
+	leaving = false
+	nobody = false
+	if seated:
+		_i_flew = int(controller.my().ship) if controller.my().seat == "helm" else 0
+	if Clarity.dialog_open():
+		return
+	# Somebody shoots at you: before fire and air, which kill slower (vision, 24 Dec).
+	# On foot a row at the bottom says it: a plate here would hide the shooter.
+	var shot := _shooter()
+	if shot != "":
+		if seated:
+			var up := [Keybinds.fmt("{man}").to_upper(), "stand up and shoot back"]
+			air_drawn = [shot, up, _big_plate(vs, shot, _big_top(), up, _health()), _health()]
+		return
+	if _breath.is_empty():
 		return
 	var words := ""
 	var act := []
+	var ends := -1.0
+	if seated:
+		var ship: Node = arena.ships[controller.my().ship]
+		ends = Hazards.air_ends(ship, ShipInterior.seat_tile(ship, controller.my().seat), controller.my())
 	if _burns:
 		words = "THIS ROOM: FIRE"
 		act = air_act("FIRE in this room", seated, false, _in_reach("fire"))
+	elif seated and ends > 0.0:
+		# From the first hole on: the clock the pilot is on (vision, 24 Dec).
+		words = "NO AIR HERE IN %d s" % ceili(ends)
+		act = air_act(Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat)), true, false, true, _source())
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
 		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), _source())
 	else:
+		if not seated:
+			_nobody_plate(vs)
 		return
 	var hp := _health()
 	if hp <= DYING:
-		act = [Keybinds.fmt("{man}").to_upper(), "you are dying: go now"] if seated else ["W", "you are dying: get out"]
+		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["", DYING_OUT]
+	if not seated and act[1] in [LEAVE, DYING_OUT]:
+		var on = arena.ships.get(controller.my().get("walk", 0))
+		if on != null and Hazards.refuge(on, controller._walk_pos) != null:
+			leaving = true
+		elif act[1] == LEAVE:   # no room has air: only the hole is left to mend
+			act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 
@@ -672,7 +788,7 @@ func _asked_row(vs: Vector2) -> void:
 	var kr := Rect2(r.position + Vector2(12.0 + w1 + 16.0, 5.0), Vector2(kw, 24.0))
 	draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
 	draw_rect(kr, Clarity.ACT, false, 1.5)
-	draw_string(_font, kr.position + Vector2(8.0, 17.5), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Clarity.ACT)
+	Clarity.key_string(self, _font, kr.position + Vector2(8.0, 17.5), cap, 15, Clarity.ACT)
 	_text(Vector2(kr.end.x + 8.0, r.position.y + 23.0), act, 16, Clarity.ACT)
 	asked_drawn = ["%s: %s %s" % [words, cap, act], r]
 
@@ -707,8 +823,8 @@ func _source() -> String:
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
 static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, source := "reactor") -> Array:
-	var job := "get out of this room"
-	var cap := "W"
+	var job := "get out of this room" if seated else LEAVE
+	var cap := ""
 	if why.contains("this room") and why.begins_with("HULL BREACH"):
 		job = "seal the hull breach"
 		cap = "{fix}"
@@ -728,9 +844,9 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true,
 	if seated:
 		return [Keybinds.fmt("{man}").to_upper(), "stand up and " + job]
 	# Out of reach the key does another job (QA r35: it mended the gun).
-	if cap != "W" and not in_reach:
+	if cap != "" and not in_reach:
 		return ["", "step to the " + ("fire" if why.begins_with("FIRE") else "hull breach")]
-	return [cap if cap == "W" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
+	return [cap if cap == "" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
 
 
 ## One action: [key] what it does, centred; the first one is brightest.
@@ -792,8 +908,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 			var r := Rect2(x, y - 17.0, kw, 22.0)
 			draw_rect(r, Color(0.05, 0.07, 0.12, 0.95))
 			draw_rect(r, col, false, 1.5)
-			draw_string(_font, Vector2(x + (kw - _font.get_string_size(kk, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y - 1.0), kk,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
+			Clarity.key_string(self, _font, Vector2(x + (kw - _font.get_string_size(kk, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y - 1.0), kk, fs - 1, col)
 			x += kw + 8.0
 		_text(Vector2(x, y), segs[i][1], fs, col)
 		x += sizes[i][1] + 24.0

@@ -1,0 +1,673 @@
+extends "res://scripts/dev/lock_shots.gd"
+## Four lines that must say what is true (QA round 44, vision 24 Dec):
+##   a cruise a rock holds reads ROCK AHEAD, not CRUISING;
+##   a right click with your last target cloaked names it, wherever you point;
+##   whoever is sawn on reads the one way out that leads away from the disc;
+##   the hook of a ship with a grinder says that it takes people too.
+## And the calm fight (specs/clutter-plan.md, 13-18): what is off and which hold
+## stand whole for a moment only, one F, an empty seat says NO ONE, a boarder's
+## chip is filled.
+## Needs a display (xvfb):
+##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard[=DIR]
+
+var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
+var _me: Node
+var _ctl: Node
+var _hold: Callable
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--hints-guard="):
+			_dir = a.trim_prefix("--hints-guard=")
+	process_physics_priority = 1000
+	add_child(_view)
+	_run.call_deferred()
+
+
+func _physics_process(_delta: float) -> void:
+	if _hold.is_valid():
+		_hold.call()
+
+
+func _snap(what: String) -> void:
+	await _view.still("" if _dir == "" else "%s/%s.png" % [_dir, what])
+
+
+func _shift(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = Keybinds.key("cruise")
+	e.physical_keycode = Keybinds.key("cruise")
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func _right_click() -> void:
+	for down: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_RIGHT
+		e.position = get_viewport().get_visible_rect().size * 0.5
+		e.pressed = down
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+	await _wait(0.2)
+
+
+func _run() -> void:
+	await _wait(4.0)
+	_ctl = arena.controller
+	var c: Dictionary = arena.crew[1]
+	var dart: Node = arena.ships.get(c.ship)
+	var id: int = arena.spawn_ship_at(c.team, "Sawfish", DesignLib.get_design("Sawfish"), dart.global_position + Vector3(0, 400, 0), 0.0, int(dart.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	_me = arena.ships.get(id)
+	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
+	var only := ""   # --hints-only=_dies: that part alone
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--hints-only="):
+			only = a.trim_prefix("--hints-only=")
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+		if bad == "" and (only == "" or part.get_method() == only):
+			bad = await part.call()
+	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
+	get_tree().quit(0 if bad == "" else 1)
+
+
+## Held before a real rock for four seconds: the line stands the whole time.
+func _rock() -> String:
+	var at := Vector3.INF
+	var r := 0.0
+	for i in arena.rocks.size():
+		if i < arena.rock_info.size() and int(arena.rock_info[i].get("system", -1)) == int(_me.system) and arena.rocks[i][1] > maxf(r, 25.0):
+			at = arena.rocks[i][0]
+			r = arena.rocks[i][1]
+	if at == Vector3.INF:
+		return "no rock in this system"
+	var spot := at + Vector3(0, 0, r + _me.radius + 8.0)
+	var place := [spot]
+	arena.galaxy.place(_me, int(_me.system), spot)
+	_hold = func() -> void:
+		_me.global_position = place[0]
+		_me.global_basis = Basis.IDENTITY
+		_me.ang_velocity = Vector3.ZERO
+	_me.velocity = Vector3.ZERO
+	_ctl._set_heading_from(_me)
+	_shift(true)
+	for i in 240:
+		await get_tree().process_frame
+		if _me.cruise:
+			break
+	await _wait(1.0)
+	var said := {}
+	for i in 60:
+		await _wait(0.05)
+		said[_ctl._pilot_hud.shift_words] = true
+	await _snap("rock_ahead")
+	var row: Rect2 = Clarity.travel_row_rect
+	if row.position.y < _ctl._volley_bar.global_position.y:
+		return "the saw ship's key row %s stands over the weapon bar" % row
+	if said.keys() != [ShipSystems.ROCK_NOTE]:
+		return "held by a rock at %.0f m/s (cruise %s) the row reads %s" % [_me.velocity.length(), _me.cruise_state, said.keys()]
+	place[0] = at + Vector3(0, 6000.0, 0)   # the rock is behind: it cruises again
+	arena.galaxy.place(_me, int(_me.system), place[0])
+	await _wait(1.5)
+	var after: String = _ctl._pilot_hud.shift_words
+	await _snap("rock_gone")
+	# With a Core aboard: the reason, for as long as it holds the cruise back.
+	var mr: Node = arena.match_rules
+	var mine: Dictionary = mr.cores.get(int(_me.team), {}).duplicate()
+	Net.settings.carrier_cruise = 0.5
+	mr.cores[int(_me.team)] = mine.merged({"state": "carried", "carrier": _me.ship_id}, true)
+	await _wait(0.4)
+	var slow: String = _ctl._pilot_hud.shift_words
+	await _snap("core_aboard")
+	Net.settings.carrier_cruise = 0.42
+	await _wait(0.3)
+	var odd: String = _ctl._pilot_hud.shift_words
+	mr.cores[int(_me.team)] = mine
+	Net.settings.carrier_cruise = 0.0
+	if slow != "CORE ABOARD: half cruise" or odd != "CORE ABOARD: slower cruise":
+		_shift(false)
+		return "a cruise with a Core aboard reads '%s', at 42 %% '%s'" % [slow, odd]
+	_shift(false)
+	_hold = Callable()
+	await _wait(3.0)
+	_me.velocity = Vector3.ZERO
+	return "" if after == "CRUISING" else "no rock ahead any more, and the row reads '%s'" % after
+
+
+func _hook_words() -> String:
+	var plain := "[CLICK] fire the hook, 260 m"
+	var k: int = _me.types.find("hook")
+	if k < 0:
+		return "the Sawfish has no hook"
+	_me.online.fill(1)
+	await _wait(0.5)
+	if _ctl.tool_line(_me, "helm") != plain:
+		return "without a grinder the hook reads '%s'" % _ctl.tool_line(_me, "helm")
+	var h: int = range(_me.types.size()).filter(func(i): return _me.types[i] in ["hull", "armor"]).front()
+	var was: String = _me.types[h]
+	_me.types[h] = "grinder"
+	_hold = func() -> void: _me.online.fill(1)
+	await _wait(0.5)
+	var bar: Control = _ctl._volley_bar
+	var line: String = bar.tool_now
+	var note := Rect2(bar.global_position + bar.note_rect.position, bar.note_rect.size)
+	await _snap("hook_grinder")
+	var row: Rect2 = Clarity.travel_row_rect
+	_me.hook_on = "man:77"
+	var man: String = _ctl.tool_line(_me, "helm")
+	_me.hook_on = ""
+	_me.types[h] = was
+	_hold = Callable()
+	if line != plain + ": bites the tile it hits, or takes hold of a person":
+		return "with a grinder the hook reads '%s'" % line
+	if note.intersects(row) or note.intersects(Clarity.own_ship_rect) or note.position.x < 4.0 or note.end.x > get_viewport().get_visible_rect().size.x - 4.0:
+		return "the hook's words %s lie on the key row %s or the ship %s" % [note, row, Clarity.own_ship_rect]
+	if not man.begins_with("HOOK HOLDS SOMEBODY") or "[E]" in man:
+		return "with somebody on the hook it reads '%s'" % man
+	return ""
+
+
+func _foe(design: String, at: Vector3) -> Node:
+	var id: int = arena.spawn_ship_at(1 - int(_me.team), design, DesignLib.get_design(design), at, 0.0, int(_me.system))
+	# A stand-in at its helm: without one its systems switch off.
+	arena.crew[900 + id] = {"team": 1 - int(_me.team), "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	await _wait(0.5)
+	return arena.ships.get(id)
+
+
+## The answer hangs on the last target alone, never on where the nose points.
+func _cloaked() -> String:
+	var at: Vector3 = _me.global_position
+	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -500))
+	foe.types[foe.types.find("control")] = "cloak"
+	var way := [Basis.IDENTITY]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = way[0]
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.online.fill(1)
+		foe.global_position = at + Vector3(0, 0, -500)
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	# Cloaked, but never locked by us: no word of it.
+	Cloak.start(foe, arena)
+	await _wait(Cloak.FADE + 0.6)
+	if not Cloak.hides(foe, _me.team):
+		return "the Ranger did not cloak (%s)" % Cloak.why_not(arena, foe)
+	await _right_click()
+	if _ctl._notice.text != "No enemy to lock on to":
+		return "a ship never locked is given away: '%s'" % _ctl._notice.text
+	Cloak.end(foe, arena, "still")
+	foe.cloak = Cloak.OFF
+	await _wait(1.0)
+	await _right_click()
+	if _me.target_id != foe.ship_id or not _ctl.pilot_locked():
+		return "the Ranger in the open is not locked on (%d)" % _me.target_id
+	Cloak.start(foe, arena)
+	await _wait(Cloak.FADE + 0.6)
+	for turn: float in [0.0, PI]:
+		way[0] = Basis(Vector3.UP, turn)
+		_ctl._set_heading_from(_me)
+		await _wait(0.5)
+		_ctl._notice.text = ""
+		await _right_click()
+		if _ctl._notice.text != "%s is CLOAKED: nothing to lock on to" % foe.mark_name():
+			return "turned by %d degrees a right click reads '%s' (cloak %d, %.0f s left, lost lock %d, locked %s)" % [roundi(rad_to_deg(turn)), _ctl._notice.text, foe.cloak, foe.cloak_t, _me.cloak_lock, _ctl.pilot_locked()]
+		if turn == 0.0:
+			await _snap("cloaked_right_click")
+			var over: Array = arena.galaxy.name_faults()
+			if not over.is_empty():
+				return over[0]
+			# The same click while a star is about to kill you: the answer comes at
+			# once, at the key row, never over the danger plate (vision, 24 Dec).
+			var warn: Control = _ctl._body_warn
+			warn._scan = 60.0
+			warn._w = {"kind": "STAR", "name": "Kera", "line": "corona", "d": 212.0, "secs": 5.0, "level": 2, "pos": Vector3.ZERO, "deadly": true, "land": false}
+			_ctl._notice.modulate.a = 0.0
+			await _wait(0.2)
+			await _right_click()
+			await _snap("cloaked_danger")
+			if _ctl.notice_now() != "" or not _ctl.answer_rect.has_area() or not str(_ctl.plates.aside.get("text", "")).contains("CLOAKED"):
+				return "the CLOAKED answer under a danger plate: top '%s', key row %s %s" % [_ctl.notice_now(), _ctl.plates.aside, _ctl.answer_rect]
+			warn._scan = 0.0
+			_ctl.plates.aside = {}
+			await _wait(0.5)
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _wait(0.5)
+	return ""
+
+
+## The saw at the bow and at the stern of our ship.
+func _sawn() -> String:
+	var foe: Node = await _foe("Sawfish", _me.global_position + Vector3(0, 0, -200))
+	var arm: int = Saws.arms(foe)[0]
+	var at: Vector3 = _me.global_position
+	var front := [true]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.online.fill(1)
+		foe.inputs["helm"] = {"saw": true}
+		foe.global_basis = Basis(Vector3.UP, PI if front[0] else 0.0)
+		# The disc in the outermost part of that side.
+		var k := 0
+		for i in _me.types.size():
+			if _me.hp[i] > 0.0 and (_me.cells[i].z < _me.cells[k].z) == front[0] and _me.cells[i].z != _me.cells[k].z:
+				k = i
+		_me.hp[k] = _me.max_hp[k]
+		foe.global_position += _me.global_transform * _me.cell_pos(k) - foe.global_transform * Saws.disc(foe, arm)
+	for side: bool in [true, false]:
+		front[0] = side
+		await _wait(1.0)
+		var text: String = _ctl._incoming.text
+		await _snap("sawn_%s" % ("bow" if side else "stern"))
+		var way := "[%s] + [HOLD SHIFT]  tear free: you lose it" % ("S" if side else "W")
+		if not text.begins_with("SAW IN YOUR ") or text.get_slice("\n", 1) != way:
+			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
+	return ""
+
+
+## His pilot reels us in: warned from the first pull, before the disc touches.
+## The same line in our own hands: the saw's key reels in, and only then.
+func _reeled() -> String:
+	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	var at: Vector3 = _me.global_position
+	var pulls := [true]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.inputs["helm"] = {}
+		foe.saws = PackedInt32Array()
+		foe.global_basis = Basis(Vector3.UP, PI)
+		foe.global_position = at + Vector3(0, 0, -120)
+		foe.hook_on = "ship:%d:0" % _me.ship_id if pulls[0] else ""
+		foe.hook_mod = foe.types.find("hook")
+		foe.reeling = pulls[0]
+		_me.online.fill(1)
+		_me.hook_on = "" if pulls[0] else "ship:%d:0" % foe.ship_id
+		_me.hook_mod = _me.types.find("hook")
+	await _wait(0.6)
+	var text: String = _ctl._incoming.text
+	await _snap("reeled_in")
+	if text != "SAW PULLS YOU IN\n[HOLD SHIFT]  boost, it tears the line":
+		return "reeled in to a saw the plate reads '%s'" % text.replace("\n", " / ")
+	if _ctl.walk_hud._chips(_me).any(func(c): return str(c[1]).begins_with("HOOKED")):
+		return "the pull to a saw is told twice"
+	pulls[0] = false
+	await _wait(0.6)
+	var mine := Saws.words(_me, arena)
+	await _snap("reel_in")
+	_me.hook_on = ""
+	foe.hook_on = ""
+	_hold = Callable()
+	if mine != [true, "reel in"] or _ctl._incoming.text.contains("SAW"):
+		return "with our hook in them the saw's key reads %s, the plate '%s'" % [mine, _ctl._incoming.text]
+	await _wait(0.3)
+	return "" if Saws.words(_me, arena)[0] == false else "without a hook the saw's key still reads %s" % [Saws.words(_me, arena)]
+
+
+## A bot of theirs shoots at us in our seat, the room on fire: the shooter is
+## told first, with the key to stand up; when it is down, the fire again.
+func _shot_at(id: int, bot: int) -> String:
+	var I := preload("res://scripts/interior/interior.gd")
+	var hud: Control = _ctl.walk_hud
+	var seat: Vector3i = I.seat_tile(_me, "helm")
+	var from: Vector3 = arena.avatar_pos[bot][1]
+	_me.fires[seat] = 1.0
+	for k in 3:
+		arena._hand_shot_fx.rpc(id, from, I.tile_center(seat), arena.crew[bot].team, 1, bot)
+		await _wait(0.3)
+	var said: Array = hud.air_drawn.duplicate()
+	arena._shot_at_me[2] = Defs.game_time()
+	await _snap("shot_at")
+	arena.crew[bot]["dead"] = 1.0   # it is down: nothing may claim a shooter
+	await _wait(0.3)
+	var after: Array = hud.air_drawn.duplicate()
+	_me.fires.erase(seat)
+	if said.is_empty() or said[0] != "ENEMY BOT SHOOTS YOU" or said[1] != ["F", "stand up and shoot back"]:
+		return "shot at in the seat the plate reads %s" % [said]
+	if Clarity.card_windows.any(func(c): return c.intersects(said[2])):
+		return "the shooter's plate %s lies on the target window" % said[2]
+	if after.is_empty() or after[0] != "THIS ROOM: FIRE":
+		return "with the shooter gone the plate reads %s" % [after]
+	return ""
+
+
+## Shot at on foot; and the title of a warning is nobody who pinged.
+func _titles() -> String:
+	# On foot the shooter is told in the one row at the bottom, over no figure.
+	var I := preload("res://scripts/interior/interior.gd")
+	var here: Vector3 = I.tile_center(I.nearest_walkable(_me, I.seat_tile(_me, "helm") + Vector3i(1, 0, 2)))
+	arena._put_on_foot(1, _me.ship_id, here)
+	arena.crew[961] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[961] = [_me.ship_id, here + Vector3(0, 0, -1.2), 0.0]
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	_me.fires[I.tile_of(here)] = 0.6
+	arena._hand_shot_fx.rpc(_me.ship_id, here + Vector3(0, 0.9, -1.2), here, 1 - int(_me.team), 1, 961)
+	await _wait(0.4)
+	var hud: Control = _ctl.walk_hud
+	var rows: Array = hud.rows_drawn.map(func(r): return r[0])
+	var plate: Array = hud.air_drawn.duplicate()
+	arena._shot_at_me[2] = Defs.game_time()   # a busy machine is slow to take the picture
+	await _snap("shot_at_on_foot")
+	var tag: Label3D = arena._avatars[961].get_node("NameTag")
+	if tag.text != "BOARDER":
+		return "an enemy on foot in our ship is called '%s'" % tag.text
+	_me.fires.clear()
+	arena.crew.erase(961)
+	arena.avatar_pos.erase(961)
+	if rows != ["BOARDER SHOOTS YOU: shoot back"] or not plate.is_empty():
+		return "shot at on foot the rows read %s, the plate %s" % [rows, plate]
+	return "a warning's title counts as a person who pinged" \
+		if _ctl.is_person("YOUR Mosquito IS A WRECK") or not _ctl.is_person("Mara") or _ctl.is_person("EMERGENCY JUMP") else ""
+
+
+## A warhead on its way: one order, by the shield, and never "fly away".
+func _warhead() -> String:
+	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	var spot: Vector3 = _me.global_position
+	var way := [Basis.IDENTITY]
+	var bare := [false]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = way[0]
+		foe.velocity = Vector3.ZERO
+		foe.global_position = spot + Vector3(0, 0, -600)
+		foe.inputs["helm"] = {}
+		if bare[0]:
+			for k in _me.shield_arc_hp.size():
+				_me.shield_arc_hp[k] = 0.0
+	await _wait(0.5)
+	foe.target_id = _me.ship_id
+	arena.fire(foe, Warhead.WEAPON, foe.global_position + Vector3(0, 0, foe.radius + 6.0), Vector3(0, 0, 45), "helm")
+	await _wait(4.0)
+	var node: Node3D = null
+	for id in arena._proj_nodes:
+		if arena._proj_nodes[id].get_meta("weapon") == Warhead.WEAPON:
+			node = arena._proj_nodes[id]
+	if node == null:
+		return "the warhead does not fly"
+	var said := {}
+	for k in 3:   # shielded, turned away from it, without a shield
+		way[0] = Basis(Vector3.UP, PI if k == 1 else 0.0)
+		bare[0] = k == 2
+		_ctl._set_heading_from(_me)
+		await _wait(0.8)
+		var text: String = _ctl._incoming.text
+		var shielded: bool = Array(_me.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
+		var on: bool = _me.shield_arc_for(node.global_position) >= 0
+		var want := "shoot it down" if not shielded else ("keep your shield to it" if on else "turn your shield to it")
+		said[want] = true
+		await _snap("warhead_%d" % k)
+		if not text.begins_with("ANTIMATTER WARHEAD   ") or text.get_slice("\n", 1) != want or text.contains("away") or text.contains("outrun"):
+			return "with a shield %s, facing it %s, the plate reads '%s'" % [shielded, on, text.replace("\n", " / ")]
+	if not said.has("shoot it down") or said.size() < 2:
+		return "only one order was seen: %s" % said.keys()
+	return ""
+
+
+## A locked fight in a Vanguard flown alone, after its free bots have left.
+func _calm() -> String:
+	_hold = Callable()
+	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	foe.inputs = {}
+	var spot: Vector3 = _me.global_position + Vector3(0, 900, 0)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	# Somebody at a gun, so that the crew's volleys show.
+	arena.crew[950] = {"team": _me.team, "ship": id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.global_position = spot + Vector3(0, 0, -300)
+		foe.inputs["helm"] = {}
+		_me.set_meta("bots_gone", true)   # a working station would send new ones
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	_ctl._forget_target = true
+	await _right_click()
+	await _wait(0.5)
+	var hud: Control = _ctl._pilot_hud
+	var bar: Control = _ctl._volley_bar
+	if not _ctl.pilot_locked() or not hud.hold_shown:
+		return "after the lock (%s) the hold is not told" % _ctl.pilot_locked()
+	if not _me.bots_left or not str(bar.seats_now.get("gun2", "")).contains("NO ONE") or str(bar.seats_now.get("gun1", "")).contains("NO ONE"):
+		return "with the bots gone (%s) the crew's volleys read %s" % [_me.bots_left, bar.seats_now]
+	if not bar.note_now.begins_with("OFF: ") or not bar.note_now.contains("[P] choose what stays on"):
+		return "at first the line about what is off reads '%s'" % bar.note_now
+	if _ctl.ship_bar._keys[0][1] != "leave seat":
+		return "with nothing broken F reads '%s'" % [_ctl.ship_bar._keys[0]]
+	await _snap("calm_first")
+	await _wait(bar.OFF_WHOLE + 0.5)
+	var off: int = _me.offline_parts("control").size()
+	if hud.hold_shown or bar.note_now != "[P] %d system%s OFF" % [off, "" if off == 1 else "s"]:
+		return "later the hold still stands (%s), the line reads '%s'" % [hud.hold_shown, bar.note_now]
+	# Tab brings both back whole.
+	_ctl._shot_info = true
+	await _wait(0.4)
+	var whole: bool = hud.hold_shown and bar.note_now.begins_with("OFF: ")
+	_ctl._shot_info = false
+	if not whole:
+		return "with Tab the hold (%s) or the line '%s' is not whole" % [hud.hold_shown, bar.note_now]
+	# Something burns and somebody is aboard.
+	for i in _me.types.size():
+		if Defs.family(_me.types[i]) == "medbay":
+			_me.set_module_hp(i, 0.0)
+	arena.crew[960] = {"team": foe.team, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var I := preload("res://scripts/interior/interior.gd")
+	arena.avatar_pos[960] = [id, I.tile_center(I.nearest_walkable(_me, I.seat_tile(_me, "helm") + Vector3i(1, 0, 2))), 0.0]
+	# A bot of theirs beside them.
+	var bot := BotBoard.make(arena, foe, "gun1")
+	arena.crew[bot]["walk"] = id
+	arena.avatar_pos[bot] = [id, arena.avatar_pos[960][1], 0.0]
+	await _wait(0.6)
+	await _snap("calm_later")
+	var blind: Array = _ctl.ship_bar._crew.filter(func(e): return e.foe and e.where != _ctl.boarder_room(_me, e.peer) or e.where == "")
+	if not blind.is_empty():
+		return "a boarder's chip does not say its true room: %s" % [blind]
+	var names: Array = _ctl.ship_bar._crew.filter(func(e): return e.foe).map(func(e): return e.name)
+	names.sort()
+	var bar_at: Rect2 = _ctl.ship_bar.get_global_rect()
+	var shape: bool = TeamSign.drawn.filter(func(n): return n[0] == foe.team and bar_at.intersects(n[1])).size() == 2
+	var shot: String = await _shot_at(id, bot)
+	arena.crew.erase(bot)
+	arena.avatar_pos.erase(bot)
+	await _wait(0.5)
+	if shot != "":
+		return shot
+	if names != ["BOARDER", "ENEMY BOT"]:
+		return "a person and a bot aboard read %s" % [names]
+	if not shape:
+		return "the two boarders' chips do not both show their team's shape (%s)" % [TeamSign.drawn]
+	if _ctl.ship_bar._keys[0][1] != "stand up and fix" or _ctl.ship_bar._foot.contains("stand up"):
+		return "with a broken medbay F reads %s, the foot '%s'" % [_ctl.ship_bar._keys[0], _ctl.ship_bar._foot]
+	var chip: Rect2 = _ctl.ship_bar.foe_chip
+	var ink := get_viewport().get_texture().get_image().get_pixelv(Vector2i(chip.end - Vector2(10, 10)))
+	arena.crew.erase(950)
+	arena.crew.erase(960)
+	if not chip.has_area() or absf(ink.r - 0.64) > 0.12 or absf(ink.g - 0.25) > 0.12:
+		return "the boarder's chip %s is not filled (%s)" % [chip, ink]
+	return ""
+
+
+## A Thresher at a hot wreck, then biting one: told in place of the hook's words.
+func _grinds() -> String:
+	_hold = Callable()
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	var spot: Vector3 = _me.global_position + Vector3(900, 900, 0)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Thresher", DesignLib.get_design("Thresher"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	var hot: Node = await _foe("Ranger", spot + Vector3(0, 0, -200))
+	var mouth := Grinder.mouth(_me, _me.types.find("grinder"))
+	var near := [true]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = Basis.IDENTITY
+		_me.online.fill(1)
+		if near[0] and is_instance_valid(hot):
+			hot.velocity = Vector3.ZERO
+			hot.global_position = spot + mouth + Vector3(0, 0, -hot.radius - 6.0)
+			hot.wreck = 40.0
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	var bar: Control = _ctl._volley_bar
+	var said: String = bar.tool_now
+	await _snap("wreck_hot")
+	near[0] = false
+	arena.crew.erase(900 + hot.ship_id)
+	arena.ships.erase(hot.ship_id)
+	hot.queue_free()
+	var econ: Node = arena.economy
+	var w: int = econ.add_wreck(spot + mouth + Vector3(0, 0, -12), 10.0, {"ferrite": 800.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(_me))
+	await _wait(4.0)
+	var eats: String = bar.tool_now
+	await _snap("grinding")
+	var note := Rect2(bar.global_position + bar.note_rect.position, bar.note_rect.size)
+	_me.hook_mod = _me.types.find("hook")
+	_me.hook_on = "wreck:%d" % w
+	var held: String = _ctl.tool_words(_me, str(_me.seat_of[_me.hook_mod]))
+	_me.hook_on = ""
+	econ.wrecks.erase(w)
+	await _wait(1.0)
+	var idle: String = bar.tool_now
+	_hold = Callable()
+	if said != "WRECK TOO HOT TO GRIND: 40 s":
+		return "at a hot wreck the row reads '%s'" % said
+	if not eats.begins_with("GRINDING A WRECK: ") or not eats.contains(" % left, ") or not eats.ends_with(" Ferrite"):
+		return "while it grinds the row reads '%s'" % eats
+	if note.intersects(Clarity.travel_row_rect) or note.end.x > get_viewport().get_visible_rect().size.x - 4.0 or note.position.x < 4.0:
+		return "the grinder's row %s lies on the key row %s or runs out of the screen" % [note, Clarity.travel_row_rect]
+	if not held.ends_with("[CLICK] let go of the hook"):
+		return "grinding on the hook the row reads '%s'" % held
+	return "" if not Grinder.is_meal(idle) else "with no wreck left the row still reads '%s'" % idle
+
+
+## A ram at a ship with spike plates: the plates' line only while they can meet
+## it, never without a whole one, and it does not change its mind.
+func _plates() -> String:
+	_hold = Callable()
+	var spot: Vector3 = _me.global_position + Vector3(900, 0, 900)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Shell", DesignLib.get_design("Shell"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	var foe: Node = await _foe("Bomber", spot + Vector3(0, 0, -300))
+	foe.set_meta("bots_gone", true)
+	var spikes: Array = range(_me.types.size()).filter(func(i): return _me.types[i] == "spikes")
+	if spikes.is_empty():
+		return "the Shell has no spike plates"
+	# A run of 16 m/s, `gap` m from hull to hull, the bow `off` radians away from it.
+	var run := [100.0, 0.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = Basis(Vector3.UP, run[1])
+		foe.global_position = spot + Vector3(0, 0, -(_me.radius + foe.radius + run[0]))
+		foe.global_basis = Basis(Vector3.UP, PI)
+		foe.velocity = Vector3(0, 0, 16)
+		foe.inputs["helm"] = {}
+	var turns := "[A] or [D]  turn away"
+	for e: Array in [["keep", 40.0, 0.0, true, "keep your plates to it"], ["turn", 55.0, 1.6, true, "[D]  turn your plates to it"], ["left", 55.0, -1.6, true, "[A]  turn your plates to it"],
+			["late", 12.0, 2.6, true, turns], ["none", 40.0, 0.0, false, turns]]:
+		run[0] = 400.0   # that ram is over
+		for i in spikes:
+			_me.hp[i] = _me.max_hp[i] if e[3] else 0.0
+		await _wait(1.3)
+		run[0] = e[1]
+		run[1] = e[2]
+		await _wait(0.4)
+		var text: String = _ctl._incoming.text
+		await _snap("ram_%s" % e[0])
+		if not text.begins_with("INCOMING RAM") or text.get_slice("\n", 1) != e[4]:
+			return "a ram, %s: the plate reads '%s' (%s)" % [e[0], text.replace("\n", " / "), ShipSystems.ram_coming(_me, arena)]
+		if e[0] == "turn":
+			run[0] = 12.0   # too late by now, and still the same word
+			await _wait(0.3)
+			if _ctl._incoming.text.get_slice("\n", 1) != e[4]:
+				return "the ram's line changed to '%s'" % _ctl._incoming.text
+			for i in spikes:
+				_me.hp[i] = 0.0
+			await _wait(0.3)
+			if _ctl._incoming.text.get_slice("\n", 1) != turns:
+				return "the last plate broke and the line reads '%s'" % _ctl._incoming.text
+	return ""
+
+
+## Your ship dies: what you saw last fades into the view of the breakup, no
+## hard cut (vision, 24 Dec).
+func _dies() -> String:
+	_hold = Callable()
+	_view.on = false   # here the picture itself is measured
+	await _wait(0.5)
+	var eye: Transform3D = (_ctl._split._cams[0] as Camera3D).global_transform if _ctl._split_on() else get_viewport().get_camera_3d().global_transform
+	for i in _me.types.size():
+		if Defs.family(_me.types[i]) == "reactor":
+			_me.set_module_hp(i, 0.0)
+	var last := _light()
+	_me._check_destroyed(arena)
+	var worst := 0.0
+	var shown := 0.0
+	var t := 0.0
+	while t < 1.2:
+		await RenderingServer.frame_post_draw
+		var now := _light()
+		var jump := 0
+		for i in now.size():
+			jump += int(absi(now[i] - last[i]) > 40)
+		worst = maxf(worst, float(jump) / now.size())
+		last = now
+		if _ctl._death_fade != null and _ctl._death_fade.visible:
+			shown = maxf(shown, _ctl._death_fade.modulate.a)
+			if _dir != "" and t < 0.5:
+				get_viewport().get_texture().get_image().save_jpg("%s/dies_%03d.jpg" % [_dir, int(t * 1000)])
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	print("  death: at most %.1f %% of the view jumps in one frame" % (worst * 100.0))
+	var gone: bool = not is_instance_valid(_me) or not _me.alive
+	if not gone or shown <= 0.0 or _ctl._death_fade.visible:
+		return "the ship dies (%s) and the last view stands with %.2f, still there after 1.2 s: %s" % [gone, shown, _ctl._death_fade.visible]
+	if worst > 0.15:   # one black frame between the two cameras is 28 %
+		return "%.0f %% of the view jumps in one frame as you die" % (worst * 100.0)
+	if _ctl._cross.visible:
+		return "an aim mark stands before you while you are dead"
+	if _ctl._death_cam.global_position.distance_to(eye.origin) > 5.0:
+		return "the last view stands %.0f m from where you looked" % _ctl._death_cam.global_position.distance_to(eye.origin)
+	return ""
+
+
+## The view in 64 x 36 blocks of brightness, as tools/flash_check.py sees it.
+func _light() -> PackedByteArray:
+	var img := get_viewport().get_texture().get_image()
+	img.resize(64, 36, Image.INTERPOLATE_TRILINEAR)
+	img.convert(Image.FORMAT_L8)
+	return img.get_data()

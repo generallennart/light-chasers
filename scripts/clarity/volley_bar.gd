@@ -74,9 +74,50 @@ func _process(delta: float) -> void:
 ## then takes the bar's place, so a gunless ship's action line ("HOLD K:
 ## detonate") sits where every other ship has its weapons (vision 19 Dec).
 var shows := false
+var strip := false   # the crew's volleys stand under the tiles
+const ROW_LIFT := 6.0  # px a note stands lower for that row
+const ROW_Y := 42.0  # where a saw ship's key row stands, under the tiles
 var head_now := ""   # guard: the line over the bar
 var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
+var note_now := ""   # guard: what it says
+var seats_now := {}   # guard: seat -> its words in the crew strip
+
+
+var tool_now := ""   # guard: the hook's or tractor's line in that place
+
+
+## What a click does with the hook or the tractor, its keys in caps.
+func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> void:
+	var fs := 13
+	while fs > 10 and controller.cap_line_w(_font, line, fs) > (W if W < W_MAX else W + 200.0):
+		fs -= 1
+	var w: float = controller.cap_line_w(_font, line, fs)
+	var x := (W - w) / 2.0
+	note_rect = Rect2(x - 7.0, y - _font.get_ascent(fs) - 4.0, w + 14.0, _font.get_height(fs) + 8.0)
+	note_now = line
+	draw_rect(note_rect, Color(0.02, 0.03, 0.06, 0.82))
+	for r: Array in controller.cap_runs(line):
+		var tw := _font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if r[1]:
+			draw_rect(Rect2(x + 1.0, note_rect.position.y + 2.0, tw + 10.0, note_rect.size.y - 4.0), Color(1, 1, 1, 0.8), false, 1.5)
+			x += 6.0
+		if r[1]:
+			Clarity.key_string(self, _font, Vector2(x, y), r[0], fs, ink)
+		else:
+			draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+			_signs(r[0], Vector2(x, y), fs)
+		x += tw + (8.0 if r[1] else 0.0)
+	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
+
+
+## The signs of the materials a line names, in the gaps it leaves for them.
+func _signs(line: String, at: Vector2, fs: int) -> void:
+	for part: String in line.split(Grinder.SIGN_GAP).slice(1):
+		var x := _font.get_string_size(line.left(line.find(Grinder.SIGN_GAP + part) + Grinder.SIGN_GAP.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		for k: String in EconDefs.MATERIALS:
+			if part.contains(EconDefs.MATERIALS[k].name):
+				EconDefs.draw_sign(self, at + Vector2(x - 8.0, -fs * 0.36), k, 10.0)
 
 
 func _draw() -> void:
@@ -84,6 +125,9 @@ func _draw() -> void:
 	head_now = ""
 	tiles_now.clear()
 	note_rect = Rect2()
+	note_now = ""
+	seats_now.clear()
+	tool_now = ""
 	var ship := _ship()
 	if ship == null:
 		return
@@ -133,7 +177,7 @@ func _draw() -> void:
 	# MISSILES). Its tile goes dark and says what is out, in the bar's words.
 	var dry := {}
 	for g in guns:
-		var dw := "" if FabGear.armed(ship, g) else dry_word(ship, g)
+		var dw := "" if FabGear.armed(ship, g) or Warhead.armed(ship, g) else dry_word(ship, g)
 		if dw != "":
 			dry[g] = dw
 	# Switched off by an ion or EMP hit: it says so and for how long, never
@@ -143,7 +187,11 @@ func _draw() -> void:
 		var os := ShipSystems.off_secs(ship, g)
 		if os > 0:
 			offs[g] = os
-	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
+	var dead := {}   # dead in a magnetar's field, as long as the ship is in it
+	for g in guns:
+		if ShipSystems.mag_dead(ship, g):
+			dead[g] = true
+	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not dead.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
 	# The locked target beyond every gun's reach: nothing here is "ready to
 	# fire" (QA r14: "VOLLEY READY - CLICK TO FIRE" at 996 m). Distance from
 	# the one range source, reach = the longest gun that can fire.
@@ -215,7 +263,9 @@ func _draw() -> void:
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
-		if offs.has(g):
+		if dead.has(g):
+			tail = "  OFF" if dead.size() == guns.size() else "  OFF · " + MagField.CAUSE
+		elif offs.has(g):
 			tail = "  %s %d s" % [ShipSystems.off_word(ship, g), offs[g]]
 		elif hot.has(g):
 			tail = "  OVERHEATED" if ship.array_locked else ("  HEAT" if guns.size() == 1 or not ship.array_on else "  HEAT, %d s left" % ceili(ShipSystems.array_secs(ship, g)))
@@ -259,6 +309,8 @@ func _draw() -> void:
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
 		# one word per meaning, 18 Dec).
 		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
+	elif can_fire.is_empty() and not dead.is_empty():
+		head = "%s OFF · %s" % ["GUN" if guns.size() == 1 else "GUNS", MagField.CAUSE]
 	elif can_fire.is_empty() and not dry.is_empty():
 		# Nothing loaded anywhere at this seat: the head says what is out and
 		# where it comes from, in the ship bar's words.
@@ -273,7 +325,7 @@ func _draw() -> void:
 	elif can_fire.is_empty() and not offs.is_empty():
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
-		head = "OUT OF RANGE: %s, reach %s" % [Clarity.metres(t_dist), Clarity.metres(reach)]
+		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach)]   # named: it may not be the ship you look at
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
 	if arrays.size() == guns.size() and dry.is_empty() and offs.is_empty():
 		var ah := array_head(ship, guns[0], ready)
@@ -328,24 +380,24 @@ func _draw() -> void:
 		if st0 != seat and (Clarity.seat_player(arena, ship.ship_id, st0) != "" or (arena.bot_at(ship, st0) if CrewDrones.on(ship) else arena.has_method("_bots_allowed") and arena._bots_allowed(ship.team, ship))):
 			others = true
 	var note_dy := 0.0
-	if seats.size() > 1 and others:
-		var title := "CREW VOLLEYS"
-		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
+	strip = seats.size() > 1 and others
+	if not strip and seat == "helm" and "saw" in ship.types:
+		note_dy = ROW_LIFT   # the pilot's key row stands between tiles and note
+	if strip:
+		# No heading: the seats' names say what the bars are (clutter plan, 13).
 		# The strip and its captions on one dark plate (vision: edge-only
 		# captions were thin over a star or a bright cloud).
-		var cw := (W - tw - 6.0 * (seats.size() - 1)) / seats.size()
+		var cw := (W - 6.0 * (seats.size() - 1)) / seats.size()
 		for st1: String in seats:
 			var o1 := "" if Clarity.station_broken(ship, st1) else seat_out(ship, st1)
 			if o1 != "" and o1 != "NO ONE" and _font.get_string_size(str(SEAT_NAMES.get(st1, st1.to_upper())) + "  " + o1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > cw:
 				note_dy = 13.0   # a second caption line: the note below moves down
 		draw_rect(Rect2(-6.0, 43.0, W + 12.0, 33.0 + note_dy), Color(0.02, 0.03, 0.06, 0.82))
-		draw_string_outline(_font, Vector2(0, 56), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 4, Color(0, 0, 0, 0.9))
-		draw_string(_font, Vector2(0, 56), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.75))
 		for k in seats.size():
 			var st: String = seats[k]
 			var out := seat_out(ship, st)
 			var cc: float = ship.seat_full_charge(st) if out == "" else 0.0
-			var r := Rect2(tw + k * (cw + 6.0), 48, cw, 8)
+			var r := Rect2(k * (cw + 6.0), 48, cw, 8)
 			draw_rect(r, Color(0.1, 0.12, 0.17, 0.9))
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 else FILL.darkened(0.4))
 			if st == seat:
@@ -379,6 +431,7 @@ func _draw() -> void:
 						ofs -= 1
 					draw_string_outline(_font, r.position + Vector2(0, 35), out, HORIZONTAL_ALIGNMENT_LEFT, -1, ofs, 4, Color(0, 0, 0, 0.9))
 					draw_string(_font, r.position + Vector2(0, 35), out, HORIZONTAL_ALIGNMENT_LEFT, -1, ofs, READY)
+			seats_now[st] = lab if out == "" or lab.contains(out) else lab + " " + out
 			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
@@ -403,14 +456,41 @@ func _draw() -> void:
 			note = CrewDrones.line(arena, ship)
 		if note != "":
 			ink = Color(0.86, 0.92, 1.0, 0.9)   # it tells, it does not ask for anything
+	# What the hook or the tractor holds, and how to let go, comes before an
+	# OFF that lasts; how to fire them only when nothing else is told.
+	var tool: String = controller.tool_words(ship, seat)
+	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
+		note = ""
+		tool_now = tool
+		if tool_now != "":
+			_tool_row(tool_now, 91.0 + note_dy)
 	if note.begins_with("OFF:") and note.contains(" need"):
 		# Clean two lines: what is off, then the cure and the key.
+		if note != _off_told:
+			_off_told = note
+			_off_at = Defs.game_time()
 		var cut := note.find(" need")
 		var what := note.substr(0, cut)
 		if _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > (W if W < W_MAX else W + 200.0):
 			what = "OFF: %d systems" % (what.count(",") + 1)
-		note = what + "\n" + note.substr(cut + 1).replace("   (P: what stays on)", "  ·  P: choose what stays on")
-	if note != "":
+		var cure := note.substr(cut + 1)
+		var line := "%s %s" % [what, cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
+		if Defs.game_time() - _off_at > OFF_WHOLE and not Clarity.informed:
+			_tool_row(off_short(note, ship.offline_parts("control").size()), 91.0 + note_dy, ink)
+			note = ""
+		elif W < W_MAX:
+			note = what + "\n" + cure.replace("   (P: what stays on)", "  ·  P: choose what stays on")
+		else:
+			# One line, its key in a cap: two reached into the bottom keys
+			# of a ship with a saw (vision's worst case, 24 Dec).
+			_tool_row(line, 91.0 + note_dy, ink)
+			note = ""
+	elif not note.begins_with("OFF:"):
+		_off_told = ""   # nothing off any more: the next one is news
+	if note != "" and note_dy == ROW_LIFT:
+		_tool_row(note, 91.0 + note_dy, ink)   # one line's room only
+	elif note != "":
+		note_now = note
 		var room: float = W if W < W_MAX else W + 200.0
 		note = wrap_items(_font, note, room, 13)
 		var nw := 0.0
@@ -427,6 +507,17 @@ func _draw() -> void:
 		draw_multiline_string_outline(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, ink)
 		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74 + note_dy), Vector2(nw, 40)))
+
+
+## What is off for lack of crew stands whole for a moment when it changes and
+## with Tab; after that how much, and the key (clutter plan, 14).
+const OFF_WHOLE := 6.0   # s
+var _off_told := ""
+var _off_at := -100.0
+
+
+static func off_short(note: String, n: int) -> String:
+	return "%s%d system%s OFF" % ["[P] " if note.contains("(P:") else "", n, "" if n == 1 else "s"]
 
 
 const HEAT := Color("c06a14")
@@ -535,8 +626,10 @@ static func dry_word(ship: Node, g: int) -> String:
 ## broken or empty. Its strip bar is then empty and says this word (QA r18b:
 ## four full white bars on a ship with nothing left to fire).
 static func seat_out(ship: Node, st: String) -> String:
-	if CrewDrones.on(ship) and st != "helm" and Gunnery.arena != null and not Gunnery.arena.seat_taken(ship.ship_id, st) and not Gunnery.arena.bot_at(ship, st):
-		return "NO ONE"   # the rule of bought crew: this gun stays silent
+	# Bought crew or free bots: a gun nobody works stays silent. The free ones
+	# leave too, with the last person of a boarded ship (CombatShip.bots_left).
+	if st != "helm" and Gunnery.arena != null and not Gunnery.arena.seat_taken(ship.ship_id, st) and not Gunnery.arena.bot_at(ship, st):
+		return "NO ONE"
 	var words := {}
 	var back := 0
 	var dead := 0

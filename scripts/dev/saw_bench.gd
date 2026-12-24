@@ -3,6 +3,7 @@ extends "res://scripts/dev/ram_bench.gd"
 ## and REACT seconds after SAW ON YOU the pilot boosts away, or does nothing.
 ## --saw-hook: a Sawfish has hooked it from 150 m and its pilot holds the saw
 ## key; the other pilot answers REACT seconds after the reeling started.
+## --saw-late: the hooked pilot waits until the blade is in (QA round 46).
 ## Run: -- --offline --spectate --pirates=0 --saw-bench=Ranger,Vanguard
 
 static var sawyer := "Ranger@laser>saw"   # --saw-by=Sawfish
@@ -79,7 +80,7 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 			for arm: int in Saws.arms(a):
 				var hit := Saws.touched(a, arm, arena)
 				on = on or (not hit.is_empty() and hit[2] < Saws.BITE)
-		if hooks and a.reeling and first < 0.0:
+		if hooks and a.reeling and first < 0.0 and not "--saw-late" in OS.get_cmdline_user_args():
 			first = t
 		if hooks and a.hook_on == "" and torn < 0.0:
 			torn = t

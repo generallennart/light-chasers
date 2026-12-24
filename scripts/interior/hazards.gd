@@ -243,18 +243,20 @@ static func work_label(s: Node, local: Vector3, extinguisher := false, yaw := NA
 ## (vision, 24 Dec). It gives way only when you are nearer to the
 ## other job (other_d, metres) than to the hole AND facing it. "" when none
 ## on your deck, or one is in reach (work_label speaks then).
+## Only in the room that burns or leaks (vision, 24 Dec): from farther off the
+## one arrow names it.
 const FACING_DOT := 0.7   # about 45 degrees either side of your nose
 
 static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := false) -> String:
 	if work_label(s, local) != "":
 		return ""
-	var deck := Interior.tile_of(local).y
+	var here := Interior.tile_of(local)
 	var best := ""
 	var best_d := INF
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
-			if not (t is Vector3i) or t.y != deck:
+			if not (t is Vector3i) or t.y != here.y or not same_room(s, here, t):
 				continue
 			if kind == "breaches" and float(d[t]) >= 1.0:
 				continue
@@ -267,6 +269,27 @@ static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := 
 	if best == "" or (other_d < best_d and facing_other):
 		return ""
 	return best
+
+
+static func same_room(s: Node, a: Vector3i, b: Vector3i) -> bool:
+	var on: Array = Interior.tiles(s).get(a, [])
+	return a == b or not on.is_empty() and on[0] in Interior.tiles(s).get(b, [])
+
+
+## The nearest tile, on foot, with good air and no fire: where to run from a
+## room without air. null = nowhere. Remembered for a moment (it searches the ship).
+const REFUGE_AIR := 60.0
+
+static func refuge(s: Node, local: Vector3) -> Variant:
+	var now := Defs.game_time()
+	var memo: Array = s.get_meta("refuge", [])
+	var t := Interior.tile_of(local)
+	if not memo.is_empty() and memo[0] == t and now - float(memo[1]) < 0.4 and now >= float(memo[1]):
+		return memo[2]
+	var way = BayDrones.way(s, local, func(_p, u): return float(s.air.get(u, 100.0)) >= REFUGE_AIR and not s.fires.has(u))
+	var to = null if way == null else t if way.is_empty() else Interior.tile_of(BayDrones._pos(way[-1]))
+	s.set_meta("refuge", [t, now, to])
+	return to
 
 
 ## Damage per second to a crew member standing at local on ship s.
@@ -323,6 +346,74 @@ static func breath(s: Node, t: Vector3i, c := {}) -> Dictionary:
 	out.left = maxf(0.0, SUFFOCATE_AFTER - now + float(s.air_low.get_or_add(t, now)))
 	out.hurts = out.left <= 0.0
 	return out
+
+
+## Seconds until the air at tile t starts to hurt, from the moment something
+## drains it, -1 = that is not coming within LOOK s. The rooms open to it are run
+## ahead by the rules of _step_air, so the count is the real one. Any peer.
+const LOOK := 30.0
+const ENDS_EVERY := 0.5
+
+static func air_ends(s: Node, t: Vector3i, c := {}) -> float:
+	if Skill.race(c).has("airless") or s.wreck >= 0.0:
+		return -1.0
+	var now := Defs.game_time()
+	var air: float = s.air.get(t, 100.0)
+	if air < O2_DANGER:
+		return breath(s, t, c).left
+	var memo: Dictionary = s.get_meta("air_ends", {})
+	s.set_meta("air_ends", memo)
+	var e: Array = memo.get(t, [-1.0, -1.0, 0])
+	var stamp: int = hash(s.breaches.keys()) ^ hash(s.fires.keys()) ^ hash(s.doors)
+	if now - e[0] >= ENDS_EVERY or now < e[0] or e[2] != stamp:
+		var left := _look_ahead(s, t) if _why_cached(s, t) != "" else -1.0
+		e = [now, now + left if left >= 0.0 else -1.0, stamp]
+		memo[t] = e
+	return maxf(0.0, e[1] - now) if e[1] >= 0.0 else -1.0
+
+
+static func _look_ahead(s: Node, t: Vector3i) -> float:
+	var vents := open_hatches(s)
+	for h: Vector3i in Interior.severed_tiles(s):
+		for d: Vector3i in Interior.NEIGHBOURS:
+			if Interior.walkable(s, h + d) and Interior.links(s).has(Doorways.key(h, h + d)):
+				vents[h + d] = true
+	var at := {t: 0}
+	var todo: Array[Vector3i] = [t]
+	var flows := []
+	var k := 0
+	while k < todo.size():
+		var q: Vector3i = todo[k]
+		k += 1
+		for d: Vector3i in Interior.NEIGHBOURS:
+			var n := q + d
+			if not s.air.has(n) or not Interior.walkable(s, n) or not Interior.edge_open(s, q, n):
+				continue
+			if not at.has(n):
+				at[n] = todo.size()
+				todo.append(n)
+			if at[n] > at[q]:
+				flows.append(Vector2i(at[q], at[n]))
+	var refill := o2_refill(s)
+	var v := PackedFloat32Array()
+	var rate := PackedFloat32Array()
+	for q: Vector3i in todo:
+		v.append(s.air.get(q, 100.0))
+		rate.append(refill - (O2_BREACH_DRAIN if float(s.breaches.get(q, 1.0)) < 1.0 else 0.0) - (O2_VENT_DRAIN if vents.has(q) else 0.0)
+			- float(s.air_eaters.get(q, 0.0)) - (O2_FIRE_USE if s.fires.has(q) else 0.0))
+	var dt := 0.1 if todo.size() <= 12 else 0.25
+	var secs := 0.0
+	while secs < LOOK:
+		secs += dt
+		for i in v.size():
+			v[i] = clampf(v[i] + rate[i] * dt, 0.0, 100.0)
+		for f: Vector2i in flows:
+			var x := (v[f.x] - v[f.y]) * minf(O2_FLOW * dt, 0.5)
+			v[f.x] -= x
+			v[f.y] += x
+		if v[0] < O2_DANGER:
+			return secs + SUFFOCATE_AFTER
+	return -1.0
 
 
 const AIR_LOW := 50.0      # below it the room is worth a word

@@ -15,7 +15,14 @@ const THINK_EVERY := 5.0
 const FARMERS := 3
 const FARMERS_RICH := 3          # with lots of rocks and no threat: more farmers
 const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L]
-const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Boarding"]
+const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Allrounder"]
+# Boarding ships are weak in a gunfight (soak 24 Dec: a team printed 8 Needles
+# and lost them all), so a team buys only those its bots board with
+# (BotBoard.SHIPS; at size S none): one warship in six (vision 24 Dec). Dev:
+# --bots-buy-boarders=first buys them before all else. Whoever changes this or
+# the boarders' aim runs tools/boarding_count.py: under a third of the ships
+# lost may be lost to boarding.
+static var BOARDING := true
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const MIN_WARSHIPS := 2
@@ -41,7 +48,7 @@ static func _is_bot_team(arena: Node, t: int) -> bool:
 	if rules != null and rules.out.has(t):
 		return false
 	for p in arena.crew:
-		if arena.crew[p].team == t:
+		if arena.crew[p].team == t and BotBoard.person(arena.crew[p]):
 			return false
 	return true
 
@@ -73,6 +80,18 @@ static func cheapest_armed(econ: Node, t: int) -> String:
 				least = v
 				best = n
 	return best
+
+
+## The kind of warship a team buys as its nth, at this size (0 S, 1 M, 2 L).
+static func war_category(n: int, tier: int) -> String:
+	var boards: Array = Designs.CATEGORIES["Boarding"]
+	if BOARDING and boards[mini(tier, boards.size() - 1)] in BotBoard.SHIPS:
+		if "--bots-buy-boarders=first" in OS.get_cmdline_user_args():
+			return "Boarding" if n % 2 == 0 else WAR_CATEGORIES[(n / 2) % WAR_CATEGORIES.size()]
+		n %= WAR_CATEGORIES.size() + 1
+		if n == WAR_CATEGORIES.size():
+			return "Boarding"
+	return WAR_CATEGORIES[n % WAR_CATEGORIES.size()]
 
 
 static func _think(econ: Node, t: int) -> void:
@@ -119,8 +138,12 @@ static func _think(econ: Node, t: int) -> void:
 	elif _had(econ).has(t) and farmers > 0:
 		var small := cheapest_armed(econ, t)
 		_note(econ, t, "rebuilding: " + small)
-		if small != "" and not _try(econ, t, small, true):
-			_balance_stock(econ, t, econ.quote(t, small).cost)
+		if small != "":
+			# In a shot-up Outpost it may not even hold that much: 240 Ferrite and
+			# not a print more till the end (matches of 24 Dec).
+			var cost: Dictionary = econ.quote(t, small).cost
+			if not _try(econ, t, small, not _store_full(econ, t, cost)):
+				_balance_stock(econ, t, cost)
 		return
 	if armed >= MIN_WARSHIPS and _fund_survey(econ, t):
 		return   # a beaten or hiding enemy: find it before the next big ship
@@ -133,7 +156,7 @@ static func _think(econ: Node, t: int) -> void:
 			tier = wt[1]
 	# Bank for the tier's ship; only a team with almost no warships settles
 	# for a smaller one. A rich team with a full fleet adds a farmer.
-	var cat: String = WAR_CATEGORIES[(war + t) % WAR_CATEGORIES.size()]
+	var cat := war_category(war + t, tier)
 	var list: Array = Designs.CATEGORIES.get(cat, [])
 	if list.is_empty():
 		return
@@ -196,17 +219,35 @@ const SELL_LEAST := 100.0   # value of the smallest sale for a survey
 ## frigate needs 1,600 to 2,100 Ferrite and an Outpost holds about 1,000: bot
 ## teams saved for one till the end of the match, soak 23 Dec).
 static func _target(econ: Node, t: int, need: Dictionary) -> Dictionary:
+	# All storages these materials could share, not the room left right now: with
+	# Ferrite in every one of them no Volatiles fitted, the target shrank to what
+	# was there, and nothing was traded or printed again (matches of 24 Dec).
+	var zones := []
+	for b in econ.team_bases(t):
+		zones.append_array(econ.store().zones_for(b, need.keys()))
+	zones.sort()
+	zones.reverse()
 	var share := 1.0
-	for k in need:
-		var fits := 0.0
-		for b in econ.team_bases(t):
-			fits += econ.store().count(b, k) + econ.store().room_for(b, k)
-		if float(need[k]) > fits:
-			share = minf(share, STORE_FULL * fits / float(need[k]))
+	while share > 0.05 and not _fits(zones, need, share):
+		share -= 0.05
+	if share < 1.0:
+		share *= STORE_FULL
 	var out := {}
 	for k in need:
 		out[k] = float(need[k]) * share
 	return out
+
+
+static func _fits(zones: Array, need: Dictionary, share: float) -> bool:
+	var k := 0
+	for kind in need:
+		var left: int = Items.squares_for(kind, float(need[kind]) * share)
+		while left > 0:
+			if k >= zones.size():
+				return false
+			left -= int(zones[k])
+			k += 1
+	return true
 
 
 ## The price does not fit the store, and the store holds its share of it: time

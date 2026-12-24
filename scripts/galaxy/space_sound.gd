@@ -29,8 +29,9 @@ const FADE := 0.35            # share of the way to the new level per tick
 const BEDS := {
 	"sp_star_loop": -14.0, "sp_hole_loop": -11.0, "sp_white_loop": -15.0, "sp_jet_loop": -13.0,
 	"sp_nebula_loop": -20.0, "sp_storm_loop": -8.0, "sp_strange_loop": -7.0, "sp_tangle_loop": -8.0,
-	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0,
+	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0, "sp_dust_loop": -12.0,
 }
+const GRIT_LOUD := 700.0      # m/s through dust at which the grit on the hull is at its loudest
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
 const DUCK_COMBAT := -7.0     # dB while shots, hits or blasts sound (held 2 s)
 const DUCK_ALERT := -10.0     # dB under a ship alert (held 2.5 s)
@@ -184,6 +185,13 @@ func _measure(L: Vector3) -> Dictionary:
 			_:
 				if str(f.kind).begins_with("nebula_"):
 					take.call("sp_nebula_loop", near(d, r * 0.6, r + 400.0), s.offset + fp, 1.0)
+	# Grit along your own hull while you fly through dust: the pilot's own (vision 24 Dec).
+	var me: Dictionary = galaxy.arena.crew.get(multiplayer.get_unique_id(), {})
+	var mine = galaxy.arena.ships.get(int(me.get("ship", 0))) if me.get("seat", "") == "helm" and int(me.get("walk", 0)) == 0 else null
+	if mine != null and mine.alive and mine.velocity.length() > Phenomena.GRIT_SPEED:
+		var spot: Vector3 = mine.global_position - s.offset
+		if s.features.any(func(f): return str(f.kind) in ["dust", "soot"] and f.has("radius") and CloudShape.inside(f, spot - Gen.feature_pos(f, now))):
+			take.call("sp_dust_loop", clampf(sqrt(mine.velocity.length() / GRIT_LOUD), 0.25, 1.0), L + mine.velocity, 1.0)
 	# A strange star (or a seeded system turning): the whole system sings.
 	if s.type == "strange" or "strangelets" in fx:
 		take.call("sp_strange_loop", 0.7 * near(local.length(), R * 0.05, R * 0.35), s.offset, 1.0)
@@ -194,7 +202,7 @@ func _measure(L: Vector3) -> Dictionary:
 	if s.type == "pulsar":
 		# ...and it swells as the beam comes round to you (vision r3: count the sweep coming)
 		var bu := _beam_until(L, s)
-		var swell := 1.0 - minf(bu, Phenomena.PULSAR_PERIOD - bu) / (Phenomena.PULSAR_PERIOD * 0.5)
+		var swell := 1.0 - minf(bu, Phenomena.PULSAR_BEAT - bu) / (Phenomena.PULSAR_BEAT * 0.5)
 		take.call("sp_pulsar_loop", near(local.length(), 300.0, R * 0.3) * (0.45 + 0.55 * swell * swell), s.offset, 1.0)
 	# Meteor fields.
 	for f in s.get("storms", []):
@@ -243,6 +251,11 @@ func _warnings(L: Vector3) -> void:
 	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
 	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
 		_warn_done[key] = true
+		if ph.flare_due(sys) >= 0.0 and ShadeWay.active and not ShadeWay.safe:   # it burns your hull: a danger (vision 24 Dec)
+			var b := Sfx.danger("blast_rise")
+			if b:
+				b.pitch_scale = 4.0 / maxf(left, 1.0)
+			return
 		var p := Sfx.play("sp_warn_rise", L + Vector3(0, NEAR, 0), -7.0, 0.02, self)
 		if p:
 			p.unit_size = 30.0
@@ -258,9 +271,10 @@ func _pulsar(L: Vector3) -> void:
 		return
 	var local: Vector3 = L - s.offset
 	var flat := Vector2(local.x, local.z)
-	if flat.length() < 150.0 or absf(local.y) > 900.0:
-		return
-	var period: float = Phenomena.PULSAR_PERIOD
+	var high: float = maxf(900.0, Phenomena.pulsar_half(flat.length()).y + 300.0)
+	if flat.length() < 150.0 or absf(local.y) > high or DangerSound.beam_on:
+		return   # on its way to you: DangerSound counts it in, louder
+	var period: float = Phenomena.PULSAR_BEAT
 	var now: float = _ph().clock()
 	var until := _beam_until(L, s)
 	var turn := int(floor((now + until) / period))
@@ -270,16 +284,16 @@ func _pulsar(L: Vector3) -> void:
 		_at("sp_pulsar_tick", L, s.offset, lerpf(-8.0, 0.0, 1.0 - until / 10.0))
 	if until < 0.55 and turn != _sweep_done:
 		_sweep_done = turn
-		var vol := linear_to_db(clampf(1.2 - absf(local.y) / 900.0, 0.15, 1.0))
+		var vol := linear_to_db(clampf(1.2 - absf(local.y) / high, 0.15, 1.0))
 		_at("sp_pulsar_sweep", L, s.offset, vol)
 
 
-## Seconds until the pulsar beam next crosses the listener (0..PULSAR_PERIOD).
+## Seconds until the pulsar beam next crosses the listener (0..PULSAR_BEAT).
 func _beam_until(L: Vector3, s: Dictionary) -> float:
 	var local: Vector3 = L - s.offset
 	var period: float = Phenomena.PULSAR_PERIOD
 	var ang := TAU * fmod(_ph().clock() / period, 1.0)
-	return fposmod(atan2(local.z, local.x) - ang, TAU) / TAU * period
+	return fposmod(atan2(local.z, local.x) - ang, PI) / TAU * period
 
 
 ## Plays a one-shot from the direction of `src`, at `volume_db`.

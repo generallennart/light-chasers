@@ -126,7 +126,7 @@ static var _loaded := false
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
 const LATER_PARTS := ["ion", "emp", "stunner",
-	"probe", "probe2", "mines", "saw", "grinder", "cloak", "spikes"]
+	"probe", "probe2", "saw", "grinder"]
 
 ## Rooms nobody has to walk into: no corridor is opened to them, no door is
 ## missing. A spike is a block of steel at the bow (first-timer round 3).
@@ -468,6 +468,14 @@ static func useless(e: Array, at: Dictionary, cls: String, name_at: Callable) ->
 	if def.get("cloak", false) and cls in ["Juggernaut", "Behemoth", "Base"]:
 		return {"kind": "cloak_big", "sev": STOP, "tag": "TOO BIG TO CLOAK",
 			"text": "A cloak hides ships up to a Frigate. This one is a %s: take the cloak off." % cls}
+	if e[0] == Warhead.LAUNCHER and WarheadDock.on():
+		var over := Warhead.roof_cover(covered(e), func(q): return at.has(q))
+		if not over.is_empty():
+			# The room, not the armour the skin put round it.
+			var names := over.map(name_at)
+			var rooms := names.filter(func(n): return n != _plain("armor"))
+			return {"kind": "roof_covered", "sev": ADVICE, "tag": "ROOF COVERED",
+				"text": "%s stands over this launcher: it can't fire an antimatter warhead. Its normal rocket still works." % (names if rooms.is_empty() else rooms)[0]}
 	if def.get("spiked", false) and DroneGate.of(covered(e), func(q): return at.has(q)).is_empty():
 		return {"kind": "plate_inside", "sev": ADVICE, "tag": "PLATE INSIDE",
 			"text": "Nothing can touch this spike plate here. Put it on the outside."}
@@ -1140,6 +1148,23 @@ const STOP := 2
 const ADVICE := 1
 
 
+## Where a boarding pod gets out (PodStand draws it): [up, down, side or none,
+## whether it stands at the other long wall]. cells = the part's own, taken(cell).
+static func pod_way(cells: Array, taken: Callable) -> Array:
+	var open := func(d: Vector3i) -> bool:
+		return cells.all(func(c: Vector3i) -> bool: return not taken.call(c + d))
+	if open.call(Vector3i.UP):
+		return ["up", false]
+	if open.call(Vector3i.DOWN):
+		return ["down", false]
+	var wall := Vector3i.LEFT if (cells[0] as Vector3i).x == (cells[-1] as Vector3i).x else Vector3i.FORWARD
+	if open.call(wall):
+		return ["side", false]
+	if open.call(-wall):
+		return ["side", true]
+	return ["none", false]
+
+
 ## The design's rule checks. errors (STOP texts) and warnings (ADVICE texts)
 ## as before, plus issues: one per problem with WHERE it is, for the
 ## builder's marks: {kind, sev, tag (two words on the grid), text (what is
@@ -1346,6 +1371,10 @@ static func check(d: Dictionary) -> Dictionary:
 			var off := DroneGate.armour_in_way(covered(c), at, cells)
 			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its %s needs a clear line out to space.%s" % ["Its mine" if DroneGate.what(c[0]) == "mine" else _plain(c[0]), "rack" if DroneGate.what(c[0]) == "mine" else "bay", " Fix takes away the armour in its way." if not off.is_empty() else ""],
 				covered(c), {"clear": off} if not off.is_empty() else {})
+	# The pod leaves through the roof, the floor or an outer long wall (PodStand).
+	for c in cells:
+		if c[0] == "pod" and pod_way(covered(c), func(q): return at.has(q))[0] == "none":
+			add.call("pod_shut", ADVICE, "POD BOXED IN", "%s has no hatch to space. It still launches: this is advice. Keep the cells above it free, or those below it." % _plain(c[0]), covered(c))
 	# Parts that can never work where they stand (specs/builder-hidden-wave-plan.md).
 	var cls := class_of(cells)
 	for c in cells:

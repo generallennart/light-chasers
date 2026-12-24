@@ -10,7 +10,9 @@ class_name SystemEdit
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TITLES := {"no_way_out": "NO WAY OUT", "no_way_in": "NO WAY IN", "long_way": "LONG WAY IN", "in_burn": "TOO CLOSE TO THE STAR",
 	"overlap": "ON TOP OF EACH OTHER", "region_small": "TOO LITTLE COVER", "region_big": "TOO MUCH COVER",
-	"homes_way": "HOMES NOT EQUAL", "homes_cover": "HOMES NOT EQUAL", "homes_ore": "HOMES NOT EQUAL"}
+	"homes_way": "HOMES NOT EQUAL", "homes_cover": "HOMES NOT EQUAL", "homes_ore": "HOMES NOT EQUAL",
+	"site_lost": "NO BASE HERE ANY MORE", "homes_site": "HOMES WITHOUT A SITE"}
+const NO_FIX := ["homes_site"]   # the player's own call
 const GAP := 0.14             # half width of a new gap, radians
 
 
@@ -18,7 +20,18 @@ const GAP := 0.14             # half width of a new gap, radians
 static func look(recipe: Dictionary, i: int) -> Dictionary:
 	var g := Gen.generate(0, {"recipe": recipe.duplicate(true)}, 2)
 	var s: Dictionary = g.systems[i]
-	return {"s": s, "marks": SystemCheck.marks(s) + (SystemCheck.homes_equal(g) if is_home(recipe, i) else [])}
+	return {"s": s, "marks": SystemCheck.marks(s) + (SystemCheck.homes_equal(g) if is_home(recipe, i) else []), "bases": bases(s)}
+
+
+## Where a base could stand: planet index -> LandingSites.stand_on. Empty in
+## homes (theirs are fixed) and while landing sites are off.
+static func bases(s: Dictionary) -> Dictionary:
+	var out := {}
+	if s.has("sites") and s.homes.is_empty():
+		for k in s.planets.size():
+			if not str(s.planets[k][3]) in ["moon", "dwarf"]:
+				out[k] = LandingSites.stand_on(s, k)
+	return out
 
 
 static func is_home(recipe: Dictionary, i: int) -> bool:
@@ -131,7 +144,7 @@ static func with_shapes(recipe: Dictionary, i: int, s: Dictionary, list: Array) 
 	return r
 
 
-## kind: "worlds" / "ore" (id, [x, z(, size)]), "gates" (id, angle), "station" / "nests" (whole value).
+## kind: "worlds" / "ore" (id, [x, z(, size)]), "gates" (id, angle), "station" / "nests" / "site" (whole value).
 static func with_place(recipe: Dictionary, i: int, kind: String, id: String, value: Variant) -> Dictionary:
 	var r := recipe.duplicate(true)
 	var p: Dictionary = r.systems[i].get("places", {})
@@ -204,6 +217,8 @@ static func fix(recipe: Dictionary, i: int, s: Dictionary, was: Array, mark: Dic
 			tries = _home_tries(recipe)
 		"homes_ore":
 			tries = _ore_tries(recipe)
+		"site_lost":
+			tries = [{"recipe": with_place(recipe, i, "site", "", ""), "said": "The game picks the landing site again", "flash": []}]
 		_:
 			tries = _place_tries(recipe, i, s, mark)
 	var good: Array = []   # [how many marks are left, order, try]

@@ -374,6 +374,20 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				s["turns"] = true
 			if not s.homes.is_empty():   # nobody watches a whole system from home (vision)
 				s.features = s.features.filter(func(f): return str(f.kind) != "dark_knot")
+			if s.type == "microquasar":
+				_jet_lobes(s)
+			if s.type == "lbv":
+				_two_lobes(s)
+			if s.type == "cepheid":
+				_echo_shells(s)
+			if s.type == "black_widow":
+				s.features.append(WindArm.make_tail(s))
+				s["turns"] = true
+			if s.type == "magnetar" and s.homes.is_empty():
+				s.features.append(MagField.make(s))
+				if s.has("station"):   # nobody trades where shields are dead
+					s["station"] = _free_point(s, srng, radius_of(s) * MagField.OUT, radius_of(s) * 0.8, 800.0, 1.0)
+					s.erase("station_planet")
 			if s.type == "brown_dwarf":
 				# Its magnetic field holds a belt of charged gas (vision 24 Dec).
 				s.features.append({"kind": "charged_belt", "pos": Vector3.ZERO, "inner": radius_of(s) * CHARGED_IN, "radius": radius_of(s) * CHARGED_OUT})
@@ -412,12 +426,16 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			calm.append(int(g.systems[i].id))
 			if _empty_way(g.systems[i]):
 				_make_belt(g.systems[i], settings, TYPES.common.mats, true, true)
+	for i in g.systems.size():
+		if g.systems[i].homes.is_empty() and not int(g.systems[i].id) in calm and not (i < pins.size() and pins[i].has("regions")):
+			_thin_dust(g.systems[i])
 	for s in g.systems:
 		_stand_belts(s)
 		if int(s.id) in calm:
 			_ease_way(s)
 			if _empty_way(s, true):
 				_cloud_the_way(s)
+		_pace_belts(s)
 		if s.features.any(func(f): return f.get("torn", false)):
 			_ore_in_debris(s)
 		s.erase("_hold")
@@ -452,7 +470,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
-		if s.type == "carbon_star":
+		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
 			_dust_to_soot(s)
 		s["info"] = _info(g, s)
 	return g
@@ -465,7 +483,10 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 ## map. The numbers are a Dart's, flown on three maps: the clear way takes about
 ## 35 s and 35 s more for each radian it bends, the open rest of the straight
 ## way 55 s, and soot is crossed at SOOT_SPEED times the pace.
-const SOOT_COST := 2.45      # straight, in clear ways
+## A red giant's shed shell is the same outside the homes: it was a wall.
+## Straight, in clear ways, by the estimate below (flown: 2 to 3 in both; a red
+## giant's shell bends the way more than it costs).
+const SOOT_COST := {"carbon_star": 2.45, "red_giant": 2.0, "cepheid": 2.0}
 static func _dust_to_soot(s: Dictionary) -> void:
 	for f in s.features:
 		if f.kind == "dust":
@@ -483,7 +504,7 @@ static func _dust_to_soot(s: Dictionary) -> void:
 			for k in range(1, way.size() - 1):
 				bends += absf((way[k] - way[k - 1] as Vector3).angle_to(way[k + 1] - way[k]))
 			var clear := 35.0 + 35.0 * (bends if way.size() > 1 else 2.0)
-			paces.append(a.distance_to(gates[j]) * n / 300.0 / Phenomena.SOOT_SPEED / (SOOT_COST * clear - 55.0))
+			paces.append(a.distance_to(gates[j]) * n / 300.0 / Phenomena.SOOT_SPEED / (float(SOOT_COST[s.type]) * clear - 55.0))
 	s["soot_pace"] = clampf(paces.reduce(func(x, y): return x + y, 0.0) / maxf(paces.size(), 1.0), 0.5, 12.0)
 
 
@@ -1153,7 +1174,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if not home and s.type == "binary":
 		var ring := WindArm.make_ring(s)   # laid with the Exchange, in generate()
 		_hold_band(s, {"mid": ring.arm.ring, "width": float(ring.arm.w0) * 2.0})
-	var band_first: bool = not home and s.type in ["rich", "dwarf"]
+	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare"]
 	if band_first:
 		if s.type == "dwarf":
 			_tear_planet(s)
@@ -1194,7 +1215,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	# mining pockets strung along it. Own rng, so the rest stays as rolled.
 	if not band_first:
 		_make_belt(s, settings, mats)
-	elif s.type == "rich":
+	elif s.type in ["rich", "flare"]:
 		s.erase("_hold")   # its ore and Exchange may lie in the belt
 	# Pockets.
 	for k in n_pockets:
@@ -2097,6 +2118,7 @@ static func _even_gates(homes: Array, way_round: float) -> void:
 ##   ore {pocket index: [x, z]}    station [x, z]    nests [[x, z], ...] (all of them)
 ##   more_worlds [[x, z, size, kind]]    more_ore [[x, z, material, rich]]
 ##   no_worlds [index]    no_ore [index]   (rolled ones taken away)
+##   site "index" / "+added" / "none"   (landing_sites.gd)
 ## Indices always mean what the system's own dice rolled.
 ## What stands on or circles a world goes with it.
 static func _place_gates(s: Dictionary, places: Dictionary) -> void:
@@ -2701,6 +2723,15 @@ const GIANT_BODY := {"red_giant": 0.22, "tzo": 0.18, "blue_giant": 0.15}
 ## Blue giant (option B): its radiation zone (shields drain, then crew) out
 ## to this share of the radius is the dominant region; emission rim outside.
 const GIANT_RAD := {"blue_giant": 0.42}
+## A strange star's wind rots what no shield covers out to this share of the
+## radius. The gates stand at 0.9: who arrives has time to read and turn back
+## (vision, 24 Dec), and the clear way goes round it.
+const STRANGE_WIND_R := 0.55
+
+
+## Radius of the strange wind, 0 if none (or a star turned by a seed: everywhere).
+static func strange_wind(s: Dictionary) -> float:
+	return radius_of(s) * STRANGE_WIND_R if str(s.get("type", "")) == "strange" else 0.0
 
 
 static func is_giant(t: String) -> bool:
@@ -3297,6 +3328,10 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			ln = TAU - 2.0 * half_open
 		arcs.append([fposmod(a0, TAU), ln, 0.0])
 	var belt := {"kind": "belt", "pos": Vector3.ZERO, "radius": hi_b, "inner": b_in, "mid": b_mid, "width": hi_b - b_in, "arcs": arcs, "disc_ring": true, "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25}   # stands past the plane limit (vision: no way over)
+	if s.type == "binary_bh":
+		# Twice as wide as a young star's ring and as full, it threw a ship about
+		# that flew straight on: 6 clear ways instead of 3 (flown 24 Dec).
+		belt["thin"] = 0.4
 	if burn:
 		belt.kind = "burn_ring"   # no boulders: BeltField only takes "belt"
 		belt["burn"] = true
@@ -4371,6 +4406,11 @@ static func route_free(s: Dictionary, with_region := true, lo_frac := -1.0, clea
 		for i in (N * N if not a.is_empty() else 0):
 			if free[i] == 1 and WindArm.at(a, Vector3((float(i % N) + 0.5) * cell - o0, 0.0, (float(i / N) + 0.5) * cell - o0), WindArm.clock) > 0.0:
 				free[i] = 0
+	var mag := MagField.of(s) if with_region else {}
+	if not mag.is_empty():
+		for i in N * N:
+			if free[i] == 1 and Vector2((float(i % N) + 0.5) * cell - o0, (float(i / N) + 0.5) * cell - o0).length() < float(mag.radius) + clear:
+				free[i] = 0
 	for f in lane:
 		var fx: float = f.pos.x
 		var fz: float = f.pos.z
@@ -4477,7 +4517,20 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 ## rock leads out by the nearest open cell first. Pass a kept `free`
 ## (clear_way_free) when asking often.
 static func clear_way_free(s: Dictionary) -> PackedByteArray:
-	return route_free(s, true, maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / radius_of(s))
+	return route_free(s, true, maxf(inner_orbit(s) * 0.6, maxf(giant_zone(s), strange_wind(s)) * 1.03) / radius_of(s))
+
+
+## The same grid for a ship that flies by itself: also round a dust cloud
+## standing alone (no lane region). The generator's own checks leave it out,
+## so no map changes.
+static func fly_free(s: Dictionary) -> PackedByteArray:
+	var free := clear_way_free(s)
+	var cell := radius_of(s) * 2.2 / float(ROUTE_N)
+	var o0 := radius_of(s) * 1.1 + cell * 0.37
+	for f in s.features:
+		if f.has("radius") and str(f.get("region", "")) == "" and not f.get("shell", false) and Phenomena.grit_cloud(s, f):
+			_stamp_lobes(f, free, ROUTE_N, cell, o0, 1500.0)
+	return free
 
 
 const WAY_STEP: Array[int] = [1, -1, ROUTE_N, -ROUTE_N, ROUTE_N + 1, ROUTE_N - 1, -ROUTE_N + 1, -ROUTE_N - 1]
@@ -5359,6 +5412,208 @@ static func _cloud_the_way(s: Dictionary) -> void:
 	s.features = before
 
 
+## A microquasar's lobes (vision 24 Dec): SS 433's jets have blown two great
+## ears into the gas round it. The jets turn round the line between two gates,
+## and the lobes they blew fill that line on both sides, wider farther out.
+const JET_LOBES := [[0.34, 0.1], [0.5, 0.14], [0.67, 0.165]]   # [from the hole, radius], system radii
+static func _jet_lobes(s: Dictionary) -> void:
+	var ways: Array = s.jumps.values()
+	if ways.size() < 2:
+		return
+	var R := radius_of(s)
+	var rng := _srng(s, "jet lobes")
+	var out: Vector3 = (((ways[0] as Vector3) - (ways[1] as Vector3)) * Vector3(1, 0, 1)).normalized()
+	s["jet_axis"] = (out + Vector3.UP * 0.2).normalized()
+	for w: Vector3 in ways.slice(0, 2):   # each lobe leans toward its gate
+		for l in JET_LOBES:
+			var f := _shell_cloud("jet_lobe", R * float(l[1]), w.normalized() * R * float(l[0]), rng.randi() % 1000000007)
+			f.erase("shell")
+			f.erase("form")
+			s.features.append(f)
+	s["lane"] = {"kind": "jet_lobe", "shape": "lobes"}
+
+
+## A blue variable's two lobes (vision 24 Dec): Eta Carinae threw off two huge
+## hollow shells with a waist between them. Each is a ring of glowing gas with
+## clear space inside, on the straight way between two gates; the clear way
+## leads round them, or through the waist, which lies in the star's heat and
+## takes an eruption full on.
+const LOBE_AT := 0.5         # of the way from the middle to the gate
+const LOBE_R := 0.19          # system radii, to the middle of its wall
+const LOBE_WALL := 0.155      # one cloud of it
+const LOBE_CLOUDS := 5
+const LOBE_WAY := 130000.0    # m of it crossed at plain pace
+static func _two_lobes(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var ways: Array = s.jumps.values()
+	if ways.size() < 2:
+		return
+	var rng := _srng(s, "lobes")
+	var mid: Vector3 = ((ways[0] as Vector3) + (ways[1] as Vector3)) * 0.5
+	for w: Vector3 in ways.slice(0, 2):
+		var c: Vector3 = mid.lerp(w, LOBE_AT) * Vector3(1, 0, 1)
+		var out := atan2(w.z - mid.z, w.x - mid.x)
+		for k in LOBE_CLOUDS:
+			var a := out + TAU * k / LOBE_CLOUDS
+			var f := _shell_cloud("nebula_emission", R * LOBE_WALL * rng.randf_range(0.94, 1.06), c + Vector3(cos(a), 0.0, sin(a)) * R * LOBE_R, rng.randi() % 1000000007)
+			f["yaw"] = -(a + PI * 0.5)   # bent round its lobe, not round the star
+			f.erase("shell")
+			f["lobe"] = true
+			s.features.append(f)
+	s["lane"] = {"kind": "nebula_emission", "shape": "lobes"}
+	# 89 to 184 km of lobe lie on the straight way, by the map; with 181 it cost
+	# 3.4 clear ways (flown 24 Dec). Where there is much, it lets ships through quicker.
+	var n := 0
+	for k in 400:
+		var p: Vector3 = (ways[0] as Vector3).lerp(ways[1], (k + 0.5) / 400.0)
+		n += int(s.features.any(func(f): return f.get("lobe", false) and CloudShape.inside(f, p - (f.pos as Vector3))))
+	s["lobe_pace"] = clampf((ways[0] as Vector3).distance_to(ways[1]) * n / 400.0 / LOBE_WAY, 1.0, 1.5)
+
+
+## A cepheid's two broken shells of soot (vision 24 Dec, RS Puppis): the straight
+## way crosses both, on both sides of the star; the breaks are turned against
+## each other. The ring of light runs out through them (LightEcho).
+const ECHO_SHELLS := [[0.34, 0.15, 5], [0.62, 0.165, 9]]   # [radius, one cloud's, places round it], system radii
+const ECHO_BREAKS := 2       # places left open in each
+static func _echo_shells(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var ways: Array = s.jumps.values()
+	if ways.is_empty():
+		return
+	var rng := _srng(s, "echo")
+	var broke := -10.0   # bearing of the inner shell's first break
+	for sh in ECHO_SHELLS:
+		var n := int(sh[2])
+		var turn := atan2(ways[0].z, ways[0].x)
+		# The breaks: the places farthest from every gate's bearing, and in the
+		# outer shell from the inner one's break.
+		var places: Array = []
+		for k in n:
+			var a := turn + TAU * k / n
+			var off := INF
+			for w: Vector3 in ways:
+				off = minf(off, absf(wrapf(a - atan2(w.z, w.x), -PI, PI)))
+			if broke > -9.0:
+				off = minf(off, absf(wrapf(a - broke, -PI, PI)))
+			places.append([off, a])
+		places.sort_custom(func(x, y): return x[0] > y[0])
+		if broke < -9.0:
+			broke = places[0][1]
+		for p in places.slice(ECHO_BREAKS):
+			var r := R * float(sh[1]) * rng.randf_range(0.95, 1.05)
+			var c := Vector3(cos(p[1]), 0.0, sin(p[1])) * R * float(sh[0])
+			var keep: Array = [s.station] if s.has("station") else []
+			for w: Vector3 in ways:
+				keep.append(w)
+			for h: Vector3 in keep:
+				r = minf(r, h.distance_to(c) - 3000.0)
+			if r < R * 0.06:
+				continue
+			var f := _shell_cloud("dust", r, c, rng.randi() % 1000000007)   # soot once all is laid (_dust_to_soot)
+			f["echo"] = true
+			s.features.append(f)
+	s["lane"] = {"kind": "soot", "shape": "shells"}
+
+
+## Dust stops a cruise, so no dust may lie across a straight way from gate to
+## gate as a wall (vision 24 Dec): 330 s and still not there. A stray cloud is
+## glowing gas instead, which only slows; the dust of a disc is a little smaller
+## there, and its rock is what the straight way costs. A giant's shed shell is
+## soot (_dust_to_soot), a wind's shell never stops anyone.
+static func _thin_dust(s: Dictionary) -> void:
+	if SOOT_COST.has(s.type):
+		return
+	var gates: Array = s.jumps.values()
+	var round := star_reach(s) * STAR_ROUND
+	var moved: Array = []   # [bank of a disc's wall, where it was, how big]
+	for f in s.features.duplicate():
+		if not Phenomena.grit_cloud(s, f) or f.has("orbit") or f.has("motion"):
+			continue
+		var tries := 0
+		var was := [f, f.pos, float(f.radius)]
+		while _across(f, gates, round):
+			if f.get("region", "") != "lane":
+				f.kind = "nebula_emission"
+				break
+			if tries == 0 and _dust_aside(s, f, gates):
+				break
+			tries += 1
+			if tries > 8:
+				s.features.erase(f)
+				break
+			f.radius = float(f.radius) * 0.9
+		if f.get("region", "") == "lane" and (f.pos != was[1] or float(f.radius) != was[2]):
+			moved.append(was)
+	# A wall with a hole off its openings is no wall (4 of 200 maps, 24 Dec): the
+	# bank stands where it was, as glowing gas, which slows and never stops.
+	if str(s.get("lane", {}).get("shape", "")) != "disc":
+		return
+	for was in moved:
+		if shell_leak(s) == Vector3.INF:
+			return
+		var f: Dictionary = was[0]
+		f.pos = was[1]
+		f.radius = was[2]
+		f.kind = "nebula_emission"
+		if not s.features.has(f):
+			s.features.append(f)
+
+
+## Shifts a bank of a disc's dust sideways off the straight ways, as big as it
+## is, if there is room: not into an opening, a gate or the Exchange.
+static func _dust_aside(s: Dictionary, f: Dictionary, gates: Array) -> bool:
+	var was: Vector3 = f.pos
+	var round := star_reach(s) * STAR_ROUND
+	var ab: Vector3 = ((gates[1] as Vector3) - (gates[0] as Vector3)) * Vector3(1, 0, 1) if gates.size() > 1 else Vector3.RIGHT
+	var side := ab.cross(Vector3.UP).normalized()
+	if side.dot(was - (gates[0] as Vector3)) < 0.0:
+		side = -side
+	var keep: Array = gates.duplicate()
+	if s.has("station"):
+		keep.append(s.station)
+	for km in range(2, 32, 2):
+		for way in [1.0, -1.0]:
+			f.pos = was + side * way * km * 1000.0
+			if (f.pos as Vector3).length() + float(f.radius) * 0.5 > radius_of(s) * 0.62 or _across(f, gates, round):
+				continue
+			if keep.any(func(h): return (h as Vector3).distance_to(f.pos) < float(f.radius) + 2500.0) \
+					or not _fill_clear_of(f, s.get("fill_tunnels", []), radius_of(s) * 0.03):
+				continue
+			return true
+	f.pos = was
+	return false
+
+
+## Does this cloud lie across a straight way from gate to gate, or within
+## ACROSS m beside it? (A rock or a turn carries a ship off the line, and cruise
+## stops before dust: a Dart stood 3 km before a bank for 5 minutes, 24 Dec.)
+## round: a ship that heads straight goes round the star this far out, on either
+## side, and on to the gate from there.
+const ACROSS := 6000.0
+const STAR_ROUND := 1.65      # star_reach()es from the star's middle: where a Dart passed (24 Dec)
+static func _across(f: Dictionary, gates: Array, round := 0.0) -> bool:
+	var c: Vector3 = f.pos
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var ab: Vector3 = (gates[j] as Vector3) - a
+			if round > 0.0:
+				var by := ab.cross(Vector3.UP).normalized() * round
+				for at: Vector3 in [by, -by]:
+					for gate: Vector3 in [a, gates[j]]:
+						for n in 201:
+							if CloudShape.inside(f, at.lerp(gate, n / 200.0) - c):
+								return true
+			if a.lerp(gates[j], clampf((c - a).dot(ab) / maxf(ab.length_squared(), 1.0), 0.0, 1.0)).distance_to(c) > float(f.radius) * 1.3:
+				continue
+			var side := ab.cross(Vector3.UP).normalized() * ACROSS
+			for k in 401:
+				for off in [-1.0, 0.0, 1.0]:
+					if CloudShape.inside(f, a + ab * (k / 400.0) + side * off - c):
+						return true
+	return false
+
+
 ## In the system people learn on, going straight costs at most about three times
 ## the clear way (vision 24 Dec). Dust stops a cruise, so dust that lies across a
 ## straight way is thinned to glowing gas, and its whole lane with it; clouds
@@ -5414,6 +5669,69 @@ static func way_cost(s: Dictionary) -> float:
 	return most
 
 
+## A standing belt costs a Dart 45 s each time through. Where the clear way is
+## short that came to 3.8 clear ways (a flare star, flown 24 Dec); vision's
+## limit is 3.3 on any map. There its rock lets ships through a little quicker.
+static func _pace_belts(s: Dictionary) -> void:
+	_pace_debris(s)
+	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false))
+	if belts.is_empty() or not s.homes.is_empty():
+		return
+	var gates: Array = s.jumps.values()
+	var free := clear_way_free(s)
+	var pace := 1.0
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			# Slantwise it is longer in the rock than straight through (4.0 clear ways
+			# at a protoplanetary star, flown 24 Dec); gas on the way costs too.
+			var n := 0.0
+			var gas := 0.0
+			var step := (gates[i] as Vector3).distance_to(gates[j]) / 400.0
+			for k in 401:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
+				var rho := Vector2(p.x, p.z).length()
+				for f in belts:
+					if rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0:
+						n += step / (float(f.radius) - float(f.inner))
+				gas += 0.78 * step / 1000.0 * int(s.features.any(func(f): return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and CloudShape.inside(f, p - (f.pos as Vector3))))
+			var way := clear_way(s, gates[i], gates[j], free)
+			var far := 0.0
+			for k in range(1, way.size()):
+				far += (way[k - 1] as Vector3).distance_to(way[k])
+			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
+			pace = maxf(pace, 45.0 * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
+	for f in belts:
+		f["pace"] = minf(pace, 3.0)
+
+
+## The same for what never opens on the straight way: a young star's rock ring
+## crossed with thick gas between its two sides (3.6 to 3.7 clear ways on three
+## of seven maps, flown 24 Dec), and a torn planet's debris where the way runs
+## along it (3.5 with 74 km of it). Their pace is a factor on BeltField.crawl_at.
+const DISC_GAS := [28.0, 38.0, 1.8]   # km of gas inside the ring: from here, to here, crossed this much faster
+const TORN_KM := 50.0                 # km of debris on the way crossed at TORN_CRUISE; longer goes faster
+static func _pace_debris(s: Dictionary) -> void:
+	var gates: Array = s.jumps.values()
+	for f in s.features:
+		if f.kind != "belt" or not s.homes.is_empty() or not (f.get("torn", false) or (f.get("disc_ring", false) and s.type == "protoplanetary")):
+			continue
+		var pace := 1.0
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				var step := (gates[i] as Vector3).distance_to(gates[j]) / 400000.0
+				var rock := 0.0
+				var gas := 0.0
+				for k in 401:
+					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
+					var rho := Vector2(p.x, p.z).length()
+					if rho > float(f.inner) and rho < float(f.radius):
+						rock += step * float(BeltField.arc_k(f, p) > 0.0)
+					elif rho < float(f.inner) and s.features.any(func(c): return CloudShape.is_cloud(c) and c.has("pos") and CloudShape.inside(c, p - (c.pos as Vector3))):
+						gas += step
+				pace = maxf(pace, clampf(rock / TORN_KM, 1.0, 1.6) if f.get("torn", false) else clampf(remap(gas, DISC_GAS[0], DISC_GAS[1], 1.0, DISC_GAS[2]), 1.0, DISC_GAS[2]))
+		f["pace"] = pace
+
+
 static func _empty_way(s: Dictionary, stood := false) -> bool:
 	var gates: Array = s.jumps.values()
 	for i in gates.size():
@@ -5440,7 +5758,8 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 	# An orange dwarf's name promises crowded fields: outside the homes it
 	# always has its belt, wide enough to stand (vision 24 Dec), and its worlds
 	# make room for it.
-	var must: bool = wide or (s.type == "rich" and s.homes.is_empty())
+	# A flare star's rock is the shade its flares ask for: always there too.
+	var must: bool = wide or (s.type in ["rich", "flare"] and s.homes.is_empty())
 	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
@@ -5592,6 +5911,7 @@ const TORN_IN := 0.3        # system radii
 const TORN_OUT := 0.7
 const TORN_LONG := deg_to_rad(200.0)
 const TORN_CORE := 4200.0   # m, the biggest piece's radius
+const TORN_BESIDE := 0.25   # this far to either side of a straight way it still stands
 const TORN_TAIL := 0.3      # the tail's end is this share of the head's width
 static func _tear_planet(s: Dictionary) -> void:
 	var R := radius_of(s)
@@ -5612,7 +5932,17 @@ static func _tear_planet(s: Dictionary) -> void:
 					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 40.0)
 					if BeltField.at(f, p):
 						most = maxf(most, BeltField.arc_wide(f, p))
-				score += most
+				# Broadside, too: where it ends close beside the way, cruise steers a
+				# ship past the debris for nothing (0.9 clear ways, flown 24 Dec).
+				var side := ((gates[j] as Vector3) - (gates[i] as Vector3)).cross(Vector3.UP).normalized() * R * TORN_BESIDE
+				var least := INF
+				for o: float in [-1.0, 0.0, 1.0]:
+					var n := 0.0
+					for q in range(1, 40):
+						var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 40.0) + side * o
+						n += BeltField.arc_wide(f, p) if BeltField.at(f, p) else 0.0
+					least = minf(least, n)
+				score += most + least / 5.0
 		if score > best + 0.01:
 			best = score
 			f["best"] = start
