@@ -1294,7 +1294,7 @@ static func check(d: Dictionary) -> Dictionary:
 				var j: int = at.get(p + dv, -1)
 				beside = beside or (j >= 0 and Defs.family(cells[j][0]) == "cargo")
 		if not beside:
-			add.call("fab_alone", ADVICE, "NO STORAGE BESIDE IT", "No storage room touches the fabricator, so somebody must carry its Ferrite to it by hand. Put a storage room against one of its sides, on the same deck.", covered(c))
+			add.call("fab_alone", ADVICE, "NO STORAGE BESIDE IT", "No storage room touches the fabricator, so somebody must carry its Ferrite to it by hand.", covered(c))
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0
@@ -1681,6 +1681,104 @@ static func medbay_spot(cells: Array):
 					best_score = score
 					best = e
 	return best
+
+
+## Where storage beside a fabricator fits (the Fix of NO STORAGE BESIDE IT,
+## vision 24 Dec): the fewest cells that do it, one to three that lengthen a
+## storage room nearby, else a new room of 2 x 2. Only free cells and the grey
+## auto skin (`soft`, a set of cells); nothing you placed gives way. Each spot
+## is tried for real, it may bring no new fault or tip.
+## {"cells": [...], "zone": id, "grown": bool} or {"why": what is in the way}.
+static func storage_spot(d: Dictionary, part: Array, soft: Dictionary) -> Dictionary:
+	var at := owners(d.cells)
+	var sides := [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]
+	var keep := {}   # cell -> what it is needed for
+	var brain := Vector3i.ZERO
+	for c in d.cells:
+		if has_nozzle(c[0]):
+			for q in exhaust_cells(c):
+				keep[q] = "a thruster's exhaust"
+		if is_weapon(c[0]):
+			var ahead := Vector3i(gun_dir_of(c).round())
+			for q in covered(c):
+				for k in range(1, 13):
+					keep[q + ahead * k] = "a gun's line of fire"
+		if c[0] in Defs.BRAINS:
+			brain = Vector3i(c[1], c[2], c[3])
+	var free := func(q: Vector3i) -> bool:
+		return not keep.has(q) and (not at.has(q) or soft.has(q))
+	var why := {}
+	var edge := []
+	for p in part:
+		for dv in sides:
+			var q: Vector3i = p + dv
+			if q in part or q in edge:
+				continue
+			if free.call(q):
+				edge.append(q)
+			else:
+				why[_plain(d.cells[at[q]][0]) if at.has(q) and not soft.has(q) else keep[q]] = true
+	var tries := []   # [cells, zone, grown, score]
+	var zone_at := {}
+	var used := {}
+	for g in storage_zones(d.cells):
+		for i in g:
+			used[d.cells[i][4]] = true
+			if zone_ok(d.cells, g):
+				zone_at[Vector3i(d.cells[i][1], d.cells[i][2], d.cells[i][3])] = d.cells[i][4]
+	# Lengthen a room: the shortest way from the part's side to it.
+	var ways := edge.map(func(q): return [q])
+	while not ways.is_empty():
+		var way: Array = ways.pop_front()
+		for dv in sides:
+			var q: Vector3i = way[-1] + dv
+			if zone_at.has(q):
+				tries.append([way, zone_at[q], true, way.size() * 100.0])
+				break
+			if way.size() < 3 and not q in way and not q in part and free.call(q):
+				ways.append(way + [q])
+	var fresh := "za"
+	for l in "abcdefghijklmnopqrsuvwxyz":
+		if not used.has("z" + l):
+			fresh = "z" + l
+			break
+	var seen := {}
+	for q in edge:
+		for back in [Vector3i.ZERO, Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(1, 0, 1)]:
+			var a: Vector3i = q - back
+			var room := [a, a + Vector3i(1, 0, 0), a + Vector3i(0, 0, 1), a + Vector3i(1, 0, 1)]
+			if seen.has(a) or not room.all(free):
+				continue
+			seen[a] = true
+			var touch := 0
+			for u in room:
+				for dv in sides:
+					touch += int(at.has(u + dv) and not soft.has(u + dv))
+			tries.append([room, fresh, false, 1000.0 + Vector3(a - brain).length() - 3.0 * touch])
+	if not edge.is_empty() and tries.is_empty():
+		why["no room for 2 x 2 cells"] = true
+	tries.sort_custom(func(a, b): return a[3] < b[3])
+	var was := {}
+	for it in check({"cells": d.cells}).issues:
+		was[it.kind] = was.get(it.kind, 0) + 1
+	for t in tries.slice(0, STORAGE_TRIES):
+		var after: Array = d.cells.filter(func(c): return not Vector3i(c[1], c[2], c[3]) in t[0])
+		for q in t[0]:
+			after.append(["cargo", q.x, q.y, q.z, t[1], "", 0, false])
+		var now := {}
+		var bad := ""
+		for it in check({"cells": after}).issues:
+			now[it.kind] = now.get(it.kind, 0) + 1
+			if now[it.kind] > was.get(it.kind, 0) or (it.kind == "fab_alone" and it.cells == part):
+				bad = it.tag
+				break
+		if bad == "":
+			return {"cells": t[0], "zone": t[1], "grown": t[2]}
+		why["it would bring " + bad] = true
+	return {"why": ", ".join(PackedStringArray(why.keys()))}
+
+
+const STORAGE_TRIES := 6   # each is a whole check of the ship
 
 
 ## A good free cell for the first outer hatch: outside the hull, beside a
