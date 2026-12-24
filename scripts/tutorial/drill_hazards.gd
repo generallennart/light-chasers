@@ -284,8 +284,21 @@ func _look_star() -> void:
 		_star_r = float(st[0][1].r)
 
 
+## Is there dust on the straight way from `p` to the star? The step after the
+## ring needs it: the disc keeps its dust off some of these lines.
+func _dust_to_star(p: Vector3) -> bool:
+	var way := _star_c - p
+	var far: float = minf(way.length() - _star_r, 40000.0)
+	var d := 0.0
+	while d < far:
+		if _in_dust(p + way.normalized() * d):
+			return true
+		d += 200.0
+	return false
+
+
 ## Outside the rock ring, a little to the side of an opening. The opening
-## whose way in stays clear of worlds and meteors is taken.
+## whose way in stays clear of worlds and meteors is taken, with dust behind it.
 func _ring_start() -> void:
 	tut.home_sys = RING
 	_look_star()
@@ -313,10 +326,12 @@ func _ring_start() -> void:
 			for pl in _sys().planets:
 				if tut.world(pl[0]).distance_to(p) < float(pl[1]) * 4.0:
 					ok = false
-		if ok:
+		if ok and _dust_to_star(_gap_in):
 			_gap_edge = tut.world(Vector3(cos(mid + gap * 0.5), 0.0, sin(mid + gap * 0.5)) * float(f.radius))
 			_stop_at(tut.world(side * (float(f.radius) + 3000.0)), _gap_out)
 			return
+	push_error("hazard tour: no clear opening with dust between it and the star")
+	_no_exit.append("ring")
 
 
 func _rho() -> float:
