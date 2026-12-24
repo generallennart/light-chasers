@@ -122,7 +122,7 @@ func _seeds() -> String:
 			await _wait(0.15)
 			await _snap("seed_%s_%s" % [side, step[0]])
 			told[step[0]] = [hud.seed_drawn.duplicate(true), hud.run_said.duplicate(), hud.run_drawn.has_area(), hud.seed_row.has_area(),
-				hud.rows_drawn.map(func(r): return r[0]), _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else "", ceili(s.seed_t)]
+				hud.rows_drawn.map(func(r): return r[0]) + ([hud.air_drawn[1][0]] if step[0] == "fire" and not hud.air_drawn.is_empty() else []) + ([_ctl._crew_overlay.job_said] if step[0] == "fire" and hud.leaving else []), _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else "", ceili(s.seed_t)]
 			if step[0] == "at":   # the key does what the plate says
 				var key := "use" if own else "fix"
 				var whole: float = s.hp[i]
@@ -148,6 +148,8 @@ func _seeds() -> String:
 			out = "with 5 s left a boarder is told %s" % [told.late[1]]
 		elif told.fire[2] or not told.fire[3]:
 			out = "with a fire in the room the seed's small row is gone (%s): %s" % [side, told.fire]
+		elif not own and not str(told.fire[4][-1]).begins_with("AIR"):
+			out = "a boarder in a fire is not led out of the room, R puts nothing out on an enemy ship: %s" % [told.fire[4]]
 		elif not told.far[0].is_empty():
 			out = "%s far from the seed reads the plate of its room" % side
 		elif own and told.far[5] != "STRANGE SEED ARMED: " + Boarding.SEED_LINE % told.far[6] and told.far[5] != "STRANGE SEED ARMED: " + Boarding.SEED_LINE % (told.far[6] + 1):

@@ -91,7 +91,9 @@ func _draw() -> void:
 			_wreck_arrow(s, cam)
 	elif s.team != me.get("team", -1):
 		if not me.has("capture"):
-			_charge_arrow(s, cam)
+			_reach = {}
+			if not _refuge_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)):   # the plate's order first
+				_charge_arrow(s, cam)
 			if job_said == "":
 				_drone_arrow(s, cam)
 			if arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
@@ -1496,7 +1498,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var hud: Control = controller.walk_hud
 	var under := false
 	if hud != null and hud.visible and not hud.air_drawn.is_empty():
-		var big: Rect2 = get_global_transform_with_canvas().affine_inverse() * (hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2))
+		var big: Rect2 = get_global_transform_with_canvas().affine_inverse() * (hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2).merge(hud.seed_row if hud.seed_row.has_area() else hud.air_drawn[2]))
 		under = big.intersects(Rect2(r.position - Vector2(80.0, 32.0), Vector2(bw + 80.0, 52.0)))
 		if under:
 			r.position.y = maxf(r.position.y, big.end.y + 13.0)
