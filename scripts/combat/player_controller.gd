@@ -3276,8 +3276,8 @@ func boarder_room(s: Node, p: int) -> String:
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
 ## a boost tears the line, whichever way we push (ShipSystems.SAW_TEAR). With the
-## disc in the way out is away from his nose, steering key and boost together
-## (Saws.back_off, counted by weapons on 24 Dec: 27 of 29 free, 2 dead).
+## disc in no way out is named until weapons and QA have one that works for a
+## person (QA round 46: S + SHIFT freed a Ranger in 0 of 5).
 func _saw_text(ship: Node) -> String:
 	if ship == null or not ship.alive:
 		return ""
@@ -3285,11 +3285,7 @@ func _saw_text(ship: Node) -> String:
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	if not on.is_empty() and on[0] >= 0 and on[0] < ship.types.size():
-		var back := Saws.back_off(ship, on[1])
-		var way := ("back off" if back else "boost away" if boosts else "pull away")
-		if pilot:
-			way = "[%s]%s  %s" % [Keybinds.key_name(KEY_S if back else KEY_W), " + [HOLD %s]" % Keybinds.label("cruise").to_upper() if boosts else "", way]
-		return "SAW ON YOU   %s\n%s" % [Clarity.part_name(ship.types[on[0]]).to_upper(), way if pilot else "pilot: " + way]
+		return "SAW ON YOU   " + Clarity.part_name(ship.types[on[0]]).to_upper()
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
 	var out := "shoot its hook launcher"

@@ -249,13 +249,12 @@ func _sawn() -> String:
 				k = i
 		_me.hp[k] = _me.max_hp[k]
 		foe.global_position += _me.global_transform * _me.cell_pos(k) - foe.global_transform * Saws.disc(foe, arm)
-	var keys := {true: "[S] + [HOLD SHIFT]  back off", false: "[W] + [HOLD SHIFT]  boost away"}
 	for side: bool in [true, false]:
 		front[0] = side
 		await _wait(1.0)
 		var text: String = _ctl._incoming.text
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
-		if not text.begins_with("SAW ON YOU") or text.get_slice("\n", 1) != keys[side]:
+		if not text.begins_with("SAW ON YOU") or "\n" in text:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
 	return ""
 
