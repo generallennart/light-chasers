@@ -1504,6 +1504,9 @@ func _guard_hud_audit(fails: Array) -> void:
 	_guard_globe_letters(fails)
 	# A name stays clear of the gun sight's arms.
 	var Marks := preload("res://scripts/combat/markers.gd")
+	var tip := Rect2(1246, 330, 16, 18)   # an edge arrow and its words, right and left
+	if Marks.beside_arrow(tip, Rect2(1160, 330, 98, 15)) != 1148.0 or Marks.beside_arrow(Rect2(18, 330, 16, 18), Rect2(22, 330, 98, 15)) != 34.0 or Marks.beside_arrow(tip, Rect2(900, 330, 98, 15)) != 900.0:
+		fails.append("an edge arrow stands on the end of its own name")
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
 	# A target close and high: its name steps off the INCOMING line.
@@ -11567,6 +11570,11 @@ func _run_crew_test() -> void:
 			told.append("%s %d" % [tp.now.text.left(4), roundi(ti * 0.1)])
 	if told != ["BOAR", "CORE 2", "BOAR 4", "SCOU 15"]:
 		fails.append("notices in a fight come as %s" % [told])
+	tp = TopPlates.new()
+	var blows := "YOUR Ranger IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it"
+	tp.say(blows, TopPlates.rank_of(blows), 5.0, true)
+	if not tp.running(blows, 17.5).contains("blows in 48 s. Shut") or tp.running("HOLD FULL", 9.0) != "HOLD FULL":
+		fails.append("a wreck's seconds stand still on the plate")
 	tp = TopPlates.new()
 	tp.hush = true
 	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)

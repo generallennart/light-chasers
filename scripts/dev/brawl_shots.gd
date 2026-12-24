@@ -6,6 +6,7 @@ extends "res://scripts/dev/playtest.gd"
 ## Run: -- --offline --no-loading --test-mode --lab-my-count=3 --lab-enemy-count=4
 ##   --bots=1 --my-ship=Vanguard --enemy-ship=Ranger --playtest=brawl
 ##   --brawl-out=/tmp/x [--brawl-n=12] [--brawl-thick=1]
+## --lab-seat=gun or --lab-seat=foot plays it from a gun or from inside.
 ## With --brawl-trace it prints every half second how near your ship is to its
 ## end: its best cockpit, its best reactor, and what is left of the whole.
 
@@ -21,12 +22,19 @@ func _arg(key: String, other: String) -> String:
 	return other
 
 
+## The ship you are aboard, at a seat or on foot.
+func _mine() -> Node:
+	if ship():
+		return ship()
+	return arena.ships.get(me().get("walk", 0))
+
+
 func _run() -> void:
-	while ship() == null:
+	while _mine() == null:
 		await get_tree().process_frame
-	for k in 20:
+	for k in 60:   # --lab-seat puts you at a gun or on foot half a second in
 		await get_tree().process_frame
-	var me: Node = ship()
+	var me: Node = _mine()
 	var at: Vector3 = me.global_position
 	var nose: Vector3 = -me.global_transform.basis.z
 	var foe := 0
@@ -55,8 +63,11 @@ func _run() -> void:
 		_trace(me)
 	var n := int(_arg("--brawl-n", "12"))
 	var out := _arg("--brawl-out", "/tmp/brawl")
+	var gun: bool = str(arena.crew[1].get("seat", "")).begins_with("gun")
+	if gun:
+		_gunner(me)
 	for k in n:
-		if k == n / 2:
+		if k == n / 2 and not gun:
 			await click(MOUSE_BUTTON_RIGHT)
 		await get_tree().create_timer(EVERY).timeout
 		await RenderingServer.frame_post_draw
@@ -66,6 +77,24 @@ func _run() -> void:
 			who.append(arena.ships[id].mark_name() if arena.ships.has(id) else str(id))
 		print("BRAWL %02d fires at you: %s" % [k, ", ".join(who)])
 	get_tree().quit()
+
+
+## The gunner locks on, keeps the sight on the target and fires.
+func _gunner(me: Node) -> void:
+	var next := 0.0
+	while is_instance_valid(me) and me.alive:
+		var foe: Node = target()
+		if foe:
+			var to: Vector3 = (me.global_basis.inverse() * (foe.global_position - me.global_position)).normalized()
+			ctl()._aim_yaw = lerp_angle(ctl()._aim_yaw, atan2(-to.x, -to.z), 0.1)
+			ctl()._aim_pitch = lerpf(ctl()._aim_pitch, asin(clampf(to.y, -1.0, 1.0)), 0.1)
+		if Defs.game_time() > next:
+			next = Defs.game_time() + 1.5
+			if foe:
+				await click(MOUSE_BUTTON_LEFT)
+			else:
+				await tap(KEY_T)
+		await get_tree().process_frame
 
 
 func _trace(me: Node) -> void:
