@@ -621,14 +621,15 @@ func dying_now() -> bool:
 	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
 
 
-## Who shoots at you on your own side's ship (arena.under_fire), "" = nobody.
+## Who shoots at you on your own side's ship, "" = nobody.
 func _shooter() -> String:
-	var shot: Dictionary = arena.under_fire()
-	var me: Dictionary = controller.my()
-	var home = arena.ships.get(int(me.get("walk", 0)) if int(me.get("walk", 0)) != 0 else int(me.get("ship", 0)))
-	if shot.is_empty() or shot.id == 0 or home == null or not Hulk.ours(home, int(me.get("team", -1))):
-		return ""
-	return ("ENEMY BOT" if shot.bot else "BOARDER") + SHOOTS
+	var foe: String = arena.boarder_on_you()
+	return "" if foe == "" else foe + SHOOTS
+
+
+## At your seat: no air soon, or dying. INCOMING gives its place to that.
+func get_out_now() -> bool:
+	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
 
 
 ## The plate says that a boarder shoots at you.

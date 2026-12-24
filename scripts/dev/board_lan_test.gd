@@ -89,9 +89,8 @@ func _client() -> void:
 		await _end("I am not on my feet")
 		return
 	await _wait(1.6)
-	var fire: Dictionary = arena.under_fire()
-	if fire.get("id", 0) != id or not fire.bot or fire.seated:
-		await _end("it shoots at me and nobody tells: %s" % fire)
+	if arena.boarder_on_you() != "ENEMY BOT":
+		await _end("it shoots at me and nobody tells: %s" % [arena._shot_at_me])
 		return
 	var went: bool = not arena.avatar_pos.has(id) or (arena.avatar_pos[id][1] as Vector3).distance_to(from) > 0.0 or float(arena.crew[me].hp) < Defs.CREW_HP
 	for k in 20:

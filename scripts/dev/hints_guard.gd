@@ -65,7 +65,7 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _titles, _grinds]:
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds]:
 		if bad == "":
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -219,6 +219,9 @@ func _cloaked() -> String:
 			return "turned by %d degrees a right click reads '%s' (cloak %d, %.0f s left, lost lock %d, locked %s)" % [roundi(rad_to_deg(turn)), _ctl._notice.text, foe.cloak, foe.cloak_t, _me.cloak_lock, _ctl.pilot_locked()]
 		if turn == 0.0:
 			await _snap("cloaked_right_click")
+			var over: Array = arena.galaxy.name_faults()
+			if not over.is_empty():
+				return over[0]
 	_hold = Callable()
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()
@@ -309,10 +312,10 @@ func _shot_at(id: int, bot: int) -> String:
 	var from: Vector3 = arena.avatar_pos[bot][1]
 	_me.fires[seat] = 1.0
 	for k in 3:
-		arena._hand_shot_fx.rpc(id, from, I.tile_center(seat), arena.crew[bot].team, 1, 0, bot)
+		arena._hand_shot_fx.rpc(id, from, I.tile_center(seat), arena.crew[bot].team, 1, bot)
 		await _wait(0.3)
 	var said: Array = hud.air_drawn.duplicate()
-	arena._shot_at[0] = arena._time_here()
+	arena._shot_at_me[2] = Defs.game_time()
 	await _snap("shot_at")
 	arena.crew[bot]["dead"] = 1.0   # it is down: nothing may claim a shooter
 	await _wait(0.3)
@@ -343,7 +346,7 @@ func _titles() -> String:
 	var hud: Control = _ctl.walk_hud
 	var rows: Array = hud.rows_drawn.map(func(r): return r[0])
 	var plate: Array = hud.air_drawn.duplicate()
-	arena._shot_at[0] = arena._time_here()   # a busy machine is slow to take the picture
+	arena._shot_at_me[2] = Defs.game_time()   # a busy machine is slow to take the picture
 	await _snap("shot_at_on_foot")
 	var tag: Label3D = arena._avatars[961].get_node("NameTag")
 	if tag.text != "BOARDER":
@@ -355,6 +358,53 @@ func _titles() -> String:
 		return "shot at on foot the rows read %s, the plate %s" % [rows, plate]
 	return "a warning's title counts as a person who pinged" \
 		if _ctl.is_person("YOUR Mosquito IS A WRECK") or not _ctl.is_person("Mara") or _ctl.is_person("EMERGENCY JUMP") else ""
+
+
+## A warhead on its way: one order, by the shield, and never "fly away".
+func _warhead() -> String:
+	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	var spot: Vector3 = _me.global_position
+	var way := [Basis.IDENTITY]
+	var bare := [false]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = way[0]
+		foe.velocity = Vector3.ZERO
+		foe.global_position = spot + Vector3(0, 0, -600)
+		foe.inputs["helm"] = {}
+		if bare[0]:
+			for k in _me.shield_arc_hp.size():
+				_me.shield_arc_hp[k] = 0.0
+	await _wait(0.5)
+	foe.target_id = _me.ship_id
+	arena.fire(foe, Warhead.WEAPON, foe.global_position + Vector3(0, 0, foe.radius + 6.0), Vector3(0, 0, 45), "helm")
+	await _wait(4.0)
+	var node: Node3D = null
+	for id in arena._proj_nodes:
+		if arena._proj_nodes[id].get_meta("weapon") == Warhead.WEAPON:
+			node = arena._proj_nodes[id]
+	if node == null:
+		return "the warhead does not fly"
+	var said := {}
+	for k in 3:   # shielded, turned away from it, without a shield
+		way[0] = Basis(Vector3.UP, PI if k == 1 else 0.0)
+		bare[0] = k == 2
+		_ctl._set_heading_from(_me)
+		await _wait(0.8)
+		var text: String = _ctl._incoming.text
+		var shielded: bool = Array(_me.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
+		var on: bool = _me.shield_arc_for(node.global_position) >= 0
+		var want := "shoot it down" if not shielded else ("keep your shield to it" if on else "turn your shield to it")
+		said[want] = true
+		await _snap("warhead_%d" % k)
+		if not text.begins_with("ANTIMATTER WARHEAD   ") or text.get_slice("\n", 1) != want or text.contains("away") or text.contains("outrun"):
+			return "with a shield %s, facing it %s, the plate reads '%s'" % [shielded, on, text.replace("\n", " / ")]
+	if not said.has("shoot it down") or said.size() < 2:
+		return "only one order was seen: %s" % said.keys()
+	return ""
+
 
 ## A locked fight in a Vanguard flown alone, after its free bots have left.
 func _calm() -> String:

@@ -167,7 +167,7 @@ func _draw() -> void:
 	# MISSILES). Its tile goes dark and says what is out, in the bar's words.
 	var dry := {}
 	for g in guns:
-		var dw := "" if FabGear.armed(ship, g) else dry_word(ship, g)
+		var dw := "" if FabGear.armed(ship, g) or Warhead.armed(ship, g) else dry_word(ship, g)
 		if dw != "":
 			dry[g] = dw
 	# Switched off by an ion or EMP hit: it says so and for how long, never
