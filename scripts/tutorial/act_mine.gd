@@ -204,7 +204,7 @@ func steps() -> Array:
 		{"id": "dry", "text": "A thruster is almost **out of power**. Stand up with {MAN}: the autopilot keeps the ship where it is.",
 			"enter": _go_dry,
 			"check": _autopilot_holds,
-			"marker": func(): return part_world(my_ship(), thruster()), "label": "THRUSTER 8%",
+			"marker": func(): return part_world(my_ship(), thruster()), "label": "THRUSTER 8 %",
 			"hint": "Leave the seat and the autopilot holds your current movement (here: standing still). It only flies; it never shoots.",
 			"solve": func(): await tap(Keybinds.key("man"))},
 		{"id": "battery", "text": "Hold {USE} at the **power core** to take a battery.",

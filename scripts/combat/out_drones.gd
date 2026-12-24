@@ -94,9 +94,26 @@ static func in_sight(arena: Node, s: Node, from: Vector3, dir: Vector3, reach: f
 	return out
 
 
-## Where a body leaves the hull: straight out from its bay.
+## The bay's open side (DroneGate, as the builder draws it), {} when every
+## side is walled in. Shot-away parts are open.
+static func way_out(s: Node, i: int) -> Dictionary:
+	var there := {}
+	for j in s.types.size():
+		if s.hp[j] > 0.0:
+			for q in s.cells_of(j):
+				there[q] = true
+	return DroneGate.of(s.cells_of(i), func(q): return there.has(q))
+
+
+## Where a body leaves the hull: out of its bay's open side.
 static func gate(s: Node, i: int) -> Vector3:
 	var c: Vector3 = s.cell_pos(i)
+	var g := way_out(s, i)
+	if not g.is_empty():
+		var at := Vector3.ZERO
+		for q: Vector3i in g.from:
+			at += Vector3(q) * s.CELL / g.from.size()
+		return at + Vector3(g.dir) * s.CELL
 	var out := Vector3(c.x, 0.0, c.z)
 	return c + (out.normalized() if out.length() > 0.5 else Vector3.BACK) * s.CELL
 
@@ -255,7 +272,13 @@ static func fight(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: flo
 	var off: Vector3 = at - foe.global_position
 	var r: float = foe.radius + ORBIT
 	# Ahead of itself on the circle: from far off that is a curve into it.
-	var round_ := off.normalized().rotated(Vector3(0.3, 1.0, 0.15).normalized(), 0.6)
+	# Always back into the plane of the circle: without that it slid to the pole
+	# and stood still under the ship, where hardly a gun reaches it.
+	var axis := Vector3(0.3, 1.0, 0.15).normalized()
+	var flat := off - axis * off.dot(axis)
+	if flat.length() < 1.0:
+		flat = axis.cross(Vector3.RIGHT)
+	var round_ := flat.normalized().rotated(axis, 0.6)
 	_steer(arena, s, d, m, foe.global_position + round_ * r, foe.velocity, delta)
 	d.yaw = atan2(off.x, off.z)
 	d.job = "fly"

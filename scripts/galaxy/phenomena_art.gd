@@ -7,10 +7,16 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
+const HOLE_LABEL := "WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills"
+const PLATE_LABEL := "DYSON PLATE · still works, fills the batteries of ships close to it"
+const ROGUE_LABEL := "ROGUE PLANET · hides ships close to it and carries them across"
+const STRING_LABEL := "COSMIC STRING · cruise along it, never touch it"
+const STRING_HOLD := 1500.0   # Phenomena.STRING_REACH: where it takes hold
 const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
 const RAD_ZONE_NAME := "RADIATION"
 ## A belt's one name and its world line (label, map word; vision: one name
@@ -37,6 +43,8 @@ static func belt_name(f: Dictionary) -> String:
 static func region_name(kind: String, sys_type: String, shell := false) -> String:
 	if kind == "dust" and sys_type == "carbon_star":
 		return "SOOT CLOUD"
+	if kind == "dust" and sys_type == "colliding_wind":
+		return "DUST ARM"
 	if kind == "dust" and shell and sys_type == "wolf_rayet":
 		return "STELLAR WIND"   # the dust shell's wind pushes you out (Phenomena.SHELL_WIND)
 	return str(REGION_NAME.get(kind, ""))
@@ -120,7 +128,7 @@ static func centre(s: Dictionary) -> Node3D:
 		"star":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, disc_seed(s) * 7 + k, s, k)
+					var one := _star_body(GalaxyGen.pair_star(s, k), _pair_colour(s, col, k), s.type, disc_seed(s) * 7 + k, s, k)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
@@ -222,21 +230,7 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
 	if s.type == "colliding_wind":
-		var sp := MeshInstance3D.new()
-		sp.name = "DustSpiral"
-		var pq := QuadMesh.new()
-		pq.size = Vector2(2, 2)
-		pq.orientation = PlaneMesh.FACE_Y
-		sp.mesh = pq
-		var dm := ShaderMaterial.new()
-		dm.shader = DUST_SPIRAL
-		dm.set_shader_parameter("seed", float(disc_seed(s) % 23))
-		sp.material_override = dm
-		var big := maxf(float(st.binary), float(st.heat)) * 6.0
-		sp.scale = Vector3.ONE * big
-		sp.extra_cull_margin = big
-		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(sp)
+		root.add_child(WindPair.make(s))
 	var gz := GalaxyGen.giant_zone(s)
 	if gz > 0.0 and st.kind == "star":
 		# Giants (vision 20 Dec): the zone edge in the world, graded like the
@@ -269,7 +263,6 @@ static func centre(s: Dictionary) -> Node3D:
 
 
 const BOSON := preload("res://assets/shaders/boson_star.gdshader")
-const DUST_SPIRAL := preload("res://assets/shaders/dust_spiral.gdshader")
 const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 
 
@@ -617,6 +610,14 @@ static var _glow_quad: QuadMesh
 ## and a faint shimmering heat band whose edge can still be judged.
 ## Giants: a few huge boiling convection cells and big slow loops.
 const GIANTS := ["red_giant", "carbon_star", "lbv", "cepheid", "blue_giant", "wolf_rayet"]
+
+
+## The two stars of a pair are never quite the same colour; the smaller one of
+## two colliding winds is clearly the bluer (it tells you which end you are at).
+static func _pair_colour(s: Dictionary, col: Color, k: int) -> Color:
+	if s.type == "colliding_wind":
+		return Color(0.62, 0.74, 1.0) if k == WindPair.SMALL else Color(0.9, 0.86, 1.0)
+	return col.lerp(Color.WHITE, 0.15 * k)
 
 
 static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {}, star_index := 0) -> Node3D:
@@ -1006,7 +1007,7 @@ static var _beam_mat: StandardMaterial3D
 ## One plate of a dead Dyson swarm: a huge collector sheet facing the star
 ## (its normal is local +X, the galaxy yaws it so +X points outward) on a
 ## lattice of truss beams behind, torn and scorched.
-static func dyson_plate(size: float, seed: int) -> Node3D:
+static func dyson_plate(size: float, seed: int, live := false) -> Node3D:
 	var root := Node3D.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -1022,7 +1023,10 @@ static func dyson_plate(size: float, seed: int) -> Node3D:
 		m.shader = DYSON
 		m.set_shader_parameter("seed", float(seed % 97) + k * 13.0)
 		m.set_shader_parameter("cells", 9.0)
-		m.set_shader_parameter("tear", 0.5 if k != 1 else 0.25)
+		m.set_shader_parameter("tear", 0.12 if live else (0.5 if k != 1 else 0.25))
+		if live:
+			m.set_shader_parameter("live", 1.0)
+			m.set_shader_parameter("cells", 16.0)
 		mi.material_override = m
 		var a := (k - 1) * 0.18
 		mi.rotation = Vector3(0, PI * 0.5 + a, 0)   # quad faces +Z; turn to face +X
@@ -1257,6 +1261,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	var n := Node3D.new()
 	n.position = f.pos
+	if f.has("arm"):
+		return n   # drawn with its stars (build_star)
 	var seed := float(hash([sys_id, int(f.pos.x), int(f.pos.z)]) % 1000) * 0.1
 	match f.kind:
 		"nebula_emission":
@@ -1332,11 +1338,25 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			head.extra_cull_margin = 100.0
 			head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.add_child(head)
-			n.add_child(label("COMET · the core kills on touch", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+			n.add_child(label("COMET · the core kills on touch, the tail hides you", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
 		"antimatter":
 			n.add_child(volume(f.radius, Color(0.95, 0.85, 1.0), 0.8, {"cells": 6.0, "speed": 0.2}))
 			n.add_child(volume(f.radius * 2.5, Color(0.8, 0.7, 1.0), 0.25, {"edge": 2.0}))
-			n.add_child(label("ANTIMATTER · do not shoot", Vector3(0, f.radius + 60.0, 0), Color(1.0, 0.85, 1.0)))
+			for k in 3:   # the old magnets round it: what is left when it is empty
+				var ring := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = f.radius * 1.12
+				tm.outer_radius = f.radius * 1.2
+				ring.mesh = tm
+				ring.rotation = [Vector3.ZERO, Vector3(PI * 0.5, 0, 0), Vector3(0, 0, PI * 0.5)][k]
+				var rm := StandardMaterial3D.new()
+				rm.albedo_color = Color(0.5, 0.5, 0.52)
+				rm.metallic = 0.7
+				rm.roughness = 0.45
+				ring.material_override = rm
+				ring.set_meta("frame", true)
+				n.add_child(ring)
+			n.add_child(label(Traps.TRAP_LABEL, Vector3(0, f.radius * 1.2, 0), Color(1.0, 0.85, 1.0)))
 		"dark_knot":
 			# Invisible mass: only a faint lensing ring hints at it.
 			n.add_child(volume(f.radius * 0.25, Color(0.0, 0.0, 0.0), 0.35, {"edge": 6.0}))
@@ -1353,7 +1373,33 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			lm.albedo_color = Color(1.0, 0.98, 0.9)
 			line.material_override = lm
 			n.add_child(line)
-			n.add_child(label("COSMIC STRING · cuts through ships", Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
+			# A road across the system (vision 23 Dec): a bright thread in a faint
+			# sheath, so it is seen from far off and its direction from close by.
+			var run: Vector3 = f.b - f.a
+			for tube in [[5.0, Color(1.0, 0.97, 0.88, 1.0)], [45.0, Color(1.0, 0.85, 0.55, 0.10)], [STRING_HOLD, Color(1.0, 0.85, 0.55, 0.012)]]:
+				var cy := CylinderMesh.new()
+				cy.top_radius = tube[0]
+				cy.bottom_radius = tube[0]
+				cy.height = run.length()
+				cy.radial_segments = 12
+				cy.rings = 0
+				cy.cap_top = false
+				cy.cap_bottom = false
+				var tm := StandardMaterial3D.new()
+				tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				tm.albedo_color = tube[1]
+				if tube[1].a < 1.0:
+					tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					tm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+					tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				var tn := MeshInstance3D.new()
+				tn.mesh = cy
+				tn.material_override = tm
+				tn.basis = Basis(Quaternion(Vector3.UP, run.normalized()))
+				n.add_child(tn)
+			# Its name at both ends and in the middle: it is over 100 km long.
+			for at in [Vector3.ZERO, f.a - f.pos, f.b - f.pos]:
+				n.add_child(label(STRING_LABEL, at + Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
 		"derelict":
 			var rng := RandomNumberGenerator.new()
 			rng.seed = int(seed * 100.0)
@@ -1373,7 +1419,10 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:
-				var plate := dyson_plate(float(pl.size), int(pl.size * 13.0) + int(pl.yaw * 100.0))
+				var live: bool = pl.get("live", false)
+				var plate := dyson_plate(float(pl.size), int(pl.size * 13.0) + int(pl.yaw * 100.0), live)
+				if live:
+					n.add_child(label(PLATE_LABEL, pl.pos - f.pos + Vector3(0, float(pl.size) * 0.5 + 200.0, 0), Color(1.0, 0.85, 0.55)))
 				plate.position = pl.pos - f.pos
 				plate.rotation.y = -float(pl.yaw)
 				n.add_child(plate)
@@ -1411,8 +1460,27 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))
-			n.add_child(label("ROGUE PLANET · crossing the system", Vector3(0, float(f.radius) + 220.0, 0), Color(0.8, 0.85, 0.95)))
-		"primordial_bh", "wandering_bh":
+			n.add_child(label(ROGUE_LABEL, Vector3(0, float(f.radius) + 220.0, 0), Color(0.8, 0.85, 0.95)))
+		"wandering_bh":
+			# The big holes' own look with a thin disc; its dark edge is the
+			# horizon the game kills at. Two faint rings mark the sling band.
+			n.add_child(black_hole(float(f.kill) * 1.2, float(f.kill), float(f.kill) * 1.6, int(seed * 100.0)))
+			for ring in [[1.0, Color(0.92, 0.95, 1.0, 0.9), 0.012], [Phenomena.SLING_IN, Color(1.0, 0.8, 0.5, 0.5), 0.02], [Phenomena.SLING_OUT, Color(1.0, 0.8, 0.5, 0.35), 0.02]]:
+				var rm := TorusMesh.new()
+				rm.inner_radius = float(f.kill) * (float(ring[0]) - float(ring[2]) * 0.5)
+				rm.outer_radius = float(f.kill) * (float(ring[0]) + float(ring[2]) * 0.5)
+				rm.rings = 96
+				rm.ring_segments = 6
+				var rmat := StandardMaterial3D.new()
+				rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				rmat.albedo_color = ring[1]
+				var rn := MeshInstance3D.new()
+				rn.mesh = rm
+				rn.material_override = rmat
+				n.add_child(rn)
+			n.add_child(label(HOLE_LABEL, Vector3(0, float(f.kill) * 1.6, 0), Color(0.85, 0.88, 1.0)))
+		"primordial_bh":
 			# A mountain's mass in an atom's width: black speck, lensing ring.
 			var hole := MeshInstance3D.new()
 			hole.mesh = _sphere_mesh()
@@ -1424,7 +1492,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(hole)
 			n.add_child(volume(float(f.kill) * 1.6, Color(0.75, 0.8, 1.0), 0.5, {"edge": 5.0, "rings": 2.0, "speed": 0.1}))
 			n.add_child(volume(float(f.radius), Color(0.4, 0.45, 0.6), 0.08, {"edge": 6.0}))
-			n.add_child(label(("PRIMORDIAL" if f.kind == "primordial_bh" else "WANDERING") + " BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
+			n.add_child(label("PRIMORDIAL BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
 		"radiation":
 			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))

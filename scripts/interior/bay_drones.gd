@@ -76,6 +76,8 @@ static func use(s: Node, i: int, carry: int) -> Dictionary:
 		return no.call("%s: NO BODIES LEFT, refilled at a dock" % what)
 	if not running(s, i):
 		return no.call("%s: OFF, %s" % [what, _off(s, i)])
+	if OutDrones.is_out(kind(s, i)) and OutDrones.way_out(s, i).is_empty():
+		return no.call("%s: NO WAY OUT, every side of its bay is walled in" % what)
 	if carry <= 0:
 		return no.call("%s READY, %d LEFT: bring a battery to start one" % [what, bodies(s, i)])
 	return {"do": "drone_start", "module": i, "hold": true, "time": START, "text": "Hold {use}: START the %s (1 battery)" % what}
@@ -489,7 +491,7 @@ static func step_bots(arena: Node, s: Node) -> void:
 			continue
 		var need: bool = OutDrones.wanted(arena, s) if OutDrones.is_out(k) else arena.boarders_aboard(s) > 0 if k == "watch" \
 			else (not s.fires.is_empty() or not s.breaches.is_empty() or range(s.types.size()).any(func(j): return _sore(s, j, 2)))
-		if not need:
+		if not need or OutDrones.is_out(k) and OutDrones.way_out(s, i).is_empty():
 			continue
 		for r in s.types.size():
 			if Defs.family(s.types[r]) == "reactor" and Supply.battery_ready(s, r):

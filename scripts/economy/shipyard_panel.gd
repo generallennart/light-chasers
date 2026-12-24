@@ -690,7 +690,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		elif not j[6]:
 			txt = "%s  ·  waiting for materials" % j[1]
 		else:
-			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0

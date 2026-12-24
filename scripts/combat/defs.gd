@@ -244,7 +244,7 @@ const MODULES := {
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
-	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
+	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3)},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0},
@@ -479,7 +479,7 @@ const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many sec
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
-const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
+const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate. Every door aboard opens with it, so a boarder reaches a charge from anywhere (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
@@ -558,9 +558,12 @@ const HELM_SPREAD_FREE := 15.0
 ## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
 ## longer wanted gunners.
 const HELM_SPREAD_MAX := 0.03
-## From this many cells on a pilot misses a still ship at 150 m often enough
-## that the builder says why gunner seats pay.
-const HELM_SPREAD_TELL := 40
+## What a ship of this many cells adds to its pilot's scatter, in radians: the
+## one value for the shots, the pilot's ring and the builder's words.
+static func helm_scatter(n_cells: int) -> float:
+	return minf(HELM_SPREAD_PER_MODULE * maxf(0.0, float(n_cells) - HELM_SPREAD_FREE), HELM_SPREAD_MAX)
+
+
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
@@ -607,15 +610,16 @@ const REBUILD_CALM_SECS := 20.0
 ## the longest weapon/tractor/boarding reach aboard + DUEL_GAP_EXTRA apart,
 ## never under DUEL_MIN_GAP. In matches nothing spawns within an enemy's
 ## reach (or with an enemy in its own) plus SPAWN_CLEAR_MARGIN.
-const DUEL_GAP_EXTRA := 100.0   # vision 12-19 r2: longest reach + this (was 1.5x: a minute of nothing)
+const DUEL_GAP_EXTRA := 60.0    # longest reach + this (vision 19 Dec: 100). At 100 a slow frigate whose first rockets point defence stopped landed its second volley only after 32 s
 const DUEL_MIN_GAP := 400.0
 ## Builder test flight against a target that holds still (vision 2026-12-19,
 ## cold run 1): it starts inside your own guns, at this share of your
 ## shortest gun's reach. Real fights keep the fair start above.
 const TEST_FLIGHT_REACH_FRAC := 0.8
 ## Builder SLOW tip: a ship slower than this (m/s top speed) is told so,
-## with its number (vision cold run 3, 2026-12-19). Knob.
-const SLOW_TIP_SPEED := 8.0
+## with its number (vision cold run 3, 2026-12-19). Forward top speed; set so
+## the slowest third of our own ships hears it (vision 24 Dec). Knob.
+const SLOW_TIP_SPEED := 6.75
 const SPAWN_CLEAR_MARGIN := 60.0
 ## ...but the enemy stays in sight at the start: never past
 ## Clarity.SIGHT_RADIUS minus this (ships beyond it are hidden, G 12-08),

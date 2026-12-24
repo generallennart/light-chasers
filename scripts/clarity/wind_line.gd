@@ -100,6 +100,11 @@ static func _shader(dark: bool, over: bool) -> Shader:
 	return _code[key]
 
 
+## Every shader a line can need, for FxWarm: none compiles in the middle of a fight.
+static func all_shaders() -> Array:
+	return [_shader(false, false), _shader(true, false), _shader(false, true), _shader(true, true)]
+
+
 func _rod(dark: bool) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	var c := CylinderMesh.new()
