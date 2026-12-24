@@ -2160,6 +2160,8 @@ func _base_ahead(s: Node) -> bool:
 	return false
 
 
+const ROCK_LOOK := 2.5   # s of flight a rock ahead is seen
+
 ## Helm input toward a point, like Bot.think's helm but to a place.
 ## It cruises until `cruise_min` m from there.
 func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
@@ -2206,13 +2208,19 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 	elif s.has_meta("swing"):
 		s.remove_meta("swing")
 	var move := Vector3(0, 0, -1.0 if local.z < -0.7 else -0.2)
+	# The first rock on the way ahead, seen as early as the speed asks for (a
+	# Dart from the start line did 166 m/s and saw it half a second before).
+	var spd: float = s.velocity.length()
+	var first := INF
 	for rk in arena.rocks_near(s.global_position, s.system):
 		var rel: Vector3 = s.global_basis.inverse() * (rk[0] - s.global_position)
-		if rel.z < 0.0 and rel.z > -(rk[1] + 80.0) and Vector2(rel.x, rel.y).length() < rk[1] + s.radius + 6.0:
-			turn.y = -1.0 if rel.x < 0.0 else 1.0
-			turn.x = -0.5 if rel.y > 0.0 else 0.5
-			move.z = -0.3
-			break
+		var gap: float = -rel.z - float(rk[1])
+		if rel.z >= 0.0 or gap > maxf(80.0, spd * ROCK_LOOK) or gap >= first or Vector2(rel.x, rel.y).length() >= rk[1] + s.radius + 6.0:
+			continue
+		first = gap
+		turn.y = -1.0 if rel.x < 0.0 else 1.0
+		turn.x = -0.5 if rel.y > 0.0 else 0.5
+		move.z = -0.3 if gap > spd else 0.5   # under a second away: brake
 	# Long legs: cruise like a player holding Space (it drops near enemies),
 	# letting go early enough to coast in rather than skid past (G: no scuffs).
 	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9 and not _base_ahead(s) and not _goes_dark(s)}
@@ -3536,18 +3544,43 @@ func run_bots_rebuild_test() -> void:
 	econ.set_meta("team_bot_had", {0: true})
 	econ.time = 37.0 * 60.0
 	econ.set_materials(b, {"ferrite": 1500.0})   # and not one Volatile, as it was
+	if not await _bots_rebuild_orders("a store of Ferrite"):
+		return
+	# Shot up: the refinery is gone, ore lies in most rooms, and what is left
+	# holds less Ferrite than the cheapest armed ship costs.
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	for i in b.types.size():
+		if b.types[i] == "refinery":
+			b.set_module_hp(i, 0.0)
+	var st = econ.store()
+	econ.set_materials(b, {})
+	var rooms: Array = st.zones(b)
+	for k in range(3, rooms.size()):
+		for i in rooms[k].modules:
+			b.set_module_hp(i, 0.0)
+	st.put(b, Items.ore("ferrite"), 1.0)
+	st.put(b, "ferrite", 240.0)
+	st.put(b, "volatiles", 5000.0)
+	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
+	if not await _bots_rebuild_orders("a shot-up Outpost"):
+		return
+	print("BOTS REBUILD TEST PASSED")
+	get_tree().quit(0)
+
+
+func _bots_rebuild_orders(what: String) -> bool:
+	var econ = arena.economy
 	var t0 := clock
 	while clock - t0 < 120.0:
 		await get_tree().physics_frame
 		for j in econ.prints:
 			if j.team == 0 and TeamBot._shoots(DesignLib.get_design(j.design).cells.map(func(c): return c[0])):
-				print("bots rebuild: ordered %s after %.0f s" % [j.design, clock - t0])
-				print("BOTS REBUILD TEST PASSED")
-				get_tree().quit(0)
-				return
-	print("bots rebuild: nothing armed ordered in 120 s, it says '%s', store %s" % [econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+				print("bots rebuild: %s, ordered %s after %.0f s" % [what, j.design, clock - t0])
+				return true
+	print("bots rebuild: %s, nothing armed ordered in 120 s, it says '%s', store %s" % [what, econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
 	print("BOTS REBUILD TEST FAILED")
 	get_tree().quit(1)
+	return false
 
 
 # --- Test: --bots-frigate-test: a bot team can buy a ship its store cannot hold -----

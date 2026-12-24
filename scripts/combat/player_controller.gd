@@ -2721,9 +2721,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if left != "":
 				lines.append(left)
 			# A key only in a cap, and only where it works (vision, 24 Dec).
-			# Only machines left aboard: no crew to shoot (vision, 24 Dec).
-			var shoot := "CLICK: shoot" if left != "" else "CLICK: shoot crew"
-			lines.append(shoot if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else shoot + ", or step to a machine to sabotage it")
+			# Never "shoot crew": it would tell that people are aboard (vision, 24 Dec).
+			lines.append("CLICK: shoot" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot, or step to a machine to sabotage it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")

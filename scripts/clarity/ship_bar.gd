@@ -2035,7 +2035,7 @@ func _sys_lines(g: Dictionary) -> Array:
 		if g.key == "ward" and worst >= 0.6:
 			return out   # READY / BACK IN says it
 		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d %%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
-	var free := free_words(_ship, g.supply.filter(func(p): return p.size() > 3).map(func(p): return [p[4], p[3]]))
+	var free := free_words(_ship, g.supply.filter(func(p): return p.size() > 3 and p[3] >= 0.005).map(func(p): return [p[4], p[3]]))
 	if free != "":
 		out.append([free, PALE])
 	# One line per kind of store, in the row's own words: what the chip says

@@ -1058,8 +1058,23 @@ const FIRESTARTER := {
 
 const HACKER := {
 	"name": "Hacker", "category": "Test", "size": "",
-	"note": "Hacking corvette: a probe launcher on the roof switches off the system you choose until the enemy crew tears it off, three lasers finish the job, a front shield buys the time. Job: make a bigger ship helpless. Flying alone, get up and fetch batteries while the enemy is hacked: a pilot who stays seated runs dry. Weakness: light guns, nothing guards its flanks and stern, and it brakes slowly.",
+	"note": "Hacking corvette: a probe launcher on a tower switches off the system you choose until the enemy crew tears it off, three lasers finish the job, a front shield buys the time. Job: make a bigger ship helpless. Flying alone, get up and fetch batteries while the enemy is hacked: a pilot who stays seated runs dry. Weakness: light guns, nothing guards its flanks and stern, and it brakes slowly.",
 	"layers": {
+		2: [
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . Pp. . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+		],
 		1: [
 			". . . . . ",
 			". . . . . ",
@@ -1069,7 +1084,7 @@ const HACKER := {
 			". . . . . ",
 			". . . . . ",
 			". Lp. . . ",
-			". + Pp. . ",
+			". + h . . ",
 			". . . . . ",
 			". . . . . ",
 			". . . . . ",
@@ -1184,7 +1199,7 @@ const HIVE := {
 
 const MINELAYER := {
 	"name": "Minelayer", "category": "Offensive", "size": "M",
-	"note": "Mine corvette for one: two mine racks at the stern, two lasers and a cheap one in front, a shield at the bow. Job: let them chase you and press C, a mine stays behind you and takes a room off whoever flies into it. Six stay out at most. Weakness: nothing shields its stern, and a pilot who sees the mines flies round them or shoots them.",
+	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass, press C and one stays behind you; whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, nothing shields its stern, and a pilot who sees the mines flies round them or shoots them.",
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -1192,6 +1207,8 @@ const MINELAYER := {
 			". . . . . . . ",
 			". . . . . . . ",
 			". . . lp. . . ",
+			". . . . . . . ",
+			". . . . . . . ",
 			". . . . . . . ",
 			". . . . . . . ",
 			". . . . . . . ",
@@ -1209,8 +1226,10 @@ const MINELAYER := {
 			"# QaQah Bt+ # ",
 			"# QaQaH h i # ",
 			"# h m h h h # ",
-			"T , T J T , T ",
-			"+ + + . + + + ",
+			"T h T J T h T ",
+			"+ h + . + h + ",
+			". , . . . , . ",
+			". + . . . + . ",
 		],
 	},
 }

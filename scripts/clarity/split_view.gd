@@ -992,6 +992,9 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	var small := px < 14.0
 	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
+	if i == 0:
+		own_labels.clear()
+		corners_drawn.clear()
 	for m in ship.cells.size():
 		if ship.ghost[m]:
 			if ship.has_method("part_gone") and ship.part_gone(m):
@@ -1031,7 +1034,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				var pl := Clarity.part_name(ship.types[m]).to_upper()
 				if Clarity.informed:
 					pl += " %d %%" % roundi(frac * 100)
-				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12)
+				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12, i == 0)
 			if frac >= NEAR_BREAK:
 				continue
 		if frac <= 0.0:
@@ -1041,7 +1044,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), c, 3.0)
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor" and ship.types[m] != "spikes":
-				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13)
+				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13, i == 0)
 		else:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
@@ -1185,9 +1188,29 @@ func _knows_medbay(s: Node) -> bool:
 
 var station_said := ""   # guard: the target window's line about where its crew comes back
 
+var corners_drawn: Array[Rect2] = []   # guard: bracket corners drawn this frame
+var own_labels := {}   # guard: words beside your own ship this frame -> rect
+
+
 ## A part label that is skipped when it would overlap one already drawn.
-func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
+func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int, beside := false) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var own := Clarity.own_ship_now()
+	if beside and own.has_area():
+		# Your own ship's: always beside it, at the part's height, never under
+		# its marks (vision, 24 Dec), on the side the part is nearer to.
+		var sides := [own.end.x + 8.0, own.position.x - 8.0 - w]
+		if at.x < own.get_center().x:
+			sides.reverse()
+		for dy in [0.0, 18.0, -18.0, 36.0]:
+			for x: float in sides:
+				var q := Rect2(x, at.y - size + dy, w, size + 4)
+				if Rect2(Vector2.ZERO, self.size).encloses(q) and not Clarity.under_hud(q) and not placed.any(func(o): return o.intersects(q)):
+					placed.append(q)
+					own_labels[text] = q
+					_label(font, q.position + Vector2(0, size), text, col, size)
+					return
+		return
 	var r := Rect2(at - Vector2(0, size), Vector2(w, size + 4))
 	if Clarity.under_hud(r):
 		return   # would hide under the ship map or another panel
@@ -1235,6 +1258,8 @@ func _brackets(font: Font) -> void:
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
 				var corner: Vector2 = p + Vector2(cx * r, cy * r)
+				if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
+					continue
 				draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
 				draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
 		var tag: String = ("" if s.alive else "WRECK ") + s.mark_name()
@@ -1355,6 +1380,8 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 	for cx in [-1, 1]:
 		for cy in [-1, 1]:
 			var corner: Vector2 = p + Vector2(cx * r, cy * r)
+			if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
+				continue
 			draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
 	# On a dark plate in near-white: it must read mid-fade on any murk (vision).
@@ -1430,6 +1457,9 @@ func _simple_marks(font: Font) -> void:
 			for cx in [-1, 1]:
 				for cy in [-1, 1]:
 					var corner: Vector2 = p + Vector2(cx * r, cy * r)
+					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
+						continue
+					corners_drawn.append(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk)))
 					if is_t:
 						draw_line(corner, corner - Vector2(cx * kk, 0), Color.BLACK, w + 3.0)
 						draw_line(corner, corner - Vector2(0, cy * kk), Color.BLACK, w + 3.0)
@@ -1496,7 +1526,7 @@ func _simple_marks(font: Font) -> void:
 					# A target that fills the view has no free side: the nearest
 					# free place on the screen (QA, 24 Dec: the name lay under
 					# the Core line while Tab was held).
-					var near := INF
+					var near := 170.0
 					var want := lp + Vector2(tw * 0.5, 0)
 					for y in range(30, int(size.y) - 30, 14):
 						for x: float in [p.x - r, p.x + r - tw, p.x - tw * 0.5, size.x * 0.5 - tw * 0.5]:
@@ -1505,8 +1535,11 @@ func _simple_marks(font: Font) -> void:
 							if gap < near and plate_free(fr) and not (own.size.x > 0.0 and own.intersects(fr)) and not (_rects.size() > 1 and _holders[1].visible and fr.intersects(_rects[1])):
 								near = gap
 								lp = Vector2(x, y)
-					placed = near < INF
-				if not placed:
+					placed = near < 170.0
+				# Nowhere near it, and the target window's title says the same: no
+				# name at the bracket, never one across other words.
+				var told: bool = placed or not (_rects.size() > 1 and _holders[1].visible)
+				if not placed and told:
 					# Never under the target window: flip to the other side.
 					if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
 						lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
@@ -1519,14 +1552,17 @@ func _simple_marks(font: Font) -> void:
 							for bb: Rect2 in Clarity.hud_blocks:
 								if bb.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
 									lp.x = bb.end.x + 8.0
-				# On a dark plate: an edge alone is weak over a bright sky.
-				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
-				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
-				_label(font, lp + Vector2(tm, 0), tt, TARGET_COL, 20)
-				if tm > 0.0:
-					TeamSign.before(self, lp, 20, s.team)
-				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
-				Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
+				if told:
+					# On a dark plate: an edge alone is weak over a bright sky.
+					draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
+					_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
+					_label(font, lp + Vector2(tm, 0), tt, TARGET_COL, 20)
+					if tm > 0.0:
+						TeamSign.before(self, lp, 20, s.team)
+					Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
+					Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
+				else:
+					Clarity.target_label_rect = Rect2()
 				Clarity.target_at = p
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt

@@ -1175,6 +1175,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		_height_tick(p, local.y, col)
 
 
+var posts_said: Array[String] = []   # guard: posts of yours under attack, as told
 var posts_shown := 0   # guard: arrows to quiet posts of yours last frame
 
 
@@ -1183,9 +1184,11 @@ func _draw_post_calls(vs: Vector2) -> void:
 	var me := _my_ship()
 	if me == null:
 		return
+	posts_said.clear()
 	for h in arena.ships.values():
 		if h != me and h.alive and h.team == me.team and h.get_meta("post_hit", false) and arena.same_system(h, me):
-			_waypoint(vs, h.global_position, "%s UNDER ATTACK" % h.mark_name().to_upper(), Clarity.AMBER)
+			posts_said.append("YOUR %s UNDER ATTACK" % h.mark_name().to_upper())
+			_waypoint(vs, h.global_position, posts_said[-1], Clarity.AMBER)
 	# And to those that stand quietly, like YOUR CORE.
 	posts_shown = 0
 	for p in FieldPosts.own_here(arena, me).slice(0, 2):
@@ -1199,7 +1202,7 @@ func _draw_post_calls(vs: Vector2) -> void:
 ## 24 Dec): a ring, and UNDER ATTACK behind its name.
 func _draw_post_name(s: Node, p: Vector2, col: Color) -> void:
 	var hit: bool = s.team == _my_team() and s.get_meta("post_hit", false)
-	var name := str(s.mark_name())
+	var name := ("YOUR " if s.team == _my_team() else "") + str(s.mark_name())
 	var w: float = _font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	var more: float = _font.get_string_size("UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 8.0 if hit else 0.0
 	var box := Rect2(p + Vector2(20, -34), Vector2(w + more + 6.0, 15.0))
@@ -2113,7 +2116,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		if h.alive and h.team == team and h.get_meta("post_hit", false):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
 			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
-			var call := "%s UNDER ATTACK" % h.mark_name().to_upper()
+			var call := "YOUR %s UNDER ATTACK" % h.mark_name().to_upper()
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
 			_survey_plate(Vector2(clampf(hp.x, _map_x.x + half, _map_x.y - half), hp.y - 50.0), call, Clarity.AMBER)
 	var known_cores: Dictionary = rules.cores_for(_my_team())

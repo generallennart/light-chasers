@@ -142,6 +142,8 @@ func _hit(mine: Node) -> String:
 		await _wait(0.1)
 		if mine.get_meta("post_hit", false):
 			await _wait(0.1)
+			if not hud.posts_said.any(func(t): return t.begins_with("YOUR ") and t.ends_with("UNDER ATTACK")):
+				return "your post under attack is told as %s" % [hud.posts_said]
 			return "" if hud.posts_shown == 0 else "a post under attack has two arrows"
 	return "the hit on your post was not told"
 
@@ -198,9 +200,14 @@ func _silent(me: Node, foe: Node) -> String:
 	_place(me, foe.global_position + Vector3(0, 60, 420), foe.global_position)
 	ctl._lock_on = true
 	me.target_id = foe.ship_id
+	var split: Control = ctl._split
+	for i in me.types.size():
+		if Defs.MODULES[me.types[i]].has("weapon"):
+			me.set_module_hp(i, 0.0)
 	await _wait(1.5)
 	await _snap("silent")
-	var split: Control = ctl._split
+	if split.own_labels.is_empty() or split.own_labels.values().any(func(r): return r.intersects(Clarity.own_ship_rect)):
+		return "your own broken guns' names %s lie on your ship %s" % [split.own_labels, Clarity.own_ship_rect]
 	if split.base_said != "" or not split.station_said.begins_with("REBUILD ITS REACTOR to take it"):
 		return "a silent post's window says '%s' and '%s'" % [split.base_said, split.station_said]
 	if not split._rects[1].grow(-4.0).encloses(split.base_rect):
