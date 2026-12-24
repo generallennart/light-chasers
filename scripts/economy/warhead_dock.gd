@@ -22,11 +22,10 @@ extends RefCounted
 
 const ITEM := "antimatter_warhead"
 const MATTER := "antimatter"
-## 1,000 value, about a Ranger. Vision, 24 Dec: the low end, because one working
-## point defence always stops it. A knob.
-const COST := {"ferrite": 600.0, "volatiles": 200.0}
+const FERRITE_SHARE := 0.6   # of the price, the rest Volatiles
 const TIME := 60.0
 const DANGER := "If this room is destroyed, it goes off."
+const ROOF := "Something is built over this launcher: it can't fire an antimatter warhead."
 const CARD := "One shot, all within 40 m, friends too. Point defence always stops it:"
 const CARD2 := "first break their point defence or get their shield down, then fire."
 
@@ -43,6 +42,23 @@ func _init(the_econ: Node) -> void:
 ## A client learns from the host's snapshot that the match has them.
 static var heard := false
 
+## The price is that of the cheapest corvette among our ships in the shipyard
+## (G: a nuke costs about a corvette; vision, 24 Dec), in whole hundreds, times
+## the knob warhead_price. Today the Ranger, 1,027: 600 Ferrite, 200 Volatiles.
+static var _corvette := 0.0
+
+static func cost() -> Dictionary:
+	if _corvette <= 0.0:
+		_corvette = INF
+		for cat in Designs.CATEGORIES:
+			for n in DesignLib.group(cat):
+				var d := DesignLib.get_design(n)
+				if DesignLib.is_preset(n) and DesignLib.class_of(d.cells) == "Corvette":
+					_corvette = minf(_corvette, EconDefs.design_value(d))
+	var v := roundf(_corvette * float(EconDefs.knob("warhead_price", 1.0)) / 100.0) * 100.0
+	return {"ferrite": v * FERRITE_SHARE / EconDefs.MATERIALS.ferrite.value, "volatiles": v * (1.0 - FERRITE_SHARE) / EconDefs.MATERIALS.volatiles.value}
+
+
 static func on() -> bool:
 	return heard or Fabricator.on() and ("--warhead" in OS.get_cmdline_user_args() or bool(Net.settings.get("warhead", false)))
 
@@ -53,9 +69,15 @@ static func launcher(s: Node, seat: String) -> int:
 	if range(s.types.size()).any(func(i): return s.seat_of[i] == seat and FabGear.dense(s, i) > 0):
 		return -1
 	for i in s.types.size():
-		if s.seat_of[i] == seat and s.hp[i] > 0.0 and s.types[i] == Warhead.LAUNCHER:
-			return i if Warhead.fits(s, i) else -1
+		if s.seat_of[i] == seat and Warhead.fits(s, i):
+			return i
 	return -1
+
+
+## This seat has large launchers, and a roof stands over each.
+static func under_roof(s: Node, seat: String) -> bool:
+	var mine := range(s.types.size()).filter(func(i): return s.seat_of[i] == seat and s.types[i] == Warhead.LAUNCHER and s.hp[i] > 0.0)
+	return not mine.is_empty() and mine.all(func(i): return Warhead.roofed(s, i))
 
 
 ## The base that would sell this ship one now, or null.
@@ -77,25 +99,26 @@ func press(s: Node, seat: String, peer: int) -> bool:
 	if not o.is_empty() or sold.has(s.team):
 		econ.arena.notify_peer(peer, "Your team has a bought warhead: the next one after it has flown or is lost")
 		return true
-	if not econ.team_can_pay(s.team, COST):
-		econ.arena.notify_peer(peer, "Antimatter warhead: %s short" % Items.num(short_of(econ.team_refined(s.team))))
+	var price := cost()
+	if not econ.team_can_pay(s.team, price):
+		econ.arena.notify_peer(peer, "Antimatter warhead: %s short" % Items.num(short_of(price, econ.team_refined(s.team))))
 		return true
-	econ.team_pay(s.team, COST)
-	orders[s.team] = {"ship": s.ship_id, "part": i, "left": TIME}
+	econ.team_pay(s.team, price)
+	orders[s.team] = {"ship": s.ship_id, "part": i, "left": TIME, "paid": price}
 	return true
 
 
 ## What is missing of the price, in value.
-static func short_of(have: Dictionary) -> float:
+static func short_of(price: Dictionary, have: Dictionary) -> float:
 	var n := 0.0
-	for m in COST:
-		n += maxf(0.0, COST[m] - float(have.get(m, 0.0))) * float(EconDefs.MATERIALS[m].value)
+	for m in price:
+		n += maxf(0.0, price[m] - float(have.get(m, 0.0))) * float(EconDefs.MATERIALS[m].value)
 	return ceilf(n)
 
 
 func _give_back(team: int) -> void:
+	var left: Dictionary = orders[team].paid.duplicate()
 	orders.erase(team)
-	var left := COST.duplicate()
 	for b in econ.team_bases(team):
 		for m in left:
 			left[m] -= econ.store().put(b, m, left[m])
@@ -123,7 +146,7 @@ func step(delta: float) -> void:
 
 
 func snapshot() -> Dictionary:
-	return {"on": on(), "orders": orders.duplicate(true), "sold": sold.keys()}
+	return {"on": on(), "orders": orders.duplicate(true), "sold": sold.keys(), "cost": cost()}
 
 
 # --- Where one lies -----------------------------------------------------------------
@@ -177,18 +200,20 @@ static func ship_gone(s: Node, arena: Node) -> void:
 ## show behind them, trouble?], ...], [] when there is nothing to sell him.
 ## snap = the economy snapshot's "war", have = the team's store.
 static func lines(s: Node, seat: String, snap: Dictionary, have: Dictionary) -> Array:
-	var i := launcher(s, seat)
-	if i < 0 or not on():
+	if not on():
 		return []
+	if launcher(s, seat) < 0:
+		return [[ROOF, {}, false]] if under_roof(s, seat) else []
 	var o: Dictionary = snap.get("orders", {}).get(s.team, {})
 	if not o.is_empty() and o.ship == s.ship_id:
 		return [[Keybinds.fmt("ANTIMATTER WARHEAD in %d s: stay docked.  {shells}: stop, money back" % ceili(o.left)), {}, false]]
 	if not o.is_empty() or s.team in snap.get("sold", []):
 		return [["ANTIMATTER WARHEAD: your team has one. The next after it has flown", {}, false]]
-	var out := [[Keybinds.fmt("{shells}  ANTIMATTER WARHEAD"), COST, false]]
-	var n := short_of(have)
+	var price: Dictionary = snap.get("cost", cost())
+	var out := [[Keybinds.fmt("{shells}  ANTIMATTER WARHEAD"), price, false]]
+	var n := short_of(price, have)
 	if n > 0.0:
-		out[0] = ["ANTIMATTER WARHEAD: %s short" % Items.num(n), COST, true]
+		out[0] = ["ANTIMATTER WARHEAD: %s short" % Items.num(n), price, true]
 	out.append([CARD, {}, false])
 	out.append([CARD2, {}, false])
 	out.append([DANGER, {}, false])

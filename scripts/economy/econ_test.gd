@@ -508,7 +508,18 @@ func _warhead_checks() -> void:
 	econ.war.step(0.1)
 	econ.war.press(second, seat, 1)
 	_check(one and econ.war.orders.has(0), "one bought warhead per team: the next after it has flown")
+	# Under a roof: no sale, no loading by hand, and the reason in words.
+	econ.war.orders.clear()
+	second.set_meta("roofed", {"n": second.types.size(), l: true})
+	var why: Array = W.lines(second, seat, econ.war.snapshot(), econ.team_refined(0))
+	_check(not econ.war.press(second, seat, 1) and econ.war.orders.is_empty() and why.size() == 1 and why[0][0] == W.ROOF and not I._takes(second, l, "rocket", W.ITEM)
+		and not Warhead.covered(gun, l), "a launcher under a roof takes none and the dock says why (%s)" % [why])
 	print("[econ] warhead lines: ", words)
+	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
+	var price := EconDefs.value_of(W.cost())
+	Net.settings["warhead_price"] = 1.5
+	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == 1500.0 and econ.war.snapshot().cost == W.cost(), "it costs what the cheapest corvette does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
+	Net.settings.erase("warhead_price")
 	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
 	arena.crew.erase(903)
 	econ.war.orders.clear()

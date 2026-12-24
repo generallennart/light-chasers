@@ -2518,6 +2518,8 @@ func _fab_more(ship: Node, me: Dictionary) -> Array:
 			return Fabricator.strange_lines(ship, i, holding)
 		if FabGear.seedless(ship, i) and ship.hp[i] > 0.0 and holding != FabGear.SEED and Interior.in_reach(ship, _walk_pos, i):
 			return ["SEEDER EMPTY: needs a Strange seed"]
+		if holding == WarheadDock.ITEM and Warhead.roofed(ship, i) and Interior.in_reach(ship, _walk_pos, i):
+			return [WarheadDock.ROOF]
 	return []
 
 

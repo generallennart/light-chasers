@@ -67,10 +67,11 @@ func _go() -> void:
 			var at: Vector3 = me.to_global(me.cell_pos((_n / 8 * 7) % me.cells.size()))
 			arena.fire(foe, "cannon", at + me.global_basis.y * 60.0, -me.global_basis.y * float(Defs.WEAPONS.cannon.speed), "")
 	await _wait(3.0)
-	for r in ["bare", "shield", "stopped"]:
+	var mine := "--ours" in OS.get_cmdline_user_args()   # the shooter's seat: my ship needs the large launcher
+	for r in ["ours", "ours_stopped"] if mine else ["bare", "shield", "stopped"]:
 		round[0] = r
-		var by: Node = foe
-		var to: Node = me
+		var by: Node = me if mine else foe
+		var to: Node = foe if mine else me
 		var i: int = by.types.find("rocket_l")
 		if i < 0:
 			_say("%s: no large launcher aboard" % r)
@@ -91,7 +92,7 @@ func _go() -> void:
 				if not flown:
 					flown = true
 					_say("%s: away" % r)
-				if r == "stopped" and (p.pos as Vector3).distance_to(home) < gap * 0.5:
+				if r.ends_with("stopped") and (p.pos as Vector3).distance_to(home) < gap * 0.5:
 					arena._projectiles[id].life = 0.0
 			if flown and not arena._projectiles.values().any(func(p): return p.weapon == Warhead.WEAPON):
 				_say("%s: over (%s)" % [r, Warhead.last_end])
