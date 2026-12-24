@@ -43,8 +43,12 @@ var _edge_who := ""
 ## Playing against staying home: --soak-people=4 lets only that many ships per
 ## team fly, like four people would; --soak-stay=2 keeps two of them at home in
 ## team --soak-stay-team=0 (home_market.gd pays them). The rest stand parked.
+## --soak-miners: the empty mining ships fly too, as until v0.19.
+## --soak-lone=Gleaner: one person per team in that mining ship, nobody buys anything:
+## how soon has a lone player earned a second ship?
 var _people := 0
 var _stay := 0
+var _lone := ""
 var _stay_team := 0
 var _next_crew := 0.0
 var _posts := 0
@@ -95,6 +99,9 @@ func _ready() -> void:
 			_far = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-people="):
 			_people = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-lone="):
+			_lone = a.get_slice("=", 1)
+			_people = 1
 		elif a.begins_with("--soak-stay="):
 			_stay = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-stay-team="):
@@ -107,6 +114,8 @@ func _ready() -> void:
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
+	if _lone != "":
+		econ.team_bots_on = false
 	print("[soak] started, limit %d min" % int(limit_min))
 
 
@@ -158,6 +167,7 @@ func _give_posts(n: int) -> void:
 					econ.posts.finish(q)
 					econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE))
 					print("[soak] POST in %s, %d systems from home" % [g.system(sys).name, (way.size() - 1) / 2 + 1])
+					print("[soak] POST way %s, back %s, km from the patrol stops: %s" % [way, g.route(g.home_system(1), sys), arena.match_rules.bot_places(sys).map(func(o): return snappedf(o.distance_to(by) / 1000.0, 0.1))])
 					return
 	if _far > 0:
 		for at: Vector3 in spots:
@@ -190,6 +200,8 @@ func _seat_people() -> void:
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
+				if _lone != "" and s.design.get("name", "") != _lone:
+					continue
 				(farm if FarmBot.wants(s, econ) else war).append([EconDefs.design_value(s.design), id])
 		farm.sort()
 		war.sort()
@@ -198,6 +210,9 @@ func _seat_people() -> void:
 			var from: Array = farm if (k % 2 == 0 and not farm.is_empty()) or war.is_empty() else war
 			if not from.is_empty():
 				fly[from.pop_back()[1]] = true
+		if "--soak-miners" in OS.get_cmdline_user_args():
+			for f in farm:
+				fly[f[1]] = true
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
@@ -318,11 +333,24 @@ func _physics_process(_delta: float) -> void:
 			var s = arena.ships[id]
 			if s.alive and s.team == 0 and FarmBot.wants(s, econ) and not s.has_meta("farm_at"):
 				s.set_meta("farm_at", _post_field)
+	if _lone != "" and t > 2.0 and not has_meta("lone_miner"):   # the start bank buys a mining shuttle first
+		set_meta("lone_miner", true)
+		for team in 2:
+			var b: Node = econ.team_bases(team)[0]
+			arena.spawn_design(team, _lone, b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, econ.sys_of(b))
+			econ.bank_owed.erase(team)   # the rest of the start bank is spent too: a full store would stop the miner
+			econ.clear_materials(b)
 	if _people > 0 and t >= _next_crew:
 		_next_crew = t + 2.0
 		_seat_people()
 	if t >= _next:
 		_next += 60.0
+		if _lone != "":
+			econ.team_bots_on = false
+			for team in 2:
+				var who: Array = arena.ships.values().filter(func(s): return s.alive and s.team == team and not econ.is_base(s) and not econ.parked.has(s.ship_id) and not _is_spare(s.ship_id))
+				print("[soak] LONE min %d T%d flies %s, mined %d, refined %d, trickle %d, store %d" % [int(t / 60.0), team, who.map(func(s): return s.design.get("name", "?")),
+					int(econ.stats[team].get("mined", 0.0)), int(econ.stats[team].get("refined", 0.0)), int(econ.stats[team].get("income", 0.0)), int(EconDefs.value_of(econ.team_refined(team)))])
 		_report(t)
 		_posts_look(rules)
 	var won: bool = rules != null and int(rules.get("winner")) != -2
@@ -356,7 +384,7 @@ func _physics_process(_delta: float) -> void:
 						break
 				print("[soak] SURVEY T%d->T%d at min %.1f (rule %s, stage %d), next fight %s" % [b[1], b[2], b[0], b[3], b[4], "%.1f min later" % nf if nf >= 0.0 else "none"])
 		for f in _fights:
-			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
+			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d, %s" % [float(f[0]) / 60.0, f[1], f[2], f[3], f[4]])
 		for team in econ.stats.size():
 			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
 		if "--posts-off-guard" in OS.get_cmdline_user_args():
@@ -714,6 +742,30 @@ func _report(t: float) -> void:
 		print("[soak] why no bot goes boarding: %s" % [BotBoard.tally])
 
 
+## Where in its system a fight begins: the nearest of the places ships go to.
+func _place(s: Node, sys: int) -> String:
+	var g = arena.get("galaxy")
+	if g == null or sys < 0:
+		return "somewhere"
+	var at: Vector3 = s.global_position
+	var near := {}
+	for b in arena.ships.values():
+		if b.alive and Outpost.is_base(b) and g.ship_system(b) == sys:
+			near["a field post" if FieldPost.is_post(b) else "an Outpost"] = b.global_position.distance_to(at)
+	var sy: Dictionary = g.system(sys)
+	if sy.get("merchant", false) and sy.has("station"):
+		near["the Exchange"] = g.to_world(sys, sy.station).distance_to(at)
+	for to in sy.jumps:
+		near["a gate"] = minf(near.get("a gate", INF), g.jump_point(sys, int(to)).distance_to(at))
+	for pk in sy.get("pockets", []):
+		near["ore"] = minf(near.get("ore", INF), g.to_world(sys, pk.pos).distance_to(at))
+	var best := ""
+	for k in near:
+		if best == "" or near[k] < near[best]:
+			best = k
+	return "%.1f km from %s" % [near[best] / 1000.0, best] if best != "" else "somewhere"
+
+
 func _scan_fights(t: float) -> void:
 	var gx = arena.get("galaxy")
 	for id in arena.ships:
@@ -743,6 +795,6 @@ func _scan_fights(t: float) -> void:
 			continue
 		if a < 4 and b < 4:
 			var sy: int = int(sh.get("system")) if sh.get("system") != null else -1
-			_fights.append([t, mini(a, b), maxi(a, b), sy])
+			_fights.append([t, mini(a, b), maxi(a, b), sy, _place(sh, sy)])
 		elif a == 8 or b == 8:
 			_pirate_fights += 1
