@@ -898,7 +898,7 @@ static func weapon_class(type: String) -> Array:
 	var fam := "laser"
 	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type or type in ["hook", "meteor"]:
 		fam = "cannon"
-	elif "missile" in type or "rocket" in type or "torpedo" in type or type == "strange_warhead":
+	elif "missile" in type or "rocket" in type or "torpedo" in type or type in ["strange_warhead", "antimatter_warhead"]:
 		fam = "missile"
 	elif type in ["ion", "emp", "stunner"]:
 		fam = "switch"

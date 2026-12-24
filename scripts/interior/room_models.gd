@@ -168,8 +168,9 @@ static func _solid(name: String, d: Dictionary, paint: Color) -> Mesh:
 
 ## Screens and cores: 1 on, 0 dark (broken / no power), in between dim.
 static func set_power(node: Node, p: float) -> void:
+	p *= float(node.get_meta("dim", 1.0))
 	for m in node.get_meta("screens", []):
 		if (m as ShaderMaterial).has_meta("lamp"):
 			(m as ShaderMaterial).set_shader_parameter("level", float((m as ShaderMaterial).get_meta("lamp")) * (0.08 + 0.92 * p))
 		else:
-			(m as ShaderMaterial).set_shader_parameter("power", p)
+			(m as ShaderMaterial).set_shader_parameter("power", p * float(node.get_meta("dim_screen", 1.0)))

@@ -1434,6 +1434,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	elif shadow == "dyson_plates":
+		m *= Phenomena.PLATES_PACE
 	if crawl != 1.0:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
@@ -1525,6 +1527,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	elif shadow == "dyson_plates":
+		m *= Phenomena.PLATES_PACE
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
 	elif not free and Phenomena.in_shell_wind(sd, ship.global_position - sd.offset):
@@ -1687,7 +1691,7 @@ func begin_jump(ship: Node, to := -1) -> String:
 func _has_humans(ship: Node) -> bool:
 	for peer in arena.crew:
 		var c = arena.crew[peer]
-		if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
+		if BotBoard.person(c) and (c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id):
 			return true
 	return false
 

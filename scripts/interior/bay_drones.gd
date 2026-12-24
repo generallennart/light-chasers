@@ -58,7 +58,7 @@ static func _off(s: Node, i: int) -> String:
 	if not s.has_power():
 		return "the ship has NO POWER"
 	if ShipSystems.disabled(s, i) and (i >= s.online.size() or s.online[i] == 1):
-		return "hit by ions or hacked"
+		return {"HACK": "HACKED", "EMP": "hit by EMP"}.get(ShipSystems.off_cause(s, i), "hit by ION")
 	var short: int = s.cp_needed() - s.cp_supply()
 	return "needs %d more crew aboard (Command Points)" % maxi(1, ceili(float(short) / float(Defs.CP_PER_PLAYER)))
 

@@ -319,6 +319,12 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 		mat.set_shader_parameter("seg_b", b)
 
 
+## Seen through murk the stars keep their light (star_glow.gdshader, face).
+func _star_faces(amount: float) -> void:
+	for n in get_tree().get_nodes_in_group("star_faces"):
+		((n as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("murk", amount)
+
+
 func seen_from() -> Camera3D:
 	var mv: Dictionary = PhenomenaArt.main_view(self)
 	if mv.get("cam") != null:
@@ -439,6 +445,7 @@ func _process(dt: float) -> void:
 		env.fog_depth_end = _saved.get("end", 100.0)
 		env.fog_depth_curve = _saved.get("curve", 1.0)
 		_owner = null
+		_star_faces(0.0)
 		return
 	var e := smoothstep(0.0, 1.0, k)
 	if sight <= 0.0:
@@ -454,6 +461,7 @@ func _process(dt: float) -> void:
 		env.fog_depth_end = lerpf(60000.0, 5000.0, e)
 		env.fog_depth_curve = 1.4
 		return
+	_star_faces(e)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = tint * 1.1
@@ -478,3 +486,4 @@ func _exit_tree() -> void:
 			env.fog_light_color = _saved.get("col", Color.BLACK)
 			env.fog_sky_affect = _saved.get("sky", 1.0)
 		_owner = null
+		_star_faces(0.0)

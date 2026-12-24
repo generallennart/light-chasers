@@ -124,7 +124,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 9 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "9 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 7 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "7 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -736,6 +736,28 @@ func _run() -> void:
 						hit = maxf(hit, cz.velocity.dot((ahead - cz.global_position).normalized()))
 						break
 		_check(hit <= Defs.ROCK_DAMAGE_SPEED, "a cruise into a wall of rock ends in a touch (%.1f m/s)" % hit)
+		# A ship in the way of one that nobody flies: standing, crossing, coming
+		# head on. A person's cruise stays his own.
+		clump.rocks = []
+		var other = _spawn_w(1, "LaserTest", Vector3(0, 3000, -5000))
+		clump.ships = {other.ship_id: other, cz.ship_id: cz}
+		var room := {}
+		for case in [["standing", Vector3.ZERO, false], ["crossing", Vector3(60, 0, 0), false], ["head on", Vector3(0, 0, 250), false], ["a person", Vector3.ZERO, true]]:
+			var least := INF
+			for speed in [120.0, 250.0, 900.0]:
+				clump.person = case[2]
+				cz.global_position = Vector3(3, 3000, 0)
+				cz.velocity = Vector3(0, 0, -speed)
+				other.velocity = case[1]
+				other.global_position = Vector3(0, 3000, -1500) - (case[1] as Vector3) * (0.0 if case[0] == "head on" else 1500.0 / speed)
+				for step in 1200:
+					ShipSystems._cruise_avoid(cz, clump)
+					cz.global_position += cz.velocity / 60.0
+					other.global_position += other.velocity / 60.0
+					least = minf(least, cz.global_position.distance_to(other.global_position) - cz.radius - other.radius)
+			room[case[0]] = roundi(least)
+		_check(room["standing"] > 0 and room["crossing"] > 0 and room["head on"] > 0 and room["a person"] < 0, "a cruise nobody flies goes round ships in its way (m left: %s)" % [room])
+		other.global_position = Vector3(0, 90000, 0)
 		clump.free()
 		_check(worst > 0.0, "cruising finds a way round a clump of rocks at 120 to 1400 m/s (closest %.0f m)" % worst)
 
@@ -1311,6 +1333,12 @@ func _sun_sit() -> void:
 
 ## Stands in for the arena: only rocks where the test puts them.
 class RockField extends Node:
+	var ships := {}
+	var person := false
+	func same_system(_a: Node, _b: Node) -> bool:
+		return true
+	func seat_taken(_id: int, _seat: String) -> bool:
+		return person
 	var rocks: Array = []
 	func rocks_near(_pos: Vector3, _sys := -1) -> Array:
 		return rocks

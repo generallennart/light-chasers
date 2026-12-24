@@ -2118,6 +2118,7 @@ static func _even_gates(homes: Array, way_round: float) -> void:
 ##   ore {pocket index: [x, z]}    station [x, z]    nests [[x, z], ...] (all of them)
 ##   more_worlds [[x, z, size, kind]]    more_ore [[x, z, material, rich]]
 ##   no_worlds [index]    no_ore [index]   (rolled ones taken away)
+##   site "index" / "+added" / "none"   (landing_sites.gd)
 ## Indices always mean what the system's own dice rolled.
 ## What stands on or circles a world goes with it.
 static func _place_gates(s: Dictionary, places: Dictionary) -> void:
@@ -5672,6 +5673,7 @@ static func way_cost(s: Dictionary) -> float:
 ## short that came to 3.8 clear ways (a flare star, flown 24 Dec); vision's
 ## limit is 3.3 on any map. There its rock lets ships through a little quicker.
 static func _pace_belts(s: Dictionary) -> void:
+	_pace_debris(s)
 	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false))
 	if belts.is_empty() or not s.homes.is_empty():
 		return
@@ -5680,22 +5682,54 @@ static func _pace_belts(s: Dictionary) -> void:
 	var pace := 1.0
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
-			var n := 0
-			var was := false
+			# Slantwise it is longer in the rock than straight through (4.0 clear ways
+			# at a protoplanetary star, flown 24 Dec); gas on the way costs too.
+			var n := 0.0
+			var gas := 0.0
+			var step := (gates[i] as Vector3).distance_to(gates[j]) / 400.0
 			for k in 401:
 				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
 				var rho := Vector2(p.x, p.z).length()
-				var rock := belts.any(func(f): return rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0)
-				n += int(rock and not was)
-				was = rock
+				for f in belts:
+					if rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0:
+						n += step / (float(f.radius) - float(f.inner))
+				gas += 0.78 * step / 1000.0 * int(s.features.any(func(f): return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and CloudShape.inside(f, p - (f.pos as Vector3))))
 			var way := clear_way(s, gates[i], gates[j], free)
 			var far := 0.0
 			for k in range(1, way.size()):
 				far += (way[k - 1] as Vector3).distance_to(way[k])
 			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
-			pace = maxf(pace, 45.0 * n / (2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0))
+			pace = maxf(pace, 45.0 * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
 	for f in belts:
-		f["pace"] = minf(pace, 2.0)
+		f["pace"] = minf(pace, 3.0)
+
+
+## The same for what never opens on the straight way: a young star's rock ring
+## crossed with thick gas between its two sides (3.6 to 3.7 clear ways on three
+## of seven maps, flown 24 Dec), and a torn planet's debris where the way runs
+## along it (3.5 with 74 km of it). Their pace is a factor on BeltField.crawl_at.
+const DISC_GAS := [28.0, 38.0, 1.8]   # km of gas inside the ring: from here, to here, crossed this much faster
+const TORN_KM := 50.0                 # km of debris on the way crossed at TORN_CRUISE; longer goes faster
+static func _pace_debris(s: Dictionary) -> void:
+	var gates: Array = s.jumps.values()
+	for f in s.features:
+		if f.kind != "belt" or not s.homes.is_empty() or not (f.get("torn", false) or (f.get("disc_ring", false) and s.type == "protoplanetary")):
+			continue
+		var pace := 1.0
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				var step := (gates[i] as Vector3).distance_to(gates[j]) / 400000.0
+				var rock := 0.0
+				var gas := 0.0
+				for k in 401:
+					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
+					var rho := Vector2(p.x, p.z).length()
+					if rho > float(f.inner) and rho < float(f.radius):
+						rock += step * float(BeltField.arc_k(f, p) > 0.0)
+					elif rho < float(f.inner) and s.features.any(func(c): return CloudShape.is_cloud(c) and c.has("pos") and CloudShape.inside(c, p - (c.pos as Vector3))):
+						gas += step
+				pace = maxf(pace, clampf(rock / TORN_KM, 1.0, 1.6) if f.get("torn", false) else clampf(remap(gas, DISC_GAS[0], DISC_GAS[1], 1.0, DISC_GAS[2]), 1.0, DISC_GAS[2]))
+		f["pace"] = pace
 
 
 static func _empty_way(s: Dictionary, stood := false) -> bool:
@@ -5877,6 +5911,7 @@ const TORN_IN := 0.3        # system radii
 const TORN_OUT := 0.7
 const TORN_LONG := deg_to_rad(200.0)
 const TORN_CORE := 4200.0   # m, the biggest piece's radius
+const TORN_BESIDE := 0.25   # this far to either side of a straight way it still stands
 const TORN_TAIL := 0.3      # the tail's end is this share of the head's width
 static func _tear_planet(s: Dictionary) -> void:
 	var R := radius_of(s)
@@ -5897,7 +5932,17 @@ static func _tear_planet(s: Dictionary) -> void:
 					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 40.0)
 					if BeltField.at(f, p):
 						most = maxf(most, BeltField.arc_wide(f, p))
-				score += most
+				# Broadside, too: where it ends close beside the way, cruise steers a
+				# ship past the debris for nothing (0.9 clear ways, flown 24 Dec).
+				var side := ((gates[j] as Vector3) - (gates[i] as Vector3)).cross(Vector3.UP).normalized() * R * TORN_BESIDE
+				var least := INF
+				for o: float in [-1.0, 0.0, 1.0]:
+					var n := 0.0
+					for q in range(1, 40):
+						var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 40.0) + side * o
+						n += BeltField.arc_wide(f, p) if BeltField.at(f, p) else 0.0
+					least = minf(least, n)
+				score += most + least / 5.0
 		if score > best + 0.01:
 			best = score
 			f["best"] = start

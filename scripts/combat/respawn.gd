@@ -242,6 +242,8 @@ static func step(arena: Node, delta: float) -> void:
 	var lines := {}   # ship id -> peers headed into its line
 	for peer in arena.crew.keys():
 		var c: Dictionary = arena.crew[peer]
+		if c.has("bot"):
+			continue
 		if float(c.get("dead", 0.0)) <= 0.0:
 			if c.has("rs"):
 				_clear(c)   # seated some other way (a printed ship, the lab)

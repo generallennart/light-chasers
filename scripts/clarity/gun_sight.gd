@@ -98,10 +98,11 @@ func _draw() -> void:
 	_drone(cam, font, ship, from, dir, Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon]))
 	if _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
 		# Until you have fired once (or 20 s): what to do here. CLICK goes dim
-		# while no gun of yours can fire where it points.
+		# while no gun of yours can fire where it points, or a warhead's doors
+		# stand open: that click has been made (QA round 52).
 		var bar: Control = controller.get("_volley_bar")
 		var bar_y: float = bar.global_position.y if bar and bar.visible and bar.shows else INF
-		_caps(font, keys_at(size, bar_y), [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 else 0.35], ["HOLD RMB", "zoom", 1.0]], SIGHT)
+		_caps(font, keys_at(size, bar_y), [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns else 0.35], ["HOLD RMB", "zoom", 1.0]], SIGHT)
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return

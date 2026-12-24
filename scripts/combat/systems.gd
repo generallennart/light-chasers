@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND, ANTIMATTER }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -218,6 +218,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	BayDrones.step(arena, s, delta)
 	_step_jump(s, delta, arena)
 	_step_wind(s, delta, arena)
+	Warhead.step(s, delta, arena)
 	_step_detonate(s, arena)
 	Mines.step_rack(s, arena)
 	Cloak.step(s, delta, arena)
@@ -298,7 +299,7 @@ static func pack_ion(s: Node) -> void:
 ## behemoths can spec against bombs, at a cost in power and budget).
 static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 	var e: String = Defs.WEAPONS[p.weapon].get("effect", "")
-	if e != "fire" and e != "breach":
+	if not e in ["fire", "breach", "antimatter"]:
 		return false
 	for i in s.types.size():
 		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i) and s.cooldown[i] <= 0.0 and s.has_power():
@@ -329,6 +330,9 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var gen: int = s.shield_mods[arc]
 	match w.get("effect", ""):
+		"antimatter":
+			# Just outside the bubble it met: this step's end lies inside, where no shield is in the way.
+			Warhead.arrive(arena, p, (p.get("met", p.pos) as Vector3) - (p.vel as Vector3).normalized() * 0.5)
 		"ion":
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
@@ -370,6 +374,8 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 	match w.get("effect", ""):
 		"strange":
 			strange_erase(arena, s, at, int(p.get("owner", 0)))
+		"antimatter":
+			Warhead.arrive(arena, p, at, s.ship_id)
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [s.ship_id, s.to_local(at)])
@@ -1218,7 +1224,8 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	var b: Vector3 = hook_bite_point(o, k, a)
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
-	_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
+	if not Saws.reels(s):   # its pull to a saw has its own plate, with another way out
+		_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
 	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
 
 
@@ -1233,12 +1240,12 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
 	var o = hook_target(s, arena)
 	if Grinder.hooked(s) != 0 and why in ["they cut the line", "the line snapped"]:
-		_label_to_crew(arena, s, "HOOK GONE: " + why)
+		_label_to_crew(arena, s, "YOUR HOOK IS OFF: " + why)
 	s.hook_on = ""
 	s.hook_mod = -1
 	s.hook_strain = 0.0
 	if o and why != "let go":
-		_label_to_crew(arena, o, "HOOK GONE: " + why)
+		_label_to_crew(arena, o, "THEIR HOOK IS OFF: " + why)
 
 
 ## The ship our hook holds, or null.
@@ -1703,6 +1710,7 @@ static func blast_people(s: Node, center: Vector3, arena: Node) -> void:
 
 ## Called by combat_ship._hurt when part i drops to 0 HP (host).
 static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
+	Warhead.on_part_destroyed(s, i, arena)
 	var def: Dictionary = Defs.MODULES[s.types[i]]
 	if def.get("explosive", false):
 		charge_blast(s, i, arena)
@@ -1851,6 +1859,47 @@ static func ram_from(s: Node, o: Node, arena: Node) -> float:
 	return sure.secs if not sure.is_empty() and sure.ship == s and sure.hits else maxf(0.0, along - (s.radius + o.radius) * 0.7) / speed
 
 
+## What spike plates can do against the ram of ship o that strikes in `secs`:
+## "keep" = its way already ends in a plate, "turn" = a plated side comes round
+## to it at least a second before the blow ("left" or "right" if that is the
+## shorter way round), "" = neither (vision, 24 Dec).
+const PLATES_SPARE := 1.0
+
+static func plates_meet(s: Node, o: Node, secs: float) -> String:
+	if not range(s.types.size()).any(func(i): return s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].get("spiked", false)):
+		return ""
+	var spike: int = range(o.types.size()).filter(func(i): return o.types[i] == "ram" and o.hp[i] > 0.0)[0]
+	var way: Vector3 = (o.velocity - s.velocity).normalized()
+	var from: Vector3 = o.global_transform * o.cell_pos(spike)
+	var own: Vector3 = s.global_position
+	from += way * maxf(0.0, (own - from).dot(way) - s.radius * 1.2)
+	if (own - from).slide(way).length() > s.radius * 0.5:   # still correcting: he aims at the middle
+		from = own - way * s.radius * 1.2
+	if _on_plate(s, from, from + way * s.radius * 2.4):
+		return "keep"
+	var rate: float = maxf(s.turn_limits(s.turn_thrusters(), float(s.types.size())).x, 0.05)
+	for side: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+		var out: Vector3 = s.global_basis.orthonormalized() * side
+		var angle: float = out.angle_to(-way)
+		if angle / rate * BotDodge.COME_ROUND > secs - PLATES_SPARE:
+			continue
+		# The way he comes, seen from the ship once it has turned.
+		var axis: Vector3 = out.cross(-way)
+		var back := Basis(axis.normalized() if axis.length() > 0.001 else s.global_basis.y.normalized(), -angle)
+		var a: Vector3 = own + back * (from - own)
+		if _on_plate(s, a, a + back * way * s.radius * 2.4):
+			var up: float = axis.normalized().dot(s.global_basis.y.normalized())
+			return "turn" if absf(up) < 0.7 else ("left" if up > 0.0 else "right")
+	return ""
+
+
+static func _on_plate(s: Node, from: Vector3, to: Vector3) -> bool:
+	var part: int = s.raycast_module(from, to)
+	return part >= 0 and Defs.MODULES[s.types[part]].get("spiked", false)
+
+
+const CRASH := 40.0   # m/s: such a crash with a cruising ship is counted in the log
+
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	if not arena.same_system(a, b):
 		return
@@ -1915,6 +1964,9 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	b.velocity += n * j_imp * ma / (ma + mb)
 	if closing < Defs.RAM_MIN_SPEED:
 		return
+	if closing > CRASH and (a.cruise_state >= 2 or b.cruise_state >= 2):
+		arena.log_event("cruise_crash", {"ships": [a.display_name(), b.display_name()], "teams": [a.team, b.team], "speed": roundi(closing),
+			"cruising": [a.cruise_state, b.cruise_state]})
 	var base := (closing - Defs.RAM_MIN_SPEED) * Defs.RAM_DAMAGE_PER_SPEED
 	var a_ram: bool = Defs.MODULES[a.types[ia]].get("ram", false)
 	var b_ram: bool = Defs.MODULES[b.types[ib]].get("ram", false)
@@ -1923,6 +1975,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	# So does what stands beside the spike.
 	var struck: Dictionary = a.get_meta("ram_struck", {})
 	if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
+		return
+	if not a_ram and not b_ram and Saws.joined(a, b):
 		return
 	if a_ram or b_ram:
 		struck[b.ship_id] = Defs.game_time()
@@ -1993,6 +2047,7 @@ const CRUISE_DODGE_ACCEL := 40.0
 const CRUISE_DODGE_BRAKE := 400.0   # m/s2 at most, when there is no time to swing round
 const CRUISE_ROCK_BRAKE := 2.5      # m/s at most per metre left to the rock in the way
 const CRUISE_DODGE_FAR := 160.0     # m sideways looked at for a free way
+const SHIP_ROOM := 20.0             # m a cruise keeps from another ship
 const ROCK_HOLDS := 40.0            # m/s: a rock that brakes a cruise under this holds the ship
 const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 24 Dec: the row said CRUISING at 4 m/s)
 
@@ -2004,6 +2059,35 @@ static func _rock_before(s: Node, arena: Node) -> bool:
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(nose)
 		return ahead > 0.0 and ahead - rk[1] - s.radius < ROCK_HOLDS / CRUISE_ROCK_BRAKE and (rel - nose * ahead).length() < rk[1] + s.radius + 6.0)
+
+
+## Ships before a cruise that no person flies: a trader's cargo ship ran into a
+## player who did nothing, at 250 m/s (24 Dec). By how the two move against each
+## other, so ships that cruise side by side stay as they are. A ram goes on at
+## its target; bases have their own way round (MatchRules.round_base).
+## [[sideways offset, room it needs, m left, its speed along our line], ...]
+static func _ships_ahead(s: Node, arena: Node) -> Array:
+	var out := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.stowed or o.design.get("base", false) or not arena.same_system(s, o):
+			continue
+		if id == s.target_id and s.count_alive("ram") > 0:
+			continue
+		var against: Vector3 = s.velocity - o.velocity
+		var pace: float = against.length()
+		if pace < Defs.RAM_MIN_SPEED:
+			continue
+		var dir: Vector3 = against / pace
+		var rel: Vector3 = o.global_position - s.global_position
+		var ahead: float = rel.dot(dir)
+		if ahead <= 0.0 or ahead > pace * CRUISE_LOOKAHEAD + o.radius:
+			continue
+		var side: Vector3 = rel - dir * ahead
+		var clear: float = o.radius + s.radius + SHIP_ROOM
+		if side.length() < clear + CRUISE_DODGE_FAR:
+			out.append([side, clear, maxf(ahead - o.radius - s.radius, 1.0), maxf(0.0, o.velocity.dot(s.velocity.normalized()))])
+	return out
 
 
 ## Whoever cruises never dies in a rock (QA round 43): what it cannot swing
@@ -2038,9 +2122,18 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 			near.append([side, clear])
 		if side.length() < clear:
 			first = minf(first, maxf(ahead - rk[1] - s.radius, 1.0))
+	var pace := 0.0   # what a ship in the way makes along our line
+	var what := "an asteroid"
+	if not arena.seat_taken(s.ship_id, "helm") and not "--old-ships-ahead" in OS.get_cmdline_user_args():
+		for q in _ships_ahead(s, arena):
+			near.append([q[0], q[1]])
+			if (q[0] as Vector3).length() < q[1] and q[2] < first:
+				first = q[2]
+				pace = q[3]
+				what = "a ship"
 	if first == INF:
 		return
-	var most := maxf(first * CRUISE_ROCK_BRAKE, Defs.ROCK_DAMAGE_SPEED * 0.8)
+	var most := maxf(first * CRUISE_ROCK_BRAKE + pace, Defs.ROCK_DAMAGE_SPEED * 0.8)
 	if spd > most:
 		s.velocity = dir * most
 		spd = most
@@ -2066,7 +2159,7 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 		s.velocity -= dir * minf(CRUISE_DODGE_BRAKE, spd / maxf(t, 0.5)) * dt
 	if most < ROCK_HOLDS:
 		s.set_meta("rock_holds", Defs.game_time())
-	s.jump_note = "Steering round an asteroid" if most >= ROCK_HOLDS else ROCK_NOTE
+	s.jump_note = "Steering round " + what if most >= ROCK_HOLDS else ROCK_NOTE
 
 
 ## Cruising also never carries a ship into a star's heat, a gas giant, a
@@ -2156,6 +2249,8 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 	# edge let go of its cruise, and stood there for good (blue variable, 24 Dec).
 	var high: float = (s.global_position - ph.system(ph.ship_system(s)).offset).y
 	var climb := signf(high) if absf(high) > ph.PLANE_H * GalaxyGen.radius_of(ph.system(ph.ship_system(s))) * CLIMB_MOST else 0.0
+	var nose: Vector3 = -s.global_basis.z
+	var rocky := label == "an asteroid"
 	for deg in [15.0, 30.0, 45.0, 60.0, 90.0]:
 		for k in 8:
 			var a := TAU * k / 8.0
@@ -2163,9 +2258,15 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + off * sin(deg_to_rad(deg))).normalized()
 			if cand.y * climb > 0.05:
 				continue
+			# Among boulders: the clear heading nearest to where the nose points. The
+			# first one found was always the same side, so boulder after boulder
+			# turned a Dart along the rock ring, 25 km off its way (24 Dec).
+			if best != Vector3.ZERO and cand.dot(nose) <= best.dot(nose):
+				continue
 			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius, ph.ship_system(s)) < 0.0:
 				best = cand
-				break
+				if not rocky:
+					break
 		if best != Vector3.ZERO:
 			break
 	if best != Vector3.ZERO:
@@ -2753,6 +2854,9 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 				arena._jump_fx_sound(kind == Fx.JUMP_OUT, data[0])
 		Fx.CHARGE:
 			TouchFx.blast(arena, data[0], data[1])
+		Fx.ANTIMATTER:
+			WarheadArt.blast(arena, data[0], data[1], data[2], data[3])
+			WarheadSound.blast(arena, data[0], data[1], data[2], data[3], data[4])
 		Fx.RAM:
 			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])
 		Fx.DEFUSED:
