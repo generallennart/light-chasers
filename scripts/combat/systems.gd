@@ -1919,6 +1919,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var struck: Dictionary = a.get_meta("ram_struck", {})
 	if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
 		return
+	if not a_ram and not b_ram and Saws.joined(a, b):
+		return
 	if a_ram or b_ram:
 		struck[b.ship_id] = Defs.game_time()
 		a.set_meta("ram_struck", struck)

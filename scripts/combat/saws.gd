@@ -17,6 +17,10 @@ const BITE := 1.0          # cells: this deep it eats in full and holds the othe
 const SCRAPE := 0.2        # share of the damage a scrape does
 const EAT := 120.0         # damage per second
 const BEAT := 0.25         # s between two bites
+const PULL := 0.6          # s of boosting away from the arm that pull the disc out, at the price of the part it is in (vision 24 Dec)
+const PLAIN := 0.25        # so much slower without a boost to give
+const OFF := 7.0           # m/s that throws each of the two hulls back then
+const FREE := 4.0          # s in which that saw cannot bite the same ship again
 const GRIP := 4.0          # m/s2 it holds two hulls together with
 const LEAP := 45.0         # m from which a bot boosts in when the gap does not close
 const BACKS := 3.0         # m/s: it backs off this fast
@@ -44,13 +48,15 @@ static func touched(s: Node, i: int, arena: Node) -> Array:
 	var near := TOUCH
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == s or o.team == s.team or not o.alive or o.stowed or not arena.same_system(o, s) or o.has_meta("covered") \
+		if o == s or o.team == s.team or not o.alive or o.stowed or Defs.game_time() < float(o.get_meta("saw_free", {}).get(s.ship_id, -INF)) or not arena.same_system(o, s) or o.has_meta("covered") \
 				or o.global_position.distance_to(at) > o.radius + o.CELL * 2.0:
 			continue
 		var local: Vector3 = (o.global_transform.affine_inverse() * at) / o.CELL
 		# The arm is in the way too: a hull closer than the disc meets it first.
 		var back: Vector3 = (o.global_transform.basis.inverse() * s.global_basis.z).normalized()
 		for step_back in [0.0, 1.0, 2.0]:
+			var beside := -1   # nearest part the ship can live without
+			var beside_d := TOUCH
 			for k in o.types.size():
 				if o.hp[k] <= 0.0 or o.ghost[k]:
 					continue
@@ -58,9 +64,36 @@ static func touched(s: Node, i: int, arena: Node) -> Array:
 				if d < near:
 					near = d
 					best = [o, k, d + step_back]
+				if d < beside_d and not vital(o, k):
+					beside_d = d
+					beside = k
 			if not best.is_empty():
+				# What the ship cannot live without goes last: while anything else
+				# is within the teeth, that is what it eats and what tearing free
+				# costs. Else a blade in the nose ends a ship before its pilot can
+				# answer.
+				if beside >= 0 and vital(o, best[1]):
+					best[1] = beside
 				return best
 	return best
+
+
+## The ship's last cockpit or last reactor: without it the ship is out.
+static func vital(s: Node, k: int) -> bool:
+	var kind: String = Defs.family(s.types[k])
+	if kind == "reactor":
+		return s.count_alive("reactor") <= 1
+	return kind in Defs.BRAINS and s.count_brains() <= 1
+
+
+## Is one of the two sawing the other right now? Their hulls lean on each other
+## then, that is no crash.
+static func joined(a: Node, b: Node) -> bool:
+	for pair in [[a, b], [b, a]]:
+		for n in range(0, pair[0].saws.size(), 3):
+			if pair[0].saws[n + 1] == pair[1].ship_id:
+				return true
+	return false
 
 
 static func holds(s: Node) -> bool:
@@ -78,7 +111,17 @@ static func reels(s: Node) -> bool:
 ## from where his nose pushes (a boost ahead only drives the hull into the disc,
 ## QA round 44; counted from every side, standing and flying).
 static func back_off(s: Node, by: Node) -> bool:
-	return by.global_basis.z.dot(s.global_basis.z) < 0.0
+	return by.global_basis.z.dot(_keys(s).z) < 0.0
+
+
+## The frame W, S, A and D push in: the ship's own, or the line to the target of
+## a pilot who is locked on.
+static func _keys(s: Node) -> Basis:
+	if s.helm_mode == "lock" and s.arena_node != null:
+		var t = s.arena_node.ships.get(s.target_id)
+		if t != null and t.global_position.distance_to(s.global_position) > 1.0:
+			return s.los_basis(s.global_position, t.global_position, s.global_basis.y)
+	return s.global_basis
 
 
 ## Every peer: the enemy whose pilot is reeling ship s in to his saw, null = nobody.
@@ -108,6 +151,11 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			var k: int = hit[1]
 			out.append_array([i, o.ship_id, k])
 			if hit[2] < BITE:
+				if _pulls_out(s, o, delta):
+					_tear_out(s, o, k, arena)
+					out.resize(out.size() - 3)
+					out.append_array([i, 0, -1])
+					continue
 				_grip(s, o, delta)
 			var due: float = float(s.get_meta("saw_due_%d" % i, 0.0)) + delta
 			if due >= BEAT:
@@ -127,6 +175,49 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			s.set_meta("saw_due_%d" % i, due)
 	if out != s.saws:
 		s.saws = out
+
+
+## The victim's pilot pushes away from the arm: held long enough it comes free.
+static func _pulls_out(s: Node, o: Node, delta: float) -> bool:
+	var wish: Vector3 = _keys(o) * (o.inputs.get("helm", {}).get("move", Vector3.ZERO) as Vector3)
+	var t: float = o.get_meta("saw_pull", 0.0)
+	if wish.length() > 0.5 and wish.normalized().dot(-s.global_basis.z) > -0.1:   # the way back_off() names, never into the disc
+		t += delta * (1.0 if o.boosting else PLAIN)
+	else:
+		t = maxf(0.0, t - delta)
+	o.set_meta("saw_pull", t)
+	return t >= PULL
+
+
+## Free: the part the disc is in tears off and is lost, the line goes with it.
+static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
+	o.remove_meta("saw_pull")
+	var free: Dictionary = o.get_meta("saw_free", {}).duplicate()
+	free[s.ship_id] = Defs.game_time() + FREE
+	o.set_meta("saw_free", free)
+	s.set_meta("saw_bit", Defs.game_time())
+	if s.hook_on.begins_with("ship:%d:" % o.ship_id):
+		ShipSystems.hook_release(s, arena, "torn free")
+	var off: Vector3 = -s.global_basis.z * OFF
+	var both: Vector3 = (s.velocity + o.velocity) * 0.5
+	o.velocity = both + off
+	s.velocity = both - off
+	arena.log_event("saw_torn", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k]})
+	o.set_meta("last_harm", "sawn open by " + s.display_name())
+	ShipSystems._label_to_crew(arena, o, "TORN FREE: %s lost" % Clarity.part_name(o.types[k]))
+	ShipSystems._label_to_crew(arena, s, "THEY TORE FREE and lost %s" % Clarity.part_name(o.types[k]))
+	if o.hp[k] > 0.0:
+		o._hurt(k, o.hp[k], arena)
+	if not o.ghost[k] and o.hp[k] <= 0.0:
+		o._ruin(k, o.max_hp[k] * Defs.RUIN_SHARE, arena)
+	if o.alive:
+		o._check_destroyed(arena)
+
+
+## Every peer, for the plate: the part this ship loses if it tears free now, -1 = none.
+static func price(s: Node, arena: Node) -> int:
+	var on := on_us(s, arena)
+	return -1 if on.is_empty() else int(on[0])
 
 
 static func _grip(s: Node, o: Node, delta: float) -> void:
