@@ -468,10 +468,32 @@ static func useless(e: Array, at: Dictionary, cls: String, name_at: Callable) ->
 	if def.get("cloak", false) and cls in ["Juggernaut", "Behemoth", "Base"]:
 		return {"kind": "cloak_big", "sev": STOP, "tag": "TOO BIG TO CLOAK",
 			"text": "A cloak hides ships up to a Frigate. This one is a %s: take the cloak off." % cls}
+	if e[0] == Warhead.LAUNCHER and WarheadDock.on():
+		var over := Warhead.roof_cover(covered(e), func(q): return at.has(q))
+		if not over.is_empty():
+			# The room, not the armour the skin put round it.
+			var names := over.map(name_at)
+			var rooms := names.filter(func(n): return n != _plain("armor"))
+			return {"kind": "roof_covered", "sev": ADVICE, "tag": "ROOF COVERED",
+				"text": "%s stands over this launcher: it can't fire an antimatter warhead. Its normal rocket still works." % (names if rooms.is_empty() else rooms)[0]}
 	if def.get("spiked", false) and DroneGate.of(covered(e), func(q): return at.has(q)).is_empty():
 		return {"kind": "plate_inside", "sev": ADVICE, "tag": "PLATE INSIDE",
 			"text": "Nothing can touch this spike plate here. Put it on the outside."}
 	return {}
+
+
+## The ship has more parts than its jump drive moves: (moves, has), else zero.
+## Counts like ShipSystems.can_jump_size.
+static func weak_drive(cells: Array) -> Vector2i:
+	var reach := 0
+	for c in cells:
+		reach = maxi(reach, int(Defs.MODULES[c[0]].get("jump", 0)))
+	return Vector2i(reach, cells.size()) if reach > 0 and reach < cells.size() else Vector2i.ZERO
+
+
+static func weak_say(weak: Vector2i) -> String:
+	var over := weak.y - weak.x
+	return "The ship is too big for this drive: fit a Jump drive L or remove %d part%s." % [over, "" if over == 1 else "s"]
 
 
 static func covered(e: Array) -> Array:
@@ -1338,6 +1360,13 @@ static func check(d: Dictionary) -> Dictionary:
 		var bad := useless(c, at, "Base" if d.get("base", false) else cls, func(q): return _plain(cells[at[q]][0]))
 		if not bad.is_empty():
 			add.call(bad.kind, bad.sev, bad.tag, bad.text, covered(c))
+	var weak := weak_drive(cells)
+	if weak != Vector2i.ZERO:
+		var own := []
+		for c in cells:
+			if int(Defs.MODULES[c[0]].get("jump", 0)) > 0:
+				own.append_array(covered(c))
+		add.call("jump_weak", STOP, "JUMP DRIVE TOO SMALL", weak_say(weak), own)
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	# G 17 Dec: leaving out the medbay is a builder warning, except on shuttles
 	# (their stats line says it instead, respawn_line).
@@ -1827,6 +1856,13 @@ static func storage_spot(d: Dictionary, part: Array, soft: Dictionary) -> Dictio
 	if not edge.is_empty() and tries.is_empty():
 		why["no room for 2 x 2 cells"] = true
 	tries.sort_custom(func(a, b): return a[3] < b[3])
+	# A new room brings grey skin with it: room for that under the jump
+	# drive's limit too, else the Fix would leave a ship that can't jump.
+	var reach := 0
+	for c in d.cells:
+		reach = maxi(reach, int(Defs.MODULES[c[0]].get("jump", 0)))
+	if reach >= d.cells.size() and not tries.is_empty() and reach < d.cells.size() + STORAGE_ROOM:
+		return {"why": "Jump drive S, it moves %d parts" % reach}
 	var was := {}
 	for it in check({"cells": d.cells}).issues:
 		was[it.kind] = was.get(it.kind, 0) + 1
@@ -1848,6 +1884,7 @@ static func storage_spot(d: Dictionary, part: Array, soft: Dictionary) -> Dictio
 
 
 const STORAGE_TRIES := 6   # each is a whole check of the ship
+const STORAGE_ROOM := 8     # parts a new storage room can add, its grey skin with it
 
 
 ## A good free cell for the first outer hatch: outside the hull, beside a

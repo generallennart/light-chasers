@@ -1282,6 +1282,9 @@ def p_cloak(b):
             box(bm, (wide * 0.35, tall, 0.045), foot + lean @ mid, BLACK, rot=lean @ turn)
             top = Vector((s * wide * 0.32, tall + 0.03, -abs(s) * wide * 0.055))
             box(g, (wide * 0.35, 0.085 - i * 0.008, 0.09), foot + lean @ top, 1.0 - 0.1 * i, rot=lean @ turn)   # the shade is the lamp's number (cloak_lamps.gdshader)
+            if i == 0:                # a broad band on the back, for whoever hunts it from astern:
+                back = Vector((mid.x, tall * 0.58, mid.z + 0.035))   # the last lamp's number, so lit = ready
+                box(g, (wide * 0.34, 0.62, 0.03), foot + lean @ back, 0.6, rot=lean @ turn)
     for s in (-1, 1):                 # the rails that carry them
         box(bm, (0.1, 0.16, 1.8), (s * 0.88, -0.12, 0), METAL)
 

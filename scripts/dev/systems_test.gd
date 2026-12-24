@@ -764,6 +764,19 @@ func _reel_rules() -> void:
 	a.velocity = Vector3.ZERO
 	b.velocity = Vector3.ZERO
 	_check(Saws.words(a, arena)[0] == false, "no key cap before a hook holds")
+	var hk: int = _find(a, "hook")
+	var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hk)).normalized()
+	arena._projectiles.clear()
+	for k in 40:
+		a._queued.append([0.0, hk, line, Defs.HELM_SPREAD_MAX, false])
+	await _frames(1)
+	var off := 0.0
+	for p in arena._projectiles.values():
+		if p.weapon == "hook":
+			off = maxf(off, (p.vel - a.velocity).normalized().angle_to(line))
+	_check(arena._projectiles.size() >= 40 and off < 0.002, "a harpoon flies where it is aimed, from the pilot's seat too (%d shots, %.2f degrees off)" % [arena._projectiles.size(), rad_to_deg(off)])
+	arena._projectiles.clear()
+	a.hook_on = ""
 	ShipSystems.hook_latch(a, "helm", b, _find(b, "armor"), arena)
 	_check(Saws.reels(a) and Saws.words(a, arena) == [true, "reel in"], "hooked and apart the key says reel in (%s)" % [Saws.words(a, arena)])
 	var tick := func(n: int, held: bool) -> void:
