@@ -94,6 +94,12 @@ func run(gun: bool) -> void:
 			secs = float(a.trim_prefix("--whole-secs="))
 	if "--alone" in OS.get_cmdline_user_args():
 		pt.ship().set_meta("bots_gone", true)   # nobody else aboard; the enemy keeps its crew
+	if "--lose-bridge" in OS.get_cmdline_user_args():   # as when a hit takes it; needs a second cockpit aboard
+		var me = pt.ship()
+		var best: int = me.types.find("command") if "command" in me.types else me.types.find("bridge")
+		me.damage_module(best, me.hp[best] + 1.0, 0.0, pt.arena)
+		await pt.wait(2.0)
+		await still("bridge")
 	RenderingServer.render_loop_enabled = _drawn()
 	if gun:
 		if not "--warhead-gunner" in OS.get_cmdline_user_args():   # that one seats you at the launcher

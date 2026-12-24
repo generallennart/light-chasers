@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -506,6 +506,96 @@ func _nobody_flies() -> String:
 	return "" if manned.is_empty() else "a friend flies and the plate says %s" % [manned]
 
 
+## A gun runs dry. Nobody sits at it: the arrow leaves it alone. Somebody does:
+## to the hold, then to that gun.
+func _fetch_rounds() -> String:
+	var st := Supply.storage()
+	var gun := range(_foe.types.size()).find_custom(func(i): return Supply.kind(_foe.types[i]) == "ammo" and str(_foe.seat_of[i]).begins_with("gun"))
+	var seat: String = _foe.seat_of[gun]
+	var team: int = _foe.team
+	var mine: Dictionary = arena.crew[1].duplicate(true)
+	_foe.team = _me.team
+	_foe.set_meta("crew_rule", true)
+	arena.crew[1].item = {}
+	arena.crew[1].carry = 0
+	arena._put_on_foot(1, _foe.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm")))
+	st.put(_foe, Supply.ammo_kind(_foe.types[gun]), 10.0)
+	_foe.store[gun] = 0.0
+	var said := []
+	for who in ["", seat]:
+		if who != "":
+			arena.crew[89] = {"team": _foe.team, "ship": _foe.ship_id, "seat": who, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		else:
+			arena.crew[89] = {"team": _foe.team, "ship": _foe.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.8)
+		said.append(over.job_said)
+	await _snap("fetch_rounds")
+	arena.crew[1].item = {"kind": Supply.ammo_kind(_foe.types[gun]), "n": 1.0}
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.3)
+	arena.crew.erase(89)
+	arena.crew[1] = mine
+	_foe.team = team
+	_foe.remove_meta("crew_rule")
+	_foe.store[gun] = _foe.store_max[gun]
+	arena._sync_crew.rpc(arena.crew)
+	if said[0].contains("STORAGE") or not said[1].begins_with("TO THE STORAGE: take "):
+		return "a dry gun with nobody / somebody at it: the arrow says %s" % [said]
+	return ""
+
+
+## The pilot gets up and sits down again: lock, distance and the side shown are
+## as they were, with no key pressed; in free flight the nose stays where it is.
+func _sits_again() -> String:
+	var bare: bool = ctl._lock_on
+	var was := [_me.target_id, _foe.global_position, _me.velocity]
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_foe.global_position = _me.global_position + Vector3(0, 0, -260)
+	_me.target_id = _foe.ship_id
+	await _wait(0.3)
+	ctl._lock_on = true
+	ctl.stance_face = 2   # its left side
+	await _wait(6.0)
+	var left := [ctl.pilot_locked(), _me.target_id, _me.helm_face, roundf(_me.hold_range / 5.0)]
+	var spot := ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))
+	arena._put_on_foot(1, _me.ship_id, spot)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(3.0)
+	var flown := Autopilot.state(_me)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	var back := [ctl.pilot_locked(), _me.target_id, _me.helm_face, roundf(_me.hold_range / 5.0)]
+	# Somebody else flew meanwhile: the lock is taken over from the autopilot.
+	ctl._pilot_ship = 0
+	ctl._lock_on = false
+	await _wait(0.5)
+	var taken := [ctl.pilot_locked(), _me.target_id, _me.helm_face]
+	# Free flight, turned while nobody sat there.
+	ctl._lock_on = false
+	_me.target_id = 0
+	arena._put_on_foot(1, _me.ship_id, spot)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.3)
+	_me.global_basis = _me.global_basis.rotated(Vector3.UP, 1.2)
+	_me.net_quat = _me.quaternion
+	var nose: Vector3 = -_me.global_basis.z
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	var turned: float = rad_to_deg(nose.angle_to(-_me.global_basis.z))
+	ctl.stance_face = 1
+	ctl._lock_on = bare
+	_me.target_id = was[0]
+	_foe.global_position = was[1]
+	_me.velocity = was[2]
+	if not left[0] or flown != "distance" or back != left or taken != left.slice(0, 3):
+		return "up and back at the helm: [lock, target, side, distance] %s, flown by %s, then %s, taken over %s" % [left, flown, back, taken]
+	return "" if turned < 5.0 else "back at the helm in free flight the nose swings %.0f degrees" % turned
+
+
 ## A boarder falls: two seconds of small words, on no plate and no key row.
 func _boarder_down() -> String:
 	var hud: Control = ctl.walk_hud
@@ -574,7 +664,7 @@ func _boarder_breaks() -> String:
 
 
 ## In a fight no row offers to mend a scratch; where batteries are handed out
-## the same key does not bolt the door; a bot's seat is no free station.
+## the same key does not bolt the door; a crewmate's seat is no free station.
 func _rows() -> String:
 	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
 	var src: int = range(_me.types.size()).filter(func(i): return Defs.MODULES.get(_me.types[i], {}).has("power_out"))[0]
@@ -597,14 +687,20 @@ func _rows() -> String:
 		if ctl.trifle(_me, src) == c[1]:
 			return "a part at %d %% in a fight: offered %s" % [roundi(c[0] * 100), not c[1]]
 	_me.hp[src] = _me.max_hp[src]
-	Net.settings["bots"] = 1
+	# Nobody at any station: the arrow names an empty one. A crewmate at each: it
+	# says whose place it is.
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_far_spot()))
+	await _wait(0.5)
+	var bare: String = over.job_said
+	_me.set_meta("dev_people", Array(_me.seats()))
 	await _wait(0.5)
 	var word: String = over.job_said
 	await _snap("bot_seats")
-	Net.settings["bots"] = 0
+	_me.remove_meta("dev_people")
 	await _wait(0.1)
-	return "bots at every station, and the arrow says '%s'" % word if word.contains("free station") or word.contains("fly the ship") else ""
+	if not (bare.contains("free station") or bare.contains("fly the ship")):
+		return "nobody at any station, and the arrow says '%s'" % bare
+	return "a crewmate at every station, and the arrow says '%s'" % word if word.contains("free station") or word.contains("fly the ship") else ""
 
 
 ## A hole a few steps ahead lies behind your own figure on the screen: its

@@ -757,6 +757,12 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# Taking a battery or goods stows the extinguisher back in its
 			# cabinet (playtest: holding it used to block every other job).
 		elif holding != "":
+			# Fresh out of this hold: more of it until the arms are full, and it
+			# goes back only after a step away (a held key put it back at once).
+			if econ and item.has("at") and t == "cargo":
+				if ok and econ.can_pick_up(s, i) == holding and econ.can_take_more(peer, holding):
+					return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
+				continue
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
 				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
 					return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
