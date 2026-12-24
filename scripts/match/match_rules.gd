@@ -5559,6 +5559,9 @@ func run_sweep_guard() -> void:
 				SweepWarn.update(galaxy, s)
 				if SweepWarn.active and warned < 0.0:
 					warned = arrive - clock
+				if warned < 0.0:   # it keeps its place until then: near the hole the pull carried it out of the path, and rightly nobody warned it
+					s.global_position = sy.offset + at
+					s.velocity = Vector3.ZERO
 				var go: bool = c[2] and warned > 0.0 and arrive - clock < warned - 3.0
 				if go and SweepWarn.active:
 					aim = (SweepWarn.point - s.global_position).normalized()
