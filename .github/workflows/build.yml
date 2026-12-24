@@ -112,6 +112,12 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 120 godot --headless --path . -s tools/arm_check.gd
 
+      - name: Cool things guard (string, hole, rogue planet, plate, comet and trap do what their labels say; the trap is the same for a late friend)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          timeout 1500 tools/cool_guard.sh godot
+          timeout 200 tools/trap_lan.sh godot
+
       - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death, in the replay, watching an ally) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |

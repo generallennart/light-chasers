@@ -1729,7 +1729,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_line(to_map.call(f.a), to_map.call(f.b), Color(1.0, 0.95, 0.85, 0.9), 1.5)
 			"dyson_plates":
 				for pl in f.plates:
-					draw_rect(Rect2(to_map.call(pl.pos) - Vector2(2, 2), Vector2(4, 4)), Color(0.7, 0.68, 0.62))
+					var pw := 5.0 if pl.get("live", false) else 2.0
+					draw_rect(Rect2(to_map.call(pl.pos) - Vector2(pw, pw), Vector2(pw, pw) * 2.0), Color(1.0, 0.75, 0.35) if pw > 2.0 else Color(0.7, 0.68, 0.62))
 				continue
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))
