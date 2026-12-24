@@ -1009,6 +1009,9 @@ func _tile_px(i: int, ship: Node) -> float:
 const NEAR_BREAK := 0.3
 
 
+var rings_drawn := []   # guard: [view, ship id, part] of this frame
+
+
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	if Clarity.sheet_no_marks:
 		return   # a sheet still of the ship itself
@@ -1018,7 +1021,12 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	var small := px < 14.0
 	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
+	var ending := NearEnd.of(ship)   # the part that ends this ship next, when that is near
+	var end_part: int = ending.get("part", -1)
+	var ring_at := Vector2.INF
+	var ring_r := 0.0
 	if i == 0:
+		rings_drawn.clear()
 		own_labels.clear()
 		corners_drawn.clear()
 	for m in ship.cells.size():
@@ -1038,7 +1046,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 						draw_line(c1, c1.lerp(c0, 0.35), Color("ffb070"), 2.0)
 			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
-		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] == "helm"
+		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] in Defs.BRAINS   # a frigate's bridge had no mark
 		# Only parts about to break (G: "red or smoking or cracked tiles"):
 		# lighter damage shows on the model itself (art's charring).
 		if frac >= NEAR_BREAK and not critical:
@@ -1054,6 +1062,10 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			# panels, which turn olive for deutan/protan eyes.
 			draw_polyline(dia, Color.BLACK, 5.0)
 			draw_polyline(dia, cc, 2.0)
+			if m == end_part:
+				ring_at = p
+				ring_r = d + 7.0
+				rings_drawn.append([i, ship.ship_id, m])
 			if not small and frac < 0.999:
 				# Only once it is hurt: a healthy helm/core needs no words.
 				# Percent only on Tab (G: no numbers in the default view).
@@ -1075,6 +1087,10 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
 			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
+	if ring_at != Vector2.INF:   # over every other mark; its sign on the side away from the ship's middle
+		var mid = _project(i, ship.global_position)
+		var out: Vector2 = ring_at - mid if mid != null and ring_at.distance_to(mid) > 2.0 else Vector2(-1, -1)
+		NearEnd.ring(self, ring_at, ring_r, ending, Vector2(signf(out.x) if out.x != 0.0 else -1.0, -0.8))
 
 
 var _you_at := []      # the YOU label and arrow of the target window

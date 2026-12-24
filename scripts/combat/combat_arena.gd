@@ -244,7 +244,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -1522,6 +1522,9 @@ func _on_ship_destroyed(ship: Node) -> void:
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
 				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
+			var why := NearEnd.why(ship)   # which part ended it, for the line after death
+			crew[peer]["ended"] = why if crew[peer].team == ship.team and not ship.has_meta("erased") else ""
+			crew[peer]["ended_part"] = NearEnd.word(ship, why)
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -2328,6 +2331,7 @@ func _kill(peer: int, cause := "") -> void:
 		_floor_heard.rpc("crew_fall", fell.ship_id, avatar_pos[peer][1])
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
+	crew[peer].erase("ended")
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
 	if cause != "":
 		crew[peer]["cause"] = cause
