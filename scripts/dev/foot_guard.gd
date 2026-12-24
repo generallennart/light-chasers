@@ -319,6 +319,20 @@ func _never_deadly() -> String:
 		return "a fire and a healthy crew, and the arrow says %s" % [got[0]]
 	if got[1].any(func(w): return "FIRE" in w or "EXTINGUISHER" in w) or got[2].any(func(w): return "BREACH" in w or "fly the ship" in w) or got[3].any(func(w): return "fly the ship" in w):
 		return "an arrow leads into a room that kills: %s" % [got]
+	# Dying where it burns: an arrow out of that room, or no word of one.
+	_me.fires = {burn: 1.0}
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(burn))
+	arena._sync_crew.rpc(arena.crew)
+	for i in 12:
+		_me.fires = {burn: 1.0}
+		arena.crew[1].hp = Defs.CREW_HP * 0.14
+		await _wait(0.05)
+	await _snap("dying_in_a_fire")
+	var way: Array = [ctl.walk_hud.air_drawn, over.job_said, over._out_to]
+	arena.crew[1].hp = Defs.CREW_HP
+	_me.fires = {}
+	if way[0].size() != 4 or way[0][1] != ["", ctl.walk_hud.DYING_OUT] or not str(way[1]).begins_with("AIR · ") or Hazards.same_room(_me, burn, way[2][0]):
+		return "dying in a burning room: %s" % [way]
 	var o2: int = _me.types.find("o2")
 	var hatch: int = _me.types.find("hatch")
 	if o2 >= 0 and hatch >= 0:
