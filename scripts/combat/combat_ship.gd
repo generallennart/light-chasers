@@ -2348,9 +2348,10 @@ func offline_note(seat: String = "") -> String:
 		if gone >= 0:
 			# A full crew was told to fetch six more people when a hit took the
 			# command deck and the cockpit was left to do its work (24 Dec).
-			cure = "%s the %s: it is %s" % [need, _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN"]
-		else:
-			cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
+			# Counted, not listed: in a list the bridge read as one more system that is off.
+			var n := offline_parts("control").size()
+			return "OFF: %d system%s, the %s is %s%s" % [n, "" if n == 1 else "s", _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN", "   (P: what stays on)" if seat == "helm" else ""]
+		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
 	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
 
 

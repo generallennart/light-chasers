@@ -7,6 +7,7 @@ extends "res://scripts/dev/playtest.gd"
 ##   --bots=1 --my-ship=Vanguard --enemy-ship=Ranger --playtest=brawl
 ##   --brawl-out=/tmp/x [--brawl-n=12] [--brawl-thick=1]
 ## --lab-seat=gun or --lab-seat=foot plays it from a gun or from inside.
+## --brawl-teams: the enemies are of three teams, by turns.
 ## With --brawl-trace it prints every half second how near your ship is to its
 ## end: its best cockpit, its best reactor, and what is left of the whole.
 
@@ -53,6 +54,9 @@ func _run() -> void:
 			to = at + me.global_transform.basis.x * (90.0 if own % 2 else -90.0) - nose * 30.0
 		else:
 			var f: Array = FOES[foe % FOES.size()]
+			if "--brawl-teams" in OS.get_cmdline_user_args():
+				s.set_team(1 + foe % 3)
+				s.name_no = 1 + foe / 3   # each side counts its own
 			foe += 1
 			to = at + nose.rotated(Vector3.UP, deg_to_rad(-f[0])) * float(f[1]) + Vector3.UP * (18.0 * foe - 45.0)
 		s.global_position = to
