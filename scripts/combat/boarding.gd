@@ -238,7 +238,7 @@ static func _step_seeders(arena: Node, delta: float) -> void:
 			continue
 		_seed_off(s)
 		var g = arena.galaxy
-		var sys: int = g.ship_system(s)
+		var sys: int = g.ship_system(s) if g else -1
 		if sys < 0:
 			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
 			continue

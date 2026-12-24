@@ -10,6 +10,7 @@ extends Node3D
 const HIGH := 1.18        # m from the floor to its middle
 const BALL := 0.46
 const CAGE := 0.60
+const DIES := 0.7         # s
 const PLATE := 1.62       # radius of the cracked plate on the floor
 
 var _ball: MeshInstance3D
@@ -17,7 +18,9 @@ var _plate: ShaderMaterial
 var _stone: ShaderMaterial
 var _clock: MeshInstance3D
 var _face: ShaderMaterial
-var _shown := -1
+var _has := -1.0     # how much of the seed is there, 0 to 1; -1 = not looked yet
+var _awake := 0.0    # how far it is armed, 0 to 1
+var _gone := 0.0
 
 
 static func make() -> SeedStand:
@@ -84,16 +87,24 @@ static func stone(grain: float, across := 0.0) -> ShaderMaterial:
 
 
 ## seed = it still has one (FabGear.seedless) and the part stands. gone = how much
-## of the time to its going off is over, 0 to 1; below 0 = not armed.
+## of the time to its going off is over, 0 to 1; below 0 = not armed. All of its
+## light comes and goes over DIES seconds, never in one frame.
 func follow(seed: bool, gone := -1.0) -> void:
-	if int(seed) != _shown:
-		_shown = int(seed)
-		_ball.visible = seed
-		_plate.set_shader_parameter("lit", 1.0 if seed else 0.0)
 	var on := seed and gone >= 0.0
-	if not on and not _clock.visible:
+	var has := 1.0 if seed else 0.0
+	var up := 1.0 if on else 0.0
+	if not on and _has == has and _awake == up:
 		return
-	_clock.visible = on
-	_face.set_shader_parameter("charge", clampf(gone, 0.0, 1.0))
+	var by := 9.0 if _has < 0.0 else get_process_delta_time() / DIES   # as it stands when you first see it
+	_has = move_toward(_has, has, by)
+	_awake = move_toward(_awake, up, by)
+	if on:
+		_gone = clampf(gone, 0.0, 1.0)
+	_ball.visible = _has > 0.0
+	_ball.scale = Vector3.ONE * maxf(_has, 0.01)
+	_plate.set_shader_parameter("lit", _has)
+	_clock.visible = _awake > 0.0
+	_face.set_shader_parameter("charge", _gone * _awake)
 	for m: ShaderMaterial in [_stone, _plate]:
-		m.set_shader_parameter("armed", maxf(gone, 0.01) if on else 0.0)
+		m.set_shader_parameter("awake", _awake)
+		m.set_shader_parameter("armed", _gone)
