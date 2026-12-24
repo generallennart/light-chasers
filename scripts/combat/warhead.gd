@@ -323,6 +323,21 @@ static func arrival(arena: Node, from: Vector3, vel: Vector3, age: float, t: Nod
 	return {}
 
 
+## The raised shield that needs the least turning to stand towards `dir` (world):
+## [arc, degrees the ship must turn, + = to the right], [] = none is up.
+static func shield_near(s: Node, dir: Vector3) -> Array:
+	var on: Vector3 = s.global_basis.inverse() * dir
+	var best := []
+	for a in s.shield_mods.size():
+		if s.shield_arc_hp[a] <= 1.0 or s.hp[s.shield_mods[a]] <= 0.0:
+			continue
+		var faces: Vector3 = s.arc_dir(a)
+		var by := rad_to_deg(angle_difference(atan2(faces.x, -faces.z), atan2(on.x, -on.z)))
+		if best.is_empty() or absf(by) < absf(best[1]):
+			best = [a, by]
+	return best
+
+
 ## What it must not touch on the way to t: [place, radius, velocity].
 static func in_the_way(arena: Node, from: Vector3, t: Node, by: Node) -> Array:
 	var out := []
