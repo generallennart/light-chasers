@@ -90,8 +90,14 @@ jobs:
           bad=0   # all of them run, the ones that fail are named at the end
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
           grep -q "ROOM GUARD PASS" /tmp/room.log || { echo "MISSING: ROOM GUARD PASS (/tmp/room.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --foot-guard | tee /tmp/foot.log
-          grep -q "FOOT GUARD PASS" /tmp/foot.log || { echo "MISSING: FOOT GUARD PASS (/tmp/foot.log)"; bad=1; }
+          for z in 1280 1920; do   # side by side: one took nearly four minutes
+            (timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --foot-guard --foot-size=$z > /tmp/foot$z.log 2>&1) &
+          done
+          wait
+          cat /tmp/foot1280.log /tmp/foot1920.log
+          for z in 1280 1920; do
+            grep -q "FOOT GUARD PASS" /tmp/foot$z.log || { echo "MISSING: FOOT GUARD PASS (/tmp/foot$z.log)"; bad=1; }
+          done
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log

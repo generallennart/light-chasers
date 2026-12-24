@@ -353,6 +353,37 @@ static func footprint(type: String, rot := 0) -> Vector3i:
 
 
 ## Every cell a design entry covers.
+const SIDES := {"the front": Vector3i(0, 0, -1), "the stern": Vector3i(0, 0, 1), "the left": Vector3i(-1, 0, 0), "the right": Vector3i(1, 0, 0)}
+
+
+## The straight ways from outside to a part with no armour and no shield
+## generator on them, on the level ships fight on:
+## {"the front": [the cells of the barest line], ...}.
+static func open_lines(cells: Array, occ: Dictionary, e: Array) -> Dictionary:
+	var lo := Vector3i.ZERO
+	var hi := Vector3i.ZERO
+	for q: Vector3i in occ:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var out := {}
+	for side in SIDES:
+		var own := covered(e)
+		for c: Vector3i in own:
+			var q: Vector3i = c + SIDES[side]
+			if q in own:
+				continue
+			var line := [c]
+			var bare := true
+			while bare and q == q.clamp(lo, hi):
+				if occ.has(q):
+					line.append(q)
+					bare = not Defs.family(cells[occ[q]][0]) in ["armor", "shield"]
+				q += SIDES[side]
+			if bare and (not out.has(side) or line.size() < out[side].size()):
+				out[side] = line
+	return out
+
+
 ## Can a ram or a charge be built at all?
 static func bow_breakers() -> bool:
 	return all_parts() or not (is_later("ram") and is_later("charge"))
@@ -1183,6 +1214,15 @@ static func check(d: Dictionary) -> Dictionary:
 		for c in rammed:
 			at_risk.append_array(covered(c))
 		add.call("ram_reach", ADVICE, "A RAM OR CHARGE REACHES THIS", "%s: in the first %d rooms from the front, as deep as either breaks. Put one more room or armour in front." % [" and ".join(rammed.map(func(c): return _plain(c[0]))), Defs.RAM_ROOMS], at_risk)
+	# A straight line of bare rooms is a tunnel for every piercing shot: the
+	# ship dies while it still looks whole (Redoubt, Citadel). The front counts
+	# for everyone, most shots come from there; ours under Defensive owe it on
+	# all four sides (PresetAudit).
+	for c in cells:
+		if c[0] in Defs.BRAINS and not c[7]:
+			var bare: Dictionary = open_lines(cells, occ, c)
+			if bare.has("the front"):
+				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s. Put one block of armour in between." % _plain(c[0]).to_lower(), bare["the front"])
 	# Bricks (vision + weapons sims): one shield arc that guards every gun,
 	# the brain and the reactor leaves no weak side to flank, so fights
 	# stall. A hint, not a block: presets should teach better.

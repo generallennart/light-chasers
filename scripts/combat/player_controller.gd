@@ -740,6 +740,8 @@ func _show_notice(text: String) -> void:
 		return
 	_notice.text = whole_brackets(cap_text(Keybinds.fmt(text)))
 	_notice.modulate.a = 1.0
+	if _notice.is_inside_tree():
+		_lay_notice()
 	# A new notice restarts the fade: the last one's tween would otherwise
 	# fade this one out early (a Core notice 4 s after a devourer's vanished).
 	if _notice_tw and _notice_tw.is_valid():
@@ -747,6 +749,126 @@ func _show_notice(text: String) -> void:
 	_notice_tw = create_tween()
 	_notice_tw.tween_interval(4.0)
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
+
+
+## Where the big notice stands, and its dark plate: every frame, and as soon as
+## one is said (its first frame had no plate, vision 24 Dec).
+func _lay_notice() -> void:
+	# Clear of the store bar, and of a card in the top band. A card that was
+	# dropped lower (tutorial) does not pull notices down onto the
+	# crosshair (QA r6).
+	var nc := Clarity.card_rect()
+	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
+	if nc.size.x > 0.0 and nc.position.y < 150.0:
+		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
+	var nvs := get_viewport().get_visible_rect().size
+	var nfs := 26 if nvs.y >= 800.0 else 20
+	# Kept in the free span between the panels in its band (supply strip,
+	# globe, target cards); long notices wrap there. A span too narrow to read
+	# (960 px wide, split view: it was one word wide, art r10) gets a
+	# readable width and a dark plate, smaller type, over the panels' edges.
+	# add_block marks count too (walk HUD header top left: the notice printed
+	# over "BOARDING ..." there, vision r4). A band too narrow between them
+	# drops below the blocks in it once before it squeezes.
+	var nblocks: Array[Rect2] = []
+	nblocks.append_array(Clarity.hud_blocks)
+	nblocks.append_array(Clarity.card_windows)
+	nblocks.append_array(Clarity.extra_blocks())
+	var lo := 16.0
+	var hi := nvs.x - 16.0
+	# The gun seat's target window too (QA r11: a long notice ran out over
+	# it and covered "YOU 141 m").
+	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
+		nblocks.append(_target_view.get_global_rect())
+	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
+	# INSIDE title and the AIR bar).
+	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
+		nblocks.append(Clarity.top_plate)
+	# As high as its words need in the width that is free, not three lines
+	# always: the gun's T row right below one line pushed the notice down onto
+	# the crosshair (guard, 24 Dec).
+	var nfont := _notice.get_theme_font("font")
+	var line_h := nfont.get_height(nfs)
+	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
+	# Never wider than its words: a short one lay on the target window.
+	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
+	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
+	# First where it always is, then right under what stands there, never as low
+	# as the middle of the view.
+	var tops: Array[float] = [_notice.offset_top]
+	for b: Rect2 in nblocks:
+		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
+			tops.append(b.end.y + 10.0)
+	tops.sort()
+	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
+	var best := -1
+	for k in tops.size():
+		if best < 0 and spans[k].y - spans[k].x >= need:
+			best = k
+	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
+		for k in tops.size():
+			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
+				best = k
+	var plate := false
+	if best >= 0:
+		_notice.offset_top = tops[best]
+		lo = spans[best].x
+		hi = spans[best].y
+	else:
+		var mid := clampf((spans[0].x + spans[0].y) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
+		lo = mid - need * 0.5
+		hi = mid + need * 0.5
+		nfs = 17
+		plate = true
+	# Every notice sits on a dark plate cut to its text (a white line over a
+	# white-hot star or a lit hull could not be read; first-timer audit).
+	if _notice.text != "":
+		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
+		if tw < hi - lo:
+			var c := (lo + hi) * 0.5
+			lo = c - tw * 0.5
+			hi = c + tw * 0.5
+		plate = true
+	# The top-left status lines (death banner, seat line) on a light plate:
+	# over a star the outline alone was thin (first-timer audit 2).
+	if _hud:
+		_hud.add_theme_stylebox_override("normal", _hud_plate if _hud.text.strip_edges() != "" else _notice_none)
+	# Never across the top-left status lines (seat line, death banner): the
+	# notice steps below them instead (QA r10: "...bac GUN 1 BROKEN").
+	if _hud and _hud.visible and _hud.modulate.a > 0.05 and _hud.text.strip_edges() != "" and _notice.text != "":
+		var hr := _hud.get_global_rect().grow(6.0)
+		var nr := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
+		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
+			_notice.offset_top = hr.end.y + 4.0
+	# Nor across the Tab info lines (clock and system, heading, Core): the
+	# notice steps below them, as world labels do (QA r14: TARGET DESTROYED
+	# and THRUSTERS EMPTY were printed over them).
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.tab_info_frame <= 2 and Clarity.tab_info_rect.size.x > 0.0:
+		var ti: Rect2 = Clarity.tab_info_rect.grow(4.0)
+		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
+		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
+			_notice.offset_top = ti.end.y + 6.0
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.core_line_frame <= 2:
+		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
+		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
+			_notice.offset_top = cl.end.y + 6.0
+	# Under an open map a notice shows through as ghost words: it waits.
+	_notice.visible = not Clarity.map_open
+	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
+	if _notice.text != "":
+		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
+	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
+		# As tall as its lines really are: the YOU plate stood on the second
+		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
+		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
+		Clarity.notice_frame = Engine.get_process_frames()
+	_notice.add_theme_font_size_override("font_size", nfs)
+	# No words, no plate (a squeezed span on Tab left an empty dark band).
+	_notice.add_theme_stylebox_override("normal", _notice_plate if plate and _notice.text != "" else _notice_none)
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.offset_left = lo
+	_notice.offset_right = hi - nvs.x
 
 
 ## The big notice as the player reads it now ("" = none, or fading out).
@@ -1270,121 +1392,7 @@ func _process(delta: float) -> void:
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
 		_seat_sound = seat_snd
-	# Clear of the store bar, and of a card in the top band. A card that was
-	# dropped lower (tutorial) does not pull notices down onto the
-	# crosshair (QA r6).
-	var nc := Clarity.card_rect()
-	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
-	if nc.size.x > 0.0 and nc.position.y < 150.0:
-		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
-	var nvs := get_viewport().get_visible_rect().size
-	var nfs := 26 if nvs.y >= 800.0 else 20
-	# Kept in the free span between the panels in its band (supply strip,
-	# globe, target cards); long notices wrap there. A span too narrow to read
-	# (960 px wide, split view: it was one word wide, art r10) gets a
-	# readable width and a dark plate, smaller type, over the panels' edges.
-	# add_block marks count too (walk HUD header top left: the notice printed
-	# over "BOARDING ..." there, vision r4). A band too narrow between them
-	# drops below the blocks in it once before it squeezes.
-	var nblocks: Array[Rect2] = []
-	nblocks.append_array(Clarity.hud_blocks)
-	nblocks.append_array(Clarity.card_windows)
-	nblocks.append_array(Clarity.extra_blocks())
-	var lo := 16.0
-	var hi := nvs.x - 16.0
-	# The gun seat's target window too (QA r11: a long notice ran out over
-	# it and covered "YOU 141 m").
-	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
-		nblocks.append(_target_view.get_global_rect())
-	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
-	# INSIDE title and the AIR bar).
-	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
-		nblocks.append(Clarity.top_plate)
-	# As high as its words need in the width that is free, not three lines
-	# always: the gun's T row right below one line pushed the notice down onto
-	# the crosshair (guard, 24 Dec).
-	var nfont := _notice.get_theme_font("font")
-	var line_h := nfont.get_height(nfs)
-	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
-	# Never wider than its words: a short one lay on the target window.
-	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
-	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
-	# First where it always is, then right under what stands there, never as low
-	# as the middle of the view.
-	var tops: Array[float] = [_notice.offset_top]
-	for b: Rect2 in nblocks:
-		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
-			tops.append(b.end.y + 10.0)
-	tops.sort()
-	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
-	var best := -1
-	for k in tops.size():
-		if best < 0 and spans[k].y - spans[k].x >= need:
-			best = k
-	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
-		for k in tops.size():
-			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
-				best = k
-	var plate := false
-	if best >= 0:
-		_notice.offset_top = tops[best]
-		lo = spans[best].x
-		hi = spans[best].y
-	else:
-		var mid := clampf((spans[0].x + spans[0].y) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
-		lo = mid - need * 0.5
-		hi = mid + need * 0.5
-		nfs = 17
-		plate = true
-	# Every notice sits on a dark plate cut to its text (a white line over a
-	# white-hot star or a lit hull could not be read; first-timer audit).
-	if _notice.text != "":
-		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
-		if tw < hi - lo:
-			var c := (lo + hi) * 0.5
-			lo = c - tw * 0.5
-			hi = c + tw * 0.5
-		plate = true
-	# The top-left status lines (death banner, seat line) on a light plate:
-	# over a star the outline alone was thin (first-timer audit 2).
-	if _hud:
-		_hud.add_theme_stylebox_override("normal", _hud_plate if _hud.text.strip_edges() != "" else _notice_none)
-	# Never across the top-left status lines (seat line, death banner): the
-	# notice steps below them instead (QA r10: "...bac GUN 1 BROKEN").
-	if _hud and _hud.visible and _hud.modulate.a > 0.05 and _hud.text.strip_edges() != "" and _notice.text != "":
-		var hr := _hud.get_global_rect().grow(6.0)
-		var nr := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
-		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
-			_notice.offset_top = hr.end.y + 4.0
-	# Nor across the Tab info lines (clock and system, heading, Core): the
-	# notice steps below them, as world labels do (QA r14: TARGET DESTROYED
-	# and THRUSTERS EMPTY were printed over them).
-	if _notice.text != "" and Engine.get_process_frames() - Clarity.tab_info_frame <= 2 and Clarity.tab_info_rect.size.x > 0.0:
-		var ti: Rect2 = Clarity.tab_info_rect.grow(4.0)
-		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
-		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
-			_notice.offset_top = ti.end.y + 6.0
-	if _notice.text != "" and Engine.get_process_frames() - Clarity.core_line_frame <= 2:
-		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
-		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
-			_notice.offset_top = cl.end.y + 6.0
-	# Under an open map a notice shows through as ghost words: it waits.
-	_notice.visible = not Clarity.map_open
-	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
-	if _notice.text != "":
-		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
-	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
-		# As tall as its lines really are: the YOU plate stood on the second
-		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
-		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
-		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
-		Clarity.notice_frame = Engine.get_process_frames()
-	_notice.add_theme_font_size_override("font_size", nfs)
-	# No words, no plate (a squeezed span on Tab left an empty dark band).
-	_notice.add_theme_stylebox_override("normal", _notice_plate if plate and _notice.text != "" else _notice_none)
-	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_notice.offset_left = lo
-	_notice.offset_right = hi - nvs.x
+	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var me_id: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
 	Clarity.me_ship = arena.ships.get(me_id) if me_id != 0 and float(_my().get("dead", 0.0)) <= 0.0 else null
