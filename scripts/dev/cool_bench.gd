@@ -109,7 +109,7 @@ func _ready() -> void:
 				p.global_basis = PostGround.stand(Vector3.ZERO, up).basis
 				rules.arena.economy.posts.finish(p)
 			var t0: float = rules.arena._time
-			await _views(g, s, func(): return [[si.pos + up * 9000.0 + side * 3000.0, si.pos], [si.pos + up * 1500.0 + side * 900.0, si.pos], [si.pos + up * 500.0 + side * 900.0, si.pos + up * 40.0, t0, post],
+			await _views(g, s, func(): return [[si.pos + up * 9000.0 + side * 3000.0, si.pos], [si.pos + up * 1500.0 + side * 900.0, si.pos], [si.pos + up * 500.0 + side * 900.0, si.pos + up * 390.0, t0, post],
 				[(s.jumps.values()[0] as Vector3) * 0.9, si.pos]])   # and the map from far off
 			return
 		if "--cool-kind=strange_wind" in args and Gen.strange_wind(s) > 0.0:
