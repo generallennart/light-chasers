@@ -1371,10 +1371,6 @@ static func check(d: Dictionary) -> Dictionary:
 			var off := DroneGate.armour_in_way(covered(c), at, cells)
 			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its %s needs a clear line out to space.%s" % ["Its mine" if DroneGate.what(c[0]) == "mine" else _plain(c[0]), "rack" if DroneGate.what(c[0]) == "mine" else "bay", " Fix takes away the armour in its way." if not off.is_empty() else ""],
 				covered(c), {"clear": off} if not off.is_empty() else {})
-	# The pod leaves through the roof, the floor or an outer long wall (PodStand).
-	for c in cells:
-		if c[0] == "pod" and pod_way(covered(c), func(q): return at.has(q))[0] == "none":
-			add.call("pod_shut", ADVICE, "POD BOXED IN", "%s has no hatch to space. It still launches: this is advice. Keep the cells above it free, or those below it." % _plain(c[0]), covered(c))
 	# Parts that can never work where they stand (specs/builder-hidden-wave-plan.md).
 	var cls := class_of(cells)
 	for c in cells:

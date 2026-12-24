@@ -7290,15 +7290,20 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	put.call("mines", Vector3i(0, 0, 3))
 	if tags.call("no_way_out").is_empty() or not "mine" in tags.call("no_way_out")[0].text:
 		fails.append("hidden wave: a boxed-in mine rack: %s" % [tags.call("no_way_out").map(func(it): return it.text)])
-	# A pod leaves through the roof, else the floor, else an outer long wall.
+	# A pod leaves through the roof, else the floor, else an outer long wall. With
+	# none of them free only its room looks different: CHECKS says nothing of it
+	# (vision 24 Dec: a yellow line that warns of nothing teaches to skip them).
 	hull.call()
 	put.call("pod", Vector3i(0, 0, 3))
-	for y in [1, -1]:
-		if not tags.call("pod_shut").is_empty():
-			fails.append("pod room: boxed in with %s free" % ("roof and floor" if y == 1 else "the floor"))
-		put.call("hull", Vector3i(0, y, 3))
-	if tags.call("pod_shut").is_empty():
-		fails.append("pod room: hull above, below and all round, and no word of it")
+	var ways := []
+	for y in [1, -1, 0]:
+		ways.append(DesignLib.pod_way(DesignLib.covered(["pod", 0, 0, 3, "", "", 0]), func(q): return _owner.has(q))[0])
+		if y != 0:
+			put.call("hull", Vector3i(0, y, 3))
+	if ways != ["up", "down", "none"]:
+		fails.append("pod room: its ways out are %s, not up, down, none" % [ways])
+	if DesignLib.check(_design()).issues.any(func(it): return "POD" in it.tag):
+		fails.append("pod room: CHECKS warns of a pod that launches all the same")
 	# The two ships that carry them stay without a fault of these.
 	for n in ["Minelayer", "Sawfish"]:
 		_apply_design(DesignLib.get_design(n))

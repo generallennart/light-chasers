@@ -318,7 +318,7 @@ jobs:
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test --seed=1 --system-pick=tangle
 
-      - name: Throat test, offline (tangled space - a lock ends at a throat, and the words for it)
+      - name: Throat test, offline (tangled space - lock, hook, bot's guns, fighting drone and homing missile let go at a throat, and the words for it)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 150 godot --headless --path . -- --offline --spectate --throat-test --pirates=0 --seed=1 --system-pick=tangle
 
@@ -394,6 +394,19 @@ jobs:
           grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
           timeout 900 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
           grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
+
+      - name: Every galaxy has a cool thing nobody can miss, and the giant asteroid shuts no way
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: |
+          timeout 900 godot --headless --path . -s tools/cool_count.gd -- 1 30
+          timeout 900 godot --headless --path . -s tools/giant_count.gd -- 1 30
+
+      - name: The big systems do what they say (thrown rock, halo, torn gas ring, feeding stream) and ships get past the giant asteroid
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          tools/big_names.sh godot
+          timeout 600 godot --headless --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=3 --giant-guard 2>&1 | tee /tmp/giant.log | grep GIANT
+          grep -q 'GIANT GUARD PASS' /tmp/giant.log
 
       - name: Landing sites chosen by hand (every world takes one or says why not; host and friend agree; the designer by mouse)
         if: ${{ !cancelled() && matrix.part == 'core' }}
