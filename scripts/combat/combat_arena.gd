@@ -196,6 +196,14 @@ func _ready() -> void:
 			var bb: Node = load("res://scripts/dev/board_bench.gd").new()
 			bb.arena = self
 			add_child(bb)
+		if a.begins_with("--board-fly"):
+			var bf: Node = load("res://scripts/dev/board_fly.gd").new()
+			bf.arena = self
+			add_child(bf)
+		if a.begins_with("--board-lan="):
+			var bl: Node = load("res://scripts/dev/board_lan_test.gd").new()
+			bl.arena = self
+			add_child(bl)
 		if a.begins_with("--watch-bench"):
 			var wb: Node = load("res://scripts/dev/watch_bench.gd").new()
 			wb.arena = self
@@ -1786,6 +1794,8 @@ func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, wh
 func boarder_shoots(id: int, s: Node, foe: Array) -> void:
 	var on: int = foe[0][1] if foe[0][0] == "person" else 0
 	_hand_shot_fx.rpc(s.ship_id, (avatar_pos[id][1] as Vector3) + Vector3(0, 0.9, 0), foe[1] + Vector3(0, 0.4 if foe[0][0] == "drone" else 1.0, 0), crew[id].team, on)
+	if randf() > BotBoard.HITS:
+		return
 	match foe[0][0]:
 		"person":
 			crew[on].hp = float(crew[on].hp) - BotBoard.DAMAGE
@@ -2136,6 +2146,8 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 	crew[peer].walk = ship_id
 	if ships.has(ship_id) and ships[ship_id].team == crew[peer].team:
 		crew[peer]["last_ship"] = ship_id   # yours, never the ship you board
+	elif ships.has(ship_id):
+		ships[ship_id].set_meta("boarded_at", Interior.tile_of(local))   # the room the ALARM names (BotFix)
 	avatar_pos[peer] = [ship_id, local, 0.0]
 	_place_avatar.rpc(peer, ship_id, local)
 
@@ -4256,6 +4268,7 @@ func _physics_process(delta: float) -> void:
 		if match_rules:
 			match_rules.after_simulate(s, delta)
 		Hazards.step(s, sd, self)
+		BotBoard.plan(self, s, sd)
 		BotFix.step(self, s, sd)
 		ShipSystems.step(s, sd, self)
 		Supply.step(s, sd, self)
@@ -7855,6 +7868,90 @@ func _crew_test_breath(fails: Array) -> void:
 		avatar_pos[1] = at0
 
 
+## Bots that board (BotBoard): the same way wherever people are, a locked door
+## costs it as long as a person, a station empty while it is away, and no bot
+## counts as a person of its team.
+func _crew_test_boarder(fails: Array) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var at0: Dictionary = avatar_pos.duplicate(true)
+	var made := []
+	for d in ["Ranger", "Wasp"]:
+		var nid: int = _next_ship_id
+		_next_ship_id += 1
+		_spawner.spawn({"id": nid, "team": made.size() % 2, "design": d, "design_data": DesignLib.get_design(d), "slot": -1, "pos": Vector3(3000 + 300 * made.size(), 0, 3000), "yaw": 0.0})
+		made.append(ships[nid])
+	var s: Node = made[0]
+	var home: Node = made[1]
+	s.drones_down = PackedStringArray(s.seats())
+	s.set_meta("bots_gone", true)
+	home.set_meta("lab_crew", "hostile")
+	var goal := Interior.seat_tile(s, "helm")
+	var from := goal
+	for t in Interior.tiles(s):
+		if Interior.walkable(s, t) and BayDrones.way(s, Interior.tile_center(t), func(_p, u): return u == goal) != null and (t - goal).length_squared() > (from - goal).length_squared():
+			from = t
+	# Somebody stands where it cannot see them: in another place each time.
+	var ways := []
+	var hidden: Array = []
+	var shut: Dictionary = s.doors.duplicate()
+	for k in 3:
+		crew = {9710: {"team": s.team, "ship": 0, "seat": "", "walk": 0 if k == 0 else s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}}
+		avatar_pos = {} if k == 0 or hidden.is_empty() else {9710: [s.ship_id, Interior.tile_center(hidden[(k - 1) * (hidden.size() - 1)]), 0.0]}
+		var id := BotBoard.make(self, home, "gun1")
+		crew[id].walk = s.ship_id
+		avatar_pos[id] = [s.ship_id, Interior.tile_center(from), 0.0, ""]
+		if bot_at(home, "gun1") or not bot_at(home, "helm"):
+			fails.append("boarder: its station is not the empty one")
+		var trace := []
+		for f in 40:
+			BotBoard.step(self, 0.05)
+			trace.append(avatar_pos[id][1])
+		ways.append(trace)
+		bot_minds.erase(id)
+		s.doors = shut
+		_door_hurt.clear()
+		if k == 0:
+			hidden = Interior.tiles(s).keys().filter(func(t): return Interior.walkable(s, t) and trace.all(func(q): return not Interior.line_of_sight(s, q, Interior.tile_center(t))))
+	if hidden.size() < 2:
+		fails.append("boarder: no place to hide from it, nothing tested")
+	if ways[0] != ways[1] or ways[1] != ways[2]:
+		fails.append("boarder: it walks another way when people stand elsewhere")
+	# A locked door: as long as for a person.
+	var door = null
+	for k in s.doors:
+		if not Interior.is_hatch(k) and k.y == from.y:
+			door = k
+	if door != null:
+		s.locked_doors = {door: true}
+		var here: Vector3i = Interior.door_tiles(door)[0]
+		var past: Vector3i = Interior.door_tiles(door)[1]
+		crew = {}
+		var id := BotBoard.make(self, home, "gun1")
+		crew[id].walk = s.ship_id
+		var d := {"at": Interior.tile_center(here), "yaw": 0.0, "pace": 4.0, "job": ""}
+		var m := BotBoard.mind()
+		m.path = BayDrones.way(s, d.at, func(_p, t): return t == past)
+		var t := 0.0
+		while t < 30.0 and s.doors.get(door) != Interior.DOOR_BROKEN:
+			BotBoard._walk(self, crew[id], s, d, m, 0.05)
+			t += 0.05
+		if t < Defs.LOCK_BREAK or t > Defs.LOCK_BREAK + 2.0:
+			fails.append("boarder: a locked door holds it for %.1f s, a person for %.0f" % [t, Defs.LOCK_BREAK])
+		if _team_has_humans(home.team) or _has_human(s.ship_id):
+			fails.append("boarder: it counts as a person")
+		crew[id].hp = 5.0
+		_kill(id)
+		BotBoard.step(self, 0.05)
+		if crew.has(id) or not "gun1" in home.drones_down:
+			fails.append("boarder: dead, and its station is manned (%s) or it is still listed" % [home.drones_down])
+	bot_minds.clear()
+	crew = keep
+	avatar_pos = at0
+	for n in made:
+		ships.erase(n.ship_id)
+		n.queue_free()
+
+
 ## A friend's station (SeatSwap): asking moves nobody, giving seats exactly the
 ## one who asked, away and designing let go at once, a stun stops all of it.
 ## Crew drones you buy (CrewDrones): an empty gun stays empty unless one sits
@@ -11023,6 +11120,7 @@ func _run_crew_test() -> void:
 	_crew_test_skill(fails)
 	_crew_test_seats(fails)
 	_crew_test_hired(fails)
+	_crew_test_boarder(fails)
 	_crew_test_hold(fails)
 	_crew_test_lost_floor(fails)
 	_crew_test_races(fails)

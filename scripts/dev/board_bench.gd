@@ -10,11 +10,14 @@ const LIMIT := 150.0
 const HOLDS := {"nobody": [0, 0.1], "locked": [0, 0.1], "one": [0.55, 1], "gunner": [0.55, 1], "two": [0.7, 1], "watch": [0.9, 1]}   # share held, from..to
 var react := 1.5
 var landings := 20
+var only := []   # --board-who=bots,one
 
 
 func _ready() -> void:
 	hits = 0.6
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--board-who="):
+			only = Array(a.trim_prefix("--board-who=").split(","))
 		for kv: String in a.trim_prefix("--board-bench=").split(",") if a.begins_with("--board-bench=") else []:
 			var v := kv.get_slice(":", 1).to_float()
 			match kv.get_slice(":", 0):
@@ -24,6 +27,7 @@ func _ready() -> void:
 				"breaks": BotBoard.BREAKS = v
 				"health": BotBoard.HP = v
 				"damage": BotBoard.DAMAGE = v
+				"lands": BotBoard.HITS = v
 				"gap": BotBoard.GAP = v
 				"aim": BotBoard.AIM = v
 				"pace": BotBoard.PACE = v
@@ -66,16 +70,21 @@ func _land_on(s: Node, title: String) -> void:
 		if q.begins_with("gun"):
 			gun = q
 	for how: Array in [["nobody", []], ["locked", []], ["one", ["helm"]], ["gunner", [gun]], ["two", ["helm", gun]], ["watch", []], ["bots", []]]:
+		if not only.is_empty() and not how[0] in only:
+			continue
 		if how[0] == "watch" and bay < 0:
 			continue
 		var all := []
 		for k in landings:
 			_rng.seed = 7 + k
+			seed(7 + k)
 			all.append(_land(s, from[k * from.size() / landings], goal, how[0], how[1], bay))
 		var held := all.filter(func(r): return r.held).size()
 		var lost := all.filter(func(r): return not r.held)
-		print("BOARD %-9s %-7s held %2d of %d | ship lost after %5.1f s (first %5.1f, at the helm for %4.1f) | person loses %3.0f, killed %d%s" % [title, how[0], held, landings, _mean(lost.map(func(r): return r.secs)),
-			lost.reduce(func(x, r): return minf(x, r.secs), 999.0) if not lost.is_empty() else 0.0, _mean(lost.map(func(r): return r.stood)), _mean(all.map(func(r): return r.lost)), all.reduce(func(x, r): return x + r.dead, 0), "" if all.all(func(r): return r.over) else " | NOT OVER in %d" % all.filter(func(r): return not r.over).size()])
+		if how[0] == "bots":
+			title = "%s (%d bots)" % [title.get_slice(" (", 0), arena.drone_seats(s).size()]
+		print("BOARD %-9s %-7s held %2d of %d | ship lost after %5.1f s (first %5.1f, at the helm for %4.1f) | person loses %3.0f, killed %d, away from the station %4.1f s%s" % [title, how[0], held, landings, _mean(lost.map(func(r): return r.secs)),
+			lost.reduce(func(x, r): return minf(x, r.secs), 999.0) if not lost.is_empty() else 0.0, _mean(lost.map(func(r): return r.stood)), _mean(all.map(func(r): return r.lost)), all.reduce(func(x, r): return x + r.dead, 0), _mean(all.map(func(r): return r.gone)), "" if all.all(func(r): return r.over) else " | NOT OVER in %d" % all.filter(func(r): return not r.over).size()])
 		if HOLDS.has(how[0]) and (float(held) / landings < HOLDS[how[0]][0] or float(held) / landings > HOLDS[how[0]][1]):
 			bad.append("%s, %s: held %d of %d" % [title, how[0], held, landings])
 
@@ -88,7 +97,9 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 	var mode = Net.settings.get("bots", 1)
 	s.house_drones = {}
 	s.drone_rack = {}
+	s.bot_out = {}
 	s.remove_meta("drone_minds")
+	s.remove_meta("bot_fix")
 	s.remove_meta("bots_gone")
 	s.drones_down = PackedStringArray() if how == "bots" else PackedStringArray(s.seats())
 	arena._drone_hp.clear()
@@ -118,6 +129,8 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 	var t := 0.0
 	var stood := 0.0
 	var over := false
+	var gone := 0.0   # s a station stands empty for this landing
+	s.set_meta("boarded_at", from)
 	while t < LIMIT and not over:
 		t += DT
 		arena._time += DT
@@ -127,7 +140,9 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 			s.set_meta("drone_bots", 9.0)
 			BayDrones.step(arena, s, DT)
 		elif how == "bots":
+			BotFix.step(arena, s, DT)
 			arena._step_drones(DT)
+			gone += DT if not s.bot_out.is_empty() else 0.0
 			arena._update_bots_gone(s)
 		if t > react:
 			for p in people:
@@ -140,9 +155,19 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		else:
 			over = true
 	var held: bool = not arena.avatar_pos.has(bot)
+	if how == "bots":
+		var back := t
+		while held and not s.bot_out.is_empty() and back < t + 60.0:
+			back += DT
+			BotFix.step(arena, s, DT)
+		gone += back - t
+	elif not people.is_empty():   # up at the ALARM, down again at their station
+		gone = t - react
+		if held:
+			gone += _mean(range(people.size()).map(func(k): return _way_time(s, arena.avatar_pos[people[k].id][1], ShipInterior.seat_tile(s, seats[k])) if arena.avatar_pos.has(people[k].id) else 0.0))
 	for p in people:
 		p.lost = clampf(Defs.CREW_HP - float(arena.crew[p.id].hp), 0.0, Defs.CREW_HP) if arena.avatar_pos.has(p.id) else Defs.CREW_HP
-	var out := {"held": held, "over": over, "secs": t, "stood": stood, "lost": _mean(people.map(func(p): return p.lost)), "dead": people.filter(func(p): return not arena.avatar_pos.has(p.id)).size()}
+	var out := {"held": held, "over": over, "gone": gone, "secs": t, "stood": stood, "lost": _mean(people.map(func(p): return p.lost)), "dead": people.filter(func(p): return not arena.avatar_pos.has(p.id)).size()}
 	arena._captures.clear()
 	for id in people.map(func(p): return p.id) + [bot]:
 		arena.crew.erase(id)
@@ -158,6 +183,13 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		s.hp[i] = hp[i]
 	Net.settings["bots"] = mode
 	return out
+
+
+func _way_time(s: Node, at: Vector3, home: Vector3i) -> float:
+	var t := 0.0
+	for q in _path(s, ShipInterior.tile_of(at), home).slice(1):
+		t += ShipInterior.TILE / ShipInterior.walk_speed(s, ShipInterior.tile_center(q))
+	return t
 
 
 func _defend(s: Node, bot: int, from: Vector3i, goal: Vector3i, p: Dictionary, t: float, helm_hit: bool) -> void:

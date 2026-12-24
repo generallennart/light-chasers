@@ -12,6 +12,7 @@ extends RefCounted
 const FIRST_ID := 700000        # crew ids of boarders: no player ever has one
 static var HP := 60.0
 static var DAMAGE := 10.0
+static var HITS := 0.85         # share of its shots that land
 static var GAP := 1.0           # s between shots
 static var AIM := 0.7           # s before the first one at somebody new
 static var PACE := 0.8          # of a person's walk
@@ -88,7 +89,16 @@ static func step(arena: Node, delta: float) -> void:
 		if c == null or float(c.dead) > 0.0:
 			_forget(arena, id)
 			continue
+		if arena._pods.has(id):
+			_steer(arena, id, arena.bot_minds[id])
+			continue
+		if c.get("eva", false):
+			_fly(arena, id, c, arena.bot_minds[id], delta)
+			continue
 		var s = arena.ships.get(c.walk)
+		if s != null and s.ship_id == c.bot[0] and s.team == c.team and arena.avatar_pos.has(id):
+			_back(arena, id, c, s)
+			continue
 		if s != null and arena.avatar_pos.has(id) and arena.person_stun(id) <= 0.0:
 			_aboard(arena, id, c, s, arena.bot_minds[id], delta)
 
@@ -244,6 +254,8 @@ static func _at_helm(arena: Node, id: int, c: Dictionary, s: Node, d: Dictionary
 	var i := Hulk.brain(s)
 	if i >= 0 and s.hp[i] > 0.0:
 		_break(arena, s, d, i, delta)
+		if s.hp[i] <= 0.0:
+			arena.log_event("bot_broke_helm", {"ship": s.display_name(), "team": s.team, "after": snappedf(m.aboard, 0.1)})
 
 
 static func _sabotage(arena: Node, s: Node, d: Dictionary, _m: Dictionary, delta: float) -> void:
@@ -289,3 +301,219 @@ static func _out(arena: Node, id: int, c: Dictionary, s: Node, d: Dictionary, m:
 			return false
 	_walk(arena, c, s, d, m, delta)
 	return true
+
+
+# --- Off to board (step 2): when, the walk to the pod, the flight ---------------------
+
+static var FIRST := 300.0       # s of a match without any (vision 24 Dec)
+static var FOUGHT := 20.0       # s against this enemy: never the opening
+const CLEAR := 3.0              # s without a working shield in the pod's way
+const NEAR := 200.0             # m
+const SLOWED := 0.4             # working share of its thrust
+const HULL := 0.5               # of its own ship, or everybody is needed
+const LOOK := 0.5               # s between two looks
+const LOAD_AFTER := 8.0         # s of a fight before they carry a battery to the pod
+const NOT_YET := ["Vanguard"]   # joins once QA is content (vision 24 Dec)
+static var ANY := false         # tests: no wait, and a whole target will do
+
+
+## Host, per ship: does its crew send somebody across?
+static func plan(arena: Node, s: Node, delta: float) -> void:
+	var t: float = float(s.get_meta("board_look", 0.0)) - delta
+	if t > 0.0:
+		s.set_meta("board_look", t)
+		return
+	s.set_meta("board_look", LOOK)
+	if not s.alive or not s.types.has("pod") or s.design.get("base", false) or FieldPost.is_post(s) or CrewDrones.on(s) or s.has_meta("bots_sit") \
+			or arena.tutorial != null or arena._team_has_humans(s.team):
+		return
+	var on = arena.ships.get(s.target_id)
+	var fight: Array = s.get_meta("board_fight", [0, 0.0, 0.0])   # whom, how long, how long without a shield in the way
+	if on == null or not _target(arena, s, on):
+		if fight[0] != 0:
+			s.set_meta("board_fight", [0, 0.0, 0.0])
+		return
+	if fight[0] != on.ship_id:
+		fight = [on.ship_id, 0.0, 0.0]
+	var bay := _bay(s)
+	var from: Vector3 = s.global_transform * s.cell_pos(bay) if bay >= 0 else s.global_position
+	var bare: bool = on.shield_blocks(from, on.global_position, Defs.POD_SHIELD_PASS).is_empty()
+	fight = [fight[0], fight[1] + LOOK, fight[2] + LOOK if bare else 0.0]
+	s.set_meta("board_fight", fight)
+	if bay < 0 or not s.bot_out.is_empty() or not ready(arena, s, on, fight):
+		return
+	var seat := _who(arena, s)
+	if seat == "":
+		return
+	var m := {"path": [], "think": 0.0, "wait": 0.0, "goal": "board", "bay": bay, "on": on.ship_id, "until": arena._time + 15.0}
+	var way = BayDrones.way(s, BotFix.spot(s, seat), func(_p, q): return bay in ShipInterior.tiles(s).get(q, []))
+	if way == null:
+		return
+	m.path = way
+	var minds: Dictionary = s.get_meta("bot_fix", {})
+	minds[seat] = m
+	s.set_meta("bot_fix", minds)
+	var out: Dictionary = s.bot_out.duplicate(true)
+	out[seat] = {"at": BotFix.spot(s, seat), "yaw": 0.0, "job": ""}
+	s.bot_out = out
+	arena.log_event("bot_board_go", {"ship": s.display_name(), "on": on.display_name(), "seat": seat, "why": open_to(arena, on)})
+
+
+static func _target(arena: Node, s: Node, on: Node) -> bool:
+	return on.alive and on.team != s.team and not on.design.get("base", false) and not FieldPost.is_post(on) and arena.same_system(s, on) \
+		and not Cloak.hides(on, s.team) and on.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE and not on.cruise
+
+
+## The first pod bay that works and has its Command Points, -1 = none.
+static func _bay(s: Node) -> int:
+	for i in s.types.size():
+		if s.types[i] == "pod" and s.hp[i] > 0.0 and s.is_online(i):
+			return i
+	return -1
+
+
+## Slowed, held, or a shield it had is gone: "" = none of it, no boarding.
+static func open_to(arena: Node, on: Node) -> String:
+	var had := 0
+	var works := 0
+	for i in on.types.size():
+		if Defs.family(on.types[i]) == "thruster":
+			had += 1
+			works += int(on.hp[i] > 0.0)
+	if had > 0 and works < had * SLOWED:
+		return "slowed"
+	if ShipSystems.held_by(on, arena) != "":
+		return "held"
+	for a in on.shield_mods.size():
+		if on.hp[on.shield_mods[a]] <= 0.0 or on.shield_arc_hp[a] <= 1.0:
+			return "no shield"
+	return "tests" if ANY else ""
+
+
+static func ready(arena: Node, s: Node, on: Node, fight: Array) -> bool:
+	var clock: float = arena.match_rules.clock if arena.match_rules else arena._time
+	if not ANY and (clock < FIRST or fight[1] < FOUGHT or s.design_name in NOT_YET):
+		return false
+	if fight[2] < CLEAR or not s.pod_loaded or arena._time < float(s.get_meta("pod_ready_at", 0.0)):
+		return false
+	if s.rest_fraction() < HULL or s.get_meta("bot_flee", false) or s.jump_charge > 0.0 or open_to(arena, on) == "":
+		return false
+	if s.global_position.distance_to(on.global_position) > NEAR or not _way_free(arena, s, on):
+		return false
+	# One at a time; a ship with more pods sends a second once the first is in.
+	var there := 0
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.team != s.team or float(c.get("dead", 0.0)) > 0.0:
+			continue
+		if c.has("pod") or c.get("capture", {}).get("ship", 0) == on.ship_id or c.has("bot") and c.get("eva", false):
+			return false
+		if int(c.get("walk", 0)) == on.ship_id:
+			there += 1
+	return there < (2 if Array(s.types).count("pod") > 2 else 1)
+
+
+## No rock and no other ship between them.
+static func _way_free(arena: Node, s: Node, on: Node) -> bool:
+	var a: Vector3 = s.global_position
+	var b: Vector3 = on.global_position
+	for rk in arena.rocks_near(a, int(s.system)):
+		if Geometry3D.get_closest_point_to_segment(rk[0], a, b).distance_to(rk[0]) < rk[1] + 6.0:
+			return false
+	for o in arena.ships.values():
+		if o != s and o != on and o.alive and arena.same_system(o, s) and Geometry3D.get_closest_point_to_segment(o.global_position, a, b).distance_to(o.global_position) < o.radius + 6.0:
+			return false
+	return true
+
+
+## Who goes: a healthy gun bot at its station, never the pilot.
+static func _who(arena: Node, s: Node) -> String:
+	var best := ""
+	var most := Defs.DRONE_HP * 0.7
+	for seat: String in arena.drone_seats(s):
+		if seat.begins_with("gun") and not s.bot_out.has(seat) and arena.drone_health(s, seat) > most:
+			most = arena.drone_health(s, seat)
+			best = seat
+	return best
+
+
+## BotFix: the bot of `seat` stands in the pod bay. True = it is gone.
+static func board(arena: Node, s: Node, seat: String, m: Dictionary) -> bool:
+	var on = arena.ships.get(m.on)
+	var bay: int = m.bay
+	if arena._time > m.until or on == null or not _target(arena, s, on) or not s.pod_loaded or s.hp[bay] <= 0.0 or s.get_meta("bot_flee", false):
+		m.goal = "home"   # the moment has passed
+		return false
+	var from: Vector3 = s.global_transform * s.cell_pos(bay)
+	var there := _lead(from, on, s.velocity)
+	if not on.shield_blocks(from, on.global_position, Defs.POD_SHIELD_PASS).is_empty() or from.distance_to(there) > NEAR * 1.2 or not _way_free(arena, s, on):
+		return false   # it waits in the pod
+	var id := make(arena, s, seat)
+	arena.bot_minds[id]["on"] = on.ship_id
+	Cloak.end(s, arena, "a boarding pod")
+	arena._launch(id, arena.crew[id], s, bay, (there - from).normalized())
+	return true
+
+
+## Where the enemy will be when the pod gets there.
+static func _lead(from: Vector3, on: Node, _own: Vector3) -> Vector3:
+	var at: Vector3 = on.global_position
+	for k in 3:
+		at = on.global_position + on.velocity * (from.distance_to(at) / Defs.POD_SPEED)
+	return at
+
+
+static func _steer(arena: Node, id: int, m: Dictionary) -> void:
+	var on = arena.ships.get(int(m.get("on", 0)))
+	if on != null and on.alive:
+		var p: Dictionary = arena._pods[id]
+		p.want = (_lead(p.pos, on, Vector3.ZERO) - (p.pos as Vector3)).normalized()
+
+
+## Bots carry a battery to the pod once a fight lasts (Supply).
+static func wants_load(s: Node) -> bool:
+	return not s.pod_loaded and float(s.get_meta("board_fight", [0, 0.0, 0.0])[1]) >= LOAD_AFTER and _bay(s) >= 0
+
+
+## Outside in a suit, on its way to its own ship: round every hull, then in by
+## the nearest hatch. Its own ship too far or gone: it drifts, like anybody.
+static func _fly(arena: Node, id: int, c: Dictionary, m: Dictionary, _delta: float) -> void:
+	var e = arena.evas.get(id)
+	var home = arena.ships.get(c.bot[0])
+	if e == null or home == null or not home.alive or home.team != c.team:
+		return
+	var goal := Vector3.INF
+	var ways: Array = Eva.entries(arena, c.team, e.pos, 2000.0, int(e.get("sys", -1))).filter(func(w): return w.ship == home)
+	if ways.is_empty():
+		return
+	goal = ways[0].pos
+	if goal.distance_to(e.pos) <= Eva.ENTER_DIST * 0.9:
+		arena.eva_enter_as(id)
+		return
+	var want: Vector3 = (goal - e.pos).normalized()
+	for o in arena.ships.values():
+		if not (o.alive or Hulk.is_wreck(o)) or not Eva._in_sys(arena, o, int(e.get("sys", -1))):
+			continue
+		var away: Vector3 = e.pos - o.global_position
+		if away.length() > o.radius + 12.0 or o.raycast_module(e.pos, goal) < 0:
+			continue
+		# A hull lies between: out from it and round.
+		var out := away.normalized()
+		var round := want - out * want.dot(out)
+		want = (round.normalized() if round.length() > 0.05 else out.cross(Vector3.UP).normalized()) + out * (0.9 if away.length() < o.radius + 3.0 else 0.0)
+	e.want = want.normalized()
+
+
+## Back aboard its own ship: a bot on its feet, on the way to its station.
+static func _back(arena: Node, id: int, c: Dictionary, s: Node) -> void:
+	var seat: String = c.bot[1]
+	arena._drone_hp[[s.ship_id, seat]] = Defs.DRONE_HP * clampf(c.hp / HP, 0.0, 1.0)
+	var out: Dictionary = s.bot_out.duplicate(true)
+	out[seat] = {"at": arena.avatar_pos[id][1], "yaw": 0.0, "job": ""}
+	s.bot_out = out
+	var minds: Dictionary = s.get_meta("bot_fix", {})
+	minds[seat] = {"path": [], "think": 0.0, "wait": 0.0, "goal": "home"}
+	s.set_meta("bot_fix", minds)
+	arena.log_event("bot_boarder_back", {"ship": s.display_name(), "seat": seat})
+	arena.avatar_pos.erase(id)
+	_forget(arena, id)
