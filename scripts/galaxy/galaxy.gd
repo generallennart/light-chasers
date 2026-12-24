@@ -1433,6 +1433,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	elif shadow == "dyson_plates":
+		m *= Phenomena.PLATES_PACE
 	if crawl != 1.0:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
@@ -1524,6 +1526,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	elif shadow == "dyson_plates":
+		m *= Phenomena.PLATES_PACE
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
 	elif not free and Phenomena.in_shell_wind(sd, ship.global_position - sd.offset):

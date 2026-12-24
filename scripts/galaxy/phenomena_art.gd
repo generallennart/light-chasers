@@ -723,6 +723,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	shine.name = "Face"
 	(shine.material_override as ShaderMaterial).set_shader_parameter("face", 0.6)
 	shine.material_override.render_priority = 1   # after the clouds, or they swallow it
+	shine.add_to_group("star_faces")
 	n.add_child(shine)
 	# Scale cues (vision rule 1): drifting rubble round the star, from
 	# ship-sized to hill-sized. Seen against the disc they slide past with

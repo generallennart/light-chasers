@@ -68,7 +68,7 @@ const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this
 const WIND_ACCEL := 3.0
 const SHELL_WIND_SHARE := 0.3     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out; 23 Dec: straight in 2-3.5x the gap, was 0.65 when the gap took 123 s, now about 45 s)
 const SHELL_BLOWN := 2.5           # cruising outward in a WR shell: the wind carries you (times 1 + the share above: 3.3, as with 2.0 and 0.65)
-const SHELL_PACE := 1.75          # cruise against the wind, times plain cruise: straight from gate to gate costs about 3 clear ways (vision 24 Dec; was 4)
+const SHELL_PACE := 1.45          # cruise against the wind, times plain cruise: straight from gate to gate costs about 3 clear ways (vision 24 Dec; was 4)
 const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
@@ -693,6 +693,7 @@ func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
 ## The one Dyson plate that still works: {"on": close enough, "d": m to its
 ## edge, "f": its feature}, or {}. Within PLATE_REACH m it fills batteries, an
 ## empty ship in PLATE_FILL s.
+const PLATES_PACE := 2.0      # cruise within the swarm, times plain cruise: it stands where cruise rounds the star, and held a ship 45 s (24 Dec)
 const PLATE_REACH := 1500.0
 const PLATE_FILL := 15.0   # quicker than a charged belt: it has to be found (economy 24 Dec)
 static func plate_near(s: Dictionary, local: Vector3) -> Dictionary:
