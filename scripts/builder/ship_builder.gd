@@ -624,6 +624,9 @@ func _process(delta: float) -> void:
 		if not _fitted and _ed.size.x > 10.0:
 			_fitted = true
 			_ed_fit()
+	if _storage_late and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_storage_late = false
+		_info_dirty = true
 	if _info_dirty:
 		_refresh_info_now()
 	# Redraw the grid only when something changed or moves (a big ship's
@@ -4546,7 +4549,7 @@ func _refresh_info_now() -> void:
 	if _about:
 		_about.text = note.strip_edges()
 		_about.visible = _about.text != ""
-	_issues = _merge_twins(_name_skin(ck.issues))
+	_issues = _merge_twins(_storage_fix(_name_skin(ck.issues)))
 	_musts = DesignLib.must_haves(d.cells, _issues)
 	if _focus_issue >= _issues.size():
 		_focus_issue = -1
@@ -6224,7 +6227,7 @@ func _test(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
-		_issues = _merge_twins(_name_skin(ck.issues))
+		_issues = _merge_twins(_storage_fix(_name_skin(ck.issues)))
 		_ask_fly(stops)
 		return
 	if not _as_it_is() and not _save():
@@ -6331,7 +6334,7 @@ func _print(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
-		_issues = _merge_twins(_name_skin(ck.issues))
+		_issues = _merge_twins(_storage_fix(_name_skin(ck.issues)))
 		_ask_fly(stops)
 		return
 	if not _as_it_is() and not _save():
@@ -6755,6 +6758,7 @@ func _selftest() -> void:
 	_selftest_run6(fails)
 	_selftest_wave1(fails)
 	_selftest_round3(fails)
+	_selftest_storage_fix(fails)
 	await _selftest_list_room(fails)
 	load("res://scripts/builder/array_test.gd").run(self, fails)
 	_selftest_marks(fails)
@@ -7032,6 +7036,85 @@ func _selftest_round3(fails: Array) -> void:
 	for n in DesignLib.names():
 		if DesignLib.is_preset(n) and str(Designs.ALL[n].get("category", "")) == "Test":
 			fails.append("round 3: %s stands in the group Test" % n)
+
+
+## NO STORAGE BESIDE IT: its Fix offers itself only where it mends the mark and
+## breaks nothing, one Undo takes it back, else the line says what is in the way.
+func _selftest_storage_fix(fails: Array) -> void:
+	var find := func() -> int:
+		for i in _issues.size():
+			if _issues[i].kind == "fab_alone":
+				return i
+		return -1
+	var kinds := func() -> Dictionary:
+		var n := {}
+		for it in _issues:
+			n[it.kind] = n.get(it.kind, 0) + int(it.get("count", 1))
+		return n
+	var fixed := 0
+	var refused := 0
+	var longest := 0
+	for n in ["Ranger", "Vanguard", "Reclaimer", "Lancer", "Ravager"]:
+		_apply_design(DesignLib.get_design(n))
+		_set_layer(0)
+		var base := _state()
+		var tried := 0
+		# Every place beside the hull where a fabricator can stand.
+		for a: Vector3i in base[0].keys():
+			if a.y != 0 or tried >= 6 or (a.x + a.z) % 3 != 0:
+				continue
+			for dv in [Vector3i(1, 0, 0), Vector3i(-2, 0, 0), Vector3i(0, 0, 1)]:
+				var spot: Vector3i = a + dv
+				if not DesignLib.covered([Fabricator.PART, spot.x, spot.y, spot.z, "", "", 0]).all(func(q): return not _owner.has(q) or _auto.has(q)):
+					continue
+				_do_op({"op": "place", "at": spot, "e": [Fabricator.PART, "", "", 0, false]})
+				_reskin()
+				var t := Time.get_ticks_msec()
+				_refresh_info_now()
+				longest = maxi(longest, Time.get_ticks_msec() - t)
+				var i: int = find.call()
+				if i >= 0:
+					tried += 1
+					if _issues[i].fix.is_empty():
+						refused += 1
+						if not "In the way: " in _issues[i].text or _issues[i].text.ends_with("In the way: ."):
+							fails.append("storage fix: %s offers none and gives no reason: %s" % [n, _issues[i].text])
+					else:
+						fixed += 1
+						var was: Dictionary = kinds.call()
+						var placed := cells.duplicate(true)
+						var undos := _undo.size()
+						var room: Array = _issues[i].fix.storage
+						_fix_issue(i)
+						var now: Dictionary = kinds.call()
+						for k in now:
+							if now[k] > was.get(k, 0):
+								fails.append("storage fix: %s, fabricator at %s, storage at %s brought %s" % [n, spot, room, k])
+						if int(now.get("fab_alone", 0)) >= int(was.fab_alone):
+							fails.append("storage fix: %s, fabricator at %s still stands alone" % [n, spot])
+						if not "value +" in _status.text:
+							fails.append("storage fix: it does not say what it cost: %s" % _status.text)
+						_do_undo()
+						if _undo.size() != undos or not cells.recursive_equal(placed, 4):
+							fails.append("storage fix: one Undo does not take it back (%s)" % n)
+						# Armour of yours all round it: no Fix, the line names the armour.
+						var body: Array = DesignLib.covered([Fabricator.PART, spot.x, spot.y, spot.z, "", "", 0])
+						for q: Vector3i in body:
+							for side in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+								if not q + side in body and (not _owner.has(q + side) or _auto.has(q + side)):
+									_do_op({"op": "place", "at": q + side, "e": ["armor", "", "", 0, false]})
+						_reskin()
+						_refresh_info_now()
+						i = find.call()
+						if i < 0 or not _issues[i].fix.is_empty() or not "Armour" in _issues[i].text.get_slice("In the way: ", 1):
+							fails.append("storage fix: %s, walled in, the line reads: %s" % [n, _issues[i].text if i >= 0 else "nothing"])
+						else:
+							refused += 1
+				_restore([base[0].duplicate(true), base[1].duplicate(), base[2].duplicate(), base[3].duplicate(), base[4].duplicate()])
+				break
+	print("storage fix: %d mended, %d with a reason, longest check %d ms" % [fixed, refused, longest])
+	if fixed < 10:
+		fails.append("storage fix: only %d fabricators got one" % fixed)
 
 
 ## The parts list takes the room its card leaves, and the picked tile is in it.
@@ -8283,6 +8366,22 @@ func _symbol_rects() -> Array[Rect2]:
 	return out
 
 
+## Where a Fix will put storage: filled and outlined as a part in your hand.
+func _draw_room_to_be(room: Array) -> void:
+	for q: Vector3i in room:
+		if q.y != layer:
+			continue
+		var r := _cell_rect(q)
+		_ed.draw_rect(r, Color(WARN, 0.3))
+		var ic: Texture2D = _icons.get("cargo")
+		if ic:
+			_ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.8))
+		for side in [[Vector3i.FORWARD, r.position, r.position + Vector2(r.size.x, 0)], [Vector3i.BACK, r.position + Vector2(0, r.size.y), r.end],
+				[Vector3i.LEFT, r.position, r.position + Vector2(0, r.size.y)], [Vector3i.RIGHT, r.position + Vector2(r.size.x, 0), r.end]]:
+			if not q + side[0] in room:
+				_ed.draw_line(side[1], side[2], WARN, 3.0)
+
+
 func _draw_issues() -> void:
 	_badge_hits.clear()
 	var cs := _ed_cs
@@ -8302,6 +8401,8 @@ func _draw_issues() -> void:
 				if Doorways.cells_of(k).any(func(q): return q.y == layer):
 					var pulse := (0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if focus or _guide != null and _guide.active() else 1.0
 					_draw_door_mark(k, Color(OK_COLOR, pulse), true)
+		if it.fix.has("storage") and (_tips_open > 0 or focus):
+			_draw_room_to_be(it.fix.storage)
 		if on.is_empty():
 			continue
 		var set := {}
@@ -8523,6 +8624,31 @@ func _name_skin(list: Array) -> Array:
 				all_auto = false
 		if all_auto:
 			it.text = str(it.text).replace("is behind armour you placed:", "is behind the grey auto skin, which could not open a way:")
+	return list
+
+
+var _storage_late := false   # the search waits for the mouse button
+
+
+## NO STORAGE BESIDE IT gets its Fix here, where the grey auto skin is known:
+## it gives way, what you placed does not.
+func _storage_fix(list: Array) -> Array:
+	for it in list:
+		if it.kind != "fab_alone":
+			continue
+		# The search checks the ship a few times over: not while you drag.
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_storage_late = true
+			return list
+		var soft := {}
+		for q in _auto:
+			soft[q] = true
+		var spot := DesignLib.storage_spot(_design(), it.cells, soft)
+		if spot.has("why"):
+			it.text += " Storage must touch one of its sides, on the same deck. In the way: %s." % spot.why
+		else:
+			it.text += " Fix %s at the yellow outline." % ("lengthens the storage room" if spot.grown else "puts a storage room")
+			it.fix = {"storage": spot.cells, "zone": spot.zone, "grown": spot.grown}
 	return list
 
 
@@ -8873,6 +8999,7 @@ func _goto_issue(i: int) -> void:
 	if it.fix.has("doors"):
 		for k in it.fix.doors:
 			spots.append_array(Doorways.cells_of(k))
+	spots.append_array(it.fix.get("storage", []))
 	if spots.is_empty():
 		_say(it.text)
 		return
@@ -8902,6 +9029,14 @@ func _fix_issue(i: int) -> void:
 			if _owner.has(q):
 				_do_op({"op": "suppress" if _auto.has(_owner[q]) else "remove", "at": _owner[q]})
 		_say("Opened a way out: its drone can leave now.")
+	elif it.fix.has("storage"):
+		var worth: int = DesignLib.stats(_design()).value
+		for q in it.fix.storage:
+			_do_op({"op": "place", "at": q, "e": ["cargo", it.fix.zone, "", 0, false]})
+		_reskin()
+		_medbay_doors()
+		worth = int(DesignLib.stats(_design()).value) - worth
+		_say("%s value %+d. Undo removes it." % [("Lengthened the storage room by %s," % _count(it.fix.storage.size(), "cell")) if it.fix.grown else "Added a storage room of 4 cells,", worth])
 	elif it.fix.has("put"):   # whole parts, each with its own facing
 		var was: float = DesignLib.stats(_design()).top_speed
 		for e in it.fix.put:
