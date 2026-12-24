@@ -3083,7 +3083,7 @@ static func weapon_effect(t: String) -> String:
 		"grinder":
 			return "An enemy in a space suit who touches its mouth is dead. A wreck held against it is ground up, %s times as fast as a Mining laser, into your hold." % _num(Grinder.RATE)
 		"cloak":
-			return "Fades for %s s, then nobody farther than %s m sees the ship for %s s." % [_num(Cloak.FADE), _num(Cloak.SEE), _num(Cloak.HIDE)]
+			return "Fades for %s s. A hit on the hull stops that, so start before they are on you. Then nobody farther than %s m sees the ship for %s s." % [_num(Cloak.FADE), _num(Cloak.SEE), _num(Cloak.HIDE)]
 		"mines":
 			return "Lays a mine behind you every %s s. An enemy who comes within %s m loses the shield on that side, or a room if there is none." % [_num(Mines.COOLDOWN), _num(Mines.NEAR)]
 		"charge":

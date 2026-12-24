@@ -40,10 +40,10 @@ static func pilot(s: Node, arena: Node) -> Array:
 		return []
 	match s.cloak:
 		Cloak.FADING:
-			return [true, "stop: cloaked in %d s, a hull hit stops it" % maxi(1, ceili(s.cloak_t)), false]
+			return [true, "cancel · cloaked in %d s · a hull hit stops it" % maxi(1, ceili(s.cloak_t)), false]
 		Cloak.HIDDEN:
 			var seen := seen_by(s, arena)
-			return [true, "CLOAKED · %d s left, %s" % [maxi(1, ceili(s.cloak_t)), seen if seen != "" else "seen within %d m" % int(Cloak.SEE)], seen != ""]
+			return [true, "end the cloak · %d s left, %s" % [maxi(1, ceili(s.cloak_t)), seen if seen != "" else "seen within %d m" % int(Cloak.SEE)], seen != ""]
 	var why := Cloak.why_not(arena, s)
 	return [why == "", "cloak: %d s, shields down" % int(Cloak.HIDE) if why == "" else why, false]
 

@@ -1145,7 +1145,8 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if galaxy.ship_system(l[0]) == sys_id:
 			var q: Vector2 = to_map.call(galaxy.local_of(l[1]))
 			CloakWords.ring(self, q, Vector2(l[2].x, l[2].z), 9.0)
-			_text_map(q + Vector2(0, 26), CloakWords.last(l[0], l[3]), 12, CloakWords.INK)
+			_ml_used.append(Rect2(q - Vector2(13, 13), Vector2(26, 26)))
+			_ml_place(q, 16.0, CloakWords.last(l[0], l[3]), 12, CloakWords.INK)
 
 
 ## Third survey: the nearest three found ships here, as marks in space.

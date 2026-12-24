@@ -323,7 +323,7 @@ func _fade_window(delta: float) -> void:
 	if Clarity.map_open:
 		cards = []
 		_win_a = 0.0
-	elif _gone_ship() != null and not Clarity.sheet_bare:
+	elif _gone_ship() != null and not Clarity.sheet_bare and (mine.cloak_lock > 0 or want == null):
 		cards = []
 		_win_ship = _gone_ship()
 		_win_alive = true
@@ -1627,13 +1627,18 @@ var _gone_pic: ImageTexture
 var _gone_id := 0
 
 func _gone_ship() -> Node:
-	var s = arena.ships.get(mine.cloak_lock) if mine != null else null
+	if mine == null:
+		return null
+	# The lock, or else the ship the window showed when it began to fade.
+	var s = arena.ships.get(mine.cloak_lock if mine.cloak_lock > 0 else _gone_id)
 	return s if s != null and is_instance_valid(s) and Cloak.hides(s, mine.team) else null
 
 
 ## A picture of the whole ship, kept from the moment it began to fade.
 func _keep_picture() -> void:
 	var t = arena.ships.get(mine.target_id) if mine != null else null
+	if t == null and not cards.is_empty():
+		t = cards[0]
 	if t == null or t.cloak != Cloak.FADING:
 		if _gone_ship() == null:
 			_gone_id = 0

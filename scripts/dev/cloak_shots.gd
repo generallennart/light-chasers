@@ -4,6 +4,8 @@ extends Node
 ##      "--my-ship=Vanguard" "--enemy-ship=Ranger@control>cloak" --cloak-shots=DIR
 ## With the cloak on our own ship instead: the pilot's seat, with the real key.
 ## --cloak-bright puts a pale world behind the hunted ship.
+## --cloak-more: the fade with no lock on it, LAST SEEN away from north, a blind
+## hit that ends it; in a galaxy match (no --scenario) LAST SEEN on the map.
 ## Also the guard that nothing of a cloaked ship shows (--cloak-guard): two
 ## pictures of the same moment, with the cloaked ship and without it, compared
 ## point by point; fails when more than a handful of points differ.
@@ -54,7 +56,9 @@ func _go() -> void:
 		if arena.ships[id].team != me.team:
 			foe = arena.ships[id]
 	await _wait(3.0)
-	if "cloak" in me.types:
+	if "--cloak-more" in OS.get_cmdline_user_args():
+		await _more(me, foe)
+	elif "cloak" in me.types:
 		await _own(me, foe)
 	else:
 		await _theirs(me, foe)
@@ -164,6 +168,66 @@ func _theirs(me: Node, foe: Node) -> void:
 	arena.controller._set_heading_from(me)
 	await _wait(1.6)
 	await _still("gone_out_of_view")
+
+
+func _more(me: Node, foe: Node) -> void:
+	var gal = arena.get("galaxy")
+	if gal:
+		for s in arena.ships.values():
+			if s.team != me.team and not s.design.get("base", false) and not Cloak.too_big(s):
+				foe = s
+	if not "cloak" in foe.types:
+		foe.types[foe.types.find("hull")] = "cloak"
+	var at: Vector3 = me.global_position + Vector3(0, 60, 0)
+	var way: Basis = Basis(Vector3.UP, -0.9)
+	var gap := [420.0]
+	if gal:
+		at += Vector3(900, 200, 900)
+		way = Basis(Vector3.UP, 0.5)
+		gap[0] = 3500.0   # beside the YOU mark on the map, inside its sensors
+		# A stand-in at its helm, so that no bot boosts out of the cloak.
+		arena.crew[900 + foe.ship_id] = {"team": foe.team, "ship": foe.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+		gal.place(foe, int(me.system), at + Vector3(300, 0, 0))
+	_hold = func() -> void:
+		me.velocity = Vector3.ZERO
+		me.ang_velocity = Vector3.ZERO
+		me.global_position = at
+		me.global_basis = way
+		foe.velocity = way.x * -20.0
+		foe.inputs = {}
+		foe.online.fill(1)
+		me.online.fill(1)
+		foe.global_position = at - way.z * (gap[0] + foe.radius) + way.x * 60.0
+		foe.global_basis = way * Basis(Vector3.UP, 0.6 * PI)
+	arena.controller._set_heading_from(me)
+	await _wait(2.5)
+	arena.controller._call("lock_target", [me.ship_id, 0])
+	me.target_id = 0
+	await _wait(0.6)
+	Cloak.start(foe, arena)
+	if gal:
+		await _wait(1.0)
+		print("[cloak] map: %s state %d, contacts %s" % [foe.display_name(), foe.cloak, gal.contacts])
+		await _wait(3.5)
+		arena.match_rules._hud.map_mode = 1
+		await _wait(1.0)
+		await _still("map")
+		return
+	await _wait(1.0)
+	await _still("no_lock_1s")
+	await _wait(1.0)
+	await _still("no_lock_2s")
+	await _wait(2.0)
+	await _still("no_lock_gone")
+	var line: Vector3 = (foe.global_position - me.global_position).normalized()
+	for k in 3:
+		arena.fire(me, "laser", me.global_position + line * (me.radius + 4.0), line * 450.0, "helm")
+		await _wait(0.12)
+	await _wait(0.8)
+	await _still("blind_hit")
+	print("[cloak] after the blind hit: state %d" % foe.cloak)
+	await _wait(1.2)
+	await _still("blind_hit_2s")
 
 
 func _guard(me: Node, foe: Node, gap: Array) -> void:

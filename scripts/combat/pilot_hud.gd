@@ -951,9 +951,6 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	if not cloak.is_empty():
 		if cloak[0]:
 			whites.append([Keybinds.label("cloak").to_upper(), cloak[1]] + ([Color("ff8a3d")] if cloak[2] else []))
-			for w in whites:
-				if w[0] == shift and Cloak.on(ship):
-					w[1] = str(w[1]).get_slice(" (", 0) + ", ends the cloak"
 		else:
 			greys.append(["", cloak[1]])
 	var saw := Saws.words(ship, arena)
@@ -1017,6 +1014,10 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Away from a gate the key is always the held one, allowed or
 				# not (vision 23 Dec: SPACE here, HOLD SPACE everywhere else).
 				greys.append(["HOLD " + space, "no jump: " + _no_jump_words(why)])
+	if Cloak.on(ship):   # what gives it away says so
+		for w in whites:
+			if w[0] == shift or str(w[0]).ends_with(space) and ship.jump_charge <= 0.0:
+				w[1] = str(w[1]).get_slice(" (", 0) + ", ends the cloak"
 	var behind := Outside.left_words(arena, ship)
 	if behind != "":
 		for w in whites:
