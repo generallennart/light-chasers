@@ -58,6 +58,7 @@ const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
 
 var arena: Node
 var data: Dictionary = {}
+var recipe: Dictionary = {}   # this map as it started, to keep it after the match (GalaxyLib)
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
@@ -98,7 +99,7 @@ var _tangle_route_cache: Dictionary = {}      # "<index>_<step>" -> told already
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
 	settings = settings.duplicate()
-	var keep := _keeps_last_cool()
+	var keep: bool = _keeps_last_cool() and not settings.has("recipe")   # a saved galaxy stays as it is
 	if keep and not settings.has("avoid_cool"):
 		settings["avoid_cool"] = FileAccess.get_file_as_string(LAST_COOL_FILE).strip_edges() if FileAccess.file_exists(LAST_COOL_FILE) else ""
 	data = Gen.generate(seed_value, settings, players)
@@ -142,6 +143,21 @@ func _remember_cool() -> void:
 func _ready() -> void:
 	if not multiplayer.is_server():
 		_request_data.rpc_id(1)
+	var late := LabelPass.new()
+	late.galaxy = self
+	late.process_priority = 60   # after the HUD, the target window and the lesson card (tutor_hud 50)
+	add_child(late)
+
+
+## The world labels are placed last in the frame, by where the camera and the
+## HUD are NOW. Placed with the rest of the galaxy they knew last frame's HUD,
+## and a target window that had just opened had a label across it (24 Dec).
+class LabelPass extends Node:
+	var galaxy: Node
+
+	func _process(_delta: float) -> void:
+		if galaxy.built:
+			galaxy._declutter_labels()
 
 
 @rpc("any_peer", "reliable")
@@ -461,6 +477,10 @@ func _pick_notice() -> void:
 
 func _build() -> void:
 	built = true
+	# Before anything in the match changes it.
+	recipe = Gen.to_recipe(data, str(data.get("settings", {}).get("recipe", {}).get("title", "")))
+	if "--map-hash" in OS.get_cmdline_user_args():   # LAN check: every machine built the same map
+		print("[galaxy] map %d" % hash(var_to_str([data.systems, data.lanes, data.wormholes])))
 	print("[galaxy] built %d systems, seed %d, %d teams: %s" % [data.systems.size(), data.seed, data.teams, ", ".join(data.systems.map(func(x): return str(x.type)))])
 	_pick_notice.call_deferred()
 	# Sky, ambient and fill lights come from the art (WorldArt.set_mood per
@@ -633,6 +653,9 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var pl := WorldArt.planet(p[1], p[2], to_star, SystemTypes.PLANETS[p[3]].art)
 		pl.position = p[0]
 		root.add_child(pl)
+		for si in s.get("sites", []):
+			if si.world == s.planets.find(p):
+				_mark_site(root, pl, si, float(p[1]))
 		if p.size() >= 5:
 			_planet_nodes.append([pl, s.id, s.planets.find(p)])
 		if p[3] == "gas":
@@ -700,7 +723,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				if ch is Label3D:
 					ch.text = PhenomenaArt.WIND_LINE
 		root.add_child(fnode)
-		if f.has("motion") or f.has("orbit"):
+		if f.has("motion") or f.has("orbit") or str(f.kind) == "antimatter":
 			_moving_nodes.append([fnode, s.id, fi])
 	# Gas clouds: soft amber volumes (Volatiles).
 	for g in s.gas:
@@ -1025,7 +1048,6 @@ func _process(delta: float) -> void:
 	if vcam and vcam.far > 6000.0:   # close-up cameras (cards, crew) keep their own
 		vcam.far = Clarity.view_far
 	_tangle_view()
-	_declutter_labels()
 	_swallow_gates()
 	# The star lights the scene from where it really is.
 	var cam := get_viewport().get_camera_3d()
@@ -1045,6 +1067,8 @@ func _process(delta: float) -> void:
 		var f: Dictionary = system(m[1]).features[m[2]]
 		var fp := Gen.feature_pos(f, now)
 		m[0].position = fp
+		if f.kind == "antimatter" and phenomena and phenomena.traps:
+			phenomena.traps.dress(m[0], Traps.key(m[1], m[2]))
 		if f.kind == "companion":
 			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
 			m[0].visible = not gone
@@ -1065,6 +1089,9 @@ func _process(delta: float) -> void:
 	var vs := system(view_system)
 	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
 		var bp: Array = Gen.binary_pos(vs, now)
+		var wp := _centre_nodes[view_system].get_node_or_null("WindPair") as WindPair
+		if wp:
+			wp.update(now)
 		for k in 2:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
@@ -1174,6 +1201,8 @@ func _sync_state(k: Dictionary, sd: Dictionary) -> void:
 
 
 func _announce_team(team: int, text: String) -> void:
+	if Net.settings.has("fly_here"):
+		return   # the editor's test flight: no match news
 	for peer in arena.crew:
 		if arena.crew[peer].team == team:
 			arena._tile_notice_to(peer, "SCOUTING", text)
@@ -1306,7 +1335,7 @@ func _in_cloud_region(ship: Node) -> bool:
 
 static func _cloud_at(sy: Dictionary, local: Vector3) -> bool:
 	for f in sy.features:
-		if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+		if (CloudShape.is_cloud(f) or f.has("arm")) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
 			if CloudShape.inside(f, local - (f.pos as Vector3)):
 				return true
 	return false
@@ -1342,6 +1371,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
 		m *= Phenomena.BURN_CRUISE
+	if sd.get("turns", false):
+		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, local, WindArm.clock))
 	return [m, pulse]
 
 
@@ -1366,8 +1397,12 @@ func cruise_mult(ship: Node) -> float:
 	var now: float = arena._time
 	var last: float = ship.get_meta("pulse_seen", now)
 	ship.set_meta("pulse_seen", now)
-	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena else ""
-	if shadow != "":
+	var ride: bool = phenomena != null and not phenomena.riding(ship).is_empty()   # a cosmic string carries it
+	var free: bool = ride or (phenomena != null and phenomena.carried(ship))       # or a sling: clouds do not hold it
+	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena and not free else ""
+	if free:
+		pass
+	elif shadow != "":
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
@@ -1379,6 +1414,8 @@ func cruise_mult(ship: Node) -> float:
 		# Vision (provisional): in a belt the pulse drops to plain cruise
 		# ("crowded flying"); cruise avoidance steers round the boulders.
 		pt = minf(pt, PULSE_SPOOL)
+	if str(ship.get("tractor_on")).begins_with("trap:"):
+		pt = minf(pt, PULSE_SPOOL)   # towing an antimatter trap: plain cruise
 	pt += clampf(now - last, 0.0, 0.1)
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
@@ -1390,8 +1427,10 @@ func cruise_mult(ship: Node) -> float:
 		# leg still takes about the same minute and a half.
 		var big := maxf(1.0, Gen.radius_of(sd) / LONG_REF)
 		m = lerpf(m, LONG_MULT * big, k2 * k2)
-	if phenomena and k > 0.0:
-		m *= phenomena.string_boost(ship)
+	if ride:
+		m *= Phenomena.STRING_RIDE
+	if phenomena:
+		m *= float(phenomena.sling(ship)[0])
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
 	m *= Space.of(str(sd.type))
@@ -1404,7 +1443,9 @@ func cruise_mult(ship: Node) -> float:
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
-	if crawl < 1.0:
+	if free:
+		pass   # no cloud, belt or disc holds it
+	elif crawl < 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary
@@ -1412,6 +1453,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
+	if sd.get("turns", false):
+		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
 
 
@@ -2830,6 +2873,19 @@ func label_faults() -> Array:
 	return bad
 
 
+## Guard: labels drawn this frame across a target window that is there, also
+## one still fading in or out.
+func window_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var bad: Array = []
+	for w: Rect2 in arena.controller._split.windows():
+		for it in _flat_labels:
+			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
+				bad.append("%s across the target window %s" % [str(it[0]).get_slice(" · ", 0), w])
+	return bad
+
+
 ## Guard: labels drawn this frame whose leader or dot touches ANOTHER
 ## label's box (same box math as _draw_flat_labels). Texts of the faults.
 func leader_faults() -> Array:
@@ -3094,6 +3150,7 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Di
 ## goal moves or after WAY_KEEP seconds.
 const WAY_KEEP := 15.0
 var _way_free := {}   # sys id -> route grid
+var _way_free_t := {}
 
 
 func way_round(ship: Node, dest: Vector3) -> Vector3:
@@ -3105,8 +3162,9 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	var b: Vector3 = dest - sd.offset
 	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
 		return dest
-	if not _way_free.has(sd.id):
-		_way_free[sd.id] = Gen.clear_way_free(sd)
+	if not _way_free.has(sd.id) or (sd.get("turns", false) and arena._time - float(_way_free_t.get(sd.id, -99.0)) > 15.0):
+		_way_free[sd.id] = Gen.clear_way_free(sd)   # (a dust arm turns: look again)
+		_way_free_t[sd.id] = arena._time
 	var w: Dictionary = ship.get_meta("way_round", {})
 	var now: float = arena._time
 	if w.is_empty() or int(w.sys) != int(sd.id) or (w.to as Vector3).distance_to(b) > 3000.0 or now - float(w.t) > WAY_KEEP:
@@ -3323,3 +3381,17 @@ func emergency_target(ship: Node) -> int:
 func _exit_tree() -> void:
 	Clarity.view_sys = -1   # back to a test fight / menu: no system filter
 	Clarity.view_far = 0.0
+
+
+## A landing site on its world: levelled ground and lamps. The world stops
+## turning, or its ground would slide away under them.
+func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
+	var mat: ShaderMaterial = world.get_child(0).material_override
+	var d: Vector3 = world.basis.inverse() * (si.up as Vector3)
+	mat.set_shader_parameter("site_dir", Vector4(d.x, d.y, d.z, LandingSites.WIDE / r))
+	mat.set_shader_parameter("spin", 0.0)
+	if DisplayServer.get_name() == "headless":
+		return
+	var marks := PostGround.site_marks(r, LandingSites.WIDE)
+	root.add_child(marks)
+	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)

@@ -19,7 +19,7 @@ ALLOW = ROOT / "docs" / "hud-voice-allow.txt"
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 MIN_RUN = 3
 # Names and stand-ins the doc uses inside its examples.
-EXAMPLE = re.compile(r"\b(Corlo b|Corlo|Zandra|Vasni|Lony|Anna's|reason|tl;dr)\b", re.I)
+EXAMPLE = re.compile(r"\b(Cleo|Dan|Corlo b|Corlo|Zandra|Vasni|Lony|Anna's|reason|tl;dr)\b", re.I)
 FORMAT = re.compile(r"%[-+0-9.]*[sdf]|\{\w*\}")
 
 

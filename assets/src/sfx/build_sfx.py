@@ -250,8 +250,8 @@ out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.
 
 # ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
 HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
-out("hit_hull", [[L(h, dur=0.7, hp=120, fout=0.35), L(S("explosion_large_no_tail_03"), dur=0.5, pitch=1.2, gain=-7, fout=0.25),
-        L(F("m", 587443), start=r, dur=0.6, gain=-14, hp=800, at=0.05, fout=0.3)] for h, r in zip(HULL, (0.03, 2.45, 4.59, 7.98, 10.82))], tilt=(0.55, 0.5))
+out("hit_hull", [[L(h, dur=d, hp=180, fout=d / 2), L(S("explosion_large_no_tail_03"), dur=0.3, pitch=1.2, gain=-7, hp=130, fout=0.2),
+        L(F("m", 587443), start=r, dur=0.5, gain=-14, hp=800, at=0.05, fout=0.3)] for h, r, d in zip(HULL, (0.03, 2.45, 4.59, 7.98, 10.82), (0.3, 0.7, 0.3, 0.26, 0.7))], tilt=(0.55, 0.5))
 # What hit you, by ear (vision 2026-12-23): hit_hull above is the cannon shell's. A laser is a drop on a hot plate and
 # its sizzle, no body; a missile a real small blast; the heavy missile one deep blast with a tail.
 TINK = (15.54, 16.14, 16.51, 29.24, 57.01)
@@ -322,7 +322,8 @@ out("plug_in", [[L(OC + "MECHLock_DoorLockKey_OS_0%d.ogg" % i, dur=0.6, fout=0.2
 out("charge_loop", [[L(OC + "MACHMisc_MachineHum_LOOP_02.ogg", start=6.0, dur=4.0, pitch=1.35, hp=180, gain=0, fin=0.3, fout=0.3),
                      L(EL + "powerdown.wav", rev=True, dur=1.0, gain=-24, hp=900, at=1.5, fout=0.4)]], loop=True)
 out("cell_ready", [[L(OC + "UIAlert_Notification_OS_03.ogg", fout=0.2), L(OC + "MECHSwtch_SwitchSmallOff_OS_01.ogg", gain=-8)]])
-out("power_off", [[L(OC + "MACHFan_FanOff_OS_01.ogg", start=0.0, dur=1.6, gain=0, fout=0.8), L(EL + "powerdown.wav", gain=-4, fout=0.5)]])
+# (its first version was nearly all under 200 Hz: a laptop lost it, and a dark ship boomed) a relay drops, the fans run down
+out("power_off", [[L(S("Levers_Sliders_233"), start=2.18, dur=0.15, pitch=0.7, hp=300, gain=-5, fout=0.08, snap=True), L(F("st", 520722), start=7.0, at=0.03, dur=1.5, pitch=1.15, hp=200, fin=0.02, fout=1.0, notch=(272.0, 1488.0))]], tilt=(0.6, 0.4), peak=-5.0)
 out("man_station", [[L(OC + "MECHSwtch_SwitchSmallOn_OS_0%d.ogg" % i, fout=0.05), L(OC + "MOTRSrvo_Servo_OS_01.ogg", start=0.2, dur=0.45, gain=-10, fout=0.2)] for i in (1, 2)])
 out("extinguish_loop", [[L(LOOPS + "noise_01.ogg", start=2.0, dur=3.0, hp=1800, lp=9000, fin=0.2, fout=0.2), L(OC + "MACHInd_Hydraulic_OS_01.ogg", start=1.0, dur=3.0, gain=-14, hp=400, fin=0.2, fout=0.2)]], loop=True)
 out("build_place", [[L(OC + "METLImpt_MetalHitSurface_OS_0%d.ogg" % i, dur=0.35, pitch=1.15, fout=0.15), L(OC + "MECHLock_DoorLockKey_OS_03.ogg", dur=0.3, gain=-8, fout=0.1)] for i in (1, 2, 3, 4)])
@@ -860,3 +861,20 @@ AF = F("dt", 116608)
 out("drone_turn", [[L(AF, start=c, dur=0.13, pitch=0.7, hp=180, gain=2, sat=10, fout=0.06, snap=True), L(AF, start=r, at=0.09, dur=0.34, glide=(0.65, g), hp=250, gain=-5.5, sat=6, fin=0.01, fout=0.02),
         L(F("dt", 723999), start=q, at=0.09, dur=0.34, glide=(0.3, 0.75), hp=300, gain=-8.5, fin=0.01, fout=0.02), L(AF, start=e, at=0.41, dur=0.16, pitch=1.1, hp=180, gain=2, sat=10, fout=0.1, snap=True)]
     for c, r, g, q, e in ((16.98, 2.44, 1.38, 10.2, 2.78), (2.78, 16.52, 1.4, 11.62, 16.98), (16.98, 16.6, 1.5, 12.0, 2.78))], tilt=(0.5, 0.5))
+
+# ==== the last silent things (vision 2026-12-23) ===============================================
+# Hand guns are air tools, never gunpowder or laser, so a ship's gun is never mistaken for one: five real nail guns.
+NAIL = [(F("hg", 131304), 0.18, 1.0), (F("hg", 362329), 0.0, 1.05), (F("hg", 583574), 0.18, 1.0), (F("hg", 712890), 0.0, 0.95), (S("Impact Nail Gun 01 Single Shot Compressed Air"), 0.03, 0.9)]
+def nail(f, t, p, sat):
+    return [L(f, start=t, dur=0.28, pitch=p, hp=180, sat=sat, fout=0.15, snap=True), L(F("hg", 185515), dur=0.25, pitch=1.2, gain=-9, hp=800, fout=0.15, snap=True)]
+out("hand_shot", [nail(f, t, p, sat) for (f, t, p), sat in zip(NAIL, (13, 3, 4, 11, 12))], tilt=(0.55, 0.6))
+# A drone's is the same tool a quarter lower: a person or a machine, by ear.
+out("hand_shot_drone", [nail(f, t, p * 0.72, sat) for (f, t, p), sat in zip(NAIL, (16, 2, 2))], tilt=(0.55, 0.6))
+# You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
+out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
+    for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))
+# A teammate points at something: a double knock on a pipe.
+out("ping", [[L(F("hg", 530216), start=4.75, dur=0.14, pitch=0.7, hp=250, lp=5000, gain=-3, fout=0.1, snap=True), L(F("hg", 530216), start=9.3, at=0.13, dur=0.3, pitch=0.85, hp=250, lp=5000, fout=0.24, snap=True)]], tilt=(0.6, 0.5))
+# The ship you ordered is ready: the clamps spring open, the air lets go.
+out("ship_ready", [[L(F("hg", 644245), start=0.75, dur=0.7, pitch=0.8, hp=130, fout=0.5, snap=True), L(F("hg", 644245), start=4.0, at=0.32, dur=0.7, pitch=0.9, hp=130, gain=-2, fout=0.5, snap=True),
+        L(F("hg", 131302), start=0.33, at=0.5, dur=0.8, pitch=0.8, hp=300, lp=7000, gain=-5, fin=0.03, fout=0.5)]], tilt=(0.6, 0.6), peak=-5.0)

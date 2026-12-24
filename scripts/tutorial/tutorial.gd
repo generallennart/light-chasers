@@ -12,6 +12,7 @@ extends Node
 ## plays every step with real input, prints the time per step and quits 0/1.
 
 const Hud := preload("res://scripts/tutorial/tutor_hud.gd")
+const HazardMap := preload("res://scripts/tutorial/hazard_map.gd")
 const SAVE := "user://tutorial.cfg"
 const SEED := 4242
 ## Lobby settings the galaxy generator reads (a course with its own seed drops them).
@@ -93,9 +94,9 @@ const COURSES := [
 				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
 			]}},
 	{"id": "hazards", "title": "HAZARDS", "prefix": 4,
-		# A generated galaxy that holds them all (vision: by seed, nothing
-		# placed): system 3 has the rock ring, systems 1 and 4 the five hazards.
-		"galaxy": {"seed": 327, "types": ["common", "common", "common", "protoplanetary", "common"]},
+		# A saved galaxy that holds them all (hazard_map.gd): system 3 has the
+		# rock ring, systems 1 and 4 the five hazards.
+		"galaxy": HazardMap.RECIPE,
 		"blurb": "Take a rock ring by its opening, meet a dust edge, then in and out of a nebula, an ion storm, radiation, rocks and a star's heat.",
 		"done": "You can read space: the label, the map, the way round and the way out. Next: BOARDING AND EVA.",
 		"acts": [{"id": "drill_hazards", "title": "HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
@@ -179,7 +180,7 @@ const COURSES := [
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
 		"blurb": "Your Outpost, the Core in its vault, and how a team goes out. Carry your own Core home.",
-		"done": "You know what a match is about: keep your Core, take theirs. Next: GUNNERY.",
+		"done": "You know what a match is about: keep your Core, take theirs. Next: THE VAULT.",
 		"acts": [{"id": "drill_match", "title": "THE MATCH", "script": "res://scripts/tutorial/drill_match.gd"}],
 		"length": "5 min",
 		"sheet": {"sub": "what you play for",
@@ -187,9 +188,22 @@ const COURSES := [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off."],
-				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off.", "vault"],
+				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
+			]}},
+	{"id": "vault", "title": "THE VAULT", "prefix": 4,
+		"blurb": "Take your own Core out of your vault, then theirs out of theirs, on foot.",
+		"done": "You can take a Core out by hand, yours or theirs. Next: GUNNERY.",
+		"acts": [{"id": "drill_vault", "title": "THE VAULT", "script": "res://scripts/tutorial/drill_vault.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "taking a Core out by hand",
+			"cards": [
+				["WALK IN", "Docked at your Outpost, press {Y} and pick Walk into the Outpost.", "walk"],
+				["YOUR CORE ABOARD", "Hold {use} at your vault for 5 s: the Core goes aboard your ship and enemies can't see it there. A choice, never a must.", "own"],
+				["THEIR VAULT", "Get in by a hole or a hatch, hold {use} at their vault for 5 s. The whole match is told.", "grab"],
+				["CARRY IT OUT", "Walk to an outer room or a hole with your ship within 150 m: the Core goes aboard. Then home.", "carry"],
+				["BACK IT GOES", "If the carrier falls, or leaves with no ship near, their Core is back in the vault.", "back"],
 			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
@@ -350,15 +364,19 @@ func configure(settings: Dictionary) -> void:
 		elif a.begins_with("--tutorial-act="):
 			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, acts.size() - 1)
 	settings.mode = "galaxy"
+	if not settings.has("recipe_before"):   # the menu puts the host's own galaxy and bots back
+		settings["recipe_before"] = settings.get("recipe", {})
+		settings["bots_before"] = settings.get("bots", 0)
+	settings.erase("recipe")
 	settings.teams = 2
 	settings.systems = 3
 	settings.galaxy_seed = SEED
 	if course.has("galaxy"):
 		settings.galaxy_seed = int(course.galaxy.seed)
-		settings.systems = (course.galaxy.types as Array).size()
-		settings.system_types = (course.galaxy.types as Array).duplicate()
-		# The seed only gives this map with the generator's own defaults: a
-		# lobby choice from an earlier match must not change it.
+		settings.systems = (course.galaxy.systems as Array).size()
+		settings.recipe = GalaxyLib.clean(course.galaxy)[0]
+		# The map only comes out the same with the generator's own defaults:
+		# a lobby choice from an earlier match must not change it.
 		for k in settings.keys():
 			if str(k).begins_with("abundance_") or k in GEN_KNOBS:
 				settings.erase(k)
@@ -552,6 +570,35 @@ func _drop_prefix_notices() -> void:
 		v.hud._notices.clear()
 
 
+## Match news stays out of a lesson (vision, 24 Dec): only the card and the
+## hazards' own plates speak. In free play it is all there again; a lesson
+## that teaches one of them names it in `news`.
+const NEWS := ["SCOUTING", "FOUND in", "CONTRACT DONE"]
+var news_held := 0   # test: lines held back
+
+
+func holds_back(text: String) -> bool:
+	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
+		return false
+	if lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)):
+		return false
+	news_held += 1
+	return true
+
+
+## Test: match news that got onto the screen during a lesson.
+var _news_seen := ""
+
+func _watch_news() -> void:
+	var said: Array = [lesson.ctl().notice_now()] if lesson and lesson.ctl() else []
+	var v = arena.economy.view if arena.economy else null
+	if v and is_instance_valid(v) and v.hud:
+		said.append_array(v.hud._notices.map(func(n): return str(n[0])))
+	for text in said:
+		if NEWS.any(func(n): return text.begins_with(n)) and not lesson.news.any(func(n): return text.begins_with(n)):
+			_news_seen = text
+
+
 func card_continue() -> void:
 	if step().get("card", false):
 		_card_ok = true
@@ -606,6 +653,8 @@ func _process(delta: float) -> void:
 	if not course.is_empty() and act == _start_act and step_i <= 1:
 		_drop_prefix_notices()
 	var st := step()
+	if autoplay:
+		_watch_news()
 	_t_step += delta
 	if _done_t >= 0.0:
 		_done_t += delta
@@ -716,6 +765,8 @@ func _autoplay() -> void:
 			if hit >= 0 and me.hp[hit] < me.max_hp[hit]:
 				fails.append("end/damage under the done panel")
 		print("[tutorial] end state: fires %d, hurt parts %d" % [me.fires.size(), range(me.types.size()).filter(func(i): return not me.ghost[i] and me.max_hp[i] > 0.0 and me.hp[i] < me.max_hp[i]).size()])
+	if _news_seen != "":
+		fails.append("end/match news over the lesson: '%s'" % _news_seen)
 	if lesson and lesson.has_method("end_faults"):
 		fails.append_array(lesson.end_faults())
 	if reading and not course.is_empty():

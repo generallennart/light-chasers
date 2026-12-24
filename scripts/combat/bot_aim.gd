@@ -133,11 +133,35 @@ static func probe_waits(ship: Node, target: Node) -> bool:
 	return not target.shield_blocks(ship.global_position, target.global_position, Defs.POD_SHIELD_PASS).is_empty()
 
 
-## Seconds-to-ready does not matter for a probe: the seat's other guns never
+## A pilot's bombs leave with the pilot's other guns and are slow, so while one
+## is loaded the nose leads for the bomb and holds still for it: BOMB_NOSE off
+## the line at most (cosine of 5 degrees).
+const BOMB_NOSE := 0.996
+
+
+static func has_bombs(ship: Node) -> bool:
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).has("turns"):
+			return true
+	return false
+
+
+## The bomb this seat has loaded, or "".
+static func loaded_bomb(ship: Node, seat: String) -> String:
+	for i in ship.types.size():
+		var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
+		if w != "" and Defs.WEAPONS.get(w, {}).has("turns") and ship.hp[i] > 0.0 and ship.is_online(i) \
+				and i < ship.charges.size() and ship.charges[i] >= 1.0 and ControlLinks.gun_seat(ship, i, ship.control_guns) == seat:
+			return w
+	return ""
+
+
+## Seconds-to-ready does not matter for a probe or a bomb (13 s): the seat's other guns never
 ## wait for it. A seat with nothing but probes switches on (or throws) when
 ## the ship's other guns are loaded, so the part goes dark as their volley lands.
 static func seat_ready(ship: Node, seat: String) -> bool:
 	var probe := 0.0
+	var bomb := -1.0
 	var own := -1.0
 	var others := -1.0
 	for i in ship.types.size():
@@ -149,12 +173,14 @@ static func seat_ready(ship: Node, seat: String) -> bool:
 		if effect(w) == "hack":
 			if mine:
 				probe = maxf(probe, c)
+		elif mine and Defs.WEAPONS[w].has("turns"):
+			bomb = maxf(bomb, c)
 		elif mine:
 			own = c if own < 0.0 else minf(own, c)
 		elif float(Defs.WEAPONS[w].damage) > 0.0:
 			others = maxf(others, c)
-	if own >= 0.0:
-		return own >= 1.0
+	if own >= 0.0 or bomb >= 0.0:
+		return own >= 1.0 or bomb >= 1.0
 	return probe >= 1.0 and (others < 0.0 or others >= 0.95)
 
 

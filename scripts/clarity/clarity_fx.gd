@@ -446,10 +446,12 @@ func _tri(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -
 
 
 ## Called by the arena for every impact, on every screen.
-func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool, weapon := "") -> void:
+func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
 	var s = arena.ships.get(target_ship)
 	if rel == arena.REL_ME:
 		_add_to_volley(kind, s, module, dmg, broke, weapon)
+		if through and not FabGear.THROUGH in _batch.notes:
+			_batch.notes.push_front(FabGear.THROUGH)   # what the rare shell bought
 	if not Clarity.trails:
 		return
 	if kind == arena.IMPACT_SHIELD and s:
@@ -702,7 +704,9 @@ func _update_incoming() -> void:
 		if sp < 1.0:
 			continue
 		var t: float = rel.dot(rv) / (sp * sp)
-		if t < 0.0 or t > 4.0:
+		# A bomb is announced from the throw: it is slow, and the time to dodge
+		# it is before the last four seconds (vision 24 Dec).
+		if t < 0.0 or (t > 4.0 and not Defs.WEAPONS.get(str(m.get_meta("weapon")), {}).has("turns")):
 			continue
 		var miss: float = (m.position + rv * t - mine.global_position).length()
 		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
@@ -737,9 +741,20 @@ func incoming_text() -> String:
 	if incoming.is_empty():
 		return ""
 	var counts := {}
+	var bombs := {}   # name -> seconds: a bomb keeps its own time beside faster shots
 	for e in incoming:
 		counts[e[1]] = counts.get(e[1], 0) + 1
+		if str(e[1]).ends_with(" bombs") and not bombs.has(e[1]):
+			bombs[e[1]] = e[0]
+	var others: bool = counts.size() > bombs.size()
+	var first: float = incoming[0][0]
+	if others:
+		for e in incoming:
+			if not bombs.has(e[1]):
+				first = e[0]
+				break
 	var parts := []
+	var late := []
 	for w in counts:
 		if str(w) == Clarity.part_name("halberd") and counts[w] == 1:
 			parts.append("Halberd")
@@ -747,5 +762,8 @@ func incoming_text() -> String:
 		var nm := str(w)
 		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
 			nm = nm.trim_suffix("s")
-		parts.append("%d %s" % [counts[w], nm])
-	return "INCOMING  %s   %.1f s%s" % ["  ".join(parts), incoming[0][0], ": turn a shield to it" if counts.size() == 1 and counts.has(Clarity.part_name("halberd")) and _can_shield else ""]
+		if others and bombs.has(w):
+			late.append("%d %s   %.1f s" % [counts[w], nm, bombs[w]])
+		else:
+			parts.append("%d %s" % [counts[w], nm])
+	return "INCOMING  %s   %.1f s%s%s" % ["  ".join(parts), first, "".join(late.map(func(l): return "      " + l)), ": turn a shield to it" if counts.size() == 1 and counts.has(Clarity.part_name("halberd")) and _can_shield else ""]

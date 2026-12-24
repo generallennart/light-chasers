@@ -8,20 +8,19 @@ const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]
 var hud: Control
 var _me: Node
 var _size: Vector2i
+var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--miner-guard="):
 			_dir = a.trim_prefix("--miner-guard=")
+	add_child(_view)
 	_run.call_deferred()
 
 
 func _snap(what: String) -> void:
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	if _dir != "":
-		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [_dir, what, _size.x])
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
 
 
 func _run() -> void:
@@ -43,6 +42,8 @@ func _run() -> void:
 			get_window().size = size
 			await _wait(0.5)
 			bad = await _miner()
+			if bad == "":
+				bad = await preload("res://scripts/dev/notice_check.gd").run(self, _me, ["helm", "foot"])
 	print("MINER GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 

@@ -24,7 +24,7 @@ const MIX := {
 	"fire_loop": [-10.0, 10.0], "breach_loop": [-10.0, 10.0], "repair_loop": [-12.0, 8.0],
 	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-10.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
-	"cell_ready": [-8.0, 8.0], "power_off": [-4.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
+	"cell_ready": [-8.0, 8.0], "power_off": [-7.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
 	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
@@ -47,12 +47,12 @@ const MIX := {
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
+	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
+	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-1.2, 30.0], "hand_shot_drone": [-2.8, 30.0], "take_drop": [-3.0, 40.0],
+	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-4.0, 25.0],
 	# Weapons that switch off, burn and let the air out (vision 23 Dec, wave 1): their launch, and what a hit does to you.
 	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
-	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
-	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "take_drop": [-3.0, 40.0],
-	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-4.0, 25.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
@@ -101,9 +101,9 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
+const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -318,12 +318,35 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
-	if OS.has_environment("SFX_LOG"):
-		print("SFX flat %s vol %.1f" % [name, p.volume_db])
 	_track("ui:" + name, p)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f ui %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 	return p
+
+
+## A machine goes dark. A whole ship losing its power is one sound, not eight.
+static var _off_ms := -1000
+
+static func power_off(pos: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _off_ms < 500:
+		return
+	_off_ms = now
+	play("power_off", pos)
+
+
+## A teammate pinged: a double knock, at most one a second. Your own ping only
+## confirms, 6 dB softer. It stays under every alert.
+const PING_DB := -10.0
+const PING_GAP_MS := 1000
+static var _ping_ms := -PING_GAP_MS
+
+static func ping(own: bool) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _ping_ms < PING_GAP_MS:
+		return
+	_ping_ms = now
+	ui("ping", PING_DB + 4.0 - (6.0 if own else 0.0))   # ui() takes 4 off
 
 
 ## How a sound somewhere in your own ship reaches you: quieter and duller with
@@ -382,6 +405,8 @@ static func news(name: String, mood: int) -> void:
 	if not _ok():
 		return
 	var take := name + ("_bad" if mood < 0 else "_good")
+	if not ResourceLoader.exists(DIR + take + ".wav"):
+		take = name   # news that can only be good ("ship_ready")
 	var s := stream(take)
 	var root := _root()
 	if s == null or root == null:
@@ -577,7 +602,7 @@ static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0) -> void
 	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), inside)
 
 
-const ABOARD_HITS := 3.0   # through your own hull
+const ABOARD_HITS := {"hit_hull": 7.3, "hit_missile": 4.5, "": 3.0}   # through your own hull; a shell and a missile stay over a pistol in your room
 const FAR_SIZZLE := 3.0    # distance takes the top end, and a sizzle has nothing else
 
 static func _hit(snd: String, pos: Vector3, db: float, inside: float) -> void:
@@ -586,7 +611,7 @@ static func _hit(snd: String, pos: Vector3, db: float, inside: float) -> void:
 	var heavy := snd == "hit_heavy" and db > BLAST_UNDER
 	if heavy:
 		duck(-6.0, 0.35, 0.5)
-	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
+	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS.get(snd, ABOARD_HITS[""])) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
 	if heavy and p:
 		p.bus = cat_bus("combat", BUS_BIG)
 

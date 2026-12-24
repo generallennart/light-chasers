@@ -61,6 +61,7 @@ static func draw(on: CanvasItem, centre: Vector2, radius: float, team: int) -> v
 	var rim := maxf(1.5, radius * 0.14)
 	var box := Rect2(centre - Vector2.ONE * half, Vector2.ONE * half * 2.0)
 	on.draw_rect(box, DARK)
+	_note(on, box, team)
 	on.draw_rect(box.grow(-rim * 0.5), Clarity.glow(team), false, rim)
 	var at := Transform2D(0.0, Vector2.ONE * radius, 0.0, centre) * p
 	on.draw_colored_polygon(at, PALE)
@@ -87,3 +88,78 @@ static func mesh(team: int, radius: float) -> ArrayMesh:
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_meshes[key] = m
 	return m
+
+
+const SIDE := 26.0    # the least square, 2 x roundf(LEAST x 1.45)
+const ROOM := 31.0    # what it takes before a name
+
+## Has this team a shape, and is it the moment for it beside names (Tab)?
+static func named(team: int) -> bool:
+	return Clarity.informed and team >= 0 and team < NAMES.size()
+
+
+## The least sign before a name whose baseline starts at `at`; the words go
+## ROOM further right.
+static func before(on: CanvasItem, at: Vector2, fs: int, team: int) -> void:
+	draw(on, (at + Vector2(SIDE * 0.5, -fs * 0.35)).round(), LEAST, team)
+
+
+static var drawn := []   # guard: [team, square on the screen, who drew it], this frame
+static var _drawn_frame := -1
+
+static func _note(on: CanvasItem, box: Rect2, team: int) -> void:
+	if Engine.get_process_frames() != _drawn_frame:
+		_drawn_frame = Engine.get_process_frames()
+		drawn = []
+	drawn.append([team, on.get_global_transform_with_canvas() * box, on])
+
+
+static var _pictures := {}
+
+## The sign as a picture, for a sprite in the world beside a name tag.
+static func picture(team: int) -> Texture2D:
+	if points(team).is_empty():
+		return null
+	if not _pictures.has(team):
+		var n := 48
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		img.fill(DARK)
+		var rim := Clarity.glow(team)
+		var p := points(team)
+		for y in n:
+			for x in n:
+				if mini(mini(x, y), mini(n - 1 - x, n - 1 - y)) < 4:
+					img.set_pixel(x, y, rim)
+					continue
+				var hit := 0
+				for k in 4:
+					var q := (Vector2(x + 0.25 + 0.5 * (k % 2), y + 0.25 + 0.5 * (k / 2)) / n * 2.0 - Vector2.ONE) * 1.45
+					hit += int(Geometry2D.is_point_in_polygon(q, p))
+				if hit > 0:
+					img.set_pixel(x, y, DARK.lerp(PALE, hit / 4.0))
+		img.generate_mipmaps()
+		_pictures[team] = ImageTexture.create_from_image(img)
+	return _pictures[team]
+
+
+## Beside a name tag in the world, at its left, while Tab is held.
+static func beside(tag: Label3D, team: int) -> void:
+	var s := tag.get_node_or_null("TeamSign") as Sprite3D
+	if not named(team):
+		if s != null:
+			s.visible = false
+		return
+	if s == null:
+		s = Sprite3D.new()
+		s.name = "TeamSign"
+		s.billboard = tag.billboard
+		s.no_depth_test = tag.no_depth_test
+		s.fixed_size = tag.fixed_size
+		s.shaded = false
+		tag.add_child(s)
+	s.visible = true
+	s.texture = picture(team)
+	s.pixel_size = tag.pixel_size * tag.font_size * 1.5 / 48.0
+	var f: Font = tag.font if tag.font != null else ThemeDB.fallback_font
+	var w := f.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x * tag.pixel_size / s.pixel_size
+	s.offset = Vector2((tag.offset.x * tag.pixel_size) / s.pixel_size - w * 0.5 - 34.0, 0.0)
