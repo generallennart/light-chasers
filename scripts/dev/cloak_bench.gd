@@ -6,7 +6,9 @@ extends "res://scripts/dev/ram_bench.gd"
 ## Each chase runs twice from the same start, with the cloak and with it broken.
 ##   -- --offline --spectate --pirates=0 --cloak-bench=Ranger[,Vanguard]
 ##      [--cloak-n=8] [--cloak-from=0] [--cloak-gap=M] [--cloak-trace]
-## Goal: about half of those that die without it get away with it.
+## Raids: --cloak-raid instead: the named ship attacks (Sawfish), from 700 m,
+## to the end; goal: it wins at most 60 % with its cloak.
+## Goal of the chases: about half of those that die without it get away with it.
 
 const LIMIT := 100.0      # a hide, and time to be found again
 const NEED := [Defs.JUMP_CHARGE, Defs.EMERGENCY_CHARGE, Defs.EMERGENCY_CHARGE]   # away = its jump would have charged
@@ -33,6 +35,16 @@ func _ready() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	var hunter: String = names[1] if names.size() > 1 else "Vanguard"
+	if "--cloak-raid" in OS.get_cmdline_user_args():
+		for with in [false, true]:
+			var won := [0, 0, 0]
+			for k in range(from, from + n):
+				var r: Array = await _raid(names[0], hunter, k, with)
+				won[r[0]] += 1
+				print("CLOAK RAID %d %s: %s after %d s, hid %d times, hull left %d%%" % [k, "with" if with else "without", ["won", "lost", "open"][r[0]], r[1], r[2], r[3]])
+			print("CLOAK BENCH %s raids %s, %s: of %d won %d, lost %d, open %d" % [names[0], hunter, "with" if with else "without", n, won[0], won[1], won[2]])
+		get_tree().quit()
+		return
 	for with in [false, true]:
 		var got := [0, 0, 0]
 		var hid := 0
@@ -44,6 +56,40 @@ func _ready() -> void:
 			print("CLOAK CHASE %d %s: %s after %d s, hid %d times, %d m apart, jumps %s" % [k, "with" if with else "without", r[0], r[1], r[2], r[3], r[4]])
 		print("CLOAK BENCH %s hunted by %s, %s: of %d away by the duel jump %d, by the emergency jump %d, the same begun while hidden %d, hides %d" % [names[0], hunter, "with" if with else "without", n, got[0], got[1], got[2], hid])
 	get_tree().quit()
+
+
+func _raid(who: String, by: String, k: int, with: bool) -> Array:
+	await _clear()
+	arena._projectiles.clear()
+	seed(7000 + k)
+	var side := TAU * float(k) / 8.0
+	var at := Vector3(0, 400, 0)
+	var a: Node = _spawn(0, who, at + Vector3(sin(side), 0.1 * float(k % 3 - 1), cos(side)) * (_gap if _gap > 0.0 else 700.0), side)
+	var b: Node = _spawn(1, by, at, side + PI)
+	for i in 3:
+		await get_tree().physics_frame
+	if not with:
+		a.cloak = Cloak.RESTING
+		a.cloak_t = 1e9
+	var hides := 0
+	var was: int = a.cloak
+	var t := 0.0
+	while t < 150.0:
+		for i in a.types.size():
+			if a.types[i] == "cloak":
+				a.online[i] = 1
+		await get_tree().physics_frame
+		t += 1.0 / 60.0
+		if not is_instance_valid(b) or not b.alive:
+			return [0, t, hides, a.health_fraction() * 100.0 if is_instance_valid(a) else 0.0]
+		if not is_instance_valid(a) or not a.alive:
+			return [1, t, hides, b.health_fraction() * 100.0]
+		if a.cloak != was:
+			hides += int(a.cloak == Cloak.HIDDEN)
+			was = a.cloak
+			if "--cloak-trace" in OS.get_cmdline_user_args():
+				print("  %5.1f s state %d, %d m, hull %d%%" % [t, was, a.global_position.distance_to(b.global_position), a.health_fraction() * 100.0])
+	return [2, t, hides, a.health_fraction() * 100.0]
 
 
 func _hurt(s: Node) -> void:

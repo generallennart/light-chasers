@@ -165,7 +165,8 @@ static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 	var turn := Vector3(clampf(nose.y * 2.5, -1, 1), clampf(-nose.x * 2.5, -1, 1), 0.0)
 	if nose.z > 0.0:
 		turn.y = 1.0 if nose.x <= 0.0 else -1.0
-	return {"move": push.limit_length(1.0), "turn": turn, "boost": best > 120.0 and nose.z < -0.95,
+	var cloak := Cloak.bot_sneaks(s, target, arena)
+	return {"move": push.limit_length(1.0), "turn": turn, "boost": best > 120.0 and nose.z < -0.95 and not cloak[1], "cloak": cloak[0],
 		"volley": s.get_meta("bot_volley_helm", 0), "saw": best < TOLD}
 
 

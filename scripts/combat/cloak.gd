@@ -413,6 +413,7 @@ static func _knows(arena: Node, team: int, s: Node) -> bool:
 # --- Bots --------------------------------------------------------------------------------
 
 const BOT_HULL := 0.4      # a runner with less hull than this
+const SNEAK := 650.0       # m: a raider hides from here, 20 s carry it to its target
 const BOT_WAIT := 6.0      # it waits so long for a pause between volleys, then tries anyway
 const BOT_NEAR := 900.0    # m: and its hunter closer than this (guns reach 560 to 760)
 const BLIND_FOR := 4.0     # s a bot shoots at the empty place
@@ -427,6 +428,21 @@ static func bot_taps(s: Node, target: Node, arena: Node) -> int:
 		s.set_meta("bot_cloaks", n)
 		s.set_meta("bot_cloak_side", 1.0 if randf() < 0.5 else -1.0)
 	return n
+
+
+## A bot with a saw crosses the last stretch hidden: [presses so far, no boost
+## now]. From where the shimmer shows it anyway it boosts, which ends it.
+static func bot_sneaks(s: Node, target: Node, arena: Node) -> Array:
+	var n: int = s.get_meta("bot_cloaks", 0)
+	var dist: float = s.global_position.distance_to(target.global_position)
+	if s.cloak == FADING or s.cloak == HIDDEN:
+		return [n, dist > SEE * 0.9]
+	if s.cloak == RESTING or dist > SNEAK or dist < SEE * 1.4 or not bot_could(s, arena):
+		return [n, false]
+	if n == int(s.get_meta("cloak_taps", 0)) and _lull(s, target, arena):
+		n += 1
+		s.set_meta("bot_cloaks", n)
+	return [n, true]
 
 
 ## The fade needs 3 s without a hit: right after the hunter's volley has gone
