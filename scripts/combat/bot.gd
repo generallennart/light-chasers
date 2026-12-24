@@ -133,6 +133,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			if not _open_to(ship, target, ship.target_module):
 				ship.target_module = -1
+		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
+			ship.target_module = Saws.arms(target)[0]   # with its saw gone it has nothing left up close
 		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
@@ -469,6 +471,10 @@ static func preferred_range(ship: Node, target: Node) -> float:
 	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
 	var pref := clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
 	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+
+
+static func dist_to(a: Node, b: Node) -> float:
+	return a.global_position.distance_to(b.global_position)
 
 
 static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:

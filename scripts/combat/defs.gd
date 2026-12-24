@@ -465,6 +465,7 @@ const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
 ## It lets go when the bitten tile or the launcher breaks, or on a 2nd shot.
 const HOOK_STIFF := 2.0
 const HOOK_REEL := 8.0
+const HOOK_REEL_SAW := 6.0      # m/s a pilot with a saw pulls in at while the saw key is held
 const HOOK_SNAP := 1.6
 const HOOK_MIN_LEN := 25.0
 ## Boosting against a hold (vision 2026-12-16): strain builds at

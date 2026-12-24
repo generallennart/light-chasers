@@ -4066,7 +4066,7 @@ func _pilot_toggle_lock() -> void:
 	if pick == 0:
 		pick = _pilot_pick(ship)
 	if pick == 0:
-		_show_notice(no_lock_words(ship))
+		_show_notice(CloakWords.no_lock(ship, arena))
 		return
 	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])
@@ -4075,16 +4075,6 @@ func _pilot_toggle_lock() -> void:
 	_lock_on = true
 	_face_raw = Vector3.ZERO
 	spot = Vector3.ZERO
-
-
-## Why there is nothing to lock on to. It names your LAST TARGET while that is
-## cloaked, wherever the nose points: a line that hung on the place you click
-## would find cloaked ships (vision, 24 Dec).
-func no_lock_words(ship: Node) -> String:
-	var last = arena.ships.get(ship.cloak_lock)
-	if last != null and Cloak.hides(last, ship.team):
-		return "%s is CLOAKED: nothing to lock on to" % last.mark_name()
-	return "No enemy to lock on to"
 
 
 func _pilot_next_target() -> void:
