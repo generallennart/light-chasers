@@ -100,6 +100,8 @@ jobs:
           done
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --field-posts --seed=5 --pirates=0 --no-bot-teams --no-loading --post-guard | tee /tmp/post_guard.log
           grep -q "POST GUARD PASS" /tmp/post_guard.log || { echo "MISSING: POST GUARD PASS (/tmp/post_guard.log)"; bad=1; }
+          timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Sawfish --enemy-ship=Vanguard --saw-shots=/tmp/saw | tee /tmp/saw.log
+          grep -q "SAW GUARD PASS" /tmp/saw.log || { echo "MISSING: SAW GUARD PASS (/tmp/saw.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log

@@ -328,8 +328,13 @@ func _draw_seated() -> void:
 	# Standing up fixes fires and broken parts, not a hook: a held pilot reads
 	# the big line instead ("break that part or out-pull the line").
 	if fixable and air_drawn.is_empty():
-		_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
-		x += 160.0
+		var key := Keybinds.fmt("{man}").to_upper()
+		var kw := ThemeDB.fallback_font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
+		draw_rect(Rect2(x + 4.0, y + 3.0, kw, 20.0), Color(0.05, 0.07, 0.12, 0.95))
+		draw_rect(Rect2(x + 4.0, y + 3.0, kw, 20.0), Color(1, 1, 1, 0.85), false, 1.5)
+		_text(Vector2(x + 10.0, y + 18.0), key, 13, Color.WHITE)
+		_text(Vector2(x + 10.0 + kw, y + 18.0), "stand up and fix", 13, Color(1, 1, 1, 0.8))
+		x += 160.0 + kw
 	Clarity.add_block(Rect2(global_position + Vector2(12.0, y - 2.0), Vector2(x - 8.0, 30.0)))
 
 

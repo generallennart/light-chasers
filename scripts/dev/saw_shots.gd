@@ -3,6 +3,8 @@ extends Node
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading
 ##      "--my-ship=Ranger@laser>saw" --enemy-ship=Vanguard --saw-shots=DIR
 ## With a saw on the enemy ship instead, that one saws on us.
+## From our own seat it is a guard too (SAW GUARD PASS): the pilot's keys and
+## hints lie neither on the disc nor on the ship it eats (vision, 24 Dec).
 
 var arena: Node
 var _dir := ""
@@ -34,6 +36,29 @@ func _still(n: String) -> void:
 	print("[saw] %s: %s" % [n, arena.controller._incoming.text.replace("\n", " / ")])
 
 
+var _bad := ""
+
+
+## Where the pilot's lines stand, against the ship with its disc and the bracket.
+func _lines(cutting: bool) -> void:
+	var ctl: Node = arena.controller
+	var bar: Control = ctl._volley_bar
+	var row: Rect2 = Clarity.travel_row_rect
+	var tool := Rect2(bar.global_position + bar.note_rect.position, bar.note_rect.size) if bar.tool_now != "" else Rect2()
+	if _bad != "":
+		return
+	if not Clarity.travel_row_on() or row.position.y < bar.global_position.y + 40.0:
+		_bad = "the key row %s stands over the weapon bar %s" % [row, bar.get_global_rect()]
+	elif row.intersects(Clarity.own_ship_rect) or tool.intersects(Clarity.own_ship_rect) or tool.intersects(row):
+		_bad = "row %s, hint %s, ship with its disc %s" % [row, tool, Clarity.own_ship_rect]
+	elif cutting and bar.tool_now != "":
+		_bad = "while it saws the hint says '%s'" % bar.tool_now
+	elif not cutting and "hook" in arena.ships[ctl.my().ship].types and bar.tool_now != "[CLICK] fire the hook, 260 m":
+		_bad = "the hook's hint says '%s'" % bar.tool_now
+	elif ctl._volley_label.is_visible_in_tree() and ctl._volley_label.text.strip_edges() != "":
+		_bad = "a sentence in the middle of the fight: '%s'" % ctl._volley_label.text
+
+
 func _go() -> void:
 	var me: Node = null
 	while me == null:
@@ -50,6 +75,8 @@ func _go() -> void:
 	var tag := "own" if mine else "enemy"
 	var arm: int = Saws.arms(saw)[0]
 	await _still(tag + "_idle")
+	if mine:
+		_lines(false)
 	# The disc in the side of the other ship, a room of the outermost column.
 	var row := 1
 	var outer := func() -> int:
@@ -81,12 +108,16 @@ func _go() -> void:
 		return
 	await _wait(0.9)
 	await _still(tag + "_cutting")
+	if mine:
+		_lines(true)
 	if "--saw-close" in OS.get_cmdline_user_args():
 		await _close(saw, arm)
 	else:
 		await _wait(1.2)
 	await _still(tag + "_through")
-	get_tree().quit()
+	if mine:
+		print("SAW GUARD %s" % ("PASS" if _bad == "" else "FAIL: " + _bad))
+	get_tree().quit(0 if _bad == "" else 1)
 
 
 ## The disc itself from a camera beside it, without the display.

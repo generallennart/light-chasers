@@ -438,14 +438,19 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			n[1] = _wrap2(str(it[1]))
 			wrapped.append(n)
 		var forms := [items, short, wrapped]
-		var left_end := 0.0
-		for bk: Rect2 in Clarity.hud_blocks:
-			if bk.position.x < 60.0:
-				left_end = maxf(left_end, bk.end.x)
+		var left_end := _left_end()
 		var vw := get_viewport_rect().size.x
 		var top_off := 0.0
 		if Clarity.own_ship_rect.size.x > 0.0:
 			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
+		var offs := [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]
+		# A saw works right in front of the bow: neither over the disc nor on
+		# the ship it eats, so its row stands under the weapon bar.
+		var guns: Control = controller._volley_bar
+		_row_bar = Rect2()
+		if ship != null and "saw" in ship.types and guns != null and guns.visible and guns.shows and not guns.strip:
+			_row_bar = guns.get_global_rect()
+			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words
@@ -477,7 +482,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
 			for c: Rect2 in Clarity.card_windows:
 				xs.append(c.position.x - 10.0 - ftotal)
-			for off in [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]:
+			for off in offs:
 				for sx in xs:
 					if sx < 8.0 or sx + ftotal > vw - 8.0:
 						continue
@@ -691,7 +696,21 @@ var _row_last: Array = []   # [form 0 full / 1 short, x, top y] last placed
 var _row_last_t := -10.0
 
 
+var _row_bar := Rect2()   # the weapon bar of a ship with a saw
+
+
+## Where the panels at the left edge end.
+func _left_end() -> float:
+	var out := 0.0
+	for bk: Rect2 in Clarity.hud_blocks:
+		if bk.position.x < 60.0:
+			out = maxf(out, bk.end.x)
+	return out
+
+
 func _row_free(r: Rect2) -> bool:
+	if _row_bar.has_area() and is_equal_approx(r.position.y, _row_bar.position.y + controller._volley_bar.ROW_Y):
+		return r.position.x > _left_end()   # its own free line in the weapon bar
 	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:

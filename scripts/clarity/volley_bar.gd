@@ -74,6 +74,8 @@ func _process(delta: float) -> void:
 ## then takes the bar's place, so a gunless ship's action line ("HOLD K:
 ## detonate") sits where every other ship has its weapons (vision 19 Dec).
 var shows := false
+var strip := false   # the crew's volleys stand under the tiles
+const ROW_Y := 42.0  # where a saw ship's key row stands, under the tiles
 var head_now := ""   # guard: the line over the bar
 var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
@@ -349,7 +351,10 @@ func _draw() -> void:
 		if st0 != seat and (Clarity.seat_player(arena, ship.ship_id, st0) != "" or (arena.bot_at(ship, st0) if CrewDrones.on(ship) else arena.has_method("_bots_allowed") and arena._bots_allowed(ship.team, ship))):
 			others = true
 	var note_dy := 0.0
-	if seats.size() > 1 and others:
+	strip = seats.size() > 1 and others
+	if not strip and seat == "helm" and "saw" in ship.types:
+		note_dy = 6.0   # the pilot's key row stands between tiles and note
+	if strip:
 		var title := "CREW VOLLEYS"
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
 		# The strip and its captions on one dark plate (vision: edge-only
@@ -427,7 +432,7 @@ func _draw() -> void:
 	if note == "":
 		tool_now = controller.tool_line(ship, seat)
 		if tool_now != "":
-			_tool_row(tool_now, 90.0 + note_dy)
+			_tool_row(tool_now, 91.0 + note_dy)
 	if note.begins_with("OFF:") and note.contains(" need"):
 		# Clean two lines: what is off, then the cure and the key.
 		var cut := note.find(" need")

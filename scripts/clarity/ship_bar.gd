@@ -72,6 +72,7 @@ var _tip_rect := Rect2()
 var _tip_last := Rect2()
 var _tipc: Control   # draws the pointing plate above every panel
 var _foot := ""
+var foot_caps: Array[String] = []   # guard: keys in caps on the foot lines
 var _line_chips := false
 var _more := 0            # people left out of the one-line chips
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
@@ -1044,7 +1045,7 @@ func _foot_line() -> String:
 			if g.fires > 0 or g.breaches > 0 or g.broken > 0:
 				hands = true
 		if hands and controller.walk_hud.air_drawn.is_empty():   # the plate at the centre says it
-			out.append(Keybinds.fmt("{man}: stand up and fix"))
+			out.append(Keybinds.fmt("[{man}] stand up and fix"))
 	var low := 0
 	for g in _sys:
 		low = maxi(low, int(g.low))
@@ -1243,8 +1244,20 @@ func _draw() -> void:
 	if _foot != "":
 		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
 		var fl := _foot.split("\n")
+		foot_caps.clear()
 		for k in fl.size():
-			_txt(Vector2(PAD, _base.y - PAD - 1.0 - 16.0 * (fl.size() - 1 - k)), fl[k], 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
+			# A thing to do has its key in a cap (vision, 24 Dec).
+			var fx := PAD
+			var fy: float = _base.y - PAD - 1.0 - 16.0 * (fl.size() - 1 - k)
+			for r: Array in controller.cap_runs(fl[k]):
+				var rw := ThemeDB.fallback_font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+				if r[1]:
+					foot_caps.append(r[0])
+					draw_rect(Rect2(fx, fy - 11.0, rw + 10.0, 14.0), Color(0.05, 0.07, 0.12, 0.95))
+					draw_rect(Rect2(fx, fy - 11.0, rw + 10.0, 14.0), Color(1, 1, 1, 0.85), false, 1.0)
+					fx += 5.0
+				_txt(Vector2(fx, fy), r[0], 11, Color.WHITE if r[1] else Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
+				fx += rw + (5.0 if r[1] else 0.0)
 	if not _keys.is_empty():
 		_draw_keys()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

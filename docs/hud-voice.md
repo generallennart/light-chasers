@@ -47,7 +47,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
 - An unmanned pilot seat is `NO PILOT`, a station that stands still because nobody is there is `NO CREW`, with a person or a drone at it `TOO FEW CREW` (Command Points are missing; QA r30); `EMPTY` is only ever a supply that ran out.
 - Jump charge: `JUMP CHARGING 37 %  ·  38 s left`, the reason on its own second line.
-- Seated with fire, breach or a broken system aboard: the ship bar's foot line says `F: stand up and fix` (no chip row repeats the rows).
+- Seated with fire, breach or a broken system aboard: the ship bar's foot line says `[F] stand up and fix`, the key in a cap (no chip row repeats the rows).
 
 ## On foot (walk_hud, crew_overlay, interior)
 - `[F] fly the ship (COCKPIT)`, at a base `[F] MAN the COMMAND DECK`, `[F] MAN the GUNNER 1 station`, `[E] open this door`
@@ -414,3 +414,8 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Under WHO FIRES IT: `The pilot fires it, straight ahead.` / `Gunner 1 fires it. Fly alone and nobody does.` A thruster's arrows: `WHICH WAY IT PUSHES YOU`; a small one's: `ITS SIDE NOZZLE`.
 - START HERE has a fourth step, `Press TEST FLIGHT (bottom right).`, and stays until that flight. Step 3: `Mend what is orange in CHECKS (right). Yellow is advice.`
 - Help texts open with what a part is for and never carry its size or health: the grey line has them from the game (builder test).
+
+## Standing hints (vision, 24 Dec)
+- No sentence of a weapon or tool stands in the middle of the fight, now or for any later weapon. What a click does with it stands under the weapon bar, its key in a cap: `[CLICK] fire the hook, 260 m`, `HOOK HOLDS, 80 m line   [E] reel in   [Q] pay out   [CLICK] let go`, `[CLICK] grab with the tractor, 300 m`, `TRACTOR HOLDS RANGER   [Q] push   [CLICK] let go`. While the saw turns only what holds is told.
+- On a ship with a saw the pilot's key row stands under the weapon bar too: the disc and the ship it eats stay free.
+- That people live aboard a ship is told only to whoever tries to take its cockpit (`ENEMY CREW ABOARD: kill them, then take the COCKPIT`), never how many or where. Before that the row reads `[F] take this ship (COCKPIT)` as on any other.

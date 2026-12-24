@@ -206,6 +206,8 @@ func _silent(me: Node, foe: Node) -> String:
 			me.set_module_hp(i, 0.0)
 	await _wait(1.5)
 	await _snap("silent")
+	if ctl.ship_bar._foot.contains("stand up and fix") and ctl.ship_bar.foot_caps.is_empty():
+		return "the ship bar's line '%s' has its key without a cap" % ctl.ship_bar._foot
 	if split.own_labels.is_empty() or split.own_labels.values().any(func(r): return r.intersects(Clarity.own_ship_rect)):
 		return "your own broken guns' names %s lie on your ship %s" % [split.own_labels, Clarity.own_ship_rect]
 	if split.base_said != "" or not split.station_said.begins_with("REBUILD ITS REACTOR to take it"):
