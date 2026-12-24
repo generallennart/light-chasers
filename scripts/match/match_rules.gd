@@ -654,7 +654,9 @@ func carrier_cruise() -> float:
 
 
 func cruise_share(s: Node) -> float:
-	return carrier_cruise() if carrier_cruise() > 0.0 and carried_core(s.ship_id) >= 0 else 1.0
+	if carrier_cruise() > 0.0 and (carried_core(s.ship_id) >= 0 or _bot_state.get(s.ship_id, {}).get("pace", false) and _bot_flies(s)):
+		return carrier_cruise()
+	return 1.0
 
 
 ## Moving away from the nearest enemy its team can see.
@@ -1558,7 +1560,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 	# Vanguards hung 600 m from a base in a dark cloud, neither flying nor firing.
 	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6 and Bot.sees(s, target, arena)
 	# An escort stays with its carrier: no siege on the way, no chase out of sight.
-	if fighting and st.goal == "escort" and (is_base(target) or s.global_position.distance_to(st.dest) > ESCORT_LOOSE):
+	if fighting and st.goal == "escort" and (is_base(target) or _off_carrier(s, st) > ESCORT_LOOSE):
 		fighting = false
 	# On the way with a Core or to one a beam or line of its own would only
 	# anchor it: a raider towed the whole Outpost behind it at 2 m/s.
@@ -1805,8 +1807,31 @@ func _theft_goal(s: Node) -> Dictionary:
 			continue
 		var c = arena.ships.get(int(cores[ot].carrier))
 		if c and c.alive and c.team == s.team and c != s and _escorts(s, c):
-			return {"goal": "escort", "dest": c.global_position + _beside(s) * 0.3, "sys": galaxy.ship_system(c)}
+			return _escort_goal(s, c)
 	return {}
+
+
+## Beside the carrier an escort flies the carrier's own way at its pace, gates
+## and all (it used to race, stop, and charge its jump once the carrier was
+## gone: near it 37 % of the time). Ahead of it, it waits; elsewhere it goes to it.
+const ESCORT_NEAR := 3000.0
+const ESCORT_AHEAD := 800.0
+
+func _escort_goal(s: Node, c: Node) -> Dictionary:
+	var st := {"goal": "escort", "with": c.ship_id, "dest": c.global_position + _beside(s) * 0.3, "sys": galaxy.ship_system(c)}
+	var way: Dictionary = _bot_state.get(c.ship_id, {})
+	if way.get("goal", "") != "carry" or not arena.same_system(s, c) or s.global_position.distance_to(c.global_position) > ESCORT_NEAR:
+		return st
+	st["pace"] = true
+	var path: Array = galaxy.route(int(st.sys), int(way.sys))
+	var to: Vector3 = way.dest if path.is_empty() else galaxy.jump_point(int(st.sys), path[0])
+	var ahead: float = c.global_position.distance_to(to) - s.global_position.distance_to(to)
+	if ahead > ESCORT_AHEAD:
+		st.dest = s.global_position
+	else:
+		st.dest = way.dest + (_beside(s) if path.is_empty() else Vector3.ZERO)
+		st.sys = way.sys
+	return st
 
 
 ## Of more than two armed ships the one nearest to the Outpost stays there.
@@ -1836,6 +1861,11 @@ func _trip_secs(s: Node, b: Node) -> float:
 	if way.is_empty():
 		return s.global_position.distance_to(b.global_position) / 900.0
 	return s.global_position.distance_to(galaxy.jump_point(here, way[0])) / 900.0 + way.size() * 200.0
+
+
+func _off_carrier(s: Node, st: Dictionary) -> float:
+	var c = arena.ships.get(int(st.get("with", 0)))
+	return s.global_position.distance_to(c.global_position) if c and arena.same_system(s, c) else INF
 
 
 func _escorts(s: Node, c: Node) -> bool:
