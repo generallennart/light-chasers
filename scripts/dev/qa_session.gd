@@ -2784,6 +2784,8 @@ func scene_watchdrone() -> void:
 			if Defs.family(s.types[i]) in ["cargo", "o2", "extinguisher", "medbay", "guns"] and Interior.walkable(s, s.cells[i]):
 				s.types[i] = "drones_watch"
 				break
+	if "--qa-fire" in OS.get_cmdline_user_args():   # one of ours shoots at the ship I am aboard
+		arena.spawn_design(int(me().get("team", 0)), "Vanguard", s.global_position + Vector3(260, 20, 40), 0.0, 0, DesignLib.get_design("Vanguard"), s.system)
 	if "--qa-out" in OS.get_cmdline_user_args():   # already out and at its post
 		BayDrones.start(arena, s, Array(s.types).find("drones_watch"))
 		await wait(8.0)
@@ -2811,6 +2813,7 @@ func scene_watchdrone() -> void:
 	var hunts := []       # [secs, job, m from me] each time a drone changes its mind
 	var job_was := {}
 	var before := s.health_fraction() as float
+	var hardy := "--qa-hardy" in OS.get_cmdline_user_args()   # I cannot die: how often does it warn me in a long visit?
 	var hp := 100.0
 	var hits := []        # [secs, health]
 	var out_was := {}
@@ -2851,6 +2854,8 @@ func scene_watchdrone() -> void:
 				killed += 1
 				qa("drone_gone", {"secs": snappedf(el, 0.1), "bay": i, "clicks": clicks, "crew_hp": roundi(float(me().get("hp", -1.0)))})
 		out_was = s.house_drones.duplicate()
+		if hardy and arena.crew.has(multiplayer.get_unique_id()):
+			arena.crew[multiplayer.get_unique_id()].hp = Defs.CREW_HP
 		var h: float = float(me().get("hp", 100.0))
 		if h < hp - 0.5:
 			hits.append([snappedf(el, 0.1), roundi(h)])
