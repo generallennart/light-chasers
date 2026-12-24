@@ -1337,6 +1337,8 @@ class RockField extends Node:
 	var person := false
 	func same_system(_a: Node, _b: Node) -> bool:
 		return true
+	func same_space(_a: Node, _b: Node) -> bool:
+		return true
 	func seat_taken(_id: int, _seat: String) -> bool:
 		return person
 	var rocks: Array = []

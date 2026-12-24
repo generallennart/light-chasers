@@ -167,6 +167,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Airborne Sound - Kitchen | Microwave,Panasonic,The Genius,Keypad,Press,Beeps,Various.wav |
 | GDC 2019 | Airborne Sound - Airy Whooshes | Whoosh,Sound Design,Airy,Full,Soft,Shudder,Very Slow,Aftershock.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_far_distant_02.wav |
+| GDC 2018 | Alexander Kopeikin - The Dry Ice Library | dry ice shriek - block of dry ice on thin metal plate 002.wav |
+| GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Dry_Ice_Spoon_14.wav |
 | GDC 2024 | Pole Position - The Warfare 2 Library | Tank Mine - EXPLOSION - Mounted on Metal Beam - DISTANT - AMBEO BLD.wav |
 | GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_015.wav, Bluezone_BC0297_stone_impact_041.wav |
 | GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |

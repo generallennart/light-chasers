@@ -27,6 +27,8 @@ const HALF := 28.5        # the post's middle over the slab: the side guns clear
 const PIER := HALF - 9.5 * Unit.CELL   # its tail stands on a pier this high
 const PIER_R := 2.4
 
+const FLAT_R := 1.0e5     # m, the round of level ground
+
 static var show_all := false   # stills: also what my team does not see
 
 
@@ -39,7 +41,7 @@ static func stand(ground: Vector3, up: Vector3) -> Transform3D:
 	return Transform3D(Basis(x, x.cross(y), -y), ground + y * (PAD_H + HALF))
 
 
-## The world a post stands on: {at: ground under it, up, r}, or {}.
+## The ground a post stands on, a world's or the giant asteroid's: {at: ground under it, up, r}, or {}.
 static func under(arena: Node, p: Node) -> Dictionary:
 	if arena.galaxy == null:
 		return {}
@@ -51,6 +53,10 @@ static func under(arena: Node, p: Node) -> Dictionary:
 		var off: Vector3 = p.global_position - mid
 		if absf(off.length() - float(w[1]) - HALF - PAD_H) < 8.0:
 			return {"at": mid + off.normalized() * float(w[1]), "up": off.normalized(), "r": float(w[1])}
+	var rock := GiantAsteroid.of(sy)
+	for f in GiantAsteroid.flats(rock) if not rock.is_empty() else []:   # level ground, no ball
+		if p.global_position.distance_to(sy.offset + f.pos + f.up * (HALF + PAD_H)) < 8.0:
+			return {"at": sy.offset + f.pos, "up": f.up, "r": FLAT_R}
 	return {}
 
 

@@ -387,7 +387,7 @@ const WEAPONS := {
 	"strange_warhead": {"type": Dmg.ROCKET, "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
 		"charge": 30.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 1.0, "splash": 0.0,
 		"homing": 0.8, "hp": 24.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.2, "ignite": 0.6, "accel": 25.0,
-		"look": "missile", "size": [0.6, 3.0], "color": Color("b388ff"), "effect": "strange"},
+		"look": "strange", "size": [0.6, 3.0], "color": Color("e6eaf2"), "effect": "strange"},
 	# Antimatter warhead (warhead.gd): no damage of its own, the blast does it.
 	"antimatter_warhead": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
 		"charge": 11.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 0.0, "splash": 0.0,
