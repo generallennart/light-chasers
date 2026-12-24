@@ -1567,7 +1567,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
-	_steer(s, dest, stop)
+	_steer(s, dest, stop, GATE_CRUISE if here != there else 1500.0)
 
 
 ## The Outpost this ship is raiding right now, or null: the one its goal names,
@@ -2075,6 +2075,10 @@ func dodge_sweep(s: Node) -> void:
 		s.inputs["helm"] = {"pilot": 1, "lock": false, "volley": s.inputs.get("helm", {}).get("volley", 0), "heading": way.dir, "move": Vector3(0, 0, -1)}
 
 
+## On the way to a gate: a jump starts within 480 m of it, and a cruise that
+## ended 1.5 km out left a Vanguard two minutes at 6 m/s, at every gate.
+const GATE_CRUISE := 650.0
+
 ## Fresh ships cruised through their own Outpost: a Dart three seconds out of
 ## the yard hit it at 157 m/s, 8 of 76 losses in three matches (soak 24 Dec).
 const BASE_ROOM := 40.0          # m kept free between hull and Outpost
@@ -2117,8 +2121,8 @@ func _base_ahead(s: Node) -> bool:
 
 
 ## Helm input toward a point, like Bot.think's helm but to a place.
-func _steer(s: Node, dest: Vector3, stop: float) -> void:
-	var cruise_min := 1500.0
+## It cruises until `cruise_min` m from there.
+func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 	if galaxy:
 		var nav: Vector3 = galaxy.nav_local(s.global_position, dest, s.system)
 		if nav != dest:
@@ -3954,6 +3958,43 @@ func run_bots_roof_test() -> void:
 		arena.ships.erase(id)
 		s.queue_free()
 	print("BOTS ROOF TEST ", "FAILED" if bad else "PASSED")
+	get_tree().quit(1 if bad else 0)
+
+
+# --- Test: --bots-gate-test: how long a ship takes over its last 30 km to a gate ---
+
+const GATE_LIMIT := 95.0   # s until its jump charges (a Vanguard took 165)
+
+func run_bots_gate_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	var sid: int = galaxy.ship_system(home_base(0))
+	var to: int = galaxy.system(sid).links[0]
+	var gate: Vector3 = galaxy.jump_point(sid, to)
+	var inw: Vector3 = (galaxy.system(sid).offset - gate).normalized()
+	for id in arena.ships.keys():
+		if not is_base(arena.ships[id]):
+			arena.ships[id].queue_free()
+			arena.ships.erase(id)
+	var runs := []
+	for design in ["Vanguard", "Ranger", "Dart"]:
+		var at: Vector3 = gate + inw * 30000.0 + Vector3.UP * 300.0 * runs.size() + inw.cross(Vector3.UP) * 400.0 * (runs.size() - 1)
+		var id: int = arena.spawn_ship_at(0, design, with_jump_drive(DesignLib.get_design(design)), at, atan2(inw.x, inw.z), sid)
+		_bot_state[id] = {"goal": "raid", "dest": galaxy.system(to).offset, "sys": to, "at": 1e9}
+		runs.append({"id": id, "design": design, "secs": -1.0})
+	var t0 := clock
+	while clock - t0 < GATE_LIMIT * 2.5 and runs.any(func(r): return r.secs < 0.0):
+		await get_tree().physics_frame
+		for r in runs:
+			var s = arena.ships.get(r.id)
+			if r.secs < 0.0 and s and s.alive and (s.jump_charge > 0.0 or galaxy.ship_system(s) != sid):
+				r.secs = clock - t0
+	var bad := false
+	for r in runs:
+		print("bots gate: %s charges its jump after %.0f s" % [r.design, r.secs])
+		bad = bad or r.secs < 0.0 or r.secs > GATE_LIMIT
+	print("BOTS GATE TEST ", "FAILED" if bad else "PASSED")
 	get_tree().quit(1 if bad else 0)
 
 
