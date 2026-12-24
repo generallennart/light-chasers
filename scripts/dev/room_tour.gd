@@ -96,6 +96,20 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 		hold.clear()
 		hold[state.get_slice(":", 0)] = float(state.get_slice(":", 1))
 		return func(): hold.assign(was)
+	if state.begins_with("wait-"):   # its next mine or probe is this far on, in per cent, when the picture is taken; "-3" = and so many mines lie out there
+		var bits := state.split("-")
+		var kind: String = s.types[i]
+		var whole: float = Mines.COOLDOWN if kind == "mines" else float(Defs.WEAPONS[Defs.MODULES[kind].weapon].charge)
+		s.cooldown[i] = wait + whole * (1.0 - float(bits[1]) / 100.0)
+		for k in int(bits[2]) if bits.size() > 2 else 0:
+			arena.mine_add(9000 + k, s.global_position + Vector3(300 + 40 * k, 0, 0), Vector3.ZERO, int(s.system), s.team, s.ship_id, 0.0)
+		return func(): s.cooldown[i] = 0.0
+	if state.begins_with("fab-"):
+		var j := Fabricator._state_rw(s, i)
+		var was := j.duplicate()
+		j.merge({"work": {"kind": "neutronium", "rare": 2, "ferrite": 0, "left": wait + 12.0}, "strange": {"kind": "strange_matter", "rare": 3, "ferrite": 0},
+			"ready": {"kind": "neutronium", "out": 3}}[state.trim_prefix("fab-")], true)
+		return func(): j.assign(was)
 	match state:
 		"out":        # its drone is out: started as by a person
 			BayDrones.start(arena, s, i)

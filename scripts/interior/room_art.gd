@@ -874,10 +874,10 @@ const ROOM_KIT := {
 	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"strange_seeder": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"ward": [Color(0.42, 0.95, 0.95), "capbank", "emitter", "emitter", "emitter_ring"],
-	"grinder": [Color(1.0, 0.64, 0.24), "capbank", "breech", "capbank", ""],
-	"saw": [Color(1.0, 0.64, 0.24), "capbank", "breech", "capbank", ""],
-	"cloak": [Color(0.74, 0.6, 1.0), "capbank", "veil", "veil", ""],
-	"mines": [Color(1.0, 0.64, 0.24), "breech", "rocket_rack", "rocket_rack", ""],
+	"grinder": [Color(0.86, 0.90, 0.96), "gear_wall", "gear_wall", "", ""],
+	"saw": [Color(0.86, 0.90, 0.96), "pulley_wall", "pulley_wall", "", ""],
+	"cloak": [Color(0.74, 0.6, 1.0), "mirror_wall", "veil", "veil", ""],
+	"mines": [Color(0.86, 0.90, 0.96), "blast_wall", "blast_wall", "", ""],
 	"charge": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"ram": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"booster": [Color(1.0, 0.64, 0.24), "coolant", "capbank", "capbank", ""],
@@ -891,8 +891,8 @@ const ROOM_KIT := {
 	"aperture": [Color(1.0, 0.88, 0.65), "lens_wall", "breech", "gun_laser", ""],
 	"firebomb": [Color(1.0, 0.5, 0.22), "bomb_cradle", "breech", "rocket_rack", ""],
 	"breachbomb": [Color(0.7, 0.82, 0.95), "clamp", "breech", "rocket_rack", ""],
-	"probe": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
-	"probe2": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
+	"probe": [Color(0.45, 0.95, 0.85), "cabinet", "breech", "rocket_rack", ""],
+	"probe2": [Color(0.45, 0.95, 0.85), "cabinet", "breech", "rocket_rack", ""],
 	"control": [Color(0.45, 0.78, 1.0), "cabinet", "", "holo_table", ""],
 	"cargo": [Color(1.0, 0.78, 0.45), "cabinet", "crates", "crates", ""],
 	"hatch": [Color(1.0, 0.85, 0.32), "", "locker", "", ""],
@@ -1764,7 +1764,10 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			# machine spots are low kerbs with a grate, so the painted room
 			# symbol shows and the room reads as symbol + one silhouette +
 			# console. A room with no hero keeps one unit as its machine.
-			if ONE_HERO and (hero >= 0 or c != cl3[0] or k != _largest(clusters)):
+			var works: bool = type in ["grinder", "saw", "mines"]   # its machine is a RoomWorks on the front wall, set in by the interior
+			if works and not b.has("hero_pos"):
+				b["hero_pos"] = Vector3.ZERO
+			if ONE_HERO and (works or hero >= 0 or c != cl3[0] or k != _largest(clusters)):
 				var wall := Vector2i.ZERO
 				for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
 					if not plan.has(c + d):
