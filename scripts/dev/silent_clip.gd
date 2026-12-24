@@ -1,7 +1,7 @@
 extends Node
 ## Dev: point defence, deaths aboard and beaten drones, as heard from the seat and on foot.
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Redoubt --enemy-ship=Redoubt
-##      --silent-clip [--foot] [--blind]
+##      --silent-clip [--foot | --drone-gun] [--blind]
 ## Seat: three single missiles, then six at once, at us; then six of ours at them, 200 m off.
 ## --foot: people fall 3 m and up to 9 m away, one behind a wall; a drone is beaten; a missile comes in.
 
@@ -63,7 +63,15 @@ func _go() -> void:
 			s.hp[i] = s.max_hp[i]
 	_say("%s: %d point defence" % [_me.display_name(), Array(_me.types).filter(func(t): return Defs.family(t) == "pd").size()])
 	await _wait(3.0)
-	if "--foot" in OS.get_cmdline_user_args():
+	if "--drone-gun" in OS.get_cmdline_user_args():
+		# The level only: the shot a guard drone sends, from 25 m beside our ship and theirs.
+		for s in [_me, _foe]:
+			for k in 6:
+				_say("a drone of %s fires" % s.display_name())
+				var at: Vector3 = s.global_position + _basis.x * (s.radius + 25.0)
+				arena._tracer_fx.rpc(at, at + _basis.x * 60.0, true, s.ship_id)
+				await _wait(0.6)
+	elif "--foot" in OS.get_cmdline_user_args():
 		await _foot()
 	else:
 		for k in 3:
