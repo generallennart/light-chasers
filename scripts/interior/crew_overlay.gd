@@ -1100,7 +1100,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					pick = i
 					word = Keybinds.fmt("TAKE %s: hold {use}") % dry if Interior.in_reach(s, here, i) else "TO THE STORAGE: take %s" % dry
 	# 4. A free station.
-	if pick < 0 and not "job_seat" in quiet and not _foe_near:
+	if pick < 0 and not "job_seat" in quiet and not _foe_near and not Clarity.sheet_no_marks:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
 			if st == "" or s.hp[i] <= 0.0 or i != Interior.seat_part(s, st) or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):

@@ -39,14 +39,15 @@ const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 const REACTOR_STORE := 4.0
 ## Thrusters burn this many segments per second at full thrust.
 ## 0.12 starved a Ranger at full dodge (8 thrusters ate more cells than its
-## reactor made, QA 2026-12-10): one battery now lasts a thruster ~75 s.
+## reactor made, QA 2026-12-10): one battery lasts a thruster ~110 s.
 const THRUST_DRAIN := 0.08
 ## Pilot guns fire from the cockpit's battery: segments per pilot VOLLEY,
 ## shared by all the pilot's guns (4 nose guns cost the same as 1), so a
-## 6-segment cockpit gives a solo pilot 6 volleys between refuels.
+## 9-segment cockpit gives a solo pilot 9 volleys between refuels.
 const PILOT_VOLLEY_COST := 1.0
-## Byte encoding for sync: value * SCALE.
-const SCALE := 20.0
+## Byte encoding for sync: value * SCALE. The biggest store (15, a command
+## room) must fit into 255.
+const SCALE := 16.0
 
 
 static func kind(type: String) -> String:
@@ -94,13 +95,19 @@ static func store_word(type: String) -> String:
 	return ""
 
 
+## Every battery and magazine holds this many times what Defs says, so nobody
+## has to fetch that often (G's answer 9: parts "have their own storage bits
+## that can just store lots"; G 24 Dec: no automation; vision's yes 24 Dec).
+## Lone pilots walk 28 % of a steady fight, it was 37 % (duel_sim --duel-supply).
+## Whole numbers, so a launcher of one round keeps one. The only knob for it:
+## read capacity(), never "battery" or "mag" in Defs.
+static var store_mult := 1.5   # a var only for duel_sim --store-mult
+
 ## Capacity of part type: segments or rounds (0 = no store).
 static func capacity(type: String) -> float:
 	var def: Dictionary = Defs.MODULES.get(type, {})
-	if def.has("battery"):
-		return float(def.battery)
 	var w: Dictionary = Defs.WEAPONS.get(def.get("weapon", ""), {})
-	return float(w.get("battery", w.get("mag", 0)))
+	return floorf(float(def.get("battery", w.get("battery", w.get("mag", 0)))) * store_mult)
 
 
 static func shots_left(s: Node, i: int) -> Vector2i:
@@ -419,6 +426,8 @@ static func _emptiest(s: Node, from_hold := false) -> int:
 
 
 static func _bot_haul(s: Node, delta: float) -> void:
+	if s.has_meta("dev_no_haul"):
+		return   # bench: a crew that never leaves its seats (duel_sim --duel-supply)
 	var t: float = s.get_meta("bot_haul_t", 0.0) + delta * maxf(1.0, float(s.seats().size()))
 	# A ship may set its own crew speed (meta "haul_time"): an Outpost's NPC
 	# staff are slower than a bot standing in for a player (G: NPC crew are

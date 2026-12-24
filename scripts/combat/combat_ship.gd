@@ -185,6 +185,7 @@ var door_bytes: PackedByteArray = []:
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
 var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
+var ion_free: PackedFloat32Array = []   # host: game time from which a shot can switch it off again
 var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
@@ -364,6 +365,7 @@ func setup(data: Dictionary) -> void:
 		cooldown.append(float(Defs.WEAPONS.halberd.charge) if types[types.size() - 1] == "halberd" else randf() * 0.3)   # no Halberd starts a fight charged (vision 23 Dec)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
+		ion_free.append(0.0)
 		ion_emp.append(0)
 		if Defs.family(c[0]) == "shield":
 			shield_max += float(Defs.MODULES[c[0]].shield_hp)

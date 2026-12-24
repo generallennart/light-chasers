@@ -643,7 +643,7 @@ func _arrives() -> String:
 	if there < 0:
 		return "no other system with a find in this galaxy"
 	g.known[team][there] = 0   # a part before this one may have been there
-	arena.economy.finds._opened.erase(there)
+	arena.economy.finds._opened.erase(there)   # and its finds were told then
 	var more: Dictionary = g.system(there).finds[0].duplicate()   # always two at least
 	more.pos += Vector3(200, 0, 0)
 	g.system(there).finds.append(more)
