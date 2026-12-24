@@ -5370,7 +5370,7 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	if w.has("turns"):   # where the spot will be, if the ship flies on as it does now
 		aim += t.velocity * (aim - pos).length() / maxf(1.0, vel.length())
 	if w.has("loft"):
-		aim += loft(aim - pos, float(w.loft), bow)
+		aim += loft(aim - pos, float(w.loft), bow) + deck_way(t, aim - pos)
 	# Keeps the missile's current speed (missile_step accelerates it).
 	var speed: float = vel.length() if vel.length() > 0.1 else Clarity.speed(w)
 	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
@@ -5388,12 +5388,26 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 ## A missile with "loft" (m) flies in a bow over the line to its target, so the
 ## fire of the ships duelling along that line does not meet it by chance. `bow`:
 ## the side it bows to, its length the share of the height (Warhead.choose_bow).
+static var deck_from := 0.0   # m from the target at which it goes down to its deck level (0 = never)
+static var deck_lead := 0.6   # how far out on that level it aims, as a share of what is left
+static func deck_way(t: Node, to: Vector3) -> Vector3:
+	if deck_from <= 0.0:
+		return Vector3.ZERO
+	var d := to.length()
+	var up: Vector3 = t.global_basis.y.normalized()
+	var out := -(to - up * to.dot(up))
+	if out.length() < 1.0:   # right over it: over the bow, as good as any side
+		out = -t.global_basis.z
+	return out.normalized() * d * deck_lead * clampf((deck_from - d) / 80.0, 0.0, 1.0)
+
+
+static var loft_from := 90.0   # m from the target at which the bow has come down to the line
 static func loft(to: Vector3, high: float, bow := Vector3.UP) -> Vector3:
 	var d := to.length()
 	high *= bow.length()
 	var up := bow if absf(to.dot(bow)) < d * bow.length() * 0.9 else Vector3(bow.y, bow.z, bow.x)
 	var line := to / maxf(d, 0.1)
-	return (up - line * up.dot(line)).normalized() * high * clampf((d - 90.0) / 200.0, 0.0, 1.0)
+	return (up - line * up.dot(line)).normalized() * high * clampf((d - loft_from) / 200.0, 0.0, 1.0)
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.

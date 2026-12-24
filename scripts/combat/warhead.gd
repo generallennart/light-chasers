@@ -279,6 +279,7 @@ const LOOK := 0.5       # s between two looks at the way ahead
 const ROOM := 10.0      # m it keeps from rocks and ships it must not touch
 const NO_WAY := Vector3.ZERO
 const CLOSE := Vector3.ONE * 9.0   # in the place of the bow: the target is under DUD m away
+const FINE := 0.1       # s, for the moment it strikes
 const STEP := 0.2       # s, for the way worked out ahead
 const FLAT := 0.02      # share of the height that is as good as straight
 
@@ -306,6 +307,29 @@ static func way(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, m
 		if pos.distance_to(t.global_position) < t.radius:
 			break
 	return out
+
+
+## How it gets to t, by the real bow and with t flying on as it does now: the one
+## answer for the plate, the ring and the count. {"secs", "at" (world, where it
+## strikes), "from" (unit, from t towards where it comes from at the end), "arc"
+## (the shield that takes it, -1 = none stands there)}, {} = it does not arrive.
+static func arrival(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, module: int, bow: Vector3) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[WEAPON]
+	var pos := from   # seen from t: its own way is taken off each step
+	var secs := 0.0
+	for k in 600:
+		vel = arena.missile_step(t, module, pos, vel, w, FINE, age, bow)
+		age += FINE
+		var next: Vector3 = pos + (vel - t.velocity) * FINE
+		var shields: Array = t.shield_blocks(pos, next)
+		if not shields.is_empty():
+			return {"secs": secs, "at": shields[0].point, "from": (pos - next).normalized(), "arc": shields[0].arc}
+		var hull = t.hull_entry(pos, next)
+		if hull != null:
+			return {"secs": secs, "at": hull, "from": (pos - next).normalized(), "arc": -1}
+		secs += FINE
+		pos = next
+	return {}
 
 
 ## What it must not touch on the way to t: [place, radius, velocity].
