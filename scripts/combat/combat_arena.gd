@@ -286,6 +286,11 @@ func _ready() -> void:
 			bg.arena = self
 			bg.dir = a.trim_prefix("--bomb-guard").trim_prefix("=")
 			add_child(bg)
+		if a.begins_with("--hole-shots="):
+			var hs: Node = load("res://scripts/dev/hole_shots.gd").new()
+			hs.arena = self
+			hs.dir = a.trim_prefix("--hole-shots=")
+			add_child(hs)
 		if a.begins_with("--wave2-guard"):
 			var w2: Node = load("res://scripts/dev/wave2_guard.gd").new()
 			w2.arena = self
@@ -3932,7 +3937,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size():
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -10656,7 +10661,12 @@ func _run_crew_test() -> void:
 	# with its hull, or an unharmed ship stands in the middle of its own fire.
 	var dying: Node = ships[spawn_design(1, "Ranger", Vector3(0, 0, -9000.0), 0.0)]
 	dying._far_hull.visible = true
+	dying._destroy_part(dying.types.find("hull"))
 	ArtFx.hide_hull(dying)   # ship_death itself does nothing headless
+	for d19 in dying.types.size():
+		dying._paint(d19)
+	if dying._meshes.any(func(n19): return n19.visible) or dying.get_meta("hole_edge").visible:
+		fails.append("ship death: plates or torn edges stay standing in the explosion")
 	if dying._far_hull.visible:
 		fails.append("ship death: the far plating stays standing in the explosion")
 	ships.erase(dying.ship_id)
