@@ -6,7 +6,7 @@ render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabl
 
 uniform vec3 foot : source_color = vec3(0.42, 1.0, 0.86);
 uniform vec3 crown : source_color = vec3(0.55, 0.36, 1.0);
-uniform float strength = 1.7;
+uniform float strength = 1.2;
 uniform float seed = 0.0;
 uniform float folds = 40.0;      // rays round the whole ring, in tens
 uniform float near_from = 300.0;  // clear air round the camera

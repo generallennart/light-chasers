@@ -104,6 +104,13 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 		for c in hidden:
 			c.visible = true
 		hidden.clear()
+	# And the system map, as if your team had been everywhere in it.
+	g.known[0][int(sy.id)] = 1
+	rules._hud.shot_sys = int(sy.id)
+	rules._hud.map_mode = 1
+	for i in 12:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg("%s_map.jpg" % to, 0.92)
 	get_tree().quit(0)
 	return true
 
