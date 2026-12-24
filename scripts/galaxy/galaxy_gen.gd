@@ -5528,6 +5528,7 @@ static func merger_phase(tc: float, t: float) -> float:
 	return TAU * tc / BINARY_PERIOD * 1.6 * (1.0 - pow(1.0 - clampf(t / tc, 0.0, 1.0), 0.625))
 
 
+const MERGED_K := 1.6   # two merged holes make one this much bigger (less than 2: mass radiated away)
 static func binary_pos(s: Dictionary, t: float) -> Array:
 	var st := star_of(s)
 	if s.has("merge_at"):

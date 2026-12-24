@@ -385,7 +385,7 @@ func stars(s: Dictionary) -> Array:
 		if st.binary > 0.0 and merged(s):
 			var big := st.duplicate()
 			for k in ["r", "kill", "heat"]:
-				big[k] = float(st[k]) * 1.6   # the merged hole is heavier (less than 2x: mass radiated away)
+				big[k] = float(st[k]) * hole_growth(s)
 			out = [[s.offset + Gen.binary_pos(s, now)[0], big]]
 		elif st.binary > 0.0:
 			var bp: Array = Gen.binary_pos(s, now)
@@ -422,6 +422,8 @@ static func body_k(s: Dictionary) -> float:
 ## is eaten), then keeps growing until its horizon swallows the jump points.
 ## Size factor on the type's base radii.
 func hole_growth(s: Dictionary) -> float:
+	if s.has("merge_at"):
+		return lerpf(1.0, GalaxyGen.MERGED_K, clampf((clock() - float(s.merge_at)) / 3.0, 0.0, 1.0))
 	if not s.has("devour_at"):
 		return 1.0
 	var now := clock()

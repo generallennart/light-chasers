@@ -112,7 +112,8 @@ func _bodies(t: float) -> Array:
 		var c: Dictionary = sys.features.filter(func(f): return str(f.kind) == "companion")[0]
 		return [[Vector3.ZERO, float(GalaxyGen.star_of(sys).r)], [GalaxyGen.feature_pos(c, t), float(c.radius)]]
 	var bp: Array = GalaxyGen.binary_pos(sys, t)
-	return [[bp[0], float(GalaxyGen.pair_star(sys, 0).r)], [bp[1], float(GalaxyGen.pair_star(sys, 1).r)]]
+	var grown := lerpf(1.0, GalaxyGen.MERGED_K, clampf((t - float(sys.get("merge_at", INF))) / 3.0, 0.0, 1.0)) if sys.has("merge_at") else 1.0
+	return [[bp[0], float(GalaxyGen.pair_star(sys, 0).r) * grown], [bp[1], float(GalaxyGen.pair_star(sys, 1).r) * grown]]
 
 
 ## How deep in the dust a point of the system is (0 outside, 1 in the middle).

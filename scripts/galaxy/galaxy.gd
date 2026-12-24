@@ -1147,6 +1147,9 @@ func _process(delta: float) -> void:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
 				star.position = bp[k]
+				if k == 1 and vs.has("merge_at") and phenomena:   # one hole is left: two in one place took turns, and the disc blinked
+					star.visible = not phenomena.merged(vs)
+					star.process_mode = Node.PROCESS_MODE_INHERIT if star.visible else Node.PROCESS_MODE_DISABLED
 				var hole := star.get_child(0) as MeshInstance3D if star.get_node_or_null("HoleWatch") else null
 				if hole:
 					(hole.material_override as ShaderMaterial).set_shader_parameter("partner", bp[1 - k] - bp[k])

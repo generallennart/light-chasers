@@ -156,6 +156,8 @@ static func centre(s: Dictionary) -> Node3D:
 				for k in 2:
 					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type, float(st.binary) * PAIR_DISC)
 					one.name = "Star%d" % k
+					if s.has("merge_at"):
+						(one.get_node("HoleWatch") as HoleWatch).sys = s   # the merged one is drawn as big as it kills
 					root.add_child(one)
 			else:
 				var orbit := 0.0
