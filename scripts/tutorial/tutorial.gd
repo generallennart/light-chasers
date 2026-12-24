@@ -818,6 +818,9 @@ func _autoplay() -> void:
 			await get_tree().create_timer(DONE_PAUSE + 0.3).timeout
 		else:
 			print("[tutorial] ok %s %s (%.1f s after solve)" % [acts[a].id, st.get("id", "?"), t])
+		# Guard: no cargo ship may cross a lesson (one rammed the SAW learner).
+		if not free_play and arena.ships.values().any(func(x): return x.team == Haulers.TRADER_TEAM and str(x.design.get("name", "")) == Haulers.DESIGN):
+			fails.append("%s/%s a cargo ship flies in the lesson" % [acts[a].id, st.get("id", "?")])
 	await get_tree().create_timer(1.0).timeout
 	await _shot("9_free_play")
 	# Vision (QA r15): a drill hands the ship back with every fire out.
