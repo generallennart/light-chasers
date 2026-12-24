@@ -176,7 +176,7 @@ const PART_HELP := {
 	"rocket": "Homing rocket with a big blast. Point defence can shoot it.",
 	"rocket_m": "A salvo of three homing missiles: swamps point defence.",
 	"rocket_l": "One slow, tough, huge missile. Hard to shoot down, wrecks a whole area.",
-	"pd_l": "Longer reach, and every burst hurts all missiles, pods and probes near it.",
+	"pd_l": "Longer reach, and every burst hurts all missiles, bombs and pods near it.",
 	"pd": "Shoots down rockets, bombs and boarding pods nearby.",
 	"medbay_s": "Dead crew wake here, and it heals crew standing in it, half as fast as a Medbay. Every ship but a shuttle wants one of the two.",
 	"medbay": "Dead crew wake here, and it heals crew standing in it. One medbay is enough: a second is a spare if the first is shot.",
@@ -3183,7 +3183,7 @@ static func weapon_effect(t: String) -> String:
 		"mines":
 			return "%s m from an enemy hull it breaks a room or a raised shield." % _num(Mines.NEAR)
 		"spikes":
-			return "Give %s of a blow back to a ram, a saw or a hull that touches them." % ("half" if Defs.RAM_BACK == 0.5 else "%d %%" % roundi(Defs.RAM_BACK * 100.0))
+			return "A ship that rams them breaks its spike. Give %s of a blow back to any hull that touches them." % ("half" if Defs.RAM_BACK == 0.5 else "%d %%" % roundi(Defs.RAM_BACK * 100.0))
 		"charge":
 			return "Breaks up to %d rooms of a ship within %s m. You lose your bow. The pilot holds K." % [Defs.CHARGE_ROOMS, _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":
@@ -7299,6 +7299,15 @@ func _selftest_hidden_wave(fails: Array) -> void:
 		_card_say(t)
 		if _tool_card.get_line_count() > (10 if t.begins_with("probe") else 9):   # Disrupt has fewer tiles
 			fails.append("hidden wave: the card of %s takes %d lines" % [_pname(t), _tool_card.get_line_count()])
+	# What a player reads names no part that is still kept back.
+	for t in BEST_FOR:
+		if DesignLib.is_later(t):
+			continue
+		_card_say(t)
+		var said: String = (_tool_card.get_parsed_text() + " " + BEST_FOR[t]).to_lower()
+		for k in ["saw", "grinder", "probe"]:
+			if DesignLib.is_later(k) and RegEx.create_from_string("\\b%ss?\\b" % k).search(said) != null:
+				fails.append("hidden wave: the card of %s names the %s, which is kept back" % [_pname(t), k])
 	# No line runs out of its tile at the size it steps down to.
 	for c in _categories():
 		for t in c[1]:
