@@ -97,6 +97,9 @@ func before_simulate(s: Node) -> void:
 
 
 func tick(_delta: float) -> void:
+	if _free and my_ship() and (tut.free_play or _step() == "end"):
+		my_ship().fires = {}   # the torn parts smoulder on, also under the done panel: not the learner's to fight
+		my_ship().breaches = {}
 	if tut.free_play or tut.lesson != self:
 		return
 	var s := my_ship()
@@ -109,9 +112,6 @@ func tick(_delta: float) -> void:
 			_watch_saw(s)
 		"onyou":
 			_watch_free(s)
-		"end":   # what the torn part set alight is not the learner's to fight
-			s.fires = {}
-			s.breaches = {}
 
 
 func _watch_saw(s: Node) -> void:
@@ -147,8 +147,8 @@ func end_faults() -> PackedStringArray:
 		out.append("end/your saw cut no room out behind a raised shield")
 	if not _free:
 		out.append("end/you did not get free of their saw")
-	elif _paid == 0:
-		out.append("end/tearing free cost nothing, the lesson says it does")
+	elif _paid < 2:
+		out.append("end/tearing free cost %d room(s), the lesson says two" % _paid)
 	return out
 
 
@@ -226,7 +226,7 @@ func _steps_all() -> Array:
 			"solve": _saw_solve, "limit": 90.0},
 		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "saw/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
-			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free, and what the blade is in is lost.",
+			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. You lose the part the blade is in and the one behind it.",
 			"check": func(): return _free and Defs.game_time() - _look_t > 2.0,
 			"marker": func(): return _mark("foe"), "label": "SAWFISH",
 			"solve": _free_solve, "limit": 60.0},
