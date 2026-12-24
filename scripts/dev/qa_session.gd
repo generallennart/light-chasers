@@ -2218,6 +2218,10 @@ func scene_bombed() -> void:
 	var shots := 0
 	var seen_bombs := {}
 	var fire_only := "--qa-fire-only" in OS.get_cmdline_user_args()   # the breach launcher stays silent
+	var obey := "--qa-obey" in OS.get_cmdline_user_args()   # leaves when the plate says you are dying
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-hp="):   # come to the fight hurt
+			arena.crew[multiplayer.get_unique_id()].hp = a.trim_prefix("--qa-hp=").to_float()
 	var burns := []   # fires on the seat's tile: [starts, ends, health at each]
 	var most_fires := 0
 	while now_s() - t0 < qa_secs and alive_on_ship() and is_instance_valid(foe) and foe.alive:
@@ -2269,6 +2273,11 @@ func scene_bombed() -> void:
 			key(Keybinds.key("fix"), false)
 			qa("fire_out", {"secs": snappedf(now_s() - tf, 0.1), "crew_hp": me().get("hp", -1.0)})
 			await go_sit("helm")
+		elif obey and me().get("seat", "") != "" and float(me().get("hp", 100.0)) < 26.0:
+			await tap(Keybinds.key("man"))
+			await wait(0.3)
+			await _get_out(s)
+			await go_sit("helm")
 		elif fix and not s.fires.is_empty():   # "F: stand up and fix": to the nearest fire, out, back
 			var up_at := now_s()
 			var f_was: int = s.fires.size()
@@ -2298,8 +2307,15 @@ func scene_bombed() -> void:
 				var tf2 := now_s()
 				var snapped := false
 				var burn_log := []
+				var told := -1.0
 				while now_s() - tf2 < 9.0 and alive_on_ship() and is_instance_valid(s) and s.fires.has(spot):
 					await get_tree().physics_frame
+					if told < 0.0 and ctl().walk_hud.dying_now():
+						told = now_s()
+						qa("told_dying", {"holding_s": snappedf(told - tf2, 0.1), "crew_hp": me().get("hp", -1.0), "plate": ctl().walk_hud.air_drawn[1], "rows": ctl().walk_hud.rows_drawn.map(func(x): return str(x[0]))})
+						await shot("told")
+					if obey and told >= 0.0 and now_s() - told > 0.7:
+						break
 					if burn_log.size() <= int((now_s() - tf2) * 2.0):
 						burn_log.append([snappedf(float(s.fires.get(spot, 0.0)), 0.01), str(ctl()._crew_overlay_action().get("label", ""))])
 					if not snapped and now_s() - tf2 > 1.0:
@@ -2309,6 +2325,8 @@ func scene_bombed() -> void:
 				qa("fire_hold", {"spot": str(spot), "from": str(my_tile()), "each_half_s": burn_log})
 				if is_instance_valid(s) and s.fires.has(spot):
 					left_alone.append(spot)
+				if obey and told >= 0.0 and alive_on_ship():   # as the plate says: out, heal, then on
+					await _get_out(s)
 			qa("fire_trip", {"fires": [f_was, s.fires.size() if is_instance_valid(s) else -1], "not_reached": str(left_alone), "secs": snappedf(now_s() - up_at, 0.1), "crew_hp": [roundi(hp_was), roundi(float(me().get("hp", -1.0)))]})
 			await go_sit("helm")
 			qa("fire_back", {"secs": snappedf(now_s() - up_at, 0.1), "seat": me().get("seat", "")})
@@ -2329,6 +2347,31 @@ func scene_bombed() -> void:
 	var up: bool = alive_on_ship()
 	qa("bomb_end", {"bombs": seen_bombs.values().count("breachbomb"), "firebombs": seen_bombs.values().count("firebomb"), "secs": roundi(now_s() - t0), "me_up": up, "dead": snappedf(float(me().get("dead", 0.0)), 0.1), "cause": me().get("cause", ""), "foe_up": is_instance_valid(foe) and foe.alive, "foe_hp": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0, "first_hole": roundi(first_hole), "no_air_at": roundi(no_air), "min_air": low, "min_crew_hp": roundi(min_hp), "burns_from_hp_to_hp": burns, "most_fires": most_fires, "my_guns_left": range(ship().types.size()).filter(func(i): return ship().types[i] == "laser" and ship().hp[i] > 0.0).size() if ship() != null else -1, "ship_hp": snappedf(ship().health_fraction(), 0.01) if ship() != null else -1.0})
 	await shot("bomb_end")
+
+
+## Out of the burning room, to the medbay if there is one, until fit again.
+func _get_out(s: Node) -> void:
+	var t0 := now_s()
+	var to = null
+	var steps := INF
+	for q in Interior.tiles(s):
+		if not Interior.walkable(s, q) or s.fires.has(q):
+			continue
+		var p := path_to(s, my_tile(), q)
+		if p.is_empty() or p.any(func(x): return x != my_tile() and s.fires.has(x)):
+			continue
+		var bed: bool = Interior.tiles(s)[q].any(func(i): return str(s.types[i]).begins_with("medbay"))
+		if p.size() + (0 if bed else 40) < steps:
+			steps = p.size() + (0 if bed else 40)
+			to = q
+	var was: float = float(me().get("hp", -1.0))
+	if to != null:
+		await walk_to(to, 10.0, "out")
+	var low: float = float(me().get("hp", -1.0))
+	var there := now_s() - t0
+	while alive_on_ship() and now_s() - t0 < 20.0 and float(me().get("hp", 0.0)) < 80.0:
+		await get_tree().physics_frame
+	qa("got_out", {"to": str(to), "bed": steps < 40, "walk_s": snappedf(there, 0.1), "secs": snappedf(now_s() - t0, 0.1), "crew_hp": [roundi(was), roundi(low), roundi(float(me().get("hp", -1.0)))], "alive": alive_on_ship()})
 
 
 func _seat_air() -> int:
