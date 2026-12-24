@@ -592,6 +592,7 @@ func _strange_checks() -> void:
 	var late: bool = FabGear.seedless(l, se)
 	FabGear.unpack(l, [])
 	_check(in1 and no and in2 and late and not FabGear.seedless(l, se), "a warhead goes into an empty launcher, a seed only into a used seeder, late joiners see it")
+	_seed_test(l, se)
 	arena.crew.erase(901)
 	# Lost with the room: a strangelet cloud at that place.
 	F.bring(s, i, S, 1)
@@ -964,6 +965,57 @@ func _storage_checks(f: Node) -> void:
 	_check(not st.can_put_down(peer, f, bay) and not st.put_down(peer, f, bay), "storage: an extinguisher never goes into storage")
 	arena.crew.erase(peer)
 	st.stores.erase(f.ship_id)
+
+
+## Guard (vision 24 Dec): every peer can ask how long an armed strange seed has
+## left. -1 again at once when it is called off, broken or spent.
+func _seed_test(s: Node, i: int) -> void:
+	var was: Node = arena.galaxy
+	var there := SeedPlace.new()
+	there.phenomena = there
+	arena.galaxy = there
+	arena.crew[901] = {"team": s.team, "ship": s.ship_id, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var use := func(): Boarding.use(arena, 901, s, s.cells[i])
+	var hp: float = s.hp[i]
+	var full: float = Defs.MODULES.strange_seeder.seeder.arm
+	var none: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	var armed: bool = Boarding.seed_left(s, i) == full and Boarding.seed_left(s, i + 1) == -1.0
+	Boarding.step(arena, 5.0)
+	var runs: bool = is_equal_approx(Boarding.seed_left(s, i), full - 5.0)
+	use.call()
+	var off: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	s.hp[i] = 0.0
+	var broken: bool = Boarding.seed_left(s, i) == -1.0
+	Boarding.step(arena, 0.1)
+	s.hp[i] = hp
+	broken = broken and Boarding.seed_left(s, i) == -1.0
+	use.call()
+	Boarding.step(arena, full - 0.1)
+	var early: bool = there.seeded == -1
+	Boarding.step(arena, 0.2)
+	var spent: bool = there.seeded == 3 and Boarding.seed_left(s, i) == -1.0
+	arena.galaxy = was
+	there.free()
+	var told := false
+	for sync: MultiplayerSynchronizer in s.find_children("*", "MultiplayerSynchronizer", true, false):
+		var cfg := sync.replication_config
+		told = told or (cfg.has_property(NodePath(".:seed_part")) and cfg.has_property(NodePath(".:seed_t")))
+	_check(none and armed and runs and off and broken and early and spent and told,
+		"everybody knows how long an armed strange seed has left (%s)" % [[none, armed, runs, off, broken, early, spent, told]])
+
+
+## A system to seed, for _seed_test.
+class SeedPlace extends Node:
+	var phenomena: Node
+	var seeded := -1
+
+	func ship_system(_s: Node) -> int:
+		return 3
+
+	func seed_system(sys: int, _team := -1) -> void:
+		seeded = sys
 
 
 # --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------
