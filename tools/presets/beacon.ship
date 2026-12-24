@@ -4,7 +4,7 @@ category: Behemoth
 size: L
 note: Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Weakness: slow, and nothing guards the stern. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -6,1,-4: front
-facing 4,1,-4: front
+facing 3,1,-4: front
 facing -8,1,1: front
 facing 7,1,1: front
 facing -6,-1,-3: left
@@ -15,10 +15,10 @@ deck 1:
 . . . . . . . . . . . . . . . . . 
 . . . . . . . . . . . . . . . . . 
 . . . . . . . . . . . . . . . . . 
-. . g1g1g1. . . . . . . g1g1g1. . 
-. . g1g1g1. . . . . . . g1g1g1. . 
-. . g1g1g1. . . . . . . g1g1g1. . 
-. . . . . . . # # # . . . . . . . 
+. . n1n1n1n1. . . . . n1n1n1n1. . 
+. . n1n1n1n1. . . . . n1n1n1n1. . 
+. . n1n1n1n1. . . . . n1n1n1n1. . 
+. . n1n1n1n1. # # # . n1n1n1n1. . 
 . . . . . . . # D # . . . . . . . 
 v2v2. . . . . # # # . . . . . v2v2
 v2v2. . . . . . . . . . . . . v2v2
@@ -30,8 +30,8 @@ v2v2. . . . . . . . . . . . . v2v2
 . . . . . . . j j . . . . . . . . 
 deck 0:
 . . . . . . . . . . . . . . . . . 
-. . . . /fTbLp# Lp# LpTb/r. . . . 
-. . . # # TbLph Lph LpTb# # . . . 
+. . . . /fTbLp# # # LpTb/r. . . . 
+. . . # # TbLph # h LpTb# # . . . 
 # D QbQbSfSfX X X X SfSfQcQch D # 
 # h QbQbSfSfX X X X SfSfQcQch h # 
 ~ h QbQbSfSfX X X X SfSf@ @ h h # 
