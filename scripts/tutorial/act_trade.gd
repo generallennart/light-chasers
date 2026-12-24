@@ -100,7 +100,7 @@ func steps() -> Array:
 			"marker": _station_pos, "label": "EXCHANGE",
 			"hint": "Get within 250 m of the station. Merchants buy and sell; contracts pay extra.",
 			"solve": _solve_fly, "limit": 90.0},
-		{"id": "open", "sheet_out": [{"to": "mining/dock", "box": [470, 205, 810, 545]}], "sheet": 0.1, "sheet_keep": ["notice", "labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm, "text": "Contract paid: %d Scrip for your team! Press {Y} to trade." % int(tut.lessons[1].REWARD),
+		{"id": "open", "sheet_out": [{"to": "mining/dock", "box": [520, 226, 1075, 545]}], "sheet": 0.1, "sheet_keep": ["notice", "labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm, "text": "Contract paid: %d Scrip for your team! Press {Y} to trade." % int(tut.lessons[1].REWARD),
 			"check": _panel_open, "dodge": _panel_rect,
 			"solve": func(): await beat(); await tap(KEY_Y)},
 		{"id": "sell", "text": "Each storage room holds one kind of goods. Make room: **Sell all** your leftover Ferrite ore.",
