@@ -105,7 +105,7 @@ static func too_slow_for(s: Node, i: int, target: Node) -> bool:
 ## A base's slow roof lasers: do they shoot at us? Players must see why a
 ## corvette is spared (vision 23 Dec). "" without such guns alive.
 static func roof_gun_words(target: Node, mine: Node) -> String:
-	if target == null or mine == null:
+	if target == null or mine == null or not target.alive:   # a silent post shoots at nobody
 		return ""
 	for i in target.types.size():
 		if target.types[i] == "laser_heavy" and target.hp[i] > 0.0:

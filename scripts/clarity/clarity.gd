@@ -846,4 +846,6 @@ static func panel_env(world: World3D) -> Environment:
 static func target_word(s: Node) -> String:
 	if s == null or s.get("_hulk") == null:
 		return "TARGET"
+	if FieldPost.is_post(s):
+		return "SILENT"   # no scrap: rebuild its reactor and it is yours
 	return "WRECK" if s.count_alive("reactor") > 0 else "SCRAP"

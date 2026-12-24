@@ -301,6 +301,14 @@ func _post_shots(prefix: String) -> void:
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
 	await snap.call("11silent", 3.0)
+	# Locked, before and after somebody shot at it.
+	g.place(s, sys, p.global_position + Vector3(0, 60, 260))
+	s.look_at(p.global_position)
+	arena.controller._lock_on = true
+	s.target_id = p.ship_id
+	await snap.call("11window", 2.0)
+	p.set_meta("silent_hp", FieldPost.hull_points(p) + 0.38 * FieldPost.SHOT_APART)
+	await snap.call("11window_shot", 2.0)
 	var my_id := multiplayer.get_unique_id()
 	arena._put_on_foot(my_id, p.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm")))
 	arena._sync_crew(arena.crew)
