@@ -1493,6 +1493,20 @@ func _simple_marks(font: Font) -> void:
 					placed = true
 					break
 				if not placed:
+					# A target that fills the view has no free side: the nearest
+					# free place on the screen (QA, 24 Dec: the name lay under
+					# the Core line while Tab was held).
+					var near := INF
+					var want := lp + Vector2(tw * 0.5, 0)
+					for y in range(30, int(size.y) - 30, 14):
+						for x: float in [p.x - r, p.x + r - tw, p.x - tw * 0.5, size.x * 0.5 - tw * 0.5]:
+							var gap := Vector2(x + tw * 0.5, y).distance_to(want)
+							var fr := Rect2(x - 6.0, y - 20.0, tw + 12.0, 27.0)
+							if gap < near and plate_free(fr) and not (own.size.x > 0.0 and own.intersects(fr)) and not (_rects.size() > 1 and _holders[1].visible and fr.intersects(_rects[1])):
+								near = gap
+								lp = Vector2(x, y)
+					placed = near < INF
+				if not placed:
 					# Never under the target window: flip to the other side.
 					if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
 						lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw

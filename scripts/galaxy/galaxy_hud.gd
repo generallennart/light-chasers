@@ -400,9 +400,18 @@ func _draw_compass(vs: Vector2) -> void:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
+	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
+		return
 	_text_l(hp, hl, 13, Color(0.75, 0.85, 1.0, 0.9))
 	# World labels step clear of it (QA r13: STAR/HEAT BAND overprinted it).
 	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
+
+
+## In a fight INCOMING has its place, and Tab does not move it: what is only
+## good to know beside the globe gives way (QA, 24 Dec), Core news steps under it.
+func _on_incoming(r: Rect2) -> bool:
+	var at := Rect2(global_position + r.position, r.size).grow(4.0)
+	return at.intersects(Clarity.incoming_keep) or at.intersects(Clarity.incoming_now)
 
 
 ## A Core on foot, in the reader's own words: the carrier, their team, the
@@ -441,11 +450,12 @@ func _draw_status(vs: Vector2) -> void:
 		# The Tab info lines (this one and the heading line under it) as one
 		# rect: the big notice steps below them (QA r14).
 		var iw: float = maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 380.0)
-		Clarity.tab_info_rect = Rect2(global_position + Vector2(Clarity.under_globe_x - 4.0, y0 - 16.0), Vector2(iw + 8.0, 66.0))
+		var ih := 22.0 if _on_incoming(Rect2(Clarity.under_globe_x - 4.0, y0 + 6.0, iw + 8.0, 44.0)) else 66.0
+		Clarity.tab_info_rect = Rect2(global_position + Vector2(Clarity.under_globe_x - 4.0, y0 - 16.0), Vector2(iw + 8.0, ih))
 		Clarity.tab_info_frame = Engine.get_process_frames()
 		# And a HUD block, so world labels step clear of the clock line and
 		# the Core line too (stills: HEAT BAND lay over "Survey Data").
-		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, 66.0)))
+		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, ih)))
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
@@ -689,6 +699,13 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var h := maxf(float(size) + 10.0, tm)
 	var top := p.y - float(size) - 2.0
+	var under := 0.0
+	if _on_incoming(Rect2(p.x - 6.0, top, w + 18.0 + tm, h)):
+		if not loud:
+			return 0.0
+		under = maxf(Clarity.incoming_keep.end.y, Clarity.incoming_now.end.y) + 8.0 - global_position.y - top
+		p.y += under
+		top += under
 	draw_rect(Rect2(p.x - 6.0, top, w + 18.0 + tm, h), Color(0.02, 0.03, 0.06, 0.78))
 	if tm > 0.0:
 		TeamSign.draw(self, Vector2(p.x - 6.0, top) + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
@@ -703,7 +720,7 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	Clarity.core_line_frame = now
 	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
 	_text_l(Vector2(p.x + 4.0 + tm, p.y + 2.0), t, size, txt_col)
-	return h + 4.0
+	return under + h + 4.0
 
 
 ## The clock of a team with no ship and no power, centre top. The dead crew

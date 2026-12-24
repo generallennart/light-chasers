@@ -122,7 +122,28 @@ func _places(mine: int) -> String:
 		if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.card_windows.any(func(c): return c.intersects(Clarity.target_label_rect)):
 			bad = "the target's name %s runs onto its window %s" % [Clarity.target_label_rect, Clarity.card_windows]
 	await _snap("incoming_target")
+	# With Tab the clock, heading and Core lines stand beside the globe: neither
+	# INCOMING nor the target's name lies on them (QA, 24 Dec).
+	await _tab(true)
+	for at: Vector3 in [Vector3(-14, 14, 90), Vector3(-25, 20, 90), Vector3(-12, 9, 45), Vector3(-9, 12, 30)]:
+		_foe_at = at
+		await _wait(0.6)
+		var on: Array = [Clarity.tab_info_rect, Clarity.core_line_rect if Engine.get_process_frames() - Clarity.core_line_frame <= 2 else Rect2()]
+		if bad == "" and absf(Clarity.incoming_now.position.y - (ctl.INCOMING_Y - 2.0)) > 60.0:
+			bad = "Tab moves INCOMING to %s" % Clarity.incoming_now
+		if bad == "" and on.any(func(r): return r.has_area() and r.intersects(Clarity.incoming_now)):
+			bad = "on Tab INCOMING %s lies on the lines %s" % [Clarity.incoming_now, on]
+		if bad == "" and Engine.get_process_frames() - Clarity.target_frame <= 2 and on.any(func(r): return r.has_area() and r.intersects(Clarity.target_label_rect)):
+			bad = "on Tab the target's name %s lies on the lines %s" % [Clarity.target_label_rect, on]
+		if bad != "":
+			break
+	await _snap("incoming_tab")
+	await _tab(false)
 	ctl._shot_incoming = false
+	var Bar := preload("res://scripts/clarity/ship_bar.gd")
+	var gun: int = range(_me.types.size()).filter(func(i): return _me.seat_of[i] == "helm" and Defs.MODULES[_me.types[i]].has("weapon")).front()
+	if bad == "" and (Bar.free_words(_me, [[gun, 0.26]]) != "FREE SHOT: 26 % saved up by the pilot's skill" or Bar.free_words(_me, [[gun, 0.26], [gun, 0.13]]) != "FREE SHOTS saved up by the pilot's skill: 26 %, 13 %"):
+		bad = "saved shots read '%s'" % Bar.free_words(_me, [[gun, 0.26], [gun, 0.13]])
 	_foe_at = Vector3(60, 0, 260)
 	if bad == "":
 		bad = await _own_ship_free()
