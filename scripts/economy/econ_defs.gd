@@ -315,6 +315,19 @@ static func print_rate() -> float:
 	return PRINT_VALUE_PER_S * float(knob("econ_print_mult", 1.0))
 
 
+## A warhead: a disc with the sign of the matter inside cut out of it. It
+## fills its square: 8 px of size are all a store tile has.
+static func draw_warhead(on: CanvasItem, at: Vector2, kind: String, size: float) -> void:
+	var h := size * 0.5
+	var hole := Color(0.03, 0.04, 0.07)
+	on.draw_circle(at, h * 1.35, Items.KINDS[kind].color)
+	if Items.KINDS[kind].in == "cross":
+		on.draw_rect(Rect2(at + Vector2(-h, -h * 0.28), Vector2(h * 2.0, h * 0.56)), hole)
+		on.draw_rect(Rect2(at + Vector2(-h * 0.28, -h), Vector2(h * 0.56, h * 2.0)), hole)
+	else:
+		on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h * 1.05), at + Vector2(h * 0.95, h * 0.62), at + Vector2(-h * 0.95, h * 0.62)]), hole)
+
+
 ## A material's sign, the same on every screen: square Ferrite, droplet Volatiles.
 static func draw_sign(on: CanvasItem, at: Vector2, m: String, size: float) -> void:
 	var col: Color = MATERIALS[m].color.lightened(0.25)
