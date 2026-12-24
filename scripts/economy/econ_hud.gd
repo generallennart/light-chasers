@@ -609,13 +609,7 @@ func _kind_icon(at: Vector2, kind: String, size: float) -> void:
 		"rocket":
 			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.5, h), at + Vector2(-h * 0.5, h)]), col)
 		"warhead":
-			draw_circle(at, h * 1.1, col)
-			var hole := Color(0.03, 0.04, 0.07)
-			if Items.KINDS[kind].in == "cross":
-				draw_rect(Rect2(at + Vector2(-h * 0.7, -h * 0.2), Vector2(h * 1.4, h * 0.4)), hole)
-				draw_rect(Rect2(at + Vector2(-h * 0.2, -h * 0.7), Vector2(h * 0.4, h * 1.4)), hole)
-			else:
-				draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h * 0.8), at + Vector2(h * 0.7, h * 0.45), at + Vector2(-h * 0.7, h * 0.45)]), hole)
+			EconDefs.draw_warhead(self, at, kind, size)
 		"battery":
 			draw_rect(Rect2(at + Vector2(-h * 0.5, -h * 0.7), Vector2(h, h * 1.6)), col, false, 1.5)
 			draw_rect(Rect2(at + Vector2(-h * 0.5, 0), Vector2(h, h * 0.9)), col)
