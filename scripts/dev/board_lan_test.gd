@@ -49,6 +49,7 @@ func _host() -> void:
 	arena._put_in_seat(pal, b.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)   # the client looks at the gunner still at its gun
+	BotBoard.HITS = 1.0   # no dice: a boarder who missed twice failed the guard now and then
 	var bay: int = a.types.find("pod")
 	var id := BotBoard.make(arena, a, "gun1")
 	arena.bot_minds[id]["on"] = b.ship_id
