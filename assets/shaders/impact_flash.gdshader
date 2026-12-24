@@ -6,6 +6,7 @@ shader_type spatial;
 // at range so a far hit still registers; min_px_per_m makes that smallest
 // size grow with the hit, so far away a rocket still beats a laser.
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec3 tint = vec3(1.0, 0.6, 0.25);
 uniform float t = 0.0;          // 0 .. 1 over the flash
@@ -28,7 +29,7 @@ void vertex() {
 	vec3 centre = MODEL_MATRIX[3].xyz;
 	vec4 vc = VIEW_MATRIX * vec4(centre, 1.0);
 	float d = max(-vc.z, 0.1);
-	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	float r = max(s, min(min_px + min_px_per_m * s, min_px_max) * px);
 	grow = r / max(s, 0.001);
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
