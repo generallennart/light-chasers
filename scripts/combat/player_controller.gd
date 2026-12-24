@@ -3614,8 +3614,16 @@ func _saw_text(ship: Node) -> String:
 	var on := Saws.on_us(ship, arena)
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
-	if not on.is_empty() and on[0] >= 0 and on[0] < ship.types.size():
-		return "SAW ON YOU   " + Clarity.part_name(ship.types[on[0]]).to_upper()
+	var lost := Saws.price(ship, arena)
+	if lost >= 0 and lost < ship.types.size():
+		# The key away from the arm: a boost with the bow to it goes into the
+		# disc (QA round 50). Without a boost to give, that key alone, held longer.
+		var way := "pilot: tear free, you lose it"   # one colon a line
+		if pilot:
+			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
+			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
+			way += "tear free: you lose it"
+		return "SAW IN YOUR %s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), way]
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
 	var out := "shoot its hook launcher"

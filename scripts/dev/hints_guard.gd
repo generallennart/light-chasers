@@ -65,8 +65,12 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
+	var only := ""   # --hints-only=_dies: that part alone
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--hints-only="):
+			only = a.trim_prefix("--hints-only=")
 	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _dies]:
-		if bad == "":
+		if bad == "" and (only == "" or part.get_method() == only):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
@@ -271,7 +275,8 @@ func _sawn() -> String:
 		await _wait(1.0)
 		var text: String = _ctl._incoming.text
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
-		if not text.begins_with("SAW ON YOU") or "\n" in text:
+		var way := "[%s] + [HOLD SHIFT]  tear free: you lose it" % ("S" if side else "W")
+		if not text.begins_with("SAW IN YOUR ") or text.get_slice("\n", 1) != way:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
 	return ""
 
