@@ -1265,8 +1265,8 @@ const SHADE := {
 		],
 		0: [
 			". . Lp^fLp. . ",
-			". Tb+ Y + Tb. ",
-			". + # h # + . ",
+			". Tb+ # + Tb. ",
+			". + h Y h + . ",
 			"# h h H h h # ",
 			"Trh J h h h Tl",
 			"+ h R + QbQb+ ",
