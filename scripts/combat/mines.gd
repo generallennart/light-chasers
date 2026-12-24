@@ -147,6 +147,7 @@ static func step_rack(s: Node, arena: Node) -> void:
 	if n > seen and rack(s) >= 0 and not ShipSystems.stunned(s, "helm"):
 		var why := why_not(arena, s)
 		if why == "":
+			Cloak.end(s, arena, "a mine was laid")
 			lay(s, arena)
 		else:
 			ShipSystems._label_to_seat(arena, s, "helm", why)

@@ -22,6 +22,7 @@ const ACTIONS := [
 	["cruise", "Helm: cruise (hold) - fast travel inside a system", KEY_SHIFT],
 	["jump", "Helm: tap = jump at a jump point, hold = emergency jump anywhere (again: cancel)", KEY_SPACE],
 	["mine", "Helm: lay a mine behind you", KEY_C],
+	["cloak", "Helm: cloak on, again: off", KEY_I],
 	["saw", "Helm: turn the saw arm (hold)", KEY_G],
 	["peek_deck", "Hold: see the plan of the deck below (look before you climb)", KEY_G],
 	["peek_up", "Hold: see the plan of the deck above", KEY_H],
@@ -37,7 +38,7 @@ const ACTIONS := [
 const PLACES := {
 	"use": ["foot"], "fix": ["foot"], "ladder_up": ["foot"], "ladder_down": ["foot"],
 	"peek_deck": ["foot"], "peek_up": ["foot"], "race": ["foot"],
-	"cruise": ["helm"], "jump": ["helm"], "mine": ["helm"], "saw": ["helm"], "kit": ["helm"],
+	"cruise": ["helm"], "jump": ["helm"], "mine": ["helm"], "saw": ["helm"], "cloak": ["helm"], "kit": ["helm"],
 	"lockdown": ["seat"],
 }
 const EVERYWHERE := ["foot", "helm", "seat"]
@@ -54,11 +55,11 @@ const TAKEN := {
 const TAKEN_EVERYWHERE := {KEY_TAB: "show more", KEY_M: "map", KEY_V: "ping", KEY_Y: "trade", KEY_T: "lock on",
 	KEY_B: "bots", KEY_ALT: "free the mouse", KEY_ENTER: "start", KEY_KP_ENTER: "start", KEY_ESCAPE: "menu"}
 ## Where an action goes that is new to a player whose saved keys sit on its own.
-const SPARE := [KEY_I, KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
+const SPARE := [KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
 
 ## The part an action works. The settings never name what the game does not show
 ## yet (vision, 24 Dec): the row comes when its part does.
-const PARTS := {"mine": "mines", "saw": "saw", "shells": "fabricator"}
+const PARTS := {"mine": "mines", "saw": "saw", "cloak": "cloak", "shells": "fabricator"}
 
 static var _map: Dictionary = {}
 static var _loaded := false

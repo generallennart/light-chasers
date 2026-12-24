@@ -45,6 +45,8 @@ func _mouse(at: Vector2, button := 0, down := false, double := false) -> void:
 		e.double_click = double
 	e.position = at
 	e.global_position = at
+	if button == 0:
+		Input.warp_mouse(at)   # code that asks where the mouse is (the cursor card) must see it too
 	get_tree().root.push_input(e)
 	await get_tree().process_frame
 	await get_tree().process_frame

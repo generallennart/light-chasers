@@ -1,6 +1,6 @@
 name: Ward Ranger
 const: WARD_RANGER
-category: Test
+category: Allrounder
 size: M
 note: Ranger with a bomb ward in place of one laser. Job: fly where fire and breach bombs rain. Weakness: no shield, and only one pilot laser. Runs fully with two aboard: the pilot and a gunner.
 facing 0,1,-1: front

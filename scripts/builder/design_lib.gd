@@ -73,7 +73,7 @@ const BIBLE := {
 	"halberd": {"value": 440, "cp": 10}, "strange_launcher": {"value": 460, "cp": 12}, "strange_seeder": {"value": 1020, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
 	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6}, "hook": {"value": 45, "cp": 2},
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
-	"charge": {"value": 10, "cp": 0}, "mines": {"value": 70, "cp": 2}, "saw": {"value": 60, "cp": 3}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
+	"charge": {"value": 10, "cp": 0}, "mines": {"value": 70, "cp": 2}, "saw": {"value": 60, "cp": 3}, "cloak": {"value": 120, "cp": 4}, "grinder": {"value": 50, "cp": 2}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
 	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2}, "drones_watch": {"value": 75, "cp": 2}, "drones_guard": {"value": 85, "cp": 2}, "drones_fight": {"value": 138, "cp": 4},
 	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
 	"fabricator": {"value": 250, "cp": 0},
@@ -93,7 +93,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"@": "control", "$": "control_l",
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
-	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "{": "spikes", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
+	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "[": "cloak", "}": "grinder", "{": "spikes", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
 	# Drone bays: mending, watch, guard, fighting.
 	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
 	"f": "refinery", "o": "dock", "y": "yard",
@@ -126,7 +126,11 @@ static var _loaded := false
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
 const LATER_PARTS := ["ion", "emp", "stunner",
-	"probe", "probe2", "mines", "saw", "spikes"]
+	"probe", "probe2", "mines", "saw", "grinder", "cloak", "spikes"]
+
+## Rooms nobody has to walk into: no corridor is opened to them, no door is
+## missing. A spike is a block of steel at the bow (first-timer round 3).
+const NO_WAY := ["ram"]
 
 
 static func all_parts() -> bool:
@@ -149,7 +153,7 @@ static var _names: Array = []   # perf: names() is asked every bot think; rebuil
 static func names() -> Array:
 	_load_saved()
 	if _names.is_empty():
-		var out: Array = Designs.ORDER.filter(func(n): return prototype_ok(get_design(n)))
+		var out: Array = Designs.ORDER.filter(func(n): return not n in Designs.NOT_LISTED and prototype_ok(get_design(n)))
 		for n in _saved:
 			if not n in out:
 				out.append(n)
@@ -1290,7 +1294,7 @@ static func check(d: Dictionary) -> Dictionary:
 				var j: int = at.get(p + dv, -1)
 				beside = beside or (j >= 0 and Defs.family(cells[j][0]) == "cargo")
 		if not beside:
-			add.call("fab_alone", ADVICE, "NO STORAGE BESIDE IT", "No storage room touches the fabricator, so somebody must carry its Ferrite to it by hand. Put a storage room against one of its sides, on the same deck.", covered(c))
+			add.call("fab_alone", ADVICE, "NO STORAGE BESIDE IT", "No storage room touches the fabricator, so somebody must carry its Ferrite to it by hand.", covered(c))
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0
@@ -1323,6 +1327,8 @@ static func check(d: Dictionary) -> Dictionary:
 			var shut := []
 			var names := {}
 			for i in lost:
+				if cells[i][0] in NO_WAY:
+					continue
 				if not seen_held.is_empty() and not seen_held.has(i):
 					continue   # NOT ATTACHED says it already
 				var nm := _plain(cells[i][0])
@@ -1374,9 +1380,9 @@ static func check(d: Dictionary) -> Dictionary:
 		add.call("slow", ADVICE, "SLOW", "%s m/s forward. %s for a ship this size: add thrusters at the back." % [String.num(s.top_speed, 0), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
 	# Guns that stay off are a fault, not advice (vision 24 Dec).
 	if s.cp_cost > s.cp_supply:
-		add.call("cp", STOP, "GUNS STAY OFF" if not real_guns.is_empty() else "PARTS STAY OFF", "This ship needs %d Command Points, a full crew gives %d. %s, or take parts off." % [s.cp_cost, s.cp_supply, _more_cp(cells)])
+		add.call("cp", STOP, "GUNS STAY OFF" if not real_guns.is_empty() else "PARTS STAY OFF", "This ship needs %d Command Points, a full crew gives %d. %s." % [s.cp_cost, s.cp_supply, _more_cp(cells)])
 	if real_guns.is_empty() and n.get("thruster", 0) > 0 and not d.get("category", "") in ["Farming", "Scouting", "Base"] \
-			and not cells.any(func(c): return c[0] in ["ram", "charge", "mines", "saw", "pod", "dock_spike", "mining", "drones_fight"]):   # it fights or works another way
+			and not cells.any(func(c): return c[0] in ["ram", "charge", "mines", "saw", "grinder", "pod", "dock_spike", "mining", "drones_fight"]):   # it fights or works another way
 		add.call("no_gun", ADVICE, "NO GUN", "This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.")
 	# Must-fix first; then tips one click solves, tips with a place on the
 	# grid, general ones (cold run 6: the only tip with a Fix was the sixth).
@@ -1406,8 +1412,8 @@ static func tip_first(it: Dictionary) -> bool:
 	return it.kind == "no_gun" or (not it.fix.is_empty() and not it.fix.has("put"))
 
 
-## The smallest change that gives this ship enough Command Points; one that
-## would not be enough is never named.
+## Ways out of too few Command Points, the cheapest first, each of them
+## enough: a gunner costs nothing, then what to take off, then what to build.
 static func _more_cp(cells: Array) -> String:
 	var cp := cp_of(cells)
 	var gap := cp.x - cp.y
@@ -1415,17 +1421,44 @@ static func _more_cp(cells: Array) -> String:
 	for c in cells:
 		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
 	var lost := brain - roundi(brain * Defs.CLONE_CP) if _clone(cells) else 0
-	if lost >= gap:
-		return "Build a Medbay S (without one the cockpit gives less)"
+	var ways := []
 	var idle := cells.filter(func(c): return is_weapon(c[0]) and c[4] == "helm").size()
 	var free := mini(idle, SEAT_ORDER.filter(func(q): return q.begins_with("gun")).size() + 1 - seats_of(cells).size())
 	var want := ceili(float(gap) / Defs.CP_PER_PLAYER)
 	if want <= free:
-		return ("Give one gun to a gunner (+%d)" if want == 1 else "Give %d guns to gunners of their own (+%%d each)" % want) % Defs.CP_PER_PLAYER
-	for t in ["bridge", "command"]:
-		if int(Defs.MODULES[t].cp_supply) - brain + lost >= gap:
-			return "Build a %s (%d)" % [_plain(t), int(Defs.MODULES[t].cp_supply)]
-	return "That is more than a bigger cockpit alone can give"
+		ways.append(("give one gun to a gunner (+%d)" if want == 1 else "give %d guns to gunners of their own (+%%d each)" % want) % Defs.CP_PER_PLAYER)
+	ways.append(_take_off(cells, gap))
+	if lost >= gap:
+		ways.append("build a Medbay S (without one the cockpit gives less)")
+	else:
+		for t in ["bridge", "command"]:
+			if int(Defs.MODULES[t].cp_supply) - brain + lost >= gap:
+				ways.append("build a %s (%d)" % [_plain(t), int(Defs.MODULES[t].cp_supply)])
+				break
+	var out := ", or ".join(PackedStringArray(ways.slice(0, 2)))
+	return out[0].to_upper() + out.substr(1)
+
+
+## "take off a Halberd beam (10)": the fewest parts of one kind that make
+## room for `gap` points, guns before the rest, the smallest that does it.
+static func _take_off(cells: Array, gap: int) -> String:
+	var n := {}
+	for c in cells:
+		if not is_ghost(c) and int(Defs.MODULES[c[0]].get("cp", 0)) > 0:
+			n[c[0]] = n.get(c[0], 0) + 1
+	var best := ""
+	var least := [INF, INF, INF]
+	for t in n:
+		var each := int(Defs.MODULES[t].cp)
+		var k := ceili(float(gap) / each)
+		var cost := [k, 0 if is_weapon(t) else 1, each]
+		if k <= n[t] and cost < least:
+			best = t
+			least = cost
+	if best == "":
+		return "take off parts worth %d" % gap
+	var each := int(Defs.MODULES[best].cp)
+	return "take off a %s (%d)" % [_plain(best), each] if least[0] == 1 else "take off %d x %s (%d each)" % [least[0], _plain(best), each]
 
 
 ## [Command Points the parts need, what a full crew gives].
@@ -1650,6 +1683,104 @@ static func medbay_spot(cells: Array):
 	return best
 
 
+## Where storage beside a fabricator fits (the Fix of NO STORAGE BESIDE IT,
+## vision 24 Dec): the fewest cells that do it, one to three that lengthen a
+## storage room nearby, else a new room of 2 x 2. Only free cells and the grey
+## auto skin (`soft`, a set of cells); nothing you placed gives way. Each spot
+## is tried for real, it may bring no new fault or tip.
+## {"cells": [...], "zone": id, "grown": bool} or {"why": what is in the way}.
+static func storage_spot(d: Dictionary, part: Array, soft: Dictionary) -> Dictionary:
+	var at := owners(d.cells)
+	var sides := [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]
+	var keep := {}   # cell -> what it is needed for
+	var brain := Vector3i.ZERO
+	for c in d.cells:
+		if has_nozzle(c[0]):
+			for q in exhaust_cells(c):
+				keep[q] = "a thruster's exhaust"
+		if is_weapon(c[0]):
+			var ahead := Vector3i(gun_dir_of(c).round())
+			for q in covered(c):
+				for k in range(1, 13):
+					keep[q + ahead * k] = "a gun's line of fire"
+		if c[0] in Defs.BRAINS:
+			brain = Vector3i(c[1], c[2], c[3])
+	var free := func(q: Vector3i) -> bool:
+		return not keep.has(q) and (not at.has(q) or soft.has(q))
+	var why := {}
+	var edge := []
+	for p in part:
+		for dv in sides:
+			var q: Vector3i = p + dv
+			if q in part or q in edge:
+				continue
+			if free.call(q):
+				edge.append(q)
+			else:
+				why[_plain(d.cells[at[q]][0]) if at.has(q) and not soft.has(q) else keep[q]] = true
+	var tries := []   # [cells, zone, grown, score]
+	var zone_at := {}
+	var used := {}
+	for g in storage_zones(d.cells):
+		for i in g:
+			used[d.cells[i][4]] = true
+			if zone_ok(d.cells, g):
+				zone_at[Vector3i(d.cells[i][1], d.cells[i][2], d.cells[i][3])] = d.cells[i][4]
+	# Lengthen a room: the shortest way from the part's side to it.
+	var ways := edge.map(func(q): return [q])
+	while not ways.is_empty():
+		var way: Array = ways.pop_front()
+		for dv in sides:
+			var q: Vector3i = way[-1] + dv
+			if zone_at.has(q):
+				tries.append([way, zone_at[q], true, way.size() * 100.0])
+				break
+			if way.size() < 3 and not q in way and not q in part and free.call(q):
+				ways.append(way + [q])
+	var fresh := "za"
+	for l in "abcdefghijklmnopqrsuvwxyz":
+		if not used.has("z" + l):
+			fresh = "z" + l
+			break
+	var seen := {}
+	for q in edge:
+		for back in [Vector3i.ZERO, Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(1, 0, 1)]:
+			var a: Vector3i = q - back
+			var room := [a, a + Vector3i(1, 0, 0), a + Vector3i(0, 0, 1), a + Vector3i(1, 0, 1)]
+			if seen.has(a) or not room.all(free):
+				continue
+			seen[a] = true
+			var touch := 0
+			for u in room:
+				for dv in sides:
+					touch += int(at.has(u + dv) and not soft.has(u + dv))
+			tries.append([room, fresh, false, 1000.0 + Vector3(a - brain).length() - 3.0 * touch])
+	if not edge.is_empty() and tries.is_empty():
+		why["no room for 2 x 2 cells"] = true
+	tries.sort_custom(func(a, b): return a[3] < b[3])
+	var was := {}
+	for it in check({"cells": d.cells}).issues:
+		was[it.kind] = was.get(it.kind, 0) + 1
+	for t in tries.slice(0, STORAGE_TRIES):
+		var after: Array = d.cells.filter(func(c): return not Vector3i(c[1], c[2], c[3]) in t[0])
+		for q in t[0]:
+			after.append(["cargo", q.x, q.y, q.z, t[1], "", 0, false])
+		var now := {}
+		var bad := ""
+		for it in check({"cells": after}).issues:
+			now[it.kind] = now.get(it.kind, 0) + 1
+			if now[it.kind] > was.get(it.kind, 0) or (it.kind == "fab_alone" and it.cells == part):
+				bad = it.tag
+				break
+		if bad == "":
+			return {"cells": t[0], "zone": t[1], "grown": t[2]}
+		why["it would bring " + bad] = true
+	return {"why": ", ".join(PackedStringArray(why.keys()))}
+
+
+const STORAGE_TRIES := 6   # each is a whole check of the ship
+
+
 ## A good free cell for the first outer hatch: outside the hull, beside a
 ## walkable cell crew can reach, nearest the helm by walking, on the side
 ## rather than the bow, never in a nozzle's exhaust or a pilot gun's line.
@@ -1698,7 +1829,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "spikes": "Sp
 	"pd": "Point defence", "medbay_s": "Medbay S", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam muzzle", "array_kit": "Ready-made array", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
-	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "mines": "Mine rack", "saw": "Saw arm", "ram": "Ram spike",
+	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "mines": "Mine rack", "saw": "Saw arm", "cloak": "Cloak generator", "grinder": "Grinder", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Mending drone", "drones_watch": "Watch drone", "drones_guard": "Guard drone", "drones_fight": "Fighting drone",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
