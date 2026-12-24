@@ -136,7 +136,9 @@ func _draw_way(key: String, it: Dictionary, delta: float) -> void:
 	lm.set_shader_parameter("color", col)
 	lm.set_shader_parameter("width_px", PX if ours else PX_BY)
 	g.marks.material_override.set_shader_parameter("color", col)
-	g.marks.visible = ours
+	# Not for the crew it flies at (vision, 24 Dec): so close, four bright arcs round
+	# their own ship were seen before the plate and the warhead itself.
+	g.marks.visible = ours and me != int(it.target)
 	g.marks.position = at
 	_ribbon(g.mesh, way)
 	for n: MeshInstance3D in [g.line, g.marks]:   # who walks inside sees it in the OUTSIDE window only
