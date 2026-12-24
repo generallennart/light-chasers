@@ -1054,6 +1054,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# first test flight); the reason shows when the key is pressed.
 			greys.append([space, "no jump: " + _no_jump_words(size_why)])
 	else:
+		var jump_in := CrewLine.jump_secs(arena, ship)   # counted where the pilot looks (HUD, 24 Dec)
 		if now - _jump_at > 0.5:
 			_jump_at = now
 			_jump_why = arena.jump_allowed(ship) if arena.has_method("jump_allowed") else ""
@@ -1062,7 +1063,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			if _ejump_why == "":
 				_ejump_why = ShipSystems.can_jump_size(ship)
 		if ship.jump_charge > 0.0:
-			whites.append([space, "cancel the jump"])
+			whites.append([space, "cancel the jump" + (" · %d s" % jump_in if jump_in >= 0 else "")])
 		elif _jump_why == "":
 			# At a gate the normal jump is the only SPACE line (vision: never
 			# two equal-looking choices); it names where it goes.

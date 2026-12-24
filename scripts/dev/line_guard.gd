@@ -1,0 +1,263 @@
+extends "res://scripts/dev/lock_shots.gd"
+## The crew's line (CrewLine) in every state, seated and on foot, whole on the
+## ship bar; the picture from outside names the fight; a gunner's laser cuts ore
+## and nothing else does (specs/crew-line-plan.md). Needs a display (xvfb):
+##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --line-guard[=DIR]
+## [--line-size=1280|1920] [--line-part=states|cuts] [--line-ship=Lighthouse]
+
+const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080)]
+
+const PILOT := 90
+
+var econ: Node
+var base: Node
+var ctl: Node
+var _me: Node
+var _foe: Node
+var _hold := Callable()   # done every physics frame: a state the game would undo
+var _size: Vector2i
+var _shots := 0
+var _only := 0
+var _flown := true   # a person at the helm
+var _part := ""
+var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--line-guard="):
+			_dir = a.trim_prefix("--line-guard=")
+		elif a.begins_with("--line-size="):
+			_only = int(a.get_slice("=", 1))
+		elif a.begins_with("--line-part="):
+			_part = a.get_slice("=", 1)
+	add_child(_view)
+	_run.call_deferred()
+
+
+func _physics_process(_d: float) -> void:
+	if _me != null and _flown and not arena.crew.has(PILOT):   # a person flies: no bot's goal in the line
+		arena.crew[PILOT] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	if _hold.is_valid():
+		_hold.call()
+
+
+func _snap(what: String) -> void:
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
+
+
+func _spawn(team: int, design: String, off: Vector3) -> Node:
+	return arena.ships[arena.spawn_ship_at(team, design, DesignLib.get_design(design), base.global_position + off, 0.0, int(base.system))]
+
+
+func _sit(seat: String) -> void:
+	arena._put_in_seat(1, _me.ship_id, seat)
+	arena._sync_crew.rpc(arena.crew)
+
+
+func _stand(s: Node) -> void:
+	arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(s, "gun1")))
+	arena._sync_crew.rpc(arena.crew)
+
+
+func _run() -> void:
+	await _wait(4.0)
+	econ = arena.economy
+	ctl = arena.controller
+	var team: int = arena.crew[1].team
+	base = econ.team_bases(team)[0]
+	var design := "Vanguard"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--line-ship="):   # the bar of a ship with many rooms
+			design = a.get_slice("=", 1)
+	_me = _spawn(team, design, Vector3(0, 6000, 0))
+	_foe = _spawn(1 - team, "Ranger", Vector3(0, 6000, -30000))
+	var bad := ""
+	for size: Vector2i in SIZES:
+		if bad == "" and _part != "cuts" and _only in [0, size.x]:
+			_size = size
+			get_window().size = size
+			await _wait(0.5)
+			bad = await _states()
+	if bad == "" and _part != "states":
+		bad = await _cuts()
+	print("LINE GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
+	get_tree().quit(0 if bad == "" else 1)
+
+
+## The line once it says what is asked, or what it said last.
+func _said(want: String, secs := 5.0) -> String:
+	var t := 0.0
+	while t < secs:
+		await _wait(0.1)
+		t += 0.1
+		if want != "" and str(ctl.crew_line().text).begins_with(want):
+			break
+	await _wait(0.1)
+	return ctl.crew_line().text
+
+
+## Seated and on foot: the words, amber or not, and all of them on the bar.
+func _look(state: String, want: String, warn: bool, hold: Callable) -> String:
+	_hold = hold
+	for seat in ["gun1", ""]:
+		if seat != "":
+			_sit(seat)
+		else:
+			_stand(_me)
+		var got := await _said(want)
+		await _snap("%s_%s" % [state, "seat" if seat != "" else "foot"])
+		if not got.begins_with(want) or want == "" and got != "":
+			return "%s, %s: the line says '%s'" % [state, seat, got]
+		if ctl.crew_line().warn != warn:
+			return "%s: amber is %s" % [state, not warn]
+		var drawn: Array = ctl.ship_bar.line_drawn
+		for w in ctl._markers.edge_words:   # Mosquito 1 lay over its own arrow
+			if ctl._markers.edge_arrows.any(func(r): return r.grow(-2.0).intersects(w[1])):
+				return "%s, %s: '%s' lies over an arrow at the edge" % [state, seat, w[0]]
+		if want != "" and (drawn.is_empty() or drawn[1] > drawn[2]):
+			return "%s, %s: not whole on the bar: %s" % [state, seat, drawn]
+	return ""
+
+
+func _at(s: Node, off: Vector3) -> void:
+	s.global_position = base.global_position + off
+	s.velocity = Vector3.ZERO
+
+
+func _states() -> String:
+	var dock := Vector3(0, 0, base.radius + _me.radius + 20.0)
+	var here: String = str(arena.galaxy.system(arena.galaxy.ship_system(_me)).name).to_upper()
+	var full: PackedFloat32Array = PackedFloat32Array(_me.max_hp)
+	var bad := await _look("here", "IN " + here, false, func(): _at(_me, Vector3(0, 6000, 0)))
+	if bad == "":
+		bad = await _look("jump", "JUMP TO ", false, func():
+			_at(_me, Vector3(0, 6000, 0))
+			_me.jump_charge = 0.5)
+		_me.jump_charge = 0.0
+	if bad == "":
+		bad = await _look("mine", "MINING · ", false, func():
+			_at(_me, Vector3(0, 6000, 0))
+			_me.set_meta("mined_t", econ.time))
+		_me.remove_meta("mined_t")
+	if bad == "":
+		bad = await _look("mend", "DOCKED · repairing ", false, func():
+			_at(_me, dock)
+			for i in full.size():
+				_me.hp[i] = minf(_me.hp[i], full[i] * 0.6))
+	if bad == "":
+		bad = await _look("done", "DOCKED · ready", false, func():
+			_at(_me, dock)
+			for i in full.size():
+				_me.hp[i] = full[i]
+			var did: Dictionary = _me.get_meta("dock_did", {})
+			for k in ["mend", "unload", "arm", "short_t"]:
+				did.erase(k)
+			did["last"] = econ.time)
+	if bad == "":
+		bad = await _look("waits", "DOCKED", true, func():
+			_at(_me, dock)
+			econ._dock_did(_me, "short", "ferrite")
+			econ._dock_did(_me, "short_t"))
+	if bad == "":
+		bad = await _fights()
+	_hold = Callable()
+	return bad
+
+
+func _fights() -> String:
+	var bad := await _look("fight", "", false, func():
+		_at(_me, Vector3(0, 6000, 0))
+		_at(_foe, Vector3(0, 6000, -540))
+		_foe.inputs = {}
+		_me.last_hit = Defs.game_time()
+		_me.target_id = _foe.ship_id)
+	if bad != "":
+		return bad
+	await _wait(2.5)
+	await _snap("outside_target")
+	var t: String = ctl._window_title.text
+	if not t.begins_with("TARGET Ranger · ") or not t.ends_with(" m") or ctl._window_style.border_color != ctl.FIGHT_RED:
+		return "locked on, the picture from outside is called '%s'" % t
+	_hold = func():
+		_at(_me, Vector3(0, 6000, 0))
+		_at(_foe, Vector3(0, 6000, -30000))
+		_me.target_id = 0
+		_me.last_hit = Defs.game_time()
+	await _wait(3.0)
+	await _snap("outside_fight")
+	t = ctl._window_title.text
+	if t != "FIGHT" or ctl._window_style.border_color != ctl.FIGHT_RED:
+		return "shot at without a lock, the picture is called '%s'" % t
+	# Aboard their ship you read nothing of what it is about.
+	_stand(_foe)
+	_hold = func(): _at(_foe, Vector3(0, 6000, 0))
+	await _wait(3.0)
+	await _snap("aboard_theirs")
+	var got: Array = [ctl.crew_line().text, ctl._window_title.text]
+	_stand(_me)
+	_me.last_hit = -100.0
+	_me.last_fired = -100.0
+	_me.remove_meta("last_fire")
+	return "" if got == ["", "OUTSIDE"] else "aboard an enemy ship the line and the picture say %s" % [got]
+
+
+## A person at a gunner's laser takes pieces off the rock; the pilot, a bot, and
+## a ship with mining switched off do not. It is no fight.
+func _cuts() -> String:
+	var pro := _spawn(_me.team, "Prospector", Vector3(0, 6000, 400))
+	_me = pro
+	_flown = false
+	arena.crew.erase(PILOT)
+	var k := -1
+	for i in econ.rock_info.size():
+		if econ.asteroids.minable(i) and econ.same_sys(econ.rock_sys(i), econ.sys_of(pro)) and econ.rock_info[i].amount > 5.0:
+			k = i
+			break
+	if k < 0:
+		return "no rock with ore in the home system"
+	var spot: Vector3 = arena.rocks[k][0] + Vector3(0, 0, arena.rocks[k][1] + pro.radius + 40.0)
+	var aim: Vector3 = (arena.rocks[k][0] - spot).normalized()
+	var had := {}
+	for who in ["person", "off", "bot"]:
+		econ.mining_off.erase(pro.ship_id)
+		if who == "off":
+			econ.mining_off[pro.ship_id] = true
+		if who == "bot":
+			arena._put_on_foot(1, pro.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(pro, "helm")))
+		else:
+			_sit("gun1")
+		pro.remove_meta("last_fire")
+		pro.last_fired = -100.0
+		var m: Dictionary = econ.asteroids.model(k)
+		_hold = func():
+			pro.global_position = spot
+			pro.velocity = Vector3.ZERO
+			for i in pro.types.size():
+				if pro.types[i] == "mining":
+					pro.hp[i] = 0.0   # the ship's own tools rest
+			pro.aim_gun1 = aim
+			_shots += 1
+			pro.inputs["gun1"] = {"aim": aim, "volley": _shots}
+		await _wait(1.0)
+		var before := _sum(m)
+		await _wait(8.0)
+		if who == "person" and not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
+			return "a bot flies, a person is at the gun, and the mining lasers rest"
+		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text]
+		await _snap("cut_" + who)
+	_hold = Callable()
+	if had.person[0] <= 0.0 or had.person[1] or had.person[2] != "[CLICK] cut ore" or not str(had.person[3]).begins_with("MINING"):
+		return "a person at the gun beside a rock: [cut, counts as a fight, words] %s" % [had.person]
+	if had.off[0] > 0.0 or had.off[2] == "[CLICK] cut ore":
+		return "mining is off and the gunner still cuts: %s" % [had.off]
+	if had.bot[0] > 0.0:
+		return "a bot's gun cuts ore: %s" % [had.bot]
+	return ""
+
+
+func _sum(m: Dictionary) -> float:
+	var n := 0.0
+	for j in m.hp.size():
+		n += maxf(m.hp[j], 0.0) * m.alive[j]
+	return n

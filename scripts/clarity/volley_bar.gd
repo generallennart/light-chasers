@@ -87,7 +87,11 @@ var seats_now := {}   # guard: seat -> its words in the crew strip
 var tool_now := ""   # guard: the hook's or tractor's line in that place
 
 
-## What a click does with the hook or the tractor, its keys in caps.
+const QUIET_AFTER := 6.0   # s "GUNS READY" stands with nothing in reach
+var _quiet_since := 0.0
+
+## What a click does with the hook, the tractor or a laser at a rock, its keys
+## in caps.
 func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> void:
 	var fs := 13
 	while fs > 10 and controller.cap_line_w(_font, line, fs) > (W if W < W_MAX else W + 200.0):
@@ -352,6 +356,12 @@ func _draw() -> void:
 		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"
 	if ship.doors_part in guns and dazed <= 0.0:
 		head = Warhead.bar_word(ship)
+	# "GUNS READY" is news for a moment: with nothing in reach it goes, and is
+	# back the moment something is (vision, 24 Dec).
+	if not quiet or head != "GUNS READY":
+		_quiet_since = Defs.game_time()
+	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
+		head = ""
 	head_now = head
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:
@@ -360,9 +370,10 @@ func _draw() -> void:
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).
-	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
-	# The title stands above the bar's own rect: marks keep off it too.
-	Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
+	if head != "":
+		draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
+		# The title stands above the bar's own rect: marks keep off it too.
+		Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
 	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
 	# Crew strip: the other gun seats' charge, so you can fire together.
@@ -439,6 +450,9 @@ func _draw() -> void:
 	# One small line: last volley, or what's wrong.
 	var ink := READY
 	var note: String = controller._fx.volley_text()
+	var ore: bool = controller.nothing_to_shoot(ship) and GunCut.offered(controller.arena, ship, seat)
+	if ore and note.begins_with("LAST VOLLEY"):
+		note = ""   # "0/3 HIT, ROCK x3" is no news to who cuts ore
 	if "--shot-volley-wrap" in OS.get_cmdline_user_args():   # dev still: a line too long for the bar
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
@@ -461,6 +475,8 @@ func _draw() -> void:
 	# What the hook or the tractor holds, and how to let go, comes before an
 	# OFF that lasts; how to fire them only when nothing else is told.
 	var tool: String = controller.tool_words(ship, seat)
+	if tool == "" and ore:
+		tool = "[CLICK] cut ore"
 	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""
 		tool_now = tool

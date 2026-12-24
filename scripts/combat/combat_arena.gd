@@ -192,6 +192,10 @@ func _ready() -> void:
 			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
 			hs.arena = self
 			add_child(hs)
+		if a.begins_with("--cut-bench="):
+			var cb: Node = load("res://scripts/dev/cut_bench.gd").new()
+			cb.arena = self
+			add_child(cb)
 		if a.begins_with("--board-bench"):
 			var bb: Node = load("res://scripts/dev/board_bench.gd").new()
 			bb.arena = self
@@ -626,6 +630,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--line-guard")):
+		var lg: Node = load("res://scripts/dev/line_guard.gd").new()
+		lg.arena = self
+		add_child(lg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--hints-guard")):
 		var hg: Node = load("res://scripts/dev/hints_guard.gd").new()
 		hg.arena = self
@@ -1533,7 +1541,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if stays:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
-		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME, "was": ship.ship_id})
 	if stays:
 		Hulk.start(self, ship)
 		return
@@ -1596,6 +1604,7 @@ func team_count() -> int:
 ## Crew experience (Skill): bars to send, and whose they are by name.
 var skills_dirty := false
 var skills_clock := 0.0
+var fight_paid := {}  # peer -> what this fight has taught them (Skill._in_fight)
 var shot_paid := {}   # peer -> when their last hit counted (Skill.hit)
 var races_clock := 0.0
 var skills_of: Dictionary = {}
@@ -3652,9 +3661,9 @@ func steer_pod(dir: Vector3) -> void:
 
 
 
-func _warn_team(team: int, who: String, text: String) -> void:
+func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	for q in crew:
-		if crew[q].team == team:
+		if crew[q].team == team and (not whom.is_valid() or whom.call(q)):
 			if q == multiplayer.get_unique_id():
 				_tile_notice(who, text)
 			elif multiplayer.get_peers().has(q):   # not dev/test stand-ins
@@ -4272,6 +4281,14 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 				_tile_notice.rpc_id(p, who, label)
 
 
+var crew_line := []   # what the ship I am aboard is doing: [ship id, CrewLine state]
+
+
+@rpc("authority", "reliable")
+func _crew_line_news(news: Array) -> void:
+	crew_line = news
+
+
 @rpc("authority", "reliable")
 func _tile_notice(who: String, label: String) -> void:
 	if controller:
@@ -4502,6 +4519,7 @@ func _physics_process(delta: float) -> void:
 	Eva.step(self, delta)
 	Skill.step(self, delta)
 	BotBoard.step(self, delta)
+	CrewLine.step(self, delta)
 	_step_captures(delta)
 	_step_door_work()
 	_step_lock_waits()
@@ -4868,17 +4886,34 @@ func _step_respawns(delta: float) -> void:
 	for r in _rebuild_queue.duplicate():
 		if _time >= r.at:
 			_rebuild_queue.erase(r)
-			_spawn_ship(r.team, r.design, r.slot)
-			log_event("ship_rebuilt", {"team": r.team, "design": r.design})
-			# A new ship comes with its crew in their seats, like at the start
-			# of the match: only a ship that lived on has a station to wake at.
-			for peer in crew:
-				if crew[peer].dead > 0.0 and crew[peer].team == r.team and crew[peer].get("home", -1) == r.slot \
-						and crew[peer].get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
-					crew[peer].dead = 0.0
+			_rebuilt(r)
 			changed = true
 	if changed:
 		_sync_crew.rpc(crew)
+
+
+## Host: a destroyed ship comes back, a new one with its crew in their seats,
+## like at the start of the match: only a ship that lived on has a station to
+## wake at. Whoever was with the old one is crew of this one, else no place of
+## theirs would open while it fights; whoever drifted outside when it was lost
+## comes back with it, for it stands where no suit reaches (QA r78).
+func _rebuilt(r: Dictionary) -> int:
+	var id: int = _spawn_ship(r.team, r.design, r.slot)
+	log_event("ship_rebuilt", {"team": r.team, "design": r.design})
+	for peer in crew:
+		var c: Dictionary = crew[peer]
+		if c.team != r.team:
+			continue
+		if r.has("was") and int(c.get("last_ship", 0)) == r.was:
+			c["last_ship"] = id
+			if c.get("eva", false) and c.dead <= 0.0:
+				evas.erase(peer)
+				c.erase("eva")
+				if not _seat_anywhere(peer):
+					_put_on_foot(peer, id, Interior.tile_center(Interior.seat_tile(ships[id], "helm")))
+		if c.dead > 0.0 and c.get("home", -1) == r.slot and c.get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
+			c.dead = 0.0
+	return id
 
 
 # --- Projectiles ----------------------------------------------------------------
@@ -5122,6 +5157,7 @@ func _step_projectiles(delta: float) -> void:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
+				GunCut.hit(self, p, rk, c)
 				if p.weapon == Warhead.WEAPON:
 					Warhead.arrive(self, p, c)
 				break
@@ -8104,9 +8140,46 @@ func _crew_test_drones(fails: Array) -> void:
 		avatar_pos[1] = at0
 
 
+## A bot at the helm works the mining lasers also with a person at the gun; a
+## station of two guns is manned at the one that is left.
+func _crew_test_manned(fails: Array) -> void:
+	var team: int = crew[1].team
+	var pro: Node = ships[spawn_design(team, "Prospector", Vector3(0, 9000, 0), 0.0, 0)]
+	crew[779] = {"team": team, "ship": pro.ship_id, "seat": "gun1", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	pro.manned_seats = PackedStringArray(["gun1"])
+	var laser: int = pro.types.find("mining")
+	var bots = Net.settings.get("bots", 1)
+	Net.settings.bots = 1
+	if not bot_at(pro, "helm"):
+		fails.append("miner: no bot at the helm to test with")
+	elif not ControlLinks.mining_manned(pro, laser, self):
+		fails.append("miner: a person at the gun, a bot at the helm, and the mining lasers rest")
+	pro.bot_out["helm"] = true
+	if ControlLinks.mining_manned(pro, laser, self):
+		fails.append("miner: nobody at the helm, and the mining lasers work")
+	Net.settings.bots = bots
+	crew.erase(779)
+	var van: Node = ships[spawn_design(team, "Vanguard", Vector3(0, 9000, 400), 0.0, 0)]
+	var two := []
+	for q in van.seats():
+		var on: Array = range(van.types.size()).filter(func(i): return q != "helm" and van.seat_of[i] == q)
+		if on.size() > 1 and two.is_empty():
+			two = [q, on]
+	if two.is_empty():
+		fails.append("station: no seat with two guns to test with")
+	else:
+		van.hp[two[1][0]] = 0.0
+		if Interior.seat_part(van, two[0]) != two[1][1] or Interior.seat_tile(van, two[0]) != Interior.nearest_walkable(van, van.cells[two[1][1]]):
+			fails.append("station: its first gun is gone and one still sits there")
+	for s in [pro, van]:
+		ships.erase(s.ship_id)
+		s.queue_free()
+
+
 ## STATION: a load lasts 15 % longer a level, for guns and the boost, never
 ## added to a Zoltan's saving; no faster fire, no more damage.
 func _crew_test_station(fails: Array) -> void:
+	_crew_test_manned(fails)
 	var keep: Dictionary = crew[1].duplicate(true)
 	var c: Dictionary = crew[1]
 	var s: Node = null
@@ -8150,10 +8223,23 @@ func _crew_test_station(fails: Array) -> void:
 	# Earned by hits, at most one a second; the pilot only while shots land.
 	c.skill["station"] = [0, 0.0]
 	shot_paid = {}
+	fight_paid = {}
 	for k in 5:
 		Skill.hit(self, s.ship_id, c.seat)
 	if absf(c.skill.station[1] - Skill.PER_SHOT * 1.5) > 0.01:
 		fails.append("station: five hits at once gave %.1f points" % c.skill.station[1])
+	# One fight, however many hits, pays PER_FIGHT; the next pays again.
+	for k in 20:
+		shot_paid = {}
+		Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[1] - Skill.PER_FIGHT * 1.5) > 0.01 or c.skill.station[0] != 0:
+		fails.append("station: twenty hits in one fight gave level %d and %.1f points" % [c.skill.station[0], c.skill.station[1]])
+	fight_paid[1][1] -= Skill.FIGHT_QUIET + 1.0
+	shot_paid = {}
+	Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[0] * Skill.NEED_STATION[0] + c.skill.station[1] - (Skill.PER_FIGHT + Skill.PER_SHOT) * 1.5) > 0.01:
+		fails.append("station: the next fight does not pay")
+	fight_paid = {}
 	var v0: Vector3 = s.velocity
 	var hit0 = s.get_meta("foe_hit_t", -99.0)
 	c.seat = "helm"
@@ -10240,6 +10326,20 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(40.0)
 	if crew[a].dead <= 0.0 and crew[a].walk == own.ship_id:
 		fails.append("respawn: someone who was not aboard joined a ship in a fight")
+	# Its ship is rebuilt: the dead one is crew of the new ship, the one who
+	# drifted outside comes back with it.
+	crew[a]["last_ship"] = 777777
+	crew[778] = {"team": own.team, "ship": 0, "seat": "", "walk": 0, "eva": true, "last_ship": 777777, "hp": 50.0, "dead": 0.0, "carry": 0, "item": {}, "home": -1}
+	evas[778] = {"pos": own.global_position + Vector3(0, 0, 900)}
+	var again: int = _rebuilt({"team": own.team, "design": own.design_name, "slot": 0, "was": 777777})
+	if crew[a].last_ship != again:
+		fails.append("respawn: a rebuilt ship is a stranger's to who died with the old one")
+	if crew[778].has("eva") or evas.has(778) or crew[778].ship == 0 and crew[778].walk == 0:
+		fails.append("respawn: who drifted outside does not come back with the rebuilt ship: %s" % crew[778])
+	crew.erase(778)
+	avatar_pos.erase(778)
+	ships[again].queue_free()
+	ships.erase(again)
 	# Boarders make it a fight too.
 	fight.call(false)
 	dead2.call([a])

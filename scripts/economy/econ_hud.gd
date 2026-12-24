@@ -1153,7 +1153,7 @@ func _draw() -> void:
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
-			_caps(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing   [Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
+			_caps(Vector2(x, y + 19), "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
@@ -1240,6 +1240,9 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		var label: String
 		if j[3]:
 			continue
+		elif j[6] and str(j[10] if j.size() > 10 else "") != "":
+			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
+			label = "Printing %s  %d %%: waiting for %s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), Items.label(j[10])]
 		elif j[6]:
 			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:

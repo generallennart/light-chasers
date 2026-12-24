@@ -1459,9 +1459,11 @@ func simulate(delta: float, arena: Node) -> void:
 		var dense := FabGear.spend(self, i)
 		if not dense:
 			Supply.use(self, i)
-		last_fired = Defs.game_time()
+		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
+		if not work:
+			last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense, work])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1490,7 +1492,8 @@ func simulate(delta: float, arena: Node) -> void:
 				# against a 100-damage gun, 0.3x-3x.
 				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
 				velocity *= 1.0 - Defs.FIRE_SLOW * kick
-			set_meta("last_fire", Defs.game_time())
+			if not q[5]:
+				set_meta("last_fire", Defs.game_time())
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
