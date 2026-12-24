@@ -561,6 +561,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--hints-guard")):
+		var hg: Node = load("res://scripts/dev/hints_guard.gd").new()
+		hg.arena = self
+		add_child(hg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--room-guard")):
 		var rg: Node = load("res://scripts/dev/room_guard.gd").new()
 		rg.arena = self
@@ -4229,6 +4233,8 @@ func _physics_process(delta: float) -> void:
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if bot_at(s, seat) and not s.bot_out.has(seat) else {}
 		_update_bots_gone(s)
+		if s.bots_left != s.has_meta("bots_gone"):
+			s.bots_left = s.has_meta("bots_gone")
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
 		for seat in s.seats():

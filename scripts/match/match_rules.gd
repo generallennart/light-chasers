@@ -633,9 +633,11 @@ func _keep_apart(s: Node) -> void:
 func after_simulate(s: Node, _delta: float) -> void:
 	var c := carried_core(s.ship_id)
 	if c >= 0:
-		if s.cruise_state >= 2 and carrier_cruise() > 0.0:
-			return   # cruising, or slowing down from it: cruise_share holds it back
+		if s.cruise_state == 2 and carrier_cruise() > 0.0 and float(s.get_meta("pulse_t", 0.0)) > 0.0:
+			return   # cruise_share holds it back (pulse_t is 0 while an enemy near blocks the cruise)
 		var cap := carrier_speed(s)
+		if s.cruise_state == 3 and carrier_cruise() > 0.0:
+			cap += s._cruise_excess.length()   # what the end of its cruise has not taken off yet
 		if c == s.team and _fleeing(s):
 			cap *= 1.0 + CORE_ESCAPE_BOOST
 			var v: Vector3 = s.velocity
@@ -5493,11 +5495,12 @@ func run_galaxy_test() -> void:
 			break
 	if cores[1].state != "carried" or cores[1].carrier != ship.ship_id:
 		return fail.call("core not picked up (%s)" % cores[1].state)
+	ship.cruise_state = 0   # hand flight: what a cruise leaves behind goes over some seconds
 	ship.velocity = Vector3(200, 0, 0)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	if ship.velocity.length() > carrier_speed(ship) + 0.5:
-		return fail.call("carrier not slowed (%.1f > %.1f)" % [ship.velocity.length(), carrier_speed(ship)])
+		return fail.call("carrier not slowed (%.1f > %.1f, cruise state %d, pulse %.2f, excess %.1f)" % [ship.velocity.length(), carrier_speed(ship), ship.cruise_state, float(ship.get_meta("pulse_t", 0.0)), ship._cruise_excess.length()])
 	print("core carried, speed cap %.1f m/s (base %.1f)" % [carrier_speed(ship), base_speed(ship)])
 	# 4) Deliver to team 0's base: countdown, then the Core breaks.
 	galaxy.place(ship, galaxy.ship_system(b0), b0.global_position + Vector3(0, 0, b0.radius + ship.radius + 40.0))
@@ -7298,6 +7301,15 @@ func take_galaxy_shots(prefix: String) -> void:
 					_hud.shot_sys = int(sy.id)
 				break
 			await get_tree().create_timer(5.0).timeout
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--clutter-audit="):
+			var ca: Node = load("res://scripts/dev/clutter_audit.gd").new()
+			ca.arena = arena
+			ca.dir = a.trim_prefix("--clutter-audit=")
+			add_child(ca)
+			await ca.done
+			get_tree().quit(0)
+			return
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

@@ -1950,6 +1950,17 @@ const CRUISE_DODGE_ACCEL := 40.0
 const CRUISE_DODGE_BRAKE := 400.0   # m/s2 at most, when there is no time to swing round
 const CRUISE_ROCK_BRAKE := 2.5      # m/s at most per metre left to the rock in the way
 const CRUISE_DODGE_FAR := 160.0     # m sideways looked at for a free way
+const ROCK_HOLDS := 40.0            # m/s: a rock that brakes a cruise under this holds the ship
+const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 24 Dec: the row said CRUISING at 4 m/s)
+
+
+## Is a rock so close before the nose that a cruise may not go faster than ROCK_HOLDS?
+static func _rock_before(s: Node, arena: Node) -> bool:
+	var nose: Vector3 = -s.global_basis.z
+	return arena.rocks_near(s.global_position, int(s.system)).any(func(rk: Array) -> bool:
+		var rel: Vector3 = rk[0] - s.global_position
+		var ahead: float = rel.dot(nose)
+		return ahead > 0.0 and ahead - rk[1] - s.radius < ROCK_HOLDS / CRUISE_ROCK_BRAKE and (rel - nose * ahead).length() < rk[1] + s.radius + 6.0)
 
 
 ## Whoever cruises never dies in a rock (QA round 43): what it cannot swing
@@ -1958,7 +1969,15 @@ const CRUISE_DODGE_FAR := 160.0     # m sideways looked at for a free way
 ## brakes then, so a miner can still fly up to its rock.
 static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	var spd: float = s.velocity.length()
-	if spd < 5.0 or not arena.has_method("rocks_near"):
+	if not arena.has_method("rocks_near"):
+		return
+	if not coasting and spd < ROCK_HOLDS:
+		# At a crawl the way it drifts says nothing: what lies before the nose holds it.
+		if _rock_before(s, arena):
+			s.set_meta("rock_holds", Defs.game_time())
+		if Defs.game_time() - float(s.get_meta("rock_holds", -10.0)) < 0.6:
+			s.jump_note = ROCK_NOTE
+	if spd < 5.0:
 		return
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = spd * CRUISE_LOOKAHEAD
@@ -2002,7 +2021,9 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	var t := first / spd
 	if t < 1.0 or CRUISE_DODGE_ACCEL * t * t * 0.5 < need:
 		s.velocity -= dir * minf(CRUISE_DODGE_BRAKE, spd / maxf(t, 0.5)) * dt
-	s.jump_note = "Steering round an asteroid"
+	if most < ROCK_HOLDS:
+		s.set_meta("rock_holds", Defs.game_time())
+	s.jump_note = "Steering round an asteroid" if most >= ROCK_HOLDS else ROCK_NOTE
 
 
 ## Cruising also never carries a ship into a star's heat, a gas giant, a
@@ -2520,7 +2541,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	if s.jump_note == "JUMP CANCELLED" and (s.cruise_state in [1, 2] or arena._time - float(s.get_meta("note_cancel_t", -100.0)) > 3.0):
 		s.jump_note = ""
 	if s.cruise:
-		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
+		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER") or s.jump_note == ROCK_NOTE:
 			s.jump_note = ""
 		_cruise_avoid(s, arena)
 		_cruise_hazards(s, arena)
