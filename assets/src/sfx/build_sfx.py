@@ -891,6 +891,20 @@ out("crystal_open", [[L(S("Ice - HIT - Frozen Lake Surface - Impact - Break Thro
     for t, p in ((0.4, 1.2), (1.0, 1.05))], tilt=(0.6, 0.6))
 # A Lanius takes a room's air: winter wind drawn through the gaps of a window. Pitch and level follow the air that is left.
 out("airless_loop", [[L(F("wk", 69512), start=144.7, dur=6.4, pitch=1.0, hp=350, lp=7000)]], loop=True, tilt=(0.5, 0.4))
+# Spike plates break a ram's spike: one thick steel bar snaps and rings out.
+out("spike_snap", [[L(SNAP, start=t, dur=0.3, pitch=0.7, hp=900, sat=10, fout=0.15, snap=True), L(S("Detuned Boing Spring_VS 06"), start=1.58, at=0.05, dur=0.9, pitch=0.6, hp=300, gain=-4, fout=0.4)]
+    for t in (4.38, 4.36)], tilt=(0.4, 0.3))
+# News: far away, somebody shoots at a field post of yours. One dull blow.
+out("post_blow", [[L(S("explosion_far_distant_02"), dur=1.8, pitch=2.2, hp=250, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.95, at=0.1, dur=1.6, pitch=0.9, hp=200, lp=1200, fin=0.05, fout=0.9)]], tilt=(0.5, 0.4))
+# A hired crew drone comes aboard: set down on the deck, then its motor takes up.
+out("drone_aboard", [[L(S("Metal_Plate_Hit_02_06"), dur=0.3, pitch=0.7, hp=200, lp=2500, gain=-4, fout=0.2, snap=True), L(F("dt", 322021), start=0.5, at=0.22, dur=0.9, pitch=0.9, hp=300, fin=0.05, fout=0.3)]], tilt=(0.6, 0.6))
+# A black hole throws you: the hull is pulled long, and a rush.
+out("sling_go", [[L(S("submarine deformation under pressure 07"), start=5.55, dur=1.4, hp=700, fin=0.01, fout=0.6), L(S("Shudder,Very Slow,Aftershock"), start=1.7, at=0.3, dur=1.5, gain=2, hp=250, fin=0.3, fout=0.7)]], tilt=(0.4, 0.4))
+# Somebody searches for you: a real active sonar ping.
+out("sonar_ping", [[L(F("wk", 12677), start=0.0, dur=1.9, hp=250, fout=0.7, snap=True)]], tilt=(0.3, 0.3))
+# The air you breathe runs low: the suit's own two soft notes, for you alone (a microwave oven's key).
+KEY = S("Microwave,Panasonic,The Genius,Keypad")
+out("low_air", [[L(KEY, start=0.04, dur=0.14, pitch=0.5, hp=250, lp=3000, fin=0.01, fout=0.05, snap=True), L(KEY, start=0.04, at=0.2, dur=0.16, pitch=0.4, hp=250, lp=3000, fin=0.01, fout=0.08, snap=True)]])
 # You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
 out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
     for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))

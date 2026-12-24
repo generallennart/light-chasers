@@ -4,7 +4,7 @@ extends Node
 ## DIR/done holds how many batches ran. Lines:
 ##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2
 ##   wheel X Y N (up > 0) | key NAME (Ctrl+Z, Escape, T) | hold NAME SECONDS
-##   type TEXT | wait SECONDS
+##   down NAME | up NAME (held over several shots) | type TEXT | wait SECONDS
 
 var dir := ""
 var _n := 0
@@ -79,6 +79,8 @@ func _do(line: String) -> void:
 			await _key(w[1], true)
 			await _wait(n.call(2))
 			await _key(w[1], false)
+		"down": await _key(w[1], true)
+		"up": await _key(w[1], false)
 		"type":
 			for c in line.substr(5):
 				var e := InputEventKey.new()

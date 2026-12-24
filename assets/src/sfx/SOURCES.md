@@ -164,6 +164,11 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Hzandbits - Urban Winds | Wind,Ext,Urban,Metal,Signpost,Distinct clanking,Howling,Nervous.Mono.wav |
 | GDC 2023 | Justsoundeffects - Metal Movements | METLFric_Metal Squeal 02_JSE_MM_Stereo.wav |
 | GDC 2020 | PMSFX - Rocky Impacts | PM_RI_Source_92 Rocks Impact Hit Single Stone.wav, PM_RI_Source_53 Rocks Impact Hit Single Stone.wav |
+| GDC 2015 | Mechanical Wave - Foley Session 01 | Metal Case Detuned Boing Spring_VS 06.wav |
+| GDC 2018 | Airborne Sound - Kitchen | Microwave,Panasonic,The Genius,Keypad,Press,Beeps,Various.wav |
+| GDC 2019 | Airborne Sound - Airy Whooshes | Whoosh,Sound Design,Airy,Full,Soft,Shudder,Very Slow,Aftershock.wav |
+| GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_far_distant_02.wav |
+| GDC 2024 | Pole Position - The Warfare 2 Library | Tank Mine - EXPLOSION - Mounted on Metal Beam - DISTANT - AMBEO BLD.wav |
 | GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_015.wav, Bluezone_BC0297_stone_impact_041.wav |
 | GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Smash Rock On Debris_RBD 04.wav |
@@ -385,3 +390,5 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [549878](https://freesound.org/s/549878/) | therover | etincelle-spark.wav | a Zoltan bursts |
 | [347391](https://freesound.org/s/347391/) | wilhelmsqueek | stone_on_stone_ST.wav | a Crystal closes a room |
 | [69512](https://freesound.org/s/69512/) | audible-edge | Winter wind whistling through window.mp3 | a Lanius draws a room's air out |
+| [322021](https://freesound.org/s/322021/) | Burningmonkey | Servo motor | a hired crew drone comes aboard |
+| [12677](https://freesound.org/s/12677/) | Peter_Gross | Sonar_pings.ogg | somebody searches for you |
