@@ -321,10 +321,12 @@ const WEAPONS := {
 	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
-	# Roof gun of a base: "tracks" = the only ship classes it can follow.
-	"laser_heavy": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
+	# them together get through a frigate's shield; at 27 a bolt they killed
+	# every lone frigate, at 20 it loses systems and mostly gets home.
+	"laser_heavy": {"type": Dmg.LASER, "damage": 20.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
+		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
 	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,
