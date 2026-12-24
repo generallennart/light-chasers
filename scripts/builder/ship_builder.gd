@@ -48,7 +48,7 @@ const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lit
 ## Greyed tiles under a tab's list: weapons people look for here that stand in
 ## another tab. [name, the tab, the parts it means] (vision 24 Dec). Of two for
 ## the same tab the first with a part you can build stands.
-const ELSEWHERE := {"Weapons": [["Bombs", "Disrupt", ["firebomb", "breachbomb"]], ["Ram, saw, mines", "Boarding & tricks", ["saw", "mines"]], ["Ram, charges", "Boarding & tricks", ["ram", "charge"]]]}
+const ELSEWHERE := {"Weapons": [["Bombs", "Disrupt", ["firebomb", "breachbomb"]], ["Ram, saw, mines", "Boarding & tricks", ["saw"]], ["Ram, mines, charges", "Boarding & tricks", ["mines"]], ["Ram, charges", "Boarding & tricks", ["ram", "charge"]]]}
 const PART_NAMES := DesignLib.PART_NAMES
 ## One line per part tile: what it is best for (vision 2026-12-18: tiles
 ## that tell parts apart at a glance). Missing ones show the first words
