@@ -121,6 +121,12 @@ func _run() -> void:
 	_fire = []
 	await wait(1.5)
 	_check((await _pack()) == _ids(foes) and ShipPack.head(_split().pack.packs[0]) == "", "after Tab the pack does not come back quiet")
+	# Two sides on one spot are never one pack.
+	foes[3].team = 2
+	await wait(0.9)
+	_check((await _pack()) == _ids(foes.slice(0, 3)), "a ship of another side stands in the pack")
+	foes[3].team = foes[0].team
+	await wait(0.9)
 	# Never in it: a cloaked ship, one nearly lost, one near you, one that left.
 	foes[3].cloak = Cloak.HIDDEN
 	foes[3].cloak_t = 30.0
