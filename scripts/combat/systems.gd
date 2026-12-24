@@ -1764,12 +1764,16 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 		return
 	# Closest pair of parts (B's parts in A's frame).
 	var inv: Transform3D = a.global_transform.affine_inverse()
+	# A spike that touches comes first: what stands beside it in the same row
+	# (the Bomber's charges) does not take its blow.
 	var best := INF
+	var first := INF
 	var ia := -1
 	var ib := -1
 	for j in b.cells.size():
 		if b.hp[j] <= 0.0:
 			continue
+		var b_spike: bool = Defs.MODULES[b.types[j]].get("ram", false)
 		var pb: Vector3 = inv * (b.global_transform * b.cell_pos(j))
 		if pb.length() > a.radius + a.CELL:
 			continue
@@ -1777,7 +1781,11 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 			if a.hp[k] <= 0.0:
 				continue
 			var dd: float = pb.distance_squared_to(a.cell_pos(k))
-			if dd < best:
+			var rank := dd
+			if dd <= a.CELL * a.CELL and (b_spike or Defs.MODULES[a.types[k]].get("ram", false)):
+				rank -= a.CELL * a.CELL
+			if rank < first:
+				first = rank
 				best = dd
 				ia = k
 				ib = j
@@ -1815,10 +1823,11 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var b_ram: bool = Defs.MODULES[b.types[ib]].get("ram", false)
 	# One run, one blow: the hulls touch again a moment later, and a second
 	# and third blow would reach deeper than RAM_ROOMS.
+	# So does what stands beside the spike.
+	var struck: Dictionary = a.get_meta("ram_struck", {})
+	if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
+		return
 	if a_ram or b_ram:
-		var struck: Dictionary = a.get_meta("ram_struck", {})
-		if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
-			return
 		struck[b.ship_id] = Defs.game_time()
 		a.set_meta("ram_struck", struck)
 	# Heavier ship hits harder.
@@ -1832,11 +1841,11 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	if a_ram and not b_ram:
 		ram_blow(b, ib, to_b, n, arena)
 	else:
-		b.damage_module(ib, to_b, 1.5, arena)
+		b.damage_module(ib, to_b, 0.0 if b_ram else 1.5, arena)   # a spike is made for it: nothing beside it shakes
 	if b_ram and not a_ram:
 		ram_blow(a, ia, to_a, -n, arena)
 	else:
-		a.damage_module(ia, to_a, 1.5, arena)
+		a.damage_module(ia, to_a, 0.0 if a_ram else 1.5, arena)
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
 	if a_ram:

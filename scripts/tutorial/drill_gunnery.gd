@@ -22,6 +22,7 @@ const DRONE_DIST := 160.0
 const DRONE_SPEED := 14.0   # m/s sideways once it moves (the drill moves it)
 
 var _moving := false
+var _held := true      # nobody flies your ship (a lesson at the helm turns it off)
 var _alive_at_kill := false
 var _drift := Vector3.ZERO
 var _z0 := false
@@ -53,7 +54,7 @@ func before_simulate(s: Node) -> void:
 		# Slides side to side across the cannon's front so leading matters.
 		var t := Time.get_ticks_msec() / 1000.0
 		d.velocity = _drift * DRONE_SPEED * signf(sin(t * 0.35))
-	elif s == my_ship():
+	elif s == my_ship() and _held:
 		s.velocity = s.velocity.move_toward(Vector3.ZERO, 2.0)   # nobody flies: hold still
 
 
