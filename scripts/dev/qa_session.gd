@@ -2242,7 +2242,7 @@ func scene_bombed() -> void:
 			burns[-1].append_array([snappedf(now_s() - t0, 0.1), roundi(float(me().get("hp", 100.0)))])
 		for pid in arena._projectiles:
 			var pw: String = arena._projectiles[pid].weapon
-			if pw in ["firebomb", "breachbomb"] and not seen_bombs.has(pid):
+			if pw in ["firebomb", "breachbomb", "probe", "probe2"] and not seen_bombs.has(pid):
 				seen_bombs[pid] = pw
 		var n: int = s.breaches.size()
 		if n > holes:
@@ -3173,10 +3173,10 @@ func scene_bombdodge() -> void:
 			s.fires = {}
 			s.breaches = {}
 		var text: String = arena.fx.incoming_text() if "fx" in arena and arena.fx != null else ctl()._fx.incoming_text()
-		var named: bool = "bomb" in text.to_lower()
+		var named: bool = "bomb" in text.to_lower() or "probe" in text.to_lower()
 		for pid in arena._projectiles:
 			var p: Dictionary = arena._projectiles[pid]
-			if not p.weapon in ["firebomb", "breachbomb"] or p.team == s.team:
+			if not p.weapon in ["firebomb", "breachbomb", "probe", "probe2"] or p.team == s.team:
 				continue
 			if not seen.has(pid):
 				seen[pid] = {"kind": p.weapon, "born": now_s(), "m0": s.global_position.distance_to(p.pos), "warn": -1.0, "warn_m": -1.0, "near": INF, "aim": int(p.get("target", 0)), "late": INF, "v0": s.velocity, "at0": s.global_position}
@@ -3277,7 +3277,7 @@ func scene_bomber() -> void:
 				q.breaches = {}
 		for pid in arena._projectiles:
 			var p: Dictionary = arena._projectiles[pid]
-			if not p.weapon in ["firebomb", "breachbomb"] or p.owner != s.ship_id:
+			if not p.weapon in ["firebomb", "breachbomb", "probe", "probe2"] or p.owner != s.ship_id:
 				continue
 			if not seen.has(pid):
 				seen[pid] = {"kind": p.weapon, "m0": s.global_position.distance_to(foe.global_position), "near": INF, "late": INF, "born": now_s()}
@@ -3298,7 +3298,11 @@ func scene_bomber() -> void:
 				var e: Dictionary = seen[pid]
 				seen.erase(pid)
 				done.append([e.kind, "HIT" if e.late < 7.0 else ("shot down" if e.near > 30.0 else "miss"), roundi(e.m0), snappedf(now_s() - e.born, 0.1), snappedf(e.near, 0.1), foe.types[e.part] if e.get("part", -1) >= 0 and e.part < foe.types.size() else "-", "PART GONE" if e.get("gone", false) else "part there"])
-				qa("mybomb", {"n": done.size(), "is": done[-1]})
+				qa("mybomb", {"n": done.size(), "is": done[-1], "hacks": str(foe.hacks) if "hacks" in foe else ""})
+				if "probe" in str(e.kind) and pics < 9:
+					pics += 1
+					await wait(0.5)
+					await shot("probe_on")
 		if not ctl().pilot_locked():
 			await click(MOUSE_BUTTON_RIGHT)
 		var d: float = s.global_position.distance_to(foe.global_position)
