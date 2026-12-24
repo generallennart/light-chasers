@@ -6000,6 +6000,7 @@ func _boost_sounds() -> void:
 	_cloak_sounds()
 	WorkSound.step(self, get_physics_process_delta_time())
 	RaceSound.step(self, get_physics_process_delta_time())
+	SelfSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()
@@ -6117,6 +6118,41 @@ func ships_crashed(at: Vector3, a_id: int, b_id: int, closing: float, spiked := 
 		var p := _play_near("ship_ram", at, 0.04, null, CRASH_HEAR, db)
 		if p:
 			p.max_db += db * 2.0   # the close-up cap must not make a bump as loud as a ram
+
+
+## Every peer: spike plates broke a ram's spike. Half a second after the blow
+## one steel bar snaps, for both crews and close by outside.
+@rpc("authority", "call_local", "unreliable")
+func spike_snapped(at: Vector3, a_id: int, b_id: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	await get_tree().create_timer(0.5).timeout
+	var mine = ships.get(_aboard())
+	if mine and is_instance_valid(mine) and mine.ship_id in [a_id, b_id]:
+		Sfx.through_hull("spike_snap", at, _ear_in(mine).distance_to(mine.to_local(at)), null)
+		return
+	var s = ships.get(a_id)
+	if s and is_instance_valid(s) and _seen_by_ear(s):
+		_play_near("spike_snap", at, 0.03, null, 300.0)
+
+
+## Host: a sound that goes with words the team gets at the same moment. times:
+## struck once or twice, the second one nearer.
+func news_to(team: int, snd: String, times := 1) -> void:
+	for q in crew:
+		if crew[q].team == team:
+			if q == multiplayer.get_unique_id():
+				_team_news(snd, times)
+			elif multiplayer.get_peers().has(q):
+				_team_news.rpc_id(q, snd, times)
+
+
+@rpc("authority", "reliable")
+func _team_news(snd: String, times: int) -> void:
+	Sfx.news_beat(snd)
+	if times > 1:
+		await get_tree().create_timer(0.9).timeout
+		Sfx.news_beat(snd, 3.0)
 
 
 ## Every peer: a weapon did something special to a ship (EMP, stun, ion, fire

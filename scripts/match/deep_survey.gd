@@ -231,6 +231,7 @@ func buy(by: int, on: int) -> String:
 	var bn: String = Clarity.TEAM_NAMES[by % 4]
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
 	_tell_team(on, "%s IS SEARCHING FOR YOU" % bn, "in %d s they see %s" % [int(charge), ["", "wide areas you are in", "small areas you are in", "exactly where you are"][st]])
+	arena.news_to(on, "sonar_ping")
 	if TeamBot._is_bot_team(arena, on) and rules.home_base(on) == null:
 		_run_away(on)
 	return ""
@@ -372,8 +373,10 @@ func _land(c: Dictionary) -> void:
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
 	if st >= 3:
 		_tell_team(on, "%s SEES WHERE YOU ARE" % bn, "for %d s" % int(show))
+		arena.news_to(on, "sonar_ping", 2)
 	else:
 		_tell_team(on, "%s KNOWS YOUR AREA" % bn, "it does not follow you, so move away")
+		arena.news_to(on, "sonar_ping")
 	_tell_team(by, "%s FOUND" % onn, "%d %s on your maps" % [areas.size(), ("place" if st >= 3 else "area") + ("" if areas.size() == 1 else "s")])
 	print("[survey] LANDED T%d->T%d stage %d: %d areas, r %.0f m" % [by, on, st, areas.size(), biggest])
 	if TeamBot._is_bot_team(arena, by):
