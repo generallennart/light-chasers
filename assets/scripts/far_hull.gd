@@ -107,7 +107,7 @@ func _colour(i: int) -> Color:
 		return Art.wreck_material().albedo_color
 	if ShipSystems.disabled(ship, i):
 		return Art.off_material().albedo_color
-	var c := Art.metal_material(ship.team).albedo_color
+	var c := Art.metal_material(ship._worn[i]).albedo_color
 	if not ship.is_online(i):
 		c = c.darkened(0.45)
 	return c
