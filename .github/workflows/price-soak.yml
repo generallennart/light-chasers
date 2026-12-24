@@ -30,5 +30,5 @@ jobs:
       - run: |
           timeout 6600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=60 --soak-debug ${{ matrix.extra }} > soak.log 2>&1 || true
           echo "RUN seed ${{ matrix.seed }} ${{ matrix.extra }}"
-          grep -aE "POST in|event\":\"(post_|raid_goes_in|team_out|match_end|core_|win)|SCRIPT ERROR|\[soak\] (min (5|10|15|20|25|30|35|40|45|50|55|60) |END|result|fight|first)" soak.log | cut -c1-420
+          grep -aE "POST in|event\":\"(post_|raid_goes_in|team_out|match_end|core_|win)|SCRIPT ERROR|\[soak\] (min (5|10|15|20|25|30|35|40|45|50|55|60) |END|result|fight|first|FIGHT|RAID)|POSTS OFF GUARD" soak.log | cut -c1-420
           tail -n 30 soak.log | cut -c1-600
