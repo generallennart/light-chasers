@@ -698,6 +698,34 @@ func _hull_number() -> void:
 	_check(is_equal_approx(s.health_fraction(), 1.0), "rebuilt, it counts again")
 
 
+## No automation (G 24 Dec): with a person at the helm who does not click and nobody
+## at the other seats, no gun of the ship fires. Point defence alone works by itself.
+func _nobody_sits() -> void:
+	var bots = Net.settings.bots
+	Net.settings.bots = 0
+	for n in ["Vanguard", "Citadel", "Beacon", "Hive", "Watchtower", "Halberdier", "Prism"]:
+		await _clear()
+		var a := _spawn(0, n, Vector3(0, 400, 0), 0.0)
+		var b := _spawn(1, "Ranger", Vector3(0, 400, -220), PI)
+		await _frames(3)
+		arena.crew[1] = {"team": 0, "ship": a.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		a.target_id = b.ship_id
+		arena.sim_fired.clear()
+		var hp0 := 0.0
+		for h in b.hp:
+			hp0 += h
+		for i in a.charges.size():
+			a.charges[i] = 1.0
+		await _frames(480)
+		var hp1 := 0.0
+		for h in b.hp:
+			hp1 += h
+		_check(arena.sim_fired.is_empty() and is_equal_approx(hp0, hp1), "%s: nobody at its guns, nothing fires (%s)" % [n, arena.sim_fired])
+	arena.crew.erase(1)
+	Net.settings.bots = bots
+	await _clear()
+
+
 ## A probe that lands on armour of any shape goes on to the nearest system.
 func _probe_on_armour() -> void:
 	var pr: Array = await _pair("Hacker", "Lancer", 120.0)
@@ -1680,6 +1708,7 @@ func _run() -> void:
 	await _warhead_rules()
 	await _warhead_way()
 	await _probe_on_armour()
+	await _nobody_sits()
 	await _hull_number()
 	await _tank_hits()
 	await _bomber_blast()

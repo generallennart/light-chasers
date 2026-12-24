@@ -4282,7 +4282,7 @@ func lock_target(ship_id: int, target_id: int) -> void:
 ## Cosmoteer style: every gun of the ship then aims at it, and the tile is
 ## highlighted for the whole crew. module -1 clears the tile but keeps the lock.
 @rpc("any_peer", "reliable")
-func declare_tile(ship_id: int, target_id: int, module: int) -> void:
+func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _actor()
@@ -4300,6 +4300,8 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
 	for p in crew:
+		if stepping and p == peer:
+			continue   # stepping through with a key: the line under the bar tells them
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
 				_tile_notice(who, label)

@@ -182,6 +182,10 @@ static func probe_waits(ship: Node, target: Node) -> bool:
 const BOMB_NOSE := 0.996
 
 
+static func stun_loaded(ship: Node) -> bool:
+	return range(ship.types.size()).any(func(i): return Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).get("stun", false) and ship.hp[i] > 0.0 and ship.is_online(i) and i < ship.charges.size() and ship.charges[i] >= 0.8)
+
+
 static func has_bombs(ship: Node) -> bool:
 	for i in ship.types.size():
 		if ship.hp[i] > 0.0 and Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).has("turns"):
