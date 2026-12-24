@@ -113,6 +113,8 @@ func _run() -> void:
 			bad = await _skills()
 		if bad == "":
 			bad = await _drones()
+		if bad == "":
+			bad = await _seats()
 	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -192,7 +194,7 @@ func _tab(down: bool) -> void:
 func _skills() -> String:
 	var me: Dictionary = arena.crew[1]
 	me.skill = {"fix": [1, 0.0], "fight": [1, 0.0], "carry": [1, 0.0]}
-	Net.players[DANA] = "Dana the long-named"
+	Net.players[DANA] = "Dana"
 	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {},
 		"skill": {"fix": [1, 50.0], "fight": [3, 0.0], "carry": [2, 0.0], "station": [1, 0.0]}}
 	await _wait(0.4)
@@ -202,6 +204,12 @@ func _skills() -> String:
 	await _wait(0.3)
 	if bar.skills_drawn.get(DANA) != [["fight", 3]]:
 		return "an equal level swapped the sign (%s)" % bar.skills_drawn
+	# A long name keeps twelve letters, its level mark gives way first.
+	Net.players[DANA] = "Dana the long-named"
+	await _wait(0.4)
+	await _snap("long_name")
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the lon") or bar.skills_drawn.has(DANA):
+		return "a long name reads '%s' beside the marks %s" % [bar.names_drawn.get(DANA, ""), bar.skills_drawn.get(DANA)]
 	# I get better on foot, with a fire aboard: said once it is out.
 	var spot := Vector3i((_me.cell_pos(_me.types.find("reactor")) / _me.CELL).round()) if "reactor" in _me.types else ShipInterior.seat_tile(_me, "helm")
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, spot)))
@@ -224,7 +232,7 @@ func _skills() -> String:
 	await _tab(true)
 	await _snap("skill_tab")
 	var all: Array = bar.skills_drawn.get(DANA, [])
-	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the"):
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the lon"):
 		return "Tab cuts a name to '%s'" % bar.names_drawn.get(DANA, "")
 	await _tab(false)
 	if all != [["fix", 1], ["fight", 3], ["carry", 3], ["station", 1]]:
@@ -310,7 +318,32 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var hot: Array = hud.air_drawn
 	await _snap("fire_foot")
+	# R held: healthy the plate waits, nearly dead it stands, alone.
+	var held := []
+	ctl.bot_keys[Keybinds.key("fix")] = true
+	for share: float in [0.9, 0.2]:
+		_me.fires = {t: 0.8}
+		arena.crew[1].hp = Defs.CREW_HP * share
+		await _wait(0.4)
+		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+		await _snap("fire_held_%d" % roundi(share * 100))
 	_me.fires = {}
+	_thin = 2.0
+	for q in _me.air:
+		_me.air[q] = 3.0
+	_me.breaches = {t: 0.1}
+	arena.crew[1].hp = Defs.CREW_HP * 0.2
+	await _wait(0.6)
+	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+	await _snap("breach_held_20")
+	ctl.bot_keys.erase(Keybinds.key("fix"))
+	_me.breaches = {}
+	arena.crew[1].hp = Defs.CREW_HP
+	if held[0][0] != "fire" or not held[0][1].is_empty():
+		return "putting out a fire in good health: %s" % [held[0]]
+	for k in [1, 2]:
+		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["W", "you are dying: get out"] or held[k][2]:
+			return "R held and nearly dead: %s" % [held[k]]
 	_thin = 2.0
 	for q in _me.air:
 		_me.air[q] = 3.0
@@ -394,6 +427,56 @@ const RACE_SHOW := ["human", "engi", "mantis", "zoltan", "slug", "lanius", "rock
 
 ## Drone bays and what is out of them, and the eight races beside the names
 ## (specs/hud-drones-races-plan.md). The ship has no bay: two rooms become one.
+## A friend's station: AWAY and DESIGNING on their chip, and the row for the
+## one who is asked: complete, on nothing else, and after what saves you.
+func _seats() -> String:
+	Net.players[DANA] = "Dana the long-named"
+	var had: Dictionary = arena.crew[1].duplicate(true)
+	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.process_mode = Node.PROCESS_MODE_DISABLED   # no host step takes the marks away
+	ctl.process_mode = Node.PROCESS_MODE_ALWAYS
+	var bad := ""
+	var e := {"peer": DANA, "you": false, "bot": false, "foe": false}
+	for t: Array in [["", ""], ["away", "AWAY"], ["designing", "DESIGNING"]]:
+		if t[0] != "":
+			arena.crew[DANA][t[0]] = true
+		await _wait(0.3)
+		if bar.gone_word(e) != t[1] or not str(bar.chip_low.get(DANA, "")).ends_with(t[1]):
+			bad = "a friend who is '%s' reads '%s'" % [t[0], bar.chip_low.get(DANA, "")]
+		if t[0] == "away":
+			await _snap("friend_away")
+	arena.crew[DANA].erase("away")
+	arena.crew[DANA].erase("designing")
+	if bad == "":
+		arena._put_in_seat(1, _me.ship_id, "helm")
+		arena.crew[1]["asked"] = {"by": DANA, "seat": "helm"}
+		_me.fires = {}
+		_me.breaches = {}
+		await _wait(0.5)
+		await _snap("asked")
+		var hud: Node = ctl.walk_hud
+		var got: Array = hud.asked_drawn
+		if got.is_empty() or not got[0].begins_with("Dana the long-n") or not got[0].contains("%s give it" % Keybinds.label("man")):
+			bad = "asked for my seat I read %s" % [got]
+		else:
+			for b: Rect2 in Clarity.all_blocks():
+				if b != got[1] and b.intersects(got[1]):
+					bad = "the asked row %s lies on %s" % [got[1], b]
+			if not get_viewport().get_visible_rect().encloses(got[1]):
+				bad = "the asked row leaves the window (%s)" % got[1]
+		_me.fires = {ShipInterior.seat_tile(_me, "helm"): 0.6}
+		await _wait(0.2)
+		if not hud.asked_drawn.is_empty() or hud.air_drawn.is_empty():
+			bad = "fire at my seat, and still the question"
+		_me.fires = {}
+	arena.crew[1] = had
+	arena.crew.erase(DANA)
+	arena.process_mode = Node.PROCESS_MODE_INHERIT
+	ctl.process_mode = Node.PROCESS_MODE_INHERIT
+	await _wait(0.2)
+	return bad
+
+
 func _drones() -> String:
 	var rooms := range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) in ["cargo", "o2", "scanner", "medbay"] and _me.hp[i] > 0.0)
 	if rooms.size() < 2:

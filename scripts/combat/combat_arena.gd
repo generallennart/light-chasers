@@ -311,6 +311,8 @@ func _ready() -> void:
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)
 		st.run(match_rules)
+	if "--vault-hole-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_vault_hole_test()
 	if "--core-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_test()
 	if "--core-sounds" in OS.get_cmdline_user_args() and match_rules:
@@ -937,7 +939,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1186,9 +1188,9 @@ func _guard_hud_audit(fails: Array) -> void:
 	own.air = keep_air
 	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
-	var full := "Hull 100%   Gun power 80%   Reactor OK"
+	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
-			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100%   Gun power 80%   Reactor DOWN", 100.0) != "Reactor DOWN":
+			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100 %   Gun power 80 %   Reactor DOWN", 100.0) != "Reactor DOWN":
 		fails.append("ship card: line 2 does not give way to the deck words")
 	# The lines at the weapon bar ("OFF: Laser S", "need 3 more crew aboard")
 	# are pale: this yellow belongs to a team (vision 23 Dec).
@@ -1250,7 +1252,7 @@ func _guard_hud_audit(fails: Array) -> void:
 	var fly := ["F", "fly the ship (BRIDGE)"]
 	var door := ["E", "open this door"]
 	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]
-	var fix := ["Hold R", "REPAIR the cockpit (40%)"]
+	var fix := ["Hold R", "REPAIR the cockpit (40 %)"]
 	for c in [[[fly, door], [fly, fire, door]], [[fly, fix, door], [fly, fire, door]], [[], [fire]]]:
 		var had: bool = c[0].any(func(a): return wh.is_fix_row(a[0]))
 		var after: Array = wh.place_danger(c[1], wh.danger_on_top(false, true, had))
@@ -1272,7 +1274,7 @@ func _guard_hud_audit(fails: Array) -> void:
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
 	for f in ["clarity/split_view.gd", "clarity/volley_bar.gd", "clarity/ship_bar.gd", "clarity/body_warn.gd", "clarity/walk_hud.gd", "combat/markers.gd", "combat/target_view.gd", "combat/ship_panel.gd", "combat/player_controller.gd"]:
-		if src.call(f).contains("%d%%"):
+		if src.call(f).contains("%" + "d%%"):   # tools/unit_check.py asks all files
 			fails.append("%s: a percentage is written \"30 %%\", with a space" % f)
 	# 7, 14, 15: number, space, unit, in every string a player can read.
 	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
@@ -1955,6 +1957,9 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].ship = ship_id
 	crew[peer]["last_ship"] = ship_id
 	crew[peer].seat = seat
+	if ships.has(ship_id) and ships[ship_id].has_meta("dense"):
+		FabGear.person_sits(ships[ship_id], seat, peer, self)
+		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
 	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
@@ -4279,7 +4284,7 @@ func notify_peer(peer: int, text: String) -> void:
 @rpc("authority", "reliable")
 func _notice(text: String) -> void:
 	if controller:
-		controller._show_notice(text)
+		controller._show_notice(text.replace("{shells}", Keybinds.label("shells")))   # your key, not the host's
 
 
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
@@ -4647,7 +4652,7 @@ func _step_projectiles(delta: float) -> void:
 					var shooter = ships.get(p.owner)
 					s.set_meta("last_harm", "%s%s from %s" % ["DENSE shell, " if p.get("dense", false) else "", Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self, p.get("dense", false))
-					if p.get("dense", false) and hits.size() > 1:
+					if hits.any(func(h): return h[3]):
 						FabGear.warn(s, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
@@ -4660,7 +4665,7 @@ func _step_projectiles(delta: float) -> void:
 						if h == hits[0] and entry != null:
 							at = entry   # the flash sits on the hull surface, where the shot struck
 						_impact.rpc(at, IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
-							h[1], h[2], p.weapon)
+							h[1], h[2], p.weapon, h[3])
 					_tell_shooters(p.owner, sid, 0)
 					if s.alive and s.team != p.team:
 						Skill.hit(self, p.owner, str(p.seat))
@@ -5148,7 +5153,9 @@ func relation(owner: int, team: int, seat: String) -> int:
 ## Every hit, shield hit and near miss shows where it landed, in the colour
 ## of who fired it, with a floating number naming what it did.
 @rpc("authority", "call_local", "unreliable")
-func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "") -> void:
+func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
+	if through and ships.has(target_ship) and module >= 0:
+		FabGear.mark_through(ships[target_ship], module)
 	if DisplayServer.get_name() == "headless":
 		return
 	var rel := relation(owner, team, seat)
@@ -5247,7 +5254,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
-		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon)
+		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon, through)
 	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:

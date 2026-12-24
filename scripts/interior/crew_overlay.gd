@@ -460,7 +460,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 			break
 		var kind: String = found[i][1]
 		var deck: int = found[i][2]
-		var word := "%s: hold %s" % [kind, fix]
+		var word := hazard_word(s, controller._walk_pos, kind, fix)
 		if deck != my_deck:
 			word = "%s: deck %d, %s" % [kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
 		var via = _ladder_to(s, deck)
@@ -548,6 +548,14 @@ func _charge_arrow(s: Node, cam: Camera3D) -> void:
 		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
 
 
+## R works from one step away: farther off the arrow asks for that step and
+## names no key that does nothing yet (QA r27).
+static func hazard_word(s: Node, here: Vector3, kind: String, fix: String) -> String:
+	if kind != "BROKEN" and Hazards.at_hand(s, here).get("kind", "") != ("fire" if kind == "FIRE" else "breach"):
+		return kind + ": step to it"
+	return "%s: hold %s" % [kind, fix]
+
+
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
@@ -569,7 +577,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			best_d = d
 			pick = col[0]
 			pick_spot = t
-			word = "FIRE: hold %s" % fix
+			word = hazard_word(s, here, "FIRE", fix)
 	# 2. Broken systems you can fix now.
 	if pick < 0 and not "job_broken" in quiet:
 		for i in s.types.size():
@@ -972,7 +980,9 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_placed.append(r.grow(3.0))
-	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
+	if controller.walk_hud != null and controller.walk_hud.dying_now():
+		return   # one thing to read: get out (vision, 23 Dec)
+	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d %%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
 ## Your health over your head (vision r4: impossible to miss). Shown when
@@ -999,11 +1009,11 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		_low_told = false
 	elif not _low_told:
 		_low_told = true
-		controller._show_notice("LOW HEALTH %d%%: get behind a wall or a closed door" % roundi(hp * 100.0)
-			if boarding else ("LOW HEALTH %d%%: get out of the fire" if fire
-			else ("LOW HEALTH %d%%: get to a room with air" if thin
-			else ("LOW HEALTH %d%%: stand in the MEDBAY to heal" if s.types.has("medbay")
-			else "LOW HEALTH %d%%: get away from the danger"))) % roundi(hp * 100.0))
+		controller._show_notice("LOW HEALTH %d %%: get behind a wall or a closed door" % roundi(hp * 100.0)
+			if boarding else ("LOW HEALTH %d %%: get out of the fire" if fire
+			else ("LOW HEALTH %d %%: get to a room with air" if thin
+			else ("LOW HEALTH %d %%: stand in the MEDBAY to heal" if s.types.has("medbay")
+			else "LOW HEALTH %d %%: get away from the danger"))) % roundi(hp * 100.0))
 	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
@@ -1028,7 +1038,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# Same word as the room chip: NO AIR only below 5 %, else LOW AIR. Numbers
 	# only on Tab (clarity: none in the default view, as hull %).
 	var word := "BURNING" if fire else (("NO AIR" if float(s.air.get(t, 100.0)) < 5.0 else "LOW AIR") if thin else ("LOW HEALTH" if low else "HEALTH"))
-	var txt: String = "%s  %d%%" % [word, roundi(hp * 100.0)] if Clarity.informed else word
+	var txt: String = "%s  %d %%" % [word, roundi(hp * 100.0)] if Clarity.informed else word
 	var base := Vector2(p.x, r.position.y - 9.0)
 	if not alarm:
 		_label(base, txt, 15, Color.WHITE, 6)
@@ -1036,6 +1046,12 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# On its own dark plate (vision QA r11: it lay on console screens).
 	var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var plate := Rect2(base.x - tw / 2.0 - 6.0, base.y - 17.0, tw + 12.0, 23.0)
+	# The big plate says the word already: under it only the bar stays.
+	var hud: Control = controller.walk_hud
+	if hud != null and hud.visible and not hud.air_drawn.is_empty():
+		var big: Rect2 = hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2)
+		if big.intersects(get_global_transform_with_canvas() * plate):
+			return
 	draw_rect(plate, Color(0.02, 0.025, 0.035, 0.86))
 	if fire or thin:
 		# The room's own flame / crack badge hides while it would sit on

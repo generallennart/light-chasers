@@ -1030,7 +1030,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		if j[3]:
 			continue
 		elif j[6]:
-			label = "Printing %s  %d%%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
+			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
 			label = "Queued %s: waiting for materials" % j[1]
 		# The weight of the other lines about your own side (the Core chip):

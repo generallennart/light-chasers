@@ -224,7 +224,7 @@ func _draw() -> void:
 		_t(Vector2(hx + 18, 57), "%s Scrip" % Items.num(_survey().scrip(me.team)), TEXT, 15)
 	var door := _outpost_to_enter(me)
 	if door != null:
-		_button(Rect2(W - 292, 40, 280, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
+		_button(Rect2(W - 282, 42, 270, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
 	var o := _market_h()   # the market's rows push the rest down
 	if o > 0.0:
 		_draw_market(Rect2(12, 68, W - 24, o - 4), me.team)
@@ -716,7 +716,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		elif not j[6]:
 			txt = "%s  ·  waiting for materials" % j[1]
 		else:
-			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0
