@@ -98,9 +98,11 @@ func _way(me: Node, mine: Node) -> String:
 	for k in 3:   # ahead, behind you, behind you with Tab: only then an arrow (G: no waypoints but for a Core)
 		var side := 1.0 if k == 0 else -1.0
 		_place(me, mine.global_position + Vector3(0, 0, 1800), mine.global_position + Vector3(0, 0, 1800) - Vector3(0, 0, side * 1800))
+		ctl._set_heading_from(me)
+		await _wait(1.2)   # the camera comes round
 		if k == 2:
 			_tab(true)
-		await _wait(0.6)
+			await _wait(0.6)
 		await _snap("way_%s" % ["ahead", "behind", "behind_tab"][k])
 		var shown: int = hud.posts_shown
 		if k == 2:

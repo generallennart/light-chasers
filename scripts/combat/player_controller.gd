@@ -2174,14 +2174,17 @@ func _update_volley_label() -> void:
 %s" % [maxi(1, ceili(ram[0])), _ram_words(ship, ram)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
 	if _dead_since < 0.0 and _warhead_text(ship) != "":
 		_incoming.text = _warhead_text(ship)   # the biggest blow there is
-	if _incoming.text == "" and _dead_since < 0.0:
+	# A disc in your hull ends the ship, a shot does not (it was hidden behind them).
+	var sawn: bool = ship != null and Saws.price(ship, arena) >= 0
+	if (_incoming.text == "" or (sawn and ram.is_empty() and _warhead_text(ship) == "")) and _dead_since < 0.0:
 		_incoming.text = _saw_text(ship)
+	_weigh_life(ship, ram, sawn)
 	if _incoming.text == "" and _dead_since < 0.0:
 		_incoming.text = _mine_text(ship)
 	# The one plate at NOW: what kills on touch first, then what can be dodged;
 	# out of air or dying, only the way out (walk_hud's plate has the place).
 	if Clarity.fight_now and _dead_since < 0.0 and _body_warn != null:
-		var body: String = _body_warn.now_words()
+		var body: String = "" if ship_first else _body_warn.now_words()
 		if walk_hud != null and walk_hud.get_out_now():
 			_incoming.text = ""
 		elif body != "":
@@ -3955,6 +3958,33 @@ func _warhead_text(ship: Node) -> String:
 		return ""
 	var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), WarheadWarn.order(ship, helm, "lock" if pilot_locked() else ("acro" if acro else "free"))]
+
+
+## At the helm of a ship that a disc, a ram or a warhead is about to end, while
+## your room has no air: one plate, one order, the ship's first, as long as you
+## last GET_OUT s; the air stands under it with the seconds you last and no
+## order (vision, 24 Dec; QA r90: who stood up at once lost the ship).
+var ship_first := false
+var life_left := INF      # s you last in your seat
+var _threat_at := -INF    # the blow was last there: a disc that jumps is still in
+var _life_at := -INF       # the way out took the word: not back within STANDS s
+
+func _weigh_life(ship: Node, ram: Array, sawn: bool) -> void:
+	var me := _my()
+	var now := Defs.game_time()
+	var was := ship_first
+	ship_first = false
+	life_left = INF
+	if ship == null or not ship.alive or str(me.get("seat", "")) == "" or int(me.get("walk", 0)) != 0:
+		return
+	life_left = Hazards.lasts(ship, Interior.tile_center(Interior.seat_tile(ship, me.seat)), me)
+	if me.seat != "helm":
+		return
+	if sawn or not ram.is_empty() and ram[0] < life_left or WarheadWarn.active and WarheadWarn.left < life_left:
+		_threat_at = now
+	ship_first = now - _threat_at < 0.5 and life_left >= Hazards.GET_OUT and (was or now - _life_at >= WarheadWarn.STANDS)
+	if was and not ship_first and life_left < INF:
+		_life_at = now
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in

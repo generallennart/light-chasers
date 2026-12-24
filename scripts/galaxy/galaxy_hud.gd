@@ -514,7 +514,9 @@ func _ship_close(b: Node, team: int) -> String:
 	if best == null:
 		return "no ship of your team is here to take it"
 	var who: String = "your ship" if best.ship_id == int(_me().get("own", 0)) else "the " + best.mark_name()
-	return who + (" is close enough" if gap < MatchRules.HANDOFF_RANGE else " is too far: %s, must be within %d m" % [_far(gap), int(MatchRules.HANDOFF_RANGE)])
+	if gap < MatchRules.HANDOFF_RANGE:
+		return "%s is close enough" % who
+	return "%s is too far: %s, must be within %d m" % [who, _far(gap), int(MatchRules.HANDOFF_RANGE)]
 
 
 ## A Core on foot, in the reader's own words: the carrier, their team, the
