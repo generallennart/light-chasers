@@ -807,16 +807,26 @@ const LIGHTHOUSE := {
 }
 
 const MALLET := {
-	"name": "Mallet", "category": "Test", "size": "M",
-	"note": "Test ship: two pilot cannons and a rocket. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, and its crew come back slowly.",
+	"name": "Mallet", "category": "Offensive", "size": "M",
+	"note": "Gun corvette: two pilot cannons and a rocket. Job: hit hard in the first pass. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, and its crew come back slowly.",
 	"layers": {
+		1: [
+			". . . . . . . . ",
+			". . . . . . . . ",
+			". . . . . . . . ",
+			". . . . . . . . ",
+			". . . # # . . . ",
+			". . . # # . . . ",
+			". . . # # . . . ",
+			". . . . . . . . ",
+		],
 		0: [
 			"TbCp+ Kp+ Cp+ Tb",
 			"+ + + + + + + + ",
-			"# h h H h h ~ # ",
+			"# h h m h h ~ # ",
 			"TrR + h h QaQaTl",
-			"+ + + m i QaQa+ ",
-			"# QbQbh h QcQc# ",
+			"+ + + # i QaQa+ ",
+			"# QbQbH h QcQc# ",
 			"T QbQbh h QcQcT ",
 			"+ . . J . . . + ",
 		],
@@ -835,7 +845,9 @@ const CATEGORIES := {
 }
 ## Ships that wait for a part kept back (vision 23 Dec): DesignLib.group adds
 ## them once every part of theirs can be built.
-const JOINS_LATER := {"Allrounder": ["Tug"], "Offensive": ["Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer"], "Boarding": ["Hacker", "Bomber", "Sawfish"]}
+## A group's fourth ship and up stand here too: the three above are the sizes
+## S, M and L the bot teams buy by.
+const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug"], "Offensive": ["Mallet", "Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer"], "Boarding": ["Hacker", "Bomber", "Sawfish"]}
 
 
 # --- Workstream D test ships (new weapons and systems) ---------------------------
@@ -903,7 +915,7 @@ const STUN_RANGER := {
 }
 
 const WARD_RANGER := {
-	"name": "Ward Ranger", "category": "Test", "size": "M",
+	"name": "Ward Ranger", "category": "Allrounder", "size": "M",
 	"note": "Ranger with a bomb ward in place of one laser. Job: fly where fire and breach bombs rain. Weakness: no shield, and only one pilot laser. Runs fully with two aboard: the pilot and a gunner.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
@@ -970,8 +982,8 @@ const PRISM := {
 }
 
 const TUG := {
-	"name": "Tug", "category": "Test", "size": "S",
-	"note": "Tractor tug: a 3x3 tractor beam and no guns. The gunner grabs ships or small rocks within 300 m and pulls them in (Q pushes). Job: hold a fleeing ship for your friends. Weakness: it can't shoot, and it brakes slowly. Runs fully with two aboard: the pilot and a gunner.",
+	"name": "Tug", "category": "Allrounder", "size": "S",
+	"note": "Tractor tug: a 3x3 tractor beam and no guns. The gunner grabs ships or small rocks within 300 m and pulls them in (Q pushes). Job: hold a fleeing ship for your friends. Weakness: it can't shoot, and it brakes slowly and dies fast. Runs fully with two aboard: the pilot and a gunner.",
 	"layers": {
 		0: [
 			". G1+ + . ",
@@ -1269,6 +1281,8 @@ const SAWFISH := {
 	},
 }
 
+## Loadable by name for our tests, in no list a player sees.
+const NOT_LISTED := ["Anvil"]
 const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
 	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Sawfish", "Outpost", "Anvil"]
 const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,

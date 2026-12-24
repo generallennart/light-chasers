@@ -11,7 +11,7 @@ render_mode cull_back, unshaded, fog_disabled;
 
 uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter, 5 rogue (no sun), 6 moon (bare rock)
 uniform int sort = 0;               // moons: 0 grey rock, 1 ice, 2 sulphur
-uniform bool plain_relief = false;   // moons on Graphics: Low: slopes from the neighbour pixels
+uniform bool plain_relief = false;   // rocky worlds and moons on Graphics: Low: slopes from the neighbour pixels
 uniform vec4 site_dir = vec4(0.0);   // a landing site: its direction (as the mesh lies) and size, in radii
 uniform vec3 col_a : source_color = vec3(0.6, 0.5, 0.4);
 uniform vec3 col_b : source_color = vec3(0.3, 0.25, 0.2);
@@ -106,6 +106,23 @@ float regolith(vec3 p, float fine) {
 	return e;
 }
 
+// Rocky world: height of its land above the plain. Chains of mountains, hills
+// between them, and small ground a ship sees from close by.
+const mat3 TURN = mat3(vec3(0.0, 0.8, 0.6), vec3(-0.8, 0.36, -0.48), vec3(-0.6, -0.48, 0.64));   // each size lies its own way: no grid shows
+float ridge(float n) { float r = 1.0 - abs(2.0 * n - 1.0); return r * r * (3.0 - 2.0 * r); }
+float hills(vec3 q, float fine) {
+	float where = smoothstep(0.35, 0.7, n3(q * 1.3 + 11.0));   // chains here, plains there
+	vec3 a = TURN * q * 2.9;
+	a += (vec3(n3(a * 1.6), n3(a * 1.6 + 5.0), n3(a * 1.6 + 9.0)) - 0.5) * 0.3;
+	vec3 b = TURN * a * 2.1;
+	vec3 c = TURN * b * 2.2;
+	float e = ridge(n3(a)) * 0.13 * where + ridge(n3(b)) * (0.03 + 0.05 * where) + n3(c) * (0.02 + 0.035 * where);
+	vec3 d = TURN * c * 2.3;
+	e += n3(d) * (0.003 + 0.013 * where);
+	if (fine > 0.01) e += fine * (n3(TURN * d * 2.2) * (0.002 + 0.005 * where) + n3(d * 5.3) * 0.0007);
+	return e;
+}
+
 void vertex() { on = normalize(VERTEX); wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); away = length((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD) / max(length(MODEL_MATRIX[0].xyz), 0.001); }
 
 void fragment() {
@@ -147,10 +164,35 @@ void fragment() {
 		float detail = fbm(sp * 7.0);
 		vec3 ground = mix(col_b, col_a, detail);
 		ground = mix(ground, vec3(0.75, 0.72, 0.68), smoothstep(0.62, 0.7, land) * 0.6);   // highlands
-		alb = mix(col_c * 0.6, ground, sea);
-		// craters on land
-		float cr = smoothstep(0.08, 0.0, abs(n3(sp * 9.0) - 0.5)) * sea * 0.25;
-		alb *= 1.0 - cr;
+		// Shallow water shows the ground below it.
+		vec3 water = mix(col_c * 0.6, col_c * 0.75 + col_a * 0.16, smoothstep(0.425, 0.47, land));
+		alb = mix(water, ground, sea);
+		// Mountains: the light finds their slopes (it replaces lines of equal
+		// height that lay over all land like a drawing).
+		if (sea > 0.01) {
+			vec3 wx = dFdx(sp), wy = dFdy(sp);
+			float px = max(length(wx), length(wy));   // what is smaller than a pixel only shimmers
+			float fine = (1.0 - smoothstep(0.7, 2.5, away)) * (1.0 - smoothstep(0.006, 0.02, px));
+			// Low: one chain of mountains over ground that is known already, so
+			// this land costs no more than the old one without relief.
+			float e = plain_relief ? ridge(n3(TURN * sp * 5.6)) * 0.065 * smoothstep(0.5, 0.6, land) + (detail - 0.3) * 0.05 : hills(sp, fine);
+			vec3 grad;
+			if (plain_relief) {
+				vec3 r1 = cross(wy, p), r2 = cross(p, wx);
+				float det = dot(wx, r1);
+				grad = (dFdx(e) * r1 + dFdy(e) * r2) / (abs(det) < 1e-9 ? 1e-9 : det);
+				grad *= min(1.0, 3.0 / max(length(grad), 0.001));
+			} else {
+				float st = max(mix(0.004, 0.02, smoothstep(0.3, 3.0, away)), px);
+				grad = (vec3(hills(sp + vec3(st, 0, 0), fine), hills(sp + vec3(0, st, 0), fine), hills(sp + vec3(0, 0, st), fine)) - e) / st;
+			}
+			grad -= p * dot(grad, p);
+			if (site_dir.w > 0.0) grad *= 1.0 - smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz));   // levelled for a base
+			bump = normalize(p - grad * mix(0.6, 0.38, smoothstep(2.0, 9.0, away)) * sea);   // calmer from afar, or a dry world looks like crumpled paper
+			bump = vec3(bump.x * cs + bump.z * sn, bump.y, -bump.x * sn + bump.z * cs);
+			alb = mix(alb, mix(vec3(0.62, 0.59, 0.55), alb, 0.35), smoothstep(0.13, 0.22, e) * 0.8 * sea);   // bare rock on the heights
+			alb *= mix(1.0, 0.88 + 1.1 * e, sea);
+		}
 		// polar caps
 		alb = mix(alb, vec3(0.85, 0.88, 0.9), smoothstep(0.78, 0.86, abs(p.y) + (detail - 0.5) * 0.1));
 		rough = mix(0.35, 0.95, sea);
@@ -162,8 +204,9 @@ void fragment() {
 		float cloud = smoothstep(0.52, 0.72, cl);
 		alb = mix(alb, vec3(0.88, 0.9, 0.92), cloud * 0.85);
 		rough = mix(rough, 0.95, cloud);
+		if (dot(bump, bump) > 0.5) bump = normalize(mix(bump, on, max(cloud * 0.95, 0.75 * smoothstep(0.78, 0.86, abs(p.y)))));   // cloud hides the slopes, snow fills them
 		// Open water shimmers.
-		alb *= 1.0 + (1.0 - sea) * (n3(sp * 40.0 + TIME * 0.4) - 0.5) * 0.12;
+		if (sea < 1.0) alb *= 1.0 + (1.0 - sea) * (n3(sp * 40.0 + TIME * 0.4) - 0.5) * 0.12;
 	} else if (kind == 2) {
 		float f = fbm(sp * 2.5);
 		float cracks = smoothstep(0.03, 0.0, abs(n3(sp * 6.0) - 0.5)) * 0.6;
@@ -267,6 +310,10 @@ void fragment() {
 	// Light from the surrounding sky catches the night-side edge softly
 	// (wide, faint: never a thin bright ring).
 	vec3 back = vec3(0.32, 0.3, 0.34) * pow(1.0 - mu, 2.2) * 0.35 * (1.0 - day);
+	if (kind == 1 && dot(bump, bump) > 0.5) {
+		float slope = dot(normalize((MODEL_MATRIX * vec4(bump, 0.0)).xyz), L) - ndl;   // towards the star or away from it
+		day *= clamp(1.0 + slope * 1.25, 0.4, 1.4);
+	}
 	ALBEDO = (alb * (sky + 1.05 * day) + vec3(spec * 0.5)) * limb + back + night_glow;
 	if (kind == 5) {
 		// No sun: two faint lights from the sky, the wider the paler, so relief

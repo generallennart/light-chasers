@@ -434,6 +434,10 @@ func _collect() -> void:
 					g["sun"] = 4
 				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge", "SUN HEAT down"][g.sun]
 				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
+		if g.key == "shield" and g.word == "" and _ship.cloak == Cloak.HIDDEN and not foreign:
+			g["word"] = "DOWN, CLOAKED"   # not a fault: they come back when it ends
+		elif g.key == "shield" and g.word == "" and not foreign and Cloak.shields_due(_ship) > 0.0:
+			g["word"] = "BACK IN %d s" % ceili(Cloak.shields_due(_ship))   # the last of them
 		# A Crystal closed the room: a state, white and still, and only while
 		# nothing is wrong in it (vision's words, the same as at its doors).
 		for i in g.parts:
