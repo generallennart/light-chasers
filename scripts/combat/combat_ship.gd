@@ -880,9 +880,11 @@ func _flash_module(i: int) -> void:
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
-	m.emission = Color(1.0, 0.95, 0.8)
-	m.emission_energy_multiplier = 4.0
+	# It lights up as the hit's own flash dies, not in the same frame: four parts
+	# of a near hull and four flashes at once lit too much of the view.
 	var tw := create_tween()
+	tw.tween_property(m, "emission", Color(1.0, 0.95, 0.8), 0.13)
+	tw.parallel().tween_property(m, "emission_energy_multiplier", 2.5, 0.13).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(m, "emission_energy_multiplier", 0.35, 0.35)
 	tw.tween_callback(_paint.bind(i))
 

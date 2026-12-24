@@ -361,6 +361,8 @@ func _update_trails() -> void:
 		var w: float = (0.1 if m.get_meta("weapon") == "laser" else 0.16) * Clarity.FX
 		# Your own shots: dimmer (the bolt itself is bright and near).
 		var amax: float = 0.6 if int(m.get_meta("rel", 0)) == 0 else 0.8
+		if m.get_meta("stopped", false):   # goes dark with its shot, never in one frame
+			amax *= clampf(float(m.get_meta("tip", 0.0)) / maxf(float(m.get_meta("tip0", 1.0)), 0.01), 0.0, 1.0)
 		if cam:
 			w = maxf(w, px_m * cam.global_position.distance_to(m.global_position) * 2.4)
 		# Enemy trails are DASHED (fixed in space): a shape cue on top of
@@ -418,7 +420,7 @@ func _track_misses(live: Dictionary) -> void:
 	for id in live:
 		var m: MeshInstance3D = live[id]
 		if m.get_meta("stopped", false):
-			if _close.has(id):
+			if _close.has(id) and not m.get_meta("spent", false):
 				_close.erase(id)   # it struck something: not a miss
 			continue
 		var ours: bool = int(m.get_meta("rel", 3)) <= 1
@@ -480,7 +482,8 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	mat.render_priority = 4
 	# Hits on your own ship: dimmer (the hull damage itself shows them).
 	var own: bool = controller != null and ship.ship_id == controller.my().get("ship", -1)
-	mat.albedo_color = Color(col, 0.45 if own else 0.9)
+	var full := 0.45 if own else 0.9
+	mat.albedo_color = Color(col, 0.0)
 	# Fade out near the lens: from the close crew camera a pin on your own
 	# hull was a giant ring across the screen (QA r2). Gone under 6 m,
 	# full from 18 m (pilot and gunner views sit further out).
@@ -493,6 +496,8 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	root.scale = Vector3.ONE * (1.3 if broke else 0.9) * Clarity.FX * Unit.CELL / 3.0
 	var tw := root.create_tween()
 	tw.tween_property(root, "scale", root.scale * 0.6, 0.25).from(root.scale * 2.2)
+	# It brightens as it draws in: four at once at full light were a flash.
+	tw.parallel().tween_property(mat, "albedo_color:a", full, 0.25)
 	tw.tween_interval(PIN_TIME * 0.6)
 	tw.tween_property(mat, "albedo_color:a", 0.0, PIN_TIME * 0.4)
 	tw.tween_callback(root.queue_free)

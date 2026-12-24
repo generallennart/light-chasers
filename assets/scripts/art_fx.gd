@@ -953,6 +953,18 @@ static func hull_sparks(parent: Node, pos: Vector3, normal := Vector3.ZERO, big 
 	sparks(parent, pos, 18 if big else 10, (30.0 if big else 20.0) * U, 0.35, normal, 70.0, (1.2 if big else 0.8) * U)
 
 
+## A rocket is gone: what its motor blew out stays and burns down by itself. It
+## went out with the rocket, in one frame, which close by was a flash.
+static func leave_trail(node: Node3D, to: Node) -> void:
+	if _headless() or not node.is_inside_tree() or not node.is_visible_in_tree():
+		return
+	for p: CPUParticles3D in node.find_children("*", "CPUParticles3D", true, false):
+		if p.is_visible_in_tree() and p.emitting and not p.local_coords:
+			p.reparent(to)
+			p.emitting = false
+			p.create_tween().tween_callback(p.queue_free).set_delay(p.lifetime)
+
+
 ## Exhaust on a rocket's visual node. In the projectile node's space +Y points
 ## backwards (see CombatArena._step_projectile_visuals).
 static func rocket_exhaust(node: Node3D, scale := 1.0, ignite := 0.0) -> void:
@@ -1352,6 +1364,7 @@ static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, li
 	mi.extra_cull_margin = size * 4.0
 	parent.add_child(mi)
 	mi.global_position = pos
+	size *= _flash_share(mi, size)
 	mi.scale = Vector3.ONE * size
 	var tw := mi.create_tween()
 	tw.tween_method(func(v: float):
@@ -1363,19 +1376,44 @@ static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, li
 	tw.tween_callback(mi.queue_free)
 
 
+## A volley's flashes share the view (vision 24 Dec: five cannon hits at once on
+## a near hull lit 8 % of it, the limit is 3): one alone may be large, those that
+## land beside it are small. Returns the part of its radius this one gets.
+const FLASH_ONE := 0.02      # the most one takes: (radius / half the view)^2
+const FLASH_ROOM := 0.012    # what those after it have between them
+static var _flashes: Array = []   # those alight: [node, its share]
+
+static func _flash_share(mi: Node3D, size: float) -> float:
+	var c := _cover(mi, size)
+	var want := c * c
+	if want < 0.0005:
+		return 1.0   # far away: a few pixels, and it is what marks the hit
+	_flashes = _flashes.filter(func(f): return is_instance_valid(f[0]))
+	var used := 0.0
+	for f in _flashes:
+		used += f[1]
+	var got := minf(want, FLASH_ONE if used == 0.0 else maxf((FLASH_ROOM - used) * 0.5, want * 0.05))
+	_flashes.append([mi, got])
+	return sqrt(got / want)
+
+
 ## 1 normally; down to 0.05 when a burst of radius `size` would cover most of
 ## the view of the camera that draws the match (never a white-out).
 static func _flash_dim(mi: Node3D, size: float) -> float:
+	return lerpf(1.0, 0.12, smoothstep(0.25, 0.9, _cover(mi, size)))
+
+
+## Radius of a burst over half the height of the view that draws the match.
+static func _cover(mi: Node3D, size: float) -> float:
 	if not is_instance_valid(mi) or not mi.is_inside_tree():
-		return 1.0
+		return 0.0
 	var cam: Camera3D = PhenomenaArt.main_view(mi).get("cam")
 	if cam == null:
 		cam = mi.get_viewport().get_camera_3d()
 	if cam == null:
-		return 1.0
+		return 0.0
 	var d := maxf(cam.global_position.distance_to(mi.global_position), 0.1)
-	var cover := size / (d * tan(deg_to_rad(cam.fov) * 0.5))
-	return lerpf(1.0, 0.12, smoothstep(0.25, 0.9, cover))
+	return size / (d * tan(deg_to_rad(cam.fov) * 0.5))
 
 
 const BEAM_IN_SHADER := preload("res://assets/shaders/beam_in.gdshader")
