@@ -169,7 +169,7 @@ const BEATS := {
 	"ward": "a second bomb within {ward} s.",
 	"firebomb": "point defence, or a Bomb ward.",
 	"breachbomb": "point defence, or a Bomb ward.",
-	"ram": "turn your side to it, or break sideways in time.",
+	"ram": "break sideways in time.",
 }
 
 const PART_HELP := {
@@ -3063,7 +3063,7 @@ static func weapon_effect(t: String) -> String:
 		"charge":
 			return "%d damage to everything within %s m, your own ship too. The pilot holds K." % [int(Defs.CHARGE_DAMAGE), _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":
-			return "Ram at %s m/s or more: it wrecks the first %d rooms it meets. Boosting in, you hardly turn." % [_num(Defs.RAM_MIN_SPEED), Defs.RAM_ROOMS]
+			return "Ram at %s m/s or more: it breaks the first two rooms it meets. Boosting in, you hardly turn." % _num(Defs.RAM_MIN_SPEED)
 		"emitter":
 			return "The source of the beam. It must touch the rest of the array."
 		"prism":
