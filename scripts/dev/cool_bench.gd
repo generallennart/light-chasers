@@ -107,6 +107,9 @@ func _trap(g: Node, sy: Dictionary, i: int) -> void:
 	var tr: Traps = g.phenomena.traps
 	var k := Traps.key(sy.id, i)
 	var at: Vector3 = tr.feature(k).pos
+	if "--cool-beams" in OS.get_cmdline_user_args():
+		await _beam_views(g, sy)
+		return
 	if "--cool-tow" in OS.get_cmdline_user_args():
 		await _tow_views(g, sy, k)
 		return
@@ -163,6 +166,49 @@ func _trap(g: Node, sy: Dictionary, i: int) -> void:
 		bad.append("full trap did not blow up")
 	print("COOL DONE trap %s" % ("ok" if bad.is_empty() else "FAILED " + ", ".join(bad)))
 	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## The Halberd's blade and the beam array in a system far from the galaxy's
+## middle, on an enemy ship (--cool-beams --cool-shots=PREFIX): they were not drawn there.
+func _beam_views(g: Node, sy: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var to := ""
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--cool-shots="):
+			to = x.trim_prefix("--cool-shots=")
+	var at: Vector3 = sy.offset + (sy.jumps.values()[0] as Vector3) * 0.9
+	var n_ship := 0
+	for w in [["Halberdier", "halberd"], ["Prism", "aperture"]]:
+		var here := at + Vector3(0, 900.0 * n_ship, 0)
+		n_ship += 1
+		var id: int = arena.spawn_ship_at(0, w[0], {}, here, 0.0, int(sy.id))
+		var foe_id: int = arena.spawn_ship_at(1, "Vanguard", {}, here + Vector3(0, 0, -160), PI * 0.5, int(sy.id))
+		for n in 3:
+			await get_tree().physics_frame
+		var s: Node = arena.ships[id]
+		var foe: Node = arena.ships[foe_id]
+		arena.crew[multiplayer.get_unique_id()].ship = id
+		foe.set_meta("bots_gone", true)
+		var gun: int = s.types.find(w[1])
+		for n in 90:
+			g.place(s, sy.id, here)
+			g.place(foe, sy.id, here + Vector3(0, 0, -160))
+			s.look_at(foe.global_position, Vector3.UP)
+			arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": Vector3(0, 0, -1), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+		for k in foe.shield_arc_hp.size():
+			foe.shield_arc_hp[k] = 0.0
+			foe._arc_delay[k] = 99.0
+		s.cooldown[gun] = 0.0
+		ShipSystems.fire_special(s, gun, (foe.global_position - s.global_transform * s.cell_pos(gun)).normalized(), arena)
+		for k in 5:
+			for n in 3:
+				await get_tree().physics_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_jpg("%s%s%d.jpg" % [to, w[1], k], 0.92)
+		print("COOL beam view %s, %.0f km from the galaxy's middle" % [w[0], s.global_position.length() / 1000.0])
+		arena.ships[foe_id].global_position += Vector3(0, 9000, 0)
+	get_tree().quit(0)
 
 
 ## Pictures of my own ship towing a trap (--cool-tow --cool-shots=PREFIX, needs a ship with a tractor beam).

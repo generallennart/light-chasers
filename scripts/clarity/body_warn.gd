@@ -374,11 +374,11 @@ static func plate_line(g, ship: Node, s: Dictionary) -> String:
 	var n := Phenomena.plate_near(s, local)
 	if not n.is_empty():
 		if not n.on:
-			return "DYSON PLATE · come within %d m: it fills your batteries" % roundi(Phenomena.PLATE_REACH)
+			return "DYSON PLATE · come within %s: it fills your batteries" % Clarity.metres(Phenomena.PLATE_REACH)
 		var full: float = Supply.charged(ship)
 		return "DYSON PLATE · batteries full" if full > 0.995 else "DYSON PLATE · fills your batteries, %d %%" % floori(full * 100.0)
 	if Phenomena.in_comet_tail(s, local, g.phenomena.clock()):
-		return "COMET TAIL · others see you only within %d m" % roundi(Phenomena.COMET_SIGHT)
+		return "COMET TAIL · others see you only within %s" % Clarity.metres(Phenomena.COMET_SIGHT)
 	return ""
 
 
@@ -387,7 +387,7 @@ static func rogue_line(g, ship: Node, s: Dictionary) -> String:
 	var f := Phenomena.rogue_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
 	if f.is_empty():
 		return plate_line(g, ship, s)
-	var line := "ROGUE PLANET · carries you, others see you only within %d m" % roundi(g.phenomena.sight_limit(ship.global_position, g.ship_system(ship)))
+	var line := "ROGUE PLANET · carries you, others see you only within %s" % Clarity.metres(g.phenomena.sight_limit(ship.global_position, g.ship_system(ship)))
 	var nx := Phenomena.rogue_next(s, f, g.phenomena.clock())
 	if nx.is_empty():
 		return line + " · lets you go at the rim"
@@ -417,7 +417,7 @@ static func tow_line(g, ship: Node) -> String:
 	var traps: Traps = g.phenomena.traps
 	if traps.left(k) <= 0:
 		return "EMPTY TRAP · on your tractor beam, harmless"
-	return "ANTIMATTER TRAP · on your tractor beam, a shot at it blasts all within %d m" % roundi(float(traps.feature(k).blast))
+	return "ANTIMATTER TRAP · on your tractor beam, a shot at it blasts all within %s" % Clarity.metres(float(traps.feature(k).blast))
 
 
 ## Beside a cosmic string: does it carry you, and when does it stop.
@@ -862,7 +862,7 @@ func _wind_plate(r: Rect2, txt: String) -> void:
 
 ## The plate's one STELLAR WIND line inside the shell (push + sight wall).
 static func wind_plate_line(sight: float) -> String:
-	return "STELLAR WIND · pushes you outward, you see only %d m" % roundi(sight)
+	return "STELLAR WIND · pushes you outward, you see only %s" % Clarity.metres(sight)
 
 
 ## Plate line past the plane's height (up = +1 above, -1 below).
