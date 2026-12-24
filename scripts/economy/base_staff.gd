@@ -18,7 +18,7 @@ const RATE := 0.33   # of the yard's print rate; knob "bot_base_rebuild", 0 = of
 static func step(econ: Node, b: Node, delta: float) -> void:
 	var rate: float = float(Net.settings.get("bot_base_rebuild", RATE)) * EconDefs.print_rate()
 	if rate <= 0.0 or not broken(b) or not TeamBot._is_bot_team(econ.arena, b.team) \
-			or ShipSystems.in_fight(b, econ.arena) or econ._enemy_aboard(b):
+			or ShipSystems.in_fight(b, econ.arena) or econ._enemy_aboard(b) or _dark(econ, b):
 		if b.has_meta("staff_work"):
 			b.remove_meta("staff_work")
 		return
@@ -36,6 +36,12 @@ static func step(econ: Node, b: Node, delta: float) -> void:
 	_pay(econ, b, cost)
 	b.set_module_hp.rpc(on[0], b.max_hp[on[0]])
 	econ.arena.log_event("base_part_rebuilt", {"team": b.team, "part": b.types[on[0]]})
+
+
+## No power and no ship left: that team is going out (match rules, dark_out_secs),
+## and its staff do not bring it back.
+static func _dark(econ: Node, b: Node) -> bool:
+	return not b.has_power() and not econ.arena.ships.values().any(func(s): return s.alive and s.team == b.team and not econ.is_base(s))
 
 
 static func _is_broken(b: Node, i: int) -> bool:
