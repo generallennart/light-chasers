@@ -69,8 +69,9 @@ jobs:
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log || { echo "MISSING: NOTICE GUARD PASS (/tmp/lg2.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
           grep -q "OUTSIDE GUARD PASS" /tmp/outside.log || { echo "MISSING: OUTSIDE GUARD PASS (/tmp/outside.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --quality=0 --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log || { echo "MISSING: LEADER GUARD PASS (/tmp/lg3.log)"; bad=1; }
+          grep -q "WINDOW LABEL GUARD PASS" /tmp/lg3.log || { echo "MISSING: WINDOW LABEL GUARD PASS (/tmp/lg3.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
           grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log || { echo "MISSING: FIRE LINE GUARD PASS (/tmp/lg4.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Vanguard --off-guard | tee /tmp/lg5.log
@@ -136,10 +137,23 @@ jobs:
       - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
-          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover" "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near"; do
-            RES=1280x720 LIMIT=1200 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
-            grep -q "LOCK CAM PASS" /tmp/lock_cam.log
-          done
+          one() {
+            RES=1280x720 LIMIT=1200 EXTRA="--test-mode --lab-enemy-count=1 $2" tools/playtest.sh godot lock_cam 3 > /tmp/lock_cam$1.log
+            echo "== $2"; cat /tmp/lock_cam$1.log
+            grep -q "LOCK CAM PASS" /tmp/lock_cam$1.log
+          }
+          # Two at a time (about 10 min each with the largest ship on GitHub).
+          (one 1 "--my-ship=Vanguard" && one 2 "--my-ship=Mosquito" && one 3 "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover") & A=$!
+          (one 4 "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" && one 5 "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near") & B=$!
+          OK=0; wait $A || OK=1; wait $B || OK=1; exit $OK
+
+      - name: Lock camera among close rocks, and a volley from the side (at most 3 % of the screen jumps in a frame) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          which ffmpeg > /dev/null || sudo apt-get install -y -qq ffmpeg > /dev/null
+          tools/lock_flash.sh godot lock & LOCK=$!
+          tools/lock_flash.sh godot side & SIDE=$!
+          OK=0; wait $LOCK || OK=1; wait $SIDE || OK=1; exit $OK
 
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'camera' }}

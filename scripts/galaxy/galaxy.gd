@@ -143,6 +143,21 @@ func _remember_cool() -> void:
 func _ready() -> void:
 	if not multiplayer.is_server():
 		_request_data.rpc_id(1)
+	var late := LabelPass.new()
+	late.galaxy = self
+	late.process_priority = 60   # after the HUD, the target window and the lesson card (tutor_hud 50)
+	add_child(late)
+
+
+## The world labels are placed last in the frame, by where the camera and the
+## HUD are NOW. Placed with the rest of the galaxy they knew last frame's HUD,
+## and a target window that had just opened had a label across it (24 Dec).
+class LabelPass extends Node:
+	var galaxy: Node
+
+	func _process(_delta: float) -> void:
+		if galaxy.built:
+			galaxy._declutter_labels()
 
 
 @rpc("any_peer", "reliable")
@@ -1033,7 +1048,6 @@ func _process(delta: float) -> void:
 	if vcam and vcam.far > 6000.0:   # close-up cameras (cards, crew) keep their own
 		vcam.far = Clarity.view_far
 	_tangle_view()
-	_declutter_labels()
 	_swallow_gates()
 	# The star lights the scene from where it really is.
 	var cam := get_viewport().get_camera_3d()
@@ -2856,6 +2870,19 @@ func label_faults() -> Array:
 			if r.intersects(o[0]):
 				bad.append("%s on %s" % [n, o[1]])
 		boxes.append([r, n])
+	return bad
+
+
+## Guard: labels drawn this frame across a target window that is there, also
+## one still fading in or out.
+func window_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var bad: Array = []
+	for w: Rect2 in arena.controller._split.windows():
+		for it in _flat_labels:
+			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
+				bad.append("%s across the target window %s" % [str(it[0]).get_slice(" · ", 0), w])
 	return bad
 
 

@@ -104,6 +104,56 @@ func _ready() -> void:
 		_cams.append(cam)
 		_rects.append(Rect2())
 		_bases.append(Basis.IDENTITY)
+	_fade = TextureRect.new()
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade.show_behind_parent = true
+	_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_fade.visible = false
+	add_child(_fade)
+	move_child(_fade, _holders[0].get_index() + 1)   # over your view, under the target windows
+	_still = SubViewport.new()
+	_still.disable_3d = true
+	_still.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_still_pic = TextureRect.new()
+	_still_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_still.add_child(_still_pic)
+	add_child(_still)
+
+
+## A still of your view, copied on the graphics card: a view that would have to
+## turn too far fades over to the new one instead (pilot_cam). Two steps, one
+## frame apart: hold_view() while the old view is drawn, then fade_view().
+var _fade: TextureRect
+var _still: SubViewport
+var _still_pic: TextureRect
+var _fade_left := 0.0
+var _fade_time := 0.4
+
+
+func hold_view() -> void:
+	_still.size = _subs[0].size
+	_still_pic.size = Vector2(_still.size)
+	_still_pic.texture = _subs[0].get_texture()
+	_still.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func fade_view(seconds: float) -> void:
+	_fade.texture = _still.get_texture()
+	_fade.position = _rects[0].position
+	_fade.size = _rects[0].size
+	_fade_time = seconds
+	_fade_left = seconds
+	_fade.modulate.a = 1.0
+	_fade.visible = true
+
+
+func _step_fade(delta: float) -> void:
+	if not _fade.visible:
+		return
+	_fade.modulate.a = smoothstep(0.0, 1.0, _fade_left / _fade_time)
+	if _fade_left <= 0.0:
+		_fade.visible = false
+	_fade_left -= delta
 
 
 var _card_low := false
@@ -210,6 +260,7 @@ func _layout(n_cards: int) -> void:
 
 
 func _process(delta: float) -> void:
+	_step_fade(delta)
 	_apply_sight()
 	var me0: Dictionary = controller.my()
 	mine = arena.ships.get(me0.get("ship", 0), arena.ships.get(me0.get("walk", 0)))
@@ -221,18 +272,31 @@ func _process(delta: float) -> void:
 		for s in _subs:
 			s.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_cover_main(false)
+		Clarity.card_windows = []
 		return
 	var me: Dictionary = controller.my()
 	_pick_cards()
 	_fade_window(delta)
 	target = cards[0] if not cards.is_empty() else null
 	_layout(0 if Clarity.sheet_bare else cards.size())
+	Clarity.card_windows = windows()   # this frame's: whoever draws after us keeps off it at once
 	# Perf: when our views cover the whole screen the main 3D view behind
 	# them is never seen; rendering it anyway cost a full extra frame.
 	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
+
+
+## Screen rects of the target windows that are there, also one that is still
+## fading out after its ship is gone.
+func windows() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if visible:
+		for k in range(1, _holders.size()):
+			if _holders[k].visible:
+				out.append(Rect2(_holders[k].position, _holders[k].size))
+	return out
 
 
 ## The SIMPLE target window opens softly, and fades with a ship that is gone
