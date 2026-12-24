@@ -13,6 +13,8 @@ const GATHER_WAIT := 240.0     # s the first one waits for the rest
 const RAID_TIME := 480.0       # s a raid may take
 const FIRST_WAIT := 120.0      # the same two for a post before an Outpost raid: short,
 const FIRST_TIME := 300.0      # the raid waits for it
+const ON_WAY := 480.0          # s it waits for ships that are enough and still coming
+const BUSY := 60.0             # s the raiders may turn to something else (a hunter on their neck)
 const REST := 600.0            # s before a post that held is tried again
 const CALL_AGAIN := 60.0       # s without a hit before the next one is news
 const HELP_TIME := 30.0        # s after the last hit that help still sets out
@@ -197,7 +199,9 @@ func _step_raid(t: int) -> void:
 			if rules.galaxy.ship_system(s) == at.sys and s.global_position.distance_to(place) < rules.GATHER_NEAR:
 				there.append(s)
 	if r.go:
-		if rules.clock - r.went > 10.0 and (_sum(on_it) < STILL or rules.clock - r.went > time):
+		if _sum(on_it) >= STILL:
+			r["busy"] = rules.clock
+		if rules.clock - float(r.get("busy", r.went)) > BUSY or _sum(r["in"].map(func(id): return arena.ships.get(id)).filter(func(o): return o != null and o.alive)) < STILL or rules.clock - r.went > time:
 			arena.log_event("post_raid_off", {"team": t, "secs": int(rules.clock - r.went), "left": on_it.size(), "ships": r["in"].size(), "dead": _dead(r)})
 			rest.get_or_add(t, {})[r.base] = rules.clock + REST
 			raids.erase(t)
@@ -218,7 +222,7 @@ func _step_raid(t: int) -> void:
 		r.went = rules.clock
 		r["in"] = there.map(func(o): return o.ship_id)
 		arena.log_event("post_raid_goes_in", {"team": t, "ships": there.size(), "weight": _sum(there), "first": r.get("first", false)})
-	elif rules.clock - r.since > wait * 2.0:
+	elif rules.clock - r.since > (wait * 2.0 if _sum(on_it) < NEED else maxf(wait * 2.0, ON_WAY)):   # a frigate flies 5 minutes from home
 		rest.get_or_add(t, {})[r.base] = rules.clock + REST   # the rest never came
 		raids.erase(t)
 

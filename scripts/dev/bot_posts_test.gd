@@ -101,6 +101,18 @@ func _run() -> void:
 		return _fail("the home guard goes along")
 	print("bot posts: unseen left alone, seen: the frigate gathers, the guard stays")
 
+	# A corvette that waits at the meeting place does not give up on a frigate
+	# that is still on its way (in four matches of five it did, 24 Dec).
+	var early := _ship(0, "Ranger", rules.gather_at(0, at, sys))
+	if not await _wait(20.0, func(): return rules.st_prev(early) == "strike_gather" and bp.raids[0].since >= 0.0):
+		return _fail("a corvette at the meeting place does not wait there (%s, %s)" % [rules.st_prev(early), bp.raids])
+	bp.raids[0].since -= 400.0
+	await _wait(3.0)
+	if not bp.raids.has(0) or bp.rest.get(0, {}).has(post.ship_id):
+		return _fail("the first one gives up while the frigate is on its way")
+	early.queue_free()
+	arena.ships.erase(early.ship_id)
+
 	# A lone corvette does not.
 	big.queue_free()
 	arena.ships.erase(big.ship_id)

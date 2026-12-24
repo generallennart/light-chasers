@@ -2013,6 +2013,7 @@ func _look_owed(s: Node, mid: int, shop: Vector3, turn: int) -> bool:
 		_shop_looks[s.team] = l
 	if l.since == INF and galaxy.ship_system(s) == mid and s.global_position.distance_to(shop) < LOOK_ROUND * 1.2:
 		l.since = clock
+		arena.log_event("post_look", {"team": s.team})
 	return clock - l.since < LOOK_TIME
 
 
