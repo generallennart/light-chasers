@@ -89,6 +89,13 @@ func _ready() -> void:
 
 func _look_round(s: Node, i: int, me: int, name: String) -> void:
 	var tree := get_tree()
+	if "--tour-spots" in OS.get_cmdline_user_args():   # a person in each of the nine squares of one cell
+		for k in 9:
+			arena._put_on_foot(me, s.ship_id, ShipInterior.tile_center(s.cells_of(i)[0]) + Vector3(k % 3 - 1, 0, k / 3 - 1) * 0.62)
+			arena._sync_crew(arena.crew)
+			await tree.create_timer(wait if k == 0 else 0.9).timeout
+			get_viewport().get_texture().get_image().save_png("%s_s%d.png" % [name, k])
+		return
 	var places := [["d", door_step(s, i)], ["m", spot(s, i)]]
 	if s.cells_of(i).size() == 1:
 		places.remove_at(0)   # one tile: the same place
@@ -172,7 +179,7 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 		return func(): j.assign(was)
 	match state:
 		"out":        # its drone is out: started as by a person
-			BayDrones.start(arena, s, i)
+			print("ROOM TOUR drone started: ", BayDrones.start(arena, s, i), " ", s.house_drones.keys(), " ", BayDrones._off(s, i))
 		"battery":
 			_hands(state)
 		"broken":
@@ -183,6 +190,17 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.set_module_hp(i, s.max_hp[i] * 0.3)
 		"part":            # a gun charged to four tenths when the picture is taken
 			s.cooldown[i] = wait + 0.6 * float(Defs.WEAPONS[Defs.MODULES[s.types[i]].weapon].charge)
+		"refill":     # a bomb ward that stopped a bomb: 60 % of the way back
+			s.cooldown[i] = wait + 0.4 * Defs.WARD_RECHARGE
+			return func(): s.cooldown[i] = 0.0
+		"unloaded", "loaded", "flown":   # the pod bay: no battery, one in it, its pod just gone
+			var had: Array = [s.pod_loaded, s.get_meta("pod_left_at", -INF)]
+			s.pod_loaded = state == "loaded"
+			s.set_meta("pod_was_loaded", s.pod_loaded)
+			s.set_meta("pod_left_at", arena._time if state == "flown" else -INF)
+			return func():
+				s.pod_loaded = had[0]
+				s.set_meta("pod_left_at", had[1])
 		"empty", "full":   # a gun's own store
 			var was: float = s.store[i]
 			s.store[i] = 0.0 if state == "empty" else s.store_max[i]
