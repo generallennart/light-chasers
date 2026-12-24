@@ -110,6 +110,8 @@ jobs:
           grep -q "SHAPE GUARD PASS" /tmp/shape.log || { echo "MISSING: SHAPE GUARD PASS (/tmp/shape.log)"; bad=1; }
           mkdir -p /tmp/clutter && timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams --no-loading --my-ship=Vanguard --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/clutter/z --clutter-audit=/tmp/clutter | tee /tmp/clutter.log
           grep -q "CLUTTER GUARD OK" /tmp/clutter.log || { echo "MISSING: CLUTTER GUARD OK (/tmp/clutter.log)"; bad=1; }
+          mkdir -p /tmp/near && timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-enemy-count=2 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=near-end --near-out=/tmp/near/s | tee /tmp/near.log
+          grep -q "NEAR END GUARD OK" /tmp/near.log || { echo "MISSING: NEAR END GUARD OK (/tmp/near.log)"; bad=1; }
           mkdir -p /tmp/war && timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Watchtower --war-arrow=/tmp/war --war-cases=locked,behind,bow,bare,moving,switch,brace | tee /tmp/war.log
           grep -q "WAR ARROW GUARD PASS" /tmp/war.log || { echo "MISSING: WAR ARROW GUARD PASS (/tmp/war.log)"; bad=1; }
           mkdir -p /tmp/war && timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Watchtower --enemy-ship=Watchtower --war-arrow=/tmp/war --war-cases=obey_fly,obey_side,obey_behind,obey_round,obey_key | tee /tmp/warobey.log
@@ -155,6 +157,10 @@ jobs:
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --landing-sites --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
           grep -q "SITE GUARD PASS" /tmp/site_guard.log
+          for seed in 1 8; do   # the giant asteroid's two level places
+            timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=$seed --site-rock --systems=3 --landing-sites --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
+            grep -q "SITE GUARD PASS" /tmp/site_guard.log
+          done
 
       - name: Cool things guard (string, hole, rogue planet, plate, comet and trap do what their labels say; the trap is the same for a late friend)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
@@ -225,6 +231,14 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
+      - name: The mouse reaches every button (menu, builder, Esc menu) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          for X in "--click-guard=menu" "--builder --click-guard=here" "--offline --galaxy --seed=3 --bots=3 --no-loading --click-guard=match"; do
+            timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- $X > /tmp/click.log 2>&1
+            grep -aE "^\[click\]|CLICK GUARD|TEST STOPPED" /tmp/click.log
+            grep -aq "CLICK GUARD PASS" /tmp/click.log || exit 1
+          done
       - name: Builder test, to its end (mouse, cards, checks, saving; with and without the later parts) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: |
@@ -318,6 +332,10 @@ jobs:
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test --seed=1 --system-pick=tangle
 
+      - name: Throat test, offline (tangled space - lock, hook, bot's guns, fighting drone and homing missile let go at a throat, and the words for it)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 150 godot --headless --path . -- --offline --spectate --throat-test --pirates=0 --seed=1 --system-pick=tangle
+
       - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test
@@ -391,6 +409,20 @@ jobs:
           timeout 900 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
           grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
 
+      - name: Every galaxy has a cool thing nobody can miss, and the giant asteroid shuts no way
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: |
+          timeout 900 godot --headless --path . -s tools/cool_count.gd -- 1 30
+          timeout 900 godot --headless --path . -s tools/giant_count.gd -- 1 30
+          timeout 300 godot --headless --path . -s tools/edge_check.gd
+
+      - name: The big systems do what they say (thrown rock, halo, torn gas ring, feeding stream) and ships get past the giant asteroid
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          tools/big_names.sh godot
+          timeout 600 godot --headless --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=3 --giant-guard 2>&1 | tee /tmp/giant.log | grep GIANT
+          grep -q 'GIANT GUARD PASS' /tmp/giant.log
+
       - name: Landing sites chosen by hand (every world takes one or says why not; host and friend agree; the designer by mouse)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: |
@@ -438,6 +470,18 @@ jobs:
       - name: Fresh bot ships do not fly into their own Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log
+      - name: Bot teams chase the thief of their Core, and a thief's friends fly with it
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-theft-test --seed=3 | tee /tmp/btt.log; grep -q "BOTS THEFT TEST PASSED" /tmp/btt.log && ! grep -q "SCRIPT ERROR" /tmp/btt.log
+
+      - name: A bot team's shot-up Outpost gets its parts back, and is raided with less until then
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-ruin-test --seed=3 | tee /tmp/brt.log; grep -q "BOTS RUIN TEST PASSED" /tmp/brt.log && ! grep -q "SCRIPT ERROR" /tmp/brt.log
+
+      - name: A thief flies the Core home over three systems without letting go of its cruise at every bend
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-carry-test --seed=4 | tee /tmp/cct.log; grep -q "CORE CARRY TEST PASSED" /tmp/cct.log && ! grep -q "SCRIPT ERROR" /tmp/cct.log
+
       - name: A Core thief is caught by a pursuer 30 s behind in at least half the chases
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-chase-test --seed=4 | tee /tmp/bct.log; grep -q "CORE CHASE TEST PASSED" /tmp/bct.log

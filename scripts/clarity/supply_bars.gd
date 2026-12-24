@@ -137,12 +137,8 @@ func hushed() -> bool:
 var _crit_t := 0.0
 
 func _critical_alert(ship: Node, delta: float) -> void:
-	var empty := []
-	for r in _rows:
-		var n := String(r[0]).to_upper()
-		if (n == Clarity.brain_word(ship) or "THRUST" in n) and row_low(r[2]) == 2:
-			empty.append(n)
-	var key := ",".join(empty)
+	var what := empty_line(ship, _rows, controller.my().get("seat", "") == "helm")
+	var key := RegEx.create_from_string("[0-9]+").sub(what, "", true)   # one more dry thruster is no news
 	_crit_t -= delta
 	# Flight School can hush it while a step teaches something else; before
 	# its first step it is hushed too, and a notice already up is taken down.
@@ -160,11 +156,38 @@ func _critical_alert(ship: Node, delta: float) -> void:
 	if key != "" and (flying or (Clarity.fighting and seat != "" and mine)) and (key != _crit_was or _crit_t <= 0.0):
 		_crit_up = true
 		var ready = ship.get("reactor_store")
-		var what := " AND ".join(empty) + (" EMPTY: the ship can't fly" if Clarity.brain_word(ship) in key else " EMPTY: the ship can't steer")
 		controller._show_notice("%s. Fetch a battery at the %s%s" % [what, source_name(ship),
 			("  (%d ready)" % int(ready)) if ready != null else ""])
 		_crit_t = CRIT_REPEAT
 	_crit_was = key
+
+
+## What an empty supply takes from the pilot, "" when nothing. The cockpit's
+## battery feeds the pilot's guns and nothing else: the ship flies on without it.
+## Each thruster has its own; only when all are dry it is left with Defs.DRIFT_ACCEL.
+static func empty_line(ship: Node, rows: Array, at_helm: bool) -> String:
+	var brain := Clarity.brain_word(ship)
+	var guns := false
+	for i in ship.types.size():
+		if ship.seat_of[i] == "helm" and ship.hp[i] > 0.0 and not ship.ghost[i] and Defs.MODULES[ship.types[i]].has("weapon"):
+			guns = true
+	var dry := false
+	var out := 0
+	var all := 0
+	for r in rows:
+		var n := String(r[0]).to_upper()
+		if n == brain and guns:
+			dry = row_low(r[2]) == 2
+		elif n == "THRUSTERS":
+			for p in r[2]:
+				if p[0] >= 0 and p[1] > 0:   # a destroyed one is another line's matter
+					all += 1
+					out += 1 if p[0] == 0 else 0
+	if out > 0 and out == all:
+		return "THRUSTERS AND %s EMPTY: the ship hardly moves, no pilot guns" % brain if dry else "THRUSTERS EMPTY: the ship hardly moves"
+	if dry:
+		return "%s EMPTY: %s guns can't fire" % [brain, "your" if at_helm else "the pilot's"]
+	return "%d of %d THRUSTERS EMPTY: the ship is slower" % [out, all] if out > 0 else ""
 
 
 static func source_name(ship: Node) -> String:

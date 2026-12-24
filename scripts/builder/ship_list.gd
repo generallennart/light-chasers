@@ -15,6 +15,12 @@ var rows := {}   # design -> Button
 var _box: PanelContainer
 var _cols: HBoxContainer
 var _title: Label
+const ShipyardPanel := preload("res://scripts/economy/shipyard_panel.gd")
+const CARD_H := 134.0
+var card: Control        # the ship under the mouse, as the shipyard tells it
+var showing := ""        # its name
+var _now := ""           # the ship that is open: shown until you point at one
+var _said := {}          # what the card draws, worked out once per ship
 
 
 func _init() -> void:
@@ -40,11 +46,18 @@ func _init() -> void:
 	_cols = HBoxContainer.new()
 	_cols.add_theme_constant_override("separation", 14)
 	v.add_child(_cols)
+	card = Control.new()
+	card.custom_minimum_size.y = CARD_H
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.draw.connect(_draw_card)
+	v.add_child(card)
 
 
 ## Opens above the button `by`; `now` is marked.
 func open(title: String, by: Control, now: String) -> void:
 	_title.text = title
+	_now = now if DesignLib.names().has(now) else ""
+	_show(_now)
 	for c in _cols.get_children():
 		_cols.remove_child(c)
 		c.queue_free()
@@ -133,8 +146,56 @@ func _group(col: VBoxContainer, head: String, names: Array, now: String) -> void
 		b.pressed.connect(func():
 			visible = false
 			picked.emit(n))
+		b.mouse_entered.connect(_show.bind(n))
 		col.add_child(b)
 		rows[n] = b
+
+
+func _show(n: String) -> void:
+	showing = n
+	_said = {}
+	if n != "":
+		var d := DesignLib.get_design(n)
+		var fl := DesignLib.flying(d)
+		var st := DesignLib.stats(fl)
+		var gun := GunSum.of(fl.cells)
+		_said = {"d": d, "head": "%s · %s" % [st["class"], ShipyardPanel.crew_text(st.seats.size())],
+			"facts": ["Value %s" % Items.num(st.value), "Speed %d m/s, turn %d deg/s" % [roundi(st.top_speed), roundi(st.turn_deg)],
+				"Shields %s HP, hull %s HP" % [Items.num(roundi(st.shield)), Items.num(roundi(st.hp))], "Guns " + GunSum.head(gun) + (", plus " + ", ".join(PackedStringArray(gun.plus)) if not gun.plus.is_empty() else "")]}
+	card.queue_redraw()
+
+
+## Drawing from above, then the numbers, then what it is for and what it lacks.
+func _draw_card() -> void:
+	var font := ThemeDB.fallback_font
+	var w := card.size.x
+	card.draw_line(Vector2.ZERO, Vector2(w, 0), Color(0.34, 0.71, 0.91, 0.5), 1.0)
+	if _said.is_empty():
+		card.draw_string(font, Vector2(0, 26), "Point at a ship to read about it.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.65, 0.72, 0.82))
+		return
+	ShipyardPanel.silhouette(card, Rect2(0, 8, 130, CARD_H - 14), _said.d)
+	card.draw_string(font, Vector2(146, 26), showing, HORIZONTAL_ALIGNMENT_LEFT, 250, 18, Color.WHITE)
+	card.draw_string(font, Vector2(146, 43), _said.head, HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color("8ccbff"))
+	for i in _said.facts.size():
+		card.draw_string(font, Vector2(146, 60 + i * 16), _said.facts[i], HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color(0.75, 0.8, 0.88))
+	var x := 410.0
+	var note: String = str(_said.d.get("note", "")).strip_edges()
+	var say := note_shown(note, w - x)
+	card.draw_multiline_string(font, Vector2(x, 26), say, HORIZONTAL_ALIGNMENT_LEFT, w - x, 12, -1, Color(0.9, 0.93, 0.97))
+
+
+## As much of a ship's description as the card holds, in the shipyard's words;
+## its job and its weakness each start a line, so the eye finds them.
+static func note_shown(note: String, width: float) -> String:
+	var font := ThemeDB.fallback_font
+	var room := CARD_H
+	var say := ""
+	while note != "" and room > 0.0:
+		say = ShipyardPanel.brief(note, font, width - 4.0, room).replace(". Job:", ".\nJob:").replace(". Weakness:", ".\nWeakness:")
+		if font.get_multiline_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, width, 12).y <= CARD_H - 14.0:
+			return say
+		room -= 16.0
+	return ""
 
 
 func _gui_input(event: InputEvent) -> void:

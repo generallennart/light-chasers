@@ -28,10 +28,16 @@ static func draw(on: CanvasItem, homes: Array[Vector2], marks: Array, top: float
 	# their spots, one per problem, each with its own line to its spot (vision 2026-12-23).
 	var at := lay_marks(homes, marks.map(func(m): return m.i), marks[0].br, top, ship, reach)
 	var drawn_at := {}   # one badge for a problem's spots in the same row
-	for k in marks.size():   # every line under every badge
+	# Every line under every badge. One line a badge, to the first of its spots
+	# (the part it is about); the others keep a dot, or the lines of mirror
+	# twins cross each other over the whole ship.
+	var led := {}
+	for k in marks.size():
 		if at[k].distance_to(homes[k]) > 1.0:
-			on.draw_line(at[k], homes[k], Color(0, 0, 0, 0.9), 4.0)
-			on.draw_line(at[k], homes[k], marks[k].col, 1.5)
+			if not led.has([marks[k].i, at[k]]):
+				led[[marks[k].i, at[k]]] = true
+				on.draw_line(at[k], homes[k], Color(0, 0, 0, 0.9), 4.0)
+				on.draw_line(at[k], homes[k], marks[k].col, 1.5)
 			on.draw_circle(homes[k], 4.0, Color(0, 0, 0, 0.9))
 			on.draw_circle(homes[k], 2.5, marks[k].col)
 	for k in marks.size():
@@ -158,7 +164,7 @@ static func shape_points(stop: bool, c: Vector2, r: float) -> PackedVector2Array
 ## Where to draw badges that belong at homes: alone at home; touching ones in
 ## a row above the highest of them, on free grid when some is within `reach`
 ## (below the lowest when a card is in the way). One badge per problem (ids)
-## in a row, left to right as their spots are. Rows that meet become one row.
+## in a row, left to right as their first spots are. Rows that meet become one row.
 static func lay_marks(homes: Array[Vector2], ids: Array, br: float, top: float, ship: Array[Rect2], reach: float) -> Array[Vector2]:
 	var gap := br * 2.0 + 8.0
 	var groups := []
@@ -175,16 +181,17 @@ static func lay_marks(homes: Array[Vector2], ids: Array, br: float, top: float, 
 			var lo := INF
 			var hi := -INF
 			var mid := 0.0
-			var xs := {}   # problem -> x of its spots, summed, and how many
+			var xs := {}   # problem -> x of its first spot
 			for k in g:
 				lo = minf(lo, homes[k].y)
 				hi = maxf(hi, homes[k].y)
 				mid += homes[k].x / g.size()
-				xs[ids[k]] = xs.get(ids[k], Vector2.ZERO) + Vector2(homes[k].x, 1.0)
+				if not xs.has(ids[k]):
+					xs[ids[k]] = homes[k].x
 			var order := xs.keys()
 			order.sort_custom(func(a, b):
-				var xa: float = xs[a].x / xs[a].y
-				var xb: float = xs[b].x / xs[b].y
+				var xa: float = xs[a]
+				var xb: float = xs[b]
 				return xa < xb - 0.5 or (absf(xa - xb) <= 0.5 and a < b))
 			var wide := (order.size() - 1) * gap + br * 2.0
 			var y := lo - br - 12.0

@@ -17,6 +17,11 @@ uniform float arm_w1 = 8000.0;
 uniform float arm_half_h = 15000.0;
 uniform float arm_a2 = 0.0;
 uniform float arm_ring = 0.0;     // > 0: a closed ring with its middle here (WindArm.make_ring)
+uniform float arm_n = 1.0;       // arms that wind side by side
+uniform float arm_thin = 1.0;     // their thickness now (WindArm.swell); 0: gone, the band stays
+uniform vec2 arm_band = vec2(0.0);   // a closed ring round the arms: middle, half width
+uniform float clear_fall = 2.2;   // how close round a star the bank thins
+uniform vec2 clear_wide = vec2(0.62, 1.0);   // ... how far, and out to how many of its radii fully
 uniform float turns = 0.0;        // the pair's turns since the match began
 uniform int hole_n = 0;
 uniform vec4 holes[6];           // x, z, half width, length toward the centre
@@ -25,6 +30,8 @@ uniform vec3 hot : source_color = vec3(1.0, 0.66, 0.34);
 uniform vec3 cold : source_color = vec3(0.70, 0.42, 0.26);
 uniform float thick = 0.00042;   // optical depth per metre of full dust
 uniform int steps = 44;
+uniform float stride = 1.0;       // longer steps: half the price on Low (WindPair)
+uniform float full = 0.97;        // this thick, what lies behind no longer shows
 uniform int fine = 1;
 uniform float inside_k = 0.0;    // NebulaFog: the camera is inside the dust
 uniform float inside_cap = 0.7;
@@ -65,11 +72,18 @@ vec4 tn(vec3 p) {
 // distance from the centre. WindArm.arm_at's formula.
 vec3 arm(vec2 q) {
 	float rho = length(q);
-	float u = (rho - arm_r0) / arm_step - fract((arm_a2 - atan(q.y, q.x)) / TAU_);
+	float st = arm_step / arm_n;
+	float u = (rho - arm_r0) / st - fract((arm_a2 - atan(q.y, q.x)) / TAU_ * arm_n);
 	float n = max(floor(u + 0.5), -1.0);   // -1: the torn beginning, just ahead of the star
-	float d = arm_ring > 0.0 ? rho - arm_ring : (u - n) * arm_step;
+	float d = arm_ring > 0.0 ? rho - arm_ring : (u - n) * st;
 	float rc = rho - d;
-	return vec3(d, mix(arm_w0, arm_w1, clamp((rc - arm_r0) / (arm_r1 - arm_r0), 0.0, 1.0)), rc);
+	vec3 s = vec3(d, mix(arm_w0, arm_w1, clamp((rc - arm_r0) / (arm_r1 - arm_r0), 0.0, 1.0)), rc);
+	s.y *= arm_thin;
+	if (arm_band.x > 0.0) {
+		vec3 b = vec3(rho - arm_band.x, arm_band.y, arm_r1);
+		if (arm_thin < 0.02 || rc > arm_r1 || abs(b.x) - b.y < abs(s.x) - s.y) return b;
+	}
+	return s;
 }
 
 void fragment() {
@@ -77,7 +91,8 @@ void fragment() {
 	vec3 d = normalize(wpos - CAMERA_POSITION_WORLD);
 	// Slab and outer cylinder.
 	float top = arm_half_h * TOP;
-	float ro = arm_r1 + arm_w1 * FRAY + BULGE;
+	if (arm_thin < 0.02 && arm_band.x <= 0.0) discard;
+	float ro = max(arm_r1 + arm_w1 * max(arm_thin, 1.0) * FRAY, arm_band.x + arm_band.y * FRAY) + BULGE;
 	float a = dot(d.xz, d.xz);
 	float b = dot(o.xz, d.xz);
 	float disc = b * b - a * (dot(o.xz, o.xz) - ro * ro);
@@ -100,7 +115,7 @@ void fragment() {
 		if (tc0 > 0.0) {
 			if (miss < stars[k].w) t1 = min(t1, tc0 - sqrt(stars[k].w * stars[k].w - miss * miss));
 			at[k] = tc0;
-			glare[k] = 0.92 * smoothstep(0.0, stars[k].w * 3.0, tc0) * exp(-max(miss / stars[k].w - 1.0, 0.0) * 2.6);
+			glare[k] = 0.92 * smoothstep(0.0, stars[k].w * 3.0, tc0) * exp(-max(miss / stars[k].w - 1.0, 0.0) * (clear_fall + 0.4));
 		}
 	}
 	if (t1 <= t) discard;
@@ -109,7 +124,7 @@ void fragment() {
 	float through = 1.0;
 	for (int k = 0; k < 2; k++) {
 		vec3 c = stars[k].xyz - o;
-		if (at[k] < 1e8) through = min(through, 1.0 - 0.62 * smoothstep(0.0, stars[k].w * 3.0, at[k]) * exp(-max(length(c - d * at[k]) / stars[k].w - 1.0, 0.0) * 2.2));
+		if (at[k] < 1e8) through = min(through, 1.0 - clear_wide.x * smoothstep(0.0, stars[k].w * 3.0, at[k]) * exp(-max(length(c - d * at[k]) / stars[k].w - clear_wide.y, 0.0) * clear_fall));
 	}
 	float first = -1.0;
 	float hz = sqrt(a);
@@ -119,7 +134,7 @@ void fragment() {
 	bool fresh = true;
 	int taken = 0;   // samples in the dust; strides over clear lanes are nearly free
 	for (int i = 0; i < 220; i++) {
-		if (taken >= steps || t >= t1 || acc > 0.97) break;
+		if (taken >= steps || t >= t1 || acc > full) break;
 		vec3 p = o + d * t;
 		vec3 s = arm(p.xz);
 		float out_d = abs(s.x) - s.y * FRAY - BULGE;
@@ -138,7 +153,7 @@ void fragment() {
 		}
 		// A ray running along the arm takes longer strides than one across it.
 		float across = abs(dot(d.xz, p.xz)) / max(rho, 1.0);
-		float dt = clamp(s.y * 0.28 / max(across, 0.4), 450.0, 3600.0);
+		float dt = clamp(s.y * 0.28 / max(across, 0.4), 450.0, 3600.0) * stride;
 		if (fresh) {
 			// Back to where the ray really entered: strides overshoot by a different
 			// amount from one column of pixels to the next, which drew seams.
@@ -159,7 +174,9 @@ void fragment() {
 			vec2 inward = -normalize(holes[k].xy);
 			seen = min(seen, length(h - inward * clamp(dot(h, inward), 0.0, holes[k].w)) / holes[k].z);
 		}
-		if (seen > 0.4 && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
+		// Above the highest crest there is nothing to look up (the same sum as below).
+		float over = 0.53 + 0.3 * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
+		if (seen > 0.4 && abs(p.y) < over * arm_half_h && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
 			float e = s.x / s.y;                    // -1 inner face, +1 outer face
 			float yk = p.y / arm_half_h;
 			// The pattern belongs to the dust: along the arm by when it was made,
@@ -173,21 +190,27 @@ void fragment() {
 				q = vec3(p.x * ca + p.z * sa, p.y, p.z * ca - p.x * sa);
 			}
 			vec4 n1 = tn(q / 7600.0);
-			vec4 n2 = tn(q / 2900.0 + n1.xyz * 1.4);
+			// Billows: the faces swell and sink by kilometres, at two sizes, so no
+			// side of the bank ever ends in a straight line.
+			vec4 bl = tn(q / 13000.0 + 21.0);
+			float billow = smoothstep(0.25, 0.75, bl.r * 0.62 + n1.b * 0.38);
+			// Past the farthest its frayed face can reach here (rag at most 0.5): nothing.
+			if (abs(s.x) > s.y * 0.91 + BULGE * (billow * 1.15 + 0.055) + 450.0) {
+				t += dt;
+				continue;
+			}
+			vec4 n2 = tn(q / (2900.0 * sqrt(stride)) + n1.xyz * 1.4 / (stride * stride));   // (long steps through a strong swirl drew marble)
 			float n3 = fine > 0 ? tn(q / 1150.0 + n2.zyx).a : 0.5;
 			float rag = (n1.r - 0.5) * 0.55 + (n2.g - 0.5) * 0.3 + (n3 - 0.5) * 0.12;
 			float ae = abs(e);
 			// Solid to the edge, frayed past it; the top the same.
-// Billows: the faces swell and sink by kilometres, at two sizes, so no
-			// side of the bank ever ends in a straight line.
-			vec4 bl = tn(q / 13000.0 + 21.0);
-			float billow = smoothstep(0.25, 0.75, bl.r * 0.62 + n1.b * 0.38);
 			float edge = s.y * (0.86 + 0.1 * rag) + BULGE * (billow * 1.15 - 0.12 + rag * 0.35);
 			float body = 1.0 - smoothstep(edge - 350.0, edge + 450.0, abs(s.x));
 			// Top and foot: torn plumes, no ruled line.
-			vec4 pl = tn(vec3(q.x / 5200.0, q.y / 15000.0, q.z / 5200.0) + 7.0);
 			// Solid as high as a ship may fly (half of it), then torn crests.
 			float ay = abs(yk);
+			vec4 pl = vec4(0.5);   // asked for only where it shows: crests and the arm's end
+			if (ay > 0.42 || s.z > arm_r1) pl = tn(vec3(q.x / 5200.0, q.y / 15000.0, q.z / 5200.0) + 7.0);
 			float crest = 0.5 + 0.3 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
 			body *= 1.0 - smoothstep(crest - 0.07, crest + 0.03, ay);
 			// Both ends of the arm come apart the same way.
@@ -223,5 +246,7 @@ void fragment() {
 	vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(CAMERA_POSITION_WORLD + d * max(first, near_from), 1.0);
 	DEPTH = cp.z / cp.w * 0.5 + 0.5;
 	ALBEDO = alb;
-	ALPHA = clamp(acc, 0.0, 0.97) * through * mix(1.0, inside_alpha, inside_k);
+	// (over full: a ray that stopped early ends as solid as its neighbour, or the
+	// early stop draws contour lines all over the bank)
+	ALPHA = min(acc / full, 1.0) * 0.97 * through * mix(1.0, inside_alpha, inside_k);
 }

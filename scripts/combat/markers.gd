@@ -106,7 +106,7 @@ func _draw() -> void:
 		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
 		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
 			continue
-		var label := "%s %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
+		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s.team == my_team and not s.design.get("base", false) \
 				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
 			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
@@ -233,6 +233,14 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
+## Where the words of an edge arrow begin: at the left and right edge its tip
+## stood on the end of the metres ("Ranger 3 · 112 m"), so they step inward.
+static func beside_arrow(arrow: Rect2, words: Rect2) -> float:
+	if not arrow.intersects(words):
+		return words.position.x
+	return arrow.position.x - words.size.x if arrow.get_center().x > words.get_center().x else arrow.end.x
+
+
 ## friendly: rounded corners + hollow edge arrow; hostile: square corners +
 ## solid arrow. Shape, not only colour, tells them apart (pirate teal and
 ## friendly blue both read pale grey with deutan/protan vision).
@@ -292,6 +300,9 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		lp.y = clampf(lp.y, 16.0, size.y - 6.0)
 		var down := 17.0 if sign_w > 0.0 else 12.0   # box top to the words' baseline
 		var box := Rect2(lp - Vector2(0, down), Vector2(w, TeamSign.SIDE if sign_w > 0.0 else 15.0))
+		var arrow := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(2.0)
+		box.position.x = beside_arrow(arrow, box)
+		_edge_used.append(arrow)
 		var free := false
 		for _i in 8:
 			var hit := Clarity.under_hud(box)

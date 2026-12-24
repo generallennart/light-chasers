@@ -81,6 +81,14 @@ func _ready() -> void:
 						si = q
 						body = x.planets[q.world]
 		up = si.up
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--post-giant="):   # on level place 0 or 1 of the giant asteroid (with --giant-asteroid)
+			var have: Array = g.data.systems.filter(func(x): return not GiantAsteroid.of(x).is_empty())
+			have.sort_custom(func(x, y): return int(x.type in ["common", "binary", "red_dwarf"]) > int(y.type in ["common", "binary", "red_dwarf"]))   # seen best under a plain star
+			sy = have[0]
+			var flat: Dictionary = GiantAsteroid.flats(GiantAsteroid.of(sy))[int(a.get_slice("=", 1))]
+			up = flat.up
+			body = [flat.pos - up * PostGround.FLAT_R, PostGround.FLAT_R, 0, "giant_asteroid"]
 	if "--post-find" in OS.get_cmdline_user_args():   # which world is it, then stop
 		print("POST WORLD %s %s %s" % [sy.get("type", "-"), body[3] if body.size() > 3 else "-", body[1] if body.size() > 1 else 0])
 		get_tree().quit()
@@ -112,7 +120,7 @@ func _ready() -> void:
 		await _works(p, posts, place, up)
 		return
 	if shot != "":
-		await _still(arena.ships[mine], g, sy, place, up, shot)
+		await _still(arena.ships[mine], g, sy, place, up, shot, body[3])
 		return
 	if person:
 		var ship: String = spec.get_slice(":", 0)
@@ -233,24 +241,57 @@ func _apart(p: Node, ids: Array) -> void:
 
 ## From the raider's seat: my ship on the sunny side of the post, a little
 ## above it, at three distances.
-func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, up: Vector3, file: String) -> void:
+func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, up: Vector3, file: String, body_kind: String) -> void:
 	var sun: Vector3 = (sy.offset - place).slide(up).normalized().rotated(up, 0.5)
 	var post: Node3D = rules.arena.ships.values().filter(func(q): return FieldPost.is_post(q))[0]
 	var k := 0
 	var ways: Array = [[700.0, 0.35], [300.0, 0.15], [150.0, 0.2]]
 	if "--post-cam" in OS.get_cmdline_user_args():
 		ways = []
+	var rock := body_kind == "giant_asteroid"   # its up is any way: the pilot's own stays level
+	if rock:
+		ways = [[450.0, 0.45], [170.0, 0.3]]
+	if "--post-cam" in OS.get_cmdline_user_args():
+		ways = []
+	if "--post-bare" in OS.get_cmdline_user_args():   # the ground alone: does a pilot find the level place by eye?
+		ways = [[170.0, 0.3], [170.0, 1.2], [350.0, 1.2], [900.0, 0.6]]   # beside it, then looking down on it
+		post.alive = false
+		PostGround.step(rules.arena)
+		for w in rules.arena.ground_works.duplicate():
+			PostGround._drop(rules.arena, w)
+		rules.arena.ships.erase(post.ship_id)
+		post.queue_free()
+	if rock and "--post-marks" in OS.get_cmdline_user_args():
+		for n in 2:
+			var marks := GiantAsteroid.site_marks(n)
+			var f := GiantAsteroid.of(sy)
+			rules.arena.add_child(marks)
+			marks.global_transform = Transform3D(Basis.IDENTITY, sy.offset) * GiantAsteroid.at(f)
 	for d in ways:
-		var from: Vector3 = place + (sun + up * float(d[1])).normalized() * float(d[0])
+		var way: Vector3 = sun + up * float(d[1])
+		if rock and d[1] < 1.0:
+			way = way.slide(Vector3.UP)   # from its own height, as a pilot comes in
+		var from: Vector3 = place + way.normalized() * float(d[0])
 		for n in 40:
 			g.place(s, int(sy.id), from)
 			s.velocity = Vector3.ZERO
-			s.look_at(place, up)
-			s.rotate(up, -0.2)   # the post beside my own ship, not behind it
+			s.look_at(place, up if not rock else Vector3.UP)
+			s.rotate(up if not rock else s.global_basis.y, -0.2)   # the post beside my own ship, not behind it
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [file, k], 0.92)
 		k += 1
+	if rock and ways.size() > 0 and not "--post-bare" in OS.get_cmdline_user_args():   # out of the seat, the ship standing beside the slab
+		var side := sun.slide(up).normalized()
+		var beside: Vector3 = side * (PostGround.PAD + s.radius + 18.0) - up * (PostGround.HALF - s.radius * 0.7 - 12.0)
+		s.look_at(s.global_position - side, up)   # its nose to the post
+		rules.arena.request_stand()
+		for n in 50:
+			g.place(s, int(sy.id), place + beside)
+			s.velocity = Vector3.ZERO
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%sfoot.jpg" % file, 0.92)
 	if ways.size() > 0:
 		print("POST SHOT DONE")
 		get_tree().quit()

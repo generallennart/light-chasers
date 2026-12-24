@@ -238,6 +238,33 @@ func _track_still(rules: Node, t: float) -> void:
 			print("[soak] HOMELESS T%d has no Outpost from min %.1f" % [team, t / 60.0])
 
 
+## Longest time in which neither bot team attacked, built or moved a Core
+## (vision 24 Dec: never more than ten minutes).
+const QUIET_LIMIT := 600.0
+var _quiet_from := 0.0
+var _quiet_max := 0.0
+var _quiet_was := []
+
+func _track_quiet(rules: Node, t: float) -> void:
+	var now := [_fights.size()]
+	for team in int(rules.teams):
+		now.append(econ.stats[team].get("spent", 0.0))
+		var c: Dictionary = rules.cores.get(team, {})
+		var by = arena.ships.get(int(c.get("carrier", 0))) if c.get("state", "") == "carried" else null
+		now.append([c.get("state", ""), by.system if by else -1, (by.global_position / 2000.0).round() if by else Vector3.ZERO])
+	var raid: bool = _raids.values().any(func(r): return float(r.worth) > 0.0 and t - float(r.seen) < 2.0)
+	if raid or now != _quiet_was:
+		_quiet_over(t)
+	_quiet_was = now
+
+
+func _quiet_over(t: float) -> void:
+	if t - _quiet_from >= QUIET_LIMIT * 0.5:
+		print("[soak] QUIET min %.1f to %.1f: no attack, no build, no Core on the move" % [_quiet_from / 60.0, t / 60.0])
+	_quiet_max = maxf(_quiet_max, t - _quiet_from)
+	_quiet_from = t
+
+
 func _still_over(who: String, t: float) -> void:
 	var secs: float = t - _still_from[who]
 	if secs >= 120.0:
@@ -258,6 +285,7 @@ func _physics_process(_delta: float) -> void:
 		_track_thefts(rules, t)
 		_stage_theft(rules, t)
 		_track_still(rules, t)
+		_track_quiet(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
@@ -306,6 +334,9 @@ func _physics_process(_delta: float) -> void:
 			_theft_over(team, t, "STILL OUT at the end")
 		_still_over("all", t)
 		_still_over("armed", t)
+		_quiet_over(t)
+		_say_rebuilt(rules, t)
+		print("[soak] QUIET longest time without an attack, a build or a moving Core: %.1f min%s" % [_quiet_max / 60.0, "  TOO LONG" if _quiet_max > QUIET_LIMIT else ""])
 		print("[soak] STILL longest time without a ship moving: %.1f min, without an armed ship moving: %.1f min%s" % [_still_max.all / 60.0, _still_max.armed / 60.0, "  STALL" if _still_max.all >= STILL_LIMIT else ""])
 		for c in _comebacks:
 			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
@@ -405,11 +436,41 @@ func _raid_over(team: int) -> void:
 	print("[soak] RAID T%d on T%d min %.1f to %.1f: at most %d worth there (%s), Outpost hull %d -> %d %%, vault %d %%%s" % [team, on.ot,
 		on.from / 60.0, on.seen / 60.0, int(on.worth), ", ".join(on.ships), roundi(on.hull0 * 100.0), roundi(on.hull * 100.0), roundi(on.vault * 100.0),
 		", Outpost gone at min %.1f" % (on.gone / 60.0) if on.gone >= 0.0 else ""])
+	var b: Node = arena.match_rules.home_base(on.ot)
+	if b != null and on.gone < 0.0:
+		print("[soak] RUIN T%d's Outpost still works with (of): %s" % [on.ot, _parts_left(b)])
+		if BaseStaff.due(b) and not _ruins.has(on.ot):
+			_ruins[on.ot] = on.seen
+
+
+## A ruin that stood for REBUILD_BY without one part rebuilt means the staff do
+## not work (vision 24 Dec: four matches ran like that before anybody saw it).
+const REBUILD_BY := 600.0
+var _ruins := {}   # team -> when its Outpost was first left broken
+
+func _say_rebuilt(rules: Node, t: float) -> void:
+	for team in econ.stats.size():
+		var n := int(econ.stats[team].get("rebuilt", 0.0))
+		var idle: bool = n == 0 and _ruins.has(team) and t - float(_ruins[team]) > REBUILD_BY and rules.home_base(team) != null
+		print("[soak] REBUILT T%d: %d parts of its Outpost%s" % [team, n, "  REBUILD FAILED: a ruin for %.0f min and nothing done" % ((t - float(_ruins[team])) / 60.0) if idle else ""])
+
+
+## Living parts of each kind, of those it was built with: what a raid took.
+func _parts_left(b: Node) -> String:
+	var have := {}
+	for i in b.types.size():
+		var kind := Defs.family(b.types[i])
+		if not have.has(kind):
+			have[kind] = [0, 0]
+		have[kind][1] += 1
+		have[kind][0] += int(b.hp[i] > 0.0)
+	return ", ".join(have.keys().map(func(k): return "%s %d (%d)" % [k, have[k][0], have[k][1]]))
 
 
 ## What became of every stolen Core (vision 24 Dec): home in the thief's vault
 ## or won back, after how long, and whether its carrier had company.
 const ESCORT_NEAR := 3000.0   # m from the carrier another armed ship of its team keeps
+const ESCORT_CRUISE := 10000.0   # the same while it cruises: a few seconds away
 var _thefts := {}             # whose Core -> the theft that is on
 
 func _track_thefts(rules: Node, t: float) -> void:
@@ -430,7 +491,7 @@ func _track_thefts(rules: Node, t: float) -> void:
 			for id in arena.ships:
 				var s = arena.ships[id]
 				if s != by and s.alive and s.team == by.team and rules._armed(s) and not rules.is_base(s) and not rules.spares.has(id) \
-						and arena.same_system(s, by) and s.global_position.distance_to(by.global_position) < ESCORT_NEAR:
+						and arena.same_system(s, by) and s.global_position.distance_to(by.global_position) < (ESCORT_CRUISE if int(by.cruise_state) == 2 else ESCORT_NEAR):
 					on.with += dt
 					break
 		if on == null:
@@ -463,10 +524,16 @@ func _carrier_line(rules: Node, team: int, by: Node, t: float) -> void:
 			who = "%s of T%d (%s)" % [e.display_name(), e.team, rules._bot_state.get(id, {}).get("goal", "-")]
 	print("[soak] CARRIER of T%d's Core min %.1f: %s in system %d, %s, %.0f km to %s, %.0f m/s, cruise state %d, jump %.1f, hull %d %%, nearest enemy %s%s" % [team, t / 60.0, by.display_name(), here,
 		rules._bot_state.get(by.ship_id, {}).get("goal", "-"), by.global_position.distance_to(to) / 1000.0, "the vault" if way.is_empty() else "the gate", by.velocity.length(), by.cruise_state, by.jump_charge, roundi(_hull(by) * 100.0), who, " %.0f m off" % near if near < INF else ""])
+	for id in arena.ships:
+		var o = arena.ships[id]
+		var st: Dictionary = rules._bot_state.get(id, {})
+		if o.alive and o.team == by.team and st.get("goal", "") == "escort":
+			print("[soak]    escort %s in system %d, %.1f km from it, %.0f m/s, cruise state %d, jump %.1f, pace %s" % [o.display_name(), g.ship_system(o),
+				o.global_position.distance_to(by.global_position) / 1000.0 if arena.same_system(o, by) else -1.0, o.velocity.length(), o.cruise_state, o.jump_charge, st.get("pace", false)])
 
 
 ## --soak-theft=MIN:SHIP[,SHIP...]: at that minute team 0 stands before team 1's
-## open vault with these ships. What becomes of the Core, without a raid first.
+## open vault with these ships (":free" behind them: with no enemy ships or guns). What becomes of the Core, without a raid first.
 var _staged := false
 
 func _stage_theft(rules: Node, t: float) -> void:
@@ -485,6 +552,16 @@ func _stage_theft(rules: Node, t: float) -> void:
 			arena.spawn_ship_at(0, design, rules.with_jump_drive(DesignLib.get_design(design)), b.global_position + Vector3(120.0 * n, 0, b.radius + 250.0), 0.0, arena.galaxy.ship_system(b))
 			n += 1
 		b.hp[rules.vault_index(b)] = 0.0
+		if parts.size() > 2:   # ":free": nobody is there to stop them
+			econ.team_bots_on = false
+			for id in arena.ships.keys():
+				var o = arena.ships[id]
+				if o.team == 1 and not econ.is_base(o):
+					arena.ships.erase(id)
+					o.queue_free()
+			for i in b.types.size():
+				if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"]:
+					b.hp[i] = 0.0
 		print("[soak] a theft is staged with ", parts[1])
 
 

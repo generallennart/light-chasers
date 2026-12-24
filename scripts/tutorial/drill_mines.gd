@@ -82,7 +82,7 @@ func _put_chaser() -> void:
 	s.rotation = Vector3(0, atan2(-way.x, -way.z), 0)
 	ctl()._set_heading_from(s)
 	var p: Vector3 = far + way * 170.0
-	var e := spawn("foe", PIRATE, bare("Practice corvette", "h "), p, _face_me(p), false)
+	var e := spawn("foe", PIRATE, bare("Practice ship", "h "), p, _face_me(p), false)
 	if e:
 		e.set_meta("lesson_target", true)
 
@@ -120,7 +120,7 @@ func _far_mine() -> Vector3:
 func _put_field() -> void:
 	_send_off()
 	_clear_mines()
-	_take_ship(bare("Training Corvette"), "helm")
+	_take_ship(bare("Trainer"), "helm")
 	await wait(0.5)
 	var s := my_ship()
 	s.remove_meta("tutorial_safe")   # a mine you touch costs a real room
@@ -336,9 +336,9 @@ func _steps_all() -> Array:
 			"hint": "Let a second pass between two, so they do not lie on one spot.",
 			"solve": _lay_solve, "limit": 60.0},
 		{"id": "works", "enter": _put_chaser, "sheet": 0.0, "sheet_out": [{"to": "mines/works", "box": [400, 287, 1166, 717]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_works, "sheet_post": _thaw_cam,
-			"text": "You look back: a corvette comes after you, over your line. Do nothing. A mine goes off **%d m** from an enemy hull and breaks one room." % int(Mines.NEAR),
+			"text": "You look back: a ship comes after you, over your line. Do nothing. A mine goes off **%d m** from an enemy hull and breaks one room." % int(Mines.NEAR),
 			"check": func(): return _went_off and Defs.game_time() - _look_t > 4.0,
-			"marker": func(): return _mark("foe"), "label": "CORVETTE",
+			"marker": func(): return _mark("foe"), "label": "PRACTICE SHIP",
 			"solve": func(): await until(func(): return _went_off and Defs.game_time() - _look_t > 4.0, 40.0), "limit": 60.0},
 		{"id": "field", "enter": _put_field, "sheet": 0.0, "sheet_out": [{"to": "mines/ahead", "box": [330, 130, 950, 530]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": func(): await until(func(): return not Mines.ahead(arena, my_ship()).is_empty() and _count_theirs() == 3, 60.0),

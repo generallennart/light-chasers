@@ -28,10 +28,10 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
 	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt",
-	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring", "field": "out of the magnetic field", "tail": "out of the glowing nebula"}
+	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring", "field": "out of the magnetic field", "tail": "out of the glowing nebula", "gas_ring": "out of the glowing nebula"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
 const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
-	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula"}
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula", "gas_ring": "glowing nebula"}
 
 static var active := false
 static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
@@ -157,7 +157,7 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
 			return Phenomena.in_shell_wind(sy, local)
-		"arm", "dust_ring":
+		"arm", "dust_ring", "gas_ring":
 			return WindArm.arm_at(sy, local, t) > 0.3
 	return false
 
@@ -170,7 +170,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		return
 	var sid0: int = g.ship_system(ship)
 	var sy0: Dictionary = g.system(sid0)
-	if sy0.is_empty() or not sy0.has("features"):
+	if sy0.is_empty() or not sy0.has("features") or str(sy0.get("type", "")) == "":   # nowhere yet: a friend who has just joined
 		clear()
 		return
 	var w: Array = why(g, ship)
@@ -466,7 +466,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "soot", "ring", "belt", "torn", "shards", "disc", "wind", "arm", "field", "tail"]:
+			for kd in ["dust", "soot", "ring", "belt", "torn", "shards", "disc", "wind", "arm", "field", "tail", "gas_ring"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

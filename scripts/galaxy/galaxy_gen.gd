@@ -376,10 +376,18 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				s.features = s.features.filter(func(f): return str(f.kind) != "dark_knot")
 			if s.type == "microquasar":
 				_jet_lobes(s)
+			if s.type == "boson":
+				_boson_halo(s)
 			if s.type == "lbv":
 				_two_lobes(s)
 			if s.type == "cepheid":
 				_echo_shells(s)
+			if s.type == "merging_bh":
+				s.features.append(WindArm.make_merger(s))
+				s["turns"] = true
+			if s.type == "devourer":
+				s.features.append(WindArm.make_feed(s))
+				s["turns"] = true
 			if s.type == "black_widow":
 				s.features.append(WindArm.make_tail(s))
 				s["turns"] = true
@@ -459,6 +467,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		_lay_rogues(s)
 		_lay_plates(s)
 		_lay_lens(s)
+		_lay_near(s)
+		_only_in_reach(s)
 	# After the wanderers are laid: only one that found its place is of use.
 	if pins.is_empty():
 		_ensure_cool(g, settings)
@@ -467,13 +477,63 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	g.cool.sort()
 	if LandingSites.wanted(settings):
 		LandingSites.add(g)
+	if "--giant-asteroid" in OS.get_cmdline_user_args():
+		GiantAsteroid.place_test(g)
+	elif not "--no-giant" in OS.get_cmdline_user_args():
+		GiantAsteroid.place(g)
+		if LandingSites.wanted(settings):
+			LandingSites.on_rock(g)
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
 		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
 			_dust_to_soot(s)
+		if CLOUD_COST.has(s.type) and s.homes.is_empty():
+			_pace_cloud(s)
 		s["info"] = _info(g, s)
 	return g
+
+
+static func _cloud_first(s: Dictionary, p: Vector3) -> bool:
+	for f in s.features:
+		if f.has("arm") and WindArm.at(f.arm, p, 0.0) > 0.5:
+			return true   # as it lies when the match begins (WindArm.clock runs in another match's time here)
+	return cloud_at({"features": s.features.filter(func(f): return not f.has("arm"))}, p)
+
+
+## Inside a cloud that stays where it is (a wall, a shell, a bank)?
+static func cloud_at(s: Dictionary, local: Vector3) -> bool:
+	for f in s.features:
+		if (CloudShape.is_cloud(f) or f.has("arm")) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+			if CloudShape.inside(f, local - (f.pos as Vector3)):
+				return true
+	return false
+
+
+## A shell that is thin for its system holds ships longer, by the map, so that
+## straight through costs 2 to 3 times the clear way: [times the clear way, km/s
+## of a Dart in the open, s for each km of cloud at plain pace] (flown 24 Dec).
+const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [1.6, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22]}
+static func _pace_cloud(s: Dictionary) -> void:
+	var cost: Array = CLOUD_COST[s.type]
+	var gates: Array = s.jumps.values()
+	var paces: Array = []
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var n := 0
+			for k in 300:
+				n += int(_cloud_first(s, a.lerp(gates[j], (k + 0.5) / 300.0)))
+			var km := a.distance_to(gates[j]) / 1000.0
+			var cloud := km * n / 300.0
+			var way := [a] + clear_way(s, a, gates[j]) + [gates[j]]
+			var clear := 0.0
+			for k in way.size() - 1:
+				clear += (way[k] as Vector3).distance_to(way[k + 1]) / 1000.0
+			paces.append(cloud * cost[2] / maxf(cost[0] * clear / cost[1] - (km - cloud) / cost[1], 1.0))
+	if not paces.is_empty():
+		s["lobe_pace"] = clampf(paces.reduce(func(x, y): return x + y, 0.0) / paces.size(), 0.4, 1.6)
+		s["cloud_stop"] = true
 
 
 ## A carbon star's clouds are laid by the rules of dust and are soot: slow and
@@ -801,7 +861,7 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 				ok = false
 		for f in s.features:
 			# A gate's own opening through a dust ring is the safe way in (vision).
-			if f.has("arm") and f.arm.has("ring"):
+			if f.has("arm") and not WindArm.rim(f.arm).is_empty():
 				for h in f.arm.holes:
 					var out := Vector3(h.x, 0, h.y)
 					var q := Geometry3D.get_closest_point_to_segment(Vector3(p.x, 0, p.z), out * 1.25, out - out.normalized() * h.w * 1.4)
@@ -1174,7 +1234,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if not home and s.type == "binary":
 		var ring := WindArm.make_ring(s)   # laid with the Exchange, in generate()
 		_hold_band(s, {"mid": ring.arm.ring, "width": float(ring.arm.w0) * 2.0})
-	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare"]
+	if s.type == "merging_bh":
+		var gas: Array = WindArm.HOLLOW.map(func(k): return radius_of(s) * float(k))
+		_hold_band(s, {"mid": (gas[0] + gas[1]) * 0.5, "width": gas[1] - gas[0]})
+	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", RockRing.TYPE]
 	if band_first:
 		if s.type == "dwarf":
 			_tear_planet(s)
@@ -1289,6 +1352,8 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			var rr := RandomNumberGenerator.new()
 			rr.seed = hash([int(s.seed), "region"])
 			_add_feature(s, rr, "dust" if rr.randf() < 0.5 else "nebula_emission", settings, reach)
+	if s.type == RockRing.TYPE and not _has_region(s):
+		_make_belt(s, settings, mats, true, true)
 	# Vision (step 1d): the big clouds read from the gates (a quarter of the
 	# screen or more): biggest beside the first gate, next beside the second.
 	# (Neutral systems: after their exchange is placed, in generate().)
@@ -1621,11 +1686,22 @@ static func _cool_usable(f: Dictionary) -> bool:
 	return true
 
 
+## The kind of feature this system's cool thing is ("": the system itself is).
+static func cool_kind(s: Dictionary) -> String:
+	for names in [COOL_EXTRAS, COOL_ALSO]:
+		for f in s.features:
+			if str(f.kind) != "derelict" and names.has(str(f.kind)) and _cool_usable(f):
+				return str(f.kind)
+	return ""
+
+
 static func _cool_of(g: Dictionary, s: Dictionary) -> String:
 	if str(s.type) in COOL_TYPES:
 		return str(ST.T[s.type].name)
 	for names in [COOL_EXTRAS, COOL_ALSO]:
 		for f in s.features:
+			if str(f.kind) == "derelict":
+				continue   # plain salvage is no cool thing (vision 24 Dec)
 			if names.has(str(f.kind)) and _cool_usable(f):
 				return names[str(f.kind)]
 	for f in s.features:
@@ -1699,7 +1775,19 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 	for k in kinds.size():
 		if _add_cool(g, s, kinds[(first + k) % kinds.size()], settings):
 			return
-	_add_cool(g, s, "antimatter" if avoid != COOL_ALSO.antimatter else "derelict", settings)
+	_add_cool(g, s, "antimatter" if avoid != COOL_ALSO.antimatter else "comet", settings)
+
+
+## A hole or a working plate nobody passes is scenery: the galaxy needs another cool thing. Known
+## only when all is laid and the clear ways are final.
+static func _only_in_reach(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) == "wandering_bh" and f.has("between") and off_trip(trips(s), _flat(f.pos)) > NEAR_WAY[1]:
+			f.erase("between")
+		if str(f.kind) == "dyson_plates":
+			for pl in f.plates:
+				if pl.get("live", false) and off_trip(trips(s), _flat(pl.pos)) > NEAR_WAY[1]:
+					pl.erase("live")
 
 
 ## False (and nothing added) when it has no room to be of use here.
@@ -1712,17 +1800,24 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 	_add_feature(s, rng, kind, settings, star_reach(s))
 	match kind:
 		"cosmic_string": _lay_strings(s)
-		"wandering_bh": _lay_holes(s)
+		"wandering_bh":
+			_lay_holes(s)
+			_only_in_reach(s)
 		"rogue_planet": _lay_rogues(s)
-		"dyson_plates": _lay_plates(s)
+		"dyson_plates":
+			_lay_plates(s)
+			_only_in_reach(s)
 		"dark_knot": _lay_lens(s)
+		"antimatter", "derelict": _lay_near(s)
 	if s.features.size() == had or not _cool_usable(s.features[-1]):
 		s.features.resize(had)
 		if s.has("keep"):
 			s.keep.resize(kept)
 		return false
-	s["cool"] = COOL_EXTRAS.get(kind, COOL_ALSO.get(kind, kind))
 	s["cool_extra"] = kind
+	if kind == "derelict":
+		return true   # (a galaxy saved before wrecks stopped counting)
+	s["cool"] = COOL_EXTRAS.get(kind, COOL_ALSO.get(kind, kind))
 	if not int(s.id) in g.cool:
 		g.cool.append(int(s.id))
 	return true
@@ -4864,8 +4959,8 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 			f.radius = rng.randf_range(50.0, 90.0)
 			# Tail grows with the system (space-big: read from arrival). It
 			# points away from the star (Gen.comet_back); drawn = harvestable.
-			f.tail = 1400.0 * _k(s)
-			f.tail_w = 160.0 * sqrt(_k(s))
+			f.tail = radius_of(s) * COMET_TAIL
+			f.tail_w = radius_of(s) * COMET_WIDE
 			f.pos = line_pos(f.motion, 0.0)
 		"antimatter":
 			f.radius = 60.0
@@ -5035,6 +5130,14 @@ static func _lay_strings(s: Dictionary) -> void:
 		f["pos"] = (f.a + f.b) * 0.5
 		f["radius"] = best[0] * 0.5
 		f["gates"] = best[3]
+		# Beyond the ways people fly it is only scenery (_cool_usable).
+		var near := INF
+		for w in trips(s):
+			for k in w.size() - 1:
+				var q := Geometry3D.get_closest_points_between_segments(_flat(f.a), _flat(f.b), w[k], w[k + 1])
+				near = minf(near, q[0].distance_to(q[1]))
+		if near > NEAR_WAY[1]:
+			f["gates"] = []
 
 
 ## A wandering black hole is a sling (vision 23 Dec): it stands beside a way
@@ -5133,9 +5236,92 @@ static func _lay_rogues(s: Dictionary) -> void:
 		f["pos"] = line_pos(f.motion, 0.0)
 
 
+## Small useful things lie beside the ways people fly (vision 24 Dec: on one
+## galaxy in three nobody would ever have passed the only cool thing there is):
+## NEAR_WAY from the nearest clear way, never on one, in open space, and as
+## evenly between the gates as that allows. At home: as near HOME_NEAR from the
+## Outpost as there is room, so it is as far for every team.
+const NEAR_WAY := [8000.0, 20000.0]
+const HOME_NEAR := 0.3           # system radii
+const NEAR_ROOM := {"antimatter": 1500.0, "derelict": 1500.0}   # m round it that stay free
+static func _lay_near(s: Dictionary) -> void:
+	var taken: Array = []
+	var ways: Array = []
+	for f in s.features:
+		if not NEAR_ROOM.has(str(f.kind)):
+			continue
+		if ways.is_empty():
+			ways = trips(s)
+		var p = near_trip(s, ways, NEAR_ROOM[str(f.kind)], taken)
+		if p == null:
+			continue
+		var by: Vector3 = p - (f.pos as Vector3)
+		for n in s.pockets.size():
+			if (s.pockets[n].pos as Vector3).distance_to(f.pos) < 1.0:   # a wreck's own scrap
+				_move_pocket(s, n, by)
+		f.pos = p
+		taken.append(p)
+
+
+## Every way people fly here: gate to gate and Outpost to gate, each by the
+## open way, as points from end to end.
+static func trips(s: Dictionary) -> Array:
+	var ends: Array = s.get("outposts", {}).values() + s.jumps.values()
+	var free := clear_way_free(s)
+	var out: Array = []
+	for i in ends.size():
+		for k in range(i + 1, ends.size()):
+			out.append(([ends[i]] + clear_way(s, ends[i], ends[k], free) + [ends[k]]).map(func(q): return _flat(q)))
+	return out
+
+
+## m from p to the nearest of these ways.
+static func off_trip(ways: Array, p: Vector3) -> float:
+	var near := INF
+	for w in ways:
+		for k in w.size() - 1:
+			near = minf(near, Geometry3D.get_closest_point_to_segment(p, w[k], w[k + 1]).distance_to(p))
+	return near
+
+
+## A free spot beside the ways (null: none), `room` clear all round and well
+## away from `taken`.
+static func near_trip(s: Dictionary, ways: Array, room: float, taken: Array) -> Variant:
+	var home: Array = s.get("outposts", {}).values()
+	for least in [NEAR_WAY[0], NEAR_WAY[0] * 0.5]:
+		var best = null
+		var score := INF
+		for w in ways:
+			for k in w.size() - 1:
+				var a: Vector3 = w[k]
+				var b: Vector3 = w[k + 1]
+				if a.distance_to(b) < 100.0:
+					continue
+				var side := (b - a).normalized().cross(Vector3.UP)
+				var n := clampi(int(a.distance_to(b) / 6000.0), 1, 16)
+				for q in n:
+					for off in [1.15, -1.15, 1.6, -1.6, 2.2, -2.2]:
+						var p: Vector3 = a.lerp(b, (q + 0.5) / n) + side * least * off
+						if p.length() > radius_of(s) * 0.92 or taken.any(func(o): return p.distance_to(o) < 12000.0):
+							continue
+						var far: Array = s.jumps.values().map(func(j): return _flat(j).distance_to(p))
+						if far.is_empty() or far.min() < 7000.0:
+							continue
+						var sc: float = absf(home[0].distance_to(p) - radius_of(s) * HOME_NEAR) if not home.is_empty() else far.max() - far.min()
+						if sc >= score or not _string_free(s, p, p, room + 1000.0) or not is_free(s, p, room) or off_trip(ways, p) < least:
+							continue
+						if LandingSites.in_cloud(s, p):
+							continue
+						score = sc
+						best = p
+		if best != null:
+			return best
+	return null
+
+
 ## One plate of a dead swarm still works (vision 23 Dec): a sheet far bigger
-## than the torn ones, just outside their ring, as evenly between the gates as
-## there is room. Ships that stay close to it get their batteries filled.
+## than the torn ones, beside a way people fly (near_trip), else just outside
+## their ring, as evenly between the gates as there is room. Ships that stay close to it get their batteries filled.
 const PLATE_K := 0.012           # its width, in system radii
 const PLATE_SIZE := [1200.0, 4000.0]
 static func _lay_plates(s: Dictionary) -> void:
@@ -5146,7 +5332,10 @@ static func _lay_plates(s: Dictionary) -> void:
 		var size := clampf(radius_of(s) * PLATE_K, PLATE_SIZE[0], PLATE_SIZE[1])
 		var best := {}
 		var least := INF
-		for ring in [1.0, 1.8, 3.0]:
+		var spot = near_trip(s, trips(s), size + 500.0, [])
+		if spot != null:
+			best = {"pos": spot, "size": size, "yaw": atan2(spot.z, spot.x), "live": true}
+		for ring in [1.0, 1.8, 3.0] if best.is_empty() else []:
 			for k in 72:
 				var a := TAU * k / 72.0
 				var p: Vector3 = Vector3(cos(a), 0, sin(a)) * (float(f.radius) * ring + size)
@@ -5204,6 +5393,7 @@ static func _lay_lens(s: Dictionary) -> void:
 		var clouds: Array = s.features.filter(func(o): return CloudShape.is_cloud(o) or o.has("arm"))
 		var storms: Array = s.get("storms", [])
 		var best := INF
+		var ways := trips(s)
 		for ring in [0.35, 0.45, 0.55, 0.65, 0.75, 0.85]:
 			for k in 72:
 				var p: Vector3 = Vector3(cos(TAU * k / 72.0), 0, sin(TAU * k / 72.0)) * radius_of(s) * ring
@@ -5217,6 +5407,12 @@ static func _lay_lens(s: Dictionary) -> void:
 					continue
 				if clouds.any(func(o): return _cloud_near(o, p, Phenomena.LENS_R)):
 					continue
+				# Beside a way people fly where there is room (NEAR_WAY), never on it.
+				var off := off_trip(ways, p)
+				if off > NEAR_WAY[1] or off < Phenomena.LENS_R + 2000.0:
+					apart += radius_of(s) * 4.0
+					if apart >= best:
+						continue
 				best = apart
 				f.pos = p
 		laid = best < INF
@@ -5276,11 +5472,17 @@ static func rock_pos(rk: Array, t: float) -> Vector3:
 
 
 ## Features that move: where they are at time t.
-## A comet's tail direction at system-local position p: straight away from
-## the star (the art and the Volatiles skim both use this).
+## A comet is seen from every gate (vision 24 Dec: G meant massive).
+const COMET_TAIL := 0.3          # its length, in system radii
+const COMET_WIDE := 0.016        # half its width at the end
+const COMET_LAG := 0.9           # how far the tail trails behind the way it flies (0: straight from the star)
+## A comet's tail direction at system-local position p: away from the star and
+## behind it on its way, as real dust tails lie. Straight away it pointed right
+## at the far gates' line of sight and was a dot from there (24 Dec). The art
+## and the Volatiles skim both use this.
 static func comet_back(f: Dictionary, p: Vector3) -> Vector3:
 	if p.length() > 1.0:
-		return p.normalized()
+		return (p.normalized() - (f.motion.dir as Vector3) * COMET_LAG).normalized() if f.has("motion") else p.normalized()
 	return -(f.motion.dir as Vector3)
 
 
@@ -5323,6 +5525,12 @@ static func planet_consumed(p: Array, t: float) -> bool:
 
 ## The two stars of a binary at time t (local positions).
 const BINARY_PERIOD := 1500.0
+## How far two merging holes have turned (rad), merger at tc.
+static func merger_phase(tc: float, t: float) -> float:
+	return TAU * tc / BINARY_PERIOD * 1.6 * (1.0 - pow(1.0 - clampf(t / tc, 0.0, 1.0), 0.625))
+
+
+const MERGED_K := 1.6   # two merged holes make one this much bigger (less than 2: mass radiated away)
 static func binary_pos(s: Dictionary, t: float) -> Array:
 	var st := star_of(s)
 	if s.has("merge_at"):
@@ -5337,7 +5545,7 @@ static func binary_pos(s: Dictionary, t: float) -> Array:
 			return [p, p]
 		var f := pow(1.0 - t / tc, 0.25)
 		# phase = integral of omega: omega ~ f^-1.5 = (1 - t/tc)^(-3/8)
-		var ph := TAU * tc / BINARY_PERIOD * 1.6 * (1.0 - pow(1.0 - t / tc, 0.625)) + float(s.get("id", 0))
+		var ph := merger_phase(tc, t) + float(s.get("id", 0))
 		var dd: Vector3 = Vector3(cos(ph), 0, sin(ph)) * float(st.binary) * maxf(f, 0.05)
 		return [dd, -dd]
 	var a := TAU * t / BINARY_PERIOD + float(s.get("id", 0))
@@ -5431,6 +5639,34 @@ static func _jet_lobes(s: Dictionary) -> void:
 			f.erase("form")
 			s.features.append(f)
 	s["lane"] = {"kind": "jet_lobe", "shape": "lobes"}
+
+
+## The field a boson star is made of also fills the space round it, in lumps
+## (vision 24 Dec): a halo of pale clouds that hold a ship and fill it. One
+## stands on every gate's straight way, the others between them, a second row
+## further in stands in the gaps; the clear way winds between.
+const HALO_OUT := [0.55, 0.19]        # the outer row: middle, a lump's radius (system radii)
+const HALO_IN := [0.24, 0.12]
+const HALO_GAP := 0.95               # rad from lump to lump, about
+static func _boson_halo(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var rng := _srng(s, "boson halo")
+	var at: Array = s.jumps.values().map(func(j): return atan2(j.z, j.x))
+	at.sort()
+	for k in at.size():
+		var a: float = at[k]
+		var gap: float = fposmod(float(at[(k + 1) % at.size()]) - a, TAU) if at.size() > 1 else TAU
+		var n := maxi(1, roundi(gap / HALO_GAP))
+		for i in n:
+			for row in [HALO_OUT, HALO_IN]:
+				if row == HALO_IN and (n < 2 or i % 2 == 1):
+					continue
+				var b := a + gap * (i + (0.5 if row == HALO_IN else 0.0)) / n
+				var f := _shell_cloud("boson_cloud", R * float(row[1]) * rng.randf_range(0.94, 1.06), Vector3(cos(b), 0.0, sin(b)) * R * float(row[0]) * rng.randf_range(0.97, 1.03), rng.randi() % 1000000007)
+				f.erase("shell")
+				f.erase("form")
+				s.features.append(f)
+	s["lane"] = {"kind": "boson_cloud", "shape": "lobes"}
 
 
 ## A blue variable's two lobes (vision 24 Dec): Eta Carinae threw off two huge
@@ -5699,7 +5935,8 @@ static func _pace_belts(s: Dictionary) -> void:
 			for k in range(1, way.size()):
 				far += (way[k - 1] as Vector3).distance_to(way[k])
 			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
-			pace = maxf(pace, 45.0 * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
+			# Cruise is half as fast round a white hole: a band took 65 s there, and 4.8 clear ways both.
+			pace = maxf(pace, (100.0 if s.type == RockRing.TYPE else 45.0) * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
 	for f in belts:
 		f["pace"] = minf(pace, 3.0)
 
@@ -5751,15 +5988,17 @@ static func _empty_way(s: Dictionary, stood := false) -> bool:
 
 
 static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
-	if not s.type in BELT_TYPES or s.has("tangle"):
+	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle"):
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
 	# An orange dwarf's name promises crowded fields: outside the homes it
 	# always has its belt, wide enough to stand (vision 24 Dec), and its worlds
 	# make room for it.
-	# A flare star's rock is the shade its flares ask for: always there too.
-	var must: bool = wide or (s.type in ["rich", "flare"] and s.homes.is_empty())
+	# A flare star's rock is the shade its flares ask for: always there too. Two
+	# stars far apart had nothing between them on two maps in seven.
+	# What a white hole has thrown hangs round it as a shell: always.
+	var must: bool = wide or s.type == RockRing.TYPE or (s.type in ["rich", "flare", "wide_binary"] and s.homes.is_empty())
 	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
@@ -5772,6 +6011,9 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 		if must:
 			w = maxf(w, BELT_FIELD_W * R * 0.52)
 		var mid := rng.randf_range(lo + w, maxf(hi - w, lo + w + 1.0))
+		if s.type == RockRing.TYPE:   # what its eruptions have thrown so far, hanging as a broken shell
+			w = R * RockRing.SHELL_W * (1.0 - minf(attempt, 80.0) / 160.0)
+			mid = R * RockRing.SHELL_AT + rng.randf_range(-0.04, 0.04) * R
 		var ok := true
 		for pl in s.planets:
 			var d := Vector2((pl[0] as Vector3).x, (pl[0] as Vector3).z).length()
@@ -5787,6 +6029,8 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 		var bf := {"kind": "belt", "pos": Vector3.ZERO, "radius": mid + w, "inner": mid - w, "mid": mid, "width": w * 2.0}
 		if s.type == "shattered":
 			_shatter(s, bf, rng)
+		if s.type == RockRing.TYPE:
+			bf["thrown"] = true
 		s.features.append(bf)
 		# Mining pockets strung along the band.
 		for k in rng.randi_range(5, 9):

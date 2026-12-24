@@ -10,6 +10,7 @@ extends Node3D
 const SHOCK := preload("res://assets/shaders/wind_shock.gdshader")
 const ARM := preload("res://assets/shaders/wind_arm.gdshader")
 const SMALL := 1            # index of the smaller star in binary_pos / Phenomena.stars
+const HOLE_RIM := 2.7      # a hole's bright rim, in its horizons
 const APEX := 1.5           # the bowl's tip, in radii of the smaller star from its middle
 const OPEN := 2.15          # how far round the bowl reaches (rad from its tip)
 
@@ -66,11 +67,20 @@ func _dust() -> void:
 	var am := ShaderMaterial.new()
 	am.shader = ARM
 	am.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
-	am.set_shader_parameter("steps", 26 if Quality.low() else 44)
-	am.set_shader_parameter("fine", 0 if Quality.low() else 1)
+	n._arm.set_meta("own_steps", true)
+	var grade := func(): _grade(am, sys)
+	grade.call()
+	n._arm.set_meta("grade", grade)
+	if sys.has("merge_at"):
+		# Two holes are big: thinned as round a star, the ring had a black hole of
+		# its own. They are what the system is named after, so each shows through
+		# whole, out to its bright rim, and the gas closes at once behind that.
+		var st := GalaxyGen.star_of(sys)
+		am.set_shader_parameter("clear_fall", 1.1)
+		am.set_shader_parameter("clear_wide", Vector2(0.93, HOLE_RIM * float(st.kill) / float(st.r)))
 	n._arm.material_override = am
 	n.add_child(n._arm)
-	if _tail():
+	if _gas():
 		# A companion's boiled-off gas: glowing nebula, not dust.
 		am.set_shader_parameter("hot", Color(1.0, 0.66, 0.6))
 		am.set_shader_parameter("cold", Color(0.66, 0.34, 0.4))
@@ -84,17 +94,35 @@ func _dust() -> void:
 	n.update(0.0)
 
 
-func _tail() -> bool:
+## How finely the banks are drawn. On Low coarser: they fill the view from the
+## gates on, and that is what Low is for (vision, 24 Dec: under 30 % on top).
+static func _grade(am: ShaderMaterial, sys: Dictionary) -> void:
+	var low := Quality.low()
+	var pair := sys.has("merge_at")   # their ring is thin on the screen
+	am.set_shader_parameter("steps", (12 if pair else 6) if low else 44)
+	am.set_shader_parameter("fine", 0 if low else 1)
+	am.set_shader_parameter("stride", (2.2 if pair else 3.4) if low else 1.0)
+	am.set_shader_parameter("full", (0.9 if pair else 0.82) if low else 0.97)
+
+
+func _gas() -> bool:
 	return WindArm.of(sys).get("arm", {}).has("gas")
+
+
+func _tail() -> bool:
+	return _gas() and not WindArm.of(sys).arm.has("band")
 
 
 ## The two bodies: [[place, radius], ...].
 func _bodies(t: float) -> Array:
+	if sys.type == "devourer":
+		return [[Vector3.ZERO, float(GalaxyGen.star_of(sys).r)], [Vector3.ZERO, 1.0]]
 	if _tail():
 		var c: Dictionary = sys.features.filter(func(f): return str(f.kind) == "companion")[0]
 		return [[Vector3.ZERO, float(GalaxyGen.star_of(sys).r)], [GalaxyGen.feature_pos(c, t), float(c.radius)]]
 	var bp: Array = GalaxyGen.binary_pos(sys, t)
-	return [[bp[0], float(GalaxyGen.pair_star(sys, 0).r)], [bp[1], float(GalaxyGen.pair_star(sys, 1).r)]]
+	var grown := lerpf(1.0, GalaxyGen.MERGED_K, clampf((t - float(sys.get("merge_at", INF))) / 3.0, 0.0, 1.0)) if sys.has("merge_at") else 1.0
+	return [[bp[0], float(GalaxyGen.pair_star(sys, 0).r) * grown], [bp[1], float(GalaxyGen.pair_star(sys, 1).r) * grown]]
 
 
 ## How deep in the dust a point of the system is (0 outside, 1 in the middle).
@@ -115,12 +143,15 @@ func update(t: float) -> void:
 	if p.is_empty():
 		return
 	var m := _arm.material_override as ShaderMaterial
-	var reach := float(p.r1) + float(p.w1) * 1.3
+	var reach := maxf(float(p.r1) + float(p.w1) * maxf(float(p.swell), 1.0) * 1.3, float(p.get("band", 0.0)) + float(p.get("band_w", 0.0)) * 1.3)
 	_arm.scale = Vector3(reach * 1.01, float(p.half_h) * 1.2, reach * 1.01)
 	for k in ["r0", "r1", "step", "w0", "w1", "half_h", "a2"]:
 		m.set_shader_parameter("arm_" + k, float(p[k]))
 	m.set_shader_parameter("arm_ring", float(p.get("ring", 0.0)))
-	m.set_shader_parameter("turns", t * float(p.w) / TAU if p.has("w") else t / GalaxyGen.BINARY_PERIOD)
+	m.set_shader_parameter("arm_n", float(p.get("arms", 1)))
+	m.set_shader_parameter("arm_thin", float(p.swell))
+	m.set_shader_parameter("arm_band", Vector2(float(p.get("band", 0.0)), float(p.get("band_w", 0.0))))
+	m.set_shader_parameter("turns", float(p.turned))
 	var hs := PackedVector4Array()
 	for h in p.get("holes", []):
 		hs.append(h)

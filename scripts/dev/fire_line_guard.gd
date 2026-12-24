@@ -63,7 +63,7 @@ func _ready() -> void:
 				if (se[1] and not hid) or (hid and view._rects[1].intersects(pr)) or Clarity.under_hud(pr) or pr.intersects(Clarity.own_ship_rect):
 					covered[id] = int(covered.get(id, 0)) + 1
 					if covered[id] > 1:
-						return _end("step %d: the arrow's plate %s of %s is covered or its ship is on screen" % [k, pr, arena.ships[id].display_name()])
+						return _end("step %d: the arrow's plate %s of %s is covered or its ship is on screen (ship at %s seen %s, behind the window %s, window %s, own ship %s, under the HUD %s: %s)" % [k, pr, arena.ships[id].display_name(), se[0], se[1], hid, view._rects[1], Clarity.own_ship_rect, Clarity.under_hud(pr), Clarity.hud_blocks])
 				else:
 					covered[id] = 0
 				for other in view.fire_edged:
