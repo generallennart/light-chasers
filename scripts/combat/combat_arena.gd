@@ -11506,6 +11506,8 @@ func _run_crew_test() -> void:
 	for c24: Array in [[[star24, belt24, neb24, ion24], Vector3(0, 0, -1000), belt24[0]], [[star24, neb24, ion24], Vector3.ZERO, star24[0]], [[neb24, ion24], Vector3.ZERO, ion24[0]], [[neb24], Vector3.ZERO, ""]]:
 		if gx24.first_danger(c24[0], Vector3.ZERO, c24[1]) != c24[2]:
 			fails.append("on arrival the one name is '%s', not '%s'" % [gx24.first_danger(c24[0], Vector3.ZERO, c24[1]), c24[2]])
+	if gx24.aimed_danger([star24, belt24, neb24, ion24], Vector3.ZERO, Vector3(0.95, 0, 0.1)) != ion24[0] or gx24.aimed_danger([star24, ion24], Vector3.ZERO, Vector3.UP) != "" or gx24.aimed_danger([neb24], Vector3.ZERO, Vector3.FORWARD) != "":
+		fails.append("on arrival the danger under the aim has no name, or another has")
 	# Guard (clarity, 2026-12-24): a ship that flies towards a shot meets it with its
 	# shield, wherever the shot stood between two ticks.
 	for sid24 in ships:
