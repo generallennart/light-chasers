@@ -547,7 +547,7 @@ func _collect() -> void:
 				if s.bot_out.has(seat):   # up and about (BotFix)
 					var b: Dictionary = _bots[-1]
 					b["away"] = true
-					b.job = {"fire": "puts out a fire", "seal": "seals a hull breach"}.get(s.bot_out[seat].get("job", ""), "away from %s" % _seat_room(seat))
+					b.job = {"fire": "puts out a fire", "seal": "seals a hull breach", "guard": "fights a boarder"}.get(s.bot_out[seat].get("job", ""), "away from %s" % _seat_room(seat))
 					b.kind = str(s.bot_out[seat].get("job", ""))
 					b.where = Interior.room_here(s, BotFix.spot(s, seat))
 					b.tile = Interior.tile_of(BotFix.spot(s, seat))
@@ -1971,7 +1971,7 @@ func _sys_lines(g: Dictionary) -> Array:
 			if g.by != "":
 				out.append(["Its bot has no station until it is rebuilt" if g.by == "bot" else "%s has no station here now" % g.by, Color(1, 1, 1, 0.8)])
 		elif g.has("away"):
-			out.append(["Its bot left it: %s" % {"fire": "puts out a fire", "seal": "seals a hull breach"}.get(g.away, "on its way to air, a hole or back here"), WARN])
+			out.append(["Its bot left it: %s" % {"fire": "puts out a fire", "seal": "seals a hull breach", "guard": "fights a boarder"}.get(g.away, "on its way to air, a hole or back here"), WARN])
 		elif g.by == "bot":
 			out.append(["A crew drone is at this station" if CrewDrones.on(_ship) else "A bot is at this station", Color(1, 1, 1, 0.8)])
 			if CrewDrones.on(_ship):
