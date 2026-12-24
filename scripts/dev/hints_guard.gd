@@ -113,6 +113,9 @@ func _arrives() -> String:
 			if not taken and now != "":
 				taken = true
 				await _snap(shot)
+			elif " FINDS" in now and shot != "":
+				shot = ""
+				await _snap("arrives_finds")
 	var spot: Vector3 = g.to_world(there, more.pos) + Vector3(0, 250, 0)   # clear of every gate (one says what SPACE does) and star
 	g.place(_me, there, spot)
 	await watch.call(14.0, "arrives_new")

@@ -11,6 +11,8 @@ const PENDING := 1.5      # s a line waits for the ship it belongs to
 const GATHER := 10.0      # s after arriving in which finds still count as yours
 const LONGEST := 62       # letters; past it the finds are only counted
 
+const MANY := {"a cache of drifting goods": "caches of drifting goods", "a derelict to salvage": "derelicts to salvage", "an abandoned ship": "abandoned ships"}
+
 var say: Callable         # (text, seconds): the big notice
 var whisper: Callable     # (text): the small plate over the keys, in a fight
 var at := -INF            # when your ship last arrived
@@ -95,6 +97,6 @@ static func finds_line(finds: Array) -> String:
 	var kinds := {}
 	for f: String in finds:
 		kinds[f] = int(kinds.get(f, 0)) + 1
-	var words := kinds.keys().map(func(f): return f if kinds[f] == 1 else "%s (%d)" % [f, kinds[f]])
+	var words := kinds.keys().map(func(f): return f if kinds[f] == 1 else str(MANY.get(f, f)) if kinds.size() == 1 else "%d %s" % [kinds[f], MANY.get(f, f)])
 	var line := "%d FINDS: %s" % [finds.size(), ", ".join(words)]
 	return (line if line.length() <= LONGEST else "%d FINDS" % finds.size()) + "   [M] map"

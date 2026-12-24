@@ -11414,6 +11414,12 @@ func _run_crew_test() -> void:
 	if ar_said != ["other FOUND in Vasni: a derelict to salvage. Fly there and have a look", "TIRSEN · Merging black holes · unusual: rogue planet",
 			"2 FINDS: a cache of drifting goods, a derelict to salvage   [M] map", "small KERA", "KERA · Red giant"]:
 		fails.append("arriving says %s" % [ar_said])
+	for w26: Array in [[["a derelict to salvage", "a derelict to salvage"], "2 FINDS: derelicts to salvage   [M] map"], [["a derelict to salvage", "an abandoned ship", "a derelict to salvage"], "3 FINDS: 2 derelicts to salvage, an abandoned ship   [M] map"]]:
+		if Arrival.finds_line(w26[0]) != w26[1]:
+			fails.append("finds read '%s'" % Arrival.finds_line(w26[0]))
+	for kind: String in Finds.WORDS.values():
+		if not Arrival.MANY.has(kind):
+			fails.append("no plural for '%s'" % kind)
 	for w25: String in ["KERA · Red giant", "2 FINDS   [M] map", "FOUND: a derelict to salvage   [M] map"]:
 		if TopPlates.rank_of(w25) != TopPlates.NEWS:
 			fails.append("'%s' is no news" % w25)
