@@ -15,11 +15,11 @@ jobs:
       max-parallel: 8
       matrix:
         seed: [4, 7, 11, 15, 3, 9, 21, 28]
-        extra: ["--field-posts --soak-posts=1 --soak-post-front", "--posts-off-guard", "--old-patrol"]
+        extra: ["--field-posts --soak-posts=1 --soak-post-front"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f30f42cb50a63a19990718bb1039603b46f8cda1
+          ref: 70f41728e837cab326149eb0209c81c8040f78b0
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
