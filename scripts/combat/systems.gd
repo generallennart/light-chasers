@@ -1680,6 +1680,7 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	b.global_position += n * overlap * (1.0 - give_a)
 	if closing <= 0.0:
 		return
+	var a_came: bool = a.velocity.dot(n) >= -b.velocity.dot(n)   # who flew into whom
 	var j_imp := closing * 1.3   # a little bounce
 	a.velocity -= n * j_imp * mb / (ma + mb)
 	b.velocity += n * j_imp * ma / (ma + mb)
@@ -1692,8 +1693,10 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var to_b: float = base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if b_ram else 1.0)
 	var to_a: float = base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if a_ram else 1.0)
 	var at := (pa + pb2) * 0.5
-	b.set_meta("last_harm", "rammed by " + a.display_name())
-	a.set_meta("last_harm", "rammed " + b.display_name())
+	# Who rammed whom does not depend on who comes first in the list.
+	var a_did: bool = a_ram if a_ram != b_ram else a_came
+	b.set_meta("last_harm", ("rammed by " if a_did else "rammed ") + a.display_name())
+	a.set_meta("last_harm", ("rammed " if a_did else "rammed by ") + b.display_name())
 	b.damage_module(ib, to_b, 1.5, arena)
 	a.damage_module(ia, to_a, 1.5, arena)
 	mark_foe_hit(b, a.team)

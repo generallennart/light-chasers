@@ -58,9 +58,11 @@ const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": 
 	"L": "laser_m", "C": "laser_heavy", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 const SEATS := {"1": "gun1", "2": "gun2"}
-## The two roof guns ("Cf", "Cb"): seat and side. Their own seats, because
-## they fire at other ships than the side guns do (Defs "tracks").
-const GUN_SIDES := {"f": ["gun3", "front"], "b": ["gun4", "back"]}
+## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
+## they fire at other ships than the side guns do (Defs "tracks"). They turn
+## all round and stand a deck above everything else, left and right, so only
+## exactly beside the base does one hide the other.
+const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -79,14 +81,26 @@ const LAYERS := {
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
-		". . . . Cf. . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . G G . . . . G G . G G . ",
 		". . . . . . Sf. . . . . . . ",
-		". . G G . . . . . G G . . . ",
+		"# . G G . . . . . G G . . # ",
 		". Sl. . . . . . . . . . Sr. ",
-		". . G G . . . Cb. G G . . . ",
+		". . G G . . . . . G G . . . ",
 		". . . . . . Sb. . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+	],
+	2: [
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		"Cl. . . . . . . . . . . Cr. ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
