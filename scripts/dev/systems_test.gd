@@ -915,7 +915,7 @@ func _pilot_scatter() -> void:
 						continue
 					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
 					lines.append(line)
-					for k in 40:
+					for k in 160:
 						a._queued.append([0.0, i, line, a.helm_scatter(), false])
 				await _frames(1)
 				for id in arena._projectiles:
@@ -933,7 +933,7 @@ func _pilot_scatter() -> void:
 	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
 		"with a lock the steering ring shows only while the mouse pulls")
 	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
-	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
+	# 1280 bolts each leave about 1.4 % of chance; big and small are pooled too.
 	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
 	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
 	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
