@@ -709,6 +709,26 @@ def engine_block(b, p, g, s, k):
 # --- r5: wall identity pieces for the 1-cell gun rooms (vision: a boarder
 # must know which gun room they stand in). Back to the wall (-Z), 1.0 wide.
 
+def veil(b, p, g, s, k):
+    """Cloak generator: the part's five dark mirror blades, chest high, falling
+    towards the walkway (+z), so that all five lamps are seen from there. The shade of a lamp is its number, counted from the
+    back (cloak_lamps.gdshader): the room shows how far the rest has come."""
+    from mathutils import Vector
+    box(b, (0.92, 0.12, 0.98), (0, 0.06, 0), DARK, bevel=0.02)
+    box(p, (0.94, 0.03, 0.06), (0, 0.105, -0.47), 1.0)
+    for x in (-0.4, 0.4):
+        box(b, (0.07, 0.14, 0.92), (x, 0.17, 0), M, bevel=0.01)
+    for i, z in enumerate((-0.36, -0.18, 0.0, 0.17, 0.33)):
+        f = 1.0 - i * 0.16
+        wide, tall = 0.84 * f, 0.86 * f
+        foot = Vector((0, 0.13, z))
+        for q in (-1, 0, 1):
+            turn = rx(0.12) @ ry(q * 0.42)
+            at = Vector((q * wide * 0.32, 0, abs(q) * wide * 0.055))
+            box(k, (wide * 0.35, tall, 0.025), foot + rx(0.12) @ (at + Vector((0, tall / 2, 0))), 1.0, rot=turn)
+            box(g, (wide * 0.35, 0.045, 0.05), foot + rx(0.12) @ (at + Vector((0, tall + 0.015, 0))), 1.0 - 0.1 * i, rot=turn)
+
+
 def ion_coil(b, p, g, s, k):
     """Ion: a tall coil stack, lit windings, insulator caps."""
     box(b, (0.9, 0.08, 0.42), (0, 0.04, -0.02), DARK)
@@ -868,7 +888,7 @@ MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cab
           "pod_tube": pod_tube, "telepad": telepad, "winch": winch, "refinery": refinery, "drone_bay": drone_bay,
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
           "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
-          "ion_coil": ion_coil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
+          "ion_coil": ion_coil, "veil": veil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
           "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves,
           "respawn_bed": respawn_bed, "respawn_arch": respawn_arch, "respawn_body": respawn_body, "queue_mark": queue_mark}
 

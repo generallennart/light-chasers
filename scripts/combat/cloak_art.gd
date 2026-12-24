@@ -95,7 +95,51 @@ func _goal() -> float:
 
 
 func _process(delta: float) -> void:
+	_tend_lamps(delta)
 	step(delta)
+
+
+## The five lamps on the blades say what the generator can do, to everybody who
+## looks (vision 24 Dec): all lit = ready; while the ship fades they go out from
+## the bow; dark while it is hidden; then one more, from the stern, for every
+## fifth of the rest. Without power, broken or hacked they are dark, and come up
+## softly afterwards. Never a word about who is aboard.
+const LAMPS := 5
+const LAMP_SOFT := 2.5      # lamps a second they come up with
+const LAMP_OUT := 6.0       # and go out with
+
+var _lit := 0.0
+var _lamp_mat: ShaderMaterial
+
+
+## How many lamps should burn.
+static func lamps_due(s: Variant) -> int:
+	match s.cloak:
+		Cloak.FADING:
+			return ceili(LAMPS * clampf(s.cloak_t / Cloak.FADE, 0.0, 1.0) - 0.001)
+		Cloak.HIDDEN:
+			return 0
+		Cloak.RESTING:
+			return floori(LAMPS * clampf(1.0 - s.cloak_t / Cloak.REST, 0.0, 1.0) + 0.001)
+	return LAMPS
+
+
+func _tend_lamps(delta: float) -> void:
+	var i := Cloak.part(ship)
+	var g: MeshInstance3D = ship._parts[i].get("glow") if i >= 0 and i < ship._parts.size() else null
+	if g == null or not g.visible:
+		_lit = 0.0
+		return
+	var due := float(lamps_due(ship))
+	_lit = move_toward(_lit, due, delta * (LAMP_SOFT if due > _lit else LAMP_OUT))
+	if _lamp_mat == null:
+		_lamp_mat = ShaderMaterial.new()
+		_lamp_mat.shader = preload("res://assets/shaders/cloak_lamps.gdshader")
+	var c := Clarity.glow(ship._worn[i] if i < ship._worn.size() and ship._worn[i] >= 0 else ship.team)
+	_lamp_mat.set_shader_parameter("tint", Vector3(c.r, c.g, c.b))
+	_lamp_mat.set_shader_parameter("lit", _lit)
+	if g.material_override != _lamp_mat:
+		g.material_override = _lamp_mat
 
 
 func step(delta: float) -> void:
