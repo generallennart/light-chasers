@@ -5115,6 +5115,7 @@ func scene_realboard() -> void:
 	var told := -99.0
 	var gifts := Array(_qa_opt("give", "").split(",", false))   # --qa-give=Wasp,Ranger,Wasp: what their yard would have built by then; one every 200 s
 	var gift_at := now_s() + 25.0
+	var airless := 0
 	if gifts:
 		BotBoard.FIRST = 0.0   # as if the match were ten minutes old
 		Net.settings["bot_patrol_minute"] = 0.0
@@ -5181,7 +5182,11 @@ func scene_realboard() -> void:
 				up = false
 				continue
 			if visit.is_empty() or now_s() - visit.from < react:   # my own work
-				if me().get("seat", "") != "helm":
+				if me().get("seat", "") == "helm" and Interior.room_air(s, s.types.find("helm")) < 25.0:   # THIS ROOM: NO AIR, F: does as told, seals and puts out for a while
+					airless += 1
+					qa("no_air", {"clock": roundi(arena.match_rules.clock), "hp": roundi(float(me().get("hp", 0.0)))})
+					await phase_crew(20.0)
+				elif me().get("seat", "") != "helm":
 					await go_sit("helm")
 				elif foe == null or foe.global_position.distance_to(s.global_position) > 1000.0:
 					if ctl().pilot_locked():
@@ -5222,7 +5227,7 @@ func scene_realboard() -> void:
 				visits.append(visit)
 			qa("lost", why)
 			await shot("real_lost")
-	qa("realboard_end", {"clock": roundi(arena.match_rules.clock), "fights": fights.values(), "visits": visits, "ships_lost": ships_lost, "level": level})
+	qa("realboard_end", {"clock": roundi(arena.match_rules.clock), "fights": fights.values(), "visits": visits, "ships_lost": ships_lost, "airless": airless, "level": level})
 	await shot("real_end")
 
 
@@ -5447,3 +5452,184 @@ func scene_handcruise() -> void:
 		qa("cruise", {"n": k, "secs": snappedf(now_s() - t0, 0.1), "through": is_instance_valid(s) and s.alive and (s.global_position - best).dot(from) <= -7500.0, "hull_lost": snappedf(hp0 - s.health_fraction(), 0.01) if is_instance_valid(s) else 1.0,
 			"slow_secs": snappedf(slow, 0.1), "slip_median": snappedf(slip[slip.size() / 2], 0.1) if slip else -1, "slip_worst_tenth": snappedf(slip[slip.size() * 9 / 10], 0.1) if slip else -1, "notes": notes})
 		await shot("cruise_%d" % k)
+
+
+## A first-timer on foot while bots fly (--qa-do=): they know nothing of the
+## ship and do only what the screen says: a key row for the thing the arrow
+## named, else the one arrow. Every arrow is an episode: where it led, what it
+## cost, what came of it. "nothing" = seconds without arrow or key to press.
+func scene_newcomer() -> void:
+	var react := float(_qa_opt("react", "0.6"))
+	var sit := float(_qa_opt("sit", "20"))
+	var ov: Control = ctl()._crew_overlay
+	var wh: Control = ctl().walk_hud
+	var fix := Keybinds.label("fix").to_upper()
+	var use := Keybinds.label("use").to_upper()
+	var man := Keybinds.label("man").to_upper()
+	await tap(Keybinds.key("man"))
+	await wait(0.8)
+	var t0 := now_s()
+	var said := ""        # the arrow followed now
+	var ep := {}
+	var eps := []
+	var idle := 0.0
+	var idle_from := -1.0
+	var pics := {}
+	var led := {}         # words -> times
+	var close := func(end: String) -> void:
+		if ep.is_empty():
+			return
+		ep.secs = snappedf(now_s() - ep.from, 0.1)
+		ep.end = end
+		ep.erase("from")
+		eps.append(ep.duplicate())
+		qa("arrow", ep)
+		ep.clear()
+	while now_s() - t0 < qa_secs:
+		await get_tree().process_frame
+		await tick("newcomer")
+		var c := me()
+		if float(c.get("dead", 0.0)) > 0.0 or c.get("eva", false) or (walk_ship() == null and c.get("seat", "") == ""):
+			close.call("dead" if float(c.get("dead", 0.0)) > 0.0 else "outside")
+			qa("newcomer_out", {"dead": c.get("dead", 0.0), "eva": c.get("eva", false), "cause": str(c.get("cause", ""))})
+			await shot("out")
+			break
+		if walk_ship() == null:   # in a seat the arrow led to: stay a while, as a newcomer does
+			var ts := now_s()
+			await shot("seat_" + str(c.get("seat", "")))
+			while now_s() - ts < sit and me().get("walk", 0) == 0 and float(me().get("dead", 0.0)) <= 0.0 and wh.air_drawn.is_empty():
+				await get_tree().physics_frame
+				await tick("newcomer_seat")
+			await tap(Keybinds.key("man"))
+			await wait(0.8)
+			continue
+		var s := walk_ship()
+		var words: String = ov.job_said
+		# The keys on screen, the top one first.
+		var rows: Array = wh.rows_drawn.filter(func(r): return r.size() > 2 and r[2] != "").map(func(r): return [str(r[2]).to_upper(), str(r[0])])
+		var fresh: bool = not ov.arrow_goal.is_empty() and Engine.get_process_frames() - int(ov.arrow_goal[0]) <= 8
+		if words != said:
+			if not ep.is_empty():
+				close.call("words now: " + words)
+			said = words
+			if words != "" and fresh:
+				led[words] = int(led.get(words, 0)) + 1
+				var g: Array = ov.arrow_goal
+				ep.assign({"words": words, "from": now_s(), "part": s.types[g[1]] if g[1] >= 0 else "person", "hp": snappedf(s.hp[g[1]] / maxf(s.max_hp[g[1]], 0.1), 0.01) if g[1] >= 0 else -1.0,
+					"steps": path_to(s, my_tile(), _goal_tile(s, g)).size() - 1, "did": "", "fight": ShipSystems.in_fight(s, arena), "at": roundi(now_s() - t0)})
+				if not pics.has(words) and pics.size() < 24:
+					pics[words] = true
+					await shot("a%02d" % pics.size())
+				await wait(react)
+				continue
+		# 1. A key that does the arrow's job (or any job, with no arrow).
+		var row := []
+		for r in rows:
+			if (r[0] == "HOLD " + fix or r[0] == "HOLD " + use or r[0] == use or r[0] == man or r[0] == fix) and row.is_empty() \
+					and not "this door" in r[1] and not "hatch" in r[1]:   # a door is a way, not a job
+				row = r
+		var g2: Array = ov.arrow_goal
+		var there: bool = words == "" or fresh and ( my_tile() == _goal_tile(s, g2) or (g2[2] == null and g2[1] >= 0 and g2[3] == null and Interior.in_reach(s, ctl()._walk_pos, g2[1])) \
+			or not words.begins_with("AIR") and g2[3] is Vector3i and Vector3(my_tile() - g2[3]).length() <= 1.01 and my_tile().y == g2[3].y)
+		if there and not row.is_empty() and (words == "" or g2[2] == null):
+			if idle_from >= 0.0:
+				idle += now_s() - idle_from
+				idle_from = -1.0
+			var k: Key = Keybinds.key("fix") if row[0].ends_with(fix) else Keybinds.key("use") if row[0].ends_with(use) else Keybinds.key("man")
+			if not ep.is_empty():
+				ep.did += ("" if ep.did == "" else " | ") + row[0] + " " + row[1].left(60) if not row[1].left(60) in ep.did else ""
+			elif not led.has(row[1]):
+				led[row[1]] = 1
+				qa("row", {"key": row[0], "words": row[1], "at": roundi(now_s() - t0)})
+			if row[0].begins_with("HOLD"):
+				var tk := now_s()
+				key(k, true)
+				while now_s() - tk < 9.0 and walk_ship() == s and ov.job_said == words and (now_s() - tk < 0.5 or wh.rows_drawn.any(func(r): return str(r[0]) == row[1])):
+					await get_tree().physics_frame
+					await tick("newcomer_hold")
+				key(k, false)
+				if now_s() - tk >= 8.9:
+					qa("held_long", {"row": row, "words": words})
+					await shot("heldlong")
+			else:
+				await tap(k)
+			await wait(0.3)
+			continue
+		# 2. The arrow.
+		if words != "" and fresh:
+			if idle_from >= 0.0:
+				idle += now_s() - idle_from
+				idle_from = -1.0
+			if there:   # arrived and no key: what now?
+				if not ep.is_empty() and not ep.has("no_key"):
+					ep.no_key = rows
+					await shot("nokey%d" % eps.size())
+				if g2[2] != null:
+					var up: bool = (g2[3].y if g2[3] is Vector3i else s.cells[maxi(g2[1], 0)].y) > my_tile().y
+					await walk_to(g2[2] + Vector3i(0, 1 if up else -1, 0), 6.0, "newcomer")
+				await wait(0.4)
+				if not ep.is_empty() and now_s() - ep.from > 25.0:
+					close.call("stood there, nothing to press")
+					said = "?"
+					await wait(3.0)
+				continue
+			if not await _step_to(s, _goal_tile(s, g2), words):
+				if not ep.is_empty():
+					ep.no_way = true
+				await wait(0.5)
+			continue
+		# 3. Nothing says anything.
+		if idle_from < 0.0:
+			idle_from = now_s()
+		elif now_s() - idle_from > 4.0 and not pics.has("idle%d" % eps.size()):
+			pics["idle%d" % eps.size()] = true
+			qa("nothing_to_do", {"at": roundi(now_s() - t0), "rows": rows, "fight": ShipSystems.in_fight(s, arena), "fires": s.fires.size(), "breaches": s.breaches.size(), "holding": c.get("item", {}).get("kind", ""), "carry": c.get("carry", 0),
+				"broken": range(s.types.size()).filter(func(i): return s.hp[i] <= 0.0 and not s.ghost[i] and not s.part_gone(i)).map(func(i): return s.types[i])})
+			await shot("idle")
+	close.call("end")
+	if idle_from >= 0.0:
+		idle += now_s() - idle_from
+	key(KEY_W, false)
+	var alive_s = walk_ship() if walk_ship() != null else ship()
+	qa("newcomer_end", {"secs": roundi(now_s() - t0), "nothing": roundi(idle), "arrows": eps.size(), "words": led, "hull": snappedf(alive_s.health_fraction(), 0.01) if alive_s != null else 0.0,
+		"foes": _enemies().size(), "hp": roundi(float(me().get("hp", 0.0)))})
+	await shot("newcomer_end")
+
+
+## The tile an arrow sends you to: the ladder on your deck, the place, or a
+## tile beside the part it stands on.
+func _goal_tile(s: Node, g: Array) -> Vector3i:
+	if g[2] != null:
+		return g[2]
+	if g[3] is Vector3i:
+		return g[3]
+	if g[3] is Vector3:
+		return Interior.tile_of(g[3])
+	var ts: Array = reach_tiles(s, g[1])
+	return ts[0] if not ts.is_empty() else tile_of_module(s, g[1])
+
+
+## Walks towards a tile while the arrow says the same; one tile at a time, so
+## a new arrow is seen on the way.
+func _step_to(s: Node, goal: Vector3i, words: String) -> bool:
+	var p := path_to(s, my_tile(), goal)
+	if p.size() < 2:
+		qa("no_way", {"words": words, "from": str(my_tile()), "to": str(goal)})
+		return false
+	var next: Vector3i = p[1]
+	if next.y != my_tile().y:
+		return await walk_to(next, 6.0, "newcomer")
+	var t := now_s()
+	key(KEY_W, true)
+	while now_s() - t < 3.0 and walk_ship() == s and my_tile() != next and ctl()._crew_overlay.job_said == words:
+		var to: Vector3 = Interior.tile_center(next) - ctl()._walk_pos
+		ctl()._walk_yaw = atan2(-to.x, -to.z)
+		await get_tree().physics_frame
+		await tick("newcomer")
+	if p.size() == 2 or ctl()._crew_overlay.job_said != words:
+		key(KEY_W, false)
+	if now_s() - t >= 3.0:
+		key(KEY_W, false)
+		qa("stuck_door", {"words": words, "at": str(my_tile()), "next": str(next)})
+		return false
+	return true
