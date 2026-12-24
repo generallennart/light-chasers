@@ -38,7 +38,7 @@ for f in "$OUT"/*.log; do
 	res=$(grep -E '^VAULT BENCH [A-Z][a-z]+:' "$f")
 	echo "$tag | $res | $(grep '^VAULT BENCH story' "$f" | cut -c13-200)"
 	[ -n "$res" ] || { bad "$tag printed no result"; continue; }
-	grep -q 'SCRIPT ERROR' "$f" && bad "$tag has script errors"
+	grep -q 'SCRIPT ERROR' "$f" && { bad "$tag has script errors"; grep -m3 -A6 'SCRIPT ERROR' "$f"; }
 	grep '^VAULT BENCH base crew' "$f" | grep -qE 'helm|bridge|command|reactor' && bad "$tag: base crew aimed at the bridge or reactor"
 	# Taking the vault must not end the base; three ships that go on shooting
 	# at the ruin for minutes may (or a match could never end).
