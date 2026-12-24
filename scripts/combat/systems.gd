@@ -473,7 +473,7 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 		for_us = true
 	if for_us and told >= 0 and told < s.types.size() and s.hp[told] > 0.0:
 		m = told
-	if s.types[m] in Interior.STRUCTURE:
+	if Interior.is_structure(s.types[m]):   # a nose or wedge too: hacking armour does nothing (QA round 37)
 		var near := _nearest_systems(s, m, 1)
 		if near.is_empty():
 			return
@@ -492,7 +492,8 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 		_label(arena, at, "ALREADY HACKED", p)
 		return
 	cluster = cluster.filter(func(j): return not probed(s, j))
-	h[m] = [_room_of(s, m), 0.0, 0.0, m, p.owner, cluster, Defs.HACK_ON_TIME if _hack_bites(s, cluster) else 0.0]
+	var bites := _hack_bites(s, cluster)
+	h[m] = [_room_of(s, m), 0.0, 0.0, m, p.owner, cluster, Defs.HACK_ON_TIME if bites else 0.0, int(bites)]
 	s.hacks = h
 	arena.sys_fx.rpc(Fx.HACK_ON, [at])
 	arena.effect_heard.rpc("probe_land", s.ship_id, s.cell_pos(m), p.owner)
@@ -508,7 +509,7 @@ static func _nearest_systems(s: Node, m: int, n: int) -> Array:
 	var c := _c(s, m)
 	var list := []
 	for j in s.types.size():
-		if s.hp[j] > 0.0 and not s.types[j] in Interior.STRUCTURE:
+		if s.hp[j] > 0.0 and not Interior.is_structure(s.types[j]):
 			list.append([_c(s, j).distance_squared_to(c), j])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	var out := []
@@ -546,10 +547,13 @@ static func hack_pulse(owner: Node, arena: Node) -> int:
 		var any := false
 		for k in h:
 			if h[k][4] == owner.ship_id:
+				if probe_spent(h[k]):
+					continue
 				if not _hack_bites(s, h[k][5]):
 					said = RESTS if said == NO_PROBE else said
 					continue
 				h[k][6] = Defs.HACK_ON_TIME
+				h[k][7] += 1
 				any = true
 				said = PULSED
 				arena.sys_fx.rpc(Fx.HACK_ON, [s.global_transform * s.cell_pos(h[k][3])])
@@ -573,7 +577,24 @@ static func _step_hacks(s: Node, delta: float, arena: Node) -> void:
 		var owner = arena.ships.get(h[k][4])
 		if s.hp[m] <= 0.0 or owner == null or not owner.alive or not arena.same_system(s, owner) or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
 			h.erase(k)
+		elif h[k][6] <= 0.0 and probe_spent(h[k]):
+			arena.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(m), 0, 0.0)
+			_label(arena, s.global_transform * s.cell_pos(m), WORN_OUT, {"owner": owner.ship_id, "team": owner.team, "seat": "helm"})
+			arena.log_event("probe_worn_out", {"ship": s.display_name(), "rounds": h[k][7]})
+			h.erase(k)
 	s.hacks = h
+
+
+const WORN_OUT := "PROBE WORE OUT"
+
+## A probe does its rounds and drops off, torn off or not (vision 24 Dec).
+static func probe_spent(h: Array) -> bool:
+	return int(h[7]) >= Defs.HACK_ROUNDS or float(h[2]) >= Defs.HACK_LIFE
+
+
+## How often the probe on part k can still switch it off. Every peer can ask.
+static func probe_rounds_left(s: Node, k: int) -> int:
+	return maxi(0, Defs.HACK_ROUNDS - int(s.hacks[k][7])) if s.hacks.has(k) else 0
 
 
 ## Crew holding R inside their own ship: tear off hack probes, vent the beam
@@ -1519,12 +1540,34 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		if not o.alive or not arena.same_system(s, o) or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
 			continue
 		var local: Vector3 = (o.global_transform.affine_inverse() * center) / o.CELL
+		# Nearest first; charges that go off together are one bang, and one bang
+		# breaks no more than CHARGE_ROOMS rooms of another ship. What it reaches
+		# beyond them is left hanging by a thread.
+		var near := []
 		for k in o.cells.size():
 			if (o == s and k == i) or o.hp[k] <= 0.0:
 				continue
-			var d := _c(o, k).distance_to(local)
+			var d := part_gap(o, k, local)
 			if d <= Defs.CHARGE_RADIUS:
-				o._hurt(k, Defs.CHARGE_DAMAGE * charge_share(d), arena)
+				near.append([d, k])
+		near.sort()
+		for n in near:
+			var k: int = n[1]
+			if o.hp[k] <= 0.0:
+				continue
+			var hit: float = Defs.CHARGE_DAMAGE * charge_share(n[0])
+			if o != s and hit >= o.hp[k]:
+				if not o.has_meta("bang_rooms"):
+					o.set_meta("bang_rooms", 0)
+					(func():
+						if is_instance_valid(o):
+							o.remove_meta("bang_rooms")).call_deferred()
+				var broken: int = o.get_meta("bang_rooms")
+				if broken >= Defs.CHARGE_ROOMS:
+					hit = o.hp[k] - 1.0
+				else:
+					o.set_meta("bang_rooms", broken + 1)
+			o._hurt(k, hit, arena)
 		blast_people(o, local, arena)
 		if o != s:
 			o._check_destroyed(arena)
@@ -1565,6 +1608,15 @@ static func person_tile(s: Node, peer: int, arena: Node) -> Variant:
 	if c.get("ship", 0) == s.ship_id and c.get("walk", 0) == 0 and str(c.get("seat", "")) != "":
 		return ShipInterior.seat_tile(s, c.seat)
 	return null
+
+
+## Cells from a point (in cells) to the nearest cell of part k. By its middle, a
+## long gun or launcher on the bow was out of a blast that touched it.
+static func part_gap(s: Node, k: int, at: Vector3) -> float:
+	var d := INF
+	for q in s.cells_of(k):
+		d = minf(d, Vector3(q).distance_to(at))
+	return d
 
 
 ## Share of its full force a charge has d cells away (rooms and people alike):
@@ -1733,12 +1785,16 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 		return
 	# Closest pair of parts (B's parts in A's frame).
 	var inv: Transform3D = a.global_transform.affine_inverse()
+	# A spike that touches comes first: what stands beside it in the same row
+	# (the Bomber's charges) does not take its blow.
 	var best := INF
+	var first := INF
 	var ia := -1
 	var ib := -1
 	for j in b.cells.size():
 		if b.hp[j] <= 0.0:
 			continue
+		var b_spike: bool = Defs.MODULES[b.types[j]].get("ram", false)
 		var pb: Vector3 = inv * (b.global_transform * b.cell_pos(j))
 		if pb.length() > a.radius + a.CELL:
 			continue
@@ -1746,7 +1802,11 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 			if a.hp[k] <= 0.0:
 				continue
 			var dd: float = pb.distance_squared_to(a.cell_pos(k))
-			if dd < best:
+			var rank := dd
+			if dd <= a.CELL * a.CELL and (b_spike or Defs.MODULES[a.types[k]].get("ram", false)):
+				rank -= a.CELL * a.CELL
+			if rank < first:
+				first = rank
 				best = dd
 				ia = k
 				ib = j
@@ -1784,10 +1844,11 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var b_ram: bool = Defs.MODULES[b.types[ib]].get("ram", false)
 	# One run, one blow: the hulls touch again a moment later, and a second
 	# and third blow would reach deeper than RAM_ROOMS.
+	# So does what stands beside the spike.
+	var struck: Dictionary = a.get_meta("ram_struck", {})
+	if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
+		return
 	if a_ram or b_ram:
-		var struck: Dictionary = a.get_meta("ram_struck", {})
-		if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
-			return
 		struck[b.ship_id] = Defs.game_time()
 		a.set_meta("ram_struck", struck)
 	# Heavier ship hits harder.
@@ -1801,11 +1862,11 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	if a_ram and not b_ram:
 		ram_blow(b, ib, to_b, n, arena)
 	else:
-		b.damage_module(ib, to_b, 1.5, arena)
+		b.damage_module(ib, to_b, 0.0 if b_ram else 1.5, arena)   # a spike is made for it: nothing beside it shakes
 	if b_ram and not a_ram:
 		ram_blow(a, ia, to_a, -n, arena)
 	else:
-		a.damage_module(ia, to_a, 1.5, arena)
+		a.damage_module(ia, to_a, 0.0 if a_ram else 1.5, arena)
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
 	if a_ram:
@@ -2521,7 +2582,7 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
 				# A stopped bomb, a torn off probe: good news for one side, no shooter's colour.
-				var col: Color = Color.WHITE if data[1] in ["BOMB STOPPED", "PROBE TORN OFF"] else arena.shot_color(rel, data[3])
+				var col: Color = Color.WHITE if data[1] in ["BOMB STOPPED", "PROBE TORN OFF", WORN_OUT, Clarity.THROWN_OFF] else arena.shot_color(rel, data[3])
 				var hw = arena.controller.hit_words if arena.controller else null
 				if hw and not Clarity.walking:
 					hw.add(data[0], data[1], col)   # beside the ship, never on it

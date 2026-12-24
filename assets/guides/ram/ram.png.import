@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djgo5oye6x6ra"
-path="res://.godot/imported/tile_firebomb.png-db20736d2707c724e9e56de5c9c49443.ctex"
+uid="uid://dp7jin6oth2nc"
+path="res://.godot/imported/ram.png-b225f621673ebe74d3e45d3738f82f85.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/disrupt/tile_firebomb.png"
-dest_files=["res://.godot/imported/tile_firebomb.png-db20736d2707c724e9e56de5c9c49443.ctex"]
+source_file="res://assets/guides/ram/ram.png"
+dest_files=["res://.godot/imported/ram.png-b225f621673ebe74d3e45d3738f82f85.ctex"]
 
 [params]
 

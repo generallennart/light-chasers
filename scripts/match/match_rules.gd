@@ -5217,7 +5217,8 @@ func run_wind_cross() -> void:
 			wi += 1
 			continue
 		var head: Vector3 = to.normalized()
-		var inp := {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise}
+		var inp := {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0,
+			"cruise": cruise and (-s.global_basis.z).dot(head) > 0.6}   # nobody holds Shift through a hard turn: held, the last bend into the gap ended in the wall one time in two (69 or 104 s)
 		if direct:
 			s.set_meta("dev_helm", inp)
 		else:

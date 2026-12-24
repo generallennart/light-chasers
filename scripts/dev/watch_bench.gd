@@ -12,6 +12,7 @@ const DOOR := 3.0      # s at a closed enemy door
 const STARTS := 5
 
 var arena: Node
+var bad := []
 var hits := 1.0        # share of a person's shots that hit
 var _rng := RandomNumberGenerator.new()
 
@@ -39,7 +40,10 @@ func _go() -> void:
 		var s: Node = arena.ships[arena.spawn_design(0, n, Vector3(0, 4000, 0), 0.0, 0)]
 		await get_tree().process_frame
 		_ship(s, n)
-	get_tree().quit()
+	# A corvette's cockpit breaks in 4.4 s by hand: whoever runs for it has to
+	# be down well before (vision and QA round 38, 24 Dec).
+	print("WATCH GUARD PASS" if bad.is_empty() else "WATCH GUARD FAIL: " + "; ".join(bad))
+	get_tree().quit(0 if bad.is_empty() else 1)
 
 
 func _ship(s: Node, title: String) -> void:
@@ -58,6 +62,8 @@ func _ship(s: Node, title: String) -> void:
 		print("WATCH %s: no room for a bay" % title)
 		return
 	s.types[bay] = "drones_watch"
+	var helm: float = s.max_hp[Array(ShipInterior.tiles(s).get(goal, [0]))[0]] / Defs.SABOTAGE_RATE
+	var nearest := []
 	var said := []
 	var free := []
 	for t in from:
@@ -73,8 +79,23 @@ func _ship(s: Node, title: String) -> void:
 			if all[k].there:
 				late.append(all[k].secs - free[k].secs)
 		var stood: float = there.reduce(func(x, r): return maxf(x, r.stood), 0.0)
+		nearest.append(all.map(func(r): return snappedf(r.near, 0.1)))
+		if how == "run":
+			for r in all:
+				if not r.dead:
+					bad.append("%s: a runner lives" % title)
+				elif r.stood > helm - 1.0:
+					bad.append("%s: a runner stands %.1f s at a bridge that breaks in %.1f s" % [title, r.stood, helm])
+		elif not all.all(func(r): return r.killed):
+			bad.append("%s: %s, and the drone wins" % [title, how])
 		said.append("%s: %d of %d there%s, %.1f s later, lost %2.0f, drone dead %d" % [how, there.size(), all.size(), " (%d dead, last after %.1f s)" % [all.filter(func(r): return r.dead).size(), stood] if how == "run" else "", _mean(late), _mean(all.map(func(r): return r.lost)), all.filter(func(r): return r.killed).size()])
 	print("WATCH %-10s %s" % [title, "  |  ".join(said)])
+	print("WATCH %-10s nearest it came, m: %s" % [title, nearest])
+	var soft := []
+	for i in s.types.size():
+		if s.max_hp[i] > 0.0 and ShipInterior.in_reach(s, ShipInterior.tile_center(goal), i):
+			soft.append("%s %.1f s" % [s.types[i], s.max_hp[i] / Defs.SABOTAGE_RATE])
+	print("WATCH %-10s to break by hand from its bridge: %s" % [title, ", ".join(soft)])
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
 
@@ -85,6 +106,7 @@ func _mean(a: Array) -> float:
 
 func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictionary:
 	_rng.seed = 7
+	var shut: Dictionary = s.doors.duplicate()
 	s.house_drones = {}
 	s.drone_rack = {}
 	s.remove_meta("drone_minds")
@@ -98,7 +120,8 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 		var id := 9700 + k
 		arena.crew[id] = {"team": 1 - int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 		arena.avatar_pos[id] = [s.ship_id, ShipInterior.tile_center(from[k]), 0.0]
-		pups.append({"id": id, "see": 0.0, "shot": 0.0, "door": 0.0, "open": [], "lost": 0.0, "wait": 0.8 * k})
+		pups.append({"id": id, "see": 0.0, "shot": 0.0, "door": 0.0, "lost": 0.0, "wait": 0.8 * k})
+	var near := INF
 	var out := {"there": false, "secs": 0.0, "lost": 0.0, "killed": false}
 	var t := 0.0
 	while t < 60.0 and (not out.there or how == "run" and t < out.secs + 20.0) and pups.any(func(p): return arena.avatar_pos.has(p.id)):
@@ -112,15 +135,20 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 			p.lost = Defs.CREW_HP - float(arena.crew[p.id].hp)
 			if t > p.wait:
 				_pup(s, bay, goal, p, t, how in ["fight", "two"])
+			if how != "none" and s.house_drones.has(bay) and arena.avatar_pos.has(p.id):
+				near = minf(near, (arena.avatar_pos[p.id][1] as Vector3).distance_to(s.house_drones[bay].at))
 			if not out.there and arena.avatar_pos.has(p.id) and ShipInterior.tile_of(arena.avatar_pos[p.id][1]) == goal:
 				out.there = true
 				out.secs = t
+	out["near"] = near
 	out["stood"] = t - out.secs if out.there else 0.0
 	out["dead"] = pups.all(func(p): return not arena.avatar_pos.has(p.id))
 	if not out.there:
 		out.secs = t
 	out.lost = _mean(pups.map(func(p): return p.lost))
 	out.killed = how != "none" and not s.house_drones.has(bay)
+	s.doors = shut
+	s.door_work = {}
 	for p in pups:
 		arena.crew.erase(p.id)
 		arena.avatar_pos.erase(p.id)
@@ -143,11 +171,16 @@ func _pup(s: Node, bay: int, goal: Vector3i, p: Dictionary, t: float, fights: bo
 	var way := _path(s, here, goal)
 	if way.size() < 2:
 		return
-	if ShipInterior.door_blocks(s, here, way[1]) and p.open != [here, way[1]]:
+	if ShipInterior.door_blocks(s, here, way[1]):   # broken, it stays open: from now on it sees through
+		var k := ShipInterior.door_key(here, way[1])
 		p.door += DT
 		if p.door < DOOR:
+			s.door_work = {k: [100.0 * p.door / DOOR, 1.0]}
 			return
-		p.open = [here, way[1]]
+		s.door_work = {}
+		var doors: Dictionary = s.doors.duplicate()
+		doors[k] = ShipInterior.DOOR_BROKEN
+		s.doors = doors
 	p.door = 0.0
 	arena.avatar_pos[p.id][1] = pos.move_toward(ShipInterior.tile_center(way[1]), ShipInterior.walk_speed(s, pos) * DT)
 

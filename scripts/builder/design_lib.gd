@@ -126,7 +126,7 @@ static var _loaded := false
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
 const LATER_PARTS := ["ion", "emp", "stunner",
-	"probe", "probe2", "drones_watch", "drones_guard", "drones_fight"]
+	"probe", "probe2", "charge", "ram", "drones_guard", "drones_fight"]
 
 
 static func all_parts() -> bool:
@@ -349,6 +349,11 @@ static func footprint(type: String, rot := 0) -> Vector3i:
 
 
 ## Every cell a design entry covers.
+## Can a ram or a charge be built at all?
+static func bow_breakers() -> bool:
+	return all_parts() or not (is_later("ram") and is_later("charge"))
+
+
 ## A blow at the bow gets to this part: from the front it is among the first
 ## RAM_ROOMS parts of a column (ShipSystems.ram_blow goes the same way).
 ## occ = cell -> index into cells, without planned parts.
@@ -1167,13 +1172,13 @@ static func check(d: Dictionary) -> Dictionary:
 						open += 1
 			if open > 0:
 				add.call("exposed", ADVICE, "EXPOSED", "%s is on the outer hull: one volley there ends the ship. Wrap it in hull or armour." % _plain(c[0]), covered(c))
-			elif (all_parts() or not is_later("ram")) and ram_reaches(occ, c):
+			elif bow_breakers() and ram_reaches(occ, c):
 				rammed.append(c)
 	if not rammed.is_empty():
 		var at_risk := []
 		for c in rammed:
 			at_risk.append_array(covered(c))
-		add.call("ram_reach", ADVICE, "A RAM REACHES THIS", "%s: in the first %d rooms from the front, as deep as a ram breaks. Put one more room or armour in front." % [" and ".join(rammed.map(func(c): return _plain(c[0]))), Defs.RAM_ROOMS], at_risk)
+		add.call("ram_reach", ADVICE, "A RAM OR CHARGE REACHES THIS", "%s: in the first %d rooms from the front, as deep as either breaks. Put one more room or armour in front." % [" and ".join(rammed.map(func(c): return _plain(c[0]))), Defs.RAM_ROOMS], at_risk)
 	# Bricks (vision + weapons sims): one shield arc that guards every gun,
 	# the brain and the reactor leaves no weak side to flank, so fights
 	# stall. A hint, not a block: presets should teach better.
