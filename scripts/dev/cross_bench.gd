@@ -12,6 +12,10 @@ extends Node
 
 const MOST_WAYS := 3.3   # straight never costs more clear ways than this, on any map (vision 24 Dec)
 const FLARED := "was caught in a stellar flare"   # Phenomena._flare, always warned 60 s ahead
+## A strange star's wind rots every ship without shields in seconds: there a
+## shielded ship flies the straight way (team 8: pirates have a crew, and nobody
+## aboard means no shields). The clear way goes round the wind, for anybody.
+const SHIP_FOR := {"strange": "Citadel"}
 const MOST := 330.0   # s a trip may take (a straight line that meets a world never gets there)
 
 var rules: Node
@@ -39,8 +43,9 @@ func _ready() -> void:
 		var a: Vector3 = s.jumps.values()[0]
 		var b: Vector3 = s.jumps.values()[1]
 		for way in [false, true]:
-			var r := _start(s, a, b, ship, 130.0 if way else 0.0)
-			r.merge({"way": way, "s": s, "b": b, "far": a.distance_to(b)}, true)
+			var who: String = SHIP_FOR.get(s.type, ship) if type == "all" and not way else ship
+			var r := _start(s, a, b, who, 130.0 if way else 0.0)
+			r.merge({"who": who, "way": way, "s": s, "b": b, "far": a.distance_to(b)}, true)
 			runs.append(r)
 	var t := 0.0
 	while t < MOST and runs.any(func(r): return not r.done):
@@ -52,7 +57,7 @@ func _ready() -> void:
 			_count(r.s, r.b, r, t)
 	var bad := 0
 	for r in runs:
-		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [r.s.type, int(g.data.seed), ship, "clear way" if r.way else "straight",
+		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [r.s.type, int(g.data.seed), r.who, "clear way" if r.way else "straight",
 			"DIED" if r.died else ("there" if r.done else "NOT THERE"), r.t, r.far / 1000.0, r.path / 1000.0, r.top, r.slow, 100.0 * (1.0 - r.hp_now / r.hp), r.zone] + ("; first hurt: " + r.harm if r.has("harm") else ""))
 	for k in range(0, runs.size(), 2):
 		var x: Dictionary = runs[k]
@@ -70,12 +75,33 @@ func _ready() -> void:
 		if type == "all" or not why.is_empty():
 			print("CROSS WAYS %s %s seed %d: straight %.0f s, clear way %.0f s, x%.2f%s" % ["ok  " if why.is_empty() else "OVER", x.s.type, int(g.data.seed), x.t, y.t, x.t / y.t, "" if why.is_empty() else "; " + ", ".join(why)])
 		bad += int(not why.is_empty())
+	for s: Dictionary in list:
+		if s.type == "strange" and type == "all":
+			bad += int(not _bots_keep_out(s))
 	get_tree().quit(int(bad > 0))
+
+
+## No bot without shields goes into strange matter; one with shields may.
+func _bots_keep_out(s: Dictionary) -> bool:
+	var g: Node = rules.galaxy
+	var home: Node = rules.home_base(0)
+	var ok := true
+	g.known[0].erase(int(s.id))
+	for who in ["Dart", "Citadel"]:
+		var id: int = rules.arena.spawn_ship_at(0, who, {}, home.global_position + Vector3(0, 0, 900), 0.0, g.ship_system(home))
+		var me: Node = rules.arena.ships[id]
+		if who == "Citadel":
+			me.shield_arc_hp[0] = 100.0   # nobody aboard to raise it
+		var to: int = int(rules._scout_dest(me).get("sys", -1))
+		var right: bool = (to != int(s.id) and g.rots(me, int(s.id))) if who == "Dart" else (to == int(s.id) and not g.rots(me, int(s.id)))
+		print("CROSS BOTS %s %s, scouting: system %d, strange star: %d" % ["ok  " if right else "OVER", who, to, int(s.id)])
+		ok = ok and right
+	return ok
 
 
 func _start(s: Dictionary, a: Vector3, b: Vector3, ship: String, up: float) -> Dictionary:
 	var at: Vector3 = s.offset + a * 0.99 + Vector3.UP * up
-	var id: int = rules.arena.spawn_ship_at(0, ship, {}, at, 0.0, int(s.id))
+	var id: int = rules.arena.spawn_ship_at(8 if SHIP_FOR.has(s.type) else 0, ship, {}, at, 0.0, int(s.id))
 	var me: Node = rules.arena.ships[id]
 	rules.galaxy.place(me, s.id, at)
 	me.look_at(s.offset + b, Vector3.UP)
