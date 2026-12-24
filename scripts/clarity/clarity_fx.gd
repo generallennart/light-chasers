@@ -690,7 +690,6 @@ func _update_incoming() -> void:
 	_warn_mesh.clear_surfaces()
 	incoming.clear()
 	shooters.clear()
-	warhead = []
 	var mine := _my_ship()
 	if mine == null or not mine.alive or not Clarity.incoming:
 		return
@@ -706,11 +705,7 @@ func _update_incoming() -> void:
 		if sp < 1.0:
 			continue
 		if m.get_meta("weapon") == Warhead.WEAPON:
-			# It flies in a bow: its target counts, not where it points now.
-			var secs: float = maxf(rel.length() - mine.radius, 0.0) / float(Defs.WEAPONS[Warhead.WEAPON].speed)
-			if int(m.get_meta("target", 0)) == mine.ship_id and (warhead.is_empty() or secs < warhead[0]):
-				warhead = [secs, m.global_position]
-			continue
+			continue   # it has a line and an arrow of its own (WarheadWarn)
 		var t: float = rel.dot(rv) / (sp * sp)
 		# A bomb is named from the throw: slow, so its first seconds are the ones
 		# that help (vision, 24 Dec).
@@ -742,7 +737,6 @@ func _update_incoming() -> void:
 	incoming.sort()
 
 
-var warhead := []          # an antimatter warhead that flies at us: [s left, where it is]
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd
 
 ## What you can still do most about comes first: 0 a ram (the controller puts it

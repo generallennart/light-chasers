@@ -58,6 +58,8 @@ func _look() -> void:   # after the drawing: every plate is this frame's
 	_over = not over.is_empty()
 	if ctl.plates.now.get("rank", -1) == TopPlates.NEWS and ctl._danger_now():
 		_fail("news stands over a danger plate")
+	if ctl._notice.modulate.a > 0.05 and str(ctl._notice.text).begins_with("Running slow"):
+		_fail("the slow hint stands in a fight")
 	if not ctl.plates.aside.is_empty() and (not ctl.answer_rect.has_area() or ctl.answer_rect.position.y < 420.0):
 		_fail("an answer to a key has no place at the key row: %s" % ctl.answer_rect)
 	# One boarder, one room: the plate and the ship bar's chip.
@@ -105,6 +107,8 @@ func _ready() -> void:
 			bridge = t
 			break
 	for k in 26:
+		if k == 2:   # it waits for the fight's end
+			arena.controller._show_notice("Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother.")
 		if k == 4:
 			Net.players[9001] = "Mara"
 			arena.crew[9001] = {"team": s.team, "ship": s.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}

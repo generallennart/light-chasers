@@ -86,6 +86,8 @@ func _ready() -> void:
 	start_listening()
 	if "--announce-test" in OS.get_cmdline_user_args():
 		run_announce_test.call_deferred()
+	if ErrorStop.wanted(OS.get_cmdline_user_args()):
+		OS.add_logger(ErrorStop.new())
 	if "--load-all-test" in OS.get_cmdline_user_args():
 		load("res://scripts/dev/load_all_test.gd").run.call_deferred(get_tree())
 	for a in OS.get_cmdline_user_args():

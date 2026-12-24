@@ -6,7 +6,7 @@ extends RefCounted
 ## lies there is the real item. The press between them works while a job runs.
 ## Positions in floor-plan spots (RoomArt.SPOT); show() drives it every frame.
 
-const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed"]
+const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed", "antimatter_warhead"]
 const TOP := 0.95          # both trays: seen over the near wall too
 const STROKE := 0.2         # travel of the press head
 const HEAD_UP := 0.94        # its lower face when open (above the bed)
@@ -231,6 +231,15 @@ static func item(kind: String) -> Node3D:
 				RoomArt._cyl(b, Vector3(0, 0, q[0]), 0.139, 0.022, crack, side + Vector3(q[1], 0, q[2]), -1.0, 12)
 			for a in 2:
 				RoomArt._box(b, Vector3(0, 0, -0.27), Vector3(0.42, 0.02, 0.14), shell, Vector3(0, 0, PI / 4.0 + a * PI / 2.0))
+			root.set_meta("h", 0.32)
+		"antimatter_warhead":
+			# The thing that flies, small: a casing in two halves, violet threads
+			# round a white heart between them (WarheadArt).
+			var small := Node3D.new()
+			small.rotation.x = -PI / 2.0
+			small.scale = Vector3.ONE * 0.21
+			root.add_child(small)
+			WarheadArt.casing(small, 0.68, 4.2, _metal(Color(0.16, 0.17, 0.20), 0.45), Color(0.62, 0.64, 0.68), 0.25)
 			root.set_meta("h", 0.32)
 		"strange_seed":
 			# A dark ball in a cage of three rings.

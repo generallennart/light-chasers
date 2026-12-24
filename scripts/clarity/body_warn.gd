@@ -44,6 +44,7 @@ func _process(delta: float) -> void:
 		_fog()
 	_clear_way()
 	_sweep()
+	_warhead()
 	_shade()
 	queue_redraw()
 
@@ -555,9 +556,31 @@ func _shade() -> void:
 var shade_rect := Rect2()   # last drawn piece (guards)
 func _draw_shade() -> void:
 	shade_rect = Rect2()
-	if not ShadeWay.arrow or ShadeWay.safe or Clarity.map_open or Clarity.walking or SweepWarn.active or controller.my().get("seat", "") != "helm":
+	if not ShadeWay.arrow or ShadeWay.safe or Clarity.map_open or Clarity.walking or SweepWarn.active or WarheadWarn.active or controller.my().get("seat", "") != "helm":
 		return
 	shade_rect = _way_mark(ShadeWay.point, ShadeWay.plate(), true, true)
+
+
+## The antimatter warhead meant for your ship, for everybody in a seat aboard.
+func _warhead() -> void:
+	var s = arena.ships.get(controller.my().get("ship", 0), arena.ships.get(controller.my().get("walk", 0)))
+	WarheadWarn.update(arena, s)
+
+
+var warhead_rect := Rect2()   # last drawn piece (guards)
+func _draw_warhead() -> void:
+	warhead_rect = Rect2()
+	if not WarheadWarn.active or SweepWarn.active or Clarity.map_open or Clarity.walking or controller.my().get("seat", "") == "":
+		return
+	# "turn your nose to the mark": then the one mark is where the nose must point;
+	# the warhead has its own light and line.
+	if WarheadWarn.plan.has("nose") and controller.my().get("seat", "") == "helm" and int(controller.my().get("walk", 0)) == 0:
+		var s = arena.ships.get(controller.my().get("ship", 0))
+		if s != null:
+			warhead_rect = _way_mark(s.global_position + (WarheadWarn.plan.nose as Vector3) * 2000.0, WarheadWarn.nose_plate(), true, true, WarheadWarn.COL)
+			return
+	# Open doors in view need no ring: their light and the way are the sign.
+	warhead_rect = _way_mark(WarheadWarn.point, WarheadWarn.plate(), true, true, WarheadWarn.COL, WarheadWarn.doors)
 
 
 var sweep_rect := Rect2()   # last drawn piece (guards)
@@ -571,7 +594,7 @@ func _draw_sweep() -> void:
 var clear_rect := Rect2()   # last drawn piece (guards)
 func _draw_clear() -> void:
 	clear_rect = Rect2()
-	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "" or SweepWarn.active or ShadeWay.active:
+	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "" or SweepWarn.active or WarheadWarn.active or ShadeWay.active:
 		return
 	clear_rect = _way_mark(ClearWay.point, ClearWay.plate(), true)
 
@@ -583,9 +606,12 @@ func _draw_clear() -> void:
 ## INCOMING); a ring that would sit on one gives way to its words beside it.
 const GOAL_GAP := 8.0
 var _way_own := Rect2()     # the words' plate last frame
+var _way_txt := ""          # guard: the words
+var way_at := Vector2.ZERO
+var way_dir := Vector2.ZERO    # guard: where the edge arrow points, ZERO = a ring or words
 var _way_far := Vector2.ZERO   # the arrow's place off the edge, and when it stood there
 var _way_far_frame := -10
-func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) -> Rect2:
+func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, col := Color("f0c080"), edge_only := false) -> Rect2:
 	var goal := Rect2()
 	if off_goal and Engine.get_process_frames() - Clarity.goal_rect_frame <= 2:
 		goal = Clarity.goal_rect.grow(GOAL_GAP)
@@ -593,7 +619,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 	if cam == null:
 		return Rect2()
 	var f := ThemeDB.fallback_font
-	var col := Color("f0c080")
+	way_dir = Vector2.ZERO
 	var area := Rect2(Vector2.ZERO, size).grow(-60.0)
 	var behind := cam.is_position_behind(at)
 	var p := cam.unproject_position(at)
@@ -603,7 +629,8 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 	# A spot behind a HUD block (the gun bar, a card) gets the arrow instead.
 	var spot := Rect2(p - Vector2(20, 20), Vector2(40, 40))
 	var own := Clarity.own_ship_rect
-	var ahead := txt + " · ahead"
+	var war := col == WarheadWarn.COL   # it comes to you: never "ahead"
+	var ahead := txt if war else txt + " · ahead"
 	var aw := f.get_string_size(ahead, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	if not behind and own.has_area() and own.intersects(spot) and _beside_ship(p, own, aw, off_marks):
 		# Straight ahead, behind your own ship on the screen: only the words,
@@ -612,7 +639,9 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 		txt = ahead
 		tw = aw
 		tp = _beside
-	elif not behind and area.has_point(p) and not Clarity.under_hud(spot):
+	elif not behind and area.has_point(p) and not Clarity.under_hud(spot.grow(-14.0) if col == WarheadWarn.COL else spot):   # it moves: a ring half on a plate beats an arrow
+		if edge_only:
+			return Rect2()
 		if not off_marks or not Clarity.under_marks(Rect2(p - Vector2(20, 20), Vector2(40, 40)), _way_own):
 			draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 			draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
@@ -643,6 +672,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 		if dir.length() < 0.001:
 			dir = Vector2(0, 1)
 		dir = dir.normalized()
+		way_dir = dir
 		var c := area.get_center()
 		var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
 		var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
@@ -662,22 +692,39 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 		for k in range(1, 12 if step > 30.0 else 26):
 			tries.append(k * step)
 			tries.append(-k * step)
+		# In view but behind the plate at NOW: an arrow from below or above it, at
+		# what flies behind it. "Up" from the middle would point past it.
+		var hides := Clarity.incoming_now
+		var over := Vector2.INF
+		if war and not behind and hides.has_area() and hides.grow(14.0).has_point(p):
+			for way: Vector2 in ([Vector2.UP, Vector2.DOWN] if p.y > hides.get_center().y else [Vector2.DOWN, Vector2.UP]):
+				var cand := Vector2(p.x, hides.end.y + 18.0 if way == Vector2.UP else hides.position.y - 18.0)
+				var two := _arrow_rects(cand, way, tw)
+				if not two.any(func(q): return Clarity.under_hud(q) or q.intersects(own) or Clarity.under_marks(q, _way_own)):
+					over = cand
+					dir = way
+					way_dir = way
+					break
 		var free := func(cand: Vector2) -> bool:
-			var lc0 := cand - dir * (38.0 + absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0)
-			var lr := Rect2(lc0 + Vector2(-tw * 0.5 - 6.0, -11.0), Vector2(tw + 12.0, 22.0))
-			var ar := Rect2(cand - Vector2(16, 16), Vector2(32, 32)).merge(Rect2(cand - dir * 30.0 - Vector2(6, 6), Vector2(12, 12)))
+			if cand == over:
+				return true
+			var two := _arrow_rects(cand, dir, tw)
+			var lr: Rect2 = two[0]
+			var ar: Rect2 = two[1]
 			if not Rect2(Vector2.ZERO, size).grow(-8.0).encloses(lr) or Clarity.under_hud(lr) or Clarity.under_hud(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
 				return false
 			if off_marks and (Clarity.under_marks(lr, _way_own) or Clarity.under_marks(ar, _way_own)):
 				return false
 			return not (goal.has_area() and (goal.intersects(lr) or goal.intersects(ar)))
 		# A place found by looking everywhere (below) is kept while it is free.
-		var kept: bool = Engine.get_process_frames() - _way_far_frame <= 2 and free.call(_way_far)
-		var placed := kept
+		var kept: bool = over == Vector2.INF and Engine.get_process_frames() - _way_far_frame <= 2 and free.call(_way_far)
+		var placed := kept or over != Vector2.INF
+		if over != Vector2.INF:
+			e = over
 		if kept:
 			e = _way_far
 			_way_far_frame = Engine.get_process_frames()
-		for inset in ([] if kept else [0.0, 40.0, 80.0]):
+		for inset in ([] if placed else [0.0, 40.0, 80.0]):
 			for sl in tries:
 				var cand: Vector2 = c + dir * (reach - inset) + side0 * float(sl)
 				if not area.grow(1.0).has_point(cand):
@@ -703,6 +750,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 					_way_far = cand
 					_way_far_frame = Engine.get_process_frames()
 					break
+		way_at = e
 		var side := dir.orthogonal()
 		# A real arrow (shaft + narrow head) so its direction reads at a
 		# glance; a squat triangle reads as "up" whatever way it points.
@@ -723,10 +771,18 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false) 
 	var r := Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))
 	draw_rect(r, Color(0, 0, 0, 0.7))
 	draw_rect(r, Color(col, 0.55), false, 1.0)
-	draw_string(f, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	draw_string(f, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE if war else col)
 	Clarity.add_mark(r)
 	_way_own = r
+	_way_txt = txt
 	return r.merge(mark) if mark.has_area() else r
+
+
+## An edge arrow with its tip at `at`: [its words' plate, the arrow].
+static func _arrow_rects(at: Vector2, dir: Vector2, tw: float) -> Array[Rect2]:
+	var c := at - dir * (38.0 + absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0)
+	return [Rect2(c + Vector2(-tw * 0.5 - 6.0, -11.0), Vector2(tw + 12.0, 22.0)),
+		Rect2(at - Vector2(16, 16), Vector2(32, 32)).merge(Rect2(at - dir * 30.0 - Vector2(6, 6), Vector2(12, 12)))]
 
 
 var _beside := Vector2.ZERO   # where _beside_ship puts the words (baseline)
@@ -758,6 +814,8 @@ func _words_clear(tp: Vector2, tw: float, p: Vector2, off_marks := false) -> Vec
 		for d: Vector2 in ([Vector2.ZERO] if step == 0 else [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]):
 			var q := tp + d * Vector2(28.0, 22.0) * step
 			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
+			if off_marks and Clarity.target_label_on() and Clarity.target_label_rect.grow_individual(48.0, 0.0, 48.0, 0.0).intersects(r):
+				continue   # beside the target's name it reads as one line with it (vision, 24 Dec)
 			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect) \
 					and not (ring.has_area() and ring.intersects(r)):
 				return q
@@ -1150,6 +1208,7 @@ static func _now_line(line: String) -> String:
 func _draw() -> void:
 	_draw_fog()
 	_draw_sweep()
+	_draw_warhead()
 	_draw_shade()
 	_draw_home()
 	_draw_clear()
