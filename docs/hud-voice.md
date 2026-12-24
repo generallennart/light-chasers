@@ -381,6 +381,11 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Who gets attacked, in this order: the ship the pilot locks on to, else the nearest enemy that fired at you, never a neutral.
 - While it waits the ship says so itself, so nobody thinks the drone is broken.
 
+## MINES AND SAW (lesson and sheet, vision 24 Dec)
+- Cards: LAY A MINE, WHAT IT DOES, MINE AHEAD, GET CLOSE, SAW, SAW ON YOU. The keys come from the key settings, never typed in.
+- What the lesson makes easier it says: `This lesson refills your rack at once, in a match the next one takes 20 s.` Point defence stands on the card only: the lesson's ship has none.
+- A lesson whose parts are still hidden is never named as the next one.
+
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.

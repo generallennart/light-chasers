@@ -70,6 +70,24 @@ static func shown_parts(c: Dictionary, can := buildable) -> Array:
 	return on if not on.is_empty() else c.get("needs", [])
 
 
+## A course's closing words. "Next: X" skips a lesson whose parts still wait.
+static func done_words(c: Dictionary) -> String:
+	var t := str(c.get("done", "Well flown. Play it again any time from TRAINING in the menu."))
+	for _hop in courses().size():
+		var at := t.rfind("Next: ")
+		if at < 0:
+			break
+		var title := t.substr(at + 6).trim_suffix(".")
+		var to: Array = courses().filter(func(o): return o.title == title)
+		if to.is_empty() or listed(to[0]):
+			break
+		var on := str(to[0].get("done", "")).rfind("Next: ")
+		if on < 0:
+			break
+		t = t.left(at) + str(to[0].done).substr(on)
+	return t
+
+
 static func course_by_id(id: String) -> Dictionary:
 	for c in courses():
 		if str(c.get("id", "")) == id:

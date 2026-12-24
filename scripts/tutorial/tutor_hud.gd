@@ -280,7 +280,7 @@ func show_drill_done(c: Dictionary) -> void:
 	_where = null
 	_done_panel.visible = true
 	_done_title.text = "Drill done: %s" % str(c.get("title", "")).capitalize()
-	_done_text.text = _plain(str(c.get("done", "Well flown. Play it again any time from TRAINING in the menu.")))
+	_done_text.text = _plain(GlanceSheet.done_words(c))
 	_done_builder.visible = false
 	_done_again.visible = true
 	_done_next.grab_focus.call_deferred()
@@ -322,7 +322,8 @@ static func cap_text(k: String) -> String:
 		return CAPS[k]
 	# The game's job keys, wherever they are bound (G: rebindable).
 	var job := {"MAN": "man", "USE": "use", "FIX": "fix", "UP": "ladder_up", "DOWN": "ladder_down", "DOOR": "door",
-		"CRUISE": "cruise", "JUMP": "jump", "PEEK": "peek_deck", "PEEK_UP": "peek_up"}
+		"CRUISE": "cruise", "JUMP": "jump", "PEEK": "peek_deck", "PEEK_UP": "peek_up",
+		"MINE": "mine", "SAW": "saw"}
 	if job.has(k):
 		return Keybinds.label(job[k])
 	if k.length() == 1:
