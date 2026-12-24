@@ -106,6 +106,7 @@ const RECIPES := {
 	"drones_fight": {"ferrite": 63, "lumen": 25},
 	"saw":      {"ferrite": 60},
 	"grinder":  {"ferrite": 50},
+	"cloak":    {"ferrite": 60, "lumen": 20},
 	"mines":    {"ferrite": 40, "volatiles": 15},
 	"charge":   {"ferrite": 4, "volatiles": 3},
 	"ram":      {"ferrite": 20},

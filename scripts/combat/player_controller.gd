@@ -50,6 +50,7 @@ var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
 var _mine_taps := 0
+var _cloak_taps := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
 var _volley_label: Label
@@ -1104,6 +1105,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
 	elif _is_key(event, "mine") and _my().get("seat", "") == "helm":
 		_mine_taps += 1   # on the press; without a rack nobody counts them (Mines.step_rack)
+	elif _is_key(event, "cloak") and _my().get("seat", "") == "helm":
+		_cloak_taps += 1   # on the press; without a generator nobody counts them (Cloak.step)
 	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
 		var jsh = arena.ships.get(_my().get("ship", 0))
 		if jsh and jsh.jump_charge > 0.0:
@@ -1718,6 +1721,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_det_hold = 0.0
 		input["mine"] = _mine_taps
+		input["cloak"] = _cloak_taps
 		input["saw"] = Input.is_physical_key_pressed(Keybinds.key("saw")) and ship.count_alive("saw") > 0
 		input["detonate"] = _detonates
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
@@ -1754,7 +1758,7 @@ func _physics_process(delta: float) -> void:
 func _idle_input(ship: Node, seat: String) -> Dictionary:
 	if seat == "helm":
 		return {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false, "volley": _volley,
-			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates}
+			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates, "cloak": _cloak_taps}
 	return {"aim": _aim_dir(ship), "volley": _volley, "tractor": 0.0, "reel": 0.0}
 
 

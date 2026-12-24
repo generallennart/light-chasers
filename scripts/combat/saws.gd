@@ -88,6 +88,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 					eats *= 1.0 - Defs.RAM_BACK
 				o._hurt(k, eats, arena)
 				ShipSystems.mark_foe_hit(o, s.team)
+				Cloak.hull_hit(o, arena)
 				if whole > 0.0 and o.hp[k] <= 0.0:
 					arena.log_event("saw_cut", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k]})
 				o._check_destroyed(arena)

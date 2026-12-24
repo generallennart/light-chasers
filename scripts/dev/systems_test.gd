@@ -230,6 +230,180 @@ func _saw_rules() -> void:
 ## The grinder: an enemy in a suit who touches it dies, a friend does not; a real
 ## harpoon takes hold of a person instead of killing them, the pull lasts 3 s at
 ## least, R for 1 s cuts it, a hull in between holds them, inside a ship nothing.
+## Cloak (vision 24 Dec): who sees it, what ends it, and no shot out of nowhere.
+func _cloak_rules() -> void:
+	var pr: Array = await _pair("Vanguard@control>cloak", "Vanguard", 900.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var tick := func(n := 1) -> void:
+		for k in n:
+			Cloak.step(a, 1.0 / 60.0, arena)
+			Cloak.step(b, 1.0 / 60.0, arena)
+	var part: int = _find(a, "cloak")
+	var fresh := func() -> void:
+		for s in [a, b]:
+			s.inputs = {}
+			s.online.fill(1)
+			s.cloak = Cloak.OFF
+			s.cloak_t = 0.0
+			s.cloak_lock = 0
+			s.cloak_last = {}
+			s.velocity = Vector3.ZERO
+			s.boosting = false
+			for m in ["cloak_guns", "cloak_wait", "cloak_shields", "cloak_over", "cloak_back", "cloak_press"]:
+				s.remove_meta(m)
+		a.shield_arc_hp.fill(100.0)
+		b.global_position = a.global_position + Vector3(0, 0, -900)
+		b.target_id = a.ship_id
+		b.target_module = 3
+		a.target_id = 0
+		arena.evas.clear()
+	var hide := func() -> void:
+		fresh.call()
+		Cloak.start(a, arena)
+		Cloak.track(arena)
+		tick.call(int(Cloak.FADE * 60.0) + 2)
+		Cloak.track(arena)
+	fresh.call()
+	_check(part >= 0 and Cloak.why_not(arena, a) == "", "a frigate with a cloak generator is ready (%s)" % Cloak.why_not(arena, a))
+	# The key.
+	a.inputs = {"helm": {"cloak": 3}}
+	a.set_meta("cloak_pilot", 77)
+	tick.call()
+	_check(a.cloak == Cloak.OFF, "a pilot who sits down starts nothing, whatever he pressed before")
+	a.inputs = {"helm": {"cloak": 4}}
+	tick.call()
+	_check(a.cloak == Cloak.FADING and Clarity.in_sight(b, a) and b.target_id == a.ship_id, "one press: it fades, and for 3 s everybody still sees and holds it")
+	a.inputs = {"helm": {"cloak": 5}}
+	tick.call()
+	_check(a.cloak == Cloak.FADING, "a second press at once counts for nothing")
+	# The fade: the hull stops it, a shield hit does not.
+	ShipSystems.on_shield_hit(arena, {"weapon": "laser", "team": b.team}, a, 0)
+	_check(a.cloak == Cloak.FADING, "a hit on the shield does not stop the fade")
+	ShipSystems.on_hull_hit(arena, {"weapon": "laser", "team": b.team}, a, 0)
+	_check(a.cloak == Cloak.RESTING and Cloak.just_off(a) and Cloak.why_not(arena, a) == "cloak resting 60 s", "a hit on the hull does, and it rests 60 s (%s)" % Cloak.why_not(arena, a))
+	# Gone.
+	hide.call()
+	_check(a.cloak == Cloak.HIDDEN and not Clarity.in_sight(b, a) and not arena.Bot.sees(b, a, arena) and Clarity.in_sight(a, a), "after 3 s it is gone at 900 m, for eyes and for bots")
+	_check(Clarity.fog_sees(b.global_position, a, a.team) and Clarity.fog_sees(b.global_position, a, -1), "its own side and a spectator still see it")
+	_check(a.shield_hp == 0.0 and a.shield_arc_hp[0] == 0.0, "its shields are down")
+	_check(b.target_id == 0 and b.cloak_lock == a.ship_id, "whoever held it lost it, and knows whom")
+	_check(arena._nearest_enemy(b.team, b.global_position) != a.ship_id, "no gun is helped to a ship nobody sees")
+	var shot := {"weapon": "rocket", "team": b.team, "target": a.ship_id, "module": -1, "pos": b.global_position, "vel": Vector3(0, 0, 50), "age": 0.0}
+	arena._home(shot, Defs.WEAPONS.rocket, 1.0 / 60.0)
+	_check(shot.target == 0, "a missile on its way loses it")
+	var was: Vector3 = a.global_position
+	a.global_position += Vector3(80, 0, 0)
+	Cloak.track(arena)
+	var seen: Array = Cloak.last_seen(a, b.team)
+	_check(seen.size() == 3 and (seen[0] as Vector3).distance_to(was) < 0.5 and Cloak.last_seen(a, a.team).is_empty(), "LAST SEEN stays where it went")
+	# Seen from 250 m, lost beyond 300, by the whole team.
+	for want in [[260.0, false], [245.0, true], [290.0, true], [310.0, false], [290.0, false]]:
+		b.global_position = a.global_position + Vector3(0, 0, -float(want[0]) - a.radius)
+		tick.call(8)
+		_check(Cloak.hides(a, b.team) != want[1], "%d m: %s" % [want[0], "seen" if want[1] else "not seen"])
+		if want[0] == 245.0:
+			_check(b.target_id == a.ship_id and b.target_module == 3 and a.cloak_by == b.ship_id, "the lock comes back with the bracket, and the pilot reads who sees him")
+	b.global_position = a.global_position + Vector3(0, 0, -900)
+	tick.call(8)
+	arena.evas[77] = {"pos": a.global_position + Vector3(0, 200, 0), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 90.0, "team": b.team, "sys": -1, "from": 0}
+	tick.call(8)
+	_check(Clarity.in_sight(b, a) and a.cloak_by == Cloak.BY_SUIT, "one of a team is enough: a suit nearby shows it to a ship 900 m off")
+	arena.evas.clear()
+	# Scanners.
+	for sc in [["scanner", 600.0], ["deep_scanner", 1200.0]]:
+		var t0: String = b.types[0]
+		b.types[0] = sc[0]
+		b.hp[0] = 10.0
+		b.global_position = a.global_position + Vector3(0, 0, -float(sc[1]) - a.radius + 10.0)
+		tick.call(8)
+		var near: bool = not Cloak.hides(a, b.team)
+		b.global_position += Vector3(0, 0, -20)
+		tick.call(8)
+		_check(near and Cloak.hides(a, b.team), "a %s sees it to %d m" % [sc[0], sc[1]])
+		b.types[0] = t0
+	# The time.
+	hide.call()
+	tick.call(int(Cloak.HIDE * 60.0) - 60)
+	_check(a.cloak == Cloak.HIDDEN, "19 s later it is still gone")
+	tick.call(70)
+	_check(a.cloak == Cloak.RESTING and Clarity.in_sight(b, a) and b.target_id == a.ship_id, "20 s are the most, and the lock is back")
+	_check(a.shield_arc_hp[0] == 0.0, "its shield is not back in the same moment")
+	a.set_meta("cloak_over", Defs.game_time() - Cloak.SHIELD_BACK * a.shield_arc_hp.size())
+	tick.call()
+	_check(a.shield_arc_hp[0] == 100.0, "it comes back as strong as it was")
+	# What ends it.
+	var ends := {
+		"boosting": func() -> void: a.boosting = true,
+		"cruising": func() -> void: a.cruise = true,
+		"a jump": func() -> void: a.jump_charge = 0.1,
+		"the tractor": func() -> void: a.tractor_on = "ship:%d" % b.ship_id,
+		"a hook": func() -> void: a.hook_on = "ship:%d:0" % b.ship_id,
+		"the beam array": func() -> void: a.array_on = true,
+		"the saw": func() -> void: a.saws = PackedInt32Array([1, 0, -1]),
+		"a charge armed": func() -> void: a.charge_hold = 0.2,
+		"a generator without power": func() -> void: a.online[part] = 0,
+		"a broken generator": func() -> void: a.hp[part] = 0.0,
+		"a hull hit": func() -> void: ShipSystems.on_hull_hit(arena, {"weapon": "laser", "team": b.team}, a, 0),
+		"a second press": func() -> void: a.inputs = {"helm": {"cloak": int(a.get_meta("cloak_taps", 0)) + 1}},
+	}
+	var hp0: float = a.hp[part]
+	for what: String in ends:
+		hide.call()
+		a.inputs = {"helm": {"cloak": int(a.get_meta("cloak_taps", 0))}}
+		tick.call()
+		var held: bool = a.cloak == Cloak.HIDDEN
+		ends[what].call()
+		tick.call()
+		_check(held and a.cloak == Cloak.RESTING, "%s ends it" % what)
+		a.cruise = false
+		a.jump_charge = 0.0
+		a.tractor_on = ""
+		a.hook_on = ""
+		a.array_on = false
+		a.saws = PackedInt32Array()
+		a.charge_hold = 0.0
+		a.hp[part] = hp0
+	hide.call()
+	b.global_position = a.global_position + Vector3(0, 0, -a.CELL * 0.5)
+	ShipSystems._collide_pair(a, b, arena)
+	_check(a.cloak == Cloak.RESTING, "touching a ship ends it")
+	# A ram is told at the usual moment, and then it is no secret either.
+	var t1: String = a.types[1]
+	hide.call()
+	a.types[1] = "ram"
+	b.global_position = a.global_position + Vector3(0, 0, -200)
+	a.velocity = -a.global_basis.z * 45.0
+	tick.call()
+	_check(a.cloak == Cloak.RESTING, "a ram on its way is seen coming")
+	a.types[1] = t1
+	a.velocity = Vector3.ZERO
+	# A shot: asked first, then the cloak ends, then a full second.
+	hide.call()
+	arena.crew[78] = {"ship": a.ship_id, "seat": "gun1", "team": a.team, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0}
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.HIDDEN, "the first click only asks")
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.HIDDEN, "a double click is one click")
+	a.set_meta("cloak_ask_gun1", Defs.game_time() - 1.0)
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.RESTING, "the second ends the cloak and does not fire yet")
+	_check(Cloak.hold_fire(a, [], arena).is_empty() and Cloak.quiet(a), "for a full second nothing leaves the ship")
+	a.set_meta("cloak_guns", Defs.game_time() - 0.01)
+	_check(Cloak.hold_fire(a, [], arena) == ["gun1"] and not Cloak.quiet(a), "then the shot goes off")
+	arena.crew.erase(78)
+	hide.call()
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.HIDDEN, "a bot at a gun never ends it")
+	# Who cannot.
+	a.design["class"] = "Juggernaut"
+	fresh.call()
+	_check(Cloak.why_not(arena, a) == "ship too big for a cloak", "nothing above a frigate")
+	a.design["class"] = "Frigate"
+	# A bot looks for it where it went.
+	hide.call()
+	b.cloak_lock = a.ship_id
+	var way: Dictionary = Cloak.bot_search(b, "helm", arena)
+	_check(way.has("turn") and way.has("move"), "a bot flies to the place it saw it last")
+	fresh.call()
+
+
 func _grinder_rules() -> void:
 	var pr: Array = await _pair("Ranger@laser>grinder@laser>hook", "Vanguard", 400.0)
 	var a: Node = pr[0]
@@ -1178,6 +1352,7 @@ func _run() -> void:
 	await _spike_plates()
 	await _mine_rules()
 	await _saw_rules()
+	await _cloak_rules()
 	await _grinder_rules()
 	await _probe_on_armour()
 	await _hull_number()

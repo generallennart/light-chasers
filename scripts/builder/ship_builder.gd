@@ -34,7 +34,7 @@ const CATEGORIES := [
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd", "drones_fight"]],
 	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
-	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "mines", "saw", "grinder", "strange_seeder", "strange_launcher"]],
+	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "mines", "saw", "grinder", "cloak", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "refinery", "fabricator", "dock", "yard"]],
 ]
@@ -63,7 +63,7 @@ const BEST_FOR := {
 	"emitter": "source, 20 damage/s", "prism": "+50 %, but hotter", "aperture": "where the beam leaves", "array_kit": "5 cells in one click",
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
-	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "you lose your bow", "mines": "leaves mines behind", "saw": "eats what it touches", "grinder": "grinds people and wrecks", "ram": "crash into them",
+	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "you lose your bow", "mines": "leaves mines behind", "saw": "eats what it touches", "cloak": "gone for 20 s", "grinder": "grinds people and wrecks", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "drones_guard": "stops missiles", "drones_fight": "attacks ships", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
@@ -170,6 +170,7 @@ const BEATS := {
 	"aperture": "shoot any piece while it glows: it all blows up.",
 	"mines": "any shot, point defence, or flying round them.",
 	"saw": "boosting away, or shooting the arm off.",
+	"cloak": "a hit on the hull while it fades, coming within 250 m, or a Scanner.",
 	"grinder": "staying off its mouth. A hook's line can be cut in a second.",
 	"ward": "a second bomb within {ward} s.",
 	"firebomb": "point defence, or a Bomb ward.",
@@ -242,6 +243,7 @@ const PART_HELP := {
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
 	"probe": "The probe flies slowly: point defence stops it. Once it holds on, click again to switch the part off.",
+	"cloak": "The pilot presses {cloak}. Shields are down while it lasts, every shot and boost ends it, then it rests 60 s. Not for a Juggernaut or a Behemoth.",
 	"grinder": "Works by itself, only outside. A Grapple hook aboard pulls people into it. It points forward: put it at the front with nothing before it.",
 	"saw": "The pilot holds {saw}. It points forward: put it at the front with nothing before it.",
 	"mines": "The pilot presses {mine}. Mines wake after 3 s. None at gates or docks. Six lie out at most.",
@@ -3080,6 +3082,8 @@ static func weapon_effect(t: String) -> String:
 			return "Eats %s a second off the part it touches, %s m in front of it, armour and shields or not." % [_num(Saws.EAT), _num(Saws.REACH * DesignLib.CELL_M)]
 		"grinder":
 			return "An enemy in a space suit who touches its mouth is dead. A wreck held against it is ground up, %s times as fast as a Mining laser, into your hold." % _num(Grinder.RATE)
+		"cloak":
+			return "Fades for %s s, then nobody farther than %s m sees the ship for %s s." % [_num(Cloak.FADE), _num(Cloak.SEE), _num(Cloak.HIDE)]
 		"mines":
 			return "Lays a mine behind you every %s s. An enemy who comes within %s m loses the shield on that side, or a room if there is none." % [_num(Mines.COOLDOWN), _num(Mines.NEAR)]
 		"charge":
@@ -5426,7 +5430,7 @@ static func job_of(t: String) -> String:
 	if f in ["reactor", "core_s", "battery"] or t in ["core_s", "vault"]: return "power"
 	if f in ["thruster", "booster", "jump"] or t in ["jump", "jump_l"]: return "drive"
 	if f in ["shield", "pd", "ward"]: return "defence"
-	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "mines", "saw", "grinder", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
+	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "mines", "saw", "grinder", "cloak", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
 	if f in ["medbay", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
 	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "fabricator", "factory", "yard", "dock"] or t == "cargo": return "cargo"

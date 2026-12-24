@@ -3418,6 +3418,7 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if aim.length() < 0.1:
 		var t = ships.get(home.target_id)
 		aim = (t.global_position - home.global_position) if t else -home.global_basis.z
+	Cloak.end(home, self, "a boarding pod")
 	_launch(peer, c, home, bay, aim.normalized())
 
 
@@ -3964,6 +3965,9 @@ func lock_target(ship_id: int, target_id: int) -> void:
 		return
 	if c.ship != ship_id and c.walk != ship_id:
 		return
+	if Cloak.hides(ships.get(target_id), c.team):
+		return
+	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
 
@@ -3983,7 +3987,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size() or (module >= 0 and t.part_gone(module)):
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -4135,6 +4139,7 @@ func _physics_process(delta: float) -> void:
 	_ship_alerts()
 	_boost_sounds()
 	_step_seals(delta)
+	Cloak.track(self)
 	_update_avatars()
 	_update_eva_nodes()
 	_step_stuns(delta)
@@ -4649,7 +4654,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	var best_d := INF
 	for s in ships_in(sys):
 		var id: int = s.ship_id
-		if s.team != team and s.alive:
+		if s.team != team and s.alive and not Cloak.hides(s, team):
 			var d: float = s.global_position.distance_squared_to(pos)
 			if d < best_d:
 				best_d = d
@@ -5024,6 +5029,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	var tgt = ships.get(p.target)
 	if tgt != null and not _shot_in(p, tgt):
 		tgt = null   # a target in another system: fly on (or cross, see _missile_cross)
+	if tgt != null and Cloak.hides(tgt, int(p.team)):
+		p.target = 0   # lost for good: it flies on straight
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
