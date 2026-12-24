@@ -286,6 +286,11 @@ func _ready() -> void:
 			bg.arena = self
 			bg.dir = a.trim_prefix("--bomb-guard").trim_prefix("=")
 			add_child(bg)
+		if a.begins_with("--hole-shots="):
+			var hs: Node = load("res://scripts/dev/hole_shots.gd").new()
+			hs.arena = self
+			hs.dir = a.trim_prefix("--hole-shots=")
+			add_child(hs)
 		if a.begins_with("--wave2-guard"):
 			var w2: Node = load("res://scripts/dev/wave2_guard.gd").new()
 			w2.arena = self
@@ -470,6 +475,10 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--end-from=")):
+		var es: Node = load("res://scripts/dev/end_shot.gd").new()
+		es.arena = self
+		add_child(es)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--mend-shots=")):
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
@@ -3932,7 +3941,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size():
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -4562,6 +4571,11 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", de
 	elif w.has("turns") and aim_ship == ship.target_id:
 		target = aim_ship   # a bomb turns only to the ship that was locked
 		module = ship.target_module
+		if w.get("effect", "") == "hack" and not _has_human(ship.ship_id) and ships.has(target):
+			# A bot's probe goes for what the probe is good at, not for the
+			# part its guns happen to strip (6 of 8 took a thruster).
+			var best: int = BotAim.part_for(ship, seat, weapon, ships[target], self)
+			module = best if best >= 0 else module
 	var life: float = w.range / Clarity.speed(w)
 	if w.has("launch"):
 		# Missiles leave the launcher slowly and light their motor after a beat.
@@ -10681,7 +10695,12 @@ func _run_crew_test() -> void:
 	# with its hull, or an unharmed ship stands in the middle of its own fire.
 	var dying: Node = ships[spawn_design(1, "Ranger", Vector3(0, 0, -9000.0), 0.0)]
 	dying._far_hull.visible = true
+	dying._destroy_part(dying.types.find("hull"))
 	ArtFx.hide_hull(dying)   # ship_death itself does nothing headless
+	for d19 in dying.types.size():
+		dying._paint(d19)
+	if dying._meshes.any(func(n19): return n19.visible) or dying.get_meta("hole_edge").visible:
+		fails.append("ship death: plates or torn edges stay standing in the explosion")
 	if dying._far_hull.visible:
 		fails.append("ship death: the far plating stays standing in the explosion")
 	ships.erase(dying.ship_id)

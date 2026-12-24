@@ -18,7 +18,7 @@ PALE = (255, 251, 232)     # Clarity.ACT
 FEW = 200                  # px: fewer is a word or a part's paint, not a ring
 # Mixed with the game's own old yellow: repainting would leave half words.
 # They are shot again on a build with the new HUD.
-RESHOOT = {"gunnery/aim.png", "power/load.png"}
+RESHOOT = set()
 
 
 def ring_pixels(im):

@@ -142,7 +142,7 @@ func steps() -> Array:
 			"marker": func(): return _tile_world(_fire_tile) if not _fire_out() else null, "label": "FIRE",
 			"hint": "Fire burns the parts in its room and whoever stands in it. An extinguisher ({USE} at its red cabinet) puts it out three times faster.",
 			"solve": func(): await _hold_fix_at(_tile_part(_fire_tile), _fire_out, 30.0), "limit": 60.0},
-		{"id": "breach", "sheet": 1.5, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "A **HULL BREACH**: air leaks out. Hold {FIX} at the hole to seal it.",
+		{"id": "breach", "sheet": 1.5, "sheet_out": [{"box": [295, 172, 835, 592]}], "text": "A **HULL BREACH**: air leaks out. Hold {FIX} at the hole to seal it.",
 			"enter": _open_breach,
 			"check": _sealed,
 			"marker": func(): return _tile_world(_breach_tile) if not _sealed() else null, "label": "BREACH",
