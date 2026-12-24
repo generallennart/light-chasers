@@ -1,0 +1,30 @@
+name: Station soak
+
+# QA: what STATION levels a person would reach in whole bot matches (measuring
+# branch, not for merging).
+on:
+  push:
+    branches: [qa-station-soak-2]
+env:
+  GODOT_VERSION: 4.7.1
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [4, 7, 3, 9, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - run: godot --headless --path . --import || true
+      - run: |
+          timeout 7200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=60 --station-meter > soak.log 2>&1 || true
+          grep -aE 'SCRIPT ERROR|^\[soak\] (END|FIGHT)|^\[station\]' soak.log | cut -c1-900
+          echo "::notice title=seed ${{ matrix.seed }}::$(grep -aE '^\[soak\] (END|FIGHTS)|^\[station\]' soak.log | cut -c1-520 | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"}{print}')"
