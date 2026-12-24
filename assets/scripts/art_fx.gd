@@ -613,6 +613,9 @@ static func hide_hull(ship: Node3D) -> void:
 				node.visible = false
 	if ship.get("_far_hull"):   # the plain far plating too, or an unharmed ship stands in its own fire
 		ship._far_hull.visible = false
+	if ship.has_meta("hole_edge"):
+		ship.get_meta("hole_edge").visible = false
+	ship.set_meta("hull_hidden", true)   # a repaint does not bring a plate back
 
 
 ## How long a ship of n parts cooks off before the final blast.
