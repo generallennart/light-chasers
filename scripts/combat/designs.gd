@@ -244,7 +244,7 @@ const PROSPECTOR := {
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields, turrets, two Flak guns against missiles and two Big thrusters. Weakness: it turns slowly and never sprints with its Big thrusters, and it has only two guns, both on gunners. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room.",
+	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields, turrets, two Flak guns against missiles, two Big thrusters and drones that mend it far from home. Weakness: it turns slowly and never sprints with its Big thrusters, and it has only two guns, both on gunners. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room.",
 	"facings": {"-4,1,-3": "front", "3,1,-3": "front"},
 	"layers": {
 		1: [
@@ -273,8 +273,8 @@ const RECLAIMER := {
 			"+ + h h h h h h h h h + + ",
 			"# QaQah QbQbh QcQch QdQd# ",
 			"# QaQah QbQbh QcQch QdQd# ",
-			"# h h h h h M + O h h h # ",
-			"# h h h h h + + + h h h # ",
+			"# d + h h h M + O h h h # ",
+			"# + + h h h + + + h h h # ",
 			"Trt + h h j + h h h t + Tl",
 			"+ + + . & + + . & . + + + ",
 			". + + . . . . . . . + + . ",
@@ -379,7 +379,7 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "L",
-	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, a cockpit deep inside, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, a bridge deep behind armour, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
@@ -397,10 +397,10 @@ const REDOUBT := {
 		0: [
 			". . TbLp^fLpTb. . ",
 			". . + + # + + . . ",
-			"~ # h h # h h # # ",
-			"Sl+ h R + h m Sr+ ",
-			"+ + h + + h i + + ",
-			"+ + h h h H h + + ",
+			"~ # h # # # h # # ",
+			"Sl+ R + W + m Sr+ ",
+			"+ + + + + + i + + ",
+			"+ + h h + + h + + ",
 			"TrB QaQad + QbQbTl",
 			"+ + QaQa+ + QbQb+ ",
 			". T h j + h h T . ",
@@ -987,13 +987,14 @@ const TUG := {
 }
 
 const BOMBER := {
-	"name": "Bomber", "category": "Boarding", "size": "",
-	"note": "Suicide ship: ram spikes, three charges and a front shield to get there. Job: ram the target, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
+	"name": "Bomber", "category": "Boarding", "size": "M",
+	"note": "Suicide ship: ram spikes, three demolition charges amidships behind side armour, and a front shield to get there. Job: ram the target, lay your side against it, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
 		0: [
 			". V V V . ",
-			". ! ! ! . ",
+			"# h h h # ",
 			"# h H h # ",
+			"# ! ! ! # ",
 			"# R + h ~ ",
 			"# + + h # ",
 			"# Sf+ h # ",
@@ -1006,7 +1007,7 @@ const BOMBER := {
 }
 
 const FIRESTARTER := {
-	"name": "Firestarter", "category": "Offensive", "size": "",
+	"name": "Firestarter", "category": "Offensive", "size": "M",
 	"note": "Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
 	"layers": {
 		1: [
