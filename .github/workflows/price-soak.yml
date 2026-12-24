@@ -12,13 +12,14 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         seed: [4, 7, 11, 15, 3, 9, 21, 28]
-        extra: [""]
+        extra: ["--field-posts --soak-posts=1 --soak-post-front", "--posts-off-guard", "--old-patrol"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a791059daca1d56b8d1d8d9533a7883616c083b9
+          ref: 68f296f87d2d1c8aea896264ddbb5c2db55e68ec
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
