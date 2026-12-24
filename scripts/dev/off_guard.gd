@@ -61,7 +61,10 @@ func _ready() -> void:
 	tag.position = Vector3.ZERO
 	tag.set_script(preload("res://scripts/combat/scrap_tag.gd"))
 	tag.arena = arena
-	arena._fx_root.add_child(tag)
+	tag.hull = AABB(Vector3(-6, -3, -9), Vector3(12, 6, 18))
+	var wreck := Node3D.new()
+	arena._fx_root.add_child(wreck)
+	wreck.add_child(tag)
 	arena.request_seat(me.ship_id, "helm")
 	await get_tree().create_timer(0.4).timeout
 	var shown := 0
@@ -71,16 +74,19 @@ func _ready() -> void:
 			foe.global_position = me.global_position - me.global_basis.z * 200.0
 			foe.velocity = Vector3.ZERO
 			me.velocity = Vector3.ZERO
-			tag.global_position = foe.global_position + me.global_basis * off
-			await _frames(6)
+			wreck.global_position = foe.global_position + me.global_basis * off
+			await get_tree().create_timer(0.5).timeout   # it fades from place to place
 			if not tag.drawn.has_area():
 				continue
 			shown += 1
-			if tag.drawn.intersects(Clarity.target_bracket) or tag.drawn.intersects(Clarity.target_label_rect) or Clarity.under_hud(tag.drawn):
-				return _end("SCRAP at %s lies on the target %s, its name %s or a panel" % [tag.drawn, Clarity.target_bracket, Clarity.target_label_rect])
+			var name_at := Clarity.target_label_rect if Clarity.target_label_on() else Rect2()   # an old one is not on the screen
+			if tag.drawn.intersects(Clarity.target_bracket) or tag.drawn.intersects(name_at) or Clarity.under_hud(tag.drawn):
+				return _end("SCRAP at %s lies on the target %s, its name %s or a panel" % [tag.drawn, Clarity.target_bracket, name_at])
+			if tag.drawn.intersects(tag.body):
+				return _end("SCRAP at %s lies on its own wreck %s" % [tag.drawn, tag.body])
 		if dir != "":
 			get_viewport().get_texture().get_image().save_png("%s/scrap_%d.png" % [dir, size.x])
-	tag.queue_free()
+	wreck.queue_free()
 	if shown < 3:
 		return _end("the name of scrap was shown %d times only" % shown)
 	# A long INCOMING line, then a short one: the short one is centred again.

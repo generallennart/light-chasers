@@ -140,10 +140,11 @@ func _doors() -> String:
 		if hurt.size() != 1:
 			return "one door is attacked, %d rows say so" % hurt.size()
 		await _snap("door_" + fam)
-		# Nobody has eyes on the raider: the true room, but not the spot (vision, 24
-		# Dec). (The pilot sits two rooms away; then the control room's cameras.)
+		# Nobody has eyes on the raider: the chip says the true room all the same
+		# (vision, 24 Dec), the plan no spot. (The pilot sits two rooms away; then
+		# the control room's cameras.)
 		var chip: Array = bar._crew.filter(func(e): return e.foe)
-		if chip.size() != 1 or chip[0].where == "" or chip[0].where != ctl.boarder_room(_me, int(chip[0].peer)) or chip[0].tile != null:
+		if chip.size() != 1 or chip[0].where == "" or chip[0].where != ctl.boarder_room(_me, chip[0].peer) or chip[0].tile != null:
 			return "an unseen boarder's chip reads %s" % [chip]
 		arena.crew[1].seat = "control"
 		await _wait(0.3)
@@ -353,6 +354,8 @@ func _lost_air() -> String:
 	await _snap("fire_incoming")
 	if ctl._incoming_rect.size.x <= 0.0 or hud.air_drawn.is_empty() or (hud.air_drawn[2] as Rect2).intersects(ctl._incoming_rect):
 		return "the fire plate %s lies on INCOMING %s" % [hud.air_drawn, ctl._incoming_rect]
+	if ctl._incoming_rect.size.y > 30.0 or "\n" in ctl._incoming.text:
+		return "on foot INCOMING is not one small line: '%s', %s" % [ctl._incoming.text, ctl._incoming_rect]
 	if not ctl._incoming_back.is_visible_in_tree() or absf(ctl._incoming_back.get_global_rect().position.x - ctl._incoming_rect.position.x) > 1.0:
 		return "on foot INCOMING stands without its dark plate"
 	var over: Node = ctl._crew_overlay
@@ -387,7 +390,7 @@ func _lost_air() -> String:
 	if held[0][0] != "fire" or not held[0][1].is_empty():
 		return "putting out a fire in good health: %s" % [held[0]]
 	for k in [1, 2]:
-		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["W", "you are dying: get out"] or held[k][2]:
+		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["", hud.DYING_OUT] or held[k][2]:
 			return "R held and nearly dead: %s" % [held[k]]
 	_thin = 2.0
 	for q in _me.air:

@@ -119,7 +119,7 @@ func _haze() -> void:
 				var at: Vector3 = sy.offset + GalaxyGen.feature_pos(f, arena.galaxy.phenomena.clock())
 				_put(at, sy.offset, int(sy.id))
 				await _wait(3.0)
-				_expect("plate in the star's haze", StrangeZone.NAME in Clarity.plate_names)
+				_expect("plate in the star's haze", "STRANGELET CLOUD" in Clarity.plate_names)
 				await _still("haze")
 				return
 	_bad.append("no strange star's haze in this galaxy")

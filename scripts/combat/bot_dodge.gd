@@ -25,6 +25,8 @@ static func share() -> float:
 ## nth: a ram that came once is watched, so its next runs surprise less and
 ## less (half, three quarters, seven eighths ...).
 static func notices(ship: Node, key: int, nth := 1) -> bool:
+	if ship.has_meta("dev_no_look"):   # mirror duel check
+		return false
 	return float(absi(hash([luck(ship), ship.ship_id, key])) % 1000) < (1.0 - pow(1.0 - share(), nth)) * 1000.0
 
 
@@ -112,6 +114,32 @@ static func way_out(ship: Node, arena: Node) -> Vector3:
 		off = ship.global_basis.x * (1.0 if key % 2 == 0 else -1.0)
 		off -= line * off.dot(line)
 	return off.normalized()
+
+
+## A ship with spike plates on its bow does not break away from a ram: it turns
+## the plates to it and stands, as long as it can still come round in time.
+const COME_ROUND := 1.3     # its turning takes this much longer than angle / rate
+
+static func bow_plates(ship: Node) -> bool:
+	var bow := INF
+	for c in ship.cells:
+		bow = minf(bow, c.z)
+	return range(ship.types.size()).any(func(i): return ship.hp[i] > 0.0 and ship.cells[i].z == bow and Defs.MODULES[ship.types[i]].get("spiked", false))
+
+
+## The helm that meets the ram coming at it, {} when it had better break away.
+static func meets(ship: Node, arena: Node) -> Dictionary:
+	if not bow_plates(ship):
+		return {}
+	var ram := ShipSystems.ram_coming(ship, arena)
+	if ram.is_empty():
+		return {}
+	var to: Vector3 = (ram[1].global_position - ship.global_position).normalized()
+	var left: float = (-ship.global_basis.z).angle_to(to)
+	if left / maxf(ship.turn_limits(ship.turn_thrusters(), float(ship.types.size())).x, 0.05) * COME_ROUND > float(ram[0]) + 0.5 and left > 0.6:
+		return {}
+	# The nose held on it, like a pilot who locked on.
+	return {"pilot": 1, "heading": to, "move": Vector3.ZERO, "boost": false, "volley": ship.get_meta("bot_volley_helm", 0)}
 
 
 static func think(ship: Node, off: Vector3) -> Dictionary:

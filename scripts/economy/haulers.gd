@@ -41,6 +41,10 @@ func step(_delta: float, now: float) -> void:
 	if not on():
 		return
 	var arena: Node = econ.arena
+	# None while a lesson runs: one cruised into a learner at 250 m/s and broke
+	# its saw. They start once you fly free.
+	if arena.tutorial and not arena.tutorial.free_play:
+		return
 	for id in trips.keys():
 		var s = arena.ships.get(id)
 		# Shot down (or already removed): its station launches a new one

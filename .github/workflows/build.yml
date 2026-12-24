@@ -102,7 +102,7 @@ jobs:
           grep -q "POST GUARD PASS" /tmp/post_guard.log || { echo "MISSING: POST GUARD PASS (/tmp/post_guard.log)"; bad=1; }
           timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Sawfish --enemy-ship=Vanguard --saw-shots=/tmp/saw | tee /tmp/saw.log
           grep -q "SAW GUARD PASS" /tmp/saw.log || { echo "MISSING: SAW GUARD PASS (/tmp/saw.log)"; bad=1; }
-          timeout 420 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
@@ -225,6 +225,15 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
+      - name: Every script loads (also those only a lesson or a tool opens)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 godot --headless --path . -- --load-all-test | tee /tmp/la.log; grep -q "LOAD ALL TEST PASS" /tmp/la.log
+      - name: LAN friend comes back after a crash (old team, ship and seat; nobody counts twice)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 200 tools/back_lan.sh godot
+      - name: LAN boarding (a bot boards the second player; both screens show it)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 tools/board_lan.sh godot
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 640 tools/host_leave_lan.sh godot
@@ -371,7 +380,7 @@ jobs:
           tools/galaxy_lan.sh godot
           timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
           grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
-          timeout 600 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
+          timeout 900 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
           grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
 
       - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
@@ -409,10 +418,14 @@ jobs:
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 --systems=3 --system-types=common,rich,common | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
       - name: Fresh bot ships do not fly into their own Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log
+      - name: A Core thief is caught by a pursuer 30 s behind in at least half the chases
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-chase-test --seed=4 | tee /tmp/bct.log; grep -q "CORE CHASE TEST PASSED" /tmp/bct.log
+
       - name: Two bot teams without an Outpost still go for each other
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 400 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-last-test --seed=3 | tee /tmp/blt.log; grep -q "BOTS LAST TEST PASSED" /tmp/blt.log

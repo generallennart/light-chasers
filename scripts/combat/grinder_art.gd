@@ -6,6 +6,7 @@ extends Node3D
 
 const SPIN := 2.2          # rad/s when it idles
 const FAST := 9.0          # with somebody on the hook, or just after a bite
+const CLEAR := 1.15        # m further out for the outline: the true rollers reach into the room and lay over its gear wheels
 const R := 0.55            # m, a roller without its teeth
 const HEARD := 120.0       # m: from here in, somebody in a suit hears the rollers
 const RED := Color(1.0, 0.13, 0.08)
@@ -87,7 +88,7 @@ func _ready() -> void:
 		var hood := LineGhost.closed(near) + LineGhost.closed(far)
 		for k in 4:
 			hood.append([near[k], far[k]])
-		LineGhost.node(root, LineGhost.mesh(hood, 0.045), LineGhost.STEEL)
+		LineGhost.node(root, LineGhost.mesh(hood, 0.045), LineGhost.STEEL).position.z = -CLEAR
 		var turning := []
 		for side in [1.0, -1.0]:
 			var bars := []
@@ -101,7 +102,7 @@ func _ready() -> void:
 			var l := LineGhost.node(root, LineGhost.mesh(bars, 0.05), LineGhost.STEEL)
 			l.set_meta("calm", l.mesh)
 			l.set_meta("runs", LineGhost.mesh(bars + teeth, 0.09))
-			l.position = Vector3(0, 0.72 * side, 0)
+			l.position = Vector3(0, 0.72 * side, -CLEAR)
 			turning.append(l)
 		_all[i] = {"lines": turning, "root": root, "rollers": rollers, "glow": glow, "lamp": lamp, "red": red, "speed": 0.0, "turn": 0.0, "fast": 0.0}
 

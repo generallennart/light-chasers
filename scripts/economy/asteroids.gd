@@ -271,6 +271,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 		m.left = 0
 	_shrink(i)
 	_show_break(i, j)
+	WorkSound.piece(arena, world_of(i, j))
 	if m.left <= 0:
 		arena.rock_gone(i)
 		_crumble(i)
