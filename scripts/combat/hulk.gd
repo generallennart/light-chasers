@@ -56,7 +56,8 @@ static func start(arena: Node, s: Node) -> void:
 	var post := FieldPost.is_post(s)
 	s.wreck = 0.0 if post else MELT   # a post's reactor is what died: nothing left to blow
 	if post:
-		s.set_meta("silent_hp", FieldPost.hull_points(s))
+		s.set_meta("apart_dmg", 0.0)
+		s.set_meta("apart", 0.0)
 	s.locked_doors = {}   # nobody's ship keeps nobody out
 	s.set_meta("wreck_born", arena._time)
 	s.velocity = s.velocity.limit_length(DRIFT)

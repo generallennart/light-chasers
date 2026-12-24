@@ -2406,6 +2406,8 @@ func _shield_hit() -> void:
 func _hurt(i: int, amount: float, arena: Node) -> void:
 	if ghost[i] or has_meta("covered"):
 		return   # covered: a crew member is still under the loading cover (nobody is shot under it)
+	if wreck >= 0.0 and FieldPost.is_post(self):
+		FieldPost.count_hit(self, amount)
 	if hp[i] <= 0.0:
 		_ruin(i, amount, arena)
 		return

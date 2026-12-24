@@ -29,7 +29,7 @@ const WALLS := 40.0
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
 const SYSTEMS_HP := 2.3
-const SHOT_APART := 4000.0          # damage a silent post takes before it breaks up: a frigate flown by bots needs 55 to 60 s
+const SHOT_APART := 4000.0          # damage a silent post takes before it breaks up: 35 to 45 s of a whole frigate, 95 s of one of its guns
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 ## Its gunners leave the engines of anything under frigate size alone: whoever
 ## turns away in time gets away hurt (vision 24 Dec). Ships its slow roof guns
@@ -144,20 +144,17 @@ static func stands(p: Node) -> bool:
 	return not p.get_meta("post", {}).get("kit", false) and Outpost.hull_left(p) >= Outpost.WRECKED_BELOW
 
 
-## The part with the most left in it: what is worth shooting on a silent post.
+## The part the gunners of a ship shoot at on a silent post: the one with the
+## most left in it, until it is gone.
 static func thickest(p: Node) -> int:
-	var best := 0
+	var best := int(p.get_meta("apart_aim", 0))
+	if best < p.hp.size() and p.hp[best] > 0.0:
+		return best
 	for i in p.types.size():
 		if p.hp[i] > p.hp[best]:
 			best = i
+	p.set_meta("apart_aim", best)
 	return best
-
-
-static func hull_points(p: Node) -> float:
-	var out := 0.0
-	for i in p.types.size():
-		out += p.hp[i]
-	return out
 
 
 ## The target window's line for a silent post: why it is quiet, how to take it,
@@ -180,14 +177,20 @@ static func built_to(b: Node) -> String:
 
 
 ## With no power it falls apart after SHOT_APART damage: about a minute of a
-## frigate's fire, then the site is free.
+## frigate's fire, then the site is free. Every hit counts, on broken parts too:
+## counted by the hull that was left, 70 s of a frigate were 200 points and it
+## went back up when a part broke off (QA round 42).
+static func count_hit(p: Node, amount: float) -> void:
+	p.set_meta("apart_dmg", float(p.get_meta("apart_dmg", 0.0)) + maxf(amount, 0.0))
+
+
 static func shot_apart(p: Node) -> bool:
 	return apart(p) >= 1.0
 
 
 ## How much of SHOT_APART a silent post has taken, 0 to 1 (host).
 static func apart(p: Node) -> float:
-	return clampf((float(p.get_meta("silent_hp", 0.0)) - hull_points(p)) / SHOT_APART, 0.0, 1.0)
+	return clampf(float(p.get_meta("apart_dmg", 0.0)) / SHOT_APART, 0.0, 1.0)
 
 
 static func on_ground(p: Node) -> bool:
