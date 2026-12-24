@@ -233,7 +233,7 @@ func _scan_pose() -> void:
 func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "GUNNERY",
-			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
+			"text": "You sit at the cannon on top of a Ranger. In a match a friend flies it; here it holds still. You aim and fire at a practice drone ahead. Nothing here can hurt you."},
 		# QA r18: AIM tight on the X and its words, so they read big.
 		{"id": "aim", "sheet_out": [{"box": [505, 350, 775, 422]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
 			"sheet_post": func():
