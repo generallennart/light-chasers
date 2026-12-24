@@ -1187,6 +1187,17 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		for k in [2, 3]:
 			tries.append(p + Vector2(-r, -r - 6 - k * (size + 12)))
 			tries.append(p + Vector2(-r, r + size + 18 + k * (size + 12)))
+		# Over and under it, pushed sideways between your target and the picture of
+		# it: with Tab both are at their largest (vision, 24 Dec).
+		var from := _target_box.end.x + 6.0 if _target_box.has_area() and _target_box.get_center().x < p.x else -INF
+		var to := _target_box.position.x - 6.0 if _target_box.has_area() and _target_box.get_center().x > p.x else INF
+		for win: Rect2 in Clarity.card_windows:
+			if win.position.x > p.x:
+				to = minf(to, win.position.x - 9.0)
+		var slid := maxf(minf(p.x - w * 0.5, to - w), from)
+		if slid <= p.x + r and slid + w >= p.x - r:   # still at its ship
+			tries.append(Vector2(slid, p.y - r - 6))
+			tries.append(Vector2(slid, p.y + r + size + 18))
 		for k in [1, 2, 3]:
 			tries.append(p + Vector2(r - w, -r - 6 - k * (size + 12)))
 			tries.append(p + Vector2(r - w, r + size + 18 + k * (size + 12)))
