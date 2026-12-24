@@ -82,6 +82,7 @@ func _jumped() -> String:
 	var g = arena.galaxy
 	var home: int = _me.system
 	var out := ""
+	_me.set_meta("tutorial_safe", true)   # some systems have a star that near
 	for sys: int in range(g.system_count()).filter(func(k): return k != home).slice(0, 3) + [home]:
 		if sys == home:
 			g.place(_me, home, g.outpost_pos(_me.team) + Vector3(0, 500, 0))
@@ -95,6 +96,7 @@ func _jumped() -> String:
 			if int(w.get("level", 0)) == 2 and float(w.d) > 3000.0:
 				out = "%.1f s after a jump it says TURN AWAY from something %d m away" % [t, int(w.d)]
 	await _wait(0.5)
+	_me.remove_meta("tutorial_safe")
 	return out
 
 
