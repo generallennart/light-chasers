@@ -94,6 +94,8 @@ func _run() -> void:
 	await wait(1.5)
 	_check(target() == foes[0], "T does not take the nearest ship of a pack")
 	_check((await _pack()) == _ids(foes.slice(1)), "your target is still in the pack")
+	var plate: Rect2 = _split().names_said[foes[2].ship_id][1]
+	_check(not range(21).any(func(k: int) -> bool: return plate.has_point(_split().lock_line[0].lerp(_split().lock_line[1], k / 20.0))), "the line to your target runs through the pack's words")
 	await _still("locked")
 	me.target_id = 0
 	# Not all of one class: the largest is named. Fire is counted.
@@ -158,6 +160,12 @@ func _run() -> void:
 	for x in taken.size():
 		for y in x:
 			_check(not taken[x].intersects(taken[y]), "words lie on each other on the globe")
+	var globe: Control = ctl()._globe
+	for h in globe._hits:
+		var lab: Label3D = globe._contacts[h[2].ship_id].label
+		if Hulk.is_wreck(h[2]) and lab.visible:
+			var box: Rect2 = globe.text_box(globe._contacts[h[2].ship_id].node.global_position, lab.text, lab.font_size, lab.offset, false)
+			_check(not globe._hits.any(func(q: Array) -> bool: return q[2] != h[2] and box.has_point(q[0])), "a wreck's words lie on another ship's sign on the globe")
 	await _still("globe")
 	Net.players.erase(9401)
 	# Your own ship is lost with you aboard: DESTROYED, and no wreck line.
@@ -169,6 +177,7 @@ func _run() -> void:
 	me._check_destroyed(arena)
 	await wait(2.0)
 	_check(not words.any(func(t: String) -> bool: return t.contains("IS A WRECK")), "who died aboard reads of a wreck: %s" % [words])
+	_check(ctl()._notice.modulate.a < 0.05 or not ctl()._notice.text.contains("IS A WRECK"), "the dead read of a teammate's wreck: %s" % ctl()._notice.text)
 	await _still("lost")
 	_check(Hulk.whose(me, multiplayer.get_unique_id()).begins_with("YOUR "), "your own wreck is not YOURS")
 	print("PACK GUARD OK" if _fails.is_empty() else "PACK GUARD FAILS:\n  " + "\n  ".join(_fails))

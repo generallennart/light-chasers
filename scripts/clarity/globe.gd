@@ -551,7 +551,11 @@ func _update_scene() -> void:
 	_taken.clear()
 	for h in _hits:
 		var c2: Dictionary = _contacts[h[2].ship_id]
-		_set_words(c2.label, c2.node.global_position, 58.0 if Hulk.is_wreck(h[2]) else 26.0, h[2] == locked or not Hulk.is_wreck(h[2]))
+		var signs: Array[Rect2] = []   # the others' signs: words lie on them only when a ship has no other place
+		for q in _hits:
+			if q[2] != h[2]:
+				signs.append(Rect2(q[0], Vector2.ZERO).grow(11.0))
+		_set_words(c2.label, c2.node.global_position, 58.0 if Hulk.is_wreck(h[2]) else 26.0, h[2] == locked or not Hulk.is_wreck(h[2]), signs)
 	_draw_lost()
 	for k in range(ng, _ghosts.size()):
 		(_ghosts[k] as Node3D).visible = false
@@ -824,11 +828,14 @@ func label_offset(at: Vector3, txt: String, fs: int, dx := 26.0, taken: Array[Re
 
 ## Puts a sign's words in their place. With no room a wreck or a place last
 ## seen keeps only its sign; `must` = a ship's or your target's words stay.
-func _set_words(lab: Label3D, at: Vector3, dx: float, must: bool) -> void:
+func _set_words(lab: Label3D, at: Vector3, dx: float, must: bool, signs: Array[Rect2] = []) -> void:
 	lab.visible = lab.text != ""
 	if not lab.visible:
 		return
-	var n := label_place(at, lab.text, lab.font_size, dx, _taken, int(lab.get_meta("place", 0)))
+	var was := int(lab.get_meta("place", 0))
+	var n := label_place(at, lab.text, lab.font_size, dx, _taken + signs, was)
+	if n < 0 and must:
+		n = label_place(at, lab.text, lab.font_size, dx, _taken, was)
 	lab.visible = n >= 0 or must
 	lab.set_meta("place", maxi(n, 0))
 	if lab.visible:

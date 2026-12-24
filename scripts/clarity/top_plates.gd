@@ -146,6 +146,15 @@ func drop(text: String) -> bool:
 	return true
 
 
+## Every line of now and waiting that ends with `tail`: see drop.
+func drop_all(tail: String) -> bool:
+	var top := false
+	for text: String in ([now] + waiting).map(func(e: Dictionary) -> String: return e.get("text", "")):
+		if text.ends_with(tail):
+			top = drop(text) or top
+	return top
+
+
 func holds(text: String) -> bool:
 	return text in [now.get("text", ""), aside.get("text", "")] or waiting.any(func(w): return w.text == text)
 

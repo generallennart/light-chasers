@@ -1210,6 +1210,10 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		var off := func(at: Vector2) -> bool: return not _target_box.intersects(Rect2(at + Vector2(-4, -size - 7), Vector2(w + 8, size + 13)))
 		var free: Array = tries.filter(off)
 		tries = free + tries.filter(func(at: Vector2) -> bool: return not at in free and not _target_corners.any(func(q: Rect2) -> bool: return q.grow(6.0).intersects(Rect2(at + Vector2(-4, -size - 7), Vector2(w + 8, size + 13)))))
+	# Off the line to your target first (three ships behind it, 24 Dec).
+	if lock_line.size() == 2:
+		var crossed := func(at: Vector2) -> bool: return line_before(lock_line[0], lock_line[1], Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7)))[1] != lock_line[1]
+		tries = tries.filter(func(at: Vector2) -> bool: return not crossed.call(at)) + tries.filter(crossed)
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		if tm > 0.0:
@@ -1536,7 +1540,8 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 		var side := Vector2(1 if k % 2 else -1, 1 if k > 1 else -1)
 		var corner := box.get_center() + side * box.size * 0.5
 		var leg := side * minf(box.size.x, box.size.y) * 0.3
-		if not Clarity.corner_covered(corner, corner - leg):
+		var room := Rect2(corner, Vector2.ZERO).expand(corner - leg).grow(3.0)   # your target's own corners stay clean
+		if not Clarity.corner_covered(corner, corner - leg) and not _target_corners.any(func(q: Rect2) -> bool: return q.intersects(room)):
 			draw_line(corner, corner - Vector2(leg.x, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, leg.y), col, 2.0)
 	var r := maxf(box.size.x, box.size.y) * 0.5
