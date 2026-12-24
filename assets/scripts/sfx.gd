@@ -70,7 +70,7 @@ const MIX := {
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
-	"charge_bang": [-1.0, 110.0], "charge_tick": [-1.0, 10.0], "charge_armed": [-5.0, 10.0], "charge_defused": [-6.0, 20.0],
+	"charge_bang": [3.5, 110.0], "charge_tick": [-1.0, 10.0], "charge_armed": [-5.0, 10.0], "charge_defused": [-6.0, 20.0],
 	"probe_launch": [-1.0, 60.0], "probe_land": [-5.0, 60.0], "probe_pulse": [-5.0, 60.0], "probe_off": [-6.0, 30.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
@@ -418,13 +418,18 @@ static func set_hull(p: AudioStreamPlayer3D, base_db: float, dist: float) -> voi
 	p.attenuation_filter_db = -20.0 * k / maxf(1.0 - db_to_linear(minf(p.volume_db, 0.0)), 0.25)
 
 
+## How loud a sound may get aboard (dB), where not 0: the charges' blast is one short
+## crack, and must stand clear of the ticks before it and of a single part breaking (vision).
+const HULL_CAP := {"charge_bang": 4.0}
+
+
 ## A one-shot aboard your ship, heard anywhere in it (also from the helm).
 static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, volume_db := 0.0) -> AudioStreamPlayer3D:
 	var p := play(name, pos, volume_db, 0.0, parent)
 	if p == null:
 		return null
 	p.bus = cat_bus(category(name), BUS_IN)
-	p.max_db = 0.0
+	p.max_db = HULL_CAP.get(name, 0.0)
 	# Boarders arriving have a "_far" version of every take: as dull, but never
 	# quieter than a light volley, however long the ship (vision). Fade to it.
 	if ResourceLoader.exists(DIR + name + "_far.wav"):

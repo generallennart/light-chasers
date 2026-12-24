@@ -463,6 +463,8 @@ var name_no := 0
 func _no_text() -> String:
 	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
+	if name_no == 1 and int(Net.settings.get("teams", 2)) > 2 and team in [0, 1, 2, 3] and not design.get("base", false):
+		return " 1"   # each side counts from 1: "star Ranger 1", "bell Ranger 1" (vision, 24 Dec)
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
 			var o = arena_node.ships[id]

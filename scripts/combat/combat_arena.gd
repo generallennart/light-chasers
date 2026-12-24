@@ -302,6 +302,10 @@ func _ready() -> void:
 		var cb: Node = load("res://scripts/dev/cool_bench.gd").new()
 		cb.rules = match_rules
 		add_child(cb)
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x == "--system-cost" or x.begins_with("--system-cost=")) and match_rules:
+		var sc: Node = load("res://scripts/dev/system_cost.gd").new()
+		sc.rules = match_rules
+		add_child(sc)
 	if "--site-guard" in OS.get_cmdline_user_args() and match_rules:
 		var sg: Node = load("res://scripts/dev/site_guard.gd").new()
 		sg.rules = match_rules
