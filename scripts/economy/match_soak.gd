@@ -333,11 +333,11 @@ func _physics_process(_delta: float) -> void:
 				s.set_meta("farm_at", _post_field)
 	if _lone != "" and t > 2.0 and not has_meta("lone_miner"):   # the start bank buys a mining shuttle first
 		set_meta("lone_miner", true)
-		var d: Dictionary = DesignLib.get_design(_lone)
 		for team in 2:
 			var b: Node = econ.team_bases(team)[0]
 			arena.spawn_design(team, _lone, b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, econ.sys_of(b))
-			econ.team_pay(team, EconDefs.design_cost(d))
+			econ.bank_owed.erase(team)   # the rest of the start bank is spent too: a full store would stop the miner
+			econ.clear_materials(b)
 	if _people > 0 and t >= _next_crew:
 		_next_crew = t + 2.0
 		_seat_people()
