@@ -338,6 +338,10 @@ jobs:
           GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
 
+      - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 600 godot --headless --path . -s tools/calm_check.gd
+
       - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: |

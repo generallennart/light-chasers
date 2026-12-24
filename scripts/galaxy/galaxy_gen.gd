@@ -414,8 +414,10 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				_make_belt(g.systems[i], settings, TYPES.common.mats, true, true)
 	for s in g.systems:
 		_stand_belts(s)
-		if int(s.id) in calm and _empty_way(s, true):
-			_cloud_the_way(s)
+		if int(s.id) in calm:
+			_ease_way(s)
+			if _empty_way(s, true):
+				_cloud_the_way(s)
 		if s.features.any(func(f): return f.get("torn", false)):
 			_ore_in_debris(s)
 		s.erase("_hold")
@@ -5355,6 +5357,61 @@ static func _cloud_the_way(s: Dictionary) -> void:
 			if not _empty_way(s, true) and _belt_open(s):
 				return
 	s.features = before
+
+
+## In the system people learn on, going straight costs at most about three times
+## the clear way (vision 24 Dec). Dust stops a cruise, so dust that lies across a
+## straight way is thinned to glowing gas, and its whole lane with it; clouds
+## and a standing belt together were too much: then the belt is only a field.
+const WAY_COST_MAX := 3.0
+static func _ease_way(s: Dictionary) -> void:
+	if way_cost(s) == INF:
+		for f in s.features:
+			if Phenomena.grit_cloud(s, f):
+				f.kind = "nebula_emission"
+		if s.has("lane") and str(s.lane.get("kind", "")) == "dust":
+			s.lane.kind = "nebula_emission"
+	if way_cost(s) > WAY_COST_MAX:
+		for f in s.features:
+			if f.get("stand", false):
+				f.erase("arcs")
+				_unstand(f)
+
+
+## What the dearest straight way from gate to gate costs, in clear ways, for a
+## Dart: INF where dust stops it. Reckoned from flights in yellow stars (24 Dec):
+## 40 s of open space, 0.78 s for a km of cloud, 45 s each time through a belt;
+## the clear way flies 6 km a second and takes 45 s at least.
+static func way_cost(s: Dictionary) -> float:
+	var gates: Array = s.jumps.values()
+	var free := clear_way_free(s)
+	var most := 0.0
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var step: float = a.distance_to(gates[j]) / 400.0
+			var t := 40.0
+			var in_rock := false
+			for k in 401:
+				var p: Vector3 = a.lerp(gates[j], k / 400.0)
+				if Phenomena.grit_at(s, p, 0.0):
+					return INF
+				var rho := Vector2(p.x, p.z).length()
+				var cloud := false
+				var rock := false
+				for f in s.features:
+					if f.get("stand", false):
+						rock = rock or (rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0)
+					elif not cloud and CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion"):
+						cloud = CloudShape.inside(f, p - (f.pos as Vector3))
+				t += 45.0 * int(rock and not in_rock) + 0.78 * step / 1000.0 * int(cloud)
+				in_rock = rock
+			var way := clear_way(s, a, gates[j], free)
+			var far := 0.0
+			for k in range(1, way.size()):
+				far += (way[k - 1] as Vector3).distance_to(way[k])
+			most = maxf(most, t / maxf(45.0, far / 6000.0))
+	return most
 
 
 static func _empty_way(s: Dictionary, stood := false) -> bool:
