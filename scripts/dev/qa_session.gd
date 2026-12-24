@@ -5526,11 +5526,12 @@ func scene_newcomer() -> void:
 		var row := []
 		for r in rows:
 			if (r[0] == "HOLD " + fix or r[0] == "HOLD " + use or r[0] == use or r[0] == man or r[0] == fix) and row.is_empty() \
-					and not "this door" in r[1] and not "hatch" in r[1]:   # a door is a way, not a job
+					and not "this door" in r[1] and not "hatch" in r[1] \
+					and not (r[0] == man and (words == "" and led.has(r[1]) or words != "" and not words.begins_with("TO "))) and not ("spray a fire" in r[1] and words != "" and not "hold" in words):   # a door is a way, not a job; no seat twice
 				row = r
 		var g2: Array = ov.arrow_goal
 		var there: bool = words == "" or fresh and ( my_tile() == _goal_tile(s, g2) or (g2[2] == null and g2[1] >= 0 and g2[3] == null and Interior.in_reach(s, ctl()._walk_pos, g2[1])) \
-			or not words.begins_with("AIR") and g2[3] is Vector3i and Vector3(my_tile() - g2[3]).length() <= 1.01 and my_tile().y == g2[3].y)
+			or "hold" in words or "press" in words)
 		if there and not row.is_empty() and (words == "" or g2[2] == null):
 			if idle_from >= 0.0:
 				idle += now_s() - idle_from
