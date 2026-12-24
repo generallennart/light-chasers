@@ -231,7 +231,7 @@ func seat_input(s: Node, seat: String) -> bool:
 	if s == my_ship():
 		return false
 	s.inputs[seat] = {}
-	if s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not (_held_by and _free_t > LOST):
+	if s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not Saws.arms(s).is_empty() and not (_held_by and _free_t > LOST):
 		var t := Saws.bot_think(s, my_ship(), arena)
 		t["boost"] = false   # it holds on, it does not run after you
 		s.inputs[seat] = t
