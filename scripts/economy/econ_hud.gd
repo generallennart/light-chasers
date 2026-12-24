@@ -341,6 +341,9 @@ func _me() -> Dictionary:
 
 
 func notice(text: String) -> void:
+	var t = econ().arena.get("tutorial")
+	if t != null and is_instance_valid(t) and t.holds_back(text):
+		return
 	_notices.append([text, _clock + 4.0])
 
 
