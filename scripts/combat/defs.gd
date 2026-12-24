@@ -147,7 +147,7 @@ const MODULES := {
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
 	# Spike plates: armour that gives half of a touching blow back (RAM_BACK): ram, saw, collision, never a shot.
-	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true, "hidden": true},
+	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true},
 	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
@@ -270,7 +270,7 @@ const MODULES := {
 	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
 	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Cloak generator (Cloak): the pilot taps I, the ship is gone for 20 s.
-	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
+	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2)},
 	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2)},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
@@ -388,6 +388,11 @@ const WEAPONS := {
 		"charge": 30.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 1.0, "splash": 0.0,
 		"homing": 0.8, "hp": 24.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.2, "ignite": 0.6, "accel": 25.0,
 		"look": "missile", "size": [0.6, 3.0], "color": Color("b388ff"), "effect": "strange"},
+	# Antimatter warhead (warhead.gd): no damage of its own, the blast does it.
+	"antimatter_warhead": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+		"charge": 11.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 0.0, "splash": 0.0,
+		"homing": 0.8, "loft": 120.0, "hp": 12.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.4, "ignite": 0.6, "accel": 25.0,
+		"look": "missile", "size": [0.7, 3.2], "color": Color("f4f7ff"), "effect": "antimatter"},
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,

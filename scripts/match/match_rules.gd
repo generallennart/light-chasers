@@ -799,7 +799,7 @@ func _step_bot_spares() -> void:
 		var humans := 0
 		var shipless := 0
 		for p in arena.crew:
-			if arena.crew[p].team == t:
+			if arena.crew[p].team == t and BotBoard.person(arena.crew[p]):
 				humans += 1
 				if _shipless(arena.crew[p]):
 					shipless += 1
@@ -1494,7 +1494,7 @@ func dark_lines(team: int) -> Array:
 ## no one can reach a reactor: only the yard, which the dead can open.
 func _dark_way(team: int) -> String:
 	for p in arena.crew:
-		if arena.crew[p].team == team and float(arena.crew[p].get("dead", 0.0)) <= 0.0:
+		if arena.crew[p].team == team and BotBoard.person(arena.crew[p]) and float(arena.crew[p].get("dead", 0.0)) <= 0.0:
 			return DARK_WAY
 	var yard := false
 	for id in arena.ships:

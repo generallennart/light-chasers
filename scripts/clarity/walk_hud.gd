@@ -229,7 +229,9 @@ func _draw() -> void:
 		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") \
 			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
-	if dying_now():
+	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
+		acts = [["CLICK", _shooter() + ": shoot back"]]   # nothing else to do now
+	elif dying_now():
 		acts = acts.filter(func(a): return not is_danger_row(str(a[1])) and not is_fix_row(str(a[0])) and not str(a[1]).ends_with("(step to it first)"))   # nothing here asks you to stay
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
@@ -371,7 +373,8 @@ func _chips(ship: Node) -> Array:
 		if o == ship or not o.alive:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):
-			chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
+			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
+				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			chips.append(["held", "TRACTOR HOLDS US"])
 	var hk := str(ship.get("hook_on"))
@@ -512,7 +515,7 @@ static func is_danger_row(what: String) -> bool:
 ## A warning without a key: the same amber plate, a triangle instead of the
 ## flame, and always above everything else.
 static func is_warning_row(what: String) -> bool:
-	return what.begins_with("NO SHIELD UP")
+	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS)
 
 
 static func warnings_first(acts: Array) -> Array:
@@ -566,7 +569,7 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
 		Rect2(win.position, win.size) if win != null and win.visible else Rect2(),
-		controller._incoming_rect]), size_)   # INCOMING may stand on two lines (QA r30)
+		controller._incoming_rect] + Clarity.card_windows), size_)   # INCOMING may stand on two lines (QA r30)
 	Clarity.add_block(r)
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)
@@ -605,6 +608,7 @@ var _breath := {}
 var _burns := false       # your room is on fire, and fire hurts you
 var air_drawn := []   # guard: [words, act, rect, health shown] of the plate last frame, [] = none
 
+const SHOOTS := " SHOOTS YOU"
 const DYING := 0.25   # of your health: no more fixing, out (vision, 23 Dec)
 
 func _health() -> float:
@@ -617,9 +621,20 @@ func dying_now() -> bool:
 	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).contains("you are dying")
 
 
+## Who shoots at you on your own side's ship, "" = nobody.
+func _shooter() -> String:
+	var foe: String = arena.boarder_on_you()
+	return "" if foe == "" else foe + SHOOTS
+
+
 ## At your seat: no air soon, or dying. INCOMING gives its place to that.
 func get_out_now() -> bool:
-	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or dying_now())
+	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
+
+
+## The plate says that a boarder shoots at you.
+func shot_now() -> bool:
+	return visible and not air_drawn.is_empty() and str(air_drawn[0]).ends_with(SHOOTS)
 
 
 ## On foot: is a fire or a hole near enough for the repair key?
@@ -630,7 +645,17 @@ func _in_reach(kind: String) -> bool:
 
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
-	if _breath.is_empty() or Clarity.dialog_open():
+	if Clarity.dialog_open():
+		return
+	# Somebody shoots at you: before fire and air, which kill slower (vision, 24 Dec).
+	# On foot a row at the bottom says it: a plate here would hide the shooter.
+	var shot := _shooter()
+	if shot != "":
+		if seated:
+			var up := [Keybinds.fmt("{man}").to_upper(), "stand up and shoot back"]
+			air_drawn = [shot, up, _big_plate(vs, shot, _big_top(), up, _health()), _health()]
+		return
+	if _breath.is_empty():
 		return
 	var words := ""
 	var act := []

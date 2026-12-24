@@ -140,10 +140,11 @@ func _doors() -> String:
 		if hurt.size() != 1:
 			return "one door is attacked, %d rows say so" % hurt.size()
 		await _snap("door_" + fam)
-		# Nobody has eyes on the raider: the true room, but not the spot (vision, 24
-		# Dec). (The pilot sits two rooms away; then the control room's cameras.)
+		# Nobody has eyes on the raider: the chip says the true room all the same
+		# (vision, 24 Dec), the plan no spot. (The pilot sits two rooms away; then
+		# the control room's cameras.)
 		var chip: Array = bar._crew.filter(func(e): return e.foe)
-		if chip.size() != 1 or chip[0].where == "" or chip[0].where != ctl.boarder_room(_me, int(chip[0].peer)) or chip[0].tile != null:
+		if chip.size() != 1 or chip[0].where == "" or chip[0].where != ctl.boarder_room(_me, chip[0].peer) or chip[0].tile != null:
 			return "an unseen boarder's chip reads %s" % [chip]
 		arena.crew[1].seat = "control"
 		await _wait(0.3)

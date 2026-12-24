@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND, ANTIMATTER }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -206,6 +206,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	BayDrones.step(arena, s, delta)
 	_step_jump(s, delta, arena)
 	_step_wind(s, delta, arena)
+	Warhead.step(s, delta, arena)
 	_step_detonate(s, arena)
 	Mines.step_rack(s, arena)
 	Cloak.step(s, delta, arena)
@@ -286,7 +287,7 @@ static func pack_ion(s: Node) -> void:
 ## behemoths can spec against bombs, at a cost in power and budget).
 static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 	var e: String = Defs.WEAPONS[p.weapon].get("effect", "")
-	if e != "fire" and e != "breach":
+	if not e in ["fire", "breach", "antimatter"]:
 		return false
 	for i in s.types.size():
 		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i) and s.cooldown[i] <= 0.0 and s.has_power():
@@ -317,6 +318,8 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var gen: int = s.shield_mods[arc]
 	match w.get("effect", ""):
+		"antimatter":
+			Warhead.arrive(arena, p, p.pos)
 		"ion":
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
@@ -358,6 +361,8 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 	match w.get("effect", ""):
 		"strange":
 			strange_erase(arena, s, at, int(p.get("owner", 0)))
+		"antimatter":
+			Warhead.arrive(arena, p, at, s.ship_id)
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [s.ship_id, s.to_local(at)])
@@ -1206,7 +1211,8 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	var b: Vector3 = hook_bite_point(o, k, a)
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
-	_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
+	if not Saws.reels(s):   # its pull to a saw has its own plate, with another way out
+		_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
 	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
 
 
@@ -1221,12 +1227,12 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
 	var o = hook_target(s, arena)
 	if Grinder.hooked(s) != 0 and why in ["they cut the line", "the line snapped"]:
-		_label_to_crew(arena, s, "HOOK GONE: " + why)
+		_label_to_crew(arena, s, "YOUR HOOK IS OFF: " + why)
 	s.hook_on = ""
 	s.hook_mod = -1
 	s.hook_strain = 0.0
 	if o and why != "let go":
-		_label_to_crew(arena, o, "HOOK GONE: " + why)
+		_label_to_crew(arena, o, "THEIR HOOK IS OFF: " + why)
 
 
 ## The ship our hook holds, or null.
@@ -1691,6 +1697,7 @@ static func blast_people(s: Node, center: Vector3, arena: Node) -> void:
 
 ## Called by combat_ship._hurt when part i drops to 0 HP (host).
 static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
+	Warhead.on_part_destroyed(s, i, arena)
 	var def: Dictionary = Defs.MODULES[s.types[i]]
 	if def.get("explosive", false):
 		charge_blast(s, i, arena)
@@ -1839,6 +1846,45 @@ static func ram_from(s: Node, o: Node, arena: Node) -> float:
 	return sure.secs if not sure.is_empty() and sure.ship == s and sure.hits else maxf(0.0, along - (s.radius + o.radius) * 0.7) / speed
 
 
+## What spike plates can do against the ram of ship o that strikes in `secs`:
+## "keep" = its way already ends in a plate, "turn" = a plated side comes round
+## to it at least a second before the blow ("left" or "right" if that is the
+## shorter way round), "" = neither (vision, 24 Dec).
+const PLATES_SPARE := 1.0
+
+static func plates_meet(s: Node, o: Node, secs: float) -> String:
+	if not range(s.types.size()).any(func(i): return s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].get("spiked", false)):
+		return ""
+	var spike: int = range(o.types.size()).filter(func(i): return o.types[i] == "ram" and o.hp[i] > 0.0)[0]
+	var way: Vector3 = (o.velocity - s.velocity).normalized()
+	var from: Vector3 = o.global_transform * o.cell_pos(spike)
+	var own: Vector3 = s.global_position
+	from += way * maxf(0.0, (own - from).dot(way) - s.radius * 1.2)
+	if (own - from).slide(way).length() > s.radius * 0.5:   # still correcting: he aims at the middle
+		from = own - way * s.radius * 1.2
+	if _on_plate(s, from, from + way * s.radius * 2.4):
+		return "keep"
+	var rate: float = maxf(s.turn_limits(s.turn_thrusters(), float(s.types.size())).x, 0.05)
+	for side: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+		var out: Vector3 = s.global_basis.orthonormalized() * side
+		var angle: float = out.angle_to(-way)
+		if angle / rate * BotDodge.COME_ROUND > secs - PLATES_SPARE:
+			continue
+		# The way he comes, seen from the ship once it has turned.
+		var axis: Vector3 = out.cross(-way)
+		var back := Basis(axis.normalized() if axis.length() > 0.001 else s.global_basis.y.normalized(), -angle)
+		var a: Vector3 = own + back * (from - own)
+		if _on_plate(s, a, a + back * way * s.radius * 2.4):
+			var up: float = axis.normalized().dot(s.global_basis.y.normalized())
+			return "turn" if absf(up) < 0.7 else ("left" if up > 0.0 else "right")
+	return ""
+
+
+static func _on_plate(s: Node, from: Vector3, to: Vector3) -> bool:
+	var part: int = s.raycast_module(from, to)
+	return part >= 0 and Defs.MODULES[s.types[part]].get("spiked", false)
+
+
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	if not arena.same_system(a, b):
 		return
@@ -1911,6 +1957,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	# So does what stands beside the spike.
 	var struck: Dictionary = a.get_meta("ram_struck", {})
 	if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
+		return
+	if not a_ram and not b_ram and Saws.joined(a, b):
 		return
 	if a_ram or b_ram:
 		struck[b.ship_id] = Defs.game_time()
@@ -2714,6 +2762,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			if arena.has_method("_jump_fx_sound"):
 				arena._jump_fx_sound(kind == Fx.JUMP_OUT, data[0])
 		Fx.CHARGE:
+			TouchFx.blast(arena, data[0], data[1])
+		Fx.ANTIMATTER:
 			TouchFx.blast(arena, data[0], data[1])
 		Fx.RAM:
 			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])
