@@ -880,9 +880,13 @@ func _step_goal() -> void:
 	if plates.now.get("text", "") == Objectives.WIN:
 		plates.now.until = _plate_t + GOAL_STAY - goal_read
 
+var _notice_count := INF   # seconds its text shows, when the plate counts down
+
+
 func _stand_notice() -> void:
 	_fight_said = _fight_tail()
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text + _fight_said)))
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.running(plates.now.text, _plate_t) + _fight_said)))
+	_notice_count = plates.count_left(plates.now.text, _plate_t)
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
 		_lay_notice()
@@ -941,6 +945,8 @@ func _step_notice(delta: float) -> void:
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
+	elif ceili(minf(plates.count_left(plates.now.text, _plate_t), 9999.0)) != ceili(minf(_notice_count, 9999.0)):
+		_stand_notice()
 	_boarder_watch(delta)
 	_near_end()
 	_lay_answer()

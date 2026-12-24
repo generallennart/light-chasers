@@ -66,9 +66,32 @@ static func stay_of(rank: int) -> float:
 	return BOARD_STAY if rank == BOARD else STAY
 
 
+const BLOWS := " blows in "   # "reactor blows in 60 s": the seconds run on
+var told := {}               # such a line -> when it was said
+
+
+## Seconds a line's own count has left at time t; INF for a line without one.
+func count_left(text: String, t: float) -> float:
+	var at := text.find(BLOWS)
+	if at < 0 or not text.substr(at + BLOWS.length()).get_slice(" ", 0).is_valid_int():
+		return INF
+	return int(text.substr(at + BLOWS.length()).get_slice(" ", 0)) - (t - float(told.get(text, t)))
+
+
+## The line as it reads now: waiting in the queue, it lost seconds too.
+func running(text: String, t: float) -> String:
+	var left := count_left(text, t)
+	if left == INF:
+		return text
+	var at := text.find(BLOWS) + BLOWS.length()
+	return text.substr(0, at) + str(maxi(0, ceili(left))) + text.substr(text.find(" ", at))
+
+
 ## True when it stands at once.
 func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text and not _moved(w.text, text))
+	if text.contains(BLOWS):
+		told[text] = t
 	if _moved(now.get("text", ""), text):
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):
@@ -129,7 +152,7 @@ func holds(text: String) -> bool:
 
 ## Per frame. True when another notice stands than before (or none).
 func step(t: float, fight: bool, blocked := false) -> bool:
-	waiting = waiting.filter(func(e): return t - e.t0 < (NEWS_WAIT if e.rank == NEWS else INF))
+	waiting = waiting.filter(func(e): return t - e.t0 < (NEWS_WAIT if e.rank == NEWS else INF) and count_left(e.text, t) > LEAST)
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
 	var was: String = now.get("text", "")

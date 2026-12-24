@@ -2476,10 +2476,14 @@ func round_base(s: Node, dest: Vector3) -> Vector3:
 
 
 const ROCK_LOOK := 2.5   # s of flight a rock ahead is seen
+const CRUISE_COAST := 1.6   # s of flight before its goal a bot lets go of its cruise
+const CRUISE_BEND := -0.5   # it holds a running cruise until the way is 60 deg off its nose
+var _old_let_go := "--old-let-go" in OS.get_cmdline_user_args()
 
 ## Helm input toward a point, like Bot.think's helm but to a place.
 ## It cruises until `cruise_min` m from there.
 func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
+	var passing := false   # the point ahead lies on the way, it is not the goal
 	if bot_posts:
 		dest = bot_posts.way(s, dest)
 	if galaxy:
@@ -2493,11 +2497,13 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 			if open != dest:
 				dest = open
 				stop = 0.0
+				passing = true
 			# ... and round stars, giants and holes, never through them (QA r8).
 			var way: Vector3 = galaxy.safe_detour(s.global_position, dest, 400.0, s.system)
 			if way != dest:
 				dest = way
 				stop = 0.0
+				passing = true
 				cruise_min = minf(cruise_min, BASE_NEAR)   # only passing: past a giant asteroid it crawled 1.5 km
 		if galaxy.system(galaxy.ship_system(s)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
@@ -2540,8 +2546,14 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 		turn.x = -0.5 if rel.y > 0.0 else 0.5
 		move.z = -0.3 if gap > spd else 0.5   # under a second away: brake
 	# Long legs: cruise like a player holding Space (it drops near enemies),
-	# letting go early enough to coast in rather than skid past (G: no scuffs).
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9 and not _base_ahead(s) and not _goes_dark(s)}
+	# letting go early enough to coast in rather than skid past (G: no scuffs):
+	# a cruise bleeds 0.8 of its speed a second, so it needs 1.25 s of flight.
+	# A point only passed is flown through, and a cruise is held through a bend:
+	# let go 3 s before every point, it built its speed up anew some 45 times on
+	# a trip of 13 minutes (24 Dec). --old-let-go shows the difference.
+	var running: bool = int(s.cruise_state) == 2 and not _old_let_go
+	var brake: float = 3.0 if _old_let_go else (0.0 if passing else CRUISE_COAST)
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, spd * brake) and local.z < (CRUISE_BEND if running else -0.9) and not _base_ahead(s) and not _goes_dark(s)}
 
 
 ## Bots hide in the starless void as a player would: with an enemy near that
@@ -3680,6 +3692,8 @@ func _shove_base(b: Node, sid: int) -> Array:
 
 const CARRY_LIMIT := 900.0   # s from the enemy Outpost to the own vault over three systems; an empty Dart needs some 9 min
 
+const CARRY_CRUISES := 25   # over three systems; 45 when it let go before every point it passed (24 Dec)
+
 func run_core_carry_test() -> void:
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
@@ -3693,7 +3707,7 @@ func run_core_carry_test() -> void:
 			o.queue_free()
 	var bad := []
 	print("core carry: route ", galaxy.route(sid, galaxy.ship_system(home_base(1))))
-	for design in ["Dart", "Wayfarer"]:
+	for design in ["Dart", "Wayfarer"] if "--carry-both" in OS.get_cmdline_user_args() else ["Dart"]:
 		cores[0].state = "home"
 		var at: Vector3 = b.global_position + Vector3(0, 0, b.radius + 300.0)
 		_drop_core(0, at, "test")
@@ -3705,9 +3719,16 @@ func run_core_carry_test() -> void:
 		var next := 0.0
 		var was: Vector3 = s.global_position
 		var spent := [0.0, 0.0, 0.0]
+		var lost := 0.0   # hit points: it is alone, so what it loses it flew into (or a star's flare: map 15)
+		var starts := 0
+		var ran := false
 		while cores[0].state != "captured" and clock - t0 < CARRY_LIMIT and s.alive:
 			await get_tree().physics_frame
+			if (int(s.cruise_state) == 2) != ran:
+				ran = not ran
+				starts += int(ran)
 			for i in s.hp.size():
+				lost += maxf(0.0, s.max_hp[i] - s.hp[i])
 				s.hp[i] = s.max_hp[i]   # it is about the way home, not who wins
 			spent[1 if s.jump_charge > 0.0 else (0 if s.cruise_state >= 2 else 2)] += 1.0 / Engine.physics_ticks_per_second
 			if clock - t0 >= next:
@@ -3719,7 +3740,11 @@ func run_core_carry_test() -> void:
 				print("  %s %3.0f s: %s in system %d, %.1f km to %s, %.0f m/s, cruise %s (state %d), jump %.1f" % [design, clock - t0, st_prev(s), here, s.global_position.distance_to(to) / 1000.0, "the vault" if way.is_empty() else "the gate", s.global_position.distance_to(was) / 20.0, h.get("cruise", false), s.cruise_state, s.jump_charge])
 				was = s.global_position
 		if cores[0].state == "captured":
-			print("core carry: %s home after %.0f s (%.0f s in cruise, %.0f s charging jumps, %.0f s by hand)" % [design, clock - t0, spent[0], spent[1], spent[2]])
+			print("core carry: %s home after %.0f s (%.0f s in cruise, %.0f s charging jumps, %.0f s by hand), %d cruises, %.0f hit points lost on the way" % [design, clock - t0, spent[0], spent[1], spent[2], starts, lost])
+			if starts > CARRY_CRUISES:
+				bad.append("%s let go of its cruise %d times" % [design, starts])
+			if lost > 60.0:
+				bad.append("%s flew into something" % design)
 		else:
 			bad.append(design)
 			print("core carry: %s NOT home after %.0f s" % [design, clock - t0])

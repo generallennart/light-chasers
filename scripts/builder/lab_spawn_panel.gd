@@ -80,13 +80,13 @@ func _build() -> void:
 	_open_btn.text = "SPAWN SHIPS (F12)"
 	_open_btn.focus_mode = Control.FOCUS_NONE
 	_open_btn.add_theme_font_size_override("font_size", 12)
-	_open_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_open_btn.position = Vector2(12, -44)
-	_open_btn.anchor_top = 1.0
-	_open_btn.anchor_bottom = 1.0
+	# At the right: at the left it lay over the last rows of the ship bar.
+	_open_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_open_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_open_btn.offset_top = -40
 	_open_btn.offset_bottom = -12
-	_open_btn.offset_left = 12
+	_open_btn.offset_left = -12
+	_open_btn.offset_right = -12
 	_open_btn.pressed.connect(toggle)
 	root.add_child(_open_btn)
 
