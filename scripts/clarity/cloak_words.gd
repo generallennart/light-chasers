@@ -84,3 +84,13 @@ static func ring(ci: CanvasItem, p: Vector2, way: Vector2, r := RING_PX) -> void
 ## The small mark at the screen's edge, pointing out.
 static func edge(ci: CanvasItem, p: Vector2, dir: Vector2) -> void:
 	ring(ci, p, dir, 6.0)
+
+
+## A pilot who clicks to lock and finds nobody: the ship he had is there, hidden
+## (QA: "No enemy to lock on to" reads as if it had gone).
+static func no_lock(ship: Node, arena: Node) -> String:
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team != ship.team and arena.same_system(o, ship) and not Cloak.last_seen(o, ship.team).is_empty():
+			return "%s is cloaked, no lock" % o.design.get("name", "The enemy")
+	return "No enemy to lock on to"

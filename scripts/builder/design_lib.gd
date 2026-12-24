@@ -414,6 +414,66 @@ static func ram_reaches(occ: Dictionary, e: Array) -> bool:
 	return false
 
 
+## Works straight ahead of itself: a saw arm's disc, a grinder's mouth.
+static func works_ahead(t: String) -> bool:
+	return Defs.MODULES.get(t, {}).get("saw", false) or Defs.MODULES.get(t, {}).get("grinder", false)
+
+
+## The cells a saw arm or a grinder needs free: all before it, and the round of
+## the saw's disc.
+static func ahead_cells(e: Array, n := 40) -> Array:
+	var me := Vector3i(e[1], e[2], e[3])
+	var out := range(1, n).map(func(k): return me + Vector3i.FORWARD * k)
+	if Defs.MODULES[e[0]].get("saw", false):
+		var r := ceili(Saws.TOUCH)
+		for x in range(-r, r + 1):
+			for y in range(-r, r + 1):
+				for z in range(-r, r + 1):
+					if (x != 0 or y != 0) and Vector3(x, y, z).length() < Saws.TOUCH:
+						out.append(me + Vector3i(x, y, z - Saws.REACH))
+	return out
+
+
+## Our own cell that keeps a saw arm or a grinder from its work, null when it
+## is free: the nearest one before it, else, for a saw, the bow that reaches
+## farther than the disc. at = cell -> anything, the ship as built.
+static func ahead_blocked(e: Array, at: Dictionary) -> Variant:
+	for q in ahead_cells(e):
+		if at.has(q):
+			return q
+	if Defs.MODULES[e[0]].get("saw", false):
+		var bow = null
+		for q: Vector3i in at:
+			if q.z < e[3] - Saws.REACH and (bow == null or q.z < bow.z):
+				bow = q
+		return bow
+	return null
+
+
+## The fault of a part that can never work where it stands, {} when it can:
+## {kind, sev, tag, text}. The check and the line beside the mouse share it.
+## name_at(cell) = the plain name of what is built there.
+static func useless(e: Array, at: Dictionary, cls: String, name_at: Callable) -> Dictionary:
+	var def: Dictionary = Defs.MODULES.get(e[0], {})
+	if works_ahead(e[0]):
+		var q = ahead_blocked(e, at)
+		if q == null:
+			return {}
+		if def.get("saw", false):
+			return {"kind": "saw_reach", "sev": STOP, "tag": "SAW CAN'T REACH",
+				"text": "The saw arm reaches %d m forward %s. Put it at the very front." % [roundi(Saws.REACH * CELL_M),
+					"and meets %s first" % name_at.call(q) if q in ahead_cells(e) else "and your bow reaches farther"]}
+		return {"kind": "mouth_blocked", "sev": STOP, "tag": "MOUTH BLOCKED",
+			"text": "%s stands before the grinder's mouth: nothing gets to it. Put it at the very front." % name_at.call(q)}
+	if def.get("cloak", false) and cls in ["Juggernaut", "Behemoth", "Base"]:
+		return {"kind": "cloak_big", "sev": STOP, "tag": "TOO BIG TO CLOAK",
+			"text": "A cloak hides ships up to a Frigate. This one is a %s: take the cloak off." % cls}
+	if def.get("spiked", false) and DroneGate.of(covered(e), func(q): return at.has(q)).is_empty():
+		return {"kind": "plate_inside", "sev": ADVICE, "tag": "PLATE INSIDE",
+			"text": "Nothing can touch this spike plate here. Put it on the outside."}
+	return {}
+
+
 static func covered(e: Array) -> Array:
 	var sz := footprint(e[0], e[6] if e.size() > 6 else 0)
 	var out := []
@@ -1175,7 +1235,7 @@ static func check(d: Dictionary) -> Dictionary:
 				touch += 1
 				if Defs.family(cells[occ[p + dv]][0]) != "armor":
 					holds = true
-		if touch == 0 or (c[0] in ["armor", "spikes"] and not holds and touch <= 1):
+		if touch == 0 or (c[0] == "armor" and not holds and touch <= 1):
 			loose_armour.append(p)
 	if not loose_armour.is_empty():
 		add.call("armour_loose", ADVICE, "LOOSE ARMOUR", "%d armour cell(s) barely touch the ship: armour should cover something." % loose_armour.size(), loose_armour)
@@ -1270,8 +1330,14 @@ static func check(d: Dictionary) -> Dictionary:
 	for c in cells:
 		if DroneGate.needs(c[0]) and DroneGate.of(covered(c), func(q): return at.has(q)).is_empty():
 			var off := DroneGate.armour_in_way(covered(c), at, cells)
-			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its bay needs a clear line out to space.%s" % [_plain(c[0]), " Fix takes away the armour in its way." if not off.is_empty() else ""],
+			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its %s needs a clear line out to space.%s" % ["Its mine" if DroneGate.what(c[0]) == "mine" else _plain(c[0]), "rack" if DroneGate.what(c[0]) == "mine" else "bay", " Fix takes away the armour in its way." if not off.is_empty() else ""],
 				covered(c), {"clear": off} if not off.is_empty() else {})
+	# Parts that can never work where they stand (specs/builder-hidden-wave-plan.md).
+	var cls := class_of(cells)
+	for c in cells:
+		var bad := useless(c, at, "Base" if d.get("base", false) else cls, func(q): return _plain(cells[at[q]][0]))
+		if not bad.is_empty():
+			add.call(bad.kind, bad.sev, bad.tag, bad.text, covered(c))
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	# G 17 Dec: leaving out the medbay is a builder warning, except on shuttles
 	# (their stats line says it instead, respawn_line).
@@ -1493,6 +1559,9 @@ static func push_spots(cells: Array, ways: Array) -> Array:
 			for q in covered(c):
 				for k in range(1, 30):
 					keep[q + ahead * k] = true
+		if works_ahead(c[0]):
+			for q in ahead_cells(c):
+				keep[q] = true
 		if DroneGate.needs(c[0]):
 			var g := DroneGate.of(covered(c), func(q): return at.has(q))
 			for q in DroneGate.lane(g):
