@@ -190,6 +190,8 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.set_module_hp(i, s.max_hp[i] * 0.3)
 		"part":            # a gun charged to four tenths when the picture is taken
 			s.cooldown[i] = wait + 0.6 * float(Defs.WEAPONS[Defs.MODULES[s.types[i]].weapon].charge)
+		"warhead":   # an antimatter warhead in a large launcher
+			Warhead.load_one(s, i)
 		"refill":     # a bomb ward that stopped a bomb: 60 % of the way back
 			s.cooldown[i] = wait + 0.4 * Defs.WARD_RECHARGE
 			return func(): s.cooldown[i] = 0.0

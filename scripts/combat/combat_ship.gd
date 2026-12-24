@@ -176,8 +176,9 @@ var door_bytes: PackedByteArray = []:
 			_unpack_doors()
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
+var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
-var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
+var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
 		ion_bytes = v
@@ -281,6 +282,10 @@ var wind: Array = []
 var doors_part := -1
 var doors_t := 0.0
 var doors_bow := Vector3.UP   # synced: the side it will bow to; ZERO = no clear way yet
+## Synced: the part whose strange seed is armed (-1 = none) and the s until it
+## goes off. Ask Boarding.seed_left.
+var seed_part := -1
+var seed_t := 0.0
 var _wind_t := {}                       # host: gun part -> seconds left
 var charges_off := 0                    # synced: counts blasts called off by a boarder at a charge
 var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
@@ -868,6 +873,8 @@ func _paint(i: int) -> void:
 
 
 func _flash_module(i: int) -> void:
+	if Time.get_ticks_msec() < int(get_meta("blast_until", 0)):
+		return   # an antimatter blast struck all of it at once: a whole ship in white is a flash
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
@@ -947,7 +954,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -2046,6 +2053,8 @@ func is_online(i: int) -> bool:
 		return false
 	if i < ion_t.size() and ion_t[i] > 0.0:
 		return false
+	if mag_dead and MagField.kills(types[i]):
+		return false
 	return hacks.is_empty() or not ShipSystems.hacked(self, i)
 
 
@@ -2068,7 +2077,7 @@ func _unpack_ion() -> void:
 	ion_emp.resize(n)
 	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
-		ion_emp[i] = 1 if n + i / 8 < ion_bytes.size() and ion_bytes[n + i / 8] & (1 << (i % 8)) else 0
+		ion_emp[i] = ion_bytes[n + i / 4] >> (i % 4 * 2) & 3 if n + i / 4 < ion_bytes.size() else 0
 	for i in mini(_mats.size(), types.size()):
 		_paint(i)
 
@@ -2109,31 +2118,18 @@ static func cp_group(type: String) -> String:
 	return "defence"
 
 
-## Host: switch systems on in the pilot's priority order until the budget
-## runs out. Broken parts cost nothing (Cosmoteer).
-func assign_control() -> void:
-	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - maxf(last_hit, last_fired)))
-	if helm_manned:
-		helm_empty_for = 0.0
-	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
-		helm_empty_for += get_physics_process_delta_time()
-		return   # nobody at the helm: what was on runs on stored power for a bit
-	# Perf: same parts alive, same crew, same mode as last tick: same answer.
-	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size()]
-	if key == _ctl_key and online.size() == types.size():
-		return
-	_ctl_key = key
-	online.resize(types.size())
+## What a priority would switch on and off now: [Command Points used, {parts off: true}].
+func control_plan(prio: int) -> Array:
+	var off := {}
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():
-		online[i] = 1
 		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
-			online[i] = 0
+			off[i] = true
 			groups[cp_group(types[i])].append(i)
 	# Defence: shields before point defence. Guns keep layout order.
 	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
 	var order := []
-	var mode: Dictionary = Defs.CP_MODES[clampi(cp_mode, 0, Defs.CP_MODES.size() - 1)]
+	var mode: Dictionary = Defs.CP_MODES[clampi(prio, 0, Defs.CP_MODES.size() - 1)]
 	if mode.order[0] == "mix":
 		# Round robin: one shield, one gun, one PD, ... then the pod.
 		var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
@@ -2145,13 +2141,41 @@ func assign_control() -> void:
 	else:
 		for g in mode.order:
 			order.append_array(groups[g])
+	if not helm_manned and cp_mode == 0:
+		# Nobody flies: point defence first, so no pod gets in while the player
+		# is away. A mode picked with [P] stands (vision, 24 Dec).
+		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
+		order = pds + order.filter(func(i): return not i in pds)
 	var budget := cp_supply()
 	var used := 0
 	for i in order:
 		var c: int = Defs.MODULES[types[i]].cp
 		if used + c <= budget:
 			used += c
-			online[i] = 1
+			off.erase(i)
+	return [used, off]
+
+
+## Host: switch systems on in the pilot's priority order until the budget
+## runs out. Broken parts cost nothing (Cosmoteer).
+func assign_control() -> void:
+	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - maxf(last_hit, last_fired)))
+	if helm_manned:
+		helm_empty_for = 0.0
+	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
+		helm_empty_for += get_physics_process_delta_time()
+		return   # nobody at the helm: what was on runs on stored power for a bit
+	# Perf: same parts alive, same crew, same mode as last tick: same answer.
+	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
+	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size(), watch]
+	if key == _ctl_key and online.size() == types.size():
+		return
+	_ctl_key = key
+	online.resize(types.size())
+	var plan := control_plan(cp_mode)
+	for i in types.size():
+		online[i] = 0 if plan[1].has(i) else 1
+	var used: int = plan[0]
 	if not helm_manned and Defs.SOLO_STATION_STAYS_ON:
 		# The station a player physically mans keeps working (vision knob).
 		for i in types.size():
@@ -2162,6 +2186,11 @@ func assign_control() -> void:
 		for i in types.size():
 			if hp[i] > 0.0 and Defs.MODULES[types[i]].get("bay", "") in ["mend", "watch"]:
 				online[i] = 1
+	# A watch drone somebody started hunts on when the last of the crew is down
+	# (vision, 24 Dec). It still needs its bay and power (BayDrones.running).
+	for i: int in watch:
+		if i >= 0 and i < types.size() and hp[i] > 0.0:
+			online[i] = 1
 	cp_used = used
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
@@ -2191,10 +2220,10 @@ func offline_summary(which := "") -> String:
 	return ", ".join(out)
 
 
-## The parts that are off now; `which`: only those off by "ion", "hacked" or "control".
+## The parts that are off now; `which`: only those off by "ion", "hacked", "field" (a magnetic field) or "control".
 func offline_parts(which := "") -> Array:
 	return range(types.size()).filter(func(i): return hp[i] > 0.0 and not is_online(i) \
-		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else "control"))))
+		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control")))))
 
 
 ## Player line for parts switched off by Command Points: names the parts and

@@ -41,6 +41,7 @@ var shapes: Array = []        # the regions, in the system's own frame
 var places := {}              # recipe.systems[index].places, as being changed
 var s := {}                   # the real system, from the generator
 var marks: Array = []
+var _bases := {}   # SystemEdit.bases of the picture
 var status := ""
 
 var name_boxes: Array[Rect2] = []   # the names on the map (test)
@@ -163,6 +164,7 @@ func _seen(r: Dictionary, got: Dictionary, im: Image) -> void:
 		return
 	s = got.s
 	marks = got.marks
+	_bases = got.bases
 	_tex = ImageTexture.create_from_image(im)
 	_fresh = true
 	if _drag.is_empty() and _wheel_left <= 0.0:
@@ -287,6 +289,12 @@ func spot(p: Array) -> Vector2:
 			return Vector2(places.nests[p[1]][0], places.nests[p[1]][1]) if places.has("nests") else flat.call(s.nests[p[1]])
 		"home":
 			return flat.call(s.outposts[p[1]])
+		"site":
+			var w := int(s.sites[p[1]].world)
+			var on := _site_world(p[1])
+			if on.is_empty():
+				return flat.call(s.planets[w][0])
+			return spot(on) + flat.call(s.planets[w][0] - s.planets[_planet(on)][0])   # it goes along while its world is dragged
 	return Vector2.ZERO
 
 
@@ -294,6 +302,9 @@ func pieces() -> Array:
 	var out: Array = []
 	if s.is_empty():
 		return out
+	if places.get("site", "") != LandingSites.NONE or SystemEdit.is_home(recipe(), index):
+		for k in s.get("sites", []).size():
+			out.append(["site", k])
 	for g in s.jumps:
 		out.append(["gate", g])
 	if recipe().systems[index].get("trader", false) and (s.has("station") or places.has("station")) and not SystemEdit.is_home(recipe(), index):
@@ -302,12 +313,7 @@ func pieces() -> Array:
 		out.append(["nest", k])
 	for t in s.get("outposts", {}):
 		out.append(["home", t])
-	var ids := _world_ids()
-	for k in ids.size():
-		if str(s.planets[k][3]) != "moon" and not ids[k] in places.get("no_worlds", []):
-			out.append(["world", ids[k]])
-	for k in places.get("more_worlds", []).size():
-		out.append(["more_world", k])
+	out.append_array(pieces_of_worlds())
 	for id in _ore_ids():
 		if not id in places.get("no_ore", []):
 			out.append(["ore", id])
@@ -324,6 +330,59 @@ func _world_ids() -> Array:
 
 func _ore_ids() -> Array:
 	return s.get("ore_ids", range(s.pockets.size()))
+
+
+## Which of s.planets a world on the map is.
+func _planet(p: Array) -> int:
+	return _world_ids().find(p[1]) if p[0] == "world" else _world_ids().size() + int(p[1])
+
+
+## The world on the map that landing site k belongs to (its own, or its moon's);
+## [] = the moon or dwarf planet the game put there for it.
+func _site_world(k: int) -> Array:
+	var w := int(s.sites[k].world)
+	while w > 0 and w < _world_ids().size() and str(s.planets[w][3]) == "moon":
+		w -= 1
+	var on := ["world", _world_ids()[w]] if w < _world_ids().size() else ["more_world", w - _world_ids().size()]
+	return on if on in pieces_of_worlds() else []
+
+
+func pieces_of_worlds() -> Array:
+	var out: Array = []
+	var ids := _world_ids()
+	for k in ids.size():
+		if str(s.planets[k][3]) != "moon" and not ids[k] in places.get("no_worlds", []):
+			out.append(["world", ids[k]])
+	for k in places.get("more_worlds", []).size():
+		out.append(["more_world", k])
+	return out
+
+
+## Can a base stand on this world? [line for its card, may the button move the
+## site here], [] = nothing to say (sites are off, or this is a home).
+func base_words(p: Array) -> Array:
+	if not p[0] in ["world", "more_world"] or not _bases.has(_planet(p)):
+		return []
+	var on: Array = _bases[_planet(p)]
+	if on[0] < 0:
+		return ["No base here: %s." % on[1], false]
+	var moon: bool = on[0] != _planet(p)
+	if ["site", 0] in pieces() and int(s.sites[0].world) == on[0]:
+		return ["The landing site is %s." % ("on its moon" if moon else "here"), false]
+	return ["A base can stand %s." % ("on its moon" if moon else "here"), true]
+
+
+## This world, not the one the game picked, has the system's landing site.
+func site_here() -> void:
+	if held.is_empty() or base_words(held).is_empty():
+		return
+	places["site"] = ("+" if held[0] == "more_world" else "") + str(held[1])
+	_change(SystemEdit.with_place(recipe(), index, "site", "", places.site), "%s: the landing site is here now" % title(held))
+
+
+func site_by_game() -> void:
+	places.erase("site")
+	_change(SystemEdit.with_place(recipe(), index, "site", "", ""), "The game picks the landing site")
 
 
 func world_kind(p: Array) -> String:
@@ -372,6 +431,7 @@ func title(p: Array) -> String:
 		"ore", "more_ore": return "%s ORE" % ore_kind(p)[0].to_upper()
 		"station": return "EXCHANGE"
 		"nest": return "PIRATE NEST"
+		"site": return "LANDING SITE"
 		"home": return "%s OUTPOST" % str(Clarity.TEAM_NAMES[p[1]]).to_upper()
 	return ""
 
@@ -402,6 +462,12 @@ func does(p: Array) -> String:
 		"ore", "more_ore": return "A rich field to mine." if ore_kind(p)[1] else "A field to mine."
 		"station": return "Buys and sells. No fighting pays here."
 		"nest": return "Pirates live here and raid."
+		"site":
+			if int(s.sites[p[1]].team) >= 0:
+				return "This team's landing site. Every home has the same one, so it stays where the game puts it."
+			if str(s.planets[s.sites[p[1]].world][3]) == "dwarf":
+				return "On a dwarf planet. No world outside the homes can carry a base, so the game put one here."
+			return "Marked ground where a team can set up a base. One in a system."
 		"home": return "This team's base. It stays where the game puts it."
 	return ""
 
@@ -450,7 +516,7 @@ func _hit(at: Vector2) -> Array:
 	var near := INF
 	for p in pieces():
 		var need := maxf(GRAB, _world_r(p) * _unit()) if p[0] in ["world", "more_world"] else (GRAB if not p[0] in ["ore", "more_ore"] else 8.0)
-		var d := on_map(spot(p)).distance_to(at)
+		var d := (on_map(spot(p)) if p[0] != "site" else _sign_at(p[1]) + Vector2(0, -6)).distance_to(at)
 		if d < need and d < near:
 			near = d
 			best = p
@@ -521,7 +587,7 @@ func _take() -> void:
 		_flush()
 	held = h[0]
 	_over = held
-	if not held.is_empty() and held[0] != "home":
+	if not held.is_empty() and not held[0] in ["home", "site"]:
 		_drag = {"at": _mouse, "part": h[1], "shapes": shapes.duplicate(true), "places": places.duplicate(true),
 			"spot": spot(held), "moved": false}
 	status = ""
@@ -606,7 +672,7 @@ func _let_go() -> void:
 ## nothing it brings the map nearer.
 func _wheel(by: float) -> void:
 	var h := _hit(_mouse)
-	if h[0].is_empty() or h[0][0] in ["home", "gate", "ore", "more_ore", "station", "nest"] or _carry != "":
+	if h[0].is_empty() or h[0][0] in ["home", "gate", "ore", "more_ore", "station", "nest", "site"] or _carry != "":
 		var q := _off_map(_mouse)
 		_zoom = clampf(_zoom * (1.15 if by > 0.0 else 1.0 / 1.15), 1.0, 5.0)
 		_pan = _mouse - map.size * 0.5 - q * _unit() if _zoom > 1.0 else Vector2.ZERO
@@ -660,6 +726,13 @@ func remove(p: Array, part := "") -> void:
 			places.nests.remove_at(p[1])
 			held = []
 			_change(SystemEdit.with_place(recipe(), index, "nests", "", places.nests), "Pirate nest removed")
+		"site":
+			if int(s.sites[p[1]].team) >= 0:
+				_say("Every home has the same landing site: it stays.")
+				return
+			places["site"] = LandingSites.NONE
+			held = []
+			_change(SystemEdit.with_place(recipe(), index, "site", "", LandingSites.NONE), "Landing site removed")
 		"world", "ore", "more_world", "more_ore", "station":
 			var what := title(p)
 			held = []
@@ -670,7 +743,15 @@ func remove(p: Array, part := "") -> void:
 					places[gone] = places.get(gone, []) + [p[1]]
 					if places.has(moved):
 						places[moved].erase(str(p[1]))
-				"more_world": places.more_worlds.remove_at(p[1])
+					if p[0] == "world" and places.get("site", "") == str(p[1]):
+						places.erase("site")
+				"more_world":
+					places.more_worlds.remove_at(p[1])
+					var on := str(places.get("site", ""))
+					if on.begins_with("+") and int(on.trim_prefix("+")) >= p[1]:   # the ones after it move up
+						places.erase("site")
+						if int(on.trim_prefix("+")) > p[1]:
+							places["site"] = "+%d" % (int(on.trim_prefix("+")) - 1)
 				"more_ore": places.more_ore.remove_at(p[1])
 				"station": places.erase("station")
 			_change(_with_places(p[0] != "station" and recipe().systems[index].get("trader", false)), "%s removed" % what)
@@ -1006,10 +1087,17 @@ func _draw_map() -> void:
 				map.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), ORE_COL[1] if ore_kind(p)[1] else ORE_COL[0])
 				map.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Color(0, 0, 0, 0.8), false, 1.0)
 			"world", "more_world":
-				r = maxf(_world_r(p) * u, 7.0 * sqrt(world_size(p)))
+				r = _disc_r(p)
 				map.draw_circle(at, r + 1.5, Color(0, 0, 0, 0.8))
 				map.draw_circle(at, r, Color(0.72, 0.72, 0.78))
 				map.draw_circle(at + Vector2(-r, -r) * 0.25, r * 0.55, Color(0.9, 0.9, 0.95))
+			"site":
+				if _site_world(p[1]).is_empty() or int(s.sites[p[1]].world) != _planet(_site_world(p[1])):   # its moon or dwarf planet is no piece
+					map.draw_circle(at, 5.5, Color(0, 0, 0, 0.8))
+					map.draw_circle(at, 4.0, Color(0.72, 0.72, 0.78))
+				LandingSites.draw_sign(map, _sign_at(p[1]))
+				at = _sign_at(p[1]) + Vector2(0, -6)
+				r = 9.0
 			"gate":
 				_diamond(at, 9.0, Color(0, 0, 0, 0.8))
 				_diamond(at, 7.0, BLUE)
@@ -1028,7 +1116,7 @@ func _draw_map() -> void:
 			map.draw_arc(at, r + (8.0 if lit else 5.0), 0, TAU, 32, Color.WHITE, 2.0, true)
 		if not p[0] in ["ore", "more_ore"]:
 			taken.append(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0).grow(2.0))
-		if p[0] in ["gate", "station", "nest", "home"]:
+		if p[0] in ["gate", "station", "nest", "home", "site"]:
 			names.append([at, r, title(p) if p[0] != "gate" else str(recipe().systems[p[1]].name)])
 	# Every sign is known now, so no name lies on one, or on another name.
 	var card := _card_lines(reach)
@@ -1087,6 +1175,20 @@ func _draw_carried(u: float) -> void:
 
 ## In one row along the foot of the map, off the piece and its handles (hand
 ## play 2026-12-23); only a warning stands at the mouse: what it is, what it does to a ship, what the hands can do.
+func _disc_r(p: Array) -> float:
+	return maxf(_world_r(p) * _unit(), 7.0 * sqrt(world_size(p)))
+
+
+## Where the sign of landing site k comes down: on top of its world.
+func _sign_at(k: int) -> Vector2:
+	var on := _site_world(k)
+	var r := _disc_r(on) if not on.is_empty() and int(s.sites[k].world) == _planet(on) else 4.0
+	var at := on_map(spot(["site", k]))
+	if ["station", 0] in pieces() and on_map(spot(["station", 0])).distance_to(at) < 14.0:
+		r = maxf(r, 9.0)   # over the exchange's sign, which stands on the same world
+	return at - Vector2(0, r + 3.0)
+
+
 func _card_lines(reach: float) -> Array:
 	var lines: Array = []   # [text, size, colour]
 	if not _drag.is_empty() and _drag.moved:
@@ -1095,7 +1197,8 @@ func _card_lines(reach: float) -> Array:
 			lines = [["Too close to the star: it burns here", 14, STOP]]
 	elif not _over.is_empty() and _pan_from == null and _carry == "":
 		var can: String = {"region": "drag to move · wheel: thicker, thinner · right-click removes", "world": "drag to move · wheel: size · right-click removes", "gate": "drag along the rim",
-			"ore": "drag to move · right-click removes", "station": "drag to move · right-click removes", "nest": "drag to move · right-click removes"}.get(str(_over[0]).trim_prefix("more_"), "")
+			"ore": "drag to move · right-click removes", "station": "drag to move · right-click removes", "nest": "drag to move · right-click removes",
+			"site": "right-click removes" if _over[0] == "site" and int(s.sites[_over[1]].team) < 0 else ""}.get(str(_over[0]).trim_prefix("more_"), "")
 		if _part.begins_with("gap"):
 			lines = [["GAP", 14, Color.WHITE], ["The open way through.", 13, Color(0.86, 0.9, 1.0)], ["drag to move · wheel: wider, narrower · right-click closes", 12, DIM]]
 		elif _part != "":
@@ -1104,6 +1207,9 @@ func _card_lines(reach: float) -> Array:
 			lines = [[can, 12, Color(0.86, 0.9, 1.0)]]
 			if _over != held:   # (what is in hand stands on the left already)
 				lines = [[title(_over), 14, Color.WHITE], [does(_over), 13, Color(0.86, 0.9, 1.0)], [can, 12, DIM]]
+				var base := base_words(_over)
+				if not base.is_empty():
+					lines.insert(2, [base[0], 13, Color(0.86, 0.9, 1.0)])
 	return lines.filter(func(l): return l[0] != "")
 
 
@@ -1130,12 +1236,18 @@ func _card_box(lines: Array) -> Rect2:
 const ROW_GAP := 16.0
 
 
-## One row; what the hands can do goes on a second one when it is too long.
+## As many to a row as fit.
 func _card_rows(lines: Array) -> Array:
-	var w := 20.0
+	var rows: Array = [[]]
+	var x := 20.0
 	for l in lines:
-		w += _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + ROW_GAP
-	return [lines] if w <= map.size.x - 12.0 or lines.size() < 2 else [lines.slice(0, -1), [lines[-1]]]
+		var w := _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x + ROW_GAP
+		if x + w > map.size.x - 12.0 and not rows[-1].is_empty():
+			rows.append([])
+			x = 20.0
+		rows[-1].append(l)
+		x += w
+	return rows
 
 
 func _draw_card(lines: Array, box: Rect2) -> void:
@@ -1296,6 +1408,12 @@ func _fill_hand() -> void:
 		var h := panel._row(_hand, 5)
 		_button(h, "small", "Smaller", func(): size_by(-1.0), "Wheel down over it.", BLUE, 14)
 		_button(h, "large", "Larger", func(): size_by(1.0), "Wheel up over it.", BLUE, 14)
+		var base := base_words(held)
+		if not base.is_empty():
+			panel._label(_hand, "LANDING SITE", 13, DIM)
+			_wrap(panel._label(_hand, base[0], 14), 225)
+			if base[1]:
+				_button(_hand, "site_here", "Landing site here", site_here, "One in a system: it moves here.", BLUE, 14)
 		if held[0] == "more_world":
 			panel._label(_hand, "WHAT KIND", 13, DIM)
 			var g := GridContainer.new()
@@ -1312,7 +1430,7 @@ func _fill_hand() -> void:
 		h = panel._row(_hand, 5)
 		_choice(h, "plain", "Plain", not now[1], func(): set_ore(now[0], false))
 		_choice(h, "rich", "Rich", now[1], func(): set_ore(now[0], true))
-	if not held.is_empty() and not held[0] in ["region", "gate", "home"]:
+	if not held.is_empty() and not held[0] in ["region", "gate", "home"] and not (held[0] == "site" and not s.homes.is_empty()):
 		panel._label(_hand, "", 6)
 		_button(_hand, "remove", "Remove it", func(): remove(held), "Right-click or Delete.", STOP, 14)
 	if held.is_empty():
@@ -1359,7 +1477,8 @@ func _fill_checks() -> void:
 			_refresh(), "Show it on the map.", STOP if m.stop else PALE, 14)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_button(h, "fix%d" % k, "Fix", func(): fix(k), "Ctrl+Z takes it back.").disabled = _fixing >= 0
+		if not m.kind in SystemEdit.NO_FIX:
+			_button(h, "fix%d" % k, "Fix", func(): fix(k), "Ctrl+Z takes it back.").disabled = _fixing >= 0
 		_wrap(panel._label(_checks, _plain(str(m.text)), 14), 280)
 	panel._label(_checks, "", 6)
 	panel._label(_checks, "THIS SYSTEM", 13, DIM)
@@ -1369,6 +1488,9 @@ func _fill_checks() -> void:
 		panel._label(_checks, "Clouds and rock cover %d %%%s" % [roundi(cov * 100.0), good if not s.homes.is_empty() or s.lane.get("rolled", true) else ""], 14)
 	var worlds := pieces().filter(func(p): return p[0] in ["world", "more_world"]).size()
 	panel._label(_checks, "%d world%s, %d gate%s" % [worlds, "" if worlds == 1 else "s", s.jumps.size(), "" if s.jumps.size() == 1 else "s"], 14)
+	if places.has("site") and s.has("sites") and not s.has("site_lost"):
+		panel._label(_checks, "No landing site: you took it away" if places.site == LandingSites.NONE else "Landing site: your choice", 14)
+		_button(_checks, "site_by_game", "Let the game pick one", site_by_game, "", BLUE, 14)
 	var ore := {}
 	for p in s.pockets:
 		ore[str(p.material)] = int(ore.get(str(p.material), 0)) + 1

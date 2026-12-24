@@ -2553,7 +2553,10 @@ func _process(delta: float) -> void:
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
 		if (m.machine as Dictionary).has("rounds"):
 			var t0: String = ship.types[i]
-			(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
+			if Warhead.loaded(ship, i) and frac > 0.0:   # inside, the cage is the only sign of it
+				(m.machine.rounds as RoundRack).follow(1, "antimatter_warhead")
+			else:
+				(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
 		if (m.machine as Dictionary).has("works"):
 			(m.machine.works as RoomWorks).follow(online and frac > 0.0, _works_state(i), get_process_delta_time())
 		if (m.machine as Dictionary).has("tube"):

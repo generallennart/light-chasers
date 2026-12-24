@@ -515,6 +515,11 @@ func _warhead_checks() -> void:
 	_check(not econ.war.press(second, seat, 1) and econ.war.orders.is_empty() and why.size() == 1 and why[0][0] == W.ROOF and not I._takes(second, l, "rocket", W.ITEM)
 		and not Warhead.covered(gun, l), "a launcher under a roof takes none and the dock says why (%s)" % [why])
 	print("[econ] warhead lines: ", words)
+	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
+	var price := EconDefs.value_of(W.cost())
+	Net.settings["warhead_price"] = 1.5
+	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == 1500.0 and econ.war.snapshot().cost == W.cost(), "it costs what the cheapest corvette does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
+	Net.settings.erase("warhead_price")
 	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
 	arena.crew.erase(903)
 	econ.war.orders.clear()
@@ -587,6 +592,7 @@ func _strange_checks() -> void:
 	var late: bool = FabGear.seedless(l, se)
 	FabGear.unpack(l, [])
 	_check(in1 and no and in2 and late and not FabGear.seedless(l, se), "a warhead goes into an empty launcher, a seed only into a used seeder, late joiners see it")
+	_seed_test(l, se)
 	arena.crew.erase(901)
 	# Lost with the room: a strangelet cloud at that place.
 	F.bring(s, i, S, 1)
@@ -634,7 +640,7 @@ func _grinder_checks() -> void:
 	var got := EconDefs.value_of(Storage.current.store(s.ship_id)) - had
 	_check(i >= 0 and idle and absf(took - minf(due, 800.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
 	_check(782.0 / (due / 30.0) > 60.0 and 782.0 / (due / 30.0) < 90.0, "a Ranger's wreck is gone in %d s" % roundi(782.0 / (due / 30.0)))
-	_check(absf(float(meal.get("left", -1.0)) - econ.wrecks[w].pool.ferrite / 800.0) < 0.02 and absf(float(meal.get("hold", -1.0)) - got) < maxf(1.0, got * 0.05), "its pilot can read what is left (%d %%, %d s) and what is in the hold (%d)" % [roundi(float(meal.get("left", 0.0)) * 100.0), roundi(float(meal.get("secs", 0.0))), roundi(float(meal.get("hold", 0.0)))])
+	_check(absf(float(meal.get("left", -1.0)) - econ.wrecks[w].pool.ferrite / 800.0) < 0.02 and absf(EconDefs.value_of(meal.get("hold", {})) - got) < maxf(1.0, got * 0.05), "its pilot can read what is left (%d %%, %d s) and what is in the hold (%d)" % [roundi(float(meal.get("left", 0.0)) * 100.0), roundi(float(meal.get("secs", 0.0))), roundi(EconDefs.value_of(meal.get("hold", {})))])
 	econ.wrecks.erase(w)
 	b.wreck = 40.0
 	var b_at: Vector3 = b.global_position
@@ -955,6 +961,57 @@ func _storage_checks(f: Node) -> void:
 	_check(not st.can_put_down(peer, f, bay) and not st.put_down(peer, f, bay), "storage: an extinguisher never goes into storage")
 	arena.crew.erase(peer)
 	st.stores.erase(f.ship_id)
+
+
+## Guard (vision 24 Dec): every peer can ask how long an armed strange seed has
+## left. -1 again at once when it is called off, broken or spent.
+func _seed_test(s: Node, i: int) -> void:
+	var was: Node = arena.galaxy
+	var there := SeedPlace.new()
+	there.phenomena = there
+	arena.galaxy = there
+	arena.crew[901] = {"team": s.team, "ship": s.ship_id, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var use := func(): Boarding.use(arena, 901, s, s.cells[i])
+	var hp: float = s.hp[i]
+	var full: float = Defs.MODULES.strange_seeder.seeder.arm
+	var none: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	var armed: bool = Boarding.seed_left(s, i) == full and Boarding.seed_left(s, i + 1) == -1.0
+	Boarding.step(arena, 5.0)
+	var runs: bool = is_equal_approx(Boarding.seed_left(s, i), full - 5.0)
+	use.call()
+	var off: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	s.hp[i] = 0.0
+	var broken: bool = Boarding.seed_left(s, i) == -1.0
+	Boarding.step(arena, 0.1)
+	s.hp[i] = hp
+	broken = broken and Boarding.seed_left(s, i) == -1.0
+	use.call()
+	Boarding.step(arena, full - 0.1)
+	var early: bool = there.seeded == -1
+	Boarding.step(arena, 0.2)
+	var spent: bool = there.seeded == 3 and Boarding.seed_left(s, i) == -1.0
+	arena.galaxy = was
+	there.free()
+	var told := false
+	for sync: MultiplayerSynchronizer in s.find_children("*", "MultiplayerSynchronizer", true, false):
+		var cfg := sync.replication_config
+		told = told or (cfg.has_property(NodePath(".:seed_part")) and cfg.has_property(NodePath(".:seed_t")))
+	_check(none and armed and runs and off and broken and early and spent and told,
+		"everybody knows how long an armed strange seed has left (%s)" % [[none, armed, runs, off, broken, early, spent, told]])
+
+
+## A system to seed, for _seed_test.
+class SeedPlace extends Node:
+	var phenomena: Node
+	var seeded := -1
+
+	func ship_system(_s: Node) -> int:
+		return 3
+
+	func seed_system(sys: int, _team := -1) -> void:
+		seeded = sys
 
 
 # --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------

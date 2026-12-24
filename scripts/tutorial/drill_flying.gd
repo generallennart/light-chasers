@@ -18,6 +18,7 @@ const DRONE := {
 }
 
 var _y0 := 0.0
+var _calm_box: Array = []   # the still "locked": its box round the pirate
 var _turn_to := Vector3.ZERO
 
 
@@ -53,6 +54,8 @@ var _drone_at = null   # last place the drone was (the FIRE picture: it may be w
 func before_simulate(s: Node) -> void:
 	if s == ship_of("drone"):
 		_drone_at = s.global_position
+	if s == ship_of("shooter"):   # it stays put, so both pictures show it the same size
+		s.velocity = Vector3.ZERO
 	if s != my_ship() or tut.free_play:
 		return
 	# Nothing of yours breaks or runs dry while you practise.
@@ -193,7 +196,36 @@ func _boosting() -> bool:
 	return s != null and bool(s.get("boosting"))
 
 
+## LOCK ON's two pictures: a real pirate that shoots, once with nothing in the
+## air and once with its shots on the way (its corners thick, at their widest).
+func _spawn_shooter() -> void:
+	await wait(3.0)   # FIRE's picture may still be on its way: this ship is not in it
+	var p := _clear_spot(74.0, 0.0)
+	var d := spawn("shooter", PIRATE, "Dart", p, _face_me(p), true)
+	if d:
+		d.set_meta("tutorial_pirate", true)
+
+
+func _until_fires(on: bool) -> void:
+	await until(func():
+		var d := ship_of("shooter")
+		if d == null or not _locked_on("shooter") or ctl()._fx.shooters.has(d.ship_id) != on:
+			return false
+		return not on or sin(Defs.game_time() * TAU * 0.9) > 0.7, 24.0)
+	if on:
+		Engine.time_scale = 0.02   # the shots must still be in the air when the still is taken
+
+
+func _shooter_box() -> Array:
+	var c: Array = screen_box(_mark("shooter"), 232.0, 200.0).box
+	return [c[0], int(c[1]) + 14, c[2], c[3]]   # clear of the INCOMING plate above
+
+
 func steps() -> Array:
+	return _steps_all().filter(func(st): return not st.get("sheet_only", false) or tut.sheet_shots != "")
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "FLYING AND FIGHTING",
 			"text": "Three minutes in your own cockpit: speed, steering, stopping, then a practice drone to lock on to, circle and break. Nothing here can hurt you."},
@@ -234,7 +266,7 @@ func steps() -> Array:
 					key(KEY_W, _nose_to(up_to) < 0.3 and _speed() < 15.0)
 					return my_ship().global_position.y - _y0 > 20.0, 40.0)
 				key(KEY_W, false)},
-		{"id": "lock", "sheet": 0.3, "sheet_focus": func(): return [[_mark("drone"), 34.0]], "text": "A practice drone. {RMB} locks on to it: your nose then stays on it.",
+		{"id": "lock", "text": "A practice drone. {RMB} locks on to it: your nose then stays on it.",
 			"enter": _spawn_drone,
 			"check": func(): return _locked_on("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",
@@ -258,5 +290,15 @@ func steps() -> Array:
 			"marker": func(): return _part_mark("drone"), "label": "DRONE",
 			"hint": "Your guns fire where your nose points. The bar at the bottom fills until the next volley is ready.",
 			"solve": func(): await _hold_fire_until(func(): return _dead("drone"), 50.0), "limit": 60.0},
+		{"id": "locked", "sheet_only": true, "text": "", "sheet": 7.0, "sheet_hide": ["aim"], "sheet_keep": ["window"],
+			"enter": _spawn_shooter, "sheet_out": [],
+			"sheet_moment": func(): await _until_fires(false); _calm_box = _shooter_box(),
+			"check": func(): return tut._t_step > 14.0,
+			"solve": func(): await until(func(): return ship_of("shooter") != null, 10.0); await _lock_solve("shooter"); await until(func(): return tut._t_step > 14.0, 30.0)},
+		{"id": "fired", "sheet_only": true, "text": "", "sheet": 0.5, "sheet_hide": ["aim"], "sheet_keep": ["window"],
+			"sheet_moment": func(): await _until_fires(true),
+			"sheet_post": func(): Engine.time_scale = 1.0,
+			"sheet_out": func(): return [{"to": "flying/lock", "box": _shooter_box(), "pair": ["locked", _calm_box], "captions": ["locked on", "it fires at you"], "caption_size": 20}],
+			"check": func(): return tut._t_step > 26.0,
+			"solve": func(): await until(func(): return tut._t_step > 26.0, 40.0), "limit": 60.0},
 	]
-
