@@ -175,7 +175,11 @@ static func step_races(arena: Node) -> void:
 			for i in ShipInterior.tiles(s).get(w[1], []):
 				bed = bed or Defs.family(s.types[i]) == "medbay"
 			if not bed:
-				drain.get_or_add(w[0], {})[w[1]] = LANIUS_DRAIN
+				# From every tile of the room: from the one underfoot alone a big
+				# room hardly noticed, its other tiles were refilled meanwhile.
+				for t in ShipInterior.tiles(s):
+					if Hazards.same_room(s, w[1], t):
+						drain.get_or_add(w[0], {})[t] = LANIUS_DRAIN
 	for id in arena.ships:
 		arena.ships[id].thrift = thrift.get(id, {})
 		arena.ships[id].air_eaters = drain.get(id, {})

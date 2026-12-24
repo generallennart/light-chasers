@@ -8657,6 +8657,23 @@ func _crew_test_races(fails: Array) -> void:
 	s.breaches = {}
 	if lost[1] <= lost[0]:
 		fails.append("race: a Lanius takes %.1f %% of the air, a breach %.1f" % [lost[1], lost[0]])
+	# The biggest room of the ship loses it as fast as a small one.
+	var most := []
+	for t: Vector3i in Interior.tiles(s):
+		var room: Array = Interior.tiles(s).keys().filter(func(q): return Interior.walkable(s, q) and Hazards.same_room(s, t, q))
+		if Interior.walkable(s, t) and room.size() > most.size() and not Interior.tiles(s)[t].any(func(i): return Defs.family(s.types[i]) == "medbay"):
+			most = room
+	_put_on_foot(1, s.ship_id, Interior.tile_center(most[0]))
+	crew[1]["race"] = "lanius"
+	for t in Interior.tiles(s):
+		s.air[t] = 100.0
+	Skill.step_races(self)
+	for k in 6:
+		Hazards._step_air(s, 0.5)
+	if s.air.get(most[0], 100.0) > 45.0:
+		fails.append("race: 3 s of a Lanius leave %.0f %% air in a room of %d tiles" % [s.air[most[0]], most.size()])
+	_put_on_foot(1, s.ship_id, spot)
+	c = crew[1]
 	s.air[tile] = 0.0
 	s.breaches = {tile: 0.0}
 	s.air_low[tile] = -99.0

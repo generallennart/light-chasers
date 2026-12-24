@@ -693,7 +693,7 @@ func _nobody_plate(vs: Vector2) -> void:
 			_i_flew = 0   # a bot had it since
 		return
 	_empty_for += get_process_delta_time()
-	if _empty_for < NOBODY_AFTER or _i_flew == s.ship_id:
+	if _empty_for < NOBODY_AFTER or _i_flew == s.ship_id or not over.action.is_empty():   # at work: the bar over your head has the place
 		return
 	nobody = true
 	var act := ["", "go to the " + SeatSwap.place(s, "helm").to_lower()]

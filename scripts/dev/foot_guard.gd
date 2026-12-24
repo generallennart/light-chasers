@@ -60,7 +60,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_plate_at_once, _arrows, _way_out, _nobody_flies, _boarder_down, _rows, _ahead, _below, _health_line, _hunted]:
+		for part: Callable in [_plate_at_once, _arrows, _way_out, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
