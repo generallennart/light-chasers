@@ -425,6 +425,8 @@ static func _target(ship: Node, arena: Node):
 				continue
 			if s.team == Finds.TEAM:
 				continue   # abandoned ships: nobody is aboard to fight
+			if s.has_meta("lesson_target") and not arena._has_human(ship.ship_id):
+				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
 				continue
 			var d: float = s.global_position.distance_squared_to(ship.global_position)

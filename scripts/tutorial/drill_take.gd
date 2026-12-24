@@ -59,6 +59,7 @@ func setup_host() -> void:
 			place(t, (out as Vector3) + away * GAP - off)
 			break
 	t.set_meta("tutorial_pirate", true)
+	t.set_meta("lesson_target", true)   # no friend shoots it while you are aboard
 	t.velocity = Vector3.ZERO
 	# Drones at the stations on the hatch's deck only; its guns are dead.
 	var down := PackedStringArray()
@@ -95,6 +96,9 @@ func _door_way(t: Node) -> Array:
 		if t.doors.has(k):
 			out.append(k)
 	return out
+
+
+var _shot_up := 0   # thrusters broken when it became yours: nobody was asked to
 
 
 # --- Keeping the stage --------------------------------------------------------
@@ -134,6 +138,9 @@ func tick(delta: float) -> void:
 	if not _taken and t.team != FOE:
 		_taken = true
 		_order.append("taken")
+		for i in t.types.size():
+			if Defs.family(t.types[i]) == "thruster" and t.hp[i] <= 0.0:
+				_shot_up += 1
 		_from = t.global_position
 		ids["own"] = ids["me"]
 		ids["me"] = ids["them"]
@@ -514,6 +521,8 @@ func end_faults() -> PackedStringArray:
 		out.append("end/%d times there was no way to walk to the part the step names" % no_paths)
 	if ", ".join(_order) != "stopped, medbay, taken":
 		out.append("end/order was: " + ", ".join(_order))
+	if _shot_up > 0:
+		out.append("end/%d engines of their ship were broken when you took it, though you never touched them" % _shot_up)
 	var t := them()
 	if t == null or not t.alive or t.team != int(me().get("team", -1)):
 		out.append("end/their ship is not yours")
