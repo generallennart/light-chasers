@@ -85,6 +85,11 @@ func run(menu: Control, dir: String) -> void:
 	_p = menu._open_galaxies()
 	_p.open(GalaxyLib.fresh(9, 4, 2))
 	await _frames(3)
+	if "--part=sites" in OS.get_cmdline_user_args():   # with --landing-sites
+		await _sites()
+		printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+		_tree.quit(0 if _fails == 0 else 1)
+		return
 	var free := -1
 	for i in _p.recipe.systems.size():
 		if free < 0 and not SystemEdit.is_home(_p.recipe, i) and str(_p.recipe.systems[i].type) == "protoplanetary":
@@ -319,6 +324,100 @@ func _tray() -> void:
 	while _e._steps > 0:
 		await _key(KEY_Z, true)
 	_ok("Ctrl+Z: as it was", var_to_str(_p.recipe) == before)
+
+
+## Landing sites: chosen, carried along, lost, taken away, given back.
+func _sites() -> void:
+	_p.open(GalaxyLib.fresh(11, 4, 2))   # its last system: two worlds that can carry a base, one under clouds
+	await _frames(3)
+	var before := var_to_str(_p.recipe)
+	await _open(3)
+	var on := func() -> Array: return _e.s.sites.map(func(si): return int(si.world))
+	var fit: Array = _e.pieces().filter(func(p): return not _e.base_words(p).is_empty() and _e.base_words(p)[1])
+	var not_fit: Array = _e.pieces().filter(func(p): return not _e.base_words(p).is_empty() and str(_e.base_words(p)[0]).begins_with("No base"))
+	_ok("the map shows the site", ["site", 0] in _e.pieces() and _e._hit(_e._sign_at(0) + Vector2(0, -6))[0] == ["site", 0])
+	_ok("a world that could have it, and one that says why not", not fit.is_empty() and not not_fit.is_empty())
+	if fit.is_empty() or not_fit.is_empty():
+		return
+	await _mouse(_at(_e.spot(not_fit[0])), null)
+	await _still("sites_1_why_not")
+	await _click(_at(_e.spot(not_fit[0])))
+	_ok("no button on a world without room", _e.held == not_fit[0] and not (is_instance_valid(_e.buttons.get("site_here")) and _e.buttons.site_here.is_inside_tree()))
+	await _mouse(_at(_e.spot(fit[0])), null)
+	await _still("sites_2_can")
+	await _click(_at(_e.spot(fit[0])))
+	await _still("sites_3_in_hand")
+	var was: Array = on.call()
+	await _button("site_here")
+	await _wait()
+	_ok("the button moves the site here", on.call() != was and on.call().size() == 1 and _e._site_world(0) == fit[0] and not _e.base_words(fit[0])[1])
+	await _still("sites_4_moved")
+	var code := GalaxyLib.from_code(GalaxyLib.to_code(_p.recipe))
+	_ok("the choice travels in the code", code[1] == "" and code[0].systems[3].places.site == str(fit[0][1]))
+	var from := _e.spot(fit[0])
+	await _drag(_at(from), _at(from.rotated(-0.12)))
+	await _wait()
+	_ok("the site goes along with its world", _e._site_world(0) == fit[0] and _e.spot(["site", 0]).distance_to(_e.spot(fit[0])) < 0.05)
+	# Into the star with it: a mark, and Fix.
+	await _drag(_at(_e.spot(fit[0])), _at(_e.spot(fit[0]).normalized() * 0.02))
+	await _wait()
+	var k := -1
+	for q in _e.marks.size():
+		if str(_e.marks[q].kind) == "site_lost":
+			k = q
+	_ok("a base can't stand there any more, and a mark says so", k >= 0)
+	await _still("sites_5_mark")
+	if k >= 0:
+		await _button("fix%d" % k)
+		await _wait()
+		_ok("Fix: the game picks again", not _e.places.has("site") and _e.marks.all(func(m): return str(m.kind) != "site_lost"))
+	await _hold(_e.map.get_global_rect().position + _e._sign_at(0) + Vector2(0, -6), MOUSE_BUTTON_RIGHT)
+	await _wait()
+	_ok("right-click takes the site away", _e.s.sites.is_empty() and not ["site", 0] in _e.pieces() and _e.places.get("site", "") == "none")
+	await _still("sites_6_none")
+	await _button("site_by_game")
+	await _wait()
+	_ok("the game picks one again", _e.s.sites.size() == 1)
+	while _e._steps > 0:
+		await _key(KEY_Z, true)
+	_ok("Ctrl+Z: as it was", var_to_str(_p.recipe) == before)
+	await _wait()
+	await _key(KEY_ESCAPE)
+	await _frames(3)
+	# A choice goes with a world added by hand, also when another one before it goes.
+	await _open(3)
+	_e.places["more_worlds"] = [[0.5, 0.3, 1.0, "rock"], [-0.55, 0.3, 1.0, "rock"]]
+	_e._change(_e._with_places(false), "")
+	await _wait()
+	_e.held = ["more_world", 1]
+	_e.site_here()
+	await _wait()
+	_ok("on a world added by hand", _e._site_world(0) == ["more_world", 1])
+	_e.remove(["more_world", 0])
+	await _wait()
+	_ok("the world before it goes, the site stays", _e.places.site == "+0" and _e._site_world(0) == ["more_world", 0])
+	_e.remove(["more_world", 0])
+	await _wait()
+	_ok("its world goes, the game picks again", not _e.places.has("site") and _e.s.sites.size() == 1)
+	await _key(KEY_ESCAPE)
+	await _frames(3)
+	await _open(int(_p.recipe.homes[0]))
+	var home: Array = _e.pieces().filter(func(p): return p[0] == "site")
+	_ok("a home shows its own site", home.size() == _e.s.homes.size())
+	await _hold(_e.map.get_global_rect().position + _e._sign_at(0) + Vector2(0, -6), MOUSE_BUTTON_RIGHT)
+	_ok("it stays, and says so", _e.status.contains("it stays") and _e.places.get("site", "") == "")
+	await _still("sites_7_home")
+	await _key(KEY_ESCAPE)
+	await _frames(3)
+	_p.open(GalaxyLib.fresh(12, 4, 2))   # a magnetar without worlds: a dwarf planet stands in
+	await _frames(3)
+	await _open(3)
+	_ok("the dwarf planet is no piece of its own", str(_e.s.planets[-1][3]) == "dwarf" and _e.pieces_of_worlds().size() == _e._world_ids().size() and _e._site_world(0).is_empty())
+	await _click(_e.map.get_global_rect().position + _e._sign_at(0) + Vector2(0, -6))
+	await _still("sites_8_dwarf")
+	await _button("remove")
+	await _wait()
+	_ok("taken away: no dwarf planet stands in", _e.s.sites.is_empty() and not _e.s.planets.any(func(p): return p[3] == "dwarf"))
 
 
 func _homes() -> void:
