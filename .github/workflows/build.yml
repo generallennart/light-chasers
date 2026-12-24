@@ -231,6 +231,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Mine key guard (C lays one mine, K stays with the charges) (xvfb)
+        run: |
+          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --bots=0 --scenario=1 --test-mode --no-loading "--my-ship=Bomber@armor>mines" --enemy-ship=Vanguard --mine-keys | tee /tmp/mk.log
+          grep -q "MINE KEYS PASS" /tmp/mk.log
       - name: Far hits guard (a hit 900 m away is seen, its light covers at most a third of the ship) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 60 -- --offline --spectate --quality=0 --boost-clip=far-hits

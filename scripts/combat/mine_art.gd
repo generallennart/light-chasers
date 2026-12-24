@@ -6,12 +6,14 @@ extends Node3D
 
 const R := 1.1             # m
 const BLINK := 1.2         # s
-const LAMP_PX := 0.007     # the lamp's size per metre to the eye: small, never gone
+const LAMP_PX := 0.009     # the lamp's size per metre to the eye: small, never gone
+const HALO_PX := 0.05      # its glow while it is lit: what a pilot finds among rocks (vision 24 Dec)
 const SIGN_PX := 0.022
 
 var arena: Node
 var id := 0
 var _lamp: MeshInstance3D
+var _halo: Sprite3D
 var _sign: Sprite3D
 var _tick := 0.0
 
@@ -71,6 +73,21 @@ func _ready() -> void:
 	bulb.rings = 6
 	_lamp = _mesh(bulb, glow)
 	_lamp.position.y = R * 1.45
+	_halo = Sprite3D.new()
+	var soft := Gradient.new()
+	soft.set_color(0, Color(1, 1, 1, 0.9))
+	soft.set_color(1, Color(1, 1, 1, 0))
+	soft.add_point(0.35, Color(1, 1, 1, 0.28))
+	var round_ := GradientTexture2D.new()
+	round_.gradient = soft
+	round_.fill = GradientTexture2D.FILL_RADIAL
+	round_.fill_from = Vector2(0.5, 0.5)
+	round_.fill_to = Vector2(0.5, 0.0)
+	_halo.texture = round_
+	_halo.modulate = Clarity.glow(team)
+	_halo.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_halo.position.y = R * 1.45
+	add_child(_halo)
 	_sign = Sprite3D.new()
 	_sign.texture = TeamSign.picture(team)
 	_sign.modulate = Clarity.glow(team)
@@ -102,6 +119,8 @@ func _process(delta: float) -> void:
 	var on := Mines.awake(m, now) and fposmod(now - float(m.born), BLINK) < BLINK * 0.45
 	_lamp.scale = Vector3.ONE * maxf(R * 0.28, far * LAMP_PX * 0.5)
 	_lamp.visible = on and far < Mines.LAMP
+	_halo.visible = _lamp.visible
+	_halo.pixel_size = maxf(R * 1.5, far * HALO_PX) / 64.0
 	_sign.visible = far < Mines.LAMP and Mines.awake(m, now)
 	_sign.pixel_size = maxf(1.2, far * SIGN_PX) / maxf(1.0, _sign.texture.get_height())
 	_sign.position.y = R * 2.0 + maxf(1.2, far * SIGN_PX) * 0.7

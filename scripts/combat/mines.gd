@@ -1,7 +1,7 @@
 class_name Mines
 extends RefCounted
 ## Proximity mines (specs/weapons-wave3-plan.md, passed by vision 24 Dec).
-## The pilot of a ship with a mine rack taps K: a mine leaves the stern, brakes
+## The pilot of a ship with a mine rack presses C: a mine leaves the stern, brakes
 ## and stays. It wakes after WAKE seconds and goes off when an enemy hull comes
 ## within NEAR metres of it. Any hit makes it a dud: no blast.
 ##   - None can be laid at a gate, a dock or in a belt's opening (NO_LAY).
@@ -17,8 +17,9 @@ const MAX_OUT := 6         # per ship; the seventh takes the oldest away
 const WAKE := 3.0          # s
 const LIFE := 300.0        # s
 const NEAR := 15.0         # m from the hull
-const DAMAGE := 300.0      # a Rocket M salvo, over PARTS parts or on one shield
-const PARTS := 3
+const DAMAGE := 450.0      # on a hull without a shield there: one room, the rest wears down those beside it
+const ROOMS := 1           # it breaks no more (vision 24 Dec: a corvette loses about a room, a shuttle a third of its hull)
+const PARTS := 6           # ...and reaches no further
 const EDGE := 25.0         # m from the hull: beyond this the blast does nothing
 const BODY := 3.0          # m: a shot this close hits it
 const BRAKE := 1.5         # 1/s: it stops after its speed / BRAKE metres
@@ -126,12 +127,19 @@ static func in_opening(f: Dictionary, local: Vector3) -> bool:
 
 # --- Host --------------------------------------------------------------------------
 
-## Once per tick and ship: the pilot's taps on K.
+## Once per tick and ship: the pilot's presses. A pilot who has just sat down
+## brings the count of the last ship along: that lays nothing.
 static func step_rack(s: Node, arena: Node) -> void:
 	var n := int(s.inputs.get("helm", {}).get("mine", 0))
-	var seen := int(s.get_meta("mine_seen", 0))
-	if n == seen:
+	if s.count_alive("mines") == 0 or not s.inputs.has("helm"):
+		s.remove_meta("mine_pilot")
 		return
+	var pilot := 0
+	for peer in arena.crew:
+		if arena.crew[peer].get("ship", 0) == s.ship_id and arena.crew[peer].get("seat", "") == "helm":
+			pilot = peer
+	var seen: int = int(s.get_meta("mine_seen", 0)) if s.get_meta("mine_pilot", -1) == pilot else n
+	s.set_meta("mine_pilot", pilot)
 	s.set_meta("mine_seen", n)
 	if n > seen and rack(s) >= 0 and not ShipSystems.stunned(s, "helm"):
 		var why := why_not(arena, s)
@@ -210,7 +218,10 @@ static func blast(arena: Node, m: Dictionary, p: Vector3) -> void:
 		s.set_meta("last_harm", "flew into a mine" if s.team != int(m.team) else "caught in our own mine's blast")
 		var block: Array = s.shield_blocks(p, s.global_position)
 		if not block.is_empty():
-			s.damage_shield(DAMAGE * k, block[0].arc)
+			# The whole layer, however strong (vision 24 Dec): who laid the field
+			# meets a ship without it. Farther off, less of it.
+			var arc: int = block[0].arc
+			s.damage_shield(s.shield_arc_hp[arc] + 1.0 if k >= 1.0 else s.arc_max(arc) * k, arc)
 			continue
 		hit_hull(arena, s, p, DAMAGE * k)
 	for peer in arena.evas.keys():
@@ -220,17 +231,26 @@ static func blast(arena: Node, m: Dictionary, p: Vector3) -> void:
 			arena.eva_dies(peer, "blown_hit")
 
 
-## The PARTS nearest parts share the blow. A ship that was whole keeps its
-## cockpits and reactors working and its own charges quiet.
+## The nearest parts take the blow one after the other: ROOMS of them break, the
+## others keep SPARED of themselves. A ship that was whole keeps its cockpits
+## and reactors working and its own charges quiet.
 static func hit_hull(arena: Node, s: Node, p: Vector3, amount: float) -> void:
 	var local: Vector3 = s.global_transform.affine_inverse() * p
 	var live := range(s.types.size()).filter(func(i): return s.hp[i] > 0.0)
 	live.sort_custom(func(a, b): return local.distance_squared_to(s.cell_pos(a)) < local.distance_squared_to(s.cell_pos(b)))
 	var whole: bool = s.health_fraction() > 0.95
+	var left := amount
+	var broken := 0
 	for i in live.slice(0, PARTS):
-		var hurt := amount / PARTS
-		if whole and (s.types[i] in Defs.BRAINS or Defs.family(s.types[i]) == "reactor" or Defs.MODULES[s.types[i]].get("explosive", false)):
-			hurt = minf(hurt, maxf(s.hp[i] - s.max_hp[i] * SPARED, 0.0))
+		if s.hp[i] <= 0.0 or left <= 0.0:
+			continue   # went with its neighbour
+		var spared: bool = whole and (s.types[i] in Defs.BRAINS or Defs.family(s.types[i]) == "reactor" or Defs.MODULES[s.types[i]].get("explosive", false))
+		var hurt := minf(left, s.hp[i])
+		if hurt >= s.hp[i] and (spared or broken >= ROOMS):
+			hurt = maxf(s.hp[i] - s.max_hp[i] * SPARED, 0.0)
+		elif hurt >= s.hp[i]:
+			broken += 1
+		left -= hurt
 		s._hurt(i, hurt, arena)
 	s._check_destroyed(arena)
 
@@ -300,7 +320,7 @@ static func line(arena: Node, s: Node) -> String:
 	if s.count_alive("mines") == 0:
 		return ""
 	var why := why_not(arena, s)
-	return ("TAP K: lay a mine behind you" if why == "" else "MINES: " + why.to_lower()) \
+	return ("%s: lay a mine behind you" % Keybinds.label("mine").to_upper() if why == "" else "MINES: " + why.to_lower()) \
 		+ "   (%d of %d out)" % [out_of(arena, s).size(), MAX_OUT]
 
 

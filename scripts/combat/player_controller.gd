@@ -49,8 +49,6 @@ var _det_blocked := false
 var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
-const K_TAP := 0.4   # s: longer is a hold (charges)
-var _k_held := 0.0
 var _mine_taps := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
@@ -954,6 +952,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not acro:
 				_set_heading_from(sh)
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
+	elif _is_key(event, "mine") and _my().get("seat", "") == "helm":
+		_mine_taps += 1   # on the press; without a rack nobody counts them (Mines.step_rack)
 	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
 		var jsh = arena.ships.get(_my().get("ship", 0))
 		if jsh and jsh.jump_charge > 0.0:
@@ -1676,12 +1676,6 @@ func _physics_process(delta: float) -> void:
 				_show_notice("CHARGES DETONATED")
 		else:
 			_det_hold = 0.0
-		# K tapped: a mine. K held is for charges, so the tap counts when it ends.
-		if k_down:
-			_k_held += delta
-		elif _k_held > 0.0:
-			_mine_taps += int(_k_held < K_TAP and ship.count_alive("mines") > 0)
-			_k_held = 0.0
 		input["mine"] = _mine_taps
 		input["detonate"] = _detonates
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it

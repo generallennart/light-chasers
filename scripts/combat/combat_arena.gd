@@ -431,6 +431,10 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
+	if "--mine-keys" in OS.get_cmdline_user_args():
+		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
+		mk.arena = self
+		add_child(mk)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self

@@ -5,8 +5,6 @@ const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 ## points now; locked: brackets on the target, the face you show it, the
 ## range you hold and the keys that move you around it.
 
-const MINE_KEY := "TAP K"
-
 var arena: Node
 var controller: Node
 var _font: Font
@@ -919,13 +917,14 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		_shift_flash = now
 	if Input.is_physical_key_pressed(Keybinds.key("jump")) or _force_space:
 		_space_flash = now
+	var mine_key := Keybinds.label("mine").to_upper()
 	if ship.count_alive("mines") > 0:
 		var no_mine: String = Mines.why_not(arena, ship)
 		var laid := "%d of %d out" % [Mines.out_of(arena, ship).size(), Mines.MAX_OUT]
-		if no_mine == "":
-			whites.append([MINE_KEY, "lay a mine (%s)" % laid])
+		if no_mine == "":   # a key cap means: it works now
+			whites.append([mine_key, "lay a mine (%s)" % laid])
 		else:
-			greys.append([MINE_KEY, "%s (%s)" % [no_mine.to_lower(), laid]])
+			greys.append(["", "%s (%s)" % [no_mine.to_lower(), laid]])
 	if arena.get("galaxy") == null:
 		# Skirmish / Test Lab: SPACE hops the ship out of the fight.
 		var size_why: String = ShipSystems.can_jump_size(ship)
@@ -1002,7 +1001,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE,
 	# a mine rack's K last.
 	var row := []
-	var place := func(k: String) -> int: return 0 if k == shift else 2 if k == MINE_KEY else 1
+	var place := func(k: String) -> int: return 0 if k == shift else 2 if k in [mine_key, ""] else 1
 	for at in 3:
 		for wi in whites:
 			if place.call(wi[0]) == at:

@@ -239,7 +239,7 @@ const PART_HELP := {
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
 	"probe": "The probe flies slowly: point defence stops it. Once it holds on, click again to switch the part off.",
-	"mines": "The pilot taps K. Mines wake after 3 s. None at gates or docks. Six lie out at most.",
+	"mines": "The pilot presses {mine}. Mines wake after 3 s. None at gates or docks. Six lie out at most.",
 	"charge": "Holding K opens every inner door, so boarders can still reach it and defuse it. It also goes off when it is shot.",
 	"ram": "Put it at the very front: only what touches first counts.",
 	"jump": "Jump drive for ships up to 45 cells. Pilot presses Space at a jump point.",
@@ -3072,7 +3072,7 @@ static func weapon_effect(t: String) -> String:
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
 		"mines":
-			return "Lays a mine behind you every %s s: %s damage to an enemy who comes within %s m." % [_num(Mines.COOLDOWN), _num(Mines.DAMAGE), _num(Mines.NEAR)]
+			return "Lays a mine behind you every %s s. An enemy who comes within %s m loses the shield on that side, or a room if there is none." % [_num(Mines.COOLDOWN), _num(Mines.NEAR)]
 		"charge":
 			return "%d damage to everything within %s m, your own ship too. The pilot holds K." % [int(Defs.CHARGE_DAMAGE), _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":

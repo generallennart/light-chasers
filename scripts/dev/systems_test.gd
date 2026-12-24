@@ -95,9 +95,13 @@ func _mine_rules() -> void:
 	var rack := Mines.rack(a)
 	a.cooldown[rack] = 0.0   # a new ship's parts start loading
 	_check(rack >= 0 and Mines.why_not(arena, a) == "", "a rack is ready to lay (%s)" % Mines.why_not(arena, a))
-	a.inputs = {"helm": {"mine": int(a.get_meta("mine_seen", 0)) + 1}}
+	a.set_meta("mine_pilot", 5)   # somebody else flew it a moment ago
+	a.inputs = {"helm": {"mine": 7}}
 	Mines.step_rack(a, arena)
-	_check(arena.mines.size() == 1, "one tap, one mine")
+	_check(arena.mines.is_empty(), "a pilot who sits down lays nothing, whatever he pressed before")
+	a.inputs = {"helm": {"mine": 8}}
+	Mines.step_rack(a, arena)
+	_check(arena.mines.size() == 1, "one press, one mine")
 	Mines.step_rack(a, arena)
 	a.inputs = {"helm": {"mine": int(a.get_meta("mine_seen", 0)) + 1}}
 	Mines.step_rack(a, arena)
@@ -128,6 +132,7 @@ func _mine_rules() -> void:
 	for v in b.hp:
 		shot += v
 	_check(shot == hull or b.shield_blocks(side, b.global_position).is_empty(), "a raised shield keeps the hull whole")
+	_check(b.shield_blocks(side, b.global_position).is_empty(), "and is down afterwards, the whole layer")
 	b.shield_arc_hp.fill(0.0)
 	Mines.step(arena)
 	var after := 0.0
@@ -158,6 +163,8 @@ func _mine_rules() -> void:
 	# Vision: one mine never kills a shuttle that was whole.
 	for t in ["Dart", "Mosquito", "Ranger", "Hacker", "Bomber", "Firestarter"]:
 		var ways := 0
+		var least := 1.0
+		var rooms := 0
 		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
 			pr = await _pair("Vanguard", t, 500.0)
 			b = pr[1]
@@ -165,7 +172,10 @@ func _mine_rules() -> void:
 			Mines.blast(arena, {"team": 0, "sys": -1, "owner": 0}, b.global_position + d * 3.0)
 			await _frames(2)
 			ways += int(b.alive)
+			least = minf(least, 1.0 - b.rest_fraction())
+			rooms = maxi(rooms, range(b.types.size()).filter(func(i): return b.hp[i] <= 0.0).size())
 		_check(ways == 6, "a whole %s lives through one mine from every side (%d of 6)" % [t, ways])
+		print("[mine] %s: at least %d %% of the hull, at most %d rooms" % [t, roundi(least * 100.0), rooms])
 
 
 ## A Bomber that touches a hull and holds K to the end tears a hole two or three
