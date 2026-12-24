@@ -740,6 +740,13 @@ func _dies() -> String:
 		if Defs.family(_me.types[i]) == "reactor":
 			_me.set_module_hp(i, 0.0)
 	var last := _light()
+	# What stood under a panel does not count: the panels go with the ship.
+	var panels: Array = Clarity.hud_blocks + Clarity.card_windows + Clarity.extra_blocks()
+	var cell := get_viewport().get_visible_rect().size / Vector2(64, 36)
+	var open := range(last.size()).filter(func(i): return not panels.any(func(p): return p.grow(4.0).intersects(Rect2(Vector2(i % 64, i / 64) * cell, cell))))
+	var first := -1.0   # how much of the last view the first frame shows
+	var before := get_viewport().get_texture().get_image()
+	Engine.time_scale = 0.25   # a slow machine's few frames would each take a big step of the fade; a cut stays a cut
 	_me._check_destroyed(arena)
 	var worst := 0.0
 	var shown := 0.0
@@ -748,20 +755,33 @@ func _dies() -> String:
 		await RenderingServer.frame_post_draw
 		var now := _light()
 		var jump := 0
-		for i in now.size():
+		for i in open:
 			jump += int(absi(now[i] - last[i]) > 40)
-		worst = maxf(worst, float(jump) / now.size())
+		if _dir != "":
+			var img := get_viewport().get_texture().get_image()
+			if float(jump) / open.size() > maxf(worst, 0.05):   # the two frames of the worst jump
+				before.save_jpg(_dir + "/dies_jump_a.jpg")
+				img.save_jpg(_dir + "/dies_jump_b.jpg")
+				print("  jump of %.3f at %.2f s, the last view at %.2f" % [float(jump) / open.size(), t, _ctl._death_fade.modulate.a if _ctl._death_fade else -1.0])
+			before = img
+		worst = maxf(worst, float(jump) / open.size())
 		last = now
 		if _ctl._death_fade != null and _ctl._death_fade.visible:
 			shown = maxf(shown, _ctl._death_fade.modulate.a)
+			if first < 0.0:
+				first = shown
 			if _dir != "" and t < 0.5:
 				get_viewport().get_texture().get_image().save_jpg("%s/dies_%03d.jpg" % [_dir, int(t * 1000)])
 		await get_tree().process_frame
 		t += get_process_delta_time()
+	Engine.time_scale = 1.0
+	print("  %d %% of the view is free of panels" % (100 * open.size() / last.size()))
 	print("  death: at most %.1f %% of the view jumps in one frame" % (worst * 100.0))
 	var gone: bool = not is_instance_valid(_me) or not _me.alive
 	if not gone or shown <= 0.0 or _ctl._death_fade.visible:
 		return "the ship dies (%s) and the last view stands with %.2f, still there after 1.2 s: %s" % [gone, shown, _ctl._death_fade.visible]
+	if first < 0.9:   # the long frame of the breakup ate half the fade: a cut (24 Dec)
+		return "your last view starts at %.2f as you die, a cut" % first
 	if worst > 0.15:   # one black frame between the two cameras is 28 %
 		return "%.0f %% of the view jumps in one frame as you die" % (worst * 100.0)
 	if _ctl._cross.visible:
