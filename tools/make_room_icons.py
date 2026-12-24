@@ -205,13 +205,13 @@ def glyph(name, ringed=True):
                 pts.append((.5 + rr * math.cos(r), .5 + rr * math.sin(r)))
         poly(d, pts)
         circ(d, .5, .5, .1, fill=(0, 0, 0, 0))
-    elif name == "grinder":       # a pair of toothed rollers, their teeth meet
-        for cx, cy, off in ((.335, .335, 22.5), (.665, .665, 0)):
-            for a in range(0, 360, 45):
-                r = math.radians(a + off)
-                line(d, [(cx + .1 * math.cos(r), cy + .1 * math.sin(r)), (cx + .235 * math.cos(r), cy + .235 * math.sin(r))], .08)
-            circ(d, cx, cy, .17)
-            circ(d, cx, cy, .07, fill=(0, 0, 0, 0))
+    elif name == "grinder":       # a mouth: two jaws, their teeth facing each other
+        for y, way in ((.17, 1), (.83, -1)):
+            rect(d, .1, y - .07, .9, y + .07, r=.03)
+            n = 3 if way > 0 else 2     # the lower teeth stand in the gaps of the upper
+            for k in range(n):
+                x = .5 + (k - (n - 1) / 2) * .27
+                poly(d, [(x - .12, y + way * .06), (x + .12, y + way * .06), (x, y + way * .31)])
     elif name == "charge":        # battery with a bolt
         d.rounded_rectangle([.3 * S, .3 * S, .66 * S, .7 * S], radius=.03 * S, outline=W, width=int(.04 * S))
         rect(d, .66, .43, .72, .57)
