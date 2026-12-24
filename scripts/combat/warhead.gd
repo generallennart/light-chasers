@@ -15,6 +15,7 @@ class_name Warhead
 
 const WEAPON := "antimatter_warhead"
 const LAUNCHER := "rocket_l"
+const ROOF_WAY := 40        # cells over its roof that must be free
 const DOORS := 5.0          # s the launcher stands open before it flies
 const REACH := 40.0         # m
 const ABOARD_REACH := 25.0  # m, when its launcher, store or fabricator is destroyed
@@ -37,7 +38,37 @@ const PERSON := 300.0       # damage that is a person's whole health
 # --- In the launcher ----------------------------------------------------------------
 
 static func fits(s: Node, i: int) -> bool:
-	return s.types[i] == LAUNCHER and s.hp[i] > 0.0 and not loaded(s, i)
+	return s.types[i] == LAUNCHER and s.hp[i] > 0.0 and not loaded(s, i) and not covered(s, i)
+
+
+## Our own cells that stand over a launcher that fills `mine`, nearest first,
+## none when its roof is free up to space. The doors open upwards and the warhead rises
+## first, so it needs that way whichever way the launcher points. has(cell) =
+## something is built there. The builder's mark asks the same.
+static func roof_cover(mine: Array, has: Callable) -> Array:
+	var out := []
+	for k in range(1, ROOF_WAY):
+		for q: Vector3i in mine:
+			var over := q + Vector3i.UP * k
+			if not over in mine and has.call(over):
+				out.append(over)
+	return out
+
+
+## Built over: this launcher takes no warhead. What is shot away still counts,
+## so the ship keeps to what the builder said.
+static func covered(s: Node, i: int) -> bool:
+	var at := {}
+	var mine := []
+	for j in s.types.size():
+		for x in s.sizes[j].x:
+			for y in s.sizes[j].y:
+				for z in s.sizes[j].z:
+					var q: Vector3i = s.cells[j] + Vector3i(x, y, z)
+					at[q] = true
+					if j == i:
+						mine.append(q)
+	return not roof_cover(mine, func(q): return at.has(q)).is_empty()
 
 
 static func loaded(s: Node, i: int) -> bool:
