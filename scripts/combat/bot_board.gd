@@ -405,6 +405,9 @@ const SHIPS := ["Wasp", "Siege Barge", "Vanguard"]   # Citadel later: a base bre
 static var TALLY := "--board-why" in OS.get_cmdline_user_args()   # dev: counts why nobody goes
 static var tally := {}
 const HAND := "hand"            # the second boarder: aboard beside the crew, without a station
+## Bot teams stay as they are, crewed by NPCs (vision, specs/no-automation.md, 4).
+## false = no pairs and no trips.
+static var PARTIES := true
 const PAIRS := ["Wasp", "Siege Barge"]   # bot teams' ships with a hand; they board in twos or not at all
 const ALONE := 2                # a single boarder goes only to a ship with this many stations at work
 static var EVERY := 720.0       # s between two tries of a team
@@ -590,7 +593,7 @@ static func _spared(arena: Node, o: Node) -> bool:
 
 
 static func _pair(s: Node) -> bool:
-	return s.design_name in PAIRS
+	return PARTIES and s.design_name in PAIRS
 
 
 ## The pod bays that work, have their Command Points and a pod with a charge.

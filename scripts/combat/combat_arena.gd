@@ -200,6 +200,8 @@ func _ready() -> void:
 			var bb: Node = load("res://scripts/dev/board_bench.gd").new()
 			bb.arena = self
 			add_child(bb)
+		if a.begins_with("--board-"):
+			BotBoard.PARTIES = true
 		if a == "--board-soon":   # dev duels: no quarter hour of peace, no wait between two tries
 			BotBoard.FIRST = 0.0
 			BotBoard.EVERY = 0.0
@@ -8575,7 +8577,53 @@ func _crew_test_boarder(fails: Array) -> void:
 ## Boarding parties (specs/boarding-party-plan.md): one battery readies every pod
 ## of a ship; two go together, to the ship with the fewest stations, for one
 ## room that is never the reactor; a dead hand takes nobody's station.
+## A Ranger loses a pilot laser's room beside the cockpit (QA r94): a shut door
+## holds the air, an open or broken one is a hull breach, shut or sealed it ends.
+func _crew_test_lost_room(fails: Array) -> void:
+	var nid: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": nid, "team": 0, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
+	var s: Node = ships[nid]
+	var helm := Interior.seat_tile(s, "helm")
+	var gun := -1
+	var door := Vector4i.ZERO
+	for d: Vector3i in Interior.FLAT:
+		var col: Array = Interior.tiles(s).get(helm + d, [])
+		if not col.is_empty() and Defs.family(s.types[col[0]]) == "laser" and s.doors.has(Interior.door_key(helm, helm + d)):
+			gun = col[0]
+			door = Interior.door_key(helm, helm + d)
+	if gun < 0:
+		fails.append("lost room: no gun room with a door beside a Ranger's cockpit")
+	else:
+		s.damage_module(gun, 9999.0, 0.0, self)
+		s.hp[gun] = 0.0
+		s.ghost[gun] = 1
+		if s.get("lost") != null and s.lost.size() > gun:
+			s.lost[gun] = 1
+		var got := []
+		for how: Array in [["shut", Interior.DOOR_CLOSED], ["open", Interior.DOOR_OPEN], ["shut again", Interior.DOOR_CLOSED], ["broken", Interior.DOOR_BROKEN], ["sealed", Interior.DOOR_BROKEN]]:
+			s.fires = {}
+			if how[0] == "shut":
+				s.breaches = {}
+			var dd: Dictionary = s.doors.duplicate()
+			dd[door] = how[1]
+			s.doors = dd
+			if how[0] == "sealed":
+				Hazards.work(s, Interior.tile_center(helm), Hazards.PATCH_TIME + 0.1)
+			for k in 1800:
+				Hazards._step_air(s, 0.05)
+			got.append([how[0], s.breaches.has(helm), float(s.air.get(helm, 100.0)) > 80.0, Hazards.hole_door(s, helm).size()])
+		if not Interior.severed(s, Vector3i(door.x, door.y, door.z)) and not Interior.severed(s, Interior.door_tiles(door)[1]):
+			fails.append("lost room: the gun's room still stands")
+		elif got != [["shut", false, true, 0], ["open", true, false, 1], ["shut again", false, true, 0], ["broken", true, false, 0], ["sealed", false, true, 0]]:
+			fails.append("lost room beside the cockpit: [door, breach, air, a door to shut] = %s" % [got])
+	ships.erase(nid)
+	s.queue_free()
+
+
 func _crew_test_party(fails: Array) -> void:
+	var parties := BotBoard.PARTIES
+	BotBoard.PARTIES = true
 	var keep: Dictionary = crew.duplicate(true)
 	var at0: Dictionary = avatar_pos.duplicate(true)
 	var made := []
@@ -8635,6 +8683,7 @@ func _crew_test_party(fails: Array) -> void:
 	_kill(id)
 	if not home.has_meta("hand_lost") or home.drones_down.size() != down:
 		fails.append("boarder: the dead hand took somebody's station")
+	BotBoard.PARTIES = parties
 	bot_minds.clear()
 	crew = keep
 	avatar_pos = at0
@@ -11971,6 +12020,7 @@ func _run_crew_test() -> void:
 	_crew_test_hired(fails)
 	_crew_test_boarder(fails)
 	_crew_test_party(fails)
+	_crew_test_lost_room(fails)
 	_crew_test_hold(fails)
 	_crew_test_lost_floor(fails)
 	_crew_test_races(fails)
