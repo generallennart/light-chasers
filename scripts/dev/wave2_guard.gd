@@ -490,7 +490,9 @@ func _rammed(size: Vector2i) -> String:
 		_snap("rammed_%d_%d" % [e[0], e[1]], size)
 		if ctl._incoming.text.contains("RAM") != e[2]:
 			return "%d m/s from %d m off reads '%s' (%s)" % [e[0], e[1], ctl._incoming.text, ShipSystems.ram_ahead(foe, arena)]
-	if not ctl._incoming.text.ends_with(" s\n%sbreak sideways" % ("" if arena.crew[multiplayer.get_unique_id()].seat == "helm" else "pilot: ")):
+	var pilot: bool = arena.crew[multiplayer.get_unique_id()].seat == "helm"
+	var want: String = "pilot: break sideways" if not pilot else "[A] or [D]  " + ("break sideways" if me.helm_mode == "lock" else "turn away")
+	if not ctl._incoming.text.ends_with(" s\n" + want):
 		return "a ram comes and the pilot reads '%s'" % ctl._incoming.text
 	var said: float = ShipSystems.ram_coming(me, arena)[0]
 	var t0 := Defs.game_time()
@@ -504,7 +506,14 @@ func _rammed(size: Vector2i) -> String:
 	for s in [me, foe]:
 		for i in s.hp.size():
 			s.hp[i] = s.max_hp[i]
-	return await _boarder(size) if size == SIZES[-1] else ""
+	if size != SIZES[-1]:
+		return ""
+	# The blow may have cost the pilot's life: the next part needs them.
+	var you: Dictionary = arena.crew[multiplayer.get_unique_id()]
+	print("[wave2] after the ram: dead %s, cause '%s', hp %s" % [you.get("dead", 0.0), you.get("cause", ""), you.hp])
+	you.dead = 0.0
+	you.hp = Defs.CREW_HP
+	return await _boarder(size)
 
 
 ## You aboard a ship with charges, while its pilot holds K: how long, and what to do.

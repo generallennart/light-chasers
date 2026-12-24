@@ -84,6 +84,7 @@ func _draw() -> void:
 	job_said = ""
 	drone_said = ""
 	arrows_drawn = 0
+	_door_top = INF
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
 		if not me.has("capture"):
 			_wreck_arrow(s, cam)
@@ -115,11 +116,28 @@ func _draw() -> void:
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	if s.team != me.get("team", -1):
+		_drone_turns(s)
 		_drones(s, cam)
 	_hand_shots(s, cam, me)
 	_stunned(s, cam)
 	_blast_rings(s, cam)
 	_flush()
+
+
+## A watch drone has just turned on you (vision, 24 Dec): a ring closes on it
+## while it takes aim and a line runs from its barrel to you. When the ring
+## is shut it shoots.
+func _turned_on_you(p: Vector2, left: float, cam: Camera3D, col: Color) -> void:
+	for w in [[9.0, Color(0, 0, 0, 0.8)], [5.0, col]]:
+		draw_arc(p, 50.0 + 110.0 * left, 0.0, TAU, 48, w[1], w[0], true)
+	var s = arena.ships.get(controller.my().get("walk", 0))
+	var you: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 0.5, 0))
+	if cam.is_position_behind(you):
+		return
+	var q := cam.unproject_position(you)
+	var dir := (q - p).normalized()
+	for w in [[6.0, Color(0, 0, 0, 0.7)], [3.0, col]]:
+		draw_dashed_line(p + dir * 34.0, q - dir * 26.0, w[1], w[0], 14.0)
 
 
 ## Fire can jump through this open door (crew lift 1; wording clarity's):
@@ -197,12 +215,12 @@ func _drones(s: Node, cam: Camera3D) -> void:
 					draw_line(q, q - d.rotated(PI / 4.0) * 18.0, w[1], w[0])
 					draw_line(q, q - d.rotated(-PI / 4.0) * 18.0, w[1], w[0])
 			_placed.append(Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
-			_label(p + Vector2(0, -rr - 8.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else CrewDrones.word(s), 18, col, 7)
+			if not m.has("bay"):
+				_label(p + Vector2(0, -rr - 8.0), CrewDrones.word(s), 18, col, 7)
+			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
+				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
-				# Its health right under the name.
-				var bar := Rect2(p + Vector2(-34.0, -rr - 2.0), Vector2(68.0, 7.0))
-				draw_rect(bar.grow(2.0), Color(0, 0, 0, 0.9))
-				draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(m.bay.hp) / BayDrones.HP[m.bay.kind], 0.0, 1.0), bar.size.y)), col)
+				_name_plate(p, rr, _drone_name(m.bay), clampf(float(m.bay.hp) / BayDrones.HP[m.bay.kind], 0.0, 1.0), col, _own_figure(s, cam))
 			continue
 		var cen := vs / 2.0
 		var dir := (p - cen) * (-1.0 if behind else 1.0)
@@ -212,11 +230,83 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var tip := e + dir * 20.0
 		draw_colored_polygon(PackedVector2Array([tip, e + dir.rotated(2.5) * 17.0, e + dir.rotated(-2.5) * 17.0]), Color(0, 0, 0, 0.9))
 		draw_colored_polygon(PackedVector2Array([tip - dir * 4.0, e + dir.rotated(2.5) * 12.0, e + dir.rotated(-2.5) * 12.0]), Color.WHITE if fired else col)
-		_label(e - dir * 28.0 + Vector2(0, 6.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else CrewDrones.word(s), 15, col, 7)
+		_label(e - dir * 28.0 + Vector2(0, 6.0), _drone_name(m.bay) if m.has("bay") else CrewDrones.word(s), 15, col, 7)
 	# The one-time "SHOOTS AT YOU" notice goes as soon as no drone
 	# can see you (vision r6: it must not claim a shooter that is not there).
 	if not seen and controller._notice and str(controller._notice.text).contains(" SHOOTS AT YOU: click"):
 		controller._notice.modulate.a = 0.0
+
+
+## A watch drone that is after you says so over its body, from its turn until
+## it loses you or one of you is down (vision, 24 Dec).
+func _drone_name(bay: Dictionary) -> String:
+	var n: String = BayDrones.NAMES[bay.kind]
+	return n + ": HUNTS YOU" if int(bay.get("foe", 0)) == multiplayer.get_unique_id() else n
+
+
+## Its turn on you is said once, a second before its first shot, wherever it
+## stands: also one behind you that no mark shows.
+var _hunted := {}   # bay part -> it is after you
+var _hunted_on := 0   # the ship those bays are in
+
+
+func _drone_turns(s: Node) -> void:
+	if _hunted_on != s.ship_id:
+		_hunted_on = s.ship_id
+		_hunted.clear()
+	for i: int in s.house_drones:
+		var d: Dictionary = s.house_drones[i]
+		var on_me: bool = d.kind == "watch" and int(d.get("foe", 0)) == multiplayer.get_unique_id()
+		if on_me and not _hunted.get(i, false):
+			controller._show_notice("%s has seen you" % BayDrones.NAMES[d.kind])
+		_hunted[i] = on_me
+	for i in _hunted.keys():
+		if not s.house_drones.has(i):
+			_hunted.erase(i)
+
+
+## You on the screen, head to boots, with your health bar over the head.
+func _own_figure(s: Node, cam: Camera3D) -> Rect2:
+	var w: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
+	if cam.is_position_behind(w):
+		return Rect2()
+	var h := cam.unproject_position(w)
+	return Rect2(h.x - 54.0, h.y - 10.0, 108.0, 160.0).merge(Rect2(h.x - 84.0, h.y - 34.0, 168.0, 44.0))
+
+
+var plate_drawn := Rect2()   # guard: a drone's name and bar last drawn
+var plate_said := ""
+var plate_missed := false
+
+
+## A drone's name with its health right under it, over its mark; under or
+## beside the mark where that would lie on your own figure.
+func _name_plate(p: Vector2, rr: float, txt: String, hp: float, col: Color, you: Rect2) -> void:
+	var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var size := Vector2(maxf(tw, 72.0) + 8.0, 34.0)
+	var spots := [Vector2(-size.x / 2.0, -rr - 4.0 - size.y), Vector2(-size.x / 2.0, rr + 6.0), Vector2(rr + 8.0, -size.y / 2.0), Vector2(-rr - 8.0 - size.x, -size.y / 2.0)]
+	# Over and under the mark it also slides sideways off your figure.
+	var left := you.position.x - 4.0 - size.x - p.x
+	var right := you.end.x + 4.0 - p.x
+	for x: float in [left, right] if absf(left + size.x / 2.0) < absf(right + size.x / 2.0) else [right, left]:
+		spots.append_array([Vector2(x, spots[0].y), Vector2(x, spots[1].y)])
+	var box := Rect2()
+	for q: Vector2 in spots:
+		var b := Rect2(p + q, size)
+		if not b.intersects(you) and get_viewport_rect().encloses(b) and not Clarity.under_hud(b):
+			box = b
+			break
+	plate_missed = not box.has_area()
+	if plate_missed:
+		return   # the mark itself stays
+	plate_drawn = box
+	plate_said = txt
+	draw_rect(box, Color(0, 0, 0, 0.7))
+	_text_at(Vector2(box.get_center().x - tw / 2.0, box.position.y + 19.0), txt, 18, col)
+	var bar := Rect2(box.get_center().x - 34.0, box.end.y - 10.0, 68.0, 6.0)
+	draw_rect(bar.grow(2.0), Color(0, 0, 0, 0.9))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp, bar.size.y)), col)
+	_placed.append(box)
 
 
 ## Enemy colour for marks on a ship: its hull colour, or the glow where the
@@ -380,11 +470,14 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# Every trouble aboard is findable from the world alone (vision batch 3
 	# C: no chip row, no card): up to three arrows, nearest first, with deck
 	# and direction when it is not on your deck.
-	var troubles := _trouble_arrows(s, cam, pulse, reach) if s.team == me.get("team", -1) else 0
+	# Three in all, whatever they are for: one is kept for what you carry.
+	troubles_said = []
+	var room := 2 if best >= 0 else 3
+	var troubles := _trouble_arrows(s, cam, pulse, reach, room) if s.team == me.get("team", -1) else 0
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
 	elif not carrying and holding == "" and action.is_empty():
-		if not stunned:
+		if not stunned and troubles < room:
 			_next_job(s, cam, low_any, pulse, reach, troubles > 0)
 	if not stunned:
 		_key_brackets(s, cam)
@@ -425,29 +518,59 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 		_label(p, txt, 14, Color(0.95, 0.97, 1.0) if e[3] == "room" else Color(0.75, 0.85, 1.0), 0)
 
 
-func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) -> int:
+## What kills soonest comes first, then what is nearest (vision, 24 Dec):
+## fire and a boarder somebody sees, a hole, an empty cockpit in a fight,
+## a broken part.
+const RANK := {"FIRE": 0, "BOARDER": 0, "HULL BREACH": 1, "COCKPIT": 2, "BROKEN": 3}
+var troubles_said: Array = []   # guard: the kinds the arrows stand for, in order
+
+
+## Nobody and no bot holds the stick while somebody shoots.
+func _cockpit_empty(s: Node) -> bool:
+	return not s.design.get("base", false) and s.has_family("thruster") and not arena.seat_taken(s.ship_id, "helm") \
+		and not "helm" in arena.drone_seats(s) and ShipSystems.in_fight(s, arena)
+
+
+func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, most := 3) -> int:
 	_edge_used.clear()
 	var here: Vector3 = controller._walk_pos
 	var my_deck: int = Interior.tile_of(here).y
 	var fix := Keybinds.label("fix")
 	var layout: Dictionary = Interior.tiles(s)
 	var quiet: Array = arena.tutorial.step().get("quiet", []) if arena.get("tutorial") != null else []
-	var found := {}   # part index -> [cost, kind, deck]
-	var add := func(i: int, t: Vector3i, kind: String, rank: float) -> void:
-		# Another deck costs a ladder trip; fire before breach before broken
-		# at the same distance.
-		var d: float = Interior.tile_center(t).distance_to(here) + absf(t.y - my_deck) * 12.0 + rank
+	var found := {}   # part index (a boarder: -peer) -> [cost, kind, deck, tile or exact place]
+	var add := func(i: int, t: Vector3i, kind: String) -> void:
+		# Another deck costs a ladder trip.
+		var d: float = Interior.tile_center(t).distance_to(here) + absf(t.y - my_deck) * 12.0 + RANK[kind] * 1000.0
 		if not found.has(i) or d < found[i][0]:
 			found[i] = [d, kind, t.y, t]
 	if not "job_fire" in quiet:
 		for t: Vector3i in s.fires:
 			var col: Array = layout.get(t, [])
 			if not col.is_empty() and (reach.is_empty() or reach.has(t)):
-				add.call(col[0], t, "FIRE", 0.0)
+				add.call(col[0], t, "FIRE")
 		for t: Vector3i in s.breaches:
 			var col2: Array = layout.get(t, [])
 			if not col2.is_empty() and (reach.is_empty() or reach.has(t)) and not found.has(col2[0]):
-				add.call(col2[0], t, "HULL BREACH", 0.5)
+				add.call(col2[0], t, "HULL BREACH")
+	for p in arena.crew:
+		# A boarder one of yours sees: where to run. One in your own view
+		# needs no arrow, and of one nobody sees the place is not told.
+		var c: Dictionary = arena.crew[p]
+		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or c.get("dead", 0.0) > 0.0 or not arena.avatar_pos.has(p) \
+				or PeopleSeen.level(arena, s, s.team, p) != PeopleSeen.SPOT:
+			continue
+		var at: Vector3 = arena.avatar_pos[p][1]
+		var there := cam.unproject_position(s.interior.global_transform * at)
+		if not cam.is_position_behind(s.interior.global_transform * at) and get_viewport_rect().grow(-40.0).has_point(there) and Interior.line_of_sight(s, here, at):
+			continue
+		add.call(-int(p), Interior.tile_of(at), "BOARDER")
+		found[-int(p)][3] = at
+	if not "job_seat" in quiet and _cockpit_empty(s):
+		for i in s.types.size():
+			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and int(keys.get("man", -1)) != i and _can_reach(s, i, reach) and not found.has(i):
+				add.call(i, s.cells[i], "COCKPIT")
+				break
 	if not "job_broken" in quiet:
 		for i in s.types.size():
 			if s.hp[i] > 0.0 or s.ghost[i] or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) in ["hull", "armor"] or not _can_reach(s, i, reach):
@@ -455,23 +578,28 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 			if s.part_gone(i):
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
-				add.call(i, s.cells[i], "BROKEN", 1.0)
+				add.call(i, s.cells[i], "BROKEN")
 	var order: Array = found.keys()
 	order.sort_custom(func(a, b): return found[a][0] < found[b][0])
 	var r := Interior.deck_range(s)
 	var n := 0
 	for i in order:
-		if n >= 3:
+		if n >= most:
 			break
 		var kind: String = found[i][1]
 		var deck: int = found[i][2]
-		var word := hazard_word(s, controller._walk_pos, kind, fix, i)
+		var word := kind
+		if kind == "COCKPIT":
+			word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
+		elif kind != "BOARDER":
+			word = hazard_word(s, controller._walk_pos, kind, fix, i)
 		if deck != my_deck:
-			word = "%s: deck %d, %s" % [kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
+			word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
 		var via = _ladder_to(s, deck)
 		# Fire and breach: the arrow points at the burning tile or the hole
 		# itself, not the room's machine (vision: it pointed ~200 px off).
-		_arrow_to(s, cam, i, word, pulse, via, true, found[i][3] if kind != "BROKEN" else null)
+		_arrow_to(s, cam, i, word, pulse, via, true, found[i][3] if not kind in ["BROKEN", "COCKPIT"] else null)
+		troubles_said.append(kind)
 		n += 1
 	return n
 
@@ -600,6 +728,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# 1. Fires (2. broken): skipped when the trouble arrows already show them.
 	if troubles_shown:
 		quiet = quiet + ["job_fire", "job_broken"]
+		if "COCKPIT" in troubles_said:
+			quiet = quiet + ["job_seat"]
 	for t: Vector3i in ({} if "job_fire" in quiet else s.fires):
 		var col: Array = layout.get(t, [])
 		var d := Interior.tile_center(t).distance_to(here)
@@ -628,7 +758,9 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				if d < best_d:
 					best_d = d
 					pick = i
-					word = Keybinds.fmt("TAKE A BATTERY: hold {use}")
+					# A key only where it works at once (QA's played round: the
+					# cap stood there from two rooms away).
+					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE REACTOR: take a battery"
 	# 4. A free station.
 	if pick < 0 and not "job_seat" in quiet:
 		for i in s.types.size():
@@ -672,6 +804,18 @@ func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
 
 ## The door, fire, hole or probe R would act on lights up like the machines do
 ## (vision 24 Dec: before the hold; two doors in reach can have one name).
+var _door_top := INF       # the upper edge of the frame round a door you stand at, INF = none
+var _door_x := Vector2.ZERO
+
+
+## Where the bar over your head goes: over the frame of the door you stand at,
+## never inside it (vision, 24 Dec).
+func _over_head(p: Vector2) -> Vector2:
+	if _door_top == INF or p.x < _door_x.x - 75.0 or p.x > _door_x.y + 75.0 or p.y < _door_top - 12.0 or p.y - _door_top > 130.0:
+		return p
+	return Vector2(p.x, _door_top - 16.0)
+
+
 func _fix_light(s: Node, cam: Camera3D) -> void:
 	if not keys.has("fix_at"):
 		return
@@ -694,18 +838,28 @@ func _fix_light(s: Node, cam: Camera3D) -> void:
 		if cam.is_position_behind(w):
 			return
 		pts.append(cam.unproject_position(w))
+	if j[0] == "door" and not Interior.is_hatch(j[1]):
+		var box := Rect2(pts[0], Vector2.ZERO)
+		for q in pts:
+			box = box.expand(q)
+		_door_top = box.position.y
+		_door_x = Vector2(box.position.x, box.end.x)
 	# It lies on the door, behind your own figure and the health tag over it:
 	# a frame drawn over both read as framing you (vision, r1).
 	var head: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
 	var hp := cam.unproject_position(head)
-	var hide := [Rect2(hp.x - 84.0, hp.y - 46.0, 168.0, 46.0), Rect2(hp.x - 54.0, hp.y - 34.0, 108.0, 150.0)]
+	var you := PackedVector2Array()   # the figure, round
+	for k in 24:
+		you.append(hp + Vector2(0, 80.0) + Vector2(52.0, 74.0) * Vector2.from_angle(TAU * k / 24.0))
+	var hide := [you]
+	if _over_head(hp) == hp:
+		hide.append(PackedVector2Array([hp + Vector2(-84, -46), hp + Vector2(84, -46), hp + Vector2(84, 0), hp + Vector2(-84, 0)]))
 	var faces := [pts]
 	pts = pts.duplicate()
 	pts.append(pts[0])
 	var lines := [pts]
 	if not cam.is_position_behind(head):
-		for h: Rect2 in hide:
-			var box := PackedVector2Array([h.position, Vector2(h.end.x, h.position.y), h.end, Vector2(h.position.x, h.end.y)])
+		for box: PackedVector2Array in hide:
 			var next := []
 			for l in lines:
 				next.append_array(Geometry2D.clip_polyline_with_polygon(l, box))
@@ -853,16 +1007,16 @@ static func _notice_end() -> float:
 
 
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false, spot = null) -> void:
-	var p = _anchor(s, cam, i, 2.6)
-	var wpos: Vector3 = s.global_transform * s.cell_pos(i)
+	var p = _anchor(s, cam, maxi(i, 0), 2.6)
+	var wpos: Vector3 = s.global_transform * s.cell_pos(maxi(i, 0))   # a boarder is no part: `spot` says where
 	if spot != null:
 		# Standing on it: your HOLD R row and head tag say it already; an
 		# arrow here would land on your own body (vision: one thing, once).
-		if Interior.tile_of(controller._walk_pos) == spot:
+		if spot is Vector3i and Interior.tile_of(controller._walk_pos) == spot:
 			return
 		# A tile trouble (fire, hull breach): the tip sits just above the
 		# tile's floor, on the flames or the hole.
-		wpos = s.interior.global_transform * (Interior.tile_center(spot) + Vector3(0, 0.9 - Interior.BODY_Y, 0))
+		wpos = s.interior.global_transform * ((Interior.tile_center(spot) if spot is Vector3i else spot) + Vector3(0, 0.9 - Interior.BODY_Y, 0))
 		p = null if cam.is_position_behind(wpos) else cam.unproject_position(wpos)
 	if via != null:
 		# Trouble on another deck: point at the ladder that leads there.
@@ -1033,7 +1187,7 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		return
 	if controller.walk_hud != null and controller.walk_hud.dying_now():
 		return   # one bar, your life (QA r29), and one thing to read: get out
-	var p := cam.unproject_position(w)
+	var p := _over_head(cam.unproject_position(w))
 	var f := clampf(float(action.frac), 0.0, 1.0)
 	var col: Color = {"energy": ENERGY, "ammo": AMMO, "fire": Color("ff9a1f"), "breach": Color("7fd0ff")}.get(action.get("kind", ""), Color("fffbe8"))
 	var bw := 150.0
@@ -1045,7 +1199,8 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_placed.append(r.grow(3.0))
-	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d %%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
+	job_words = Vector2(p.x, r.position.y - 11.0)
+	_label(job_words, ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d %%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
 ## Your health over your head (vision r4: impossible to miss). Shown when
@@ -1060,11 +1215,19 @@ static func health_col(f: float) -> Color:
 	return Clarity.wear(f)
 
 
+const OVER_JOB := 52.0   # px your health bar stands over a job's bar, whose words lie between
+var job_moved := 0.0   # guard: px the words had to step aside
+var job_words := Vector2.ZERO   # guard: where the words of the job's bar want to stand
+const HIT_SHOWS := 2.0   # s your health stands big again after a hit
+var _hp_last := 1.0
+var _hit_at := -99.0
+var health_thin := Rect2()   # guard: your health as a line under a job's bar, last frame
 var bar_named := Rect2()   # guard: the bar and its word last frame, while they warn
 
 
 func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	bar_named = Rect2()
+	health_thin = Rect2()
 	var here: Vector3 = controller._walk_pos
 	var t := Interior.tile_of(here)
 	var fire: bool = s.fires.has(t)
@@ -1072,6 +1235,9 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var hp: float = clampf(float(me.get("hp", Skill.top_hp(me))) / Skill.top_hp(me), 0.0, 1.0)
 	var boarding: bool = s.team != me.get("team", -1)
 	var low: bool = hp < LOW_HEALTH
+	if hp < _hp_last - 0.005:
+		_hit_at = _t
+	_hp_last = hp
 	if not low:
 		_low_told = false
 	elif not _low_told:
@@ -1085,7 +1251,15 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
 	if cam.is_position_behind(w):
 		return
-	var p := cam.unproject_position(w) + Vector2(0, -46.0 if not action.is_empty() else 0.0)
+	var p := _over_head(cam.unproject_position(w)) + Vector2(0, -OVER_JOB if not action.is_empty() else 0.0)
+	# While you work the job's bar is the thing to read: your health is a line
+	# under it, big again when you are hit or it is low (vision, 24 Dec).
+	if not action.is_empty() and not fire and not thin and not low and _t - _hit_at > HIT_SHOWS:
+		health_thin = Rect2(p.x - 75.0, p.y + OVER_JOB + 10.0, 150.0, 4.0)
+		draw_rect(health_thin.grow(2.0), Color(0, 0, 0, 0.9))
+		draw_rect(Rect2(health_thin.position, Vector2(150.0 * hp, 4.0)), health_col(hp))
+		_placed.append(health_thin.grow(2.0))
+		return
 	var pulse := 0.55 + 0.45 * sin(_t * (10.0 if low else 8.0))
 	var col: Color = Color("ff9a1f") if fire else (Color("7fd0ff") if thin else Color("fffbe8"))
 	var bw := 150.0
@@ -1319,6 +1493,8 @@ func _flush() -> void:
 				tries.append(Vector2(0.0, k * (sz + 9.0)))
 			tries.append(Vector2(body.position.x - 8.0 - (lx + w), 0.0))
 		var at := free_spot(Vector2(e[2].x - w / 2.0, e[2].y), w, sz, tries, body, _placed, get_viewport_rect())
+		if e[0] == 6 and e[2] == job_words:
+			job_moved = at.distance_to(Vector2(job_words.x - w / 2.0, job_words.y)) if at.is_finite() else INF
 		if at.is_finite():
 			var plate := label_rect(at, w, sz).grow(3.0)
 			_placed.append(plate)

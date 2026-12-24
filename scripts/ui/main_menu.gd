@@ -240,7 +240,7 @@ func _build_ui() -> void:
 	cr.selected = maxi(0, CrewDrones.MODES.find(CrewDrones.mode()))
 	cr.fit_to_longest_item = false
 	cr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cr.tooltip_text = "Who mans a gun nobody sits at, on teams with players.\nFree bots: always somebody.\nCrew drones you buy: a starting ship has one, your shipyard sells more.\nOne crew drone: every ship has one, your shipyard sells more.\nThey shoot and carry far worse than a player and never fly."
+	cr.tooltip_text = "Who mans a gun nobody sits at, on teams with players.\nFree bots: always somebody.\nCrew drones you buy: a starting ship has one, your shipyard sells more.\nOne crew drone: every ship has one, your shipyard sells more.\nThey shoot and carry far worse than a player and never fly.\nTeams of fewer than four: free bots still fly their empty mining ships."
 	cr.item_selected.connect(func(i): Net.settings.crew_mode = CrewDrones.MODES[i])
 	opts.add_child(cr)
 	var el := Label.new()

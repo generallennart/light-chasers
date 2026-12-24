@@ -55,6 +55,8 @@ const MIX := {
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
+	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
+	"drone_turn": [0.0, 15.0],
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
@@ -70,7 +72,7 @@ static var enabled := true
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
 const INSIDE := ["door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
-	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop"]
+	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop", "drone_turn"]
 const NEWS_DB := -3.0
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"

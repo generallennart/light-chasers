@@ -750,7 +750,7 @@ static func dodge_rank(weapon: String) -> int:
 ## its own time: "3 Laser S   2 Fire bombs 2.4 s" (no time under half a second: a
 ## laser's 0.1 s hid the bomb's, QA round 33). "" with nothing on its way.
 ## `list`: [[seconds, name, weapon id]], soonest first.
-static func incoming_words(list: Array, can_shield: bool) -> String:
+static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String:
 	if list.is_empty():
 		return ""
 	var kinds := {}   # name -> [rank, soonest, count, name]
@@ -768,6 +768,8 @@ static func incoming_words(list: Array, can_shield: bool) -> String:
 	var head := "INCOMING  %s   %.1f s" % [named.call(order[0]), order[0][1]]
 	if order[0][0] == 3 and can_shield:
 		return head + "\nturn a shield to it"   # one instruction beats the list
+	if order[0][0] == 1 and dodge != "":
+		return head + "\n" + dodge
 	var rest: Array = order.slice(1)
 	var low: Array = rest.slice(0, 3).map(func(k): return named.call(k) + ("" if k[1] < 0.5 else " %.1f s" % k[1]))
 	if rest.size() > 3:
@@ -775,5 +777,5 @@ static func incoming_words(list: Array, can_shield: bool) -> String:
 	return head if low.is_empty() else head + "\n" + "   ".join(low)
 
 
-func incoming_text() -> String:
-	return incoming_words(incoming, _can_shield)
+func incoming_text(dodge := "") -> String:
+	return incoming_words(incoming, _can_shield, dodge)

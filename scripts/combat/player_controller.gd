@@ -1564,7 +1564,7 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [maxi(1, ceili(ram[0])), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%s" % [maxi(1, ceili(ram[0])), dodge_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap rocket   1.3 s\n2 Laser S   1 Cheap cannon 0.8 s"   # dev still
 	_place_incoming()
@@ -3238,6 +3238,36 @@ static func incoming_put(l: Label, at: Vector2, w: float) -> void:
 	l.position = Vector2(at.x + w / 2.0 - l.size.x / 2.0, at.y)
 
 
+## How to get out of the way of a ram or a bomb, with the keys that do it now
+## (vision, 24 Dec): [A] and [D] circle a locked target, else they turn you. A
+## key stands in square brackets and is drawn as a cap.
+func dodge_words(ship: Node) -> String:
+	if _my().get("seat", "") != "helm" or int(_my().get("walk", 0)) != 0:
+		return "pilot: break sideways"
+	var keys := "[%s] or [%s]  " % [Keybinds.key_name(KEY_A), Keybinds.key_name(KEY_D)]
+	return keys + ("break sideways" if ship != null and ship.helm_mode == "lock" else "turn away")
+
+
+## A line in runs: [text, is it a key].
+static func cap_runs(line: String) -> Array:
+	var out := []
+	for part: String in line.split("["):
+		var end := part.find("]")
+		if end > 0:
+			out.append([part.left(end), true])
+			part = part.substr(end + 1)
+		if part != "":
+			out.append([part, false])
+	return out
+
+
+static func cap_line_w(f: Font, line: String, fs: int) -> float:
+	var w := 0.0
+	for r: Array in cap_runs(line):
+		w += f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (14.0 if r[1] else 0.0)
+	return w
+
+
 func _place_incoming() -> void:
 	_put_incoming()
 	var s = arena.ships.get(my().get("ship", 0)) if arena else null
@@ -3267,10 +3297,10 @@ func _put_incoming() -> void:
 	var w := 0.0
 	for k in lines.size():
 		var fs: int = [26, 18][k]
-		while fs > [18, 13][k] and f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		while fs > [18, 13][k] and cap_line_w(f, lines[k], fs) > room:
 			fs -= 1
 		_incoming_fs[k] = fs
-		w = maxf(w, f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+		w = maxf(w, cap_line_w(f, lines[k], fs))
 	var at := incoming_place(w, h, vw, INCOMING_Y, blocks)
 	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 10.0, at.y - 2.0, w + 20.0, h)
@@ -3301,9 +3331,17 @@ func _draw_incoming() -> void:
 	var lines := _incoming.text.split("\n")
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
-		var at := Vector2((c.size.x - f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) * 0.5, [28.0, 53.0][k])
-		c.draw_string_outline(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
-		c.draw_string(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, [28.0, 53.0][k])
+		for r: Array in cap_runs(lines[k]):
+			var w := f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			if r[1]:
+				var cap := Rect2(at.x + 1.0, at.y - fs + 1.0, w + 12.0, fs + 4.0)
+				c.draw_rect(cap, Color(0.06, 0.08, 0.13, 0.95))
+				c.draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
+				at.x += 7.0
+			c.draw_string_outline(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
+			c.draw_string(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+			at.x += w + (7.0 if r[1] else 0.0)
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
