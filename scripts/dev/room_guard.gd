@@ -16,12 +16,14 @@ var _hurt := 0.4
 var _spot: Vector3
 var _air := 100.0
 var _thin := -1.0   # the air of my own room, held there
+var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--room-guard="):
 			_dir = a.trim_prefix("--room-guard=")
+	add_child(_view)
 	_run.call_deferred()
 
 
@@ -40,10 +42,7 @@ func _physics_process(_d: float) -> void:
 
 
 func _snap(what: String) -> void:
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	if _dir != "":
-		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [_dir, what, _size.x])
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
 
 
 ## A door and the two tiles it joins, [key, tile outside, tile behind]:
@@ -115,6 +114,8 @@ func _run() -> void:
 			bad = await _drones()
 		if bad == "":
 			bad = await _seats()
+		if bad == "":
+			bad = await preload("res://scripts/dev/notice_check.gd").run(self, _me, ["gun1"])
 	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -318,6 +319,18 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var hot: Array = hud.air_drawn
 	await _snap("fire_foot")
+	ctl._shot_incoming = true
+	await _wait(0.2)
+	await _snap("fire_incoming")
+	if ctl._incoming_rect.size.x <= 0.0 or hud.air_drawn.is_empty() or (hud.air_drawn[2] as Rect2).intersects(ctl._incoming_rect):
+		return "the fire plate %s lies on INCOMING %s" % [hud.air_drawn, ctl._incoming_rect]
+	if not ctl._incoming_back.is_visible_in_tree() or absf(ctl._incoming_back.get_global_rect().position.x - ctl._incoming_rect.position.x) > 1.0:
+		return "on foot INCOMING stands without its dark plate"
+	var over: Node = ctl._crew_overlay
+	var bar_at: Rect2 = over.get_global_transform_with_canvas() * (over.bar_named as Rect2)
+	if over.bar_named.size.x <= 0.0 or bar_at.intersects(hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2)):
+		return "the fire plate %s cuts HEALTH over the head %s" % [hud.air_drawn, bar_at]
+	ctl._shot_incoming = false
 	# R held: healthy the plate waits, nearly dead it stands, alone.
 	var held := []
 	ctl.bot_keys[Keybinds.key("fix")] = true
@@ -325,7 +338,7 @@ func _lost_air() -> String:
 		_me.fires = {t: 0.8}
 		arena.crew[1].hp = Defs.CREW_HP * share
 		await _wait(0.4)
-		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
 		await _snap("fire_held_%d" % roundi(share * 100))
 	_me.fires = {}
 	_thin = 2.0
@@ -334,7 +347,7 @@ func _lost_air() -> String:
 	_me.breaches = {t: 0.1}
 	arena.crew[1].hp = Defs.CREW_HP * 0.2
 	await _wait(0.6)
-	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
 	await _snap("breach_held_20")
 	ctl.bot_keys.erase(Keybinds.key("fix"))
 	_me.breaches = {}

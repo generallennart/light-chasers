@@ -1,0 +1,221 @@
+shader_type spatial;
+// The dust arm of two colliding winds (scripts/galaxy/wind_pair.gd): a bank of
+// dust standing to the plane limit, wound outward round both stars, with clear
+// lanes between its turns. Shape = WindArm.arm_at (what you see is what slows
+// you): the dust is solid out to the arm's edge and frays only past it. Each
+// pixel marches its ray; empty lanes are skipped in one stride. Hollow like the
+// cone it comes from: its two faces are thicker than its middle. Lit by the
+// stars: hot and bright near them, darker and torn far out, and always
+// brighter on the side that faces them.
+render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled;
+
+uniform float arm_r0 = 38000.0;
+uniform float arm_r1 = 138000.0;
+uniform float arm_step = 40000.0;
+uniform float arm_w0 = 2200.0;
+uniform float arm_w1 = 8000.0;
+uniform float arm_half_h = 15000.0;
+uniform float arm_a2 = 0.0;
+uniform float turns = 0.0;        // the pair's turns since the match began
+uniform int hole_n = 0;
+uniform vec4 holes[6];           // x, z, half width, length toward the centre
+uniform vec4 stars[2];           // the pair: place, radius
+uniform vec3 hot : source_color = vec3(1.0, 0.66, 0.34);
+uniform vec3 cold : source_color = vec3(0.70, 0.42, 0.26);
+uniform float thick = 0.00042;   // optical depth per metre of full dust
+uniform int steps = 44;
+uniform int fine = 1;
+uniform float inside_k = 0.0;    // NebulaFog: the camera is inside the dust
+uniform float inside_cap = 0.7;
+uniform float inside_alpha = 1.0;
+uniform float near_from = 900.0;
+uniform float near_to = 5000.0;
+uniform sampler3D noise_tex : repeat_enable, filter_linear;
+
+const float TAU_ = 6.2831853;
+const float FRAY = 1.12;          // the frayed edge ends here (half thicknesses)
+const float BULGE = 2600.0;      // and its billows (m)
+const float TOP = 0.84;          // the highest crests (half heights); ships are turned back at 0.8
+
+varying vec3 wpos;
+varying vec3 origin;
+void vertex() {
+	origin = MODEL_MATRIX[3].xyz;
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// The far side of the arm can lie past the camera's far plane: slide such a
+	// vertex along its own ray to just inside it (the march uses the ray only).
+	float pa = PROJECTION_MATRIX[2][2];
+	float pb = PROJECTION_MATRIX[3][2];
+	float zfar = max(abs(pb / (pa + 1.0)), abs(pb / (pa - 1.0)));
+	vec3 vv = (VIEW_MATRIX * vec4(wpos, 1.0)).xyz;
+	float lim = zfar * 0.97;
+	if (-vv.z > lim) vv *= lim / -vv.z;
+	POSITION = PROJECTION_MATRIX * vec4(vv, 1.0);
+}
+
+vec4 tn(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return texture(noise_tex, (i + f + 0.5) * (1.0 / 32.0));
+}
+
+// x: signed distance from the arm's middle (m), y: half thickness, z: middle's
+// distance from the centre. WindArm.arm_at's formula.
+vec3 arm(vec2 q) {
+	float rho = length(q);
+	float u = (rho - arm_r0) / arm_step - fract((arm_a2 - atan(q.y, q.x)) / TAU_);
+	float n = max(floor(u + 0.5), -1.0);   // -1: the torn beginning, just ahead of the star
+	float d = (u - n) * arm_step;
+	float rc = rho - d;
+	return vec3(d, mix(arm_w0, arm_w1, clamp((rc - arm_r0) / (arm_r1 - arm_r0), 0.0, 1.0)), rc);
+}
+
+void fragment() {
+	vec3 o = CAMERA_POSITION_WORLD - origin;
+	vec3 d = normalize(wpos - CAMERA_POSITION_WORLD);
+	// Slab and outer cylinder.
+	float top = arm_half_h * TOP;
+	float ro = arm_r1 + arm_w1 * FRAY + BULGE;
+	float a = dot(d.xz, d.xz);
+	float b = dot(o.xz, d.xz);
+	float disc = b * b - a * (dot(o.xz, o.xz) - ro * ro);
+	if (disc < 0.0 || a < 1e-7) discard;
+	disc = sqrt(disc);
+	vec2 tc = vec2(-b - disc, -b + disc) / a;
+	vec2 ty = abs(d.y) < 1e-6 ? vec2(-1e9, 1e9) : vec2((-top - o.y) / d.y, (top - o.y) / d.y);
+	if (ty.x > ty.y) ty = ty.yx;
+	float t = max(max(tc.x, ty.x), near_from);
+	float t1 = min(tc.y, ty.y);
+	if (t1 <= t) discard;
+	// The stars are solid: no dust behind them. Dust beside and behind a star
+	// lets its glare through (the glare is drawn first).
+	vec2 glare = vec2(0.0);
+	vec2 at = vec2(1e9);
+	for (int k = 0; k < 2; k++) {
+		vec3 c = stars[k].xyz - o;
+		float tc0 = dot(c, d);
+		float miss = sqrt(max(dot(c, c) - tc0 * tc0, 0.0));
+		if (tc0 > 0.0) {
+			if (miss < stars[k].w) t1 = min(t1, tc0 - sqrt(stars[k].w * stars[k].w - miss * miss));
+			at[k] = tc0;
+			glare[k] = 0.92 * smoothstep(0.0, stars[k].w * 3.0, tc0) * exp(-max(miss / stars[k].w - 1.0, 0.0) * 2.6);
+		}
+	}
+	if (t1 <= t) discard;
+	// Two of the brightest stars there are: dust reddens them, it never puts
+	// them out (what kills on touch stays in sight).
+	float through = 1.0;
+	for (int k = 0; k < 2; k++) {
+		vec3 c = stars[k].xyz - o;
+		if (at[k] < 1e8) through = min(through, 1.0 - 0.62 * smoothstep(0.0, stars[k].w * 3.0, at[k]) * exp(-max(length(c - d * at[k]) / stars[k].w - 1.0, 0.0) * 2.2));
+	}
+	float first = -1.0;
+	float hz = sqrt(a);
+	float acc = 0.0;
+	vec3 col = vec3(0.0);
+	float jit = tn(d * 31.0).g * 0.5 + tn(d * 11.0).b * 0.5;
+	bool fresh = true;
+	int taken = 0;   // samples in the dust; strides over clear lanes are nearly free
+	for (int i = 0; i < 220; i++) {
+		if (taken >= steps || t >= t1 || acc > 0.97) break;
+		vec3 p = o + d * t;
+		vec3 s = arm(p.xz);
+		float out_d = abs(s.x) - s.y * FRAY - BULGE;
+		// Inside the first turn there is nothing at all: straight to its edge.
+		float rho = length(p.xz);
+		float core = arm_r0 - 6000.0 - arm_w0 * FRAY - BULGE;
+		if (rho < core) out_d = min(abs(out_d) + 100.0, core - rho + 100.0);
+		// Where a turn would be, but the arm has not begun or has ended: empty.
+		if (s.z < arm_r0 - 6000.0 || s.z > arm_r1 + 8000.0) out_d = max(out_d, 2500.0);
+		// The arm's distance changes along the ray no faster than the ray moves
+		// in the plane (the winding adds a little): stride over the lane.
+		if (out_d > 60.0) {
+			t += max(out_d * 0.93, 600.0) / hz;
+			fresh = true;
+			continue;
+		}
+		// A ray running along the arm takes longer strides than one across it.
+		float across = abs(dot(d.xz, p.xz)) / max(rho, 1.0);
+		float dt = clamp(s.y * 0.28 / max(across, 0.4), 450.0, 3600.0);
+		if (fresh) {
+			// Back to where the ray really entered: strides overshoot by a different
+			// amount from one column of pixels to the next, which drew seams.
+			vec2 b2 = p.xz - d.xz * 150.0;
+			vec3 s2 = arm(b2);
+			float before = abs(s2.x) - s2.y * FRAY - BULGE;
+			float rate = (before - out_d) / 150.0;
+			if (rate > 0.02 && out_d < 60.0) t -= clamp((60.0 - out_d) / rate, 0.0, 700.0 / hz);
+			t += dt * jit * 0.5;
+			fresh = false;
+			p = o + d * t;
+			s = arm(p.xz);
+		}
+		float seen = 2.0;   // distance to the nearest opening, in its radii
+		for (int k = 0; k < 6; k++) {
+			if (k >= hole_n) break;
+			vec2 h = p.xz - holes[k].xy;
+			vec2 inward = -normalize(holes[k].xy);
+			seen = min(seen, length(h - inward * clamp(dot(h, inward), 0.0, holes[k].w)) / holes[k].z);
+		}
+		if (seen > 0.4 && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
+			float e = s.x / s.y;                    // -1 inner face, +1 outer face
+			float yk = p.y / arm_half_h;
+			// The pattern belongs to the dust: along the arm by when it was made,
+			// across it, and up. It rides outward with the arm and swells with it.
+			float gone = (s.z - arm_r0) / arm_step;
+			float grow = mix(1.7, 0.75, clamp(gone * 0.4, 0.0, 1.0));
+			vec3 q = vec3(s.x * grow, p.y * grow, (turns - gone) * 420000.0);
+			vec4 n1 = tn(q / 7600.0);
+			vec4 n2 = tn(q / 2900.0 + n1.xyz * 1.4);
+			float n3 = fine > 0 ? tn(q / 1150.0 + n2.zyx).a : 0.5;
+			float rag = (n1.r - 0.5) * 0.55 + (n2.g - 0.5) * 0.3 + (n3 - 0.5) * 0.12;
+			float ae = abs(e);
+			// Solid to the edge, frayed past it; the top the same.
+// Billows: the faces swell and sink by kilometres, at two sizes, so no
+			// side of the bank ever ends in a straight line.
+			vec4 bl = tn(q / 13000.0 + 21.0);
+			float billow = smoothstep(0.25, 0.75, bl.r * 0.62 + n1.b * 0.38);
+			float edge = s.y * (0.86 + 0.1 * rag) + BULGE * (billow * 1.15 - 0.12 + rag * 0.35);
+			float body = 1.0 - smoothstep(edge - 350.0, edge + 450.0, abs(s.x));
+			// Top and foot: torn plumes, no ruled line.
+			vec4 pl = tn(vec3(q.x / 5200.0, q.y / 15000.0, q.z / 5200.0) + 7.0);
+			// Solid as high as a ship may fly (half of it), then torn crests.
+			float ay = abs(yk);
+			float crest = 0.5 + 0.3 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
+			body *= 1.0 - smoothstep(crest - 0.07, crest + 0.03, ay);
+			// Both ends of the arm come apart the same way.
+			body *= smoothstep(0.0, 1500.0, s.z - arm_r0 + 5000.0 * n1.b + 1500.0 * (n2.g - 0.5));
+			body *= 1.0 - smoothstep(0.0, 8000.0 * (0.25 + pl.b), s.z - arm_r1);
+			float face = exp(-pow((ae - 0.78) / 0.24, 2.0));
+			float clump = smoothstep(0.32, 0.72, n1.g * 0.45 + n2.r * 0.35 + n3 * 0.2 + rag * 0.25);
+			// Openings round gates: torn too, and only ever smaller than the real ones.
+			body *= smoothstep(0.0, 0.1, seen - 0.45 - 0.5 * smoothstep(0.25, 0.7, n1.a * 0.65 + n2.b * 0.35) - rag * 0.2);
+			float dens = body * mix(0.16, 1.0, face) * (0.22 + 1.5 * clump);
+			float al = 1.0 - exp(-dens * thick * dt * 14000.0 / (s.y + 6000.0));
+			al *= smoothstep(near_from, near_to, t);
+			// Light: from the pair, on the side that faces it, and through the dust.
+			float far_k = smoothstep(arm_r0, arm_r1, s.z);
+			float side = 0.5 - 0.5 * clamp(e * 1.15 + rag * 0.8, -1.0, 1.0);
+			float lit = mix(0.92, 1.0, sqrt(far_k)) * (0.72 + 0.6 * side * side) * (0.42 + 0.7 * clump) * mix(0.6, 1.3, billow);
+			if (al > 0.003) taken++;
+			if (t > at.x) al *= 1.0 - glare.x;
+			if (t > at.y) al *= 1.0 - glare.y;
+			vec3 c = mix(hot, cold, sqrt(far_k)) * lit;
+			if (first < 0.0 && al > 0.02) first = t;
+			col += (1.0 - acc) * al * c;
+			acc += (1.0 - acc) * al;
+		}
+		t += dt;
+	}
+	if (acc < 0.004) discard;
+	vec3 alb = col / max(acc, 1e-3);
+	float lum = dot(alb, vec3(0.3, 0.59, 0.11));
+	alb *= mix(1.0, min(1.0, inside_cap / max(lum, 1e-3)), inside_k);
+	// Depth of the first dust on the ray: it covers what lies behind it and
+	// never a ship or a rock in front of it.
+	vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(CAMERA_POSITION_WORLD + d * max(first, near_from), 1.0);
+	DEPTH = cp.z / cp.w * 0.5 + 0.5;
+	ALBEDO = alb;
+	ALPHA = clamp(acc, 0.0, 0.97) * through * mix(1.0, inside_alpha, inside_k);
+}

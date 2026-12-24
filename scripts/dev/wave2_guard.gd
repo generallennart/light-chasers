@@ -45,6 +45,8 @@ func _ready() -> void:
 			bad = await _aimed(size)
 		elif "aperture" in me.types:
 			bad = await _array(size)
+			if bad == "":
+				bad = await _drones_left(size)
 		elif "charge" in me.types:
 			bad = await _touch(size)
 		elif "probe" in me.types:
@@ -109,6 +111,69 @@ func _head() -> String:
 func _snap(what: String, size: Vector2i) -> void:
 	if dir != "":
 		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [dir, what, size.x])
+
+
+## You aboard the enemy: how many drones are left and where; and never a word
+## or an arrow about a person (vision, firm).
+func _drones_left(size: Vector2i) -> String:
+	var pid := multiplayer.get_unique_id()
+	var over: Control = ctl._crew_overlay
+	var hud: Control = ctl.walk_hud
+	var said := func() -> String:
+		for r in hud.rows_drawn:
+			if "DRONE" in str(r[0]) and "LEFT" in str(r[0]):
+				return str(r[0])
+		return ""
+	foe.drones_down = PackedStringArray()
+	var seats: Array = arena.drone_seats(foe)
+	if seats.size() < 3 or ShipInterior.deck_range(foe).x == ShipInterior.deck_range(foe).y:
+		return "the enemy has no crew of drones on two decks to test with (%s)" % [seats]
+	# Far from all of them on another deck, if there is such a place.
+	var spots: Array = seats.map(func(q): return BotFix.spot(foe, q))
+	var at := Vector3.INF
+	var best := -1.0
+	for t: Vector3i in ShipInterior.tiles(foe):
+		var c := ShipInterior.tile_center(t)
+		if not ShipInterior.walkable(foe, t) or spots.any(func(q): return ShipInterior.line_of_sight(foe, c, q) and c.distance_to(q) < Defs.PISTOL_RANGE * 1.3):
+			continue
+		var d: float = spots.map(func(q): return c.distance_to(q)).min()
+		if d > best:
+			best = d
+			at = c
+	if best < 0.0:
+		return "no place aboard out of every drone's sight"
+	arena._put_on_foot(pid, foe.ship_id, at)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(0.8).timeout
+	_snap("drones_left", size)
+	var row: String = said.call()
+	if not "%d BOTS LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or over.drone_said == "" or over.arrows_drawn != 1:
+		return "%d drones aboard: the row says '%s', the arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
+	foe.drones_down = PackedStringArray(seats.slice(1))
+	await get_tree().create_timer(0.3).timeout
+	if not "1 BOT LEFT, on " in said.call():
+		return "one drone aboard: the row says '%s'" % said.call()
+	# One person, no drones; then a person and drones.
+	arena.crew[9901] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[9901] = [foe.ship_id, spots[0], 0.0]
+	var bad := ""
+	for down in [PackedStringArray(foe.seats()), PackedStringArray()]:
+		foe.drones_down = down
+		await get_tree().create_timer(0.3).timeout
+		_snap("person_aboard_%d" % down.size(), size)
+		if over.drone_said != "" or over.arrows_drawn != 0 or hud.rows_drawn.any(func(r): return "DECK " in str(r[0]) and ("CREW" in str(r[0]) or "BOT" in str(r[0]))) or said.call() != "":
+			bad = "a person aboard, %d drones down, and the screen tells of a place: arrow '%s' (%d), rows %s" % [down.size(), over.drone_said, over.arrows_drawn, hud.rows_drawn.map(func(r): return r[0])]
+	arena.crew.erase(9901)
+	arena.avatar_pos.erase(9901)
+	foe.drones_down = PackedStringArray(foe.seats())
+	await get_tree().create_timer(0.2).timeout
+	if bad == "" and (said.call() != "" or over.drone_said != ""):
+		bad = "no drone left, and still '%s' / '%s'" % [said.call(), over.drone_said]
+	foe.drones_down = PackedStringArray()
+	foe.remove_meta("bots_gone")
+	arena.request_seat(me.ship_id, "gun1")
+	await get_tree().create_timer(0.4).timeout
+	return bad
 
 
 func _array(size: Vector2i) -> String:
@@ -377,6 +442,8 @@ func _touch(size: Vector2i) -> String:
 	var foe0 := _sum(foe)
 	for k in 240:
 		await get_tree().physics_frame
+		if _sum(foe) <= foe0 - 20.0:
+			break   # it has hit: a slow machine need not wait out the rest
 	_flying = false
 	if _sum(foe) > foe0 - 20.0:
 		return "HITS, and the hull lost nothing"
@@ -423,7 +490,9 @@ func _rammed(size: Vector2i) -> String:
 		_snap("rammed_%d_%d" % [e[0], e[1]], size)
 		if ctl._incoming.text.contains("RAM") != e[2]:
 			return "%d m/s from %d m off reads '%s' (%s)" % [e[0], e[1], ctl._incoming.text, ShipSystems.ram_ahead(foe, arena)]
-	var said := float(ctl._incoming.text.get_slice("   ", 1))
+	if not ctl._incoming.text.contains("break sideways"):
+		return "the ram warning does not say what to do: '%s'" % ctl._incoming.text
+	var said: float = ShipSystems.ram_coming(me, arena)[0]
 	var t0 := Defs.game_time()
 	foe.set_meta("last_harm", "")
 	while not str(foe.get_meta("last_harm", "")).begins_with("rammed") and Defs.game_time() - t0 < 6.0:
@@ -453,8 +522,23 @@ func _boarder(size: Vector2i) -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.6).timeout
 	_snap("boarder_next_room", size)
-	if not ctl._crew_overlay.job_said.begins_with("CHARGE: hold ") or ctl._crew_overlay.arrows_drawn != 1:
+	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it, hold ") or ctl._crew_overlay.arrows_drawn != 1:
 		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
+	# The notice at the top never lies under it, from wherever it points.
+	ctl._show_notice("DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each")
+	for turn in 8:
+		ctl._walk_yaw = turn * PI / 4.0
+		await get_tree().create_timer(0.35).timeout
+		if turn == 0:
+			_snap("boarder_notice", size)
+		var note := Clarity.notice_now()
+		if note.size.x <= 0.0:
+			return "the notice is not there to test the arrow against"
+		for q: Array in Clarity._pointers:
+			if (q[1] as Rect2).intersects(note):
+				_snap("boarder_notice_bad", size)
+				return "the arrow to the charge %s lies on the notice %s" % [q[1], note]
+	ctl._walk_yaw = 0.0
 	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, at)
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.4).timeout
@@ -463,7 +547,7 @@ func _boarder(size: Vector2i) -> String:
 	await _frames(20)
 	_snap("boarder_charge", size)
 	var want := _charge_words()
-	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nhold " % roundi(Defs.DETONATE_HOLD - 1.0)) and want.ends_with("to defuse it")
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open: go to a CHARGE, hold " % roundi(Defs.DETONATE_HOLD - 1.0))
 	_arm = 0.0
 	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
 

@@ -75,6 +75,11 @@ func _ship(s: Node, title: String) -> void:
 		var stood: float = there.reduce(func(x, r): return maxf(x, r.stood), 0.0)
 		said.append("%s: %d of %d there%s, %.1f s later, lost %2.0f, drone dead %d" % [how, there.size(), all.size(), " (%d dead, last after %.1f s)" % [all.filter(func(r): return r.dead).size(), stood] if how == "run" else "", _mean(late), _mean(all.map(func(r): return r.lost)), all.filter(func(r): return r.killed).size()])
 	print("WATCH %-10s %s" % [title, "  |  ".join(said)])
+	var soft := []
+	for i in s.types.size():
+		if s.max_hp[i] > 0.0 and ShipInterior.in_reach(s, ShipInterior.tile_center(goal), i):
+			soft.append("%s %.1f s" % [s.types[i], s.max_hp[i] / Defs.SABOTAGE_RATE])
+	print("WATCH %-10s to break by hand from its bridge: %s" % [title, ", ".join(soft)])
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
 

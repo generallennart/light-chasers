@@ -478,11 +478,13 @@ func respawn_state() -> Dictionary:
 
 
 var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
-var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
+var _worn: PackedInt32Array = []   # whose paints each part wears (a taken ship changes them), Art.BARE = none
+var _take: TakeLook = null   # being taken: its colours are running out (TakeLook)
 
 
 func _build_visuals() -> void:
-	_dressed_team = team
+	_worn.resize(types.size())
+	_worn.fill(team)
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
@@ -625,50 +627,34 @@ func set_team(t: int) -> void:
 	team = t
 	if old == t:
 		return
-	var swap := {
-		Art.metal_material(old): Art.metal_material(t),
-		Art.glow_material(old): Art.glow_material(t),
-		Art.hull_paint(old): Art.hull_paint(t),
-	}
-	for n in _meshes:
-		_swap_mats(n, swap)
-	var team_color: Color = Clarity.glow(t)
-	for i in mini(_mats.size(), types.size()):
-		_mats[i].albedo_color = DesignLib.paint_tint(Defs.MODULES[types[i]].color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 	if interior and interior.has_method("retint"):
 		interior.retint()
 	_view_team = -999   # next set_view_team repaints friend/foe looks
-
-
-static func _swap_mats(n: Node, swap: Dictionary) -> void:
-	if n is GeometryInstance3D:
-		var g := n as GeometryInstance3D
-		if g.material_override != null and swap.has(g.material_override):
-			g.material_override = swap[g.material_override]
-		if n is MeshInstance3D:
-			var mi := n as MeshInstance3D
-			for k in mi.get_surface_override_material_count():
-				var m := mi.get_surface_override_material(k)
-				if m != null and swap.has(m):
-					mi.set_surface_override_material(k, swap[m])
-	for c in n.get_children():
-		_swap_mats(c, swap)
 
 
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
-	if _dressed_team != team:
-		for n in _meshes:
-			Art.reteam(n, _dressed_team, team)
-		_dressed_team = team
+	if _take == null:
+		for i in _meshes.size():
+			dress(i, team, false)
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
 	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
 	_tag.modulate = glow
 	for i in _mats.size():
+		_paint(i)
+
+
+## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
+func dress(i: int, t: int, paint := true) -> void:
+	if i >= _meshes.size() or _worn[i] == t:
+		return
+	Art.reteam(_meshes[i], _worn[i], t)
+	_worn[i] = t
+	if paint:
 		_paint(i)
 
 
@@ -680,7 +666,7 @@ func _paint(i: int) -> void:
 	if _hulk:
 		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
-	var hull := Clarity.hull(team)
+	var hull := Clarity.hull(_worn[i]) if _worn[i] >= 0 else Art.BARE_STEEL
 	var base: Color = Defs.MODULES[types[i]].color
 	var is_system: bool = types[i] in ["hull", "armor"]
 	var m := _mats[i]
@@ -742,6 +728,11 @@ func _paint(i: int) -> void:
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	Art.set_damage(node, frac, -1.0, self)
+	if _worn[i] == Art.BARE:   # being taken (TakeLook)
+		m.next_pass = _ink
+		m.albedo_color = Art.BARE_STEEL.darkened(0.55 * (1.0 - frac))
+		m.emission_enabled = false
+		return
 	m.next_pass = _ink
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
@@ -1126,6 +1117,12 @@ func simulate(delta: float, arena: Node) -> void:
 	if Defs.DIRECTIONAL_THRUST:
 		accel = fwd * scale if fwd > 0.0 else Defs.DRIFT_ACCEL
 	fwd_accel = accel
+	# A ram's run-in is committed: it goes where it was aimed.
+	var ram_run := ShipSystems.ram_committed(self)
+	if ram_run:
+		for d in _acc_dir:
+			if d != Vector3i(0, 0, -1):
+				_acc_dir[d] *= Defs.RAM_RUN_SIDE
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
@@ -1150,8 +1147,10 @@ func simulate(delta: float, arena: Node) -> void:
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
 		var move: Vector3 = helm.get("move", Vector3.ZERO)
+		if ram_run:
+			move = Vector3(move.x * Defs.RAM_RUN_SIDE, move.y * Defs.RAM_RUN_SIDE, move.z if move.z < 0.0 else move.z * Defs.RAM_RUN_SIDE)
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
-		var turn: Vector3 = helm.get("turn", Vector3.ZERO)
+		var turn: Vector3 = helm.get("turn", Vector3.ZERO) * (Defs.RAM_RUN_TURN if ram_run else 1.0)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
@@ -1259,6 +1258,8 @@ func simulate(delta: float, arena: Node) -> void:
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
+			continue
+		if w.has("turns") and inputs.get(seat, {}).get("hold_bomb", false):
 			continue
 		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
 			continue   # a bot keeps the probe while a shield would throw it off
@@ -1417,6 +1418,8 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	if not want:
 		set_meta("boost_told", false)
 	boosting = want and why == ""
+	if boosting and not cruise:
+		set_meta("ram_run_until", Defs.game_time() + Defs.RAM_RUN_AFTER)
 	var longer := Skill.lasts(self, "helm")
 	for i in types.size():
 		if Defs.family(types[i]) != "booster":
@@ -1513,6 +1516,8 @@ func turn_thrusters() -> float:
 
 func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+	if ShipSystems.ram_committed(self):
+		turn_rate *= Defs.RAM_RUN_TURN
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
 
@@ -2686,8 +2691,9 @@ func _check_destroyed(arena: Node) -> void:
 	if has_meta("tutorial_safe"):
 		return
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
-	# room shuts things down, only wrecking the whole structure ends it.
-	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
+	# room shuts things down, only wrecking the whole structure ends it. A field
+	# post without its reactor is a wreck to take (vision 24 Dec).
+	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0))
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else health_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false

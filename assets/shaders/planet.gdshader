@@ -9,7 +9,10 @@ shader_type spatial;
 // day/night terminator that makes it read as a world.
 render_mode cull_back, unshaded, fog_disabled;
 
-uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter
+uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter, 5 rogue (no sun), 6 moon (bare rock)
+uniform int sort = 0;               // moons: 0 grey rock, 1 ice, 2 sulphur
+uniform bool plain_relief = false;   // moons on Graphics: Low: slopes from the neighbour pixels
+uniform vec4 site_dir = vec4(0.0);   // a landing site: its direction (as the mesh lies) and size, in radii
 uniform vec3 col_a : source_color = vec3(0.6, 0.5, 0.4);
 uniform vec3 col_b : source_color = vec3(0.3, 0.25, 0.2);
 uniform vec3 col_c : source_color = vec3(0.15, 0.2, 0.3);
@@ -19,6 +22,7 @@ uniform vec3 light_dir = vec3(0.0, 0.0, 1.0);
 
 varying vec3 on;
 varying vec3 wn;
+varying float away;   // camera to surface, in radii
 
 float h(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float n3(vec3 p) {
@@ -44,7 +48,65 @@ vec3 cells(vec3 p) {
 	return vec3(d1, d2, id);
 }
 
-void vertex() { on = normalize(VERTEX); wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
+// Rogue planet: height of its frozen crust. Ridges where the ice was pushed
+// up, basins between them, craters of three sizes; `fine` 0..1 adds the small
+// ones a ship sees from close by.
+// The nearest and second nearest pit of the 8 cells round p (not 27: no pit
+// reaches further than half a cell).
+vec3 pits(vec3 p) {
+	vec3 b = floor(p - 0.5);
+	float d1 = 8.0, d2 = 8.0, id = 0.0;
+	for (int k = 0; k < 8; k++) {
+		vec3 c = b + vec3(float(k & 1), float((k >> 1) & 1), float(k >> 2));
+		float d = length(c + vec3(h(c), h(c + 17.1), h(c + 31.7)) - p);
+		if (d < d1) { d2 = d1; d1 = d; id = h(c + 5.3); } else if (d < d2) { d2 = d; }
+	}
+	return vec3(d1, d2, id);
+}
+float crater(vec3 p) {
+	vec3 c = pits(p);
+	float r = c.x / (0.16 + 0.2 * c.z);
+	float own = smoothstep(0.0, 0.18, c.y - c.x);   // a neighbour's rim never cuts it off
+	return (smoothstep(1.05, 0.55, r) * -0.7 + exp(-pow((r - 1.05) * 3.5, 2.0)) * 0.4) * own;
+}
+float crust(vec3 p, float fine) {
+	float w = n3(p * 1.7 + 4.0);
+	float ridge = 1.0 - abs(2.0 * n3(p * 2.6 + w * 1.8) - 1.0);
+	ridge = ridge * ridge * (3.0 - 2.0 * ridge);
+	float e = fbm(p * 2.0) * 0.55 + ridge * 0.22;
+	e += crater(p * 2.2) * 0.16 + crater(p * 6.0 + 9.0) * 0.06;
+	if (fine > 0.01) e += fine * ((1.0 - abs(2.0 * n3(p * 24.0 + w * 3.0) - 1.0)) * 0.035 + crater(p * 22.0 + 3.0) * 0.022 + n3(p * 90.0) * 0.008);
+	return e;
+}
+
+// Ice moon: long cracks that run round it in great arcs, like on Europa.
+// p: a point of the unit ball. Gives 0..1, 1 = in the crack.
+float arcs(vec3 p, float wide) {
+	vec3 w = p + (vec3(n3(p * 3.0 + seed), n3(p * 3.0 + 9.0 + seed), n3(p * 3.0 + 19.0)) - 0.5) * 0.16;
+	float c = 0.0;
+	for (int i = 0; i < 7; i++) {
+		vec3 k = vec3(float(i) * 1.7 + seed, float(i) * 3.1, seed * 0.7);
+		vec3 d = normalize(vec3(h(k), h(k + 7.7), h(k + 13.3)) - 0.5);
+		float ends = smoothstep(0.35, 0.5, n3(p * 1.6 + k));   // none runs all the way round
+		c = max(c, smoothstep(wide, wide * 0.25, abs(dot(w, d) - 0.5 * h(k + 3.3))) * ends);
+	}
+	return c;
+}
+
+// Moon: low hills and pits, no pushed-up ridges like the rogue planet. Some
+// ground is old and full of pits, some was smoothed over; ice has cracks
+// instead of most pits, sulphur has flows and few pits.
+float regolith(vec3 p, float fine) {
+	float old = smoothstep(0.38, 0.62, n3(p * 1.1 + 21.0));
+	float many = sort == 0 ? 0.25 + 0.75 * old : (sort == 1 ? 0.35 * old : 0.2 * old);
+	float e = fbm(p * 2.0) * (sort == 1 ? 0.16 : 0.3) + crater(p * 1.3) * 0.2 * (sort == 0 ? 1.0 : 0.45);
+	e += many * (crater(p * 3.4 + 5.0) * 0.1 + crater(p * 9.0 + 9.0) * 0.035);
+	if (sort == 1) e -= arcs((p - seed) / 2.2, 0.014) * 0.03;
+	if (fine > 0.01) e += fine * (many * (crater(p * 23.0 + 3.0) * 0.014 + crater(p * 58.0 + 1.0) * 0.005) + n3(p * 60.0) * 0.006 + n3(p * 150.0) * 0.0025);
+	return e;
+}
+
+void vertex() { on = normalize(VERTEX); wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); away = length((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD) / max(length(MODEL_MATRIX[0].xyz), 0.001); }
 
 void fragment() {
 	float t = TIME * spin;
@@ -55,6 +117,7 @@ void fragment() {
 	vec3 sp = p * 2.2 + seed;
 	vec3 alb;
 	vec3 emit = vec3(0.0);
+	vec3 bump = vec3(0.0);
 	float rough = 0.9;
 	if (kind == 0) {
 		// Bands slide past each other (each latitude turns at its own rate)
@@ -120,6 +183,65 @@ void fragment() {
 		alb = mix(col_b * 0.25, col_a * 0.55, c.z) * (1.0 - fine * 0.3);
 		rough = 0.08 + 0.2 * c.z;
 		emit = col_c * (seam * (0.5 + 1.1 * creep) + fine * 0.25 * creep);
+	} else if (kind == 5) {
+		// Dark rock under frost. The slope decides: frost lies on the flats.
+		float fine = 1.0 - smoothstep(0.7, 2.5, away);
+		vec3 q = sp;
+		float e = crust(q, fine);
+		float st = mix(0.004, 0.03, smoothstep(0.3, 3.0, away));
+		vec3 grad = vec3(crust(q + vec3(st, 0, 0), fine), crust(q + vec3(0, st, 0), fine), crust(q + vec3(0, 0, st), fine)) - e;
+		grad /= st;
+		grad -= p * dot(grad, p);
+		bump = normalize(p - grad * 0.55);
+		// back from the turned surface to the world
+		bump = vec3(bump.x * cs + bump.z * sn, bump.y, -bump.x * sn + bump.z * cs);
+		float steep = length(grad);
+		float frost = smoothstep(0.42, 0.62, e + (n3(q * 9.0) - 0.5) * 0.12) * (1.0 - smoothstep(0.7, 1.5, steep));
+		alb = mix(col_b * (0.7 + 0.6 * n3(q * 13.0)), col_a, frost * 0.85);
+		// Its own last heat: a few long cracks deep in the basins.
+		float vein = abs(n3(q * 3.1 + 60.0 + n3(q * 7.0) * 0.5) - 0.5);
+		float where = smoothstep(0.62, 0.72, n3(q * 1.3 + 90.0)) * smoothstep(0.5, 0.36, e);
+		emit = col_c * where * (smoothstep(0.012, 0.0, vein) * 0.9 + smoothstep(0.06, 0.0, vein) * 0.12);
+		rough = 0.8;
+	} else if (kind == 6) {
+		// A bare moon: grey dust, pits of every size, dark old plains. No sea,
+		// no cloud, no air: it reads as the small body it is.
+		float fine = 1.0 - smoothstep(0.7, 2.5, away);
+		vec3 q = sp;
+		vec3 wx = dFdx(q), wy = dFdy(q);
+		float px = max(length(wx), length(wy));   // what is smaller than a pixel only shimmers
+		fine *= 1.0 - smoothstep(0.008, 0.025, px);
+		float st = mix(0.004, 0.03, smoothstep(0.3, 3.0, away));
+		float e = regolith(q, fine);
+		vec3 grad;
+		if (plain_relief) {
+			vec3 r1 = cross(wy, p), r2 = cross(p, wx);
+			float det = dot(wx, r1);
+			grad = (dFdx(e) * r1 + dFdy(e) * r2) / (abs(det) < 1e-9 ? 1e-9 : det);
+			grad *= min(1.0, 4.0 / max(length(grad), 0.001));
+		} else {
+			grad = (vec3(regolith(q + vec3(st, 0, 0), fine), regolith(q + vec3(0, st, 0), fine), regolith(q + vec3(0, 0, st), fine)) - e) / st;
+		}
+		float flat_ground = site_dir.w > 0.0 ? smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)) : 0.0;
+		grad *= 1.0 - 0.9 * flat_ground;
+		grad *= 1.0 - 0.85 * smoothstep(0.03, 0.1, px);
+		grad -= p * dot(grad, p);
+		bump = normalize(p - grad * 0.6);
+		bump = vec3(bump.x * cs + bump.z * sn, bump.y, -bump.x * sn + bump.z * cs);
+		float tone = 0.86 + 0.28 * n3(q * 17.0);
+		float plain = smoothstep(0.47, 0.6, fbm(q * 0.9 + 30.0));
+		alb = mix(col_a, col_b, plain) * tone;
+		if (sort == 1) {   // the cracks are stained
+			alb = mix(alb, col_c, arcs(p, 0.03) * 0.6);
+		} else if (sort == 2) {   // dark vents with a stained apron each
+			vec3 v = pits(q * 1.6 + 40.0);
+			float r = v.x + (n3(q * 8.0) - 0.5) * 0.14;
+			alb = mix(alb, col_c, smoothstep(0.5, 0.15, r) * step(0.3, v.z) * 0.8);
+			alb *= 1.0 - 0.75 * smoothstep(0.1, 0.05, r) * step(0.3, v.z);
+		} else {
+			alb = mix(alb, col_c, smoothstep(0.55, 0.75, n3(q * 3.0 + 70.0)) * 0.3);
+		}
+		rough = 1.0;
 	} else {
 		float f = fbm(sp * 2.0);
 		float fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5) - 0.5));
@@ -129,6 +251,7 @@ void fragment() {
 		fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5 + vec3(TIME * 0.01)) - 0.5));
 		emit = vec3(1.0, 0.35, 0.08) * fis * 1.4 * pulse;
 	}
+	if (site_dir.w > 0.0) alb = mix(alb, vec3(0.36, 0.37, 0.39), 0.55 * smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)));   // levelled ground: grey, paler than a dark world and darker than ice
 	vec3 L = normalize(light_dir);
 	float ndl = dot(normalize(wn), L);
 	float day = smoothstep(-0.12, 0.35, ndl);
@@ -145,4 +268,19 @@ void fragment() {
 	// (wide, faint: never a thin bright ring).
 	vec3 back = vec3(0.32, 0.3, 0.34) * pow(1.0 - mu, 2.2) * 0.35 * (1.0 - day);
 	ALBEDO = (alb * (sky + 1.05 * day) + vec3(spec * 0.5)) * limb + back + night_glow;
+	if (kind == 5) {
+		// No sun: two faint lights from the sky, the wider the paler, so relief
+		// reads all round and one side is plainly the brighter one.
+		vec3 b = normalize((MODEL_MATRIX * vec4(bump, 0.0)).xyz);
+		float key = max(dot(b, L), 0.0) * smoothstep(-0.3, 0.3, ndl);
+		float other = max(dot(b, normalize(vec3(-L.x, 0.35, -L.z) + cross(L, vec3(0.0, 1.0, 0.0)) * 0.8)), 0.0);
+		ALBEDO = alb * (vec3(0.17, 0.18, 0.2) + 0.7 * key + 0.5 * other * vec3(0.72, 0.84, 1.0)) * mix(0.7, 1.0, limb) + back * 0.8 + emit;
+	}
+	if (kind == 6) {
+		// Star on one side, a faint sky on the other: a hard edge of day.
+		vec3 b = normalize((MODEL_MATRIX * vec4(bump, 0.0)).xyz);
+		float sun = max(dot(b, L), 0.0) * smoothstep(-0.08, 0.1, ndl);
+		float fill = 0.5 + 0.5 * dot(b, normalize(vec3(-L.x, 0.5, -L.z)));
+		ALBEDO = alb * (1.15 * sun + vec3(0.22, 0.25, 0.3) * (0.5 + 1.1 * fill)) * mix(0.8, 1.0, limb);
+	}
 }

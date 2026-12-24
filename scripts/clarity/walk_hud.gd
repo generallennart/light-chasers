@@ -230,7 +230,7 @@ func _draw() -> void:
 			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
 	if dying_now():
-		acts = acts.filter(func(a): return not is_danger_row(str(a[1])))   # nothing here asks you to stay
+		acts = acts.filter(func(a): return not is_danger_row(str(a[1])) and not is_fix_row(str(a[0])))   # nothing here asks you to stay
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
@@ -476,7 +476,7 @@ const DANGER_ICON := 26.0
 ## What the plate says: a boarder can stop it, the ship's own crew cannot.
 static func charge_words(s: Node, enemy: bool) -> String:
 	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
-	return Keybinds.fmt("CHARGES GO OFF IN %d s\nhold {fix} at one to defuse it" % left) if enemy else "CHARGE GOING OFF  %d s" % left
+	return Keybinds.fmt("CHARGES GO OFF IN %d s\nevery inner door is open: go to a CHARGE, hold {fix}" % left) if enemy else "CHARGE GOING OFF  %d s" % left
 
 var run_drawn := Rect2()   # guard: the plate
 const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
@@ -547,7 +547,8 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	var size_ := Vector2(w, (56.0 if rows.size() == 1 else 84.0) + (0.0 if act.is_empty() else 36.0) + (24.0 if health >= 0.0 else 0.0))
 	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
-		Rect2(win.position, win.size) if win != null and win.visible else Rect2()]), size_)
+		Rect2(win.position, win.size) if win != null and win.visible else Rect2(),
+		controller._incoming_rect]), size_)   # INCOMING may stand on two lines (QA r30)
 	Clarity.add_block(r)
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)

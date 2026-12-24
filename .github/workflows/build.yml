@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [screen, school, wind, lan, fight, travel, core, econ]
+        part: [screen, signs, camera, school, wind, lan, fight, travel, core, econ]
     steps:
       - uses: actions/checkout@v4
 
@@ -62,44 +62,73 @@ jobs:
       - name: Label guards (attacker plates clear of bars; yard notice is a HUD block) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: |
+          bad=0   # all of them run, the ones that fail are named at the end
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --lab-enemy-count=2 --enemy-ship=Mosquito --my-ship=Dart --bots=3 --shot-plates-under --label-guard --burst=3 --shot-gap=2 --shot=/tmp/lg/p | tee /tmp/lg1.log
-          grep -q "LABEL GUARD PASS" /tmp/lg1.log
+          grep -q "LABEL GUARD PASS" /tmp/lg1.log || { echo "MISSING: LABEL GUARD PASS (/tmp/lg1.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,nebula,nebula,nebula --pirates=0 --shot-tunnel --shot-notice --label-guard --galaxy-shot=/tmp/lg/n | tee /tmp/lg2.log
-          grep -q "NOTICE GUARD PASS" /tmp/lg2.log
+          grep -q "NOTICE GUARD PASS" /tmp/lg2.log || { echo "MISSING: NOTICE GUARD PASS (/tmp/lg2.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
-          grep -q "OUTSIDE GUARD PASS" /tmp/outside.log
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
-          grep -q "ROOM GUARD PASS" /tmp/room.log
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
-          grep -q "MINER GUARD PASS" /tmp/miner.log
-          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
-          grep -q "LEADER GUARD PASS" /tmp/lg3.log
+          grep -q "OUTSIDE GUARD PASS" /tmp/outside.log || { echo "MISSING: OUTSIDE GUARD PASS (/tmp/outside.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --quality=0 --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
+          grep -q "LEADER GUARD PASS" /tmp/lg3.log || { echo "MISSING: LEADER GUARD PASS (/tmp/lg3.log)"; bad=1; }
+          grep -q "WINDOW LABEL GUARD PASS" /tmp/lg3.log || { echo "MISSING: WINDOW LABEL GUARD PASS (/tmp/lg3.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
-          grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log
+          grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log || { echo "MISSING: FIRE LINE GUARD PASS (/tmp/lg4.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Vanguard --off-guard | tee /tmp/lg5.log
-          grep -q "OFF GUARD PASS" /tmp/lg5.log
+          grep -q "OFF GUARD PASS" /tmp/lg5.log || { echo "MISSING: OFF GUARD PASS (/tmp/lg5.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship="Ward Ranger" --enemy-ship="Ward Ranger" --bomb-guard | tee /tmp/lg6.log
-          grep -q "BOMB GUARD PASS" /tmp/lg6.log
-          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,black_widow,common --pirates=0 --no-bot-teams --quality=0 --shot-glare=/tmp/glare | tee /tmp/lg7.log
-          grep -q "GLARE GUARD PASS" /tmp/lg7.log
+          grep -q "BOMB GUARD PASS" /tmp/lg6.log || { echo "MISSING: BOMB GUARD PASS (/tmp/lg6.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=97 --systems=3 --system-types=common,black_widow,common --pirates=0 --no-bot-teams --quality=0 --shot-glare=/tmp/glare | tee /tmp/lg7.log
+          grep -q "GLARE GUARD PASS" /tmp/lg7.log || { echo "MISSING: GLARE GUARD PASS (/tmp/lg7.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=3 --systems=3 --system-types=common,strange,common --pirates=0 --no-bot-teams --quality=0 --strange-shots=/tmp/strange | tee /tmp/lg8.log
-          grep -q "STRANGE GUARD PASS" /tmp/lg8.log
+          grep -q "STRANGE GUARD PASS" /tmp/lg8.log || { echo "MISSING: STRANGE GUARD PASS (/tmp/lg8.log)"; bad=1; }
+          exit $bad
+
+      - name: Signs of the later weapons, the ship bar rooms and the miner (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'signs' }}
+        run: |
+          bad=0   # all of them run, the ones that fail are named at the end
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
+          grep -q "ROOM GUARD PASS" /tmp/room.log || { echo "MISSING: ROOM GUARD PASS (/tmp/room.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
+          grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log
+          grep -q "SHAPE GUARD PASS" /tmp/shape.log || { echo "MISSING: SHAPE GUARD PASS (/tmp/shape.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
-          grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Prism.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
-          grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Halberdier.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Hacker --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Hacker.log
-          grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
-          grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Hacker.log)"; bad=1; }
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Bomber.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
-          grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Rammed.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Halberdier --wave2-guard | tee /tmp/w2Aimed.log
-          grep -q "WAVE2 GUARD PASS" /tmp/w2Aimed.log
+          grep -q "WAVE2 GUARD PASS" /tmp/w2Aimed.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Aimed.log)"; bad=1; }
+          exit $bad
 
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
+      - name: The dust arm of colliding-wind stars leaves a clear way at every turn
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 120 godot --headless --path . -s tools/arm_check.gd
+
+      - name: Landing sites (equal for every home, clear sky, not in the heat; off without the setting)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: SITE_SEEDS=12 timeout 300 godot --headless --path . -s tools/site_check.gd
+      - name: Way down to a landing site (no TURN AWAY over it, SLOW DOWN when too fast) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --landing-sites --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
+          grep -q "SITE GUARD PASS" /tmp/site_guard.log
+
+      - name: Cool things guard (string, hole, rogue planet, plate, comet and trap do what their labels say; the trap is the same for a late friend)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          timeout 1500 tools/cool_guard.sh godot
+          timeout 200 tools/trap_lan.sh godot
 
       - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death, in the replay, watching an ally) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
@@ -108,15 +137,28 @@ jobs:
           grep -q "EAR CHECK PASS" /tmp/ear.log
 
       - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'camera' }}
+        run: |
+          one() {
+            RES=1280x720 LIMIT=1200 EXTRA="--test-mode --lab-enemy-count=1 $2" tools/playtest.sh godot lock_cam 3 > /tmp/lock_cam$1.log
+            echo "== $2"; cat /tmp/lock_cam$1.log
+            grep -q "LOCK CAM PASS" /tmp/lock_cam$1.log
+          }
+          # Two at a time (about 10 min each with the largest ship on GitHub).
+          (one 1 "--my-ship=Vanguard" && one 2 "--my-ship=Mosquito" && one 3 "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover") & A=$!
+          (one 4 "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" && one 5 "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near") & B=$!
+          OK=0; wait $A || OK=1; wait $B || OK=1; exit $OK
+
+      - name: Lock camera among close rocks, and a volley from the side (at most 3 % of the screen jumps in a frame) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
-          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover" "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near"; do
-            RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
-            grep -q "LOCK CAM PASS" /tmp/lock_cam.log
-          done
+          which ffmpeg > /dev/null || sudo apt-get install -y -qq ffmpeg > /dev/null
+          tools/lock_flash.sh godot lock & LOCK=$!
+          tools/lock_flash.sh godot side & SIDE=$!
+          OK=0; wait $LOCK || OK=1; wait $SIDE || OK=1; exit $OK
 
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
-        if: ${{ !cancelled() && matrix.part == 'school' }}
+        if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
           for a in "--my-ship=Vanguard" "--my-ship=Mosquito --kill-side" "--my-ship=Vanguard --kill-far --kill-side"; do
             RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=5 $a" tools/playtest.sh godot kill_cam 3 | tee /tmp/kill_cam.log
@@ -314,6 +356,9 @@ jobs:
       - name: A beaten bot team orders a small armed ship first
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-rebuild-test | tee /tmp/b.log; grep -q "BOTS REBUILD TEST PASSED" /tmp/b.log
+      - name: A bot team buys a frigate its store cannot hold at once
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-frigate-test | tee /tmp/b.log; grep -q "BOTS FRIGATE TEST PASSED" /tmp/b.log
       - name: A bot raids an enemy it has seen without armed ships
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log

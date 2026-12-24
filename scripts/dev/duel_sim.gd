@@ -74,6 +74,7 @@ func _matchup(a: Array, b: Array) -> void:
 		var sh0: int = arena.sim_shield_hits
 		var rk0: int = arena.sim_rock_hits
 		arena.sim_fired.clear()
+		arena.sim_landed.clear()
 		var winner := 2
 		while arena._time - t0 < _limit:
 			await _frames(30)
@@ -124,7 +125,7 @@ func _matchup(a: Array, b: Array) -> void:
 			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0,
 			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)], "  died ", ",".join(why))
 		if OS.get_cmdline_user_args().has("--duel-verbose"):
-			print("  fired ", arena.sim_fired)
+			print("  fired ", arena.sim_fired, "  landed ", arena.sim_landed)
 			for t in 2:
 				for s in sides[t]:
 					if is_instance_valid(s):

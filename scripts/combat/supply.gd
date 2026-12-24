@@ -149,6 +149,24 @@ static func fill(s: Node, i: int) -> float:
 
 # --- Host -----------------------------------------------------------------------
 
+## Fills every working battery by this share of its size (host).
+static func charge(s: Node, share: float) -> void:
+	for i in s.types.size():
+		if i < s.store_max.size() and s.store_max[i] > 0.0 and s.hp[i] > 0.0 and kind(s.types[i]) == "energy":
+			s.store[i] = minf(s.store_max[i], s.store[i] + s.store_max[i] * share)
+
+
+## How full a ship's working batteries are together, 0..1 (1 without any).
+static func charged(s: Node) -> float:
+	var has := 0.0
+	var cap := 0.0
+	for i in s.types.size():
+		if i < s.store_max.size() and s.store_max[i] > 0.0 and s.hp[i] > 0.0 and kind(s.types[i]) == "energy":
+			has += s.store[i]
+			cap += s.store_max[i]
+	return has / cap if cap > 0.0 else 1.0
+
+
 ## Called once from CombatShip.setup: full stores, feed links.
 static func init(s: Node) -> void:
 	s.store.resize(s.types.size())

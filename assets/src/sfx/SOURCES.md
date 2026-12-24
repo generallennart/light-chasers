@@ -167,6 +167,12 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Smash Rock On Debris_RBD 04.wav |
 | GDC 2020 | SoundBits - Just Whoosh 4 - Whoosh Sweeteners | JW4-WS_Water-Swirled_M_012.wav |
+| GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | hotel_door_metal_deadbolt_unlock_02.wav |
+| GDC 2017 | SoundBits - Electric Typewriters | Levers_Sliders_233.wav |
+| GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Impact Nail Gun 01 Single Shot Compressed Air and Action.wav |
+| GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_grit_wet_impact_05.wav |
+| GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_general_body_impact_03.wav |
+| GDC 2019 | Red Libraries - Bodyfall | RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07.wav |
 | GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
 | GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
 | GDC 2020 | Matt Script - Electric Lawn Mower | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |
@@ -189,8 +195,6 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
-| GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | hotel_door_metal_deadbolt_unlock_02.wav |
-| GDC 2017 | SoundBits - Electric Typewriters | Levers_Sliders_233.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -277,6 +281,23 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
 | [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
 | [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |
+| [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
+| [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
+| [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |
+| [130154](https://freesound.org/s/130154/) | sribubba | Circuit Breaker 3 DP.wav | taking a ship |
+| [520722](https://freesound.org/s/520722/) | pimstoltz | Old server turning on and off | ship taken, take broken off |
+| [125300](https://freesound.org/s/125300/) | alienistcog | hostpital-automatic-bed.aif | waking at a medbay |
+| [80932](https://freesound.org/s/80932/) | nigelcoop | drain gurgle 1-1.wav | waking at a clone cockpit |
+| [834029](https://freesound.org/s/834029/) | IENBA | Footsteps On Metal | waking |
+| [131304](https://freesound.org/s/131304/) | reg7783 | air_nailer_single_shot_1.wav | hand guns |
+| [362329](https://freesound.org/s/362329/) | tec_studio | Nail_Gun.wav | hand guns |
+| [583574](https://freesound.org/s/583574/) | sheepguard | nailgun.flac | hand guns |
+| [712890](https://freesound.org/s/712890/) | NinjaSharkStudios | Nail Gun Shoot and Wind Down | hand guns |
+| [185515](https://freesound.org/s/185515/) | soneproject | Air compressor valve | hand guns |
+| [276600](https://freesound.org/s/276600/) | insanity54 | body_hit.wav | being hit yourself |
+| [530216](https://freesound.org/s/530216/) | brittmosel | Hitting a Pipe with a Hammer | ping |
+| [644245](https://freesound.org/s/644245/) | fractionalist | Steel Spring Bear Trap | ship ready |
+| [131302](https://freesound.org/s/131302/) | reg7783 | release_air_pffft.wav | ship ready |
 | [189630](https://freesound.org/s/189630/) | elliott.klein | Spark | EMP, stun EMP and ion hits |
 | [327511](https://freesound.org/s/327511/) | DavidFrbr | Turning off a vacuum cleaner OWI.wav | EMP hit |
 | [484157](https://freesound.org/s/484157/) | TemperMode | fluorescent light flickering 1.wav | stun EMP hit |
@@ -316,15 +337,9 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [244394](https://freesound.org/s/244394/) | Werra | Bang/Explosion Metallic | heavy missile hit |
 | [342546](https://freesound.org/s/342546/) | timbreknight | Ice cracking | strange warhead (cracks) |
 | [453850](https://freesound.org/s/453850/) | kyles | cool hollow wind cavern effect chimney fireplace air suck.flac | strange warhead (air drawn in) |
-| [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
-| [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
-| [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |
-| [130154](https://freesound.org/s/130154/) | sribubba | Circuit Breaker 3 DP.wav | taking a ship |
-| [520722](https://freesound.org/s/520722/) | pimstoltz | Old server turning on and off | ship taken, take broken off |
-| [125300](https://freesound.org/s/125300/) | alienistcog | hostpital-automatic-bed.aif | waking at a medbay |
-| [80932](https://freesound.org/s/80932/) | nigelcoop | drain gurgle 1-1.wav | waking at a clone cockpit |
-| [834029](https://freesound.org/s/834029/) | IENBA | Footsteps On Metal | waking |
 | [95562](https://freesound.org/s/95562/) | j1987 | drill.wav | halberd winding up |
 | [842933](https://freesound.org/s/842933/) | sammerz_ | [Loud] Camera Flash Charge-Up | halberd winding up |
 | [807384](https://freesound.org/s/807384/) | tt_runscript | Contactor/motor overload relay noises | halberd winding up |
 | [516591](https://freesound.org/s/516591/) | jameswrowles | Large Bolt Cutter | demolition charge defused |
+| [116608](https://freesound.org/s/116608/) | mrmccormack | MrM_OldAutoFocus_Nikon2020.wav | watch drone sees you |
+| [723999](https://freesound.org/s/723999/) | D31V228 | Servo motor working | watch drone sees you |

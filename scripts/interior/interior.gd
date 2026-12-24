@@ -810,6 +810,8 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 
 ## The tile where a seat's console stands: the module itself.
 static func seat_tile(s: Node, seat: String) -> Vector3i:
+	if seat == "helm" and FieldPost.is_post(s):
+		return nearest_walkable(s, s.cells[Hulk.brain(s)])   # only to take it (Hulk)
 	for i in s.types.size():
 		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
 			var t: Vector3i = s.cells[i]
@@ -2501,7 +2503,7 @@ func _process(delta: float) -> void:
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2:
-			Sfx.play("power_off", (m.machine.root as Node3D).global_position)
+			Sfx.power_off((m.machine.root as Node3D).global_position)
 		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
@@ -2524,7 +2526,7 @@ func _process(delta: float) -> void:
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
 		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
 		_update_doom(m, i, doom, now)
-		var status := "BROKEN" if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := "BROKEN" if frac <= 0.0 else ("%d %%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac <= 0.0 and doom > 0.0:
 			status = "BREAKING UP"
 		if frac > 0.0 and not online:
@@ -2636,6 +2638,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if fig.visible:
 		tag.visible = _tag_clear(tag, who)
 	tag.modulate = Clarity.glow(ship.team).lightened(0.5)
+	TeamSign.beside(tag, ship.team)
 
 
 func _tag_clear(tag: Label3D, who: String) -> bool:
@@ -2975,7 +2978,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = "HULL BREACH  %d%%" % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = "HULL BREACH  %d %%" % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.

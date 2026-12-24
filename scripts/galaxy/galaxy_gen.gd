@@ -60,6 +60,11 @@ static func team_count(settings: Dictionary) -> int:
 
 
 static func generate(seed_value: int, settings: Dictionary, players: int) -> Dictionary:
+	# A seed must give the same galaxy on every machine whatever was made there
+	# before: nothing remembered from another galaxy (the keys round to a metre).
+	for memory in [_home_template, _wo_cache, _rc_ring, _ring_cache, _cover_ring]:
+		_own(memory).clear()
+	CloudShape.forget()
 	# A saved galaxy (recipe, see to_recipe) says what it pins; everything it
 	# leaves open rolls as in any other galaxy.
 	var recipe: Dictionary = settings.get("recipe", {})
@@ -364,6 +369,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
 			if s.type in BELT_TYPES and not s.has("tangle"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
+			if s.type == "colliding_wind":
+				s.features.append(WindArm.make(s))
+				s["turns"] = true
 			if s.type in DOMINANT_TYPES:
 				_dominant_region(s, Basis(), star_reach(s))
 				if DISC_TYPES.has(s.type) or is_giant(s.type):
@@ -405,15 +413,23 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var wrng := RandomNumberGenerator.new()
 	wrng.seed = hash([seed_value, "wormholes"])
 	_make_wormholes(g, wrng, settings)
-	if pins.is_empty():
-		_ensure_cool(g, settings)
-	else:
-		_saved_cool(g, pins, settings)
 	# Vision: nobody arrives already inside a cloud that harms or blinds,
 	# in any system type (except one whose whole space is the cloud).
 	for s in g.systems:
 		if not s.has("tangle") and s.type != "quiet_nebula":
 			_clear_arrivals(s)
+		_lay_strings(s)
+		_lay_holes(s)
+		_lay_rogues(s)
+		_lay_plates(s)
+	# After the wanderers are laid: only one that found its place is of use.
+	if pins.is_empty():
+		_ensure_cool(g, settings)
+	else:
+		_saved_cool(g, pins, settings)
+	g.cool.sort()
+	if LandingSites.wanted(settings):
+		LandingSites.add(g)
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
@@ -1012,7 +1028,19 @@ static func star_of(s: Dictionary) -> Dictionary:
 
 
 ## Surface gravity of a world (m/s^2) by kind and size.
-const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0}
+const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0, "dwarf": 1.2}
+
+
+## Star k of a pair as it is (0 the big one = star_of). The second star of a
+## colliding-wind binary is a quarter smaller, and so is what it burns.
+const SMALL_STAR := {"colliding_wind": 0.75}
+static func pair_star(s: Dictionary, k: int) -> Dictionary:
+	var st := star_of(s)
+	var share := float(SMALL_STAR.get(str(s.get("type", "")), 1.0))
+	if k == 1 and share != 1.0:
+		for key in ["r", "kill", "heat"]:
+			st[key] = float(st[key]) * share
+	return st
 
 
 ## How far out the star (or both stars of a binary) can hurt.
@@ -1468,47 +1496,132 @@ static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
 ## scouted, the scouting line names it), never the same standout twice in a
 ## row (host passes the last one as settings "avoid_cool"), plain star + belt
 ## never counts. s.cool = the standout's name; g.cool = [system ids].
-const COOL_GROUPS := ["odd", "hostile", "extreme"]
+## Vision 23 Dec: a cool thing is one a crew can USE (small is fine); a type's
+## name is not one. The one every game is promised lies as many jumps from
+## each home as the lanes allow, or the same one lies in every home.
 const COOL_EXTRAS := {"dyson_plates": "Dyson swarm remnant", "rogue_planet": "rogue planet", "wandering_bh": "wandering black hole", "cosmic_string": "cosmic string"}
+const COOL_HOME := {"comet": "comet", "antimatter": "antimatter trap"}   # when every system is a home
+const COOL_ALSO := {"antimatter": "antimatter trap", "comet": "comet", "derelict": "old wrecks"}
+const COOL_TYPES := ["tangle", "boson"]   # whole systems a crew uses: shortcuts, shields that fill
+const COOL_PLAIN_PAIRS := ["wide_binary"]   # two stars that leave each other alone
+
+## Can a crew use this one where it lies? (a string or a wanderer that found
+## no room between gates is only scenery)
+static func _cool_usable(f: Dictionary) -> bool:
+	match str(f.kind):
+		"cosmic_string", "rogue_planet":
+			return not (f.get("gates", []) as Array).is_empty()
+		"wandering_bh":
+			return f.has("between")
+		"dyson_plates":
+			return f.plates.any(func(pl): return pl.get("live", false))
+	return true
+
 
 static func _cool_of(g: Dictionary, s: Dictionary) -> String:
-	if str(ST.T[s.type].get("group", "")) in COOL_GROUPS:
+	if str(s.type) in COOL_TYPES:
 		return str(ST.T[s.type].name)
+	for names in [COOL_EXTRAS, COOL_ALSO]:
+		for f in s.features:
+			if names.has(str(f.kind)) and _cool_usable(f):
+				return names[str(f.kind)]
 	for f in s.features:
-		if COOL_EXTRAS.has(str(f.kind)):
-			return COOL_EXTRAS[str(f.kind)]
+		if str(f.kind) == "companion" and not str(s.type) in COOL_PLAIN_PAIRS:
+			return "star being eaten"
 	for w in g.get("wormholes", []):
 		if int(w.get("a", -1)) == int(s.id) or int(w.get("b", -1)) == int(s.id):
 			return "wormhole"
 	return ""
 
 
+## Is a usable one as near to every home as this galaxy allows?
+static func cool_fair(g: Dictionary) -> bool:
+	var even := _even_systems(g)
+	if even.is_empty():
+		return g.systems.all(func(s): return _cool_of(g, s) != "")
+	return even.any(func(s): return _cool_of(g, s) != "")
+
+
+## Neutral systems that lie as evenly between the homes as this galaxy has.
+static func _even_systems(g: Dictionary) -> Array:
+	var hops := _hops(g.systems.size(), g.lanes)
+	var homes: Array = g.systems.filter(func(x): return not x.homes.is_empty())
+	var best := 99
+	var out: Array = []
+	for s in g.systems:
+		if not s.homes.is_empty():
+			continue
+		var far: Array = homes.map(func(h): return int(hops[int(h.id)][int(s.id)]))
+		var apart: int = far.max() - far.min()
+		if apart < best:
+			best = apart
+			out = []
+		if apart == best:
+			out.append(s)
+	return out
+
+
 static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 	g["cool"] = []
+	if COOL_EXTRAS.has(str(settings.get("cool_kind", ""))) or COOL_ALSO.has(str(settings.get("cool_kind", ""))):   # dev: --cool-kind=
+		for s in g.systems:
+			if s.homes.is_empty() and not s.has("tangle"):
+				_add_cool(g, s, str(settings.cool_kind), settings)
+		return
 	var avoid := str(settings.get("avoid_cool", ""))
+	var even := _even_systems(g)
+	var fair := false
 	for s in g.systems:
 		var c := _cool_of(g, s)
 		if c != "" and c != avoid:
 			s["cool"] = c
 			g.cool.append(int(s.id))
-	if g.systems.size() < 3 or not g.cool.is_empty():
+			fair = fair or s in even
+	if g.systems.size() < 3 or fair:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(g.seed), "cool"])
-	var spots: Array = g.systems.filter(func(x): return x.homes.is_empty() and not x.has("tangle"))
+	if even.is_empty():
+		var same: Array = COOL_HOME.keys().filter(func(k): return COOL_HOME[k] != avoid)
+		var one: String = same[rng.randi() % same.size()]
+		for s in g.systems:
+			_add_cool(g, s, one, settings)
+		return
+	var spots: Array = even.filter(func(x): return not x.has("tangle"))
 	if spots.is_empty():
-		spots = g.systems.filter(func(x): return not x.has("tangle"))
+		return   # tangled space itself, avoided this once
 	var s: Dictionary = spots[rng.randi() % spots.size()]
 	var kinds: Array = COOL_EXTRAS.keys().filter(func(k): return COOL_EXTRAS[k] != avoid and (k != "dyson_plates" or star_of(s).kind == "star"))
-	var kind: String = kinds[rng.randi() % kinds.size()]
-	_add_cool(g, s, kind, settings)
+	var first := rng.randi() % kinds.size()
+	for k in kinds.size():
+		if _add_cool(g, s, kinds[(first + k) % kinds.size()], settings):
+			return
+	_add_cool(g, s, "antimatter" if avoid != COOL_ALSO.antimatter else "derelict", settings)
 
 
-static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> void:
-	_add_feature(s, _srng(s, "cool"), kind, settings, star_reach(s))
-	s["cool"] = COOL_EXTRAS[kind]
+## False (and nothing added) when it has no room to be of use here.
+static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> bool:
+	var had: int = s.features.size()
+	var kept: int = s.keep.size() if s.has("keep") else 0
+	var rng := _srng(s, "cool")
+	if not s.homes.is_empty():
+		rng.seed = hash([int(g.home_seed), "cool"])   # the same in every home
+	_add_feature(s, rng, kind, settings, star_reach(s))
+	match kind:
+		"cosmic_string": _lay_strings(s)
+		"wandering_bh": _lay_holes(s)
+		"rogue_planet": _lay_rogues(s)
+		"dyson_plates": _lay_plates(s)
+	if s.features.size() == had or not _cool_usable(s.features[-1]):
+		s.features.resize(had)
+		if s.has("keep"):
+			s.keep.resize(kept)
+		return false
+	s["cool"] = COOL_EXTRAS.get(kind, COOL_ALSO.get(kind, kind))
 	s["cool_extra"] = kind
-	g.cool.append(int(s.id))
+	if not int(s.id) in g.cool:
+		g.cool.append(int(s.id))
+	return true
 
 
 ## A saved galaxy has the standouts it was saved with. One changed by hand
@@ -1518,7 +1631,7 @@ static func _saved_cool(g: Dictionary, pins: Array, settings: Dictionary) -> voi
 	for s in g.systems:
 		var kind := str(pins[int(s.id)].get("extra", ""))
 		var c := _cool_of(g, s)
-		if COOL_EXTRAS.has(kind) and not s.has("tangle"):
+		if (COOL_EXTRAS.has(kind) or COOL_ALSO.has(kind)) and not s.has("tangle"):
 			_add_cool(g, s, kind, settings)
 		elif c != "":
 			s["cool"] = c
@@ -1552,10 +1665,12 @@ const FILL_CLOUD := 0.6    # fill cloud radius, system radii (big and few: overl
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
 const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
+const HOME_UNEVEN := 0.08   # ... and this much where the homes' stars make them differ (the gen check allows 0.10)
 const HOME_DETOUR_MIN := 0.4   # system radii: a home region always costs the approach at least this
 const HOME_WAY_MIN := 1.2   # the way there is at least this much longer than straight
 const HOME_CORNERS := 5   # turns from the Outpost to the first gate
 const HOME_TURNS_SEEN := 4   # ways walked per try, looking for one with few turns
+const HOME_DRY := 72   # tries of a round that bring nothing better before it ends
 const HOME_CORNER_TRIES := 12   # tries spent on a straighter way once a region passes
 ## Where every home's first gate sits, seen from its centre (Outpost at angle
 ## 0): the same in all homes of a galaxy, another in the next galaxy, and half
@@ -1695,7 +1810,7 @@ static func region_mask(sys: Dictionary, G := 96) -> Array:
 	var m := PackedInt32Array()
 	m.resize(G * G)
 	m.fill(-1)
-	var fs: Array = sys.features.filter(func(f): return static_cloud(f))
+	var fs: Array = sys.features.filter(func(f): return static_cloud(f) or f.has("arm"))
 	# A disc's rock ring (variety disc pattern) is a region too: filled at
 	# its true band, openings left clear (drawn = measured).
 	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
@@ -2113,15 +2228,25 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 	var name := str(s.name)
 	if not _own(_home_template).has(tkey) or not (_own(_home_template)[tkey].lanes as Dictionary).has(name):
 		var built := _home_build(s, hubs, reach, seed)
+		var no_way := int(built.lanes.is_empty())
 		for again in 8:   # (seed 200 of the check needs the 5th or later)
 			# A crowded set of homes where no try reached the cover: roll the
 			# whole region again (other kind, shape and numbers). From the 5th
 			# on also tries that look too thin at first.
 			if _home_rank(built) >= HOME_COVER_BUILT:
 				break
+			# Two whole rounds and not one try that serves every home: on to the
+			# looser rounds, and no more of them than bring something (four
+			# homes took minutes, 24 Dec).
+			if again < 4 and no_way >= 2:
+				continue
+			var had := _home_rank(built) if not built.lanes.is_empty() else -INF
 			var b2 := _home_build(s, hubs, reach, hash([seed, "again", again]), 180, again < 4)
+			no_way += int(b2.lanes.is_empty())
 			if not b2.lanes.is_empty() and _home_rank(b2) > _home_rank(built):
 				built = b2
+			if again > 4 and no_way >= 2 and _home_rank(built) < had + 0.005:
+				break
 		_own(_home_template)[tkey] = built
 		if _own(_home_template).size() > 16:
 			var keep: Dictionary = _own(_home_template)[tkey]
@@ -2187,6 +2312,19 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 	var g00: Vector3 = (sets[0].gates[0] as Vector3) * R if not (sets[0].gates as Array).is_empty() else Vector3(-R, 0, 0)
 	var arr0: Vector3 = g00 - g00.normalized() * ARRIVE_IN
 	var op0 := Vector3(outpost_r(s), 0, 0)
+	# A home round a wider star has a longer way even on an empty map, so the
+	# same region costs it less: that much the detours differ whatever is laid.
+	var uneven := 0.0
+	var bare: Array = []
+	for hset in sets:
+		if not (hset.gates as Array).is_empty():
+			var g: Vector3 = (hset.gates[0] as Vector3) * R
+			bare.append(route_len(s, g - g.normalized() * ARRIVE_IN, op0, false, float(hset.get("lo", hz / R)), 0.012 * R) / R)
+	if not bare.is_empty() and bare.max() < INF:
+		uneven = minf(bare.max() - bare.min(), HOME_UNEVEN)
+	var better := 0        # the try that last brought something
+	var ways: Array = []   # short ways home of earlier tries, see _open_way
+	var walled := before.any(func(f): return BeltField.is_wall(f) or f.get("region", "") == "lane")
 	var best_score := -INF
 	var best := {}
 	var passed := 0
@@ -2215,9 +2353,9 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		# This shape in every home, turned by tr. [] when it covers too little
 		# somewhere: the cheap question first, most tries fail on it (a third
 		# of a millisecond against the 15 ms of walking the ways).
-		var lay := func(tr: float, least: float) -> Array:
+		var lay := func(tr: float, least: float, which: Array) -> Array:
 			var all: Array = []
-			for hset in sets:
+			for hset in which:
 				var sq := RandomNumberGenerator.new()
 				sq.seed = aseed
 				var hl := _lay_lane(sq, shape, kind, R, lo, (hset.gates as Array).map(func(v): return (v as Vector3) * R), hubs, gclear, mg, aseed, tr, grow)
@@ -2238,13 +2376,24 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			order[j] = tmp
 		for k in order:
 			var tr := TAU * float(k) / 16.0
-			var laid: Array = lay.call(tr, 0.34 if strict else 0.0)
+			var laid: Array = lay.call(tr, 0.34 if strict else 0.0, sets.slice(0, 1))
 			if laid.is_empty() or g0s.is_empty() or (laid[0] as Array).size() < 3:
 				continue
 			var l0: Array = laid[0]
+			# A short way found in an earlier try that is open here too says
+			# enough: this one fails as well, without the walk.
+			var at_least := HOME_DETOUR_MIN + 0.05 - _open_way(ways, l0, R)
+			if at_least > 0.0 and (strict or at_least >= best_t):
+				continue
+			var walked: Array = []
 			s.features = before + l0
-			var d0 := _home_detour(s, g0s, Basis(), hz / R)
+			var d0 := _home_detour(s, g0s, Basis(), hz / R, walked)
 			s.features = before
+			if d0 < HOME_DETOUR_MIN + 0.05 and not walled:
+				_keep_way(ways, walked, d0, R)
+			laid.append_array(lay.call(tr, 0.34 if strict else 0.0, sets.slice(1)))
+			if laid.size() < sets.size():
+				continue
 			# Any detour inside [HOME_DETOUR_MIN, 1.5] is fine (the way round
 			# may be the long way: vision); nearest the window otherwise.
 			var miss := maxf(0.0, HOME_DETOUR_MIN + 0.05 - d0) + maxf(0.0, d0 - 1.4)
@@ -2255,7 +2404,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 				if miss < best_t:
 					s.features = before + (laid[h] as Array)
 					var dh := _home_detour(s, (sets[h].gates as Array).map(func(v): return (v as Vector3) * R), Basis(), float(sets[h].get("lo", hz / R)))
-					miss += maxf(0.0, absf(dh - d0) - HOME_DETOUR_TOL * 0.5)
+					miss += maxf(0.0, absf(dh - d0) - HOME_DETOUR_TOL * 0.5 - uneven)
 					s.features = before
 			if strict and miss > HOME_DETOUR_TOL:
 				continue
@@ -2319,7 +2468,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		# Score: fairness first (the fill can raise cover later, never fix a
 		# detour), then the cost of the approach, then cover.
 		var score := 0.0
-		score -= maxf(0.0, (dmax - dmin) - HOME_DETOUR_TOL) * 10.0
+		score -= maxf(0.0, (dmax - dmin) - maxf(HOME_DETOUR_TOL, uneven + 0.001)) * 10.0
 		score -= maxf(0.0, HOME_DETOUR_MIN - dmin) * 4.0
 		score -= maxf(0.0, dmax - 1.5) * 4.0
 		score -= maxf(0.0, 0.34 - cmin)   # each home's own fill tops up the rest
@@ -2352,11 +2501,15 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 				apart = _ways_apart(s, sets, lanes, before, hz)
 				if apart > HOME_WAYS_APART:
 					score -= 0.02
+		if score > best_score + 0.005:
+			better = attempt
 		if score > best_score:
 			best_score = score
 			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "turns": turns, "apart": apart, "lo": lo / R}}
 		if passed > 0:
 			since += 1
+		elif attempt - better > (HOME_DRY if strict else HOME_DRY / 2):
+			break   # every try ends as the ones before
 		# 8 turns and more fail the check: look on longer than for a mere 6 or 7
 		# (then _home_region rolls the whole region again).
 		if score >= 0.0 or since > HOME_CORNER_TRIES * (1 if int(best.info.turns) <= HOME_CORNERS + 2 else 3):
@@ -2417,7 +2570,7 @@ static func _home_swell(s: Dictionary, sets: Array, lanes: Dictionary, dets: Arr
 			dets2.append(_home_detour(s, gates, Basis(), float(hset.get("lo", hz / R))))
 			s.features = before
 			grown[str(hset.name)] = gl
-		if dets2.max() - dets2.min() > HOME_DETOUR_TOL or dets2.min() < HOME_DETOUR_MIN or dets2.max() > 1.5:
+		if dets2.max() - dets2.min() > maxf(HOME_DETOUR_TOL, minf(HOME_UNEVEN, dets.max() - dets.min() + 0.001)) or dets2.min() < HOME_DETOUR_MIN or dets2.max() > 1.5:
 			break
 		lanes = grown
 		dets = dets2
@@ -3511,7 +3664,43 @@ static func _lay_lane(rng: RandomNumberGenerator, shape: String, kind: String, R
 ## with the region minus without it, in system radii (the star keep-out is
 ## the home's own real hazard, s._home_lo, or lo_f when given).
 static var _wo_cache := [{}, {}]
-static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given := -1.0) -> float:
+## The least detour among the kept ways that no cloud of this lane closes, INF
+## when all are closed. Same cells and same reach as route_free's stamps.
+static func _open_way(ways: Array, lane: Array, R: float) -> float:
+	var cell := R * 2.2 / float(ROUTE_N)
+	var o0 := R * 1.1 + cell * 0.37
+	for w in ways:   # shortest first
+		var open := true
+		for f in lane:
+			var fx: float = f.pos.x
+			var fz: float = f.pos.z
+			var rr: float = float(f.radius) * 0.9 + 0.012 * R
+			for c: int in w[1]:
+				var dx := (float(c % ROUTE_N) + 0.5) * cell - o0 - fx
+				var dz := (float(c / ROUTE_N) + 0.5) * cell - o0 - fz
+				if dx * dx + dz * dz < rr * rr:
+					open = false
+					break
+			if not open:
+				break
+		if open:
+			return float(w[0])
+	return INF
+
+
+static func _keep_way(ways: Array, walked: Array, detour: float, R: float) -> void:
+	var cell := R * 2.2 / float(ROUTE_N)
+	var o0 := R * 1.1 + cell * 0.37
+	var cells := PackedInt32Array()
+	for p in walked.slice(1):   # nobody asks whether the start is free
+		cells.append(int((p.z + o0) / cell) * ROUTE_N + int((p.x + o0) / cell))
+	ways.append([detour, cells])
+	ways.sort_custom(func(a, b): return a[0] < b[0])
+	if ways.size() > 12:
+		ways.pop_back()
+
+
+static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given := -1.0, walked = null) -> float:
 	if gates.is_empty():
 		return 0.0
 	var R := radius_of(s)
@@ -3519,7 +3708,7 @@ static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given :
 	var arr: Vector3 = g0 - g0.normalized() * ARRIVE_IN
 	var op := Vector3(outpost_r(s), 0, 0)
 	var lo_f := lo_given if lo_given >= 0.0 else float(s.get("_home_lo", inner_orbit(s) * 0.6 / R))
-	var w := route_len(s, arr, op, true, lo_f, 0.012 * R)
+	var w := route_len(s, arr, op, true, lo_f, 0.012 * R, walked)
 	var ck := "%.0f|%.0f|%.0f|%.4f|%.0f" % [arr.x, arr.z, op.x, lo_f, R]
 	if not _own(_wo_cache).has(ck):
 		if _own(_wo_cache).size() > 256:
@@ -4094,6 +4283,11 @@ static func route_free(s: Dictionary, with_region := true, lo_frac := -1.0, clea
 			_own(_ring_cache).clear()
 		_own(_ring_cache)[rk] = ring
 	var free: PackedByteArray = (_own(_ring_cache)[rk] as PackedByteArray).duplicate()
+	if with_region and s.get("turns", false):
+		var a: Dictionary = WindArm.of(s).get("arm", {})
+		for i in (N * N if not a.is_empty() else 0):
+			if free[i] == 1 and WindArm.at(a, Vector3((float(i % N) + 0.5) * cell - o0, 0.0, (float(i / N) + 0.5) * cell - o0), WindArm.clock) > 0.0:
+				free[i] = 0
 	for f in lane:
 		var fx: float = f.pos.x
 		var fz: float = f.pos.z
@@ -4432,6 +4626,10 @@ static func _cover_cells(s: Dictionary, grid: int, lo: float) -> PackedByteArray
 					var d := Vector2(p.x, p.z).length()
 					if d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
 						m[i] = 2
+		if f.has("arm"):
+			for i in grid * grid:
+				if m[i] == 1 and WindArm.at(f.arm, Vector3((i % grid + 0.5) / float(grid) * 2.0 - 1.0, 0.0, (i / grid + 0.5) / float(grid) * 2.0 - 1.0) * R, WindArm.clock) > 0.5:
+					m[i] = 2
 		if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
 			# The same test as CloudShape.inside at the cloud's own height,
 			# its lobes fetched once.
@@ -4661,6 +4859,223 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 	s.features.append(f)
 
 
+## A cosmic string is a road (vision 23 Dec: ride the string): it runs straight
+## from near one gate to near another, through clouds but clear of stars,
+## worlds and belts. It hangs STRING_Y over the line between them, so ships on
+## that line are not cut. With no such pair it runs from a gate as far as it can.
+const STRING_Y := 400.0
+const STRING_GAP := 5000.0      # from the gate to the string's end
+static func _lay_strings(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "cosmic_string" or s.jumps.is_empty():
+			continue
+		var R := radius_of(s)
+		var gates: Array = s.jumps.keys()
+		var best := [0.0, Vector3.ZERO, Vector3.ZERO, []]
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				var a := _flat(s.jumps[gates[i]])
+				var b := _flat(s.jumps[gates[j]])
+				var along := (b - a).normalized()
+				a += along * STRING_GAP
+				b -= along * STRING_GAP
+				if a.distance_to(b) > best[0] and _string_free(s, a, b):
+					best = [a.distance_to(b), a, b, [int(gates[i]), int(gates[j])]]
+		if best[0] <= 0.0:
+			for gid in gates:
+				var a := _flat(s.jumps[gid])
+				for k in 72:
+					var b := Vector3(cos(TAU * k / 72.0), 0.0, sin(TAU * k / 72.0)) * R * 0.9
+					var from := a + (b - a).normalized() * STRING_GAP
+					if from.distance_to(b) > best[0] and _string_free(s, from, b):
+						best = [from.distance_to(b), from, b, [int(gid)]]
+		if best[0] <= 0.0:
+			continue
+		# At the gates' own heights.
+		var ya: float = (s.jumps[best[3][0]] as Vector3).y
+		var yb: float = (s.jumps[best[3][1]] as Vector3).y if best[3].size() > 1 else 0.0
+		f["a"] = best[1] + Vector3(0, ya + STRING_Y, 0)
+		f["b"] = best[2] + Vector3(0, yb + STRING_Y, 0)
+		f["pos"] = (f.a + f.b) * 0.5
+		f["radius"] = best[0] * 0.5
+		f["gates"] = best[3]
+
+
+## A wandering black hole is a sling (vision 23 Dec): it stands beside a way
+## that ships fly anyway, as near the middle between two gates as there is
+## room, so passing it close is a choice on every trip.
+const HOLE_K := 0.028            # its horizon, in system radii
+const HOLE_KILL := [1800.0, 6000.0]
+const HOLE_PULL_R := 8.0         # its pull is felt this many horizons out
+const HOLE_SIDE := 3.6           # horizons beside the way: ships there graze its band, closer is a choice
+static func _lay_holes(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "wandering_bh" or s.jumps.is_empty():
+			continue
+		var R := radius_of(s)
+		var kill := clampf(R * HOLE_K, HOLE_KILL[0], HOLE_KILL[1])
+		var gates: Array = s.jumps.values()
+		var ends: Array = []
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				ends.append([_flat(gates[i]), _flat(gates[j]), ((gates[i] as Vector3).y + (gates[j] as Vector3).y) * 0.5])
+		if ends.is_empty():
+			ends.append([_flat(gates[0]), -_flat(gates[0]) * 0.8, (gates[0] as Vector3).y * 0.5])
+		var free := clear_way_free(s)
+		var best := INF
+		for e in ends:
+			var at: Vector3 = e[0]
+			for w in clear_way(s, e[0], e[1], free):
+				var to := _flat(w)
+				var n := int(at.distance_to(to) / (kill * 2.0)) + 1
+				for k in n:
+					var q := at.lerp(to, float(k) / n)
+					var side := (to - at).normalized().cross(Vector3.UP) * kill * HOLE_SIDE
+					for p: Vector3 in [q + side, q - side]:
+						# How uneven its place is between the two gates.
+						var off := absf(p.distance_to(e[0]) - p.distance_to(e[1])) / R
+						if off < best and _hole_room(s, p, kill):
+							best = off
+							f["motion"]["p0"] = p + Vector3(0, e[2], 0)   # at the height ships pass there
+							f["between"] = [e[0], e[1]]
+				at = to
+		if best == INF:
+			f["motion"]["p0"] = (f.motion.p0 as Vector3).normalized() * R * 0.75
+		# It drifts, but stays there for the match.
+		f["motion"]["speed"] = 2.0
+		f["motion"]["ph"] = float(f.motion.span) * 0.5
+		f["kill"] = kill
+		f["radius"] = kill * HOLE_PULL_R
+		f["pos"] = f.motion.p0
+
+
+## A rogue planet is a moving hiding place (vision 23 Dec): it crosses the
+## whole system from beside one gate to beside another in ROGUE_CROSS s, and
+## comes back in on the far side.
+const ROGUE_K := 0.03            # its radius, in system radii
+const ROGUE_R := [2000.0, 6500.0]
+const ROGUE_CROSS := 480.0       # s from gate to gate
+static func _lay_rogues(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "rogue_planet" or s.jumps.is_empty():
+			continue
+		var R := radius_of(s)
+		var r := clampf(R * ROGUE_K, ROGUE_R[0], ROGUE_R[1])
+		var side := r * 2.0 + 3000.0   # clear of the gates themselves
+		var ids: Array = s.jumps.keys()
+		var best: Array = []
+		var longest := 0.0
+		for i in ids.size():
+			for j in ids.size():
+				if i == j:
+					continue
+				var a := _flat(s.jumps[ids[i]])
+				var b := _flat(s.jumps[ids[j]])
+				var across := (b - a).normalized().cross(Vector3.UP) * side
+				if a.distance_to(b) > longest and _string_free(s, a + across, b + across, r + 1000.0):
+					longest = a.distance_to(b)
+					best = [a + across, b + across, [int(ids[i]), int(ids[j])]]
+		if best.is_empty():
+			# Not from gate to gate: past one gate, as far as there is room.
+			var a := _flat(s.jumps[ids[0]])
+			for k in 72:
+				var b := Vector3(cos(TAU * k / 72.0), 0.0, sin(TAU * k / 72.0)) * R * 1.1
+				var across := (b - a).normalized().cross(Vector3.UP) * side
+				if a.distance_to(b) > longest and _string_free(s, a + across, b, r + 1000.0):
+					longest = a.distance_to(b)
+					best = [a + across, b, [int(ids[0])]]
+		f["radius"] = r
+		if best.is_empty():
+			f["pos"] = line_pos(f.motion, 0.0)
+			continue
+		var dir: Vector3 = (best[1] - best[0]).normalized()
+		var over := R * 0.5          # in from and out to the empty rim
+		var span := longest + over * 2.0
+		var y: float = ((s.jumps[best[2][0]] as Vector3).y + ((s.jumps[best[2][1]] as Vector3).y if best[2].size() > 1 else 0.0)) * 0.5
+		f["motion"] = {"line": true, "p0": (best[0] + best[1]) * 0.5 + Vector3(0, y, 0), "dir": dir, "speed": longest / ROGUE_CROSS, "span": span, "ph": over * 0.8}
+		f["gates"] = best[2]
+		f["pos"] = line_pos(f.motion, 0.0)
+
+
+## One plate of a dead swarm still works (vision 23 Dec): a sheet far bigger
+## than the torn ones, just outside their ring, as evenly between the gates as
+## there is room. Ships that stay close to it get their batteries filled.
+const PLATE_K := 0.012           # its width, in system radii
+const PLATE_SIZE := [1200.0, 4000.0]
+static func _lay_plates(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) != "dyson_plates":
+			continue
+		f.plates = f.plates.filter(func(pl): return not pl.get("live", false))
+		var size := clampf(radius_of(s) * PLATE_K, PLATE_SIZE[0], PLATE_SIZE[1])
+		var best := {}
+		var least := INF
+		for ring in [1.0, 1.8, 3.0]:
+			for k in 72:
+				var a := TAU * k / 72.0
+				var p: Vector3 = Vector3(cos(a), 0, sin(a)) * (float(f.radius) * ring + size)
+				if p.length() > radius_of(s) * 0.85 or not _string_free(s, p, p, size + 1500.0):
+					continue
+				var far: Array = s.jumps.values().map(func(j): return _flat(j).distance_to(p))
+				var apart: float = far.max() - far.min() if not far.is_empty() else 0.0
+				if apart < least:
+					least = apart
+					best = {"pos": p, "size": size, "yaw": a, "live": true}
+			if not best.is_empty():
+				break
+		if not best.is_empty():
+			f.plates.append(best)
+
+
+static func _hole_room(s: Dictionary, p: Vector3, kill: float) -> bool:
+	if p.length() > radius_of(s) * 0.95 or p.length() < star_reach(s) * 1.1 + kill * 5.0:
+		return false
+	for g in s.jumps.values():
+		if _flat(g).distance_to(p) < kill * HOLE_PULL_R + 6000.0:
+			return false
+	for w in s.planets:
+		if _flat(w[0]).distance_to(p) < float(w[1]) * 1.3 + kill * 5.0:
+			return false
+	if s.has("station") and s.station is Vector3 and _flat(s.station).distance_to(p) < kill * HOLE_PULL_R:
+		return false
+	for f in s.features:
+		if f.kind == "belt" or BeltField.is_wall(f):
+			if absf(p.length() - (float(f.inner) + float(f.radius)) * 0.5) < (float(f.radius) - float(f.inner)) * 0.5 + kill * 4.0:
+				return false
+		elif CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit"):
+			for k in 8:   # its sling band is seen, not flown blind
+				if CloudShape.inside(f, p + Vector3(cos(TAU * k / 8.0), 0, sin(TAU * k / 8.0)) * kill * 3.0 - (f.pos as Vector3)):
+					return false
+	return true
+
+
+static func _flat(p: Vector3) -> Vector3:
+	return Vector3(p.x, 0.0, p.z)
+
+
+static func _string_free(s: Dictionary, a: Vector3, b: Vector3, room := 2000.0) -> bool:
+	var solid: Array = [[Vector3.ZERO, star_reach(s) * 1.1 + room]]
+	for p in s.planets:
+		solid.append([_flat(p[0]), float(p[1]) * 1.3 + room])
+	if room > 2000.0 and s.get("station") is Vector3:
+		solid.append([_flat(s.station), room + 1500.0])
+	var pad := maxf(500.0, room - 1500.0)
+	for x in solid:
+		if Geometry3D.get_closest_point_to_segment(x[0], a, b).distance_to(x[0]) < x[1]:
+			return false
+	var walls: Array = s.features.filter(func(f): return f.kind == "belt" or BeltField.is_wall(f))
+	if walls.is_empty():
+		return true
+	var n := int(a.distance_to(b) / 500.0) + 1
+	for k in n + 1:
+		var q := a.lerp(b, float(k) / n)
+		for f in walls:
+			var rho := q.length() - BeltField.arc_shift(f, q)
+			if rho > float(f.inner) - pad and rho < float(f.radius) + pad and BeltField.arc_k(f, q, pad) > 0.0:
+				return false
+	return true
+
+
 ## A point moving on a straight line that wraps (runners, comets).
 static func line_pos(m: Dictionary, t: float) -> Vector3:
 	var span: float = m.span
@@ -4779,7 +5194,7 @@ const BELT_FIELD_W := 0.06     # narrower than this (system radii) = a ROCK FIEL
 const BELT_OPENS := [4, 6]     # openings of a standing belt (the rock ring has 2-3)
 const BELT_OPEN_W := 0.08      # half width of one, system radii (the ring's is ~0.05)
 const BELT_OPEN_OFF := 0.3     # openings at least this far (radians) from any gate's bearing
-const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "colliding_wind", "wolf_rayet"]
+const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "wolf_rayet"]
 
 ## A belt, or a cloud at least 12% of the system radius (a region that
 ## reads from the gates).

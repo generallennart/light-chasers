@@ -14,10 +14,11 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
+        "hand_shot", "hand_shot_drone", "hand_hit", "power_off", "ping", "ship_ready",
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
         "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
         "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
-        "charge_bang", "charge_tick", "halberd_wind", "charge_defused", "probe_launch", "probe_land", "probe_pulse", "probe_off",
+        "drone_turn", "charge_bang", "charge_tick", "halberd_wind", "charge_defused", "probe_launch", "probe_land", "probe_pulse", "probe_off",
         "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take",
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop"]
@@ -33,6 +34,9 @@ SHIP_WIDE = ["break_medbay", "break_bridge", "break_oxygen", "break_jump"]
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
             ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
+            ("hand_shot", "hand_hit"), ("power_off", "ship_taken_bad"), ("power_off", "break_machine"), ("hand_shot", "take_throw"), ("hand_shot", "hit_hull"), ("hand_shot", "laser_fire_s"), ("hand_shot", "cannon_fire_s"), ("hand_shot", "footstep_metal"),
+            ("hand_hit", "alarm_hit_on_you"), ("hand_hit", "footstep_metal"), ("ping", "take_throw"), ("ping", "ui_volley_ready"), ("ping", "ui_lock"), ("ping", "hand_shot"),
+            ("ship_ready", "ship_taken_good"), ("ship_ready", "core_home_good"), ("ship_ready", "door_unbolt"),
             ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"),
             ("emp_launch", "missile_launch_s"), ("bomb_launch", "missile_launch_s"), ("emp_launch", "bomb_launch"), ("emp_hit", "ion_hit"),
             ("emp_hit", "shield_down"), ("ion_hit", "hit_shield"), ("fire_hit", "breach_hit"), ("fire_hit", "hit_hull"), ("breach_hit", "hit_hull"),
@@ -41,6 +45,7 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("ship_ram", "break_hull"), ("ship_ram", "break_armor"), ("ship_ram", "break_rocket"), ("ship_ram", "death_crumble"),
             ("ram_punch", "hit_hull"), ("ram_punch", "spike_hit"), ("ram_punch", "cannon_fire_m"), ("ram_punch", "break_cannon"), ("ram_punch", "break_hull"),
             ("halberd_fire", "laser_fire_l"), ("halberd_fire", "missile_launch_s"), ("halberd_fire", "ion_fire"), ("halberd_fire", "emp_hit"), ("halberd_cut", "ship_ram"), ("halberd_cut", "hit_hull"), ("halberd_cut", "breach_hit"),
+            ("drone_turn", "door_bolt"), ("drone_turn", "hand_shot_drone"), ("drone_turn", "door_unbolt"), ("drone_turn", "ui_lock"), ("drone_turn", "take_throw"), ("drone_turn", "man_station"), ("drone_turn", "cell_ready"), ("drone_turn", "footstep_metal"), ("drone_turn", "spike_hit"),
             ("halberd_sizzle", "halberd_cut"), ("halberd_sizzle", "hit_shield"), ("halberd_sizzle", "shield_down"),
             ("array_catch", "halberd_fire"), ("array_catch", "missile_launch_s"), ("array_burst", "break_laser"), ("array_burst", "break_medbay"), ("array_burst", "reactor_blast"),
             ("charge_bang", "reactor_blast"), ("charge_bang", "hit_hull"), ("charge_bang", "explosion_small"), ("charge_bang", "explosion_large"), ("charge_bang", "break_cannon"), ("charge_bang", "ward_clap"),
@@ -59,6 +64,8 @@ MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # a light volley (loudest tenth of a second with the game's level, dB).
 ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
+# Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
+FOOT = -3.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
 MAX_LOSS = 3.0    # dB
 MIN_APART = 0.25
@@ -123,10 +130,12 @@ def loudest(x, sr):
     return 10.0 * math.log10(best / n + 1e-12)
 
 
+SFX = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "scripts", "sfx.gd")).read()
+
+
 def level(name):
     """The cue's level (dB) in Sfx.MIX."""
-    sfx = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "scripts", "sfx.gd")).read()
-    return float(re.search(r'"%s": \[(-?[\d.]+)' % name, sfx).group(1))
+    return float(re.search(r'"%s": \[(-?[\d.]+)' % name, SFX).group(1))
 
 
 def opening(path, t0=0.0, t1=0.15):
@@ -134,7 +143,6 @@ def opening(path, t0=0.0, t1=0.15):
     steps of 1024 samples, dB under the loudest spot, floor -40."""
     x, sr = load(path)
     n, bands = 1024, []
-    x = list(x) + [0.0] * max(0, int(0.15 * sr) + n - len(x))   # a click can be shorter
     edge = [200.0 * 50.0 ** (i / 12.0) for i in range(13)]
     win = [0.5 - 0.5 * math.cos(2 * math.pi * i / n) for i in range(n)]
     x = list(x) + [0.0] * max(0, int(t1 * sr) - len(x))
@@ -204,6 +212,15 @@ def main():
         for path in sorted(glob.glob(os.path.join(root, name + "*.wav"))):
             lv = loudest(*load(path)) + level(name)
             check(lv >= MIN_ABOARD, "%s aboard: %.1f dB" % (os.path.basename(path), lv))
+    # On foot: a shot in your own room, and a shell on your hull (a middling hit) with what Sfx._hit adds.
+    middling = 8.0 * 0.35 / 0.5 - 7.0
+    aboard = lambda name: float(re.search(r'const ABOARD_HITS := \{.*?"%s": ([\d.]+)' % name, SFX).group(1))
+    for name, more in (("hand_shot", 0.0), ("hand_shot_drone", 0.0), ("hit_hull", aboard("hit_hull") + middling), ("hit_missile", aboard("hit_missile") + middling)):
+        for path in sorted(glob.glob(os.path.join(root, name + ".wav")) + glob.glob(os.path.join(root, name + "~*.wav"))):
+            lv = loudest(*load(path)) + level(name) + more + FOOT
+            check(lv >= MIN_ABOARD, "%s on foot aboard: %.1f dB" % (os.path.basename(path), lv))
+        check(not os.path.exists(os.path.join(root, name + "_far.wav")), "%s falls over the ship's length (no far version holding it up)" % name)
+    check(re.search(r"return -12\.0 \* clampf\(\(dist - 5\.0\) / HULL_REACH", SFX) is not None, "a sound falls 12 dB through the hull")
     print("FAILS: %d" % fails)
     return 1 if fails else 0
 
