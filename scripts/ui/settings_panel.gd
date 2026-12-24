@@ -28,7 +28,7 @@ func _ready() -> void:
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dim.position = Vector2.ZERO
 	_dim.size = get_viewport_rect().size
-	get_parent().add_child.call_deferred(_dim)
+	_put_dim.call_deferred()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = ACCENT
@@ -75,6 +75,14 @@ func _ready() -> void:
 	if is_inside_tree():
 		size = get_combined_minimum_size()
 		position = (get_viewport_rect().size - size) * 0.5
+
+
+## Behind this page in the tree too: the mouse goes by the order of the tree and
+## not by z_index, so a cover added after the page took every click meant for it.
+func _put_dim() -> void:
+	if is_inside_tree() and is_instance_valid(_dim):
+		get_parent().add_child(_dim)
+		get_parent().move_child(_dim, get_index())
 
 
 func close() -> void:
@@ -194,7 +202,5 @@ func _controls() -> void:
 	b.name = "Keys"
 	b.text = "Change keys..."
 	b.pressed.connect(func():
-		var kp := KeybindPanel.new()
-		get_parent().add_child(kp)
-		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
+		get_parent().add_child(KeybindPanel.new()))
 	_box.add_child(b)

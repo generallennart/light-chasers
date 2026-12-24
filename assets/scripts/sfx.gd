@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-2.0, 30.0], "pd_drone": [-1.0, 30.0], "crew_fall": [-3.0, 20.0], "spike_snap": [-4.0, 60.0], "drone_aboard": [-8.0, 20.0], "sling_go": [-10.0, 60.0], "low_air": [-9.0, 0.0], "post_blow": [-8.0, 0.0], "base_blow": [-6.5, 0.0], "sonar_ping": [-10.0, 0.0], "zoltan_burst": [-5.0, 20.0], "crystal_close": [-3.0, 20.0], "crystal_open": [0.0, 20.0], "airless_loop": [-14.0, 12.0], "drone_break": [-3.0, 30.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
+	"pd_fire": [-2.0, 30.0], "pd_drone": [-1.0, 30.0], "crew_fall": [-3.0, 20.0], "spike_snap": [-4.0, 60.0], "drone_aboard": [-8.0, 20.0], "sling_go": [-10.0, 60.0], "low_air": [-6.0, 0.0], "post_blow": [-8.0, 0.0], "base_blow": [-6.5, 0.0], "sonar_ping": [-10.0, 0.0], "zoltan_burst": [-5.0, 20.0], "crystal_close": [-3.0, 20.0], "crystal_open": [0.0, 20.0], "airless_loop": [-14.0, 12.0], "drone_break": [-3.0, 30.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -45,7 +45,7 @@ const MIX := {
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
 	"cloak_go": [-5.0, 150.0], "cloak_back": [-5.0, 150.0], "line_strain_loop": [-6.0, 0.0],
 	"warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
-	"warhead_roar_loop": [-6.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
+	"warhead_roar_loop": [-6.0, 0.0], "strange_near": [-11.0, 0.0], "strange_near_loop": [-3.5, 0.0], "strange_top_loop": [-10.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
 	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-11.0, 40.0],
 	"dock_out": [-9.0, 20.0], "dock_in": [-10.5, 20.0], "dock_work_loop": [-12.0, 20.0], "yard_loop": [-12.0, 60.0], "yard_done": [-10.5, 70.0],
 	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],
@@ -100,6 +100,9 @@ static var combat_ms := -100000
 static var fight_ms := -100000
 static var alert_last_ms := -100000
 static var _streams: Dictionary = {}
+const BAM_NEAR := 600.0     # m: a ship's death this near covers any alarm (SelfSound says its own again)
+static var bams := 0        # how many there were
+static var _late: Dictionary = {}   # name -> its last takes, not to be played again at once
 ## Volume categories for the Settings page: [id, label]. Each has a child bus
 ## under every main bus it can play on (CAT_BUSES), so its slider sits BEFORE
 ## the inside muffle and the ducks: those keep working whatever the sliders say.
@@ -112,7 +115,7 @@ const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["low_air", "post_blow", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
-	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
+	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "strange_near", "strange_near_loop", "strange_top_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done"]
@@ -221,7 +224,7 @@ static func duck(db: float, hold: float, release: float, buses := [BUS_OUT, BUS_
 
 
 ## One take of a sound. Library sounds come in takes (name.wav, name~2.wav,
-## ...); each play picks one at random so repeats don't sound copied.
+## ...); each play picks one at random, not one of the last few, so repeats don't sound copied.
 static func stream(name: String) -> AudioStream:
 	if not _streams.has(name):
 		var takes: Array = []
@@ -238,7 +241,16 @@ static func stream(name: String) -> AudioStream:
 			takes.append(s)
 		_streams[name] = takes
 	var list: Array = _streams[name]
-	return null if list.is_empty() else list[randi() % list.size()]
+	if list.size() < 3:
+		return null if list.is_empty() else list[randi() % list.size()]
+	# Many takes: none of the last few again, or eight sound like three.
+	var late: Array = _late.get_or_add(name, [])
+	var fresh := list.filter(func(t): return not t in late)
+	var take: AudioStream = fresh[randi() % fresh.size()]
+	late.append(take)
+	if late.size() > list.size() / 2:
+		late.pop_front()
+	return take
 
 
 static func _root() -> Node:
@@ -543,6 +555,9 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	if type == "antimatter_warhead":
 		play("warhead_away", pos, volume_db, 0.0)
 		return
+	if type == "strange_warhead":   # its name says neither rocket nor missile: it left with a laser's shot
+		play("missile_launch_l", pos, volume_db, 0.05)
+		return
 	if type in ["probe", "probe2"]:
 		play("probe_launch", pos, volume_db, 0.05)
 		return
@@ -568,7 +583,10 @@ static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := fals
 ## A shot on a shield, or the shot that takes it down.
 static func shield_hit(down: bool, pos: Vector3, own := false, mine := false) -> void:
 	var snd := "shield_down" if down else "hit_shield"
-	_own_through(play(snd, pos, YOUR_HIT if mine and not own and not down else 0.0), snd, own)
+	var p := play(snd, pos, YOUR_HIT_SHIELD if mine and not own and not down else 0.0)
+	if mine and p:
+		p.set_meta("mine", true)
+	_own_through(p, snd, own)
 
 
 ## Your own ship's damage is never lowered by a strange warhead's silence.
@@ -583,16 +601,21 @@ static func _own_through(p: AudioStreamPlayer3D, snd: String, own: bool) -> void
 const STRANGE_TAKE := 1.24
 const STRANGE_HUSH := 0.7
 const STRANGE_DIP := -12.0
+const STRANGE_OURS := 7.0   # dB: our own ship's death stays louder than the warhead's approach
 static var _strange_ms := -1
 
 static func strange_take(pos: Vector3, aboard: bool) -> void:
-	var p := play("strange_take", pos)
-	if p == null:
-		return
-	p.bus = cat_bus("combat", BUS_BIG)
 	if aboard:   # around you, wherever you stand
-		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
-	p.attenuation_filter_db = 0.0   # cracks are all top end: distance must not take them
+		var own := ui("strange_take", level("strange_take") + 4.0 + STRANGE_OURS)   # ui() takes 4 off
+		if own == null:
+			return
+		own.bus = cat_bus("combat", BUS_IN)
+	else:
+		var p := play("strange_take", pos)
+		if p == null:
+			return
+		p.bus = cat_bus("combat", BUS_BIG)
+		p.attenuation_filter_db = 0.0   # cracks are all top end: distance must not take them
 	var now := Time.get_ticks_msec()
 	if now < _strange_ms:
 		return
@@ -647,22 +670,26 @@ static func break_sound(type: String) -> String:
 ## mine = your own ship fired it at another: whether your volley lands was lost in
 ## every third volley under your own point defence and parts breaking (mix round).
 static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0, mine := false) -> void:
-	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)) + (YOUR_HIT if mine and inside < 0.0 else 0.0), inside)
+	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)) + (YOUR_HIT if mine and inside < 0.0 else 0.0), inside, mine)
 
 
 const YOUR_HIT := 6.0
+## The shield takes the damage, not the news (vision): as loud as your hit on a hull.
+const YOUR_HIT_SHIELD := 11.0
 
 
 const ABOARD_HITS := {"hit_hull": 7.3, "hit_missile": 4.5, "": 3.0}   # through your own hull; a shell and a missile stay over a pistol in your room
 const FAR_SIZZLE := 3.0    # distance takes the top end, and a sizzle has nothing else
 
-static func _hit(snd: String, pos: Vector3, db: float, inside: float) -> void:
+static func _hit(snd: String, pos: Vector3, db: float, inside: float, mine := false) -> void:
 	# The heavy missile stands over a full volley by making room, not by more level
 	# (it stays under the smallest ship's last blast): it plays beside the bus that dips.
 	var heavy := snd == "hit_heavy" and db > BLAST_UNDER
 	if heavy:
 		duck(-6.0, 0.35, 0.5)
 	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS.get(snd, ABOARD_HITS[""])) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
+	if mine and p:
+		p.set_meta("mine", true)   # tools/mix_check.py counts your own hits apart
 	if heavy and p:
 		p.bus = cat_bus("combat", BUS_BIG)
 
@@ -732,7 +759,10 @@ static func ship_death(pops: Array, heart: Vector3, chain_time: float, stakes: f
 			tw.tween_callback(c.queue_free)
 	var size := "s" if stakes < 0.5 else ("m" if stakes < 1.6 else "l")
 	var bam := func():
-		play("death_bam_" + size, heart, 0.0, 0.03)
+		var p := play("death_bam_" + size, heart, 0.0, 0.03)
+		var ear := tree.root.get_viewport().get_audio_listener_3d()
+		if p != null and size != "s" and ear != null and ear.global_position.distance_to(heart) < BAM_NEAR:
+			bams += 1
 		if size != "s":
 			duck(-5.0 if size == "m" else -9.0, 0.5 + 0.3 * stakes, 1.2 + 0.4 * stakes)
 		play("death_wave", heart, clampf(-7.0 + stakes * 3.0, -7.0, 3.0), 0.05)

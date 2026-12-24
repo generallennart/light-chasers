@@ -28,6 +28,9 @@ var _scan := 0.0
 var _w := {}          # the current warning (see _pick), or empty
 var _prev_d := {}     # body key -> last distance (closing speed)
 var _prev_t := 0.0
+var _prev_ship := 0
+var _prev_sys := -1
+var _prev_pos := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -85,6 +88,13 @@ func _pick() -> Dictionary:
 	var s: Dictionary = g.system(si)
 	var dt := maxf(_t - _prev_t, 0.05)   # game time: closing speed stays right when the frame rate drops
 	_prev_t = _t
+	# A jump, or another ship: nothing closed in on you. Without this the new
+	# system's first world seemed to rush at you, "71.0 km   TURN AWAY".
+	if ship.ship_id != _prev_ship or si != _prev_sys or pos.distance_to(_prev_pos) > ship.velocity.length() * dt * 3.0 + 150.0:
+		_prev_d = {}
+	_prev_ship = ship.ship_id
+	_prev_sys = si
+	_prev_pos = pos
 	var found: Array = []   # [key, kind, name, line word, distance, world pos, deadly]
 	var k := 0
 	for sp in g.phenomena.stars(s):
@@ -126,6 +136,9 @@ func _pick() -> Dictionary:
 		var nm: String = "%s %s" % [s.name, char(96 + mini(letter, 26))]
 		found.append(["p%d" % letter, str(info.get("name", "World")).to_upper(), nm, "surface" if solid else "clouds",
 			pos.distance_to(c) - float(p[1]), c, solid])
+	var rock := GiantAsteroid.gap(s, pos - s.offset)
+	if rock < INF:
+		found.append(["giant", "GIANT ASTEROID", s.name, "surface", rock, s.offset + GiantAsteroid.of(s).pos, true])
 	# Cruising (Space held): the cruise already steers round bodies and pulls
 	# out of danger, so closing speed alone must not cry wolf (vision r4);
 	# only real nearness counts then.
@@ -248,6 +261,7 @@ var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
 ## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
 const REGION_LINES := {
 	"jet_lobe": PhenomenaArt.JET_LOBE_LINE,
+	"boson_cloud": PhenomenaArt.BOSON_CLOUD_LINE,
 	"nebula_ion": "ION NEBULA · shields recharge slower",
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
@@ -319,6 +333,8 @@ func _fog() -> void:
 	_void_line = VoidSight.line(g, arena.get("match_rules"), ms) if ms and ms.alive and not ms.get("stowed") else ""
 	if _void_line == "" and ms and ms.alive and not ms.get("stowed"):
 		_void_line = LightEcho.line(g, arena.get("match_rules"), ms)
+		if _void_line == "":
+			_void_line = RockRing.line(g, ms)
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -574,6 +590,10 @@ func _draw_warhead() -> void:
 		return
 	# "[MOUSE]  turn your nose to the mark": then the one mark is where the nose must point;
 	# the warhead has its own light and line.
+	if WarheadWarn.plan.has("nose") and not WarheadWarn.keeps:   # judged until KEEP comes, then it stays
+		var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+		var to: Vector3 = cam.global_position + (WarheadWarn.plan.nose as Vector3) * 2000.0
+		WarheadWarn.nose_seen = not cam.is_position_behind(to) and Rect2(Vector2.ZERO, size).grow(-40.0).has_point(cam.unproject_position(to))
 	if WarheadWarn.plan.has("nose") and controller.my().get("seat", "") == "helm" and int(controller.my().get("walk", 0)) == 0:
 		var s = arena.ships.get(controller.my().get("ship", 0))
 		if s != null:
@@ -1119,7 +1139,7 @@ func _draw_fog() -> void:
 	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) else Color(0.92, 0.94, 1.0)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
@@ -1206,6 +1226,7 @@ static func _now_line(line: String) -> String:
 
 
 func _draw() -> void:
+	Clarity.plate_body = ""
 	_draw_fog()
 	_draw_sweep()
 	_draw_warhead()
@@ -1227,6 +1248,7 @@ func _draw() -> void:
 		return
 	if Clarity.fight_now and float(_w.d) >= 0.0:
 		return   # NOW has it, or the YOU plate
+	Clarity.plate_body = _w.kind
 	var col: Color = [Color(1, 1, 1, 0.85), Clarity.ACT, Color("ff9a1f")][lvl]
 	var d: float = _w.d
 	var text: String

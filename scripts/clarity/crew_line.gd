@@ -109,7 +109,7 @@ static func bot_flies(arena: Node, s: Node) -> bool:
 ## Every peer.
 static func foe(arena: Node, s: Node) -> Node:
 	var on = arena.ships.get(s.target_id)
-	if on == null or not on.alive or on.team == s.team or not arena.same_system(s, on) or Cloak.hides(on, s.team) \
+	if on == null or not on.alive or on.team == s.team or not arena.same_space(s, on) or Cloak.hides(on, s.team) \
 			or bot_flies(arena, s) and on.global_position.distance_to(s.global_position) > BOT_FIGHT:
 		return null
 	return on

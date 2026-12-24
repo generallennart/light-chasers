@@ -106,7 +106,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)
-	if target != null and not arena.same_system(ship, target):
+	if target != null and not arena.same_space(ship, target):
 		target = null
 	var apart := (seat != "helm" or ship.has_meta("bench_apart")) and target != null and _shoots_apart(ship, target, arena)
 	if target != null and not apart and not sees(ship, target, arena):   # wrecks are no contacts
@@ -550,7 +550,7 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 	var g = arena.get("galaxy")
 	if g == null:
 		return true
-	if not arena.same_system(ship, s):
+	if not arena.same_space(ship, s):
 		return false
 	var c = g.contacts.get(ship.team)
 	if c != null:
@@ -584,7 +584,7 @@ static func _target(ship: Node, arena: Node):
 	var best_d := INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and not s.stowed and arena.same_system(s, ship):
+		if s.team != ship.team and s.alive and not s.stowed and arena.same_space(s, ship):
 			# NPC haulers are fair game for pirates only; team bots leave
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
@@ -696,7 +696,7 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 		var best_d := 2000.0
 		for id in arena.ships:
 			var a = arena.ships[id]
-			if a == ship or not a.alive or a.team != ship.team or not arena.same_system(a, ship):
+			if a == ship or not a.alive or a.team != ship.team or not arena.same_space(a, ship):
 				continue
 			var rel: Vector3 = a.global_position - ship.global_position
 			if rel.length() < best_d and rel.normalized().dot(to.normalized()) < 0.3:

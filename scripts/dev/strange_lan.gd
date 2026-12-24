@@ -4,7 +4,8 @@ extends Node
 ## started by tools/strange_lan.sh:
 ##   --strange-lan=host    makes a zone before anyone has joined
 ##   --strange-lan=client  joins later, stalls 5 s, and must have exactly that zone
-## Both print where it is and when it was made (the machine's clock).
+## Both print where it is and when it was made (the machine's clock), and when
+## the strange seed armed on the host's ship goes off.
 
 var arena: Node
 var role := ""
@@ -26,18 +27,31 @@ func _say(who: String, z: StrangeZone) -> void:
 	print("STRANGE %s sys %d at %d %d %d radius %d born %d speaks %s" % [who, z.sys, roundi(p.x), roundi(p.y), roundi(p.z), roundi(z.radius), roundi(Time.get_unix_time_from_system() - z.age), z.speaks()])
 
 
+## The seed that is armed on any ship, as the time it goes off.
+func _say_seed(who: String) -> void:
+	for s: Node in arena.ships.values():
+		var left := Boarding.seed_left(s, s.seed_part)
+		if left >= 0.0:
+			print("SEED %s ship %d part %d goes %d" % [who, s.ship_id, s.seed_part, roundi(Time.get_unix_time_from_system() + left)])
+			return
+	print("SEED %s none" % who)
+
+
 func _host() -> void:
 	await _wait(3.0)
 	if arena.crew.size() > 1:
 		print("STRANGE host FAIL: somebody joined before the zone was made")
 	var s: Node = arena.ships.values()[0]
 	arena.add_strange_cloud(s.global_position + Vector3(0, 900, 0), int(s.system) if arena.galaxy else -1)
+	s.seed_part = 1   # no preset carries a seeder; the clock asks only for a part that stands
+	s.seed_t = 600.0
 	await _wait(3.0)
 	var t := 0.0
 	var met := false
 	while t < 90.0 and not (met and arena.crew.size() < 2):
 		met = met or arena.crew.size() > 1
 		_say("host", get_tree().get_nodes_in_group("strange_zones")[0])   # the last line before the client's counts
+		_say_seed("host")
 		await _wait(1.0)
 		t += 1.0
 	get_tree().quit()
@@ -57,4 +71,5 @@ func _client() -> void:
 		print("STRANGE client FAIL: %d zones" % zs.size())
 	else:
 		_say("client", zs[0])
+	_say_seed("client")
 	get_tree().quit()

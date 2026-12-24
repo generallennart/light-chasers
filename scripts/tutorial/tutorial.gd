@@ -120,7 +120,7 @@ const COURSES := [
 				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by it: its materials go into your hands. Carry them home.", "scrap"],
-				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
+				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to break things.", "back"],
 				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
 	{"id": "take", "title": "TAKE A SHIP", "prefix": 4,
@@ -257,7 +257,7 @@ const COURSES := [
 				["RAM", "At the very front of the ship. Hold {W} and {cruise} straight at them: over %d m/s it hurts them, not you." % int(Defs.RAM_MIN_SPEED), "ram"],
 				["BREAK SIDEWAYS", "INCOMING RAM shows about 5 s ahead. Locked on, hold {A} or {D}: a ship on its run can hardly turn.", "dodge"],
 				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.[?spikes Spike plates in front give half of the blow back to the one who rams.]", "deep"],
-				["CHARGES", "Hold {K} for %d s: they tear a hole in the ship you touch and take your own bow. Let go and it stops." % int(Defs.DETONATE_HOLD), "hold"],
+				["CHARGES", "Hold {K} for %d s to arm them, let go before and it stops. Armed, they go off at the touch or when you let go: a hole in the ship you touch, and your own bow gone." % int(Defs.DETONATE_HOLD), "hold"],
 				["STOP IT", "Aboard, hold {fix} at one charge for %d s and the whole blast is off. Their doors stand open while they hold {K}." % int(Defs.DEFUSE_TIME), "stop"],
 				["THE BOMBER", "It carries both: ram them, stay against them, hold {K}. A shot at one of its charges sets it off early.", "blow"],
 			]}},
@@ -582,6 +582,7 @@ func _next_act(i: int) -> void:
 	if act > 0 and not lesson.get_meta("set_up", false):
 		lesson.setup_host()
 	lesson.set_meta("set_up", true)
+	_drop_old_news()
 	steps = lesson.steps()
 	step_i = -1
 	if act == _start_act:
@@ -648,6 +649,18 @@ func _drop_prefix_notices() -> void:
 		v.hud._notices.clear()
 
 
+## News the last act let in (an open panel makes it wait) is not the next one's.
+func _drop_old_news() -> void:
+	var v = arena.economy.view if arena.economy else null
+	if v and is_instance_valid(v) and v.hud:
+		v.hud._notices = v.hud._notices.filter(func(n): return not quiet(str(n[0])))
+	var ctl = lesson.ctl()
+	if ctl != null:
+		ctl.plates.waiting = ctl.plates.waiting.filter(func(w): return not quiet(str(w.text)))
+		if quiet(str(ctl.plates.now.get("text", ""))):
+			ctl._notice.modulate.a = 0.0
+
+
 ## Match news stays out of a lesson (vision, 24 Dec): only the card and the
 ## hazards' own plates speak. In free play it is all there again; a lesson
 ## that teaches one of them names it in `news`.
@@ -656,12 +669,16 @@ var news_held := 0   # test: lines held back
 
 
 func holds_back(text: String) -> bool:
-	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
-		return false
-	if lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)):
+	if not quiet(text):
 		return false
 	news_held += 1
 	return true
+
+
+func quiet(text: String) -> bool:
+	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
+		return false
+	return not (lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)))
 
 
 ## Test: match news that got onto the screen during a lesson.

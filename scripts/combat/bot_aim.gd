@@ -246,7 +246,7 @@ static func breaks_nothing(ship: Node) -> bool:
 static func has_friend(ship: Node, arena: Node) -> bool:
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s != ship and s.team == ship.team and s.alive and not s.stowed and arena.same_system(s, ship) \
+		if s != ship and s.team == ship.team and s.alive and not s.stowed and arena.same_space(s, ship) \
 				and s.global_position.distance_to(ship.global_position) < FRIEND_RANGE \
 				and not breaks_nothing(s) and BotBrain.firepower(s) > 0.0:
 			return true

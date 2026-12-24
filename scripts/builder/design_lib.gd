@@ -687,6 +687,14 @@ static func held_parts(cells: Array) -> Dictionary:
 	return best
 
 
+## "Reactor", "2 x Reactor", "Reactor and Cockpit": each kind once.
+static func _each_once(list: Array) -> String:
+	var n := {}
+	for c in list:
+		n[_plain(c[0])] = int(n.get(_plain(c[0]), 0)) + 1
+	return " and ".join(n.keys().map(func(w): return w if n[w] == 1 else "%d x %s" % [n[w], w]))
+
+
 ## One wording for loose parts, in the checks and before a flight.
 static func left_behind(n: int) -> String:
 	return "1 part is not attached and stays behind" if n == 1 else "%d parts are not attached and stay behind" % n
@@ -1316,7 +1324,7 @@ static func check(d: Dictionary) -> Dictionary:
 		var at_risk := []
 		for c in rammed:
 			at_risk.append_array(covered(c))
-		add.call("ram_reach", ADVICE, "A RAM OR CHARGE REACHES THIS", "%s: in the first %d rooms from the front, as deep as either breaks. Put one more room or armour in front." % [" and ".join(rammed.map(func(c): return _plain(c[0]))), Defs.RAM_ROOMS], at_risk)
+		add.call("ram_reach", ADVICE, "A RAM OR CHARGE REACHES THIS", "%s: in the first %d rooms from the front, as deep as either breaks. Put one more room or armour in front." % [_each_once(rammed), Defs.RAM_ROOMS], at_risk)
 	# A straight line of bare rooms is a tunnel for every piercing shot: the
 	# ship dies while it still looks whole (Redoubt, Citadel). The front counts
 	# for everyone, most shots come from there; ours under Defensive owe it on
@@ -1371,10 +1379,6 @@ static func check(d: Dictionary) -> Dictionary:
 			var off := DroneGate.armour_in_way(covered(c), at, cells)
 			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its %s needs a clear line out to space.%s" % ["Its mine" if DroneGate.what(c[0]) == "mine" else _plain(c[0]), "rack" if DroneGate.what(c[0]) == "mine" else "bay", " Fix takes away the armour in its way." if not off.is_empty() else ""],
 				covered(c), {"clear": off} if not off.is_empty() else {})
-	# The pod leaves through the roof, the floor or an outer long wall (PodStand).
-	for c in cells:
-		if c[0] == "pod" and pod_way(covered(c), func(q): return at.has(q))[0] == "none":
-			add.call("pod_shut", ADVICE, "POD BOXED IN", "%s has no hatch to space. It still launches: this is advice. Keep the cells above it free, or those below it." % _plain(c[0]), covered(c))
 	# Parts that can never work where they stand (specs/builder-hidden-wave-plan.md).
 	var cls := class_of(cells)
 	for c in cells:

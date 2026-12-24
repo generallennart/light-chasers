@@ -1200,6 +1200,75 @@ func _run() -> void:
 		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else 0.0
 		_check("lone_hole", why.find("lets nothing out") >= 0 and d0 - d1 > 150.0, "Lancer at the rim: jump says '%s'; pulled %d m in 5 s" % [why, int(d0 - d1)])
 		_gone(s)
+	# Thrown rock: who sits still is hit and swept out, who flies outward only
+	# rides, a gap and the lee of a world are safe, the hull always lives.
+	if _want("thrown") and RockRing.here(sy):
+		ph._events["%d:erupt" % sy.id] = {"next": 1.0e9, "warned": false}   # only the ones thrown here
+		var now: float = ph.clock()
+		var R := Gen.radius_of(sy)
+		ph._throw.rpc(int(sy.id), now)
+		var gap: float = RockRing.gaps(sy, now)[0]
+		var bear := func(a: float) -> Vector3: return Vector3(cos(a), 0, sin(a))
+		var at := gap + RockRing.GAP + 0.3
+		while RockRing.misses(sy, now, bear.call(at) * R * 0.3, now) or RockRing.misses(sy, now, bear.call(at + 0.12) * R * 0.3, now):
+			at += 0.1
+		var sits := await _spawn("Dart", sy.offset + bear.call(at) * R * 0.3, false)
+		var rides := await _spawn("Dart", sy.offset + bear.call(at + 0.12) * R * 0.3)
+		var safe := await _spawn("Dart", sy.offset + bear.call(gap) * R * 0.3)
+		_hold[rides.ship_id] = bear.call(at + 0.12) * RockRing.speed(sy) * 0.15
+		var h0 := _hp(sits)
+		var line := RockRing.line(galaxy, sits)
+		await _wait(RockRing.CROSS * 0.3 + 2.5)
+		var held := RockRing.line(galaxy, sits)
+		await _wait(RockRing.CROSS * 0.6)
+		var out := func(s) -> float: return (s.global_position - sy.offset).length() / R if _ok(s) else 0.0
+		_check("thrown", _hp(sits) < h0 and _hp(sits) > 0 and out.call(sits) > 0.8 and _hp(rides) == h0 and out.call(rides) > 0.8 and _hp(safe) == h0 and out.call(safe) < 0.35,
+			"hull %d%%: sitting %d%% swept to %.2f R, riding %d%% to %.2f R, in the gap %d%% at %.2f R" % [h0, _hp(sits), out.call(sits), _hp(rides), out.call(rides), _hp(safe), out.call(safe)])
+		_check("thrown_line", line.begins_with("THROWN ROCK IN") and RockRing.soon(line) and held.ends_with("outward"), "'%s', then '%s'" % [line, held])
+		var worst := 1.0
+		for name in ["Dart", "Lancer", "Vanguard"]:   # flying in against it, as fast as it hits
+			var v := await _spawn(name, sy.offset + bear.call(at) * R * 0.5)
+			_hold[v.ship_id] = -bear.call(at) * RockRing.speed(sy) * 3.0
+			ph._throw.rpc(int(sy.id), ph.clock() - RockRing.CROSS * 0.48)
+			await _wait(2.0)
+			worst = minf(worst, _hp(v) / 100.0)
+			_gone(v)
+		_check("thrown_against", worst > 0.0 and worst < 1.0, "flying in against it, the worst hull left is %d%%" % int(worst * 100.0))
+		for s in [sits, rides, safe]:
+			_gone(s)
+	# A lump of the halo fills a resting ship; a collapse empties it for a minute.
+	if _want("halo") and "boson" in t.effects:
+		var lump: Dictionary = sy.features.filter(func(f): return str(f.kind) == "boson_cloud")[0]
+		var s := await _spawn("Lancer", sy.offset + (lump.pos as Vector3))
+		_shields_up(s)
+		s.shield_arc_hp[0] = 20.0
+		s._arc_delay[0] = 99.0
+		await _wait(5.0)
+		var filled: float = s.shield_arc_hp[0]
+		ph._empty_halo.rpc(int(sy.id), ph.clock())
+		await _wait(5.0)
+		var gone: bool = not CloudShape.inside(lump, Vector3.ZERO)
+		await _wait(ph.HALO_GONE)
+		_check("halo", filled > 40.0 and gone and CloudShape.inside(lump, Vector3.ZERO), "an arc at 20 HP, 5 s later %d; after the collapse the lump is %s, a minute later it is back" % [filled, "gone" if gone else "STILL THERE"])
+		_gone(s)
+	# The merger tears the gas ring, the devourer's stream swells and runs dry.
+	if _want("gas") and WindArm.of(sy).get("arm", {}).has("gas") and sy.type in ["merging_bh", "devourer"]:
+		var a: Dictionary = WindArm.of(sy).arm
+		var share := func(tm: float) -> float:
+			var n := 0
+			for k in 720:
+				for m in 20:
+					n += int(WindArm.at(a, Vector3(cos(TAU * k / 720.0), 0, sin(TAU * k / 720.0)) * Gen.radius_of(sy) * (0.05 + 0.04 * m), tm) > 0.5)
+			return n / 14400.0
+		if a.has("burst_at"):
+			var before: float = share.call(float(a.burst_at) - 1.0)
+			var after: float = share.call(float(a.burst_at) + 20.0)
+			_check("gas_torn", after < before * 0.75 and after > before * 0.25, "gas over %d%% of the plane, %d%% after the merger" % [int(before * 100), int(after * 100)])
+		else:
+			var early: float = share.call(0.0)
+			var fed: float = share.call(float(a.dry_at) - 1.0)
+			var dry: float = share.call(float(a.dry_at) + ph.DEVOUR_SWALLOW)
+			_check("gas_feeds", fed > early * 1.15 and dry == 0.0, "gas over %.1f%% of the plane, %.1f%% once it has eaten all, then %.1f%%" % [early * 100, fed * 100, dry * 100])
 	# Boson star: power inside; the bosenova hurts what is inside.
 	if _want("boson") and "boson" in t.effects:
 		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, 800.0))
@@ -1424,6 +1493,8 @@ func _event_check(sy: Dictionary, kind: String, name: String) -> void:
 		for v in open_s.ion_t:
 			if v > 0.0:
 				ions += 1
+	if kind == "erupt" and RockRing.here(sy):
+		await _wait(RockRing.CROSS * 0.3)   # it leaves its heaps as it goes
 	match kind:
 		"flare", "nova", "lbv":
 			var shade_ok: bool = shade == null or _hp(shade) >= h_shade

@@ -27,6 +27,8 @@ const HALF := 28.5        # the post's middle over the slab: the side guns clear
 const PIER := HALF - 9.5 * Unit.CELL   # its tail stands on a pier this high
 const PIER_R := 2.4
 
+const FLAT_R := 1.0e5     # m, the round of level ground
+
 static var show_all := false   # stills: also what my team does not see
 
 
@@ -39,7 +41,7 @@ static func stand(ground: Vector3, up: Vector3) -> Transform3D:
 	return Transform3D(Basis(x, x.cross(y), -y), ground + y * (PAD_H + HALF))
 
 
-## The world a post stands on: {at: ground under it, up, r}, or {}.
+## The ground a post stands on, a world's or the giant asteroid's: {at: ground under it, up, r}, or {}.
 static func under(arena: Node, p: Node) -> Dictionary:
 	if arena.galaxy == null:
 		return {}
@@ -51,6 +53,10 @@ static func under(arena: Node, p: Node) -> Dictionary:
 		var off: Vector3 = p.global_position - mid
 		if absf(off.length() - float(w[1]) - HALF - PAD_H) < 8.0:
 			return {"at": mid + off.normalized() * float(w[1]), "up": off.normalized(), "r": float(w[1])}
+	var rock := GiantAsteroid.of(sy)
+	for f in GiantAsteroid.flats(rock) if not rock.is_empty() else []:   # level ground, no ball
+		if p.global_position.distance_to(sy.offset + f.pos + f.up * (HALF + PAD_H)) < 8.0:
+			return {"at": sy.offset + f.pos, "up": f.up, "r": FLAT_R}
 	return {}
 
 
@@ -290,18 +296,24 @@ static func _hall(root: Node3D, steel: Material, dark: Material, lamp: Material,
 ## circle broken in four places. Flat, so there is nothing to run into.
 ## The levelled, paler floor inside is the world's own shader (site_dir).
 static func site_marks(world_r: float, wide: float) -> Node3D:
+	var spots: Array = []
+	for k in 24:
+		if k % 6 != 0:
+			var tilt := Basis(Vector3.UP, TAU * k / 24.0) * Basis(Vector3.RIGHT, wide / world_r)
+			spots.append(Transform3D(tilt, tilt.y * world_r - Vector3(0, world_r, 0)))
+	return marks_at(spots, _pool(world_r, 13.0, 0.6, 3, 12))
+
+
+## The lamps themselves, one on each spot (y = up from the ground there), each
+## with a copy of the patch of light `glow`.
+static func marks_at(spots: Array, glow: MeshInstance3D) -> Node3D:
 	var root := Node3D.new()
 	root.name = "SiteMarks"
 	var lamp := StandardMaterial3D.new()
 	lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lamp.albedo_color = Color(1.0, 0.93, 0.8)
 	var plate := Art.body_material(Color(0.13, 0.14, 0.16))
-	var glow := _pool(world_r, 13.0, 0.6, 3, 12)
-	for k in 24:
-		if k % 6 == 0:
-			continue
-		var tilt := Basis(Vector3.UP, TAU * k / 24.0) * Basis(Vector3.RIGHT, wide / world_r)
-		var at := Transform3D(tilt, tilt.y * world_r - Vector3(0, world_r, 0))
+	for at: Transform3D in spots:
 		var m := MeshInstance3D.new()
 		var c := CylinderMesh.new()
 		c.top_radius = 1.2

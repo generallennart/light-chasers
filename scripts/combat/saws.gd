@@ -48,7 +48,7 @@ static func touched(s: Node, i: int, arena: Node) -> Array:
 	var near := TOUCH
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == s or o.team == s.team or not o.alive or o.stowed or Defs.game_time() < float(o.get_meta("saw_free", {}).get(s.ship_id, -INF)) or not arena.same_system(o, s) or o.has_meta("covered") \
+		if o == s or o.team == s.team or not o.alive or o.stowed or Defs.game_time() < float(o.get_meta("saw_free", {}).get(s.ship_id, -INF)) or not arena.same_space(o, s) or o.has_meta("covered") \
 				or o.global_position.distance_to(at) > o.radius + o.CELL * 2.0:
 			continue
 		var local: Vector3 = (o.global_transform.affine_inverse() * at) / o.CELL

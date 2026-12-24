@@ -318,7 +318,7 @@ static func _enemy_near(s: Node) -> bool:
 	if a != null and "ships" in a:
 		for id in a.ships:
 			var o = a.ships[id]
-			if o.alive and o.team != s.team and not Cloak.hides(o, s.team) and a.same_system(o, s) and o.global_position.distance_to(s.global_position) < TRAVEL_RANGE:
+			if o.alive and o.team != s.team and not Cloak.hides(o, s.team) and a.same_space(o, s) and o.global_position.distance_to(s.global_position) < TRAVEL_RANGE:
 				near = true
 				break
 	else:

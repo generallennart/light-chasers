@@ -1521,6 +1521,10 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		draw_rect(r, PALE, false, 1.5)
 	else:
 		draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+	var ending := NearEnd.of(_ship)
+	var ends: bool = int(ending.get("part", -1)) in g.parts
+	if ends:   # the row that ends the ship stands out from every other trouble
+		draw_rect(r.grow(1.5), Color(NearEnd.colour(ending), 0.8 + 0.2 * pulse), false, 4.0)
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	var ir := Rect2(r.position + Vector2(4.0, 4.0), Vector2(22, 22))
@@ -1553,6 +1557,13 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	var tag := _row_tag(g)
 	var none := tag in ["NO ONE", "BOT AWAY"]
 	var line2_right := r.end.x - 5.0
+	if ends:   # at the end of line 2, whatever else the row says
+		var es := NearEnd.share(ending)
+		var ew := f.get_string_size(es, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8.0
+		var er := Rect2(line2_right - ew + 2.0, r.position.y + 17.0, ew, 13.0)
+		draw_rect(er, NearEnd.colour(ending))
+		draw_string(f, er.position + Vector2(4.0, 11.0), es, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.BLACK)
+		line2_right = er.position.x - 3.0
 	if tag != "":
 		var ts := 9 if none else 10
 		var tw := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x + 6.0
@@ -1858,12 +1869,12 @@ func _cross(c: Vector2, k: float) -> void:
 
 
 ## A chip's word for work held with R: the verb of the line over the head
-## itself (REPAIRING, BUILDING, MENDING, SABOTAGING), so both always say the
+## itself (REPAIRING, BUILDING, MENDING, BREAKING), so both always say the
 ## same. `other` = what it says for work without a word.
 static func job_word(kind: String, label: String, other := "") -> String:
 	if kind == "repair":
 		var verb := label.get_slice(" ", 0)
-		return "BREAKING A DOOR" if verb == "BREAKING" else verb
+		return "BREAKING A DOOR" if verb == "BREAKING" and label.ends_with("DOOR") else verb
 	return JOB_WORD.get(kind, other)
 
 

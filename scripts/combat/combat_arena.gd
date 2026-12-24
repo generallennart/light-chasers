@@ -253,7 +253,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -347,6 +347,10 @@ func _ready() -> void:
 		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
 		ab.rules = match_rules
 		add_child(ab)
+	if "--giant-guard" in OS.get_cmdline_user_args() and match_rules:
+		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
+		gg.rules = match_rules
+		add_child(gg)
 	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
@@ -401,10 +405,18 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--bots-ruin-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_ruin_test()
+	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_theft_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--throat-test" in OS.get_cmdline_user_args() and match_rules:
+		var tt: Node = load("res://scripts/match/throat_test.gd").new()
+		match_rules.add_child(tt)
+		tt.run(match_rules)
 	if match_rules and Array(OS.get_cmdline_user_args()).any(func(a): return a == "--survey-test" or a.begins_with("--survey-shots=")):
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)
@@ -525,6 +537,10 @@ func _ready() -> void:
 		var kc: Node = load("res://scripts/dev/work_clip.gd").new()
 		kc.arena = self
 		add_child(kc)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mix-match=")):
+		var mm: Node = load("res://scripts/dev/mix_match.gd").new()
+		mm.arena = self
+		add_child(mm)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
@@ -557,6 +573,10 @@ func _ready() -> void:
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--asteroid-shots=")):
+		var gs: Node = load("res://scripts/dev/asteroid_shots.gd").new()
+		gs.arena = self
+		add_child(gs)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-shots=")):
 		var ms: Node = load("res://scripts/dev/mine_shots.gd").new()
 		ms.arena = self
@@ -993,6 +1013,14 @@ func same_system(a: Node, b: Node) -> bool:
 	return galaxy == null or a.system == b.system
 
 
+## True when two ships can reach each other as they are: the same system and, in
+## tangled space, the same hollow. Another hollow counts like another system
+## (vision 24 Dec): locks, hooks, drones, bots' guns and docked ships let go at
+## a throat. This is the one rule; getting there is same_system's business.
+func same_space(a: Node, b: Node) -> bool:
+	return galaxy == null or (a.system == b.system and galaxy.same_hollow(int(a.system), a.global_position, b.global_position))
+
+
 ## Test Lab (G 2026-12-16: "in an essentially free build mode you should be
 ## able to just spawn ships freely"). The spawn panel (builder,
 ## lab_spawn_panel.gd) calls these on the host. Lab ships are marked with
@@ -1147,7 +1175,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1490,6 +1518,9 @@ func _guard_hud_audit(fails: Array) -> void:
 	_guard_globe_letters(fails)
 	# A name stays clear of the gun sight's arms.
 	var Marks := preload("res://scripts/combat/markers.gd")
+	var tip := Rect2(1246, 330, 16, 18)   # an edge arrow and its words, right and left
+	if Marks.beside_arrow(tip, Rect2(1160, 330, 98, 15)) != 1148.0 or Marks.beside_arrow(Rect2(18, 330, 16, 18), Rect2(22, 330, 98, 15)) != 34.0 or Marks.beside_arrow(tip, Rect2(900, 330, 98, 15)) != 900.0:
+		fails.append("an edge arrow stands on the end of its own name")
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
 	# A target close and high: its name steps off the INCOMING line.
@@ -1536,6 +1567,9 @@ func _on_ship_destroyed(ship: Node) -> void:
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
 				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
+			var why := NearEnd.why(ship)   # which part ended it, for the line after death
+			crew[peer]["ended"] = why if crew[peer].team == ship.team and not ship.has_meta("erased") else ""
+			crew[peer]["ended_part"] = NearEnd.word(ship, why)
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -2345,6 +2379,7 @@ func _kill(peer: int, cause := "") -> void:
 		_floor_heard.rpc("crew_fall", fell.ship_id, avatar_pos[peer][1])
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
+	crew[peer].erase("ended")
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
 	if cause != "":
 		crew[peer]["cause"] = cause
@@ -3693,7 +3728,7 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	# Everyone near sees it coming: the enemy crews get the alarm.
 	for id in ships:
 		var s = ships[id]
-		if Hulk.boardable(s, c.team) and s != home and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
+		if Hulk.boardable(s, c.team) and s != home and same_space(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
 			_warn_team(s.team, "BOARDING POD INCOMING", "")
 			break
 	_sync_crew.rpc(crew)
@@ -4254,6 +4289,8 @@ func lock_target(ship_id: int, target_id: int) -> void:
 		return
 	if Cloak.hides(ships.get(target_id), c.team):
 		return
+	if ships.has(target_id) and not same_space(ships[ship_id], ships[target_id]):
+		return   # it went through a throat or a gate while the order was on its way
 	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
@@ -4274,7 +4311,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team):
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -5369,6 +5406,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if tgt != null and Cloak.hides(tgt, int(p.team)):
 		p.target = 0   # lost for good: it flies on straight
 		tgt = null
+	if tgt != null and galaxy != null and not galaxy.same_hollow(int(tgt.system), p.pos, tgt.global_position):
+		p.target = 0   # it went through a throat: the missile flies on straight
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5682,6 +5722,9 @@ func _step_projectile_visuals(delta: float) -> void:
 				var vt = ships.get(m.get_meta("target"))
 				if vt != null and galaxy and int(m.get_meta("sys", -1)) >= 0 and int(vt.system) != int(m.get_meta("sys", -1)):
 					vt = null   # its target is in another system: fly on
+				if vt != null and galaxy and not galaxy.same_hollow(int(vt.system), lp, vt.global_position):
+					m.set_meta("target", 0)   # through a throat: as on the host
+					vt = null
 				var was := vel
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
 					m.set_meta("target", 0)
@@ -6397,7 +6440,7 @@ func _array_sounds() -> void:
 				if is_instance_valid(lps[k]):
 					var share := lerpf(1.0, 0.5, h) if k == 0 else smoothstep(0.35, 1.0, h)
 					lps[k].volume_db = float(Sfx.MIX[["array_loop", "array_hot_loop"][k]][0]) + linear_to_db(maxf(share, 0.001))
-			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_system(mine, s):
+			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_space(mine, s):
 				var end: Vector3 = mine.to_local(s.array_end)
 				var part: int = mine.nearest_module(end, 1.5)
 				if part >= 0:
@@ -6477,6 +6520,7 @@ const TICK_HULL := 0.25   # how much of the usual fall through the hull: loud en
 const WalkHud := preload("res://scripts/clarity/walk_hud.gd")
 var _ticked := 0
 var _tick_ship := 0
+var _armed_for := 0.0
 
 func _charge_sounds() -> void:
 	var c: Dictionary = crew.get(multiplayer.get_unique_id(), {})
@@ -6493,6 +6537,11 @@ func _charge_sounds() -> void:
 	if hold <= 0.0:
 		return
 	var n := ticks_at(hold)
+	if hold >= Defs.DETONATE_HOLD:   # armed: one a second, until they go off
+		_armed_for += get_process_delta_time()
+		n += int(_armed_for)
+	else:
+		_armed_for = 0.0
 	if n > _ticked:
 		_charge_tick(s, c.get("seat", "") == "helm")
 	_ticked = n
@@ -7440,7 +7489,7 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	var words := [says.call(at, -1), says.call(off, 0)]
 	s.team = mine
 	words.append(says.call(off, 0))
-	if words != ["BREAKING A DOOR", "SABOTAGING", "REPAIRING"]:
+	if words != ["BREAKING A DOOR", "BREAKING", "REPAIRING"]:
 		fails.append("lock: the chips say %s" % [words])
 	# The bar over a defused charge fills (it was put back to nothing every frame).
 	var was_type: String = s.types[0]
@@ -11577,6 +11626,7 @@ func _run_crew_test() -> void:
 			or pcs16.death_cause("Laser S from Dart", "pirate Dart") != "killed by pirate Dart" \
 			or pcs16.death_cause("Laser S from Dart") != "killed by Dart" \
 			or pcs16.death_cause("", "enemy Wasp") != "killed by enemy Wasp" \
+			or not FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd").contains("[side, ship.mark_title()]") \
 			or pcs16.death_head(false, "burned up near a star") != "YOUR SHIP WAS DESTROYED: burned up near a star" \
 			or pc15.count("death_head(") < 4:
 		fails.append("death screen: the head line always names the cause on record (hazard or killer)")
@@ -11617,6 +11667,11 @@ func _run_crew_test() -> void:
 	if told != ["BOAR", "CORE 2", "BOAR 4", "SCOU 15"]:
 		fails.append("notices in a fight come as %s" % [told])
 	tp = TopPlates.new()
+	var blows := "YOUR Ranger IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it"
+	tp.say(blows, TopPlates.rank_of(blows), 5.0, true)
+	if not tp.running(blows, 17.5).contains("blows in 48 s. Shut") or tp.running("HOLD FULL", 9.0) != "HOLD FULL":
+		fails.append("a wreck's seconds stand still on the plate")
+	tp = TopPlates.new()
 	tp.hush = true
 	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
 	tp.step(0.5, false)
@@ -11644,6 +11699,14 @@ func _run_crew_test() -> void:
 	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 3.6, true)
 	if tp.now.text != "BOARDERS IN THE MEDBAY" or not tp.waiting.is_empty():
 		fails.append("boarders: the plate names a room they have left")
+	# What ends your ship stands over all of it, in one piece (clarity, 24 Dec).
+	var te := TopPlates.new()
+	te.say("GUN 1 BROKEN", TopPlates.LOSS, 0.0, true)
+	te.say("COCKPIT 53 %: lose it and the ship is lost", TopPlates.rank_of("COCKPIT 53 %: lose it and the ship is lost"), 0.1, true)
+	te.say("GUN 2 BROKEN", TopPlates.LOSS, 2.5, true)
+	te.step(3.0, true)
+	if not NearEnd.is_line(te.now.get("text", "")):
+		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
 			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:

@@ -11,7 +11,7 @@ global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_
 uniform float width_m = 400.0;     // half width at the tail end
 uniform float min_px = 3.0;
 uniform vec3 tint = vec3(0.72, 0.86, 1.0);
-uniform float energy = 0.9;
+uniform float energy = 1.7;
 uniform float near_clip = 30.0;
 
 varying float v_u;
@@ -54,7 +54,7 @@ void vertex() {
 	v_k = smoothstep(wm * 0.6, wm * 4.0, depth);
 	// A ribbon thinner than its pixel floor is spread light: dim it so the
 	// far tail stays a soft line, not a bright bar.
-	v_k *= mix(0.6, 1.0, clamp(wm / mpp / max(min_px * mix(1.2, 4.5, u), 0.1), 0.0, 1.0));
+	v_k *= mix(0.75, 1.0, clamp(wm / mpp / max(min_px * mix(1.2, 4.5, u), 0.1), 0.0, 1.0));
 }
 
 float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
@@ -64,7 +64,7 @@ void fragment() {
 	float s = abs(v_side);
 	float across = exp(-s * s * 3.2);
 	// Bright near the head, fading out to the end; gas streams outward.
-	float along = pow(1.0 - v_u, 1.35) * smoothstep(0.0, 0.03, v_u + 0.01);
+	float along = pow(1.0 - v_u, 0.7) * smoothstep(0.0, 0.03, v_u + 0.01);
 	float stream = 0.65 + 0.35 * n1(v_u * 18.0 - TIME * 0.25 + v_side * 1.7);
 	float core = exp(-s * s * 18.0) * (1.0 - v_u) * 0.6;
 	ALBEDO = tint * energy * v_k * (across * along * stream + core);
