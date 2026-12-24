@@ -81,6 +81,8 @@ func _go() -> void:
 	await _wait(3.0)
 	if _part == "violet":
 		await _violet(me, foe)
+	elif _part == "jump":
+		await _jump(me, foe)
 	elif _part == "doors":
 		await _open(me, foe)
 	elif _part == "dud":
@@ -141,6 +143,47 @@ func _violet(me: Node, foe: Node) -> void:
 	await _still("2_all")
 	await _wait(0.7)
 	await _still("3_all")
+
+
+## The same ship twice at 600 m: its warhead doors open on the left, its jump
+## drive charging on the right. Can one be taken for the other?
+func _jump(me: Node, foe: Node) -> void:
+	var o: Vector3 = me.global_position + Vector3(0, 400, 0)
+	const D := "Watchtower@scanner>jump"
+	var two: Array = []
+	for k in 2:
+		two.append(arena.ships[arena.spawn_ship_at(foe.team, D, DesignLib.get_design(D), o + Vector3(-45 + 90 * k, 0, 0), 0.0)])
+	print("[warhead] drives ", two[1].types.count("jump"))
+	var i: int = two[0].types.find("rocket_l")
+	var load := {"charge": 0.0}
+	_hold = func() -> void:
+		_strong(me, true)
+		me.global_position = o + Vector3(0, -900, 0)
+		foe.global_position = o + Vector3(0, -900, 300)
+		for k in 2:
+			_strong(two[k], false)
+			two[k].global_position = o + Vector3(-45 + 90 * k, 0, 0)
+			two[k].global_basis = Basis(Vector3.UP, PI + 0.35)
+		two[1].jump_charge = load.charge
+		if two[0].doors_part >= 0:
+			two[0].doors_t = 3.0
+	_free(o + Vector3(0, 130, 585), o, 75.0)
+	Warhead.load_one(two[0], i)
+	await _wait(0.4)
+	two[0].seat_of[i] = "none"
+	two[0].doors_t = 3.0
+	two[0].doors_part = i
+	two[0].doors_bow = Vector3.UP
+	await _wait(2.2)
+	for c in [0.3, 0.7, 0.97]:
+		load.charge = c
+		await _wait(0.9)
+		_free(o + Vector3(0, 130, 585), o, 75.0)
+		await _wait(0.1)
+		await _still("600m_%d" % int(c * 100))
+		_free(o + Vector3(0, 130, 585), o, 15.0)
+		await _wait(0.1)
+		await _still("zoom_%d" % int(c * 100))
 
 
 func _open(me: Node, foe: Node) -> void:
