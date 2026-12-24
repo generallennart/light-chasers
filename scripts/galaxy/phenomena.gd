@@ -490,7 +490,7 @@ func _step_seeds() -> void:
 			if seed_seen.has(key):
 				continue
 			_sync_seed_seen.rpc(key)
-			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d%%)" if p >= 0.6 else "Our ships see %s turning into strange matter (%d%%)") % [s.name, int(p * 100.0)]
+			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d %%)" if p >= 0.6 else "Our ships see %s turning into strange matter (%d %%)") % [s.name, int(p * 100.0)]
 			for peer in arena.crew:
 				if arena.crew[peer].team == t:
 					arena._tile_notice_to(peer, "STRANGE MATTER", text)

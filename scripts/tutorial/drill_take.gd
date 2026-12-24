@@ -181,7 +181,7 @@ func _owner_acts(t: Node, delta: float) -> void:
 		at[2] = atan2(-d.x, -d.z)
 		if arena._time >= _owner_shot:
 			_owner_shot = arena._time + Defs.DRONE_SHOT_GAP * 2.0   # you are reading, too
-			arena._hand_shot_fx.rpc(t.ship_id, p + Vector3(0, 1.1, 0), you + Vector3(0, 1.0, 0), t.team)
+			arena._hand_shot_fx.rpc(t.ship_id, p + Vector3(0, 1.1, 0), you + Vector3(0, 1.0, 0), t.team, multiplayer.get_unique_id(), OWNER)
 			var m := me()
 			m.hp = float(m.hp) - Defs.DRONE_DAMAGE
 			if m.hp <= 0.0:
