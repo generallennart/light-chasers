@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -140,7 +140,7 @@ func _arrows() -> String:
 	ctl.walk_hud._i_flew = _me.ship_id   # the plate that nobody flies has its own test
 	var bad := ""
 	# [holes, fires, a boarder, what the arrow must stand for, its words]
-	for c: Array in [[{hole: 0.0}, {}, false, ["HULL BREACH", "COCKPIT"], ""], [{hole: 0.0}, {fire: 0.4}, false, ["FIRE"], ""], [{hole: 0.0}, {}, true, ["BOARDER", "HULL BREACH"], ""], [{}, {}, false, ["COCKPIT"], "TO THE "]]:
+	for c: Array in [[{hole: 0.0}, {}, false, ["HULL BREACH", "COCKPIT"], ""], [{hole: 0.0}, {fire: 0.4}, false, ["FIRE"], ""], [{hole: 0.0}, {}, true, ["BOARDER", "HULL BREACH"], ""], [{}, {}, false, ["BROKEN"], ""]]:   # who stood up mends what the fight needs first
 		_me.breaches = c[0]
 		_me.fires = c[1]
 		_raider = null
@@ -504,6 +504,41 @@ func _nobody_flies() -> String:
 	if near.size() != 4 or near[1] != [Keybinds.fmt("{man}").to_upper(), "fly the ship"]:
 		return "nobody flies, and at the helm you read %s" % [near]
 	return "" if manned.is_empty() else "a friend flies and the plate says %s" % [manned]
+
+
+## Nobody flies in a fight: the arrow has one goal, at the helm and far from it
+## (QA r94: BROKEN there, "fly the ship" here, 26 times until the ship was dead).
+func _one_goal() -> String:
+	var hud: Control = ctl.walk_hud
+	var part := func(fams: Array) -> int: return range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) in fams and _me.hp[i] > 0.0 and over._can_reach(_me, i, {}))[0]
+	var hold: int = part.call(["cargo"])
+	var drive: int = part.call(["thruster"])
+	var was := [_me.hp[hold], _me.hp[drive]]
+	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
+	var spots := [ShipInterior.tile_center(_far_spot()), ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))]
+	var said := []
+	for broken: Array in [[hold], [hold, drive]]:
+		for spot: Vector3 in spots:
+			for i in broken:
+				_me.hp[i] = 0.0
+			hud._i_flew = _me.ship_id
+			hud._empty_for = 0.0
+			arena._put_on_foot(1, _me.ship_id, spot)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(0.8)
+			said.append([over.job_said.get_slice(" ", 0), over.arrows_drawn])
+		for i in broken:
+			_me.hp[i] = was[broken.find(i)]
+	_me.hp[hold] = 0.0
+	hud._i_flew = _me.ship_id
+	hud._empty_for = hud.LEFT_FOR
+	await _wait(0.4)
+	await _snap("one_goal")
+	var plate: Array = hud.air_drawn.duplicate()
+	_me.hp[hold] = was[0]
+	if said[0] != ["TO", 1] or said[1] != ["", 0] or said[2] != ["BROKEN", 1] or said[3] != ["BROKEN", 1]:
+		return "nobody flies, storage broken and then a drive too; far off and at the helm the arrow says %s" % [said]
+	return "" if not plate.is_empty() and plate[0] == hud.NOBODY else "12 s after I stood up, no reason left, and no plate: %s" % [plate]
 
 
 ## A gun runs dry. Nobody sits at it: the arrow leaves it alone. Somebody does:

@@ -12928,10 +12928,10 @@ func _take_screenshots(prefix: String) -> void:
 								if Supply.kind(sh.types[k]) != "" and k < sh.store.size() and k % 2 == 0:
 									sh.store[k] = sh.store_max[k] * 0.3
 							Supply.pack(sh)
-						if arg.begins_with("--crew-playtest="):
-							var pt: Node = preload("res://scripts/dev/crew_playtest.gd").new()
+						if arg.begins_with("--crew-playtest=") or arg.begins_with("--feed-walk="):
+							var pt: Node = load("res://scripts/dev/%s.gd" % arg.get_slice("=", 0).trim_prefix("--").replace("-", "_")).new()
 							pt.arena = self
-							pt.seconds = float(arg.trim_prefix("--crew-playtest="))
+							pt.seconds = float(arg.get_slice("=", 1))
 							for a2 in OS.get_cmdline_user_args():
 								if a2.begins_with("--crew-playtest-out="):
 									pt.out_dir = a2.trim_prefix("--crew-playtest-out=")

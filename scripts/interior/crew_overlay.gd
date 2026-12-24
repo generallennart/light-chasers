@@ -581,6 +581,18 @@ func _cockpit_empty(s: Node) -> bool:
 		and (not "helm" in arena.drone_seats(s) or s.bot_out.has("helm")) and ShipSystems.in_fight(s, arena)
 
 
+## Something is broken that a pilot stands up for in a fight: a gun, a drive,
+## the reactor, air, a shield. Cargo, scanner and jump drive wait.
+func mends_first(s: Node) -> bool:
+	return range(s.types.size()).any(func(i): return _for_the_fight(s, i) and s.hp[i] <= 0.0 and not s.ghost[i] \
+		and not s.part_gone(i) and not _breaking(s, i) and _can_reach(s, i, _reach) and not _kills(s, s.cells[i]) and not _no_air(s, s.cells[i]))
+
+
+func _for_the_fight(s: Node, i: int) -> bool:
+	var f := Defs.family(s.types[i])
+	return WORTH_PART.has(f) or f == "shield" or Defs.MODULES[s.types[i]].has("weapon")
+
+
 ## What ends the bad air at tile t, if a hand can: [kind, part, tile] or [].
 func cure(s: Node, t: Vector3i) -> Array:
 	var leak: Array = Hazards.leak_now(s, t)
@@ -825,7 +837,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		found[-int(p)][3] = at
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
-			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and int(keys.get("man", -1)) != i and _can_reach(s, i, reach) and not found.has(i):
+			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not found.has(i):
 				add.call(i, s.cells[i], "COCKPIT")
 				break
 	if not "job_broken" in quiet:
@@ -836,6 +848,14 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
 				add.call(i, s.cells[i], "BROKEN")
+	# One goal until it is done, wherever you stand: a pilot who stood up mends
+	# what the fight needs and then flies again; everybody else flies first (QA
+	# r94: "BROKEN" at the helm, "fly the ship" at the door, 26 times).
+	var fly := found.values().any(func(f): return f[1] == "COCKPIT")
+	var last := "COCKPIT" if controller.walk_hud != null and controller.walk_hud.left_helm(s) and mends_first(s) else "BROKEN"
+	for i in found:
+		if fly and found[i][1] == last or fly and last == "COCKPIT" and found[i][1] == "BROKEN" and not _for_the_fight(s, i):
+			found[i][0] += 1000.0
 	var order: Array = found.keys()
 	order.sort_custom(func(a, b): return found[a][0] < found[b][0])
 	if loaded:   # only what is in your own room
@@ -863,6 +883,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		troubles_said.append(found[q][1])
 	job_part = pick
 	var kind: String = found[pick][1]
+	if kind == "COCKPIT" and int(keys.get("man", -1)) == pick:
+		job_said = ""
+		return 1   # you stand at it: the key says the rest
 	var deck: int = found[pick][2]
 	var goal := pick
 	var spot = found[pick][3] if not kind in ["BROKEN", "COCKPIT"] else null
