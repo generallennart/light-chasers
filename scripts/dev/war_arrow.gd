@@ -8,7 +8,7 @@ extends Node
 ## the warhead 600, 200 and 60 m away.
 
 const GAP := 620.0
-const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "obey_key", "obey_round", "obey_weak", "brace"]
+const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "obey_key", "obey_round", "obey_weak", "air", "brace"]
 const SLOW := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
 
 var arena: Node
@@ -76,6 +76,8 @@ func _look() -> void:
 			why = "a mark for the nose and the plate says '%s'" % text.replace("\n", " / ")
 	elif WarheadWarn.point.distance_to(m.global_position) > 3.0:
 		why = "the mark stands %.0f m from the warhead" % WarheadWarn.point.distance_to(m.global_position)
+	elif _case == "air" and not _ctl.walk_hud.air_drawn.is_empty():
+		why = "NO AIR stands over it: %s" % [_ctl.walk_hud.air_drawn]
 	elif not text.begins_with("ANTIMATTER WARHEAD   %s\n" % WarheadWarn.clock()):
 		why = "the plate reads '%s', the mark %s" % [text.replace("\n", " / "), WarheadWarn.plate()]
 	elif warn._way_txt != WarheadWarn.plate():
@@ -162,7 +164,7 @@ func _go() -> void:
 			s.hp[i] = s.max_hp[i]
 	var home: Vector3 = me.global_position
 	var from := {"locked": Vector3(60, 0, -GAP), "behind": Vector3(-140, 60, GAP), "bow": Vector3(0, -60, -GAP), "bare": Vector3(60, 0, -GAP), "brace": Vector3(60, 0, -GAP), "moving": Vector3(60, 0, -GAP), "switch": Vector3(60, 0, -GAP),
-		"obey_behind": Vector3(-140, 60, GAP), "obey_side": Vector3(GAP, 0, -100), "obey_fly": Vector3(60, 0, -900), "obey_lock": Vector3(60, 0, -900), "obey_key": Vector3(520, -260, -120), "obey_round": Vector3(500, 0, 360), "obey_weak": Vector3(60, 0, -GAP)}
+		"obey_behind": Vector3(-140, 60, GAP), "obey_side": Vector3(GAP, 0, -100), "obey_fly": Vector3(60, 0, -900), "obey_lock": Vector3(60, 0, -900), "obey_key": Vector3(520, -260, -120), "obey_round": Vector3(500, 0, 360), "obey_weak": Vector3(60, 0, -GAP), "air": Vector3(60, 0, -GAP)}
 	await _wait(3.0)
 	var cases: Array = CASES
 	for a in OS.get_cmdline_user_args():
@@ -172,7 +174,9 @@ func _go() -> void:
 		_said = []
 		_orders = []
 		_order = ""
-		var duel := c in ["locked", "bare", "brace", "moving", "switch", "obey_lock", "obey_round"]
+		var hole := {preload("res://scripts/interior/interior.gd").seat_tile(me, "helm"): 0.0}
+		me.breaches = hole if c == "air" else {}   # NO AIR gives the place to the warhead (QA round 55)
+		var duel := c in ["air", "locked", "bare", "brace", "moving", "switch", "obey_lock", "obey_round"]
 		var free := c.begins_with("obey")   # a pilot who does what the plate says and nothing else
 		var fly := Vector3(0, 0, -20.0) if c == "moving" else Vector3.ZERO   # toward it: a fifth less time
 		var place := {"at": home}
@@ -236,7 +240,7 @@ func _go() -> void:
 		await _wait(2.5)
 		if not WarheadWarn.doors or not str(_ctl._incoming.text).begins_with("ANTIMATTER WARHEAD   doors open\n"):
 			_fail("the doors stand open and the plate reads '%s'" % _ctl._incoming.text.replace("\n", " / "))
-		var order: String = {"locked": "keep your front to it", "bow": "keep your front to it", "behind": "[HOLD A]  turn your front to it", "bare": "shoot it down once it flies",
+		var order: String = {"locked": "keep your front to it", "bow": "keep your front to it", "air": "keep your front to it", "behind": "[HOLD A]  turn your front to it", "bare": "shoot it down once it flies",
 			"moving": "keep your front to it", "switch": "[P]  switch your point defence on", "brace": "brace: no shield, no gun to stop it"}.get(c, "")
 		print("WAR ORDER %s doors: %s" % [c, str(_ctl._incoming.text).get_slice("\n", 1)])
 		if not str(_ctl._incoming.text).ends_with(order):
