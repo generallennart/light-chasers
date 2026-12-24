@@ -495,6 +495,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-theft-test --seed=3 | tee /tmp/btt.log; grep -q "BOTS THEFT TEST PASSED" /tmp/btt.log && ! grep -q "SCRIPT ERROR" /tmp/btt.log
 
+      - name: A crippled Core thief hands the Core to a sound friend, not with an enemy or a person there
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-handover-test --seed=3 | tee /tmp/cho.log; grep -q "CORE HANDOVER TEST PASSED" /tmp/cho.log && ! grep -q "SCRIPT ERROR" /tmp/cho.log
+
       - name: A bot team's shot-up Outpost gets its parts back, and is raided with less until then
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-ruin-test --seed=3 | tee /tmp/brt.log; grep -q "BOTS RUIN TEST PASSED" /tmp/brt.log && ! grep -q "SCRIPT ERROR" /tmp/brt.log

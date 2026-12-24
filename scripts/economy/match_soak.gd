@@ -482,6 +482,14 @@ func _track_thefts(rules: Node, t: float) -> void:
 				on = {"from": t, "by": by.team, "ship": by.display_name(), "flown": 0.0, "with": 0.0, "lost": 0, "loose": false, "seen": t}
 				_thefts[team] = on
 			on.loose = false
+			if by.ship_id != int(on.get("id", by.ship_id)):
+				var old = arena.ships.get(int(on.id))
+				var over: bool = rules.handed_over > int(on.get("overs", 0))
+				print("[soak] HANDOVER of T%d's Core min %.1f: from %s (%s) to %s, %s" % [team, t / 60.0, on.ship, "engines %d %%" % roundi(rules.engines_left(old) * 100.0) if old != null and old.alive else "gone",
+					by.display_name(), "a crippled thief to a sound friend" if over else "picked up after it was lost"])
+				on.ship = by.display_name()
+			on["id"] = by.ship_id
+			on["overs"] = rules.handed_over
 			if t - float(on.get("told", -100.0)) >= 30.0:
 				on["told"] = t
 				_carrier_line(rules, team, by, t)
