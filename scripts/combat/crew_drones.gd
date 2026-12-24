@@ -20,7 +20,6 @@ extends RefCounted
 ## Dev: figures at every empty station as before, for pictures and old scenes
 ## (QA: "placed crew", never a played fight).
 static var PLACED := "--placed-crew" in OS.get_cmdline_user_args()
-const COST := {"ferrite": 90, "volatiles": 45}   # value 180: economy's bench, 24 Dec (specs/hired-crew-plan.md)
 const CARD := "Carries, or sits at the gun you give it. Slow, a bad shot. Never flies or mends."
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
 static var PATIENCE := 2.0        # it lets a full gun wait this many reloads before it fires
@@ -31,6 +30,18 @@ const CARRY := "carry"       # the two jobs: this, or a gun's seat ("gun1")
 const GONE := "-"             # before the job of one that is dead
 const HEAL := 1.0             # health/s out of a fight, on a ship with a working medbay
 const CP := 2                # Command Points one brings; a person 4 (economy and vision, 24 Dec)
+
+
+## What one costs: a shuttle's price (the Dart, 574), in whole hundreds, times
+## the knob crewmate_price. Dear on purpose (G, 24 Dec: "highly overpriced";
+## specs/crewmate-price-plan.md, passed by vision). Never paid back.
+static var _dart := 0.0
+
+static func cost() -> Dictionary:
+	if _dart <= 0.0:
+		_dart = EconDefs.design_value(DesignLib.get_design("Dart"))
+	var v := roundf(_dart * float(EconDefs.knob("crewmate_price", 1.0)) / 100.0) * 100.0
+	return {"ferrite": v * 0.5 / EconDefs.MATERIALS.ferrite.value, "volatiles": v * 0.5 / EconDefs.MATERIALS.volatiles.value}
 
 
 ## Host: does the rule hold for this ship? Meta "crew_rule" forces it (tests).
@@ -278,7 +289,6 @@ static func taken(s: Node) -> void:
 	s.drones_lost = 0
 	s.crew_jobs = PackedStringArray()
 	s.set_meta("crew_start", 0)
-	s.remove_meta("crew_bought")
 	s.remove_meta("crew_kept")
 
 
@@ -363,7 +373,7 @@ static func _go(s: Node, d: Dictionary, m: Dictionary, parts: Array) -> bool:
 
 # --- Buying ----------------------------------------------------------------------
 
-## Why no crew drone can be bought for this ship now ("" = it can). Every peer.
+## Why no crewmate can be hired for this ship now ("" = it can). Every peer.
 static func refusal(s: Node) -> String:
 	if s == null or not on(s):
 		return "no"
@@ -379,15 +389,15 @@ const HOLD := 3
 
 
 ## What a buyer should know before leaving the ship to its crew drones ([] =
-## they hold it), a line each. A watch drone that stands runs on without
+## they hold it): the danger, then the cure. A watch drone that stands runs on without
 ## crew and keeps boarders off (held 20 of 20, crew's bench).
 static func alone(arena: Node, s: Node) -> Array:
 	if not on(s) or alive(s) >= HOLD or s.house_drones.keys().any(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)):
 		return []
-	var cure := ["Three crewmates defend it."] if room(s) >= HOLD else ["A watch drone you start before leaving guards it."]
+	var cure := ["Three defend it."] if room(s) >= HOLD else ["A watch drone guards it."]
 	if room(s) < HOLD and Defs.MODULES.drones_watch.get("hidden", false):
 		cure = []   # no cure is named that nobody can build
-	return ["Boarders can take this ship while no player is aboard."] + cure
+	return ["Boarders can take it with no player aboard."] + cure
 
 
 # --- Words, for every screen ----------------------------------------------------------
@@ -412,5 +422,5 @@ static func empty_line(s: Node, seat: String) -> String:
 	if s.crew_drones > 0:
 		return "One of your crewmates can sit here: click on it and choose"
 	if s.crew_drones < room(s):
-		return "A crewmate can man it: buy one at your base's shipyard"
+		return "A crewmate can man it: hire one at your base's shipyard"
 	return ""

@@ -1612,7 +1612,6 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 	for i in s.types.size():
 		if s.ghost[i] != 1:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
-	EconDefs.add_to(pool, CrewDrones.COST, float(s.get_meta("crew_bought", 0)))
 	ship_lost(s)
 	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s, draw)
 	if Outpost.is_base(s):
@@ -1914,7 +1913,7 @@ func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void
 		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
-## One crew drone (CrewDrones) for the ship this player is aboard, docked at a
+## One NPC crewmate (CrewDrones) for the ship this player is aboard, docked at a
 ## base of theirs.
 @rpc("any_peer", "call_local", "reliable")
 func request_crew_drone() -> void:
@@ -1929,20 +1928,19 @@ func request_crew_drone() -> void:
 	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
 	var why := CrewDrones.refusal(s)
 	if s == null or s.team != c.team or not CrewDrones.on(s):
-		_tell(peer, "Board your ship to buy crew drones for it")
+		_tell(peer, "Board your ship to hire a crewmate for it")
 	elif docked_base(s) == null:
-		_tell(peer, "Dock at your base to buy a crew drone")
+		_tell(peer, "Dock at your base to hire a crewmate")
 	elif why != "":
 		_tell(peer, "%s: %s" % [s.display_name(), why])
-	elif not team_can_pay(s.team, CrewDrones.COST):
-		_tell(peer, "Not enough %s for a crew drone" % EconDefs.MATERIALS[_short_of(s.team, CrewDrones.COST)].name)
+	elif not team_can_pay(s.team, CrewDrones.cost()):
+		_tell(peer, "Not enough %s for a crewmate" % EconDefs.MATERIALS[_short_of(s.team, CrewDrones.cost())].name)
 	else:
-		team_pay(s.team, CrewDrones.COST)
+		team_pay(s.team, CrewDrones.cost())
 		s.crew_drones += 1
-		s.set_meta("crew_bought", int(s.get_meta("crew_bought", 0)) + 1)
 		_count(s.team, "crew_drones", 1)
-		arena.log_event("crew_drone_bought", {"ship": s.display_name(), "team": s.team, "now": s.crew_drones})
-		_tell_team(s.team, "%s has a new crew drone aboard: %d of %d" % [s.display_name(), s.crew_drones, CrewDrones.room(s)])
+		arena.log_event("crewmate_hired", {"ship": s.display_name(), "team": s.team, "now": s.crew_drones})
+		_tell_team(s.team, "%s has a new crewmate aboard: %d of %d" % [s.display_name(), s.crew_drones, CrewDrones.room(s)])
 
 
 func _tell(peer: int, text: String) -> void:
