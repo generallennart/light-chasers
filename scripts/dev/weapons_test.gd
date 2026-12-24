@@ -4,6 +4,7 @@ extends "res://scripts/dev/systems_test.gd"
 ## soak, full friendly fire, aim prediction, synced barrels, flak.
 ## Prints WEAPONS TEST PASS or the failures and quits.
 
+const BaseBot := preload("res://scripts/combat/bot.gd")
 const W_DESIGNS := {
 	# A cannon on the nose (gun1), outward = forward.
 	"ArcTest": {"name": "ArcTest", "layers": {0: ["h C1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
@@ -487,11 +488,11 @@ func _run() -> void:
 					blind.append(Vector3i(i, az, el))
 	# Exactly beside the base, level, one hides the other: nowhere else.
 	var bad := blind.filter(func(b): return b.z != 0 or absi(b.y % 180 - 90) > 15)
-	var foe = arena.ships[op_id + 1]
+	var raider = arena.ships[op_id + 1]
 	var picks := {}
 	for k in 60:
-		picks[Bot._staff_part(op, foe)] = true
-	_check(picks.size() >= 4 and picks.keys().all(func(i): return Bot._open_to(op, foe, i) and Defs.family(foe.types[i]) in Outpost.STAFF_AIM),
+		picks[BaseBot._staff_part(op, raider)] = true
+	_check(picks.size() >= 4 and picks.keys().all(func(i): return BaseBot._open_to(op, raider, i) and Defs.family(raider.types[i]) in Outpost.STAFF_AIM),
 			"base staff aim at parts that face them, never through the whole ship (%d different)" % picks.size())
 	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 

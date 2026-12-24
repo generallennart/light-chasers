@@ -1003,7 +1003,7 @@ const BOMBER := {
 }
 
 const FIRESTARTER := {
-	"name": "Firestarter", "category": "Offensive", "size": "",
+	"name": "Firestarter", "category": "Offensive", "size": "M",
 	"note": "Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
 	"layers": {
 		1: [
