@@ -355,9 +355,9 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Six cards, title = the part's name with its tile. First what it does, then one green line: `STOPS IT: point defence shoots it down.` / `STOPS THEM: point defence, or a Bomb ward.` / `NEEDS: a working reactor.`
 - Seconds are the game's own (systems test checks them). A switched-off part is `dark, with a white edge`.
 
-## BEAM ARRAY at a glance (Learn sheet, listed once all three parts are)
-- Four cards: `THREE KINDS OF PIECES`, `SIDE BY SIDE, OR IT DOES NOTHING`, `MORE PRISMS: STRONGER, BUT HOTTER`, `WHAT BLOWS IT UP`. Its numbers are the game's own (systems test).
-- The Halberd's one line, on its builder card and under the sheet: `One stroke takes at most 40 % of a room.`
+## BEAMS at a glance (Learn sheet and lesson, vision 24 Dec)
+- Six cards: `HALBERD`, `SEE IT COMING`, `BEAM ARRAY`, `TOUCHING, OR NOTHING`, `STRONGER, BUT HOTTER`, `WHAT BLOWS IT UP`. Its numbers are the game's own (systems test).
+- The Halberd's one line on its builder card: `One stroke takes at most 40 % of a room.`
 
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.

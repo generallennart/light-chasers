@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djpq1gbas6vse"
-path="res://.godot/imported/pieces.png-fa0869ffab959303166adc15603be64b.ctex"
+uid="uid://b25d5irbs4soi"
+path="res://.godot/imported/joined.png-c0c04c2bdcdfb445de472840c7d2c5b3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/beamarray/pieces.png"
-dest_files=["res://.godot/imported/pieces.png-fa0869ffab959303166adc15603be64b.ctex"]
+source_file="res://assets/guides/beams/joined.png"
+dest_files=["res://.godot/imported/joined.png-c0c04c2bdcdfb445de472840c7d2c5b3.ctex"]
 
 [params]
 

@@ -129,13 +129,13 @@ func tick(_delta: float) -> void:
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "THE MATCH",
-			"text": "Every team has an **Outpost**, and in its vault the team's **Core**. If the enemy takes your Core home and keeps it, or you have no ships, no spares and no hangar left, your team is out. The last team standing wins."},
+			"text": "Every team has an **Outpost**, and in its vault the team's **Core**. If an enemy keeps your Core at home for 5 minutes, or you have no ship and no powered Outpost for 5 minutes, your team is out. The last team standing wins."},
 		{"id": "outpost", "sheet": 2.5, "text": "Turn to your **Outpost**: it repairs ships close by, keeps spare ships, and holds your Core.",
 			"sheet_focus": func(): return [[_outpost_pos(), 90.0]],
 			"marker": _outpost_pos, "label": "YOUR OUTPOST",
 			"check": func(): return _nose_to(_outpost_pos()) < 0.25, "min_time": 3.5,
 			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15 and tut._t_step > 4.0, 25.0)},
-		{"id": "loose", "sheet_out": [{"box": [8, 12, 300, 300], "ring": [106, 190, 22]}, {"to": "finding/core", "box": [330, 300, 575, 420]}], "sheet": 1.5, "enter": _knock_loose,
+		{"id": "loose", "sheet_out": [{"box": [8, 250, 560, 420]}, {"to": "finding/core", "box": [330, 300, 575, 420]}], "sheet": 1.5, "enter": _knock_loose,
 			"text": "Your Core was knocked **loose**, somewhere behind you! Find its marker and fly into it to take it aboard.",
 			"sheet_keep": ["labels"],
 			"sheet_pre": func():
