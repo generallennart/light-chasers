@@ -307,7 +307,7 @@ static func part_hp(t: String) -> float:
 ## 2.7 m/s2 a Ranger pulls sideways. At 0.1 (6 m/s2) 67 of 72 hit a Ranger that
 ## dodged (QA round 33); at 0.02 12 of 18 missed, and one that sits still is hit.
 const BOMB_TURNS := 0.02
-const PROBE_TURNS := 0.012   # rad/s; a pilot who breaks away within a second escapes about half of them (vision 24 Dec)
+const PROBE_TURNS := 0.016   # rad/s; a pilot who breaks away within a second escapes about half of them (vision 24 Dec)
 const BOMB_KEEP := 200.0   # m a bot keeps from its target while it carries bombs: thrown from nearer, nobody can dodge
 const BOMB_NEAR := 130.0   # m under which it holds the bombs back
 const WEAPONS := {

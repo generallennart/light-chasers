@@ -35,7 +35,7 @@ for s in $(echo $SEEDS | cut -d' ' -f1-2); do
 done
 [ -n "${REPLAY:-}" ] || xargs -P4 -L1 bash -c 'run "$@"' _ < "$OUT/jobs"
 
-fail=0; bit=0; hurt=0; left_all=0; n=0; short=0; runs=0
+fail=0; bit=0; hurt=0; left_all=0; n=0; short=0; runs=0; times=0; timed=0
 bad() { echo "FAIL: $1"; fail=1; }
 after() { sed -nE 's/^VAULT BENCH first shot on base at .*; vault ([0-9]+) s after it.*/\1/p' "$1"; }
 for f in "$OUT"/*.log; do
@@ -60,7 +60,8 @@ for f in "$OUT"/*.log; do
 		[ "${left:-100}" -le 5 ] && bit=$((bit+1))
 		hurt=$((hurt+$(grep '^VAULT BENCH story' "$f" | grep -oE '(laser|cannon|rocket|thruster|shield|reactor|helm|bridge)[a-z_]* [0-9]+ s' | wc -l)))
 		if [ -n "$t" ]; then
-			[ "$t" -ge 120 ] || bad "$tag: vault gone after $t s"
+			times=$((times+t)); timed=$((timed+1))
+			[ "$t" -ge 90 ] || bad "$tag: vault gone after $t s"
 			grep '^VAULT BENCH story' "$f" | grep -q 'VAULT at hull 0%' && bad "$tag: frigate dead at the vault"
 		fi ;;
 	T_*) { [ -n "$t" ] && [ "$t" -ge 80 ] && [ "$t" -le 330 ]; } || bad "$tag: three corvettes took ${t:-over 330} s" ;;
@@ -71,7 +72,8 @@ for f in "$OUT"/*.log; do
 done
 [ $n = 0 ] || [ $bit -ge 1 ] || bad "a stocked frigate opened the vault on none of $n maps"
 [ $n = 0 ] || [ $((left_all/n)) -le 20 ] || bad "a stocked frigate left $((left_all/n)) % of the vault on average"
+[ $timed = 0 ] || [ $((times/timed)) -ge 130 ] || bad "a lone frigate opens the vault in $((times/timed)) s on average"
 [ $((short*2)) -le $runs ] || bad "on $short of $runs maps the base died within two minutes of its vault"
 [ $n -lt 3 ] || [ $hurt -ge 2 ] || bad "the frigates lost only $hurt systems on $n maps"
-echo "lone frigate: vault opened on $bit of $n maps, $((n ? left_all/n : 0)) % left on average, $hurt systems lost"
+echo "lone frigate: vault opened on $bit of $n maps, $((n ? left_all/n : 0)) % left on average, $((timed ? times/timed : 0)) s when it opened, $hurt systems lost"
 [ $fail = 0 ] && echo "OUTPOST GUARD PASS" || { echo "OUTPOST GUARD FAIL (logs in $OUT)"; exit 1; }
