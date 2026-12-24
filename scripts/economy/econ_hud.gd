@@ -801,6 +801,8 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 
 
 ## The merchant station a ship is docked at (snapshot entry), or [].
+var shop_shown := false   # guard: [Y] trade stands in the plate
+
 func _docked_station(s) -> Array:
 	if s == null:
 		return []
@@ -1193,6 +1195,7 @@ func _draw() -> void:
 				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
+		shop_shown = shop
 		if shop:
 			_caps(Vector2(x, y + 19), "[Y] trade", DIM, 13)
 			y += 19

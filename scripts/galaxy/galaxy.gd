@@ -821,7 +821,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		st.pixel_size = 0.0010
 		st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		st.modulate = Color("d8d4c8")
-		st.position = s.station + Vector3(0, 120, 0)
+		st.position = s.station + Vector3(0, 60, 0)   # just over its mast: at 120 m it stood alone at the screen's top once you docked
 		# A place you can dock at gives way like a hazard's name and never
 		# vanishes (vision, 24 Dec: ASTEROID BELT had its place).
 		st.set_meta("steps_aside", true)
@@ -2748,7 +2748,7 @@ func _hide_space_labels() -> void:
 		var n: Node = stack.pop_back()
 		if n == null:
 			continue
-		if n is Label3D and n.visible:
+		if n is Label3D and n.visible and not n.has_meta("painted"):
 			n.visible = false
 			n.set_meta("declutter_hidden", true)
 		stack.append_array(n.get_children())
@@ -2853,7 +2853,7 @@ func _declutter_labels() -> void:
 		var stack: Array = [_roots[view_system], beacons]
 		while not stack.is_empty():
 			var n: Node = stack.pop_back()
-			if n is Label3D:
+			if n is Label3D and not n.has_meta("painted"):   # letters on a hull stay there
 				found.append(n)
 				if beacons.is_ancestor_of(n):
 					n.set_meta("label_last", true)   # far systems yield to what is here

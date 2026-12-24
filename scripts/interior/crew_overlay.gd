@@ -704,36 +704,46 @@ func _core_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
 		return false
 	if _core_to.is_empty() or _t - float(_core_to[0]) > 0.4:
 		_core_to = [_t, _outer_way(s, Interior.tile_of(controller._walk_pos))]
-	var to = _core_to[1]
+	var to = _core_to[1][0]
 	if to == null or to == Interior.tile_of(controller._walk_pos):
 		return true   # nowhere to go, or there: the line at the top says what is missing
 	var there: String = Interior.room_here(s, Interior.tile_center(to))
 	job_said = "OUT" if there == Interior.room_here(s, controller._walk_pos) else "OUT · " + there
-	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _ladder_to(s, to.y), true, to)
+	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _core_to[1][1], true, to)
 	return true
 
 
-var _core_to: Array = []   # [when looked up, tile or null]
+var _core_to: Array = []   # [when looked up, _outer_way]
 
-## The nearest tile at the hull that can be walked to past no fire and no bad
-## air (your own room's you are in already), null = none.
-func _outer_way(s: Node, from: Vector3i) -> Variant:
-	var seen := {from: true}
-	var todo: Array[Vector3i] = [from]
-	var head := 0
-	while head < todo.size():
-		var t := todo[head]
-		head += 1
+## The tile at the hull reached soonest past no fire and no bad air, however
+## fit you are (your own room's you are in already), null = none. A shut door holds a stranger up as
+## long as its lock takes, so a longer way through open ones wins.
+## Returns [tile, the first ladder on that way or null].
+const DOOR_STEPS := [0.0, 4.0, 13.0]   # tiles walked meanwhile: open, shut, locked
+func _outer_way(s: Node, from: Vector3i) -> Array:
+	var by := {from: null}   # tile -> the first ladder on the way there
+	var cost := {from: 0.0}
+	var todo := {from: 0.0}
+	while not todo.is_empty():
+		var t: Vector3i = todo.keys()[0]
+		for o: Vector3i in todo:
+			if todo[o] < todo[t]:
+				t = o
+		var c: float = todo[t]
+		todo.erase(t)
 		if MatchRules._on_edge(s, Interior.tile_center(t)):
-			return t
+			return [t, by[t]]
 		for d: Vector3i in Interior.NEIGHBOURS:
 			var n := t + d
-			if seen.has(n) or not Interior.walkable(s, n) or not Interior.connected(s, t, n):
+			if not Interior.walkable(s, n) or not Interior.connected(s, t, n) or ((_burns(s, n) or _no_air(s, n)) and not Hazards.same_room(s, from, n)):
 				continue
-			seen[n] = true
-			if not _kills(s, n) or Hazards.same_room(s, from, n):
-				todo.append(n)
-	return null
+			var shut: bool = Interior.door_blocks(s, t, n)
+			var to: float = c + 1.0 + float(DOOR_STEPS[2 if shut and s.door_locked(Interior.door_key(t, n)) else 1 if shut else 0])
+			if to < float(cost.get(n, INF)):
+				cost[n] = to
+				todo[n] = to
+				by[n] = t if by[t] == null and d.y != 0 else by[t]
+	return [null, null]
 
 
 ## An extinguisher you could take, nearer than the fire at `at` (any: however

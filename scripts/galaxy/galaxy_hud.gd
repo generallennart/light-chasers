@@ -270,12 +270,20 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 	var text := "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))]
 	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * b.radius * 0.5 / maxf(cam.global_position.distance_to(b.global_position), 1.0), 6.0, 120.0)
+	var ring: Rect2 = Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
+	var spots: Array[Vector2] = []
 	for y: float in [half + 8.0, -half - 26.0, half + 32.0, -half - 50.0, half + 56.0]:
-		var r := Rect2(p.x - tw * 0.5 - 6.0, p.y + y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) \
-				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(r)):
+		spots.append(Vector2(0, y))
+	# Flying straight at it, it stands in the aim ring: the name goes beside it.
+	var side := maxf(half, ring.size.x * 0.5 if ring.grow(4.0).has_point(p) else 0.0) + tw * 0.5 + 16.0
+	for y: float in [-9.0, -33.0, 15.0, -57.0]:
+		spots.append(Vector2(side, y))
+		spots.append(Vector2(-side, y))
+	for o in spots:
+		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
+		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
-			_text_c(Vector2(p.x, r.position.y + 14.0), text, 13, Color(col, 0.9))
+			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9))
 			Clarity.add_mark(r)
 			_own_last[b.ship_id] = r
 			return r
@@ -491,8 +499,6 @@ func _on_incoming(r: Rect2) -> bool:
 	return at.intersects(Clarity.incoming_keep) or at.intersects(Clarity.incoming_now)
 
 
-## A Core on foot, in the reader's own words: the carrier, their team, the
-## team that is losing it, everyone else.
 ## Would a ship take the Core from the carrier now? The host's own rule: the
 ## nearest one counts, whoever flies it (vision, 24 Dec).
 func _ship_close(b: Node, team: int) -> String:
@@ -511,6 +517,8 @@ func _ship_close(b: Node, team: int) -> String:
 	return who + (" is close enough" if gap < MatchRules.HANDOFF_RANGE else " is too far: %s, must be within %d m" % [_far(gap), int(MatchRules.HANDOFF_RANGE)])
 
 
+## A Core on foot, in the reader's own words: the carrier, their team, the
+## team that is losing it, everyone else.
 func _on_foot_line(t: int, team: int, c: Dictionary) -> String:
 	var tn: String = Clarity.TEAM_NAMES[t % 4]
 	var peer: int = int(c.get("peer", 0))
@@ -553,6 +561,7 @@ func _draw_status(vs: Vector2) -> void:
 		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, ih)))
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	goal_drawn = []
+	core_drawn = []
 	var goal: bool = Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
 	if goal and not (arena.controller.plates.now.get("text", "") == Objectives.WIN and not arena.controller.notice_idle()):   # not twice at the start
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
@@ -595,6 +604,7 @@ func _draw_status(vs: Vector2) -> void:
 			var parts := txt.split("\n")
 			for k in parts.size():
 				y += _core_chip(Vector2(Clarity.under_globe_x, y), parts[k], Clarity.glow(int(t)), not c.state in ["home", "vault", "hidden"], int(t) if k == 0 else -1)
+			core_drawn.append(txt)
 			if goal:
 				goal_drawn.append(txt)
 		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
@@ -610,6 +620,7 @@ func _draw_status(vs: Vector2) -> void:
 	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
+	next_drawn = nxt
 	if arena.get("tutorial") and not arena.tutorial.free_play:
 		nxt = ""   # Flight School says what to do; the match's NEXT line waits
 	if nxt != "":
@@ -828,6 +839,10 @@ func _under_globe_room() -> float:
 	var map_left := map_left_edge(vs)
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
 		right = map_left
+	# Nor over a target picture, which grows with Tab.
+	for win: Rect2 in Clarity.card_windows:
+		if win.position.x > global_position.x + Clarity.under_globe_x + 200.0 and not Clarity.walking:
+			right = minf(right, win.position.x - global_position.x)
 	return right - Clarity.under_globe_x - 14.0
 
 
@@ -838,6 +853,8 @@ static func map_left_edge(vs: Vector2) -> float:
 
 ## Too long for the room: the line breaks at a word.
 ## `team`: its shape stands at the left in place of the stripe.
+var next_drawn := ""         # guard: the NEXT line of this frame
+var core_drawn: Array = []   # guard: the Core lines of this frame
 var goal_drawn: Array = []   # guard: the goal and the Core lines Tab showed last
 
 func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> float:
@@ -847,6 +864,11 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	if _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
 		var a := ""
 		var rest := ""
+		# At its colon if that does it: no last word alone on a line.
+		var at := t.find(": ") + 1
+		if at > 0 and [t.left(at), t.substr(at + 1)].all(func(w): return _font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room):
+			var up := _core_chip(p, t.left(at), col, loud, team) - 4.0
+			return up + _core_chip(p + Vector2(0, up), t.substr(at + 1), col, loud)
 		for w in t.split(" "):
 			var trial: String = (a + " " + w).strip_edges()
 			if rest != "" or (a != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room):

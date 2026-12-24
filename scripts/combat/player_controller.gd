@@ -1351,6 +1351,8 @@ func _lay_notice() -> void:
 	# white-hot star or a lit hull could not be read; first-timer audit).
 	if _notice.text != "":
 		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + extra
+		if tw > hi - lo and tw - extra < 2.0 * (hi - lo - extra):   # two lines of about the same length, no last word alone
+			tw = maxf(tw - extra, 0.0) * 0.58 + extra
 		if tw < hi - lo:
 			var c := (lo + hi) * 0.5
 			lo = c - tw * 0.5
@@ -3320,9 +3322,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: break the")
 		var hauling: bool = arena.match_rules != null and arena.match_rules.carries_core(multiplayer.get_unique_id())
-		if taking or hauling:
+		if taking or (hauling and not breaks_door):
 			# One thing to do while you take the ship: stay (capture_hud says it).
-			# With their Core in your arms: get out, so no offer to break things.
+			# With their Core in your arms: get out, so no offer to break things but
+			# the shut door before you (24 Dec: the way out was behind it, unsaid).
 			lines = lines.filter(func(l): return not fix_line.call(l))
 		elif breaks_door:
 			# R breaks the door first (arena.work order), so it is the only R line.
