@@ -3148,6 +3148,7 @@ func _place_incoming() -> void:
 	var s = arena.ships.get(my().get("ship", 0)) if arena else null
 	_incoming_keep = incoming_keep(s != null and s.alive and ShipSystems.in_fight(s, arena), _incoming_keep, _incoming_rect, _incoming.get_viewport_rect().size.x if _incoming else 1280.0)
 	Clarity.incoming_keep = _incoming_keep
+	Clarity.incoming_now = _incoming_rect
 
 
 func _put_incoming() -> void:

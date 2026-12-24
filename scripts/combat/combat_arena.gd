@@ -1261,6 +1261,17 @@ func _guard_hud_audit(fails: Array) -> void:
 	var Marks := preload("res://scripts/combat/markers.gd")
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
+	# A target close and high: its name steps off the INCOMING line.
+	var keep_in: Rect2 = Clarity.incoming_keep
+	Clarity.incoming_keep = Rect2(430, 148, 420, 40)
+	for at_in: Vector2 in [Vector2(640, 215), Vector2(640, 180), Vector2(560, 240), Vector2(700, 150)]:
+		var spots: Array = Marks.name_spots(at_in, 45.0, Marks.name_reach(at_in, 45.0, Vector2.INF), 120.0, true)
+		var off_in := spots.filter(func(q): return not Marks.on_incoming(Rect2(q + Vector2(0, -13), Vector2(120, 16))))
+		if off_in.is_empty() or Rect2(off_in[0] + Vector2(0, -13), Vector2(120, 16)).intersects(Clarity.incoming_keep):
+			fails.append("INCOMING lies on the name of a target at %s" % at_in)
+	Clarity.incoming_keep = keep_in
+	if not src.call("combat/markers.gd").contains("or on_incoming(lr)"):
+		fails.append("a target's name may stand on the INCOMING line")
 	for f in ["clarity/split_view.gd", "clarity/volley_bar.gd", "clarity/ship_bar.gd", "clarity/body_warn.gd", "clarity/walk_hud.gd", "combat/markers.gd", "combat/target_view.gd", "combat/ship_panel.gd", "combat/player_controller.gd"]:
 		if src.call(f).contains("%" + "d%%"):   # tools/unit_check.py asks all files
 			fails.append("%s: a percentage is written \"30 %%\", with a space" % f)
