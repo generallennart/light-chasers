@@ -216,6 +216,9 @@ jobs:
       - name: LAN friend comes back after a crash (old team, ship and seat; nobody counts twice)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 200 tools/back_lan.sh godot
+      - name: LAN boarding (a bot boards the second player; both screens show it)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 tools/board_lan.sh godot
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 640 tools/host_leave_lan.sh godot
