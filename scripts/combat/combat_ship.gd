@@ -2145,6 +2145,22 @@ func cp_supply(helm := helm_manned) -> int:
 	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
 
 
+## The bridge or command deck that is broken or lost while a lesser one flies
+## the ship: its missing Command Points are why parts stand still. -1 = none.
+func lost_brain() -> int:
+	var best := -1
+	var top := 0
+	var had := 0
+	for i in types.size():
+		var n := int(Defs.MODULES[types[i]].get("cp_supply", 0))
+		if hp[i] > 0.0:
+			top = maxi(top, n)
+		elif n > had:
+			had = n
+			best = i
+	return best if had > top and top > 0 else -1
+
+
 func cp_needed() -> int:
 	var n := 0
 	for i in types.size():
@@ -2317,7 +2333,13 @@ func offline_note(seat: String = "") -> String:
 	var need := "need" if many else "needs"
 	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
 	if helm_manned and short > 0:
-		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
+		var gone := lost_brain()
+		if gone >= 0:
+			# A full crew was told to fetch six more people when a hit took the
+			# command deck and the cockpit was left to do its work (24 Dec).
+			cure = "%s the %s: it is %s" % [need, _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN"]
+		else:
+			cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
 	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
 
 

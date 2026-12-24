@@ -92,7 +92,7 @@ func _draw() -> void:
 	elif s.team != me.get("team", -1):
 		if not me.has("capture"):
 			_reach = {}
-			if not _refuge_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)):   # the plate's order first
+			if not _refuge_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)) and not _core_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)):   # the plate's order first
 				_charge_arrow(s, cam)
 			if job_said == "":
 				_drone_arrow(s, cam)
@@ -694,6 +694,56 @@ func _refuge_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
 	job_said = _out_to[1]
 	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _ladder_to(s, to.y), true, to)
 	return true
+
+
+## With a Core in your arms: the way to the nearest outer room, where your ship
+## takes it (vision, 24 Dec). Never through a room that kills who follows it.
+func _core_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
+	if arena.get("match_rules") == null or arena.match_rules.core_on(multiplayer.get_unique_id()) < 0:
+		_core_to = []
+		return false
+	if _core_to.is_empty() or _t - float(_core_to[0]) > 0.4:
+		_core_to = [_t, _outer_way(s, Interior.tile_of(controller._walk_pos))]
+	var to = _core_to[1][0]
+	if to == null or to == Interior.tile_of(controller._walk_pos):
+		return true   # nowhere to go, or there: the line at the top says what is missing
+	var there: String = Interior.room_here(s, Interior.tile_center(to))
+	job_said = "OUT" if there == Interior.room_here(s, controller._walk_pos) else "OUT · " + there
+	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _core_to[1][1], true, to)
+	return true
+
+
+var _core_to: Array = []   # [when looked up, _outer_way]
+
+## The tile at the hull reached soonest past no fire and no bad air, however
+## fit you are (your own room's you are in already), null = none. A shut door holds a stranger up as
+## long as its lock takes, so a longer way through open ones wins.
+## Returns [tile, the first ladder on that way or null].
+const DOOR_STEPS := [0.0, 4.0, 13.0]   # tiles walked meanwhile: open, shut, locked
+func _outer_way(s: Node, from: Vector3i) -> Array:
+	var by := {from: null}   # tile -> the first ladder on the way there
+	var cost := {from: 0.0}
+	var todo := {from: 0.0}
+	while not todo.is_empty():
+		var t: Vector3i = todo.keys()[0]
+		for o: Vector3i in todo:
+			if todo[o] < todo[t]:
+				t = o
+		var c: float = todo[t]
+		todo.erase(t)
+		if MatchRules._on_edge(s, Interior.tile_center(t)):
+			return [t, by[t]]
+		for d: Vector3i in Interior.NEIGHBOURS:
+			var n := t + d
+			if not Interior.walkable(s, n) or not Interior.connected(s, t, n) or ((_burns(s, n) or _no_air(s, n)) and not Hazards.same_room(s, from, n)):
+				continue
+			var shut: bool = Interior.door_blocks(s, t, n)
+			var to: float = c + 1.0 + float(DOOR_STEPS[2 if shut and s.door_locked(Interior.door_key(t, n)) else 1 if shut else 0])
+			if to < float(cost.get(n, INF)):
+				cost[n] = to
+				todo[n] = to
+				by[n] = t if by[t] == null and d.y != 0 else by[t]
+	return [null, null]
 
 
 ## An extinguisher you could take, nearer than the fire at `at` (any: however

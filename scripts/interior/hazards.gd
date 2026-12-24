@@ -418,6 +418,21 @@ static func breath(s: Node, t: Vector3i, c := {}) -> Dictionary:
 	return out
 
 
+## Seconds you last at `local` as the fire and the air there stand, INF = nothing
+## costs you health. One number for every plate that weighs your life against
+## your ship's (vision, 24 Dec): under GET_OUT s the way out has the word.
+const GET_OUT := 6.0   # a tear of 2 to 3 s and as much again. Knob
+static func lasts(s: Node, local: Vector3, c: Dictionary) -> float:
+	var hp := float(c.get("hp", Skill.top_hp(c)))
+	var now := crew_damage(s, local, false, false, c)
+	var ends := air_ends(s, Interior.tile_of(local), c)
+	if ends < 0.0 or breath(s, Interior.tile_of(local), c).hurts:
+		return hp / now if now > 0.0 else INF
+	if now * ends >= hp:
+		return hp / now
+	return ends + (hp - now * ends) / (now + Skill.top_hp(c) / SUFFOCATE_TIME)
+
+
 ## Seconds until the air at tile t starts to hurt, from the moment something
 ## drains it, -1 = that is not coming within LOOK s. The rooms open to it are run
 ## ahead by the rules of _step_air, so the count is the real one. Any peer.
