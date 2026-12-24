@@ -2030,6 +2030,21 @@ func _warhead_way() -> void:
 		if (p.pos as Vector3).distance_to(b.global_position) < b.radius:
 			break
 	_check(near > 25.0 and (p.pos as Vector3).distance_to(b.global_position) < b.radius, "in flight it turns away from what stands in its bow")
+	# The moment and the side it strikes, for the plate: against the flight itself, their ship under way.
+	b.velocity = Vector3(9, 0, 9)
+	var ends: Dictionary = Warhead.arrival(arena, from, vel, 0.0, b, -1, free)
+	var spot: Vector3 = from
+	var fast: Vector3 = vel
+	var real := -1.0
+	for f in 60 * 20:
+		fast = arena.missile_step(b, -1, spot, fast, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0, f / 60.0, free)
+		var next: Vector3 = spot + (fast - b.velocity) / 60.0
+		if not b.shield_blocks(spot, next).is_empty() or b.hull_entry(spot, next) != null:
+			real = f / 60.0
+			break
+		spot = next
+	_check(not ends.is_empty() and absf(ends.secs - real) < 0.3 and (ends.at as Vector3).distance_to(spot) < 5.0, "the plate's count ends when it strikes (%.1f s, really %.1f)" % [ends.get("secs", -1.0), real])
+	b.velocity = Vector3.ZERO
 	# Shut in: the doors stay open, nothing flies.
 	arena.rocks.append([from.lerp(b.global_position, 0.5), 200.0])
 	arena.rock_gone(-1)
