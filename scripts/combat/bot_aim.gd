@@ -119,6 +119,32 @@ static func _nearest(ship: Node, t: Node, fams: Array, e: String) -> int:
 	return best
 
 
+## A person's probe: the key steps through these, one part each (QA round 63: the
+## card promises "the system you choose", and only the chase view let you).
+static func hack_choices(ship: Node, t: Node) -> Array:
+	return [HELM, ["reactor"], GUNS, ENGINES, ["shield"]].map(func(f): return _best_gun(t) if f == GUNS else _nearest(ship, t, f, "hack")).filter(func(m): return m >= 0)
+
+
+## The one after what the ship aims at now, or -1.
+static func hack_next(ship: Node, t: Node) -> int:
+	var all := hack_choices(ship, t)
+	if all.is_empty():
+		return -1
+	var now: int = ship.target_module
+	var kind := func(m: int) -> String: return "gun" if Defs.MODULES[t.types[m]].has("weapon") else ("helm" if t.types[m] in Defs.BRAINS else Defs.family(t.types[m]))
+	var at := -1
+	if now >= 0 and now < t.types.size():
+		for k in all.size():
+			if kind.call(all[k]) == kind.call(now):
+				at = k
+	return all[(at + 1) % all.size()]
+
+
+## Has this seat a probe launcher that works?
+static func has_probe(ship: Node, seat: String) -> bool:
+	return range(ship.types.size()).any(func(i): return ship.hp[i] > 0.0 and effect(str(Defs.MODULES[ship.types[i]].get("weapon", ""))) == "hack" and ControlLinks.gun_seat(ship, i, ship.control_guns) == seat)
+
+
 ## The gun that hurts most and has no probe on it.
 static func _best_gun(t: Node) -> int:
 	var best := -1

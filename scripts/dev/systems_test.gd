@@ -1260,6 +1260,16 @@ func _run() -> void:
 		var kind := "gun" if Defs.family(b.types[at_part]) in BotAim.GUNS else Defs.family(b.types[at_part])
 		kinds[kind] = kinds.get(kind, 0) + 1
 	_check(kinds.size() >= 5 and int(kinds.get("gun", 0)) > 50 and int(kinds.get("gun", 0)) < 110, "bots: probes go for many things, guns most (%s)" % [kinds])
+	# A person steps through them with one key: every kind once, then round again.
+	a.target_id = b.ship_id
+	a.target_module = -1
+	var steps := []
+	for _k in 5:
+		a.target_module = BotAim.hack_next(a, b)
+		steps.append(b.types[a.target_module])
+	var many: int = BotAim.hack_choices(a, b).size()
+	a.target_module = -1
+	_check(many >= 3 and steps[0] in Defs.BRAINS and steps.slice(0, many).size() == many and range(many).all(func(k): return steps.find(steps[k]) == k), "the probe's key steps through the systems, cockpit first (%s)" % [steps])
 	var probes := {}
 	for i in b.types.size():
 		if Defs.family(b.types[i]) == "shield":
