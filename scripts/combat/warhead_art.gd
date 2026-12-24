@@ -392,8 +392,8 @@ static func blast(on: Node, at: Vector3, reach: float, sys: int, held: Array) ->
 static func _mat(kind: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://assets/shaders/warhead_%s.gdshader" % kind)
-	if kind == "ball" and Quality.low():
-		m.set_shader_parameter("steps", 5)
+	if kind == "ball" and Quality.level < Quality.HIGH:   # there it may cost no more than a charge's blast (vision)
+		m.set_shader_parameter("plain", true)
 	return m
 
 

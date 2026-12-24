@@ -10,7 +10,7 @@ extends Node
 ##       dud    shot down half way, by point defence or a gun, or too close
 ##       by, near, gunner  the line seen by a third ship 260 m aside, by one that
 ##            stands in its reach, and by the crew that fires it
-##       cost   ms a frame with and without each part of it
+##       cost   ms a frame without a blast, with the charge's and with the warhead's
 ##       doors  the launcher from outside, step by step
 ##       side   the line, flight and blast seen by a third ship from the side
 ## --flash = no stills, for a film: only the blast of that seat.
@@ -303,28 +303,35 @@ func _cost(me: Node, foe: Node) -> void:
 	await _wait(1.5)
 	var ms := func() -> float:
 		var all := []
-		for k in 24:
+		for k in 9:
 			var t := Time.get_ticks_usec()
 			await get_tree().process_frame
 			all.append((Time.get_ticks_usec() - t) / 1000.0)
 		all.sort()
 		return all[all.size() / 2]
-	var i: int = foe.types.find("rocket_l")
-	for turn in 2:
-		var without: float = await ms.call()
-		Warhead.load_one(foe, i)
-		Warhead.open(foe, i, "helm", arena)
-		await _wait(2.0)
-		var doors: float = await ms.call()
-		Warhead._shut(foe)
-		await _wait(1.2)
-		var ball := MeshInstance3D.new()   # the blast at its brightest, held still, as seen from the struck ship
-		ball.mesh = WarheadArt._ball()
-		ball.material_override = WarheadArt._mat("ball")
-		ball.scale = Vector3.ONE * Warhead.REACH
-		arena._fx_root.add_child(ball)
-		ball.global_position = o + Vector3(0, 6, 0)
-		var blast: float = await ms.call()
-		ball.queue_free()
-		await _wait(0.3)
-		print("[warhead] cost, quality %d: without %.1f ms, doors and line %.1f ms, blast on us %.1f ms" % [Quality.level, without, doors, blast])
+	# Our blast against the charge's it borrowed before, both held still at their
+	# fullest over the struck ship, turn by turn so that the machine's own load
+	# hits them alike.
+	var ball := MeshInstance3D.new()
+	ball.mesh = WarheadArt._ball()
+	ball.scale = Vector3.ONE * Warhead.REACH
+	arena._fx_root.add_child(ball)
+	ball.global_position = o + Vector3(0, 6, 0)
+	var old := ShaderMaterial.new()
+	old.shader = preload("res://assets/shaders/charge_ball.gdshader")
+	old.set_shader_parameter("size", Warhead.REACH)
+	old.set_shader_parameter("age", 0.3)
+	var got := {"none": [], "charge": [], "warhead": []}
+	for turn in 8:
+		for kind: String in got:
+			ball.visible = kind != "none"
+			ball.material_override = old if kind == "charge" else WarheadArt._mat("ball")
+			await _wait(0.2)
+			got[kind].append(await ms.call())
+	for kind: String in got:
+		var all: Array = got[kind]
+		var a := all.slice(0, 4)
+		var b := all.slice(4)
+		a.sort()
+		b.sort()
+		print("[warhead] cost, quality %d, %s: %.1f and %.1f ms" % [Quality.level, kind, (a[1] + a[2]) * 0.5, (b[1] + b[2]) * 0.5])
