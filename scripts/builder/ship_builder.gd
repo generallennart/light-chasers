@@ -7739,7 +7739,7 @@ func _selftest_ram_reach(fails: Array) -> void:
 		if hit.is_empty() == row[1]:
 			fails.append("ram reach: %s, in reach %s" % [row[0], hit.map(func(c): return c[0])])
 		var said: bool = DesignLib.check(d).issues.any(func(it): return it.kind == "ram_reach")
-		if said != (row[1] and (DesignLib.all_parts() or not DesignLib.is_later("ram"))):
+		if said != (row[1] and DesignLib.bow_breakers()):
 			fails.append("ram reach: the check on %s says %s" % [row[0], said])
 
 
