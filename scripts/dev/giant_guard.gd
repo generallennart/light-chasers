@@ -8,6 +8,7 @@ extends Node
 ##   --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=5 \
 ##   --giant-asteroid --giant-guard
 
+const MOST := 90.0   # s a flight may take
 const FAR := 9000.0
 const SHIPS := ["Dart", "Ranger", "Citadel"]
 
@@ -29,8 +30,10 @@ func _ready() -> void:
 	_s = list[0]
 	_at = GiantAsteroid.at(GiantAsteroid.of(_s))
 	print("GIANT in %s (%s), seed %d" % [_s.name, _s.type, int(g.data.seed)])
-	await _shots(arena)
-	await _flights(arena, g)
+	if not "--no-shots" in OS.get_cmdline_user_args():
+		await _shots(arena)
+	await _flights(true)
+	await _flights(false)
 	_end()
 
 
@@ -43,8 +46,8 @@ func _gap(ship: Node) -> float:
 	return GiantAsteroid.gap(_s, ship.global_position - _s.offset)
 
 
-func _spawn(design: String, at: Vector3, to: Vector3) -> Node:
-	var id: int = rules.arena.spawn_ship_at(0, design, {}, at, 0.0, int(_s.id))
+func _spawn(design: String, at: Vector3, to: Vector3, team := 0) -> Node:
+	var id: int = rules.arena.spawn_ship_at(team, design, {}, at, 0.0, int(_s.id))
 	var ship: Node = rules.arena.ships[id]
 	rules.galaxy.place(ship, _s.id, at)
 	ship.look_at(to, Vector3.UP)
@@ -77,34 +80,34 @@ func _shots(arena: Node) -> void:
 	_check("shots", through == 0 and worst < 15.0, "24 shots from all sides: %d went through, the furthest ended %.0f m over the ground" % [through, worst])
 
 
-func _flights(arena: Node, g: Node) -> void:
+func _flights(bots: bool) -> void:
 	var sun: Vector3 = (_at.basis.inverse() * -_at.origin).normalized()   # from the asteroid to the star
 	var runs: Array = []
 	var side := sun.cross(Vector3.UP).normalized()
 	var near := side * 3000.0   # close by: too short a way to be carried wide round it
-	for k in SHIPS.size():
+	for k in SHIPS.size() if bots else 0:
 		var up := (k - 1) * 110.0
 		# Real bots, past its long side and through its night side.
 		var a := _world(near + Vector3(0, up, 0))
 		var b := _world(-near + Vector3(0, up, 0))
-		var bot := _spawn(SHIPS[k], a, b)
-		bot.helm_manned = true
+		var bot := _spawn(SHIPS[k], a, b, 8)   # pirates always have a crew
 		bot.set_meta("steer_to", b)
 		runs.append({"ship": bot, "what": "bot", "name": SHIPS[k], "to": b, "hp": rules._hp_sum(bot), "near": INF, "t": 0.0, "done": false, "top": 0.0})
+	for k in 0 if bots else SHIPS.size():
 		# A pilot with the nose on it and cruise held, out of the dark.
 		var c := _world(-sun * FAR + side * (k - 1) * 260.0)
 		var d := _world(side * (k - 1) * 260.0)
 		var cr := _spawn(SHIPS[k], c, d)
-		cr.helm_manned = true
 		runs.append({"ship": cr, "what": "cruise", "name": SHIPS[k], "to": d + (d - c), "hp": rules._hp_sum(cr), "near": INF, "t": 0.0, "done": false, "top": 0.0, "say": {}})
 	# One who does not stop: into the big lump at 150 m/s.
-	var hit := _spawn("Dart", _world(Vector3(-290, 1200, 0)), _world(Vector3(-290, 0, 0)))
-	hit.velocity = _at.basis * Vector3(0, -150, 0)
-	hit.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": _at.basis * Vector3.DOWN, "move": Vector3(0, 0, -1), "volley": 0, "cruise": false})
+	var hit := _spawn("Dart", _world(Vector3(-290, 9000.0 if bots else 1200.0, 0)), _world(Vector3(-290, 0, 0)))
+	if not bots:
+		hit.velocity = _at.basis * Vector3(0, -150, 0)
+		hit.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": _at.basis * Vector3.DOWN, "move": Vector3(0, 0, -1), "volley": 0, "cruise": false})
 	var hit_hp: float = rules._hp_sum(hit)
 	var deep := INF
 	var t := 0.0
-	while t < 240.0 and runs.any(func(r): return not r.done):
+	while t < MOST and runs.any(func(r): return not r.done):
 		await get_tree().physics_frame
 		var dt := get_physics_process_delta_time()
 		t += dt
@@ -127,12 +130,23 @@ func _flights(arena: Node, g: Node) -> void:
 				var why := str(ship.get("jump_note"))
 				if why != "" and why != "<null>":
 					r.say[why] = true
-			r.done = ship.global_position.distance_to(r.to) < (2500.0 if r.what == "cruise" else 900.0)
+			if fmod(t, 15.0) < dt:   # one that hangs shows where
+				printerr("GIANT at %.0f s: %s %s %.0f m to go, %.0f m over the ground, %.0f m/s" % [t, r.what, r.name, ship.global_position.distance_to(r.to), _gap(ship), ship.velocity.length()])
+			r.done = ship.global_position.distance_to(r.to) < (2500.0 if r.what == "cruise" else 1600.0)   # (a bot goes the last 1.5 km slowly, everywhere)
 	for r in runs:
+		if is_instance_valid(r.ship) and r.ship.alive:
+			r.lost = 100.0 * (1.0 - rules._hp_sum(r.ship) / r.hp)
 		var died: bool = r.get("died", false)
-		var lost: float = 100.0 if died else 100.0 * (1.0 - rules._hp_sum(r.ship) / r.hp)
-		var there: bool = r.t < 239.0 and not died
+		var lost: float = 100.0 if died else float(r.lost)
+		var there: bool = r.t < MOST - 1.0 and not died
 		_check("%s %s" % [r.what, r.name], there and lost < 1.0, "%s after %.0f s, top %.0f m/s, nearest %.0f m from its ground, hull lost %.1f%% %s" % ["there" if there else "DIED" if died else "NOT THERE", r.t, r.top, r.near, lost, str(r.get("say", {}).keys())])
+	if bots:
+		for r in runs:
+			if not r.get("died", false):
+				# Out of the way: an enemy near stops a cruise.
+				rules.galaxy.place(r.ship, _s.id, r.ship.global_position + Vector3.UP * 60000.0)
+				r.ship.set_meta("steer_to", r.ship.global_position)
+		return
 	var gone: bool = not is_instance_valid(hit) or not hit.alive
 	_check("crash", deep > -20.0 and (gone or rules._hp_sum(hit) < hit_hp), "at 150 m/s into it: %s, middle of the ship never deeper than %.0f m" % ["destroyed" if gone else "hull lost %.0f%%" % (100.0 * (1.0 - rules._hp_sum(hit) / hit_hp)), deep])
 

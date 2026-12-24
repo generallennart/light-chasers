@@ -3116,8 +3116,8 @@ func hazard_volumes(sys: int) -> Array:
 			"wandering_bh", "primordial_bh":
 				out.append([s.offset + Gen.feature_pos(f, now), float(f.kill) * 2.0, "a black hole"])
 			GiantAsteroid.KIND:
-				for b in GiantAsteroid.hulls(GiantAsteroid.at(f)):
-					out.append([s.offset + b[0], float(b[1]) + 60.0, "the giant asteroid"])
+				# (One ball: between two that overlap a bot found no way round.)
+				out.append([s.offset + f.pos, GiantAsteroid.ROUND, "the giant asteroid"])
 			"rogue_planet":
 				out.append([s.offset + Gen.feature_pos(f, now), float(f.radius) * 1.1, "a rogue planet"])
 			"antimatter":

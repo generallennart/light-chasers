@@ -10,6 +10,7 @@ const MODEL := "res://assets/models/rocks/giant_asteroid.glb"
 const PLANET := preload("res://assets/shaders/planet.gdshader")
 const KIND := "giant_asteroid"   # of a system's feature: {kind, pos, turn, radius, seed}
 const UNIT := 430.0        # m that count as one radius for the ground's drawing
+const ROUND := 700.0      # m from its middle: outside this nothing of it is in the way
 const REACH := 800.0       # nothing of it lies farther from its middle
 const LOOSE := 170         # boulders lying about
 ## [middle, radius] in metres: the big lump, the small one, the neck.
@@ -117,8 +118,8 @@ static func solids(where: Transform3D) -> Array:
 	return BALLS.map(func(b): return [where * (b[0] as Vector3), b[1]])
 
 
-## Its two lumps as whole balls round everything of theirs: what cruise steers
-## round and what hides a name behind it.
+## Its two lumps as whole balls round everything of theirs: what hides a name
+## behind it.
 static func hulls(where: Transform3D) -> Array:
 	return [[where * Vector3(-300, 10, 5), 395.0], [where * Vector3(285, 25, 20), 265.0]]
 
