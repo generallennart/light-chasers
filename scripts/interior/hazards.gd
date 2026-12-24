@@ -281,6 +281,8 @@ static func same_room(s: Node, a: Vector3i, b: Vector3i) -> bool:
 const REFUGE_AIR := 60.0
 
 static func good_air(s: Node, t: Vector3i) -> bool:
+	# Not in a room that burns, wherever in it: "you are dying: follow the
+	# arrow", and it ended where one stood (QA r76).
 	return float(s.air.get(t, 100.0)) >= REFUGE_AIR and not room_burns(s, t)
 
 
