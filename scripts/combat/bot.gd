@@ -475,7 +475,7 @@ const STAFF_LOOK := 5.0
 ## front of it. Staff who picked any part shot for minutes at a stern engine
 ## through the whole hull, and the raider left unhurt (1 raid in 5).
 static func _staff_part(base: Node, target: Node) -> int:
-	if not FieldPost.is_post(base):
+	if not FieldPost.is_post(base) or str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
 		return _open_part(base, target, Outpost.STAFF_AIM)
 	var part := _open_part(base, target, FieldPost.STAFF_AIM)
 	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)

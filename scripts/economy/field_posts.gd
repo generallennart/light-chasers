@@ -313,6 +313,14 @@ static func own_of(p: Node) -> Array:
 	return p.get_meta("post_own", [])
 
 
+## The field posts of this ship's team in its system, nearest first: where the
+## HUD points an arrow, like at YOUR CORE (vision 24 Dec). On every peer.
+static func own_here(at: Node, ship: Node) -> Array:
+	var out: Array = at.ships.values().filter(func(p): return FieldPost.is_post(p) and p.alive and p.team == ship.team and at.same_system(p, ship))
+	out.sort_custom(func(a, b): return a.global_position.distance_squared_to(ship.global_position) < b.global_position.distance_squared_to(ship.global_position))
+	return out
+
+
 ## Silent posts: id -> how far they are shot apart, for everyone's target window.
 func silent() -> Dictionary:
 	var out := {}

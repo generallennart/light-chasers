@@ -1033,6 +1033,7 @@ func _post_gunners(p: Node) -> void:
 
 func _post_wreck_checks(p: Node) -> void:
 	var r: int = p.types.find("reactor")
+	_check(FieldPosts.own_here(arena, arena.ships.values().filter(func(q): return q.team == p.team and q.alive and q.system == p.system)[0])[0] == p, "the way to your own post is known to the HUD")
 	_check(FieldPost.built_to(p) == "takes a frigate or three corvettes", "a post with guns says what it takes (%s)" % FieldPost.built_to(p))
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
@@ -1061,7 +1062,7 @@ func _post_wreck_checks(p: Node) -> void:
 			hurt += n
 	_post_gunners(p)
 	Hulk.step(arena, p, 0.1)
-	_check(econ.posts.silent().get(p.ship_id, 0.0) >= 0.98 and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it  ·  98 % shot apart", "its line says how to take it and how far it is shot apart (%s)" % StationMark.line(arena, p, false))
+	_check(econ.posts.silent().get(p.ship_id, 0.0) >= 0.98 and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it  ·  %d %% shot apart" % roundi(100.0 * p.get_meta("apart")), "its line says how to take it and how far it is shot apart (%s)" % StationMark.line(arena, p, false))
 	var stood: bool = p.wreck >= 0.0
 	for i in p.types.size():
 		if p.hp[i] > 60.0:

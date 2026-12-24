@@ -31,8 +31,9 @@ const WALLS := 40.0
 const SYSTEMS_HP := 2.3
 const SHOT_APART := 4000.0          # damage a silent post takes before it breaks up: a frigate flown by bots needs 55 to 60 s
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
-## Its gunners leave a raider's engines alone: whoever turns away in time gets
-## away hurt (vision 24 Dec; an Outpost's staff still shoot at them).
+## Its gunners leave the engines of anything under frigate size alone: whoever
+## turns away in time gets away hurt (vision 24 Dec). Ships its slow roof guns
+## can follow, and raiders of an Outpost, lose engines too.
 const STAFF_AIM := ["laser", "cannon", "rocket", "shield"]
 ## With nothing of that left they shoot at plating: at its middle a corvette
 ## broke in two within 25 s.
@@ -162,7 +163,7 @@ static func hull_points(p: Node) -> float:
 ## The target window's line for a silent post: why it is quiet, how to take it,
 ## and once somebody shoots at it how far that is.
 static func silent_words(p: Node) -> String:
-	var done := int(100.0 * float(p.get_meta("apart", 0.0)))
+	var done := roundi(100.0 * float(p.get_meta("apart", 0.0)))
 	return "REBUILD ITS REACTOR to take it" + ("  ·  %d %% shot apart" % done if done > 0 else ", or shoot it apart")
 
 
