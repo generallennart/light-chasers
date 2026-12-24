@@ -5220,7 +5220,7 @@ func scene_warplate() -> void:
 			flown = true
 			if words != "" and WarheadWarn.active and trace_f != Engine.get_process_frames():   # the count, the moment it was worked out
 				trace_f = Engine.get_process_frames()
-				trace.append([snappedf(now_s(), 0.1), snappedf(WarheadWarn.secs, 0.1), words.get_slice("\n", 0).get_slice("   ", 1), roundi(float((air[0].at as Vector3).distance_to(s.global_position)))])
+				trace.append([snappedf(now_s(), 0.1), snappedf(WarheadWarn.secs, 0.1), words.get_slice("\n", 0).get_slice("   ", 1), roundi(float((air[0].at as Vector3).distance_to(s.global_position))), Array(s.shield_arc_hp).map(func(v): return roundi(v)), roundi(nose_to_deg(air[0].at - s.global_position))])
 		if obey:
 			var pressed := false
 			for w: String in turns:
