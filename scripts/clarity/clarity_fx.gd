@@ -744,7 +744,7 @@ func incoming_text() -> String:
 	var bombs := {}   # name -> seconds: a bomb keeps its own time beside faster shots
 	for e in incoming:
 		counts[e[1]] = counts.get(e[1], 0) + 1
-		if str(e[1]).ends_with(" bombs") and not bombs.has(e[1]):
+		if (str(e[1]).ends_with(" bombs") or str(e[1]).ends_with(" probes")) and not bombs.has(e[1]):
 			bombs[e[1]] = e[0]
 	var others: bool = counts.size() > bombs.size()
 	var first: float = incoming[0][0]
