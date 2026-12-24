@@ -43,6 +43,7 @@ func _run() -> void:
 			await get_tree().create_timer(0.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--settings-shot="))
+	await _keys_page(sp)
 	_keys()
 	# Shake switch writes the setting and survives a reload.
 	cb.button_pressed = false
@@ -85,6 +86,42 @@ func _run() -> void:
 	Sfx.set_volume("master", keep_db)
 	print("SETTINGS TEST %s" % ("PASS" if fails.is_empty() else "FAIL " + str(fails)))
 	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+## The page of keys, opened from its button, lies over Settings: a click on its
+## first key reaches it. It was behind: its words hidden, its foot off the screen.
+func _keys_page(sp: SettingsPanel) -> void:
+	(sp.find_child("Keys", true, false) as Button).pressed.emit()
+	for i in 4:
+		await get_tree().process_frame
+	var page: KeybindPanel = null
+	for c in sp.get_parent().get_children():
+		if c is KeybindPanel:
+			page = c
+	if page == null:
+		_check(false, "the keys button opens the page")
+		return
+	_check(page.z_index > sp.z_index and page.top_level, "the page of keys lies over Settings")
+	_check(Rect2(Vector2.ZERO, page.get_viewport_rect().size).encloses(page.get_global_rect()), "the page of keys is on the screen, it is %s" % page.get_global_rect())
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = page.get_viewport().get_final_transform() * (page._buttons["use"] as Button).get_global_rect().get_center()
+		e.global_position = e.position
+		Input.parse_input_event(e)
+		for i in 2:
+			await get_tree().process_frame
+	_check(page._waiting == "use", "a click on a key reaches the page of keys")
+	page._waiting = ""
+	page._refresh()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--keys-shot="):
+			await get_tree().create_timer(0.5).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--keys-shot="))
+	page.queue_free()
+	await get_tree().process_frame
 
 
 ## Changing a key never leaves two actions on one key in one place, and never
