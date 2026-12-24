@@ -201,10 +201,19 @@ func end_faults() -> PackedStringArray:
 
 # --- Sheet stills ----------------------------------------------------------------
 
+## The guard drone just out of its bay's open side, seen from behind the stern.
 func _pose_way() -> void:
+	_posing = true
 	var s := my_ship()
-	var gate: Vector3 = s.global_transform * OutDrones.gate(s, _bay(s, "drones_guard"))
-	await sheet_cam(gate, gate + s.global_basis.z * 10.0 + s.global_basis.x * 5.0, 16.0)
+	await until(func(): return seated("helm"), 60.0)
+	var i := _bay(s, "drones_guard")
+	BayDrones._drop(s, i)
+	s.drone_rack = {}
+	BayDrones.start(arena, s, i)
+	await until(func(): return _out(s, "drones_guard") != null and _out(s, "drones_guard").distance_to(s.global_transform * OutDrones.gate(s, i)) > 3.0, 5.0)
+	_freeze()
+	var gate: Vector3 = s.global_transform * OutDrones.gate(s, i)
+	await sheet_cam(gate, gate + s.global_basis.z * 10.0 + s.global_basis.x * 5.0, 17.0)
 
 
 func _pose_start() -> void:
@@ -218,19 +227,48 @@ func _pose_start() -> void:
 func _pose_guard() -> void:
 	var s := my_ship()
 	await until(func(): return _gone.values().any(func(p): return p.distance_to(_out(s, "drones_guard")) < 70.0), 60.0)
+	_freeze()
 	var hot: Vector3 = _gone.values()[0]
 	var way: Vector3 = (hot - s.global_position).normalized()
 	# The hull's nose, the drone before it and the missile coming in, from the side.
-	await sheet_cam(s.global_position + way * (s.radius + 34.0), s.global_position + way * (s.radius + 34.0) + way.cross(Vector3.UP) * 10.0, 72.0)
+	await sheet_cam(s.global_position + way * (s.radius + 14.0) + Vector3.UP * 13.0, s.global_position + way * (s.radius + 14.0) + way.cross(Vector3.UP) * 10.0, 72.0)
 
 
-## Your drone at work, with the ship it circles behind it.
+## What flies would be gone when the still is taken: nearly no time passes.
+func _freeze() -> void:
+	Engine.time_scale = 0.02
+
+
+func _thaw() -> void:
+	Engine.time_scale = 1.0
+	_posing = false
+	sheet_cam_off()
+
+
+## From behind your drone while it fires at the ship you locked.
 func _pose_send() -> void:
+	_posing = true
 	await until(func(): return _drone(my_ship(), "drones_fight").get("job", "") == "shoot", 90.0)
+	_freeze()
 	var at: Vector3 = _out(my_ship(), "drones_fight")
 	var foe: Vector3 = _mark("drone")
 	var out := (at - foe).normalized()
-	await sheet_cam(at.lerp(foe, 0.45), at + out.cross(Vector3.UP) * 60.0 + out * 40.0, at.distance_to(foe) * 0.95)
+	await sheet_cam(at, at + out, 10.0)
+	_sheet_pin.xf = Transform3D(Basis.IDENTITY, at + out * 11.0 + Vector3.UP * 4.0 + out.cross(Vector3.UP) * 4.0).looking_at(at.lerp(foe, 0.3), Vector3.UP)
+	await frames(2)
+
+
+## Their drone, close, through your turret's sight.
+func _pose_beat() -> void:
+	_posing = true
+	var s := my_ship()
+	await until(func(): return _their_drone >= 0 and _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_meet()) < 170.0 and Gunnery.in_arc(s, _gun1(), (_meet() - _turret()).normalized()), 60.0)
+	_freeze()
+	for k in 8:
+		_aim_at(_meet())
+		await frames(1)
+
+var _posing := false
 
 
 # --- Autoplay -------------------------------------------------------------------
@@ -268,7 +306,7 @@ func _turret() -> Vector3:
 
 
 func _still(step: Dictionary, to: String, box: Array, pose: Callable, keep := []) -> Dictionary:
-	step.merge({"sheet": 0.0, "sheet_out": [{"to": "hive/" + to, "box": box}], "sheet_pre": pose, "sheet_post": sheet_cam_off, "sheet_keep": keep})
+	step.merge({"sheet": 0.0, "sheet_out": [{"to": "hive/" + to, "box": box}], "sheet_pre": pose, "sheet_post": _thaw, "sheet_keep": keep})
 	return step
 
 
@@ -276,38 +314,38 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "DRONES OUTSIDE",
 			"text": "The **Hive** carries drones that fly outside: a **guard drone** for your own ship and **fighting drones** for theirs. Each needs a battery to start."},
-		_still({"id": "battery", "text": "Take a battery: walk to the **reactor** and hold {USE}.",
+		{"id": "battery", "text": "Take a battery: walk to the **reactor** and hold {USE}.",
 			"check": _has_battery,
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "reactor")), "label": "REACTOR: BATTERIES",
 			"solve": func(): await _use_until(first_part(my_ship(), "reactor"), _has_battery), "limit": 60.0},
-			"way", [320, 180, 960, 540], _pose_way),
 		_still({"id": "start", "text": "Carry it to the **guard drone bay** at the stern and hold {USE} for %d s." % int(BayDrones.START),
 			"check": func(): return not _drone(my_ship(), "drones_guard").is_empty(),
 			"marker": func(): return part_world(my_ship(), _bay(my_ship(), "drones_guard")), "label": "GUARD DRONE BAY",
 			"hint": "No battery in your hands? The reactor has more.",
 			"solve": func(): await _use_until(_bay(my_ship(), "drones_guard"), func(): return not _drone(my_ship(), "drones_guard").is_empty()), "limit": 60.0},
-			"start", [430, 304, 1170, 720], _pose_start, ["keys"]),
-		{"id": "sit", "text": "It flies out at the stern. Go to the **cockpit** and sit down ({MAN}).",
-			"check": func(): return seated("helm"),
+			"start", [440, 265, 1240, 715], _pose_start, ["keys"]),
+		_still({"id": "sit", "text": "It flies out at the stern. Go to the **cockpit** and sit down ({MAN}).",
+			"check": func(): return seated("helm") and not _posing,
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "helm")), "label": "COCKPIT",
 			"solve": func():
 				await walk_to(my_ship(), first_part(my_ship(), "helm"), 30.0)
 				await tap(Keybinds.key("man")), "limit": 60.0},
+			"way", [300, 290, 1040, 706], _pose_way),
 		_still({"id": "guard", "enter": _put_boat,
 			"text": "A boat fires **missiles** at you. Hands off: the guard drone flies to that side and shoots them down. It never shoots at ships.",
 			"check": func(): return _stops >= STOPS,
 			"marker": func(): return _out(my_ship(), "drones_guard"), "label": "GUARD DRONE",
 			"solve": func(): await until(func(): return _stops >= STOPS, 60.0), "limit": 90.0},
-			"guard", [320, 180, 960, 540], _pose_guard),
+			"guard", [300, 290, 1030, 700], _pose_guard),
 		_still({"id": "send", "enter": func(): _put_prey(NEAR),
 			"text": "Your gunner has started the **fighting drone**. {RMB} locks on to the corvette: that sends it. Without a lock it goes for a ship that fired at you.",
-			"check": func(): return _hit_it,
+			"check": func(): return _hit_it and not _posing,
 			"marker": func(): return _mark("drone"), "label": "CORVETTE",
 			"hint": "The line under your weapon bar says what the drone is doing.",
 			"solve": func():
 				await _lock_solve("drone")
 				await until(func(): return _hit_it, 60.0), "limit": 90.0},
-			"fight", [320, 180, 960, 540], _pose_send),
+			"fight", [480, 304, 980, 585], _pose_send),
 		_still({"id": "far", "enter": func(): _put_prey(OutDrones.REACH + FAR),
 			"text": "This one is **over %d m** away. Lock on ({RMB}): the drone waits at your ship. Hold {W} and fly closer until it goes." % int(OutDrones.REACH),
 			"check": func(): return _went,
@@ -319,17 +357,18 @@ func _steps_all() -> Array:
 				key(KEY_W, true)
 				await until(func(): return _went, 60.0)
 				key(KEY_W, false), "limit": 120.0},
-			"far", [320, 270, 960, 630], func(): await until(func(): return _waited, 60.0), ["volley"]),
+			"far", [310, 225, 1040, 636], func(): await until(func(): return _waited, 60.0), ["volley"]),
 		_still({"id": "beat", "enter": _put_theirs,
 			"text": "Your drones are gone and an enemy Hive sends one at **you**. You sit at the turret: aim at the ring beside it and fire ({LMB}).",
-			"check": func(): return _downed,
+			"check": func(): return _downed and not _posing,
 			"marker": func(): return _out(ship_of("foe"), "drones_fight"), "label": "ENEMY DRONE",
-			"hint": "It circles: shoot where it will be. Point defence would do it alone.",
+			"hint": "It circles you. OUT OF ARC: wait, it comes round again. Point defence would do it alone.",
 			"solve": func():
 				await until(func(): return _their_drone >= 0, 10.0)
+				await until(func(): return not _posing, 90.0)   # the still first
 				await until(func(): return _downed or _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_out(ship_of("foe"), "drones_fight")) < 160.0, 30.0)
 				await _fire_until(func(): return _downed, _meet, 60.0), "limit": 120.0},
-			"beat", [320, 180, 960, 540], func(): await until(func(): return _their_drone >= 0 and _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_out(ship_of("foe"), "drones_fight")) < 110.0, 60.0)),
+			"beat", [470, 240, 1010, 544], _pose_beat),
 		{"id": "end", "card": true, "title": "DRONES OUTSIDE",
 			"text": "Stay behind a rock and send drones by locking on. A drone that is shot down stays gone: start the next one, and at a dock new ones cost material."},
 	]
