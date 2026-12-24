@@ -865,7 +865,7 @@ const ROOM_KIT := {
 	"fabricator": [Color(1.0, 0.86, 0.66), "cabinet", "", "", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "tool_wall", "drone_bay", "drone_bay", ""],
 	"drones_watch": [Color(1.0, 0.5, 0.32), "boot_rack", "drone_bay", "drone_bay", ""],
-	"drones_fight": [Color(1.0, 0.62, 0.42), "gun_barrels", "drone_bay", "drone_bay", ""],
+	"drones_fight": [Color(1.0, 0.62, 0.42), "ammo_drums", "drone_bay", "drone_bay", ""],
 	"drones_guard": [Color(0.5, 0.9, 0.85), "flak_drums", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -1940,6 +1940,8 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 		var yaw := 0.0 if b.kit[3] == "drone_bay" else float(b.get("wall_yaw", 0.0))
 		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
 		hm.set_meta("solid", true)
+		if b.kit[3] == "drone_bay":
+			hm.scale.y = 1.0   # the room is squeezed on the floor only
 		if b.kit[3] == "engine_block":
 			# The engine fills its nozzle cluster (stretched, not scaled).
 			var across := span.x if absf(sin(yaw)) < 0.5 else span.y

@@ -2530,7 +2530,7 @@ func _process(delta: float) -> void:
 		if (m.machine as Dictionary).has("tube"):
 			(m.machine.tube as ChargeTube).follow(ship.charges[i] if frac > 0.0 and i < ship.charges.size() else 0.0)
 		if (m.machine as Dictionary).has("bay_rack"):
-			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0)
+			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0, ship.house_drones.has(i))
 			var mine: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
 			var load: int = mine.get("carry", 0) if mine.get("walk", 0) == ship.ship_id and mine.get("team", -1) == ship.team else 0
 			(m.machine.bay_rack as BayRack).socket(ship.house_drones.has(i), load > 0 and BayDrones.use(ship, i, load).get("do", "") == "drone_start")

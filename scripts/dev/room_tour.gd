@@ -172,7 +172,7 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 		return func(): j.assign(was)
 	match state:
 		"out":        # its drone is out: started as by a person
-			BayDrones.start(arena, s, i)
+			print("ROOM TOUR drone started: ", BayDrones.start(arena, s, i), " ", s.house_drones.keys(), " ", BayDrones._off(s, i))
 		"battery":
 			_hands(state)
 		"broken":
