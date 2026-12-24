@@ -876,7 +876,7 @@ const ROOM_KIT := {
 	"ward": [Color(0.42, 0.95, 0.95), "capbank", "emitter", "emitter", "emitter_ring"],
 	"grinder": [Color(0.86, 0.90, 0.96), "gear_wall", "gear_wall", "", ""],
 	"saw": [Color(0.86, 0.90, 0.96), "pulley_wall", "pulley_wall", "", ""],
-	"cloak": [Color(0.74, 0.6, 1.0), "mirror_wall", "veil", "veil", ""],
+	"cloak": [CloakWords.INK, "mirror_wall", "veil", "veil", ""],
 	"mines": [Color(0.86, 0.90, 0.96), "blast_wall", "blast_wall", "", ""],
 	"charge": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"ram": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],

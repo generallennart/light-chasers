@@ -36,6 +36,16 @@ func _ready() -> void:
 	await tree.create_timer(3.0).timeout
 	var me: int = multiplayer.get_unique_id()
 	var s: Node = arena.ships[arena.crew[me].ship]
+	if Array(rooms).any(func(r): return r.ends_with("@lay")):   # with the pilot's own key, from the seat; the film then shows the rack reload in play
+		wait = 0.3
+		for down in [true, false]:
+			var e := InputEventKey.new()
+			e.physical_keycode = KEY_C
+			e.keycode = KEY_C
+			e.pressed = down
+			Input.parse_input_event(e)
+			await tree.create_timer(0.2).timeout
+		print("ROOM TOUR: laid, %d out" % Mines.out_of(arena, s).size())
 	arena.request_stand()
 	for r in rooms:
 		var type := r.get_slice("@", 0)
