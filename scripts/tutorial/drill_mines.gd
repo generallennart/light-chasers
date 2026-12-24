@@ -435,22 +435,29 @@ func _lay_solve() -> void:
 func _field_solve() -> void:
 	await until(func(): return not _line.is_empty() and _their_mine() != null, 10.0)
 	await until(func(): aim_step(_line[0]); return nose_off(_line[0]) < 0.01, 14.0)
-	key(KEY_W, true)   # near enough for most shots to hit so small a thing
-	await until(func(): aim_step(_line[0]); return _to_line() < SHOOT_AT + my_ship().velocity.length() * 1.5, 60.0)
-	key(KEY_W, false)
-	key(KEY_S, true)
-	await until(func(): aim_step(_line[0]); return my_ship().velocity.length() < 1.0, 8.0)
-	key(KEY_S, false)
+	for _go in 3:   # near enough for most shots to hit so small a thing
+		key(KEY_W, true)
+		await until(func(): aim_step(_line[0]); return _to_line() < SHOOT_AT + my_ship().velocity.length() * 1.5, 60.0)
+		key(KEY_W, false)
+		key(KEY_S, true)
+		await until(func(): aim_step(_line[0]); return my_ship().velocity.dot(_line[1]) < 1.0, 8.0)
+		key(KEY_S, false)
+		if _to_line() < SHOOT_AT + 15.0:
+			break
 	print("[mines] shooting from %.0f m" % _to_line())
-	var n := _count_theirs()
 	var t0 := Defs.game_time()
 	button(MOUSE_BUTTON_LEFT, true)
-	await until(func(): aim_step(_line[0]); return _count_theirs() < n or _through, 60.0)
+	await until(func(): aim_step(_line[0]); return not _middle_stands() or _through, 60.0)
 	button(MOUSE_BUTTON_LEFT, false)
 	print("[mines] a gap after %.0f s" % (Defs.game_time() - t0))
 	key(KEY_W, true)
 	await until(func(): aim_step(_goal()); return _through, 60.0)
 	key(KEY_W, false)
+
+
+## The one straight ahead: a stray shot may take one beside it, that is no gap.
+func _middle_stands() -> bool:
+	return arena.mines.keys().any(func(id): return int(arena.mines[id].team) == PIRATE and _mine_at(id).distance_to(_line[0]) < FIELD_GAP * 0.5)
 
 
 func _to_line() -> float:
