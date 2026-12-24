@@ -328,3 +328,5 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [842933](https://freesound.org/s/842933/) | sammerz_ | [Loud] Camera Flash Charge-Up | halberd winding up |
 | [807384](https://freesound.org/s/807384/) | tt_runscript | Contactor/motor overload relay noises | halberd winding up |
 | [516591](https://freesound.org/s/516591/) | jameswrowles | Large Bolt Cutter | demolition charge defused |
+| [116608](https://freesound.org/s/116608/) | mrmccormack | MrM_OldAutoFocus_Nikon2020.wav | watch drone sees you |
+| [723999](https://freesound.org/s/723999/) | D31V228 | Servo motor working | watch drone sees you |
