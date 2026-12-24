@@ -588,12 +588,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var no_ship: bool = Economy.base_design(d)
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost)
 	var note: String = d.get("note", "")
-	# Whole sentences while they fit above the buttons.
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
-	while note != "" and _font.get_multiline_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 12).y > room:
-		var cut := note.trim_suffix(".").rfind(". ")
-		note = note.substr(0, cut + 1) if cut > 0 else ""
-	y = _wrap(Vector2(r.position.x + 12, y + 8), note, r.size.x - 24, DIM, 12)
+	y = _wrap(Vector2(r.position.x + 12, y + 8), brief(note, _font, r.size.x - 24, room), r.size.x - 24, DIM, 12)
 	# Print button.
 	var b := Rect2(r.position.x + 12, r.end.y - 48, r.size.x - 24, 38)
 	var can: bool = q.ok and not no_ship
@@ -803,6 +799,28 @@ func _crew_text(seats: int) -> String:
 func _t(at: Vector2, s: String, col: Color, sz: int) -> float:
 	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+
+## The sentences of a ship's description that fit above the buttons: its
+## weakness first, then its job, then the others from the start, in the order
+## they were written.
+static func brief(note: String, font: Font, width: float, room: float) -> String:
+	var all := Array(note.trim_suffix(".").split(". ", false))
+	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2
+	var order := range(all.size())
+	order.sort_custom(func(a, b): return first.call(all[a]) * 100 + a < first.call(all[b]) * 100 + b)
+	var kept := []
+	var text := ""
+	for i in order:
+		var more := kept + [i]
+		more.sort()
+		var longer := ". ".join(more.map(func(k): return all[k])) + "."
+		if font.get_multiline_string_size(longer, HORIZONTAL_ALIGNMENT_LEFT, width, 12).y <= room:
+			kept = more
+			text = longer
+		elif first.call(all[i]) == 2:
+			break   # a later sentence alone would hang in the air
+	return text
 
 
 func _wrap(at: Vector2, s: String, width: float, col: Color, sz: int) -> float:

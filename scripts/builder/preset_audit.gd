@@ -51,6 +51,40 @@ static func named(note: String) -> Array:
 	return NAMES.keys().filter(func(part): return range(own.get_slice_count(part) - 1).any(func(k): return lacks.search(own.get_slice(part, k).right(24)) == null))
 
 
+## Words for a side in a description.
+const SIDE_WORDS := {"nose": "nose|bow|front", "flanks": "flank|side", "stern": "stern"}
+
+
+## Sides without a shield on a ship that has some elsewhere (vision 24 Dec: a
+## warhead struck the Watchtower's stern between two full shields).
+static func unshielded(cells: Array) -> Array:
+	var dirs: Array = cells.filter(func(c): return Defs.family(c[0]) == "shield").map(func(c): return DesignLib.arc_dir_of(c))
+	if dirs.is_empty():
+		return []
+	var out := []
+	if not Vector3.FORWARD in dirs:
+		out.append("nose")
+	if not Vector3.LEFT in dirs or not Vector3.RIGHT in dirs:
+		out.append("flanks")
+	if not Vector3.BACK in dirs:
+		out.append("stern")
+	return out
+
+
+## Does one clause after "Weakness:" name this side as bare?
+static func _owns_up(note: String, side: String) -> bool:
+	var weak := note.get_slice("Weakness:", 1).to_lower()
+	if side != "nose" and RegEx.create_from_string("only its (nose|bow|front) is shielded").search(weak) != null:
+		return true
+	var bare := RegEx.create_from_string("no shield|bare|open|nothing (guards|shields)")
+	var named_side := RegEx.create_from_string(SIDE_WORDS[side])
+	return Array(weak.replace(".", ",").replace(":", ",").split(",")).any(func(part): return bare.search(part) != null and named_side.search(part) != null)
+
+
+const Yard = preload("res://scripts/economy/shipyard_panel.gd")
+const YARD_TEXT := Vector2(246, 60)   # px for a description, with the least room a ship was seen to have
+
+
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
 static func faults() -> Array:
 	var out := []
@@ -58,6 +92,8 @@ static func faults() -> Array:
 		var r := read(n)
 		if not r.weakness:
 			out.append("%s: its description names no weakness" % n)
+		if r.weakness and not r.category in ["Test", "Base"] and not "Weakness:" in Yard.brief(r.note, ThemeDB.fallback_font, YARD_TEXT.x, YARD_TEXT.y):
+			out.append("%s: its weakness is too long for the shipyard, which leaves it out" % n)
 		if r.stats.get("class", "") == "Shuttle" and float(r.stats.hp) < SHUTTLE_HULL and not "dies fast" in r.note and r.category != "Test":
 			out.append("%s: a shuttle's description says that it dies fast" % n)
 		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):
@@ -70,6 +106,10 @@ static func faults() -> Array:
 		for part: String in named(r.note):
 			if not cells.any(func(c): return Defs.family(c[0]) in NAMES[part]):
 				out.append("%s: its description promises a %s that it does not have" % [n, part])
+		if r.category != "Test":
+			for side: String in unshielded(cells):
+				if not _owns_up(r.note, side):
+					out.append("%s: it has shields, but none at its %s, and its weakness does not say so" % [n, side])
 		if r.stats.get("class", "") != "Base":
 			if not cells.any(func(c): return int(Defs.MODULES[c[0]].get("jump", 0)) > 0):
 				out.append("%s: no jump drive: a galaxy match would hang one on its stern" % n)
