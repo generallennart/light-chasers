@@ -1037,7 +1037,9 @@ func _doors(foe: Node) -> String:
 ## A locked fight in a Vanguard flown alone, after its free bots have left.
 func _calm() -> String:
 	_hold = Callable()
-	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	var foe = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	if foe == null:   # this part alone
+		foe = await _foe("Sawfish", _me.global_position + Vector3(0, -3000, 0))
 	foe.inputs = {}
 	var spot: Vector3 = _me.global_position + Vector3(0, 900, 0)
 	var id: int = arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), spot, 0.0, int(_me.system))

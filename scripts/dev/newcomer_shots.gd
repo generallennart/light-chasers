@@ -1,7 +1,7 @@
 extends "res://scripts/dev/race_shots.gd"
 ## Dev: what a newcomer sees, one still for each moment of a match, with the
 ## real keys. For reading the whole screen with fresh eyes, not one plate.
-##   -- --offline --galaxy --economy --seed=3 --bots=3 --no-loading --my-ship=Ranger --newcomer-shots=DIR
+##   -- --offline --galaxy --economy --seed=3 --bots=3 --no-loading --my-ship=Ranger --newcomer-shots=DIR [--newcomer-ship=Wayfarer]
 
 
 func _ready() -> void:
@@ -37,9 +37,17 @@ func _foot(s: Node, type: String) -> void:
 func _go() -> void:
 	while not arena.crew.has(1) or arena.ships.is_empty():
 		await _wait(0.2)
-	await _wait(3.0)
-	await _still("01_start")
+	await _wait(1.0)
 	var s: Node = arena.ships[arena.crew[1].ship]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--newcomer-ship="):   # a ship from the yard in place of the first shuttle
+			var type := a.trim_prefix("--newcomer-ship=")
+			s = arena.ships[arena.spawn_ship_at(int(s.team), type, DesignLib.get_design(type), s.global_position + Vector3(0, 60, 0), s.global_rotation.y, int(s.system))]
+			await _wait(0.5)
+			arena._put_in_seat(1, s.ship_id, "helm")
+			arena._sync_crew.rpc(arena.crew)
+	await _wait(2.0)
+	await _still("01_start")
 	s.set_meta("tutorial_safe", true)
 	await _wait(9.0)
 	await _still("02_start_12s")
