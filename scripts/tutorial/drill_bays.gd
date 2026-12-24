@@ -43,6 +43,7 @@ func setup_host() -> void:
 		return
 	place(s, p)
 	s.velocity = Vector3.ZERO
+	s.set_meta("bots_sit", true)
 	old.set_meta("slot", -1)
 	arena.request_seat(s.ship_id, "crew")
 
@@ -264,6 +265,36 @@ func end_faults() -> PackedStringArray:
 	return out
 
 
+# --- Sheet stills ----------------------------------------------------------------
+
+## The camera beside `at` (ship-local) inside ship s, `from` its side.
+func _cam_in(s: Node, at: Vector3, from: Vector3, dist: float) -> void:
+	var x: Transform3D = s.interior.global_transform
+	await sheet_cam(x * (at + Vector3(0, 0.8, 0)), x * (at + from), dist)
+
+
+func _pose_bay() -> void:
+	var s := my_ship()
+	await _cam_in(s, s.cell_pos(_bay(s, "drones")), Vector3(-1.0, 0, 1.0), 4.2)
+
+
+func _pose_start() -> void:
+	var s := my_ship()
+	await until(func(): return ctl()._hold_t > 1.0 and _has_battery(), 60.0)
+	var at: Vector3 = s.cell_pos(_bay(s, "drones"))
+	ctl().teleport(Interior.tile_center(Interior.tile_of(at)) + Vector3(0.7, 0, 0.7))   # beside its rack, not beyond the wall
+	await _cam_in(s, at, Vector3(1.0, 0, -0.4), 5.0)
+
+
+## Until s's drone does `job`, then close to it (and to `other`).
+func _pose_drone(s: Node, what: String, job: String, other: Callable, dist: float) -> void:
+	await until(func(): return str(_drone(s, what).get("job", "")) == job, 60.0)
+	var a: Vector3 = _drone(s, what).get("at", Vector3.ZERO)
+	var b: Vector3 = other.call()
+	var side := (b - a).cross(Vector3.UP).normalized() if a.distance_to(b) > 0.3 else Vector3(1, 0, 1)
+	await _cam_in(s, (a + b) * 0.5, side, dist)
+
+
 # --- Steps ----------------------------------------------------------------------
 
 func _has_battery() -> bool:
@@ -278,14 +309,14 @@ func _use_until(i: int, done: Callable) -> void:
 
 
 func _battery_step(id: String, text: String) -> Dictionary:
-	return {"id": id, "text": text,
+	return {"id": id, "text": text, "sheet": 0.0, "sheet_out": [{"to": "bays/bay", "box": [240, 100, 1040, 550]}], "sheet_pre": _pose_bay, "sheet_post": sheet_cam_off,
 		"check": _has_battery,
 		"marker": func(): return part_world(my_ship(), first_part(my_ship(), "reactor")), "label": "REACTOR: BATTERIES",
 		"solve": func(): await _use_until(first_part(my_ship(), "reactor"), _has_battery), "limit": 60.0}
 
 
 func _start_step(id: String, what: String, label: String, text: String) -> Dictionary:
-	return {"id": id, "text": text, "sheet": 0.0, "sheet_keep": ["keys"],
+	return {"id": id, "text": text, "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": _pose_start, "sheet_post": sheet_cam_off,
 		"check": func():
 			var on: bool = not _drone(my_ship(), what).is_empty()
 			if on:
@@ -302,7 +333,8 @@ func steps() -> Array:
 			"text": "A drone bay holds %d drones on racks and does nothing by itself. Somebody carries it a **battery** and starts one. One drone at a time." % BayDrones.BODIES},
 		_battery_step("battery", "Walk to the **reactor** and hold {USE} to take a battery."),
 		_start_step("start", "drones", "MENDING DRONE BAY", "Carry it to the **mending bay** and hold {USE} for %d s." % int(BayDrones.START)),
-		{"id": "mend", "enter": _trouble, "sheet": 0.0, "quiet": ["job_fire", "job_seat"],
+		{"id": "mend", "enter": _trouble, "sheet": 0.0, "sheet_post": sheet_cam_off,
+			"sheet_pre": func(): await _pose_drone(my_ship(), "drones", "fire", func(): return Interior.tile_center(my_ship().fires.keys()[0]) if not my_ship().fires.is_empty() else Vector3.ZERO, 5.0), "quiet": ["job_fire", "job_seat"],
 			"text": "A room now burns and another has a hole. **Hands off**: the drone puts out the fire, then closes the hole. Half as fast as you, but you are free to fight.",
 			"check": func():
 				if _all_well():
@@ -312,17 +344,22 @@ func steps() -> Array:
 			"solve": func(): await until(_all_well, 100.0), "limit": 120.0},
 		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
 		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
-		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0,
+		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_post": sheet_cam_off,
+			"sheet_pre": func(): await _pose_drone(my_ship(), "drones_watch", "shoot", func(): return arena.avatar_pos[OWNER][1] if arena.avatar_pos.has(OWNER) else Vector3.ZERO, 6.0),
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
 			"marker": func(): return _drone_world(my_ship(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _boarder_by != "", 40.0), "limit": 60.0},
-		{"id": "turn", "enter": _put_theirs, "sheet": 0.0,
+		{"id": "turn", "enter": _put_theirs, "sheet": 0.0, "sheet_post": sheet_cam_off,
+			"sheet_pre": func(): await _pose_drone(them(), "drones_watch", "aim", func(): return my_local(), 6.0),
 			"text": "Now **you** are the boarder and this is their ship. Its watch drone comes, sees you and turns to you: from then on you have **%d s** before it shoots." % int(BayDrones.AIM),
 			"check": func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR,
 			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR, 40.0), "limit": 60.0},
-		{"id": "beat", "sheet": 0.0, "sheet_keep": ["keys"],
+		{"id": "beat", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_post": sheet_cam_off,
+			"sheet_pre": func():
+				await until(func(): return float(_drone(them(), "drones_watch").get("hp", 999.0)) < BayDrones.HP.watch * 0.7, 60.0)
+				await _pose_drone(them(), "drones_watch", "shoot", func(): return my_local(), 5.0),
 			"text": "Now it is real. Click to shoot it, **%d hits**, or break its bay. Don't run past it: it is faster than you." % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE),
 			"check": func(): return _beaten != "",
 			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "WATCH DRONE",
