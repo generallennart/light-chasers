@@ -1667,8 +1667,8 @@ func _bot_decide(s: Node) -> Dictionary:
 ## Raiders go in together (soak 23 Dec: a fleet of 3,000 raided for 16 minutes
 ## and arrived one ship at a time, minutes apart, for the Outpost to pick off).
 ## They meet GATHER_OUT short of the Outpost, on the side they come from, and
-## go once most of the fleet's worth is there or the first has waited long
-## enough. While any of them is still at it, latecomers fly straight in.
+## go once most of the fleet is there and worth a raid, or the first has waited
+## long enough and half a raid is there. While any of them is still at it, latecomers fly straight in.
 const GATHER_OUT := 9000.0     # m from the Outpost (it senses 4 km)
 const GATHER_NEAR := 1500.0    # m round the place that count as there
 const GATHER_IN := 1500.0      # m from the Outpost: under its guns, already at it
@@ -1729,7 +1729,10 @@ func _raid_together(s: Node, b: Node) -> bool:
 		r.since = -1.0
 	elif float(r.since) < 0.0:
 		r.since = clock
-	r.go = there > 0.0 and (there >= all * GATHER_SHARE or clock - float(r.since) > GATHER_WAIT)
+	# Worth the whole raid, not just most of who set out: a 500 ship went in
+	# alone while the rest of its fleet was hunting (soak 24 Dec).
+	var waited: bool = r.since >= 0.0 and clock - float(r.since) > GATHER_WAIT
+	r.go = there >= maxf(all * GATHER_SHARE, _raid_need()) or waited and there >= _raid_need() * 0.5
 	if r.go:
 		r["went"] = clock
 		arena.log_event("raid_goes_in", {"team": s.team, "worth": int(there), "of": int(all), "waited": int(clock - float(r.since))})
@@ -1801,7 +1804,7 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 
 
 const HUNT_RANGE := 3000.0
-const RAID_VALUE := 1600.0
+const RAID_VALUE := 2600.0   # one frigate or three corvettes break an Outpost (specs/outpost-siege-table.md)
 
 
 static func _armed(s: Node) -> bool:
@@ -1954,8 +1957,12 @@ func st_prev(s: Node) -> String:
 ## A team raids with a fleet, not one ship at a time: it sets out once its
 ## armed ships are worth RAID_VALUE (a knob, "bot_raid_value") and keeps
 ## going until the fleet has lost about half of that.
+func _raid_need() -> float:
+	return float(Net.settings.get("bot_raid_value", RAID_VALUE))
+
+
 func _raid_ready(t: int, prev: String) -> bool:
-	var need := float(Net.settings.get("bot_raid_value", RAID_VALUE))
+	var need := _raid_need()
 	var have := _armed_value(t)
 	return have >= (need * 0.5 if prev in ["raid", "gather"] else need)
 
@@ -3558,6 +3565,20 @@ func run_bots_gather_test() -> void:
 		arena.economy.team_bots_on = false
 	var fleet := []
 	var place := _gather_place(0, b)
+	# All who set out are there, but worth less than a raid: they wait.
+	var lone = arena.ships[arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), place, 0.0, sys)]
+	Net.settings["bot_raid_value"] = RAID_VALUE
+	var weak := _raid_together(lone, b)
+	_raids.clear()
+	Net.settings["bot_raid_value"] = 200.0
+	var strong := _raid_together(lone, b)
+	_raids.clear()
+	lone.queue_free()
+	arena.ships.erase(lone.ship_id)
+	if weak or not strong:
+		print("BOTS GATHER TEST FAILED: a lone Dart goes in against a raid of %d: %s, against one of 200: %s" % [int(RAID_VALUE), weak, strong])
+		get_tree().quit(1)
+		return
 	var dir: Vector3 = (place - b.global_position).normalized()
 	for k in 3:
 		var at: Vector3 = b.global_position + dir.rotated(Vector3.UP, 0.15 * k) * [14000.0, 30000.0, 45000.0][k]
