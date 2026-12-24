@@ -5686,7 +5686,7 @@ func _step_projectile_visuals(delta: float) -> void:
 
 ## Where a shot moving from a to b first meets a shield surface or a hull
 ## part (null if it meets nothing). Display only: the host decides hits.
-func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary, delta: float):
+func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary, delta := 0.0):
 	var best = null
 	var best_d := INF
 	for sid in ships:
