@@ -822,6 +822,13 @@ var _window_ring: Control
 var window_ringed := -1   # guard: the part ringed in the picture of your ship on foot
 
 
+## Another plate has an order that comes first: a boarder shoots at you, you are
+## dying where you sit, or a ram is on its way.
+func _worse_order() -> bool:
+	return walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now()) \
+		or _incoming != null and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
+
+
 func _draw_window_ring() -> void:
 	window_ringed = -1
 	var s: Node = arena.ships.get(int(_my().get("walk", 0)))
@@ -840,6 +847,7 @@ func _near_end() -> void:
 	var me := _my()
 	var id := int(me.get("ship", 0))
 	var s: Node = arena.ships.get(id if id != 0 else int(me.get("walk", 0)))
+	NearEnd.ordering = false
 	var gone: bool = s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0
 	# Mended, dead, or another part is nearer: the line goes with what it said.
 	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text) or not gone and NearEnd.holds(w.text, NearEnd.of(s)))
@@ -850,16 +858,19 @@ func _near_end() -> void:
 	elif NearEnd.is_line(str(plates.now.get("text", ""))):
 		# The share runs along, the same as in the ship bar's row.
 		var live: String = "%s %s" % [NearEnd.of(s).word, NearEnd.share(NearEnd.of(s))] + plates.now.text.substr(plates.now.text.find(":"))
+		if _worse_order():   # only one order on the screen, the one that saves you sooner
+			live = live.get_slice("\n", 0)
 		if live != plates.now.text:
 			plates.now.text = live
 			_stand_notice()
+		NearEnd.ordering = live.contains(NearEnd.TURN)
 	if _window_ring != null:
 		_window_ring.queue_redraw()
 	if gone:
 		return
 	var sooner: bool = WarheadWarn.active or (_body_warn != null and _body_warn.now_words() != "") \
 		or str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED")
-	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and str(me.get("seat", "")) == "helm" else null
+	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and str(me.get("seat", "")) == "helm" and not _worse_order() else null
 	var line := near_end.tell(s, shooter if shooter != null and shooter.alive else null, sooner)
 	if line != "":
 		_show_notice(line)
@@ -3521,7 +3532,7 @@ func _update_dead_view(me: Dictionary) -> void:
 			# Whose ship it is, said first (QA r14: killed by a pirate
 			# "Shuttle Mosquito", then "WATCHING Shuttle Mosquito" read as
 			# watching your killer).
-			label = "WATCHING ally: %s" % watch.display_name()
+			label = "WATCHING ally: %s" % watch.mark_title()
 			if not respawn_picker.plate_on(me) and team_ships.size() > 1:
 				label += "   (Q / E: other ally)"   # else the keys are under the plate
 	dead_watch = watch

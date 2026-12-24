@@ -641,6 +641,21 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	return r
 
 
+## The same without its order: one line, right under what stands above it.
+func _small_plate(vs: Vector2, words: String) -> Rect2:
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 46.0
+	var r := Rect2(controller.incoming_place(w, 28.0, vs.x, _big_top(), [Net.quiet_rect(), Clarity.card_rect(), controller._incoming_rect] + Clarity.card_windows), Vector2(w, 28.0))
+	Clarity.add_block(r)
+	draw_rect(r, DANGER_PLATE)
+	draw_rect(r, COL.fire, false, 2.0)
+	var m := r.position + Vector2(19.0, 15.0)
+	draw_colored_polygon(PackedVector2Array([m + Vector2(0, -10), m + Vector2(11, 8), m + Vector2(-11, 8)]), COL.fire)
+	draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 2.5)
+	draw_circle(m + Vector2(0, 5.6), 1.5, Color.BLACK)
+	_text(r.position + Vector2(36.0, 20.0), words, 16, Color.WHITE)
+	return r
+
+
 ## The air where you are, seated or on foot (Hazards.breath), and the plate it
 ## puts at the centre while it costs you health.
 var _breath := {}
@@ -668,7 +683,7 @@ func _shooter() -> String:
 
 ## At your seat: no air soon, or dying. INCOMING gives its place to that.
 func get_out_now() -> bool:
-	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
+	return visible and not air_small and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
 
 
 ## The plate says that a boarder shoots at you.
@@ -729,8 +744,11 @@ func _nobody_plate(vs: Vector2) -> void:
 	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 
 
+var air_small := false   # the plate is only its words and seconds: the cockpit's plate has the order
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
+	air_small = false
 	leaving = false
 	nobody = false
 	if seated:
@@ -788,6 +806,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 			leaving = true
 		elif act[1] == LEAVE:   # no room has air: only the hole is left to mend
 			act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
+	if seated and NearEnd.ordering and hp > DYING:
+		air_small = true
+		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
+		return
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 

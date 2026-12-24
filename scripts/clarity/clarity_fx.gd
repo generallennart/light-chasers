@@ -827,4 +827,4 @@ static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String
 
 
 func incoming_text(dodge := "") -> String:
-	return incoming_words(incoming, _can_shield, dodge)
+	return incoming_words(incoming, _can_shield and not NearEnd.ordering, dodge)

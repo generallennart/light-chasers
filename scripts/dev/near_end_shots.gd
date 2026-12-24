@@ -10,6 +10,14 @@ var _fails := []
 var _out := "/tmp/near"
 
 
+var _thin = null   # the seat's tile while its room holds little air (a big ship's room takes long to empty)
+
+
+func _physics_process(_d: float) -> void:
+	if _thin != null and ship() != null:
+		ship().air[_thin] = 12.0
+
+
 func _check(ok: bool, what: String) -> void:
 	if not ok:
 		_fails.append(what)
@@ -68,6 +76,27 @@ func _run() -> void:
 	await wait(0.6)
 	_check(str(c.plates.now.get("text", "")).contains(" 28 %: lose it"), "at 28 %% the plate reads '%s'" % c.plates.now.get("text", ""))
 	await _still("own28")
+	# No air in the cockpit too: one order on the screen, the air only its seconds.
+	var tile: Vector3i = ShipInterior.seat_tile(s, "helm")
+	_hurt(s, brain, 1.0)
+	await wait(0.5)
+	s.breaches = {tile: 0.0}
+	_thin = tile
+	await wait(1.0)
+	_check(not c.walk_hud.air_drawn.is_empty() and not c.walk_hud.air_small, "no air alone: its plate is not the large one: %s" % [c.walk_hud.air_drawn])
+	_hurt(s, brain, 0.28)
+	await wait(0.6)
+	_check(NearEnd.ordering and c.walk_hud.air_small, "two large plates with an order each: %s" % [c.walk_hud.air_drawn])
+	await _still("no_air")
+	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1]) * 0.2
+	await wait(0.5)
+	_check(c.walk_hud.dying_now() and not c.walk_hud.air_small and not NearEnd.ordering, "dying of it: the air's plate is not back alone: %s, %s" % [c.walk_hud.air_drawn, c.plates.now.get("text", "")])
+	await _still("dying")
+	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1])
+	s.breaches = {}
+	_thin = null
+	for k in s.air:
+		s.air[k] = 100.0
 	# The reactor is nearer now.
 	_hurt(s, brain, 1.0)
 	_hurt(s, heart, 0.25)

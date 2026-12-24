@@ -1009,6 +1009,23 @@ func _tile_px(i: int, ship: Node) -> float:
 const NEAR_BREAK := 0.3
 
 
+## Where the other ships near your target stand in the big view, those big enough to
+## carry a name by mistake.
+func _other_hulls(t: Node) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for id in arena.ships:
+		var o: Node = arena.ships[id]
+		if o == t or o == mine or not Clarity.here(o) or not Clarity.in_sight(mine, o):
+			continue
+		var at = _project(0, o.global_position)
+		if at == null:
+			continue
+		var r: float = _tile_px(0, o) * o.radius * 0.55
+		if r >= 14.0:
+			out.append(Rect2(at - Vector2(r, r * 0.7), Vector2(r * 2.0, r * 1.4)))
+	return out
+
+
 var rings_drawn := []   # guard: [view, ship id, part] of this frame
 
 
@@ -1582,6 +1599,14 @@ func _simple_marks(font: Font) -> void:
 							tries.append([Vector2(minf(p.x - r, _rects[1].position.x - 14.0 - ww), y), wd, ww])
 					tries.append([below + Vector2(0, 28), wd, ww])
 					tries.append([above - Vector2(0, 28), wd, ww])
+				# Off the other ships first: TARGET printed across a second enemy
+				# reads as that one's name (close fight, 24 Dec).
+				var others := _other_hulls(s)
+				if not others.is_empty():
+					var bare := func(tr: Array) -> bool:
+						var lr := Rect2(tr[0] - Vector2(6, 20), Vector2(tr[2] + 12.0, 27))
+						return not others.any(func(o: Rect2): return o.intersects(lr))
+					tries = tries.filter(bare) + tries.filter(func(tr): return not bare.call(tr))
 				for tr in tries:
 					var sp: Vector2 = tr[0]
 					tt = tr[1]

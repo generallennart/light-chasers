@@ -84,7 +84,7 @@ static func share(e: Dictionary) -> String:
 static func line(e: Dictionary, turns: bool) -> String:
 	if e.kind == "whole":
 		return "SHIP %s: it breaks up at %d %%" % [share(e), roundi(100.0 * Hulk.HULL_LINE)]
-	return "%s %s: lose it and the ship is lost%s" % [e.word, share(e), "\nturn that side away" if turns else ""]
+	return "%s %s: lose it and the ship is lost%s" % [e.word, share(e), "\n" + TURN if turns else ""]
 
 
 static func is_line(text: String) -> bool:
@@ -149,6 +149,13 @@ static func mark(ci: CanvasItem, p: Vector2, k: float, c: Color) -> void:
 	ci.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color.BLACK, 1.5)
 	ci.draw_line(p + Vector2(0, -k * 0.35), p + Vector2(0, k * 0.25), Color.BLACK, 2.0)
 	ci.draw_circle(p + Vector2(0, k * 0.55), 1.2, Color.BLACK)
+
+
+const TURN := "turn that side away"
+
+## This frame the plate stands and gives its order: no other plate gives one
+## (vision, 24 Dec: one told the pilot to turn, the other to stand up).
+static var ordering := false
 
 
 # --- The plate's own clock ---------------------------------------------------------
