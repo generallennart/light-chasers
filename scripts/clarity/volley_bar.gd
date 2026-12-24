@@ -109,7 +109,11 @@ var seats_now := {}   # guard: seat -> its words in the crew strip
 var tool_now := ""   # guard: the hook's or tractor's line in that place
 
 
-## What a click does with the hook or the tractor, its keys in caps.
+const QUIET_AFTER := 6.0   # s "GUNS READY" stands with nothing in reach
+var _quiet_since := 0.0
+
+## What a click does with the hook, the tractor or a laser at a rock, its keys
+## in caps.
 func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> void:
 	var fs := 13
 	while fs > 10 and controller.cap_line_w(_font, line, fs) > (W if W < W_MAX else W + 200.0):
@@ -341,7 +345,7 @@ func _draw() -> void:
 			words[dry[gi]] = true
 		if words.size() == 1:
 			var w0: String = words.keys()[0]
-			head = w0 + (": fetch a battery at the %s" % SupplyBars.source_name(ship) if w0 == "NO BATTERY" else ": carry %s from a storage room" % w0.trim_prefix("NO ").to_lower())
+			head = w0 + (": fetch a battery at the %s" % SupplyBars.source_name(ship) if w0 == "NO BATTERY" else ": " + _carry(w0.trim_prefix("NO ").to_lower()))
 		else:
 			head = "NOTHING LOADED AT THIS SEAT"
 	elif can_fire.is_empty() and not offs.is_empty():
@@ -374,6 +378,12 @@ func _draw() -> void:
 		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"
 	if ship.doors_part in guns and dazed <= 0.0:
 		head = Warhead.bar_word(ship)
+	# "GUNS READY" is news for a moment: with nothing in reach it goes, and is
+	# back the moment something is (vision, 24 Dec).
+	if not quiet or head != "GUNS READY":
+		_quiet_since = Defs.game_time()
+	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
+		head = ""
 	head_now = head
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:
@@ -382,9 +392,10 @@ func _draw() -> void:
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).
-	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
-	# The title stands above the bar's own rect: marks keep off it too.
-	Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
+	if head != "":
+		draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
+		# The title stands above the bar's own rect: marks keep off it too.
+		Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
 	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
 	# Crew strip: the other gun seats' charge, so you can fire together.
@@ -461,6 +472,9 @@ func _draw() -> void:
 	# One small line: last volley, or what's wrong.
 	var ink := READY
 	var note: String = controller._fx.volley_text()
+	var ore: bool = controller.nothing_to_shoot(ship) and GunCut.offered(controller.arena, ship, seat)
+	if ore and note.begins_with("LAST VOLLEY"):
+		note = ""   # "0/3 HIT, ROCK x3" is no news to who cuts ore
 	if "--shot-volley-wrap" in OS.get_cmdline_user_args():   # dev still: a line too long for the bar
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
@@ -483,22 +497,27 @@ func _draw() -> void:
 	# What the hook or the tractor holds, and how to let go, comes before an
 	# OFF that lasts; how to fire them only when nothing else is told.
 	var tool: String = controller.tool_words(ship, seat)
+	if tool == "" and ore:
+		tool = "[CLICK] cut ore"
 	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""
 		tool_now = tool
 		if tool_now != "":
 			_tool_row(tool_now, 91.0 + note_dy)
-	if note.begins_with("OFF:") and note.contains(" need"):
+	if note.begins_with("OFF:") and (note.contains(" need") or note.contains(", the ")):
 		# Clean two lines: what is off, then the cure and the key.
 		if note != _off_told:
 			_off_told = note
 			_off_at = Defs.game_time()
 		var cut := note.find(" need")
+		if cut < 0:
+			cut = note.find(", the ")   # a lost bridge, not a lack of crew
 		var what := note.substr(0, cut)
 		if _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > (W if W < W_MAX else W + 200.0):
 			what = "OFF: %d systems" % (what.count(",") + 1)
-		var cure := note.substr(cut + 1)
-		var line := "%s %s" % [what, cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
+		var by_loss := note[cut] == ","
+		var cure := note.substr(cut + (2 if by_loss else 1))
+		var line := "%s%s%s" % [what, ", " if by_loss else " ", cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
 		if Defs.game_time() - _off_at > OFF_WHOLE and not Clarity.informed:
 			_tool_row(off_short(note, ship.offline_parts("control").size()), 91.0 + note_dy, ink)
 			note = ""
@@ -724,3 +743,12 @@ func _new_foe(ship: Node) -> bool:
 		_foe = ship.hand_foe
 		_foe_t = Time.get_ticks_msec() / 1000.0
 	return _foe != 0 and Time.get_ticks_msec() / 1000.0 - _foe_t < 6.0
+
+
+## Where more rounds come from. With none in the stores "carry them from a
+## storage room" sends you to an empty room: the ship bar's words then.
+func _carry(what: String) -> String:
+	var dock_only: bool = what == "warheads" and Supply.warhead_at_dock   # never a hand load
+	if dock_only or Storage.current != null and Storage.current.count(_ship(), "shell" if what == "shells" else "rocket") < 1.0:
+		return "none aboard" + (", dock at your base" if Economy.current != null else "")
+	return "carry %s from a storage room" % what

@@ -162,8 +162,10 @@ func seat_input(s: Node, seat: String) -> bool:
 		return false
 	if s == my_ship():
 		return false
-	s.inputs[seat] = {}
-	return true
+	if s == ship_of("foe"):
+		s.inputs[seat] = {}
+		return true
+	return super.seat_input(s, seat)   # the ships you left stay where they are
 
 
 func before_simulate(s: Node) -> void:

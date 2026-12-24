@@ -2,6 +2,7 @@ extends RefCounted
 ## Two notices never print through each other, nor over the middle of the view,
 ## where you steer and aim (vision, 24 Dec). `guard` = a window guard with
 ## `arena`, _wait and _snap; places: "helm", "foot", "gun1".
+## (Finds go in with _say: the word of your arrival gathers them first, hints guard _arrives.)
 
 
 static func run(guard: Node, me: Node, places: Array) -> String:
@@ -18,7 +19,7 @@ static func run(guard: Node, me: Node, places: Array) -> String:
 		arena.controller._show_notice("SCOUTING: Survey of Kaniqu complete (+40 Survey Data)")
 		if small:
 			small.notice("CONTRACT DONE: Bring 40 Ferrite to the Outpost  +120 Scrip")
-			small.notice("FOUND in Kaniqu: a wreck worth 300 Scrip, it is on your map")
+			small._say("FOUND in Kaniqu: a wreck worth 300 Scrip, it is on your map")
 		await guard._wait(0.5)
 		await guard._snap("notices_" + place)
 		if arena.controller._incoming.text == "" and arena.controller._incoming_back.is_visible_in_tree():
@@ -52,7 +53,7 @@ static func _panel_open(guard: Node, small: Control) -> String:
 	small._panel.visible = true
 	small._refresh_panel()
 	for k in 2:
-		small.notice("FOUND in Kaniqu: a cache of drifting goods. Fly there and have a look")
+		small._say("FOUND in Kaniqu: a cache of drifting goods. Fly there and have a look")
 	for k in 3:
 		small.notice("CONTRACT DONE: Bring %d Ferrite to the Outpost  +120 Scrip" % (40 + k))
 	await guard._wait(0.5)

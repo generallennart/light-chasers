@@ -41,13 +41,13 @@ static func rank_of(text: String) -> int:
 	if NearEnd.is_line(text):
 		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
-			or text.begins_with("LOW HEALTH") or (text.begins_with("YOUR ") and text.contains(" IS A WRECK")):
+			or text.begins_with("LOW HEALTH") or (text.contains(" IS A WRECK") and (text.begins_with("YOUR ") or text.ends_with(Hulk.OURS))):
 		return TAKE
 	if text.begins_with("BOARD") or text.begins_with("ALARM"):
 		return BOARD
 	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
-	if ["SCOUTING: ", "FOUND in ", "CONTRACT DONE"].any(func(w): return text.begins_with(w)):
+	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE"].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
 	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" pinged: "):
 		return REPLY
@@ -144,6 +144,15 @@ func drop(text: String) -> bool:
 		return false
 	now = {}
 	return true
+
+
+## Every line of now and waiting that ends with `tail`: see drop.
+func drop_all(tail: String) -> bool:
+	var top := false
+	for text: String in ([now] + waiting).map(func(e: Dictionary) -> String: return e.get("text", "")):
+		if text.ends_with(tail):
+			top = drop(text) or top
+	return top
 
 
 func holds(text: String) -> bool:

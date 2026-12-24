@@ -321,6 +321,10 @@ func _run() -> void:
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self
 			await w.ram()
+		"tour":
+			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
+			w.pt = self
+			await w.tour()
 		"answers":
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self

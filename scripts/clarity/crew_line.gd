@@ -1,0 +1,195 @@
+class_name CrewLine
+extends RefCounted
+## One line for everybody aboard, seated or on foot: what this ship is doing and
+## where it goes (vision 24 Dec, specs/crew-line-plan.md; a whole match as crew
+## said neither). It stands on the ship bar over the ship's name, in a match with
+## bases only. One state at a time, the first that is true:
+##   jump, fight, dock, ready, mine, goal (only while a bot flies), here.
+## Under a person it says only what is certain, never what they may intend.
+## The host looks twice a second and tells the people aboard their own side's
+## ship; the words are made on each screen.
+
+const HUD := preload("res://scripts/economy/econ_hud.gd")
+const LOOK := 0.5          # s between two looks
+const YOURS := "YOUR SHIP"   # the picture from outside, on foot
+const READY := 6.0         # s "ready" stands once the dock is done
+const HIT := 5.0           # s a hit counts as being shot at
+const WORKED := 1.5        # s the dock's work counts as running
+const BOT_FIGHT := 1500.0  # m: farther off a bot is only on its way to it
+
+## What a bot is about, on the way (after "TO TIRCOR · ") and once there.
+const GOALS := {"raid": "raiding", "strike": "raiding", "gather": "meeting the raid", "strike_gather": "meeting the raid", "guard": "guarding home",
+	"help": "helping a friend", "scout": "scouting", "look": "scouting", "patrol": "patrolling", "hunt": "hunting", "survey_hunt": "hunting",
+	"carry": "bringing the Core home", "fetch": "after the Core", "evade": "getting away", "ore": "looking for ore", "unload": "bringing the ore home"}
+
+
+# --- Host -----------------------------------------------------------------------------------
+
+static func step(arena: Node, delta: float) -> void:
+	if arena.economy == null:
+		return
+	var t: float = float(arena.get_meta("crew_line_t", 0.0)) - delta
+	arena.set_meta("crew_line_t", t if t > 0.0 else LOOK)
+	if t > 0.0:
+		return
+	var told: Dictionary = arena.get_meta("crew_line_told", {})
+	arena.set_meta("crew_line_told", told)
+	var now := {}
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		var id: int = int(c.get("ship", 0)) if int(c.get("ship", 0)) != 0 else int(c.get("walk", 0))
+		var s = arena.ships.get(id)
+		if not BotBoard.person(c) or s == null or not s.alive or s.team != c.team or s.design.get("base", false):
+			told.erase(p)
+			continue
+		if not now.has(id):
+			now[id] = [id, state(arena, s)]
+		if told.get(p, []) == now[id]:
+			continue
+		told[p] = now[id]
+		if p == arena.multiplayer.get_unique_id():
+			arena.crew_line = now[id]
+		elif arena.multiplayer.get_peers().has(p):
+			arena._crew_line_news.rpc_id(p, now[id])
+
+
+## [kind, ...] as it is now.
+static func state(arena: Node, s: Node) -> Array:
+	var g = arena.get("galaxy")
+	var bot := bot_flies(arena, s)
+	if s.jump_charge > 0.0:
+		var need: float = s.get_meta("jump_need", Defs.JUMP_CHARGE)
+		if s.last_hit > Defs.game_time() - 5.0:
+			need = maxf(need, Defs.JUMP_CHARGE_UNDER_FIRE)
+		var to: int = s.jump_target
+		if g != null and (to < 0 or not to in g.system(g.ship_system(s)).links):
+			to = g.nearest_jump(s.global_position, g.ship_system(s))[0]
+		return ["jump", to, ceili((1.0 - s.jump_charge) * need)]
+	var on := foe(arena, s)
+	if on != null:
+		return ["fight", on.ship_id]
+	if s.last_hit > Defs.game_time() - HIT:
+		return ["fight", 0]
+	var econ: Node = arena.economy
+	if econ.docked_base(s) != null:
+		var did: Dictionary = s.get_meta("dock_did", {})
+		var runs := []
+		for k in ["mend", "unload", "arm"]:
+			runs.append(int(econ.time - float(did.get(k, -100.0)) < WORKED))
+		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
+		if runs.max() > 0 or short != "":
+			return ["dock", snappedi(roundi(100.0 * health(s)), 5) if runs[0] else -1, runs[1], runs[2], short]
+		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
+			return ["ready"]
+	var shop: int = econ.merchants.docked(s) if econ.get("merchants") else -1
+	if shop >= 0:
+		return ["shop", shop]
+	for b in econ.beams:
+		if b[0] == s.ship_id:
+			s.set_meta("mined_t", econ.time)
+			break
+	if econ.time - float(s.get_meta("mined_t", -100.0)) < 3.0:   # between two rocks it is still mining
+		return ["mine"]
+	var here: int = g.ship_system(s) if g != null else -1
+	if bot:
+		var goal := ""
+		var to := here
+		if FarmBot.wants(s, econ) and s.has_meta("farm_state"):
+			goal = "unload" if s.get_meta("farm_state") == "home" else "ore"
+		elif arena.match_rules != null:
+			var st: Dictionary = arena.match_rules.bot_goal_of(s)
+			goal = str(st.get("goal", ""))
+			to = int(st.get("sys", here))
+		if GOALS.has(goal):
+			return ["goal", goal, to if to != here else -1, here]
+	return ["here", here]
+
+
+static func bot_flies(arena: Node, s: Node) -> bool:
+	return not arena.seat_taken(s.ship_id, "helm") and "helm" in arena.drone_seats(s) and not s.bot_out.has("helm")
+
+
+## Whom ship s is locked on, null = nobody. A bot far off is only on its way.
+## Every peer.
+static func foe(arena: Node, s: Node) -> Node:
+	var on = arena.ships.get(s.target_id)
+	if on == null or not on.alive or on.team == s.team or not arena.same_system(s, on) or Cloak.hides(on, s.team) \
+			or bot_flies(arena, s) and on.global_position.distance_to(s.global_position) > BOT_FIGHT:
+		return null
+	return on
+
+
+## The title of the picture from outside, on foot: [words before the metres,
+## metres or ""]. It shows YOUR ship, so that comes first (vision, 24 Dec:
+## "TARGET Ranger" stood over the own ship).
+static func outside_title(arena: Node, s: Node) -> Array:
+	var on := foe(arena, s)
+	if on != null:
+		return ["%s · target %s" % [YOURS, called(on)], ", %s m" % Items.num(on.global_position.distance_to(s.global_position))]
+	return [YOURS + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT else YOURS, ""]
+
+
+static func called(on: Node) -> String:
+	return on.display_name() if FieldPost.is_post(on) else str(on.design.name)
+
+
+## Seconds until the jump, -1 = none charges: one number for every place.
+static func jump_secs(arena: Node, s: Node) -> int:
+	var news: Array = arena.crew_line
+	return int(news[1][2]) if not news.is_empty() and news[0] == s.ship_id and news[1][0] == "jump" else -1
+
+
+## The ship's health with what it lost, 0..1.
+static func health(s: Node) -> float:
+	var have := 0.0
+	var top := 0.0
+	for i in s.types.size():
+		have += maxf(s.hp[i], 0.0)
+		top += s.max_hp[i]
+	return have / maxf(top, 1.0)
+
+
+# --- Every screen ---------------------------------------------------------------------------
+
+## [words, does something hold us up (amber)] for ship s, ["", false] = nothing known.
+static func words(arena: Node, s: Node) -> Array:
+	var news: Array = arena.crew_line
+	if news.is_empty() or news[0] != s.ship_id:
+		return ["", false]
+	var l: Array = news[1]
+	match str(l[0]):
+		"jump":
+			return ["JUMP TO %s IN %d s" % [_system(arena, l[1]), l[2]] if int(l[1]) >= 0 else "JUMP IN %d s" % l[2], false]
+		"fight":
+			return ["", false]   # who sits there sees it, the picture from outside says it on foot (clarity)
+		"dock":
+			var bits := ["DOCKED"]
+			if int(l[1]) >= 0:
+				bits.append("repairing %d %%" % l[1])
+			if l[2]:
+				bits.append("unloading")
+			if l[3]:
+				bits.append("arming")
+			if l[4] != "":
+				bits.append("repair waits for " + Items.label(l[4]))
+			return [" · ".join(bits), l[4] != ""]
+		"shop":
+			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
+			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
+		"ready":
+			return ["DOCKED · ready", false]
+		"mine":
+			var room := ""
+			if Storage.current != null:
+				room = HUD.free_rooms_words(HUD.hold_rooms(Storage.current.squares(s, Storage.current.view(s.ship_id))))
+			return ["MINING" + ("" if room == "" else " · " + room), room.begins_with("no room")]
+		"goal":
+			var what: String = GOALS.get(l[1], "")
+			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]
+		"here":
+			return ["IN " + _system(arena, l[1]) if int(l[1]) >= 0 else "", false]
+	return ["", false]
+
+
+static func _system(arena: Node, sys: int) -> String:
+	return str(arena.galaxy.system(sys).name).to_upper() if arena.get("galaxy") != null else ""

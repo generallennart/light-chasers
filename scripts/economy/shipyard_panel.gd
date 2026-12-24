@@ -63,6 +63,7 @@ func open() -> void:
 ## QA r8: with no spare left, the yard opened on the Gleaner (no guns, no jump
 ## drive) and printing it stranded the player at home. Open on the cheapest
 ## ship that can fight AND leave the system, preferring one the team can pay.
+## Never on a boarding ship: the Needle is a capsule for one trip (vision, 24 Dec).
 func _default_pick() -> void:
 	var me := _me()
 	if me.is_empty():
@@ -79,7 +80,7 @@ func _default_pick() -> void:
 	var best := ""
 	var best_key := Vector2(INF, INF)
 	for cat in CATEGORY_ORDER:
-		if cat in [BASE_KIT, "Frame", "Your designs", "Team designs"]:
+		if cat in [BASE_KIT, "Boarding", "Frame", "Your designs", "Team designs"]:
 			continue
 		for n in _designs(cat):
 			var d := DesignLib.get_design(n)
@@ -143,6 +144,14 @@ static func lacks(d: Dictionary, galaxy := true) -> Array:
 	var j := jump_note(d, galaxy)
 	if j != "":
 		out.append(j)
+	# A frame that can't fly says so first; "READY TO PRINT" alone sold one.
+	var fams: Array = d.cells.filter(func(c): return not (c.size() > 7 and c[7])).map(func(c): return Defs.family(c[0]))
+	if not "thruster" in fams:
+		out.push_front("NO THRUSTERS: can't move")
+	if not "reactor" in fams:
+		out.push_front("NO REACTOR: has no power")
+	if not fams.any(func(f): return f in Defs.BRAINS):
+		out.push_front("NO COCKPIT: nobody can fly it")
 	if not has_guns(d):
 		out.append("NO GUNS: can't fight")
 	var loose := DesignLib.loose_count(d)
@@ -719,6 +728,12 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			txt = "%s  ·  waiting for materials" % j[1]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
+			var room := row.size.x - 150.0 - 24.0
+			if econ().yard_of(team) != null and j[6]:
+				txt = "%s  ·  %d %%" % [j[1], int(done * 100.0)]
+			while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+				txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0
