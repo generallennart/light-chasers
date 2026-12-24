@@ -2564,7 +2564,9 @@ func _process(delta: float) -> void:
 		if (m.machine as Dictionary).has("ward_ring"):
 			(m.machine.ward_ring as WardRing).follow(online and frac > 0.0, 1.0 - ShipSystems.ward_left(ship, i) / Defs.WARD_RECHARGE)
 		if (m.machine as Dictionary).has("seed_stand"):
-			(m.machine.seed_stand as SeedStand).follow(frac > 0.0 and not FabGear.seedless(ship, i))
+			var secs := Boarding.seed_left(ship, i)
+			(m.machine.seed_stand as SeedStand).follow(frac > 0.0 and not FabGear.seedless(ship, i),
+				1.0 - secs / float(Defs.MODULES[ship.types[i]].seeder.arm) if secs >= 0.0 else -1.0)
 		if (m.machine as Dictionary).has("tele_pad"):
 			(m.machine.tele_pad as TelePad).follow(online and frac > 0.0)
 		if (m.machine as Dictionary).has("pod_stand"):

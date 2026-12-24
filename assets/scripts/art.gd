@@ -199,6 +199,15 @@ static func glow_material(team: int) -> StandardMaterial3D:
 ## really there (CombatShip._show_rounds): what is dangerous is seen, and an
 ## empty launcher shows an empty cradle (vision, 24 Dec).
 const ROUND_ABOARD := {"strange_launcher": "strange_round"}
+const ROUND_SIGN := 4.2     # cells across
+static var _sign_mat: ShaderMaterial
+static func _round_sign() -> ShaderMaterial:
+	if _sign_mat == null:
+		_sign_mat = ShaderMaterial.new()
+		_sign_mat.shader = preload("res://assets/shaders/strange_sign.gdshader")
+	return _sign_mat
+
+
 static var _round_mat: StandardMaterial3D
 static func round_material() -> StandardMaterial3D:
 	if _round_mat == null:
@@ -408,8 +417,24 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		r.material_override = round_material()
 		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		r.add_to_group("round_aboard")
-		holder.add_child(r)
-		out["round"] = r
+		r.visibility_range_end = 58.0
+		var sign := MeshInstance3D.new()
+		var card := QuadMesh.new()
+		card.size = Vector2.ONE
+		sign.mesh = card
+		sign.scale = Vector3.ONE * ROUND_SIGN
+		sign.position = Vector3(0, 0.3, 0)
+		sign.material_override = _round_sign()
+		sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sign.extra_cull_margin = 4.0
+		sign.visibility_range_begin = 44.0
+		sign.add_to_group("round_aboard")
+		var load := Node3D.new()
+		load.name = "Load"
+		load.add_child(r)
+		load.add_child(sign)
+		holder.add_child(load)
+		out["round"] = load
 	if ms.barrel:
 		var barrel := Node3D.new()
 		var bmi := MeshInstance3D.new()

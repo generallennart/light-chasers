@@ -1097,7 +1097,7 @@ def p_strange_round(b):
             up, un = (k + 1, a), (k + 1, n)
             tris = ((lo, hi, up), (hi, un, up)) if k % 2 else ((lo, un, up), (lo, hi, un))
             for t in tris:
-                face([grid[i][j] for i, j in t], rnd.uniform(0.006, 0.030))
+                face([grid[i][j] for i, j in t], rnd.uniform(0.006, 0.075))
                 for q in range(3):
                     edges.add(tuple(sorted((t[q], t[(q + 1) % 3]))))
     face(grid[-1], 0.01)

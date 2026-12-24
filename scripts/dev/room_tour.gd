@@ -203,6 +203,10 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			return func():
 				s.pod_loaded = had[0]
 				s.set_meta("pod_left_at", had[1])
+		"armed4", "armed17":   # a seed that goes off in 16 s, in 3 s
+			s.seed_part = i
+			s.seed_t = 20.0 - float(state.trim_prefix("armed")) + wait
+			return func(): s.seed_part = -1
 		"spent":      # a seeder whose seed is gone
 			FabGear.set_seedless(s, i, true)
 			return func(): FabGear.set_seedless(s, i, false)
