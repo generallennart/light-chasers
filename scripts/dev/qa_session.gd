@@ -6531,3 +6531,30 @@ func _pick_part(foe: Node, i: int) -> void:
 		for n in 2:
 			await tap(KEY_F2)
 	await wait(0.3)
+
+
+## I fly a Bomber up to the enemy and hold K: the charges go off, seen from the helm.
+func scene_blow() -> void:
+	var foe = _foe_ship()
+	var s = ship()
+	var t0 := now_s()
+	await click(MOUSE_BUTTON_RIGHT)
+	while now_s() - t0 < 40.0 and alive_on_ship() and s.global_position.distance_to(foe.global_position) > 45.0:
+		key(KEY_W, true)
+		await get_tree().physics_frame
+	key(KEY_W, false)
+	qa("near", {"m": roundi(s.global_position.distance_to(foe.global_position)), "charges": s.count_alive("charge"), "foe": foe.health_fraction()})
+	key(KEY_K, true)
+	var t1 := now_s()
+	await wait(Defs.DETONATE_HOLD * 0.6)
+	await shot("held")
+	while now_s() - t1 < Defs.DETONATE_HOLD + 3.0 and is_instance_valid(s) and s.count_alive("charge") > 0:
+		await get_tree().process_frame
+	qa("bang", {"after_s": snappedf(now_s() - t1, 0.01), "frame": Engine.get_frames_drawn()})
+	for i in 8:
+		await wait(0.12)
+		await shot("bang")
+	key(KEY_K, false)
+	await wait(2.0)
+	await shot("after")
+	qa("blow_end", {"me_up": alive_on_ship(), "foe": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0, "foe_up": is_instance_valid(foe) and foe.alive})
