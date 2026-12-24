@@ -932,7 +932,7 @@ func _shield_near_rules() -> void:
 
 func _tear_rules() -> void:
 	for ahead in [true, false]:
-		var pr: Array = await _pair("Sawfish", "Ranger", 120.0)
+		var pr: Array = await _pair("Sawfish", "Pathfinder" if ahead else "Ranger", 120.0)   # a cockpit with no reactor beside it
 		var a: Node = pr[0]
 		var b: Node = pr[1]
 		a.online.fill(1)

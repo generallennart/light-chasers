@@ -8658,12 +8658,12 @@ func _crew_test_boarder(fails: Array) -> void:
 ## Boarding parties (specs/boarding-party-plan.md): one battery readies every pod
 ## of a ship; two go together, to the ship with the fewest stations, for one
 ## room that is never the reactor; a dead hand takes nobody's station.
-## A Ranger loses a pilot laser's room beside the cockpit (QA r94): a shut door
+## A Pathfinder loses a pilot laser's room beside the cockpit (QA r94): a shut door
 ## holds the air, an open or broken one is a hull breach, shut or sealed it ends.
 func _crew_test_lost_room(fails: Array) -> void:
 	var nid: int = _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": nid, "team": 0, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
+	_spawner.spawn({"id": nid, "team": 0, "design": "Pathfinder", "design_data": DesignLib.get_design("Pathfinder"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
 	var s: Node = ships[nid]
 	var helm := Interior.seat_tile(s, "helm")
 	var gun := -1
@@ -8674,7 +8674,7 @@ func _crew_test_lost_room(fails: Array) -> void:
 			gun = col[0]
 			door = Interior.door_key(helm, helm + d)
 	if gun < 0:
-		fails.append("lost room: no gun room with a door beside a Ranger's cockpit")
+		fails.append("lost room: no gun room with a door beside a Pathfinder's cockpit")
 	else:
 		s.damage_module(gun, 9999.0, 0.0, self)
 		s.hp[gun] = 0.0
