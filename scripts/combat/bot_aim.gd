@@ -163,6 +163,15 @@ static func has_bombs(ship: Node) -> bool:
 	return false
 
 
+## The seat's first working gun that is no bomb and no probe.
+static func other_gun(ship: Node, seat: String) -> String:
+	for i in ship.types.size():
+		var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
+		if w != "" and ship.hp[i] > 0.0 and not Defs.WEAPONS[w].has("turns") and effect(w) != "hack" and ControlLinks.gun_seat(ship, i, ship.control_guns) == seat:
+			return w
+	return "laser"
+
+
 ## The bomb this seat has loaded, or "".
 static func loaded_bomb(ship: Node, seat: String) -> String:
 	for i in ship.types.size():
@@ -176,7 +185,8 @@ static func loaded_bomb(ship: Node, seat: String) -> String:
 ## Seconds-to-ready does not matter for a probe or a bomb (13 s): the seat's other guns never
 ## wait for it. A seat with nothing but probes switches on (or throws) when
 ## the ship's other guns are loaded, so the part goes dark as their volley lands.
-static func seat_ready(ship: Node, seat: String) -> bool:
+## bombs = false: they stay loaded this time, the seat's other guns decide.
+static func seat_ready(ship: Node, seat: String, bombs := true) -> bool:
 	var probe := 0.0
 	var bomb := -1.0
 	var own := -1.0
@@ -196,6 +206,8 @@ static func seat_ready(ship: Node, seat: String) -> bool:
 			own = c if own < 0.0 else minf(own, c)
 		elif float(Defs.WEAPONS[w].damage) > 0.0:
 			others = maxf(others, c)
+	if not bombs:
+		return own >= 1.0
 	if own >= 0.0 or bomb >= 0.0:
 		return own >= 1.0 or bomb >= 1.0
 	return probe >= 1.0 and (others < 0.0 or others >= 0.95)

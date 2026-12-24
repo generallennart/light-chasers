@@ -403,9 +403,9 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 					ion_shot(s, j, Defs.EMP_TIME, 1)
 					hit.append(j)
 			_emp_drain(s)
-			var dazed: bool = w.get("stun", false) and _stun_near(s, c)
+			var dazed: Array = _stun_near(s, c) if w.get("stun", false) else []
 			arena.sys_fx.rpc(Fx.EMP_BURST, [s.ship_id, s.to_local(at), Defs.EMP_RADIUS * s.CELL, w.get("stun", false)])
-			_label(arena, at, "EMP · " + off_words(s, hit) + ("\nCREW STUNNED" if dazed else ""), p)
+			_label(arena, at, "EMP · " + off_words(s, hit) + ("" if dazed.is_empty() else "\n" + stun_who(dazed)), p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
 		"fire":
@@ -445,17 +445,27 @@ static func _emp_drain(s: Node) -> void:
 ## or boarder (vision 23 Dec: it hits the person, not the seat, so standing up
 ## does not free them). s.stun says it per station, for the bot who mans it as
 ## for a person. Returns whether there was a station in the blast.
-static func _stun_near(s: Node, center: Vector3) -> bool:
+static func _stun_near(s: Node, center: Vector3) -> Array:
 	_stun_people(s, center)
-	var any := false
+	var hit := []
 	for i in s.cells.size():
 		if s.seat_of[i] != "" and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS and not Skill.steady(s, s.seat_of[i]):
 			s.stun[s.seat_of[i]] = Defs.STUN_TIME
-			any = true
+			if not s.seat_of[i] in hit:
+				hit.append(s.seat_of[i])
 		if s.types[i] in Defs.BRAINS and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS + 1.0 and not Skill.steady(s, "helm"):
 			s.stun["helm"] = Defs.STUN_TIME
-			any = true
-	return any
+			if not "helm" in hit:
+				hit.append("helm")
+	return hit
+
+
+## Who is stunned, by name: "CREW STUNNED" stood at seats nobody had stunned
+## (QA round 62). PILOT STUNNED, GUNNER 2 STUNNED, 2 STUNNED.
+static func stun_who(seats: Array) -> String:
+	if seats.size() != 1:
+		return "%d STUNNED" % seats.size()
+	return "PILOT STUNNED" if seats[0] == "helm" else str(DesignLib.SEAT_NAMES.get(seats[0], "CREW")) + " STUNNED"
 
 
 static func _stun_people(s: Node, center: Vector3) -> void:
