@@ -69,11 +69,33 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _seeds, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+	for part: Callable in [_outpost, _jumped, _seeds, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## Right after a jump nothing far away "rushes at" you: "71.0 km   TURN AWAY".
+func _jumped() -> String:
+	_hold = Callable()
+	var g = arena.galaxy
+	var home: int = _me.system
+	var out := ""
+	for sys: int in range(g.system_count()).filter(func(k): return k != home).slice(0, 3) + [home]:
+		if sys == home:
+			g.place(_me, home, g.outpost_pos(_me.team) + Vector3(0, 500, 0))
+		else:
+			g.place(_me, sys, g.to_world(sys, Vector3(0, 9000, 0)))
+		var t := 0.0
+		while t < 1.5:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			var w: Dictionary = _ctl._body_warn._w
+			if int(w.get("level", 0)) == 2 and float(w.d) > 3000.0:
+				out = "%.1f s after a jump it says TURN AWAY from something %d m away" % [t, int(w.d)]
+	await _wait(0.5)
+	return out
 
 
 ## An armed strange seed: what it is, its seconds and one order that can be met,
