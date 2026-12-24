@@ -10,6 +10,8 @@ const START := 3000.0       # = BeltBoulders.REACH
 const BELT_STONE := Color(0.50, 0.49, 0.47)
 const BELT_FILL := Color(0.085, 0.084, 0.084)   # BeltBoulders gives the real ones the same
 
+const STAR_GLOW := Color(1.0, 0.72, 0.45)   # through kilometres of brown dust any star is warm
+
 var ring: Dictionary = {}
 
 
@@ -51,7 +53,9 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 	m.set_shader_parameter("arc_n", mini(arcs.size(), 8))
 	m.set_shader_parameter("arc_data", av)
 	m.set_shader_parameter("shift_max", shift)
-	if not f.get("disc_ring", false):
+	if f.get("disc_ring", false):
+		m.set_shader_parameter("glow", STAR_GLOW)
+	else:
 		# An asteroid belt: a fence with gates, not a wall with a door (vision
 		# 23 Dec). Grey stone, hardly any dust, thinning out to both edges, so
 		# the star and the far side show through between the rocks.

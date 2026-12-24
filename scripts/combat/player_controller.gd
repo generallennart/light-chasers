@@ -381,6 +381,7 @@ func _ready() -> void:
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
 	_volley_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_volley_label.draw.connect(func(): _frame_caps(_volley_label))
 	_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_volley_label.set_anchors_preset(Control.PRESET_CENTER)
 	_volley_label.custom_minimum_size = Vector2(520, 0)
@@ -816,26 +817,34 @@ func _draw_notice_caps() -> void:
 		_notice.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(12, 9), m + Vector2(-12, 9)]), Clarity.AMBER)
 		_notice.draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 3.0)
 		_notice.draw_circle(m + Vector2(0, 6.2), 1.7, Color.BLACK)
-	var at := _notice.text.find(CAP_L)
+	notice_caps.append_array(_frame_caps(_notice))
+
+
+## The frames round the keys of a label whose text went through cap_text.
+static func _frame_caps(l: Label) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var k := l.get_theme_font_size("font_size") / 26.0
+	var at := l.text.find(CAP_L)
 	while at >= 0:
-		var end := _notice.text.find(CAP_R, at)
+		var end := l.text.find(CAP_R, at)
 		if end < 0:
-			return
-		var r := _notice.get_character_bounds(at + 2)
-		r = r.merge(_notice.get_character_bounds(end - 1)).grow_individual(6.0, -5.0, 6.0, -4.0)
+			break
+		var r := l.get_character_bounds(at + 2)
+		r = r.merge(l.get_character_bounds(end - 1)).grow_individual(6.0, -5.0 * k, 6.0, -4.0 * k)
 		if r.has_area():
-			_notice.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
-			notice_caps.append(r)
+			l.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
+			out.append(r)
 			# The label draws the letter: a lone I gets only its serifs here.
-			var nfs := _notice.get_theme_font_size("font_size")
-			var nf: Font = _notice.get_theme_font("font")
+			var nfs := l.get_theme_font_size("font_size")
+			var nf: Font = l.get_theme_font("font")
 			var cb := Rect2()
-			var name_at := _notice.text.find("I", at)
+			var name_at := l.text.find("I", at)
 			if name_at == at + CAP_L.length() and name_at == end - 1:
-				cb = _notice.get_character_bounds(name_at)
+				cb = l.get_character_bounds(name_at)
 				for bar: Rect2 in Clarity.key_serifs(nf, "I", nfs):
-					_notice.draw_rect(Rect2(cb.position.x + bar.position.x, roundf(cb.position.y + nf.get_ascent(nfs) + bar.position.y), bar.size.x, bar.size.y), Color.WHITE)
-		at = _notice.text.find(CAP_L, end)
+					l.draw_rect(Rect2(cb.position.x + bar.position.x, roundf(cb.position.y + nf.get_ascent(nfs) + bar.position.y), bar.size.x, bar.size.y), Color.WHITE)
+		at = l.text.find(CAP_L, end)
+	return out
 
 
 func _show_notice(text: String) -> void:
@@ -5681,5 +5690,5 @@ static func jump_answer(note: String) -> String:
 	const FAR := "Fly to a jump point ("
 	var k := Keybinds.label("jump").to_upper()
 	if note.begins_with(FAR):
-		return "[%s] jumps only at a jump point: nearest %s" % [k, note.trim_prefix(FAR).trim_suffix(")")]
+		return cap_text("[%s]" % k) + "  jumps only at a jump point: nearest " + note.trim_prefix(FAR).trim_suffix(")")
 	return "%s: %s" % [k, note]
