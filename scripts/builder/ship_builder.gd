@@ -6246,6 +6246,7 @@ func _render_icons() -> void:
 
 func _apply_design(d: Dictionary) -> void:
 	_shown.clear()
+	_home = ""
 	cells.clear()
 	for c in d.cells:
 		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5], c[6], c[7]]
@@ -6279,6 +6280,7 @@ func _load(n: String) -> void:
 		_refit_after_layout.call_deferred()   # the side view may have opened with it
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
+	_home = design_name
 	_rebuild()
 	_mark_saved()
 	_say(_clone_line(d) if d.has("clone_swap") else "Loaded %s." % n)
@@ -6301,6 +6303,7 @@ func _unsaved_pick() -> void:
 ## UNSAVED WORK (vision 2026-12-23): New, Load, Paste and Menu ask once
 ## before they replace a ship that changed since its last save.
 var _saved_code := ""   # the ship as last saved, loaded or started
+var _home := ""         # the saved ship on the grid: Save writes over this one, never over another
 var _unsaved_dlg: AskBox
 var _unsaved_then := Callable()
 
@@ -6395,7 +6398,8 @@ func _new() -> void:
 		_auto.erase(hs)
 		_rebuild_owner()
 		_reskin()
-	design_name = "My ship"
+	design_name = DesignLib.free_name("My ship")
+	_home = ""
 	note = ""
 	_name_edit.text = design_name
 	_unsaved_pick()
@@ -6410,15 +6414,21 @@ func _save() -> bool:
 		_say("Give the ship a name first.")
 		return false
 	var copied := ""
+	var other := ""
 	if DesignLib.is_preset(d.name):
 		copied = d.name
-		d.name = d.name + " mk2"
+		d.name = DesignLib.free_name(d.name + " mk2")
+	elif d.name != _home and DesignLib.has(d.name):
+		other = d.name   # another saved ship has this name: it is never written over
+		d.name = DesignLib.free_name(d.name)
+	if d.name != design_name:
 		design_name = d.name
 		_name_edit.text = d.name
 	var err := DesignLib.save(d)
 	if err != "":
 		_say(err)
 		return false
+	_home = d.name
 	_refresh_lists()
 	_load_pick.selected = DesignLib.names().find(d.name)
 	# Where the ship can be used now (cold run 4); the preset line only when
@@ -6426,6 +6436,8 @@ func _save() -> bool:
 	var use := "Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match."
 	if in_match:
 		_say("Saved as %s. Print it with T." % d.name)
+	elif other != "":
+		_say("Saved as %s: you already have another ship called %s." % [d.name, other], true)
 	elif copied != "":
 		_say("Saved as %s (presets never change). Fly it from SKIRMISH or a galaxy shipyard (Y)." % d.name, true)
 	else:
@@ -6576,6 +6588,7 @@ func keep_draft() -> void:
 	if key != _draft_was:
 		_draft_was = key
 		_cfg_set("draft_code", code)
+		_cfg_set("draft_home", _home)
 		_cfg_set("draft_unsaved", _is_unsaved())
 
 
@@ -6585,6 +6598,7 @@ func _load_draft() -> bool:
 		return false
 	var d: Dictionary = got[0]
 	_apply_design(d)
+	_home = str(_cfg_get("draft_home", ""))
 	_undo.clear()
 	_redo.clear()
 	_focus()
@@ -8189,6 +8203,30 @@ func _selftest_run5(fails: Array) -> void:
 	_do_undo()
 	if not _is_unsaved():
 		fails.append("a change after saving does not count as unsaved")
+	# F2. A second new ship never writes over the first (hand play 2026-12-24).
+	_new()
+	_save()
+	var first := design_name
+	_new()
+	_set_tool("reactor")
+	_place(Vector3i(1, 0, 0))
+	_save()
+	var second := design_name
+	if second == first or DesignLib.get_design(first).cells.size() == DesignLib.get_design(second).cells.size():
+		fails.append("a second new ship is saved over the first (%s, %s)" % [first, second])
+	design_name = first
+	_save()
+	if design_name == first or DesignLib.get_design(first).cells.size() == DesignLib.get_design(design_name).cells.size():
+		fails.append("a ship renamed to another saved ship's name writes over it")
+	for n in [first, second, design_name]:
+		DesignLib.delete(n)
+	_load("Ranger")
+	_set_tool("laser")
+	_place(Vector3i(0, 1, -2))
+	design_name = "Selftest Unsaved"
+	_home = design_name
+	_save()
+	_place(Vector3i(0, 1, 0))
 	# G. Delete asks, Enter and Esc keep the ship, and the list never names
 	# another ship afterwards.
 	for kc in [KEY_ENTER, KEY_ESCAPE]:

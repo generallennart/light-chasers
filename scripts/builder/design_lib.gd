@@ -178,6 +178,18 @@ static func has(design_name: String) -> bool:
 	return _saved.has(design_name) or Designs.ALL.has(design_name) or _remote.has(design_name)
 
 
+## "My ship", or "My ship 2" when a ship of that name is there already.
+static func free_name(want: String) -> String:
+	var out := want
+	var n := 2
+	var files: Array = names().map(func(s): return _file_name(s))
+	var mk := want.trim_suffix(" mk2")   # Ranger mk2, Ranger mk3
+	while has(out) or _file_name(out) in files:
+		out = "%s %d" % [want, n] if mk == want else "%s mk%d" % [mk, n + 1]
+		n += 1
+	return out
+
+
 ## The design as cells, ready to spawn. Saved designs win over presets of the
 ## same name so a player can tweak a preset and keep its name.
 ## Dev builds only: "Ranger@laser>ion" = the preset with one gun swapped (the last of that type;
