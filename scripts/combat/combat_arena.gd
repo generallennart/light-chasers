@@ -287,7 +287,7 @@ func _ready() -> void:
 		var cb: Node = load("res://scripts/dev/cool_bench.gd").new()
 		cb.rules = match_rules
 		add_child(cb)
-	if "--system-cost" in OS.get_cmdline_user_args() and match_rules:
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x == "--system-cost" or x.begins_with("--system-cost=")) and match_rules:
 		var sc: Node = load("res://scripts/dev/system_cost.gd").new()
 		sc.rules = match_rules
 		add_child(sc)

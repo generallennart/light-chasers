@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 one() { # cores level a b c
 	local w; w=$(mktemp -d)
 	LP_NUM_THREADS=2 timeout 900 taskset -c "$1" xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-driver opengl3 --resolution 1280x720 --fixed-fps 20 -- \
-		--offline --galaxy --quality="$2" --pirates=0 --no-bot-teams --systems=5 --seed=1 --system-types="common,$3,$4,$5,common" --system-cost > "$w/log" 2>&1
+		--offline --galaxy --quality="$2" --pirates=0 --no-bot-teams --systems=5 --seed=1 --system-types="common,$3,$4,$5,common" --system-cost="$3,$4,$5" > "$w/log" 2>&1
 	grep "^SYSTEM COST" "$w/log" >> "$OUT" || echo "NO RESULT $2 $3 $4 $5: $w/log" >> "$OUT"
 }
 lane() { # cores, which of two

@@ -5,11 +5,11 @@ extends Node
 ## belt. One line per system without a home (needs a screen):
 ## xvfb-run godot --path . --resolution 1280x720 --fixed-fps 20 -- --offline --galaxy \
 ##   --quality=low --pirates=0 --no-bot-teams --systems=5 --system-types=common,TYPE,TYPE,TYPE,common \
-##   --system-cost     (tools/system_cost.sh runs every kind)
+##   --system-cost=TYPE,TYPE,TYPE     (tools/system_cost.sh runs every kind)
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
-const TURNS := 5
-const SETTLE := 15   # frames after a move: rocks and fog come in
+const TURNS := 3
+const SETTLE := 12   # frames after a move: rocks and fog come in
 
 var rules: Node
 
@@ -19,9 +19,15 @@ func _ready() -> void:
 	var g: Node = rules.galaxy
 	var arena: Node = rules.arena
 	var s: Node = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var want: Array = []   # these kinds, each once; without a list every system that is nobody's home
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--system-cost="):
+			want = Array(x.trim_prefix("--system-cost=").split(","))
+	var listed := not want.is_empty()
 	for sy in g.data.systems:
-		if not sy.homes.is_empty():
+		if (not str(sy.type) in want) if listed else not sy.homes.is_empty():
 			continue
+		want.erase(str(sy.type))
 		var line := ""
 		for spot in _spots(sy):
 			var at: Vector3 = spot[1]
