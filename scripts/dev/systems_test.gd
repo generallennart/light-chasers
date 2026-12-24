@@ -97,6 +97,26 @@ func _mine_rules() -> void:
 	var rack := Mines.rack(a)
 	a.cooldown[rack] = 0.0   # a new ship's parts start loading
 	_check(rack >= 0 and Mines.why_not(arena, a) == "", "a rack is ready to lay (%s)" % Mines.why_not(arena, a))
+	var q0: Vector3i = a.cells[rack]
+	var was_cells: Array = a.cells.duplicate()
+	for n in 6:   # walls on every side, two cells off
+		var j: int = range(a.types.size()).filter(func(i): return i != rack and a.hp[i] > 0.0 and a.sizes[i] == Vector3i.ONE)[n]
+		a.cells[j] = q0 + [Vector3i(9, 0, 0), Vector3i(-9, 0, 0), Vector3i(9, 0, 1), Vector3i(-9, 0, 1), Vector3i(0, 0, 12), Vector3i(0, 0, -12)][n]
+	a.remove_meta("mine_open")
+	var walled := OutDrones.way_out(a, rack).is_empty()
+	_check(walled and Mines.why_not(arena, a) == "MINE RACK WALLED IN" and Mines.rack(a) < 0, "a walled-in rack does not lay (%s)" % Mines.why_not(arena, a))
+	for i in was_cells.size():
+		a.cells[i] = was_cells[i]
+	a.remove_meta("mine_open")
+	for n: String in DesignLib.names():
+		var d: Dictionary = DesignLib.get_design(n)
+		var there := {}
+		for e in d.cells:
+			for q in DesignLib.covered(e):
+				there[q] = true
+		for e in d.cells:
+			if e[0] == "mines":
+				_check(not DroneGate.of(DesignLib.covered(e), func(q): return there.has(q)).is_empty(), "%s: its mine rack looks out" % n)
 	a.set_meta("mine_pilot", 5)   # somebody else flew it a moment ago
 	a.inputs = {"helm": {"mine": 7}}
 	Mines.step_rack(a, arena)
@@ -104,6 +124,22 @@ func _mine_rules() -> void:
 	a.inputs = {"helm": {"mine": 8}}
 	Mines.step_rack(a, arena)
 	_check(arena.mines.size() == 1, "one press, one mine")
+	var vic: Node = (await _pair("Ranger", "Vanguard", 400.0))[1]
+	vic.shield_arc_hp.fill(100.0)
+	vic._arc_delay.fill(0.0)
+	var on_it: Array = vic.shield_blocks(vic.global_position - vic.global_basis.z * (vic.radius + 5.0), vic.global_position)
+	Mines.blast(arena, {"team": 5, "sys": -1, "owner": 0}, vic.global_position - vic.global_basis.z * (vic.radius * 0.7 + 4.0))
+	_check(not on_it.is_empty() and on_it.all(func(q): return vic.shield_arc_hp[q.arc] == 0.0 and vic._arc_delay[q.arc] >= Mines.SHIELD_OUT - 1.0), "a mine takes every layer on its side, and they stay down for the next one (%s)" % [vic._arc_delay])
+	pr = await _pair("Ranger@laser>mines", "Vanguard", 400.0)
+	a = pr[0]
+	b = pr[1]
+	arena.mines.clear()
+	rack = Mines.rack(a)
+	a.cooldown[rack] = 0.0
+	a.set_meta("mine_pilot", 0)
+	a.set_meta("mine_seen", 0)
+	a.inputs = {"helm": {"mine": 1}}
+	Mines.step_rack(a, arena)
 	Mines.step_rack(a, arena)
 	a.inputs = {"helm": {"mine": int(a.get_meta("mine_seen", 0)) + 1}}
 	Mines.step_rack(a, arena)
@@ -301,6 +337,7 @@ func _cloak_rules() -> void:
 	Cloak.track(arena)
 	var seen: Array = Cloak.last_seen(a, b.team)
 	_check(seen.size() == 3 and (seen[0] as Vector3).distance_to(was) < 0.5 and Cloak.last_seen(a, a.team).is_empty(), "LAST SEEN stays where it went")
+	_check(CloakWords.no_lock(b, arena).ends_with("is CLOAKED: nothing to lock on to"), "a click to lock says why there is none (%s)" % CloakWords.no_lock(b, arena))
 	# Seen from 250 m, lost beyond 300, by the whole team.
 	for want in [[260.0, false], [245.0, true], [290.0, true], [310.0, false], [290.0, false]]:
 		b.global_position = a.global_position + Vector3(0, 0, -float(want[0]) - a.radius)
@@ -694,6 +731,7 @@ func _spike_plates() -> void:
 		var was_a: PackedFloat32Array = a.hp.duplicate()
 		var was_b: PackedFloat32Array = b.hp.duplicate()
 		ShipSystems._collide_pair(a, b, arena)
+		_check(range(a.types.size()).any(func(i): return a.types[i] == "ram" and a.hp[i] <= 0.0) == (who == "SpikeTest"), "%s: the ram spike %s" % [who, "breaks on spike plates" if who == "SpikeTest" else "lives through plain armour"])
 		got[who] = [_hp_gone(a, was_a), _hp_gone(b, was_b)]
 	var bare: Array = got.PlateTest
 	var plated: Array = got.SpikeTest
@@ -714,6 +752,96 @@ func _spike_plates() -> void:
 	for f in 61:
 		Saws.step(sawyer, 1.0 / 60.0, arena)
 	_check(absf(arm_was - sawyer.hp[arm] - Saws.EAT * 0.5) < 20.0 and absf(_hp_gone(it, it_was) - Saws.EAT * 0.5) < 20.0, "a saw on spike plates loses as much as it eats (%d and %d)" % [arm_was - sawyer.hp[arm], _hp_gone(it, it_was)])
+
+
+## A pilot's own hook reels in to his saw while the key is held; letting go only
+## holds; a boost tears it out at any time; bots leap at a ship that backs off.
+func _reel_rules() -> void:
+	var pr: Array = await _pair("Sawfish", "Ranger", 120.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	a.online.fill(1)
+	a.velocity = Vector3.ZERO
+	b.velocity = Vector3.ZERO
+	_check(Saws.words(a, arena)[0] == false, "no key cap before a hook holds")
+	var hk: int = _find(a, "hook")
+	var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hk)).normalized()
+	arena._projectiles.clear()
+	for k in 40:
+		a._queued.append([0.0, hk, line, Defs.HELM_SPREAD_MAX, false])
+	await _frames(1)
+	var off := 0.0
+	for p in arena._projectiles.values():
+		if p.weapon == "hook":
+			off = maxf(off, (p.vel - a.velocity).normalized().angle_to(line))
+	_check(arena._projectiles.size() >= 40 and off < 0.002, "a harpoon flies where it is aimed, from the pilot's seat too (%d shots, %.2f degrees off)" % [arena._projectiles.size(), rad_to_deg(off)])
+	arena._projectiles.clear()
+	a.hook_on = ""
+	ShipSystems.hook_latch(a, "helm", b, _find(b, "armor"), arena)
+	_check(Saws.reels(a) and Saws.words(a, arena) == [true, "reel in"], "hooked and apart the key says reel in (%s)" % [Saws.words(a, arena)])
+	var tick := func(n: int, held: bool) -> void:
+		a.inputs = {"helm": {"saw": held}}
+		for f in n:
+			ShipSystems._step_hook(a, 1.0 / 60.0, arena)
+	var long: float = a.hook_len
+	tick.call(60, false)
+	_check(a.hook_len == long and not a.reeling and Saws.reeled_by(b, arena) == null, "without the key the line only holds")
+	tick.call(60, true)
+	_check(a.hook_len < long - 5.0 and a.reeling and Saws.reeled_by(b, arena) == a, "with it the line gets shorter, and the other ship knows at once")
+	tick.call(1, false)
+	_check(a.hook_on != "" and Saws.reeled_by(b, arena) == null, "let go: it holds, nobody pulls")
+	b.boosting = true
+	tick.call(int(60 * ShipSystems.SAW_TEAR) + 20, true)
+	_check(a.hook_on == "", "a boost tears it out while it pulls")
+	b.boosting = false
+	b.global_basis = Basis.IDENTITY
+	a.global_position = b.global_position + Vector3(0, 0, -60)
+	a.look_at(b.global_position)
+	_check(Saws.back_off(b, a), "a saw ahead: the way out is back")
+	a.global_position = b.global_position + Vector3(0, 0, 60)
+	a.global_basis = Basis.IDENTITY
+	_check(not Saws.back_off(b, a), "a saw astern: the way out is ahead")
+	a.global_position = b.global_position + Vector3(0, 0, a.radius + b.radius + 12.0)
+	b.velocity = Vector3(0, 0, -6)
+	a.velocity = Vector3(0, 0, -6)
+	_check(Saws.bot_think(a, b, arena).boost, "a bot boosts the last metres after a ship that backs off as fast as it comes")
+	b.velocity = Vector3.ZERO
+	_check(not Saws.bot_think(a, b, arena).boost, "but not at one that stands")
+	# Torn off, it does not leap after them: S and SHIFT must get a pilot free.
+	var away: Vector3 = a.global_position
+	a.global_position += b.global_transform * b.cell_pos(_find(b, "armor")) - a.global_transform * Saws.disc(a, _find(a, "saw"))
+	a.inputs = {"helm": {"saw": true}}
+	Saws.step(a, 1.0 / 60.0, arena)
+	_check(not Saws.on_us(b, arena).is_empty(), "its disc is in the hull")
+	a.global_position = away
+	b.velocity = Vector3(0, 0, -6)
+	_check(not Saws.bot_think(a, b, arena).boost, "a ship that boosts off a bot's saw gets away: no leap for %d s" % Saws.TORN)
+	b.velocity = Vector3.ZERO
+	# On its way in a bot throws its harpoon, and not again right after one came off.
+	pr = await _pair("Sawfish", "Ranger", 120.0)
+	a = pr[0]
+	b = pr[1]
+	a.online.fill(1)
+	a.cooldown.fill(0.0)
+	a.charges.resize(a.types.size())
+	a.charges.fill(1.0)
+	a.look_at(b.global_position)
+	for f in 240:   # its nose settles on the part
+		var th: Dictionary = Saws.bot_think(a, b, arena)
+		a.global_basis = a.global_basis.rotated(a.global_basis.x.normalized(), th.turn.x * 0.01).rotated(a.global_basis.y.normalized(), th.turn.y * 0.01).orthonormalized()
+	var clicks: int = a.get_meta("bot_volley_helm", 0)
+	a.set_meta("line_on", Defs.game_time())
+	Saws.bot_think(a, b, arena)
+	_check(clicks > 0 and int(a.get_meta("bot_volley_helm", 0)) == clicks, "a bot with a saw throws its harpoon on the way in, and rests after a line came off")
+	# Its saw gone, it lets go and leaves.
+	ShipSystems.hook_latch(a, "helm", b, _find(b, "armor"), arena)
+	var held: bool = a.hook_on != ""
+	a.hp[_find(a, "saw")] = 0.0
+	arena.crew.clear()
+	a.target_id = b.ship_id
+	var BOTS := preload("res://scripts/combat/bot.gd")
+	BOTS.think(a, "helm", arena)
+	_check(held and a.hook_on == "" and BOTS.is_fleeing(a, arena), "without its saw it lets go of the line and leaves")
 
 
 func _hp_gone(s: Node, was: PackedFloat32Array) -> float:
@@ -875,6 +1003,12 @@ func _looks_guard() -> void:
 				var bad: Array = DesignLib.check(DesignLib.normalize(all[k])).issues.filter(func(q): return q.kind == "overlap")
 				_check(bad.is_empty(), "lesson ship %s (%s): no two parts in one cell" % [all[k].name, f])
 	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_bombs.gd").boat("h ", "Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the lessons' corvette: no two parts in one cell")
+	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
+	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
+	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	for les in GlanceSheet.courses():
+		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
+		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
@@ -1422,6 +1556,7 @@ func _run() -> void:
 	await _spike_plates()
 	await _mine_rules()
 	await _saw_rules()
+	await _reel_rules()
 	await _cloak_rules()
 	await _grinder_rules()
 	await _probe_on_armour()

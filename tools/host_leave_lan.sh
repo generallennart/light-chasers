@@ -26,5 +26,19 @@ for i in $(seq 1 300); do grep -q "HOSTLEAVE client joined" /tmp/lc_hl_client2.l
 kill -9 $HOST 2>/dev/null
 wait $CLIENT || FAIL=1
 grep -h "HOSTLEAVE" /tmp/lc_hl_client2.log
+# A friend's PC that stands still for 20 s (a slow load) stays in the match and
+# still hears the goodbye: the host used to drop it after some 8 s, unseen.
+"$GODOT" --headless --path "$ROOT" -- --host --name=HostBot --host-leave-test=host > /tmp/lc_hl_host3.log 2>&1 &
+HOST=$!
+sleep 2
+"$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --host-leave-test=ended > /tmp/lc_hl_client3.log 2>&1 &
+CLIENT=$!
+for i in $(seq 1 300); do grep -q "HOSTLEAVE client joined" /tmp/lc_hl_client3.log 2>/dev/null && break; sleep 0.2; done
+sleep 3
+kill -STOP $CLIENT; sleep 20; kill -CONT $CLIENT
+wait $CLIENT || FAIL=1
+wait $HOST
+grep -h "HOSTLEAVE" /tmp/lc_hl_host3.log /tmp/lc_hl_client3.log
+grep -q "leaving with 2 players" /tmp/lc_hl_host3.log || { echo "FAIL: the host dropped a friend whose PC stood still for 20 s"; FAIL=1; }
 if [[ $FAIL -ne 0 ]]; then echo "HOST LEAVE TEST FAILED"; exit 1; fi
 echo "HOST LEAVE TEST PASSED"

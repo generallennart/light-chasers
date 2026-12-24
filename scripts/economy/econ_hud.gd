@@ -119,10 +119,10 @@ func _dock_shots(prefix: String) -> void:
 		e.arena._put_in_seat(me, id, "helm")
 		e.arena._sync_crew(e.arena.crew)
 		var s = e.arena.ships[id]
-		for shot in ["rich", "poor"]:
+		for shot in ["rich", "poor"] + (["full"] if ship == "Dart" else []):
 			Storage.current.store(id).clear()
 			s.remove_meta("dock_load")
-			e.set_materials(b, {"ferrite": 1500, "volatiles": 600} if shot == "rich" else {"ferrite": 400, "volatiles": 90})
+			e.set_materials(b, {"ferrite": 1500, "volatiles": 600} if shot == "rich" else {"ferrite": 99999, "volatiles": 99999} if shot == "full" else {"ferrite": 400, "volatiles": 90})
 			for k in 60:
 				e._load_hold(s, 1.0)
 			await get_tree().create_timer(1.5).timeout
@@ -933,8 +933,8 @@ func _draw() -> void:
 		return
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
-	var owed := int(snap.get("owed", {}).get(team, 0.0))
-	if owed > 0:
+	var waits := waiting_words(snap, team)
+	if waits != "":
 		rows += 1
 	if Clarity.modal_rect.intersects(Rect2(x - 12, 4, STORE_W, 8 + rows * 19)):
 		# The open panel shows the store itself; half a plate beside it reads as broken.
@@ -964,9 +964,9 @@ func _draw() -> void:
 		_text(Vector2(x + 352, y), scrip_text(scrip, Clarity.informed), TEXT, 14)
 	else:
 		_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
-	if owed > 0:
+	if waits != "":
 		y += 19
-		_text(Vector2(x, y), owed_words(owed), WARN, 13)
+		_text(Vector2(x, y), waits, WARN, 13)
 	# My ship's cargo, magazines and miners.
 	if not mine_e.is_empty():
 		var e: Array = mine_e
@@ -1028,6 +1028,16 @@ const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 ## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
 	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") else WARN
+
+
+## The one line about what finds no room: income that is lost stands before
+## start money that only waits, both end by spending.
+static func waiting_words(snap: Dictionary, team: int) -> String:
+	var lost: Dictionary = snap.get("lost_income", {})
+	if lost.has(team):
+		return "STORE FULL: income is lost until you spend" if lost[team] == "" else "%s FULL: its income is lost until you spend" % Items.label(lost[team]).to_upper()
+	var owed := int(snap.get("owed", {}).get(team, 0.0))
+	return owed_words(owed) if owed > 0 else ""
 
 
 ## Start money the full store could not take yet.
@@ -1092,6 +1102,11 @@ func _draw_notices() -> void:
 		_notice_rects = []
 		Clarity.side_notices = []
 		return
+	if Clarity.fight_now:
+		# In a fight one plate stands at the top, by rank: these go there.
+		for n in _notices:
+			econ().arena.controller._show_notice(str(n[0]))
+		_notices = []
 	# They queue at the top, under your own plate and the big notice, never in
 	# the middle of the view, where you steer (vision 24 Dec).
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
