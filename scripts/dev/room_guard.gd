@@ -114,6 +114,8 @@ func _run() -> void:
 			bad = await _drones()
 		if bad == "":
 			bad = await _seats()
+		if bad == "":
+			bad = await preload("res://scripts/dev/notice_check.gd").run(self, _me, ["gun1"])
 	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 

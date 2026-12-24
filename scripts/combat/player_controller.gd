@@ -1243,8 +1243,21 @@ func _process(delta: float) -> void:
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
 		nblocks.append(Clarity.top_plate)
+	# As high as its words need in the width that is free, not three lines
+	# always: the gun's T row right below one line pushed the notice down onto
+	# the crosshair (guard, 24 Dec).
+	var nfont := _notice.get_theme_font("font")
+	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
 	for attempt in 2:
-		var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
+		var free := Vector2(16.0, nvs.x - 16.0)   # between the panels at the sides
+		for b: Rect2 in nblocks:
+			if b.position.y < _notice.offset_top + 3.0 * nfs and b.end.y > _notice.offset_top and b.size.x < nvs.x * 0.6:
+				if b.end.x < nvs.x * 0.5:
+					free.x = maxf(free.x, b.end.x + 10.0)
+				elif b.position.x > nvs.x * 0.5:
+					free.y = minf(free.y, b.position.x - 10.0)
+		var tall := 12.0 + nfont.get_height(nfs) * (1.0 if words_w <= free.y - free.x else 3.0)
+		var band := Rect2(0.0, _notice.offset_top, nvs.x, tall)
 		lo = 16.0
 		hi = nvs.x - 16.0
 		var low_edge := 0.0
