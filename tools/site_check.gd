@@ -38,7 +38,7 @@ func _init() -> void:
 					say.call("seed %d %s: not on the ground" % [seed, s.name]); fails += 1
 				if (si.pos as Vector3).length() < Gen.star_reach(s):
 					say.call("seed %d %s: in the star's heat" % [seed, s.name]); fails += 1
-				for h in [300.0, Sites.SKY]:
+				for h in [300.0, Sites.SKY_LEAST]:
 					if Sites.in_cloud(s, (si.pos as Vector3) + (si.up as Vector3) * h):
 						say.call("seed %d %s (%s): something %d m above it" % [seed, s.name, s.type, h]); fails += 1
 				if si.team >= 0:

@@ -16,6 +16,7 @@ const WIDE := 150.0              # m, half the marked ground
 const HOME_R := 400.0            # the home moon
 const HOME_AT := [9000.0, 11000.0, 13000.0, 15000.0, 18000.0, 22000.0, 7500.0]   # m from the Outpost, the first that fits every home
 const SKY := 3000.0              # clear of clouds and belts this far
+const SKY_LEAST := 1200.0        # where no spot has that much
 const FROM_GATE := 6000.0
 const FROM_WAY := 1500.0         # a home moon never stands in the way to a gate
 const ORE_NEAR := 5000.0         # a rich field this near makes the best site
@@ -49,19 +50,39 @@ static func nearest(s: Dictionary, local: Vector3, reach: float) -> Dictionary:
 	return best
 
 
+## Above a landing site of the world at `centre`, on the way down or standing there?
+static func over(s: Dictionary, local: Vector3, centre: Vector3) -> bool:
+	for si in s.get("sites", []):
+		if (s.planets[si.world][0] as Vector3).distance_to(centre) > 1.0:
+			continue
+		var off: Vector3 = local - (si.pos as Vector3)
+		var h := off.dot(si.up)
+		if h > -50.0 and h < 2000.0 and (off - (si.up as Vector3) * h).length() < WIDE * 2.0 + h * 0.6:
+			return true
+	return false
+
+
 # --- Homes -----------------------------------------------------------------------
 
 ## One moon a team, all at the first distance at which every home has room.
+## Four small homes round red dwarfs may have none: then nearer the star and
+## the clouds, in every home alike.
 static func _homes(g: Dictionary) -> void:
 	var ways := {}
 	for s in g.systems:
 		if not s.homes.is_empty():
 			ways[s.id] = _ways(s)
+	for tight in [false, true]:
+		if _home_moons(g, ways, tight):
+			return
+
+
+static func _home_moons(g: Dictionary, ways: Dictionary, tight: bool) -> bool:
 	for d: float in HOME_AT:
 		var put: Array = []
 		for s in g.systems:
 			for t in s.get("outposts", {}):
-				var at = _home_spot(s, s.outposts[t], d, ways[s.id], put)
+				var at = _home_spot(s, s.outposts[t], d, ways[s.id], put, tight)
 				if at == null:
 					break
 				put.append([s, t, at])
@@ -72,7 +93,8 @@ static func _homes(g: Dictionary) -> void:
 			s.planets.append([p[2], HOME_R, hash([int(g.get("home_seed", g.seed)), "site moon"]), "moon"])
 			s.keep.append([p[2], HOME_R * 1.25 + 200.0])
 			_site(s, s.planets.size() - 1, int(p[1]))
-		return
+		return true
+	return false
 
 
 ## Everything flown at home: Outposts to gates, gate to gate.
@@ -88,19 +110,20 @@ static func _ways(s: Dictionary) -> Array:
 	return out
 
 
-static func _home_spot(s: Dictionary, op: Vector3, d: float, ways: Array, put: Array) -> Variant:
+static func _home_spot(s: Dictionary, op: Vector3, d: float, ways: Array, put: Array, tight: bool) -> Variant:
 	var out := op.normalized()
 	for k in 24:
 		# First outward and to the sides, away from the star; the plane last.
 		var a := deg_to_rad(15.0) * float((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0)
 		var at := op + out.rotated(Vector3.UP, a) * d
-		if _room(s, at, HOME_R, ways) and put.all(func(p): return p[0].id != s.id or (p[2] as Vector3).distance_to(at) > 4000.0):
+		if _room(s, at, HOME_R, ways, tight) and put.all(func(p): return p[0].id != s.id or (p[2] as Vector3).distance_to(at) > 4000.0):
 			return at
 	return null
 
 
-static func _room(s: Dictionary, at: Vector3, r: float, ways: Array) -> bool:
-	if at.length() + r > Gen.radius_of(s) * 0.97 or at.length() < Gen.inner_orbit(s) or not Gen.is_free(s, at, r * 1.25 + 600.0):
+static func _room(s: Dictionary, at: Vector3, r: float, ways: Array, tight: bool) -> bool:
+	var inner := maxf(Gen.star_reach(s) + 3000.0, Gen.inner_orbit(s) * (0.6 if tight else 1.0))
+	if at.length() + r > Gen.radius_of(s) * 0.97 or at.length() < inner or not Gen.is_free(s, at, r * 1.25 + 600.0):
 		return false
 	for to in s.jumps:
 		if at.distance_to(s.jumps[to]) < FROM_GATE:
@@ -117,7 +140,7 @@ static func _room(s: Dictionary, at: Vector3, r: float, ways: Array) -> bool:
 			var b: Vector3 = path[k + 1]
 			if Geometry3D.get_closest_point_to_segment(at, a, b).distance_to(at) < r + FROM_WAY:
 				return false
-	return clear_sky(s, at, r)
+	return clear_sky(s, at, r + (SKY_LEAST if tight else SKY))
 
 
 # --- Outside ---------------------------------------------------------------------
@@ -173,17 +196,18 @@ static func up_of(s: Dictionary, i: int) -> Vector3:
 	var at: Vector3 = s.planets[i][0]
 	var r := float(s.planets[i][1])
 	var out := Vector3(at.x, 0, at.z).normalized()
-	for tilt in [0.25, 0.6, -0.25, -0.6]:
-		for turn in [80.0, -80.0, 100.0, -100.0, 125.0, -125.0]:
-			var up := (-out).rotated(Vector3.UP, deg_to_rad(turn))
-			up = (up + Vector3.UP * tilt).normalized()
-			if _sky(s, i, at + up * r, up):
-				return up
+	for sky in [SKY, SKY_LEAST]:
+		for tilt in [0.25, 0.6, -0.25, -0.6]:
+			for turn in [80.0, -80.0, 100.0, -100.0, 125.0, -125.0]:
+				var up := (-out).rotated(Vector3.UP, deg_to_rad(turn))
+				up = (up + Vector3.UP * tilt).normalized()
+				if _sky(s, i, at + up * r, up, sky):
+					return up
 	return Vector3.ZERO
 
 
-static func _sky(s: Dictionary, i: int, ground: Vector3, up: Vector3) -> bool:
-	for h in [200.0, SKY * 0.5, SKY]:
+static func _sky(s: Dictionary, i: int, ground: Vector3, up: Vector3, sky: float) -> bool:
+	for h in [200.0, sky * 0.5, sky]:
 		var p: Vector3 = ground + up * h
 		if in_cloud(s, p):
 			return false
@@ -196,10 +220,10 @@ static func _sky(s: Dictionary, i: int, ground: Vector3, up: Vector3) -> bool:
 	return true
 
 
-## No cloud, belt or meteor field over a small world anywhere.
+## No cloud, belt or meteor field within r of a point, in the plane.
 static func clear_sky(s: Dictionary, at: Vector3, r: float) -> bool:
 	for k in 8:
-		if in_cloud(s, at + Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 8.0) * (r + SKY)):
+		if in_cloud(s, at + Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 8.0) * r):
 			return false
 	return not in_cloud(s, at)
 
