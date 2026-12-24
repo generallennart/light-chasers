@@ -534,10 +534,12 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
 		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
-		if big and _plates.has(items[k][0]):
-			_draw_plate(items[k][0], x + kw + 6.0 + float(parts[k][1]) - _plate_w(items[k][0], fs), y, fs)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
+		# After the words, never in their if-chain: its else painted every
+		# row's words a second time, wrapped and greyed ones too (QA r44).
+		if big and _plates.has(items[k][0]):
+			_draw_plate(items[k][0], x + kw + 6.0 + float(parts[k][1]) - _plate_w(items[k][0], fs), y, fs)
 		x += kw + 6.0 + parts[k][1] + 22.0
 
 
