@@ -2593,6 +2593,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
 				pass   # the big plate (capture_hud) says it
 			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
+				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [CrewDrones.word(ship), Clarity.brain_word(ship)])
+			elif ship.crew_aboard <= 0 and BayDrones.guards(ship) > 0:
 				lines.append("ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(ship))
 			elif ship.crew_aboard > 0:
 				lines.append("ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(ship))

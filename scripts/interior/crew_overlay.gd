@@ -177,7 +177,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
 			continue
 		seen = true
-		m["marked_f"] = Engine.get_process_frames()   # the 3D DRONE tag gives way to this mark
+		m["marked_f"] = Engine.get_process_frames()   # the 3D BOT tag gives way to this mark
 		var fired: bool = _t - float(_drone_fired.get(str(m.seat), -9.0)) < 0.6
 		var wp: Vector3 = (m.drone as Node3D).global_position + Vector3(0, 0.3, 0)
 		var behind := cam.is_position_behind(wp)
@@ -192,7 +192,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 					draw_line(q, q - d.rotated(PI / 4.0) * 18.0, w[1], w[0])
 					draw_line(q, q - d.rotated(-PI / 4.0) * 18.0, w[1], w[0])
 			_placed.append(Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
-			_label(p + Vector2(0, -rr - 8.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else "DRONE", 18, col, 7)
+			_label(p + Vector2(0, -rr - 8.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else CrewDrones.word(s), 18, col, 7)
 			if m.has("bay"):
 				# Its health right under the name.
 				var bar := Rect2(p + Vector2(-34.0, -rr - 2.0), Vector2(68.0, 7.0))
@@ -207,10 +207,10 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var tip := e + dir * 20.0
 		draw_colored_polygon(PackedVector2Array([tip, e + dir.rotated(2.5) * 17.0, e + dir.rotated(-2.5) * 17.0]), Color(0, 0, 0, 0.9))
 		draw_colored_polygon(PackedVector2Array([tip - dir * 4.0, e + dir.rotated(2.5) * 12.0, e + dir.rotated(-2.5) * 12.0]), Color.WHITE if fired else col)
-		_label(e - dir * 28.0 + Vector2(0, 6.0), "DRONE", 15, col, 7)
-	# The one-time "DRONES ARE SHOOTING YOU" notice goes as soon as no drone
+		_label(e - dir * 28.0 + Vector2(0, 6.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else CrewDrones.word(s), 15, col, 7)
+	# The one-time "SHOOTS AT YOU" notice goes as soon as no drone
 	# can see you (vision r6: it must not claim a shooter that is not there).
-	if not seen and controller._notice and str(controller._notice.text).begins_with("DRONES ARE SHOOTING YOU"):
+	if not seen and controller._notice and str(controller._notice.text).contains(" SHOOTS AT YOU: click"):
 		controller._notice.modulate.a = 0.0
 
 

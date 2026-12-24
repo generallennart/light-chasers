@@ -17,14 +17,21 @@ const START := 3.0          # seconds at the bay
 const BACK := 1.0
 const PACE := 3.35          # m/s; a person walks 5
 const MEND := 0.5           # of a person's work without levels
-const HP := {"mend": 40.0, "watch": 60.0, "guard": 40.0, "fight": 40.0, "crew": 40.0}
+static var HP := {"mend": 40.0, "watch": 120.0, "guard": 40.0, "fight": 40.0, "crew": 40.0}
 const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
 const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREW DRONE"}
 const BOT_START := 9.0      # s a bot crew needs to start one, the first or the next: a person's time with a battery (vision, QA round 30)
-const AIM := 1.0           # s it takes aim before the first shot: you see it first
-const STOP_AT := 6.0        # m: a watch drone comes no closer
+static var AIM := 1.0       # s it takes aim before the first shot: you see it first
+# The watch drone (vision 24 Dec, after QA round 35): one person who fights it
+# wins and loses a third, one who runs past is caught, two beat it easily.
+static var WATCH_DAMAGE := 10.0
+static var WATCH_GAP := 0.5
+static var HUNT := 1.3      # of a running person's pace, while somebody is aboard
+const FORGETS := 3.0       # s out of sight until it has to aim again
+const POST := 4.5           # m from the bridge where it waits
+static var STOP_AT := 3.0        # m: a watch drone comes no closer
 const GAP := 0.9            # m between two that stand: in one spot they read as one
 
 
@@ -465,17 +472,25 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		if m.get("hunt", false):
 			m.path = []
 		m["hunt"] = false
+		d["pace"] = PACE
+		if m.think <= 0.0 and m.path.is_empty():
+			m.think = RETHINK
+			_post(s, d, m)
 		_walk(s, d, m, delta)
 		return
 	m["hunt"] = true
+	d["pace"] = HUNT * ShipInterior.walk_speed(s, d.at)
 	var sees := func(p: Vector3, far: float) -> int:
 		for f in foes:
+			if not arena.avatar_pos.has(f):
+				continue   # its last shot killed them
 			var there: Vector3 = arena.avatar_pos[f][1]
 			if ShipInterior.tile_of(there).y == ShipInterior.tile_of(p).y and there.distance_to(p) <= far and ShipInterior.line_of_sight(s, p, there):
 				return f
 		return 0
 	var f: int = sees.call(d.at, Defs.PISTOL_RANGE)
-	if f != int(m.get("foe", 0)):
+	m["unseen"] = 0.0 if f != 0 else float(m.get("unseen", 0.0)) + delta
+	if f != 0 and f != int(m.get("foe", 0)) or m.unseen > FORGETS:   # one it lost for a moment it need not aim at anew
 		m["foe"] = f
 		m.shot = maxf(m.shot, AIM)
 		m["fired"] = false
@@ -486,7 +501,7 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		if m.shot <= 0.0:
 			m["fired"] = true
 			d.job = "shoot"
-			m.shot = Defs.DRONE_SHOT_GAP
+			m.shot = WATCH_GAP
 			arena.bay_drone_shoots(s, d.at, f)
 		if at.distance_to(d.at) <= STOP_AT and not _taken(s, int(m.get("me", -1)), d.at):
 			m.path = []
@@ -498,6 +513,17 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 			m.think = RETHINK
 		m.path = w if w != null else []
 	_walk(s, d, m, delta)
+
+
+## Nobody to hunt: it waits near the bridge, where everybody who comes wants to go.
+static func _post(s: Node, d: Dictionary, m: Dictionary) -> void:
+	var helm := ShipInterior.seat_tile(s, "helm")
+	var c := ShipInterior.tile_center(helm)
+	var good := func(p: Vector3, t: Vector3i) -> bool:
+		return t != helm and t.y == helm.y and p.distance_to(c) <= POST and not _taken(s, int(m.get("me", -1)), p, true)
+	if not good.call(d.at, ShipInterior.tile_of(d.at)):
+		var w = way(s, d.at, good)
+		m.path = w if w != null else []
 
 
 ## A ship nobody of flesh is aboard starts its own when there is a reason.
