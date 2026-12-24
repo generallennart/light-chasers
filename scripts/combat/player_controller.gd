@@ -2655,7 +2655,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if on_pod:
 			lines.append(_pod_hint(ship))
 		elif not brief:
-			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
+			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and seal_line == "" and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
@@ -3569,7 +3569,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
 		roundi(ship.fuel), roundi(ship.shield_power), "OK" if ship.has_power() else "DOWN"])
 	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
-		lines.append("LOW POWER: someone must carry power cells from the reactor ({man} to stand up, then hold {use} at the reactor)")
+		lines.append("LOW POWER: someone must carry batteries from the %s ({man} to stand up, then hold {use} there)" % supply_bars.source_name(ship).to_lower())
 	lines.append("Working: " + ship.parts_summary())
 	if _split_on():
 		# The split view shows hull and parts in its headers: keep this short.
@@ -3623,7 +3623,7 @@ func _pod_hint(ship: Node) -> String:
 	if bay >= 0 and not ship.is_online(bay):
 		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
-		return "BOARDING POD is empty: bring a power cell from the reactor ({use}) to load it"
+		return "BOARDING POD is empty: bring a battery from the %s ({use}) to load it" % supply_bars.source_name(ship).to_lower()
 	var t = arena.ships.get(ship.target_id)
 	if t == null or not t.alive:
 		return "BOARDING POD loaded: look at an enemy and press {use} to fire it, then steer"

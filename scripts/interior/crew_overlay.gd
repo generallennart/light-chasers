@@ -794,7 +794,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					pick = i
 					# A key only where it works at once (QA's played round: the
 					# cap stood there from two rooms away).
-					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE REACTOR: take a battery"
+					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE %s: take a battery" % Interior.source_word(s.types[i])
 	# 4. A free station.
 	if pick < 0 and not "job_seat" in quiet:
 		for i in s.types.size():
