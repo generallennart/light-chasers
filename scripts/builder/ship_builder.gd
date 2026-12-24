@@ -92,7 +92,7 @@ func _tallest_card() -> String:
 	var most := 0
 	for c in _categories():
 		for t in c[1]:
-			var n: int = _weapon_facts(t).length() if DesignLib.is_weapon(t) else 0
+			var n: int = _weapon_facts(t).length() + beats_line(t).length() if DesignLib.is_weapon(t) else 0
 			if n > most:
 				most = n
 				best = t
@@ -158,6 +158,18 @@ func _best_for(t: String) -> String:
 
 
 const NO_MODEL := ["o2", "hatch", "extinguisher", "fabricator", "booster", "booster_s", "hook", "strange_seeder", "drones", "drones_watch", "drones_guard", "drones_fight"]
+
+## What stops a special part, on its card (vision 24 Dec). Plain guns carry
+## none: a line on every card is read by nobody. {ward} = Defs.WARD_RECHARGE.
+const BEATS := {
+	"halberd": "two shield layers. One halves it.",
+	"emitter": "shoot any piece while it glows: it all blows up.",
+	"prism": "shoot any piece while it glows: it all blows up.",
+	"aperture": "shoot any piece while it glows: it all blows up.",
+	"ward": "a second bomb within {ward} s.",
+	"firebomb": "point defence, or a Bomb ward.",
+	"breachbomb": "point defence, or a Bomb ward.",
+}
 
 const PART_HELP := {
 	"hull": "Corridor cell: crew walk here. Cheap.",
@@ -3016,7 +3028,7 @@ func _weapon_facts(t: String) -> String:
 	var wn: String = Defs.MODULES.get(t, {}).get("weapon", "")
 	var say := weapon_effect(t)
 	if t == "halberd":
-		return "[color=#f0e442]%s[/color]\n[color=#9aa6b8]Every %s\u00a0s, all round, %d\u00a0m[/color]\n" % [say, _num(Defs.WEAPONS[wn].charge), int(Defs.WEAPONS[wn].range)]
+		return "[color=#f0e442]%s[/color]\n[color=#9aa6b8]Every %s\u00a0s, all round, %d\u00a0m[/color]\n" % [say, _num(Defs.WEAPONS[wn].charge + Defs.HALBERD_WIND), int(Defs.WEAPONS[wn].range)]
 	if not Defs.WEAPONS.has(wn) or Defs.WEAPONS[wn].get("kind", "") != "":
 		return "[color=#f0e442]%s[/color]\n" % say if say != "" else ""
 	var w: Dictionary = Defs.WEAPONS[wn]
@@ -3030,6 +3042,10 @@ func _weapon_facts(t: String) -> String:
 	return "%s[color=#9aa6b8]%s[/color]\n" % ["[color=#f0e442]%s[/color]\n" % weapon_effect(t) if weapon_effect(t) != "" else "", txt]
 
 
+static func beats_line(t: String) -> String:
+	return "BEATS IT: " + BEATS[t].format({"ward": _num(Defs.WARD_RECHARGE)}) if BEATS.has(t) else ""
+
+
 static func _num(v: float) -> String:
 	return String.num(v, 1).trim_suffix(".0")
 
@@ -3040,7 +3056,7 @@ static func _num(v: float) -> String:
 static func weapon_effect(t: String) -> String:
 	match t:
 		"halberd":
-			return "Cuts %s m across, %d a room, after a %s s wind-up. One shield layer halves it, two stop it." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
+			return "Cuts %s m across, %d a room, after a %s s wind-up they see." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
 		"charge":
@@ -3056,7 +3072,9 @@ static func weapon_effect(t: String) -> String:
 	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES.get(t, {}).get("weapon", ""), {})
 	if w.is_empty():
 		return ""
-	var through := ". Shields don't stop it." if Defs.BOMBS_PIERCE_SHIELDS else "."
+	var through := ", through shields." if Defs.BOMBS_PIERCE_SHIELDS else "."
+	if w.has("turns"):
+		through += " Steers a little: a sharp turn shakes it off."
 	match str(w.get("effect", "")):
 		"ion":
 			return "Strips a shield, or switches a part off for %s s. Barely scratches the hull." % _num(Defs.ION_TIME)
@@ -4071,6 +4089,8 @@ func _set_tool(t: String) -> void:
 		help = help.get_slice(". ", 0).trim_suffix(".") + "."
 	if Defs.MODULES.get(t, {}).has("bay"):   # the whole help, and what beats it
 		help = Keybinds.fmt(PART_HELP[t]) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[Defs.MODULES[t].bay]]
+	elif beats_line(t) != "":
+		help = (help + "\n" if help != "" else "") + "[color=#%s]%s[/color]" % [WARN.to_html(false), beats_line(t)]
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
 	_scatter_note()
 	_tool_icon.visible = true
@@ -6861,6 +6881,18 @@ func _selftest_wave1(fails: Array) -> void:
 			if not _tool_card.get_parsed_text().contains("\u00a0per\u00a0min") or _tool_card.get_parsed_text().contains("/min"):
 				fails.append("%s: power is not written 'per min': %s" % [_pname(t), _tool_card.get_parsed_text()])
 				break
+	# What beats a special part stands on its card, numbers from the game.
+	for t in BEATS:
+		_set_tool(t)
+		if not _tool_card.get_parsed_text().contains(beats_line(t)) or beats_line(t).contains("{"):
+			fails.append("%s: its card does not say what beats it: %s" % [_pname(t), _tool_card.get_parsed_text()])
+	_set_tool("halberd")
+	if not _tool_card.get_parsed_text().contains("Every %s\u00a0s" % _num(Defs.WEAPONS.halberd.charge + Defs.HALBERD_WIND)):
+		fails.append("the Halberd's card leaves the wind-up out of its time")
+	if absf(RangeLine.cut_cells() * DesignLib.CELL_M - Defs.HALBERD_SWEEP) > 0.01:
+		fails.append("the Halberd's picture draws another cut than the gun makes")
+	# A part in the list is on a ship people meet (vision 24 Dec).
+	fails.append_array(PresetAudit.unmet(_categories()))
 	for c in CATEGORIES:
 		if c[0] == "Weapons" and c[1].any(func(t): return t in ["ion", "emp", "hook", "tractor"]):
 			fails.append("a disrupting part is back on the Weapons tab")

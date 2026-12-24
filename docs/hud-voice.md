@@ -284,7 +284,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Weapons by what they do (builder-disrupt, vision 23 Dec)
 - Tabs: `Weapons` = lasers, cannons, rockets under the headings `LASERS` / `CANNONS` / `ROCKETS`; `Disrupt` = ion, EMP, stun EMP, bombs, hook, tractor. What is out of sight is named: `MORE BELOW (6): cannons, rockets  scroll`.
 - A gun's card says what it does to them first, damage after in grey: `Punches through 2 parts, blast 1.5 cells, strong on shields.` / `Strips a shield, or switches a part off for 5 s. Barely scratches the hull.` / `Drops a shield, or switches off all within 1.5 cells for 4 s. No damage.` Numbers come from Defs, never typed.
-- Bombs: `A sure fire in the room it hits. Shields don't stop it.` Ward tile: `stops bombs`.
+- Bombs: `A sure fire in the room it hits, through shields. Steers a little: a sharp turn shakes it off.` Ward tile: `stops bombs`.
 - Power is written one way everywhere: `9 per min` (card `power 9 per min`).
 - Marks that would touch line up side by side above their cells, each with a line and a dot to its own spot.
 - CHECKS: `TOO LITTLE DAMAGE: Your guns switch things off but hardly break anything. Add a laser, cannon or rocket.` Nobody is told to defend against a weapon they have not met.
@@ -361,6 +361,10 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.
+
+## What beats a special part (builder cards, vision 24 Dec)
+- One yellow line, only on special parts: `BEATS IT: two shield layers. One halves it.` (Halberd), `BEATS IT: shoot any piece while it glows: it all blows up.` (beam array), `BEATS IT: a second bomb within 12 s.` (ward), `BEATS IT: point defence, or a Bomb ward.` (fire and breach bombs). Plain guns carry none.
+- Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
 
 ## Fighting drone (weapons, 23 Dec): one line under the weapon bar when nothing more urgent stands there
 - `FIGHTING DRONE: flies to Ranger`, `FIGHTING DRONE: attacks Ranger`, `FIGHTING DRONE: comes home`, `FIGHTING DRONE: waits, Ranger is over 600 m away`, `FIGHTING DRONE: waits: nobody locked, nobody has hit us`, `OFF, its bay has no power`. When the locked ship is too far and it takes another: `attacks Ranger  ·  Lancer is over 600 m away`. The line is pale: it tells, it asks for nothing.

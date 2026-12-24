@@ -44,6 +44,32 @@ static func faults() -> Array:
 	return out
 
 
+## Parts a player can build that no ship outside the group Test carries: a
+## part nobody meets on a ship of ours is a part nobody meets (vision 24 Dec).
+## In the list for a long time and still on none of our ships. This list only
+## gets shorter: a new part never joins it.
+const OWED := ["thruster_l", "booster_s", "laser_rapid", "laser_l", "cannon_l", "rocket_l", "pd_l", "teleporter", "teleporter_l", "dock_spike",
+	"strange_seeder", "strange_launcher", "vault", "storage_l"]
+
+
+static func unmet(tabs: Array) -> Array:
+	var met := {}
+	for n in DesignLib.names():
+		var d := DesignLib.get_design(n)
+		if DesignLib.is_preset(n) and str(d.get("category", "")) != "Test":
+			for c in d.cells:
+				met[c[0]] = true
+	var out := []
+	for c in tabs:
+		for t in c[1]:
+			if t in OWED:
+				if met.has(t):
+					out.append("%s flies on one of our ships now: take it off PresetAudit.OWED" % DesignLib._plain(t))
+			elif not met.has(t) and not DesignLib.is_later(t):
+				out.append("%s is in the list, but on no ship outside the group Test" % DesignLib._plain(t))
+	return out
+
+
 static func report() -> void:
 	for n: String in DesignLib.names():
 		if not DesignLib.is_preset(n):
@@ -54,6 +80,7 @@ static func report() -> void:
 			r.stats.top_speed, r.stats.turn_deg, r.stats.hp, r.stats.value, r.stats.shield, r.stats.guns, r.stats.cp_cost, r.stats.cp_supply])
 		for it in r.issues:
 			print("   ", "RED " if it.sev == DesignLib.STOP else "tip ", it.tag, ": ", it.text, "  ", it.cells.slice(0, 3))
+	print("PRESET UNMET: ", unmet([["", Defs.MODULES.keys()]]))
 	for f in faults():
 		print("PRESET FAULT: ", f)
 	print("PRESET AUDIT ", "PASS" if faults().is_empty() else "FAIL")
