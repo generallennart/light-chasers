@@ -67,6 +67,8 @@ func _ready() -> void:
 			if state == "run":
 				_set_state(s, i, state)
 			await tree.process_frame
+			if state == "lay" and k % 30 == 0:
+				print("ROOM TOUR film %d: next mine in %.1f s" % [k, Mines.ready_in(s, i)])
 			get_viewport().get_texture().get_image().save_jpg("%s%s_%03d.jpg" % [prefix, r.replace("@", "_").replace(":", "_"), k])
 		print("ROOM TOUR %s draws %d ms %.1f" % [r, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			ms])
