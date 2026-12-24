@@ -657,6 +657,9 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 	if _tank:
 		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
+	for big in ["SawArt", "GrinderArt"]:
+		if has_node(big):
+			LineGhost.swap(get_node(big), on)
 
 
 static func _set_layers(n: Node, mask: int) -> void:
