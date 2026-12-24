@@ -78,7 +78,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_goal, _alone, _docked, _outpost, _store, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _sky, _alone, _docked, _outpost, _store, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -97,6 +97,13 @@ func _goal() -> String:
 	if not told.call():
 		return "the match began and nobody said how to win it"
 	await _snap("goal_start")
+	_tab(true)
+	await _wait(0.4)
+	var twice: bool = Objectives.WIN in arena.match_rules._hud.goal_drawn
+	_tab(false)
+	await _wait(0.2)
+	if twice:
+		return "the goal stands in the notice and on Tab at once"
 	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")   # cut off: it comes again
 	await _wait(0.5)
 	var cut: bool = told.call()
@@ -138,6 +145,43 @@ func _goal() -> String:
 		return "Tab does not say how the match is won: %s" % [calm]
 	if stolen.any(func(l): return "not found" in l) or not stolen.any(func(l): return l.begins_with("%s CORE carried by your team" % name)):
 		return "their Core is with us, and Tab says %s" % [stolen]
+	return ""
+
+
+## Far stars carry their names only while Tab is held; the yard opens on a ship
+## that fights, leaves the system and comes back.
+func _sky() -> String:
+	var spot: Vector3 = _me.global_position
+	_ctl.goal_read = _ctl.GOAL_STAY
+	var seen := {}
+	for b: Dictionary in SkyBeacons.for_scene(arena)._items:
+		_hold = func() -> void:
+			_me.velocity = Vector3.ZERO
+			_me.ang_velocity = Vector3.ZERO
+			_me.global_position = spot
+			_me.look_at(spot + (b.dir as Vector3).rotated(Vector3.UP, 0.35))   # beside the crosshair
+		await _wait(0.2)
+		_ctl._set_heading_from(_me)
+		await _wait(0.8)
+		for tab: bool in [false, true, false]:
+			_tab(tab)
+			await _wait(0.4)
+			for w: String in arena.galaxy._flat_labels.map(func(it): return str(it[0])):
+				if w == str(arena.galaxy.system(String(b.node.name).to_int()).name).to_upper():
+					if not tab:
+						return "without Tab a far star is called %s" % w
+					seen[w] = true
+			if tab:
+				await _snap("sky_%s" % b.node.name)
+	_hold = Callable()
+	if seen.is_empty():
+		return "with Tab no far star has its name"
+	var yard: Control = arena.economy.view.hud._yard
+	yard._default_pick()
+	var d := DesignLib.get_design(yard.selected)
+	if yard.category in ["Boarding", "Farming"] or not yard.has_guns(d) or yard.jump_note(d, true) != "":
+		return "the yard opens on %s (%s)" % [yard.selected, yard.category]
+	print("the yard opens on %s (%s); stars named with Tab: %s" % [yard.selected, yard.category, ", ".join(seen.keys())])
 	return ""
 
 

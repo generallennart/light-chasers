@@ -459,7 +459,7 @@ func _draw_status(vs: Vector2) -> void:
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	goal_drawn = []
 	var goal: bool = Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
-	if goal:
+	if goal and not (arena.controller.plates.now.get("text", "") == Objectives.WIN and not arena.controller.notice_idle()):   # not twice at the start
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
 		goal_drawn.append(Objectives.WIN)
 	for t in known_cores:

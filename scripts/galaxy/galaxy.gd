@@ -2836,6 +2836,7 @@ func _declutter_labels() -> void:
 				found.append(n)
 				if beacons.is_ancestor_of(n):
 					n.set_meta("label_last", true)   # far systems yield to what is here
+					n.set_meta("label_tab", true)
 				Clarity.style_world_label(n)   # readable on bright star discs
 			stack.append_array(n.get_children())
 		# World labels made elsewhere (wreck tags): same rules, so a WRECK
@@ -2873,6 +2874,12 @@ func _declutter_labels() -> void:
 				continue
 		# A strange warhead's zone: silent before its dust, named from 2 km.
 		if l.has_meta("label_zone") and (l.text == "" or cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_zone"))):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
+		# A far star's name only with Tab: beside "JUMP > Vasni" at the gate it
+		# sent newcomers flying to the star (vision, 24 Dec).
+		if l.has_meta("label_tab") and not Clarity.informed:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
