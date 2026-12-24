@@ -996,9 +996,9 @@ const PRINT_SIZE := 15
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
-## Yellow is for what needs you: good news from home reads in the plain tone.
+## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") else WARN
 
 
 ## Start money the full store could not take yet.

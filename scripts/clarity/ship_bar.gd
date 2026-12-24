@@ -699,7 +699,14 @@ func _why_off(i: int) -> String:
 	# A pilot flies; a gun has a gunner and a shield nobody (vision, 23 Dec):
 	# only the pilot's own station is short of a pilot. Why a crewless ship's
 	# other rooms stand still is on the pointing plate.
-	return "NO PILOT" if _ship.types[i] in Defs.BRAINS and not _ship.helm_manned else "NO CREW"
+	if _ship.types[i] in Defs.BRAINS and not _ship.helm_manned:
+		return "NO PILOT"
+	# NO CREW only where nobody is: a boarder took it for "no drones left"
+	# (QA r30). With somebody there the ship is short of Command Points.
+	var seat: String = _ship.seat_of[i]
+	var bots: Array = arena.drone_seats(_ship)
+	var there: bool = seat in bots or arena.seat_taken(_ship.ship_id, seat) if seat != "" else not bots.is_empty() or arena.crew_aboard_of(_ship) > 0
+	return "TOO FEW CREW" if there else "NO CREW"
 
 
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
