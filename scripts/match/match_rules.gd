@@ -5990,6 +5990,16 @@ func run_galaxy_test() -> void:
 		for bc in bs:
 			if sy.jumps.has(bc.sys) and rad_to_deg((bc.dir as Vector3).angle_to(galaxy.jump_point(sy.id, bc.sys) - sy.offset)) > 2.0:
 				return fail.call("sky beacon for %s is off its gate" % bc.name)
+	# A friend's first frames: the galaxy's data is still on its way. An error in
+	# here ends the test by itself (ErrorStop).
+	var whole: Dictionary = galaxy.data
+	galaxy.data = {}
+	ClearWay.clear()
+	for i in 3000:   # the way is built a slice at a time
+		ClearWay.update(arena, arena.ships.values()[0])
+	galaxy.data = whole
+	if ClearWay.active:
+		return fail.call("CLEAR WAY leads somewhere before the galaxy is there")
 	if Space.STACKED and not galaxy.stack_guesses.is_empty():
 		return fail.call("space-local: callers still name a system by position: %s" % str(galaxy.stack_guesses.keys()))
 	if not galaxy.system_mismatches.is_empty():
