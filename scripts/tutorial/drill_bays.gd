@@ -142,6 +142,7 @@ func _watch_beat(_delta: float) -> void:
 
 ## A fire in the storage room and a hole in a hull room: said beforehand.
 func _trouble() -> void:
+	_have_one("drones")
 	var s := my_ship()
 	s.fires = {Vector3i(s.cells[first_part(s, "cargo")]): 1.0}
 	for i in parts(s, "hull"):
@@ -153,6 +154,13 @@ func _trouble() -> void:
 	print("[bays] fire %s, hole %s" % [s.fires.keys(), s.breaches.keys()])
 
 
+## A step skipped with F10: its drone flies all the same.
+func _have_one(what: String) -> void:
+	var s := my_ship()
+	if _drone(s, what).is_empty():
+		BayDrones.start(arena, s, _bay(s, what))
+
+
 func _all_well() -> bool:
 	var s := my_ship()
 	return s != null and s.fires.is_empty() and s.breaches.values().all(func(v): return float(v) >= 1.0)
@@ -160,6 +168,7 @@ func _all_well() -> bool:
 
 ## A stand-in enemy at your hatch.
 func _let_boarder_in() -> void:
+	_have_one("drones_watch")
 	var s := my_ship()
 	arena.crew[OWNER] = {"team": FOE, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0,
 		"carry": 0, "item": {}, "last_ship": 0, "cool": 0.0, "home": -1}
@@ -302,10 +311,13 @@ func _has_battery() -> bool:
 
 
 func _use_until(i: int, done: Callable) -> void:
-	await walk_to(my_ship(), i, 25.0)
-	key(Keybinds.key("use"), true)
-	await until(done, 10.0)
-	key(Keybinds.key("use"), false)
+	for k in 3:
+		await walk_to(my_ship(), i, 25.0)
+		key(Keybinds.key("use"), true)
+		await until(done, 8.0)
+		key(Keybinds.key("use"), false)
+		if done.call():
+			return
 
 
 func _battery_step(id: String, text: String) -> Dictionary:
@@ -352,7 +364,7 @@ func steps() -> Array:
 			"solve": func(): await until(_all_well, 100.0), "limit": 120.0},
 		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
 		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
-		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [320, 180, 960, 540]}], "sheet_post": sheet_cam_off,
+		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [296, 250, 856, 565]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": func(): await _pose_drone(my_ship(), "drones_watch", "shoot", func(): return arena.avatar_pos[OWNER][1] if arena.avatar_pos.has(OWNER) else Vector3.ZERO, 6.0),
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
