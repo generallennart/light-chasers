@@ -148,6 +148,8 @@ static func tile_word(s: Node, i: int) -> String:
 	if s.doors_part == i:
 		if s.doors_t > 0.0:
 			return "DOORS OPEN  %d s" % ceili(s.doors_t)
+		if s.doors_bow == CLOSE:
+			return "TOO CLOSE"
 		return "NO CLEAR WAY" if s.doors_bow == NO_WAY else "AIM TO LAUNCH"
 	if covered(s, i):
 		return "ROOF COVERED"
@@ -237,10 +239,13 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		t = arena.ships.get(arena._nearest_enemy(s.team, s.global_position, int(s.system)))
 	if Defs.game_time() >= float(s.get_meta("bow_next", 0.0)):
 		s.set_meta("bow_next", Defs.game_time() + LOOK)
-		s.doors_bow = up_of(s) if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, s.doors_bow)
+		if t != null and s.global_position.distance_to(t.global_position) - t.radius < DUD:
+			s.doors_bow = CLOSE   # it would only be a dud
+		else:
+			s.doors_bow = up_of(s) if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, NO_WAY if held(s) else s.doors_bow)
 	if s.doors_t > 0.0:
 		return
-	if s.doors_bow == NO_WAY or Gunnery.can_bear(s, i, dir) != "":
+	if held(s) or Gunnery.can_bear(s, i, dir) != "":
 		return   # it stands open until the way is clear and the launcher points there
 	_shut(s)
 	_mark(s, "warhead_on", i, false)
@@ -261,8 +266,14 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 const LOOK := 0.5       # s between two looks at the way ahead
 const ROOM := 10.0      # m it keeps from rocks and ships it must not touch
 const NO_WAY := Vector3.ZERO
+const CLOSE := Vector3.ONE * 9.0   # in the place of the bow: the target is under DUD m away
 const STEP := 0.2       # s, for the way worked out ahead
 const FLAT := 0.02      # share of the height that is as good as straight
+
+
+## Does the launcher keep it, whatever the aim?
+static func held(s: Node) -> bool:
+	return s.doors_bow == NO_WAY or s.doors_bow == CLOSE
 
 
 ## The way out of the launcher: through its roof, so covered() asks for that way.
@@ -353,7 +364,7 @@ static func keep_clear(arena: Node, p: Dictionary, t: Node) -> void:
 ## The way it will take while the doors of s stand open, to draw: [] = none.
 static func doors_way(arena: Node, s: Node) -> PackedVector3Array:
 	var t = arena.ships.get(s.target_id)
-	if s.doors_part < 0 or s.doors_bow == NO_WAY or t == null or not t.alive:
+	if s.doors_part < 0 or held(s) or t == null or not t.alive:
 		return PackedVector3Array()
 	var from: Vector3 = s.global_transform * s.cell_pos(s.doors_part)
 	var w: Dictionary = Defs.WEAPONS[WEAPON]

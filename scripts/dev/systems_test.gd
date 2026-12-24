@@ -2046,6 +2046,16 @@ func _warhead_way() -> void:
 	arena.rocks.clear()
 	arena.rocks.append_array(was_rocks)
 	arena.rock_gone(-1)
+	var stood: Vector3 = a.global_position
+	a.global_position = b.global_position + (stood - b.global_position).normalized() * (b.radius + 65.0)
+	a.force_update_transform()
+	Warhead._shut(a)
+	Warhead.open(a, i, a.seat_of[i], arena)
+	for f in int(Warhead.DOORS * 60) + 60:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.is_empty() and Warhead.loaded(a, i) and Warhead.tile_word(a, i) == "TOO CLOSE", "under %d m it stays in the launcher and the tile says TOO CLOSE" % int(Warhead.DUD))
+	a.global_position = stood
+	a.force_update_transform()
 	Warhead.arm(a, i, false)
 	# A third ship in the bow: the way keeps clear of it too.
 	_check(not Warhead.is_clear(plain, [[top, 20.0, Vector3.ZERO]]) and Warhead.is_clear(plain, [[top, 20.0, Vector3.RIGHT * 60.0]]), "a ship that will have left the bow is no hindrance")
