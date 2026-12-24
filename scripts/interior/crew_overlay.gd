@@ -465,7 +465,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 			break
 		var kind: String = found[i][1]
 		var deck: int = found[i][2]
-		var word := hazard_word(s, controller._walk_pos, kind, fix)
+		var word := hazard_word(s, controller._walk_pos, kind, fix, i)
 		if deck != my_deck:
 			word = "%s: deck %d, %s" % [kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
 		var via = _ladder_to(s, deck)
@@ -555,8 +555,10 @@ func _charge_arrow(s: Node, cam: Camera3D) -> void:
 
 ## R works from one step away: farther off the arrow asks for that step and
 ## names no key that does nothing yet (QA r27).
-static func hazard_word(s: Node, here: Vector3, kind: String, fix: String) -> String:
-	if kind != "BROKEN" and Hazards.at_hand(s, here).get("kind", "") != ("fire" if kind == "FIRE" else "breach"):
+static func hazard_word(s: Node, here: Vector3, kind: String, fix: String, part := -1) -> String:
+	if kind in ["BROKEN", "LOST"]:
+		return "%s: go to it" % kind if part < 0 or not Interior.in_reach(s, here, part) else "%s: hold %s" % [kind, fix]
+	if Hazards.at_hand(s, here).get("kind", "") != ("fire" if kind == "FIRE" else "breach"):
 		return kind + ": step to it"
 	return "%s: hold %s" % [kind, fix]
 
@@ -617,7 +619,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			if d < best_d:
 				best_d = d
 				pick = i
-				word = ("LOST: hold %s" if s.part_gone(i) else "BROKEN: hold %s") % fix   # one word per state (vision rebuild ruling)
+				word = hazard_word(s, here, "LOST" if s.part_gone(i) else "BROKEN", fix, i)   # one word per state (vision rebuild ruling)
 	# 3. Systems running low: fetch a battery at the reactor.
 	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
