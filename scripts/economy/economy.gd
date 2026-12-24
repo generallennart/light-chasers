@@ -1430,10 +1430,15 @@ func _pay_bank(b: Node) -> void:
 
 ## A player joins: their starting ship is ready at once, and the base gets
 ## spare ships up to 51% of the team's players. Returns true when seated.
-func on_join(peer: int) -> bool:
+## A joining client hears which rocks and pieces are left.
+func send_rocks(peer: int) -> void:
 	if peer != 1 and multiplayer.has_multiplayer_peer() and peer in multiplayer.get_peers():
 		asteroids.send_state(peer)
 		drift.send_state(peer)
+
+
+func on_join(peer: int) -> bool:
+	send_rocks(peer)
 	var c = arena.crew.get(peer)
 	if c == null:
 		return false
