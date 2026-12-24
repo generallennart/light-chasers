@@ -2,7 +2,7 @@ extends Node
 ## Dev guard: bots of a Wasp board a crippled enemy by themselves, for real:
 ## the gunner walks to the pod, flies, lands; told to leave, it comes home in
 ## its suit and sits down again.
-##   --headless --fixed-fps 60 -- --offline --spectate --board-fly=take|home [--board-from=Wasp --board-on=Ranger]
+##   --headless --fixed-fps 60 -- --offline --spectate --board-fly=take|home [--board-from=Wasp --board-on=Ranger] [--board-ear]
 
 var arena: Node
 var mode := "take"
@@ -39,6 +39,8 @@ func _go() -> void:
 			b.damage_module(i, b.hp[i], 0.0, arena)
 	b.drones_down = PackedStringArray(b.seats())
 	b.set_meta("bots_gone", true)
+	if "--board-ear" in OS.get_cmdline_user_args():   # in a window, SFX_LOG=1: what the boarded crew hears
+		arena.set_meta("snd_mine", b.ship_id)
 
 
 func _say(what: String) -> void:

@@ -35,6 +35,8 @@ const GRIT_LOUD := 700.0      # m/s through dust at which the grit on the hull i
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
 const DUCK_COMBAT := -7.0     # dB while shots, hits or blasts sound (held 2 s)
 const DUCK_ALERT := -10.0     # dB under a ship alert (held 2.5 s)
+const RING_LEAD := 3.0         # s before thrown rock reaches you that you hear it
+const HURT := 0.6              # an event that hurts your ship is heard at least at this level, however far off it is
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
 static var _inst: SpaceSound = null
@@ -182,8 +184,13 @@ func _measure(L: Vector3) -> Dictionary:
 				take.call("sp_storm_loop", 0.6 * near(d, r, r + 400.0), s.offset + fp, 1.0)
 			"strangelet":
 				take.call("sp_strange_loop", near(d, r, r + 500.0), s.offset + fp, 1.0)
+			"boson_cloud":
+				take.call("sp_nebula_loop", near(d, r * 0.6, r + 400.0) * CloudShape.halo_k(f, now), s.offset + fp, 1.0)
 			_:
-				if str(f.kind).begins_with("nebula_"):
+				if f.has("arm"):   # a ring or streams through the whole system: heard in the gas, not beside it
+					if str(f.kind).begins_with("nebula_"):
+						take.call("sp_nebula_loop", WindArm.at(f.arm, local, WindArm.clock), L + Vector3.UP, 1.0)
+				elif str(f.kind).begins_with("nebula_"):
 					take.call("sp_nebula_loop", near(d, r * 0.6, r + 400.0), s.offset + fp, 1.0)
 	# Grit along your own hull while you fly through dust: the pilot's own (vision 24 Dec).
 	var me: Dictionary = galaxy.arena.crew.get(multiplayer.get_unique_id(), {})
@@ -204,6 +211,12 @@ func _measure(L: Vector3) -> Dictionary:
 		var bu := _beam_until(L, s)
 		var swell := 1.0 - minf(bu, Phenomena.PULSAR_BEAT - bu) / (Phenomena.PULSAR_BEAT * 0.5)
 		take.call("sp_pulsar_loop", near(local.length(), 300.0, R * 0.3) * (0.45 + 0.55 * swell * swell), s.offset, 1.0)
+	# A white hole's ring of thrown rock: it rushes up, and round you while it carries you.
+	if RockRing.here(s):
+		for fr in RockRing.fronts(s, now):
+			if not RockRing.misses(s, fr[0], local, now):
+				var gap := absf(Vector2(local.x, local.z).length() - float(fr[1]))
+				take.call("sp_field_loop", near(gap, RockRing.THICK, RockRing.THICK + RockRing.speed(s) * RING_LEAD), s.offset, 1.0)
 	# Meteor fields.
 	for f in s.get("storms", []):
 		var d := local.distance_to(f.pos)
@@ -313,13 +326,13 @@ func _ride(p: AudioStreamPlayer3D, dir: Vector3) -> void:
 
 
 ## A one-shot from far away: full within `reach` / 3, fading to silence at reach.
-static func cue(sound: String, pos: Vector3, reach: float, volume_db := 0.0, pitch := 1.0) -> void:
+static func cue(sound: String, pos: Vector3, reach: float, volume_db := 0.0, pitch := 1.0, least := 0.0) -> void:
 	if _inst == null or DisplayServer.get_name() == "headless":
 		return
 	var lp = _inst._listener()
 	if lp == null:
 		return
-	var lvl := near((lp as Vector3).distance_to(pos), reach / 3.0, reach)
+	var lvl := maxf(near((lp as Vector3).distance_to(pos), reach / 3.0, reach), least)
 	if OS.has_environment("SFX_LOG") and lvl >= 0.01:
 		print("CUE %s dist %d reach %d lvl %.2f" % [sound, int((lp as Vector3).distance_to(pos)), int(reach), lvl])
 	if lvl < 0.01:
@@ -345,11 +358,14 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 			cue("sp_eruption", a, maxf(b.x * 3.0, 1500.0), 0.0, 0.8)
 			Sfx.boom(a, b.x)
 		4:  # flare (b.z 1 = strangelet burst): system-wide
-			if int(b.x) == here:
-				cue("sp_flare", a, _inst._reach_at(a), 0.0, 1.25 if b.z > 0.5 else 1.0)
+			var s: Dictionary = g.system(here)
+			if int(b.x) == here and not s.has("merge_at"):   # (a merger is felt in the hull: hull_wave)
+				var ship = g.arena.ships.get(g.arena._aboard())
+				var bare: bool = b.z < 0.5 and ship != null and ship.alive and not _inst._ph().in_shadow(s, ship)
+				cue("sp_flare", a, _inst._reach_at(a), 0.0, 1.25 if b.z > 0.5 else 1.0, HURT if bare else 0.0)
 		5:  # starquake
 			if int(b.x) == here:
-				cue("sp_quake", a, _inst._reach_at(a))
+				cue("sp_quake", a, _inst._reach_at(a), 0.0, 1.0, HURT if g.arena.ships.has(g.arena._aboard()) else 0.0)
 		6:  # eruption (white hole, LBV)
 			if int(b.x) == here:
 				cue("sp_eruption", a, _inst._reach_at(a))

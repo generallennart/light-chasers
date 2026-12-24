@@ -295,6 +295,10 @@ func _ready() -> void:
 		var cb: Node = load("res://scripts/dev/cool_bench.gd").new()
 		cb.rules = match_rules
 		add_child(cb)
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x == "--system-cost" or x.begins_with("--system-cost=")) and match_rules:
+		var sc: Node = load("res://scripts/dev/system_cost.gd").new()
+		sc.rules = match_rules
+		add_child(sc)
 	if "--site-guard" in OS.get_cmdline_user_args() and match_rules:
 		var sg: Node = load("res://scripts/dev/site_guard.gd").new()
 		sg.rules = match_rules
@@ -528,6 +532,10 @@ func _ready() -> void:
 		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
 		wc.arena = self
 		add_child(wc)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--news-clip=")):
+		var nc: Node = load("res://scripts/dev/news_clip.gd").new()
+		nc.arena = self
+		add_child(nc)
 	if "--silent-clip" in OS.get_cmdline_user_args():
 		var qc: Node = load("res://scripts/dev/silent_clip.gd").new()
 		qc.arena = self
@@ -6203,7 +6211,7 @@ func _boost_sounds() -> void:
 ## Spacewalk airlocks are only heard in the rooms around them.
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
-const WHOLE_SHIP := ["sp_throat"]
+const WHOLE_SHIP := ["sp_throat", "hull_wave"]
 const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
@@ -6562,13 +6570,14 @@ func _charge_sounds() -> void:
 	if hold <= 0.0:
 		return
 	var n := ticks_at(hold)
-	if hold >= Defs.DETONATE_HOLD:   # armed: one a second, until they go off
-		_armed_for += get_process_delta_time()
-		n += int(_armed_for)
+	var is_armed: bool = hold >= Defs.DETONATE_HOLD
+	if is_armed:   # the four a second it has reached, harder and higher, until they go off (vision: never slower while the danger grows)
+		_armed_for += get_physics_process_delta_time()   # (called once a physics tick)
+		n += 1 + int(_armed_for * 4.0)
 	else:
 		_armed_for = 0.0
 	if n > _ticked:
-		_charge_tick(s, c.get("seat", "") == "helm")
+		_charge_tick(s, c.get("seat", "") == "helm", "charge_armed" if is_armed else "charge_tick")
 	_ticked = n
 
 
@@ -6595,9 +6604,9 @@ func _charge_plate(s: Node) -> bool:
 	return s.team != crew[me].get("team", s.team) or WalkHud.charge_alarm(s, avatar_pos[me][1])
 
 
-func _charge_tick(s: Node, pilot: bool) -> void:
+func _charge_tick(s: Node, pilot: bool, snd: String) -> void:
 	if pilot:
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
+		Sfx.ui(snd, float(Sfx.MIX[snd][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
 		return
 	var ear := _ear_in(s)
 	var at := ear
@@ -6607,7 +6616,7 @@ func _charge_tick(s: Node, pilot: bool) -> void:
 			at = s.cell_pos(i)
 			near = ear.distance_to(at)
 	var own: bool = s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)
-	Sfx.through_hull("charge_tick", s.to_global(at), near * TICK_HULL if near < INF else 0.0, s, TICK_OWN_DB if own else 0.0)
+	Sfx.through_hull(snd, s.to_global(at), near * TICK_HULL if near < INF else 0.0, s, TICK_OWN_DB if own else 0.0)
 
 
 ## Every peer (from ShipSystems' DEFUSED effect): a boarder made charge i dead.

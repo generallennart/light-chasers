@@ -2,6 +2,7 @@ class_name WarheadSound
 extends RefCounted
 ## What an antimatter warhead sounds like, and to whom (vision 24 Dec,
 ## specs/sound-warhead-plan.md). Every screen, from what Warhead syncs:
+##   - loaded into its launcher (bought at a dock): lowered in and locked, aboard only
 ##   - its launcher's doors: whoever can see the ship. Silent while there is no clear way.
 ##   - in flight: a roar of its own for the crew it flies at, swelling as it nears;
 ##     bystanders hear the launch's darker burn; the crew that fired hears nothing
@@ -29,6 +30,7 @@ static func step(arena: Node) -> void:
 		var s = arena.ships[id]
 		if is_instance_valid(s):
 			_doors(arena, s)
+			_loaded(arena, s)
 	var mine: int = arena._aboard()
 	var ship = arena.ships.get(mine)
 	var near := INF
@@ -51,6 +53,17 @@ static func _nearest(arena: Node, weapon: String, mine: int, ship) -> float:
 		if m.get_meta("weapon", "") == weapon and not m.get_meta("ended", false) and int(m.get_meta("target", 0)) == mine:
 			near = minf(near, maxf(0.0, m.position.distance_to(ship.global_position) - ship.radius))
 	return near
+
+
+static func _loaded(arena: Node, s: Node) -> void:
+	var now: Array = s.get_meta("warhead", {}).keys()
+	var was: Array = s.get_meta("snd_loaded", now)
+	s.set_meta("snd_loaded", now)
+	if arena._aboard() != s.ship_id:
+		return
+	for i in now:
+		if not i in was and s.alive:
+			Sfx.through_hull("warhead_load", s.to_global(s.cell_pos(i)), arena._ear_in(s).distance_to(s.cell_pos(i)), s)
 
 
 static func _doors(arena: Node, s: Node) -> void:

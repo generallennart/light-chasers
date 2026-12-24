@@ -1727,6 +1727,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_fire_pistol()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
 		_volley += 1
+		RefusedShot.press(arena.ships.get(_my().get("ship", 0)), _my().seat)
 
 
 func _call(method: String, args: Array = []) -> void:
