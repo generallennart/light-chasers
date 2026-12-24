@@ -885,6 +885,16 @@ func _ram_rules() -> void:
 	var broke: Dictionary = await bench.run("Ranger", 1.0, 1, true)
 	_check(flew_on.hit and flew_on.warned > 2.5, "a ship that flies on is rammed, and was warned %.1f s before" % flew_on.warned)
 	_check(not broke.hit and broke.warned > 0.0, "a ship that breaks sideways a second after the warning is missed")
+	# Spike plates across a bow: a bot that looks turns them to the ram, the
+	# spike breaks on them and nobody aboard is hurt (vision 24 Dec).
+	var looked: float = BotDodge.share()
+	BotDodge.looks = 1.0
+	var met := {"hit": false}
+	for k in [3, 7, 1, 9]:   # its spike may still pass beside the bow
+		if not met.hit:
+			met = await bench.run("Shell", 1.0, k, false, "bot", 1.0)
+	BotDodge.looks = looked
+	_check(met.hit and not met.dead and met.off < 45.0 and met.spikes > 0.99 and met.touched == "spikes", "a bot Shell turns its plates to a ram and breaks the spike (%s)" % met)
 	bench.queue_free()
 
 
