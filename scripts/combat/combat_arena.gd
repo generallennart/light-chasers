@@ -222,6 +222,10 @@ func _ready() -> void:
 			var cs: Node = load("res://scripts/dev/core_shots.gd").new()
 			cs.arena = self
 			add_child(cs)
+		if a.begins_with("--newcomer-shots="):
+			var ns: Node = load("res://scripts/dev/newcomer_shots.gd").new()
+			ns.arena = self
+			add_child(ns)
 		if a.begins_with("--seat-shots="):
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self

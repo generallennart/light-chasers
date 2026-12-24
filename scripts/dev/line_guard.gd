@@ -72,6 +72,7 @@ func _run() -> void:
 			design = a.get_slice("=", 1)
 	_me = _spawn(team, design, Vector3(0, 6000, 0))
 	_foe = _spawn(1 - team, "Ranger", Vector3(0, 6000, -30000))
+	_foe.set_meta("tutorial_safe", true)   # our gunners shoot at it: it has to last
 	var bad := ""
 	for size: Vector2i in SIZES:
 		if bad == "" and _part != "cuts" and _only in [0, size.x]:
