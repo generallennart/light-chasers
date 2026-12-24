@@ -59,6 +59,7 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	if to == "":
 		return false
 	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var hidden: Array = []
 	for k in (spots.call() as Array).size():
 		var one: Array = spots.call()[k]
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
@@ -69,6 +70,20 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 			await get_tree().physics_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [to, k], 0.92)
+		for c in get_tree().root.find_children("*", "CanvasLayer", true, false):   # and without the display
+			if c.visible and not c.find_children("*", "SubViewportContainer", true, false).is_empty():
+				continue
+			if c.visible:
+				c.visible = false
+				hidden.append(c)
+		var t0 := Time.get_ticks_usec()
+		for i in 8:
+			await RenderingServer.frame_post_draw
+		print("COOL view %d: %.0f ms a frame on %s" % [k, (Time.get_ticks_usec() - t0) / 8000.0, RenderingServer.get_video_adapter_name()])
+		get_viewport().get_texture().get_image().save_jpg("%s%d_bare.jpg" % [to, k], 0.92)
+		for c in hidden:
+			c.visible = true
+		hidden.clear()
 	get_tree().quit(0)
 	return true
 
@@ -230,7 +245,8 @@ func _rogue(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	if await _views(g, sy, func():
 		var c := Gen.feature_pos(f, g.phenomena.clock())
 		var r := float(f.radius)
-		return [[c + out * r * 5.0, c], [c + out * r * 1.45 - (f.motion.dir as Vector3) * r * 0.6, c + out * r * 0.9 + (f.motion.dir as Vector3) * r * 2.0]]):
+		return [[c + out * r * 5.0, c], [c + out * r * 1.45 - (f.motion.dir as Vector3) * r * 0.6, c + out * r * 0.9 + (f.motion.dir as Vector3) * r * 2.0],
+			[c + out * r * 1.4, c + Vector3.UP * r * 0.2], [c - out * r * 1.6 + Vector3.UP * r * 0.5, c]]):
 		return
 	var ships: Array = []
 	for team in 2:

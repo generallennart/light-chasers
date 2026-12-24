@@ -1342,8 +1342,14 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(head)
 			n.add_child(label("COMET · the core kills on touch, the tail hides you", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
 		"antimatter":
-			n.add_child(volume(f.radius, Color(0.95, 0.85, 1.0), 0.8, {"cells": 6.0, "speed": 0.2}))
-			n.add_child(volume(f.radius * 2.5, Color(0.8, 0.7, 1.0), 0.25, {"edge": 2.0}))
+			var ball := MeshInstance3D.new()
+			ball.mesh = _sphere_mesh()
+			var am := ShaderMaterial.new()
+			am.shader = preload("res://assets/shaders/antimatter.gdshader")
+			ball.material_override = am
+			ball.scale = Vector3.ONE * f.radius
+			ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			n.add_child(ball)
 			for k in 3:   # the old magnets round it: what is left when it is empty
 				var ring := MeshInstance3D.new()
 				var tm := TorusMesh.new()
@@ -1461,7 +1467,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(cl)
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
-			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))
+			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 5))
 			n.add_child(label(ROGUE_LABEL, Vector3(0, float(f.radius) + 220.0, 0), Color(0.8, 0.85, 0.95)))
 		"wandering_bh":
 			# The big holes' own look with a thin disc; its dark edge is the
