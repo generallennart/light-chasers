@@ -65,8 +65,12 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _dies]:
-		if bad == "":
+	var only := ""   # --hints-only=_dies: that part alone
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--hints-only="):
+			only = a.trim_prefix("--hints-only=")
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+		if bad == "" and (only == "" or part.get_method() == only):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
@@ -271,7 +275,8 @@ func _sawn() -> String:
 		await _wait(1.0)
 		var text: String = _ctl._incoming.text
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
-		if not text.begins_with("SAW ON YOU") or "\n" in text:
+		var way := "[%s] + [HOLD SHIFT]  tear free: you lose it" % ("S" if side else "W")
+		if not text.begins_with("SAW IN YOUR ") or text.get_slice("\n", 1) != way:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
 	return ""
 
@@ -556,13 +561,66 @@ func _grinds() -> String:
 	_hold = Callable()
 	if said != "WRECK TOO HOT TO GRIND: 40 s":
 		return "at a hot wreck the row reads '%s'" % said
-	if not eats.begins_with("GRINDING A WRECK: ") or not eats.contains(" % left, ") or eats.contains("value 0 "):
+	if not eats.begins_with("GRINDING A WRECK: ") or not eats.contains(" % left, ") or not eats.ends_with(" Ferrite"):
 		return "while it grinds the row reads '%s'" % eats
 	if note.intersects(Clarity.travel_row_rect) or note.end.x > get_viewport().get_visible_rect().size.x - 4.0 or note.position.x < 4.0:
 		return "the grinder's row %s lies on the key row %s or runs out of the screen" % [note, Clarity.travel_row_rect]
 	if not held.ends_with("[CLICK] let go of the hook"):
 		return "grinding on the hook the row reads '%s'" % held
 	return "" if not Grinder.is_meal(idle) else "with no wreck left the row still reads '%s'" % idle
+
+
+## A ram at a ship with spike plates: the plates' line only while they can meet
+## it, never without a whole one, and it does not change its mind.
+func _plates() -> String:
+	_hold = Callable()
+	var spot: Vector3 = _me.global_position + Vector3(900, 0, 900)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Shell", DesignLib.get_design("Shell"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	var foe: Node = await _foe("Bomber", spot + Vector3(0, 0, -300))
+	foe.set_meta("bots_gone", true)
+	var spikes: Array = range(_me.types.size()).filter(func(i): return _me.types[i] == "spikes")
+	if spikes.is_empty():
+		return "the Shell has no spike plates"
+	# A run of 16 m/s, `gap` m from hull to hull, the bow `off` radians away from it.
+	var run := [100.0, 0.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = Basis(Vector3.UP, run[1])
+		foe.global_position = spot + Vector3(0, 0, -(_me.radius + foe.radius + run[0]))
+		foe.global_basis = Basis(Vector3.UP, PI)
+		foe.velocity = Vector3(0, 0, 16)
+		foe.inputs["helm"] = {}
+	var turns := "[A] or [D]  turn away"
+	for e: Array in [["keep", 40.0, 0.0, true, "keep your plates to it"], ["turn", 55.0, 1.6, true, "[D]  turn your plates to it"], ["left", 55.0, -1.6, true, "[A]  turn your plates to it"],
+			["late", 12.0, 2.6, true, turns], ["none", 40.0, 0.0, false, turns]]:
+		run[0] = 400.0   # that ram is over
+		for i in spikes:
+			_me.hp[i] = _me.max_hp[i] if e[3] else 0.0
+		await _wait(1.3)
+		run[0] = e[1]
+		run[1] = e[2]
+		await _wait(0.4)
+		var text: String = _ctl._incoming.text
+		await _snap("ram_%s" % e[0])
+		if not text.begins_with("INCOMING RAM") or text.get_slice("\n", 1) != e[4]:
+			return "a ram, %s: the plate reads '%s' (%s)" % [e[0], text.replace("\n", " / "), ShipSystems.ram_coming(_me, arena)]
+		if e[0] == "turn":
+			run[0] = 12.0   # too late by now, and still the same word
+			await _wait(0.3)
+			if _ctl._incoming.text.get_slice("\n", 1) != e[4]:
+				return "the ram's line changed to '%s'" % _ctl._incoming.text
+			for i in spikes:
+				_me.hp[i] = 0.0
+			await _wait(0.3)
+			if _ctl._incoming.text.get_slice("\n", 1) != turns:
+				return "the last plate broke and the line reads '%s'" % _ctl._incoming.text
+	return ""
 
 
 ## Your ship dies: what you saw last fades into the view of the breakup, no

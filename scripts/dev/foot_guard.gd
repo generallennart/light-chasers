@@ -194,11 +194,16 @@ func _nobody_flies() -> String:
 	await _wait(hud.NOBODY_AFTER + 0.6)
 	await _snap("nobody_flies")
 	var far: Array = [hud.air_drawn, over.job_said, over.arrows_drawn, ctl._danger_now()]
+	for q: Array in Clarity._pointers:
+		if hud.air_drawn.size() == 4 and (q[1] as Rect2).intersects((hud.air_drawn[2] as Rect2).grow(2.0)):
+			return "the arrow %s touches the plate NOBODY FLIES %s" % [q[1], hud.air_drawn[2]]
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm")))
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.4)
 	await _snap("nobody_flies_at_helm")
 	var near: Array = hud.air_drawn
+	if hud.rows_drawn.any(func(r): return str(r[0]).begins_with("fly the ship")):
+		return "the plate and a key row both offer to fly the ship"
 	arena.crew[89] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	await _wait(0.2)
 	var manned: Array = hud.air_drawn

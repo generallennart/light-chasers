@@ -281,6 +281,11 @@ static func clean_places(p: Variant, systems: int) -> Array:
 		out["nests"] = p.nests.map(at)
 		if null in out.nests:
 			return bad
+	if p.has("site") and str(p.site) != "":   # which world has the landing site (landing_sites.gd)
+		var id := str(p.site).trim_prefix("+")
+		if not p.site is String or (p.site != "none" and (not id.is_valid_int() or int(id) < 0 or id.length() > 3)):
+			return bad
+		out["site"] = p.site if p.site == "none" else ("+" if p.site.begins_with("+") else "") + str(int(id))
 	return [out, ""]
 
 

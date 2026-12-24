@@ -106,8 +106,18 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 			Clarity.key_string(self, _font, Vector2(x, y), r[0], fs, ink)
 		else:
 			draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+			_signs(r[0], Vector2(x, y), fs)
 		x += tw + (8.0 if r[1] else 0.0)
 	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
+
+
+## The signs of the materials a line names, in the gaps it leaves for them.
+func _signs(line: String, at: Vector2, fs: int) -> void:
+	for part: String in line.split(Grinder.SIGN_GAP).slice(1):
+		var x := _font.get_string_size(line.left(line.find(Grinder.SIGN_GAP + part) + Grinder.SIGN_GAP.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		for k: String in EconDefs.MATERIALS:
+			if part.contains(EconDefs.MATERIALS[k].name):
+				EconDefs.draw_sign(self, at + Vector2(x - 8.0, -fs * 0.36), k, 10.0)
 
 
 func _draw() -> void:
@@ -315,7 +325,7 @@ func _draw() -> void:
 	elif can_fire.is_empty() and not offs.is_empty():
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
-		head = "OUT OF RANGE: %s, reach %s" % [Clarity.metres(t_dist), Clarity.metres(reach)]
+		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach)]   # named: it may not be the ship you look at
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
 	if arrays.size() == guns.size() and dry.is_empty() and offs.is_empty():
 		var ah := array_head(ship, guns[0], ready)

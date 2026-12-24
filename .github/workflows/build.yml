@@ -221,6 +221,9 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
+      - name: Every script loads (also those only a lesson or a tool opens)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 godot --headless --path . -- --load-all-test | tee /tmp/la.log; grep -q "LOAD ALL TEST PASS" /tmp/la.log
       - name: LAN friend comes back after a crash (old team, ship and seat; nobody counts twice)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 200 tools/back_lan.sh godot
@@ -373,8 +376,16 @@ jobs:
           tools/galaxy_lan.sh godot
           timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
           grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
-          timeout 600 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
+          timeout 900 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
           grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
+
+      - name: Landing sites chosen by hand (every world takes one or says why not; host and friend agree; the designer by mouse)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: |
+          SITE_SEEDS=12 timeout 300 godot --headless --path . -s tools/site_hand_check.gd
+          MORE=--landing-sites tools/galaxy_lan.sh godot "$(SITE_CODE=1 timeout 100 godot --headless --path . -s tools/site_hand_check.gd 2>/dev/null | sed -n 's/^CODE //p')"
+          timeout 300 godot --headless --path . -- --system-editor-test --part=sites --landing-sites --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor_sites.log | grep 'GALAXIES\|SYSTEM EDITOR'
+          grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor_sites.log
 
       - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
         if: ${{ !cancelled() && matrix.part == 'travel' }}

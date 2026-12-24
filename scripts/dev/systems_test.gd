@@ -817,6 +817,7 @@ func _reel_rules() -> void:
 	b.velocity = Vector3(0, 0, -6)
 	_check(not Saws.bot_think(a, b, arena).boost, "a ship that boosts off a bot's saw gets away: no leap for %d s" % Saws.TORN)
 	b.velocity = Vector3.ZERO
+	await _tear_rules()
 	# On its way in a bot throws its harpoon, and not again right after one came off.
 	pr = await _pair("Sawfish", "Ranger", 120.0)
 	a = pr[0]
@@ -842,6 +843,76 @@ func _reel_rules() -> void:
 	var BOTS := preload("res://scripts/combat/bot.gd")
 	BOTS.think(a, "helm", arena)
 	_check(held and a.hook_on == "" and BOTS.is_fleeing(a, arena), "without its saw it lets go of the line and leaves")
+
+
+## The blade is in: a boost away from the arm always tears free, whatever the
+## grip, and costs the part the disc is in (vision 24 Dec, QA round 46).
+func _tear_rules() -> void:
+	for ahead in [true, false]:
+		var pr: Array = await _pair("Sawfish", "Ranger", 120.0)
+		var a: Node = pr[0]
+		var b: Node = pr[1]
+		a.online.fill(1)
+		b.global_basis = Basis.IDENTITY
+		a.global_basis = Basis.IDENTITY.rotated(Vector3.UP, PI) if ahead else Basis.IDENTITY
+		b.force_update_transform()
+		a.force_update_transform()
+		var bit: int = _find(b, "helm" if ahead else "thruster")
+		ShipSystems.hook_latch(a, "helm", b, _find(b, "thruster"), arena)
+		var saws := func(move: float, n: int) -> void:
+			a.inputs = {"helm": {"saw": true}}
+			b.inputs = {"helm": {"move": Vector3(0, 0, move)}}
+			b.boosting = true
+			for f in n:
+				a.global_position += b.global_transform * b.cell_pos(bit) - a.global_transform * Saws.disc(a, _find(a, "saw"))
+				a.force_update_transform()
+				b.hp[bit] = b.max_hp[bit]   # only the way out counts here
+				if ahead:   # nothing else left within the teeth
+					for k in b.types.size():
+						if k != bit and ShipSystems.part_gap(b, k, b.cell_pos(bit) / b.CELL) < Saws.TOUCH:
+							b.hp[k] = 0.0
+				Saws.step(a, 1.0 / 60.0, arena)
+				if b.ghost[bit]:
+					break
+		_check(Saws.back_off(b, a) == ahead, "a saw %s: the plate names the way it does not push" % ("ahead" if ahead else "astern"))
+		saws.call(-1.0 if ahead else 1.0, 90)
+		_check(not b.ghost[bit] and Saws.price(b, arena) == bit and a.hook_on != "", "a boost into the disc frees nobody")
+		var second: int = Saws.price_behind(b, arena)
+		saws.call(1.0 if ahead else -1.0, 90)
+		_check(second == -1 if ahead else second >= 0 and b.ghost[second] == 1 and not b.types[second] in ["helm", "reactor"], "the part behind it goes too, never what the ship lives by (%s)" % (b.types[second] if second >= 0 else "none"))
+		_check(b.ghost[bit] == 1 and a.hook_on == "" and Saws.on_us(b, arena).is_empty() and (b.velocity - a.velocity).length() > Saws.OFF, "a boost away from it tears free: the part it was in is lost, the line is off")
+		_check(b.alive == not ahead, "its only cockpit bitten, that ends the ship" if ahead else "a thruster less, the ship lives")
+	var pr2: Array = await _pair("Sawfish", "Ranger", 120.0)
+	var saw: Node = pr2[0]
+	var hull: Node = pr2[1]
+	saw.online.fill(1)
+	saw.inputs = {"helm": {"saw": true}}
+	hull.global_basis = Basis.IDENTITY
+	saw.global_basis = Basis.IDENTITY.rotated(Vector3.UP, PI)
+	hull.force_update_transform()
+	saw.force_update_transform()
+	var pit: int = _find(hull, "helm")
+	var ticks := 0
+	while hull.alive and hull.hp[pit] == hull.max_hp[pit] and ticks < 600:
+		saw.global_position += hull.global_transform * hull.cell_pos(pit) - saw.global_transform * Saws.disc(saw, _find(saw, "saw"))
+		saw.force_update_transform()
+		Saws.step(saw, 1.0 / 60.0, arena)
+		ticks += 1
+	_check(ticks > 156, "a blade in the nose takes the cockpit last: %.1f s, longer than an answer after 2 s and the pull take" % (ticks / 60.0))
+	var bumped := []
+	for joined in [true, false]:
+		var pr3: Array = await _pair("Sawfish", "Ranger", 120.0)
+		var x: Node = pr3[0]
+		var y: Node = pr3[1]
+		x.global_position = y.global_position + Vector3(0, 0, y.CELL * 2.0)
+		x.force_update_transform()
+		x.velocity = Vector3.ZERO
+		y.velocity = (x.global_position - y.global_position).normalized() * 25.0
+		x.saws = PackedInt32Array([_find(x, "saw"), y.ship_id if joined else 0, 0 if joined else -1])
+		var was: PackedFloat32Array = y.hp.duplicate()
+		ShipSystems._collide_pair(x, y, arena)
+		bumped.append(_hp_gone(y, was))
+	_check(bumped[0] == 0.0 and bumped[1] > 0.0, "hulls that a saw holds together do not ram each other (%d, apart %d)" % [bumped[0], bumped[1]])
 
 
 func _hp_gone(s: Node, was: PackedFloat32Array) -> float:

@@ -490,6 +490,18 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if "--silent-clip" in OS.get_cmdline_user_args():
+		var qc: Node = load("res://scripts/dev/silent_clip.gd").new()
+		qc.arena = self
+		add_child(qc)
+	if "--dock-clip" in OS.get_cmdline_user_args():
+		var dc: Node = load("res://scripts/dev/dock_clip.gd").new()
+		dc.arena = self
+		add_child(dc)
+	if "--work-clip" in OS.get_cmdline_user_args():
+		var kc: Node = load("res://scripts/dev/work_clip.gd").new()
+		kc.arena = self
+		add_child(kc)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
@@ -1166,8 +1178,12 @@ func on_jump(ship: Node, target: int) -> void:
 func cruise_mult(ship: Node) -> float:
 	if galaxy == null:
 		return 1.0
-	var share: float = match_rules.cruise_share(ship) if match_rules and ship.cruise else 1.0
-	return maxf(galaxy.cruise_mult(ship) * share, minf(share, 1.0))
+	var mult: float = galaxy.cruise_mult(ship)
+	# A Core holds back the cruise, not the hand flight left while an enemy
+	# near blocks it (soak 24 Dec: a carrier crawled at 5 m/s for four minutes).
+	if match_rules and ship.cruise and float(ship.get_meta("pulse_t", 0.0)) > 0.0:
+		mult = maxf(mult * match_rules.cruise_share(ship), minf(mult, 1.0))
+	return mult
 
 
 ## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
@@ -1827,6 +1843,10 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 	var s = ships.get(ship_id)
+	if s != null and s.alive and at.length() <= s.radius:
+		_floor_heard("drone_break", ship_id, at)
+	elif s != null and s.alive and DisplayServer.get_name() != "headless" and _seen_by_ear(s):
+		_play_near("drone_break", s.global_transform * at, 0.05, null, DEFENCE_HEAR)
 	if s != null and at.length() > s.radius and DisplayServer.get_name() != "headless":
 		ArtFx.sparks(self, s.global_transform * at, 60, 9.0, 0.8)   # one that flew outside
 	elif s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
@@ -2288,6 +2308,10 @@ func _kill(peer: int, cause := "") -> void:
 	if storage:
 		storage.drop_hands(peer)   # what they carried is lost
 	Skill.burst(self, peer)
+	var fell = ships.get(int(crew[peer].get("walk", 0)))
+	if fell != null and fell.alive and avatar_pos.has(peer) and avatar_pos[peer][0] == fell.ship_id and not fell.has_meta("erased") \
+			and not Skill.race(crew[peer]).has("blast"):   # a Zoltan leaves only light
+		_floor_heard.rpc("crew_fall", fell.ship_id, avatar_pos[peer][1])
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
@@ -2630,6 +2654,7 @@ func _seal_room(ship_id: int, part: int, peer: int) -> void:
 func _race_burst(ship_id: int, local: Vector3, team: int) -> void:
 	if ships.has(ship_id):
 		RaceBurst.light(ships[ship_id], local, team)
+		_floor_heard("zoltan_burst", ship_id, local)
 
 
 ## Every peer.
@@ -5441,21 +5466,23 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 	var mine := Mines.for_pd(self, ship, origin, minf(rng, best))
 	if not mine.is_empty():
 		Mines.wear(self, mine[0], Mines.HP / Mines.PD_SECS * float(d.get("pd_cooldown", Defs.PD_COOLDOWN)) + 0.01, "pd")
-		_tracer_fx.rpc(origin, mine[1], spot != null)
+		_tracer_fx.rpc(origin, mine[1], spot != null, ship.ship_id)
 		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	if best == INF:
 		return 0.0
 	if not drone.is_empty():
 		BayDrones.hurt(self, drone[0], drone[1], dmg, 0)
-		_tracer_fx.rpc(origin, at, spot != null)
+		_tracer_fx.rpc(origin, at, spot != null, ship.ship_id)
 		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	var reach := maxf(burst, 0.5)
+	var down := false
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
 		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0 and _shot_in(p, ship) and p.pos.distance_to(at) <= reach:
 			p.hp -= dmg
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
+				down = down or spot == null
 				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
 					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 	for peer in _pods:
@@ -5465,7 +5492,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
 		eva_dies(suit, "outside_hit")
-	_tracer_fx.rpc(origin, at, spot != null)
+	_tracer_fx.rpc(origin, at, spot != null, ship.ship_id, down)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
 
@@ -5975,6 +6002,7 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_hooked_sound()
 	_array_sounds()
 	_wind_sounds()
 	_charge_sounds()
@@ -5983,6 +6011,9 @@ func _boost_sounds() -> void:
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_cloak_sounds()
+	WorkSound.step(self, get_physics_process_delta_time())
+	RaceSound.step(self, get_physics_process_delta_time())
+	SelfSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()
@@ -6024,6 +6055,51 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 			p.max_db += db   # the close-up cap must not hide the step
 
 
+## Every peer: something fell on the deck of a ship, a person or a drone.
+## Heard aboard, near by: where people are must not reach a boarder by ear
+## (vision 24 Dec), so not past FLOOR_HEAR, and walls take most of it.
+const FLOOR_HEAR := 25.0
+const FLOOR_WALL := 8.0   # m a wall adds
+
+@rpc("authority", "call_local", "reliable")
+func _floor_heard(snd: String, ship_id: int, local: Vector3) -> void:
+	var s = ships.get(ship_id)
+	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id:
+		return
+	var ear := _ear_in(s)
+	var d := ear.distance_to(local)
+	if not Interior.line_of_sight(s, ear, local):
+		d += FLOOR_WALL
+	if d < FLOOR_HEAR:
+		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))))
+
+
+## Point defence at `a` fires at `b`: what saves you is heard (vision 24 Dec).
+## Aboard through the hull, outside only from a ship you can see. down = the
+## ship's own gun stopped a missile: it pops, as when two shots meet.
+const DEFENCE_HEAR := 300.0
+
+func _defence_heard(a: Vector3, b: Vector3, from_drone: bool, ship_id: int, down: bool) -> void:
+	var s = ships.get(ship_id)
+	if DisplayServer.get_name() == "headless" or s == null or not is_instance_valid(s):
+		return
+	var snd := "pd_drone" if from_drone else "pd_fire"
+	if _aboard() == ship_id:
+		Sfx.through_hull(snd, a, _ear_in(s).distance_to(s.to_local(a)), null)
+	elif _seen_by_ear(s):
+		_play_near(snd, a, 0.04, null, DEFENCE_HEAR)
+	else:
+		return
+	if down:
+		Sfx.play("shot_intercept", b, 4.0)
+
+
+## Can the player see this ship from where they listen? A sound gives nobody away.
+func _seen_by_ear(s: Node) -> bool:
+	var ear = Ear.at(self)
+	return ear != null and in_view_system(int(s.system)) and Clarity.fog_sees(ear, s)
+
+
 ## Every peer: two ships ran into each other at `closing` m/s. The crews of both
 ## hear their hulls grind wherever they stand, others from outside, nearby.
 const CRASH_HEAR := 400.0
@@ -6055,6 +6131,41 @@ func ships_crashed(at: Vector3, a_id: int, b_id: int, closing: float, spiked := 
 		var p := _play_near("ship_ram", at, 0.04, null, CRASH_HEAR, db)
 		if p:
 			p.max_db += db * 2.0   # the close-up cap must not make a bump as loud as a ram
+
+
+## Every peer: spike plates broke a ram's spike. Half a second after the blow
+## one steel bar snaps, for both crews and close by outside.
+@rpc("authority", "call_local", "unreliable")
+func spike_snapped(at: Vector3, a_id: int, b_id: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	await get_tree().create_timer(0.5).timeout
+	var mine = ships.get(_aboard())
+	if mine and is_instance_valid(mine) and mine.ship_id in [a_id, b_id]:
+		Sfx.through_hull("spike_snap", at, _ear_in(mine).distance_to(mine.to_local(at)), null)
+		return
+	var s = ships.get(a_id)
+	if s and is_instance_valid(s) and _seen_by_ear(s):
+		_play_near("spike_snap", at, 0.03, null, 300.0)
+
+
+## Host: a sound that goes with words the team gets at the same moment. times:
+## struck once or twice, the second one nearer.
+func news_to(team: int, snd: String, times := 1) -> void:
+	for q in crew:
+		if crew[q].team == team:
+			if q == multiplayer.get_unique_id():
+				_team_news(snd, times)
+			elif multiplayer.get_peers().has(q):
+				_team_news.rpc_id(q, snd, times)
+
+
+@rpc("authority", "reliable")
+func _team_news(snd: String, times: int) -> void:
+	Sfx.news_beat(snd)
+	if times > 1:
+		await get_tree().create_timer(0.9).timeout
+		Sfx.news_beat(snd, 3.0)
 
 
 ## Every peer: a weapon did something special to a ship (EMP, stun, ion, fire
@@ -6613,6 +6724,20 @@ func _hook_strain_sound(mine: int) -> void:
 		remove_meta("snd_strain")
 
 
+## You hang on a ship's line in your suit: the same strain, right at your ear, as
+## long as it pulls. You have three seconds to cut it, so it is a danger (vision 24 Dec).
+var _line: AudioStreamPlayer = null
+
+func _hooked_sound() -> void:
+	var me := "man:%d" % multiplayer.get_unique_id()
+	var on := ships.values().any(func(s): return is_instance_valid(s) and s.alive and s.hook_on == me)
+	if on and _line == null:
+		_line = Sfx.danger("line_strain_loop")
+	elif not on and _line != null:
+		Sfx._fade_out(_line, 0.2)
+		_line = null
+
+
 ## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
 ## until it blows. Aboard it is heard through the hull wherever you stand,
 ## outside within HULK_HEAR. Shut down, it runs down in HULK_DOWN seconds.
@@ -6788,7 +6913,8 @@ func _rumble_near(pos: Vector3, size: float) -> void:
 
 
 @rpc("authority", "call_local", "unreliable")
-func _tracer_fx(a: Vector3, b: Vector3, from_drone := false) -> void:
+func _tracer_fx(a: Vector3, b: Vector3, from_drone := false, ship_id := 0, down := false) -> void:
+	_defence_heard(a, b, from_drone, ship_id, down)
 	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
 	if from_drone:   # small and out by itself: without a line nobody sees who shot
 		OutDrones.streak(_fx_root, a, b)
@@ -8047,6 +8173,39 @@ func _crew_test_breath(fails: Array) -> void:
 			if not up or secs >= 40.0 or seat in s.drones_down or s.bot_out.has(seat):
 				fails.append("air: a bot with a %s at its station: got up %s, %.0f s, dead %s, still up %s" % [harm, up, secs, seat in s.drones_down, s.bot_out.has(seat)])
 			print("[air] a bot and a %s at its station: back in its seat after %.1f s with %d of %d health" % [harm, secs, left, Defs.DRONE_HP])
+		# Air lost where nothing can be sealed (a hatch blown open): it flees, the
+		# station is empty, and it is back in its seat once the room has air.
+		var hatches: Array = s.doors.keys().filter(func(k): return Interior.is_hatch(k))
+		if not hatches.is_empty():
+			var doors_were: Dictionary = s.doors.duplicate()
+			s.bot_out = {}
+			s.remove_meta("bot_fix")
+			_drone_hp.erase([s.ship_id, seat])
+			s.fires = {}
+			s.breaches = {}
+			for k in s.air:
+				s.air[k] = 100.0
+			for k in s.doors:
+				if s.doors[k] == Interior.DOOR_OPEN:
+					s.doors[k] = Interior.DOOR_CLOSED
+			for q: Vector3i in Interior.tiles(s):
+				if Hazards.same_room(s, t, q):
+					s.doors[Vector4i(q.x, q.y, q.z, hatches[0].w)] = Interior.DOOR_OPEN
+			var fled := false
+			var home_at := -1.0
+			for k in 900:
+				if k == 200:
+					s.doors = doors_were
+				s.set_meta("air_why", {})
+				Hazards._step_air(s, 0.1)
+				BotFix.step(self, s, 0.1)
+				fled = fled or s.bot_out.has(seat) and k < 200
+				if k > 200 and home_at < 0.0 and not s.bot_out.has(seat):
+					home_at = (k - 200) * 0.1
+			print("[air] a bot whose station lost its air for 20 s: fled %s, back %.1f s after the air came back" % [fled, home_at])
+			if not fled or home_at < 0.0 or seat in s.drones_down:
+				fails.append("air: a bot whose station had no air: fled %s, back after %.1f s, dead %s" % [fled, home_at, seat in s.drones_down])
+			s.doors = doors_were
 		# Calm: a hole that costs no air is sealed too, and a hurt one heals.
 		var fought := [s.get_meta("foe_hit_t", -99.0), s.get_meta("last_fire", -99.0)]
 		s.set_meta("foe_hit_t", -99.0)

@@ -762,6 +762,8 @@ func _sling_rpc(id: int, gain: float, until: float) -> void:
 	if ship == null:
 		return
 	ship.set_meta("sling", [gain, until])
+	if gain > 1.0 and arena._aboard() == id:
+		Sfx.through_hull("sling_go", ship.global_position, 0.0, ship)
 
 
 func riding(ship: Node) -> Dictionary:

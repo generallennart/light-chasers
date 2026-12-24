@@ -2118,6 +2118,7 @@ static func _even_gates(homes: Array, way_round: float) -> void:
 ##   ore {pocket index: [x, z]}    station [x, z]    nests [[x, z], ...] (all of them)
 ##   more_worlds [[x, z, size, kind]]    more_ore [[x, z, material, rich]]
 ##   no_worlds [index]    no_ore [index]   (rolled ones taken away)
+##   site "index" / "+added" / "none"   (landing_sites.gd)
 ## Indices always mean what the system's own dice rolled.
 ## What stands on or circles a world goes with it.
 static func _place_gates(s: Dictionary, places: Dictionary) -> void:

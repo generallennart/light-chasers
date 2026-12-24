@@ -588,12 +588,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var no_ship: bool = Economy.base_design(d)
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost)
 	var note: String = d.get("note", "")
-	# Whole sentences while they fit above the buttons.
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
-	while note != "" and _font.get_multiline_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 12).y > room:
-		var cut := note.trim_suffix(".").rfind(". ")
-		note = note.substr(0, cut + 1) if cut > 0 else ""
-	y = _wrap(Vector2(r.position.x + 12, y + 8), note, r.size.x - 24, DIM, 12)
+	y = _wrap(Vector2(r.position.x + 12, y + 8), brief(note, _font, r.size.x - 24, room), r.size.x - 24, DIM, 12)
 	# Print button.
 	var b := Rect2(r.position.x + 12, r.end.y - 48, r.size.x - 24, 38)
 	var can: bool = q.ok and not no_ship
@@ -746,15 +742,7 @@ func _button(b: Rect2, label: String, f: Callable) -> void:
 
 ## Material icon (same shapes as the storage HUD: square Ferrite, droplet Volatiles).
 func _icon(at: Vector2, m: String, sz: float) -> void:
-	var col: Color = EconDefs.MATERIALS[m].color.lightened(0.25)
-	match EconDefs.MATERIALS[m].icon:
-		"square":
-			draw_rect(Rect2(at - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), col)
-		"droplet":
-			var r := sz * 0.42
-			var c := at + Vector2(0, sz * 0.15)
-			draw_circle(c, r, col)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.92, -r * 0.35), c + Vector2(r * 0.92, -r * 0.35), at + Vector2(0, -sz * 0.6)]), col)
+	EconDefs.draw_sign(self, at, m, sz)
 
 
 # --- Helpers ------------------------------------------------------------------------
@@ -775,13 +763,13 @@ func _silhouette(r: Rect2, d: Dictionary) -> void:
 	if top.is_empty():
 		return
 	var cells := Vector2(mx - mn + Vector2i.ONE)
-	var px := floorf(minf(r.size.x / cells.x, r.size.y / cells.y))
-	px = clampf(px, 3.0, 16.0)
+	var fit := minf(r.size.x / cells.x, r.size.y / cells.y)
+	var px := clampf(floorf(fit), 3.0, 16.0) if fit >= 3.0 else fit   # a giant keeps inside its frame too
 	var origin := r.position + (r.size - cells * px) * 0.5
 	for key in top:
 		var t: String = top[key][0]
 		var at := origin + Vector2(key - mn) * px
-		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1))
+		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1)) if px >= 3.0 else Rect2(at, Vector2(px, px))
 		var col: Color = Defs.MODULES.get(t, {}).get("color", Color.GRAY)
 		if top[key][2]:
 			draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
@@ -811,6 +799,42 @@ func _crew_text(seats: int) -> String:
 func _t(at: Vector2, s: String, col: Color, sz: int) -> float:
 	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+
+## The sentences of a ship's description that fit above the buttons: its
+## weakness first, then its job, then the others from the start, in the order
+## they were written.
+static func brief(note: String, font: Font, width: float, room: float) -> String:
+	var all := Array(note.trim_suffix(".").split(". ", false))
+	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2
+	var order := range(all.size())
+	order.sort_custom(func(a, b): return first.call(all[a]) * 100 + a < first.call(all[b]) * 100 + b)
+	var kept := []
+	var text := ""
+	for i in order:
+		var more := kept + [i]
+		more.sort()
+		var longer := ". ".join(more.map(func(k): return all[k])) + "."
+		if note_lines(longer, font, width) * 16.0 - 4.0 <= room:   # _wrap's step at size 12
+			kept = more
+			text = longer
+		elif first.call(all[i]) == 2:
+			break   # a later sentence alone would hang in the air
+	return text
+
+
+## Lines _wrap makes of a text at size 12.
+static func note_lines(s: String, font: Font, width: float) -> int:
+	var n := 1
+	var line := ""
+	for w in s.split(" "):
+		var tryl := (line + " " + w).strip_edges()
+		if font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > width and line != "":
+			n += 1
+			line = w
+		else:
+			line = tryl
+	return n
 
 
 func _wrap(at: Vector2, s: String, width: float, col: Color, sz: int) -> float:
