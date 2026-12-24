@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7682a7cfe65b675e4a0a9b4add3c3907ed7570b1
+          ref: b44cc840dcfb2f3f53a285ce0032155de3dbf25f
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
