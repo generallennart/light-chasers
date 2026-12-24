@@ -128,6 +128,10 @@ static var _loaded := false
 const LATER_PARTS := ["ion", "emp", "stunner",
 	"probe", "probe2"]
 
+## Rooms nobody has to walk into: no corridor is opened to them, no door is
+## missing. A spike is a block of steel at the bow (first-timer round 3).
+const NO_WAY := ["ram"]
+
 
 static func all_parts() -> bool:
 	return "--all-parts" in OS.get_cmdline_user_args()
@@ -149,7 +153,7 @@ static var _names: Array = []   # perf: names() is asked every bot think; rebuil
 static func names() -> Array:
 	_load_saved()
 	if _names.is_empty():
-		var out: Array = Designs.ORDER.filter(func(n): return prototype_ok(get_design(n)))
+		var out: Array = Designs.ORDER.filter(func(n): return not n in Designs.NOT_LISTED and prototype_ok(get_design(n)))
 		for n in _saved:
 			if not n in out:
 				out.append(n)
@@ -1319,6 +1323,8 @@ static func check(d: Dictionary) -> Dictionary:
 			var shut := []
 			var names := {}
 			for i in lost:
+				if cells[i][0] in NO_WAY:
+					continue
 				if not seen_held.is_empty() and not seen_held.has(i):
 					continue   # NOT ATTACHED says it already
 				var nm := _plain(cells[i][0])
@@ -1370,7 +1376,7 @@ static func check(d: Dictionary) -> Dictionary:
 		add.call("slow", ADVICE, "SLOW", "%s m/s forward. %s for a ship this size: add thrusters at the back." % [String.num(s.top_speed, 0), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
 	# Guns that stay off are a fault, not advice (vision 24 Dec).
 	if s.cp_cost > s.cp_supply:
-		add.call("cp", STOP, "GUNS STAY OFF" if not real_guns.is_empty() else "PARTS STAY OFF", "This ship needs %d Command Points, a full crew gives %d. %s, or take parts off." % [s.cp_cost, s.cp_supply, _more_cp(cells)])
+		add.call("cp", STOP, "GUNS STAY OFF" if not real_guns.is_empty() else "PARTS STAY OFF", "This ship needs %d Command Points, a full crew gives %d. %s." % [s.cp_cost, s.cp_supply, _more_cp(cells)])
 	if real_guns.is_empty() and n.get("thruster", 0) > 0 and not d.get("category", "") in ["Farming", "Scouting", "Base"] \
 			and not cells.any(func(c): return c[0] in ["ram", "charge", "pod", "dock_spike", "mining", "drones_fight"]):   # it fights or works another way
 		add.call("no_gun", ADVICE, "NO GUN", "This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.")
@@ -1402,8 +1408,8 @@ static func tip_first(it: Dictionary) -> bool:
 	return it.kind == "no_gun" or (not it.fix.is_empty() and not it.fix.has("put"))
 
 
-## The smallest change that gives this ship enough Command Points; one that
-## would not be enough is never named.
+## Ways out of too few Command Points, the cheapest first, each of them
+## enough: a gunner costs nothing, then what to take off, then what to build.
 static func _more_cp(cells: Array) -> String:
 	var cp := cp_of(cells)
 	var gap := cp.x - cp.y
@@ -1411,17 +1417,44 @@ static func _more_cp(cells: Array) -> String:
 	for c in cells:
 		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
 	var lost := brain - roundi(brain * Defs.CLONE_CP) if _clone(cells) else 0
-	if lost >= gap:
-		return "Build a Medbay S (without one the cockpit gives less)"
+	var ways := []
 	var idle := cells.filter(func(c): return is_weapon(c[0]) and c[4] == "helm").size()
 	var free := mini(idle, SEAT_ORDER.filter(func(q): return q.begins_with("gun")).size() + 1 - seats_of(cells).size())
 	var want := ceili(float(gap) / Defs.CP_PER_PLAYER)
 	if want <= free:
-		return ("Give one gun to a gunner (+%d)" if want == 1 else "Give %d guns to gunners of their own (+%%d each)" % want) % Defs.CP_PER_PLAYER
-	for t in ["bridge", "command"]:
-		if int(Defs.MODULES[t].cp_supply) - brain + lost >= gap:
-			return "Build a %s (%d)" % [_plain(t), int(Defs.MODULES[t].cp_supply)]
-	return "That is more than a bigger cockpit alone can give"
+		ways.append(("give one gun to a gunner (+%d)" if want == 1 else "give %d guns to gunners of their own (+%%d each)" % want) % Defs.CP_PER_PLAYER)
+	ways.append(_take_off(cells, gap))
+	if lost >= gap:
+		ways.append("build a Medbay S (without one the cockpit gives less)")
+	else:
+		for t in ["bridge", "command"]:
+			if int(Defs.MODULES[t].cp_supply) - brain + lost >= gap:
+				ways.append("build a %s (%d)" % [_plain(t), int(Defs.MODULES[t].cp_supply)])
+				break
+	var out := ", or ".join(PackedStringArray(ways.slice(0, 2)))
+	return out[0].to_upper() + out.substr(1)
+
+
+## "take off a Halberd beam (10)": the fewest parts of one kind that make
+## room for `gap` points, guns before the rest, the smallest that does it.
+static func _take_off(cells: Array, gap: int) -> String:
+	var n := {}
+	for c in cells:
+		if not is_ghost(c) and int(Defs.MODULES[c[0]].get("cp", 0)) > 0:
+			n[c[0]] = n.get(c[0], 0) + 1
+	var best := ""
+	var least := [INF, INF, INF]
+	for t in n:
+		var each := int(Defs.MODULES[t].cp)
+		var k := ceili(float(gap) / each)
+		var cost := [k, 0 if is_weapon(t) else 1, each]
+		if k <= n[t] and cost < least:
+			best = t
+			least = cost
+	if best == "":
+		return "take off parts worth %d" % gap
+	var each := int(Defs.MODULES[best].cp)
+	return "take off a %s (%d)" % [_plain(best), each] if least[0] == 1 else "take off %d x %s (%d each)" % [least[0], _plain(best), each]
 
 
 ## [Command Points the parts need, what a full crew gives].
