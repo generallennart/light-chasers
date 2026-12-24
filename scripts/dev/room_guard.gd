@@ -31,6 +31,7 @@ func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_me):
 		return
 	_me.oxygen = _air
+	_me.fire_clock = 0.0   # a set fire never creeps on: once in 300 it reached your feet as the far one was looked at
 	if _thin >= 0.0:
 		_me.air[ShipInterior.seat_tile(_me, "helm")] = _thin
 	if arena.crew.has(RAIDER):
@@ -303,7 +304,7 @@ func _lost_air() -> String:
 	var dying: Array = hud.air_drawn
 	await _snap("dying_seat")
 	arena.crew[1].hp = Defs.CREW_HP
-	if dying.size() != 4 or dying[1][1] != "you are dying: go now" or dying[3] > 0.25 or fire[3] < 0.5:
+	if dying.size() != 4 or dying[1][1] != "stand up: you are dying here" or dying[3] > 0.25 or fire[3] < 0.5:
 		return "nearly dead at a burning seat you read %s, before %s" % [dying, fire]
 	_me.fires = {}
 	await _wait(0.3)

@@ -804,6 +804,49 @@ func _step_notice(delta: float) -> void:
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
 	_boarder_watch(delta)
+	_lay_answer()
+
+
+## An answer to a key while something worse has the top: at the bottom, right
+## over the key row, in the first free place upward.
+var _answer: Control
+var answer_rect := Rect2()   # guard: where it stands, empty = none
+
+func _lay_answer() -> void:
+	var was := answer_rect
+	answer_rect = Rect2()
+	if _answer == null:
+		_answer = Control.new()
+		_answer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_answer.draw.connect(_draw_answer)
+		_notice.get_parent().add_child(_answer)
+	_answer.visible = not plates.aside.is_empty() and not Clarity.map_open
+	if not _answer.visible:
+		return
+	var vs := get_viewport().get_visible_rect().size
+	var sz := Vector2(cap_line_w(_notice.get_theme_font("font"), Keybinds.fmt(plates.aside.text), 17) + 24.0, 30.0)
+	# Near the key row in the middle, then beside it at the right, then higher.
+	var mid := (vs.x - sz.x) * 0.5
+	for way: Array in [[mid, 0.82], [vs.x - 16.0 - sz.x, 0.74], [mid, 0.45]]:
+		var y := vs.y - 44.0 - sz.y
+		while y > vs.y * float(way[1]) and not answer_rect.has_area():
+			var r := Rect2(Vector2(way[0], y), sz)
+			if not Clarity.under_hud_but(r.grow(3.0), was) and not Clarity.own_ship_now().intersects(r):
+				answer_rect = r
+			y -= 4.0
+	if not answer_rect.has_area():
+		answer_rect = Rect2(Vector2((vs.x - sz.x) * 0.5, vs.y * 0.6), sz)
+	Clarity.add_block(answer_rect)
+	_answer.position = answer_rect.position
+	_answer.size = sz
+	_answer.queue_redraw()
+
+
+func _draw_answer() -> void:
+	if plates.aside.is_empty():
+		return
+	_answer.draw_style_box(_incoming_plate, Rect2(Vector2.ZERO, _answer.size))
+	draw_caps(_answer, _notice.get_theme_font("font"), Vector2(12.0, 21.0), Keybinds.fmt(plates.aside.text), 17, Color.WHITE)
 
 
 ## Each room a boarder reaches is said once (vision, 24 Dec), as far as you may
@@ -845,7 +888,7 @@ func _boarder_watch(delta: float) -> void:
 		else:
 			_board_breaks.erase(p)
 		var known: Array = _board_rooms.get_or_add(p, ["", "", 0.0])
-		if PeopleSeen.level(arena, s, s.team, p) == PeopleSeen.NOT or room == "":
+		if room == "":
 			continue
 		if here == part.call(mine) and here >= 0:
 			plates.hold(_plate_t)
@@ -858,6 +901,34 @@ func _boarder_watch(delta: float) -> void:
 			var words := "BOARDERS IN THE %s" % room
 			if not breaks and not (plates.now.get("rank", -1) == TopPlates.BOARD and str(plates.now.text).contains(room)):
 				_show_notice(words)
+	# The plate names the room where they are, as the ship bar's chip does: one
+	# that ran on takes the plate along, with the seconds it has left.
+	if str(plates.now.get("text", "")).begins_with(TopPlates.ROOMS):
+		var live: Array = _board_rooms.keys().map(func(p): return boarder_room(s, p))
+		live.erase("")
+		if not live.is_empty() and not _plate_room() in live:
+			plates.now.text = TopPlates.ROOMS + live[0]
+			_stand_notice()
+
+
+func _plate_room() -> String:
+	var up: String = plates.now.get("text", "")
+	return up.trim_prefix(TopPlates.ROOMS).get_slice(":", 0) if up.begins_with(TopPlates.ROOMS) else ""
+
+
+## Where a boarder of your ship is: the true room, seen or not (vision, 24 Dec).
+## The one place the alarm, the take plate and the ship bar's chip ask.
+func boarder_room(s: Node, p: int) -> String:
+	return Interior.alarm_room(s, Interior.tile_of(arena.avatar_pos[p][1])) if arena.avatar_pos.has(p) else ""
+
+
+## The room where you sit or stand is this part of the ship.
+func in_part(s: Node, part: int) -> bool:
+	var me := _my()
+	if part < 0 or s.ship_id != int(me.get("ship", 0)) and s.ship_id != int(me.get("walk", 0)):
+		return false
+	var at: Vector3i = Interior.tile_of(_walk_pos) if int(me.get("walk", 0)) != 0 else Interior.seat_tile(s, str(me.get("seat", "")))
+	return part in Interior.tiles(s).get(at, [])
 
 
 ## In a fight the notice has one place that never moves (vision, 24 Dec): over
@@ -3462,12 +3533,6 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 	return top
 
 
-## Where a boarder of your ship is, seen or not: the one place the alarm and the
-## ship bar's chip ask.
-func boarder_room(s: Node, p: int) -> String:
-	return Interior.alarm_room(s, Interior.tile_of(arena.avatar_pos[p][1])) if arena.avatar_pos.has(p) else ""
-
-
 ## An antimatter warhead on its way to us: one order, by whether a shield still
 ## works. Never "fly away": nobody can (vision, 24 Dec).
 func _warhead_text(ship: Node) -> String:
@@ -3653,19 +3718,24 @@ func _draw_incoming() -> void:
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
 		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, [28.0, 53.0][k])
-		for r: Array in cap_runs(lines[k]):
-			var w := f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			if r[1]:
-				var cap := Rect2(at.x + 1.0, at.y - fs + 1.0, w + 12.0, fs + 4.0)
-				c.draw_rect(cap, Color(0.06, 0.08, 0.13, 0.95))
-				c.draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
-				at.x += 7.0
-			c.draw_string_outline(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
-			if r[1]:
-				Clarity.key_string(c, f, at, r[0], fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
-			else:
-				c.draw_string(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
-			at.x += w + (7.0 if r[1] else 0.0)
+		draw_caps(c, f, at, lines[k], fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+
+
+## A line with its keys, "[A] turn away", drawn as caps (cap_runs).
+static func draw_caps(c: Control, f: Font, at: Vector2, line: String, fs: int, col: Color) -> void:
+	for r: Array in cap_runs(line):
+		var w := f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if r[1]:
+			var cap := Rect2(at.x + 1.0, at.y - fs + 1.0, w + 12.0, fs + 4.0)
+			c.draw_rect(cap, Color(0.06, 0.08, 0.13, 0.95))
+			c.draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
+			at.x += 7.0
+		c.draw_string_outline(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
+		if r[1]:
+			Clarity.key_string(c, f, at, r[0], fs, col)
+		else:
+			c.draw_string(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		at.x += w + (7.0 if r[1] else 0.0)
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).

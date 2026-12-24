@@ -11042,6 +11042,8 @@ func _run_crew_test() -> void:
 	tp.say("TARGET DESTROYED", TopPlates.rank_of("TARGET DESTROYED"), 1.0, true)
 	tp.say("SCOUTING: Survey of Kera complete", TopPlates.rank_of("SCOUTING: Survey of Kera complete"), 1.0, true)
 	var told: Array = [tp.now.text.left(4)]
+	if tp.aside.get("text", "") != "TARGET DESTROYED":
+		fails.append("an answer to a key does not come at once while boarders have the top")
 	for ti in 200:
 		if tp.step(1.0 + ti * 0.1, ti < 150) and not tp.now.is_empty():
 			told.append("%s %d" % [tp.now.text.left(4), roundi(ti * 0.1)])
@@ -11051,19 +11053,18 @@ func _run_crew_test() -> void:
 	tp.hush = true
 	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
 	tp.step(0.5, false)
-	if not tp.now.is_empty():
-		fails.append("the CLOAKED line does not wait below a danger plate")
-	tp.hush = false
-	tp.step(1.0, false)
-	if tp.now.is_empty():
-		fails.append("the CLOAKED line is lost once the danger is over")
+	if not tp.now.is_empty() or tp.aside.is_empty():
+		fails.append("an answer to a key stands over a danger plate, or nowhere")
 	tp = TopPlates.new()
-	tp.say("BOARDERS IN THE BRIDGE", TopPlates.BOARD, 0.0, true)
-	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 0.6, true)
+	tp.say("BOARDING POD INCOMING", TopPlates.BOARD, 0.0, true)
+	tp.say("BOARDERS IN THE BRIDGE", TopPlates.BOARD, 3.0, true)
+	if tp.now.text != "BOARDERS IN THE BRIDGE" or not tp.waiting.is_empty():
+		fails.append("top plate: they are in, and the pod on its way still waits: %s" % [tp.waiting])
+	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 3.6, true)
 	if tp.now.text != "BOARDERS IN THE MEDBAY" or not tp.waiting.is_empty():
 		fails.append("boarders: the plate names a room they have left")
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
-			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY]]:
+			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:
 			fails.append("notice '%s' has rank %d, should be %d" % [rk[0], TopPlates.rank_of(rk[0]), rk[1]])
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
