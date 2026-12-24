@@ -100,6 +100,8 @@ static var combat_ms := -100000
 static var fight_ms := -100000
 static var alert_last_ms := -100000
 static var _streams: Dictionary = {}
+const BAM_NEAR := 600.0     # m: a ship's death this near covers any alarm (SelfSound says its own again)
+static var bams := 0        # how many there were
 static var _late: Dictionary = {}   # name -> its last takes, not to be played again at once
 ## Volume categories for the Settings page: [id, label]. Each has a child bus
 ## under every main bus it can play on (CAT_BUSES), so its slider sits BEFORE
@@ -757,7 +759,10 @@ static func ship_death(pops: Array, heart: Vector3, chain_time: float, stakes: f
 			tw.tween_callback(c.queue_free)
 	var size := "s" if stakes < 0.5 else ("m" if stakes < 1.6 else "l")
 	var bam := func():
-		play("death_bam_" + size, heart, 0.0, 0.03)
+		var p := play("death_bam_" + size, heart, 0.0, 0.03)
+		var ear := tree.root.get_viewport().get_audio_listener_3d()
+		if p != null and size != "s" and ear != null and ear.global_position.distance_to(heart) < BAM_NEAR:
+			bams += 1
 		if size != "s":
 			duck(-5.0 if size == "m" else -9.0, 0.5 + 0.3 * stakes, 1.2 + 0.4 * stakes)
 		play("death_wave", heart, clampf(-7.0 + stakes * 3.0, -7.0, 3.0), 0.05)

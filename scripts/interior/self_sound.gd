@@ -2,7 +2,8 @@ class_name SelfSound
 extends RefCounted
 ## Two things only the people they concern hear (specs/sound-silent-plan.md, group C):
 ##   - LOW AIR: the suit's own two soft notes, once when the air you breathe
-##     runs low and once more when it starts to hurt. For you alone.
+##     runs low and once more when it starts to hurt. For you alone. A ship that
+##     blows up in that moment covers them: then they are said again after the bang.
 ##   - a hired crew drone comes aboard: set down, then its motor. For its ship.
 
 const LOOK := 0.2
@@ -11,6 +12,12 @@ const DEADLY_DB := 3.0     # the second time, louder; still under a hit on your 
 
 static var _next := 0.0
 static var _stage := 0     # 0 = said nothing, 1 = low, 2 = it hurts
+const BANG := 1.0          # s a ship's death covers them
+const AFTER_BANG := 1.6    # s after it they are said again
+static var _clock := 0.0
+static var _said := -INF
+static var _bams := 0
+static var _bang := -INF
 static var _good := 0.0    # s of good air
 static var _ship := 0
 static var _drones := -1
@@ -41,12 +48,24 @@ static func _air(arena: Node) -> void:
 	var b := Hazards.breath(s, w[1], c)
 	var told: bool = b.left >= 0.0 or (int(c.get("walk", 0)) == 0 and Hazards.air_ends(s, w[1], c) > 0.0)   # as WalkHud._air_plate
 	var now := 2 if b.hurts else (1 if told else 0)
+	_clock += LOOK
+	if Sfx.bams != _bams:
+		_bams = Sfx.bams
+		_bang = _clock
 	_good = 0.0 if now > 0 else _good + LOOK
 	if _good > AGAIN:
 		_stage = 0
 	if now > _stage:
 		_stage = now
-		Sfx.ui("low_air", Sfx.level("low_air") + 4.0 + (DEADLY_DB if now == 2 else 0.0))   # ui() takes 4 off
+		_said = _clock
+		_say(now)
+	elif now > 0 and _said > _bang - 0.5 and _said < _bang + BANG and _clock > _bang + AFTER_BANG:
+		_said = -INF
+		_say(now)
+
+
+static func _say(now: int) -> void:
+	Sfx.ui("low_air", Sfx.level("low_air") + 4.0 + (DEADLY_DB if now == 2 else 0.0))   # ui() takes 4 off
 
 
 static func _drone(arena: Node) -> void:

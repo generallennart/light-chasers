@@ -1,8 +1,9 @@
 extends Node
 ## Dev: what a galaxy match sounds like (specs/sound-galaxy-mix-plan.md), written
 ## down by MixProbe for tools/mix_check.py and tools/nag_check.py.
-##   -- --offline --galaxy --seed=5 --bots=1 --no-loading --quality=0 --mix-match=long|seat|foot|builder [--mix-probe=FILE.jsonl]
+##   -- --offline --galaxy --seed=5 --bots=1 --no-loading --quality=0 --mix-match=long|seat|foot|builder|air [--mix-probe=FILE.jsonl]
 ## long = an ordinary person's match: DAY, or WAR with --mix-day=war, aboard ships their bots fly (needs --ride).
+## air = LOW AIR just as a ship blows up beside us.
 ## seat, foot, builder = the worst minute, at our own base: work, then an attack on the
 ## base and on us, two alarms, a friend's death, then ours.
 
@@ -209,6 +210,14 @@ func _worst() -> void:
 	await _wait(2.0)
 	if part == "builder":
 		_say("in the builder: '%s'" % MatchBuilder.of(arena).open())
+	if part == "air":   # the air goes in the very moment a ship blows up beside us
+		_blow(friend)
+		await _wait(1.6)
+		_say("the air goes in the bang")
+		await _air_goes(6.0)
+		await _wait(2.0)
+		get_tree().quit()
+		return
 	_say("work: we unload, our laser cuts a wreck, the yard prints")
 	await _wait(15.0)
 	_say("two ships attack the base")
