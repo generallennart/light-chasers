@@ -60,13 +60,27 @@ static func _c(s: Node, i: int) -> Vector3:
 	return s.cell_pos(i) / s.CELL
 
 
-## Host: switch part i off for secs (stacks up to Defs.ION_MAX).
+## Host: switch part i off for secs (stacks up to Defs.ION_MAX). Shots go through ion_shot.
 const OFF_BY := ["ION", "EMP", "QUAKE", "FLARE"]   # what switched a part off (a star's own doing by name: nobody is shooting)
 static func ion(s: Node, i: int, secs: float, by := 0) -> void:
 	if i < 0 or i >= s.ion_t.size() or s.hp[i] <= 0.0:
 		return
 	s.ion_t[i] = minf(Defs.ION_MAX, s.ion_t[i] + secs)
 	s.ion_emp[i] = by
+
+
+## Host: a pulser or an EMP hit part i. Nothing while it is off or holds out after
+## the last time (Defs.ION_REST).
+static func ion_shot(s: Node, i: int, secs: float, by := 0) -> void:
+	if i < 0 or i >= s.ion_t.size() or s.hp[i] <= 0.0 or Defs.game_time() < s.ion_free[i]:
+		return
+	ion(s, i, secs, by)
+	s.ion_free[i] = Defs.game_time() + s.ion_t[i] + Defs.ION_REST
+
+
+## Host: whole seconds part i still holds out, 0 = a shot switches it off.
+static func holds_out(s: Node, i: int) -> int:
+	return maxi(0, ceili(s.ion_free[i] - Defs.game_time())) if off_secs(s, i) == 0 else 0
 
 
 ## Whole seconds until part i comes back by itself; 0 = not switched off by a
@@ -342,7 +356,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 		"emp":
 			# Reaches the generator behind the arc (G): it goes dark.
 			s.shield_arc_hp[arc] = 0.0
-			ion(s, gen, Defs.EMP_TIME, 1)
+			ion_shot(s, gen, Defs.EMP_TIME, 1)
 			_emp_drain(s)
 			if w.get("stun", false):
 				_stun_near(s, _c(s, gen))
@@ -377,7 +391,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 		"antimatter":
 			Warhead.arrive(arena, p, at, s.ship_id)
 		"ion":
-			ion(s, m, Defs.ION_TIME)
+			ion_shot(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [s.ship_id, s.to_local(at)])
 			_label(arena, at, "ION · " + off_words(s, [m]), p)
 			_heard(arena, "ion_hit", s, m, p)
@@ -386,7 +400,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			var hit := []
 			for j in s.cells.size():
 				if s.cell_gap(m, j) <= Defs.EMP_RADIUS:
-					ion(s, j, Defs.EMP_TIME, 1)
+					ion_shot(s, j, Defs.EMP_TIME, 1)
 					hit.append(j)
 			_emp_drain(s)
 			var dazed: bool = w.get("stun", false) and _stun_near(s, c)
@@ -473,7 +487,11 @@ static func _seat_in_blast(s: Node, seat: String, center: Vector3) -> bool:
 static func off_words(s: Node, parts: Array) -> String:
 	var on := parts.filter(func(i): return can_be_off(s, i) and off_secs(s, i) > 0)
 	if on.is_empty():
-		return "NOTHING THERE TO SWITCH OFF"
+		var held := parts.filter(func(i): return can_be_off(s, i) and holds_out(s, i) > 0)
+		if held.is_empty():
+			return "NOTHING THERE TO SWITCH OFF"
+		held.sort_custom(func(x, y): return holds_out(s, x) < holds_out(s, y))
+		return "%s HOLDS OUT %d s" % [Clarity.part_name(s.types[held[0]]).to_upper(), holds_out(s, held[0])]
 	return "SYSTEMS OFF" if on.size() > 1 else Clarity.part_name(s.types[on[0]]).to_upper() + " OFF"
 
 

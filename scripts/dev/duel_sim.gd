@@ -6,6 +6,9 @@ extends "res://scripts/dev/systems_test.gd"
 ##      [--duel-station=4]
 ## Fabricator gear: "Vanguard*dense12*plate4:Vanguard" = 12 dense shells for
 ## its cannons (loaded as magazines empty) and 4 plates on its front armour.
+## --duel-off[=helm|gun|shield]: how long side B's stations stood idle because a hit
+## switched them off or stunned who sits there. With a word, side A's ion and
+## EMP guns go for that kind of part only, as a person would who has found out.
 ## --duel-human: side B turns its strongest shield to a Halberd about to fire.
 ## Prints one DUEL line per fight and a SUMMARY per matchup: wins each side,
 ## median time to the first kill, hull left on the winner.
@@ -76,8 +79,18 @@ func _matchup(a: Array, b: Array) -> void:
 		arena.sim_fired.clear()
 		arena.sim_landed.clear()
 		var winner := 2
+		var off_way := _off_way()
+		if off_way != "no":
+			_idle = {}
+			for s in sides[0]:
+				s.set_meta("dev_aim", off_way)
 		while arena._time - t0 < _limit:
-			await _frames(30)
+			if off_way == "no":
+				await _frames(30)
+			else:
+				for f in 5:
+					await _frames(6)
+					_count_idle(sides[1][0])
 			_load_dense(sides[0] + sides[1])
 			var alive := [0, 0]
 			for t in 2:
@@ -124,6 +137,9 @@ func _matchup(a: Array, b: Array) -> void:
 		print("DUEL %s vs %s  #%d  winner %s  %.0f s  winner hull %d%%  shots %d hull hits %d shield %d rock %d  hull A %d%% B %d%%  gap %d m" % ["+".join(a), "+".join(b), k + 1,
 			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0,
 			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)], "  died ", ",".join(why))
+		for seat in _idle:
+			var w: Dictionary = _idle[seat]
+			print("  OFF %s vs %s  %s idle %d%% of the fight, longest %.1f s, %d times" % ["+".join(a), "+".join(b), seat, roundi(100.0 * w.off / maxf(0.1, w.all)), w.most, w.n])
 		if OS.get_cmdline_user_args().has("--duel-verbose"):
 			print("  fired ", arena.sim_fired, "  landed ", arena.sim_landed)
 			for t in 2:
@@ -144,6 +160,38 @@ func _matchup(a: Array, b: Array) -> void:
 	print("SUMMARY %-22s vs %-22s  A %d  B %d  draw %d  ahead %d:%d  median kill %s s  winner hull %s%%" % ["+".join(a), "+".join(b),
 		wins[0], wins[1], wins[2], ahead[0], ahead[1], str(roundi(times[times.size() / 2])) if times else "-",
 		str(roundi(hull[hull.size() / 2] * 100.0)) if hull else "-"])
+
+
+var _idle := {}   # seat -> {off, all, now, most, n} in seconds
+
+
+static func _off_way() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--duel-off"):
+			return a.trim_prefix("--duel-off").trim_prefix("=")
+	return "no"
+
+
+## Every 0.1 s: a station is idle while all of its parts that still stand are
+## switched off by a hit, or while who sits there is stunned.
+func _count_idle(s: Node) -> void:
+	if not is_instance_valid(s) or not s.alive:
+		return
+	for seat in s.seats():
+		if not (seat == "helm" or seat.begins_with("gun")):
+			continue
+		var mine := range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and (Defs.family(s.types[i]) == "helm" if seat == "helm" else (s.seat_of[i] == seat and Defs.MODULES[s.types[i]].has("weapon"))))
+		if mine.is_empty():
+			continue
+		var w: Dictionary = _idle.get_or_add(seat, {"off": 0.0, "all": 0.0, "now": 0.0, "most": 0.0, "n": 0})
+		w.all += 0.1
+		if ShipSystems.stunned(s, seat) or mine.all(func(i): return ShipSystems.off_secs(s, i) > 0):
+			w.n += int(w.now == 0.0)
+			w.off += 0.1
+			w.now += 0.1
+			w.most = maxf(w.most, w.now)
+		else:
+			w.now = 0.0
 
 
 func _gear(s: Node, gear: PackedStringArray) -> void:

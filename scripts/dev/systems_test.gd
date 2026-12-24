@@ -1075,6 +1075,7 @@ func _looks_guard() -> void:
 	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME]]:
 		_check(says[k[0]].contains(" %d s" % int(k[1])), "DISRUPT sheet, card %d: %d s" % [k[0] + 1, int(k[1])])
 	_check(str(c.sheet.cards[0][3]).contains(" %d layers" % int(Defs.MODULES.shield_l.shield_hp / Defs.SHIELD_LAYER)) and says[0].contains(" %d shots" % int(Defs.WEAPONS.ion.burst)), "DISRUPT sheet, card 1: layers and shots")
+	_check(says[0].contains("holds out for %d s" % int(Defs.ION_REST)), "DISRUPT sheet, card 1: how long a part holds out")
 	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
 	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
 	var bc := GlanceSheet.course_by_id("bombs")
@@ -1126,6 +1127,15 @@ func _run() -> void:
 	_check(not b.is_online(gun), "ion switches a hit part off")
 	await _frames(int(Defs.ION_TIME * 60) + 10)
 	_check(b.is_online(gun), "ion wears off after %d s" % Defs.ION_TIME)
+	# Then it holds out: nobody is kept waiting (vision 24 Dec). Storms go on as before.
+	ShipSystems.on_hull_hit(arena, _p("ion", a), b, gun)
+	ShipSystems.on_hull_hit(arena, _p("emp", a), b, gun)
+	var held_word: String = ShipSystems.off_words(b, [gun])
+	_check(b.is_online(gun) and held_word.ends_with("HOLDS OUT %d s" % ShipSystems.holds_out(b, gun)) and not BotAim._good(b, gun, "ion"), "a part that was off holds out against the next shot, and says so (%s)" % held_word)
+	await _frames(int(Defs.ION_REST * 60))
+	ShipSystems.on_hull_hit(arena, _p("ion", a), b, gun)
+	ShipSystems.on_hull_hit(arena, _p("ion", a), b, gun)
+	_check(not b.is_online(gun) and b.ion_t[gun] <= Defs.ION_TIME, "%d s later a shot switches it off again, two at once no longer than one" % Defs.ION_REST)
 
 	# --- A lost part is a hole on a ship you are not aboard (vision 24 Dec:
 	# the see-through plan read as a solid box), and nobody aims at it.

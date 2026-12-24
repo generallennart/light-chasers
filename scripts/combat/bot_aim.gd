@@ -45,6 +45,10 @@ static func part_for(ship: Node, seat: String, weapon: String, target: Node, are
 	var e := effect(weapon)
 	if not e in WORTH:
 		return -1
+	if str(ship.get_meta("dev_aim", "")) != "":   # bench (duel_sim): always this kind of part
+		var fams: Array = {"helm": HELM, "gun": GUNS, "shield": ["shield"]}[ship.get_meta("dev_aim")]
+		var at := range(target.types.size()).filter(func(i): return target.hp[i] > 0.0 and Defs.family(target.types[i]) in fams)
+		return at[0] if not at.is_empty() else -1
 	var now := Defs.game_time()
 	var key := "bot_aim_" + seat
 	var had: Array = ship.get_meta(key, [])   # [target id, part, until]
@@ -56,7 +60,7 @@ static func part_for(ship: Node, seat: String, weapon: String, target: Node, are
 
 
 static func _good(t: Node, m: int, e: String) -> bool:
-	return m >= 0 and m < t.types.size() and t.hp[m] > 0.0 and not (e in ["ion", "emp"] and m < t.ion_t.size() and t.ion_t[m] > 1.0) \
+	return m >= 0 and m < t.types.size() and t.hp[m] > 0.0 and not (e in ["ion", "emp"] and m < t.ion_t.size() and (t.ion_t[m] > 1.0 or ShipSystems.holds_out(t, m) > 1)) \
 			and not (e == "hack" and t.hacks.has(m))
 
 

@@ -444,7 +444,11 @@ const WEAPONS := {
 
 ## --- Workstream D knobs (scripts/combat/systems.gd) ----------------------------
 const ION_TIME := 5.0            # seconds a part stays off per ion hit
-const ION_MAX := 15.0            # stacking cap
+const ION_MAX := 15.0            # stacking cap (storms, and how long a shield stays without charge)
+## s a part holds out after a pulser or an EMP switched it off: no shot does it
+## again so soon. Without it one Ionizer kept a gunner idle 65 % of a fight, 26 s
+## in one go (duel_sim --duel-off, 24 Dec); vision: being hit is never just waiting.
+const ION_REST := 8.0
 const EMP_TIME := 4.0
 const EMP_RADIUS := 1.5          # CELLS: parts switched off around a hull hit
 const EMP_DRAIN := 25.0          # shield and gun bank drained per hit
