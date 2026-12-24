@@ -194,7 +194,5 @@ func _controls() -> void:
 	b.name = "Keys"
 	b.text = "Change keys..."
 	b.pressed.connect(func():
-		var kp := KeybindPanel.new()
-		get_parent().add_child(kp)
-		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
+		get_parent().add_child(KeybindPanel.new()))
 	_box.add_child(b)

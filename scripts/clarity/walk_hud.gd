@@ -247,9 +247,12 @@ func _draw_all() -> void:
 	# --- Actions, bottom centre -------------------------------------------------
 	var acts: Array = acts_now(info.get("acts", []), arena.person_stun(multiplayer.get_unique_id()))
 	run_drawn = Rect2()
+	run_said = []
 	var enemy: bool = ship.team != controller.my().get("team", ship.team)
+	seed_drawn = seed_words(ship, controller._walk_pos, here_t, not enemy, controller.my(), controller._on_boarding_spot() if not enemy else ShipInterior.fix_job(ship, controller._walk_pos, controller._face_yaw, false).get("part", -1) == ship.seed_part, controller.key_down(Keybinds.key("fix"))) if not Clarity.dialog_open() else []
 	if ship.charge_hold > 0.0 and enemy or charge_alarm(ship, controller._walk_pos):
 		air_drawn = []
+		leaving = false
 		_run_plate(vs, charge_words(ship, enemy), charge_act(ship, controller._walk_pos) if enemy else [])
 	else:
 		# Not while you are at it, the row's progress is the thing to read; but
@@ -257,6 +260,14 @@ func _draw_all() -> void:
 		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") \
 			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
+	seed_row = Rect2()
+	if not seed_drawn.is_empty():
+		if run_drawn.has_area() or not air_drawn.is_empty() or _shooter() != "":
+			_seed_row(vs, seed_drawn[0])   # the worse thing has the plate: only what it is and its seconds
+		else:
+			_run_plate(vs, seed_drawn[0], seed_drawn[1])
+			var key: String = str(seed_drawn[1][0]).trim_prefix("HOLD ")   # on the plate, no second time below
+			acts = acts.filter(func(a): return key == "" or str(a[0]).to_upper().trim_prefix("HOLD ") != key)
 	if nobody and air_drawn[1][0] != "":
 		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship"))   # the plate has the key
 	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
@@ -527,6 +538,37 @@ static func charge_act(s: Node, at: Vector3) -> Array:
 		return [("HOLD " + Keybinds.label("fix")), "defuse it: calls the blast off"]
 	return ["", "go to a CHARGE"]
 
+
+## An armed strange seed in the room you stand in: [words, [KEY, what it does]],
+## [] = none. Its crew calls it off, a boarder breaks it; the key only at the
+## part, and no order that can no longer be met (vision, 24 Dec).
+const SEED_SPARE := 1.5   # s to see it and act, on top of the way and the breaking
+
+var seed_drawn := []   # guard and notice: its two lines last frame, [] = none
+var seed_row := Rect2()   # guard: the small row under a worse plate
+
+static func seed_words(s: Node, at: Vector3, tile: Vector3i, own: bool, me: Dictionary, works: bool, held := false) -> Array:
+	var i: int = s.seed_part
+	var secs := Boarding.seed_left(s, i)
+	if secs < 0.0 or not i in ShipInterior.tiles(s).get(tile, []) and not ShipInterior.in_reach(s, at, i):
+		return []
+	var act := []
+	var close: bool = Boarding.part_at(s, tile) == i if own else ShipInterior.work_target(s, at, false) == i
+	var there := close and works
+	var need := 0.0 if there else ShipInterior._reach_dist(s, at, i) / Defs.WALK_SPEED + SEED_SPARE
+	if not own:
+		need += s.hp[i] / (Defs.SABOTAGE_RATE * Skill.rate(me, "fight"))
+		if there and not held:
+			need += SEED_SPARE
+	if secs < need:
+		act = ["", "too late: leave this system"]
+	elif own:
+		act = [Keybinds.label("use"), "call it off"] if there else ["", "put down what you carry to call it off" if close else "step to it to call it off"]
+	else:
+		act = ["HOLD " + Keybinds.label("fix"), "break it"] if there else ["", "turn to it to break it" if close else "step to it to break it"]
+	return ["STRANGE SEED ARMED   %d s" % maxi(1, ceili(secs)), act]
+
+
 var run_drawn := Rect2()   # guard: the plate
 var run_said := []   # guard: its key line
 const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
@@ -577,6 +619,15 @@ static func place_danger(acts: Array, top: bool) -> Array:
 func _run_plate(vs: Vector2, words: String, act := []) -> void:
 	run_said = act
 	run_drawn = _big_plate(vs, words, _big_top(), act)
+
+
+func _seed_row(vs: Vector2, words: String) -> void:
+	var top: float = maxf(_big_top(), maxf(run_drawn.end.y, air_drawn[2].end.y if air_drawn.size() > 2 else 0.0) + 8.0)
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 24.0
+	seed_row = Rect2(vs.x / 2.0 - w / 2.0, top, w, 30.0)
+	Clarity.add_block(seed_row)
+	draw_rect(seed_row, DANGER_PLATE)
+	_text(seed_row.position + Vector2(12.0, 21.0), words, 18, Color.WHITE)
 
 
 func _big_top() -> float:
@@ -648,7 +699,7 @@ func _health() -> float:
 
 ## The plate says you are dying: the words of the work at hand wait.
 func dying_now() -> bool:
-	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).contains("you are dying")
+	return visible and not air_drawn.is_empty() and (air_drawn[1][1] == DYING_OUT or str(air_drawn[1][1]).begins_with("stand up"))
 
 
 ## Who shoots at you on your own side's ship, "" = nobody.
@@ -715,6 +766,8 @@ func _nobody_plate(vs: Vector2) -> void:
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
 	nobody = true
+	if over.way_shut(s, ShipInterior.seat_part(s, "helm")):
+		act = ["", ("no air" if not s.air_low.is_empty() else "fire") + " on the way to the " + place]
 	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
 		act = [Keybinds.fmt("{man}").to_upper(), "fly the ship"]
 	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
@@ -768,8 +821,13 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		act = ["", mend] if mend != "" else air_act(why, seated, not seated and _at_o2(), _in_reach("fire" if why.begins_with("FIRE") else "breach"), _source())
 	else:
 		if not seated:
-			_nobody_plate(vs)
+			if seed_drawn.is_empty():
+				_nobody_plate(vs)
 		return
+	# A boarder can mend nothing here: {fix} breaks things on an enemy ship.
+	var foe: bool = not seated and arena.ships.has(controller.my().walk) and not Hulk.ours(arena.ships[controller.my().walk], int(controller.my().team))
+	if foe:
+		act = ["", LEAVE]
 	var hp := _health()
 	if hp <= DYING:
 		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["", DYING_OUT]
@@ -777,8 +835,15 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		var on = arena.ships.get(controller.my().get("walk", 0))
 		if on != null and Hazards.refuge(on, controller._walk_pos) != null:
 			leaving = true
-		elif act[1] == LEAVE:   # no room has air: only the hole is left to mend
-			act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
+		elif foe:
+			act = ["", "%s: get off this ship" % ("you are dying" if hp <= DYING else "no safe room" if _burns else "no room has air")]
+		elif _burns and act[1] == DYING_OUT:
+			act = ["", "you are dying: put out the fire"]   # nowhere to go: no arrow is promised
+		else:   # no room has air: only the hole is left to mend
+			if hp <= DYING and not on.breaches.is_empty():
+				act = ["", "you are dying: seal the hull breach"]
+			else:
+				act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 
@@ -823,10 +888,7 @@ func _asked_row(vs: Vector2) -> void:
 
 ## A fire anywhere in the room of tile t: it is at you in seconds.
 static func room_burns(s: Node, t: Vector3i) -> bool:
-	if s.fires.has(t):
-		return true
-	var on: Array = ShipInterior.tiles(s).get(t, [])
-	return not on.is_empty() and s.fires.keys().any(func(o): return on[0] in ShipInterior.tiles(s).get(o, []))
+	return Hazards.room_burns(s, t)
 
 
 ## In reach of a broken O2 generator: only there HOLD R mends it.

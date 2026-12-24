@@ -79,6 +79,8 @@ func _ready() -> void:
 			await tree.process_frame
 			if state == "lay" and k % 30 == 0:
 				print("ROOM TOUR film %d: next mine in %.1f s" % [k, Mines.ready_in(s, i)])
+			if state == "armed12" and "--tour-spent" in OS.get_cmdline_user_args() and s.seed_part < 0:
+				FabGear.set_seedless(s, i, true)   # as after a real one: gone, not fizzled
 			get_viewport().get_texture().get_image().save_jpg("%s%s_%03d.jpg" % [prefix, r.replace("@", "_").replace(":", "_"), k])
 		print("ROOM TOUR %s draws %d ms %.1f" % [r, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			ms])
@@ -203,6 +205,10 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			return func():
 				s.pod_loaded = had[0]
 				s.set_meta("pod_left_at", had[1])
+		"armed4", "armed12", "armed17":   # a seed that goes off in 16, 8, 3 s
+			s.seed_part = i
+			s.seed_t = 20.0 - float(state.trim_prefix("armed")) + wait
+			return func(): s.seed_part = -1
 		"spent":      # a seeder whose seed is gone
 			FabGear.set_seedless(s, i, true)
 			return func(): FabGear.set_seedless(s, i, false)
