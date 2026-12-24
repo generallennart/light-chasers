@@ -832,8 +832,8 @@ out("wake_clone", [[L(F("st", 80932), start=s, dur=1.5, pitch=0.6, hp=120, fin=0
 out("wake_tick", [[L(S("Levers_Sliders_233"), start=2.18, dur=0.15, pitch=1.0, hp=400, fout=0.08, snap=True)]], tilt=(0.6, 0.4))
 # Taking a ship: one big breaker thrown (the game times them, quickening). Broken off: they all fall back. Taken: the ship
 # spins up again (a server's fans, 520722); for those who lose it, the same fans run down.
-def throw(at=0.0, p=1.0, k=130154, gain=0.0):
-    return [L(F("st", 131599), start=0.3, at=at, dur=0.7, pitch=0.75 * p, hp=130, gain=gain, fout=0.3, snap=True), L(F("st", k), start=0.04, at=at + 0.005, dur=0.4, pitch=0.6 * p, hp=250, gain=gain - 4, fout=0.1, snap=True)]
+def throw(at=0.0, p=1.0, k=130154, gain=0.0):   # a tank hatch slammed, a real circuit breaker in it (131599 is out: its page says "generated")
+    return [L(S("tiger_ii_t29_var_sfx_hatch_close_slam_and_open_tracking_MKH60"), start=0.55, at=at, dur=0.75, pitch=0.8 * p, hp=130, gain=gain, fout=0.35, snap=True), L(F("st", k), start=0.04, at=at + 0.005, dur=0.4, pitch=0.6 * p, hp=250, gain=gain - 4, fout=0.1, snap=True)]
 out("take_throw", [throw(0.0, p, k) for p, k in ((1.0, 130154), (0.94, 130153), (1.06, 130152), (0.97, 130152))], tilt=(0.6, 0.6))
 out("take_drop", [sum([throw(t, p, 130153, g) for t, p, g in ((0.0, 0.95, 0), (0.09, 0.85, -1), (0.2, 0.75, -1), (0.33, 0.62, 0))], []) + [L(F("st", 520722), start=9.0, at=0.35, dur=1.2, pitch=0.8, hp=150, gain=-9, fin=0.05, fout=0.9)]], tilt=(0.6, 0.6))
 out("ship_taken_good", [throw(0.0, 1.15) + [L(F("st", 520722), start=1.9, at=0.1, dur=2.4, pitch=1.5, hp=250, gain=-3, fin=0.1, fout=0.8, notch=(800.0, 2400.0, 3200.0))] + throw(0.45, 1.3, 130152, -2) + throw(0.75, 1.45, 130153, -1)], tilt=(0.6, 0.7))
@@ -878,3 +878,44 @@ out("ping", [[L(F("hg", 530216), start=4.75, dur=0.14, pitch=0.7, hp=250, lp=500
 # The ship you ordered is ready: the clamps spring open, the air lets go.
 out("ship_ready", [[L(F("hg", 644245), start=0.75, dur=0.7, pitch=0.8, hp=130, fout=0.5, snap=True), L(F("hg", 644245), start=4.0, at=0.32, dur=0.7, pitch=0.9, hp=130, gain=-2, fout=0.5, snap=True),
         L(F("hg", 131302), start=0.33, at=0.5, dur=0.8, pitch=0.8, hp=300, lp=7000, gain=-5, fin=0.03, fout=0.5)]], tilt=(0.6, 0.6), peak=-5.0)
+
+# ==== the big dangers of space (specs/sound-big-dangers-plan.md, passed by vision 24 Dec) =========
+# The pulsar's beam is on its way to YOU: the zap of the far ticks (512471), lower, longer, driven.
+out("beam_tick", [[L(F("e", 512471), dur=0.16, pitch=p, hp=260, sat=12, fout=0.08)] for p in (0.42, 0.45)], tilt=(0.5, 0.7))
+# Into a magnetar's field: a fuse box thrown, then a big fan runs down. Out of it: thrown back in, short.
+FUSE = F("dg", 352881); BOX = F("dg", 770481)
+out("field_off", [[L(FUSE, start=t, dur=0.4, pitch=0.55, hp=180, sat=10, fout=0.25, snap=True), L(BOX, start=b, at=0.0, dur=0.4, pitch=0.6, hp=180, gain=-2, sat=6, fout=0.25, snap=True),
+        L(F("dg", 271658), start=1.5, at=0.08, dur=1.5, glide=(0.75, 0.12), hp=200, gain=-9, sat=8, fin=0.04, fout=0.8)] for t, b in ((6.8, 9.2), (8.9, 5.35))], tilt=(0.5, 0.6))
+out("field_on", [[L(BOX, start=b, dur=0.25, pitch=0.95, hp=220, sat=6, fout=0.12, snap=True), L(FUSE, start=t, at=0.13, dur=0.35, pitch=0.85, hp=220, sat=8, fout=0.2, snap=True),
+        L(F("dg", 271658), start=1.5, at=0.1, dur=0.8, glide=(0.2, 0.8), hp=250, gain=-12, sat=8, fin=0.1, fout=0.35)] for t, b in ((4.2, 12.3), (0.0, 15.0))], tilt=(0.5, 0.6), peak=-6.0)
+# The cepheid's light is ten seconds off, then on you: a photo flash charges, and fires. The Polaroid's own rasp (151799),
+# run up; the big flash guns (148267) charge on one pure whistle, which nobody wants for eight seconds.
+out("echo_charge", [[L(F("dg", 151799), start=0.95, dur=2.6, glide=(0.45, 0.95), hp=300, sat=8, env=[(0, 0.7), (2.2, 1.0), (2.6, 0.9)], fin=0.005, fout=0.12)]], tilt=(0.5, 0.6), peak=-3.0)
+out("echo_flash", [[L(F("dg", 148267), start=t, dur=0.7, pitch=0.8, hp=700, sat=34, fout=0.4, snap=True), L(F("dg", 151799), start=0.88, dur=0.4, pitch=1.1, hp=900, gain=-3, sat=20, fout=0.25)] for t in (6.0, 14.4)], tilt=(0.5, 0.6))
+# A flare, nova or eruption is about to burn YOU (no shade): the storm of sp_warn_rise, all wind, heard through a fight.
+out("blast_rise", [[L(S("strong_hurricane blast 3"), start=30.0, dur=4.0, pitch=1.3, rev=True, hp=900, sat=16, env=[(0, 0.0), (0.5, 0.1), (2.0, 0.45), (4.0, 1.0)], fin=0.3, fout=0.03), L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=150, gain=-3, fin=0.05, fout=0.03)]], tilt=(0.5, 0.6), peak=-1.0)
+# Your shield is going, and nobody aboard is hurt: high-voltage sparks, hissing. One voice for every place that does it.
+out("shield_drain_loop", [[L(F("dg", 499690), start=22.0, dur=6.4, pitch=0.8, hp=500, lp=9000)]], loop=True, tilt=(0.6, 0.4), peak=-3.0)
+# ==== mines and the saw =============================================================================
+# A mine ahead: a metronome, quicker the nearer (MineArt times it). Dry wood and spring, nothing like a charge's relay.
+out("mine_tick", [[L(F("dg", 164215), start=t, dur=0.2, pitch=1.5, hp=900, sat=26, fout=0.1, snap=True), L(F("dg", 164215), start=t, dur=0.2, pitch=2.2, hp=1500, sat=26, gain=-2, fout=0.1, snap=True)] for t in (9.0, 9.7)], tilt=(0.5, 0.6), peak=-1.0)
+# A saw eats your hull (loop): an angle grinder in steel. Turning free: the same kind of machine, idling into the cut.
+out("saw_cut_loop", [[L(F("dg", 347446), start=34.4, dur=5.6, pitch=0.8, hp=220, sat=6, notch=(275.0, 307.0, 345.0, 554.0, 624.0, 829.0, 1378.0, 1244.0, 1658.0, 415.0, 1518.0, 1933.0, 2213.0, 2277.0, 2557.0, 4829.0))]], loop=True, tilt=(0.5, 0.5))
+out("saw_free_loop", [[L(F("dg", 512992), start=15.0, dur=5.0, pitch=0.9, hp=250, notch=(398.0, 786.0))]], loop=True, tilt=(0.5, 0.4), peak=-6.0)
+# Your ship lays a mine: a push of air sends it off, and the bolt falls shut behind it.
+out("mine_lay", [[L(F("dg", 475427), start=0.3, dur=0.5, pitch=0.8, hp=250, fin=0.005, fout=0.4), L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=0.22, at=0.16, dur=0.3, pitch=0.8, hp=180, gain=-2, fout=0.12, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# Dust along your hull (the pilot's bed while flying through it): sand poured out, a little slowed.
+SAND = dict(hp=420, lp=7000, notch=(264.0, 307.0, 350.0))
+out("sp_dust_loop", [[L(F("dg", 627070), start=1.8, dur=5.6, pitch=0.7, **SAND), L(F("dg", 627070), start=55.8, dur=5.6, pitch=0.62, **SAND)]], loop=True, tilt=(0.5, 0.4), peak=-4.0)
+# The grinder's rollers, idling and with somebody on the hook (GrinderArt speeds them up): a Heidelberg press at full run.
+PRESS = "Printing Press,Fast"
+out("grinder_loop", [[L(S(PRESS), start=8.0, dur=6.4, pitch=0.75, hp=150, lp=6000, notch=(383.0, 2176.0))]], loop=True, tilt=(0.5, 0.4), peak=-4.0)
+# Something went in: the rollers bog down on it and tear through. No voice, no gore.
+out("grinder_jam", [[L(S(PRESS), start=t, dur=1.0, glide=(1.0, 0.45), hp=150, sat=10, fin=0.25, fout=0.3, notch=(511.0, 2902.0)), L(F("dg", 139663), start=5.0, dur=1.1, pitch=1.3, hp=700, sat=8, gain=-1, fin=0.01, fout=0.4)] for t in (10.0, 24.0)], tilt=(0.6, 0.6))
+# A ship cloaks: everything aboard runs down (a vacuum cleaner switched off) and its hiss goes with it. It comes back: a
+# motor pulls up to speed over the crackle of a tube television coming on.
+out("cloak_go", [[L(F("dg", 685765), start=5.5, dur=3.0, glide=(1.9, 0.7), hp=300, sat=12, gain=0, env=[(0, 0.5), (0.6, 0.7), (3.0, 1.0)], fin=0.05, fout=0.9), L(F("dg", 838726), start=8.3, dur=1.5, pitch=0.7, hp=900, lp=9000, gain=-6, fin=0.02, fout=1.2)]], tilt=(0.5, 0.6))
+out("cloak_back", [[L(F("dg", 651941), start=0.42, dur=1.0, glide=(0.25, 0.9), hp=220, lp=7000, sat=10, gain=-2, env=[(0, 0.3), (0.7, 1.0), (1.0, 0.9)], notch=(6223.0,), fin=0.02, fout=0.3), L(F("dg", 616850), start=1.65, at=0.5, dur=0.5, hp=300, fin=0.002, fout=0.3)]], tilt=(0.5, 0.6))
+# The same strain with you on the hook in a suit: at your own ear, so all rope and spring and no rumble. Three seconds to cut it.
+out("line_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=3.9, pitch=1.3, hp=600, lp=8000, sat=16, gain=-3, **BED),
+    L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), dur=3.9, pitch=1.2, hp=900, lp=9000, sat=18, fin=0.02, fout=0.3, notch=(678.0, 1356.0, 2995.0, 3161.0, 6234.0))]], loop=True, tilt=(0.5, 0.6), peak=-1.0)

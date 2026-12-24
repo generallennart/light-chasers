@@ -164,6 +164,8 @@ static func fog_sees(eye: Vector3, s: Node, team := -2) -> bool:
 		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
 		if "design" in s:
 			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
+			if LightEcho.lit(fog_phen.galaxy, s):
+				lim = fog_limit   # the ring of light is on it
 	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of

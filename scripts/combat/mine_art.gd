@@ -15,7 +15,7 @@ var id := 0
 var _lamp: MeshInstance3D
 var _halo: Sprite3D
 var _sign: Sprite3D
-var _tick := 0.0
+static var _ticked := -10.0   # game time of the last tick of any mine
 
 
 static func add(on: Node, mine: int) -> void:
@@ -26,6 +26,9 @@ static func add(on: Node, mine: int) -> void:
 	a.id = mine
 	a.name = "Mine%d" % mine
 	on._fx_root.add_child(a)
+	var m: Dictionary = on.mines[mine]
+	if int(m.owner) == on._aboard() and Defs.game_time() - float(m.born) < 1.0:
+		Sfx.ui("mine_lay", Sfx.level("mine_lay") + 4.0)   # ui() takes 4 off
 
 
 static func gone(on: Node, mine: int, how: int) -> void:
@@ -113,7 +116,7 @@ func _mesh(m: Mesh, mat: Material) -> MeshInstance3D:
 	return n
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if not arena.mines.has(id):
 		return
 	var m: Dictionary = arena.mines[id]
@@ -135,19 +138,21 @@ func _process(delta: float) -> void:
 	_sign.pixel_size = maxf(1.2, far * SIGN_PX) / maxf(1.0, _sign.texture.get_height())
 	_sign.position.y = R * 2.0 + maxf(1.2, far * SIGN_PX) * 0.7
 	_sign.modulate.a = clampf((Mines.LAMP - far) / 80.0, 0.0, 1.0)
-	_sound(m, delta)
+	_sound(m)
 
 
 ## Quicker the closer it is to our hull. Our own mines are quiet: they do us
 ## nothing by themselves.
-func _sound(m: Dictionary, delta: float) -> void:
+func _sound(m: Dictionary) -> void:
 	var s = arena.ships.get(arena._aboard())
 	if s == null or not s.alive or not Mines.sets_off(m, s) or not Mines.awake(m, Defs.game_time()):
 		return
 	var far: float = Mines.gap(s, position) if s.global_position.distance_to(position) < s.radius + Mines.EDGE else s.global_position.distance_to(position) - s.radius
 	if far > Mines.TICK:
 		return
-	_tick -= delta
-	if _tick <= 0.0:
-		_tick = lerpf(0.15, 0.8, clampf((far - Mines.NEAR) / (Mines.TICK - Mines.NEAR), 0.0, 1.0))
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)
+	# One tick for all mines near you: the nearest one's wait is the shortest, so it sets the pace.
+	var gap := lerpf(0.15, 0.8, clampf((far - Mines.NEAR) / (Mines.TICK - Mines.NEAR), 0.0, 1.0))
+	var now := Defs.game_time()
+	if now - _ticked >= gap or now < _ticked:
+		_ticked = now
+		Sfx.danger("mine_tick")   # its own: a charge's tick means a bomb on your hull

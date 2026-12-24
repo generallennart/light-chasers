@@ -316,6 +316,14 @@ func _ready() -> void:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
 		add_child(vg)
+	if "--mag-guard" in OS.get_cmdline_user_args() and match_rules:
+		var mg: Node = load("res://scripts/dev/mag_guard.gd").new()
+		mg.rules = match_rules
+		add_child(mg)
+	if "--echo-guard" in OS.get_cmdline_user_args() and match_rules:
+		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
+		eg.rules = match_rules
+		add_child(eg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules
@@ -5756,6 +5764,7 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_hooked_sound()
 	_array_sounds()
 	_wind_sounds()
 	_charge_sounds()
@@ -6392,6 +6401,20 @@ func _hook_strain_sound(mine: int) -> void:
 		if is_instance_valid(lp):
 			lp.queue_free()
 		remove_meta("snd_strain")
+
+
+## You hang on a ship's line in your suit: the same strain, right at your ear, as
+## long as it pulls. You have three seconds to cut it, so it is a danger (vision 24 Dec).
+var _line: AudioStreamPlayer = null
+
+func _hooked_sound() -> void:
+	var me := "man:%d" % multiplayer.get_unique_id()
+	var on := ships.values().any(func(s): return is_instance_valid(s) and s.alive and s.hook_on == me)
+	if on and _line == null:
+		_line = Sfx.danger("line_strain_loop")
+	elif not on and _line != null:
+		Sfx._fade_out(_line, 0.2)
+		_line = null
 
 
 ## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
