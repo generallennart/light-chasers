@@ -207,6 +207,8 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_jump(s, delta, arena)
 	_step_wind(s, delta, arena)
 	_step_detonate(s, arena)
+	Mines.step_rack(s, arena)
+	Saws.step(s, delta, arena)
 	_step_tractor(s, delta, arena)
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
@@ -1719,7 +1721,7 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 		near = gap
 		var rv: Vector3 = s.velocity - o.velocity
 		var speed := rv.length()
-		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF}
+		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF, "plates": false}
 		if speed < 0.1 or best.speed <= 0.0:
 			continue
 		var dir := rv / speed
@@ -1732,6 +1734,8 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 				var secs: float = maxf(0.0, p.distance_to(at) - s.CELL * 0.5) / speed
 				if secs < best.secs:
 					best.secs = secs
+					var part: int = o.raycast_module(from, at + dir * o.CELL)
+					best.plates = part >= 0 and Defs.MODULES[o.types[part]].get("spiked", false)
 					best.hits = true
 					best.speed = speed
 	return best
@@ -1878,6 +1882,16 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	# Heavier ship hits harder.
 	var to_b: float = base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if b_ram else 1.0)
 	var to_a: float = base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if a_ram else 1.0)
+	# Spike plates take half of the blow and deal the other half, as heavy as
+	# their ship is, to the part that hit them. A ram spike has no edge there.
+	var a_plate: bool = Defs.MODULES[a.types[ia]].get("spiked", false)
+	var b_plate: bool = Defs.MODULES[b.types[ib]].get("spiked", false)
+	if b_plate and not a_plate:
+		to_a += base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * Defs.RAM_BACK
+		to_b *= 1.0 - Defs.RAM_BACK
+	elif a_plate and not b_plate:
+		to_b += base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * Defs.RAM_BACK
+		to_a *= 1.0 - Defs.RAM_BACK
 	var at := (pa + pb2) * 0.5
 	# Who rammed whom does not depend on who comes first in the list.
 	var a_did: bool = a_ram if a_ram != b_ram else a_came
@@ -2342,11 +2356,10 @@ const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
-## A carbon star's dust is soot (one name everywhere: label, plate, note).
-static func dust_note(soot := false) -> String:
-	return DUST_NOTE.replace("dust", "soot") if soot else DUST_NOTE
+static func dust_note() -> String:
+	return DUST_NOTE
 static func is_dust_note(n: String) -> bool:
-	return n == dust_note() or n == dust_note(true)
+	return n == DUST_NOTE
 static func dust_ahead(g, s: Node, t: float) -> int:
 	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
 	var sys: Dictionary = g.system(g.ship_system(s))
@@ -2400,7 +2413,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		elif d == 0:
 			s.remove_meta("dust_brake")
 	if s.jump_note == "" or is_dust_note(s.jump_note) or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
-		s.jump_note = dust_note(str(g.system(g.ship_system(s)).get("type", "")) == "carbon_star")
+		s.jump_note = dust_note()
 	return true
 
 

@@ -310,7 +310,7 @@ func _draw() -> void:
 			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
 			var age: float = now - (_ship.hit_time[i] if i < _ship.hit_time.size() else -10.0)
 			if age < 0.6:
-				var sys: bool = not _ship.types[i] in ["hull", "armor"]
+				var sys: bool = not _ship.types[i] in ["hull", "armor", "spikes"]
 				var fc := Color(1.0, 0.15, 0.1) if sys else Color(1, 1, 1)
 				fc.a = 0.85 * (1.0 - age / 0.6)
 				draw_rect(r.grow(2), fc)

@@ -101,7 +101,7 @@ func _entries_base(role: String) -> Array:
 				[Keybinds.label("man"), "MAN the station you stand at", "seat"],
 				[Keybinds.fmt("{ladder_up} / {ladder_down}"), "ladder up / hatch down", "walk"],
 			], [
-				[Keybinds.label("use"), "USE: take / plug in a power cell, take an extinguisher", "pod"],
+				[Keybinds.label("use"), "USE: take / plug in a battery, take an extinguisher", "pod"],
 				["HOLD " + Keybinds.label("fix").to_upper(), "FIX: fire, then breach, then broken part", "repair"],
 				[Keybinds.label("use"), "at a door: open / close it", "door"],
 				[Keybinds.label("use"), "in the pod room: launch the boarding pod", "pod"],
