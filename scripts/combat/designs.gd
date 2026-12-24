@@ -99,7 +99,7 @@ const FRAME_L := {
 
 const WAYFARER := {
 	"name": "Wayfarer", "category": "Allrounder", "size": "S",
-	"note": "Free ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: it dies fast, one gun, nothing else, and it brakes slowly.",
+	"note": "Ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: it dies fast, one gun, nothing else, and it brakes slowly.",
 	"layers": {
 		0: [
 			". Lp^f. ",
@@ -477,7 +477,7 @@ const CITADEL := {
 
 const DART := {
 	"name": "Dart", "category": "Offensive", "size": "S",
-	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage, two small boosters. Job: hold Shift, burst a weak spot, get away. Weakness: it dies fast, runs dry fast, brakes slowly.",
+	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage, two small boosters. Job: boost in, burst a weak spot, get away. Weakness: it dies fast, runs dry fast, brakes slowly.",
 	"layers": {
 		0: [
 			"cp^f^fup",
@@ -491,7 +491,7 @@ const DART := {
 
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
-	"note": "Strike corvette: a gunner's rocket pods on both flanks, the pilot's two cheap lasers, a front shield. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, only its nose is shielded, thin sides, no medbay (its crew come back at the CLONE COCKPIT). Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Strike corvette: a gunner's rocket pods on both flanks, the pilot's two cheap lasers, a front shield. Job: hit hard from range. Two boosters to back off or close in. Weakness: rockets run dry, only its nose is shielded, thin sides, no medbay (its crew come back at the CLONE COCKPIT). Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
 			". . Tblp^flpTb. . ",
@@ -561,7 +561,7 @@ const NEEDLE := {
 
 const WASP := {
 	"name": "Wasp", "category": "Boarding", "size": "M",
-	"note": "Boarding chaser corvette: two pods, a docking spike at the bow, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then board it by pod or through the spike. Two boosters (Shift in a fight) run fleeing ships down. Weakness: weak once the pods are gone. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Boarding chaser corvette: two pods, a docking spike at the bow, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then board it by pod or through the spike. Two boosters run fleeing ships down. Weakness: weak once the pods are gone. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"0,-1,-3": "front", "0,1,-1": "front"},
 	"layers": {
 		1: [

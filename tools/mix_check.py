@@ -54,9 +54,11 @@ def power(sfx, file, at, db, cut, pitch, damp):
     i = int(at / (STEP / 2))
     if i >= len(b):
         return None
+    # The probe looks every STEP: what began since its last look counts from its start.
+    now = b[:i + 1].max(0) if at < STEP else b[i]
     # pitch moves the bands; the low-pass is Godot's 12 dB an octave
     shift = np.log2(max(pitch, 0.01)) * 3
-    pw = np.interp(np.arange(len(MIDS)) - shift, np.arange(len(MIDS)), b[i] * 10 ** (db / 10))
+    pw = np.interp(np.arange(len(MIDS)) - shift, np.arange(len(MIDS)), now * 10 ** (db / 10))
     if cut < 20000:
         pw = pw / (1 + (MIDS / cut) ** 4)
     if damp < -0.5:

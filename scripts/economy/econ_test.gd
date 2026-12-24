@@ -885,6 +885,24 @@ func _base_room_checks(b: Node) -> void:
 			st.take(b, "volatiles", 250.0)
 		econ._step_income(1.0)
 		said.append(preload("res://scripts/economy/econ_hud.gd").waiting_words({"lost_income": econ.income_lost}, b.team))
+	# The jumps the store plate promises are the jumps the drive gets fuel for.
+	var flier: Node = arena.ships[arena.spawn_ship_at(0, "Wayfarer", DesignLib.get_design("Wayfarer"), b.global_position + Vector3(0, 4000, 0), 0.0)]
+	var need := Galaxy.jump_volatiles(flier)
+	var gone := []
+	for free: int in [0, 2]:
+		econ.clear_materials(flier)
+		econ.jumps_left[flier.ship_id] = free
+		st.put(flier, "volatiles", need * 2.5)
+		var held: float = econ.refined(flier.ship_id, "volatiles")
+		var told: int = Economy.fuel_jumps(free, held, need)
+		var made := 0
+		while econ.has_fuel(flier, need) and made < 20:
+			made += 1 if econ.take_fuel(flier, need) else 100
+		gone.append([told, made, held])
+	flier.alive = false
+	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "the store plate promises as many jumps as the fuel gives ([told, made, Volatiles]: %s)" % [gone])
+	var words := preload("res://scripts/economy/econ_hud.gd")
+	_check(words.fuel_words(7, 2) == "JUMP FUEL: 7 jumps" and words.fuel_words(2, 2) == "JUMP FUEL: 2 free jumps" and words.fuel_words(1, 0) == "JUMP FUEL: 1 jump" and words.fuel_words(0, 0).begins_with("JUMP FUEL: none"), "jump fuel in jumps")
 	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
@@ -1070,6 +1088,8 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	var frame := {"name": "Frame", "cells": [["helm", 0, 0, 0], ["core_s", 0, 0, 1]]}
+	_check("NO THRUSTERS: can't move" in Panel.lacks(frame) and not "NO REACTOR: has no power" in Panel.lacks(frame), "the yard says a frame without thrusters can't move")
 	_check(rules.home_base(0) == home, "the base with the Core is home")
 	var sys: int = arena.galaxy.ship_system(home)
 	var two = arena.ships[arena.spawn_design(0, "Outpost", home.global_position + Vector3(0, 0, 4000), 0.0, 0, home.design.duplicate(true), sys)]

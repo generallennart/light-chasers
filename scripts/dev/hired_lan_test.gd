@@ -74,4 +74,9 @@ func _client() -> void:
 	if not await _until(func(): return arena.crew[me].seat == gun and not gun in s.hand_seats, 10.0):
 		await _end("I ask for %s and sit at '%s' (%s)" % [gun, arena.crew[me].seat, s.hand_seats])
 		return
+	# The host tells me what my ship is doing (CrewLine).
+	if not await _until(func(): return CrewLine.words(arena, s)[0] != "", 3.0):
+		await _end("no line tells me what my ship is doing (%s)" % [arena.crew_line])
+		return
+	print("HIRED my line: ", CrewLine.words(arena, s)[0])
 	await _end("")

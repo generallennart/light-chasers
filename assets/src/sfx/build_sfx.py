@@ -244,12 +244,18 @@ out("pd_drone", [[L(PPSH, start=t, dur=0.16, pitch=1.3, hp=500, sat=12, fout=0.0
 
 # ---- missiles: a pneumatic kick, then the motor (real rockets: hobby F engine, fireworks) -----------
 out("missile_launch_s", [[L(F("r", 840511), start=t, dur=0.8, pitch=1.3, hp=250, fin=0.01, fout=0.4),
-        L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, gain=0, fout=0.1, snap=True)] for t, k in ((0.0, 0.0), (0.4, 3.0))])
+        L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, gain=0, fout=0.1, snap=True)] for t, k in ((0.0, 0.0), (0.4, 3.0))]
+    # (24 Dec: a rocket ship played the same take 22 times in two minutes)
+    + [[L(rel, start=t, dur=0.8, pitch=p, hp=250, fin=0.01, fout=0.4), L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, fout=0.1, snap=True)]
+        for rel, t, p, k in ((F("r", 555063), 0.05, 1.5, 6.0), (S("Fireworks_Launch_Close_01-03"), 0.15, 1.3, 9.0))])
 out("missile_launch_m", [[L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 840511), dur=1.5, fin=0.005, fout=0.6)],
-    [L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 555063), dur=1.6, pitch=1.1, hp=250, fout=0.7)]])
+    [L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 555063), dur=1.6, pitch=1.1, hp=250, fout=0.7)]]
+    + [[L(S("Potato Gun Shot Without"), start=k, dur=0.35, gain=-1, fout=0.15, snap=True), L(rel, start=t, dur=1.5, pitch=p, hp=200, fin=0.005, fout=0.6)]
+        for rel, t, p, k in ((F("r", 730041), 4.35, 1.1, 3.0), (S("Fireworks_Launch_Close_01-03"), 0.15, 1.0, 6.0), (F("r", 840511), 0.45, 0.88, 9.0))])
 out("missile_launch_l", [[L(F("r", 730041), start=4.2, dur=2.4, pitch=0.82, fout=1.0), L(S("Potato Gun Shot Without"), dur=0.5, pitch=0.8, gain=-2, fout=0.2),
-        SUB(36, dur=0.8, gain=-6, fout=0.4)]])
-out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.5, hp=150)]])
+        SUB(36, dur=0.8, gain=-6, fout=0.4)],
+    [L(F("r", 555063), dur=2.2, pitch=0.78, hp=170, fout=1.0), L(S("Potato Gun Shot Without"), start=3.0, dur=0.5, pitch=0.8, gain=-2, fout=0.2), SUB(36, dur=0.8, gain=-6, fout=0.4)]])
+out("missile_ignite", [[L(F("r", 587173), start=t, dur=0.9, pitch=p, fin=0.03, fout=0.5, hp=150)] for t, p in ((0.25, 1.0), (0.4, 1.14), (0.9, 0.9), (0.15, 0.85))])
 # (pod_launch: see Boarding at the end)
 
 # ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
@@ -272,7 +278,7 @@ out("hit_shield", [[L(F("e", 264779), dur=0.2, gain=-3, hp=400, fout=0.08), L(F(
         L(S("Impact 045"), dur=0.45, gain=-4, lp=500, fout=0.3)] for s0 in (0.3, 1.6, 3.2)])
 out("shield_down", [[L(F("e", 415962), start=1.55, dur=1.3, hp=300, fout=0.6, snap=True, env=[(0, 1.0), (0.25, 0.55), (1.3, 0.25)]), L(F("e", 210878), start=0.3, dur=0.5, gain=0, hp=1000, fout=0.3, snap=True),
         L(S("Weapon Power Down 04"), dur=1.4, gain=-6, hp=200, fout=0.6, env=[(0, 1.0), (1.4, 0.3)]), L(S("Impact 021"), dur=0.8, gain=-12, lp=400, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
-out("shot_intercept", [[L(S("Bullet Impact 22"), dur=0.4, fout=0.15), L(S("short_bright_004"), dur=0.5, pitch=1.3, gain=-7, fout=0.3)]])
+out("shot_intercept", [[L(S("Bullet Impact 22"), dur=0.4, pitch=p, fout=0.15), L(S("short_bright_004"), dur=0.5, pitch=q, gain=-7, fout=0.3)] for p, q in ((1.0, 1.3), (1.06, 1.45), (1.12, 1.15), (1.18, 1.05))])
 
 # ---- explosions: real blasts + a sub thump + metal debris tail; scale with size ------------------------
 out("explosion_small", [[L(S("explosion_large_no_tail_03"), dur=0.9, fout=0.4, snap=True), L(F("m", 587443), start=r, dur=0.8, gain=-5, at=0.03, hp=500, fout=0.4),
@@ -765,6 +771,8 @@ out("array_burst", [[L(S("Glass,Plate Glass,Thick"), start=0.35, dur=1.2, pitch=
 FLAT = [(0, 1.0), (0.06, 0.9), (0.12, 0.05), (0.3, 0.0)]
 out("charge_bang", [[L(F("w2", 609588), dur=0.8, pitch=p, hp=170, env=FLAT, sat=8, snap=True), L(S("EFX EXT Mortar Explosion 08"), start=0.2, dur=0.8, pitch=1.3, gain=-4, hp=170, env=FLAT, snap=True)] for p in (0.5, 0.43)], tilt=(0.6, 0.6))
 out("charge_tick", [[L(W2(112844), start=1.495, dur=0.12, pitch=1.15, hp=300, fout=0.06)]], peak=-2.5)   # a boarder must hear it at the far end too: over -19 dB
+# ... armed: the same relay, higher and harder, thrown over and back, at the pace it has reached.
+out("charge_armed", [[L(W2(112844), start=1.495, at=t, dur=0.06, pitch=1.8, hp=500, sat=14, fout=0.03) for t in (0.0, 0.06)]], peak=-2.5)
 # ... defused: a bolt cutter goes through a bolt. The silence after it says the rest.
 out("charge_defused", [[L(F("w3", 516591), dur=0.45, pitch=p, hp=200, env=[(0, 1.0), (0.12, 0.6), (0.25, 0.15), (0.45, 0.0)], sat=4, snap=True)] for p in (0.8, 0.72)], tilt=(0.4, 0.5))
 # Hacking probe: a click and a small motor on its way; a clamp and a drill where it lands; relays chattering and the part
@@ -986,7 +994,8 @@ out("mine_metal_loop", [[L(F("wk", 386382), start=62.0, dur=6.6, pitch=0.9, hp=3
 # The rock gives up a piece.
 out("mine_piece", [[L(S("Debris Brick_RBD 02"), dur=0.7, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
     [L(S("Hit Rock Debris_RBD 02"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
-    [L(S("stone_impact_041"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
+    [L(S("stone_impact_041"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)]]
+    + [[L(S(n), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)] for n in ("Drop Rock On Rock Debris_RBD 03", "PM_SB_SOURCE_61", "stone_impact_hammer_015", "Rock Hit and Bounce Dirt", "PM_SB_SOURCE_16")], tilt=(0.5, 0.5))
 # It comes aboard: stones shovelled into a bucket, an ammunition box set down.
 out("bin_stone", [[L(F("wk", 212039), start=t, dur=0.5, pitch=0.65, hp=150, lp=4500, sat=26, fout=0.3)] for t in (0.78, 8.5, 12.0, 23.55)], tilt=(0.5, 0.4))
 out("bin_metal", [[L(F("wk", 586544), start=t, dur=0.4, pitch=0.65, hp=150, lp=4500, sat=24, fout=0.28)] for t in (4.05, 9.45, 24.35, 36.85)], tilt=(0.5, 0.4))
@@ -1003,3 +1012,10 @@ out("dock_work_loop", [[L(F("wk", 519027), start=78.0, dur=9.4, pitch=0.75, hp=1
 YARD = F("wk", 609759)
 out("yard_loop", [[L(F("wk", 209219), start=4.0, dur=8.48, pitch=0.5, hp=150, gain=-15)] + [L(YARD, start=t, at=0.15 + 2.02 * k, dur=1.5, hp=130, sat=8, fin=0.03, fout=0.7) for k, t in enumerate((14.32, 17.95, 28.13, 36.72))]], loop=True, tilt=(0.5, 0.5), peak=-3.0)
 out("yard_done", [[L(YARD, start=28.38, dur=2.4, pitch=0.72, hp=110, sat=10, fin=0.01, fout=1.4)]], tilt=(0.5, 0.5))
+# ==== v0.20: what was still silent (24 Dec) =======================================================
+# A warhead is lowered into its launcher: a chain hoist runs, then a heavy steel lid falls shut.
+out("warhead_load", [[L(S("gear_chain_element_start_stop_014"), dur=1.25, pitch=0.8, hp=160, gain=-5, fin=0.02, fout=0.1), L(S("bearproof_trashcan_metal_open_close_10"), start=6.0, at=1.2, dur=0.9, pitch=0.85, hp=150, sat=10, fout=0.5, snap=True)]], tilt=(0.5, 0.5))
+# A shot is refused: one small lever that does nothing.
+out("dry_click", [[L(S("steampunk_mechanical_mechanism_metal_039_03"), start=t, dur=0.09, hp=300, fout=0.05, snap=False)] for t in (0.205,)], tilt=(0.5, 0.5))
+# A wave goes through the whole hull (two black holes merged, a supernova's shock front): a big steel sheet bends and swings back.
+out("hull_wave", [[L(S("Metal_Large_Sheet_Oscillating_19"), start=0.05, dur=2.8, pitch=0.75, hp=130, sat=10, fout=1.2)]], tilt=(0.5, 0.6))

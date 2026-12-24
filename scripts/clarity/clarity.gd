@@ -280,6 +280,35 @@ static var way_home_fx := ""
 static var goal_rect := Rect2()
 static var goal_rect_frame := -10
 
+## Goal marks in the picture (a Core, home), last frame's and this one's: no
+## notice lies on them or on the aim (vision, 24 Dec).
+static var _sights: Array[Rect2] = []
+static var _sights_prev: Array[Rect2] = []
+static var _sights_frame := -10
+
+
+static func add_sight(r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _sights_frame:
+		_sights_prev = _sights if f - _sights_frame == 1 else ([] as Array[Rect2])
+		_sights = []
+		_sights_frame = f
+	_sights.append(r)
+
+
+static func sights() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var f := Engine.get_process_frames()
+	if f - _sights_frame <= 2:
+		out.append_array(_sights)
+		for r in _sights_prev:   # this frame is not all drawn yet
+			if f == _sights_frame and not r in out:
+				out.append(r)
+	if f - stick_ring_frame <= 2:
+		out.append(stick_ring)
+	return out
+
+
 
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
@@ -304,6 +333,13 @@ static func under_marks(r: Rect2, but := Rect2()) -> bool:
 		if b.intersects(r) and b != but:
 			return true
 	return false
+
+
+## The same for a mark that moves: `mine` = its own places of the last frames.
+static func on_marks(r: Rect2, mine: Array) -> bool:
+	if Engine.get_process_frames() - _marks_frame > 2:
+		return false
+	return (_marks + _marks_prev).any(func(b: Rect2) -> bool: return b.intersects(r) and not b in mine)
 
 
 ## World labels (Label3D: gates, fields, stations) get a dark outline so
@@ -346,6 +382,9 @@ static func sound(name: String) -> void:
 ## under_globe = first free y under the globe; under_globe_next = after the
 ## galaxy status lines (economy print jobs go there).
 static var top_reserved := 0.0
+## The team store's plate at the top left, last frame it was drawn (econ_hud.gd).
+static var store_plate := Rect2()
+static var store_frame := -10
 ## A card that owns part of the top band (the tutorial card). Its owner sets
 ## top_card and top_card_frame every frame; the HUD keeps clear of it.
 static var top_card := Rect2()
@@ -354,6 +393,8 @@ static var top_card_frame := -10
 ## floating labels (markers, part labels) never draw under them.
 static var hud_blocks: Array[Rect2] = []
 ## A big panel open over the view (shipyard, trade), or empty.
+## Seconds since your ship came into the system it is in (INF: it began there).
+static var since_arrival := INF
 static var modal_rect := Rect2()
 ## Target windows of the split view (screen rects), for marks in the main view.
 static var card_windows: Array[Rect2] = []
@@ -505,9 +546,13 @@ static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).
 static var target_bracket := Rect2()
 static var target_bracket_frame := -10
+## Guard (row_truth.gd): every bright key cap on screen, name -> frame.
+static var caps_seen := {}
 ## A key's name in its cap. A lone I reads as a line, so it gets its serifs
 ## (weapons, 24 Dec: the cloak's key).
 static func key_string(ci: CanvasItem, font: Font, at: Vector2, text: String, fs: int, col: Color) -> void:
+	if col.a >= 0.6 and ci.modulate.a >= 0.6:
+		caps_seen[text] = [Engine.get_process_frames(), str((ci.get_script() as Script).resource_path.get_file()) if ci.get_script() else ci.name]
 	ci.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 	for bar: Rect2 in key_serifs(font, text, fs):
 		ci.draw_rect(Rect2(at.x + bar.position.x, roundf(at.y + bar.position.y), bar.size.x, bar.size.y), col)

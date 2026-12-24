@@ -92,7 +92,7 @@ func _draw() -> void:
 	elif s.team != me.get("team", -1):
 		if not me.has("capture"):
 			_reach = {}
-			if not _refuge_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)):   # the plate's order first
+			if not _refuge_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)) and not _core_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)):   # the plate's order first
 				_charge_arrow(s, cam)
 			if job_said == "":
 				_drone_arrow(s, cam)
@@ -413,6 +413,9 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
 	var low_any := false
+	# The order to fetch a battery, once given, stands until the systems are
+	# well filled (QA round 60: it came and went within a second).
+	var low_line := FETCH_UNTIL if _t - _fetch_at < 1.0 and _fetch_at >= 0.0 else FETCH_FROM
 	var best := -1
 	var best_d := INF
 	var wants := {}
@@ -431,7 +434,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else Supply.wants_battery(s, i)
 		elif k == "ammo" and holding != "" and holding == Supply.ammo_kind(s.types[i]):
 			want = s.ammo_room(i) > 0 if s.has_method("ammo_room") else false
-		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * 0.5:
+		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * low_line:
 			low_any = true
 		if want and not _can_reach(s, i, reach):
 			want = false
@@ -693,6 +696,56 @@ func _refuge_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
 	return true
 
 
+## With a Core in your arms: the way to the nearest outer room, where your ship
+## takes it (vision, 24 Dec). Never through a room that kills who follows it.
+func _core_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
+	if arena.get("match_rules") == null or arena.match_rules.core_on(multiplayer.get_unique_id()) < 0:
+		_core_to = []
+		return false
+	if _core_to.is_empty() or _t - float(_core_to[0]) > 0.4:
+		_core_to = [_t, _outer_way(s, Interior.tile_of(controller._walk_pos))]
+	var to = _core_to[1][0]
+	if to == null or to == Interior.tile_of(controller._walk_pos):
+		return true   # nowhere to go, or there: the line at the top says what is missing
+	var there: String = Interior.room_here(s, Interior.tile_center(to))
+	job_said = "OUT" if there == Interior.room_here(s, controller._walk_pos) else "OUT · " + there
+	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _core_to[1][1], true, to)
+	return true
+
+
+var _core_to: Array = []   # [when looked up, _outer_way]
+
+## The tile at the hull reached soonest past no fire and no bad air, however
+## fit you are (your own room's you are in already), null = none. A shut door holds a stranger up as
+## long as its lock takes, so a longer way through open ones wins.
+## Returns [tile, the first ladder on that way or null].
+const DOOR_STEPS := [0.0, 4.0, 13.0]   # tiles walked meanwhile: open, shut, locked
+func _outer_way(s: Node, from: Vector3i) -> Array:
+	var by := {from: null}   # tile -> the first ladder on the way there
+	var cost := {from: 0.0}
+	var todo := {from: 0.0}
+	while not todo.is_empty():
+		var t: Vector3i = todo.keys()[0]
+		for o: Vector3i in todo:
+			if todo[o] < todo[t]:
+				t = o
+		var c: float = todo[t]
+		todo.erase(t)
+		if MatchRules._on_edge(s, Interior.tile_center(t)):
+			return [t, by[t]]
+		for d: Vector3i in Interior.NEIGHBOURS:
+			var n := t + d
+			if not Interior.walkable(s, n) or not Interior.connected(s, t, n) or ((_burns(s, n) or _no_air(s, n)) and not Hazards.same_room(s, from, n)):
+				continue
+			var shut: bool = Interior.door_blocks(s, t, n)
+			var to: float = c + 1.0 + float(DOOR_STEPS[2 if shut and s.door_locked(Interior.door_key(t, n)) else 1 if shut else 0])
+			if to < float(cost.get(n, INF)):
+				cost[n] = to
+				todo[n] = to
+				by[n] = t if by[t] == null and d.y != 0 else by[t]
+	return [null, null]
+
+
 ## An extinguisher you could take, nearer than the fire at `at` (any: however
 ## far): -1 = none.
 func _cabinet(s: Node, at: Vector3, reach: Dictionary, any := false) -> int:
@@ -952,6 +1005,13 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 
+const FETCH_FROM := 0.5     # share of a system's store under which a battery is fetched
+const FETCH_UNTIL := 0.8    # ... and at which the order ends
+const FETCH_WAITS := 5.0    # s the order stands while the reactor makes the next one
+var _fetch_at := -1.0
+var _ready_at := -1.0
+
+
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
@@ -987,7 +1047,11 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# 3. Systems running low: fetch a battery at the reactor.
 	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
-			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and Supply.battery_ready(s, i) and not _shut(s, s.cells[i]):   # no order to fetch what is not there
+			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not _shut(s, s.cells[i]) \
+					and (Supply.battery_ready(s, i) or _t - _ready_at < FETCH_WAITS and _ready_at >= 0.0):   # no order to fetch what is not there
+				if Supply.battery_ready(s, i):
+					_ready_at = _t
+				_fetch_at = _t
 				var d := Interior.tile_center(s.cells[i]).distance_to(here)
 				if d < best_d:
 					best_d = d

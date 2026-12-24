@@ -3,7 +3,7 @@ class_name TouchFx
 ## spike. Nothing flies, so the part itself has to look dangerous, and what it
 ## did shows exactly how far it reached.
 
-const BALL_GROW := 0.10      # s until the ball stands at its full reach
+const BALL_GROW := 0.32      # s until the ball stands at its full reach: faster is a flash (tools/flash_check.py)
 const BALL_LIFE := 1.1
 const LAMPS_FROM := 75.0     # m, an armed charge's lamp is for those close by
 
@@ -114,7 +114,7 @@ static func blast(arena: Node, at: Vector3, reach: float) -> void:
 	b.scale = Vector3.ONE * 0.01
 	var tw := b.create_tween()
 	tw.tween_method(func(t: float) -> void:
-		b.scale = Vector3.ONE * reach * (1.0 - pow(1.0 - minf(t / BALL_GROW, 1.0), 3.0) + 0.0001)
+		b.scale = Vector3.ONE * reach * (minf(t / BALL_GROW, 1.0) + 0.0001)   # small in its first frame: the words and the torn parts come in that one
 		m.set_shader_parameter("age", t / BALL_LIFE), 0.0, BALL_LIFE, BALL_LIFE)
 	tw.tween_callback(b.queue_free)
 	# Once for all charges of this moment: thrown plates and the smoke after it.

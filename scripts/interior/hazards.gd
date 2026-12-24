@@ -232,7 +232,7 @@ static func work_label(s: Node, local: Vector3, extinguisher := false, yaw := NA
 	if j.is_empty():
 		return ""
 	if j.kind == "fire":
-		return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[j.tile])) * 100), "" if extinguisher else "   bare hands are slow: an extinguisher is 3x faster"]
+		return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[j.tile])) * 100), "" if extinguisher else "   an extinguisher is %dx faster" % roundi(Defs.EXTINGUISHER_MULT)]
 	return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d %% done)") % roundi(s.breaches[j.tile] * 100)
 
 
@@ -371,6 +371,21 @@ static func breath(s: Node, t: Vector3i, c := {}) -> Dictionary:
 	out.left = maxf(0.0, SUFFOCATE_AFTER - now + float(s.air_low.get_or_add(t, now)))
 	out.hurts = out.left <= 0.0
 	return out
+
+
+## Seconds you last at `local` as the fire and the air there stand, INF = nothing
+## costs you health. One number for every plate that weighs your life against
+## your ship's (vision, 24 Dec): under GET_OUT s the way out has the word.
+const GET_OUT := 6.0   # a tear of 2 to 3 s and as much again. Knob
+static func lasts(s: Node, local: Vector3, c: Dictionary) -> float:
+	var hp := float(c.get("hp", Skill.top_hp(c)))
+	var now := crew_damage(s, local, false, false, c)
+	var ends := air_ends(s, Interior.tile_of(local), c)
+	if ends < 0.0 or breath(s, Interior.tile_of(local), c).hurts:
+		return hp / now if now > 0.0 else INF
+	if now * ends >= hp:
+		return hp / now
+	return ends + (hp - now * ends) / (now + Skill.top_hp(c) / SUFFOCATE_TIME)
 
 
 ## Seconds until the air at tile t starts to hurt, from the moment something

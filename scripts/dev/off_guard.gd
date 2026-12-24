@@ -114,8 +114,30 @@ func _ready() -> void:
 			if ctl.ship_bar._why_off(i) != ("TOO FEW CREW" if there else "NO CREW"):
 				return _end("%s at %s, somebody there %s, reads %s" % [me.types[i], st, there, ctl.ship_bar._why_off(i)])
 	me.drones_down = down
+	# A lost bridge is the cause then, not the crew: told by its name.
+	var brains: Array = range(me.types.size()).filter(func(i): return int(Defs.MODULES[me.types[i]].get("cp_supply", 0)) > 0)
+	if me.lost_brain() != -1:
+		return _end("a ship with its bridge misses one")
+	var hp0: PackedFloat32Array = PackedFloat32Array(me.hp)
+	var types0: Array = Array(me.types)
+	var spare: int = range(me.types.size()).filter(func(i): return me.hp[i] > 0.0 and not i in brains)[0]
+	me.helm_manned = true
+	me.types[spare] = "helm"   # a second, lesser cockpit flies on
+	me.hp[brains[0]] = 0.0
+	var on0: PackedByteArray = me.online.duplicate()
+	for i in me.types.size():
+		if Defs.MODULES[me.types[i]].has("cp") and me.hp[i] > 0.0:
+			me.online[i] = 0
+	var told: String = me.offline_note("helm")
+	var got: int = me.lost_brain()
+	me.online = on0
+	me.types[spare] = types0[spare]
+	me.hp[brains[0]] = hp0[brains[0]]
+	if got != brains[0] or not told.contains(", the BRIDGE is BROKEN"):
+		return _end("a lost bridge reads '%s' (%d)" % [told, got])
 	if _n.sign == 0 or _n.name == 0 or _n.big == 0 or _n.plate == 0:
 		return _end("saw %s" % _n)
+	print("  lost bridge: " + told)
 	print("OFF GUARD PASS (%d signs, %d names in the target windows, %d signs in the big view, %d plates)" % [_n.sign, _n.name, _n.big, _n.plate])
 	get_tree().quit(0)
 

@@ -18,4 +18,6 @@ TRYING KADRA  [Esc] back to the editor	the system's name is filled in by the cod
 COSMIC STRING · carries you, 1.5x faster	one word after a number
 BLACK HOLE · this close it slings you 2.6x faster	one word after a number
 ROGUE PLANET · carries you, others see you only within 1,500 m · passes the gate to Kadra in 4 min	the system's name is filled in by the code
-Holds 3, a dock refills it.	one word before a number the game fills in
+FIRE: 43 % out   an extinguisher is 3x faster	3x is one word to the checker
+your ship is close enough	the words are cut at the ship's name (galaxy_hud._ship_close)
+your ship is too far: 340 m, must be within 150 m	the words are cut at the ship's name (galaxy_hud._ship_close)

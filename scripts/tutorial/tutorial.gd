@@ -257,9 +257,9 @@ const COURSES := [
 				["RAM", "At the very front of the ship. Hold {W} and {cruise} straight at them: over %d m/s it hurts them, not you." % int(Defs.RAM_MIN_SPEED), "ram"],
 				["BREAK SIDEWAYS", "INCOMING RAM shows about 5 s ahead. Locked on, hold {A} or {D}: a ship on its run can hardly turn.", "dodge"],
 				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.[?spikes Spike plates in front give half of the blow back to the one who rams.]", "deep"],
-				["CHARGES", "Hold {K} for %d s: they tear a hole in the ship you touch and take your own bow. Let go and it stops." % int(Defs.DETONATE_HOLD), "hold"],
+				["CHARGES", "Hold {K} for %d s on the way in to arm them; let go before that and it stops. Armed, they go off at the touch, or the moment you let go: a hole in their ship, and your own bow gone." % int(Defs.DETONATE_HOLD), "blow"],
 				["STOP IT", "Aboard, hold {fix} at one charge for %d s and the whole blast is off. Their doors stand open while they hold {K}." % int(Defs.DEFUSE_TIME), "stop"],
-				["THE BOMBER", "It carries both: ram them, stay against them, hold {K}. A shot at one of its charges sets it off early.", "blow"],
+				["THE BOMBER", "It carries both: arm the charges on the way in, then hit them with the bow. A shot at one of its charges sets it off early.", "gone"],
 			]}},
 	{"id": "mines", "title": "MINES", "prefix": 4, "needs": ["mines"], "whole": true,
 		"blurb": "Lay mines, see one work, then get past three of theirs.",
@@ -309,7 +309,7 @@ const COURSES := [
 				["MENDING DRONE", "Puts out fires, then closes holes, then mends parts, half as fast as a person.", "mend"],
 				["WATCH DRONE", "Walks to boarders and shoots them. Guards your ship while it stands.", "watch"],
 				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
-				["BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
+				["WHAT BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
 			]}},
 	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
 		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
@@ -323,7 +323,7 @@ const COURSES := [
 				["GUARD DRONE", "Flies round your ship and shoots missiles, bombs, pods and enemy drones. It never shoots at ships.", "guard"],
 				["FIGHTING DRONE", "Goes for the ship your pilot locks on to. Without a lock: the nearest enemy that fired at you, never a neutral.", "fight"],
 				["%d M" % int(OutDrones.REACH), "Farther away it waits at your ship and says so. Fly closer: it goes by itself.", "far"],
-				["BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
+				["WHAT BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
 			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
@@ -342,12 +342,12 @@ const COURSES := [
 				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
 				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
 			]}},
-	{"id": "hacker", "title": "HACKER", "needs": ["probe", "probe2"], "whole": true,
+	{"id": "hacker", "title": "HACKER", "needs": ["probe"], "whole": true,
 		"blurb": "A probe that sticks to an enemy ship and switches one of its parts off, and how to get rid of one.",
 		"sheet": {"sub": "a probe that switches off the part you choose",
 			"cards": [
 				["CHOOSE", "At the launcher's seat, lock on ({RMB}), then {shells} chooses what the probe goes for: cockpit, reactor, best gun, thrusters or shield.", "choose"],
-				["IT STICKS", "The part goes off for 10 s when the probe lands. Click again: 10 s more each time, 20 s apart, 3 times in all. Then it drops off. The big launcher takes 3 parts.", "sticks"],
+				["IT STICKS", "The part goes off for 10 s when the probe lands. Click again: 10 s more each time, 20 s apart, 3 times in all. Then it drops off.", "sticks"],
 				["WHAT STOPS IT", "A standing shield throws it off. Point defence shoots it down.", "shield"],
 				["ONE ON YOU", "Go to the marked part and hold {fix} for 3 s: it comes off.", "yours"],
 			],
@@ -1104,5 +1104,6 @@ func _screen_px(p: Variant) -> Variant:
 func _shot(tag: String) -> void:
 	if shots == "" or DisplayServer.get_name() == "headless":
 		return
-	await RenderingServer.frame_post_draw
+	for k in 3:   # the names step aside for a new marker one frame later
+		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s_%s.png" % [shots, tag])

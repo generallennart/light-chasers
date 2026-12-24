@@ -417,6 +417,8 @@ func display_name() -> String:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	if FieldPost.is_post(self):
 		return FieldPost.NAME
+	if str(design.name).begins_with("Practice "):
+		return design.name   # a lesson's target: "Pod Practice ship" named two sizes (QA r84)
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -1461,9 +1463,11 @@ func simulate(delta: float, arena: Node) -> void:
 		var dense := FabGear.spend(self, i)
 		if not dense:
 			Supply.use(self, i)
-		last_fired = Defs.game_time()
+		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
+		if not work:
+			last_fired = Defs.game_time()
 		for b in int(w.burst):
-			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense])
+			_queued.append([b * w.burst_gap, i, dir, spread if seat == "helm" else 0.0, dense, work])
 	# Fire queued burst shots.
 	for q in _queued.duplicate():
 		q[0] -= delta
@@ -1492,7 +1496,8 @@ func simulate(delta: float, arena: Node) -> void:
 				# against a 100-damage gun, 0.3x-3x.
 				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
 				velocity *= 1.0 - Defs.FIRE_SLOW * kick
-			set_meta("last_fire", Defs.game_time())
+			if not q[5]:
+				set_meta("last_fire", Defs.game_time())
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
@@ -2103,6 +2108,22 @@ func cp_supply() -> int:
 	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER
 
 
+## The bridge or command deck that is broken or lost while a lesser one flies
+## the ship: its missing Command Points are why parts stand still. -1 = none.
+func lost_brain() -> int:
+	var best := -1
+	var top := 0
+	var had := 0
+	for i in types.size():
+		var n := int(Defs.MODULES[types[i]].get("cp_supply", 0))
+		if hp[i] > 0.0:
+			top = maxi(top, n)
+		elif n > had:
+			had = n
+			best = i
+	return best if had > top and top > 0 else -1
+
+
 func cp_needed() -> int:
 	var n := 0
 	for i in types.size():
@@ -2256,6 +2277,13 @@ func offline_note(seat: String = "") -> String:
 	var need := "need" if many else "needs"
 	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
 	if helm_manned and short > 0:
+		var gone := lost_brain()
+		if gone >= 0:
+			# A full crew was told to fetch six more people when a hit took the
+			# command deck and the cockpit was left to do its work (24 Dec).
+			# Counted, not listed: in a list the bridge read as one more system that is off.
+			var n := offline_parts("control").size()
+			return "OFF: %d system%s, the %s is %s%s" % [n, "" if n == 1 else "s", _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN", "   (P: what stays on)" if seat == "helm" else ""]
 		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
 	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
 

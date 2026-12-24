@@ -174,7 +174,9 @@ void fragment() {
 			vec2 inward = -normalize(holes[k].xy);
 			seen = min(seen, length(h - inward * clamp(dot(h, inward), 0.0, holes[k].w)) / holes[k].z);
 		}
-		if (seen > 0.4 && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
+		// Above the highest crest there is nothing to look up (the same sum as below).
+		float over = 0.53 + 0.3 * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
+		if (seen > 0.4 && abs(p.y) < over * arm_half_h && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
 			float e = s.x / s.y;                    // -1 inner face, +1 outer face
 			float yk = p.y / arm_half_h;
 			// The pattern belongs to the dust: along the arm by when it was made,
@@ -188,15 +190,20 @@ void fragment() {
 				q = vec3(p.x * ca + p.z * sa, p.y, p.z * ca - p.x * sa);
 			}
 			vec4 n1 = tn(q / 7600.0);
+			// Billows: the faces swell and sink by kilometres, at two sizes, so no
+			// side of the bank ever ends in a straight line.
+			vec4 bl = tn(q / 13000.0 + 21.0);
+			float billow = smoothstep(0.25, 0.75, bl.r * 0.62 + n1.b * 0.38);
+			// Past the farthest its frayed face can reach here (rag at most 0.5): nothing.
+			if (abs(s.x) > s.y * 0.91 + BULGE * (billow * 1.15 + 0.055) + 450.0) {
+				t += dt;
+				continue;
+			}
 			vec4 n2 = tn(q / (2900.0 * sqrt(stride)) + n1.xyz * 1.4 / (stride * stride));   // (long steps through a strong swirl drew marble)
 			float n3 = fine > 0 ? tn(q / 1150.0 + n2.zyx).a : 0.5;
 			float rag = (n1.r - 0.5) * 0.55 + (n2.g - 0.5) * 0.3 + (n3 - 0.5) * 0.12;
 			float ae = abs(e);
 			// Solid to the edge, frayed past it; the top the same.
-// Billows: the faces swell and sink by kilometres, at two sizes, so no
-			// side of the bank ever ends in a straight line.
-			vec4 bl = tn(q / 13000.0 + 21.0);
-			float billow = smoothstep(0.25, 0.75, bl.r * 0.62 + n1.b * 0.38);
 			float edge = s.y * (0.86 + 0.1 * rag) + BULGE * (billow * 1.15 - 0.12 + rag * 0.35);
 			float body = 1.0 - smoothstep(edge - 350.0, edge + 450.0, abs(s.x));
 			// Top and foot: torn plumes, no ruled line.
@@ -239,5 +246,7 @@ void fragment() {
 	vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(CAMERA_POSITION_WORLD + d * max(first, near_from), 1.0);
 	DEPTH = cp.z / cp.w * 0.5 + 0.5;
 	ALBEDO = alb;
-	ALPHA = clamp(acc, 0.0, 0.97) * through * mix(1.0, inside_alpha, inside_k);
+	// (over full: a ray that stopped early ends as solid as its neighbour, or the
+	// early stop draws contour lines all over the bank)
+	ALPHA = min(acc / full, 1.0) * 0.97 * through * mix(1.0, inside_alpha, inside_k);
 }

@@ -1,15 +1,23 @@
 extends Node
 ## Dev: what a galaxy match sounds like (specs/sound-galaxy-mix-plan.md), written
 ## down by MixProbe for tools/mix_check.py and tools/nag_check.py.
-##   -- --offline --galaxy --seed=5 --bots=1 --no-loading --quality=0 --mix-match=long|seat|foot|builder [--mix-probe=FILE.jsonl]
-## long = an ordinary person's match: DAY, aboard ships their bots fly (needs --ride).
+##   -- --offline --galaxy --seed=5 --bots=1 --no-loading --quality=0 --mix-match=long|seat|foot|builder|air [--mix-probe=FILE.jsonl]
+## long = an ordinary person's match: DAY, WAR with --mix-day=war or WHOLE, aboard ships their bots fly (needs --ride).
+## air = LOW AIR just as a ship blows up beside us.
 ## seat, foot, builder = the worst minute, at our own base: work, then an attack on the
 ## base and on us, two alarms, a friend's death, then ours.
 
 const Crew := 901   # flies on while we walk about
 
 ## [until minute, where we are]
-const DAY := [[9.0, "farmer"], [12.0, "builder"], [18.0, "warship"], [20.0, "yard"], [25.0, "farmer"]]
+const DAY := [[9.0, "farmer"], [12.0, "builder"]]
+## The other half, --mix-day=war: warships at once, or a bot team has none for ten minutes.
+const WAR := [[10.0, "warship"], [12.0, "yard"]]
+## --mix-day=whole: a match's own course. --mix-seat=gun1: at a gun once we are on the warship.
+const WHOLE := [[4.0, "farmer"], [4.7, "yard"], [16.0, "warship"]]
+const PEACE := 270.0       # s of it before the first raid
+const RAID_EVERY := 150.0   # s: two of theirs come to our base, and our two lost ones are there again
+const RAIDERS := ["Vanguard", "Ranger"]
 
 var arena: Node
 var part := "long"
@@ -17,6 +25,7 @@ var scale := 1.0   # --mix-scale=0.1: the same day in a tenth of the time
 var blind := "--blind" in OS.get_cmdline_user_args()   # sound only, several times as fast
 var _t := 0.0
 var _where := ""
+var _gun := "helm"
 var _ship := 0
 var _hold := Callable()
 
@@ -26,6 +35,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--mix-match="):
 			part = a.trim_prefix("--mix-match=")
+		if a.begins_with("--mix-seat="):
+			_gun = a.trim_prefix("--mix-seat=")
 		if a.begins_with("--mix-scale="):
 			scale = float(a.trim_prefix("--mix-scale="))
 		if a.begins_with("--mix-probe="):
@@ -57,8 +68,9 @@ func _physics_process(d: float) -> void:
 	if _hold.is_valid():
 		_hold.call()
 	var s = arena.ships.get(_ship)
-	if part == "long" and s != null and is_instance_valid(s) and s.alive and str(arena.crew[1].get("seat", "")) == "helm" and int(arena.crew[1].ship) == _ship:
-		s.inputs["helm"] = arena.Bot.think(s, "helm", arena)   # we sit there, a bot's hands fly
+	if part == "long" and s != null and is_instance_valid(s) and s.alive and str(arena.crew[1].get("seat", "")) != "" and int(arena.crew[1].ship) == _ship:
+		var st: String = arena.crew[1].seat
+		s.inputs[st] = arena.Bot.think(s, st, arena)   # we sit there, a bot's hands fly
 
 
 # --- The long match -------------------------------------------------------------
@@ -67,7 +79,12 @@ func _long() -> void:
 	await _wait(3.0)
 	var me: Dictionary = arena.crew[1]
 	var said := -1
-	for step in DAY:
+	var raid := 0.0
+	var whole := "--mix-day=whole" in OS.get_cmdline_user_args()
+	var war := whole or "--mix-day=war" in OS.get_cmdline_user_args()
+	if whole:
+		raid = PEACE
+	for step in WHOLE if whole else (WAR if war else DAY):
 		_say("minute %.1f: %s" % [_t / 60.0, step[1]])
 		while _t < step[0] * 60.0 * scale:
 			if arena.match_rules != null and arena.match_rules.winner != -2:
@@ -77,6 +94,9 @@ func _long() -> void:
 			if float(me.get("dead", 0.0)) <= 0.0:
 				_be(step[1])
 			me = arena.crew[1]
+			if war and _t >= raid:
+				raid += RAID_EVERY
+				_raid(int(me.team))
 			await _wait(1.0)
 			if int(_t) / 30 != said:
 				said = int(_t) / 30
@@ -87,6 +107,18 @@ func _long() -> void:
 			MatchBuilder.of(arena).close()
 	print("MIX MATCH DONE")
 	get_tree().quit()
+
+
+func _raid(team: int) -> void:
+	var b: Node = arena.economy.team_bases(team)[0]
+	var side: Vector3 = b.global_basis.x
+	for t in [team, 1 - team]:
+		for k in RAIDERS.size():
+			if arena.ships.values().any(func(o): return o.alive and o.team == t and o.design_name == RAIDERS[k]):
+				continue
+			var off: float = b.radius + (250.0 if t == team else 1100.0)
+			arena.spawn_ship_at(t, RAIDERS[k], DesignLib.get_design(RAIDERS[k]), b.global_position + side * off + Vector3(0, 60.0, 180.0 * k), 0.0, int(b.system))
+	_say("a raid on our base")
 
 
 func _be(where: String) -> void:
@@ -111,7 +143,7 @@ func _be(where: String) -> void:
 		var any: Node = null   # none of that kind yet: aboard whatever flies
 		for id in arena.ships:
 			var o = arena.ships[id]
-			if not o.alive or o.team != me.team or o.design.get("base", false):
+			if not o.alive or o.team != me.team or o.design.get("base", false) or arena.economy.is_parked(id):
 				continue
 			if any == null or o.cells.size() > any.cells.size():
 				any = o
@@ -122,10 +154,10 @@ func _be(where: String) -> void:
 				return
 			best = any
 		_ship = best.ship_id
-		arena._put_in_seat(1, _ship, "helm")
+		arena._put_in_seat(1, _ship, _gun if where == "warship" and _gun in best.seats() else "helm")
 	_where = where if where != "farmer" or Array(arena.ships[_ship].types).any(func(ty): return Defs.family(ty) == "mining") else ""
 	arena._sync_crew.rpc(arena.crew)
-	_say("%s: %s" % [where, arena.ships[_ship].display_name()])
+	_say("%s: %s, %s" % [where, arena.ships[_ship].display_name(), arena.crew[1].get("seat", "on foot")])
 
 
 # --- The worst minute -----------------------------------------------------------
@@ -188,6 +220,14 @@ func _worst() -> void:
 	await _wait(2.0)
 	if part == "builder":
 		_say("in the builder: '%s'" % MatchBuilder.of(arena).open())
+	if part == "air":   # the air goes in the very moment a ship blows up beside us
+		_blow(friend)
+		await _wait(1.6)
+		_say("the air goes in the bang")
+		await _air_goes(6.0)
+		await _wait(2.0)
+		get_tree().quit()
+		return
 	_say("work: we unload, our laser cuts a wreck, the yard prints")
 	await _wait(15.0)
 	_say("two ships attack the base")
