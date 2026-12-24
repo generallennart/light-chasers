@@ -267,7 +267,7 @@ func _post_shots(prefix: String) -> void:
 	await get_tree().create_timer(1.0).timeout
 	_post.open()
 	await snap.call("8plate")
-	for what in ["guns", "shield", "refinery"]:
+	for what in ["guns", "shield", "storage"]:
 		posts.buy(p, what)
 	posts.finish(p)
 	posts.buy(p, "medbay")
@@ -275,6 +275,17 @@ func _post_shots(prefix: String) -> void:
 	_post.visible = false
 	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
+	# Its reactor is gone: from outside, then aboard with the reactor mended.
+	var r: int = p.types.find("reactor")
+	p.set_module_hp(r, 0.0)
+	p._check_destroyed(arena)
+	await snap.call("11silent", 3.0)
+	var my_id := multiplayer.get_unique_id()
+	arena._put_on_foot(my_id, p.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm")))
+	arena._sync_crew(arena.crew)
+	await snap.call("12rebuild", 2.0)
+	p.set_module_hp(r, p.max_hp[r])
+	await snap.call("13take", 2.0)
 	get_tree().quit(0)
 
 
@@ -330,6 +341,9 @@ func _me() -> Dictionary:
 
 
 func notice(text: String) -> void:
+	var t = econ().arena.get("tutorial")
+	if t != null and is_instance_valid(t) and t.holds_back(text):
+		return
 	_notices.append([text, _clock + 4.0])
 
 
@@ -984,7 +998,7 @@ const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 ## Yellow is for what needs you: good news from home reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") else WARN
 
 
 ## Start money the full store could not take yet.
@@ -1047,8 +1061,11 @@ func _draw_notices() -> void:
 	_notices = _notices.filter(func(n): return n[1] > now)
 	if Clarity.map_open:
 		_notice_rects = []
+		Clarity.side_notices = []
 		return
-	var ny := get_viewport_rect().size.y * 0.3
+	# They queue at the top, under your own plate and the big notice, never in
+	# the middle of the view, where you steer (vision 24 Dec).
+	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
 	var rects: Array = []
 	var vw := get_viewport_rect().size.x
 	for ni in _notices.size():
@@ -1066,23 +1083,30 @@ func _draw_notices() -> void:
 		# On a plate cut to the text, stepping below other HUD lines, and a
 		# HUD block so world labels step clear of it (QA r16: the yard's
 		# refusal printed over STAR and LAVA WORLD).
-		var x := vw * 0.5 - tw * 0.5
+		# Under the big notice, which steps aside for a target window; so do they.
+		var big := Clarity.notice_now()
+		var mid := big.get_center().x - global_position.x if big.size.x > 0.0 else vw * 0.5
+		for w: Rect2 in Clarity.card_windows:
+			if w.position.y < global_position.y + ny + 60.0 and w.get_center().x > vw * 0.5:
+				mid = minf(mid, w.position.x - global_position.x - 18.0 - tw * 0.5)
+		var x := mid - tw * 0.5
 		var box := Rect2(global_position + Vector2(x - 8.0, ny - 19.0), Vector2(tw + 16.0, 24.0 * lines.size() + 2.0))
 		var mine: Rect2 = _notice_rects[ni] if ni < _notice_rects.size() else Rect2()
-		for _i in 12:
-			if not Clarity.under_hud_but(box, mine):
+		for _i in 40:
+			if not Clarity.under_hud_but(box, mine) and not Clarity.notice_now().intersects(box):
 				break
-			box.position.y += 28.0
+			box.position.y += 8.0
 		ny = box.position.y - global_position.y + 19.0
 		draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.82))
 		for l in lines:
 			var lw := _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			_text(Vector2(vw * 0.5 - lw * 0.5, ny), l, notice_col(str(n[0])), 18)
+			_text(Vector2(mid - lw * 0.5, ny), l, notice_col(str(n[0])), 18)
 			ny += 24
 		Clarity.add_block(box)
 		rects.append(box)
 		ny += 6
 	_notice_rects = rects
+	Clarity.side_notices = rects
 
 
 # --- Shipyard panel ------------------------------------------------------------------

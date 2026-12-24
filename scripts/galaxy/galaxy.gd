@@ -638,6 +638,9 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var pl := WorldArt.planet(p[1], p[2], to_star, SystemTypes.PLANETS[p[3]].art)
 		pl.position = p[0]
 		root.add_child(pl)
+		for si in s.get("sites", []):
+			if si.world == s.planets.find(p):
+				_mark_site(root, pl, si, float(p[1]))
 		if p.size() >= 5:
 			_planet_nodes.append([pl, s.id, s.planets.find(p)])
 		if p[3] == "gas":
@@ -705,7 +708,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				if ch is Label3D:
 					ch.text = PhenomenaArt.WIND_LINE
 		root.add_child(fnode)
-		if f.has("motion") or f.has("orbit"):
+		if f.has("motion") or f.has("orbit") or str(f.kind) == "antimatter":
 			_moving_nodes.append([fnode, s.id, fi])
 	# Gas clouds: soft amber volumes (Volatiles).
 	for g in s.gas:
@@ -1050,6 +1053,8 @@ func _process(delta: float) -> void:
 		var f: Dictionary = system(m[1]).features[m[2]]
 		var fp := Gen.feature_pos(f, now)
 		m[0].position = fp
+		if f.kind == "antimatter" and phenomena and phenomena.traps:
+			phenomena.traps.dress(m[0], Traps.key(m[1], m[2]))
 		if f.kind == "companion":
 			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
 			m[0].visible = not gone
@@ -1378,8 +1383,12 @@ func cruise_mult(ship: Node) -> float:
 	var now: float = arena._time
 	var last: float = ship.get_meta("pulse_seen", now)
 	ship.set_meta("pulse_seen", now)
-	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena else ""
-	if shadow != "":
+	var ride: bool = phenomena != null and not phenomena.riding(ship).is_empty()   # a cosmic string carries it
+	var free: bool = ride or (phenomena != null and phenomena.carried(ship))       # or a sling: clouds do not hold it
+	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena and not free else ""
+	if free:
+		pass
+	elif shadow != "":
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
@@ -1391,6 +1400,8 @@ func cruise_mult(ship: Node) -> float:
 		# Vision (provisional): in a belt the pulse drops to plain cruise
 		# ("crowded flying"); cruise avoidance steers round the boulders.
 		pt = minf(pt, PULSE_SPOOL)
+	if str(ship.get("tractor_on")).begins_with("trap:"):
+		pt = minf(pt, PULSE_SPOOL)   # towing an antimatter trap: plain cruise
 	pt += clampf(now - last, 0.0, 0.1)
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
@@ -1402,8 +1413,10 @@ func cruise_mult(ship: Node) -> float:
 		# leg still takes about the same minute and a half.
 		var big := maxf(1.0, Gen.radius_of(sd) / LONG_REF)
 		m = lerpf(m, LONG_MULT * big, k2 * k2)
-	if phenomena and k > 0.0:
-		m *= phenomena.string_boost(ship)
+	if ride:
+		m *= Phenomena.STRING_RIDE
+	if phenomena:
+		m *= float(phenomena.sling(ship)[0])
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
 	m *= Space.of(str(sd.type))
@@ -1416,7 +1429,9 @@ func cruise_mult(ship: Node) -> float:
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
-	if crawl < 1.0:
+	if free:
+		pass   # no cloud, belt or disc holds it
+	elif crawl < 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary
@@ -3339,3 +3354,17 @@ func emergency_target(ship: Node) -> int:
 func _exit_tree() -> void:
 	Clarity.view_sys = -1   # back to a test fight / menu: no system filter
 	Clarity.view_far = 0.0
+
+
+## A landing site on its world: levelled ground and lamps. The world stops
+## turning, or its ground would slide away under them.
+func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
+	var mat: ShaderMaterial = world.get_child(0).material_override
+	var d: Vector3 = world.basis.inverse() * (si.up as Vector3)
+	mat.set_shader_parameter("site_dir", Vector4(d.x, d.y, d.z, LandingSites.WIDE / r))
+	mat.set_shader_parameter("spin", 0.0)
+	if DisplayServer.get_name() == "headless":
+		return
+	var marks := PostGround.site_marks(r, LandingSites.WIDE)
+	root.add_child(marks)
+	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)

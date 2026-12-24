@@ -9,6 +9,10 @@ const ORE := "ferrite_ore"
 var _scrip0 := 0.0
 
 
+func _init() -> void:
+	news = ["CONTRACT DONE"]   # you hand one in here
+
+
 func _merchants() -> Variant:
 	return arena.economy.merchants if arena.economy else null
 
