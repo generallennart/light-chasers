@@ -25,7 +25,18 @@ static func share() -> float:
 ## nth: a ram that came once is watched, so its next runs surprise less and
 ## less (half, three quarters, seven eighths ...).
 static func notices(ship: Node, key: int, nth := 1) -> bool:
-	return float(absi(hash([ship.ship_id, key])) % 1000) < (1.0 - pow(1.0 - share(), nth)) * 1000.0
+	return float(absi(hash([luck(ship), ship.ship_id, key])) % 1000) < (1.0 - pow(1.0 - share(), nth)) * 1000.0
+
+
+## Rolled once a match: without it ship 2 noticed the same volleys of ship 1 in
+## every match (QA round 38).
+static func luck(ship: Node) -> int:
+	var arena = ship.get("arena_node")
+	if arena == null:
+		return 0
+	if not arena.has_meta("bot_luck"):
+		arena.set_meta("bot_luck", randi())
+	return arena.get_meta("bot_luck")
 
 
 ## Which volley a bomb belongs to: bombs of one ship thrown within VOLLEY s are
