@@ -163,23 +163,23 @@ func unfold(s: Node) -> Node:
 ## A new post as an empty frame: its dock and reactor stand at once.
 func raise(team: int, at: Vector3, yaw: float, sys: int, site := {}) -> Node:
 	var d := FieldPost.design(false)
-	var stand := []
+	var stand := Transform3D.IDENTITY
 	if not site.is_empty():
-		stand = FieldPost.stand(site.up)
-		at = site.pos + site.up * float(stand[1])
+		stand = PostGround.stand(site.pos, site.up)
+		at = stand.origin
 	var id: int = arena.spawn_design(team, FieldPost.NAME, at, yaw, 0, d, sys)
 	var p = arena.ships[id]
-	if not stand.is_empty():
-		p.global_basis = stand[0]
+	if not site.is_empty():
+		p.global_basis = stand.basis
 	p.set_meta("haul_time", Outpost.STAFF_HAUL_TIME)
 	var parts := FieldPost.parts_of(d, "")
 	parts.sort_custom(func(a, b): return d.cells[a][3] < d.cells[b][3])   # from the dock backwards
 	var costs := {}
 	for i in parts:
 		costs[i] = EconDefs.value_of(EconDefs.part_cost(d.cells[i][0]))
-	if not stand.is_empty():
+	if not site.is_empty():
 		p.set_meta("post_ground", true)
-		parts = parts.filter(func(i): return not FieldPost.buried(p, i))
+		parts = parts.filter(func(i): return not FieldPost.buried(p, i)) + FieldPost.moved(p)
 	p.set_meta("post", {"todo": parts, "costs": costs, "work": 0.0, "own": [], "carrier": 0, "stopped": false, "kit": true, "ground": not site.is_empty()})
 	for t in ["dock", "reactor"]:
 		var first: int = p.types.find(t)
@@ -301,6 +301,8 @@ static func hidden(s: Node, i: int) -> bool:
 	var place: String = s.design.places[i]
 	if FieldPost.buried(s, i):
 		return true
+	if place == "guns2" and i in FieldPost.moved(s):
+		return false
 	return place != "" and not place in own_of(s)
 
 

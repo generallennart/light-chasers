@@ -950,11 +950,11 @@ func _post_site_checks(s: Node) -> void:
 	var low := INF
 	for i in p.types.size():
 		low = minf(low, (p.global_transform * p.cell_pos(i) - sy.offset - ground).dot(up))
-	_check((-p.global_basis.z).dot(up) > 0.999 and low > 2.0 and low < 12.0, "its dock looks up and its foot stands %d m over the ground" % int(low))
+	_check((-p.global_basis.z).dot(up) > 0.999 and low > 2.0 and low < 14.0, "its dock looks up and its foot stands %d m over the ground" % int(low))
 	var built := posts.buy(p, "guns") and posts.buy(p, "shield") and not posts.buy(p, "guns") and not posts.buy(p, "shield")
 	built = built and posts.buy(p, "medbay") and posts.buy(p, "heavy") and not posts.buy(p, "storage")
 	var far: int = range(p.types.size()).filter(func(i): return FieldPost.buried(p, i))[0]
-	_check(built and p.ghost[far] == 1 and FieldPosts.hidden(p, far), "nothing is built towards the ground, and four places are left")
+	_check(built and p.ghost[far] == 1 and FieldPosts.hidden(p, far) and FieldPost.moved(p).size() == 2 and FieldPost.moved(p).all(func(i): return not p.ghost[i] and not FieldPosts.hidden(p, i)), "nothing is built towards the ground, the laser there stands at the side, and four places are left")
 	g.place(s, sys, p.global_position + up * (p.radius + 25.0))
 	s.velocity = Vector3.ZERO
 	_check(FieldPosts.held(arena, s) and posts.refusal(0, above, sys).contains("landing site already"), "its dock holds a waiting ship; the site is taken")
