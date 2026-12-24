@@ -3,6 +3,7 @@
 // 1 for a torn breach, 0 for a hatch; COLOR.g = seed. Steady, never blinking.
 shader_type spatial;
 render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec3 warm_white : source_color = vec3(1.0, 0.965, 0.90);
 uniform float lit = 0.0;   // 0..1, swells up when the opening is made
@@ -13,7 +14,7 @@ uniform float min_px = 9.0;   // half a cell never shrinks under half of this on
 // reads at the edge of a fight. TANGENT and BINORMAL span the opening.
 void vertex() {
 	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
-	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	float grow = max(0.0, px * min_px * 0.5 - 1.0);
 	VERTEX += (TANGENT * (UV.x * 2.0 - 1.0) + BINORMAL * (UV.y * 2.0 - 1.0)) * grow + NORMAL * grow * 0.3;
 }

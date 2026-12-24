@@ -71,7 +71,7 @@ func _ready() -> void:
 			return
 		arena.evas[me].air = 999.0   # the suit must outlast the test
 		arena.evas[me].vel = Vector3.ZERO
-		arena.crew[me].hp = Defs.CREW_HP
+		arena.crew[me].hp = 99999.0   # nor may a stray shell end it
 		far = maxf(far, own.global_position.distance_to(p0))
 		if arena._time - t0 < SECS * 0.5:
 			p_half = own.global_position

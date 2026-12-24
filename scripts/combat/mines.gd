@@ -18,11 +18,12 @@ const WAKE := 3.0          # s
 const LIFE := 300.0        # s
 const NEAR := 15.0         # m from the hull
 const DAMAGE := 450.0      # on a hull without a shield there: one room, the rest wears down those beside it
+const SHIELD_OUT := 25.0   # s the layers it took stay down: longer than from one laid mine to the next
 const ROOMS := 1           # it breaks no more (vision 24 Dec: a corvette loses about a room, a shuttle a third of its hull)
 const PARTS := 6           # ...and reaches no further
 const EDGE := 25.0         # m from the hull: beyond this the blast does nothing
 const HP := 320.0          # a volley or the biggest frigate shell alone does not end it (QA round 41: one stray bolt did)
-const PD_SECS := 8.0       # s one point defence gun has to shoot at it
+const PD_SECS := 16.0      # s one point defence gun has to shoot at it
 const PD_REACH := 60.0     # m from the gun: it wakes late, so flying slowly gets a way shot free, rushing in does not
 const BODY := 1.8          # m: a shot this close hits it (at 3 m the shots meant for the layer cleared the field)
 const BRAKE := 1.5         # 1/s: it stops after its speed / BRAKE metres
@@ -50,11 +51,22 @@ static func here(m: Dictionary, s: Node) -> bool:
 	return int(m.sys) < 0 or int(s.system) < 0 or int(m.sys) == int(s.system)
 
 
+## A rack shows on the hull: like the drone bays it needs one side with a clear
+## line out to space (vision 24 Dec). Looked up twice a second at most.
+static func is_open(s: Node, i: int) -> bool:
+	var known: Dictionary = s.get_meta("mine_open", {})
+	var now := Defs.game_time()
+	if not known.has(i) or absf(now - float(known[i][1])) > 0.5:
+		known[i] = [not OutDrones.way_out(s, i).is_empty(), now]
+		s.set_meta("mine_open", known)
+	return known[i][0]
+
+
 ## The rack that can lay next (a live one, the readiest first), -1 without one.
 static func rack(s: Node) -> int:
 	var best := -1
 	for i in s.types.size():
-		if s.types[i] == "mines" and s.hp[i] > 0.0 and (best < 0 or s.cooldown[i] < s.cooldown[best]):
+		if s.types[i] == "mines" and s.hp[i] > 0.0 and is_open(s, i) and (best < 0 or s.cooldown[i] < s.cooldown[best]):
 			best = i
 	return best
 
@@ -67,7 +79,7 @@ static func out_of(arena: Node, s: Node) -> Array:
 static func why_not(arena: Node, s: Node) -> String:
 	var i := rack(s)
 	if i < 0:
-		return "MINE RACK BROKEN"
+		return "MINE RACK WALLED IN" if s.count_alive("mines") > 0 else "MINE RACK BROKEN"
 	if not s.is_online(i):
 		return "MINE RACK OFF"
 	if s.cruise:
@@ -147,6 +159,7 @@ static func step_rack(s: Node, arena: Node) -> void:
 	if n > seen and rack(s) >= 0 and not ShipSystems.stunned(s, "helm"):
 		var why := why_not(arena, s)
 		if why == "":
+			Cloak.end(s, arena, "a mine was laid")
 			lay(s, arena)
 		else:
 			ShipSystems._label_to_seat(arena, s, "helm", why)
@@ -221,10 +234,13 @@ static func blast(arena: Node, m: Dictionary, p: Vector3) -> void:
 		s.set_meta("last_harm", "flew into a mine" if s.team != int(m.team) else "caught in our own mine's blast")
 		var block: Array = s.shield_blocks(p, s.global_position)
 		if not block.is_empty():
-			# The whole layer, however strong (vision 24 Dec): who laid the field
-			# meets a ship without it. Farther off, less of it.
-			var arc: int = block[0].arc
-			s.damage_shield(s.shield_arc_hp[arc] + 1.0 if k >= 1.0 else s.arc_max(arc) * k, arc)
+			# Every layer on that side, however strong (vision 24 Dec): who laid
+			# the field meets a ship without them, and the next mine finds the
+			# hull (QA round 44). Farther off, less of each.
+			for b in block:
+				s.damage_shield(s.shield_arc_hp[b.arc] + 1.0 if k >= 1.0 else s.arc_max(b.arc) * k, b.arc)
+				if k >= 1.0:
+					s._arc_delay[b.arc] = maxf(s._arc_delay[b.arc], SHIELD_OUT)
 			continue
 		hit_hull(arena, s, p, DAMAGE * k)
 	for peer in arena.evas.keys():

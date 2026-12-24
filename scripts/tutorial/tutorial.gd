@@ -249,17 +249,31 @@ const COURSES := [
 			]}},
 	{"id": "ram", "title": "RAM AND CHARGES", "prefix": 4, "needs": ["ram", "charge"], "whole": true,
 		"blurb": "Fly a Bomber into a hull, break sideways when one runs at you, tear a hole with explosive charges, and stop a blast as a boarder.",
-		"done": "You know what a ram breaks, how to dodge one, and what a charge costs. Next: CREW AND REPAIRS.",
+		"done": "You know what a ram breaks, how to dodge one, and what a charge costs. Next: MINES AND SAW.",
 		"acts": [{"id": "drill_ram", "title": "RAM AND CHARGES", "script": "res://scripts/tutorial/drill_ram.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "ships that are weapons themselves",
 			"cards": [
 				["RAM", "At the very front of the ship. Hold {W} and {cruise} straight at them: over %d m/s it hurts them, not you." % int(Defs.RAM_MIN_SPEED), "ram"],
 				["BREAK SIDEWAYS", "INCOMING RAM shows about 5 s ahead. Locked on, hold {A} or {D}: a ship on its run can hardly turn.", "dodge"],
-				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.", "deep"],
+				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.[?spikes Spike plates in front give half of the blow back to the one who rams.]", "deep"],
 				["CHARGES", "Hold {K} for %d s: they tear a hole in the ship you touch and take your own bow. Let go and it stops." % int(Defs.DETONATE_HOLD), "hold"],
 				["STOP IT", "Aboard, hold {fix} at one charge for %d s and the whole blast is off. Their doors stand open while they hold {K}." % int(Defs.DEFUSE_TIME), "stop"],
 				["THE BOMBER", "It carries both: ram them, stay against them, hold {K}. A shot at one of its charges sets it off early.", "blow"],
+			]}},
+	{"id": "mines", "title": "MINES AND SAW", "prefix": 4, "needs": ["mines", "saw"], "whole": true,
+		"blurb": "Lay mines and see one work, get past theirs, grapple a hull and saw a room out of it, then tear free of an enemy saw.",
+		"done": "You know how to hold a place with mines, how to get past them, and how to use a saw or shake one off. Next: CREW AND REPAIRS.",
+		"acts": [{"id": "drill_mines", "title": "MINES AND SAW", "script": "res://scripts/tutorial/drill_mines.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "holding a place, and eating what you touch",
+			"cards": [
+				["LAY A MINE", "Press {mine}: it stays behind you and wakes after %d s. %d per ship at most, one more takes the oldest away." % [int(Mines.WAKE), Mines.MAX_OUT], "lay"],
+				["WHAT IT DOES", "Goes off %d m from an enemy hull and breaks one room. A raised shield takes the blow and loses a layer." % int(Mines.NEAR), "works"],
+				["MINE AHEAD", "No map shows mines. Fly round, shoot them, or go slowly: point defence clears them from %d m." % int(Mines.PD_REACH), "ahead"],
+				["GET CLOSE", "A saw arm reaches %d m. Hold a slow ship with the grapple first, %d m far: a raised shield stops it." % [Saws.REACH * 2, int(Defs.WEAPONS.hook.range)], "hook"],
+				["SAW", "Touch them with the arm and hold {saw}. It eats one part after the other, through shields and armour.", "saw"],
+				["SAW ON YOU", "Hold {W} and {cruise}: a boost tears you free. Or shoot the arm.", "onyou"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
@@ -277,7 +291,7 @@ const COURSES := [
 			]}},
 	{"id": "bays", "title": "DRONE BAYS", "prefix": 4, "needs": ["drones", "drones_watch"], "whole": true,
 		"blurb": "Carry a battery to a bay, let a mending drone fix your ship and a watch drone meet a boarder, then beat an enemy one.",
-		"done": "You know how to start a drone, what it does for you and how to beat one. Next: BUILDING.",
+		"done": "You know how to start a drone, what it does for you and how to beat one. Next: DRONES OUTSIDE.",
 		"acts": [{"id": "drill_bays", "title": "DRONE BAYS", "script": "res://scripts/tutorial/drill_bays.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "machines that work while you fight",
@@ -288,6 +302,20 @@ const COURSES := [
 				["WATCH DRONE", "Walks to boarders and shoots them. Nobody can take your ship while it stands.", "watch"],
 				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
 				["BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
+			]}},
+	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
+		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
+		"done": "You know who a fighting drone goes for, how far, and how to shoot one down. Next: BUILDING.",
+		"acts": [{"id": "drill_hive", "title": "DRONES OUTSIDE", "script": "res://scripts/tutorial/drill_hive.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "drones that fly out to protect you, or to attack",
+			"cards": [
+				["THE WAY OUT", "The bay's open side needs a clear line out to space. A wall in front of it keeps the drone inside.", "way"],
+				["START IT", "Carry a battery to the bay and hold {use} for %d s. One drone per bay flies at a time." % int(BayDrones.START), "start"],
+				["GUARD DRONE", "Flies round your ship and shoots missiles, bombs, pods and enemy drones. It never shoots at ships.", "guard"],
+				["FIGHTING DRONE", "Goes for the ship your pilot locks on to. Without a lock: the nearest enemy that fired at you, never a neutral.", "fight"],
+				["%d M" % int(OutDrones.REACH), "Farther away it waits at your ship and says so. Fly closer: it goes by itself.", "far"],
+				["BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
 			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
@@ -1012,7 +1040,7 @@ func _screen_px(p: Variant) -> Variant:
 		if c and c._split_on() and c._split and not c._split._cams.is_empty():
 			cam = c._split._cams[0]
 			rect = c._split._rects[0]
-			sub = Vector2(c._split._subs[0].size)
+			sub = c._split._subs[0].get_visible_rect().size
 		elif c and c._camera:
 			cam = c._camera
 		if cam == null or cam.is_position_behind(p):

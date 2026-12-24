@@ -50,6 +50,7 @@ var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
 var _mine_taps := 0
+var _cloak_taps := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
 var _volley_label: Label
@@ -74,6 +75,7 @@ var eva_frame := -10
 var eva_home = null
 var eva_home_word := "YOUR HATCH"
 var eva_mending := false        # R held outside
+var eva_hooked := []            # the plate of somebody on a hook (Grinder.plate)
 var eva_working := false        # ... and the host says you are at a plate
 var eva_job: Dictionary = {}    # EvaMend.find: the part in reach (markers.gd outlines it)
 var _eva_mend_t := 0.0
@@ -1103,6 +1105,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
 	elif _is_key(event, "mine") and _my().get("seat", "") == "helm":
 		_mine_taps += 1   # on the press; without a rack nobody counts them (Mines.step_rack)
+	elif _is_key(event, "cloak") and _my().get("seat", "") == "helm":
+		_cloak_taps += 1   # on the press; without a generator nobody counts them (Cloak.step)
 	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
 		var jsh = arena.ships.get(_my().get("ship", 0))
 		if jsh and jsh.jump_charge > 0.0:
@@ -1610,7 +1614,7 @@ func _update_volley_label() -> void:
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
 	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
-%s" % [maxi(1, ceili(ram[0])), dodge_words(ship) + ram_plates_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+%s" % [maxi(1, ceili(ram[0])), dodge_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
 	if _incoming.text == "" and _dead_since < 0.0:
 		_incoming.text = _saw_text(ship)
 	if _incoming.text == "" and _dead_since < 0.0:
@@ -1717,6 +1721,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_det_hold = 0.0
 		input["mine"] = _mine_taps
+		input["cloak"] = _cloak_taps
 		input["saw"] = Input.is_physical_key_pressed(Keybinds.key("saw")) and ship.count_alive("saw") > 0
 		input["detonate"] = _detonates
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
@@ -1737,8 +1742,9 @@ func _physics_process(delta: float) -> void:
 	if seat == "helm" and ((holding and not _fire_was and no_pilot_gun(ship) and Defs.game_time() - _no_gun_said > NO_GUN_REPEAT) or (fire_dev and Defs.game_time() - _no_gun_said > 3.0)):
 		_no_gun_said = Defs.game_time()
 		_show_notice(NO_PILOT_GUN_LINE)
+	var pressed_now := holding and not _fire_was
 	_fire_was = holding
-	if (holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -1753,7 +1759,7 @@ func _physics_process(delta: float) -> void:
 func _idle_input(ship: Node, seat: String) -> Dictionary:
 	if seat == "helm":
 		return {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false, "volley": _volley,
-			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates}
+			"jump": _jump_presses, "ejump": _ejump_presses, "detonate": _detonates, "cloak": _cloak_taps}
 	return {"aim": _aim_dir(ship), "volley": _volley, "tractor": 0.0, "reel": 0.0}
 
 
@@ -2065,6 +2071,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		_eva_steer_t = 0.05
 		_call("eva_steer", [want.limit_length(1.0)])
 	eva_mending = key_down(Keybinds.key("fix"))
+	eva_hooked = Grinder.plate(arena, arena._eva_view.get(multiplayer.get_unique_id(), []))
 	if eva_mending:
 		_eva_mend_t -= delta
 		if _eva_mend_t <= 0.0:
@@ -2121,7 +2128,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var inside: bool = eva_job.get("why", "") == "inside"
 	if inside and eva_mending:
 		_inside_said = Defs.game_time()
-	if air > Outside.LOW and force < 0.0 and (not inside or Defs.game_time() - _inside_said < 3.0) and (eva_job.get("why", "") != "moving" or eva_mending):
+	if eva_hooked.is_empty() and air > Outside.LOW and force < 0.0 and (not inside or Defs.game_time() - _inside_said < 3.0) and (eva_job.get("why", "") != "moving" or eva_mending):
 		var mend := EvaMend.line(eva_job, eva_working)
 		if mend != "":
 			var go: bool = eva_job.why == ""
@@ -3160,6 +3167,7 @@ const CREW_DEATHS := {
 	"room_hit": "your room was hit",
 	"charge": "a demolition charge went off beside you",
 	"charge_ship": "the ship you boarded blew itself up with its charges",
+	"grinder": "went into a grinder",
 	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
@@ -3320,11 +3328,6 @@ func dodge_words(ship: Node) -> String:
 		return "pilot: break sideways"
 	var keys := "[%s] or [%s]  " % [Keybinds.key_name(KEY_A), Keybinds.key_name(KEY_D)]
 	return keys + ("break sideways" if ship != null and ship.helm_mode == "lock" else "turn away")
-
-
-## Spike plates are the other answer to a ram: said only while some stand.
-static func ram_plates_words(ship: Node) -> String:
-	return ", or turn your spike plates to it" if ship != null and ship.count_alive("spikes") > 0 else ""
 
 
 ## A line in runs: [text, is it a key].
@@ -3745,7 +3748,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "hook":
 			has_hook = true
 	if has_hook:
-		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits")
+		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on.begins_with("ship:") else ("HOOK HOLDS SOMEBODY: %d m line  (click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits" + (", or takes hold of a person" if ship.count_alive("grinder") > 0 else ""))
 	if has_tractor:
 		out.append(("TRACTOR HOLDING %s  (Q push, click lets go)" % ship.tractor_on.to_upper()) if ship.tractor_on != "" else "TRACTOR: click to grab (300 m)")
 	if has_array and not (_volley_bar and _volley_bar.is_visible_in_tree()):   # the tile says all of it
@@ -4016,7 +4019,7 @@ func _pilot_toggle_lock() -> void:
 	if pick == 0:
 		pick = _pilot_pick(ship)
 	if pick == 0:
-		_show_notice("No enemy to lock on to")
+		_show_notice(CloakWords.no_lock(ship, arena))
 		return
 	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])

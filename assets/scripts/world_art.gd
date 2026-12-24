@@ -439,7 +439,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 		3: [[Color("5a4a40"), Color("2a201c"), Color("ff6a20")]],
 		4: [[Color("8f8aa8"), Color("2c2838"), Color("e8d6ff")], [Color("9aa8b0"), Color("283038"), Color("d8f0ff")]],
 		5: [[Color("aebccb"), Color("3a3f49"), Color("ff9a5a")]],
-		6: [[Color("9a9791"), Color("66655f"), Color("c9c6be")], [Color("b9c6cf"), Color("8ea2b0"), Color("7a5a48")], [Color("b3a491"), Color("8c7468"), Color("7a3f2c")]],
+		6: [[Color("9a9791"), Color("66655f"), Color("c9c6be")], [Color("b9c6cf"), Color("8ea2b0"), Color("4d5c6b")], [Color("b3a491"), Color("8c7468"), Color("7a3f2c")]],
 	}
 	var pick: int = rng.randi() % palettes[kind].size()
 	var pal: Array = palettes[kind][pick]
@@ -453,8 +453,18 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	var mat := ShaderMaterial.new()
 	mat.shader = PLANET
 	mat.set_shader_parameter("kind", kind)
-	mat.set_shader_parameter("plain_relief", Quality.low())
+	# Medium is what we advise when the game stutters: its worlds may not
+	# cost more than they did, so they take the simple land as well.
+	mat.set_shader_parameter("plain_relief", Quality.low() or (kind in [1, 6] and Quality.get_level() == Quality.MEDIUM))
 	mat.set_shader_parameter("sort", pick)   # moons: rock, ice, sulphur
+	if kind == 6 and pick == 1:
+		var own := RandomNumberGenerator.new()
+		own.seed = seed + 11
+		var cracks: Array[Vector4] = []
+		for i in 11:
+			var d := Vector3(own.randfn(), own.randfn(), own.randfn()).normalized()
+			cracks.append(Vector4(d.x, d.y, d.z, 0.5 * own.randf()))
+		mat.set_shader_parameter("crack_at", cracks)
 	mat.set_shader_parameter("col_a", pal[0])
 	mat.set_shader_parameter("col_b", pal[1])
 	mat.set_shader_parameter("col_c", pal[2])

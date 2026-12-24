@@ -430,7 +430,7 @@ func on_screen(p: Vector3) -> bool:
 	if cam.is_position_behind(p):
 		return false
 	var sp := cam.unproject_position(p)
-	var size: Vector2 = Vector2(ctl()._split._subs[0].size) if ctl()._split_on() else get_viewport().get_visible_rect().size
+	var size: Vector2 = ctl()._split._subs[0].get_visible_rect().size if ctl()._split_on() else get_viewport().get_visible_rect().size
 	return Rect2(Vector2.ZERO, size).has_point(sp)
 
 
@@ -473,7 +473,7 @@ func fight(nolock: bool) -> void:
 		if nolock:
 			# Hand on the mouse: push the aim toward the target, 6 px a frame max.
 			var cam: Camera3D = ctl()._split._cams[0]
-			var sp: Vector2 = cam.unproject_position(t.global_position) - Vector2(ctl()._split._subs[0].size) / 2.0
+			var sp: Vector2 = cam.unproject_position(t.global_position) - ctl()._split._subs[0].get_visible_rect().size / 2.0
 			if cam.is_position_behind(t.global_position):
 				sp = Vector2(400, 0)
 			var e := InputEventMouseMotion.new()
@@ -505,7 +505,7 @@ func card_point(t: Node, m: int):
 			if cam.is_position_behind(p):
 				return null
 			var rect: Rect2 = sv._rects[i]
-			return rect.position + cam.unproject_position(p) * (rect.size / Vector2(sv._subs[i].size))
+			return rect.position + cam.unproject_position(p) * (rect.size / sv._subs[i].get_visible_rect().size)
 	return null
 
 

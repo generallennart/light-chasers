@@ -236,7 +236,7 @@ static func prey(arena: Node, s: Node) -> Node:
 
 
 static func _in_reach(arena: Node, s: Node, o: Node) -> bool:
-	return o.alive and not o.stowed and o.team != s.team and arena.same_system(o, s) \
+	return o.alive and not o.stowed and o.team != s.team and arena.same_system(o, s) and not Cloak.hides(o, s.team) \
 		and o.global_position.distance_to(s.global_position) - o.radius < REACH
 
 

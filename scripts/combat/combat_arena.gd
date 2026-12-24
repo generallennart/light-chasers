@@ -443,10 +443,23 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
+	for flag in [["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"]]:
+		if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with(flag[0])):
+			var cs: Node = load("res://scripts/dev/%s.gd" % flag[1]).new()
+			cs.arena = self
+			add_child(cs)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-shots=")):
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
+		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
+		gs.arena = self
+		add_child(gs)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--foe-look=")):
+		var fl: Node = load("res://scripts/dev/foe_look.gd").new()
+		fl.arena = self
+		add_child(fl)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--plate-shots=")):
 		var pls: Node = load("res://scripts/dev/plate_shots.gd").new()
 		pls.arena = self
@@ -1046,7 +1059,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -3236,6 +3249,11 @@ func _broadcast_evas(delta: float) -> void:
 		var job: Dictionary = evas[peer].get("mend", {})
 		if not job.is_empty():
 			view[peer].append([job.ship, job.part, job.why == ""])
+		var line: Dictionary = evas[peer].get("hook", {})
+		if not line.is_empty():
+			if view[peer].size() == 5:
+				view[peer].append([])
+			view[peer].append([line.ship, line.cut])
 	_eva_sync.rpc(view)
 
 
@@ -3423,6 +3441,7 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if aim.length() < 0.1:
 		var t = ships.get(home.target_id)
 		aim = (t.global_position - home.global_position) if t else -home.global_basis.z
+	Cloak.end(home, self, "a boarding pod")
 	_launch(peer, c, home, bay, aim.normalized())
 
 
@@ -3969,6 +3988,9 @@ func lock_target(ship_id: int, target_id: int) -> void:
 		return
 	if c.ship != ship_id and c.walk != ship_id:
 		return
+	if Cloak.hides(ships.get(target_id), c.team):
+		return
+	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
 
@@ -3988,7 +4010,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size() or (module >= 0 and t.part_gone(module)):
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -4140,6 +4162,7 @@ func _physics_process(delta: float) -> void:
 	_ship_alerts()
 	_boost_sounds()
 	_step_seals(delta)
+	Cloak.track(self)
 	_update_avatars()
 	_update_eva_nodes()
 	_step_stuns(delta)
@@ -4654,7 +4677,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	var best_d := INF
 	for s in ships_in(sys):
 		var id: int = s.ship_id
-		if s.team != team and s.alive:
+		if s.team != team and s.alive and not Cloak.hides(s, team):
 			var d: float = s.global_position.distance_squared_to(pos)
 			if d < best_d:
 				best_d = d
@@ -5029,6 +5052,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	var tgt = ships.get(p.target)
 	if tgt != null and not _shot_in(p, tgt):
 		tgt = null   # a target in another system: fly on (or cross, see _missile_cross)
+	if tgt != null and Cloak.hides(tgt, int(p.team)):
+		p.target = 0   # lost for good: it flies on straight
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5726,6 +5752,7 @@ func _boost_sounds() -> void:
 	_hulk_hums()
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
+	_cloak_sounds()
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()
@@ -6204,7 +6231,7 @@ func _take_beat(snd: String, s: Node, owner: bool) -> void:
 func _hatch_force_sound() -> void:
 	for peer in _eva_view.keys() + _force_loops.keys():
 		var v: Array = _eva_view.get(peer, [])
-		var mends: bool = v.size() > 5 and bool(v[5][2])
+		var mends: bool = v.size() > 5 and not v[5].is_empty() and bool(v[5][2])
 		var snd := "repair_loop" if mends else "hatch_force_loop"
 		var on: bool = v.size() > 3 and (mends or float(v[3]) >= 0.0) and in_view_system(int(v[4]) if v.size() > 4 else -1)
 		var lp = _force_loops.get(peer)
@@ -6285,6 +6312,9 @@ func _grab_sounds() -> void:
 		# A ship first seen with a line already on (joining a match) makes no sound.
 		if hook != "" and str(s.get_meta("snd_hook", hook)) != hook:
 			var bit := hook.split(":")
+			var man = Grinder.man_at(s, self) if bit[0] == "man" else null
+			if man != null:
+				_play_near("hook_bite", man, 0.05, null)
 			var o = ships.get(int(bit[1])) if bit.size() == 3 else null
 			if o != null and is_instance_valid(o) and int(bit[2]) < o.types.size():
 				_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)
@@ -6429,6 +6459,24 @@ func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reac
 ## camera has followed your ship to where it appears.
 const JUMP_HEAR := 600.0
 
+
+## A ship that cloaks: one tone falls while it fades, one rises when it is
+## back, for everybody who could see it. A fade that is stopped breaks off.
+func _cloak_sounds() -> void:
+	for id in ships:
+		var s = ships[id]
+		var was: int = s.get_meta("snd_cloak", Cloak.OFF)
+		if s.cloak == was:
+			continue
+		s.set_meta("snd_cloak", s.cloak)
+		var tone = s.get_meta("snd_cloak_go") if s.has_meta("snd_cloak_go") else null
+		if was == Cloak.FADING and s.cloak != Cloak.HIDDEN and tone != null and is_instance_valid(tone):
+			Sfx.run_down(tone, 0.2)
+		if s.cloak == Cloak.FADING:
+			s.set_meta("snd_cloak_go", _play_near("cloak_go", s.global_position, 0.0, s, Clarity.SIGHT_RADIUS))
+		elif was == Cloak.HIDDEN and s.alive:
+			_play_near("cloak_back", s.global_position, 0.0, s, Clarity.SIGHT_RADIUS)
+
 func _jump_fx_sound(out: bool, pos: Vector3) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -6450,7 +6498,7 @@ func _jump_sounds(mine: int) -> void:
 		var s = ships[sid]
 		if s == null or not is_instance_valid(s) or not ("jump_kind" in s):
 			continue
-		var c: float = s.jump_charge if s.alive else 0.0
+		var c: float = s.jump_charge if s.alive and not Cloak.hides(s, Cloak.viewer_team(self)) else 0.0
 		# Stopped by a hit or a tether (not cancelled, not gone): every crew near hears it die.
 		if c <= 0.0 and s.alive and float(s.get_meta("snd_jc", 0.0)) > 0.0 and str(s.jump_note).begins_with("Emergency jump lost"):
 			_play_near("jump_lost", s.global_position, 0.03, s, JUMP_HEAR)
