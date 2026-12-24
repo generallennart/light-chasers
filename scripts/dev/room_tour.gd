@@ -198,13 +198,13 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.cooldown[i] = wait + 0.4 * Defs.WARD_RECHARGE
 			return func(): s.cooldown[i] = 0.0
 		"unloaded", "loaded", "flown":   # the pod bay: no battery, one in it, its pod just gone
-			var had: Array = [s.pod_loaded, s.get_meta("pod_left_at", -INF)]
+			var had: Array = [s.pod_loaded, s.get_meta("pod_left_%d" % i, -INF)]
 			s.pod_loaded = state == "loaded"
-			s.set_meta("pod_was_loaded", s.pod_loaded)
-			s.set_meta("pod_left_at", arena._time if state == "flown" else -INF)
+			s.set_meta("pod_was_%d" % i, s.pod_loaded)
+			s.set_meta("pod_left_%d" % i, arena._time if state == "flown" else -INF)
 			return func():
 				s.pod_loaded = had[0]
-				s.set_meta("pod_left_at", had[1])
+				s.set_meta("pod_left_%d" % i, had[1])
 		"armed4", "armed12", "armed17":   # a seed that goes off in 16, 8, 3 s
 			s.seed_part = i
 			s.seed_t = 20.0 - float(state.trim_prefix("armed")) + wait

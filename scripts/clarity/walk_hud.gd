@@ -789,6 +789,21 @@ func _in_reach(kind: String) -> bool:
 		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
 
 
+## A hole at an open door to a lost room: shutting it is quicker than sealing it
+## (vision, 24 Dec). The plate says the nearer of the two.
+const SHUT_IT := "shut the door: it holds the air"
+func _door_order() -> String:
+	var s: Node = arena.ships[controller.my().walk]
+	var at: Vector3 = controller._walk_pos
+	var hole: Vector3i = Hazards.leak_now(s, ShipInterior.tile_of(at))[1]
+	var door: Array = Hazards.hole_door(s, hole)
+	if door.is_empty() or ShipInterior.nearest_door(s, at, 2.2) != door:
+		return ""
+	var mid := ShipInterior.door_mid(door[0])
+	var tile := ShipInterior.tile_center(hole)
+	return SHUT_IT if not _in_reach("breach") or Vector2(mid.x - at.x, mid.z - at.z).length() <= Vector2(tile.x - at.x, tile.z - at.z).length() else ""
+
+
 const MEND_HOLE := "seal the hull breach: follow the arrow"
 const MEND_FIRE := "put out the fire: follow the arrow"
 const LEAVE := "leave: follow the arrow"
@@ -886,7 +901,9 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 				why = c[0] + " in this room"
 				if not Hazards.same_room(ship, here, c[2]):
 					mend = MEND_FIRE if c[0] == "FIRE" else MEND_HOLE
-		act = ["", mend] if mend != "" else air_act(why, seated, not seated and _at_o2(), _in_reach("fire" if why.begins_with("FIRE") else "breach"), _source())
+		if mend == "" and not seated and why.begins_with("HULL BREACH in this room"):
+			mend = _door_order()
+		act = [Keybinds.fmt("{use}").to_upper(), mend] if mend == SHUT_IT else ["", mend] if mend != "" else air_act(why, seated, not seated and _at_o2(), _in_reach("fire" if why.begins_with("FIRE") else "breach"), _source())
 	else:
 		if not seated:
 			if seed_drawn.is_empty():

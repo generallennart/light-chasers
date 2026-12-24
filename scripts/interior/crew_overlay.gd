@@ -447,7 +447,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# Pod bays take a battery too (launch charge).
 	if carrying:
 		for i in s.types.size():
-			if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_loaded:
+			if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_ready(i):
 				wants[i] = true
 				var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
 				if d < best_d:
@@ -562,7 +562,7 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 
 ## What a job is worth, in metres of way it is worth more than the next: a fire
 ## next door goes before a boarder three rooms off (vision, 24 Dec; knobs).
-const WORTH := {"BOARDER HERE": -100.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
+const WORTH := {"BOARDER HERE": -100.0, "BOARDER BREAKS": -12.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
 const WORTH_PART := {"reactor": -8.0, "o2": -6.0, "helm": -6.0, "thruster": 4.0}   # among the broken: guns stand at 0
 const AIR_FIRST := 200.0   # with no O2 generator left the other repairs wait, whatever the way (QA r76)
 const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
@@ -810,7 +810,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		# needs no arrow, and of one nobody sees the place is not told.
 		var c: Dictionary = arena.crew[p]
 		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or c.get("dead", 0.0) > 0.0 or not arena.avatar_pos.has(p) \
-				or PeopleSeen.level(arena, s, s.team, p) != PeopleSeen.SPOT:
+				or PeopleSeen.level(arena, s, s.team, p) != PeopleSeen.SPOT and not controller._board_breaks.has(p):
 			continue
 		var at: Vector3 = arena.avatar_pos[p][1]
 		var there := cam.unproject_position(s.interior.global_transform * at)
@@ -820,6 +820,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		add.call(-int(p), Interior.tile_of(at), "BOARDER")
 		if Hazards.same_room(s, Interior.tile_of(here), Interior.tile_of(at)):
 			found[-int(p)][0] = WORTH["BOARDER HERE"]   # he kills faster than any fire
+		elif controller._board_breaks.has(p):   # the plate names the room: the arrow leads there, not to a hole
+			found[-int(p)][0] += WORTH["BOARDER BREAKS"] - WORTH["BOARDER"]
 		found[-int(p)][3] = at
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
@@ -1581,6 +1583,20 @@ var health_thin := Rect2()   # guard: your health as a line under a job's bar, l
 var bar_named := Rect2()   # guard: the bar and its word last frame, while they warn
 
 
+## What to do at low health, as it is now.
+func _low_words(s: Node, boarding: bool, bad_room: bool) -> String:
+	if boarding:
+		return "LOW HEALTH: get behind a wall or a closed door"
+	if bad_room:
+		return "LOW HEALTH: get out of this room"   # no cause: the room changes under it; the plate names it
+	if CrewLine.boarded(arena, s):
+		return "LOW HEALTH: get away from the boarders"
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0 and not s.ghost[i]:
+			return "LOW HEALTH: stand in the MEDBAY to heal"
+	return "LOW HEALTH: stay out of the fight"
+
+
 func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	bar_named = Rect2()
 	health_thin = Rect2()
@@ -1594,14 +1610,18 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if hp < _hp_last - 0.005:
 		_hit_at = _t
 	_hp_last = hp
+	# No number in the words: they stand for seconds, the bar over the head has it.
+	var said: String = controller.plates.now.get("text", "")
 	if not low:
 		_low_told = false
-	elif not _low_told:
-		_low_told = true
-		controller._show_notice("LOW HEALTH %d %%: get behind a wall or a closed door" % roundi(hp * 100.0)
-			if boarding else ("LOW HEALTH %d %%: get out of this room" if fire or thin   # no cause: it stands for seconds, the room changes under it; the plate names it
-			else ("LOW HEALTH %d %%: stand in the MEDBAY to heal" if s.types.has("medbay")
-			else "LOW HEALTH %d %%: get away from the danger")) % roundi(hp * 100.0))
+	else:
+		var words := _low_words(s, boarding, fire or thin)
+		if not _low_told:
+			_low_told = true
+			controller._show_notice(words)
+		elif said.begins_with("LOW HEALTH") and said != words:   # the boarder is dead, the room burns: the cure has changed
+			controller.plates.now.text = words
+			controller._stand_notice()
 	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))

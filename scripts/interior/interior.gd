@@ -896,6 +896,8 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 	var seat: String = s.seat_of[col[0]]
 	if seat.begins_with("gun") and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
 		return seat.to_upper().replace("GUN", "GUN ") + " ROOM"
+	if seat == "helm" and Defs.family(s.types[col[0]]) != "pd" and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
+		return "PILOT GUNS ROOM"   # the ship bar's name for all of them
 	var name := place_name(s.types[col[0]])
 	return name if name.get_slice(" ", name.get_slice_count(" ") - 1) in PLACES else name + " ROOM"
 
@@ -2592,7 +2594,7 @@ func _process(delta: float) -> void:
 		if (m.machine as Dictionary).has("tele_pad"):
 			(m.machine.tele_pad as TelePad).follow(online and frac > 0.0)
 		if (m.machine as Dictionary).has("pod_stand"):
-			(m.machine.pod_stand as PodStand).follow(online and frac > 0.0, frac > 0.0 and ship.pod_loaded, PodStand.is_away(ship),
+			(m.machine.pod_stand as PodStand).follow(online and frac > 0.0, ship.pod_ready(i), PodStand.is_away(ship, i),
 				ship.cell_sink_wants(i) and _my_battery())
 		if (m.machine as Dictionary).has("bay_rack"):
 			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0, ship.house_drones.has(i))
@@ -2908,7 +2910,7 @@ func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
 		if me.get("carry", 0) > 0 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team:
 			wants = ship.cell_sink_wants(i) if ship.has_method("cell_sink_wants") else false
 		var seg: int = mach.segments
-		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_loaded else 0)
+		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_ready(i) else 0)
 		Art.socket_set(mach.socket, filled if ship.hp[i] > 0.0 else 0, seg, wants)
 
 
