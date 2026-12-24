@@ -1485,7 +1485,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# grains of strange matter, winking as they turn, over a thin haze.
 			n.add_child(cloud(f, Color(0.75, 0.6, 0.85), 0.14, {"cells": 9.0, "speed": 0.05, "seed": seed}))
 			n.add_child(strangelet_swarm(float(f.radius), int(seed * 100.0)))
-			n.add_child(label("STRANGELETS · convert unshielded parts", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
+			n.add_child(label("STRANGELET CLOUD · drains shields fast, rots what they do not cover", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:

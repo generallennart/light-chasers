@@ -135,7 +135,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | microquasar's lobes (24 Dec) | `JET LOBE · drains shields, slows you`; never "jet" alone, that kills | JET LOBE | PhenomenaArt.JET_LOBE_LINE |
 | cepheid's soot and its ring of light (24 Dec) | `SOOT · slow, hides you until the star's light comes by`; YOU plate, first line, only for someone the soot hides: `LIGHT IN 12 s · you will be seen` (amber from 30 s on), then `SEEN BY ALL · the star's light is on you, 5 s` (white) with `SOOT · slow, you see only 450 m` under it | SOOT; the ring itself is drawn on its way out | LightEcho.line, PhenomenaArt.ECHO_LINE |
 | ion storm | `ION STORM · switches parts off` | ION STORM | - |
-| strangelet haze | `STRANGELETS · convert unshielded parts`, the YOU plate inside says the same | STRANGELETS | - |
+| strangelet cloud (thicker than a strange star's wind, twice the drain) | `STRANGELET CLOUD · drains shields fast, rots what they do not cover`, the YOU plate inside says the same | STRANGELET CLOUD | - |
 | strange star's wind (to 55 % of the radius, gates at 90 %) | `STRANGELET WIND · rots ships without shields`, the YOU plate inside says the same | STRANGELET WIND | - |
 | zone a strange warhead leaves (140 m round the hit, StrangeZone) | `STRANGELETS · convert any ship's unshielded parts, 120 s left` from 2 km, never before its dust; YOU plate inside: `STRANGELETS · convert unshielded parts, 120 s left`; a violet ring on the globe | - | same rule as the haze, so the same name; steps of 10 s, single seconds at the end |
 | ejecta fan (white hole) | `EJECTA · pushes you out, boulders` | EJECTA | not built |

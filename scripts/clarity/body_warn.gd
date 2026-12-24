@@ -251,7 +251,7 @@ const REGION_LINES := {
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
 	"radiation": "RADIATION · drains shields, then hurts crew",
-	"strangelet": "STRANGELETS · convert unshielded parts",
+	"strangelet": "STRANGELET CLOUD · drains shields fast, rots what they do not cover",
 }
 
 

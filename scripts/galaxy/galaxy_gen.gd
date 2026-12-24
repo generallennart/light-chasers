@@ -5511,10 +5511,12 @@ static func _thin_dust(s: Dictionary) -> void:
 		return
 	var gates: Array = s.jumps.values()
 	var round := star_reach(s) * STAR_ROUND
+	var moved: Array = []   # [bank of a disc's wall, where it was, how big]
 	for f in s.features.duplicate():
 		if not Phenomena.grit_cloud(s, f) or f.has("orbit") or f.has("motion"):
 			continue
 		var tries := 0
+		var was := [f, f.pos, float(f.radius)]
 		while _across(f, gates, round):
 			if f.get("region", "") != "lane":
 				f.kind = "nebula_emission"
@@ -5526,6 +5528,21 @@ static func _thin_dust(s: Dictionary) -> void:
 				s.features.erase(f)
 				break
 			f.radius = float(f.radius) * 0.9
+		if f.get("region", "") == "lane" and (f.pos != was[1] or float(f.radius) != was[2]):
+			moved.append(was)
+	# A wall with a hole off its openings is no wall (4 of 200 maps, 24 Dec): the
+	# bank stands where it was, as glowing gas, which slows and never stops.
+	if str(s.get("lane", {}).get("shape", "")) != "disc":
+		return
+	for was in moved:
+		if shell_leak(s) == Vector3.INF:
+			return
+		var f: Dictionary = was[0]
+		f.pos = was[1]
+		f.radius = was[2]
+		f.kind = "nebula_emission"
+		if not s.features.has(f):
+			s.features.append(f)
 
 
 ## Shifts a bank of a disc's dust sideways off the straight ways, as big as it
