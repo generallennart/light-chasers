@@ -65,7 +65,7 @@ func _draw() -> void:
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	elif not ore and (_seat_t < 12.0 or Clarity.informed):
+	elif not ore and (_seat_t < 12.0 or Clarity.informed) and controller.nearest_lockable() != 0:
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
 		# Said for the first seconds in the seat, then only on Tab.
 		var hp := Vector2(size.x / 2.0, size.y * 0.16)

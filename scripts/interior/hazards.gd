@@ -277,7 +277,7 @@ static func work_label(s: Node, local: Vector3, extinguisher := false, yaw := NA
 	if j.is_empty():
 		return ""
 	if j.kind == "fire":
-		return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[j.tile])) * 100), "" if extinguisher else "   bare hands are slow: an extinguisher is 3x faster"]
+		return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[j.tile])) * 100), "" if extinguisher else "   an extinguisher is %dx faster" % roundi(Defs.EXTINGUISHER_MULT)]
 	return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d %% done)") % roundi(s.breaches[j.tile] * 100)
 
 

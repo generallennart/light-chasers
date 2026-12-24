@@ -449,6 +449,12 @@ func notice(text: String) -> void:
 	var t = econ().arena.get("tutorial")
 	if t != null and is_instance_valid(t) and t.holds_back(text):
 		return
+	var ctl = econ().arena.controller
+	if ctl == null or not ctl.arrival.holds(text, ctl._plate_t, _say):
+		_say(text)
+
+
+func _say(text: String) -> void:
 	for n in _notices:
 		if n[0] == text:   # the same words never stand twice: one line, which counts finds
 			n[1] = _clock + 4.0
@@ -1089,9 +1095,23 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
+	var waits := waiting_words(snap, team)
+	# In a fight at your base only the first line, and what is wrong (vision,
+	# 24 Dec): the rest with Tab, and back when the fight is over.
+	brief = (Clarity.fight_now or docked != null and ShipSystems.in_fight(docked, econ().arena)) and not (Clarity.informed or map_open or _panel.visible)
+	if brief:
+		income = []
+		war = []
+		war_card = []
+		is_docked = false
+		if not snap.get("lost_income", {}).has(team):
+			waits = ""
+		if docked != null and mine_e.size() > 9 and econ().arena.get("galaxy") != null and Economy.fuel_jumps(mine_e[9], mine_e[3], Galaxy.jump_volatiles(docked)) <= 0 and waits == "":
+			waits = fuel_words(0, 0)
+		mine_e = []
+		rows = 1
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
-	var waits := waiting_words(snap, team)
 	if waits != "":
 		rows += 1
 	if Clarity.modal_rect.intersects(Rect2(x - 12, 4, STORE_W, 8 + rows * 19)):
@@ -1111,7 +1131,8 @@ func _draw() -> void:
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
-	xe += _text(Vector2(xe, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
+	var fill := "%d of %d %sfull" % [sq_used, int(cap), "squares " if Clarity.informed and xe < x + 260.0 else ""]
+	xe += _text(Vector2(xe, y), fill, WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
 	xe = maxf(xe, x + 336.0)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
 	if not income.is_empty():
@@ -1163,8 +1184,8 @@ func _draw() -> void:
 			y += 19
 			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
-			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
-			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 14
+			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
+			xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
@@ -1196,6 +1217,7 @@ func _draw() -> void:
 	_draw_jobs_and_notices(snap, team)
 
 
+var brief := false   # the plate is down to its first line (guard)
 const PRINT_SIZE := 15
 ## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
 ## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
@@ -1219,7 +1241,14 @@ static func waiting_words(snap: Dictionary, team: int) -> String:
 
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
-	return "+%d start money: follows as you spend" % n
+	return "+%d start money comes once there is room" % n
+
+
+## How many jumps the ship has fuel for; without any it still jumps, slowly.
+static func fuel_words(jumps: int, free: int) -> String:
+	if jumps <= 0:
+		return "JUMP FUEL: none, a jump takes %d s: take Volatiles aboard" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
+	return "JUMP FUEL: %d %sjump%s" % [jumps, "free " if jumps == free else "", "" if jumps == 1 else "s"]
 
 
 ## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara

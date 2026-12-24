@@ -146,8 +146,8 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 ## (QA r18b, at the Outpost).
 static func hold_words(ship: Node, target: Node, dist: float) -> String:
 	if target != null and target.is_stuck():
-		return "IT CANNOT MOVE"
-	return "LETS IT CLOSE IN" if ship.hold_yields(dist) else "BACKS OFF IF IT CLOSES"
+		return "it cannot move"
+	return "lets it come closer" if ship.hold_yields(dist) else "backs off if it comes closer"
 
 
 ## SHIFT and SPACE after a lock: not in the frame that broke it (a kill already
@@ -226,7 +226,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# only the words that changed are marked; the two extras (H side, R
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
-		var state := [["", "LOCKED ON: HOLDING %s, %s" % [Clarity.metres(hr), how]]]
+		var state := [["", "LOCKED ON · keeping %s · %s" % [Clarity.metres(hr), how]]]
 		var now := Defs.game_time()
 		# Your keys change it, or the target does; the metres alone run on by
 		# themselves while it lets the target close in.
@@ -1109,16 +1109,19 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				FirstTime.mark("jump")
 				controller._show_notice("JUMP GATE: tap %s to jump to %s. It charges a few seconds; tap again to cancel" % [space, dest])
 		else:
+			var fighting: bool = ShipSystems.in_fight(ship, arena)
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
 				# Flight School: no emergency jumps; SPACE only says what it is for.
 				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
+			elif not fighting and now - _space_flash >= 4.0 and arena.economy and arena.economy.docked_base(ship) != null:
+				pass   # at your own dock nobody flees (vision, 24 Dec); the key itself still answers
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(ShipSystems.emergency_secs(ship, arena))]])
+				whites.append(["HOLD " + space, "emergency jump%s (%d s%s)" % [where, int(ShipSystems.emergency_secs(ship, arena)), ", can be stopped" if fighting else ""]])
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why

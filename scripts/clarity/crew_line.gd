@@ -11,6 +11,7 @@ extends RefCounted
 
 const HUD := preload("res://scripts/economy/econ_hud.gd")
 const LOOK := 0.5          # s between two looks
+const YOURS := "YOUR SHIP"   # the picture from outside, on foot
 const READY := 6.0         # s "ready" stands once the dock is done
 const HIT := 5.0           # s a hit counts as being shot at
 const WORKED := 1.5        # s the dock's work counts as running
@@ -121,12 +122,13 @@ static func boarded(arena: Node, s: Node) -> bool:
 
 
 ## The title of the picture from outside, on foot: [words before the metres,
-## metres or ""], ["OUTSIDE", ""] without a fight.
+## metres or ""]. It shows YOUR ship, so that comes first (vision, 24 Dec:
+## "TARGET Ranger" stood over the own ship).
 static func outside_title(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
 	if on != null:
-		return ["TARGET " + called(on), " · %s m" % Items.num(on.global_position.distance_to(s.global_position))]
-	return ["FIGHT", ""] if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else ["OUTSIDE", ""]
+		return ["%s · target %s" % [YOURS, called(on)], ", %s m" % Items.num(on.global_position.distance_to(s.global_position))]
+	return [YOURS + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else YOURS, ""]
 
 
 static func called(on: Node) -> String:
