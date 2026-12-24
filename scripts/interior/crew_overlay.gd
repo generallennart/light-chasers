@@ -80,10 +80,10 @@ func _draw() -> void:
 		return
 	_q.clear()
 	_placed.clear()
+	_edge_used.clear()   # aboard an enemy it was never emptied: no place was free any more
 	job_said = ""
 	arrows_drawn = 0
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
-		_edge_used.clear()
 		if not me.has("capture"):
 			_wreck_arrow(s, cam)
 	elif s.team != me.get("team", -1):
@@ -540,7 +540,7 @@ func _charge_arrow(s: Node, cam: Camera3D) -> void:
 			best = d
 			pick = i
 	if pick >= 0 and Interior.work_target(s, here, false) != pick:
-		job_said = Keybinds.fmt("CHARGE: hold {fix} to defuse it")
+		job_said = Keybinds.fmt("CHARGE: go to it, hold {fix}")
 		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
 
 
@@ -757,6 +757,12 @@ static func arrow_lift(p: Vector2) -> float:
 	return -1.0
 
 
+## The lower edge of the notice at the top, 0 = none: an arrow and its words
+## stand under it, never on it (QA r28: both unreadable, with 8 s to go).
+static func _notice_end() -> float:
+	return Clarity.notice_now().end.y if Clarity.notice_now().size.x > 0.0 else 0.0
+
+
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false, spot = null) -> void:
 	var p = _anchor(s, cam, i, 2.6)
 	var wpos: Vector3 = s.global_transform * s.cell_pos(i)
@@ -787,7 +793,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	var lift := 0.0
 	if inside:
 		lift = arrow_lift(p)
-		inside = lift >= 0.0 and p.y - lift > 88.0   # else its words stand over the top edge, and the arrow goes with them
+		inside = lift >= 0.0 and p.y - lift > maxf(88.0, _notice_end() + 68.0)   # else its words stand over the top edge, and the arrow goes with them
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 - lift + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
@@ -827,7 +833,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 				a2.x = minf(a2.x, free.end.x - 60.0)
 				var lp := a2 - d * 22.0 + Vector2(0, 5)
 				var rr := Rect2(lp.x - lw / 2.0 - 6.0, lp.y - 16.0, lw + 12.0, 22.0).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
-				var bad: bool = Clarity.under_hud(rr) or not Rect2(Vector2.ZERO, vs).encloses(rr)
+				var bad: bool = Clarity.under_hud(rr) or Clarity.notice_now().intersects(rr.grow(4.0)) or not Rect2(Vector2.ZERO, vs).encloses(rr)
 				for u: Rect2 in _edge_used:
 					bad = bad or u.intersects(rr)
 				if not bad:
@@ -935,6 +941,8 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 	var w: Vector3 = inside.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
 	if cam.is_position_behind(w):
 		return
+	if controller.walk_hud != null and controller.walk_hud.dying_now():
+		return   # one bar, your life (QA r29), and one thing to read: get out
 	var p := cam.unproject_position(w)
 	var f := clampf(float(action.frac), 0.0, 1.0)
 	var col: Color = {"energy": ENERGY, "ammo": AMMO, "fire": Color("ff9a1f"), "breach": Color("7fd0ff")}.get(action.get("kind", ""), Color("fffbe8"))
@@ -947,8 +955,6 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_placed.append(r.grow(3.0))
-	if controller.walk_hud != null and controller.walk_hud.dying_now():
-		return   # one thing to read: get out (vision, 23 Dec)
 	_label(Vector2(p.x, r.position.y - 7.0), ("%s  %d s" % [action.label, ceili(action.secs)]) if action.has("secs") else "%s  %d %%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
@@ -977,10 +983,9 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	elif not _low_told:
 		_low_told = true
 		controller._show_notice("LOW HEALTH %d %%: get behind a wall or a closed door" % roundi(hp * 100.0)
-			if boarding else ("LOW HEALTH %d %%: get out of the fire" if fire
-			else ("LOW HEALTH %d %%: get to a room with air" if thin
+			if boarding else ("LOW HEALTH %d %%: get out of this room" if fire or thin   # no cause: it stands for seconds, the room changes under it; the plate names it
 			else ("LOW HEALTH %d %%: stand in the MEDBAY to heal" if s.types.has("medbay")
-			else "LOW HEALTH %d %%: get away from the danger"))) % roundi(hp * 100.0))
+			else "LOW HEALTH %d %%: get away from the danger")) % roundi(hp * 100.0))
 	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
@@ -1018,6 +1023,12 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if hud != null and hud.visible and not hud.air_drawn.is_empty():
 		var big: Rect2 = hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2)
 		if big.intersects(get_global_transform_with_canvas() * plate):
+			# The bar is named beside it, not between it and the plate.
+			var nw := _font.get_string_size("HEALTH", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var np := Rect2(r.position.x - nw - 22.0, r.position.y - 4.0, nw + 12.0, 20.0)
+			draw_rect(np, Color(0.02, 0.025, 0.035, 0.86))
+			_placed.append(np)
+			_label(np.position + Vector2(np.size.x / 2.0, 15.0), "HEALTH", 14, Color.WHITE, 6, true)
 			return
 	draw_rect(plate, Color(0.02, 0.025, 0.035, 0.86))
 	if fire or thin:

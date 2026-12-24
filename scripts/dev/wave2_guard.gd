@@ -453,8 +453,23 @@ func _boarder(size: Vector2i) -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.6).timeout
 	_snap("boarder_next_room", size)
-	if not ctl._crew_overlay.job_said.begins_with("CHARGE: hold ") or ctl._crew_overlay.arrows_drawn != 1:
+	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it, hold ") or ctl._crew_overlay.arrows_drawn != 1:
 		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
+	# The notice at the top never lies under it, from wherever it points.
+	ctl._show_notice("DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each")
+	for turn in 8:
+		ctl._walk_yaw = turn * PI / 4.0
+		await get_tree().create_timer(0.35).timeout
+		if turn == 0:
+			_snap("boarder_notice", size)
+		var note := Clarity.notice_now()
+		if note.size.x <= 0.0:
+			return "the notice is not there to test the arrow against"
+		for q: Array in Clarity._pointers:
+			if (q[1] as Rect2).intersects(note):
+				_snap("boarder_notice_bad", size)
+				return "the arrow to the charge %s lies on the notice %s" % [q[1], note]
+	ctl._walk_yaw = 0.0
 	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, at)
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.4).timeout
