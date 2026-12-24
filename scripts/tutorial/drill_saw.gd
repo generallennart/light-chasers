@@ -109,6 +109,9 @@ func tick(_delta: float) -> void:
 			_watch_saw(s)
 		"onyou":
 			_watch_free(s)
+		"end":   # what the torn part set alight is not the learner's to fight
+			s.fires = {}
+			s.breaches = {}
 
 
 func _watch_saw(s: Node) -> void:
