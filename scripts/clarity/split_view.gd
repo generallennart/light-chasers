@@ -1221,6 +1221,7 @@ func _knows_medbay(s: Node) -> bool:
 var station_said := ""   # guard: the target window's line about where its crew comes back
 
 var corners_drawn: Array[Rect2] = []   # guard: bracket corners drawn this frame
+var corner_reach := 0.0   # px the target\'s thick corners stand out past them, edge included
 var own_labels := {}   # guard: words beside your own ship this frame -> rect
 
 
@@ -1489,8 +1490,8 @@ func _simple_marks(font: Font) -> void:
 			var w := 4.0 if is_t else 2.0
 			# It fires at you: your own target says it with its corners, thick and
 			# swelling slowly (vision, 24 Dec), and in words with Tab.
+			var thick := clampf(r * 0.2, 5.0, 9.0)
 			if is_t and firing:
-				var thick := clampf(r * 0.2, 5.0, 9.0)
 				w = thick * (1.0 + 0.33 * sin(Defs.game_time() * TAU * 0.9))
 				kk = r * 0.55
 			var shown := 0
@@ -1526,7 +1527,11 @@ func _simple_marks(font: Font) -> void:
 					tt = "%s  %s" % [Clarity.target_word(s), far]   # the window beside it has the name
 					tm = 0.0
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
-				var lp := p + Vector2(-r, -r - 10)
+				# Clear of the corners at their thickest, firing or not: the name
+				# neither lies on them nor jumps when the shooting starts.
+				var reach := thick * 1.33 - 4.0 + 3.5
+				corner_reach = reach - 2.0
+				var lp := p + Vector2(-r, -r - 7.0 - reach)
 				# The bracket and the place its name wants, for panels that
 				# must keep off the target (the ship bar's pointing plate).
 				Clarity.target_bracket = Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)).merge(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
@@ -1536,10 +1541,10 @@ func _simple_marks(font: Font) -> void:
 				# when your ship is below the target, else below; then beside.
 				var own: Rect2 = Clarity.own_ship_rect
 				var above := lp
-				var below := p + Vector2(-r, r + 30.0)
+				var below := p + Vector2(-r, r + 20.0 + maxf(10.0, reach))
 				# Above but ending at the bracket's right side, when the target
 				# window is in the way of the usual place.
-				var spots: Array[Vector2] = [above, p + Vector2(r - tw, -r - 10), below]
+				var spots: Array[Vector2] = [above, p + Vector2(r - tw, above.y - p.y), below]
 				if own.size.x > 0.0 and own.get_center().y < p.y:
 					spots = [below, above]
 				var placed := false

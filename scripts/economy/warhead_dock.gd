@@ -206,15 +206,19 @@ static func lines(s: Node, seat: String, snap: Dictionary, have: Dictionary) -> 
 		return [[ROOF, {}, false]] if under_roof(s, seat) else []
 	var o: Dictionary = snap.get("orders", {}).get(s.team, {})
 	if not o.is_empty() and o.ship == s.ship_id:
-		return [[Keybinds.fmt("ANTIMATTER WARHEAD in %d s: stay docked.  {shells}: stop, money back" % ceili(o.left)), {}, false]]
+		return [[Keybinds.fmt("ANTIMATTER WARHEAD in %d s: stay docked   [{shells}] stop, money back" % ceili(o.left)), {}, false]]
 	if not o.is_empty() or s.team in snap.get("sold", []):
 		return [["ANTIMATTER WARHEAD: your team has one. The next after it has flown", {}, false]]
 	var price: Dictionary = snap.get("cost", cost())
-	var out := [[Keybinds.fmt("{shells}  ANTIMATTER WARHEAD"), price, false]]
+	var out := [[Keybinds.fmt("[{shells}] buy ANTIMATTER WARHEAD"), price, false]]
 	var n := short_of(price, have)
 	if n > 0.0:
 		out[0] = ["ANTIMATTER WARHEAD: %s short" % Items.num(n), price, true]
-	out.append([CARD, {}, false])
-	out.append([CARD2, {}, false])
-	out.append([DANGER, {}, false])
 	return out
+
+
+## What it does, for the card behind [HOLD TAB]; [] = nothing on sale here.
+static func card(s: Node, seat: String, snap: Dictionary) -> Array:
+	if not on() or launcher(s, seat) < 0 or snap.get("orders", {}).has(s.team) or s.team in snap.get("sold", []):
+		return []
+	return ["ANTIMATTER WARHEAD", CARD, CARD2, "If its launcher is destroyed, it goes off there."]

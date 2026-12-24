@@ -2127,7 +2127,7 @@ func control_plan(prio: int) -> Array:
 	else:
 		for g in mode.order:
 			order.append_array(groups[g])
-	if not helm_manned and cp_mode == 0:
+	if not helm_manned and prio == 0:
 		# Nobody flies: point defence first, so no pod gets in while the player
 		# is away. A mode picked with [P] stands (vision, 24 Dec).
 		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")

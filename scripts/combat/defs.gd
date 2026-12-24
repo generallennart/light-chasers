@@ -217,12 +217,12 @@ const MODULES := {
 	# Strange matter (galaxy-variety, G "overload with options"). Seeder: stand
 	# on it in a system and use: after "arm" seconds it converts the whole
 	# system to strange matter (Phenomena.seed_system, ~7 min) and is used up.
-	"strange_seeder": {"hp": 160.0, "color": Color("b388ff"), "cp": 6, "size": Vector3i(2, 1, 2),
+	"strange_seeder": {"hp": 160.0, "color": Color("d8dce4"), "cp": 6, "size": Vector3i(2, 1, 2),
 		"seeder": {"arm": 20.0}},
 	# Strange warhead launcher: one slow, homing missile that ERASES the ship
 	# it reaches (no wreck) and leaves a strangelet cloud. Shields and point
 	# defence stop it; it is very expensive to load.
-	"strange_launcher": {"hp": 260.0, "color": Color("9575cd"), "weapon": "strange_warhead", "family": "rocket",
+	"strange_launcher": {"hp": 260.0, "color": Color("d8dce4"), "weapon": "strange_warhead", "family": "rocket",
 		"cp": 12, "size": Vector3i(2, 1, 3)},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},

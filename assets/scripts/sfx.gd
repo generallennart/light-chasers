@@ -472,7 +472,11 @@ static func news(name: String, mood: int) -> void:
 ## One beat of a piece of news that goes on (a ship of yours being taken): on
 ## the news bus like news(), but at once and without a queue, so it can be
 ## timed and stops when the beats stop.
+static var news_last := ""   # the last news sound asked for, for the guards
+
+
 static func news_beat(name: String, db := 0.0) -> void:
+	news_last = name
 	if not _ok():
 		return
 	var s := stream(name)

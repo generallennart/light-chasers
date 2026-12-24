@@ -912,6 +912,10 @@ func _storage_checks(f: Node) -> void:
 	if zs.size() >= 2:
 		st.put(f, "shell", 2)
 		_check(st.squares_used(f) == zs[0].squares + zs[1].squares, "storage: shells open a second storage")
+		var hud := preload("res://scripts/economy/econ_hud.gd")
+		var rooms: Array = hud.hold_rooms(st.squares(f))
+		_check(rooms.size() == zs.size() and rooms.filter(func(r): return r.kind != "").map(func(r): return r.n) == [2.0, 2.0] and hud.free_rooms_words(rooms) == ("no room free" if zs.size() == 2 else "%d room%s free" % [zs.size() - 2, "" if zs.size() == 3 else "s"]),
+			"storage: the plate shows one box a room, what is in it, and how many are free (%s)" % hud.free_rooms_words(rooms))
 	else:
 		_check(st.room_for(f, "shell") == 0.0, "storage: one storage holding Ferrite has no room for shells")
 	st.put(f, "ferrite", 1e6)
