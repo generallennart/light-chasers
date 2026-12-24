@@ -1004,8 +1004,23 @@ const BOMBER := {
 
 const FIRESTARTER := {
 	"name": "Firestarter", "category": "Test", "size": "",
-	"note": "Bomb corvette: a front shield, two fire bomb launchers and a breach bomb launcher. Job: set rooms on fire straight through shields. Weakness: point defence and bomb wards stop its slow bombs, it has no other gun, and it brakes slowly.",
+	"note": "Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
 	"layers": {
+		1: [
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . Lp. . ",
+			". . + . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+		],
 		0: [
 			". FpbpFp. ",
 			"# h h h # ",
