@@ -337,7 +337,7 @@ func _cloak_rules() -> void:
 	Cloak.track(arena)
 	var seen: Array = Cloak.last_seen(a, b.team)
 	_check(seen.size() == 3 and (seen[0] as Vector3).distance_to(was) < 0.5 and Cloak.last_seen(a, a.team).is_empty(), "LAST SEEN stays where it went")
-	_check(CloakWords.no_lock(b, arena).ends_with("is cloaked, no lock"), "a click to lock says why there is none (%s)" % CloakWords.no_lock(b, arena))
+	_check(CloakWords.no_lock(b, arena).ends_with("is CLOAKED: nothing to lock on to"), "a click to lock says why there is none (%s)" % CloakWords.no_lock(b, arena))
 	# Seen from 250 m, lost beyond 300, by the whole team.
 	for want in [[260.0, false], [245.0, true], [290.0, true], [310.0, false], [290.0, false]]:
 		b.global_position = a.global_position + Vector3(0, 0, -float(want[0]) - a.radius)
@@ -796,6 +796,7 @@ func _reel_rules() -> void:
 	b.boosting = false
 	b.global_basis = Basis.IDENTITY
 	a.global_position = b.global_position + Vector3(0, 0, -60)
+	a.look_at(b.global_position)
 	_check(Saws.back_off(b, a), "a saw ahead: the way out is back")
 	a.global_position = b.global_position + Vector3(0, 0, 60)
 	a.global_basis = Basis.IDENTITY
@@ -806,6 +807,41 @@ func _reel_rules() -> void:
 	_check(Saws.bot_think(a, b, arena).boost, "a bot boosts the last metres after a ship that backs off as fast as it comes")
 	b.velocity = Vector3.ZERO
 	_check(not Saws.bot_think(a, b, arena).boost, "but not at one that stands")
+	# Torn off, it does not leap after them: S and SHIFT must get a pilot free.
+	var away: Vector3 = a.global_position
+	a.global_position += b.global_transform * b.cell_pos(_find(b, "armor")) - a.global_transform * Saws.disc(a, _find(a, "saw"))
+	a.inputs = {"helm": {"saw": true}}
+	Saws.step(a, 1.0 / 60.0, arena)
+	_check(not Saws.on_us(b, arena).is_empty(), "its disc is in the hull")
+	a.global_position = away
+	b.velocity = Vector3(0, 0, -6)
+	_check(not Saws.bot_think(a, b, arena).boost, "a ship that boosts off a bot's saw gets away: no leap for %d s" % Saws.TORN)
+	b.velocity = Vector3.ZERO
+	# On its way in a bot throws its harpoon, and not again right after one came off.
+	pr = await _pair("Sawfish", "Ranger", 120.0)
+	a = pr[0]
+	b = pr[1]
+	a.online.fill(1)
+	a.cooldown.fill(0.0)
+	a.charges.resize(a.types.size())
+	a.charges.fill(1.0)
+	a.look_at(b.global_position)
+	for f in 240:   # its nose settles on the part
+		var th: Dictionary = Saws.bot_think(a, b, arena)
+		a.global_basis = a.global_basis.rotated(a.global_basis.x.normalized(), th.turn.x * 0.01).rotated(a.global_basis.y.normalized(), th.turn.y * 0.01).orthonormalized()
+	var clicks: int = a.get_meta("bot_volley_helm", 0)
+	a.set_meta("line_on", Defs.game_time())
+	Saws.bot_think(a, b, arena)
+	_check(clicks > 0 and int(a.get_meta("bot_volley_helm", 0)) == clicks, "a bot with a saw throws its harpoon on the way in, and rests after a line came off")
+	# Its saw gone, it lets go and leaves.
+	ShipSystems.hook_latch(a, "helm", b, _find(b, "armor"), arena)
+	var held: bool = a.hook_on != ""
+	a.hp[_find(a, "saw")] = 0.0
+	arena.crew.clear()
+	a.target_id = b.ship_id
+	var BOTS := preload("res://scripts/combat/bot.gd")
+	BOTS.think(a, "helm", arena)
+	_check(held and a.hook_on == "" and BOTS.is_fleeing(a, arena), "without its saw it lets go of the line and leaves")
 
 
 func _hp_gone(s: Node, was: PackedFloat32Array) -> float:

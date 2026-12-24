@@ -261,6 +261,7 @@ static func centre(s: Dictionary) -> Node3D:
 		# Under the star (the heat band's label sits above): what it does.
 		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
 		stl.set_meta("no_leader", true)   # sits on the disc it names
+		stl.set_meta("star_reach", float(st.kill))
 		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
 		root.add_child(stl)
 	elif st.kind == "gas":

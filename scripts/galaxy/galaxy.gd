@@ -2628,6 +2628,17 @@ const SAME_ROW_GAP := 56.0
 const LABEL_HUD_GAP_Y := 18.0
 
 
+## In a fight a star's name waits unless your ship could be in it within 10 s
+## with full boost (vision, 24 Dec).
+const STAR_SOON := 10.0
+func _star_soon(l: Label3D) -> bool:
+	var ship = Clarity.me_ship
+	if ship == null:
+		return true
+	var par: Node3D = l.get_parent()
+	return ship.global_position.distance_to(par.global_position) - float(l.get_meta("star_reach")) < ship.boost_speed() * STAR_SOON
+
+
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
 		return
@@ -2802,7 +2813,7 @@ func _declutter_labels() -> void:
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you
 		# come closer and they become the nearest.
-		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX):
+		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or (Clarity.fight_now and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -2851,7 +2862,7 @@ func _declutter_labels() -> void:
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
 			# belt line sat 12 px over the key row and read as part of it).
-			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r)   # combat marks win
+			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
 			if not clash and Clarity.incoming_keep.size.x > 0.0 and Clarity.incoming_keep.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y).intersects(r):
 				clash = true
 			# Never on the aim ring (vision, WR gap still: the belt line's
@@ -3006,6 +3017,18 @@ func window_faults() -> Array:
 			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
 			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
 				bad.append("%s across the target window %s" % [str(it[0]).get_slice(" · ", 0), w])
+	return bad
+
+
+## Guard: labels drawn over a ship's name or LAST SEEN this frame.
+func name_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var bad: Array = []
+	for w: Rect2 in arena.controller._split.names_now():
+		for it in _flat_labels:
+			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
+				bad.append("%s at %s across a ship's name %s" % [str(it[0]).get_slice(" · ", 0), it[1], w])
 	return bad
 
 
@@ -3286,7 +3309,7 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
 		return dest
 	if not _way_free.has(sd.id) or (sd.get("turns", false) and arena._time - float(_way_free_t.get(sd.id, -99.0)) > 15.0):
-		_way_free[sd.id] = Gen.clear_way_free(sd)   # (a dust arm turns: look again)
+		_way_free[sd.id] = Gen.fly_free(sd)   # (a dust arm turns: look again)
 		_way_free_t[sd.id] = arena._time
 	var w: Dictionary = ship.get_meta("way_round", {})
 	var now: float = arena._time
