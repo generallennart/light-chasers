@@ -71,6 +71,7 @@ static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 	# One seat's lasers together do SHARE, however many or big they are.
 	var secs: float = w.charge / float(w.burst * w.get("barrels", 1)) / same.size()   # of the seat's work in this bolt
 	econ.asteroids.chip(s, k, at, SHARE * EconDefs.CUT_RATE * econ.gather_mult() * secs)
+	s.set_meta("mined_t", econ.time + float(w.charge))   # the crew line says MINING, also while the gun reloads
 	Skill.earn(arena, who, "station", Skill.PER_CUT * secs)
 
 

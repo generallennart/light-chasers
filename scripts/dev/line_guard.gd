@@ -18,6 +18,7 @@ var _hold := Callable()   # done every physics frame: a state the game would und
 var _size: Vector2i
 var _shots := 0
 var _only := 0
+var _flown := true   # a person at the helm
 var _part := ""
 var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
@@ -35,7 +36,7 @@ func _ready() -> void:
 
 
 func _physics_process(_d: float) -> void:
-	if _me != null and not arena.crew.has(PILOT):   # a person flies: no bot's goal in the line
+	if _me != null and _flown and not arena.crew.has(PILOT):   # a person flies: no bot's goal in the line
 		arena.crew[PILOT] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	if _hold.is_valid():
 		_hold.call()
@@ -199,6 +200,7 @@ func _fights() -> String:
 func _cuts() -> String:
 	var pro := _spawn(_me.team, "Prospector", Vector3(0, 6000, 400))
 	_me = pro
+	_flown = false
 	arena.crew.erase(PILOT)
 	var k := -1
 	for i in econ.rock_info.size():
@@ -235,10 +237,10 @@ func _cuts() -> String:
 		await _wait(8.0)
 		if who == "person" and not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
 			return "a bot flies, a person is at the gun, and the mining lasers rest"
-		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now]
+		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text]
 		await _snap("cut_" + who)
 	_hold = Callable()
-	if had.person[0] <= 0.0 or had.person[1] or had.person[2] != "[CLICK] cut ore":
+	if had.person[0] <= 0.0 or had.person[1] or had.person[2] != "[CLICK] cut ore" or not str(had.person[3]).begins_with("MINING"):
 		return "a person at the gun beside a rock: [cut, counts as a fight, words] %s" % [had.person]
 	if had.off[0] > 0.0 or had.off[2] == "[CLICK] cut ore":
 		return "mining is off and the gunner still cuts: %s" % [had.off]
