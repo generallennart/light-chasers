@@ -190,7 +190,7 @@ func _measure(L: Vector3) -> Dictionary:
 	var mine = galaxy.arena.ships.get(int(me.get("ship", 0))) if me.get("seat", "") == "helm" and int(me.get("walk", 0)) == 0 else null
 	if mine != null and mine.alive and mine.velocity.length() > Phenomena.GRIT_SPEED:
 		var spot: Vector3 = mine.global_position - s.offset
-		if s.features.any(func(f): return str(f.kind) in ["dust", "soot"] and CloudShape.inside(f, spot - Gen.feature_pos(f, now))):
+		if s.features.any(func(f): return str(f.kind) in ["dust", "soot"] and f.has("radius") and CloudShape.inside(f, spot - Gen.feature_pos(f, now))):
 			take.call("sp_dust_loop", clampf(sqrt(mine.velocity.length() / GRIT_LOUD), 0.25, 1.0), L + mine.velocity, 1.0)
 	# A strange star (or a seeded system turning): the whole system sings.
 	if s.type == "strange" or "strangelets" in fx:

@@ -89,6 +89,11 @@ func _ready() -> void:
 		if "--cool-kind=danger_clip" in args and s.homes.is_empty() and s.type in ["pulsar", "magnetar", "cepheid", "microquasar", "lbv"]:
 			await _danger(g, s)
 			return
+		if "--cool-kind=dust_clip" in args and s.homes.is_empty():
+			for f in s.features:
+				if Phenomena.grit_cloud(s, f) and f.has("radius") and not f.has("orbit"):
+					await _dust(g, s, f)
+					return
 		if "--cool-kind=quake_clip" in args and s.type == "magnetar":
 			for a in [16.0, 26.0]:   # seen from outside, twice
 				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
@@ -690,6 +695,36 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 
 ## Sound check: what DangerSound says before and as a danger takes you, twice: in
 ## quiet, then while cannon shells land on your ship. With --system-types=,TYPE.
+## Into a dust cloud and out again at 60 to 400 m/s: the grit along the pilot's own hull.
+func _dust(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var me := multiplayer.get_unique_id()
+	while arena.ships.get(arena.crew.get(me, {}).get("ship", 0)) == null:
+		await get_tree().physics_frame
+	var team: int = arena.ships[arena.crew[me].ship].team
+	var s: Node = arena.ships[arena.spawn_ship_at(team, "Vanguard", {}, sy.offset + (f.pos as Vector3), 0.0, int(sy.id))]
+	arena.crew[me].ship = s.ship_id
+	for m in s.types.size():
+		s.max_hp[m] *= 50.0
+		s.hp[m] = s.max_hp[m]
+	var way := Vector3(1, 0, 0)
+	var at: Vector3 = f.pos - way * 4000.0
+	g.place(s, sy.id, sy.offset + at)
+	s.look_at(s.global_position + way, Vector3.UP)
+	get_viewport().disable_3d = "--blind" in OS.get_cmdline_user_args()
+	print("DUST CLIP %s from movie frame %d, cloud %.0f m" % [sy.type, Engine.get_frames_drawn(), f.radius])
+	for i in 1200:   # 20 s: rest, slow, fast, rest
+		var v := 60.0 * smoothstep(3.0, 4.0, i / 60.0) + 340.0 * smoothstep(8.0, 11.0, i / 60.0) - 400.0 * smoothstep(16.0, 18.0, i / 60.0)
+		at = f.pos if i == 0 else at + way * v / 60.0
+		s.global_position = sy.offset + at
+		s.velocity = way * v
+		if i % 60 == 0:
+			print("DUST %.0f s  %.0f m/s  in dust %s" % [i / 60.0, v, Phenomena.grit_at(sy, at, g.phenomena.clock())])
+		arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": way, "move": Vector3.ZERO, "volley": 0, "cruise": false}
+		await get_tree().physics_frame
+	get_tree().quit(0)
+
+
 func _danger(g: Node, sy: Dictionary) -> void:
 	var arena: Node = rules.arena
 	var me := multiplayer.get_unique_id()
