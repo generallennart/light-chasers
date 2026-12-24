@@ -104,6 +104,9 @@ func run() -> void:
 		# Five abreast, not one row: 26 ships in a row are 9 km wide, and its
 		# ends started inside a cloud beside the Outpost (galaxy 3, 23 Dec 2026).
 		var start: Vector3 = op + dir * (700.0 + (i / 5) * 350.0) + side * ((i % 5) - 2) * 350.0
+		# Each at its own height from the start: a fast one 350 m behind a slow
+		# one rammed it within a second (Mosquito into Citadel, galaxy 10).
+		start.y += (float(i) - picks.size() * 0.5) * LANE
 		# Undock spot clear of rocks (a ship placed inside a rock is the tool's fault).
 		for k in 40:
 			var hit := false

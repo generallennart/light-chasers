@@ -16,7 +16,7 @@ const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const Hud := preload("res://scripts/galaxy/galaxy_hud.gd")
 const ST := preload("res://scripts/galaxy/system_types.gd")
 const BLUE := Color("8ccbff")
-const GOLD := Color("f0e442")
+const PALE := Color("fffbe8")   # chosen, or look here (yellow is a team)
 const STOP := Color("ff7a4d")
 const DISC := 58.0            # a system's picture on the map, px radius
 const UNDO_MAX := 60
@@ -443,7 +443,7 @@ func _draw_map() -> void:
 		if k == lane:
 			_words(_mouse + Vector2(0, -14), "click: remove this lane", 14, STOP)
 	if _drag_from >= 0 and over != _drag_from:
-		map.draw_line(at(_drag_from), at(over) if over >= 0 else _mouse, GOLD, 3.0, true)
+		map.draw_line(at(_drag_from), at(over) if over >= 0 else _mouse, PALE, 3.0, true)
 	var off: Array = GalaxyLib.cut_off(recipe)[0]
 	for i in recipe.systems.size():
 		var c := at(i)
@@ -469,7 +469,7 @@ func _draw_map() -> void:
 		_words(c + Vector2(0, DISC + 36), line, 13, Color(0.78, 0.83, 0.92))
 		var cool: String = _pic(i).get("cool", "")
 		if cool != "" and cool != str(t.name):
-			_words(c + Vector2(0, DISC + 52), cool, 13, GOLD)
+			_words(c + Vector2(0, DISC + 52), cool, 13, PALE)
 		_draw_dice(dice_at(i))
 		_draw_lock(lock_at(i), kept.has(i))
 
@@ -484,8 +484,8 @@ func _draw_dice(r: Rect2) -> void:
 
 func _draw_lock(r: Rect2, on: bool) -> void:
 	var hot := r.has_point(_mouse)
-	map.draw_rect(r, GOLD.darkened(0.55) if on else (Color(0.16, 0.25, 0.38) if not hot else BLUE.darkened(0.3)))
-	map.draw_rect(r, GOLD if on else BLUE, false, 1.5)
+	map.draw_rect(r, PALE.darkened(0.55) if on else (Color(0.16, 0.25, 0.38) if not hot else BLUE.darkened(0.3)))
+	map.draw_rect(r, PALE if on else BLUE, false, 1.5)
 	var c := r.get_center()
 	map.draw_rect(Rect2(c + Vector2(-6, -1), Vector2(12, 8)), Color.WHITE)
 	# Shut = kept; open bow = free.
@@ -688,7 +688,7 @@ func _build() -> void:
 	var roll := VBoxContainer.new()
 	roll.add_theme_constant_override("separation", 0)
 	bar.add_child(roll)
-	_button(roll, "roll", "ROLL SYSTEMS", roll_all, "New systems for all that aren't locked.", GOLD, 18)
+	_button(roll, "roll", "ROLL SYSTEMS", roll_all, "New systems for all that aren't locked.", PALE, 18)
 	_label(roll, "keeps lanes and locked systems", 13, Color(0.62, 0.7, 0.85))
 	for c in bar.get_children():   # one row of buttons, the words hang under it
 		c.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -719,7 +719,7 @@ func _build() -> void:
 		_picture(_sys_pic, _sys_pic.size * 0.5, 94.0, picked)
 		_sys_pic.draw_arc(_sys_pic.size * 0.5, 94.0, 0, TAU, 64, Color(0.6, 0.8, 1.0, 0.5), 1.5, true))
 	right.add_child(_sys_pic)
-	_button(right, "inside", "CHANGE INSIDE", open_inside, "", GOLD, 17)
+	_button(right, "inside", "CHANGE INSIDE", open_inside, "", PALE, 17)
 	_sys_line = _label(right, "", 16, Color.WHITE)
 	_sys_note = _label(right, "", 14)
 	_sys_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -815,7 +815,7 @@ func _refresh() -> void:
 		uneven = str(_pic(i).get("uneven", "")) if uneven == "" else uneven
 	if stop == "" and status == "" and uneven != "":
 		_status_l.text = uneven
-	_status_l.add_theme_color_override("font_color", STOP if stop != "" else (GOLD if _status_l.text == uneven else Color(0.86, 0.9, 1.0)))
+	_status_l.add_theme_color_override("font_color", STOP if stop != "" else (PALE if _status_l.text == uneven else Color(0.86, 0.9, 1.0)))
 	_fix.visible = stop != "" and not GalaxyLib.cut_off(recipe)[0].is_empty()
 	buttons.play.disabled = stop != ""
 	buttons.undo.disabled = _undo.is_empty()

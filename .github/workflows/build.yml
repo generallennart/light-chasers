@@ -68,6 +68,10 @@ jobs:
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
           grep -q "OUTSIDE GUARD PASS" /tmp/outside.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
+          grep -q "ROOM GUARD PASS" /tmp/room.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
+          grep -q "MINER GUARD PASS" /tmp/miner.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
@@ -109,15 +113,23 @@ jobs:
       - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
         run: |
-          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover"; do
+          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover" "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near"; do
             RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
             grep -q "LOCK CAM PASS" /tmp/lock_cam.log
+          done
+
+      - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          for a in "--my-ship=Vanguard" "--my-ship=Mosquito --kill-side" "--my-ship=Vanguard --kill-far --kill-side"; do
+            RES=1280x720 LIMIT=600 EXTRA="--test-mode --lab-enemy-count=5 $a" tools/playtest.sh godot kill_cam 3 | tee /tmp/kill_cam.log
+            grep -q "KILL CAM PASS" /tmp/kill_cam.log
           done
 
       - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: |
-          for n in 1 10; do
+          for n in 1 13; do
             timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay | tee /tmp/d$n.log
             grep -q "AUTOPLAY PASS" /tmp/d$n.log
           done
@@ -146,9 +158,14 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 60 godot --headless --path . -- --announce-test
 
+      - name: Yellow is only ever the yellow team
+        run: python3 tools/yellow_check.py
+
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
+      - name: Pale rings (no yellow callout in the training sheets' pictures - yellow is only the yellow team)
+        run: python3 -m pip install --quiet --break-system-packages pillow && python3 tools/guides/pale_rings.py
 
       - name: Sweep guard (ships that follow the arrow get out of a jet's path)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
@@ -288,6 +305,24 @@ jobs:
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Vault hole test (a room beside a hole you shot lets a Core on foot out; a broken room does not)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --vault-hole-test | tee /tmp/b.log; grep -q "VAULT HOLE TEST PASSED" /tmp/b.log
+      - name: Ships of a bot team keep clear space (one reactor blast takes one ship)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-apart-test | tee /tmp/b.log; grep -q "BOTS APART TEST PASSED" /tmp/b.log
+      - name: A beaten bot team orders a small armed ship first
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-rebuild-test | tee /tmp/b.log; grep -q "BOTS REBUILD TEST PASSED" /tmp/b.log
+      - name: A bot raids an enemy it has seen without armed ships
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log
+      - name: Raiders of a bot team reach the Outpost together
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-gather-test | tee /tmp/b.log; grep -q "BOTS GATHER TEST PASSED" /tmp/b.log
+      - name: No ships and no power for 5 minutes means out (only that team sees the clock)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log
       - name: Bots take the Core out of a broken vault and leave with it
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-fetch-test --seed=3 | tee /tmp/cf.log; grep -q "CORE FETCH TEST PASSED" /tmp/cf.log

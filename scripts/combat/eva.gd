@@ -197,6 +197,8 @@ static func step(arena: Node, delta: float) -> void:
 		if c == null or not c.get("eva", false) or c.get("dead", 0.0) > 0.0:
 			arena.evas.erase(peer)
 			continue
+		if Skill.race(c).has("airless"):
+			e.air = AIR_SECS   # needs none
 		# Forcing a hatch: stuck to it, helpless, until it gives.
 		if e.has("forcing"):
 			var fsh = arena.ships.get(e.forcing.ship)
@@ -207,6 +209,7 @@ static func step(arena: Node, delta: float) -> void:
 				e.vel = fsh.velocity
 				e.forcing.t = float(e.forcing.t) + delta
 				e.air = maxf(0.0, float(e.air) - delta)
+				Skill.earn(arena, peer, "fight", delta * Skill.PER_SEC)
 				if float(e.forcing.t) >= float(e.forcing.need):
 					arena.eva_enter_as(peer)
 					continue
@@ -214,7 +217,7 @@ static func step(arena: Node, delta: float) -> void:
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 					arena.eva_dies(peer, "outside_hit")
 				continue
-		if EvaMend.step(arena, e, delta):
+		if EvaMend.step(arena, e, delta, peer):
 			e.air = maxf(0.0, float(e.air) - delta)
 			if e.air > 0.0:   # (choking lets go: the usual end below)
 				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):

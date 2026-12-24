@@ -3,12 +3,12 @@ extends Control
 ## a ring when a step takes time, a marker on the thing in the world (or an
 ## arrow at the screen edge), "why" cards, the chapter-done panel and the
 ## tutorial menu (F10). Colours from the clarity palette (deutan/protan safe):
-## sky blue = you/done, yellow = the thing to look at, white text.
+## sky blue = you/done, pale = the thing to look at, white text.
 
 const C_PANEL := Color(0.05, 0.07, 0.12, 0.88)
 const C_EDGE := Color("8ccbff")
 const C_DONE := Color("8ccbff")
-const C_LOOK := Color("f0e442")
+const C_LOOK := Clarity.ACT
 const C_DIM := Color(1, 1, 1, 0.62)
 const CARD_W := 680.0
 
@@ -37,6 +37,7 @@ var _toast: Label
 
 var _progress := -1.0
 var _where: Variant = null
+var _label_now := Callable()
 var _label := ""
 var _ring_marker := true
 var _done_flash := 0.0
@@ -214,7 +215,9 @@ func show_step(i: int, st: Dictionary) -> void:
 	_index = i
 	_progress = -1.0
 	_done_flash = 0.0
-	_label = str(st.get("label", ""))
+	# A label may be a function: the light can lead you by stages.
+	_label_now = st.label if st.get("label") is Callable else Callable()
+	_label = str(_label_now.call()) if _label_now.is_valid() else str(st.get("label", ""))
 	_ring_marker = str(st.get("marker_style", "ring")) == "ring"
 	_hint_text = _plain(str(st.get("hint", "")))
 	_hint.visible = false
@@ -240,6 +243,8 @@ func show_step(i: int, st: Dictionary) -> void:
 func update_step(progress: float, where: Variant, stuck: bool) -> void:
 	_progress = progress
 	_where = where
+	if _label_now.is_valid():
+		_label = str(_label_now.call())
 	if stuck and _hint_text != "" and not _hint.visible:
 		_hint.visible = true
 		Clarity.sound("ui_click")
@@ -499,7 +504,7 @@ func _draw_bar() -> void:
 	_bar.draw_rect(Rect2(0, 0, w * done, 4), C_EDGE)
 
 
-## A yellow ring + label on the thing to look at; off screen or behind you,
+## A pale ring + label on the thing to look at; off screen or behind you,
 ## an arrow at the edge pointing the way.
 ## The camera and screen rectangle of the main view (the split view's own-ship
 ## half while seated, the plain camera on foot).
@@ -619,7 +624,7 @@ func _draw_marker() -> void:
 		# Same number as TARGET and HOLDING: from your ship, not the camera.
 		var dist := Clarity.range_to(p, cam)
 		if dist > 60.0 and not on_target:
-			var dt := "%d m" % roundi(dist)
+			var dt := Clarity.metres(dist)
 			var f2 := get_theme_default_font()
 			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 			_marker.draw_string_outline(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))

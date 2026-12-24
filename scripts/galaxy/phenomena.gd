@@ -735,7 +735,10 @@ func step(delta: float) -> void:
 		var t: float = _t.get(id, randf() * TICK) - delta
 		if t <= 0.0:
 			t += TICK
+			ship.wearing = true   # mending this trains nobody (Skill.earn_mend)
 			_tick(ship, s, local, TICK)
+			if is_instance_valid(ship):
+				ship.wearing = false
 		_t[id] = t
 	_step_antimatter(now)
 

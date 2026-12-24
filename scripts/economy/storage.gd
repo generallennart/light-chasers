@@ -177,7 +177,7 @@ func _layout(ship: Node, st: Dictionary) -> Dictionary:
 
 ## Empty storages a base holds back from `kind` (see room_for).
 func _base_keeps(ship: Node, kind: String, lay: Dictionary) -> int:
-	if kind == "core" or lay.zones.size() < 4 or not "dock" in ship.types or ship.has_family("thruster"):
+	if kind == "core" or lay.zones.size() < 4 or not "dock" in ship.types or not Outpost.is_base(ship):
 		return 0
 	var n := 0
 	for m in EconDefs.SLICE:
@@ -305,7 +305,7 @@ func _arm_room(peer: int, kind: String) -> float:
 	if c == null or c.get("carry", 0) > 0:
 		return 0.0
 	var it: Dictionary = c.get("item", {})
-	var cap := Items.per_hand(kind) * Defs.CARRY_LOADS
+	var cap := Items.per_hand(kind) * Skill.arms(c)
 	if it.is_empty():
 		return cap
 	if it.get("kind", "") != kind:

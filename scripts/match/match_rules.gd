@@ -168,6 +168,7 @@ func _vault_only(b: Node) -> Dictionary:
 func _state(team: int) -> Dictionary:
 	return {"clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
 		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats,
+		"dark_ends": dark_ends.get(team, -1.0),   # its own team only
 		"survey": survey.snapshot(team) if survey else {}}
 
 
@@ -180,6 +181,9 @@ func _sync(st: Dictionary) -> void:
 	revealed_until = st.revealed
 	reveal_pos = st.reveal_pos
 	stats = st.stats
+	dark_ends.clear()
+	if float(st.get("dark_ends", -1.0)) >= 0.0:
+		dark_ends[_my_dark_team()] = float(st.dark_ends)
 	if survey:
 		survey.apply(st.get("survey", {}))
 	if st.winner != -2 and winner == -2:
@@ -496,18 +500,26 @@ func _ships_per_team() -> int:
 	return clampi(ceili(float(humans) / teams), 2, 5)
 
 
+## A team's home: the base that holds its Core, else its oldest base with a
+## vault, else its oldest base (ship ids count up).
 func home_base(team: int) -> Node:
+	var c: Dictionary = cores.get(team, {})
+	if c.get("state", "") == "home":
+		var b = arena.ships.get(int(c.get("base", 0)))
+		if b != null and b.alive and b.team == team and is_base(b):
+			return b
 	var best = null
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == team and s.alive and is_base(s):
-			if best == null or s.types.has("vault"):
-				best = s
+		if s.team != team or not s.alive or not is_base(s):
+			continue
+		if best == null or [int(not s.types.has("vault")), id] < [int(not best.types.has("vault")), best.ship_id]:
+			best = s
 	return best
 
 
 static func is_base(s: Node) -> bool:
-	return s.design.get("base", false)
+	return Outpost.is_base(s)
 
 
 func vault_index(s: Node) -> int:
@@ -583,6 +595,36 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.remove_meta("let_go")
 	if not arena.seat_taken(s.ship_id, "helm") and _bot_flies(s):
 		_bot_navigate(s, delta)
+		if not s.has_meta("let_go") and not "--no-keep-apart" in OS.get_cmdline_user_args():
+			_keep_apart(s)
+
+
+## Bots of one team leave clear space between their hulls: one reactor took six
+## packed ships with it (soak seed 7, vision's rule 23 Dec: one loss stays one).
+## A death blast reaches about 22 m past the reactor. Not in cruise, and not for
+## a ship on its way with a Core or to one.
+const KEEP_APART := 60.0       # m of clear space the push starts at
+
+func _keep_apart(s: Node) -> void:
+	var h: Dictionary = s.inputs.get("helm", {})
+	if h.is_empty() or h.get("cruise", false) or int(s.cruise_state) == 2:
+		return
+	var push := Vector3.ZERO
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.team != s.team or o.stowed or not arena.same_system(o, s):
+			continue
+		var off: Vector3 = s.global_position - o.global_position
+		var gap: float = off.length() - s.radius - o.radius
+		if gap >= KEEP_APART:
+			continue
+		if off.length() < 1.0:
+			off = Vector3(1, 0, 0).rotated(Vector3.UP, s.ship_id)
+		push += off.normalized() * (1.0 - maxf(gap, 0.0) / KEEP_APART)
+	if push == Vector3.ZERO:
+		return
+	var local: Vector3 = s.global_basis.inverse() * push
+	h["move"] = ((h.get("move", Vector3.ZERO) as Vector3) * 0.6 + local * 1.6).limit_length(1.0)
 
 
 ## After flight: the Core carrier's speed limit.
@@ -659,6 +701,7 @@ func step(delta: float) -> void:
 	clock = arena._time
 	_step_cores(delta)
 	_step_reveals()
+	_step_looks()
 	if survey and winner == -2:
 		survey.step(delta)
 	_step_repairs(delta)
@@ -803,6 +846,11 @@ func _tick_countdown(t: int, delta: float) -> void:
 		_eliminate(t, "Core broke")
 
 
+## This person has a Core in their arms (any team's).
+func carries_core(peer: int) -> bool:
+	return cores.values().any(func(c): return str(c.state) == "on_foot" and int(c.get("peer", 0)) == peer)
+
+
 ## Boarding steal (G: "both"): an enemy on foot holds R at the vault for
 ## CORE_GRAB_TIME and carries the Core. It leaves the base when they stand
 ## on an outer tile with a ship of their team within HANDOFF_RANGE of the
@@ -833,8 +881,15 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				_core_sound(t, "core_grab")
 				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()])
 			else:
-				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d%%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
+				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d %%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
 			return true
+	if s.team == team and can_put_back(team, s):
+		_grab[peer] = _grab.get(peer, 0.0) + delta
+		if _grab[peer] >= CORE_GRAB_TIME:
+			_grab.erase(peer)
+			_core_home(team, s)
+			_sync_all()
+		return true
 	if s.team != team and cores.get(s.team, {}).get("from", 0) == s.ship_id:
 		_grab[peer] = _grab.get(peer, 0.0) + delta
 		if _grab[peer] >= CORE_GRAB_TIME:
@@ -867,6 +922,17 @@ func _take_out(t: int, peer: int, b: Node, delta: float) -> bool:
 	arena.log_event("core_taken_out", {"team": t, "to": ship.display_name()})
 	_sync_all()
 	return true
+
+
+## The same hold puts it back (vision 23 Dec): your Core is aboard a ship of
+## yours that stands as near as a take-out reaches.
+func can_put_back(t: int, b: Node) -> bool:
+	var c: Dictionary = cores.get(t, {})
+	if str(c.get("state", "")) != "carried" or not is_base(b) or b.team != t or not has_vault(b):
+		return false
+	var s = arena.ships.get(int(c.get("carrier", 0)))
+	return s != null and s.alive and s.team == t and arena.same_system(s, b) \
+			and s.global_position.distance_to(b.global_position) - s.radius - b.radius <= TAKEOUT_RANGE
 
 
 ## Close enough to walk into your own Outpost: the same reach that puts
@@ -905,6 +971,8 @@ func vault_prompt(s: Node, local: Vector3, team: int) -> String:
 	var i := vault_index(s)
 	if i < 0 or s.hp[i] <= 0.0 or not ShipInterior.in_reach(s, local, i):
 		return ""
+	if s.team == team and can_put_back(team, s):
+		return "Hold {use}: put your Core back into the vault"
 	var known := cores_for(team)
 	for t in known:
 		if known[t].base != s.ship_id or not known[t].state in ["home", "vault", "captured"]:
@@ -966,9 +1034,79 @@ static func _on_edge(b: Node, local: Vector3) -> bool:
 	var tile: Vector3i = ShipInterior.tile_of(local)
 	var all: Dictionary = ShipInterior.tiles(b)
 	for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
-		if not all.has(tile + d):
-			return true
+		if not all.has(tile + d) or ShipInterior.severed(b, tile + d):
+			return true   # the outer wall, or a hole shot in it
 	return false
+
+
+# --- Test: --vault-hole-test: a hole you made is a way out for a Core on foot --------
+# (vision 23 Dec: a floor tile beside a hole counts as an outer room)
+
+func run_vault_hole_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	await get_tree().create_timer(3.0).timeout
+	const THIEF := 950
+	var b := home_base(1)
+	var fail := func(why: String):
+		print("VAULT HOLE TEST FAILED: ", why)
+		get_tree().quit(1)
+	# A room in the middle of the Outpost: floor on all four sides, and one of
+	# them a room whose own neighbours are no way out either.
+	var all: Dictionary = ShipInterior.tiles(b)
+	var sides: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+	var stand := Vector3i.ZERO
+	var beside := -1
+	for tile: Vector3i in all:
+		if not ShipInterior.walkable(b, tile) or not sides.all(func(d): return all.has(tile + d)):
+			continue
+		for d in sides:
+			var i: int = all[tile + d][0]
+			if i != all[tile][0] and i != vault_index(b) and not Defs.family(b.types[i]) in ["reactor", "vault"]:
+				stand = tile
+				beside = i
+		if beside >= 0:
+			break
+	if beside < 0:
+		fail.call("no inner room found in the Outpost")
+		return
+	arena.crew[THIEF] = {"team": 0, "ship": 0, "seat": "", "walk": 0, "home": -1, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var spot: Vector3 = ShipInterior.tile_center(stand)
+	var ship = arena.ships[arena.spawn_ship_at(0, "Ranger", DesignLib.get_design("Ranger"), b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, galaxy.ship_system(b))]
+	var c: Dictionary = cores[1]
+	# One second with the thief standing there; "" while the Core stays on foot.
+	var wait := func() -> String:
+		for _k in 20:
+			arena.crew[THIEF].hp = Defs.CREW_HP   # an Outpost's crew may shoot at it
+			arena.crew[THIEF].dead = 0.0
+			arena._put_on_foot(THIEF, b.ship_id, spot)
+			ship.global_position = b.global_position + Vector3(0, b.radius + 60.0, 0)
+			await get_tree().physics_frame
+		return "" if c.state == "on_foot" else str(c.state)
+	c.state = "on_foot"
+	c.was = "home"
+	c.peer = THIEF
+	c.base = b.ship_id
+	var got: String = await wait.call()
+	if got != "":
+		fail.call("an inner room with floor all round let the Core out (%s)" % got)
+		return
+	b.hp[beside] = 0.0
+	got = await wait.call()
+	if got != "":
+		fail.call("a broken room is no hole, and the Core got out beside it (%s)" % got)
+		return
+	b.ghost[beside] = 1
+	b._mark_lost(beside)
+	if not ShipInterior.part_severed(b, beside):
+		fail.call("the test made no hole")
+		return
+	got = await wait.call()
+	if got != "carried" or int(c.carrier) != ship.ship_id:
+		fail.call("beside the hole the Core is '%s', not aboard the thief's ship" % ("on_foot" if got == "" else got))
+		return
+	print("vault hole: %s beside %s, whole and broken keep the Core in, the hole lets it out" % [stand, b.types[beside]])
+	print("VAULT HOLE TEST PASSED")
+	get_tree().quit(0)
 
 
 func _drop_core(t: int, pos: Vector3, why: String) -> void:
@@ -1180,6 +1318,32 @@ func _step_reveals() -> void:
 			reveal_pos[t] = list
 		else:
 			reveal_pos.erase(t)
+	for t in teams:
+		_show_last_bases(t)
+
+
+## A team with nothing left but bases that can hold no Core is no longer
+## hidden: everyone sees those bases until it has a ship or a vault again
+## (specs/field-post-plan.md: a post never keeps a beaten team alive in hiding).
+var _last_bases := {}   # team -> true while it is shown
+
+func _show_last_bases(t: int) -> void:
+	var list := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s.team != t:
+			continue
+		if not is_base(s) or s.types.has("vault"):
+			list.clear()
+			break
+		list.append([id, s.global_position])
+	if list.is_empty() or out.has(t):
+		_last_bases.erase(t)
+		return
+	reveal_pos[t] = list
+	if not _last_bases.has(t):
+		_last_bases[t] = true
+		_announce_all("LAST BASES", "%s has no ships and no Outpost left. Its field posts are on every map" % Clarity.TEAM_NAMES[t % 4])
 
 
 # --- Home advantage: a docked-only repair service -------------------------------
@@ -1238,6 +1402,8 @@ func _check_elimination() -> void:
 				break
 		if not alive:
 			_eliminate(t, "no ships and no bases left")
+		else:
+			_step_dark(t)
 	var left := []
 	for t in teams:
 		if not out.has(t):
@@ -1249,14 +1415,74 @@ func _check_elimination() -> void:
 		_show_end()
 
 
+## A dead reactor is not an end (vision 23 Dec): a team with no ship and no
+## Outpost with power has DARK_OUT to change that, then it is out. The clock
+## stops the moment power is back or it owns a ship. Only that team is told;
+## the others see a dark Outpost if they come and look. A stolen Core has no
+## part in this: a team with power or a ship never gets this clock.
+const DARK_OUT := 300.0
+const DARK_WAY := "Restart a reactor or launch a ship."
+var dark_ends: Dictionary = {}   # team -> clock at which it is out (clients: own team only)
+
+func _step_dark(t: int) -> void:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == t and s.alive and (not is_base(s) or (s.has_power() and s.types.has("vault"))):   # a field post prints no ship
+			if dark_ends.erase(t):
+				_sync_all()
+			return
+	if not dark_ends.has(t):
+		dark_ends[t] = clock + float(Net.settings.get("dark_out_secs", DARK_OUT))
+		_sync_all()
+	elif clock >= dark_ends[t]:
+		dark_ends.erase(t)
+		# What it stole lies loose at its dark Outpost, its clock stopped.
+		for ot in cores:
+			var c: Dictionary = cores[ot]
+			if ot != t and c.state == "captured" and int(c.holder) == t:
+				_drop_core(ot, c.pos, "%s is out" % Clarity.TEAM_NAMES[t % 4])
+				c.holder = -1
+		var secs := float(Net.settings.get("dark_out_secs", DARK_OUT))
+		_eliminate(t, "no ships and no power for %d minutes" % roundi(secs / 60.0))
+
+
+func _my_dark_team() -> int:
+	return int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
+
+
+## The team's own warning: [line, second line], or [] while all is well.
+func dark_lines(team: int) -> Array:
+	if not dark_ends.has(team) or out.has(team) or winner != -2:
+		return []
+	var left := maxi(0, ceili(float(dark_ends[team]) - clock))
+	return ["YOUR TEAM IS OUT IN %d:%02d · no ships, no powered Outpost" % [left / 60, left % 60], _dark_way(team)]
+
+
+## What the team can still do. With nobody alive and no medbay to wake in,
+## no one can reach a reactor: only the yard, which the dead can open.
+func _dark_way(team: int) -> String:
+	for p in arena.crew:
+		if arena.crew[p].team == team and float(arena.crew[p].get("dead", 0.0)) <= 0.0:
+			return DARK_WAY
+	var yard := false
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == team and s.alive and is_base(s):
+			if Respawn.station(s).part >= 0:
+				return DARK_WAY
+			yard = yard or s.count_alive("yard") > 0
+	return "Print a ship in the yard (Y)." if yard else "Nobody can wake and the yard is broken."
+
+
 func _eliminate(t: int, why: String) -> void:
 	if out.has(t):
 		return
+	dark_ends.erase(t)
 	out[t] = why
 	out_order.append(t)
 	arena.log_event("team_out", {"team": t, "why": why})
 	_core_sound(t, "", "team_out", -1, t)
-	_announce_all("TEAM OUT", "%s is out: %s" % [Clarity.TEAM_NAMES[t % 4], why])
+	_announce_all("%s IS OUT" % Clarity.TEAM_NAMES[t % 4], why)
 
 
 func _show_end() -> void:
@@ -1372,12 +1598,18 @@ func _bot_decide(s: Node) -> Dictionary:
 	# A team ready to raid goes for the enemy home, not for every pirate it
 	# senses; NPC haulers are never prey for team bots.
 	var raid_mode: bool = clock >= float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0 \
-			and _armed(s) and _raid_ready(t, st_prev(s))
+			and _armed(s) and (_raid_ready(t, st_prev(s)) or not _beaten(t).is_empty())
+	# Who still waits for the fleet lets nobody lure it under the Outpost's guns.
+	var shy = arena.ships.get(int(_raids.get(t, {}).get("base", 0))) if raid_mode and not _raids.get(t, {}).get("go", false) else null
+	if shy and (not is_instance_valid(shy) or not shy.alive):
+		shy = null
 	for id in galaxy.contacts.get(t, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.ship_system(e) != here_sys:
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
+			continue
+		if shy and shy.team == e.team and e.global_position.distance_to(shy.global_position) < GATHER_SHY:
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
 		if e.team >= 4:
@@ -1400,12 +1632,14 @@ func _bot_decide(s: Node) -> Dictionary:
 			return goal
 	# Raid together: armed ships go once the team has a group of them
 	# (one ship at a time only feeds the enemy's base guns).
-	if clock >= raid_at and _armed(s) and _raid_ready(t, st_prev(s)):
+	if clock >= raid_at and _armed(s) and (_raid_ready(t, st_prev(s)) or not _beaten(t).is_empty()):
 		var best = null
 		var best_hops := 99
 		var here: int = galaxy.ship_system(s)
+		var ready := _raid_ready(t, st_prev(s))
+		var beaten := _beaten(t)
 		for ot in teams:
-			if ot == t or out.has(ot):
+			if ot == t or out.has(ot) or not (ready or ot in beaten):
 				continue
 			var b := home_base(ot)
 			if b == null:
@@ -1415,12 +1649,147 @@ func _bot_decide(s: Node) -> Dictionary:
 				best_hops = hops
 				best = b
 		if best:
+			if not best.team in beaten and not _raid_together(s, best):
+				return {"goal": "gather", "dest": _gather_place(t, best) + _beside(s), "base": best.ship_id, "sys": galaxy.ship_system(best)}
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
 	if home:
+		var trip := _patrol(s, home)
+		if not trip.is_empty():
+			return trip
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
 		return {"goal": "guard", "dest": galaxy.inside(galaxy.ship_system(home), home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0), "sys": galaxy.ship_system(home)}
 	return {"goal": "idle", "dest": s.global_position, "sys": galaxy.ship_system(s)}
+
+
+## Raiders go in together (soak 23 Dec: a fleet of 3,000 raided for 16 minutes
+## and arrived one ship at a time, minutes apart, for the Outpost to pick off).
+## They meet GATHER_OUT short of the Outpost, on the side they come from, and
+## go once most of the fleet's worth is there or the first has waited long
+## enough. While any of them is still at it, latecomers fly straight in.
+const GATHER_OUT := 9000.0     # m from the Outpost (it senses 4 km)
+const GATHER_NEAR := 1500.0    # m round the place that count as there
+const GATHER_IN := 1500.0      # m from the Outpost: under its guns, already at it
+const GATHER_SHY := 6000.0     # m round the Outpost where who still gathers hunts nobody
+const GATHER_SHARE := 0.6      # of the armed value of all who raid
+const GATHER_WAIT := 480.0     # s the first one waits at most (a Lancer jumps 5 min after a Mosquito)
+var _raids: Dictionary = {}    # team -> {"base", "since" (-1 = nobody there), "go"}
+
+func _beside(s: Node) -> Vector3:
+	return Vector3(160, 0, 0).rotated(Vector3.UP, float(s.ship_id) * 1.7)
+
+
+func _gather_place(t: int, b: Node) -> Vector3:
+	var there: int = galaxy.ship_system(b)
+	var home := home_base(t)
+	var path: Array = galaxy.route(there, galaxy.ship_system(home)) if home else []
+	var from: Vector3 = galaxy.jump_point(there, path[0]) if not path.is_empty() else b.global_position + Vector3.FORWARD
+	var dir: Vector3 = from - b.global_position
+	dir.y = 0.0
+	return galaxy.inside(there, b.global_position + dir.normalized() * GATHER_OUT)
+
+
+func _raid_together(s: Node, b: Node) -> bool:
+	if "--no-gather" in OS.get_cmdline_user_args():
+		return true   # the old way, to show that --bots-gather-test catches it
+	var r: Dictionary = _raids.get(s.team, {})
+	if int(r.get("base", 0)) != b.ship_id:
+		r = {"base": b.ship_id, "since": -1.0, "go": false}
+		_raids[s.team] = r
+	if arena.same_system(s, b) and s.global_position.distance_to(b.global_position) < GATHER_IN:
+		return true
+	var place := _gather_place(s.team, b)
+	var all := 0.0
+	var there := 0.0
+	var at_it := false
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if not o.alive or o.team != s.team or is_base(o) or spares.has(id) or not (o == s or st_prev(o) in ["raid", "gather"]):
+			continue
+		var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+		all += w
+		if arena.same_system(o, b):
+			at_it = at_it or st_prev(o) == "raid"   # (one that hunts there comes back to it)
+			if o.global_position.distance_to(place) < GATHER_NEAR:
+				there += w
+	if r.go:
+		if not at_it and clock - float(r.went) > 20.0:
+			r.go = false   # beaten off: the next ones gather anew
+			r.since = -1.0
+		return r.go
+	if there <= 0.0:
+		r.since = -1.0
+	elif float(r.since) < 0.0:
+		r.since = clock
+	r.go = there > 0.0 and (there >= all * GATHER_SHARE or clock - float(r.since) > GATHER_WAIT)
+	if r.go:
+		r["went"] = clock
+		arena.log_event("raid_goes_in", {"team": s.team, "worth": int(there), "of": int(all), "waited": int(clock - float(r.since))})
+	return r.go
+
+
+## Between guarding and raiding (vision 23 Dec): a team too small to raid sat at
+## home for half an hour. From minute 8 (knob "bot_patrol_minute") one armed ship
+## in three stays, the others go out together: the field their miners work, then
+## the places people go in the system half way to the enemy. Both teams keep the
+## same clock, so that is where they meet. Every fourth trip is a look at the
+## enemy's Outpost from outside its guns: only that tells a team that the enemy
+## has no armed ship left (_beaten). An enemy near home calls them back.
+const PATROL_MINUTE := 8.0
+const PATROL_LEG := 240.0        # s per place
+const PATROL_BACK := 6000.0      # m from the Outpost
+const PATROL_LOOK := 2400.0      # m from the enemy's Outpost at most (closer where
+                                 # weather cuts sensors, never within its guns)
+
+func _patrol(s: Node, home: Node) -> Dictionary:
+	if clock < float(Net.settings.get("bot_patrol_minute", PATROL_MINUTE)) * 60.0 or not _armed(s):
+		return {}
+	for id in galaxy.contacts.get(s.team, []):
+		var e = arena.ships.get(id)
+		if e and e.alive and e.team < teams and e.team != s.team and arena.same_system(e, home) \
+				and e.global_position.distance_to(home.global_position) < PATROL_BACK:
+			return {}
+	var fleet: Array = arena.ships.keys().filter(func(id): return arena.ships[id].alive and arena.ships[id].team == s.team \
+			and not is_base(arena.ships[id]) and not spares.has(id) and _armed(arena.ships[id]) and _bot_flies(arena.ships[id]))
+	fleet.sort()
+	if fleet.find(s.ship_id) < maxi(1, ceili(fleet.size() / 3.0)):
+		return {}
+	var leg := int(clock / PATROL_LEG)
+	var beside := _beside(s)
+	if leg % 4 == 0 and arena.economy:
+		for id in arena.ships:
+			var m = arena.ships[id]
+			if m.alive and m.team == s.team and FarmBot.wants(m, arena.economy) and m.global_position.distance_to(home.global_position) > 1000.0:
+				return {"goal": "patrol", "dest": m.global_position + beside, "sys": galaxy.ship_system(m)}
+	var way: Array = []
+	var them: Node = null
+	for ot in teams:
+		var b := home_base(ot) if ot != s.team and not out.has(ot) else null
+		if b and leg % 4 == 3 and not galaxy.is_known(s.team, galaxy.ship_system(b)):
+			continue   # nobody of the team has found that home yet
+		if b:
+			var r: Array = galaxy.route(galaxy.ship_system(home), galaxy.ship_system(b))
+			if not r.is_empty() and (way.is_empty() or r.size() < way.size()):
+				way = r
+				them = b
+	if way.is_empty():
+		return {}
+	if leg % 4 == 3:
+		var off: Vector3 = s.global_position - them.global_position if arena.same_system(s, them) else Vector3.FORWARD
+		off.y = 0.0
+		var there: int = galaxy.ship_system(them)
+		var sight: float = Galaxy.SENSOR_RANGE
+		if galaxy.phenomena:
+			sight = minf(sight * galaxy.phenomena.sensor_mult(them.global_position, there), galaxy.phenomena.sight_limit(them.global_position, there))
+		if arena.same_system(s, them):
+			sight = minf(sight, galaxy.sensor_range(s))
+		var far := clampf(sight * 0.8, them.radius + HOME_GUNS + 200.0, PATROL_LOOK)
+		return {"goal": "look", "dest": them.global_position + off.normalized() * far + beside, "sys": galaxy.ship_system(them)}
+	var mid: int = way[(way.size() - 1) / 2] if way.size() > 1 else galaxy.ship_system(home)
+	var places := bot_places(mid)
+	if places.is_empty():
+		return {}
+	return {"goal": "patrol", "dest": galaxy.inside(mid, places[leg % places.size()] + beside), "sys": mid}
 
 
 const HUNT_RANGE := 3000.0
@@ -1532,6 +1901,44 @@ func _armed_value(t: int) -> float:
 	return v
 
 
+## Finish it (vision 23 Dec): an enemy with no armed ship left is raided by any
+## armed ship. A bot team knows that only as players would: its sensors had the
+## enemy's Outpost in sight for BEATEN_LOOK seconds and met no armed ship of
+## that team, and the look is not older than BEATEN_OLD.
+const BEATEN_LOOK := 20.0
+const BEATEN_OLD := 300.0
+var _looks: Dictionary = {}   # team -> {enemy team: [seconds looked, clock of the last look]}
+var _looks_at := 0.0
+
+func _step_looks() -> void:
+	if clock - _looks_at < 1.0:
+		return
+	var dt := minf(clock - _looks_at, 2.0)
+	_looks_at = clock
+	for t in teams:
+		var mine: Dictionary = _looks.get_or_add(t, {})
+		var base_seen := {}
+		var armed_seen := {}
+		for id in galaxy.contacts.get(t, []):
+			var e = arena.ships.get(id)
+			if e == null or not e.alive or e.team == t or e.team >= teams:
+				continue
+			if is_base(e):
+				base_seen[e.team] = true
+			elif _armed(e) and not spares.has(id):
+				armed_seen[e.team] = true
+		for ot in base_seen:
+			var l: Array = mine.get(ot, [0.0, clock])
+			mine[ot] = [(l[0] if clock - l[1] < BEATEN_OLD else 0.0) + dt, clock]
+		for ot in armed_seen:
+			mine.erase(ot)
+
+
+func _beaten(t: int) -> Array:
+	var mine: Dictionary = _looks.get(t, {})
+	return mine.keys().filter(func(ot): return mine[ot][0] >= BEATEN_LOOK and clock - mine[ot][1] < BEATEN_OLD and not out.has(ot))
+
+
 func st_prev(s: Node) -> String:
 	return str(_bot_state.get(s.ship_id, {}).get("goal", ""))
 
@@ -1542,7 +1949,7 @@ func st_prev(s: Node) -> String:
 func _raid_ready(t: int, prev: String) -> bool:
 	var need := float(Net.settings.get("bot_raid_value", RAID_VALUE))
 	var have := _armed_value(t)
-	return have >= (need * 0.5 if prev == "raid" else need)
+	return have >= (need * 0.5 if prev in ["raid", "gather"] else need)
 
 
 ## A ship no human flies gets out of a jet's swept path before the beam comes
@@ -2660,6 +3067,20 @@ func run_core_hide_test() -> void:
 			return fail.call("a take-out tells the enemy: %s, was %s" % [told.call(), before])
 	if cores_for(t)[t].state != "carried" or reveal_pos.has(t):
 		return fail.call("after the take-out the owners must see the carrier, nobody else")
+	# The same hold puts it back, silently, and takes it out again.
+	var told1 := told_all
+	hold.call(t, 4.0)
+	if c.state != "carried":
+		return fail.call("the Core went back after 4 s, before the hold ended")
+	await get_tree().create_timer(1.0).timeout
+	hold.call(t, 5.2)
+	if c.state != "home" or told_all != told1 or told.call() != before:
+		return fail.call("putting it back: %s, news to all %d, enemy knows %s" % [c.state, told_all - told1, told.call()])
+	await get_tree().create_timer(1.0).timeout
+	hold.call(t, 5.2)
+	own = arena.ships.get(c.carrier)
+	if c.state != "carried" or own == null:
+		return fail.call("it cannot be taken out again after it was put back (%s)" % c.state)
 	hold.call(0, 6.0)   # a boarder finds the vault empty
 	if c.state != "carried" or c.carrier != own.ship_id:
 		return fail.call("a boarder stole a Core that is not there")
@@ -2825,6 +3246,308 @@ func _base_falls() -> String:
 	return "" if cores[1].state == "carried" and int(cores[1].carrier) == id else "nobody could take the loose Core (%s)" % cores[1].state
 
 
+# --- Test: --bots-apart-test: one reactor takes at most one neighbour with it -------
+
+func run_bots_apart_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var b := home_base(0)
+	var sid: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():
+		if not is_base(arena.ships[id]):
+			arena.ships[id].queue_free()
+			arena.ships.erase(id)
+	var ids := []
+	for k in 6:   # packed, as they were when it happened
+		ids.append(arena.spawn_ship_at(0, "Dart", with_jump_drive(DesignLib.get_design("Dart")), b.global_position + Vector3(150 + (k % 3) * 24, 0, (k / 3) * 24), 0.0, sid))
+	var e = arena.ships[arena.spawn_ship_at(1, "Vanguard", DesignLib.get_design("Vanguard"), b.global_position + Vector3(420, 0, 0), 0.0, sid)]
+	var gaps := []
+	for blast in 3:
+		var t0 := clock
+		while clock - t0 < (30.0 if blast == 0 else 15.0):
+			await get_tree().physics_frame
+			for s in [e] + ids.map(func(i): return arena.ships.get(i)):
+				if s != null and s.alive:
+					for i in s.hp.size():
+						s.hp[i] = s.max_hp[i]
+			e.set_meta("coast", true)
+			e.velocity = Vector3.ZERO
+			if clock - t0 > 10.0:
+				gaps.append(_least_gap(ids))
+		var up: Array = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive)
+		var first = arena.ships[up[blast % up.size()]]
+		for i in first.types.size():
+			if Defs.family(first.types[i]) == "reactor":
+				first._hurt(i, 1.0e6, arena)
+		for f in 40:
+			await get_tree().physics_frame
+		var left: int = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive).size()
+		print("bots apart: blast %d: %d of %d ships lost" % [blast + 1, up.size() - left, up.size()])
+		if up.size() - left > 2 or up.size() == left:
+			print("BOTS APART TEST FAILED")
+			get_tree().quit(1)
+			return
+	gaps.sort()
+	var close: float = gaps.filter(func(g): return g < Defs.DEATH_BLAST_REACH).size() / float(gaps.size())
+	print("bots apart: least hull gap in the group: typically %.0f m, at worst %.0f m" % [gaps[gaps.size() / 2], gaps[0]])
+	if gaps[gaps.size() / 2] < 30.0 or close > 0.1:
+		print("BOTS APART TEST FAILED: within a blast's reach of each other %d%% of the time" % int(close * 100.0))
+		get_tree().quit(1)
+		return
+	print("BOTS APART TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --bots-rebuild-test: a beaten team arms itself again with what it has ----
+
+func run_bots_rebuild_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var econ = arena.economy
+	var b := home_base(0)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o) and o.team == 0:
+			o.queue_free()
+			arena.ships.erase(id)
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	for k in 3:
+		arena.spawn_ship_at(0, "Prospector", DesignLib.get_design("Prospector"), b.global_position + Vector3(120, 0, k * 40), 0.0, galaxy.ship_system(b))
+	econ.set_meta("team_bot_had", {0: true})
+	econ.time = 37.0 * 60.0
+	econ.set_materials(b, {"ferrite": 1500.0})   # and not one Volatile, as it was
+	var t0 := clock
+	while clock - t0 < 120.0:
+		await get_tree().physics_frame
+		for j in econ.prints:
+			if j.team == 0 and TeamBot._shoots(DesignLib.get_design(j.design).cells.map(func(c): return c[0])):
+				print("bots rebuild: ordered %s after %.0f s" % [j.design, clock - t0])
+				print("BOTS REBUILD TEST PASSED")
+				get_tree().quit(0)
+				return
+	print("bots rebuild: nothing armed ordered in 120 s, it says '%s', store %s" % [econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+	print("BOTS REBUILD TEST FAILED")
+	get_tree().quit(1)
+
+
+# --- Test: --bots-finish-test: a team with no armed ship left gets raided ------------
+# Two Needles are far below the raid line: one stays home, one goes to look. Once it has seen the enemy's Outpost
+# with no armed ship about it must raid; an armed ship in sight ends that.
+
+func run_bots_finish_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	Net.settings["bot_raid_minute"] = 0.0
+	Net.settings["bot_patrol_minute"] = 0.0
+	await get_tree().create_timer(2.0).timeout
+	arena._time = PATROL_LEG * 3.0 + 1.0   # the trip that looks at the enemy's home
+	await get_tree().create_timer(0.2).timeout
+	var b := home_base(1)
+	var sys: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o):
+			o.queue_free()
+			arena.ships.erase(id)
+	if arena.economy:
+		arena.economy.prints.clear()
+	var fail := func(why: String):
+		print("BOTS FINISH TEST FAILED: ", why)
+		get_tree().quit(1)
+	arena.spawn_ship_at(0, "Needle", DesignLib.get_design("Needle"), home_base(0).global_position + Vector3(0, 0, 400), 0.0, galaxy.ship_system(home_base(0)))
+	var n = arena.ships[arena.spawn_ship_at(0, "Needle", DesignLib.get_design("Needle"), b.global_position + Vector3(0, 0, 2500), 0.0, sys)]
+	if _raid_ready(0, ""):
+		fail.call("two Needles are over the raid line by themselves: the test proves nothing")
+		return
+	var t0 := clock
+	while clock - t0 < 60.0 and st_prev(n) != "raid":
+		await get_tree().physics_frame
+		if not n.alive:
+			break
+	if st_prev(n) != "raid":
+		fail.call("60 s in sight of an unarmed enemy and the Needle's goal is '%s' (looks %s, contacts %s, %d m from the Outpost)" % [st_prev(n), _looks, galaxy.contacts.get(0, []), n.global_position.distance_to(b.global_position)])
+		return
+	print("bots finish: raids after %.0f s of looking" % (clock - t0))
+	if clock - t0 < BEATEN_LOOK - 2.0:
+		fail.call("it raided before it had looked")
+		return
+	arena.spawn_ship_at(1, "Needle", DesignLib.get_design("Needle"), n.global_position + Vector3(400, 0, 0), 0.0, sys)
+	t0 = clock
+	while clock - t0 < 10.0 and not _beaten(0).is_empty():
+		await get_tree().physics_frame
+	if not _beaten(0).is_empty():
+		fail.call("an armed enemy in sight and it still counts as beaten")
+		return
+	print("BOTS FINISH TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --team-dark-test: no ship and no power for 5 minutes means out ------------
+
+func run_team_dark_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	Net.settings["dark_out_secs"] = 60.0
+	await get_tree().create_timer(6.0).timeout
+	var fail := func(why: String):
+		print("TEAM DARK TEST FAILED: ", why)
+		get_tree().quit(1)
+	var b := home_base(1)
+	var sys: int = galaxy.ship_system(b)
+	var clear_ships := func():
+		for id in arena.ships.keys():
+			var o = arena.ships[id]
+			if o.team == 1 and not is_base(o):
+				o.queue_free()
+				arena.ships.erase(id)
+		if arena.economy:
+			arena.economy.prints.clear()
+	var power := func(on: bool):
+		for i in b.types.size():
+			if Defs.family(b.types[i]) == "reactor":
+				b.hp[i] = b.max_hp[i] if on else 0.0
+	# A stolen Core alone starts no clock: the team has power (and ships).
+	cores[1].state = "dropped"
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("a team with power and ships and its Core gone got the clock")
+		return
+	clear_ships.call()
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("an Outpost with power got the clock")
+		return
+	power.call(false)
+	await get_tree().create_timer(1.0).timeout
+	if dark_lines(1).is_empty() or not dark_lines(0).is_empty():
+		fail.call("no line for the dark team, or one for the other (%s / %s)" % [dark_lines(1), dark_lines(0)])
+		return
+	if float(_state(1).dark_ends) < 0.0 or float(_state(0).dark_ends) >= 0.0:
+		fail.call("the enemy's network data tells of the clock")
+		return
+	print("team dark: ", dark_lines(1))
+	# The dead can act on it: a dark Outpost still wakes its crew.
+	arena.crew[778] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "hp": 0.0, "dead": 0.3, "carry": 0, "item": {}}
+	for _i in 15:   # outside a fight coming back takes 10 s
+		await get_tree().create_timer(1.0).timeout
+		if int(arena.crew[778].get("walk", 0)) == b.ship_id:
+			break
+	if int(arena.crew[778].get("walk", 0)) != b.ship_id:
+		fail.call("a dark Outpost wakes nobody: %s" % arena.crew[778])
+		return
+	# No medbay either and everyone dead: the line names the one way left.
+	var bay: int = Respawn.station(b).part
+	if bay < 0:
+		fail.call("the Outpost has no place to wake")
+		return
+	var bay_hp: float = b.hp[bay]
+	if dark_lines(1)[1] != DARK_WAY:
+		fail.call("someone is awake and the line says '%s'" % dark_lines(1)[1])
+		return
+	arena.crew[778].dead = 30.0
+	for i in b.types.size():
+		if Defs.family(b.types[i]) in Respawn.STATIONS:
+			b.hp[i] = 0.0
+	if dark_lines(1)[1] != "Print a ship in the yard (Y).":
+		fail.call("nobody can wake and the line says '%s'" % dark_lines(1)[1])
+		return
+	b.hp[bay] = bay_hp
+	if dark_lines(1)[1] != DARK_WAY:
+		fail.call("the medbay works and the line says '%s'" % dark_lines(1)[1])
+		return
+	arena.crew.erase(778)
+	power.call(true)
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("power is back and the clock runs on")
+		return
+	power.call(false)
+	await get_tree().create_timer(1.0).timeout
+	arena.spawn_ship_at(1, "Prospector", DesignLib.get_design("Prospector"), b.global_position + Vector3(300, 0, 0), 0.0, sys)
+	await get_tree().create_timer(1.0).timeout
+	if not dark_ends.is_empty():
+		fail.call("the team owns a ship and the clock runs on")
+		return
+	clear_ships.call()
+	# It holds a stolen Core: that one must come loose when the team is out.
+	cores[0].state = "captured"
+	cores[0].holder = 1
+	cores[0].base = b.ship_id
+	cores[0].pos = vault_world(b)
+	var t0 := clock
+	while clock - t0 < 90.0 and not out.has(1):
+		await get_tree().physics_frame
+		clear_ships.call()
+	if not out.has(1) or clock - t0 < 59.0:
+		fail.call("out %s after %.0f s, wanted 60" % [out, clock - t0])
+		return
+	if cores[0].state != "dropped" or int(cores[0].holder) != -1:
+		fail.call("the Core it stole is still '%s', held by %d" % [cores[0].state, int(cores[0].holder)])
+		return
+	await get_tree().create_timer(1.0).timeout
+	print("team dark: %s after %.0f s, winner %d" % [out, clock - t0, winner])
+	if winner != 0:
+		fail.call("the other team did not win")
+		return
+	print("TEAM DARK TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --bots-gather-test: raiders reach the Outpost together --------------------
+
+func run_bots_gather_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	Net.settings["bot_raid_minute"] = 0.0
+	Net.settings["bot_raid_value"] = 200.0
+	await get_tree().create_timer(2.0).timeout
+	var b := home_base(1)
+	var sys: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o):
+			o.queue_free()
+			arena.ships.erase(id)
+	if arena.economy:
+		arena.economy.prints.clear()
+		arena.economy.team_bots_on = false
+	var fleet := []
+	var place := _gather_place(0, b)
+	var dir: Vector3 = (place - b.global_position).normalized()
+	for k in 3:
+		var at: Vector3 = b.global_position + dir.rotated(Vector3.UP, 0.15 * k) * [14000.0, 30000.0, 45000.0][k]
+		fleet.append(arena.ships[arena.spawn_ship_at(0, ["Needle", "Dart", "Mosquito"][k], DesignLib.get_design(["Needle", "Dart", "Mosquito"][k]), galaxy.inside(sys, at), 0.0, sys)])
+	# One armed ship at the Outpost, so that it does not count as beaten.
+	arena.spawn_ship_at(1, "Dart", DesignLib.get_design("Dart"), b.global_position + Vector3(0, 0, 400), 0.0, sys)
+	var t0 := clock
+	while clock - t0 < 400.0:
+		await get_tree().physics_frame
+		var d := fleet.map(func(o): return o.global_position.distance_to(b.global_position) if is_instance_valid(o) and o.alive else INF)
+		if d.min() < 3000.0:
+			var near := d.filter(func(x): return x < 6000.0).size()
+			print("bots gather: the first is at the Outpost after %.0f s, the fleet is %s km off" % [clock - t0, ", ".join(d.map(func(x): return "%.1f" % (x / 1000.0)))])
+			if near < 2:
+				print("BOTS GATHER TEST FAILED: it came alone")
+				get_tree().quit(1)
+				return
+			print("BOTS GATHER TEST PASSED")
+			get_tree().quit(0)
+			return
+	print("BOTS GATHER TEST FAILED: nobody at the Outpost in 400 s: %s" % str(fleet.map(func(o): return st_prev(o))))
+	get_tree().quit(1)
+
+
+func _least_gap(ids: Array) -> float:
+	var best := INF
+	for x in ids:
+		for y in ids:
+			if x < y and arena.ships.has(x) and arena.ships.has(y) and arena.ships[x].alive and arena.ships[y].alive:
+				best = minf(best, arena.ships[x].global_position.distance_to(arena.ships[y].global_position) - arena.ships[x].radius - arena.ships[y].radius)
+	return best
+
+
 # --- Test: --bots-way-test: bots cross a system whose dust stops a cruise ----------
 # Without the way round it they flew in, lost their cruise and crawled for
 # half an hour (soak seed 7). Two bots cross it, one each way, on every map given.
@@ -2944,6 +3667,39 @@ func run_takeout_shots(prefix: String) -> void:
 	galaxy.contacts[1] = [b.ship_id]
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(prefix + "_7_enemy_map.png")
+	get_tree().quit(0)
+
+
+## --dark-shots=PREFIX (xvfb, player in team 0): your ships are gone and your
+## Outpost has no power: the clock as you wait, on foot and with the yard open.
+func run_dark_shots(prefix: String) -> void:
+	var shot := func(n: String) -> void:
+		await get_tree().create_timer(0.5).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, n])
+		print("dark shot: ", n, " ", dark_lines(0))
+	await get_tree().create_timer(3.0).timeout
+	var b := home_base(0)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if o.team == 0 and not is_base(o):
+			for i in o.types.size():
+				if Defs.family(o.types[i]) in ["reactor", "helm"]:
+					o.damage_module(i, 1.0e6, 0.0, arena)
+	for i in b.types.size():
+		if Defs.family(b.types[i]) == "reactor":
+			b.hp[i] = 0.0
+	await get_tree().create_timer(2.0).timeout
+	print("dark: ships left ", arena.ships.values().filter(func(o): return o.team == 0 and o.alive).map(func(o): return o.display_name()))
+	await shot.call("1_dead")
+	arena.request_seat.rpc_id(1, b.ship_id, "crew")
+	await get_tree().create_timer(4.0).timeout
+	await shot.call("2_on_foot")
+	var e := InputEventKey.new()
+	e.keycode = KEY_Y
+	e.physical_keycode = KEY_Y
+	e.pressed = true
+	Input.parse_input_event(e)
+	await shot.call("3_yard")
 	get_tree().quit(0)
 
 

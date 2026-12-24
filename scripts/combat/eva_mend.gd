@@ -83,7 +83,7 @@ static func burns(s: Node, at: Vector3, heat: Array) -> bool:
 
 
 ## Host, per suit and tick, before it moves. True = it holds on to the hull.
-static func step(arena: Node, e: Dictionary, delta: float) -> bool:
+static func step(arena: Node, e: Dictionary, delta: float, peer := 0) -> bool:
 	if arena._time - float(e.get("mend_t", -9.0)) > LET_GO or e.has("forcing"):
 		e.erase("mend")
 		return false
@@ -100,7 +100,12 @@ static func step(arena: Node, e: Dictionary, delta: float) -> bool:
 	e.vel = s.velocity
 	e["frame"] = -1   # the hull's frame is taken anew on letting go
 	if job.why == "":
-		s.heal_module(job.part, Defs.REPAIR_RATE * Defs.OUTSIDE_MEND * delta * Hulk.mend_rate(s, int(e.team)), int(e.team))
+		# Skill adds to the three times, it does not multiply it.
+		var c: Dictionary = arena.crew.get(peer, {})
+		var had: float = s.hp[job.part]
+		var full: float = Defs.REPAIR_RATE * (Defs.OUTSIDE_MEND - 1.0 + Skill.rate(c, "fix")) * delta * Hulk.mend_rate(s, int(e.team))
+		s.heal_module(job.part, full, int(e.team))
+		Skill.earn_mend(arena, peer, s, job.part, had, full, delta)
 	return true
 
 
@@ -145,4 +150,4 @@ static func line(job: Dictionary, holding: bool) -> String:
 		return "%s the %s" % ["rebuilding" if s.ghost[job.part] else "mending", name]
 	if s.ghost[job.part]:
 		return "rebuild the %s (costs parts)" % name
-	return "mend the %s   %d%%" % [name, roundi(100.0 * s.hp[job.part] / maxf(s.max_hp[job.part], 1.0))]
+	return "mend the %s   %d %%" % [name, roundi(100.0 * s.hp[job.part] / maxf(s.max_hp[job.part], 1.0))]

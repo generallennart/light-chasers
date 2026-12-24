@@ -104,10 +104,10 @@ const COURSES := [
 			"cards": [
 				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
 				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
-				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back.", "ion"],
-				["RADIATION", "Drains your shields, then hurts your crew. Cross it fast.", "radiation"],
+				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
+				["RADIATION", "Drains shields, then hurts crew: cross it fast. STAR GLARE near a hot star drains shields, never hurts crew.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
-				["WHAT KILLS YOU", "Stars burn you; black holes pull you in, no way back. JET or PULSAR BEAM with an arrow: follow the arrow now.", "away"],
+				["WHAT KILLS YOU", "Stars burn you, black holes pull you in. JET, PULSAR BEAM: follow the arrow. FLARE: SHADE leads you behind a planet.", "away"],
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
 		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
@@ -121,6 +121,33 @@ const COURSES := [
 				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
 				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
+			]}},
+	{"id": "take", "title": "TAKE A SHIP", "prefix": 4,
+		"blurb": "Cross to a pirate ship, break in, clear it and hold its cockpit until it is yours.",
+		"done": "You can take a ship with nobody left aboard. Next: TAKE A WRECK.",
+		"acts": [{"id": "drill_take", "title": "TAKE A SHIP", "script": "res://scripts/tutorial/drill_take.gd"}],
+		"length": "5 min",
+		"sheet": {"sub": "getting into an enemy ship, and making it yours",
+			"cards": [
+				["FORCE THE HATCH", "Press {use} at an enemy's hatch: 10 s, and you can't shoot meanwhile. A hole in the hull lets you in at once.", "force"],
+				["DOORS", "Hold {fix} to break one: 3 s, a LOCKED one 10 s. You leave the hatch open, so its room loses its air.", "doors"],
+				["DRONES", "Bot crew sits at the stations and shoots. Click, 2 hits each. Shots stop at walls and shut doors.", "drones"],
+				["THE COCKPIT", "Nobody of theirs left alive aboard: press {man} in the cockpit and hold it 20 s.", "sit"],
+				["THEIR MEDBAY", "While it works, their dead wake in it, one every 30 s, and stop you. Hold {fix} to break it.", "medbay"],
+				["YOURS", "It comes with its cargo, its ammo and its damage. Its drones stay dead: bring crew.", "fly"],
+			]}},
+	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
+		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
+		"done": "You can turn a wreck into your ship. Next: FINDING THINGS.",
+		"acts": [{"id": "drill_wreck", "title": "TAKE A WRECK", "script": "res://scripts/tutorial/drill_wreck.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "a dead ship with a live reactor can be yours",
+			"cards": [
+				["AIM FOR THE COCKPIT", "Without its cockpit a ship is dead. Spare its reactor: no reactor left means scrap only.", "kill"],
+				["60 SECONDS", "Nobody controls the reactor now, so it blows in 60 s. The light shows a way in.", "hot"],
+				["SHUT IT DOWN", "Hold {use} at the reactor for 5 s. Then the wreck is safe and there is no hurry.", "down"],
+				["WHAT IS MISSING", "One line names the next part: hold {fix} at it. Material comes from its hold, then from your ships and base within 100 m.", "mend"],
+				["YOURS", "Press {man} in the cockpit and stay 20 s. Its builders can do the same, so bring a friend.", "fly"],
 			]}},
 	{"id": "finding", "title": "FINDING THINGS", "prefix": 4,
 		"blurb": "The globe, the system map and the galaxy map: find what's near and what's far.",
@@ -152,7 +179,7 @@ const COURSES := [
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
 		"blurb": "Your Outpost, the Core in its vault, and how a team goes out. Carry your own Core home.",
-		"done": "You know what a match is about: keep your Core, take theirs. Next: GUNNERY.",
+		"done": "You know what a match is about: keep your Core, take theirs. Next: THE VAULT.",
 		"acts": [{"id": "drill_match", "title": "THE MATCH", "script": "res://scripts/tutorial/drill_match.gd"}],
 		"length": "5 min",
 		"sheet": {"sub": "what you play for",
@@ -160,9 +187,22 @@ const COURSES := [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off."],
-				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off.", "vault"],
+				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
+			]}},
+	{"id": "vault", "title": "THE VAULT", "prefix": 4,
+		"blurb": "Take your own Core out of your vault, then theirs out of theirs, on foot.",
+		"done": "You can take a Core out by hand, yours or theirs. Next: GUNNERY.",
+		"acts": [{"id": "drill_vault", "title": "THE VAULT", "script": "res://scripts/tutorial/drill_vault.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "taking a Core out by hand",
+			"cards": [
+				["WALK IN", "Docked at your Outpost, press {Y} and pick Walk into the Outpost.", "walk"],
+				["YOUR CORE ABOARD", "Hold {use} at your vault for 5 s: the Core goes aboard your ship and enemies can't see it there. A choice, never a must.", "own"],
+				["THEIR VAULT", "Get in by a hole or a hatch, hold {use} at their vault for 5 s. The whole match is told.", "grab"],
+				["CARRY IT OUT", "Walk to an outer room or a hole with your ship within 150 m: the Core goes aboard. Then home.", "carry"],
+				["BACK IT GOES", "If the carrier falls, or leaves with no ship near, their Core is back in the vault.", "back"],
 			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
@@ -476,6 +516,11 @@ func safe() -> bool:
 	return not free_play
 
 
+## A drill about respawning or boarding runs the match's own stations.
+func real_respawns() -> bool:
+	return lesson != null and lesson.has_method("real_respawns") and lesson.real_respawns()
+
+
 func seat_input(s: Node, seat: String) -> bool:
 	# While you learn, the other team's ships wait at home (they start playing
 	# with free play); pirates (team 8) are the lesson's own.
@@ -685,6 +730,8 @@ func _autoplay() -> void:
 			if hit >= 0 and me.hp[hit] < me.max_hp[hit]:
 				fails.append("end/damage under the done panel")
 		print("[tutorial] end state: fires %d, hurt parts %d" % [me.fires.size(), range(me.types.size()).filter(func(i): return not me.ghost[i] and me.max_hp[i] > 0.0 and me.hp[i] < me.max_hp[i]).size()])
+	if lesson and lesson.has_method("end_faults"):
+		fails.append_array(lesson.end_faults())
 	if reading and not course.is_empty():
 		var gt := Defs.game_time() - _gt0
 		print("[tutorial] READING PACE %s: %.0f s game time = %d min (rounded up); the list says %s" % [str(course.get("id", "")), gt, ceili(gt / 60.0), str(course.get("length", "?"))])
@@ -746,6 +793,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	Clarity.sheet_bare = not keep.has("window")
 	Clarity.sheet_no_aim = "aim" in st.get("sheet_hide", [])
 	Clarity.sheet_no_marks = "marks" in st.get("sheet_hide", [])
+	Clarity.sheet_no_clock = "clock" in st.get("sheet_hide", [])
 	for k in 5:
 		if not keep.has("keys"):
 			Clarity.dialog_up()
@@ -777,6 +825,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	Clarity.sheet_bare = false
 	Clarity.sheet_no_aim = false
 	Clarity.sheet_no_marks = false
+	Clarity.sheet_no_clock = false
 	hud.visible = true
 	# What the picture is about (vision: crop tight on it, ring it): the
 	# step's "sheet_focus" gives points; the first is the crop centre, each

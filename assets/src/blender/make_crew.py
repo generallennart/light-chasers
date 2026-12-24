@@ -59,7 +59,7 @@ def torso(s, p, g, v):
     sphere(s, 0.23, (0, 0.66, 0.01), 3, SUIT)
     sphere(v, 0.2, (0, 0.655, -0.08), 3, 1.0, squash=(1.0, 0.8, 0.85))       # visor glass
     torus(s, 0.175, 0.024, (0, 0.655, -0.16), "z", 20, 4, DARKS)              # visor rim
-    box(p, (0.05, 0.05, 0.3), (0, 0.885, 0.03), PLATE, bevel=0.02)            # helmet stripe
+    torus(p, 0.222, 0.03, (0, 0.7, 0.03), (0, 0.45, 1), 22, 4, PLATE)          # helmet band, ear to ear (lengthwise = Zoltan)
     box(s, (0.05, 0.07, 0.08), (0.22, 0.7, -0.03), DARKS, bevel=0.015)        # lamp housing
     box(g, (0.025, 0.04, 0.02), (0.225, 0.7, -0.075), 1.0)
     box(g, (0.14, 0.012, 0.01), (0, 0.555, -0.245), 1.0)                      # visor HUD line

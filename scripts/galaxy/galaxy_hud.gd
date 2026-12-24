@@ -381,11 +381,11 @@ func _draw_compass(vs: Vector2) -> void:
 	var height := ""
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
-		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
+		height = "   %s plane %s" % ["above" if local.y >= 0 else "below", Clarity.metres(absf(local.y))]
 		# Nearing the plane's limit: the height against it (vision 19 Dec).
 		var lim: float = GalaxyGen.radius_of(galaxy.system(galaxy.ship_system(s))) * galaxy.PLANE_H
 		if not galaxy.system(galaxy.ship_system(s)).has("tangle") and absf(local.y) > lim * 0.75:
-			height += " of %d m" % roundi(lim)
+			height += " of " + Clarity.metres(lim)
 	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
@@ -393,6 +393,21 @@ func _draw_compass(vs: Vector2) -> void:
 	_text_l(hp, hl, 13, Color(0.75, 0.85, 1.0, 0.9))
 	# World labels step clear of it (QA r13: STAR/HEAT BAND overprinted it).
 	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
+
+
+## A Core on foot, in the reader's own words: the carrier, their team, the
+## team that is losing it, everyone else.
+func _on_foot_line(t: int, team: int, c: Dictionary) -> String:
+	var tn: String = Clarity.TEAM_NAMES[t % 4]
+	var peer: int = int(c.get("peer", 0))
+	if peer == multiplayer.get_unique_id():
+		return ("YOU CARRY YOUR CORE" if t == team else "YOU CARRY THE %s CORE" % tn) + ": to an outer room or a hole, with your ship close"
+	var by: int = int(arena.crew.get(peer, {}).get("team", -1))
+	if by == team:
+		return ("YOUR CORE" if t == team else "%s CORE" % tn) + " is on foot with your crew: cover them, bring a ship close"
+	if t == team:
+		return "YOUR CORE taken by a boarder: stop them inside the Outpost"
+	return "%s CORE taken by a boarder" % tn
 
 
 func _draw_status(vs: Vector2) -> void:
@@ -433,7 +448,7 @@ func _draw_status(vs: Vector2) -> void:
 			"captured":
 				txt = "%s CORE held by %s" % [tn, Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
-				txt = "%s CORE taken by a boarder: stop them before they reach a dock" % tn
+				txt = _on_foot_line(int(t), team, c)
 			"broken":
 				txt = "%s CORE broke" % tn
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
@@ -444,7 +459,7 @@ func _draw_status(vs: Vector2) -> void:
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
 		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
 				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), "The vault takes it back once you have been %d km away" % int(rules.TAKEOUT_AWAY / 1000.0), Clarity.glow(int(t)), false)
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), false)
 	# Deep survey: charge and result, on the same plates as the Core news.
 	if rules.get("survey"):
 		var said: String = arena.controller.notice_now() if arena.controller and arena.controller.has_method("notice_now") else ""
@@ -464,18 +479,19 @@ func _draw_status(vs: Vector2) -> void:
 		for w in ("NEXT: " + nxt).split(" "):
 			var trial: String = (line_t + " " + w).strip_edges()
 			if line_t != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
-				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Clarity.ACT)
 				Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 				y += 18
 				line_t = w
 			else:
 				line_t = trial
-		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Clarity.ACT)
 		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
 		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
+	_draw_dark(vs, y + 10.0)
 	# Jump hint for the pilot.
 	var me := _me()
 	var s := _my_ship()
@@ -657,6 +673,21 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
 	return h + 4.0
 
 
+## The clock of a team with no ship and no power, centre top. The dead crew
+## sees it too: they are the ones who can act.
+func _draw_dark(vs: Vector2, y: float) -> void:
+	var d: Array = arena.match_rules.dark_lines(_my_team())
+	if d.is_empty():
+		return
+	var w := maxf(_font.get_string_size(d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x, _font.get_string_size(d[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 28.0
+	var box := Rect2(vs.x * 0.5 - w * 0.5, y - 24.0, w, 56.0)
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+	draw_rect(Rect2(box.position, Vector2(4.0, box.size.y)), Clarity.glow(_my_team()))
+	_text_c(Vector2(vs.x * 0.5, y), d[0], 20, Color(1, 0.8, 0.6))
+	_text_c(Vector2(vs.x * 0.5, y + 22.0), d[1], 16, Color(0.9, 0.93, 1.0))
+	Clarity.add_block(Rect2(global_position + box.position, box.size))
+
+
 func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	draw_string(_font, p + Vector2(-w * 0.5 + 1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
@@ -832,6 +863,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				_ml(sp2, 10.0, "SHADE", 12, ClearWay.COL)
 		else:
 			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
+	_draw_post_rings(sys_id, team, to_map, scale, frame)
 	_draw_ships_on(sys_id, team, to_map, scale)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
@@ -1005,6 +1037,24 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 			line += "   scout other systems for richer fields"
 		return line
 	return ""
+
+
+## While you carry a field post kit: dashed rings where it may not unfold.
+func _draw_post_rings(sys_id: int, team: int, to_map: Callable, scale: float, frame: Rect2) -> void:
+	var me := _my_ship()
+	var snap: Dictionary = arena.economy.view.snap if arena.get("economy") != null and arena.economy.get("view") != null else {}
+	if me == null or not snap.get("kit_lines", {}).get(me.ship_id, [""])[0] in ["no", "unfold"]:
+		return
+	var contacts: Array = galaxy.contacts.get(team, [])
+	var stations: Array = snap.get("merchants", {}).get("stations", []).map(func(st): return [st[1], st[6]]) if galaxy.is_known(team, sys_id) else []
+	var col := Color(1, 1, 1, 0.75)
+	for c in FieldPosts.circles(arena, stations, team, sys_id, func(b): return b.ship_id in contacts):
+		var p: Vector2 = to_map.call(galaxy.local_of(c[0]))
+		var r: float = maxf(c[1] * scale, 11.0)
+		draw_circle(p, r, Color(1, 1, 1, 0.06))
+		for k in 16:
+			draw_arc(p, r, TAU * k / 16.0, TAU * (k + 0.55) / 16.0, 4, col, 1.5, true)
+	_text_l(Vector2(frame.position.x + 10.0, frame.position.y + 44.0), "DASHED RINGS: no field post in there", 12, col)
 
 
 func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> void:
@@ -1256,7 +1306,7 @@ func _icon(p: Vector2, shape: String, r: float, col: Color) -> void:
 
 ## Hostility 1-5 (G): the word always goes with the colour.
 func _level_col(lv: int) -> Color:
-	return [Color(0.8, 0.8, 0.85), Color(0.7, 0.92, 0.85), Color(0.78, 0.88, 0.8), Color(0.95, 0.85, 0.55),
+	return [Color(0.8, 0.8, 0.85), Color(0.7, 0.92, 0.85), Color(0.78, 0.88, 0.8), Clarity.WORN,
 		Color(1.0, 0.62, 0.4), Color(1.0, 0.45, 0.5)][clampi(lv, 0, 5)]
 
 
@@ -1689,9 +1739,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				# its world, filled like every other region, edges drawn.
 				var ri := float(f.get("inner", float(f.radius) * 0.5)) * scale
 				var ro := float(f.radius) * scale
-				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.28), maxf(ro - ri, 1.0))
-				draw_arc(c, ro, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.8), 1.0)
-				draw_arc(c, ri, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.5), 1.0)
+				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(Clarity.AMBER, 0.24), maxf(ro - ri, 1.0))
+				draw_arc(c, ro, 0, TAU, 40, Color(Clarity.AMBER, 0.8), 1.0)
+				draw_arc(c, ri, 0, TAU, 40, Color(Clarity.AMBER, 0.5), 1.0)
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)
@@ -1813,7 +1863,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		# The standout is hinted, never named, until someone of yours goes
 		# there (the scouting line names it).
 		if s.has("cool") and not galaxy.visited(team, s.id):
-			_text_map(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
+			_text_map(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Clarity.ACT)
 		if rules.get("survey"):
 			for r in rules.survey.seen_by(team):
 				if r.areas.any(func(a): return int(a.sys) == int(s.id)):

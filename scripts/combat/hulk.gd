@@ -43,7 +43,7 @@ static func boardable(t: Node, team: int) -> bool:
 static func stays(arena: Node, s: Node) -> bool:
 	if s.design.get("base", false) or s.has_meta("lab_crew") or s.has_meta("tutorial_ship") or s.get_meta("erased", false):
 		return false
-	if arena.tutorial and not arena.tutorial.free_play:
+	if arena.tutorial and not arena.tutorial.free_play and not s.has_meta("drill_wreck"):
 		return false   # Flight School's kills stay as its cards tell them
 	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < 3.0:
 		return false   # burned up in a star: nothing is left
@@ -293,6 +293,8 @@ static func suit(c: Dictionary) -> float:
 
 ## Host: breathe for delta aboard wreck s. True while the suit still holds.
 static func breathe(s: Node, c: Dictionary, local: Vector3, delta: float) -> bool:
+	if Skill.race(c).has("airless"):
+		return true
 	if s.air.get(ShipInterior.tile_of(local), 100.0) < Hazards.O2_DANGER:
 		c["suit"] = maxf(0.0, suit(c) - delta)
 	elif c.has("suit"):
