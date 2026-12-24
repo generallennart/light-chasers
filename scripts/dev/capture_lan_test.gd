@@ -35,7 +35,7 @@ func _until(what: Callable, secs: float) -> bool:
 
 func _end(why: String) -> void:
 	print("CAPTURE %s %s" % ["HOST" if host else "CLIENT", "PASS" if why == "" else "FAIL: " + why])
-	await _wait(3.0)   # the other side reads the last state first
+	await _wait(6.0 if host else 3.0)   # the other side reads the last state first; the client quits while there is a match
 	get_tree().quit(0 if why == "" else 1)
 
 

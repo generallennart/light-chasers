@@ -667,7 +667,7 @@ func _bot_flies(s: Node) -> bool:
 	# of its crew is outside the arena's spacewalk hold flies it instead.
 	if arena.has_method("crew_outside") and arena.crew_outside(s.ship_id):
 		return false
-	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
+	return not CrewDrones.on(s) and arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 
 ## Top speed from thrust and mass (same model as CombatShip.simulate).

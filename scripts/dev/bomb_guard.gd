@@ -42,6 +42,8 @@ func _ready() -> void:
 					await _frames(4)
 					_shot("incoming")
 				said = ctl._fx.incoming_text()
+			if [me, foe].any(func(q): return q.seats().any(func(z): return q.seat_full_charge(z) < 0.0)):
+				return _end("a gun's charge reads below 0 %")
 			if _plate(s).has("BOMB STOPPED"):
 				got = true
 				break

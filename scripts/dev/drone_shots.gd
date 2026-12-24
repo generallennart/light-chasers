@@ -235,6 +235,26 @@ func _boarder(s: Node) -> void:
 	arena.set_physics_process(true)
 	await _wait(0.8)
 	await _still("boarder_aim")
+	await _wait(0.9)
+	await _still("boarder_shot")
+	# A free bot at its gun, as the boarder reads it.
+	BayDrones._drop(s, watch)
+	for g in arena.drone_seats(s):
+		var gun := ShipInterior.tile_center(ShipInterior.seat_tile(s, g))
+		var spot := gun + Vector3(0, 0, 3)
+		for off in [Vector3(0, 0, 3), Vector3(3, 0, 0), Vector3(-3, 0, 0), Vector3(0, 0, -3)]:
+			if ShipInterior.can_stand(s, gun + off) and ShipInterior.line_of_sight(s, gun + off, gun):
+				spot = gun + off
+				arena.crew[1].erase("drone_told")
+				arena.crew[1].hp = 100.0
+				await _stand(s, spot, gun)
+				await _wait(1.0)
+				await _still("boarder_bot")
+				get_tree().quit()
+				return
+	print("[drone] no bot to look at: ", arena.drone_seats(s))
+	get_tree().quit()
+	return
 	print("[drone] job ", s.house_drones[watch].job, " teams you ", arena.crew[1].team, " ship ", s.team)
 
 
