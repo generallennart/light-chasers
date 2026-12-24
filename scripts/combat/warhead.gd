@@ -133,6 +133,8 @@ static func switch_seat(s: Node, seat: String) -> void:
 	var on := not mine.any(func(i): return armed(s, i))
 	for i in mine:
 		arm(s, i, on)
+		if not on and s.doors_part == i:
+			_shut(s)   # back to the rocket: the doors close, the warhead stays
 
 
 ## A person sits down: the normal rocket, whatever the bot had chosen, and the
@@ -146,10 +148,10 @@ static func person_sits(s: Node, seat: String, peer: int, arena: Node) -> void:
 
 static func tile_word(s: Node, i: int) -> String:
 	if s.doors_part == i:
-		if s.doors_t > 0.0:
-			return "DOORS OPEN  %d s" % ceili(s.doors_t)
 		if s.doors_bow == CLOSE:
 			return "TOO CLOSE"
+		if s.doors_t > 0.0:
+			return "DOORS OPEN  %d s" % ceili(s.doors_t)
 		return "NO CLEAR WAY" if s.doors_bow == NO_WAY else "AIM TO LAUNCH"
 	if covered(s, i):
 		return "ROOF COVERED"
@@ -230,19 +232,19 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	if not s.alive or s.hp[i] <= 0.0 or not loaded(s, i) or not s.is_online(i) or covered(s, i):
 		_shut(s)
 		return
-	s.doors_t = maxf(0.0, s.doors_t - delta)
 	var seat: String = s.get_meta("doors_seat", "helm")
 	var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
 	var w: Dictionary = Defs.WEAPONS[WEAPON]
 	var t = arena.ships.get(s.target_id)
 	if t == null:
 		t = arena.ships.get(arena._nearest_enemy(s.team, s.global_position, int(s.system)))
-	if Defs.game_time() >= float(s.get_meta("bow_next", 0.0)):
+	if t != null and s.global_position.distance_to(t.global_position) - t.radius < DUD:
+		s.doors_bow = CLOSE   # a dud, asked every tick: the count stands still and goes on from there (vision)
+		return
+	s.doors_t = maxf(0.0, s.doors_t - delta)
+	if s.doors_bow == CLOSE or Defs.game_time() >= float(s.get_meta("bow_next", 0.0)):
 		s.set_meta("bow_next", Defs.game_time() + LOOK)
-		if t != null and s.global_position.distance_to(t.global_position) - t.radius < DUD:
-			s.doors_bow = CLOSE   # it would only be a dud
-		else:
-			s.doors_bow = up_of(s) if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, NO_WAY if held(s) else s.doors_bow)
+		s.doors_bow = up_of(s) if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, NO_WAY if held(s) else s.doors_bow)
 	if s.doors_t > 0.0:
 		return
 	if held(s) or Gunnery.can_bear(s, i, dir) != "":
