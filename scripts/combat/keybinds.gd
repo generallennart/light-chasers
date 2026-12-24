@@ -166,9 +166,11 @@ static func action_of(k: int) -> String:
 static func title(action: String) -> String:
 	if action == "shells" and Fabricator.on():
 		return "Switch what a gun or the fabricator uses"
+	if action == "shells" and _part_shown("probe"):
+		return "Buy a warhead at a dock, switch a gun's load or a probe's aim"
 	for a in ACTIONS:
 		if a[0] == action:
-			return a[1] + (", choose what a probe hacks" if action == "shells" and _part_shown("probe") else "")
+			return a[1]
 	return ""
 
 
