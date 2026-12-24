@@ -205,6 +205,8 @@ func _ready() -> void:
 			BotBoard.EVERY = 0.0
 		if a == "--board-trip":   # with --match-soak: boarding ships from the start (MatchSoak)
 			BotBoard.FIRST = 10.0
+		if a == "--board-early":   # with --match-soak and --bots-buy-boarders=first: the quarter hour is over sooner
+			BotBoard.FIRST = 600.0
 		if a.begins_with("--board-fly"):
 			var bf: Node = load("res://scripts/dev/board_fly.gd").new()
 			bf.arena = self

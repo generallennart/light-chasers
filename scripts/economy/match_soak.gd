@@ -493,14 +493,18 @@ func _stage_theft(rules: Node, t: float) -> void:
 var _trip_t := -1.0
 
 func _stage_trip(rules: Node, t: float) -> void:
-	if t < maxf(_trip_t, 5.0) or not "--board-trip" in OS.get_cmdline_user_args():
+	var home := "--board-home" in OS.get_cmdline_user_args()   # a Wasp at each team's own base instead, nothing else
+	var stage := home or "--board-trip" in OS.get_cmdline_user_args()
+	if t < maxf(_trip_t, 5.0) or not (stage or "--board-why" in OS.get_cmdline_user_args()):
 		return
-	if _trip_t < 0.0:
+	if _trip_t < 0.0 and stage:
 		for team in rules.teams:
 			var b = rules.home_base(team)
-			for ot in rules.teams:
+			if home:
+				arena.spawn_ship_at(team, "Wasp", rules.with_jump_drive(DesignLib.get_design("Wasp")), b.global_position + Vector3(0, 0, b.radius + 250.0), 0.0, arena.galaxy.ship_system(b))
+			for ot in [] if home else rules.teams:
 				arena.spawn_ship_at(ot, "Prospector" if ot == team else "Wasp", rules.with_jump_drive(DesignLib.get_design("Prospector" if ot == team else "Wasp")), b.global_position + Vector3(0, 0, b.radius + (250.0 if ot == team else 5000.0)), 0.0, arena.galaxy.ship_system(b))
-	_trip_t = t + 15.0
+	_trip_t = t + 30.0
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if s.alive and s.has_meta("board_trip"):
@@ -508,6 +512,12 @@ func _stage_trip(rules: Node, t: float) -> void:
 			var on = arena.ships.get(s.target_id)
 			print("[trip] t%d %s of team %d for %d s, system %d goal %s in system %s, %s, hull %.2f" % [int(t), s.design_name, s.team, int(arena._time - float(s.get_meta("board_trip"))), arena.galaxy.ship_system(s), st.get("goal", "-"), st.get("sys", "-"),
 				"on %s at %d m, stations %d" % [on.design_name, int(s.global_position.distance_to(on.global_position)), BotBoard.stations(arena, on)] if on != null else "no target", s.health_fraction()])
+			# What there is to board here, and how far from the guns at home.
+			var other = rules.home_base(1 - s.team)
+			if other != null and arena.same_system(other, s):
+				for e in arena.ships.values():
+					if e.alive and e.team == 1 - s.team and BotBoard.big(e.design) and not rules.is_base(e):
+						print("   there: %s, %s, seen %s, %d m from its base, %d m from us" % [e.design_name, "flies" if arena.same_system(e, s) else "elsewhere", e.ship_id in arena.galaxy.contacts.get(s.team, []), int(e.global_position.distance_to(other.global_position)), int(e.global_position.distance_to(s.global_position))])
 			if "--soak-debug" in OS.get_cmdline_user_args():
 				var b = rules.home_base(1 - s.team)
 				print("   speed %d, on speed %d, cruise %s, move %s, base %d m, helm %s, dest %s" % [int(s.velocity.length()), int(on.velocity.length()) if on else -1, s.cruise_state, s.inputs.get("helm", {}).get("move"), int(b.global_position.distance_to(s.global_position)), s.inputs.get("helm", {}), int(s.global_position.distance_to(st.get("dest", Vector3.ZERO)))])

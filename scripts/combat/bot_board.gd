@@ -492,6 +492,7 @@ static func big(design: Dictionary) -> bool:
 ## mines. {} = no trip now.
 const TRIP := 300.0         # s of looking there before it gives up; the next one waits half as long as after a landing
 const WAY := 480.0          # s the way there takes: it sets out so much earlier
+const SHUTTLE_NEAR := 350.0 # m: on the way it fights a shuttle only this close
 const SEARCH_OUT := 1200.0  # m from the enemy's base: its miners are there, its guns are not
 static func trip(arena: Node, s: Node, rules: Node) -> Dictionary:
 	if not _pair(s) or s.has_meta("hand_lost") or rules.clock < FIRST - WAY or arena._team_has_humans(s.team) or s.rest_fraction() < 0.7 \
