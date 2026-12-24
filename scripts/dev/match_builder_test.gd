@@ -184,7 +184,7 @@ func _run() -> void:
 	var took := (mb.closed_ms - t1) / 1000.0
 	_ok(not mb.is_open and took < 6.0 + worst / 500.0, "back in the seat by itself after %.1f s (longest frame %d ms)" % [took, worst])
 	_ok(not c.designing and arena.crew[1].seat == "helm" and not arena.crew[1].get("designing", true), "same seat, no longer designing")
-	_ok(not c.ship_bar.designing({"peer": 1, "you": true, "bot": false, "foe": false}), "your chip no longer says designing")
+	_ok(c.ship_bar.gone_word({"peer": 1, "you": true, "bot": false, "foe": false}) == "", "your chip no longer says designing")
 	_ok(not get_viewport().disable_3d or c._split._main_off, "the match picture is back")
 	await _snap("4-back")
 	_ok(mb.refusal() != "", "refused in the fight: %s" % mb.refusal())

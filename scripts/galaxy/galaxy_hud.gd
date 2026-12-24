@@ -592,6 +592,18 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
 			anchor + Vector2(off, 4 + size + 2 + far), anchor + Vector2(off, 4 - size - 2 - far), anchor + Vector2(-off - w, 4 + size + 2 + far), anchor + Vector2(-off - w, 4 - size - 2 - far),
 			anchor + Vector2(-w * 0.75, o + size), anchor + Vector2(-w * 0.25, o + size), anchor + Vector2(-w * 0.75, -o - 2.0), anchor + Vector2(-w * 0.25, -o - 2.0)])
+	# Then all the way round, nearest first: between those places there may be
+	# a free one (a rogue planet's name at the rim shaved a belt by 5 px²).
+	for step in (6 if must else 0):
+		for k in 24:
+			var d := Vector2.from_angle(TAU * k / 24.0)
+			var half := Vector2(w * 0.5 + 2.0, size * 0.5 + 1.5)
+			var out: float = off + step * (size + 4.0) + minf(half.x / maxf(absf(d.x), 0.001), half.y / maxf(absf(d.y), 0.001))
+			var c := anchor + d * out + Vector2(-w * 0.5, size * 0.5 - 1.5)
+			if _ml_frame.has_area():   # at the map's rim: slid back inside
+				c.x = clampf(c.x, _ml_frame.position.x + 2.0, maxf(_ml_frame.position.x + 2.0, _ml_frame.end.x - w - 2.0))
+				c.y = clampf(c.y, _ml_frame.position.y + size, _ml_frame.end.y - 3.0)
+			cands.append(c)
 	var best := Vector2.INF
 	var least := INF
 	for c: Vector2 in cands:
@@ -1016,7 +1028,7 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		_height_tick(p, pk.pos.y, col)
 		# How much is left, so a team sees its field running dry (vision).
 		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
-			draw_string(_font, p + Vector2(8, 4), "%d%%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
+			draw_string(_font, p + Vector2(8, 4), "%d %%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
 	# Home running low: point at the richest field this team knows of.
 	if sum_total > 0.0 and sum_left / sum_total < 0.4 and _my_team() in sys.get("homes", []):
 		var best := -1
@@ -1351,7 +1363,7 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var own_home: bool = my_t in sysd.homes
 	var help: Array = []
 	if own_home and float(inf.home_boost) > 0.0:
-		help.append("+%d%% starting money" % int(float(inf.home_boost) * 100.0))
+		help.append("+%d %% starting money" % int(float(inf.home_boost) * 100.0))
 	if own_home and int(sysd.get("home_spares", 0)) > 0:
 		help.append("+%d spare ship" % int(sysd.home_spares))
 	if own_home and sysd.get("home_scout", false):
@@ -1364,12 +1376,12 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 		elif galaxy.is_known(my_t, sys_id):
 			var left: float = ph.meal_left(sysd)
 			var bar := "#".repeat(int(round(left * 20.0))) + "-".repeat(20 - int(round(left * 20.0)))
-			lines.append(["Left to eat: %d%%  [%s]" % [int(left * 100.0), bar], 13, _level_col(4)])
+			lines.append(["Left to eat: %d %%  [%s]" % [int(left * 100.0), bar], 13, _level_col(4)])
 		else:
 			lines.append(["Left to eat: scout it to know", 12, _level_col(4)])
 	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [my_t, sys_id]):
 		var sp: float = ph.seed_progress(sysd)
-		lines.append(["Turning to STRANGE MATTER: %d%%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		lines.append(["Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
 	if not seen:
@@ -1537,10 +1549,15 @@ static func binary_word(holes: bool) -> String:
 
 
 const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
 func _cloud_mask(sys: Dictionary) -> Array:
 	var key := int(sys.id)
+	if sys.get("turns", false) and Time.get_ticks_msec() - int(_mask_at.get(key, 0)) > 20000:
+		_mask_at[key] = Time.get_ticks_msec()   # a dust arm turns: drawn anew, a degree every 4 s
+		_cloud_masks.erase(key)
+		_anchor_cache.clear()
 	if not _cloud_masks.has(key):
 		_cloud_masks[key] = Gen.region_mask(sys, CLOUD_MAP_GRID)
 	return _cloud_masks[key]
@@ -1693,7 +1710,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
-		if Gen.static_cloud(f):
+		if Gen.static_cloud(f) or f.has("arm"):
 			# Drawn as its measured shape above; one label per kind, at the biggest.
 			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 			var nm: String = fd0.get("name", f.kind)
@@ -1724,7 +1741,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_line(to_map.call(f.a), to_map.call(f.b), Color(1.0, 0.95, 0.85, 0.9), 1.5)
 			"dyson_plates":
 				for pl in f.plates:
-					draw_rect(Rect2(to_map.call(pl.pos) - Vector2(2, 2), Vector2(4, 4)), Color(0.7, 0.68, 0.62))
+					var pw := 5.0 if pl.get("live", false) else 2.0
+					draw_rect(Rect2(to_map.call(pl.pos) - Vector2(pw, pw), Vector2(pw, pw) * 2.0), Color(1.0, 0.75, 0.35) if pw > 2.0 else Color(0.7, 0.68, 0.62))
 				continue
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))

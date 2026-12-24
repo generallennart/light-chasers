@@ -215,6 +215,7 @@ var _whole_line := ""  # what the whole system does to you (colliding winds, whi
 var zone_names := {}       # zone -> its plate in a duel (_draw_zone_names)
 var _strange_line := "" # in the zone a strange warhead left (StrangeZone)
 var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
+var _string_line := "" # beside a cosmic string: whether it carries you
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
@@ -224,6 +225,7 @@ var _wind_dir := Vector3.ZERO   # world, flat, outward from the star
 var _wind_ship: Node = null
 var wind_rect := Rect2()        # last drawn cue (guard + shots)
 var _region_wind := false   # a Wolf-Rayet's dust shell: its wind pushes you out
+var _region_arm := false
 var _edge_name := ""
 var _edge_what := "star"   # what stands in the middle (Galaxy.middle_word)
 var _edge_home := Vector3.ZERO
@@ -274,6 +276,7 @@ func _fog() -> void:
 	# Inside a region cloud: its fight effect, from your own ship (the fog
 	# line above is about sight, from the camera).
 	_region = ""
+	_string_line = ""
 	_burn_line = ""
 	_whole_line = ""
 	_near_line = ""
@@ -289,6 +292,9 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
+		_string_line = tow_line(g, ms)
+		if _string_line == "":
+			_string_line = string_line(g, ms, bs)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
@@ -363,6 +369,70 @@ func _fog() -> void:
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
 
 
+## By the Dyson plate that still works, or in a comet's tail.
+static func plate_line(g, ship: Node, s: Dictionary) -> String:
+	var local: Vector3 = ship.global_position - s.get("offset", Vector3.ZERO)
+	var n := Phenomena.plate_near(s, local)
+	if not n.is_empty():
+		if not n.on:
+			return "DYSON PLATE · come within %s: it fills your batteries" % Clarity.metres(Phenomena.PLATE_REACH)
+		var full: float = Supply.charged(ship)
+		return "DYSON PLATE · batteries full" if full > 0.995 else "DYSON PLATE · fills your batteries, %d %%" % floori(full * 100.0)
+	if Phenomena.in_comet_tail(s, local, g.phenomena.clock()):
+		return "COMET TAIL · others see you only within %s" % Clarity.metres(Phenomena.COMET_SIGHT)
+	return ""
+
+
+## By a rogue planet: hidden, carried, and where to.
+static func rogue_line(g, ship: Node, s: Dictionary) -> String:
+	var f := Phenomena.rogue_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+	if f.is_empty():
+		return plate_line(g, ship, s)
+	var line := "ROGUE PLANET · carries you, others see you only within %s" % Clarity.metres(g.phenomena.sight_limit(ship.global_position, g.ship_system(ship)))
+	var nx := Phenomena.rogue_next(s, f, g.phenomena.clock())
+	if nx.is_empty():
+		return line + " · lets you go at the rim"
+	var left := int(nx[1])
+	return line + " · passes the gate to %s in %s" % [g.system(int(nx[0])).name, "%d min" % ceili(left / 60.0) if left >= 60 else "%d s" % left]
+
+
+## Round a wandering black hole: what a pass here gives, and how long it lasts.
+static func sling_line(g, ship: Node, s: Dictionary) -> String:
+	var sl: Array = g.phenomena.sling(ship)
+	if float(sl[1]) > 0.0:
+		return "SLING · %.1fx faster for %d s" % [sl[0], ceili(float(sl[1]))]
+	var n := Phenomena.hole_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+	if n.is_empty():
+		return rogue_line(g, ship, s)
+	if not ship.get("cruise"):
+		return "BLACK HOLE · pulls you in, cruise past it to be slung"
+	return "BLACK HOLE · this close it slings you %.1fx faster" % Phenomena.sling_gain(n.k)
+
+
+## An antimatter trap on your own tractor beam: what it is good for.
+static func tow_line(g, ship: Node) -> String:
+	var on := str(ship.get("tractor_on"))
+	if not on.begins_with("trap:"):
+		return ""
+	var k := on.trim_prefix("trap:")
+	var traps: Traps = g.phenomena.traps
+	if traps.left(k) <= 0:
+		return "EMPTY TRAP · on your tractor beam, harmless"
+	return "ANTIMATTER TRAP · on your tractor beam, a shot at it blasts all within %s" % Clarity.metres(float(traps.feature(k).blast))
+
+
+## Beside a cosmic string: does it carry you, and when does it stop.
+static func string_line(g, ship: Node, s: Dictionary) -> String:
+	var ride: Dictionary = g.phenomena.riding(ship)
+	if not ride.is_empty():
+		if float(ride.left) < ship.velocity.length() * 5.0:
+			return "COSMIC STRING · ends in %d km" % maxi(1, roundi(float(ride.left) / 1000.0))
+		return "COSMIC STRING · carries you, %.1fx faster" % Phenomena.STRING_RIDE
+	if Phenomena.string_near(s, ship.global_position - s.get("offset", Vector3.ZERO)).is_empty():
+		return sling_line(g, ship, s)
+	return "COSMIC STRING · cruise along it: %.1fx faster" % Phenomena.STRING_RIDE
+
+
 ## The world label plus the number it is about: how much shield is left.
 static func rad_belt_line(ship: Node) -> String:
 	if ship.shield_max <= 0.0 or ship.shield_hp <= 0.0:
@@ -390,6 +460,7 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 	var local: Vector3 = pos - rs.get("offset", Vector3.ZERO)
 	for f in rs.get("features", []):
 		if REGION_LINES.has(str(f.kind)) and CloudShape.inside(f, local - GalaxyGen.feature_pos(f, g.phenomena.clock())):
+			_region_arm = f.has("arm")
 			_region_wind = PhenomenaArt.region_name(str(f.kind), str(rs.get("type", "")), f.get("shell", false)) == "STELLAR WIND"
 			return str(f.kind)
 	_region_wind = false
@@ -793,7 +864,7 @@ func _wind_plate(r: Rect2, txt: String) -> void:
 
 ## The plate's one STELLAR WIND line inside the shell (push + sight wall).
 static func wind_plate_line(sight: float) -> String:
-	return "STELLAR WIND · pushes you outward, you see only %d m" % roundi(sight)
+	return "STELLAR WIND · pushes you outward, you see only %s" % Clarity.metres(sight)
 
 
 ## Plate line past the plane's height (up = +1 above, -1 below).
@@ -852,11 +923,15 @@ func _draw_fog() -> void:
 				rl = wind_plate_line(Clarity.fog_limit)
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
+		elif _region == "dust" and _region_arm:
+			rl = PhenomenaArt.ARM_LINE
 		lines.append(rl)
 	if ShadeWay.line() != "":
 		lines.push_front(ShadeWay.line())
 	if SweepWarn.line() != "":
 		lines.push_front(SweepWarn.line())   # it kills: first
+	if _string_line != "":
+		lines.push_front(_string_line)
 	if _burn_line != "":
 		lines.append(_burn_line)
 	if _whole_line != "":
