@@ -1204,6 +1204,8 @@ func _handle_command_line() -> void:
 			Net.settings.spare_launch_away = false
 		elif a.begins_with("--raid-value="):
 			Net.settings.bot_raid_value = float(a.trim_prefix("--raid-value="))
+		elif a.begins_with("--carrier-cruise="):
+			Net.settings.carrier_cruise = float(a.trim_prefix("--carrier-cruise="))
 		elif a.begins_with("--scenario="):
 			Net.settings.mode = "test"
 			Net.settings.scenario = clampi(int(a.trim_prefix("--scenario=")), 0, Scenarios.LIST.size() - 1)

@@ -43,7 +43,7 @@ func _ready() -> void:
 					_shot("incoming")
 				said = ctl._fx.incoming_text()
 				# The keys that get you out of its way now (vision, 24 Dec).
-				if mine and not ctl._incoming.text.ends_with("\n[A] or [D]  " + ("break sideways" if me.helm_mode == "lock" else "turn away")) and ctl._incoming.text.begins_with("INCOMING  1 Fire bomb"):
+				if mine and not ctl._incoming.text.ends_with("\n[A] or [D]  " + ("break sideways" if me.helm_mode == "lock" else "turn away")) and ctl._incoming.text.begins_with("INCOMING  1 fire bomb"):
 					return _end("a bomb comes, helm '%s', and the plate reads '%s'" % [me.helm_mode, ctl._incoming.text])
 			if [me, foe].any(func(q): return q.seats().any(func(z): return q.seat_full_charge(z) < 0.0)):
 				return _end("a gun's charge reads below 0 %")
@@ -52,7 +52,7 @@ func _ready() -> void:
 				break
 		if not got:
 			return _end("%s: no BOMB STOPPED, the plate says %s" % ["my ship" if mine else "the target", _plate(s)])
-		if mine and not said.begins_with("INCOMING  1 Fire bomb "):
+		if mine and not said.begins_with("INCOMING  1 fire bomb "):
 			return _end("the warning line reads '%s'" % said)
 		if ShipSystems.ward_state(s)[0] != 0 or ShipSystems.ward_state(s)[2] < 10:
 			return _end("the ward stopped one and is still ready: %s" % [ShipSystems.ward_state(s)])

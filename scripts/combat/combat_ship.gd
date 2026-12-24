@@ -1523,6 +1523,16 @@ func thrust_by_dir() -> Dictionary:
 	return out
 
 
+## The speed this ship ends at flying ahead with everything it has: thrusters
+## boosting and boosters lit (m/s).
+func boost_speed() -> float:
+	var was := boosting
+	boosting = true
+	var push: float = thrust_by_dir().get(Vector3i(0, 0, -1), 0.0)
+	boosting = was
+	return maxf(velocity.length(), push * 6.0 / maxf(float(total_cells), 1.0) / Defs.DAMPING)
+
+
 # --- Boost (v0.15: Shift in a fight) ---------------------------------------------------
 # Thrusters with a "boost" stat push harder while the helm boosts; boosters
 # (family "booster") push only then, for "burst" s, then rest "recharge" s.
