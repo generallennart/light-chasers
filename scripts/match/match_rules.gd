@@ -1571,7 +1571,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 		if not arena._has_human(s.ship_id):
 			s.tractor_on = ""
 			ShipSystems.hook_release(s, arena, "let go")
-	if fighting and st.goal != "carry" and not (st.goal == "fetch" and _fetches(s, st)):
+	if fighting and not st.goal in ["carry", "mend"] and not (st.goal == "fetch" and _fetches(s, st)):
 		return
 	var dest: Vector3 = st.get("dest", s.global_position)
 	var here: int = galaxy.ship_system(s)
@@ -1596,7 +1596,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
-	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort"] else 1500.0)   # a Core crawls by hand
+	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort", "mend"] else 1500.0)   # a Core crawls by hand
 
 
 ## The Outpost this ship is raiding right now, or null: the one its goal names,
@@ -1684,6 +1684,9 @@ func _bot_decide(s: Node) -> Dictionary:
 	for ot in cores:
 		if ot != t and cores[ot].state == "dropped" and not out.has(ot):
 			return {"goal": "fetch", "dest": cores[ot].pos, "sys": int(cores[ot].get("sys", galaxy.ship_system(s)))}
+	var mend := _mend_goal(s)
+	if not mend.is_empty():
+		return mend
 	var theft := _theft_goal(s)
 	if not theft.is_empty():
 		return theft
@@ -1834,6 +1837,14 @@ func _escort_goal(s: Node, c: Node) -> Dictionary:
 	var way: Dictionary = _bot_state.get(c.ship_id, {})
 	if way.get("goal", "") != "carry":
 		return st
+	# Who stops its cruise is shot at first: that is what an escort is for.
+	var foe := _blocks(c) if here == there else null
+	if foe:
+		st.dest = foe.global_position
+		if s.target_id != foe.ship_id and not arena._has_human(s.ship_id):
+			s.target_id = foe.ship_id
+			s.target_module = -1
+		return st
 	var path: Array = galaxy.route(there, int(way.sys))
 	if here != there:
 		if here in path:
@@ -1849,6 +1860,18 @@ func _escort_goal(s: Node, c: Node) -> Dictionary:
 		st.dest = way.dest + (_beside(s) if path.is_empty() else Vector3.ZERO)
 		st.sys = way.sys
 	return st
+
+
+## The nearest enemy ship so close to a Core carrier that it cannot cruise.
+func _blocks(c: Node) -> Node:
+	var foe = null
+	var near: float = Galaxy.CRUISE_BLOCK_RANGE
+	for id in galaxy.contacts.get(c.team, []):
+		var e = arena.ships.get(id)
+		if e and e.alive and not is_base(e) and Galaxy.fight_foe(c, e) and arena.same_system(e, c) and e.global_position.distance_to(c.global_position) < near:
+			near = e.global_position.distance_to(c.global_position)
+			foe = e
+	return foe
 
 
 ## Of more than two armed ships the one nearest to the Outpost stays there.
@@ -2083,12 +2106,30 @@ const HUNT_RANGE := 3000.0
 const RAID_VALUE := 2600.0   # one frigate or three corvettes break an Outpost (specs/outpost-siege-table.md)
 
 
+## Has a gun that works. (It used to ask the design: a hunter whose only laser
+## was gone flew beside a stolen Core for half an hour, soak 24 Dec.)
 static func _armed(s: Node) -> bool:
-	for ty in s.types:
-		var f: String = Defs.family(ty)
-		if f == "laser" or f == "cannon" or f == "rocket":
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and _is_gun(s.types[i]):
 			return true
 	return false
+
+
+static func _is_gun(ty: String) -> bool:
+	return Defs.family(ty) in ["laser", "cannon", "rocket"]
+
+
+## A warship whose last gun is gone goes home to be mended and does nothing
+## else until then (vision 24 Dec): close beside its Outpost, where the dock
+## works on it.
+func _mend_goal(s: Node) -> Dictionary:
+	if _armed(s) or not Array(s.types).any(func(ty): return _is_gun(ty)) or arena.economy == null or FarmBot.wants(s, arena.economy):
+		return {}
+	var home := home_base(s.team)
+	if home == null:
+		return {}
+	var off: Vector3 = s.global_position - home.global_position if arena.same_system(s, home) else _beside(s)
+	return {"goal": "mend", "dest": home.global_position + off.normalized() * (home.radius + EconDefs.DOCK_RANGE * 0.5), "sys": galaxy.ship_system(home)}
 
 
 ## Every engine is gone: it only drifts, so no raid counts on it (a Dart hung
@@ -3870,6 +3911,30 @@ func run_bots_theft_test() -> void:
 	print("bots theft: the thief's friends: ", g)
 	if g.count("escort") != ESCORTS:
 		bad.append("two escorts")
+	# An enemy beside the thief: its escorts turn on it. One without a gun goes
+	# home, hunts no more and gets its gun back at the dock.
+	own[1].global_position = thief.global_position + Vector3(0, 0, -500.0)
+	galaxy.contacts.get_or_add(1, []).append(own[1].ship_id)
+	goals.call([thief])
+	g = goals.call(pals)
+	for s in pals:
+		if _bot_state[s.ship_id].goal == "escort" and s.target_id != own[1].ship_id:
+			bad.append("an escort shoots at who blocks the carrier")
+	for i in own[1].types.size():
+		if _is_gun(own[1].types[i]):
+			own[1].hp[i] = 0.0
+	g = goals.call([own[1]])
+	print("bots theft: a hunter without a gun: ", g)
+	if g != ["mend"]:
+		bad.append("a ship without a gun goes home")
+	for s in pals + [own[0], own[2]]:
+		s.global_position += Vector3(0, 0, 20000.0)
+	var t0 := clock
+	while clock - t0 < 180.0 and not _armed(own[1]):
+		await get_tree().physics_frame
+	print("bots theft: armed again after %.0f s, %d m from its Outpost" % [clock - t0, int(own[1].global_position.distance_to(b.global_position) - b.radius)])
+	if not _armed(own[1]):
+		bad.append("no gun back after 180 s, goal %s" % st_prev(own[1]))
 	arena.crew[901] = {"team": 0, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	if not _theft_goal(own[1]).is_empty():
 		bad.append("a team with a person in it is left to them")
@@ -3877,10 +3942,10 @@ func run_bots_theft_test() -> void:
 	# In the thief's vault now: with time enough they all go, without it nobody.
 	var far := home_base(1)
 	cores[0].merge({"state": "captured", "base": far.ship_id, "carrier": 0, "countdown": 3000.0}, true)
-	var raid: String = _theft_goal(own[1]).get("goal", "")
+	var raid: String = _theft_goal(own[2]).get("goal", "")   # own[1] is at home, it stays
 	cores[0].countdown = 60.0
-	var late: Dictionary = _theft_goal(own[1])
-	print("bots theft: trip of about %.0f s; with 3000 s left: %s, with 60 s left: %s" % [_trip_secs(own[1], far), raid, late])
+	var late: Dictionary = _theft_goal(own[2])
+	print("bots theft: trip of about %.0f s; with 3000 s left: %s, with 60 s left: %s" % [_trip_secs(own[2], far), raid, late])
 	if raid != "raid" or not late.is_empty():
 		bad.append("the raid on the thief's vault")
 	print("BOTS THEFT TEST PASSED" if bad.is_empty() else "BOTS THEFT TEST FAILED: %s" % [bad])

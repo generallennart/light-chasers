@@ -42,6 +42,7 @@ static func step(econ: Node, b: Node, delta: float) -> void:
 	b.remove_meta("staff_work")
 	_pay(econ, b, cost)
 	b.set_module_hp.rpc(on[0], b.max_hp[on[0]])
+	econ._count(b.team, "rebuilt", 1.0)
 	econ.arena.log_event("base_part_rebuilt", {"team": b.team, "part": b.types[on[0]]})
 
 

@@ -334,6 +334,7 @@ func _physics_process(_delta: float) -> void:
 		_still_over("all", t)
 		_still_over("armed", t)
 		_quiet_over(t)
+		_say_rebuilt(rules, t)
 		print("[soak] QUIET longest time without an attack, a build or a moving Core: %.1f min%s" % [_quiet_max / 60.0, "  TOO LONG" if _quiet_max > QUIET_LIMIT else ""])
 		print("[soak] STILL longest time without a ship moving: %.1f min, without an armed ship moving: %.1f min%s" % [_still_max.all / 60.0, _still_max.armed / 60.0, "  STALL" if _still_max.all >= STILL_LIMIT else ""])
 		for c in _comebacks:
@@ -437,6 +438,20 @@ func _raid_over(team: int) -> void:
 	var b: Node = arena.match_rules.home_base(on.ot)
 	if b != null and on.gone < 0.0:
 		print("[soak] RUIN T%d's Outpost still works with (of): %s" % [on.ot, _parts_left(b)])
+		if BaseStaff.broken(b) and not _ruins.has(on.ot):
+			_ruins[on.ot] = on.seen
+
+
+## A ruin that stood for REBUILD_BY without one part rebuilt means the staff do
+## not work (vision 24 Dec: four matches ran like that before anybody saw it).
+const REBUILD_BY := 600.0
+var _ruins := {}   # team -> when its Outpost was first left broken
+
+func _say_rebuilt(rules: Node, t: float) -> void:
+	for team in econ.stats.size():
+		var n := int(econ.stats[team].get("rebuilt", 0.0))
+		var idle: bool = n == 0 and _ruins.has(team) and t - float(_ruins[team]) > REBUILD_BY and rules.home_base(team) != null
+		print("[soak] REBUILT T%d: %d parts of its Outpost%s" % [team, n, "  REBUILD FAILED: a ruin for %.0f min and nothing done" % ((t - float(_ruins[team])) / 60.0) if idle else ""])
 
 
 ## Living parts of each kind, of those it was built with: what a raid took.
