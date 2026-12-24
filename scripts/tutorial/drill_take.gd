@@ -485,6 +485,7 @@ func _solve_drones() -> void:
 		if tut.sheet_shots != "" and _aboard():   # the picture: a drone at its station, in the sights
 			var to: Vector3 = Interior.tile_center(st) - (my_local() as Vector3)
 			ctl()._walk_yaw = atan2(-to.x, -to.z)
+			me()["hp"] = Defs.CREW_HP   # no LOW HEALTH plate over the bot
 			await beat()
 		await _shoot_at(func(): return _seat_world(seat), func(): return not seat in _drones_left(), 12.0)
 
@@ -572,12 +573,12 @@ func steps() -> Array:
 				await _break_way(Interior.seat_tile(them(), "helm")),
 			"limit": 90.0},
 		{"id": "drones", "sheet": 0.0, "sheet_keep": ["keys"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_world(), -40.0)],
-			"text": "**Drones** at the stations shoot at you. Click to shoot them, 2 hits each.",
+			"text": "**Bots** at the stations shoot at you. Click to shoot them, 2 hits each.",
 			"check": func(): return _drones_left().is_empty(),
 			"skip": func():
 				for seat in _drones_left():
 					arena.drone_down(them(), seat),
-			"marker": func(): return _lead(_seat_world(_drones_left()[0]) if not _drones_left().is_empty() else null),   # (the game names it DRONE itself)
+			"marker": func(): return _lead(_seat_world(_drones_left()[0]) if not _drones_left().is_empty() else null),   # (the game names it BOT itself)
 			"hint": "Shots stop at walls and shut doors: break the door first. If they get you, you wake in your own medbay; come across again.",
 			"solve": _solve_drones, "limit": 60.0},
 		{"id": "sit", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _taking_frac() > 0.3, 40.0), "sheet_out": [{"box": [345, 195, 935, 527]}],

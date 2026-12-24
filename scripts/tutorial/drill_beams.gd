@@ -35,7 +35,7 @@ const HULK := {
 }
 const DIST := 170.0
 const SIDE := 55.0          # degrees off your nose the Halberd waits at
-const STEP_ASIDE := 400.0   # m between the lesson's three places
+const AWAY := 1500.0         # m behind you: ships the lesson is done with
 
 var _layers := -1.0         # shield health the hull is held at, -1 = leave it
 var _cuts := 0              # cuts that landed on the hull since the step began
@@ -48,7 +48,6 @@ var _burned := 0.0
 var _overheated := false
 var _off_ok := false
 var _was_on := false
-var _place := 0
 var _seen_wind := false
 
 
@@ -58,14 +57,20 @@ func setup_host() -> void:
 	_take_ship(CUTTER, SEAT)
 
 
-## You aboard a fresh `design`, off to the side of the last place.
+## You aboard a fresh `design`, where you were: the place you started at is
+## clear, a step aside ended in dust. What the last part used waits far behind.
 func _take_ship(design: Variant, seat: String) -> void:
 	var old := my_ship()
 	if old == null:
 		return
-	var f := Vector3(0, 0, -1).rotated(Vector3.UP, old.rotation.y)
-	var p: Vector3 = old.global_position + f * 150.0 + f.cross(Vector3.UP) * STEP_ASIDE * float(mini(_place, 1))
-	_place += 1
+	var p: Vector3 = old.global_position
+	var back: Vector3 = Vector3(0, 0, 1).rotated(Vector3.UP, old.rotation.y)
+	var k := 0
+	for s0 in [old, ship_of("foe"), ship_of("drone")]:
+		if s0:
+			place(s0, p + back * (AWAY + 200.0 * k))
+			s0.velocity = Vector3.ZERO
+			k += 1
 	var s := spawn("me", old.team, design, tut.world(Vector3.ZERO), old.rotation.y, true)
 	if s == null:
 		return
@@ -182,6 +187,14 @@ func seat_input(s: Node, seat: String) -> bool:
 	if s == my_ship() and seat == "helm":
 		s.inputs[seat] = {}
 		return true
+	# The ships you left and friends flying by stop and stay: one rammed the
+	# practice Halberd. The match's bot strategy must not pick goals for them.
+	if my_ship() and s != my_ship() and s.team == my_ship().team and not s.design.get("base", false):
+		var r = arena.get("match_rules")
+		if r and r.get("_bot_state") != null:
+			r._bot_state[s.ship_id] = {"goal": "guard", "at": r.clock + 5.0, "dest": s.global_position, "sys": arena.galaxy.ship_system(s) if arena.galaxy else 0}
+		s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO} if seat == "helm" else {}
+		return true
 	return false
 
 
@@ -214,6 +227,9 @@ func tick(delta: float) -> void:
 		return
 	_watch_mine()
 	_watch_foe()
+	if Engine.get_physics_frames() % 60 == 0 and my_ship() and my_ship().array_mod >= 0:   # DEBUG
+		var q := my_ship()
+		print("[arr] on %s heat %.0f locked %s cd %.1f online %s bear '%s' burned %.1f" % [q.array_on, q.array_heat, q.array_locked, q.cooldown[q.array_mod], q.is_online(q.array_mod), Gunnery.can_bear(q, q.array_mod, q._aim_for(SEAT).normalized()), _burned])
 	var s := my_ship()
 	if s and s.array_on:
 		_burned += delta
@@ -318,7 +334,10 @@ func _click_at_hull(cond: Callable, limit: float) -> void:
 	for k in 4:
 		_aim_at(_drone_at())
 		await wait(0.4)
-		await click(MOUSE_BUTTON_LEFT)
+		# Down and up in one frame: held over a slow frame it is a second
+		# shot, and that switches the array off again.
+		button(MOUSE_BUTTON_LEFT, true)
+		button(MOUSE_BUTTON_LEFT, false)
 		if await until(func(): _aim_at(_drone_at()); return cond.call(), limit):
 			return
 
@@ -357,7 +376,7 @@ func _steps_all() -> Array:
 					return _saved > 0, 60.0),
 			"limit": 90.0},
 		{"id": "on", "enter": _put_array,
-			"text": "This is a **beam array**, built from pieces. Aim at the hull and click {LMB}: it burns until you click again.",
+			"text": "This is a **beam array**, built from pieces. Aim at the hull and {LMB}: it burns until you click again.",
 			"check": func(): return _burned > 1.0,
 			"marker": _drone_at, "label": "HULL",
 			"solve": func(): await _click_at_hull(func(): return my_ship().array_on, 3.0), "limit": 40.0},
@@ -368,10 +387,14 @@ func _steps_all() -> Array:
 			"progress": func(): return my_ship().array_heat / 100.0,
 			"hint": "The bar of the gun shows the heat and the seconds left. Too late? It cools here and you try again.",
 			"solve": func():
-				if not my_ship().array_on:
-					await _click_at_hull(func(): return my_ship().array_on, 3.0)
-				await until(func(): _aim_at(_drone_at()); return my_ship().array_heat > 50.0, 20.0)
-				await _click_at_hull(func(): return not my_ship().array_on, 3.0),
+				for k in 5:
+					if _off_ok:
+						return
+					if not my_ship().array_on:
+						await _click_at_hull(func(): return my_ship().array_on, 6.0)
+					await until(func(): _aim_at(_drone_at()); return my_ship().array_heat > 40.0 or not my_ship().array_on, 20.0)
+					if my_ship().array_on:
+						await _click_at_hull(func(): return not my_ship().array_on, 6.0),
 			"limit": 60.0},
 		{"id": "hot", "text": "Now let it get too hot: click and leave it on.",
 			"check": func(): return my_ship().array_locked,

@@ -132,10 +132,10 @@ const COURSES := [
 			"cards": [
 				["FORCE THE HATCH", "Press {use} at an enemy's hatch: 10 s, and you can't shoot meanwhile. A hole in the hull lets you in at once.", "force"],
 				["DOORS", "Hold {fix} to break one: 3 s, a LOCKED one 10 s. You leave the hatch open, so its room loses its air.", "doors"],
-				["DRONES", "Bot crew sits at the stations and shoots. Click, 2 hits each. Shots stop at walls and shut doors.", "drones"],
+				["BOT CREW", "A bot sits at a station and shoots at you. Click it, 2 hits. Shots stop at walls and shut doors.", "drones"],
 				["THE COCKPIT", "Nobody of theirs left alive aboard: press {man} in the cockpit and hold it 20 s.", "sit"],
 				["THEIR MEDBAY", "While it works, their dead wake in it, one every 30 s, and stop you. Hold {fix} to break it.", "medbay"],
-				["YOURS", "It comes with its cargo, its ammo and its damage. Its drones stay dead: bring crew.", "fly"],
+				["YOURS", "It comes with its cargo, its ammo and its damage. Its bots stay dead: bring crew.", "fly"],
 			]}},
 	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
 		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
