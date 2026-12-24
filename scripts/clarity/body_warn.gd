@@ -856,6 +856,33 @@ static func plane_line(up: int) -> String:
 	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
 
 
+var _fog_last := Rect2()   # guard and memory: where the plate stood
+
+## The plate's place: top centre, else left of the target window, else lower;
+## never on a panel, a target window or the target's name (QA round 19). It
+## keeps last frame's place while that is still free and just as high.
+static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: Callable) -> Rect2:
+	var free := func(r: Rect2) -> bool:
+		return r.position.x >= 8.0 and r.end.x <= vs.x - 8.0 and not keep.any(func(k): return (k as Rect2).grow(6.0).intersects(r)) and not taken.call(r)
+	var first := vs.y * 0.13 - 21.0
+	var out := Rect2(Vector2(vs.x / 2.0 - sz.x / 2.0, first), sz)
+	for i in 12:
+		var y := first + 30.0 * i
+		var mid := vs.x / 2.0 - sz.x / 2.0
+		var xs := [mid]
+		for k: Rect2 in keep:
+			if k.position.x > vs.x * 0.4:
+				xs.append(k.position.x - 10.0 - sz.x)
+		# Back to the middle only with air around it, or it would hop.
+		if last.size == sz and absf(last.position.y - y) < 1.0 and not free.call(Rect2(Vector2(mid, y), sz).grow(24.0)):
+			xs.push_front(last.position.x)
+		for x: float in xs:
+			var r := Rect2(Vector2(x, y), sz)
+			if free.call(r):
+				return r
+	return out
+
+
 func _draw_fog() -> void:
 	if Clarity.map_open or (Clarity.walking and ShadeWay.line() == ""):
 		Clarity.plate_names = []
@@ -867,7 +894,7 @@ func _draw_fog() -> void:
 	# the STELLAR WIND line when both are here.
 	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
 	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
-		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
+		lines.append("%s · you see only %s" % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":
@@ -921,13 +948,11 @@ func _draw_fog() -> void:
 	var cw: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
 	var pad := cw + 18.0
 	var bw := w + pad + 12.0
-	var box := Rect2(size.x / 2.0 - bw / 2.0, size.y * 0.13 - fs - 6.0, bw, lh * lines.size() + 6.0)
-	# Beside the target window, not under it.
-	for cw2: Rect2 in Clarity.card_windows:
-		if cw2.grow(8.0).intersects(box):
-			box.position.x = maxf(cw2.position.x - bw - 10.0, 8.0)
-	box = _top_place(box, _plate_own)
-	_plate_own = box
+	var keep: Array = Clarity.card_windows.duplicate()
+	if Clarity.target_label_on():
+		keep.append(Clarity.target_label_rect)
+	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r))
+	_fog_last = box
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
@@ -944,7 +969,6 @@ func _draw_fog() -> void:
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
-var _plate_own := Rect2()   # where the YOU plate stood last frame
 var _body_own := Rect2()    # and the CAUTION line
 
 ## A free place for a line at the top centre: at its usual height or just
@@ -994,7 +1018,7 @@ func _draw() -> void:
 	# line over the rooms unless something is closing or deadly.
 	if lvl == 0 and controller.my().get("walk", 0) != 0 and not Clarity.informed and float(_w.d) >= 0.0:
 		return
-	var col: Color = [Color(1, 1, 1, 0.85), Color("f0e442"), Color("ff9a1f")][lvl]
+	var col: Color = [Color(1, 1, 1, 0.85), Clarity.ACT, Color("ff9a1f")][lvl]
 	var d: float = _w.d
 	var text: String
 	if d < 0.0:

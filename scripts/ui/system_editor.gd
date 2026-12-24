@@ -13,7 +13,7 @@ const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const Hud := preload("res://scripts/galaxy/galaxy_hud.gd")
 const ST := preload("res://scripts/galaxy/system_types.gd")
 const BLUE := Color("8ccbff")
-const GOLD := Color("f0e442")
+const PALE := Color("fffbe8")   # chosen, or look here (yellow is a team)
 const STOP := Color("ff7a4d")
 const DIM := Color(0.62, 0.7, 0.85)
 const GRAB := 12.0            # px round a small piece that still take it
@@ -1185,7 +1185,7 @@ func _build() -> void:
 	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(top, "undo", "Undo", undo, "Ctrl+Z")
 	_button(top, "redo", "Redo", redo, "Ctrl+Y")
-	_button(top, "fly", "FLY HERE (T)", fly, "Try this system in your own ship, alone. Esc brings you back.\nT with the mouse on the map: you start at that spot.", GOLD, 17)
+	_button(top, "fly", "FLY HERE (T)", fly, "Try this system in your own ship, alone. Esc brings you back.\nT with the mouse on the map: you start at that spot.", PALE, 17)
 	_button(top, "back", "Back to the galaxy (Esc)", leave, "", Color("4fd18b"))
 	var mid := panel._row(v, 10)
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1356,7 +1356,7 @@ func _fill_checks() -> void:
 		h.add_child(badge)
 		var b := _button(h, "mark%d" % k, SystemEdit.TITLES.get(m.kind, ""), func():
 			_mark_at = k
-			_refresh(), "Show it on the map.", STOP if m.stop else GOLD, 14)
+			_refresh(), "Show it on the map.", STOP if m.stop else PALE, 14)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_button(h, "fix%d" % k, "Fix", func(): fix(k), "Ctrl+Z takes it back.").disabled = _fixing >= 0

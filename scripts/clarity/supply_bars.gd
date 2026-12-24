@@ -27,7 +27,7 @@ const W := 300.0
 const ROW_H := 20.0
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d9a8")
-const LOW := Color("f0e442")
+const LOW := Clarity.ACT
 
 static var _api := -1
 static var _systems: Script

@@ -3,6 +3,7 @@ extends "res://scripts/dev/systems_test.gd"
 ## each matchup runs N times from mirrored starts.
 ##   -- --offline --spectate --duel-sim="Sparrow:Sparrow;Ranger+Ranger:Vanguard"
 ##      [--duel-n=4] [--duel-time=240] [--duel-gap=450] [--duel-human]
+##      [--duel-station=4]
 ## Fabricator gear: "Vanguard*dense12*plate4:Vanguard" = 12 dense shells for
 ## its cannons (loaded as magazines empty) and 4 plates on its front armour.
 ## --duel-human: side B turns its strongest shield to a Halberd about to fire.
@@ -13,6 +14,7 @@ var _matchups: Array = []
 var _n := 4
 var _limit := 240.0
 var _gap := 450.0
+var _station := 0   # --duel-station=4: side A mans its stations at this level
 
 
 func _ready() -> void:
@@ -26,6 +28,8 @@ func _ready() -> void:
 			_n = int(a.trim_prefix("--duel-n="))
 		elif a.begins_with("--duel-time="):
 			_limit = float(a.trim_prefix("--duel-time="))
+		elif a.begins_with("--duel-station="):
+			_station = int(a.trim_prefix("--duel-station="))
 		elif a.begins_with("--duel-gap="):
 			_gap = float(a.trim_prefix("--duel-gap="))
 	await _frames(3)
@@ -58,6 +62,8 @@ func _matchup(a: Array, b: Array) -> void:
 				_gear(s, gear)
 				if t == 1 and "--duel-human" in OS.get_cmdline_user_args():
 					sides[t][-1].set_meta("dev_shield_turn", true)
+				if t == 0 and _station > 0:
+					sides[t][-1].set_meta("dev_station", _station)
 		await _frames(2)
 		var t0: float = arena._time
 		var shots0: int = arena._next_proj_id

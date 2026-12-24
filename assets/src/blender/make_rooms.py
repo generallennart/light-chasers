@@ -554,15 +554,21 @@ def refinery(b, p, g, s, k):
 
 
 def drone_bay(b, p, g, s, k):
-    """Drone rack: three docked drones in charging cradles."""
-    box(b, (0.92, 0.08, 0.44), (0, 0.04, -0.2), DARK)
-    box(b, (0.92, 1.1, 0.06), (0, 0.6, -0.42), SEAM)
-    for i, y in enumerate((0.3, 0.72)):
-        box(b, (0.9, 0.04, 0.4), (0, y - 0.08, -0.22), SEAM)
-        for x in ((-0.26, 0.26) if i == 0 else (0.0,)):
-            sphere(b, 0.11, (x, y + 0.05, -0.2), 1, M, squash=(1.3, 0.6, 1.3))         # drone
-            box(g, (0.08, 0.02, 0.02), (x, y + 0.06, -0.06), 1.0)                       # drone eye
-            box(p, (0.3, 0.02, 0.04), (x, y - 0.05, -0.04), 1.0)
+    """Drone rack: a low drum with three nests, a third of a turn apart, the
+    first at -Z. BayRack sets the folded bodies in and lights the bars on the
+    rim. Low, so that from any side none hides another."""
+    cyl(b, 0.68, 0.68, 0.06, (0, 0.03, 0), "y", 24, DARK)                               # foot plate
+    cyl(b, 0.60, 0.66, 0.20, (0, 0.16, 0), "y", 24, SEAM)                               # drum
+    cyl(b, 0.66, 0.66, 0.05, (0, 0.285, 0), "y", 24, M)                                 # top
+    cyl(b, 0.09, 0.07, 0.16, (0, 0.39, 0), "y", 12, SEAM)                               # charging post
+    cyl(p, 0.055, 0.055, 0.02, (0, 0.48, 0), "y", 12, 1.0)
+    for i in range(3):
+        t = ry(-i * math.tau / 3)
+        at = lambda x, y, z: tilt((0, 0, 0), t, (x, y, z))
+        box(k, (0.44, 0.012, 0.40), at(0, 0.312, -0.33), 1.0, rot=t)                    # the nest
+        for x in (-0.25, 0.25):
+            box(b, (0.045, 0.09, 0.26), at(x, 0.345, -0.33), M, bevel=0.012, rot=t)     # its cheeks
+        box(b, (0.05, 0.05, 0.12), at(0, 0.36, -0.12), DARK, rot=t)                     # plug
 
 
 def clamp(b, p, g, s, k):

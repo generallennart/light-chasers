@@ -244,7 +244,7 @@ static func can_fire(s: Node, i: int) -> bool:
 	var src := source_of(s, i)
 	if src < 0:
 		return false
-	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) - 0.001
+	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0) - 0.001
 
 
 ## Segments or rounds one volley of part i spends.
@@ -263,12 +263,26 @@ static func cost(s: Node, i: int) -> float:
 static func use(s: Node, i: int) -> void:
 	var src := source_of(s, i)
 	if src >= 0 and s.store_max[src] > 0.0:
-		s.store[src] = maxf(0.0, s.store[src] - cost(s, i))
+		var share: float = s.thrift.get(src, 1.0) if kind(s.types[src]) == "energy" else 1.0
+		var skilled := 1.0 / Skill.lasts(s, s.seat_of[i])
+		if skilled < share and src == i:
+			# A gun's few shots are whole ones: a good gunner saves up for a
+			# free shot (ship.shots_saved, 0..1), also over a reload.
+			share = 1.0
+			var saved: Dictionary = s.shots_saved.duplicate()
+			saved[i] = float(saved.get(i, 0.0)) + 1.0 - skilled
+			if saved[i] >= 0.999:
+				saved[i] -= 1.0
+				share = 0.0
+			s.shots_saved = saved
+		else:
+			share = minf(share, skilled)   # a Zoltan's saving and a level do not multiply (vision): the larger counts
+		s.store[src] = maxf(0.0, s.store[src] - cost(s, i) * share)
 
 
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every
-## working thruster's battery.
-static func thrust_drain(s: Node, usage: float, delta: float) -> void:
+## working thruster's battery. `longer`: a skilled pilot's boost (Skill.lasts).
+static func thrust_drain(s: Node, usage: float, delta: float, longer := 1.0) -> void:
 	# Cruising between jump points (Space held) coasts on the drive and burns
 	# nothing: travel must not be a chore (QA 2026-12-09). Fights still drain.
 	if usage <= 0.0 or s.get("cruise"):
@@ -280,7 +294,7 @@ static func thrust_drain(s: Node, usage: float, delta: float) -> void:
 		usage *= TRAVEL_DRAIN_SHARE
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
-			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta)
+			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta * minf(float(s.thrift.get(i, 1.0)), 1.0 / longer))
 
 
 const TRAVEL_RANGE := 1500.0
@@ -315,7 +329,7 @@ static func has_charge(s: Node, i: int) -> bool:
 static func shield_draw(s: Node, i: int, want_hp: float) -> float:
 	if s.store_max[i] <= 0.0:
 		return want_hp
-	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0)
+	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0) / float(s.thrift.get(i, 1.0))
 	var can: float = s.store[i] * per
 	var got := minf(want_hp, can)
 	s.store[i] = maxf(0.0, s.store[i] - got / per)
