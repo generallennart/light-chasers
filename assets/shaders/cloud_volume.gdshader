@@ -102,17 +102,18 @@ vec4 tn(vec3 p) {
 // Nearest lobe among those this ray passes through at t: normalised radius
 // (1 = lobe surface), its local point, wisp. Lobes the ray misses are never
 // evaluated (per-ray intervals, cost: vision r3).
-float lobes_at(vec3 c, float t, float ta[MAX_LOBES], float tb[MAX_LOBES], out vec3 lq, out float wisp) {
+float lobes_at(vec3 c, float t, float ta[MAX_LOBES], float tb[MAX_LOBES], int hit[MAX_LOBES], int hits, out vec3 lq, out float wisp) {
 	float best = 99.0;
 	lq = vec3(0.0);
 	wisp = 0.0;
 	for (int i = 0; i < MAX_LOBES; i++) {
-		if (i >= lobe_n) break;
+		if (i >= hits) break;
 		if (t < ta[i] || t > tb[i]) continue;
-		vec3 v = c - lc[i];
-		vec3 l = ix[i] * v.x + iy[i] * v.y + iz[i] * v.z;
+		int k = hit[i];
+		vec3 v = c - lc[k];
+		vec3 l = ix[k] * v.x + iy[k] * v.y + iz[k] * v.z;
 		float r = length(l);
-		if (r < best) { best = r; lq = l; wisp = lw[i]; }
+		if (r < best) { best = r; lq = l; wisp = lw[k]; }
 	}
 	return best;
 }
@@ -129,6 +130,12 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 	if (form > 2.5) p *= vec3(0.45, 1.3, 1.3);                       // streaked
 	vec4 lo = tn(p * 0.5 + 3.1);
 	vec3 w = lo.rgb - 0.5;
+	// Past where the body, its strands and the veil all end: no more lookups.
+	if (rq + (w.x + w.y) * 0.45 > 1.15 && rq + (w.x - w.z) * 0.4 > 1.1 && (dull <= 0.0 || rq > 0.97)) {
+		knot = 0.0;
+		haze = 0.0;
+		return 0.0;
+	}
 	// Wind: no warp along the push, or it would knot the streaks back up.
 	vec3 pw = p + (w - rdw * dot(w, rdw)) * 1.6;
 	vec4 big = tn(pw);
@@ -191,14 +198,16 @@ void fragment() {
 	float tnear = max(t0, near_from / max(wscale, 1e-3));
 	// Where the ray is inside each lobe (grown to 1.15 for the frayed edge);
 	// the march covers only the span of the lobes it meets.
+	// Only the lobes it meets are listed (of a dozen it is mostly one to three):
+	// everything below runs over those.
 	float ta[MAX_LOBES];
 	float tb[MAX_LOBES];
+	int hit[MAX_LOBES];
+	int hits = 0;
 	float lo_t = 1e9;
 	float hi_t = -1e9;
 	for (int i = 0; i < MAX_LOBES; i++) {
 		if (i >= lobe_n) break;
-		ta[i] = 1.0;
-		tb[i] = -1.0;
 		vec3 v = ro - lc[i];
 		vec3 o = ix[i] * v.x + iy[i] * v.y + iz[i] * v.z;
 		vec3 dd = ix[i] * rd.x + iy[i] * rd.y + iz[i] * rd.z;
@@ -215,8 +224,10 @@ void fragment() {
 		float u0 = max((-B - D) / A, tnear);
 		float u1 = (-B + D) / A;
 		if (u1 <= u0) continue;
-		ta[i] = u0;
-		tb[i] = u1;
+		ta[hits] = u0;
+		tb[hits] = u1;
+		hit[hits] = i;
+		hits++;
 		lo_t = min(lo_t, u0);
 		hi_t = max(hi_t, u1);
 	}
@@ -228,17 +239,17 @@ void fragment() {
 	int gn = 0;
 	float at_t = lo_t;
 	float inside = 0.0;
-	for (int k = 0; k < MAX_LOBES; k++) {
+	for (int k = 0; k < hits; k++) {
 		float s0 = 1e9;
-		for (int i = 0; i < lobe_n; i++) {
-			if (tb[i] > ta[i] && tb[i] > at_t) s0 = min(s0, max(ta[i], at_t));
+		for (int i = 0; i < hits; i++) {
+			if (tb[i] > at_t) s0 = min(s0, max(ta[i], at_t));
 		}
 		if (s0 > 1e8) break;
 		float s1 = s0;
-		for (int j = 0; j < MAX_LOBES; j++) {
+		for (int j = 0; j < hits; j++) {
 			float was = s1;
-			for (int i = 0; i < lobe_n; i++) {
-				if (tb[i] > ta[i] && ta[i] <= s1) s1 = max(s1, tb[i]);
+			for (int i = 0; i < hits; i++) {
+				if (ta[i] <= s1) s1 = max(s1, tb[i]);
 			}
 			if (s1 == was) break;
 		}
@@ -285,7 +296,7 @@ void fragment() {
 		vec3 q = ro + rd * tq;
 		vec3 lq;
 		float wisp;
-		float rq = lobes_at(q, tq, ta, tb, lq, wisp);
+		float rq = lobes_at(q, tq, ta, tb, hit, hits, lq, wisp);
 		if (rq > 1.15) continue;                                     // between lobes: nothing
 		float wd = length((MODEL_MATRIX * vec4(q, 1.0)).xyz - CAMERA_POSITION_WORLD);
 		float pocket = smoothstep(near_from, near_to, wd);

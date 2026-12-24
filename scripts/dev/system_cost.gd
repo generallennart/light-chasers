@@ -51,6 +51,8 @@ func _ready() -> void:
 			for i in art.size():
 				if is_instance_valid(art[i]):
 					art[i].layers = lay[i]
+			if "--system-cost-by" in OS.get_cmdline_user_args():
+				await _by_shader(g, s, sy, spot, art, lay)
 			for on: bool in took:
 				took[on].sort()
 			var a: float = took[true][TURNS / 2]
@@ -61,6 +63,44 @@ func _ready() -> void:
 				break
 		print("SYSTEM COST %s %s%s" % [["low", "medium", "high"][Quality.level], sy.type, line])
 	get_tree().quit(0)
+
+
+## Which piece is dear: the same view without one shader's pieces at a time.
+func _by_shader(g: Node, s: Node, sy: Dictionary, spot: Array, art: Array, lay: Array) -> void:
+	var sets := {}
+	for i in art.size():
+		if not is_instance_valid(art[i]) or not art[i].is_visible_in_tree():
+			continue
+		var m: Material = art[i].material_override
+		if m == null and art[i] is MeshInstance3D and art[i].mesh and art[i].mesh.get_surface_count() > 0:
+			m = art[i].get_active_material(0)
+		var key := "plain"
+		if m is ShaderMaterial and m.shader:
+			key = m.shader.resource_path.get_file().get_basename() if m.shader.resource_path != "" else "built in code"
+		if not sets.has(key):
+			sets[key] = []
+		sets[key].append(i)
+	var saved: Array = []
+	for key in sets:
+		var took := {true: [], false: []}
+		for turn in 3:
+			for on: bool in took:
+				for i in sets[key]:
+					if is_instance_valid(art[i]):
+						art[i].layers = lay[i] if on else 0
+				_hold(g, s, sy, spot[1], spot[2])
+				await RenderingServer.frame_post_draw
+				var t := Time.get_ticks_usec()
+				await RenderingServer.frame_post_draw
+				took[on].append((Time.get_ticks_usec() - t) / 1000.0)
+		for i in sets[key]:
+			if is_instance_valid(art[i]):
+				art[i].layers = lay[i]
+		took[true].sort()
+		took[false].sort()
+		saved.append([took[true][1] - took[false][1], key, sets[key].size()])
+	saved.sort_custom(func(x, y): return x[0] > y[0])
+	print("SYSTEM COST BY %s %s: %s" % [sy.type, spot[0], ", ".join(saved.slice(0, 6).map(func(q): return "%s %d ms (%d)" % [q[1], q[0], q[2]]))])
 
 
 func _hold(g: Node, s: Node, sy: Dictionary, at: Vector3, to: Vector3) -> void:
