@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and part.get_method() != part_only:
 				continue
 			if bad == "":
@@ -282,6 +282,60 @@ func _airless_helm() -> String:
 		return "a cockpit without air, seen from outside: %s" % [out]
 	if inside[2] or inside[0].size() != 4 or not str(inside[0][1][1]).contains("hull breach"):
 		return "sent in to seal the cockpit, the plate says %s" % [inside]
+	return ""
+
+
+## No arrow into a room that kills (vision, 24 Dec; QA r76: a tenth of their
+## health left, FIRE · MEDBAY, dead). And a broken O2 generator goes before a
+## nearer hatch.
+func _never_deadly() -> String:
+	var far := _far_spot()
+	var helm: Vector3i = ShipInterior.seat_tile(_me, "helm")
+	var air: Dictionary = _me.air.duplicate()
+	var was: Vector3 = _foe.global_position
+	_foe.global_position = _me.global_position + Vector3(0, 0, -9000)
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far))
+	arena._sync_crew.rpc(arena.crew)
+	var burn: Vector3i = ShipInterior.tiles(_me).keys().filter(func(q): return ShipInterior.walkable(_me, q) and q.distance_to(far) > 3.0 and not Hazards.same_room(_me, q, far))[0]
+	var got := []
+	for k in 4:   # a fire while well and while weak, a cockpit without air while weak, and with nothing to mend it by
+		var said := {}
+		for i in 20:
+			_me.fires = {burn: 1.0} if k < 2 else {}
+			_me.breaches = {helm: 0.0} if k == 2 else {}
+			for q: Vector3i in ShipInterior.tiles(_me):
+				_me.air[q] = 3.0 if k >= 2 and Hazards.same_room(_me, helm, q) else 100.0
+			arena.crew[1].hp = Defs.CREW_HP * (1.0 if k in [0, 3] else 0.3)
+			await _wait(0.05)
+			if i > 6:
+				said[over.job_said] = true
+		await _snap("never_deadly_%d" % k)
+		got.append(said.keys())
+	arena.crew[1].hp = Defs.CREW_HP
+	_me.fires = {}
+	_me.breaches = {}
+	_me.air = air
+	if not got[0].any(func(w): return "FIRE" in w or "EXTINGUISHER" in w):
+		return "a fire and a healthy crew, and the arrow says %s" % [got[0]]
+	if got[1].any(func(w): return "FIRE" in w or "EXTINGUISHER" in w) or got[2].any(func(w): return "BREACH" in w or "fly the ship" in w) or got[3].any(func(w): return "fly the ship" in w):
+		return "an arrow leads into a room that kills: %s" % [got]
+	var o2: int = _me.types.find("o2")
+	var hatch: int = _me.types.find("hatch")
+	if o2 >= 0 and hatch >= 0:
+		var hp: Array = [_me.hp[o2], _me.hp[hatch]]
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_me.cells[hatch]))
+		arena._sync_crew.rpc(arena.crew)
+		for i in 12:
+			_me.hp[o2] = 0.0
+			_me.hp[hatch] = 0.0
+			await _wait(0.05)
+		await _snap("o2_first")
+		var first: String = over.job_said
+		_me.hp[o2] = hp[0]
+		_me.hp[hatch] = hp[1]
+		if not "O2" in first:
+			return "the O2 generator and the hatch are broken, and the arrow says %s" % first
+	_foe.global_position = was
 	return ""
 
 
