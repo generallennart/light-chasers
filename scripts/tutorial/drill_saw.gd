@@ -226,7 +226,7 @@ func _steps_all() -> Array:
 			"solve": _saw_solve, "limit": 90.0},
 		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "saw/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
-			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. You lose the part the blade is in and the one behind it.",
+			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. You lose the part it is in and the part behind.",
 			"check": func(): return _free and Defs.game_time() - _look_t > 2.0,
 			"marker": func(): return _mark("foe"), "label": "SAWFISH",
 			"solve": _free_solve, "limit": 60.0},
