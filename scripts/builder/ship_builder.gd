@@ -8319,7 +8319,7 @@ func _selftest_run5(fails: Array) -> void:
 		fails.append("the skin grows in front of a ram")
 	for c in DesignLib.push_spots(_entries(), ["back"]):
 		if DesignLib.covered(c).any(func(q): return q.z < -3):
-			fails.append("Fix puts a thruster in front of a ram")
+			fails.append("a thruster from Fix stands in front of a ram")
 	cells.erase(Vector3i(0, 0, 1))   # the thruster: its exhaust is kept clear
 	_rebuild_owner()
 	_reskin()
