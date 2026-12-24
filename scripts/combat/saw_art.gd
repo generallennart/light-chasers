@@ -7,6 +7,7 @@ extends Node3D
 ## see its face; a painted spiral shows that it turns; where it eats it throws
 ## a long tail of sparks off the rim. No camera shake.
 
+const OWN_LOWER := 8.0     # dB: your own saw under one that eats you
 const R := 4.0             # m to the tips of the teeth. Saws.TOUCH follows it
 const SPIN := 14.0         # rad/s, 2.2 turns a second: under 3, so nothing flashes
 const WIND_UP := 0.5       # s to full speed
@@ -16,6 +17,7 @@ const TILT := Vector2(0.62, 0.4)   # rad, towards the pilot behind it and to the
 var ship: Node3D
 var _arms := {}            # part -> {arm, disc, speed, mat, tail, chips, spot, lamp}
 var _loop: AudioStreamPlayer3D
+var _playing := ""   # what _loop plays
 static var _disc_mesh: ArrayMesh
 static var _streak: Mesh
 static var _streak_mat: StandardMaterial3D
@@ -225,10 +227,40 @@ func _process(delta: float) -> void:
 				a.spray.global_transform = Transform3D(Basis.looking_at((ship.global_basis.z * 0.5 + at[2]).normalized(), at[1]), at[0])
 				a.spot.global_position = at[0]
 				a.lamp.global_position = at[0] + (at[0] - (a.arm as Node3D).global_position) * 0.6 + at[2] * 2.0
-	if cuts and _loop == null:
-		_loop = Sfx.loop("door_pry_loop", self, 6.0)
-		if _loop:
-			_loop.pitch_scale = 1.7
-	elif not cuts and _loop != null:
-		_loop.queue_free()
-		_loop = null
+	_sound(cuts, turning)
+
+
+## A disc in a hull, and a disc turning free. Aboard the ship it eats you hear it
+## through your own hull, everywhere, nearer the room louder; its own crew hears
+## the same cut lower; others hear it from outside.
+func _sound(cuts: bool, turning: Dictionary) -> void:
+	var want := "saw_cut_loop" if cuts else ("saw_free_loop" if _arms.values().any(func(a): return a.speed > SPIN * 0.3) else "")
+	if _loop == null or _playing != want:
+		if _loop != null:
+			Sfx._fade_out(_loop, 0.15)
+			_loop = null
+		_playing = want
+		if want == "":
+			return
+		_loop = Sfx.loop(want, self)
+	if _loop == null:
+		return
+	var arena := ship.get_parent()
+	if not arena.has_method("_aboard"):
+		return
+	var mine: int = arena._aboard()
+	var base := Sfx.level(want)
+	var hull := false
+	for i in turning:
+		var o = arena.ships.get(turning[i][0])
+		if cuts and o != null and int(turning[i][0]) == mine and int(turning[i][1]) >= 0:
+			# A danger to you: over the floor at the far end of any ship (0.4, as a bolted door).
+			Sfx.set_hull(_loop, base, arena._ear_in(o).distance_to(o.cell_pos(turning[i][1])) * 0.4)
+			hull = true
+	if not hull and ship.ship_id == mine:
+		Sfx.set_hull(_loop, base - (OWN_LOWER if cuts else 0.0), 0.0)
+		hull = true
+	_loop.bus = Sfx.cat_bus("combat", Sfx.BUS_IN if hull else Sfx.BUS_OUT)
+	if not hull:
+		_loop.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		_loop.volume_db = base

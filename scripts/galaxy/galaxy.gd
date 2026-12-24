@@ -501,6 +501,7 @@ func _build() -> void:
 		add_child(streaks)
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
+		add_child(DangerSound.new(self))   # ... and of what they are about to do to you
 	for s in data.systems:
 		var root := Node3D.new()
 		root.name = "System%d" % s.id

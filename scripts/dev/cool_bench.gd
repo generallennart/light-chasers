@@ -86,6 +86,9 @@ func _ready() -> void:
 			var at := one.normalized() * Gen.radius_of(s) * 0.5
 			await _clip(g, s, at, Vector3.ZERO, Phenomena.PULSAR_PERIOD * (10.0 + atan2(at.z, at.x) / TAU) - 8.0, 30.0)
 			return
+		if "--cool-kind=danger_clip" in args and s.homes.is_empty() and s.type in ["pulsar", "magnetar", "cepheid", "microquasar"]:
+			await _danger(g, s)
+			return
 		if "--cool-kind=quake_clip" in args and s.type == "magnetar":
 			for a in [16.0, 26.0]:   # seen from outside, twice
 				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
@@ -679,3 +682,69 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 			return
 	print("COOL FAILED after %.0f s, %s" % [t, str(s.get_meta("last_harm", "still flying")) if is_instance_valid(s) else "ship gone"])
 	get_tree().quit(1)
+
+
+## Sound check: what DangerSound says before and as a danger takes you, twice: in
+## quiet, then while cannon shells land on your ship. With --system-types=,TYPE.
+func _danger(g: Node, sy: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var me := multiplayer.get_unique_id()
+	while arena.ships.get(arena.crew.get(me, {}).get("ship", 0)) == null:
+		await get_tree().physics_frame
+	var s: Node = arena.ships[arena.crew[me].ship]
+	var R := Gen.radius_of(sy)
+	var gate: Vector3 = sy.jumps.values()[0]
+	var out := (gate * Vector3(1, 0, 1)).normalized()
+	var a := out * R * 0.5   # from here to b in each round
+	var b := a
+	var from := -1.0         # the match clock at the start of a round, -1 = let it run
+	match str(sy.type):
+		"pulsar":
+			from = Phenomena.PULSAR_PERIOD * (10.0 + atan2(a.z, a.x) / TAU) - 8.0
+		"cepheid":
+			for f in sy.features:
+				if f.kind == "soot":
+					a = f.pos
+					b = a
+			from = Phenomena.PULSE_PERIOD * 2.25 + a.length() / R * LightEcho.CROSS - 12.0
+		"magnetar":
+			a = out * R * (MagField.REACH + 0.03)
+			b = out * R * (MagField.REACH - 0.03)
+		"microquasar":
+			for f in sy.features:
+				if f.kind == "jet_lobe":
+					b = f.pos
+					a = b + Vector3.UP * float(f.radius) * 1.3
+	# A ship with a shield to lose, and parts that outlast the shelling of round two.
+	s = arena.ships[arena.spawn_ship_at(s.team, "Vanguard", {}, sy.offset + a, 0.0, int(sy.id))]
+	arena.crew[me].ship = s.ship_id
+	for m in s.types.size():
+		s.max_hp[m] *= 50.0
+		s.hp[m] = s.max_hp[m]
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - s.team, "Dart", {}, sy.offset + a + Vector3(0, 30000, 0), 0.0, int(sy.id))]
+	g.place(s, sy.id, sy.offset + a)
+	get_viewport().disable_3d = true   # nobody looks at the wait
+	for i in 480:   # the arrival's notices are gone
+		s.global_position = sy.offset + a
+		s.velocity = Vector3.ZERO
+		await get_tree().physics_frame
+	get_viewport().disable_3d = "--blind" in OS.get_cmdline_user_args()   # sound only, many times faster
+	for round in 2:
+		if from >= 0.0:
+			arena._time = from
+		print("DANGER CLIP %s round %d from movie frame %d" % [sy.type, round, Engine.get_frames_drawn()])
+		for i in 960:   # 16 s: there by the middle, back at the end
+			var k := smoothstep(0.2, 0.45, i / 960.0) - smoothstep(0.65, 0.9, i / 960.0)
+			s.global_position = sy.offset + a.lerp(b, k)
+			s.velocity = Vector3.ZERO
+			if i % 6 == 0 and not s.mag_dead:
+				for q in s.shield_arc_hp.size():
+					s.shield_arc_hp[q] = maxf(s.shield_arc_hp[q], s.arc_max(q) * 0.8)
+			if round == 1 and i % 8 == 0:
+				var at: Vector3 = s.to_global(s.cell_pos((i / 8 * 7) % s.cells.size()))
+				arena.fire(foe, "cannon", at + s.global_basis.y * 60.0, -s.global_basis.y * float(Defs.WEAPONS.cannon.speed), "")
+				for m in s.types.size():
+					s.hp[m] = s.max_hp[m]
+			arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": -out, "move": Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+	get_tree().quit(0)
