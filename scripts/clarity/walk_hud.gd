@@ -229,7 +229,9 @@ func _draw() -> void:
 		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") \
 			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
-	if dying_now():
+	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
+		acts = [["CLICK", _shooter() + ": shoot back"]]   # nothing else to do now
+	elif dying_now():
 		acts = acts.filter(func(a): return not is_danger_row(str(a[1])) and not is_fix_row(str(a[0])) and not str(a[1]).ends_with("(step to it first)"))   # nothing here asks you to stay
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
@@ -512,7 +514,7 @@ static func is_danger_row(what: String) -> bool:
 ## A warning without a key: the same amber plate, a triangle instead of the
 ## flame, and always above everything else.
 static func is_warning_row(what: String) -> bool:
-	return what.begins_with("NO SHIELD UP")
+	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS)
 
 
 static func warnings_first(acts: Array) -> Array:
@@ -618,6 +620,16 @@ func dying_now() -> bool:
 	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
 
 
+## Who shoots at you on your own side's ship (arena.under_fire), "" = nobody.
+func _shooter() -> String:
+	var shot: Dictionary = arena.under_fire()
+	var me: Dictionary = controller.my()
+	var home = arena.ships.get(int(me.get("walk", 0)) if int(me.get("walk", 0)) != 0 else int(me.get("ship", 0)))
+	if shot.is_empty() or shot.id == 0 or home == null or not Hulk.ours(home, int(me.get("team", -1))):
+		return ""
+	return ("ENEMY BOT" if shot.bot else "BOARDER") + SHOOTS
+
+
 ## The plate says that a boarder shoots at you.
 func shot_now() -> bool:
 	return visible and not air_drawn.is_empty() and str(air_drawn[0]).ends_with(SHOOTS)
@@ -634,12 +646,12 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	if Clarity.dialog_open():
 		return
 	# Somebody shoots at you: before fire and air, which kill slower (vision, 24 Dec).
-	var shot: Dictionary = arena.under_fire()
-	var home = arena.ships.get(int(controller.my().get("ship" if seated else "walk", 0)))
-	if not shot.is_empty() and shot.id != 0 and home != null and Hulk.ours(home, int(controller.my().get("team", -1))):
-		var foe := "ENEMY BOT" if shot.bot else "BOARDER"
-		var up := [Keybinds.fmt("{man}").to_upper(), "stand up and shoot back"] if seated else ["CLICK", "shoot back"]
-		air_drawn = [foe + SHOOTS, up, _big_plate(vs, foe + SHOOTS, _big_top(), up, _health() if seated else -1.0), _health() if seated else -1.0]
+	# On foot a row at the bottom says it: a plate here would hide the shooter.
+	var shot := _shooter()
+	if shot != "":
+		if seated:
+			var up := [Keybinds.fmt("{man}").to_upper(), "stand up and shoot back"]
+			air_drawn = [shot, up, _big_plate(vs, shot, _big_top(), up, _health()), _health()]
 		return
 	if _breath.is_empty():
 		return

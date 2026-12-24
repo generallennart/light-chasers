@@ -310,6 +310,7 @@ func _shot_at(id: int, bot: int) -> String:
 		arena._hand_shot_fx.rpc(id, from, I.tile_center(seat), arena.crew[bot].team, 1, 0, bot)
 		await _wait(0.3)
 	var said: Array = hud.air_drawn.duplicate()
+	arena._shot_at[0] = arena._time_here()
 	await _snap("shot_at")
 	arena.crew[bot]["dead"] = 1.0   # it is down: nothing may claim a shooter
 	await _wait(0.3)
@@ -324,8 +325,29 @@ func _shot_at(id: int, bot: int) -> String:
 	return ""
 
 
-## The title of a warning is nobody who pinged.
+## Shot at on foot; and the title of a warning is nobody who pinged.
 func _titles() -> String:
+	# On foot the shooter is told in the one row at the bottom, over no figure.
+	var I := preload("res://scripts/interior/interior.gd")
+	var here: Vector3 = I.tile_center(I.nearest_walkable(_me, I.seat_tile(_me, "helm") + Vector3i(1, 0, 2)))
+	arena._put_on_foot(1, _me.ship_id, here)
+	arena.crew[961] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[961] = [_me.ship_id, here + Vector3(0, 0, -1.2), 0.0]
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	_me.fires[I.tile_of(here)] = 0.6
+	arena._hand_shot_fx.rpc(_me.ship_id, here + Vector3(0, 0.9, -1.2), here, 1 - int(_me.team), 1, 961)
+	await _wait(0.4)
+	var hud: Control = _ctl.walk_hud
+	var rows: Array = hud.rows_drawn.map(func(r): return r[0])
+	var plate: Array = hud.air_drawn.duplicate()
+	arena._shot_at[0] = arena._time_here()   # a busy machine is slow to take the picture
+	await _snap("shot_at_on_foot")
+	_me.fires.clear()
+	arena.crew.erase(961)
+	arena.avatar_pos.erase(961)
+	if rows != ["BOARDER SHOOTS YOU: shoot back"] or not plate.is_empty():
+		return "shot at on foot the rows read %s, the plate %s" % [rows, plate]
 	return "a warning's title counts as a person who pinged" \
 		if _ctl.is_person("YOUR Mosquito IS A WRECK") or not _ctl.is_person("Mara") or _ctl.is_person("EMERGENCY JUMP") else ""
 
