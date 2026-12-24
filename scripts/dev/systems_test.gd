@@ -908,7 +908,7 @@ func _pilot_scatter() -> void:
 			added[who] = a.helm_scatter()
 			arena._projectiles.clear()
 			var lines := []
-			for round_ in 4:
+			for round_ in 12:
 				for i in a.types.size():
 					var def: Dictionary = Defs.MODULES[a.types[i]]
 					if a.seat_of[i] != "helm" or not def.has("weapon") or Defs.WEAPONS[def.weapon].has("kind") or Defs.WEAPONS[def.weapon].type == Defs.Dmg.ROCKET:
@@ -933,7 +933,7 @@ func _pilot_scatter() -> void:
 	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
 		"with a lock the steering ring shows only while the mouse pulls")
 	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
-	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
+	# 320 bolts each left about 3 % of chance and failed now and then: 960, big and small pooled.
 	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
 	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
 	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
