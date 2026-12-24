@@ -29,6 +29,8 @@ const SPLIT := 0.1          # no more than this breaks away as loose pieces
 const SPARED := 0.2          # of its health is what the last brain or reactor keeps
 static var last_kind := false   # for the bench: whether the last ship was spared
 static var last_end := ""       # and how the last one ended: "blast", "dud"
+## For its card and its list of answers (vision 24 Dec): nobody outruns it.
+const CARD := "Point defence always stops it. First break their point defence or get their shield down, then fire."
 const PERSON := 300.0       # damage that is a person's whole health
 
 
@@ -98,7 +100,9 @@ static func person_sits(s: Node, seat: String, peer: int, arena: Node) -> void:
 
 static func tile_word(s: Node, i: int) -> String:
 	if s.doors_part == i:
-		return "DOORS OPEN  %d s" % ceili(s.doors_t) if s.doors_t > 0.0 else "AIM TO LAUNCH"
+		if s.doors_t > 0.0:
+			return "DOORS OPEN  %d s" % ceili(s.doors_t)
+		return "NO CLEAR WAY" if s.doors_bow == NO_WAY else "AIM TO LAUNCH"
 	return "WARHEAD ON" if armed(s, i) else "WARHEAD"
 
 
@@ -163,6 +167,8 @@ static func open(s: Node, i: int, seat: String, arena: Node) -> void:
 	s.doors_part = i
 	s.doors_t = DOORS
 	s.set_meta("doors_seat", seat)
+	s.doors_bow = Vector3.UP
+	s.set_meta("bow_next", 0.0)
 	arena.log_event("warhead_doors", {"ship": s.display_name()})
 
 
@@ -175,21 +181,150 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		_shut(s)
 		return
 	s.doors_t = maxf(0.0, s.doors_t - delta)
-	if s.doors_t > 0.0:
-		return
 	var seat: String = s.get_meta("doors_seat", "helm")
 	var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
-	if Gunnery.can_bear(s, i, dir) != "":
-		return   # it stands open until the launcher points there
+	var w: Dictionary = Defs.WEAPONS[WEAPON]
+	var t = arena.ships.get(s.target_id)
+	if t == null:
+		t = arena.ships.get(arena._nearest_enemy(s.team, s.global_position, int(s.system)))
+	if Defs.game_time() >= float(s.get_meta("bow_next", 0.0)):
+		s.set_meta("bow_next", Defs.game_time() + LOOK)
+		s.doors_bow = Vector3.UP if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), dir * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, s.doors_bow)
+	if s.doors_t > 0.0:
+		return
+	if s.doors_bow == NO_WAY or Gunnery.can_bear(s, i, dir) != "":
+		return   # it stands open until the way is clear and the launcher points there
 	_shut(s)
 	_mark(s, "warhead_on", i, false)
 	_mark(s, "warhead", i, false)
-	var w: Dictionary = Defs.WEAPONS[WEAPON]
 	s.cooldown[i] = Defs.WEAPONS[Defs.MODULES[LAUNCHER].weapon].charge
 	s.last_fired = Defs.game_time()
 	arena.fire(s, WEAPON, s.global_transform * s.cell_pos(i), dir * float(w.speed) + s.velocity, seat)
+	var id: int = arena._next_proj_id - 1
+	arena._projectiles[id]["bow"] = s.doors_bow
+	arena._projectiles[id]["bow_id"] = id
+	arena.warhead_bow.rpc(id, s.doors_bow)
 	s.set_meta("war_away", Defs.game_time())
 	arena.log_event("warhead_away", {"ship": s.display_name()})
+
+
+# --- Its way ------------------------------------------------------------------------
+
+const LOOK := 0.5       # s between two looks at the way ahead
+const ROOM := 10.0      # m it keeps from rocks and ships it must not touch
+const NO_WAY := Vector3.ZERO
+const STEP := 0.2       # s, for the way worked out ahead
+const FLAT := 0.02      # share of the height that is as good as straight
+
+
+## Where it will fly from here, a point every STEP s until it reaches the target.
+static func way(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, module: int, bow: Vector3) -> PackedVector3Array:
+	var out := PackedVector3Array([from])
+	var w: Dictionary = Defs.WEAPONS[WEAPON]
+	var pos := from
+	for k in 150:
+		vel = arena.missile_step(t, module, pos, vel, w, STEP, age, bow)
+		age += STEP
+		pos += vel * STEP
+		out.append(pos)
+		if pos.distance_to(t.global_position) < t.radius:
+			break
+	return out
+
+
+## What it must not touch on the way to t: [place, radius, velocity].
+static func in_the_way(arena: Node, from: Vector3, t: Node, by: Node) -> Array:
+	var out := []
+	var sys := int(t.system)
+	var seen := {}
+	for at: Vector3 in [from, from.lerp(t.global_position, 0.5), t.global_position]:
+		for rk: Array in arena.rocks_near(at, sys):
+			if not seen.has(rk[0]):
+				seen[rk[0]] = true
+				if float(rk[1]) > 0.1:
+					out.append([rk[0], float(rk[1]) + ROOM, Vector3.ZERO])
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != t and o != by and not o.stowed and (o.alive or o.wreck >= 0.0) and arena.same_system(o, t):
+			out.append([o.global_position, o.radius + ROOM, o.velocity])
+	return out
+
+
+static func is_clear(points: PackedVector3Array, things: Array) -> bool:
+	for th in things:
+		var c: Vector3 = th[0]
+		var r2: float = th[1] * th[1]
+		for k in range(1, points.size()):
+			var o: Vector3 = c + (th[2] as Vector3) * STEP * k
+			if Geometry3D.get_closest_point_to_segment(o, points[k - 1], points[k]).distance_squared_to(o) < r2:
+				return false
+	return true
+
+
+## The side it bows to, so that it meets no rock, no third ship and none of its
+## own team (vision 24 Dec): the one it has while that is clear, then all round,
+## high before low. NO_WAY = none is clear.
+static func choose_bow(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, module: int, by: Node, now := Vector3.UP) -> Vector3:
+	var things := in_the_way(arena, from, t, by)
+	if now != NO_WAY and (things.is_empty() or is_clear(way(arena, from, vel, age, t, module, now), things)):
+		return now
+	var line: Vector3 = (t.global_position - from).normalized()
+	var up := Vector3.UP if absf(line.y) < 0.9 else Vector3.RIGHT
+	up = (up - line * up.dot(line)).normalized()
+	for high in [1.0, 0.5]:
+		for turn in [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]:
+			var bow: Vector3 = up.rotated(line, deg_to_rad(turn)) * high
+			if is_clear(way(arena, from, vel, age, t, module, bow), things):
+				return bow
+	return up * FLAT if is_clear(way(arena, from, vel, age, t, module, up * FLAT), things) else NO_WAY
+
+
+## Host, every tick of its flight: something moved into the way, so it bows to
+## another side, if there is one.
+static func keep_clear(arena: Node, p: Dictionary, t: Node) -> void:
+	if float(p.age) < float(p.get("look", 0.0)):
+		return
+	p["look"] = float(p.age) + LOOK
+	var was: Vector3 = p.get("bow", Vector3.UP)
+	var bow := choose_bow(arena, p.pos, p.vel, p.age, t, int(p.get("module", -1)), arena.ships.get(p.owner), was)
+	if bow != was and bow != NO_WAY:
+		p["bow"] = bow
+		if p.has("bow_id"):
+			arena.warhead_bow.rpc(int(p.bow_id), bow)
+
+
+# --- For every screen ---------------------------------------------------------------
+
+## The way it will take while the doors of s stand open, to draw: [] = none.
+static func doors_way(arena: Node, s: Node) -> PackedVector3Array:
+	var t = arena.ships.get(s.target_id)
+	if s.doors_part < 0 or s.doors_bow == NO_WAY or t == null or not t.alive:
+		return PackedVector3Array()
+	var from: Vector3 = s.global_transform * s.cell_pos(s.doors_part)
+	var w: Dictionary = Defs.WEAPONS[WEAPON]
+	return way(arena, from, (t.global_position - from).normalized() * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module, s.doors_bow)
+
+
+## The warheads in flight on this screen: [{"at", "vel", "target", "owner", "way"}].
+static func flying(arena: Node) -> Array:
+	var out := []
+	for m: Node3D in arena._proj_nodes.values():
+		if m.get_meta("weapon", "") != WEAPON or m.get_meta("ended", false):
+			continue
+		var it := {"at": m.position, "vel": m.get_meta("vel"), "target": int(m.get_meta("target", 0)), "owner": int(m.get_meta("owner", 0)), "way": PackedVector3Array()}
+		var t = arena.ships.get(it.target)
+		if t != null and t.alive:
+			it.way = way(arena, it.at, it.vel, float(m.get_meta("age", 0.0)), t, int(m.get_meta("module", -1)), m.get_meta("bow", Vector3.UP))
+		out.append(it)
+	return out
+
+
+## The one thing the ship it flies at is told to do (vision 24 Dec).
+static func order(s: Node) -> String:
+	for hp in s.shield_arc_hp:
+		if hp > 1.0:
+			return "TURN YOUR SHIELD TO IT"
+	return "SHOOT IT DOWN"
 
 
 # --- Going off ----------------------------------------------------------------------
