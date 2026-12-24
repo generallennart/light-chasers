@@ -463,6 +463,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-ruin-test --seed=3 | tee /tmp/brt.log; grep -q "BOTS RUIN TEST PASSED" /tmp/brt.log && ! grep -q "SCRIPT ERROR" /tmp/brt.log
 
+      - name: A thief flies the Core home over three systems without letting go of its cruise at every bend
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-carry-test --seed=4 | tee /tmp/cct.log; grep -q "CORE CARRY TEST PASSED" /tmp/cct.log && ! grep -q "SCRIPT ERROR" /tmp/cct.log
+
       - name: A Core thief is caught by a pursuer 30 s behind in at least half the chases
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-chase-test --seed=4 | tee /tmp/bct.log; grep -q "CORE CHASE TEST PASSED" /tmp/bct.log
