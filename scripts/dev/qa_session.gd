@@ -2933,6 +2933,11 @@ func scene_boarded() -> void:
 			pics = {}
 			qa("landed", {"at": visit.at, "tile": visit.tile, "steps_from_helm": visit.steps, "big": str(ctl()._incoming.text), "bots": arena.drone_seats(s), "down": Array(s.drones_down)})
 		if not visit.is_empty():
+			if arena.has_method("boarder_on_you") and arena.boarder_on_you() != "" and not pics.has("fire"):
+				pics.fire = true
+				qa("shot_at", {"after": snappedf(now_s() - visit.from, 0.1), "who": arena.boarder_on_you(), "hp": roundi(float(me().get("hp", 0.0))), "seated": me().get("walk", 0) == 0})
+				await wait(0.3)
+				await shot("shot_at")
 			for m in [0.4, 2.0, 8.0, 20.0]:
 				if now_s() - visit.from > m and not pics.has(m):
 					pics[m] = true
