@@ -187,7 +187,7 @@ const T := {
 		"planets": [0, 1], "pkinds": {"rock": 1},
 		"features": {}, "effects": ["push", "ejecta"], "traders": 0.3, "haulers": 1, "pirates": 1.2},
 	"strange": {"name": "Strange quark star", "group": "extreme", "real": "hypothetical: a neutron star turned to strange quark matter (Witten's strange matter hypothesis)", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
-		"tldr": "Everything here is strange matter",
+		"tldr": "Rots every ship without shields",
 		"desc": "Hypothetical: if strange quark matter is more stable than ordinary matter, a neutron star can turn into a strange star, and strangelets it sheds convert any ordinary matter they touch. Nothing ordinary is left here: the star glows from a bare quark surface, a few tiny, enormously dense strange planets orbit very close in, and strangelet dust fills the system. Shields push the charged strangelets away but drain fast. A touched part converts in about two seconds and the conversion spreads to every neighbour, faster each time; repair does nothing. Cut the part off at once or lose the ship. Warned crust bursts sweep out from the star.",
 		"star": Color("ff9ae0"), "light": 0.7,
 		"body": {"r": 80.0, "kill": 4.0, "heat": 11.0, "dps": 60.0, "harvest": {}, "kind": "star", "g": 100.0},

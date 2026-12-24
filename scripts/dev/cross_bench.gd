@@ -13,8 +13,9 @@ extends Node
 const MOST_WAYS := 3.3   # straight never costs more clear ways than this, on any map (vision 24 Dec)
 const FLARED := "was caught in a stellar flare"   # Phenomena._flare, always warned 60 s ahead
 ## Strange matter rots every ship without shields in seconds, by its rule and
-## on any way: there a shielded ship makes the trip.
-const SHIP_FOR := {"strange": "Wayfarer"}
+## on any way: there a shielded ship makes the trip (team 8: pirates
+## have a crew, and nobody aboard means no shields).
+const SHIP_FOR := {"strange": "Citadel"}
 const MOST := 330.0   # s a trip may take (a straight line that meets a world never gets there)
 
 var rules: Node
@@ -79,7 +80,7 @@ func _ready() -> void:
 
 func _start(s: Dictionary, a: Vector3, b: Vector3, ship: String, up: float) -> Dictionary:
 	var at: Vector3 = s.offset + a * 0.99 + Vector3.UP * up
-	var id: int = rules.arena.spawn_ship_at(0, ship, {}, at, 0.0, int(s.id))
+	var id: int = rules.arena.spawn_ship_at(8 if ship == SHIP_FOR.get(s.type) else 0, ship, {}, at, 0.0, int(s.id))
 	var me: Node = rules.arena.ships[id]
 	rules.galaxy.place(me, s.id, at)
 	me.look_at(s.offset + b, Vector3.UP)

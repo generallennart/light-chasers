@@ -1949,6 +1949,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)
 			_ml(c, 8.0 if str(f.kind) == "cosmic_string" else rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9), true, true)
+		elif rr > 20.0 and str(f.kind) == "ion_storm":   # the second storm says its name too, where there is room
+			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9), false, true)
 	# Wormholes, when open.
 	var ws: Array = galaxy.data.get("wormholes", [])
 	for w in ws:
