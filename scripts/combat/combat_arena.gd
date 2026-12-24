@@ -8214,6 +8214,19 @@ func _crew_test_hired(fails: Array) -> void:
 	s.drones_lost = 1
 	if CrewDrones.alone(self, s).size() != 2:
 		fails.append("hired: one of three is dead, and nothing says that boarders can take the ship")
+	var bay: int = s.types.find("medbay")
+	if bay < 0:
+		bay = s.types.find("cargo")
+	var was: String = s.types[bay]
+	s.types[bay] = "drones_watch"
+	BayDrones._put(s, bay, {"kind": "watch", "hp": BayDrones.HP.watch, "at": Vector3.ZERO, "yaw": 0.0, "job": ""})
+	s.assign_control()
+	s.online[bay] = 1
+	var stands: Array = CrewDrones.alone(self, s)
+	BayDrones._drop(s, bay)
+	if not stands.is_empty() or CrewDrones.alone(self, s).is_empty():
+		fails.append("hired: with a watch drone up the yard says %s" % [stands])
+	s.types[bay] = was
 	# More than guns: at most one a station, and nobody else's ship keeps them.
 	s.drones_lost = 0
 	s.crew_drones = CrewDrones.room(s)
