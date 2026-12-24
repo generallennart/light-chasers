@@ -188,7 +188,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if GlanceSheet.any_open(get_tree()) or MatchBuilder.showing():
 		return   # the sheet (or the builder) closes on Esc itself
 	get_viewport().set_input_as_handled()
-	if TestFlight.on():   # out of the builder: Esc is the way back into it
+	if TestFlight.on() or Net.settings.has("fly_here"):   # out of the builder, or a look at your own system: Esc is the way back
 		_leave()
 	elif _list.visible:
 		_list.visible = false

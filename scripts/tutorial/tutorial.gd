@@ -12,6 +12,7 @@ extends Node
 ## plays every step with real input, prints the time per step and quits 0/1.
 
 const Hud := preload("res://scripts/tutorial/tutor_hud.gd")
+const HazardMap := preload("res://scripts/tutorial/hazard_map.gd")
 const SAVE := "user://tutorial.cfg"
 const SEED := 4242
 ## Lobby settings the galaxy generator reads (a course with its own seed drops them).
@@ -93,9 +94,9 @@ const COURSES := [
 				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
 			]}},
 	{"id": "hazards", "title": "HAZARDS", "prefix": 4,
-		# A generated galaxy that holds them all (vision: by seed, nothing
-		# placed): system 3 has the rock ring, systems 1 and 4 the five hazards.
-		"galaxy": {"seed": 327, "types": ["common", "common", "common", "protoplanetary", "common"]},
+		# A saved galaxy that holds them all (hazard_map.gd): system 3 has the
+		# rock ring, systems 1 and 4 the five hazards.
+		"galaxy": HazardMap.RECIPE,
 		"blurb": "Take a rock ring by its opening, meet a dust edge, then in and out of a nebula, an ion storm, radiation, rocks and a star's heat.",
 		"done": "You can read space: the label, the map, the way round and the way out. Next: BOARDING AND EVA.",
 		"acts": [{"id": "drill_hazards", "title": "HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
@@ -363,15 +364,19 @@ func configure(settings: Dictionary) -> void:
 		elif a.begins_with("--tutorial-act="):
 			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, acts.size() - 1)
 	settings.mode = "galaxy"
+	if not settings.has("recipe_before"):   # the menu puts the host's own galaxy and bots back
+		settings["recipe_before"] = settings.get("recipe", {})
+		settings["bots_before"] = settings.get("bots", 0)
+	settings.erase("recipe")
 	settings.teams = 2
 	settings.systems = 3
 	settings.galaxy_seed = SEED
 	if course.has("galaxy"):
 		settings.galaxy_seed = int(course.galaxy.seed)
-		settings.systems = (course.galaxy.types as Array).size()
-		settings.system_types = (course.galaxy.types as Array).duplicate()
-		# The seed only gives this map with the generator's own defaults: a
-		# lobby choice from an earlier match must not change it.
+		settings.systems = (course.galaxy.systems as Array).size()
+		settings.recipe = GalaxyLib.clean(course.galaxy)[0]
+		# The map only comes out the same with the generator's own defaults:
+		# a lobby choice from an earlier match must not change it.
 		for k in settings.keys():
 			if str(k).begins_with("abundance_") or k in GEN_KNOBS:
 				settings.erase(k)

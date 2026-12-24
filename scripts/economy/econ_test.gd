@@ -357,6 +357,9 @@ func _fab_gear_checks() -> void:
 	var bare: bool = FabGear.armed(s, g)
 	FabGear.bot_choice(s, seat, s)
 	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
+	FabGear.person_sits(s, s.seat_of[g], 901, arena)
+	_check(not FabGear.armed(s, g) and FabGear.dense(s, g) > 0, "a person who sits down starts on normal shells")
+	FabGear.switch_seat(s, s.seat_of[g])
 	while FabGear.spend(s, g):
 		pass
 	# Through bare armour into what is behind; a plate stops it like any shell.
@@ -378,9 +381,17 @@ func _fab_gear_checks() -> void:
 	var dense: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
 	s.hp[front] = s.max_hp[front]
 	s.hp[behind] = s.max_hp[behind]
+	w = w.duplicate()
+	w.damage = 100000.0
+	w.splash = 0.0
+	Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
+	var half: float = s.hp[behind] / s.max_hp[behind]
+	w = Defs.WEAPONS.cannon
+	s.hp[front] = s.max_hp[front]
+	s.hp[behind] = s.max_hp[behind]
 	FabGear.fit(s, front)
 	var stopped: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
-	_check(plain.size() == 1 and dense.size() >= 2 and dense[1][0] == behind and stopped.size() == 1, "a dense shell passes bare armour (%s behind it took %d, a normal shell %d), a plate stops it" % [s.types[behind], int(dense[1][1]) if dense.size() > 1 else 0, int(splash)])
+	_check(plain.size() == 1 and dense.size() >= 2 and dense[1][0] == behind and stopped.size() == 1 and absf(half - 0.5) < 0.01, "a dense shell passes bare armour (%s behind it took %d, a normal shell %d), a plate stops it, and no shell takes more than half a room" % [s.types[behind], int(dense[1][1]) if dense.size() > 1 else 0, int(splash)])
 	s._hurt(i, 1000.0, arena)
 	FabGear.step(s)
 	_check(not FabGear.plated(s, i) and s.max_hp[i] == hp0, "a block that breaks loses its plate")
@@ -987,6 +998,16 @@ func _trade_test() -> void:
 		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
 		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
 		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		# A find with a piece of strange matter: listed as long as the piece is there, and it waits.
+		econ.finds.open({"kind": "derelict", "pos": fp - arena.galaxy.system(arena.galaxy.ship_system(s)).offset, "tier": 1, "seed": 9, "strange": 1}, arena.galaxy.system(arena.galaxy.ship_system(s)), 0)
+		var trail: Dictionary = econ.finds.placed[-1]
+		econ.wrecks.erase(trail.id)
+		var waits: bool = econ.drift.items.has(trail.piece) and econ.time + 9999.0 - float(econ.drift.items[trail.piece].born) < EconDefs.PICKUP_LIFE
+		econ.finds.step()
+		var listed: bool = econ.finds.placed.has(trail)
+		econ.drift.remove(trail.piece)
+		econ.finds.step()
+		_check(waits and listed and not econ.finds.placed.has(trail), "a piece of strange matter beside a find waits for whoever comes, and leaves the map when taken")
 		# The galaxy's own finds: out when a team scouts, listed until used up.
 		var spot := -1
 		for k in arena.galaxy.system_count():
