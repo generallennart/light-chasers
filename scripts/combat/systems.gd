@@ -1485,10 +1485,21 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 	s.charge_hold = 0.0 if off or stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
 	if s.charge_hold > 0.0:
 		_open_doors(s)
+	if not inp.has("detonate"):
+		return   # nobody at the controls is no press
+	# Every pilot brings the count of their own presses: whoever takes the helm
+	# starts from it. Without this a pilot who had once blown a ship blew the
+	# next one by sitting down in it.
+	var who := 0
+	for p in arena.crew:
+		if arena.crew[p].ship == s.ship_id and arena.crew[p].seat == "helm":
+			who = p
+	var other: bool = s.get_meta("det_pilot", -1) != who
+	s.set_meta("det_pilot", who)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
-	if off or stunned(s, "helm"):
+	if other or off or stunned(s, "helm"):
 		return
 	for i in s.types.size():
 		if s.types[i] == "charge" and s.hp[i] > 0.0:
@@ -1532,6 +1543,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			if is_instance_valid(s):
 				n = s.get_meta("bangs", 1)
 				s.remove_meta("bangs")
+				_label_to_seat(arena, s, "helm", bang_words(s, arena))
 			arena.board_heard.rpc("charge_bang", id, at, 0, 0.0, minf(0.0, 2.5 * log(n / 3.0) / log(3.0)))).call_deferred()
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	s.set_meta("last_harm", CHARGE_HARM)
@@ -1571,6 +1583,17 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		blast_people(o, local, arena)
 		if o != s:
 			o._check_destroyed(arena)
+
+
+## What one bang of our charges broke, for the pilot who set it off (QA round 41).
+static func bang_words(s: Node, arena: Node) -> String:
+	var took := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		var n: int = o.get_meta("bang_rooms", 0) if is_instance_valid(o) and o != s else 0
+		if n > 0:
+			took.append("%d %s of %s" % [n, "room" if n == 1 else "rooms", o.display_name()])
+	return "CHARGES WENT OFF: " + (", ".join(took) + " broken" if not took.is_empty() else "no ship close enough")
 
 
 const ARRAY_BLEW := "BEAM ARRAY BLEW UP: "
@@ -1642,6 +1665,7 @@ static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
 	var def: Dictionary = Defs.MODULES[s.types[i]]
 	if def.get("explosive", false):
 		charge_blast(s, i, arena)
+		s._ruin(i, s.max_hp[i], arena)   # a charge that went off is gone, nobody mends it on the way
 	if def.get("array", false):
 		array_piece_lost(s, i, arena)
 

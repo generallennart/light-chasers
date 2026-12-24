@@ -32,6 +32,7 @@ func _run() -> void:
 			await get_tree().create_timer(0.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--settings-shot="))
+	_keys()
 	# Shake switch writes the setting and survives a reload.
 	cb.button_pressed = false
 	_check(GameSettings.camera_shake == false and CameraShake.enabled == false, "switch turns shake off (and the gate)")
@@ -73,3 +74,53 @@ func _run() -> void:
 	Sfx.set_volume("master", keep_db)
 	print("SETTINGS TEST %s" % ("PASS" if fails.is_empty() else "FAIL " + str(fails)))
 	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+## Changing a key never leaves two actions on one key in one place, and never
+## moves what only shares the key somewhere else.
+func _keys() -> void:
+	Keybinds._ensure()
+	var keep: Dictionary = Keybinds._map.duplicate()
+	var clash := func() -> String:
+		for a in Keybinds._map:
+			for b in Keybinds._map:
+				if a < b and Keybinds._map[a] == Keybinds._map[b] and Keybinds.meet(a, b):
+					return "%s and %s on %s" % [a, b, Keybinds.label(a)]
+		return ""
+	Keybinds.reset()
+	_check(clash.call() == "", "the keys as delivered do not meet " + clash.call())
+	for a in Keybinds.ACTIONS:
+		_check(Keybinds.why_not(a[0], a[2]) == "", "%s sits on a free key" % a[0])
+	Keybinds.rebind("peek_deck", KEY_SPACE)
+	_check(Keybinds.key("jump") == KEY_SPACE and Keybinds.key("ladder_up") == KEY_G, "deck peek on SPACE: the ladder swaps, the jump stays")
+	for a in Keybinds.ACTIONS:
+		for b in Keybinds.ACTIONS:
+			Keybinds.reset()
+			var was: Dictionary = Keybinds._map.duplicate()
+			var why := Keybinds.rebind(a[0], b[2])
+			if clash.call() != "" or (why != "" and Keybinds._map != was) or (why == "" and Keybinds.key(a[0]) != b[2]):
+				_check(false, "%s on the key of %s: %s %s" % [a[0], b[0], clash.call(), why])
+	Keybinds.reset()
+	_check(Keybinds.rebind("jump", KEY_K) != "" and Keybinds.key("jump") == KEY_SPACE, "the jump cannot go on K, the charges")
+	_check(Keybinds.rebind("fix", KEY_K) == "", "on foot K is free")
+	# No row and no word for a part the game does not show yet.
+	var page := KeybindPanel.new()
+	add_child(page)
+	for a in Keybinds.PARTS:
+		var part: String = Keybinds.PARTS[a]
+		_check(page._buttons.has(a) == (Keybinds.ACTIONS.any(func(x): return x[0] == a) and Defs.MODULES.has(part) and not DesignLib.is_later(part)), "the row for %s is there only when its part is" % a)
+	_check(page._buttons.has("kit") == FieldPost.switched_on(), "the row for the base kit is there only when kits are")
+	_check(Keybinds.why_not("jump", KEY_K).contains("charges") != DesignLib.is_later("charge"), "K names the charges only when they are shown")
+	page.free()
+	# A file from before an action existed, with another action on its key.
+	Keybinds.reset()
+	Keybinds.rebind("jump", KEY_O)   # the kit takes SPACE
+	var cf := ConfigFile.new()
+	cf.load(Keybinds.PATH)
+	cf.erase_section_key("keys", "kit")
+	cf.save(Keybinds.PATH)
+	Keybinds._loaded = false
+	Keybinds._ensure()
+	_check(clash.call() == "" and Keybinds.key("jump") == KEY_O, "an action new to old saved keys finds a free key")
+	Keybinds._map = keep
+	Keybinds.save()
