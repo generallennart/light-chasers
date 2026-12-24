@@ -317,6 +317,12 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var hot: Array = hud.air_drawn
 	await _snap("fire_foot")
+	ctl._shot_incoming = true
+	await _wait(0.2)
+	await _snap("fire_incoming")
+	if ctl._incoming_rect.size.x <= 0.0 or hud.air_drawn.is_empty() or (hud.air_drawn[2] as Rect2).intersects(ctl._incoming_rect):
+		return "the fire plate %s lies on INCOMING %s" % [hud.air_drawn, ctl._incoming_rect]
+	ctl._shot_incoming = false
 	# R held: healthy the plate waits, nearly dead it stands, alone.
 	var held := []
 	ctl.bot_keys[Keybinds.key("fix")] = true

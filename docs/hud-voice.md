@@ -44,7 +44,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Target window, while the target is still under its loading cover (`ship.loading_in`): `LOADING IN: takes no damage, can't fire yet` in the window's plain text colour, under the title (lock window) or under the picture (gun seat window). Shown only while true, dropped the same frame it clears.
 - Nothing to shoot at (no target, no fight, no other team's ship in fight range): the title is `GUNS READY`, never a call to click.
 - A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
-- An unmanned pilot seat is `NO PILOT`, every other station without power to run is `NO CREW` (a pilot flies, a gun has a gunner); `EMPTY` is only ever a supply that ran out.
+- An unmanned pilot seat is `NO PILOT`, a station that stands still because nobody is there is `NO CREW`, with a person or a drone at it `TOO FEW CREW` (Command Points are missing; QA r30); `EMPTY` is only ever a supply that ran out.
 - Jump charge: `JUMP CHARGING 37 %  ·  38 s left`, the reason on its own second line.
 - Seated with fire, breach or a broken system aboard: the ship bar's foot line says `F: stand up and fix` (no chip row repeats the rows).
 
@@ -173,7 +173,7 @@ Trouble on a ship bar row reads by fill and shape, never by hue alone, so it hol
 
 - FIRE and BREACH: the whole row is filled, thick solid frame, white word.
 - BROKEN: thick solid frame and a filled icon cell; the row stays dark.
-- EMPTY, NO CREW, NO PILOT, sun heat: a thin dashed frame, no fill.
+- EMPTY, NO CREW, TOO FEW CREW, NO PILOT, sun heat: a thin dashed frame, no fill.
 - LOW and GONE: no frame.
 
 A new trouble (a new word, or one more part broken under the same word) gives its row one soft pulse: a pale ring that opens and fades in 1.4 s, once. It never repeats while the trouble stands.
