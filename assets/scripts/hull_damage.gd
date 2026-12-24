@@ -116,7 +116,10 @@ func set_holes(all: Array) -> void:
 				best = k
 		_holes.append(rest.pop_at(best))
 	for h: Vector4 in _holes:
-		_cover_near(Vector3(h.x, h.y, h.z), h.w)
+		_cover_near(Vector3(h.x, h.y, h.z), h.w * 1.5)   # the ring widens far off (shader)
+	var far = ship.get("_far_hull")
+	if far != null:   # the plain plating at range too
+		far.material_overlay = material(0.0, 0.0)
 
 
 ## A part at world_pos was repaired: hits centred on it are washed off.
@@ -134,9 +137,14 @@ func _cover_near(lp: Vector3, radius: float) -> void:
 	var meshes = ship.get("_meshes")
 	if not (meshes is Array) or not ship.has_method("cell_pos"):
 		return
-	var reach: float = radius + float(ship.get("CELL") if ship.get("CELL") != null else 2.0)
+	var unit: float = float(ship.get("CELL") if ship.get("CELL") != null else 2.0)
+	var reach: float = radius + unit
 	for i in meshes.size():
-		if is_instance_valid(meshes[i]) and ship.cell_pos(i).distance_to(lp) <= reach:
+		if not is_instance_valid(meshes[i]):
+			continue
+		# By its nearest cell: the middle of a big room can be far from the
+		# hit on its corner, and it stayed clean.
+		if ship.cell_pos(i).distance_to(lp) <= reach or ship.cells_of(i).any(func(c: Vector3i) -> bool: return (Vector3(c) * unit).distance_to(lp) <= reach):
 			cover(meshes[i])
 
 

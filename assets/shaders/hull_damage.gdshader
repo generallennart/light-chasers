@@ -18,6 +18,7 @@ uniform vec4 hits[12];
 uniform float hit_heat[12];
 uniform vec4 holes[16];      // lost cells: soot on the plates round them, for as long as the hole is there
 uniform int hole_n = 0;
+const float RING = 5.0;
 uniform float density = 2.2;     // cells per part unit
 uniform vec3 hot_col = vec3(1.0, 0.42, 0.1);
 
@@ -91,10 +92,18 @@ void fragment() {
 		hs = max(hs, f);
 		ember = max(ember, (1.0 - smoothstep(0.0, 0.4, dd + rag)) * hit_heat[k]);
 	}
-	for (int k = 0; k < hole_n; k++) {
-		float dd = length(wp - holes[k].xyz) / holes[k].w;
-		if (dd > 1.3) continue;
-		hs = max(hs, 1.0 - smoothstep(0.55, 1.0, dd + (vn(wp * 1.9 + float(k) * 2.7) - 0.5) * 0.5));
+	if (hole_n > 0) {
+		// The ring stays RING pixels of the drawn picture wide, up to half as
+		// wide again: Low draws a coarser one (vision 24 Dec).
+		float m_px = -VERTEX.z / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5);
+		float far = smoothstep(0.25, 0.6, m_px);
+		for (int k = 0; k < hole_n; k++) {
+			float w0 = holes[k].w;
+			float dd = length(wp - holes[k].xyz) / clamp(0.55 * w0 + RING * m_px, w0, 1.5 * w0);
+			if (dd > 1.3) continue;
+			float rag = (vn(wp * 1.9 + float(k) * 2.7) - 0.5) * 0.5 * (1.0 - 0.7 * far);
+			hs = max(hs, (1.0 - smoothstep(mix(0.55, 0.85, far), 1.0, dd + rag)) * (1.0 + 0.1 * far));
+		}
 	}
 	float has = step(0.001, amount);
 	glow += hot_col * ember * 0.7;

@@ -20,7 +20,6 @@ var count := 0          # torn walls now (guard)
 var _born := {}         # lost part -> the clock when it went
 var _now := 0.0
 var _dirty := false
-var sooted := {}        # part -> true: it stands beside a hole (FarHull shades it)
 
 
 static func mark(s: Node, i: int) -> void:
@@ -57,6 +56,8 @@ func _init() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = _shader
 	m.set_shader_parameter("cool", COOL)
+	if Quality.level == 0:   # Low: too coarse for teeth far off, there the hole is plain black
+		m.set_shader_parameter("teeth_to", 110.0)
 	material_override = m
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -74,8 +75,6 @@ func _process(delta: float) -> void:
 func _build() -> void:
 	var unit: float = ship.CELL
 	var walls: Array = []   # [transform, born]
-	var was := sooted
-	sooted = {}
 	var holes: Array = []   # Vector4: middle and reach of the soot, ship space
 	for i: int in _born:
 		for c: Vector3i in ship.cells_of(i):
@@ -85,16 +84,12 @@ func _build() -> void:
 				if j < 0 or j == i or ship.ghost[j]:
 					continue
 				open = true
-				sooted[j] = true
 				walls.append([_wall(c + w, -w, j, unit), _born[i]])
 			if open:
 				var p := Vector3(c) * unit
 				holes.append(Vector4(p.x, p.y, p.z, SOOT * unit))
 	_show(walls)
 	HullDamage.of(ship).set_holes(holes)
-	if ship._far_hull:
-		for j: int in was.merged(sooted):
-			ship._far_hull.mark(j)
 
 
 func _show(walls: Array) -> void:
