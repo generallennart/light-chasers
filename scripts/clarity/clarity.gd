@@ -351,6 +351,8 @@ static var top_card_frame := -10
 ## floating labels (markers, part labels) never draw under them.
 static var hud_blocks: Array[Rect2] = []
 ## A big panel open over the view (shipyard, trade), or empty.
+## Seconds since your ship came into the system it is in (INF: it began there).
+static var since_arrival := INF
 static var modal_rect := Rect2()
 ## Target windows of the split view (screen rects), for marks in the main view.
 static var card_windows: Array[Rect2] = []

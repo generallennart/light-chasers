@@ -610,6 +610,8 @@ func on_ping(who: String, label: String) -> void:
 			return
 		# A team warning (all-caps title, e.g. EMERGENCY JUMP) is not a person
 		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
+		if who == "SCOUTING" and arrival.holds("SCOUTING: " + label, _plate_t, _show_notice):
+			return
 		_show_notice(who if label == "" else ("%s pinged: %s" if is_person(who) else "%s: %s") % [who, label])
 
 
@@ -772,6 +774,23 @@ func _show_notice(text: String) -> void:
 
 var plates := TopPlates.new()
 var _plate_t := 0.0
+var arrival := Arrival.new()   # what a new place says, one line at a time
+
+func _step_arrival() -> void:
+	Clarity.since_arrival = _plate_t - arrival.at
+	if not arrival.say.is_valid():
+		arrival.say = func(text: String, secs: float) -> void:
+			_show_notice(text)
+			if plates.now.get("text", "") == text:
+				plates.now.until = _plate_t + secs
+		arrival.whisper = func(text: String) -> void: plates.aside = {"text": text, "until": _plate_t + TopPlates.ASIDE_STAY}
+	var s = Clarity.me_ship
+	var g = arena.get("galaxy")
+	if g == null or not g.built or s == null or not is_instance_valid(s) or (in_lesson() and arena.tutorial.quiet("SCOUTING")):
+		arrival.step(_plate_t, 0, -1, "", "", false)
+		return
+	var sys: int = g.ship_system(s)
+	arrival.step(_plate_t, s.ship_id, sys, str(g.system(sys).name), g.type_name(sys, s.team), Clarity.fight_now or plates.hush or plates.busy)
 
 func _stand_notice() -> void:
 	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text)))
@@ -1672,6 +1691,7 @@ func _process(delta: float) -> void:
 		_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
+	_step_arrival()
 	_step_notice(delta)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""

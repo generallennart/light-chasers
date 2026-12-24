@@ -656,12 +656,16 @@ var news_held := 0   # test: lines held back
 
 
 func holds_back(text: String) -> bool:
-	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
-		return false
-	if lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)):
+	if not quiet(text):
 		return false
 	news_held += 1
 	return true
+
+
+func quiet(text: String) -> bool:
+	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
+		return false
+	return not (lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)))
 
 
 ## Test: match news that got onto the screen during a lesson.
