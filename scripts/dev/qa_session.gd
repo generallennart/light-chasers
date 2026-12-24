@@ -2618,6 +2618,9 @@ func scene_post() -> void:
 	var volleys := 0
 	var silent_t := -1.0
 	var leaving := -1.0
+	var hurt := -1.0
+	var after := float(_qa_opt("after", "0"))   # leave S seconds after the first hull hit
+	var near := float(_qa_opt("near", "170" if how == "near" else "330"))
 	var next := 0.0
 	var low := {}
 	var end := ""
@@ -2637,17 +2640,21 @@ func scene_post() -> void:
 		if silent_t >= 0.0 and now_s() - silent_t > apart:
 			end = "post silent, still there after %d s more" % roundi(apart)
 			break
-		await _obey_air(s)
+		if not "--qa-stubborn" in OS.get_cmdline_user_args():   # stubborn: stays in the seat without air
+			await _obey_air(s)
 		if not alive_on_ship():
 			continue
 		var d: float = s.global_position.distance_to(post.global_position)
 		var hull: float = s.health_fraction()
 		var my_guns := range(s.types.size()).filter(func(i): return s.seat_of[i] == "helm" and Defs.MODULES[s.types[i]].has("weapon"))
 		var no_guns: bool = my_guns.all(func(i): return s.hp[i] <= 0.0)
-		if leaving < 0.0 and how in ["leave", "jump"] and (hull < leave_at or (no_guns and _qa_opt("when", "") == "guns") or (_qa_opt("when", "") == "lost" and Array(s.ghost).count(1) >= int(_qa_opt("lost", "1")))):
+		if hurt < 0.0 and hull < 0.999:
+			hurt = now_s()
+		if leaving < 0.0 and how in ["leave", "jump"] and ((hull < leave_at and after <= 0.0) or (after > 0.0 and hurt >= 0.0 and now_s() - hurt >= after) or (no_guns and _qa_opt("when", "") == "guns") or (_qa_opt("when", "") == "lost" and Array(s.ghost).count(1) >= int(_qa_opt("lost", "1")))):
 			leaving = now_s()
 			key(KEY_D, false)
 			key(KEY_W, false)
+			key(KEY_S, false)
 			if ctl().pilot_locked():
 				await click(MOUSE_BUTTON_RIGHT)
 			qa("post_leave", {"after_s": roundi(now_s() - t0), "hull": snappedf(hull, 0.01), "m": roundi(d)})
@@ -2666,7 +2673,8 @@ func scene_post() -> void:
 			if not ctl().pilot_locked():
 				await click(MOUSE_BUTTON_RIGHT)
 			key(KEY_D, true)
-			key(KEY_W, d > (170.0 if how == "near" else 330.0))
+			key(KEY_W, d > near)
+			key(KEY_S, d < near - 30.0)
 			if s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
 				await click(MOUSE_BUTTON_LEFT)
 				volleys += 1
@@ -2685,7 +2693,7 @@ func scene_post() -> void:
 				"aim": post.types[tg] if is_instance_valid(post) and tg >= 0 and tg < post.types.size() and s.target_id == post.ship_id else "-", "volleys": volleys})
 		await get_tree().physics_frame
 		await tick("post")
-	for k in [KEY_A, KEY_D, KEY_W, KEY_SHIFT]:
+	for k in [KEY_A, KEY_D, KEY_W, KEY_S, KEY_SHIFT]:
 		key(k, false)
 	qa("post_end", {"end": end if end != "" else "time over", "after_s": roundi(now_s() - t0), "ship": s.display_name() if is_instance_valid(s) else "", "how": how, "hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0, "hull_under": str(low), "silent_at": roundi(silent_t - t0) if silent_t >= 0.0 else -1, "volleys": volleys})
 	await shot("post_end")
