@@ -66,6 +66,14 @@ var _aboard := false   # you stand in the other ship, and its pilot holds K
 var _flying := false   # a ram run: nobody holds the ships
 
 
+func _physics_process(_d: float) -> void:
+	if is_instance_valid(foe):
+		foe.set_meta("bot_arming", 0.0)   # its bot must not hold K as we ram and board
+		if ctl != null and int(arena.crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) == foe.ship_id:
+			for i in me.cooldown.size():
+				me.cooldown[i] = 9.0   # a round of our own guns set off the charge beside us
+
+
 func _process(_d: float) -> void:
 	if _flying:   # no autopilot in the way of the run
 		for s in _run:
@@ -387,7 +395,7 @@ func _touch(size: Vector2i) -> String:
 	_snap("charge_hold", size)
 	var tile := str(ctl._volley_bar.tiles_now.get(-1, ""))
 	var n := ShipSystems.crew_in_blast(me, arena)
-	if not _head().begins_with("DETONATING   let go") or not tile.begins_with("3 CHARGES") or tile.contains("IN THE BLAST") != (n > 0):
+	if not _head().begins_with("DETONATING   let go") or not tile.begins_with("%d CHARGES" % me.count_alive("charge")) or tile.contains("IN THE BLAST") != (n > 0):
 		return "holding K reads '%s' / '%s' with %d in reach" % [_head(), tile, n]
 	if me.charge_hold < 0.5:
 		return "the hold is not synced (%.1f)" % me.charge_hold
@@ -492,7 +500,9 @@ func _rammed(size: Vector2i) -> String:
 		_snap("rammed_%d_%d" % [e[0], e[1]], size)
 		if ctl._incoming.text.contains("RAM") != e[2]:
 			return "%d m/s from %d m off reads '%s' (%s)" % [e[0], e[1], ctl._incoming.text, ShipSystems.ram_ahead(foe, arena)]
-	if not ctl._incoming.text.ends_with(" s\n%sbreak sideways" % ("" if arena.crew[multiplayer.get_unique_id()].seat == "helm" else "pilot: ")):
+	var pilot: bool = arena.crew[multiplayer.get_unique_id()].seat == "helm"
+	var want: String = "pilot: break sideways" if not pilot else "[A] or [D]  " + ("break sideways" if me.helm_mode == "lock" else "turn away")
+	if not ctl._incoming.text.ends_with(" s\n" + want):
 		return "a ram comes and the pilot reads '%s'" % ctl._incoming.text
 	var said: float = ShipSystems.ram_coming(me, arena)[0]
 	var t0 := Defs.game_time()
@@ -506,11 +516,14 @@ func _rammed(size: Vector2i) -> String:
 	for s in [me, foe]:
 		for i in s.hp.size():
 			s.hp[i] = s.max_hp[i]
-	return await _boarder(size) if size == SIZES[-1] else ""
+	if size != SIZES[-1]:
+		return ""
+	return await _boarder(size)
 
 
 ## You aboard a ship with charges, while its pilot holds K: how long, and what to do.
 func _boarder(size: Vector2i) -> String:
+	arena._projectiles.clear()   # nor one on its way already
 	var c: int = foe.types.find("charge")
 	var near: Vector3i = ShipInterior.nearest_walkable(foe, foe.cells[c])
 	var at: Vector3 = ShipInterior.open_spot(foe, near, ShipInterior.tile_center(foe.cells[c]))
@@ -524,10 +537,10 @@ func _boarder(size: Vector2i) -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.6).timeout
 	_snap("boarder_next_room", size)
-	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it, hold ") or ctl._crew_overlay.arrows_drawn != 1:
-		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
+	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it") or ctl._crew_overlay.arrows_drawn != 1:
+		return "aboard with charges (%s), the arrow says '%s' (%d drawn)" % [arena.crew[multiplayer.get_unique_id()], ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
 	# The notice at the top never lies under it, from wherever it points.
-	ctl._show_notice("A %s SHOOTS AT YOU: click the marked one, 2 hits" % CrewDrones.word(foe))
+	ctl._show_notice("A %s SHOOTS AT YOU: [CLICK] the marked one, 2 hits" % CrewDrones.word(foe))
 	for turn in 8:
 		ctl._walk_yaw = turn * PI / 4.0
 		await get_tree().create_timer(0.35).timeout
@@ -549,7 +562,15 @@ func _boarder(size: Vector2i) -> String:
 	await _frames(20)
 	_snap("boarder_charge", size)
 	var want := _charge_words()
-	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open: go to a CHARGE, hold " % roundi(Defs.DETONATE_HOLD - 1.0))
+	if ctl.walk_hud.run_said != ["HOLD " + Keybinds.label("fix"), "defuse it: calls the blast off"]:
+		return "at a charge about to go off the plate offers %s" % [ctl.walk_hud.run_said]
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, helm)
+	arena._sync_crew.rpc(arena.crew)
+	await _frames(20)
+	_snap("boarder_charge_far", size)
+	if ctl.walk_hud.run_said != ["", "go to a CHARGE"]:
+		return "a room away from the charge the plate offers %s" % [ctl.walk_hud.run_said]
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open" % roundi(Defs.DETONATE_HOLD - 1.0))
 	_arm = 0.0
 	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
 

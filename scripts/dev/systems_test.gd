@@ -121,6 +121,8 @@ func _bomber_blast() -> void:
 			b.global_position = a.global_position + mine[1] - b.global_basis * its[1] + to * (mine[0] + its[0] + b.CELL)
 			var was: PackedFloat32Array = b.hp.duplicate()
 			_occupy(a, "helm")
+			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD - 0.1, "detonate": a._det_seen}
+			ShipSystems._step_detonate(a, arena)   # the pilot is there and holds K
 			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
 			ShipSystems._step_detonate(a, arena)
 			var lost := 0
@@ -775,7 +777,15 @@ func _run() -> void:
 	for v in b.hp:
 		hp0 += v
 	_occupy(a, "helm")
-	a.inputs["helm"] = {"detonate": 1}
+	# A pilot who has blown three ships before takes the helm, then leaves it:
+	# no press, no blast.
+	a.inputs["helm"] = {"detonate": 3}
+	await _frames(3)
+	a.inputs["helm"] = {}
+	await _frames(3)
+	_check(a.count_alive("charge") > 0 and a._det_seen == 3, "charges: taking the helm of a ship is no press of K")
+	b.global_position = a.global_position + Vector3(0, 0, -(a.radius * 0.5 + b.radius * 0.5))
+	a.inputs["helm"] = {"detonate": 4}
 	await _frames(3)
 	hp1 = 0.0
 	for v in b.hp:
