@@ -11,7 +11,6 @@ var _carried := {"battery": 0.0, "shell": 0.0, "rocket": 0.0}
 var _served := {}
 var _hold := {}   # what the hold started with: it never runs out here
 var _began := -1.0
-var _take_t := 0.0
 var _fed := false   # false: a round begins, so everything is emptied first
 
 
@@ -40,15 +39,7 @@ func _physics_process(delta: float) -> void:
 		for k in ["shell", "rocket"]:
 			_count(k, float(me.get("item", {}).get("n", 0.0)) / Items.per_hand(k) if me.get("item", {}).get("kind", "") == k else 0.0)
 		_count("battery", float(me.get("carry", 0)))
-		# Held on, USE puts the first load back into the hold instead of taking
-		# more (24 Dec, told crew). This is what G's "carries lots" would give;
-		# --one-load walks it as it is.
-		_take_t = _take_t + delta if _job.get("do", "") == "econ_take" and Interior.in_reach(s, arena.controller._walk_pos, _job.module) else 0.0
-		if _take_t >= Defs.ITEM_TAKE_TIME and _carried.shell + _carried.rocket > 0.0:
-			_take_t = 0.0
-			Storage.current.pick_up(multiplayer.get_unique_id(), s, _job.module)
 	super(delta)
-
 
 
 ## A load counts when it leaves the hands.
@@ -80,7 +71,7 @@ func _next_job(s: Node, me: Dictionary) -> Dictionary:
 	var room := 0
 	for i in want:
 		room += Supply.ammo_room(s, i) if Supply.ammo_kind(s.types[i]) == k else 0
-	var full := minf(minf(room, Storage.current.count(s, k)), Items.per_hand(k) * (1 if "--one-load" in OS.get_cmdline_user_args() else Defs.CARRY_LOADS))
+	var full := minf(minf(room, Storage.current.count(s, k)), Items.per_hand(k) * Defs.CARRY_LOADS)
 	return _go(s, holds, "econ_take", func(): return float(_me().get("item", {}).get("n", 0.0)) >= full - 0.01)
 
 

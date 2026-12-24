@@ -218,9 +218,8 @@ static func _grudges(s: Node) -> Dictionary:
 ## (vision 23 Dec: a lock too far away does not leave the drone idle).
 ## Traders and ships that belong to nobody only by lock.
 static func prey(arena: Node, s: Node) -> Node:
-	var t = arena.ships.get(s.target_id)
-	if t != null and _in_reach(arena, s, t):
-		return t
+	if locked(arena, s):
+		return arena.ships[s.target_id]
 	var best: Node = null
 	var far := INF
 	var old := _grudges(s)
@@ -233,6 +232,12 @@ static func prey(arena: Node, s: Node) -> Node:
 			far = d
 			best = o
 	return best
+
+
+## The pilot has a lock on an enemy that is near enough.
+static func locked(arena: Node, s: Node) -> bool:
+	var t = arena.ships.get(s.target_id)
+	return t != null and _in_reach(arena, s, t)
 
 
 static func _in_reach(arena: Node, s: Node, o: Node) -> bool:

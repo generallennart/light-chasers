@@ -6,7 +6,7 @@ extends RefCounted
 ## Plan and table: specs/crew-needed-plan.md.
 
 ## Loads a minute the others still carry between their own jobs. Knob: one
-## person who does nothing else walks 12 (Vanguard) to 18 (Lancer) with full
+## person who does nothing else walks 12 (Vanguard) to 19 (Lancer) with full
 ## arms (scripts/dev/feed_walk.gd). A load = a battery, 5 shells or a missile.
 const LOADS_BY_HAND := 12.0
 ## A hard fight: guns fire whenever they are charged, engines burn half of the

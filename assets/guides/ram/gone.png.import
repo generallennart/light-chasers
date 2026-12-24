@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://btgvukq0s2xbf"
-path="res://.godot/imported/hold.png-03361f211261114d5023124e7ddc8ac6.ctex"
+uid="uid://c477ywsb0u344"
+path="res://.godot/imported/gone.png-e320d106fb5febc2700753b4293ca121.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/ram/hold.png"
-dest_files=["res://.godot/imported/hold.png-03361f211261114d5023124e7ddc8ac6.ctex"]
+source_file="res://assets/guides/ram/gone.png"
+dest_files=["res://.godot/imported/gone.png-e320d106fb5febc2700753b4293ca121.ctex"]
 
 [params]
 

@@ -935,10 +935,8 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				arena.log_event("core_grabbed", {"team": t, "by": team})
 				c.pos = vault_world(s)
 				_core_sound(t, "core_grab")
-				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()])
-			else:
-				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d %%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
-			return true
+				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()], [peer])   # the carrier's own line says what to do
+			return true   # how far it is stands over your head, once (vision, 24 Dec)
 	if s.team == team and can_put_back(team, s):
 		_grab[peer] = _grab.get(peer, 0.0) + delta
 		if _grab[peer] >= CORE_GRAB_TIME:
@@ -1356,7 +1354,16 @@ func _try_deliver(t: int, carrier: Node) -> void:
 			stats[carrier.team].cores_delivered += 1
 		arena.log_event("core_delivered", {"team": t, "to": carrier.team})
 		_core_sound(t, "core_set", "core_delivered", carrier.team, t)
-		_announce_all("CORE CAPTURED", "%s Core is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)])
+		# Each side in its own words, and what is at stake (vision, 24 Dec).
+		var left := in_minutes(c.countdown)
+		for peer in arena.crew:
+			var of := _peer_team(peer)
+			if of == carrier.team:
+				arena._tile_notice_to(peer, "THE %s CORE IS IN YOUR VAULT" % Clarity.TEAM_NAMES[t % 4], "hold it %s and %s is out" % [left, Clarity.TEAM_NAMES[t % 4]])
+			elif of == t:
+				arena._tile_notice_to(peer, "%s HAS YOUR CORE" % Clarity.TEAM_NAMES[carrier.team % 4], "take it back within %s or your team is out" % left)
+		_announce_all("CORE CAPTURED", "%s Core is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)],
+				arena.crew.keys().filter(func(p): return _peer_team(p) in [t, carrier.team]))
 		return
 
 
@@ -1554,11 +1561,20 @@ func _show_end() -> void:
 		_hud.show_end()
 
 
-func _announce_all(title: String, text: String) -> void:
+## "5 min", "4:20 min".
+static func in_minutes(secs: float) -> String:
+	var n := roundi(secs)
+	return "%d min" % (n / 60) if n % 60 == 0 else "%d:%02d min" % [n / 60, n % 60]
+
+
+## `but`: people who are told in other words.
+func _announce_all(title: String, text: String, but := []) -> void:
 	told_all += 1
 	for t in teams:
 		_told_at[t] = clock
 	for peer in arena.crew:
+		if peer in but:
+			continue
 		var t := int(arena.crew[peer].get("team", -1))
 		arena._tile_notice_to(peer, own_words(title, t), own_words(text, t))
 	if arena.crew.is_empty():
@@ -1630,7 +1646,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
-	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort", "mend"] else 1500.0)   # a Core crawls by hand
+	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort", "mend"] or s.has_meta("board_trip") else 1500.0)   # a Core crawls by hand
 
 
 ## The Outpost this ship is raiding right now, or null: the one its goal names,
@@ -1724,6 +1740,9 @@ func _bot_decide(s: Node) -> Dictionary:
 	var theft := _theft_goal(s)
 	if not theft.is_empty():
 		return theft
+	var party := BotBoard.trip(arena, s, self)
+	if not party.is_empty():
+		return party
 	# Enemy ships our team senses close by in this system: go for them.
 	var here_sys: int = galaxy.ship_system(s)
 	var prey = null
@@ -2652,7 +2671,7 @@ func run_vault_bench(spec: String) -> void:
 	if human:
 		arena.crew[1] = {"team": 1, "ship": human.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 		var stc := Supply.storage()
-		print("VAULT BENCH human aboard: %s, bots hauling %d, hold %s" % [str(arena._has_human(human.ship_id)), Supply.bot_hands(human, arena), str(stc.store(human.ship_id)) if stc else "-"])
+		print("VAULT BENCH human aboard: %s, hold %s" % [str(arena._has_human(human.ship_id)), str(stc.store(human.ship_id)) if stc else "-"])
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
