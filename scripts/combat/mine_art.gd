@@ -96,7 +96,8 @@ func _process(delta: float) -> void:
 	var now := Defs.game_time()
 	position = Mines.at(m, now)
 	visible = Clarity.view_sys < 0 or int(m.sys) < 0 or int(m.sys) == Clarity.view_sys
-	var cam := get_viewport().get_camera_3d()
+	# The locked-on view flies its own cameras; the viewport's is parked elsewhere then.
+	var cam: Camera3D = arena.controller._range.main_cam() if arena.controller and arena.controller.get("_range") else get_viewport().get_camera_3d()
 	var far := cam.global_position.distance_to(position) if cam else 0.0
 	var on := Mines.awake(m, now) and fposmod(now - float(m.born), BLINK) < BLINK * 0.45
 	_lamp.scale = Vector3.ONE * maxf(R * 0.28, far * LAMP_PX * 0.5)

@@ -306,18 +306,23 @@ static func line(arena: Node, s: Node) -> String:
 
 # --- Bots ------------------------------------------------------------------------------
 
-const BOT_REACH := 220.0   # m: an enemy this close behind gets one in his way
+const BOT_REACH := 260.0   # m: an enemy this close gets the fight's ground mined
+const BOT_APART := 50.0    # m between two mines of one bot
 
-## Would a bot at the helm lay one now: somebody follows it, behind the stern.
+## Would a bot at the helm lay one now: in a fight, spread over the ground it is
+## fought on (two ships that circle each other cross their own tracks), and at
+## once when somebody follows close behind.
 static func bot_lays(arena: Node, s: Node) -> bool:
 	if rack(s) < 0 or why_not(arena, s) != "":
 		return false
+	var now := Defs.game_time()
+	var apart: bool = out_of(arena, s).all(func(id): return at(arena.mines[id], now).distance_to(s.global_position) > BOT_APART)
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not o.alive or o.stowed or o.team == s.team or not arena.same_system(o, s) or o.team in [Haulers.TRADER_TEAM, Finds.TEAM]:
 			continue
 		var to: Vector3 = o.global_position - s.global_position
-		if to.length() < BOT_REACH + o.radius and to.normalized().dot(s.global_basis.z) > 0.8:
+		if to.length() < BOT_REACH + o.radius and (apart or to.normalized().dot(s.global_basis.z) > 0.8):
 			return true
 	return false
 
