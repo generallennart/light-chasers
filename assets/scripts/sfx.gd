@@ -543,6 +543,9 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	if type == "antimatter_warhead":
 		play("warhead_away", pos, volume_db, 0.0)
 		return
+	if type == "strange_warhead":   # its name says neither rocket nor missile: it left with a laser's shot
+		play("missile_launch_l", pos, volume_db, 0.05)
+		return
 	if type in ["probe", "probe2"]:
 		play("probe_launch", pos, volume_db, 0.05)
 		return
