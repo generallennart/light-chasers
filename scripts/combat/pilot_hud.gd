@@ -528,8 +528,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var kc: Color = items[k][2] if items[k].size() > 2 else col
 			draw_rect(r, Color(kc, 0.9 * fa), false, 3.5 if items[k].size() > 3 else 1.5)   # heavy frame: this key waits for you
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
-		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)
+		Clarity.key_string(self, _font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0], fs - 1, items[k][2] if items[k].size() > 2 else col)
 		if str(items[k][1]).find("\n") >= 0:   # wrapped: two smaller lines beside the key
 			var ls: PackedStringArray = str(items[k][1]).split("\n")
 			var wc: Color = Color(items[k][2], 0.85 * fa) if items[k].size() > 2 else Color(1, 1, 1, 0.85 * fa)

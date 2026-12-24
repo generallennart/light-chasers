@@ -1025,7 +1025,7 @@ func _draw_keys() -> void:
 		var cr := Rect2(x, y, cw, 14.0)
 		draw_rect(cr, Color(0.05, 0.07, 0.12, 0.95))
 		draw_rect(cr, Color(1, 1, 1, 0.85), false, 1.0)
-		draw_string(f, Vector2(x + (cw - f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x) * 0.5, y + 10.5), kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color.WHITE)
+		Clarity.key_string(self, f, Vector2(x + (cw - f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x) * 0.5, y + 10.5), kc[0], 9, Color.WHITE)
 		x += cw + 4.0
 		_txt(Vector2(x, y + 11.0), kc[1], 10, Color(1, 1, 1, 0.85))
 		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 7.0
@@ -1256,7 +1256,10 @@ func _draw() -> void:
 					draw_rect(Rect2(fx, fy - 11.0, rw + 10.0, 14.0), Color(0.05, 0.07, 0.12, 0.95))
 					draw_rect(Rect2(fx, fy - 11.0, rw + 10.0, 14.0), Color(1, 1, 1, 0.85), false, 1.0)
 					fx += 5.0
-				_txt(Vector2(fx, fy), r[0], 11, Color.WHITE if r[1] else Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
+				if r[1]:
+					Clarity.key_string(self, ThemeDB.fallback_font, Vector2(fx, fy), r[0], 11, Color.WHITE)
+				else:
+					_txt(Vector2(fx, fy), r[0], 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
 				fx += rw + (5.0 if r[1] else 0.0)
 	if not _keys.is_empty():
 		_draw_keys()

@@ -390,6 +390,9 @@ func _cap(k: String) -> PanelContainer:
 	l.text = cap_text(k)
 	l.add_theme_font_size_override("font_size", 21)
 	l.add_theme_color_override("font_color", Color("111722"))
+	l.draw.connect(func():
+		for bar: Rect2 in Clarity.key_serifs(l.get_theme_font("font"), l.text, 21):
+			l.draw_rect(Rect2(Vector2(0, l.get_theme_font("font").get_ascent(21)) + bar.position, bar.size), Color("111722")))
 	p.add_child(l)
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return p

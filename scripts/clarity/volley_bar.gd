@@ -98,7 +98,10 @@ func _tool_row(line: String, y: float) -> void:
 		if r[1]:
 			draw_rect(Rect2(x + 1.0, note_rect.position.y + 2.0, tw + 10.0, note_rect.size.y - 4.0), Color(1, 1, 1, 0.8), false, 1.5)
 			x += 6.0
-		draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.86, 0.92, 1.0, 0.95))
+		if r[1]:
+			Clarity.key_string(self, _font, Vector2(x, y), r[0], fs, Color(0.86, 0.92, 1.0, 0.95))
+		else:
+			draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.86, 0.92, 1.0, 0.95))
 		x += tw + (8.0 if r[1] else 0.0)
 	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
 

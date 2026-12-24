@@ -242,6 +242,10 @@ func _skills() -> String:
 		await _wait(SkillSigns.SAID)
 		if SkillSigns.line(me) != "":
 			return "the line stays"
+	# A lone I in a cap has serifs, no other letter does (weapons, 24 Dec).
+	var kf := ThemeDB.fallback_font
+	if Clarity.key_serifs(kf, "I", 13).size() != 2 or Clarity.key_serifs(kf, "HOLD I", 13).size() != 2 or not Clarity.key_serifs(kf, "F1", 13).is_empty() or not Clarity.key_serifs(kf, "HOLD SHIFT", 13).is_empty():
+		return "the key I has no serifs"
 	# A good gunner's extra pip on the gun's load.
 	var gun := range(_me.types.size()).filter(func(i): return _me.seat_of[i] == "gun1" and Supply.source_of(_me, i) == i)
 	if gun.is_empty():

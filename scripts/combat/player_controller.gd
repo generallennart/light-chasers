@@ -731,6 +731,15 @@ func _draw_notice_caps() -> void:
 		if r.has_area():
 			_notice.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
 			notice_caps.append(r)
+			# The label draws the letter: a lone I gets only its serifs here.
+			var nfs := _notice.get_theme_font_size("font_size")
+			var nf: Font = _notice.get_theme_font("font")
+			var cb := Rect2()
+			var name_at := _notice.text.find("I", at)
+			if name_at == at + CAP_L.length() and name_at == end - 1:
+				cb = _notice.get_character_bounds(name_at)
+				for bar: Rect2 in Clarity.key_serifs(nf, "I", nfs):
+					_notice.draw_rect(Rect2(cb.position.x + bar.position.x, roundf(cb.position.y + nf.get_ascent(nfs) + bar.position.y), bar.size.x, bar.size.y), Color.WHITE)
 		at = _notice.text.find(CAP_L, end)
 
 
@@ -3421,7 +3430,10 @@ func _draw_incoming() -> void:
 				c.draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
 				at.x += 7.0
 			c.draw_string_outline(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
-			c.draw_string(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+			if r[1]:
+				Clarity.key_string(c, f, at, r[0], fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+			else:
+				c.draw_string(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
 			at.x += w + (7.0 if r[1] else 0.0)
 
 
