@@ -4019,7 +4019,7 @@ func _pilot_toggle_lock() -> void:
 	if pick == 0:
 		pick = _pilot_pick(ship)
 	if pick == 0:
-		_show_notice("No enemy to lock on to")
+		_show_notice(CloakWords.no_lock(ship, arena))
 		return
 	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])
