@@ -31,6 +31,7 @@ static var _plan_at := 0.0
 const PLAN_EVERY := 0.2
 const SAFE := deg_to_rad(12.0)       # a shield is turned this far past its edge ...
 const EDGE := deg_to_rad(4.0)        # ... and with less than this it is no promise
+const SIDES := {"front": "front", "back": "stern", "left": "left side", "right": "right side", "up": "top", "down": "belly"}
 const REACTS := 1.0                  # s a pilot takes to begin
 static var _next := 0.0
 static var _gun_until := -INF        # s: a gun that waits for its battery is still a gun
@@ -168,13 +169,12 @@ static func _order(ship: Node, pilot: bool, mode: String) -> String:
 	var who := "" if pilot else "pilot: "
 	if covered:
 		plan = {}
-		var bends: bool = (point - ship.global_position).angle_to(comes) > 0.6   # now it is elsewhere than where it will come in
-		return who + ("keep your heading, your shield takes it" if bends else "keep your shield to it")
+		return who + "keep your shield to it"
 	_find_plan(ship, mode)
 	if plan.has("key") and pilot:
-		return "[HOLD %s]  turn your shield to it" % Keybinds.key_name(KEY_A if plan.key == "move_left" else KEY_D)
+		return "[HOLD %s]  turn your %s to it" % [Keybinds.key_name(KEY_A if plan.key == "move_left" else KEY_D), plan.side]
 	if not plan.is_empty():
-		return "turn your nose to the mark" if pilot else "pilot: turn a shield to it"
+		return "turn your nose to the mark" if pilot else "pilot: turn the %s to it" % plan.side
 	var can := stopper(ship)
 	if can == "gun":
 		return "shoot it down once it flies" if doors else "shoot it down"
@@ -246,23 +246,38 @@ static func _find_plan(ship: Node, mode: String) -> void:
 		return
 	var yaw := atan2(-nose.x, -nose.z)
 	var pitch := asin(clampf(nose.y, -1.0, 1.0))
-	var by_key := INF
-	if mode == "free":
-		# A and D turn it level: one key held until the shield stands there.
-		for k in range(1, 37):
-			for way in ([1.0, -1.0] if was.get("key", "") != "move_right" else [-1.0, 1.0]):
-				var turn := deg_to_rad(5.0 * k)
-				if turn < by_key and turn <= can and _covers(ship, _stand(ship, _nose(yaw + way * turn, pitch), mode), SAFE):
-					by_key = turn
-					plan = {"key": "move_left" if way > 0.0 else "move_right"}
-	var least := by_key / 1.5 if by_key < INF else can
+	# It comes in at the deck's own level (weapons), so one key held does it, the
+	# shorter way. Locked on, A and D fly round the target: then the mouse, to a mark.
+	var near := Warhead.shield_near(ship, comes.normalized())
+	if near.is_empty():
+		return
+	var side: String = SIDES[_axis(ship.arc_dir(near[0]))]
+	if mode != "lock":
+		var by := deg_to_rad(near[1])
+		var right := by > 0.0
+		if was.has("key") and absf(by) > 2.6:
+			right = was.key == "move_right"   # nearly behind: the way that was begun
+		var turn := maxf(0.0, absf(by) - deg_to_rad(ship.shield_half(near[0])) + SAFE)
+		var there: Basis = ship.global_basis * Basis(Vector3.UP, -by)
+		if turn <= can and _covers(ship, there, EDGE):
+			plan = {"key": "move_right" if right else "move_left", "side": side}
+			return
+	var least := can
 	for up in range(-5, 6):
 		for k in range(-12, 13):
 			var to := _nose(yaw + deg_to_rad(15.0 * k), deg_to_rad(15.0 * up))
 			var turn := nose.angle_to(to)
 			if turn < least and _covers(ship, _stand(ship, to, mode), SAFE):
 				least = turn
-				plan = {"nose": to}
+				plan = {"nose": to, "side": side}
+
+
+static func _axis(v: Vector3) -> String:
+	var best := "front"
+	for k: String in DesignLib.FACING_DIRS:
+		if v.dot(DesignLib.FACING_DIRS[k]) > v.dot(DesignLib.FACING_DIRS[best]) + 0.001:
+			best = k
+	return best
 
 
 static func _nose(yaw: float, pitch: float) -> Vector3:

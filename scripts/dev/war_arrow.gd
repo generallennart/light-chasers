@@ -3,12 +3,12 @@ extends Node
 ## (WarheadWarn, specs/warhead-arrow-plan.md). Needs a window:
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading
 ##      --my-ship=Vanguard --enemy-ship=Watchtower --war-arrow=DIR
-## Four flights from 620 m: locked on to the shooter, turned away, straight over
-## the bow, and in a fight with a shield down. Stills with the doors open and with
+## Staged flights in which the ship cannot turn, and "obey" flights in which a pilot does
+## what the plate says and nothing else, and must lose no hull. --war-cases=a,b flies some. Stills with the doors open and with
 ## the warhead 600, 200 and 60 m away.
 
 const GAP := 620.0
-const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "obey_key", "brace"]
+const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "obey_key", "obey_round", "brace"]
 const SLOW := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
 
 var arena: Node
@@ -121,6 +121,8 @@ func _obey(me: Node) -> void:
 	var on := Defs.game_time() - _since > SLOW_HANDS
 	if _case == "obey_fly" or _case == "obey_lock":
 		Input.action_press("move_forward")   # QA round 50: flew at the enemy all the way
+	if o != "turn your nose to the mark" and not _ctl.pilot_locked():
+		_ctl._stick_px = Vector2.ZERO   # lets the mouse go
 	for k in [["move_left", KEY_A], ["move_right", KEY_D]]:
 		if on and o.begins_with("[HOLD %s]" % Keybinds.key_name(k[1])):
 			Input.action_press(k[0])
@@ -157,7 +159,7 @@ func _go() -> void:
 			s.hp[i] = s.max_hp[i]
 	var home: Vector3 = me.global_position
 	var from := {"locked": Vector3(60, 0, -GAP), "behind": Vector3(-140, 60, GAP), "bow": Vector3(0, -60, -GAP), "bare": Vector3(60, 0, -GAP), "brace": Vector3(60, 0, -GAP), "moving": Vector3(60, 0, -GAP), "switch": Vector3(60, 0, -GAP),
-		"obey_behind": Vector3(-140, 60, GAP), "obey_side": Vector3(GAP, 0, -100), "obey_fly": Vector3(60, 0, -900), "obey_lock": Vector3(60, 0, -900), "obey_key": Vector3(520, -260, -120)}
+		"obey_behind": Vector3(-140, 60, GAP), "obey_side": Vector3(GAP, 0, -100), "obey_fly": Vector3(60, 0, -900), "obey_lock": Vector3(60, 0, -900), "obey_key": Vector3(520, -260, -120), "obey_round": Vector3(500, 0, 360)}
 	await _wait(3.0)
 	var cases: Array = CASES
 	for a in OS.get_cmdline_user_args():
@@ -165,7 +167,7 @@ func _go() -> void:
 			cases = Array(a.trim_prefix("--war-cases=").split(","))
 	for c: String in cases:
 		_said = []
-		var duel := c in ["locked", "bare", "brace", "moving", "switch", "obey_lock"]
+		var duel := c in ["locked", "bare", "brace", "moving", "switch", "obey_lock", "obey_round"]
 		var free := c.begins_with("obey")   # a pilot who does what the plate says and nothing else
 		var fly := Vector3(0, 0, -20.0) if c == "moving" else Vector3.ZERO   # toward it: a fifth less time
 		var place := {"at": home}
@@ -211,6 +213,12 @@ func _go() -> void:
 			foe.target_id = me.ship_id
 			me.target_id = foe.ship_id if duel else 0
 			_ctl._lock_on = duel
+			if c == "obey_round":   # locked on with its flank to it
+				me.global_basis = Basis.looking_at(foe.global_position - me.global_position, Vector3.UP) * Basis(Vector3.UP, 1.9)
+				_ctl.stance_face = -1
+				_ctl._face_raw = Vector3(0, 1.9, 0)
+			elif c == "obey_lock":
+				_ctl.stance_face = 1
 			if not duel:
 				_ctl._set_heading_from(me)
 		await _wait(1.5)
@@ -221,8 +229,8 @@ func _go() -> void:
 		await _wait(2.5)
 		if not WarheadWarn.doors or not str(_ctl._incoming.text).begins_with("ANTIMATTER WARHEAD   doors open\n"):
 			_fail("the doors stand open and the plate reads '%s'" % _ctl._incoming.text.replace("\n", " / "))
-		var order: String = {"locked": "keep your shield to it", "bow": "keep your shield to it", "behind": "turn your nose to the mark", "bare": "shoot it down once it flies",
-			"moving": "turn your nose to the mark", "switch": "[P]  switch your point defence on", "brace": "brace: no shield, no gun to stop it"}.get(c, "")
+		var order: String = {"locked": "keep your shield to it", "bow": "keep your shield to it", "behind": "[HOLD A]  turn your front to it", "bare": "shoot it down once it flies",
+			"moving": "keep your shield to it", "switch": "[P]  switch your point defence on", "brace": "brace: no shield, no gun to stop it"}.get(c, "")
 		print("WAR ORDER %s doors: %s" % [c, str(_ctl._incoming.text).get_slice("\n", 1)])
 		if not str(_ctl._incoming.text).ends_with(order):
 			_fail("the order reads '%s', not '%s'" % [str(_ctl._incoming.text).get_slice("\n", 1), order])
