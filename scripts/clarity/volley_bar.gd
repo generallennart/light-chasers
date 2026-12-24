@@ -440,8 +440,8 @@ func _draw() -> void:
 			ink = Color(0.86, 0.92, 1.0, 0.9)   # it tells, it does not ask for anything
 	# What the hook or the tractor holds, and how to let go, comes before an
 	# OFF that lasts; how to fire them only when nothing else is told.
-	var tool: String = controller.tool_line(ship, seat)
-	if note == "" or (tool.contains(" HOLD") and (note.begins_with("OFF") or ink != READY)):
+	var tool: String = controller.tool_words(ship, seat)
+	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""
 		tool_now = tool
 		if tool_now != "":

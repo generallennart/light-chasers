@@ -65,7 +65,7 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _titles]:
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _titles, _grinds]:
 		if bad == "":
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -249,12 +249,13 @@ func _sawn() -> String:
 				k = i
 		_me.hp[k] = _me.max_hp[k]
 		foe.global_position += _me.global_transform * _me.cell_pos(k) - foe.global_transform * Saws.disc(foe, arm)
+	var keys := {true: "[S] + [HOLD SHIFT]  back off", false: "[W] + [HOLD SHIFT]  boost away"}
 	for side: bool in [true, false]:
 		front[0] = side
 		await _wait(1.0)
 		var text: String = _ctl._incoming.text
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
-		if not text.begins_with("SAW ON YOU") or "\n" in text:
+		if not text.begins_with("SAW ON YOU") or text.get_slice("\n", 1) != keys[side]:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
 	return ""
 
@@ -435,3 +436,59 @@ func _calm() -> String:
 	if not chip.has_area() or absf(ink.r - 0.64) > 0.12 or absf(ink.g - 0.25) > 0.12:
 		return "the boarder's chip %s is not filled (%s)" % [chip, ink]
 	return ""
+
+
+## A Thresher at a hot wreck, then biting one: told in place of the hook's words.
+func _grinds() -> String:
+	_hold = Callable()
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	var spot: Vector3 = _me.global_position + Vector3(900, 900, 0)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Thresher", DesignLib.get_design("Thresher"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	var hot: Node = await _foe("Ranger", spot + Vector3(0, 0, -200))
+	var mouth := Grinder.mouth(_me, _me.types.find("grinder"))
+	var near := [true]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = Basis.IDENTITY
+		_me.online.fill(1)
+		if near[0] and is_instance_valid(hot):
+			hot.velocity = Vector3.ZERO
+			hot.global_position = spot + mouth + Vector3(0, 0, -hot.radius - 6.0)
+			hot.wreck = 40.0
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	var bar: Control = _ctl._volley_bar
+	var said: String = bar.tool_now
+	await _snap("wreck_hot")
+	near[0] = false
+	arena.crew.erase(900 + hot.ship_id)
+	arena.ships.erase(hot.ship_id)
+	hot.queue_free()
+	var econ: Node = arena.economy
+	var w: int = econ.add_wreck(spot + mouth + Vector3(0, 0, -12), 10.0, {"ferrite": 800.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(_me))
+	await _wait(4.0)
+	var eats: String = bar.tool_now
+	await _snap("grinding")
+	var note := Rect2(bar.global_position + bar.note_rect.position, bar.note_rect.size)
+	_me.hook_mod = _me.types.find("hook")
+	_me.hook_on = "wreck:%d" % w
+	var held: String = _ctl.tool_words(_me, str(_me.seat_of[_me.hook_mod]))
+	_me.hook_on = ""
+	econ.wrecks.erase(w)
+	await _wait(1.0)
+	var idle: String = bar.tool_now
+	_hold = Callable()
+	if said != "WRECK TOO HOT TO GRIND: 40 s":
+		return "at a hot wreck the row reads '%s'" % said
+	if not eats.begins_with("GRINDING A WRECK: ") or not eats.contains(" % left, ") or eats.contains("value 0 "):
+		return "while it grinds the row reads '%s'" % eats
+	if note.intersects(Clarity.travel_row_rect) or note.end.x > get_viewport().get_visible_rect().size.x - 4.0 or note.position.x < 4.0:
+		return "the grinder's row %s lies on the key row %s or runs out of the screen" % [note, Clarity.travel_row_rect]
+	if not held.ends_with("[CLICK] let go of the hook"):
+		return "grinding on the hook the row reads '%s'" % held
+	return "" if not Grinder.is_meal(idle) else "with no wreck left the row still reads '%s'" % idle

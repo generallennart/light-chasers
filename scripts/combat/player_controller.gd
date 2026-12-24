@@ -3270,18 +3270,24 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
 ## a boost tears the line, whichever way we push (ShipSystems.SAW_TEAR). With the
-## disc in, no order stands until the way out is counted (vision, 24 Dec).
+## disc in the way out is away from his nose, steering key and boost together
+## (Saws.back_off, counted by weapons on 24 Dec: 27 of 29 free, 2 dead).
 func _saw_text(ship: Node) -> String:
 	if ship == null or not ship.alive:
 		return ""
 	var on := Saws.on_us(ship, arena)
+	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	if not on.is_empty() and on[0] >= 0 and on[0] < ship.types.size():
-		return "SAW ON YOU   " + Clarity.part_name(ship.types[on[0]]).to_upper()
+		var back := Saws.back_off(ship, on[1])
+		var way := ("back off" if back else "boost away" if boosts else "pull away")
+		if pilot:
+			way = "[%s]%s  %s" % [Keybinds.key_name(KEY_S if back else KEY_W), " + [HOLD %s]" % Keybinds.label("cruise").to_upper() if boosts else "", way]
+		return "SAW ON YOU   %s\n%s" % [Clarity.part_name(ship.types[on[0]]).to_upper(), way if pilot else "pilot: " + way]
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
 	var out := "shoot its hook launcher"
-	if ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == "":
-		var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	if boosts:
 		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper() if pilot else "pilot: boost, it tears the line"
 	return "SAW PULLS YOU IN\n" + out
 
@@ -3765,8 +3771,8 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if not Clarity.travel_row_on() and Mines.line(arena, ship) != "":   # else a key in that row
 			out.append(Mines.line(arena, ship))
 	var has_array: bool = range(ship.types.size()).any(func(i): return ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "aperture")
-	if not (_volley_bar and _volley_bar.is_visible_in_tree()) and tool_line(ship, seat) != "":   # else under the weapon bar
-		out.append(tool_line(ship, seat))
+	if not (_volley_bar and _volley_bar.is_visible_in_tree()) and tool_words(ship, seat) != "":   # else under the weapon bar
+		out.append(tool_words(ship, seat))
 	if has_array and not (_volley_bar and _volley_bar.is_visible_in_tree()):   # the tile says all of it
 		var dps: float = 0.0
 		for i in ship.types.size():
@@ -3814,6 +3820,16 @@ static func tool_line(ship: Node, seat: String) -> String:
 		# The keys work both at once: one line that still can be read.
 		return "HOOK, %d m line, AND TRACTOR HOLD%s   [CLICK] let go" % [int(ship.hook_len), "" if pilot else "   [E] reel in   [Q] pay out and push"]
 	return "   ".join(out)
+
+
+## The row under the weapon bar: while the grinder bites, or a wreck at its mouth
+## is still too hot, that comes before what a click would do (QA round 45).
+func tool_words(ship: Node, seat: String) -> String:
+	var hooks: bool = range(ship.types.size()).any(func(i): return ship.types[i] == "hook" and ship.seat_of[i] == seat and ship.hp[i] > 0.0)
+	var meal: String = Grinder.meal_words(ship, arena) if seat == "helm" or hooks else ""
+	if meal == "":
+		return tool_line(ship, seat)
+	return meal + ("   [CLICK] let go of the hook" if hooks and ship.hook_on != "" else "")
 
 
 func _control_line(ship: Node, seat: String) -> String:
