@@ -79,11 +79,34 @@ var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
 
 
+var tool_now := ""   # guard: the hook's or tractor's line in that place
+
+
+## What a click does with the hook or the tractor, its keys in caps.
+func _tool_row(line: String, y: float) -> void:
+	var fs := 13
+	while fs > 10 and controller.cap_line_w(_font, line, fs) > (W if W < W_MAX else W + 200.0):
+		fs -= 1
+	var w: float = controller.cap_line_w(_font, line, fs)
+	var x := (W - w) / 2.0
+	note_rect = Rect2(x - 7.0, y - _font.get_ascent(fs) - 4.0, w + 14.0, _font.get_height(fs) + 8.0)
+	draw_rect(note_rect, Color(0.02, 0.03, 0.06, 0.82))
+	for r: Array in controller.cap_runs(line):
+		var tw := _font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if r[1]:
+			draw_rect(Rect2(x + 1.0, note_rect.position.y + 2.0, tw + 10.0, note_rect.size.y - 4.0), Color(1, 1, 1, 0.8), false, 1.5)
+			x += 6.0
+		draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.86, 0.92, 1.0, 0.95))
+		x += tw + (8.0 if r[1] else 0.0)
+	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
+
+
 func _draw() -> void:
 	shows = false
 	head_now = ""
 	tiles_now.clear()
 	note_rect = Rect2()
+	tool_now = ""
 	var ship := _ship()
 	if ship == null:
 		return
@@ -401,6 +424,10 @@ func _draw() -> void:
 			note = CrewDrones.line(arena, ship)
 		if note != "":
 			ink = Color(0.86, 0.92, 1.0, 0.9)   # it tells, it does not ask for anything
+	if note == "":
+		tool_now = controller.tool_line(ship, seat)
+		if tool_now != "":
+			_tool_row(tool_now, 90.0 + note_dy)
 	if note.begins_with("OFF:") and note.contains(" need"):
 		# Clean two lines: what is off, then the cure and the key.
 		var cut := note.find(" need")

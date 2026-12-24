@@ -89,11 +89,13 @@ func _spawn(team: int, design: String, pos: Vector3, yaw: float) -> Node:
 func _answer(target: String, react: float, what: String) -> void:
 	var n := {"missed": 0, "hit": 0, "dead": 0}
 	var lost := 0.0
+	var spike := 0.0
 	for k in RUNS:
 		var r: Dictionary = await run(target, react, k, false, what)
+		spike += float(r.spikes) / RUNS
 		n["dead" if r.dead else ("hit" if r.hit else "missed")] += 1
 		lost += float(r.lost) / RUNS
-	print("RAM ANSWER %s, %s after %s s: missed %d, hit and alive %d, dead %d, hull lost %d%% on average" % [target, what, react, n.missed, n.hit, n.dead, roundi(lost * 100.0)])
+	print("RAM ANSWER %s, %s after %s s: missed %d, hit and alive %d, dead %d, hull lost %d%% on average, the ram spike down %d%%" % [target, what, react, n.missed, n.hit, n.dead, roundi(lost * 100.0), roundi(spike * 100.0)])
 
 
 func _hull(s: Node) -> float:
@@ -117,7 +119,7 @@ func run(target: String, react: float, k: int, close := false, answer := "") -> 
 	if close:
 		b.velocity = Vector3(0, 0, -9.0)   # already at the pace it flies on with
 		a.velocity = (b.global_position - a.global_position).normalized() * 30.0
-	var out := {"hit": false, "speed": 0.0, "dead": false, "near": INF, "warned": -1.0, "lost": 0.0}
+	var out := {"hit": false, "speed": 0.0, "dead": false, "near": INF, "warned": -1.0, "lost": 0.0, "spikes": 0.0}
 	var since := -1.0
 	var full := _hull(b)
 	var way := Vector3.RIGHT if k % 2 == 0 else Vector3.LEFT
@@ -174,4 +176,8 @@ func run(target: String, react: float, k: int, close := false, answer := "") -> 
 			break
 		if since > 0.0 and a.velocity.dot(b.global_position - a.global_position) < 0.0:
 			break   # it flew past; the next run has its own warning
+	if is_instance_valid(a):
+		for i in a.types.size():
+			if a.types[i] == "ram":
+				out.spikes = maxf(out.spikes, 1.0 - maxf(a.hp[i], 0.0) / a.max_hp[i])
 	return out
