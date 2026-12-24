@@ -1,7 +1,6 @@
 extends "res://scripts/tutorial/drill_flying.gd"
 ## TRAINING: HAZARDS, a tour (vision 23 Dec 2026, specs/training-next-drills.md
-## section B). A generated galaxy (COURSES "galaxy": one seed, nothing placed
-## by hand): system RING has a rock ring and a dust edge, TOUR a nebula, an ion
+## section B). A saved galaxy (hazard_map.gd): system RING has a rock ring and a dust edge, TOUR a nebula, an ion
 ## storm and a meteor field, TOUR_B a radiation belt and an asteroid belt. In a
 ## small corvette (front shield, point defence): read the map,
 ## go round to the ring's opening, meet a dust edge in cruise, then one stop
@@ -45,6 +44,7 @@ var _hud: Control = null
 var _inside := Callable()
 var _out_dir := Vector3.ZERO
 var _lane_faults := 0
+var _no_exit := PackedStringArray()   # stops whose hazard has no clear way out on this map
 var _exit := Vector3.ZERO
 var _exit_t := -1.0
 var _was_in := false
@@ -147,6 +147,12 @@ func _open_at(p: Vector3) -> bool:
 	return true
 
 
+func _need_exit(stop: String) -> void:
+	if _out_dir == Vector3.ZERO:
+		push_error("hazard tour: no clear way out of the %s" % stop)
+		_no_exit.append(stop)
+
+
 ## No dust from `mid` through the edge `e` and LANE beyond it: cruise looks that
 ## far ahead and stops for dust, so a way out into dust is no way out.
 func _lane_free(mid: Vector3, e: Vector3, dir: Vector3) -> bool:
@@ -162,6 +168,7 @@ func _lane_free(mid: Vector3, e: Vector3, dir: Vector3) -> bool:
 ## The shortest way out of the hazard from `mid` that ends in open space.
 func _find_exit(mid: Vector3, dirs: Array) -> void:
 	var best := INF
+	_out_dir = Vector3.ZERO   # never the last stop's way out
 	for d in dirs:
 		var e := _edge(mid, d)
 		var l := e.distance_to(mid)
@@ -349,6 +356,7 @@ func _nebula_start() -> void:
 	_inside = _in_nebula
 	var f := _feature("nebula")
 	_find_exit(_heart(_feature_at(f), float(f.radius)), _level_dirs())
+	_need_exit("nebula")
 	_stop_at(_exit + _out_dir * OFF, _exit)
 
 
@@ -382,6 +390,7 @@ func _ion_start() -> void:
 	_inside = _in_ion
 	var f := _feature("ion_storm")
 	_find_exit(_heart(_feature_at(f), float(f.radius)), _level_dirs())
+	_need_exit("ion storm")
 	_stop_at(_exit + _out_dir * OFF, _exit)
 
 
@@ -390,7 +399,7 @@ func _ion_off() -> bool:
 	var s := my_ship()
 	if s:
 		for i in s.ion_t.size():
-			if s.ion_t[i] > 0.0 and Defs.family(s.types[i]) in ["helm", "thruster", "laser", "shield", "reactor"]:
+			if s.ion_t[i] > 0.0 and Defs.family(s.types[i]) in ["helm", "thruster", "laser", "shield", "reactor", "cargo", "medbay", "pd"]:
 				return true
 	return false
 
@@ -480,6 +489,7 @@ func _belt_start() -> void:
 				_was_in = true
 				return
 	push_error("hazard tour: no way out of the belt")
+	_no_exit.append("asteroid belt")
 
 
 ## No boulder closer than this to a point.
@@ -496,6 +506,7 @@ func _meteor_start() -> void:
 	if tut.autoplay:
 		_lane_check()
 	_meteor_exit()
+	_need_exit("meteor field")
 	if _out_dir != Vector3.ZERO:
 		_stop_at(_exit + _out_dir * OFF, _exit)
 
@@ -527,6 +538,8 @@ func _lane_check() -> void:
 
 func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
+	for stop in _no_exit:
+		out.append("end/no clear way out of the %s: the map changed, see hazard_map.gd" % stop)
 	if _lane_faults > 0:
 		out.append("end/%d of 25 ways out of the meteor field lead into dust" % _lane_faults)
 	return out
