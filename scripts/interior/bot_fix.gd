@@ -18,6 +18,8 @@ const RETHINK := 0.5
 
 
 static func step(arena: Node, s: Node, delta: float) -> void:
+	if s.has_meta("bots_sit"):
+		return   # a lesson about drones: its bot leaves the fire to them
 	var seats: Array = []
 	if s.bot_out.is_empty() and s.oxygen >= 99.9 and s.fires.is_empty() and s.breaches.is_empty():
 		# Nothing wrong with the ship: now and then a look at the hurt.
