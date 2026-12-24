@@ -3209,6 +3209,8 @@ func _death_cause(me: Dictionary) -> String:
 ## "RED Dana" for the crew member who shot you, "" if they are gone.
 func _shooter_name(cause: String, me: Dictionary) -> String:
 	var peer := int(cause.get_slice(":", 1))
+	if cause.begins_with("shot:") and peer >= BotBoard.FIRST_ID and arena.crew.get(peer, {}).has("bot"):
+		return "%s BOT" % Clarity.TEAM_NAMES[int(arena.crew[peer].team) % 4]
 	if not cause.begins_with("shot:") or not Net.players.has(peer) or not arena.crew.has(peer):
 		return ""
 	var t := int(arena.crew[peer].get("team", 0))

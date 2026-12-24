@@ -56,7 +56,7 @@ static func rules(arena: Node, s: Node) -> bool:
 ## to nothing). Somebody aboard, or a fourth person in the team, and the rule holds.
 static func lent(arena: Node, s: Node) -> bool:
 	return arena.economy != null and FarmBot.wants(s, arena.economy) and not arena._has_human(s.ship_id) and not arena.crew_outside(s.ship_id) \
-		and arena.crew.values().filter(func(c): return c.team == s.team).size() < SMALL_TEAM
+		and arena.crew.values().filter(func(c): return c.team == s.team and BotBoard.person(c)).size() < SMALL_TEAM
 
 
 static func on(s: Node) -> bool:

@@ -192,6 +192,10 @@ func _ready() -> void:
 			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
 			hs.arena = self
 			add_child(hs)
+		if a.begins_with("--board-bench"):
+			var bb: Node = load("res://scripts/dev/board_bench.gd").new()
+			bb.arena = self
+			add_child(bb)
 		if a.begins_with("--watch-bench"):
 			var wb: Node = load("res://scripts/dev/watch_bench.gd").new()
 			wb.arena = self
@@ -1511,7 +1515,7 @@ func _add_crew(peer: int) -> void:
 	counts.resize(team_count())
 	counts.fill(0)
 	for p in crew:
-		if crew[p].team < counts.size():
+		if crew[p].team < counts.size() and BotBoard.person(crew[p]):
 			counts[crew[p].team] += 1
 	var team := 0
 	for t in counts.size():
@@ -1532,6 +1536,7 @@ func _add_crew(peer: int) -> void:
 # One of your crew stands at its cockpit (F) for Defs.CAPTURE_HOLD seconds
 # with no living owner crew aboard; then the ship is your team's.
 
+var bot_minds: Dictionary = {}   # host: crew id of a bot boarder -> what it is at (BotBoard)
 var _captures: Dictionary = {}   # peer -> {"ship": id, "t": seconds}
 
 
@@ -1630,7 +1635,7 @@ func drone_seats(s: Node) -> Array:
 func bot_at(s: Node, seat: String) -> bool:
 	if CrewDrones.on(s):
 		return seat in s.hand_seats or seat in s.get_meta("dev_people", [])   # --duel-sim: bots play the people
-	return _bots_allowed(s.team, s) and not seat in s.drones_down
+	return _bots_allowed(s.team, s) and not seat in s.drones_down and not BotBoard.away(self, s, seat)
 
 
 ## Host: the drone at `seat` is killed (the seat stops for good).
@@ -1774,6 +1779,25 @@ func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, wh
 		_kill(p)
 	_sync_crew.rpc(crew)
 	return dead
+
+
+## Host: a bot boarder (BotBoard) hits whom it sees: [["person", peer] or
+## ["bot", seat] or ["drone", bay], place].
+func boarder_shoots(id: int, s: Node, foe: Array) -> void:
+	var on: int = foe[0][1] if foe[0][0] == "person" else 0
+	_hand_shot_fx.rpc(s.ship_id, (avatar_pos[id][1] as Vector3) + Vector3(0, 0.9, 0), foe[1] + Vector3(0, 0.4 if foe[0][0] == "drone" else 1.0, 0), crew[id].team, on)
+	match foe[0][0]:
+		"person":
+			crew[on].hp = float(crew[on].hp) - BotBoard.DAMAGE
+			log_event("crew_shot", {"by": id, "target": on, "hp": crew[on].hp})
+			if crew[on].hp <= 0.0:
+				log_event("crew_killed", {"by": id, "target": on})
+				_kill(on, "shot:%d" % id)
+			_sync_crew.rpc(crew)
+		"bot":
+			hurt_drone(s, foe[0][1], BotBoard.DAMAGE, id)
+		"drone":
+			BayDrones.hurt(self, s, foe[0][1], BotBoard.DAMAGE, id)
 
 
 ## Host: drones shoot boarders on their own deck in range (weak, slow).
@@ -1961,7 +1985,9 @@ func _capture_ship(s: Node, peer: int) -> void:
 		_warn_team(old, "SHIP LOST", "%s was taken from you by %s" % [name, Clarity.TEAM_NAMES[team % 4]])
 	if was_wreck:
 		_wreck_taken.rpc(s.ship_id)
-	if not FieldPost.is_post(s):   # a post has no seat to take: you stay on your feet
+	if BotBoard.is_bot(self, peer):
+		BotBoard.took(self, peer, s)
+	elif not FieldPost.is_post(s):   # a post has no seat to take: you stay on your feet
 		_put_in_seat(peer, s.ship_id, "helm")
 		crew[peer]["home"] = -1
 	_sync_crew.rpc(crew)
@@ -2121,6 +2147,8 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 ## the head then says only YOU DIED, never a guess. A ship death sets its
 ## own cause after this.
 func _kill(peer: int, cause := "") -> void:
+	if BotBoard.is_bot(self, peer):
+		return BotBoard.died(self, peer)
 	if storage:
 		storage.drop_hands(peer)   # what they carried is lost
 	Skill.burst(self, peer)
@@ -4012,7 +4040,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
 				_tile_notice(who, label)
-			else:
+			elif multiplayer.get_peers().has(p):
 				_tile_notice.rpc_id(p, who, label)
 
 
@@ -4037,7 +4065,7 @@ func ping(ship_id: int, local: Vector3, label: String) -> void:
 		if crew[p].team == c.team:
 			if p == multiplayer.get_unique_id():
 				_show_ping(ship_id, local, label, who, peer)
-			else:
+			elif multiplayer.get_peers().has(p):
 				_show_ping.rpc_id(p, ship_id, local, label, who, peer)
 
 
@@ -4242,6 +4270,7 @@ func _physics_process(delta: float) -> void:
 	_hurt_crew_inside(delta)
 	Eva.step(self, delta)
 	Skill.step(self, delta)
+	BotBoard.step(self, delta)
 	_step_captures(delta)
 	_step_door_work()
 	_step_lock_waits()
@@ -4288,10 +4317,7 @@ func _dummy_crew(team: int) -> bool:
 	var mode: int = Net.settings.get("bots", 1)
 	if mode != Net.BOTS_DUMMIES and mode != Net.BOTS_MOVING_DUMMIES:
 		return false
-	for p in crew:
-		if crew[p].team == team:
-			return false
-	return true
+	return not _team_has_humans(team)
 
 
 ## Dead: which ship or base to wake on (0 = back to the default).
@@ -4485,13 +4511,13 @@ func _notice(text: String) -> void:
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
 	if peer == multiplayer.get_unique_id():
 		_tile_notice(title, note)
-	else:
+	elif multiplayer.get_peers().has(peer):
 		_tile_notice.rpc_id(peer, title, note)
 
 
 func _team_has_humans(team: int) -> bool:
 	for p in crew:
-		if crew[p].team == team:
+		if crew[p].team == team and BotBoard.person(crew[p]):
 			return true
 	return false
 
@@ -4519,7 +4545,7 @@ func _bots_allowed(team: int, ship: Node = null) -> bool:
 	counts.resize(maxi(team_count(), team + 1))
 	counts.fill(0)
 	for p in crew:
-		if crew[p].team < counts.size():
+		if crew[p].team < counts.size() and BotBoard.person(crew[p]):
 			counts[crew[p].team] += 1
 	if mode == Net.BOTS_DUMMIES:
 		return false
@@ -4577,7 +4603,7 @@ func crew_outside(ship_id: int) -> bool:
 
 func _has_human(ship_id: int) -> bool:
 	for p in crew:
-		if crew[p].ship == ship_id or (crew[p].walk == ship_id and ships[ship_id].team == crew[p].team):
+		if crew[p].ship == ship_id or (crew[p].walk == ship_id and BotBoard.person(crew[p]) and ships[ship_id].team == crew[p].team):
 			return true
 	return false
 
