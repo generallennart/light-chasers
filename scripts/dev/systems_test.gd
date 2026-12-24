@@ -337,7 +337,7 @@ func _cloak_rules() -> void:
 	Cloak.track(arena)
 	var seen: Array = Cloak.last_seen(a, b.team)
 	_check(seen.size() == 3 and (seen[0] as Vector3).distance_to(was) < 0.5 and Cloak.last_seen(a, a.team).is_empty(), "LAST SEEN stays where it went")
-	_check(CloakWords.no_lock(b, arena).ends_with("is cloaked, no lock"), "a click to lock says why there is none (%s)" % CloakWords.no_lock(b, arena))
+	_check(CloakWords.no_lock(b, arena).ends_with("is CLOAKED: nothing to lock on to"), "a click to lock says why there is none (%s)" % CloakWords.no_lock(b, arena))
 	# Seen from 250 m, lost beyond 300, by the whole team.
 	for want in [[260.0, false], [245.0, true], [290.0, true], [310.0, false], [290.0, false]]:
 		b.global_position = a.global_position + Vector3(0, 0, -float(want[0]) - a.radius)

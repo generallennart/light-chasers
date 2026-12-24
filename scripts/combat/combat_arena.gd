@@ -216,6 +216,10 @@ func _ready() -> void:
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self
 			add_child(ft)
+		if a == "--bot-posts-test":
+			var bt: Node = load("res://scripts/dev/bot_posts_test.gd").new()
+			bt.arena = self
+			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
 			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
@@ -332,12 +336,20 @@ func _ready() -> void:
 		add_child(pr)
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
+	if "--bots-last-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_last_test()
+	if "--bots-gate-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_gate_test()
+	if "--bots-roof-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_roof_test()
 	if "--bots-way-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_way_test()
 	if "--bots-apart-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_apart_test()
 	if "--bots-finish-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_finish_test()
+	if "--bots-vault-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_vault_test()
 	if "--bots-gather-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_gather_test()
 	if "--team-dark-test" in OS.get_cmdline_user_args() and match_rules:
@@ -537,10 +549,18 @@ func _ready() -> void:
 		var fg: Node = load("res://scripts/dev/foot_guard.gd").new()
 		fg.arena = self
 		add_child(fg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--post-guard")):
+		var pg: Node = load("res://scripts/dev/post_guard.gd").new()
+		pg.arena = self
+		add_child(pg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--hints-guard")):
+		var hg: Node = load("res://scripts/dev/hints_guard.gd").new()
+		hg.arena = self
+		add_child(hg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--room-guard")):
 		var rg: Node = load("res://scripts/dev/room_guard.gd").new()
 		rg.arena = self
@@ -1045,7 +1065,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-fetch-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -4206,6 +4226,8 @@ func _physics_process(delta: float) -> void:
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if bot_at(s, seat) and not s.bot_out.has(seat) else {}
 		_update_bots_gone(s)
+		if s.bots_left != s.has_meta("bots_gone"):
+			s.bots_left = s.has_meta("bots_gone")
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
 		for seat in s.seats():
@@ -10727,7 +10749,7 @@ func _run_crew_test() -> void:
 		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
 	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
 		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
-	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
+	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN if"):
 		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
 	# Guard (HUD thread, vision 19 Dec): a Core goal is written for the person
 	# reading it. CARRY when your own ship has it (mark on your Outpost),

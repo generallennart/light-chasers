@@ -157,6 +157,9 @@ func _drones_left(size: Vector2i) -> String:
 	var row: String = said.call()
 	if not "%d BOTS LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or not over.drone_said.begins_with("BOT") or over.arrows_drawn != 1:
 		return "%d drones aboard: the row says '%s', the arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
+	var clicks: Array = ctl.walk_info.get("acts", []).filter(func(q): return q[0] == "CLICK")
+	if clicks.size() != 1 or not str(clicks[0][1]).begins_with("shoot") or "crew" in str(clicks[0][1]):
+		return "only bots aboard, and the key row reads %s" % [clicks]
 	# A watch drone among them is counted before LEFT, so the place is the bot's.
 	var bay: int = range(foe.types.size()).filter(func(i): return Defs.family(foe.types[i]) in ["cargo", "o2", "scanner", "medbay"] and foe.hp[i] > 0.0).front()
 	var was: String = foe.types[bay]
