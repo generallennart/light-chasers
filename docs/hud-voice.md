@@ -363,6 +363,9 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Six cards: `FIRE BOMB`, `BREACH BOMB`, `WHEN TO THROW`, `BREAK SIDEWAYS`, `PUT IT OUT, SEAL IT`, `BOMB WARD`. The ward's seconds come from the built part.
 - A step in which you are hit on purpose says so beforehand: `The next one is meant to hit`.
 
+## RAM AND CHARGES at a glance (Learn sheet and lesson, vision 24 Dec)
+- Six cards: `RAM`, `BREAK SIDEWAYS`, `TWO ROOMS DEEP`, `CHARGES`, `STOP IT`, `THE BOMBER`. A charge tears a hole in the ship you touch and takes your own bow, the Bomber lives: never "your ship blows up".
+
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.
