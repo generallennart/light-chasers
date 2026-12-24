@@ -284,7 +284,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Weapons by what they do (builder-disrupt, vision 23 Dec)
 - Tabs: `Weapons` = lasers, cannons, rockets under the headings `LASERS` / `CANNONS` / `ROCKETS`; `Disrupt` = ion, EMP, stun EMP, bombs, hook, tractor. What is out of sight is named: `MORE BELOW (6): cannons, rockets  scroll`.
 - A gun's card says what it does to them first, damage after in grey: `Punches through 2 parts, blast 1.5 cells, strong on shields.` / `Strips a shield, or switches a part off for 5 s. Barely scratches the hull.` / `Drops a shield, or switches off all within 1.5 cells for 4 s. No damage.` Numbers come from Defs, never typed.
-- Bombs: `A sure fire in the room it hits. Shields don't stop it.` Ward tile: `stops bombs`.
+- Bombs: `A sure fire in the room it hits, through shields. Steers a little: a sharp turn shakes it off.` Ward tile: `stops bombs`.
 - Power is written one way everywhere: `9 per min` (card `power 9 per min`).
 - Marks that would touch line up side by side above their cells, each with a line and a dot to its own spot.
 - CHECKS: `TOO LITTLE DAMAGE: Your guns switch things off but hardly break anything. Add a laser, cannon or rocket.` Nobody is told to defend against a weapon they have not met.

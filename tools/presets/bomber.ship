@@ -1,6 +1,6 @@
 name: Bomber
 const: BOMBER
-category: Test
+category: Boarding
 size: 
 note: Suicide ship: ram spikes, three charges and a front shield to get there. Job: ram the target, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.
 deck 0:

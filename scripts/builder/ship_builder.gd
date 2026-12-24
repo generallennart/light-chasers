@@ -3072,9 +3072,9 @@ static func weapon_effect(t: String) -> String:
 	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES.get(t, {}).get("weapon", ""), {})
 	if w.is_empty():
 		return ""
-	var through := ". Shields don't stop it." if Defs.BOMBS_PIERCE_SHIELDS else "."
+	var through := ", through shields." if Defs.BOMBS_PIERCE_SHIELDS else "."
 	if w.has("turns"):
-		through += " Steers a little toward the part you aimed at; a sharp turn shakes it off."
+		through += " Steers a little: a sharp turn shakes it off."
 	match str(w.get("effect", "")):
 		"ion":
 			return "Strips a shield, or switches a part off for %s s. Barely scratches the hull." % _num(Defs.ION_TIME)
